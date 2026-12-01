@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
         if(argc>=4 && std::string(argv[1])=="call-task") {
             std::ifstream input(argv[2],std::ios::binary);
             if(!input)throw lisp::Error("cannot read task library");
-            runtime.execute(input);
+            runtime.execute(input,argv[2]);
             lisp::List call{lisp::Symbol{argv[3]}};
             for(int i=4;i<argc;++i)call.emplace_back(std::string(argv[i]));
             auto result=lisp::list(runtime.eval(call));
@@ -94,13 +94,13 @@ int main(int argc, char** argv) {
             if (!input || !artifact) throw lisp::Error("cannot read source or library image");
             std::string source{std::istreambuf_iterator<char>(input), {}}, image{std::istreambuf_iterator<char>(artifact), {}};
             for (auto& form : lisp::decode_library(source,image)) runtime.eval(form);
-            for (int i=4;i<argc;++i) {std::ifstream next(argv[i]);if(!next)throw lisp::Error("cannot read test source");runtime.execute(next);}
+            for (int i=4;i<argc;++i) {std::ifstream next(argv[i]);if(!next)throw lisp::Error("cannot read test source");runtime.execute(next,argv[i]);}
             return 0;
         }
         if (argc == 4 && (std::string(argv[1]) == "git-compile" || std::string(argv[1]) == "git-run")) {
             std::ifstream library(argv[2], std::ios::binary);
             if (!library) throw lisp::Error("cannot open Git library");
-            runtime.execute(library);
+            runtime.execute(library,argv[2]);
             auto form = lisp::read_one(argv[3]);
             auto compiled = runtime.eval(lisp::List{lisp::Symbol{"git-argv"},lisp::List{lisp::Symbol{"quote"},form}});
             std::vector<std::string> arguments;
