@@ -10,7 +10,7 @@
     window-width window-height adaptive-destination adaptive-prefer adaptive-chat-pinned
     layout-accessory-enabled layout-panel-sizes layout-style-edit-key profile expanded-folders selected-module
     property-owner property-key storage-state chat-state chat-models chat-model chat-answer chat-opened
-    chat-shell chat-working chat-focused chat-history chat-draft chat-token-budget chat-usage chat-attachment-label chat-agents chat-agent chat-agent-edit chat-agent-new chat-agent-command-name chat-agent-proposal observer-dirty terminal-output git-output
+    chat-shell chat-working chat-focused chat-history chat-draft chat-token-budget chat-usage chat-attachment-label chat-agents chat-agent chat-agent-edit chat-agent-new chat-agent-command-name chat-agent-proposal observer-dirty terminal-output git-output git-target git-ready git-pending git-deferred git-file
     changes-output editor-undo-list editor-redo-list editor-last-find editor-find-offset editor-find-path editor-replace-needle))
 (defn ide-live-snapshot ()
   (list 1 (map (fn (key) (list key (eval key))) ide-live-state-keys)
@@ -45,10 +45,10 @@
   (set status message)
   (ide-live-result (view) message))
 (defn ide-live-chat-current? (source)
-  (text-contains? source "(def ide-chat-controls-revision 2)"))
+  (if (text-contains? source "(def ide-chat-controls-revision 2)") (text-contains? source "(def ide-git-panel-revision 1)") false))
 (defn ide-live-activate (source persist)
   (set build-action nil)
-  (if (not (ide-live-chat-current? source)) (ide-live-failure "FAIL Source predates persistent chat controls; preserved but not activated")
+  (if (not (ide-live-chat-current? source)) (ide-live-failure "FAIL Source predates current chat controls or Git panel; preserved but not activated")
   (let ((staged (host-stage-ide source (text+ (ide-live-snapshot)))))
     (if (car staged)
       (do
@@ -68,7 +68,7 @@
   (let ((path (if (= n 0) "ide/studio-live-before-v239.lisp" (text+ "ide/studio-live-before-v239-" n ".lisp"))))
     (if (member? path (host-files)) (ide-live-upgrade-backup (+ n 1)) path)))
 (defn ide-live-preserve-chat-upgrade (path n)
-  (let ((backup (text+ path ".before-chat-controls-" n ".lisp")))
+  (let ((backup (text+ path ".before-git-panel-" n ".lisp")))
     (if (member? backup (host-files)) (ide-live-preserve-chat-upgrade path (+ n 1)) (host-write backup (host-read path)))))
 (defn ide-live-upgrade-chat-source (path)
   (if (member? path (host-files))
