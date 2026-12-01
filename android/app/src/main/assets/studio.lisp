@@ -1871,7 +1871,7 @@
     (filter (fn (line) (text-prefix? line "LAXIS-REPO:/")) (git-result-lines value)))))
 (defn git-at-root (command)
   (let ((root (git-shell-quote git-target)))
-    (text+ "(cd " root " && resolved=$(git rev-parse --show-toplevel) && { [ \"$resolved\" = " root " ] || { printf '%s\\n' 'Repository root changed. Select the repository again.' >&2; exit 1; }; } && { " command "; })")))
+    (text+ "(cd " root " && resolved=$(git rev-parse --show-toplevel) && { [ \"$resolved\" = " root " ] || { printf '%s\\n' 'Repository root changed. Select the repository again.' >&2; exit 1; }; } && { " command "\n})")))
 (defn git-status-command () "git -c color.ui=false status --short --branch --untracked-files=all")
 (defn git-read (kind command)
   (if git-ready (git-shell-run kind (git-at-root command))
