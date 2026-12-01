@@ -643,7 +643,7 @@ public final class StudioActivity extends Activity {
             case "agent-flow": agentFlow(action);return;
             case "chat-composer-clear": composerDraft="";if(composerInput!=null)composerInput.setText("");return;
             case "layout-appearance": new AppearanceDialog(this,appearance,dark,bg,panel,toolbar,ink,edge,success,this::dp,style->{saveLegacyAppearance(style);request("ui-note","Legacy appearance applied");},()->{}).show();return;
-            case "layout-notice": new AlertDialog.Builder(this).setTitle("LAXIS "+installedVersion()).setMessage(nativeLayoutInfo()+"\n"+action.getString(1)).setPositiveButton("OK",null).show();return;
+            case "layout-notice": new AlertDialog.Builder(this).setTitle("LAXIS Studio "+installedVersion()).setMessage(nativeLayoutInfo()+"\n"+action.getString(1)).setPositiveButton("OK",null).show();return;
             case "keyboard-accessory": accessoryEnabled=!accessoryEnabled;getPreferences(MODE_PRIVATE).edit().putBoolean("lispKeys",accessoryEnabled).apply();updateKeyboardChrome();return;
             case "device-permissions": devices.settings();return;
             case "storage-settings": sharedStorageSettings();return;

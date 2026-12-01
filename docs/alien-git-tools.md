@@ -29,7 +29,7 @@ ctest --test-dir build -R alien_git --output-on-failure
 
 ## Remaining work
 
-Persist immutable edit records and history indexes in Git; generate stable IDs; capture structural editor changes; infer language-specific dependency edges; handle overlapping subexpression edits; compose actual branch workspaces and stage per branch; materialize selected changes with transactional validation and ref leases. This preview does not implement these operations, automated merging of real branches, or persistent undo/redo.
+Automatically index and synchronize the immutable history refs; generate stable IDs; capture structural editor changes; infer language-specific dependency edges; handle overlapping subexpression edits; compose actual branch workspaces and stage per branch; materialize selected changes with transactional validation and ref leases. This preview does not implement these operations, automatic application to real branches, or persistent undo/redo.
 
 ## Structural merge and persistence
 

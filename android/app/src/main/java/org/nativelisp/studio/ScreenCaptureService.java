@@ -39,7 +39,7 @@ public final class ScreenCaptureService extends Service {
             if(!notifications.areNotificationsEnabled())throw new IllegalStateException("Enable notifications before recording");
             notifications.createNotificationChannel(new NotificationChannel(CHANNEL,"Screen recording",NotificationManager.IMPORTANCE_LOW));
             PendingIntent stop=PendingIntent.getService(this,0,new Intent(this,ScreenCaptureService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-            Notification notice=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_camera).setContentTitle("Native Lisp Studio is recording the screen").setContentText("Tap Stop to end the capture").setOngoing(true).addAction(new Notification.Action.Builder(null,"Stop",stop).build()).build();
+            Notification notice=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_camera).setContentTitle("LAXIS Studio is recording the screen").setContentText("Tap Stop to end the capture").setOngoing(true).addAction(new Notification.Action.Builder(null,"Stop",stop).build()).build();
             if(Build.VERSION.SDK_INT>=29)startForeground(7392,notice,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);else startForeground(7392,notice);
             Intent consent=intent.getParcelableExtra("consent");
             if(consent==null||intent.getIntExtra("result",Activity.RESULT_CANCELED)!=Activity.RESULT_OK)throw new IllegalStateException("Screen capture consent missing");
@@ -57,7 +57,7 @@ public final class ScreenCaptureService extends Service {
             recorder.setVideoSource(MediaRecorder.VideoSource.SURFACE);recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264);
             recorder.setVideoSize(width,height);recorder.setVideoFrameRate(24);recorder.setVideoEncodingBitRate(3000000);recorder.setOutputFile(output.getAbsolutePath());
             recorder.setOnErrorListener((r,w,e)->{finish("recording error "+w+":"+e);stopSelf();});
-            recorder.prepare();display=projection.createVirtualDisplay("Native Lisp Studio capture",width,height,density,DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,recorder.getSurface(),null,ui);
+            recorder.prepare();display=projection.createVirtualDisplay("LAXIS Studio capture",width,height,density,DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,recorder.getSurface(),null,ui);
             if(display==null)throw new IllegalStateException("Virtual display unavailable");recorder.start();started=true;
             state=new String[]{"recording","device-media/"+output.getName(),""};
             ui.postDelayed(()->{finish("duration limit reached");stopSelf();},duration*1000L);

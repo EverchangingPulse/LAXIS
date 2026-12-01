@@ -62,7 +62,7 @@ public final class ChatBackgroundService extends Service {
             PendingIntent pending = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification notification = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
-                .setContentTitle("LAXIS")
+                .setContentTitle("LAXIS Studio")
                 .setContentText("ChatGPT task running. Open Studio to stop it.")
                 .setContentIntent(pending).setOngoing(true).setOnlyAlertOnce(true).build();
             startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);

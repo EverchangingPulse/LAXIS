@@ -183,6 +183,28 @@ public:
 
         send("init","(360 780 \"Git panel test\")");
         send("git-target-selected",repository.string());
+        const auto alienHead=git("rev-parse HEAD");
+        const auto alienStatus=git("status --porcelain");
+        const auto alienIndex=git("write-tree");
+        send("alien-menu");
+        expect(selectValue("alien-choice","Plan inheritance")=="plan","Alien inheritance action");
+        send("alien-plan","(structural-plan ((A f nil nil (present (f 1 2)) (present (f 10 2))) (B f nil nil (present (f 1 2)) (present (f 1 20)))) (A B) ((f (present (f 1 2)))))");
+        expectModel("Alien Git Tools");
+        expectModel("(f 10 20)");
+        send("alien-plan","(plan ((A a nil (MISSING) (absent) (present 1))) (A) nil)");
+        expectModel("missing-edit");
+        const std::string alienHistory="(history ((A f nil nil (absent) (present (defn f () 1)))))";
+        send("alien-save-history",alienHistory);
+        auto alienRef=git("for-each-ref --format='%(refname)' refs/alien/history/");
+        expect(!alienRef.empty()&&alienRef.find("refs/alien/history/")==0,"Alien history saved as Git reference");
+        alienRef=alienRef.substr(0,alienRef.find('\n'));
+        expect(git("cat-file blob "+shellQuote(alienRef)).find("(defn f () 1)")!=std::string::npos,"Alien history contains inert source data");
+        send("alien-save-history",alienHistory);
+        expect(git("for-each-ref --format='%(refname)' refs/alien/history/")==alienRef+"\n","Identical history save is idempotent");
+        send("alien-read-history",alienRef);
+        expectModel("history");
+        send("alien-merge-preview","(\"main\" \"main\")");
+        expect(git("rev-parse HEAD")==alienHead&&git("status --porcelain")==alienStatus&&git("write-tree")==alienIndex,"Alien operations leave HEAD, index and working tree unchanged");
         send("git-changes");
         expect(hasFile(tracked)&&hasFile(untracked)&&hasFile(staged)&&hasFile(mixed),"All changed files are visible");
         send("git-file-filter","staged");
