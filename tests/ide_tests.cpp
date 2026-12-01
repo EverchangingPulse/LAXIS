@@ -12,7 +12,7 @@ int main(int argc,char** argv){
         IdeHost host(root,program);
         auto get=[&](auto e,auto a,auto b){return IdeHost::json(host.dispatch(e,a,b));};
         auto contains=[&](const std::string& model,const std::string& needle){if(model.find(needle)==std::string::npos)throw Error("missing "+needle+" in "+model);++checks;};
-        auto first=get("init","legacy","");contains(first,"Native Lisp / Workspace");contains(first,"src/main.lisp");contains(first,"tests/core.lisp");
+        auto first=get("init","legacy","");contains(first,"LAXIS Studio / Workspace");contains(first,"src/main.lisp");contains(first,"tests/core.lisp");
         auto src="(print (+ 20 22))";
         contains(get("run","",src),"42");contains(get("test","",src),"1/1 test files passed");
         contains(get("eval","(def persistent 123)",src),"123");

@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - release/git-panel-source-preview-2026-12-01
+      - feature/alien-git-tools
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +27,6 @@ jobs:
       - name: Validate bundled sources in Native Lisp
         run: bash scripts/test-stdlib-seeds.sh build/lisp
       - name: Native IDE, Git panel, reload and GitHub JSON tests
-        run: ctest --test-dir build --output-on-failure -R '^(ide|git_panel|ide_reload|github_json)$'
+        run: ctest --test-dir build --output-on-failure -R '^(ide|git_panel|ide_reload|github_json|alien_git|laxis_project)$'
       - name: Git transport and Java host checks
         run: bash scripts/test-git-host.sh build/lisp

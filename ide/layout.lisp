@@ -1,4 +1,4 @@
-; Native Lisp Studio layout. This is Lisp data, not executable code.
+; LAXIS Studio layout. This is Lisp data, not executable code.
 ; Positive sizes are relative weights, negative sizes are fixed dp.
 ; Lisp selects the layout from window dp; compact is safe when metrics are unavailable.
 (layout
