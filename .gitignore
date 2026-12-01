@@ -1,0 +1,36 @@
+# Local build and Android signing artifacts
+/build/
+/build-*/
+/out/
+/android/termux-build/
+/android/.gradle/
+/android/app/build/
+/android/app/.cxx/
+/android/local.properties
+/.idea/
+*.apk
+*.aab
+*.o
+*.so
+*.class
+*.jks
+*.keystore
+*.p12
+*.pem
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+
+# Personal runtime state and exported workspaces
+/workspace/
+/workspaces/
+/.chatgpt/
+/credentials/
+/secrets/
+**/assistant-journal*
+**/chat-journal*
+**/chat-history*
+**/studio-live-before-*.lisp
+**/layout-backups/
