@@ -29,6 +29,31 @@ template<class T> const T& expect(const Value& v, const char* message) {
 void arity(const List& xs, std::size_t n) {
     if (xs.size() != n) throw Error("incorrect argument count");
 }
+template<class T> Value type_predicate(Runtime&, Environment&, const List& args) {
+    arity(args, 1);
+    return std::holds_alternative<T>(args[0].data);
+}
+std::string value_type_name(const Value& value) {
+    if (std::holds_alternative<Unit>(value.data)) return ":unit";
+    if (std::holds_alternative<std::int64_t>(value.data)) return ":i64";
+    if (std::holds_alternative<double>(value.data)) return ":f64";
+    if (std::holds_alternative<bool>(value.data)) return ":bool";
+    if (std::holds_alternative<Symbol>(value.data)) return ":symbol";
+    if (std::holds_alternative<Text>(value.data)) return ":string";
+    if (std::holds_alternative<Nil>(value.data)) return ":nil";
+    if (std::holds_alternative<Pair>(value.data)) return ":cons";
+    if (std::holds_alternative<BigInt>(value.data)) return ":bigint";
+    if (std::holds_alternative<std::shared_ptr<Canvas>>(value.data)) return ":canvas";
+    if (std::holds_alternative<std::shared_ptr<GraphicsWindow>>(value.data)) return ":window";
+    if (std::holds_alternative<std::shared_ptr<Function>>(value.data)) return ":function";
+    if (std::holds_alternative<ClassRef>(value.data)) return ":class";
+    if (std::holds_alternative<ObjectRef>(value.data)) return ":object";
+    if (std::holds_alternative<std::shared_ptr<NetworkSocket>>(value.data)) return ":socket";
+    if (std::holds_alternative<HashMapRef>(value.data)) return ":dictionary";
+    if (std::holds_alternative<TextLineIndexRef>(value.data)) return ":text-line-index";
+    if (const auto* collection = std::get_if<AdvancedCollectionRef>(&value.data)) return ":" + (*collection)->kind;
+    throw Error("unknown runtime value type");
+}
 void minimum(const List& xs, std::size_t n) {
     if (xs.size() < n) throw Error("too few arguments");
 }
@@ -657,14 +682,26 @@ void Runtime::install() {
     bind("bit-not", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return ~integer(a[0]); });
     bind("sqrt", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1);auto x=std::holds_alternative<double>(a[0].data)?std::get<double>(a[0].data):static_cast<double>(integer(a[0]));if(x<0)throw Error("sqrt domain error");return std::sqrt(x); });
     bind("real-pow", [](Runtime&, Environment&, const List& a) -> Value { arity(a,2);auto real=[](const Value& v){return std::holds_alternative<double>(v.data)?std::get<double>(v.data):static_cast<double>(integer(v));};auto r=std::pow(real(a[0]),real(a[1]));if(!std::isfinite(r))throw Error("power domain or range error");return r; });
-    bind("float?", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return std::holds_alternative<double>(a[0].data); });
+    bind("float?", type_predicate<double>);
     bind("number?", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return numeric(a[0]); });
     bind("error", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); throw Error(*expect<Text>(a[0], "expected error message").storage); });
-    bind("integer?", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return std::holds_alternative<std::int64_t>(a[0].data); });
-    bind("string?", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return std::holds_alternative<Text>(a[0].data); });
-    bind("symbol?", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return std::holds_alternative<Symbol>(a[0].data); });
+    bind("integer?", type_predicate<std::int64_t>);
+    bind("string?", type_predicate<Text>);
+    bind("symbol?", type_predicate<Symbol>);
     bind("text+", [](Runtime&, Environment&, const List& a) -> Value { std::string s; for(const auto& v:a)if(auto p=std::get_if<Text>(&v.data))s+=*p->storage;else s+=repr(v);return s; });
-    bind("bigint?", [](Runtime&, Environment&, const List& a) -> Value { arity(a, 1); return std::holds_alternative<BigInt>(a[0].data); });
+    bind("bigint?", type_predicate<BigInt>);
+    bind("boolean?", type_predicate<bool>);
+    bind("unit?", type_predicate<Unit>);
+    bind("function?", type_predicate<std::shared_ptr<Function>>);
+    bind("class?", type_predicate<ClassRef>);
+    bind("object?", type_predicate<ObjectRef>);
+    bind("canvas?", type_predicate<std::shared_ptr<Canvas>>);
+    bind("window?", type_predicate<std::shared_ptr<GraphicsWindow>>);
+    bind("socket?", type_predicate<std::shared_ptr<NetworkSocket>>);
+    bind("collection?", type_predicate<AdvancedCollectionRef>);
+    bind("type-of", [](Runtime&, Environment&, const List& args) -> Value {
+        arity(args, 1); return Symbol{value_type_name(args[0])};
+    });
     bind("apply", [](Runtime&, Environment&, const List&) -> Value { throw Error("invalid apply dispatch"); })->applies_function = true;
     bind("funcall", [](Runtime&, Environment&, const List&) -> Value { throw Error("invalid funcall dispatch"); })->calls_function = true;
     install_collections(bind);
@@ -678,7 +715,7 @@ void Runtime::install() {
     install_network(bind);
     install_objects(bind);
     install_timers(bind);
-    for (const auto& alias : std::vector<std::pair<std::string,std::string>>{{"mapcar","map"},{"first","car"},{"rest","cdr"},{"consp","cons?"},{"null","null?"},{"listp","list?"},{"remove-if-not","filter"}})
+    for (const auto& alias : std::vector<std::pair<std::string,std::string>>{{"mapcar","map"},{"first","car"},{"rest","cdr"},{"consp","cons?"},{"null","null?"},{"listp","list?"},{"remove-if-not","filter"},{"bool?","boolean?"},{"nil?","null?"},{"pair?","cons?"},{"i64?","integer?"},{"f64?","float?"},{"text?","string?"}})
         global_->define(alias.first, global_->get(alias.second));
     install_graphics(bind);
     bind("not", [](Runtime&, Environment&, const List& a) -> Value { arity(a, 1); return !truth(a[0]); });
