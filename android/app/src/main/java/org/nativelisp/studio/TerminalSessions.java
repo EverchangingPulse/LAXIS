@@ -40,6 +40,14 @@ final class TerminalSessions implements AutoCloseable {
         try{String result=s.shell.execute(command,timeout,captureLimit,observer==null?null:partial->{String display;synchronized(this){s.partial="$ "+command+"\n"+partial;display=displaySession(project,s);}observer.accept(display);});synchronized(this){s.append(result);s.partial="";}return result;}
         finally{synchronized(this){s.running=false;s.partial="";}}
     }
+    String probe(String project,String command,int timeout,int captureLimit)throws Exception {
+        Map<String,String> environment=new HashMap<>(gitEnvironment);
+        environment.put("NATIVE_LISP_WORKSPACE",workspace.getAbsolutePath());
+        environment.put("NATIVE_LISP_PROJECT",project);
+        try(PersistentShell shell=new PersistentShell(executable,new ProjectTools(workspace,project).rootPath(),nativeCli,environment)){
+            return shell.execute(command,timeout,captureLimit,null);
+        }
+    }
     synchronized String display(String project)throws IOException {Session s=current(project);return displaySession(project,s);}
     private static String displaySession(String project,Session s){return s.name+" / "+(project.isEmpty()?"Workspace":project)+" — persistent shell\n"+s.transcript+(s.partial.isEmpty()?"":"\n"+s.partial);}
     synchronized String[] history(String project)throws IOException {List<String> items=new ArrayList<>(current(project).history);Collections.reverse(items);return items.toArray(new String[0]);}
