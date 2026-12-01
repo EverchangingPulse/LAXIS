@@ -101,3 +101,5 @@ target_link_libraries(lisp_device_tests PRIVATE lisp_core)
 add_test(NAME device COMMAND lisp_device_tests)
 
 add_test(NAME laxis_project COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-laxis-project.sh $<TARGET_FILE:lisp>)
+
+add_test(NAME github_json COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/sequence.lisp ${CMAKE_CURRENT_SOURCE_DIR}/ide/github.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/github-json.lisp)

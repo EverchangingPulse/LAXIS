@@ -33,7 +33,7 @@
     (seed-check-copy "ide/layout.lisp" "android/app/src/main/assets/layout.lisp")
     (map (fn (path) (seed-check-embedded studio path))
       '("ide/agent-task.lisp" "ide/project-system.lisp" "ide/layout-designer.lisp"
-        "ide/live-reload.lisp" "ide/agent-graph-core.lisp" "ide/agent-ui.lisp"))
+        "ide/live-reload.lisp" "ide/agent-graph-core.lisp" "ide/agent-ui.lisp" "ide/github.lisp"))
     (seed-check-embedded (read-text-file "lib/assistant.lisp") "ide/agent-graph-core.lisp")
     (list true "PASS bundled IDE, layout, agent graph and UI sources")))
 

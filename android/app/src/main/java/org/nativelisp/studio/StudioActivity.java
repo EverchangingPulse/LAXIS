@@ -176,15 +176,16 @@ public final class StudioActivity extends Activity {
     private void runGitShell(String project,String command,int captureLimit){
         runGitOperation(()->terminals().execute(project,command,60,captureLimit,null));
     }
-    private void runGitOperation(Callable<String> operation){
-        if(gitBusy||terminalBusy){chatResult("git-result","A command is already running.");return;}
+    private void runGitOperation(Callable<String> operation){runGitOperation("git-result",operation);}
+    private void runGitOperation(String event,Callable<String> operation){
+        if(gitBusy||terminalBusy){chatResult(event,"A command is already running.");return;}
         gitBusy=true;if(editor!=null)editor.setEnabled(false);
-        terminalWorker.execute(()->{String output;try{output=operation.call();}catch(Exception e){output="Git error: "+e.getMessage();}final String result=output;runOnUiThread(()->{gitBusy=false;chatResult("git-result",result);});});
+        terminalWorker.execute(()->{String output;try{output=operation.call();}catch(Exception e){output="Git error: "+e.getMessage();}final String result=output;runOnUiThread(()->{gitBusy=false;chatResult(event,result);});});
     }
     private void connectGitHub(){
         final GitRuntime runtime;try{runtime=gitRuntime();}catch(Exception e){chatResult("git-result","Git error: "+e.getMessage());return;}
         EditText token=new EditText(this);token.setSingleLine(true);token.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);token.setHint("Fine-grained GitHub access token");
-        new AlertDialog.Builder(this).setTitle("GitHub HTTPS authentication").setMessage("Create a fine-grained token limited to your repository and its Contents permissions. Paste it here, never in chat. It is held in memory for this IDE session, not written to files. Fetch or push verifies the token. The IDE shell is not a security sandbox.").setView(token).setNegativeButton("Cancel",null).setNeutralButton("Create token",(d,w)->startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/settings/personal-access-tokens/new")))).setPositiveButton("Connect",(d,w)->{try{runtime.connect(token.getText().toString().trim());token.setText("");chatResult("git-result","GitHub token loaded for this session; not yet verified. Set HTTPS origin, then fetch.");}catch(IOException e){chatResult("git-result",e.getMessage());}}).show();
+        new AlertDialog.Builder(this).setTitle("GitHub HTTPS authentication").setMessage("Create a fine-grained token limited to your repository. Enable only the permissions you use: Contents, Pull requests, Issues, Checks or Actions. Paste it here, never in chat. It is held in memory for this IDE session, not written to files. Fetch or push verifies the token. The IDE shell is not a security sandbox.").setView(token).setNegativeButton("Cancel",null).setNeutralButton("Create token",(d,w)->startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/settings/personal-access-tokens/new")))).setPositiveButton("Connect",(d,w)->{try{runtime.connect(token.getText().toString().trim());token.setText("");chatResult("git-result","GitHub token loaded for this session; not yet verified. Set HTTPS origin, then fetch.");}catch(IOException e){chatResult("git-result",e.getMessage());}}).show();
     }
     private int[] diffColors(String specification){
         int[] defaults=dark?new int[]{0xff86efac,0xff143322,0xfffca5a5,0xff402025}:new int[]{0xff166534,0xffdcfce7,0xff991b1b,0xfffee2e2};
@@ -641,6 +642,7 @@ public final class StudioActivity extends Activity {
             case "storage-status": reportSharedStorage();return;
             case "git-run": runGit(action.getString(1),action.length()>3?action.getString(2):"",action.getString(action.length()>3?3:2));return;
             case "git-shell": runGitShell(action.getString(1),action.getString(2),action.optInt(3,PersistentShell.DEFAULT_CAPTURE_LIMIT));return;
+            case "github-api": runGitOperation("github-result",()->gitRuntime().githubRequest(action.getString(1),action.getString(2),action.getString(3)));return;
             case "git-connect": connectGitHub();return;
             case "git-disconnect": if(git!=null)git.disconnect();chatResult("git-result","GitHub token removed from this session.");return;
             case "terminal-run": runTerminal(action.getString(1),action.getString(2));return;

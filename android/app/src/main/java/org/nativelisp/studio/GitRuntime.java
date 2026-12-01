@@ -20,6 +20,27 @@ final class GitRuntime {
     void disconnect(){githubToken="";}
     boolean connected(){return !githubToken.isEmpty();}
     Map<String,String> shellEnvironment(){Map<String,String> e=new HashMap<>(environment);e.put("NATIVE_GIT",executable.toString());e.put("NATIVE_GIT_LIBRARY",library.toString());return e;}
+
+    static boolean githubApiPath(String path){
+        if(!path.matches("/repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+(?:\\?[A-Za-z0-9_=&-]+)?"))return false;
+        String[] parts=path.split("[/?]");
+        return !Arrays.asList(parts).contains("..")&&!Arrays.asList(parts).contains(".");
+    }
+    String githubRequest(String method,String path,String body)throws IOException{
+        if(!Arrays.asList("GET","POST","PUT").contains(method)||!githubApiPath(path)||body.length()>32768)throw new IOException("Invalid GitHub API request");
+        String token=githubToken;
+        if(!method.equals("GET")&&token.isEmpty())throw new IOException("Connect a repository-scoped GitHub token before changing remote data");
+        List<byte[]> args=new ArrayList<>();
+        for(String value:Arrays.asList(method,"https://api.github.com"+path,body,"Accept","application/vnd.github+json","X-GitHub-Api-Version","2022-11-28","User-Agent","LAXIS","Content-Type","application/json"))args.add(value.getBytes(StandardCharsets.UTF_8));
+        if(!token.isEmpty()){args.add("Authorization".getBytes(StandardCharsets.UTF_8));args.add(("Bearer "+token).getBytes(StandardCharsets.UTF_8));}
+        try{
+            byte[][] response=NetworkTransport.request(args.toArray(new byte[0][]));
+            String payload=new String(response[1],StandardCharsets.UTF_8);
+            if(!token.isEmpty())payload=payload.replace(token,"[redacted]");
+            return new String(response[0],StandardCharsets.UTF_8)+"\n"+payload;
+        }catch(IOException error){throw new IOException("GitHub HTTPS request failed; inspect connectivity and token permissions");}
+    }
+
     private static boolean githubUrl(String s){return s.matches("https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\\.git)?");}
     private static final class Output {final int exit;final String text;Output(int exit,String text){this.exit=exit;this.text=text;}}
     private Output process(Path root,List<String> args,Map<String,String> extra,int limit)throws Exception {
