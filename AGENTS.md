@@ -8,6 +8,12 @@
 - These rules apply to fixes as well as features.
 - Follow existing Python/Scheme naming conventions; prefer descriptive names, small cohesive functions and SOLID design where applicable. Avoid explanatory comments in application code where clear naming and decomposition suffice.
 
+## Project standard
+
+- Every named LAXIS project, including the LAXIS source repository, requires a valid root `project.lisp` manifest.
+- Register existing projects from their manifests; never manufacture placeholder source files or bypass manifest validation to make a Git checkout selectable.
+- Keep declared entry points, source files, dependencies, profiles and tests consistent with the actual project.
+
 ## Reliability and safety
 
 - Preserve the Android package identity and existing signing/data migration paths unless explicitly authorized to change them.
