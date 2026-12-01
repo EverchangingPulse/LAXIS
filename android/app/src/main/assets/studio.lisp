@@ -1776,6 +1776,8 @@
 (def git-diff-tab "")
 (def git-diff-next 0)
 (def git-file-filter "all")
+(def git-auto-refresh true)
+(def git-watch-notice "")
 (def git-partial-op "")
 (def git-partial-path "")
 (def git-partial-root "")
@@ -2097,12 +2099,33 @@
   (if (eq? event "git-diff-new") (do (git-tab-new) (git-changes-menu)) unit)
   (if (eq? event "git-diff-refresh") (if (eq? git-compare-kind "") (git-changes-menu) (git-compare-refresh)) unit)
   (if (eq? event "git-find") (if git-diff-focused (git-tab-back) unit) unit))
+(defn git-watch-command ()
+  (git-at-root
+    (text+ "snapshot=$(git -c color.ui=false -c core.quotepath=false status --porcelain=v1 --untracked-files=all --no-renames"
+      (if (git-valid-file? git-file) (text+ " && " (git-file-fingerprint-command git-file)) "")
+      ") && printf '%s\\n' \"$snapshot\" | git hash-object --stdin")))
+(defn git-watch-visible? ()
+  (if git-auto-refresh
+    (if git-diff-focused
+      (if git-ready (if (eq? git-compare-kind "") git-change-view false) false) false) false))
+(defn git-watch-row ()
+  (row -30 (list
+    (if (git-watch-visible?)
+      (node "label" 1 "shell-watch" (if (eq? git-watch-notice "") "Auto refresh · every 4 s" git-watch-notice) project (git-watch-command) nil)
+      (label 1 "muted" (if git-auto-refresh "Auto refresh unavailable" "Auto refresh off")))
+    (button -82 (if git-auto-refresh "selected" "panel") (if git-auto-refresh "Auto on" "Auto off") "git-auto-toggle" ""))))
+(defn git-watch-result (value)
+  (if (if (git-watch-visible?) (eq? git-pending "") false)
+    (if (git-shell-ok? value)
+      (do (set git-watch-notice "") (git-changes-menu))
+      (set git-watch-notice "Auto refresh failed · use Refresh")) unit))
 (defn git-diff-workspace ()
   (col 1 (list
     (row -40 (list (button -64 "panel" "Back" "git-diff-back" "") (label 1 "heading" "Diff viewer") (button -64 "panel" "Theme" "theme" "")))
     (hscroll -42 (append
       (map (fn (tab) (button -180 (if (eq? (car tab) git-diff-tab) "selected" "panel") (if (eq? (car tab) git-diff-tab) (git-tab-title) (at tab 1)) "git-diff-tab" (car tab))) git-diff-tabs)
       (list (button -84 "panel" "+ Changes" "git-diff-new" "") (button -88 "panel" "Compare" "git-compare" "") (button -72 "panel" "Close" "git-diff-close" ""))))
+    (if (eq? git-compare-kind "") (git-watch-row) (label -1 "muted" ""))
     (git-panel-body 1)
     (if (eq? git-compare-kind "") (row -40 (list (button 1 "panel" "Stage" "git-action-selected" "stage") (button 1 "panel" "Unstage" "git-action-selected" "unstage") (button 1 "panel" "Partial…" "git-partial-menu" "") (button 1 "panel" "Actions…" "git-actions" ""))) (label -26 "muted" "Read-only comparison")))))
 (defn git-compare-menu ()
@@ -2447,6 +2470,8 @@
   (git-compare-command event arg)
   (git-tab-command event arg)
   (git-partial-command event arg)
+  (if (eq? event "git-auto-toggle") (do (set git-auto-refresh (not git-auto-refresh)) (set git-watch-notice "")) unit)
+  (if (eq? event "git-watch-result") (git-watch-result arg) unit)
   (if (eq? event "git-file-filter") (if (member? arg '("all" "staged" "unstaged" "untracked" "conflicted")) (set git-file-filter arg) unit) unit)
   (if (eq? event "git-history-selected") (git-history arg) unit)
   (if (eq? event "git-changes") (do (git-tab-new) (git-changes-menu)) unit)
@@ -2578,13 +2603,13 @@
     (if (eq? event "file-command") (do (set event argument) (set argument (if (member? event '("compile-menu" "compile" "bootstrap-compile")) compile-selection ""))) unit)
     (if (eq? event "init") (do (set ide-initialized true) (layout-load-preferences) (if (eq? argument "legacy") (set layout-mode-override 'legacy) unit) (if (adaptive-enabled?) (do (set sidebar "Hidden") (set bottom-visible false)) unit) (if (member? argument '("" "legacy")) unit (let ((parsed (host-layout-read argument))) (if (car parsed) (let ((args (at parsed 1))) (if (if (list? args) (= (length args) 3) false) (do (set runtime-identity (at args 2)) (layout-upgrade-adaptive) (if (adaptive-enabled?) (do (set sidebar "Hidden") (set bottom-visible false) (set adaptive-destination "Editor")) unit) (adaptive-window (text+ (take 2 args)) buffer)) (adaptive-window argument buffer))) unit))))
         (do
-            (if (not (member? event '("chat-delta" "chat-progress" "chat-segment" "chat-answer" "chat-error" "chat-status-result" "chat-models-result" "chat-usage" "chat-restored" "chat-memory-result" "chat-attachment-result" "chat-command-proposal" "chat-steer-accepted" "chat-steer-rejected" "chat-retry" "chat-history-result" "storage-result" "terminal-result" "terminal-replace" "chat-diff" "git-result")))
+            (if (not (member? event '("chat-delta" "chat-progress" "chat-segment" "chat-answer" "chat-error" "chat-status-result" "chat-models-result" "chat-usage" "chat-restored" "chat-memory-result" "chat-attachment-result" "chat-command-proposal" "chat-steer-accepted" "chat-steer-rejected" "chat-retry" "chat-history-result" "storage-result" "terminal-result" "terminal-replace" "chat-diff" "git-result" "git-watch-result")))
                 (if (if (member? active (host-files)) (eq? buffer (host-read active)) false) (editor-record active buffer edited) unit) unit)
-            (if (member? event '("chat-delta" "chat-progress" "chat-segment" "chat-answer" "chat-error" "chat-status-result" "chat-models-result" "chat-usage" "chat-restored" "chat-memory-result" "chat-attachment-result" "chat-command-proposal" "chat-steer-accepted" "chat-steer-rejected" "chat-retry" "chat-history-result" "storage-result" "terminal-result" "terminal-replace" "chat-diff" "git-result"))
+            (if (member? event '("chat-delta" "chat-progress" "chat-segment" "chat-answer" "chat-error" "chat-status-result" "chat-models-result" "chat-usage" "chat-restored" "chat-memory-result" "chat-attachment-result" "chat-command-proposal" "chat-steer-accepted" "chat-steer-rejected" "chat-retry" "chat-history-result" "storage-result" "terminal-result" "terminal-replace" "chat-diff" "git-result" "git-watch-result"))
                 (if (not (eq? edited buffer)) (do (set buffer edited) (set observer-dirty true))
                     (if (if observer-dirty false (member? active (host-files))) (set buffer (host-read active)) unit))
                 (do (if (if observer-dirty false (if (eq? edited buffer) (member? active (host-files)) false)) (set buffer (host-read active)) (set buffer edited)) (set observer-dirty false)))
-            (if (member? event '("chat-delta" "chat-progress" "chat-segment" "chat-answer" "chat-error" "chat-status-result" "chat-models-result" "chat-usage" "chat-restored" "chat-memory-result" "chat-attachment-result" "chat-command-proposal" "chat-steer-accepted" "chat-steer-rejected" "chat-retry" "chat-history-result" "storage-result" "terminal-result" "terminal-replace" "chat-diff" "git-result")) unit (if (eq? event "save") (save-buffer) (host-write active buffer)))
+            (if (member? event '("chat-delta" "chat-progress" "chat-segment" "chat-answer" "chat-error" "chat-status-result" "chat-models-result" "chat-usage" "chat-restored" "chat-memory-result" "chat-attachment-result" "chat-command-proposal" "chat-steer-accepted" "chat-steer-rejected" "chat-retry" "chat-history-result" "storage-result" "terminal-result" "terminal-replace" "chat-diff" "git-result" "git-watch-result")) unit (if (eq? event "save") (save-buffer) (host-write active buffer)))
             (ui-command event argument)
             (ps-command event argument)
             (ps-properties-command event argument)
@@ -2738,7 +2763,7 @@
     window-width window-height adaptive-destination adaptive-prefer adaptive-chat-pinned
     layout-accessory-enabled layout-panel-sizes layout-style-edit-key profile expanded-folders selected-module
     property-owner property-key storage-state chat-state chat-models chat-model chat-answer chat-opened
-    chat-shell chat-working chat-focused chat-history chat-draft chat-token-budget chat-usage chat-attachment-label chat-agents chat-agent chat-agent-edit chat-agent-new chat-agent-command-name chat-agent-proposal observer-dirty terminal-output git-output git-target git-ready git-pending git-deferred git-file git-files git-files-visible git-change-view git-diff-mode git-diff-style git-patch git-compare-kind git-compare-left git-compare-right git-compare-options git-diff-focused git-diff-tabs git-diff-tab git-diff-next git-file-filter git-partial-op git-partial-path git-partial-root git-partial-tab git-partial-hash git-partial-header git-partial-hunks git-partial-hunk git-partial-selected git-partial-whole-command
+    chat-shell chat-working chat-focused chat-history chat-draft chat-token-budget chat-usage chat-attachment-label chat-agents chat-agent chat-agent-edit chat-agent-new chat-agent-command-name chat-agent-proposal observer-dirty terminal-output git-output git-target git-ready git-pending git-deferred git-file git-files git-files-visible git-change-view git-diff-mode git-diff-style git-patch git-compare-kind git-compare-left git-compare-right git-compare-options git-diff-focused git-diff-tabs git-diff-tab git-diff-next git-file-filter git-partial-op git-partial-path git-partial-root git-partial-tab git-partial-hash git-partial-header git-partial-hunks git-partial-hunk git-partial-selected git-partial-whole-command git-auto-refresh git-watch-notice
     changes-output editor-undo-list editor-redo-list editor-last-find editor-find-offset editor-find-path editor-replace-needle))
 (defn ide-live-snapshot ()
   (list 1 (map (fn (key) (list key (eval key))) ide-live-state-keys)
