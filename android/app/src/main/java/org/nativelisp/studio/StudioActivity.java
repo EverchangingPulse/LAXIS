@@ -661,9 +661,10 @@ public final class StudioActivity extends Activity {
                 }else if(chatAction.equals("chat-steer")){
                     if(chat.action(action,java.util.Collections.emptyList())){composerDraft="";if(composerInput!=null)composerInput.setText("");}
                 }else chat.action(action,java.util.Collections.emptyList());return;
+            case "prompt-multiline":
             case "prompt": {
                 final String event=action.getString(3);
-                EditText field=new EditText(this);field.setSingleLine(true);field.setHint(action.getString(2));field.setText(action.getString(4));field.setSelection(field.length());
+                EditText field=new EditText(this);boolean multiline=action.getString(0).equals("prompt-multiline");field.setSingleLine(!multiline);if(multiline){field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);field.setTypeface(Typeface.MONOSPACE);field.setGravity(Gravity.TOP|Gravity.START);field.setMinLines(10);field.setMaxLines(20);field.setHorizontallyScrolling(true);}field.setHint(action.getString(2));field.setText(action.getString(4));field.setSelection(field.length());
                 LinearLayout content=new LinearLayout(this);content.setPadding(dp(20),dp(8),dp(20),0);content.addView(field,new LinearLayout.LayoutParams(-1,-2));
                 android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle(action.getString(1)).setView(content).setNegativeButton("Cancel",null).setPositiveButton("OK",(d,w)->request(event,field.getText().toString())).create();
                 dialog.setOnShowListener(d->{field.requestFocus();dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);});dialog.show();return;
