@@ -1778,6 +1778,7 @@
 (def git-file-filter "all")
 (def git-auto-refresh true)
 (def git-watch-notice "")
+(def git-operation-notice "")
 (def git-partial-op "")
 (def git-partial-path "")
 (def git-partial-root "")
@@ -1788,7 +1789,7 @@
 (def git-partial-hunk nil)
 (def git-partial-selected "")
 (def git-partial-whole-command "")
-(def git-diff-state-keys '(git-file git-files git-files-visible git-change-view git-diff-mode git-diff-style git-patch git-output git-compare-kind git-compare-left git-compare-right git-compare-options git-file-filter))
+(def git-diff-state-keys '(git-file git-files git-files-visible git-change-view git-diff-mode git-diff-style git-patch git-output git-compare-kind git-compare-left git-compare-right git-compare-options git-file-filter git-operation-notice))
 (def git-output "Git: resolving the repository. History and Changes inspect the real Git working tree.")
 (def changes-output "Assistant edits in this session appear here.")
 (defn git-controls (size)
@@ -2070,7 +2071,7 @@
   (set git-file "") (set git-files nil) (set git-files-visible true)
   (set git-change-view true) (set git-diff-mode "combined") (set git-diff-style "unified")
   (set git-patch "") (set git-output "") (set git-compare-kind "") (set git-compare-left "")
-  (set git-compare-right "") (set git-compare-options nil) (set git-file-filter "all"))
+  (set git-compare-right "") (set git-compare-options nil) (set git-file-filter "all") (set git-operation-notice ""))
 (defn git-tab-new ()
   (if git-diff-focused (git-tab-save) unit)
   (git-tab-reset)
@@ -2101,7 +2102,7 @@
   (if (eq? event "git-find") (if git-diff-focused (git-tab-back) unit) unit))
 (defn git-watch-command ()
   (git-at-root
-    (text+ "snapshot=$(git -c color.ui=false -c core.quotepath=false status --porcelain=v1 --untracked-files=all --no-renames"
+    (text+ "export GIT_OPTIONAL_LOCKS=0 && snapshot=$(git -c color.ui=false -c core.quotepath=false status --porcelain=v1 --untracked-files=all --no-renames"
       (if (git-valid-file? git-file) (text+ " && " (git-file-fingerprint-command git-file)) "")
       ") && printf '%s\\n' \"$snapshot\" | git hash-object --stdin")))
 (defn git-watch-visible? ()
@@ -2126,6 +2127,7 @@
       (map (fn (tab) (button -180 (if (eq? (car tab) git-diff-tab) "selected" "panel") (if (eq? (car tab) git-diff-tab) (git-tab-title) (at tab 1)) "git-diff-tab" (car tab))) git-diff-tabs)
       (list (button -84 "panel" "+ Changes" "git-diff-new" "") (button -88 "panel" "Compare" "git-compare" "") (button -72 "panel" "Close" "git-diff-close" ""))))
     (if (eq? git-compare-kind "") (git-watch-row) (label -1 "muted" ""))
+    (if (eq? git-operation-notice "") (label -1 "muted" "") (label -30 "status" git-operation-notice))
     (git-panel-body 1)
     (if (eq? git-compare-kind "") (row -40 (list (button 1 "panel" "Stage" "git-action-selected" "stage") (button 1 "panel" "Unstage" "git-action-selected" "unstage") (button 1 "panel" "Partial…" "git-partial-menu" "") (button 1 "panel" "Actions…" "git-actions" ""))) (label -26 "muted" "Read-only comparison")))))
 (defn git-compare-menu ()
@@ -2247,6 +2249,7 @@
   (set git-partial-hunk nil) (set git-partial-selected "") (set git-partial-whole-command ""))
 (defn git-partial-capture-target (op)
   (git-partial-reset)
+  (set git-operation-notice "")
   (set git-partial-op op) (set git-partial-path git-file) (set git-partial-root git-target) (set git-partial-tab git-diff-tab))
 (defn git-partial-target-current? ()
   (if (git-partial-ready?)
@@ -2313,8 +2316,8 @@
                   (if (= (length (filter (fn (line) (text-prefix? line "diff --git ")) lines)) 1) (not (null? git-partial-hunks)) false) false)))
           (choose-action (text+ git-partial-op " · select a hunk") "git-partial-hunk-selected"
             (map (fn (entry) (list (text+ (car (at entry 1)) " · " (length (filter git-partial-changed-line? (cdr (at entry 1)))) " changed lines") (text+ (car entry)))) (enumerate git-partial-hunks)))
-          (set git-output "No supported textual hunks. For binary files, CRLF patches, mode changes, links or submodules, use whole-file actions."))))
-    (set git-output (text+ "Cannot load current partial changes.\n" value))))
+          (do (set git-operation-notice "No supported textual hunks; use whole-file actions.") (set git-patch "") (set git-output "No supported textual hunks. For binary files, CRLF patches, mode changes, links or submodules, use whole-file actions.")))))
+    (do (set git-patch "") (set git-operation-notice "Cannot load current partial changes.") (set git-output (text+ "Cannot load current partial changes.\n" value)))))
 (defn git-partial-find-number (entries id)
   (let ((matches (filter (fn (entry) (eq? (text+ (car entry)) id)) entries)))
     (if (null? matches) nil (at (car matches) 1))))
@@ -2366,7 +2369,7 @@
     (let ((apply-command (text+ "git apply --recount --unidiff-zero --whitespace=nowarn" (if (eq? git-partial-op "revert") "" " --cached"))))
       (let ((command (text+ (git-partial-guard (git-partial-diff-command)) " && selected=" (git-shell-quote git-partial-selected)
         " && printf '%s' \"$selected\" | " apply-command " --check - && printf '%s' \"$selected\" | " apply-command " -")))
-        (if (> (text-length command) 60000) (set git-output "Selected patch is too large for a single shell action; use whole-file operations or smaller hunks.")
+        (if (> (text-length command) 60000) (set git-operation-notice "Selected patch is too large; use whole-file actions or a smaller hunk.")
           (git-shell-run "file-mutation" (git-at-root command)))))
     (set git-output "Selection or patch is no longer valid. Reopen Partial.")))
 (defn git-revert-file-menu ()
@@ -2381,7 +2384,7 @@
     (text+ "git --literal-pathspecs status --porcelain=v1 --untracked-files=all -- " q
       " && git --literal-pathspecs diff --binary --no-ext-diff --no-textconv --no-color -- " q
       " && git --literal-pathspecs diff --cached --binary --no-ext-diff --no-textconv --no-color -- " q
-      " && { if [ -f " q " ] && [ ! -L " q " ]; then git hash-object --no-filters -- " q "; fi; }")))
+      " && { if [ -L " q " ]; then readlink -- " q "; elif [ -f " q " ]; then git hash-object --no-filters -- " q "; fi; }")))
 (defn git-revert-file-start (operation)
   (if (if (git-partial-ready?) (member? operation '("clean" "worktree" "head")) false)
     (let ((q (git-shell-quote git-file)) (status (git-entry-status (git-selected-entry))))
@@ -2396,10 +2399,10 @@
 (defn git-revert-file-confirmation (value)
   (if (if (git-shell-ok? value) (git-partial-target-current?) false)
     (do (set git-partial-hash (git-partial-parse-hash (git-result-lines value)))
-      (if (eq? git-partial-hash "") (set git-output "Cannot verify file snapshot; revert refused.")
+      (if (eq? git-partial-hash "") (set git-operation-notice "Cannot verify file snapshot; revert refused.")
         (choose-action (text+ (if (eq? git-partial-op "clean") "Permanently delete untracked file " (if (eq? git-partial-op "head") "Discard ALL staged and unstaged changes in " "Discard unstaged changes in ")) git-file "?")
           "git-revert-file-confirm" '(("Discard changes" "yes") ("Cancel" "no")))))
-    (set git-output (text+ "Cannot verify file snapshot; revert refused.\n" value))))
+    (do (set git-patch "") (set git-operation-notice "Cannot verify file snapshot; revert refused.") (set git-output (text+ "Cannot verify file snapshot; revert refused.\n" value)))))
 (defn git-revert-file-apply ()
   (if (if (git-partial-target-current?) (if (eq? git-partial-hash "") false (not (eq? git-partial-whole-command ""))) false)
     (git-shell-run "file-mutation" (git-at-root (text+ (git-partial-guard (git-file-fingerprint-command git-partial-path)) " && " git-partial-whole-command)))
@@ -2407,7 +2410,9 @@
 (defn git-partial-result (kind value)
   (if (eq? kind "partial-source") (git-partial-load value) unit)
   (if (eq? kind "partial-whole-source") (git-revert-file-confirmation value) unit)
-  (if (eq? kind "file-mutation") (git-partial-reset) unit))
+  (if (eq? kind "file-mutation") (do (git-partial-reset)
+    (if (git-shell-ok? value) (set git-operation-notice "Git operation applied.")
+      (do (set git-patch "") (set git-change-view true) (set git-operation-notice "Git operation failed. Inspect the error below.") (set git-output (text+ "Git operation failed.\n" value))))) unit))
 (defn git-partial-command (event arg)
   (if (eq? event "git-partial-menu") (git-partial-menu) unit)
   (if (eq? event "git-partial-operation") (git-partial-start arg) unit)
@@ -2763,7 +2768,7 @@
     window-width window-height adaptive-destination adaptive-prefer adaptive-chat-pinned
     layout-accessory-enabled layout-panel-sizes layout-style-edit-key profile expanded-folders selected-module
     property-owner property-key storage-state chat-state chat-models chat-model chat-answer chat-opened
-    chat-shell chat-working chat-focused chat-history chat-draft chat-token-budget chat-usage chat-attachment-label chat-agents chat-agent chat-agent-edit chat-agent-new chat-agent-command-name chat-agent-proposal observer-dirty terminal-output git-output git-target git-ready git-pending git-deferred git-file git-files git-files-visible git-change-view git-diff-mode git-diff-style git-patch git-compare-kind git-compare-left git-compare-right git-compare-options git-diff-focused git-diff-tabs git-diff-tab git-diff-next git-file-filter git-partial-op git-partial-path git-partial-root git-partial-tab git-partial-hash git-partial-header git-partial-hunks git-partial-hunk git-partial-selected git-partial-whole-command git-auto-refresh git-watch-notice
+    chat-shell chat-working chat-focused chat-history chat-draft chat-token-budget chat-usage chat-attachment-label chat-agents chat-agent chat-agent-edit chat-agent-new chat-agent-command-name chat-agent-proposal observer-dirty terminal-output git-output git-target git-ready git-pending git-deferred git-file git-files git-files-visible git-change-view git-diff-mode git-diff-style git-patch git-compare-kind git-compare-left git-compare-right git-compare-options git-diff-focused git-diff-tabs git-diff-tab git-diff-next git-file-filter git-partial-op git-partial-path git-partial-root git-partial-tab git-partial-hash git-partial-header git-partial-hunks git-partial-hunk git-partial-selected git-partial-whole-command git-auto-refresh git-watch-notice git-operation-notice
     changes-output editor-undo-list editor-redo-list editor-last-find editor-find-offset editor-find-path editor-replace-needle))
 (defn ide-live-snapshot ()
   (list 1 (map (fn (key) (list key (eval key))) ide-live-state-keys)
