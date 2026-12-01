@@ -45,7 +45,7 @@
   (set status message)
   (ide-live-result (view) message))
 (defn ide-live-chat-current? (source)
-  (if (text-contains? source "(def ide-chat-controls-revision 2)") (text-contains? source "(def ide-git-panel-revision 8)") false))
+  (if (text-contains? source "(def ide-chat-controls-revision 2)") (text-contains? source "(def ide-git-panel-revision 9)") false))
 (defn ide-live-activate (source persist)
   (set build-action nil)
   (if (not (ide-live-chat-current? source)) (ide-live-failure "FAIL Source predates current chat controls or Git panel; preserved but not activated")
