@@ -483,6 +483,16 @@ public:
         expect(!fs::exists(repository/"deps with space"/"file"),"Clean submodule deinitialized");
         send("git-submodule-action","update");send("git-submodule-selected","deps with space");send("git-admin-confirm","yes");
         expect(readFile(repository/"deps with space"/"file")=="dependency","Submodule reinitialized from cached objects");
+        auto oldSubmoduleHead=trim(git("-C 'deps with space' rev-parse HEAD"));
+        writeFile(dependency/"file","dependency-v2");
+        git("-C "+shellQuote(dependency.string())+" commit -qam dependency-v2");
+        auto newSubmoduleHead=trim(git("-C "+shellQuote(dependency.string())+" rev-parse HEAD"));
+        git("-C 'deps with space' -c protocol.file.allow=always fetch origin");
+        git("update-index --cacheinfo "+shellQuote("160000,"+newSubmoduleHead+",deps with space"));
+        git("commit -qm dependency-pin-updated");
+        send("git-submodule-action","update");send("git-submodule-selected","deps with space");send("git-admin-confirm","yes");
+        expect(readFile(repository/"deps with space"/"file")=="dependency-v2","Existing submodule updates to the new pinned commit");
+        expect(trim(git("-C 'deps with space' rev-parse laxis/recovery-"+oldSubmoduleHead))==oldSubmoduleHead,"Submodule recovery branch preserves prior HEAD");
         return checks;
     }
 };

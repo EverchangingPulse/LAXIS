@@ -1754,7 +1754,7 @@
 (ps-migrate)
 (chat-load-access)
 (layout-start)
-(def ide-git-panel-revision 9)
+(def ide-git-panel-revision 10)
 (def git-target-path "ide/git-target.lisp")
 (def git-target (if (member? git-target-path (host-files)) (host-read git-target-path) ""))
 (def git-ready false)
@@ -2789,7 +2789,7 @@
   (git-read kind command))
 (defn git-admin-begin (kind)
   (set git-admin-kind kind) (set git-admin-root git-target)
-  (set git-admin-source "") (set git-admin-target "") (set git-admin-command ""))
+  (set git-admin-source "") (set git-admin-target "") (set git-admin-command "") (set git-admin-choices nil))
 (defn git-admin-current? ()
   (if git-ready (eq? git-admin-root git-target) false))
 (defn git-admin-confirm (description command)
@@ -3147,10 +3147,18 @@
     (text+ (git-submodule-config-guard) " && " (git-admin-parent-guard relative) " && [ ! -L " relative
       " ] && actual=$(git -c core.quotepath=false --literal-pathspecs ls-files --stage -- " q ") && [ \"$actual\" = "
       (git-shell-quote (text+ "160000 " sha " 0\t" path)) " ] || { printf '%s\\n' 'Submodule path or index changed. Reopen Submodules.' >&2; exit 1; }")))
+(defn git-submodule-idle-guard (q)
+  (text+ "for substate in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD sequencer BISECT_START; do substate_path=$(git -C " q " rev-parse --path-format=absolute --git-path \"$substate\") || exit 1; [ ! -e \"$substate_path\" ] || exit 1; done"))
+(defn git-submodule-backup-guard (q sha)
+  (text+ "{ if [ \"$subhead\" != " (git-shell-quote sha) " ]; then backup=\"laxis/recovery-$subhead\"; if git -C " q
+    " show-ref --verify --quiet \"refs/heads/$backup\"; then [ \"$(git -C " q " rev-parse \"refs/heads/$backup\")\" = \"$subhead\" ]; else git -C " q " branch -- \"$backup\" \"$subhead\"; fi; fi; }"))
 (defn git-submodule-clean-guard (path sha)
   (let ((q (git-shell-quote path)) (metadata (git-shell-quote (text+ path "/.git"))))
     (text+ "{ if [ -e " metadata " ]; then subroot=$(cd -- " q " && pwd -P) && actual=$(git -C " q
-      " rev-parse --show-toplevel) && [ \"$actual\" = \"$subroot\" ] && state=$(git -C " q " status --porcelain=v1 --untracked-files=all --ignored=matching) && [ -z \"$state\" ] && [ \"$(git -C " q " rev-parse HEAD)\" = " (git-shell-quote sha) " ]; fi; } || { printf '%s\\n' 'Dependency is dirty or HEAD differs from the pinned commit. Preserve local changes and update explicitly in the dependency first.' >&2; exit 1; }")))
+      " rev-parse --show-toplevel) && [ \"$actual\" = \"$subroot\" ] && state=$(git -C " q " status --porcelain=v1 --untracked-files=all --ignored=matching) && [ -z \"$state\" ] && "
+      (git-submodule-idle-guard q) " && subhead=$(git -C " q " rev-parse HEAD) && "
+      (if (eq? git-admin-kind "submodule-deinit") (text+ "[ \"$subhead\" = " (git-shell-quote sha) " ]") (git-submodule-backup-guard q sha))
+      "; fi; } || { printf '%s\\n' 'Dependency is dirty, busy, invalid, or its checkout cannot be preserved.' >&2; exit 1; }")))
 (defn git-submodule-command (path sha)
   (let ((q (git-shell-quote path)) (guard (git-submodule-guard path sha)))
     (text+ (git-sequencer-idle-guard) " || exit 1; " guard " && "
@@ -3162,7 +3170,7 @@
   (if (git-dependency-current? "submodule-")
     (let ((matches (filter (fn (entry) (eq? (car entry) path)) git-admin-choices)))
       (if (if (= (length matches) 1) (member? git-admin-kind '("submodule-update" "submodule-sync" "submodule-deinit")) false)
-        (git-admin-confirm (text+ git-admin-kind " " path "? Network updates use HTTPS only. Dirty or differing existing HEAD is refused.")
+        (git-admin-confirm (text+ git-admin-kind " " path "? Network updates use HTTPS only. Dirty dependencies are refused; updates preserve a differing HEAD in a recovery branch.")
           (git-submodule-command path (at (car matches) 1)))
         (set git-output "Submodule selection expired."))) unit))
 (defn git-submodule-url (url)
@@ -3810,7 +3818,7 @@
   (set status message)
   (ide-live-result (view) message))
 (defn ide-live-chat-current? (source)
-  (if (text-contains? source "(def ide-chat-controls-revision 2)") (text-contains? source "(def ide-git-panel-revision 9)") false))
+  (if (text-contains? source "(def ide-chat-controls-revision 2)") (text-contains? source "(def ide-git-panel-revision 10)") false))
 (defn ide-live-activate (source persist)
   (set build-action nil)
   (if (not (ide-live-chat-current? source)) (ide-live-failure "FAIL Source predates current chat controls or Git panel; preserved but not activated")
