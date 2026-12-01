@@ -2938,8 +2938,11 @@
         (if (eq? git-history-filter "since") (text+ " --since=" (git-shell-quote git-history-filter-value)) "")))
     " --" (if (eq? git-history-filter "file") (text+ " " (git-shell-quote git-history-filter-value)) "")))
 (defn git-history-file-command ()
-  (text+ "git --literal-pathspecs log --follow --no-color --date=short --format='LAXIS-COMMIT:%H %ad %an %d | %s'"
-    (git-history-page-options) "-- " (git-shell-quote git-history-filter-value)))
+  (let ((offset (* git-history-page (git-history-page-size))))
+    (let ((end (+ offset (+ (git-history-page-size) 1))))
+      (text+ "history=$(git --literal-pathspecs log --follow --no-color --date=short --format='LAXIS-COMMIT:%H %ad %an %d | %s' -n "
+        end " -- " (git-shell-quote git-history-filter-value)
+        ") && printf '%s\\n' \"$history\" | sed -n '" (+ offset 1) "," end "p'"))))
 (defn git-reflog-command ()
   (text+ "git reflog --all --no-color --date=short --format='LAXIS-COMMIT:%H %gD %gs'" (git-history-page-options)))
 (defn git-history-load-page ()
