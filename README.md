@@ -4,7 +4,7 @@
 
 **Lambda Architecture for eXtensible Intelligent Systems**
 
-A native Lisp language, compiler, runtime and self-modifying development environment. Previously developed as Native Lisp Studio.
+LAXIS is a Lisp language, compiler and runtime. LAXIS Studio is its self-modifying development environment. Previously developed as Native Lisp Studio.
 
 **Current source baseline:** 0.23.9-preview (Android build 41). Experimental preview.
 
@@ -15,6 +15,8 @@ A native Lisp language, compiler, runtime and self-modifying development environ
 - Unicode code-point and grapheme operations, graphics, networking and permission-controlled device capabilities.
 - Responsive Android IDE with editable Lisp layouts, project tooling, terminal, tests, and live IDE reload without resetting the separate chat worker.
 - Integrated coding agents with configurable roles, delegation graphs, `@agent` selection, `#commands`, model routing, attachments, persistent context and local token budgets.
+
+- [Alien Git Tools](docs/alien-git-tools.md): dependency-aware semantic inheritance planning preview in LAXIS Studio.
 
 ## Architecture
 
@@ -58,7 +60,7 @@ bash scripts/build-graphics-apk.sh
 termux-open ~/storage/downloads/native-lisp-studio-v239-debug.apk
 ```
 
-For an existing installation, use the original signing key and retain the original app data. The internal package `org.nativelisp.studio`, output names and runtime identifiers remain unchanged in this branding import. An Android launcher resource/label change is a separate build-tested migration.
+For an existing installation, use the original signing key and retain the original app data. The internal package `org.nativelisp.studio`, output names and runtime identifiers remain unchanged in this branding import. The Android launcher display label is LAXIS Studio; the internal package and signing identity are preserved. The new label still requires Android build verification.
 
 ## Device permissions and AI
 

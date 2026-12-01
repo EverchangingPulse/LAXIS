@@ -21,7 +21,7 @@
     <uses-feature android:name="android.hardware.wifi" android:required="false"/>
     <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
-    <application android:label="LAXIS" android:icon="@drawable/laxis_launcher" android:roundIcon="@drawable/laxis_launcher" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="true">
+    <application android:label="LAXIS Studio" android:icon="@drawable/laxis_launcher" android:roundIcon="@drawable/laxis_launcher" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="true">
         <service android:name="org.nativelisp.studio.ScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
         <service android:name="org.nativelisp.studio.ChatBackgroundService" android:exported="false" android:foregroundServiceType="dataSync"/>
         <activity android:name="org.nativelisp.studio.StudioActivity" android:exported="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" android:windowSoftInputMode="adjustResize">
