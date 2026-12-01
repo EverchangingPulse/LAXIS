@@ -89,7 +89,7 @@ void IdeHost::install_project(Runtime& runtime,bool mixed){
     });
     if(network_) runtime.bind_host("net-request",[this](Runtime& rt,Environment& env,const List& a){require_live();return network_(rt,env,a);});
     else runtime.bind_host("net-request",[](Runtime&,Environment&,const List&)->Value{throw Error("Network transport unavailable on this host");});
-    if(mixed){execute_source(runtime,read("src/lib/sequence.lisp"),false);execute_source(runtime,read("src/lib/bytecode.lisp"),false);}
+    if(mixed){execute_source(runtime,read("src/lib/sequence.lisp"),false,"src/lib/sequence.lisp");execute_source(runtime,read("src/lib/bytecode.lisp"),false,"src/lib/bytecode.lisp");}
 }
 void IdeHost::install(Runtime& runtime){
     runtime.bind_host("host-staging?",[this](Runtime&,Environment&,const List& a)->Value{count(a,0);return staging_;});
@@ -142,7 +142,18 @@ void IdeHost::install(Runtime& runtime){
     runtime.bind_host("host-run-mixed",[this](Runtime&,Environment&,const List& a)->Value{count(a,1);return run(txt(a[0]),true,true);});
     runtime.bind_host("host-test",[this](Runtime&,Environment&,const List& a)->Value{
         require_live();if(a.size()!=1&&a.size()!=2)throw Error("incorrect host argument count");bool mixed=a.size()==2&&std::get<bool>(a[1].data);std::istringstream empty;std::ostringstream output;Runtime rt(empty,output);bool ok=true;std::string value;auto start=std::chrono::steady_clock::now();
-        try{install_project(rt,mixed);value=repr(execute_source(rt,txt(a[0]),mixed));if(mixed)value+=mixed_report(rt);}catch(const std::exception& e){ok=false;value=std::string("Error: ")+e.what();}
+        try {
+            install_project(rt,mixed);
+            Value result;
+            if (std::holds_alternative<Text>(a[0].data)) result=execute_source(rt,txt(a[0]),mixed,"<test>");
+            else for (const auto& source : list(a[0])) {
+                auto fields=list(source);
+                count(fields,2);
+                result=execute_source(rt,txt(fields[1]),mixed,txt(fields[0]));
+            }
+            value=repr(result);
+            if(mixed)value+=mixed_report(rt);
+        } catch(const std::exception& e) {ok=false;value=std::string("Error: ")+e.what();}
         auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count();return List{ok,output.str()+value,static_cast<int64_t>(ms)};
     });
     runtime.bind_host("host-symbols",[](Runtime&,Environment&,const List& a)->Value{
