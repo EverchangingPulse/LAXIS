@@ -53,6 +53,7 @@ class GitPanelTest {
     Value model;
     bool initialized=false;
     int checks=0;
+    std::string lastEvent, lastArgument;
 
     static bool findNode(const Value& node,const std::string& role,const std::string& event,const std::string& argument){
         if(!is_list(node))return false;
@@ -116,17 +117,21 @@ class GitPanelTest {
     }
 
     void send(const std::string& event,const std::string& arg=""){
+        lastEvent=event;
+        lastArgument=arg;
         dispatch(event,arg);
         drive();
     }
 
     void expect(bool condition,const std::string& label){
-        require(condition,label);
+        if (!condition) throw Error(label+"\nCheck: "+std::to_string(checks+1)+"\nEvent: "+lastEvent+"\nArgument: "+lastArgument);
         ++checks;
     }
 
     void expectModel(const std::string& text){
-        expect(IdeHost::json(model).find(text)!=std::string::npos,"Model missing "+text);
+        auto actual=IdeHost::json(model);
+        if (actual.find(text)==std::string::npos) expect(false,"Model missing "+text+"\nRendered model: "+actual);
+        else expect(true,"Model contains "+text);
     }
 
     bool hasFile(const std::string& path){
