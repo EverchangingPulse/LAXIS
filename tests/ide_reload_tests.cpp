@@ -61,7 +61,15 @@ int main(int argc,char** argv){
         expect(send("chat-command-proposal","(\"builder\" \"analyze\" \"Analyze dependencies\")"),"Review proposed #analyze");
         send("chat-agent-review");expect(send("chat-agent-review-result","yes"),"Approved command saved");
         expect(send("chat-prompt","#analyze"),"Invoke saved agent command #analyze");send("chat-answer","Analysis done");
+        expect(send("chat-usage","Task 100/100000 tokens | 99900 remaining (99%)"),"99% left");
+        expect(send("chat-budget-toggle"),"Next task:");
+        expect(send("chat-scroll","previous"),"chat-scroll");
+        expect(send("chat-history"),"chat-history");
+        expect(send("chat-history-result","((\"Saved chat\" \"0\"))"),"Saved chat");
+        expect(send("chat-history-selected","0"),"chat-history-open");
         send("chat-prompt","Please edit IDE");
+        expect(send("chat-steer","Use Lisp implementation"),"chat-steer");
+        expect(send("chat-steer-accepted","Use Lisp implementation"),"Steering: Use Lisp implementation");
         send("chat-progress","Earlier tool receipt");
         send("chat-delta","Partial α…😀");
         auto draft=root/"ide/studio-live.lisp";
@@ -70,7 +78,7 @@ int main(int argc,char** argv){
         auto modified=contents(draft); auto at=modified.find("(def ide-release \"0.23.9\")");if(at==std::string::npos)throw Error("test fixture version missing");modified.replace(at,strlen("(def ide-release \"0.23.9\")"),"(def ide-release \"Live fixture\")");
         save(draft,modified);
         auto result=send("chat-ide-agent-reload","apply","(def unsaved 123)");
-        expect(result,"PASS Live IDE activated");expect(result,"Live fixture");expect(result,"Please edit IDE");expect(result,"@builder");expect(result,"Review done");expect(result,"Earlier tool receipt");expect(result,"Partial α…😀");expect(result,"test-model");expect(result,"(def unsaved 123)");expect(result,"projects/Demo/src/main.lisp");
+        expect(result,"PASS Live IDE activated");expect(result,"Live fixture");expect(result,"Please edit IDE");expect(result,"@builder");expect(result,"Review done");expect(result,"Earlier tool receipt");expect(result,"Partial α…😀");expect(result,"Next task:");expect(result,"Steering: Use Lisp implementation");expect(result,"test-model");expect(result,"(def unsaved 123)");expect(result,"projects/Demo/src/main.lisp");
         if(!std::get<bool>(list(model)[4].data))throw Error("running chat lost");++checks;
         if(contents(active)!=modified||contents(previous)!=source)throw Error("checkpoint mismatch");++checks;
         result=send("chat-delta"," continued");expect(result,"Partial α…😀 continued");
