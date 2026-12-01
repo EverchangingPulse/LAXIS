@@ -53,7 +53,9 @@ bool matches(const std::string& requested, const Value& condition) {
     auto actual = type_name(symbol(condition_fields(condition)[1]));
     auto name = type_name(requested);
     return name == actual || name == "condition" || name == "default" ||
-        (name == "error" && actual != "condition" && actual != "warning");
+        (name == "error" && actual != "condition" && actual != "warning") ||
+        (name == "arithmetic-error" && actual == "division-by-zero") ||
+        (name == "runtime-error" && (actual == "unbound-symbol" || actual == "type-error" || actual == "arity-error" || actual == "assertion-error" || actual == "division-by-zero" || actual == "arithmetic-error" || actual == "host-exception"));
 }
 List origin_fields(const std::shared_ptr<const SourceOrigin>& origin) {
     if (!origin) return List{std::string("<unknown>"), std::int64_t(0), std::int64_t(0)};
@@ -72,6 +74,11 @@ std::string format_condition(const Value& condition) {
     auto fields = condition_fields(condition);
     std::string result = symbol(fields[1]) + ": " + text_value(fields[2]);
     for (unsigned depth = 0; depth < 8; ++depth) {
+        if (!nil(fields[3])) {
+            auto data = repr(fields[3]);
+            if (data.size() > 4096) data = data.substr(0, 4096) + "...";
+            result += "\nData: " + data;
+        }
         auto frames = list(fields[5]);
         if (!frames.empty()) result += "\nLisp stack trace (innermost first):";
         for (const auto& frame : frames) {
@@ -174,8 +181,11 @@ void Runtime::raise_condition(const Value& condition, Environment& env) {
     notify_condition(traced, env);
     throw ConditionError(std::move(traced), this);
 }
-void Runtime::raise_runtime_error(const std::string& message, Environment& env) {
-    raise_condition(make_condition(Symbol{":runtime-error"}, message, Nil{}, Nil{}), env);
+void Runtime::raise_runtime_error(const std::exception& failure, Environment& env) {
+    if (auto typed = dynamic_cast<const TypedError*>(&failure))
+        raise_condition(make_condition(Symbol{typed->type()}, std::string(failure.what()), typed->data(), Nil{}), env);
+    auto type = dynamic_cast<const Error*>(&failure) ? ":runtime-error" : ":host-exception";
+    raise_condition(make_condition(Symbol{type}, std::string(failure.what()), Nil{}, Nil{}), env);
 }
 
 Value Runtime::eval_try(const List& forms, Environment& env, bool handler_case) {
@@ -234,7 +244,20 @@ Value Runtime::eval_try(const List& forms, Environment& env, bool handler_case) 
             if (!handled) throw;
         }
     } catch (...) { pending = std::current_exception(); }
-    sequence(cleanup, 0, env);
+    try { sequence(cleanup, 0, env); }
+    catch (const ConditionError& cleanup_failure) {
+        if (pending) {
+            try { std::rethrow_exception(pending); }
+            catch (const ConditionError& original) {
+                auto fields = condition_fields(cleanup_failure.condition());
+                if (nil(fields[4])) {
+                    fields[4] = original.condition();
+                    throw ConditionError(std::move(fields), this);
+                }
+            } catch (...) {}
+        }
+        throw;
+    }
     if (pending) std::rethrow_exception(pending);
     return result;
 }
