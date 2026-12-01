@@ -98,6 +98,15 @@ struct Object {
 bool truth(const Value& value);
 bool is_list(const Value& value);
 using Error = std::runtime_error;
+class TypedError : public Error {
+    std::string type_;
+    Value data_;
+public:
+    TypedError(std::string type, std::string message, Value data = Nil{})
+        : Error(std::move(message)), type_(std::move(type)), data_(std::move(data)) {}
+    const std::string& type() const { return type_; }
+    const Value& data() const { return data_; }
+};
 class Runtime;
 class ConditionError : public Error {
     Value condition_;
@@ -248,7 +257,7 @@ class Runtime {
     Value trace_condition(const Value& condition, bool append = false) const;
     void notify_condition(const Value& condition, Environment& env);
     [[noreturn]] void raise_condition(const Value& condition, Environment& env);
-    [[noreturn]] void raise_runtime_error(const std::string& message, Environment& env);
+    [[noreturn]] void raise_runtime_error(const std::exception& failure, Environment& env);
     Value eval_try(const List& forms, Environment& env, bool handler_case);
     Value eval_handler_bind(const List& forms, Environment& env);
     Value eval_restart_case(const List& forms, Environment& env);
