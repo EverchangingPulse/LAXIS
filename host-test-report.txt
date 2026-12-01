@@ -1,0 +1,9 @@
+Native Lisp Studio v0.23.1 — host verification
+
+488 IDE checks passed (fresh C++ host build from this source, including legacy layout migration, explicit legacy override reset, customized adaptive layout preservation, backup contents, and restart behavior).
+25 adaptive Java checks passed.
+16 workspace viewport checks passed.
+Bundled Lisp libraries, IDE layout, designer and packaged layout asset consistency checks passed.
+Bash syntax check of build-graphics-apk.sh passed.
+
+Android APK build/signing, full Android Java compilation, on-device rendering, and source-only APK export were not performed for this patch. The C++ runtime, Java renderer and layout definitions are unchanged from v0.23. The update changes Lisp startup/mode selection, tests, package version and includes the previous ELF architecture validation fix. No pixel-level UI equivalence is asserted.

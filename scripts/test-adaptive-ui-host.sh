@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+src=android/app/src/main/java/org/nativelisp/studio
+javac -d "$out" "$src/ApkIdentity.java" "$src/AppearanceStyle.java" "$src/LayoutDrop.java" "$src/WorkspaceViewports.java" tests/adaptive-ui/AdaptiveUiTest.java
+java -cp "$out" org.nativelisp.studio.AdaptiveUiTest

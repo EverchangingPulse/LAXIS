@@ -1,0 +1,93 @@
+Native Lisp 0.23.5 — native collections and indexed text
+
+Dictionaries are native hash tables, not association lists. Keys are plain symbols, strings, signed 64-bit integers or Booleans. A symbol and a string with the same spelling are distinct keys. Values may be immutable data (including lists, cons cells, nested dictionaries and text-line indexes), not functions, objects, sockets, graphics handles or contextual syntax. Duplicate construction keys are rejected. Dictionaries are immutable; equality is identity, not structural equality. They can safely cross parallel branches.
+
+(dictionary key value ...) constructs a map from alternating keys and values; no arguments creates an empty map.
+(dictionary-from-pairs pairs) constructs a map in one pass from a proper list of cons pairs. Each key is CAR and each value is CDR, not the second element of a two-element list. Example: (dictionary-from-pairs '((alpha . 2) (beta . 5))).
+(dictionary? value) tests the type.
+(dictionary-get map key) retrieves a value or nil for a missing key.
+(dictionary-get map key default) returns default only when the key is absent.
+(dictionary-contains? map key) distinguishes absent keys from stored nil or false.
+(dictionary-size map) returns the number of entries.
+(dictionary-keys map) returns a proper list of keys, in unspecified order.
+(dictionary-values map) returns a proper list of values, in unspecified order.
+(dictionary-items map) returns a proper list of cons pairs, in unspecified order.
+(dictionary-set map key value) returns a new map with an added or replaced entry.
+(dictionary-remove map key) returns a new map with the entry removed, if present.
+Construct a large index in one call rather than repeatedly copying it with dictionary-set. Construction is expected O(n) in the number of entries; lookup is expected O(1) with respect to entry count (plus key hashing). Set/remove copy the table, O(n). Limit: 1,000,000 entries. The table does not promise constant worst-case lookup. Names follow Python dictionary terminology and Scheme predicate and functional-update conventions. Unlike Python dict, these dictionaries are immutable and iteration order is unspecified.
+
+(read-text-file path) reads the contents of a regular file as a byte-preserving string without evaluating it. The CLI accepts local absolute or cwd-relative paths. Studio accepts project-relative .lisp files only, rejects absolute paths, traversal, symlinks and reserved IDE/project/build directories, and does not fall back to another project. Maximum 1 MiB. No filesystem reads in isolated parallel execution or restricted offline/module syntax expansion. The IDE and CLI have independent path policies. A standalone embedded Runtime without an installed file provider rejects this primitive.
+(text-line-index string) builds an immutable snapshot with one byte offset per line, up to 1 MiB. LF and CRLF are supported. Line numbering starts at 1. An empty string has zero lines; a final newline does not create an extra empty line. Blank lines between newlines count. Text is preserved as bytes, including UTF-8. Rebuild the index explicitly after a file changes.
+(text-line-index? value) tests the type.
+(text-line-count index) returns the line count.
+(text-line-at index line) returns the line text without its line terminator. Invalid line numbers raise an error. Lookup uses a direct offset, plus the cost of copying the returned line.
+
+Generic example:
+(def records (text-line-index "(alpha . 7)\n(beta . 9)"))
+(def positions (dictionary-from-pairs '((alpha . 1) (beta . 2))))
+(cdr (read (text-line-at records (dictionary-get positions 'beta))))
+Returns 9. Use the existing read primitive to parse one Lisp datum; no eval is required. For actual files, replace the string with (read-text-file "docs/data.lisp").
+
+Macros can consume these immutable data values in the ordinary interpreter. Pure map and line-index operations are available during restricted expansion; filesystem reads are not. A macro can instead emit a runtime call to read-text-file. The typed ARM64 scalar emitter does not natively compile maps or file operations; use interpreted/mixed execution. Runtime map objects are not serialized into library images; source forms constructing them are supported.
+
+Configured module tests: project-relative paths remain supported. A module manifest test path not starting with modules/ selects an existing path relative to the module directory first, otherwise the owning-project path. Explicit modules/<name>/... paths remain project-relative. Source and dependency manifest conventions are unchanged. Run ide_task test with the module manifest target, or test-file with a project-relative test file.
+
+Native collections (0.23.5)
+All new collections are native opaque immutable values. Constructors and functional updates reject functions, contextual symbols, mutable objects, sockets and graphics handles, including inside ordinary lists. Immutable collections can be nested and passed between isolated parallel branches. Equality is identity, not structural equality; use a conversion to a proper list when ordered content equality is needed. The limit is 1,000,000 elements per collection. Predicates return Boolean; empty operations and invalid indexes raise errors. Updates return a new collection, never change the argument. Bind the returned value using def or assign it using the existing set form. The ! convention would mean mutation in Scheme; none of these APIs mutates.
+
+Sequence APIs: vector, tuple, array, deque, queue, stack, doubly-linked-list, circular-list.
+Each NAME accepts zero or more elements, has NAME?, NAME-size, NAME-empty?, list->NAME and NAME->list. The latter returns an ordinary proper list. Array, vector, tuple, deque, doubly-linked-list and circular-list also have (NAME-ref collection index). All indexes start at zero. Vector, array, deque and both linked-list types have (NAME-set collection index value), returning an updated collection. Only circular-list accepts wrapped negative or out-of-range indices. Tuple has no update operations. Vector is fixed-length, array is a variable-length indexed sequence; both accept heterogeneous immutable values (unlike Python's homogeneous array.array). These are independent types, not aliases for Lisp cons lists.
+(vector value ...) (make-vector size [fill]) (vector-length vector) (vector-ref vector index) (vector-set vector index value)
+(array-append array value) (array-pop array) (array-insert array index value) (array-remove array index); insert accepts index equal to size and remove deletes at the index.
+(deque-front deque) (deque-back deque) (deque-append deque value) (deque-appendleft deque value) (deque-pop deque) (deque-popleft deque) (deque-rotate deque count). Rotate positive count to the right, negative to the left, following Python collections.deque.
+(queue-peek queue) (queue-enqueue queue value) (queue-dequeue queue). First in, first out. Conversion order: front to back.
+(stack-peek stack) (stack-push stack value) (stack-pop stack). Last in, first out. Conversion order: bottom to top.
+Pop/dequeue operations return the remaining collection, not the removed value; peek/front/back retrieves that value before removal. This is intentionally different from Python's mutating operations.
+For both doubly-linked-list and circular-list: (NAME-front list), (NAME-back list), (NAME-append list value), (NAME-prepend list value), (NAME-pop-front list), (NAME-pop-back list), (NAME-reverse list), (NAME-insert list index value), (NAME-remove list index). Insert at size appends. Circular-list has (circular-list-rotate list count), positive count rotates the head forward (left); negative count moves it backward. Circular traversal wraps the ends of the native linked sequence. Unlike Scheme SRFI-1 circular-list, the result is an opaque finite collection, not a cyclic cons chain; car, cdr, length and ordinary list traversal are unchanged. Use circular-list-ref and circular-list->list.
+
+Hash set (Python set terminology with Scheme constructor)
+(make-set value ...) is the constructor because set is already Native Lisp's assignment syntax. (list->set list), (set->list set), (set? value), (set-size set), (set-empty? set), (set-contains? set value), (set-add set value), (set-remove set value). (set-union a b), (set-intersection a b), (set-difference a b), (set-symmetric-difference a b), (set-subset? a b). Keys are i64, Boolean, plain symbol or string; distinct types are distinct keys. Duplicates collapse, iteration order unspecified.
+
+Ordered dictionaries and sets (persistent left-leaning red-black trees)
+(sorted-dictionary key value ...) or (red-black-tree key value ...). The constructors and all prefixed functions are aliases for one native ordered-map type. Replace sorted-dictionary with red-black-tree in any of the following names. Duplicate keys at construction are rejected; set replaces existing keys. Unlike the hash dictionary, enumeration is always sorted. Same key types as dictionary: signed i64, Boolean, plain symbol, string. Order across types: integer, Boolean (false before true), symbol, string. Integers sorted numerically; symbols and strings sorted lexicographically by bytes (not locale collation). Values may be any immutable data. The tree root is black, no red-red edges, equal black heights, and red links lean left. Insert and delete copy only affected paths; unchanged subtrees are shared.
+(sorted-dictionary-from-pairs pairs) (sorted-dictionary? value) (sorted-dictionary-size tree) (sorted-dictionary-empty? tree)
+(sorted-dictionary-get tree key [default]) (sorted-dictionary-contains? tree key) (sorted-dictionary-set tree key value) (sorted-dictionary-remove tree key)
+(sorted-dictionary-keys tree) (sorted-dictionary-values tree) (sorted-dictionary-items tree) (sorted-dictionary-min tree) (sorted-dictionary-max tree) (sorted-dictionary-valid? tree). Items, min and max return cons pairs (min/max return one pair); empty min/max error. valid? checks search order, cached sizes, black height, red links and root color.
+(sorted-set value ...) (list->sorted-set list) (sorted-set->list set) (sorted-set? value) (sorted-set-size set) (sorted-set-empty? set) (sorted-set-contains? set value) (sorted-set-add set value) (sorted-set-remove set value) (sorted-set-min set) (sorted-set-max set) (sorted-set-valid? set). Same ordered tree infrastructure, distinct set type, duplicate elements collapse. min/max return individual values.
+
+Priority queue (min binary heap)
+(priority-queue priority value ...) creates a heap from alternating signed i64 priorities and values. Equal priorities are served in insertion order. Values can be heterogeneous immutable data. (priority-queue? value) (priority-queue-size heap) (priority-queue-empty? heap) (priority-queue-push heap priority value) (priority-queue-peek heap) (priority-queue-pop heap) (priority-queue->list heap). Peek returns a cons pair (priority . value), pop returns the remaining heap, conversion returns priority-ordered cons pairs.
+
+Complexity (n = element count; key hashing/comparison cost additional):
+- Vector, tuple, array, deque: O(1) indexed reads, O(n) functional updates due to copying.
+- Linked lists: O(n) indexed traversal, O(1) front/back inspection, O(n) functional changes including rotation. Native std::list uses bidirectional linkage; no cyclic Lisp cons nodes are exposed.
+- Queue, stack: O(1) peek, O(n) push/pop/enqueue/dequeue because functional operations copy backing storage.
+- Hash set/dictionary: expected O(1) membership/lookup; functional changes copy O(n); unordered enumeration.
+- Red-black tree sorted dictionary/set: O(log n) worst-case lookup, insert, remove and min/max; O(log n) new nodes per update; O(n) traversal/validation. Size O(1). Bulk construction O(n log n).
+- Priority queue: O(n) bulk heap construction, O(1) peek, O(log n) heap reordering for push/pop plus O(n) copying for immutable snapshots, O(n log n) sorted enumeration.
+
+Examples:
+(def t (sorted-dictionary 5 "five" 1 "one" 3 "three"))
+(sorted-dictionary-keys t)
+;; (1 3 5)
+(def updated (sorted-dictionary-set t 3 "THREE"))
+(sorted-dictionary-get t 3)
+;; "three" — previous version unchanged
+(red-black-tree-valid? updated)
+;; true
+(circular-list-ref (circular-list 'a 'b 'c) -1)
+;; c
+(priority-queue-peek (priority-queue 5 'low 1 'urgent))
+;; (1 . urgent)
+
+Compiler support: constructors and operations work in interpreted/mixed execution, including ordinary macros and source forms in compiled library images. The opaque native objects are not serialized as library literals; the typed ARM64 scalar emitter does not directly emit these collection operations. Names use Python terminology where available and Scheme hyphenated names, predicates, list conversion and vector conventions. Python/Scheme do not standardize every named structure; descriptive names are used for extensions. They are intentionally not exact Python mutable APIs.
+
+Compatibility note: lib/linalg.lisp previously defined vector as a numeric-list validator, shadowing the native Scheme constructor. The validator is now named numeric-vector; it accepts numeric proper lists and native vectors and returns a numeric proper list. Arithmetic functions vector+, vector-, vector-scale, dot, cross and vector-norm accept either input representation and preserve their existing output formats. Existing code that intentionally used (vector some-list) to validate a numeric list should call (numeric-vector some-list). Existing project-local copies of the old linalg library may still shadow vector; update them explicitly if needed. make-vector and list->vector remain unambiguous.
+
+Implementation layering (0.23.5): lib/collections.lisp is automatically loaded from embedded standard-library source on runtime creation. Set algebra, empty predicates, dictionary key/value projections, linked-list reversal and red-black-tree aliases are implemented in Lisp. Native operations provide storage, bounded bulk construction, lookup, direct traversal, updates and balance/heap invariants. Set algebra uses one bulk construction rather than repeated immutable copies. The API names and signatures are unchanged.
+
+Native UTF-8 byte slicing (0.23.7)
+(text-utf8-slice text start end) uses the same zero-based byte offsets as text-slice. For valid UTF-8 input it returns complete code points entirely within [start,end), advancing a start that falls inside a code point and retreating an end that falls inside one. Invalid or reversed ranges raise an error; an empty aligned range returns an empty string. This is a byte-boundary primitive, not a Unicode normalization or grapheme-segmentation operation. Higher-level clipping and formatting belong in Lisp.
+
+Unicode text operations (0.23.8)
+Existing text-length/text-slice/text-find use UTF-8 bytes. New text-valid-utf8?, text-codepoint-length, text-codepoint-ref, text-codepoint-slice, text-grapheme-length, text-grapheme-slice, text->codepoints, codepoints->text operate on validated Unicode scalar strings. Scalar and grapheme offsets are zero-based and slices end-exclusive. text-codepoint-ref returns the scalar integer. Examples: (text-codepoint-length "📎") = 1; (text-grapheme-length "👩🏽‍💻") = 1; (text-codepoint-ref "📎" 0) = 128206. Grapheme tables use Unicode 17 property data. The reader accepts literal UTF-8, four-digit \u and eight-digit \U escapes, including valid surrogate pairs for JSON compatibility. No normalization, case folding or collation is implied. Android system fonts render the characters; missing glyphs depend on the device.

@@ -1,0 +1,98 @@
+Native Lisp v0.22 — adaptive UI host verification
+Mon Nov 30 15:08:22 UTC 2026
+
+Baseline: native-lisp-v21.zip from user file library.
+
+CMake build:
+-- The CXX compiler identification is Clang 17.0.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/local/swift/usr/bin/clang++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Configuring done (0.8s)
+-- Generating done (0.0s)
+-- Build files have been written to: /tmp/lisp22/build
+[1/29] Building CXX object CMakeFiles/lisp_core.dir/src/library_image.cpp.o
+[2/29] Building CXX object CMakeFiles/lisp_core.dir/src/metaprogramming.cpp.o
+/tmp/lisp22/native-lisp-v21/src/metaprogramming.cpp:292:67: warning: unused parameter 'env' [-Wunused-parameter]
+  292 | Value Runtime::define_phase_module(const List& forms,Environment& env) {
+      |                                                                   ^
+1 warning generated.
+[3/29] Building CXX object CMakeFiles/lisp_core.dir/src/arm64.cpp.o
+[4/29] Building CXX object CMakeFiles/lisp_core.dir/src/heap.cpp.o
+[5/29] Building CXX object CMakeFiles/lisp_core.dir/src/lisp.cpp.o
+[6/29] Building CXX object CMakeFiles/lisp_core.dir/src/symbol.cpp.o
+[7/29] Building CXX object CMakeFiles/lisp_core.dir/src/parallel.cpp.o
+[8/29] Building CXX object CMakeFiles/lisp_core.dir/src/collections.cpp.o
+[9/29] Building CXX object CMakeFiles/lisp_core.dir/src/bigint.cpp.o
+[10/29] Building CXX object CMakeFiles/lisp_core.dir/src/objects.cpp.o
+[11/29] Building CXX object CMakeFiles/lisp_core.dir/src/timers.cpp.o
+[12/29] Building CXX object CMakeFiles/lisp_core.dir/src/network.cpp.o
+[13/29] Building CXX object CMakeFiles/lisp_core.dir/src/graphics.cpp.o
+[14/29] Building CXX object CMakeFiles/lisp_core.dir/src/image.cpp.o
+[15/29] Building CXX object CMakeFiles/lisp_core.dir/src/ide_host.cpp.o
+[16/29] Building CXX object CMakeFiles/lisp_core.dir/src/mobile_window.cpp.o
+[17/29] Linking CXX static library liblisp_core.a
+[18/29] Building CXX object CMakeFiles/lisp.dir/src/main.cpp.o
+[19/29] Building CXX object CMakeFiles/lisp_benchmarks.dir/tests/benchmarks.cpp.o
+[20/29] Building CXX object CMakeFiles/lisp_tests.dir/tests/tests.cpp.o
+[21/29] Building CXX object CMakeFiles/lisp_mobile_tests.dir/tests/mobile_tests.cpp.o
+[22/29] Linking CXX executable lisp
+[23/29] Linking CXX executable lisp_tests
+[24/29] Linking CXX executable lisp_benchmarks
+[25/29] Linking CXX executable lisp_mobile_tests
+[26/29] Building CXX object CMakeFiles/lisp_library_image_tests.dir/tests/library_image_tests.cpp.o
+[27/29] Linking CXX executable lisp_library_image_tests
+[28/29] Building CXX object CMakeFiles/lisp_ide_tests.dir/tests/ide_tests.cpp.o
+[29/29] Linking CXX executable lisp_ide_tests
+[1/2] Building CXX object CMakeFiles/lisp_ide_tests.dir/tests/ide_tests.cpp.o
+[2/2] Linking CXX executable lisp_ide_tests
+
+CTest:
+Internal ctest changing into directory: /tmp/lisp22/build
+Test project /tmp/lisp22/build
+      Start  1: core
+ 1/10 Test  #1: core .............................   Passed    5.01 sec
+      Start  2: mobile
+ 2/10 Test  #2: mobile ...........................   Passed    0.00 sec
+      Start  3: ide
+ 3/10 Test  #3: ide ..............................   Passed    5.72 sec
+      Start  4: stdlib
+ 4/10 Test  #4: stdlib ...........................   Passed    0.01 sec
+      Start  5: bytecode
+ 5/10 Test  #5: bytecode .........................   Passed    0.00 sec
+      Start  6: assistant
+ 6/10 Test  #6: assistant ........................   Passed    0.02 sec
+      Start  7: library_image
+ 7/10 Test  #7: library_image ....................   Passed    0.01 sec
+      Start  8: meta
+ 8/10 Test  #8: meta .............................   Passed    0.01 sec
+      Start  9: meta_extended
+ 9/10 Test  #9: meta_extended ....................   Passed    0.01 sec
+      Start 10: meta_advanced
+10/10 Test #10: meta_advanced ....................   Passed    0.04 sec
+
+100% tests passed, 0 tests failed out of 10
+
+Total Test time (real) =  10.84 sec
+
+IDE check count:
+395 IDE checks passed
+
+Bundled source validation:
+All bundled Lisp libraries match their standalone source
+Bundled IDE layout matches ide/layout.lisp
+Bundled agent task and library documentation match source
+Bundled visual layout designer matches standalone source
+
+Android-independent Java tests:
+11 adaptive Java checks passed
+
+Shell syntax:
+Passed
+
+Android APK: NOT BUILT. No Android SDK/build tools or connected device. Activity source not Android-SDK type checked. No on-device visual or IME verification.

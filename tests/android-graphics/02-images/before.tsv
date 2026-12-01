@@ -1,0 +1,4 @@
+105 55 FF00FF image left
+125 55 00FFFF image right
+310 225 FF00FF clipped image
+200 100 131823 unmodified background

@@ -1,0 +1,312 @@
+Native Lisp v0.20 — Extended metaprogramming guide
+
+New operations (v0.20)
+
+(defsymbol current-health (slot player 'health))
+(set current-health 100)
+
+(defsetter health (object value)
+    `(set-slot ,object 'health ,value))
+(set (health player) 100)
+
+(defmacro twice (expression)
+    (syntax-quote (let ((temporary# ,expression)) (+ temporary# temporary#))))
+
+Trailing # names are replaced consistently within each syntax-quote invocation.
+This is name-based gensym, not automatic lexical hygiene. Explicit symbols can
+still collide with generated names. Ordinary quasiquote remains unchanged.
+
+(defsyntax when-many
+    ((?condition ?body ...) (if ?condition (do ?body ...) unit)))
+
+(defsyntax classify
+    (((?value :integer)) 'integer)
+    ((?value) 'other))
+
+A rule can contain a third form, a guard function accepting the match bindings.
+Tail ellipses match a single variable against the remaining list. Arbitrary
+nested repetition and full syntax classes are not implemented.
+
+(let-macro ((local-add (x) `(+ ,x 2))) (local-add 40))
+(macro-transform (macro (x) `(+ ,x 2)) '(40))
+
+(defcompiler-macro square (arg)
+    (if (integer? arg) (* arg arg) (keep-original)))
+
+Compiler macros apply during isolated static expansion, not ordinary runtime
+calls or the mixed runtime path. Define ordinary callable functions separately.
+
+(defattribute double-body (definition)
+    (list 'defn (at definition 1) (at definition 2)
+        (list '* 2 (at definition 3))))
+(with-attributes ((double-body)) (defn six () 3))
+
+(with-derivations (accessors equality) (defclass Item () (name quantity)))
+(Item-quantity (new Item "a" 42))
+
+(register-slot-policy Item nil
+    (fn (object key old value)
+        (if (eq? key 'quantity)
+            (if (< value 0) (error "negative quantity") value)
+            value)))
+
+Read policy arguments: object, key, stored value. Write policy arguments:
+object, key, old value, proposed value; the returned value is stored. Policies
+are inherited, with nearest non-nil hook winning. Passing two nil hooks removes
+that class registration. Construction does not call hooks. Raw access bypasses
+policies. These are customization hooks, not a security boundary.
+
+(defn f (x) (+ x 1))
+(def previous-reference f)
+(def receipt (reload-functions (list (list f (fn (x) (+ x 2))))))
+(previous-reference 40)
+(rollback-functions receipt)
+(previous-reference 40)
+
+The first call returns 42; the second 41. Only ordinary interpreted functions
+with matching argument and result types are accepted. Batch validation precedes
+mutation. The receipt is reference-based, not a persistent transaction journal.
+Active frames, bytecode, native functions and class instances are not migrated.
+Parallel branches have isolated snapshots, not synchronized live replacement.
+
+(meta-check-property (fn (n) (< n 11)) '(0 2 42) meta-integer-shrink 100)
+
+Returns (false 11). Samples are supplied explicitly; this is not a full property
+input generator or formal proof system.
+
+Ordered compile-time environments:
+  lbuild expand macros.lisp main.lisp
+  lisp emit-arm64-macros macros.lisp main.lisp
+
+For native emission the files collectively must leave one final compilable form.
+Manifest builds use ordered dependency and earlier-source preludes. Declare
+macro helpers with compile-time; ordinary runtime definitions are not evaluated
+in the static expander. This is not separate module namespace isolation.
+
+Original v0.19 guide (inherited APIs; v0.20 changes above supersede older limits):
+
+Native Lisp v0.19 — Metaprogramming guide
+
+The original Lisp library is lib/meta.lisp; the editable IDE copy is
+src/lib/meta.lisp. Its generated pre-parsed image is compiled/meta.nlir.
+The runtime implements the reader, lexical transformer dispatch, caller-evaluation
+handles, expansion context, reflection and expansion limits. Higher-level
+transformations are in Lisp. No new application-specific Java class was added.
+
+Use in the IDE or APK project:
+(load "src/lib/sequence.lisp")
+(load "src/lib/bytecode.lisp")
+(load "src/lib/meta.lisp")
+
+Use in the distribution terminal:
+lisp run lib/sequence.lisp lib/bytecode.lisp lib/meta.lisp tests/meta.lisp
+lisp run-compiled lib/meta.lisp compiled/meta.nlir lib/sequence.lisp lib/bytecode.lisp tests/meta.lisp
+
+Procedural macros and operatives are core operations, so no library is required
+for these examples:
+(defmacro unless (condition &body body)
+    `(if (not ,condition) (do ,@body) unit))
+(unless false (+ 20 22))
+(macroexpand '(unless false (+ 20 22)))
+(macroexpand-1 '(unless false (+ 20 22)))
+(macroexpand-all '(if true (unless false 42) 0))
+(macro? 'unless)
+
+&rest and &body are supported for the final macro or operative parameter.
+Quote, quasiquote, unquote and unquote-splicing have both full names and
+abbreviations. Nested quasiquote and dotted pairs are supported. gensym uses
+an ordinary symbol with a process-unique generated name; do not use names
+beginning %generated-. This is manual avoidance of capture, not full hygiene.
+Commas and backticks are now reader delimiters, so use double-quoted text for
+literal strings containing them. Macros share the lexical binding namespace
+with functions, can be shadowed, and can be created by another macro.
+
+A runtime operative is different from a macro. Its caller parameter is a
+first-class evaluator function bound to the calling lexical environment:
+(defoperative choose (condition yes no) caller
+    (if (funcall caller condition) (funcall caller yes) (funcall caller no)))
+(let ((x 40)) (choose true (+ x 2) (error "unused")))
+macroexpand does not execute operatives. Operatives remain interpreted.
+Caller evaluator functions can escape their original frame and retain it.
+They are capabilities to evaluate arbitrary expressions in that environment;
+do not give them to untrusted code.
+
+O — context-sensitive macros:
+(defmacro precision-choice (integer floating)
+    (if (eq? (syntax-parameter 'precision ':i64) ':f64) floating integer))
+(with-syntax-context '((precision :f64)) (precision-choice 1 2.0))
+Context values are ordinary association lists. Compilation of a context block
+requires quoted literal data. Context is scoped to the expansion, not global.
+
+P — reflective class and slot policy foundation:
+(class-info Derived) returns (Derived Parent (inherited-slots ...))
+(function-info function) returns (kind parameters result-type body)
+(meta-slot-policy validate observe) makes explicit access policy data.
+(meta-set-slot policy object 'slot value) validates and notifies the observer.
+Direct set-slot bypasses the policy. There are no metaclass dispatch hooks yet.
+An observer error after a write does not roll back the mutation.
+
+Q — defoperative, shown above. Runtime caller-controlled evaluation is real.
+
+R — staged code:
+(let ((n 40)) (meta-stage-run (code (+ ,n 2))))
+(def f (meta-stage-compile '(defn add ((x :i64)) :i64 (+ x 2))))
+(f 40)
+code is a quasiquotation template; meta-stage-compile produces a callable
+bytecode function. Code is not a statically typed or hygienic staging value.
+
+S — specialization (pure typed i64 binary expressions and if only):
+(defspecialization plus-five
+    (defn add ((x :i64) (y :i64)) :i64 (+ x y))
+    ((y 5)))
+(plus-five 37)
+(meta-partial '(+ x (+ a 2)) '((a 3)) 30)
+Specialization assumes canonical arithmetic bindings, no effects, and known
+parameter values. It is not a general partial evaluator for arbitrary code.
+
+T — explicit around advice:
+(defaspect increment-advice (proceed arguments) (+ 1 (proceed)))
+(def advised (meta-around (fn (x) (+ x 1)) increment-advice))
+(advised '(40))
+No automatic pointcut discovery or whole-program aspect weaving yet.
+
+U — structural rewriting with ?variables, repeated-variable matching and guards:
+(defrewrite add-zero (+ ?x 0) ?x)
+(defrewrite mul-one (* ?x 1) ?x)
+(meta-rewrite '(+ (* x 1) 0) (list add-zero mul-one) 20)
+meta-rule accepts pattern, replacement and a guard function receiving bindings.
+The explicit rewrite engine uses bottom-up traversal and a fixed-point budget.
+It skips quote forms, but is a structural data transformer, not a binding-aware
+optimizer. Authors must establish correctness before applying rules to code.
+Do not apply algebraic rewrites to effectful expressions or arbitrary floats.
+No e-graph/equality saturation or automatic proof of equivalence yet.
+
+V — programmable source-level compiler passes:
+(defcompiler-pass fold (form context) (meta-partial form context 40))
+(meta-pipeline '(+ x 2) '((x 40)) (list fold))
+(meta-pipeline-trace '(+ x 2) '((x 40)) (list fold))
+(meta-compile-pipeline '(defn f ((x :i64)) :i64 (+ x 2)) nil nil)
+Passes run in supplied order and return transformed AST data. The last call
+compiles the transformed typed definition using the existing Lisp bytecode
+compiler. Native IR optimization passes and a public register allocator API
+are not exposed. The native compiler has its existing fixed typed subset.
+
+W — explicit type elaboration foundation:
+(defelaborator tag-integer (form context) (meta-typed ':i64 form))
+(meta-elaborate 42 nil (list tag-integer))
+(meta-type-of '(:i64 42))
+This is a user-defined semantic transformation pipeline with type descriptors;
+it does not extend the built-in type checker, infer arbitrary types or prove
+that the supplied type tag is correct. The bytecode compiler checks its own types.
+
+X — runtime contracts and finite-sample properties:
+(with-contract true (+ 40 2) result (= result 42))
+(meta-property (fn (x) (> x 0)) '(1 2 -1))
+The expression runs once, precondition and postcondition failures are errors.
+The result name is chosen by the caller. Property tests use supplied samples,
+not random generators/shrinking, symbolic verification or formal proofs.
+
+Y — reusable source dialect descriptors:
+(deflanguage Calculator fold tag-integer)
+(meta-language-expand Calculator '(+ x 2) '((x 40)))
+A language descriptor combines named source passes. Full selectable readers,
+independent type systems and new execution semantics are not implemented.
+
+Z — reflection and live rebinding:
+(defn score (x) (+ x 1))
+(function-info score)
+(defn score (x) (+ x 2))
+(score 40)
+New lookups see new definitions in the same interpreter session; retained old
+function values still refer to the old function. There is no automatic object
+migration, native code invalidation, synchronization, transactional hot reload
+or rollback of the running IDE. Existing IDE REPL evaluation retains its runtime.
+
+Additional reusable abstractions:
+- Higher-order macros: a procedural macro can generate defmacro declarations.
+- Compile-time reflection: explicit compile-time blocks can define helpers and
+  query their metadata in the isolated compiler.
+- Module transformations: meta-transform-module maps ordered passes over forms.
+- Fixed-arity declarative patterns: defsyntax uses ?variables, not ellipses;
+  it supports multiple ordered patterns and does not provide hygiene.
+- Explicit effects: meta-effect invokes a handler selected by symbolic name;
+  meta-perform passes an explicit continuation to a resumable handler.
+- Explicit continuations: meta-cps-return and meta-cps-bind compose functions;
+  this does not capture the interpreter stack and is not call/cc.
+- Automatic differentiation: (differentiate '(* x x) 'x) returns symbolic
+  derivative syntax for binary +, -, *. Treat other symbols as constants.
+- Service bindings: meta-service-binding produces callable wrappers for an
+  explicitly supplied gateway. This does not bind arbitrary C ABI functions.
+- Schemas: (defschema Counter (value)) generates a class and Counter-value
+  accessor. No JSON/SQL schema language or automatic serialization yet.
+- Explicit resumable state machines: meta-coroutine returns a function whose
+  transition accepts (state input) and returns (continue? next-state value).
+  On termination it returns (false final-value), then (false unit).
+- Deterministic cleanup: with-resource expands to unwind-protect. E.g.
+  (with-resource (socket (tcp-connect "localhost" 1234) socket-close)
+      (tcp-read-line socket))
+- Lint extensions: meta-lint calls explicit rules on a form and concatenates
+  diagnostic lists. No automatic IDE Problems panel wiring yet.
+- Refactoring: meta-refactor applies structural rewrite rules to AST data;
+  it is not a semantic rename/refactoring tool.
+- Bidirectional lens operations: meta-index-lens, lens-get, lens-set and
+  lens-compose support immutable list updates and user-supplied lenses.
+- Arbitrary C FFI, GPU kernel compilation/execution and native custom memory
+  layouts remain pending. A real ABI, device compiler and memory-layout API
+  are required respectively.
+
+IDE/CLI integration:
+lbuild expand path/to/file.lisp
+lisp expand-macros path/to/file.lisp
+lisp emit-arm64-macros path/to/file.lisp
+lbuild build-file path/to/file.lisp
+
+Static expansion currently accepts direct top-level defmacro and compile-time
+blocks, including macro-generated top-level macro definitions. A compile-time
+block is executed in the isolated compiler and omitted from expansion output.
+Ordinary top-level declarations are not evaluated and shadow same-named macros.
+Explicit helpers used by macros should be placed in compile-time blocks.
+A normal load is not executed during static expansion; cross-file macro imports
+and dependency tracking of compile-time environments are pending. The IDE file
+build preserves the original form indices when emitting artifacts. Interpreted
+profiles keep parse-only builds. ARM64 macro emission expects one resulting form
+supported by the existing backend. Mixed execution tries expansion before
+bytecode generation for single-body typed functions and falls back to the
+original interpreted form if bytecode compilation does not support the result.
+This is not whole-program static compilation. Ordinary interpreted macro calls
+expand on demand, so macros with side effects may differ between execution modes.
+Use pure deterministic transformations to avoid this difference.
+
+IDE Commands > Compile > Inspect macro expansion (current file) shows an
+isolated expansion report. Commands > Compile > Expand next debug form displays
+the next top-level expression using the active debug session's macro bindings.
+The latter may execute macro bodies but does not advance the debugger. Full
+source mapping, function-level stepping and macro-origin breakpoints are pending.
+
+Isolated compilation blocks raw network operations, graphics, interactive read,
+timers and parallel execution, and limits evaluator work to 1,000,000 evaluation
+steps per expansion session. Outer expansion chains are limited to 128 steps.
+This is not a complete security sandbox: expensive primitive operations may
+allocate significant memory, and runtime/debug macro evaluation is not subject
+to the isolated compiler restrictions. Build only trusted source.
+
+Generated library images use NLIR2 due to reader grammar changes. Regenerate
+old NLIR1 files. Images contain pre-parsed syntax, not native machine code.
+The service loader can fall back to source on format mismatch. The explicit
+run-compiled CLI rejects stale artifacts. All original Lisp sources remain.
+
+V0.21 additions and boundaries
+
+Hygienic templates: (defmacro m (x) (hygienic-quote (let ((tmp 40)) (+ tmp ,x))))
+This is opt-in. Definition-site references are retained for the interpreter; let, let-values and fn binders are supported. Static expansion rejects contextual syntax rather than losing binding information. syntax->datum strips contextual metadata; syntax-contextual? detects it. Full hygienic patterns, arbitrary binders and compiled contextual syntax are pending.
+Reader extensions: (defreader vector-tag (items) `(list ,@items)) followed by #@vector-tag(1 2 3). The transformer receives one parsed datum. Register before reading the tag. Runtime-local registration is not a general readtable.
+Pattern macros: (defsyntax nested (((?x ...) ...) (list (list ?x ...) ...))). Nested, ragged and empty repeated groups are supported. Repetition rank and compatible lengths are checked.
+Origins: syntax-location returns source and spans plus available transformer ancestry; syntax-map reports a bounded tree traversal. Inspect with lbuild origins SOURCE. Source spans are byte-based; compiled images and backends do not preserve full maps.
+Phases: (defphase-module M (syntax (m) (defmacro m (x) `(+ ,x 2))) (runtime (f) (defn f (x) (+ x 1)))) followed by (import-phase M syntax m) or (import-phase M runtime (f alias)). Explicit exports only. Existing manifest modules retain their previous build behavior.
+Types: native-infer FORM BINDINGS RESOLVERS; deftyped-macro NAME (ARGUMENTS TYPES) BODY; meta-typed-expand FORM BINDINGS RESOLVERS. defgenerated NAME PARAMETERS TYPES BODY generates and caches runtime functions by coarse argument types. No full static type checker or automatic native generation.
+Native IR: native-ir FORM produces native-ir-v1; native-emit-ir IR validates and lowers. defnative-pass NAME (IR CONTEXT) BODY; native-ir-transform IR FUNCTION; native-compile-pipeline FORM CONTEXT PASSES emits ARM64. lbuild ir SOURCE and lbuild emit-ir IR_FILE expose the same representation. Restricted typed native tree, not SSA.
+Control: (with-control (+ 2 (call/cc (fn (k) (k 40) 100)))) returns 42. control-resume can invoke saved multi-shot continuations. (with-effect-handlers (list (list 'ask (fn (payload resume) (control-resume resume payload)))) (+ (perform 'ask 40) 2)) uses transformed resumable effects. Only the transformed block participates, not arbitrary stack frames. See tests/meta_advanced.lisp for verified examples.
+Coroutines: (defcoroutine sample (n) (yield n) (+ n 2)). Calling sample creates a resumable function returning (yield VALUE) or (done VALUE). Yields in supported statement positions only.
+Dispatch: register-dispatch-policy GENERIC FUNCTION; the policy receives arguments and applicable candidate records; return an applicable method identifier. nil restores normal dispatch. Allocation and metaclass protocols remain pending.
+Optimizer: lib/optimizer.lisp contains EGraph, egraph-create, egraph-add, egraph-union, egraph-saturate, egraph-extract, partial-residual. The bounded graph enforces congruence and extracts a minimum-cost reachable expression. Rules are caller-provided symbolic equivalences, not automatically safe floating-point optimizations. partial-residual conservatively retains effectful lexical forms.
+IDE: lib/ui.lisp contains reusable widget constructors, define-container, define-menu, UiRequest subclasses and generic ui-request-data. The main IDE consumes these helpers. Inspect native IR and Inspect macro origins are in the Compile menu. Full IDE restructuring and interface contracts remain pending.

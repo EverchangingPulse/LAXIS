@@ -1,0 +1,142 @@
+#include "graphics.hpp"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace lisp {
+Canvas::Canvas(int w, int h, Color background) : width(w), height(h) {
+    if (w < 1 || h < 1 || w > 4096 || h > 4096) throw Error("canvas dimensions must be 1..4096");
+    pixels.assign(static_cast<std::size_t>(w) * h, background);
+}
+bool Canvas::inside(int x, int y) const { return x >= 0 && y >= 0 && x < width && y < height; }
+void Canvas::pixel(int x, int y, Color color) {
+    if (inside(x,y)) pixels[static_cast<std::size_t>(y) * width + x] = color;
+}
+Color Canvas::pixel(int x, int y) const {
+    if (!inside(x,y)) throw Error("pixel outside canvas");
+    return pixels[static_cast<std::size_t>(y) * width + x];
+}
+void Canvas::rectangle(int x, int y, int w, int h, Color color) {
+    if (w < 0 || h < 0) throw Error("negative rectangle dimensions");
+    auto left = std::clamp(x, 0, width), right = std::clamp(x + w, 0, width);
+    for (auto row = std::clamp(y, 0, height); row < std::clamp(y + h, 0, height); ++row) {
+        auto base = pixels.begin() + static_cast<std::size_t>(row) * width;
+        std::fill(base + left, base + right, color);
+    }
+}
+void Canvas::line(int x, int y, int end_x, int end_y, Color color) {
+    auto dx = std::abs(end_x - x), sx = x < end_x ? 1 : -1;
+    auto dy = -std::abs(end_y - y), sy = y < end_y ? 1 : -1;
+    auto error = dx + dy;
+    for (;;) {
+        pixel(x,y,color);
+        if (x == end_x && y == end_y) return;
+        auto e = 2 * error;
+        if (e >= dy) { error += dy; x += sx; }
+        if (e <= dx) { error += dx; y += sy; }
+    }
+}
+void Canvas::circle(int x, int y, int radius, Color color) {
+    if (radius < 0 || radius > 8192) throw Error("circle radius must be 0..8192");
+    for (auto row = std::max(0, y - radius); row <= std::min(height - 1, y + radius); ++row) {
+        auto dy = row - y;
+        auto dx = static_cast<int>(std::sqrt(radius * radius - dy * dy));
+        rectangle(x-dx,row,2*dx+1,1,color);
+    }
+}
+void Canvas::blit(const Canvas& source, int x, int y) {
+    if (&source == this) { Canvas copy(source); blit(copy, x, y); return; }
+    auto left = std::max(0, x), right = std::min(width, x + source.width);
+    if (left >= right) return;
+    for (auto row = std::max(0, y); row < std::min(height, y + source.height); ++row) {
+        auto from = source.pixels.begin() + static_cast<std::size_t>(row-y)*source.width + left-x;
+        auto to = pixels.begin() + static_cast<std::size_t>(row)*width + left;
+        std::copy_n(from,right-left,to);
+    }
+}
+bool Button::contains(int px, int py) const { return px >= x && py >= y && px < x+width && py < y+height; }
+namespace {
+void arity(const List& a, std::size_t n) { if (a.size() != n) throw Error("incorrect argument count"); }
+int coordinate(const Value& v) {
+    auto n = integer(v);
+    if (n < -1000000 || n > 1000000) throw Error("coordinate out of range");
+    return static_cast<int>(n);
+}
+Color color(const Value& v) {
+    auto n = integer(v);
+    if (n < 0 || n > 0xffffff) throw Error("RGB color out of range");
+    return static_cast<Color>(n);
+}
+std::string text(const Value& v) {
+    if (auto t = std::get_if<Text>(&v.data)) return *t->storage;
+    throw Error("expected string");
+}
+CanvasPtr canvas(const Value& v) {
+    if (auto c = std::get_if<CanvasPtr>(&v.data)) return *c;
+    throw Error("expected canvas");
+}
+WindowPtr window(const Value& v) {
+    if (auto w = std::get_if<WindowPtr>(&v.data)) return *w;
+    throw Error("expected window");
+}
+}
+void Runtime::install_graphics(const std::function<std::shared_ptr<Function>(const std::string&, Function::Native)>& bind) {
+    auto graphics = [&bind](const std::string& name, Function::Native native) {
+        bind(name, [native = std::move(native)](Runtime& rt, Environment& env, const List& a) -> Value {
+            if (rt.isolated_) throw Error("graphics operations are restricted to the main runtime");
+            return native(rt,env,a);
+        });
+    };
+    graphics("rgb", [](Runtime&, Environment&, const List& a) -> Value {
+        arity(a,3); std::int64_t result = 0;
+        for (const auto& channel : a) { auto n = integer(channel); if (n < 0 || n > 255) throw Error("RGB channel out of range"); result = (result << 8) | n; }
+        return result;
+    });
+    graphics("canvas", [](Runtime&, Environment&, const List& a) -> Value {
+        if (a.size() != 2 && a.size() != 3) throw Error("canvas expects width, height, optional color");
+        return std::make_shared<Canvas>(coordinate(a[0]), coordinate(a[1]), a.size() == 3 ? color(a[2]) : 0);
+    });
+    graphics("canvas-size", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); auto c = canvas(a[0]); return List{std::int64_t(c->width), std::int64_t(c->height)}; });
+    graphics("clear", [](Runtime&, Environment&, const List& a) -> Value { arity(a,2); auto c=canvas(a[0]); std::fill(c->pixels.begin(),c->pixels.end(),color(a[1])); return c; });
+    graphics("draw-pixel", [](Runtime&, Environment&, const List& a) -> Value { arity(a,4); auto c=canvas(a[0]); c->pixel(coordinate(a[1]),coordinate(a[2]),color(a[3])); return c; });
+    graphics("pixel", [](Runtime&, Environment&, const List& a) -> Value { arity(a,3); return std::int64_t(canvas(a[0])->pixel(coordinate(a[1]),coordinate(a[2]))); });
+    graphics("draw-rect", [](Runtime&, Environment&, const List& a) -> Value { arity(a,6); auto c=canvas(a[0]); c->rectangle(coordinate(a[1]),coordinate(a[2]),coordinate(a[3]),coordinate(a[4]),color(a[5])); return c; });
+    graphics("draw-line", [](Runtime&, Environment&, const List& a) -> Value { arity(a,6); auto c=canvas(a[0]); c->line(coordinate(a[1]),coordinate(a[2]),coordinate(a[3]),coordinate(a[4]),color(a[5])); return c; });
+    graphics("draw-circle", [](Runtime&, Environment&, const List& a) -> Value { arity(a,5); auto c=canvas(a[0]); c->circle(coordinate(a[1]),coordinate(a[2]),coordinate(a[3]),color(a[4])); return c; });
+    graphics("draw-image", [](Runtime&, Environment&, const List& a) -> Value { arity(a,4); auto c=canvas(a[0]); c->blit(*canvas(a[1]),coordinate(a[2]),coordinate(a[3])); return c; });
+    graphics("load-image", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return load_image(text(a[0])); });
+    graphics("save-image", [](Runtime&, Environment&, const List& a) -> Value { arity(a,2); save_image(*canvas(a[0]),text(a[1])); return a[1]; });
+    graphics("anchor", [](Runtime&, Environment&, const List& a) -> Value {
+        arity(a,4); auto extent = coordinate(a[0]), n=coordinate(a[1]), d=coordinate(a[2]), offset=coordinate(a[3]);
+        if (extent < 0 || d <= 0) throw Error("invalid anchor extent or denominator");
+        return std::int64_t(extent)*n/d+offset;
+    });
+    graphics("center", [](Runtime&, Environment&, const List& a) -> Value { arity(a,2); return (std::int64_t(coordinate(a[0]))-coordinate(a[1]))/2; });
+    graphics("window", [](Runtime&, Environment&, const List& a) -> Value { arity(a,2); return make_window(text(a[0]),canvas(a[1])); });
+    graphics("window-render", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); window(a[0])->render(); return a[0]; });
+    graphics("window-button", [](Runtime&, Environment&, const List& a) -> Value {
+        arity(a,7);
+        Button b{text(a[1]),text(a[2]),coordinate(a[3]),coordinate(a[4]),coordinate(a[5]),coordinate(a[6])};
+        if (b.id.empty() || b.width < 1 || b.height < 1 || b.width > 4096 || b.height > 4096 || b.label.size() > 256 || std::abs(b.x) > 32767 || std::abs(b.y) > 32767) throw Error("invalid button");
+        window(a[0])->button(std::move(b)); return a[1];
+    });
+    graphics("window-poll", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return window(a[0])->event(false); });
+    graphics("window-wait", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return window(a[0])->event(true); });
+    graphics("window-size", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return window(a[0])->size(); });
+    graphics("window-close", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); window(a[0])->close(); return true; });
+    graphics("graphics-capabilities", [](Runtime&, Environment&, const List& a) -> Value {
+        arity(a,0);
+        return List{Symbol{"software"}, Symbol{"ppm"},
+#ifdef LISP_PNG
+            Symbol{"png"},
+#endif
+#ifdef LISP_MOBILE_WINDOW
+            Symbol{"mobile"},
+#endif
+#ifdef LISP_X11
+            Symbol{"x11"},
+#endif
+        };
+    });
+}
+}

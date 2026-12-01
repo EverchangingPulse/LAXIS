@@ -1,0 +1,7 @@
+(print (fib-naive 20))
+(print (fib-tail 92 0 1))
+(print (fib-pair 90))
+(parallel-limit 4)
+(print (fib-par 24 20))
+(print (divide-stats 1 100000 6250))
+(print (parallel-stats))

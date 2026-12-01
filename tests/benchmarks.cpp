@@ -1,0 +1,53 @@
+#include "lisp.hpp"
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <thread>
+
+namespace {
+using Clock = std::chrono::steady_clock;
+void benchmark(lisp::Runtime& rt, const std::string& label, const std::string& source,
+               const std::string& expected, unsigned repetitions = 3) {
+    const auto form = lisp::read_one(source);
+    std::vector<double> samples;
+    for (unsigned i = 0; i < repetitions; ++i) {
+        auto start = Clock::now();
+        auto result = rt.eval(form);
+        auto end = Clock::now();
+        if (lisp::repr(result) != expected) throw lisp::Error("benchmark result mismatch: " + label);
+        samples.push_back(std::chrono::duration<double, std::milli>(end - start).count());
+    }
+    std::sort(samples.begin(), samples.end());
+    auto stats = rt.eval(lisp::read_one("(parallel-stats)"));
+    std::cout << label << ": median " << std::fixed << std::setprecision(3)
+              << samples[samples.size() / 2] << " ms; result " << expected
+              << "; worker stats " << lisp::repr(stats) << '\n';
+}
+}
+int main() {
+    try {
+        std::istringstream input;
+        std::ostringstream output;
+        lisp::Runtime rt(input, output);
+        std::ifstream algorithms(LISP_EXAMPLE_DIR "/parallel.lisp");
+        if (!algorithms) throw lisp::Error("missing algorithm fixtures");
+        rt.execute(algorithms);
+        auto limit = [&](unsigned n) { rt.eval(lisp::read_one("(parallel-limit " + std::to_string(n) + ")")); };
+        std::cout << "Reported logical CPUs: " << std::thread::hardware_concurrency() << '\n';
+        std::cout << "Three measurements per case; wall-clock median; worker stats = (limit peak-active-slots spawned-threads).\n";
+        limit(1);
+        benchmark(rt, "Fibonacci ordinary recursion n=26", "(fib-naive 26)", "121393");
+        benchmark(rt, "Fibonacci tail recursion n=92", "(fib-tail 92 0 1)", "7540113804746346429");
+        benchmark(rt, "Fibonacci fast doubling n=92", "(fib-pair 92)", "(7540113804746346429 -6246583658587674878)");
+        benchmark(rt, "Range statistics sequential", "(range-stats 1 200000 0 0)", "(20000100000 200000)");
+        for (auto workers : {1u, 2u, 4u}) {
+            limit(workers);
+            benchmark(rt, "Fibonacci divide-and-conquer workers=" + std::to_string(workers), "(fib-par 26 22)", "121393");
+            limit(workers);
+            benchmark(rt, "Range statistics divide-and-conquer workers=" + std::to_string(workers), "(divide-stats 1 200000 12500)", "(20000100000 200000)");
+        }
+        return 0;
+    } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
+}

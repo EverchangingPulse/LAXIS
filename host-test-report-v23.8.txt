@@ -1,0 +1,70 @@
+Native Lisp Studio v0.23.8 host verification
+Host CMake optimized build / mobile backend
+Internal ctest changing into directory: /tmp/v238-build
+Test project /tmp/v238-build
+      Start  1: core
+ 1/17 Test  #1: core .............................   Passed    4.86 sec
+      Start  2: mobile
+ 2/17 Test  #2: mobile ...........................   Passed    0.00 sec
+      Start  3: ide
+ 3/17 Test  #3: ide ..............................   Passed   17.93 sec
+      Start  4: stdlib
+ 4/17 Test  #4: stdlib ...........................   Passed    0.01 sec
+      Start  5: bytecode
+ 5/17 Test  #5: bytecode .........................   Passed    0.00 sec
+      Start  6: assistant
+ 6/17 Test  #6: assistant ........................   Passed    0.07 sec
+      Start  7: assistant_budgeted
+ 7/17 Test  #7: assistant_budgeted ...............   Passed    0.12 sec
+      Start  8: library_image
+ 8/17 Test  #8: library_image ....................   Passed    0.01 sec
+      Start  9: meta
+ 9/17 Test  #9: meta .............................   Passed    0.02 sec
+      Start 10: meta_extended
+10/17 Test #10: meta_extended ....................   Passed    0.01 sec
+      Start 11: meta_advanced
+11/17 Test #11: meta_advanced ....................   Passed    0.03 sec
+      Start 12: indexed_data
+12/17 Test #12: indexed_data .....................   Passed    0.89 sec
+      Start 13: advanced_collections
+13/17 Test #13: advanced_collections .............   Passed    1.32 sec
+      Start 14: macro_isolation
+14/17 Test #14: macro_isolation ..................   Passed    0.04 sec
+      Start 15: ide_reload
+15/17 Test #15: ide_reload .......................   Passed    1.14 sec
+      Start 16: unicode
+16/17 Test #16: unicode ..........................   Passed    0.00 sec
+      Start 17: agent_team
+17/17 Test #17: agent_team .......................   Passed    0.03 sec
+
+100% tests passed, 0 tests failed out of 17
+
+Total Test time (real) =  26.49 sec
+
+"36 assistant library checks passed (including 24 and 60 tool calls)"
+"Budgeted agent routing, usage, persistence, continuation, escalation and interruption checks passed"
+"10 attachment request, persistence and token-budget checks passed"
+"38 agent profile, graph, permission and custom command checks passed"
+"Nested agent delegation, denied tool, shared usage, command proposal and checkpoint checks passed"
+
+50 live IDE reload checks passed
+Note: android/app/src/main/java/org/nativelisp/studio/NetworkTransport.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+6 generic Lisp service JNI checks passed
+Native Lisp assistant JNI tool round trip passed (mock transport)
+Metered JNI agent survives live IDE reload with conversation history, journal and usage events (mock transport)
+
+11 JNI integration checks passed
+Note: android/app/src/main/java/org/nativelisp/studio/NetworkTransport.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+12 IDE JNI checks passed
+
+All bundled Lisp libraries match their standalone source
+Bundled IDE layout matches ide/layout.lisp
+Bundled agent task and library documentation match source
+Bundled visual layout designer matches standalone source
+Separate packaged layout asset matches source
+Bundled live reload library matches standalone source
+Bundled agent graph and UI match standalone sources
+
+Not verified: Android SDK Java compilation, Android APK build/signing, actual file picker/drag/drop rendering, live OAuth/API uploads or model delegation.

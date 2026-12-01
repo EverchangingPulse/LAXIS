@@ -1,0 +1,30 @@
+Native Lisp v0.18 development kit
+
+The installed IDE terminal supplies lbuild and lisp. ChatGPT with explicitly authorized shell access uses the same terminal. lbuild selects the active IDE project, independently of cd. Commands take a relative target and optional Debug or Release profile. Empty target selects the project manifest.
+
+lbuild help
+lbuild build
+lbuild rebuild '' Release
+lbuild clean
+lbuild build modules/Physics/module.lisp Debug
+lbuild build-file src/main.lisp
+lbuild test
+lbuild test-file tests/core.lisp
+lbuild run src/main.lisp
+lbuild run-mixed src/main.lisp
+lbuild log
+lbuild check-ide
+lbuild check-ide "$NATIVE_LISP_WORKSPACE/ide/studio-v20.lisp"
+lbuild image source.lisp compiled/source.nlir
+lbuild apk ide001 ide/studio.lisp Release
+lbuild apk app001 '' Release
+
+Use get_development_context and list_ide_files to identify the real editable IDE candidate before editing or exporting. On upgrade, the new candidate may be ide/studio-v20.lisp instead of ide/studio.lisp. Read before editing and use the returned hash. Do not silently overwrite older customized sources. lbuild check-ide validates startup in an isolated scratch workspace; this is a smoke check, not full test coverage. Then export the exact edited candidate with a new six-character lowercase package suffix starting with a letter. The APK contains the existing runtime, not a rebuilt C++ or Java compiler. The Android signing service requires All Files Access to write a unique APK to Downloads. Installation requires user action. The service is available only in the installed IDE. On Termux use scripts/build-graphics-apk.sh for the original complete distribution.
+
+Build reports use PHASE, PASS, FAIL, WARN, UP-TO-DATE and PROGRESS n/m. Exit 0 means the requested operation succeeded; nonzero means it did not. PASS for an assembly or bytecode build does not imply machine-code linking or test execution. Run tests separately. lbuild log returns the last project task report and its original exit status. Test output is returned directly to the calling assistant and appears in the shared terminal. Do not claim tests passed without an actual successful result. Native Lisp evaluator errors may only have a message, not a stack trace.
+
+For standalone Termux usage after compiling the CLI, set NATIVE_LISP_WORKSPACE to the workspace root, NATIVE_LISP_PROJECT to the selected named project (empty for default), and optionally NATIVE_LISP_CLI and NATIVE_LISP_IDE_SOURCE. Invoke scripts/lbuild. The native toolchain source is not automatically part of the installed IDE workspace.
+
+Macro commands: lbuild expand SOURCE; lisp emit-arm64-macros SOURCE. See meta-guide.txt.
+
+Static macro expansion accepts ordered source files: lbuild expand macros.lisp main.lisp. Manifest builds use dependency macro preludes and invalidate consumers when dependencies change. Individual build-file and current-file inspector use only the selected source.

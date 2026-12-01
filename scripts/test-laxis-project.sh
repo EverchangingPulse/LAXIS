@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cli=$(realpath "${1:-build/lisp}")
+studio="$PWD/android/app/src/main/assets/studio.lisp"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+project="$work/projects/LAXIS"
+mkdir -p "$project/src" "$project/lib" "$project/tests"
+cp project.lisp "$project/"
+cp src/main.lisp "$project/src/"
+cp lib/collections.lisp "$project/lib/"
+cp tests/laxis-project.lisp tests/unicode.lisp "$project/tests/"
+for profile in Debug Release; do
+    "$cli" ide-task "$work" "$studio" LAXIS build '' "$profile"
+    "$cli" ide-task "$work" "$studio" LAXIS test '' "$profile"
+done
+mv "$project/project.lisp" "$project/project.saved"
+if "$cli" ide-task "$work" "$studio" LAXIS build '' Debug >"$work/rejection.log" 2>&1; then
+    printf '%s\n' 'FAIL: missing project manifest accepted' >&2
+    exit 1
+fi
+grep -E 'project does not exist|Manifest not found|Missing manifest' "$work/rejection.log"
+printf '%s\n' 'PASS: mandatory LAXIS project manifest and both build/test profiles'

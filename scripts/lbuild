@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CLI=${NATIVE_LISP_CLI:-$ROOT/build/lisp}
+WORKSPACE=${NATIVE_LISP_WORKSPACE:-$PWD}
+PROJECT=${NATIVE_LISP_PROJECT:-}
+SOURCE=${NATIVE_LISP_IDE_SOURCE:-$ROOT/android/app/src/main/assets/studio.lisp}
+case ${1:-help} in
+  help) printf '%s\n' 'lbuild build|rebuild|clean|build-file|test|test-file|run|run-mixed|log [target] [Debug|Release]' 'lbuild expand|origins|ir SOURCE [SOURCE ...]' 'lbuild emit-ir IR_FILE' 'lbuild check-ide [source]' 'lbuild image SOURCE DESTINATION' 'lbuild apk SUFFIX [entry] [Debug|Release] (inside installed IDE only)' ;;
+  expand) shift; [[ $# -gt 0 ]] || { echo "source required" >&2; exit 2; }; exec "$CLI" expand-macros "$@" ;;
+  origins) shift; exec "$CLI" expand-origins "$@" ;;
+  ir) shift; exec "$CLI" native-ir "$@" ;;
+  emit-ir) exec "$CLI" emit-native-ir "${2:?IR file required}" ;;
+  check-ide) exec "$CLI" ide-check "$WORKSPACE" "${2:-$SOURCE}" ;;
+  image) exec "$CLI" compile-library "${2:?source required}" "${3:?destination required}" ;;
+  apk) printf '%s\n' 'FAIL APK export requires the installed IDE signing service. To bootstrap the IDE use scripts/build-graphics-apk.sh.' >&2; exit 1 ;;
+  *) exec "$CLI" ide-task "$WORKSPACE" "$SOURCE" "$PROJECT" "$1" "${2:-}" "${3:-Debug}" ;;
+esac

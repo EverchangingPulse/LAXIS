@@ -1,0 +1,259 @@
+Native Lisp Studio 0.23.4 — host verification
+Linux x86_64 Release runtime with mobile window backend enabled
+
+Internal ctest changing into directory: /tmp/lisp-deps-build
+Test project /tmp/lisp-deps-build
+      Start  3: ide
+      Start  1: core
+      Start 11: indexed_data
+ 1/12 Test #11: indexed_data .....................   Passed    1.33 sec
+      Start 12: advanced_collections
+ 2/12 Test #12: advanced_collections .............   Passed    2.31 sec
+      Start  6: assistant
+ 3/12 Test  #6: assistant ........................   Passed    0.19 sec
+      Start 10: meta_advanced
+ 4/12 Test #10: meta_advanced ....................   Passed    0.09 sec
+      Start  9: meta_extended
+ 5/12 Test  #9: meta_extended ....................   Passed    0.02 sec
+      Start  8: meta
+ 6/12 Test  #8: meta .............................   Passed    0.06 sec
+      Start  4: stdlib
+ 7/12 Test  #4: stdlib ...........................   Passed    0.03 sec
+      Start  5: bytecode
+ 8/12 Test  #5: bytecode .........................   Passed    0.01 sec
+      Start  7: library_image
+ 9/12 Test  #7: library_image ....................   Passed    0.01 sec
+      Start  2: mobile
+10/12 Test  #2: mobile ...........................   Passed    0.01 sec
+11/12 Test  #1: core .............................   Passed   15.92 sec
+12/12 Test  #3: ide ..............................   Passed   19.33 sec
+
+100% tests passed, 0 tests failed out of 12
+
+Total Test time (real) =  19.34 sec
+CTEST_STATUS=0
+
+PASS vector Scheme API
+PASS tuple round trip
+PASS dynamic array
+PASS deque rotation Python convention
+PASS sorted set persistent balanced storage
+PASS deque operations
+PASS queue FIFO
+PASS stack LIFO
+PASS doubly linked list
+PASS linked list ends and updates
+PASS circular list wraps both directions
+PASS circular list empty and singleton
+PASS set typed keys and deduplication
+PASS set algebra
+PASS red black tree aliases and ordering
+PASS tree typed key order and lookup
+PASS tree persistence and deletion
+PASS tree missing key and stored nil
+PASS priority queue stable minimum heap
+PASS collection identity and nested immutable values
+PASS parallel isolated updates
+PASS macro collection lookup
+PASS assignment set remains compatible
+PASS collection representation
+PASS invalid vector index
+PASS invalid vector length
+PASS wrong type
+PASS empty circular access
+PASS empty deque pop
+PASS empty queue dequeue
+PASS empty stack peek
+PASS empty priority queue
+PASS unsupported set key
+PASS unsupported sorted key
+PASS duplicate sorted key
+PASS function in vector
+PASS nested function in linked list
+PASS function in tree
+PASS function in heap
+PASS priority type
+"Randomized red-black tree checks passed"
+PASS 5000 randomized updates and full deletion, with balance and reference-model checks
+PASS compiled library forms construct collections
+42 advanced collection test groups passed
+
+PASS rejected: macro expansion limit exceeded
+PASS rejected: incorrect macro argument count
+PASS rejected: invalid macro rest parameter
+PASS rejected: unquote outside quasiquote
+PASS rejected: splice requires a list element
+PASS rejected: duplicate operative evaluator parameter
+PASS rejected: transformer cannot be invoked as an ordinary function
+PASS CLI expansion
+PASS compile-time helper reflection and generated macro
+PASS top-level function shadows macro during static expansion
+PASS macro-expanded ARM64 cross-assembly (not executed)
+PASS compile-time network rejection
+PASS compile-time evaluation budget
+PASS rejected: Contract precondition failed
+PASS rejected: Contract postcondition failed
+PASS rejected: Rewrite did not converge
+PASS rejected: Partial evaluator supports pure binary integer operations and if only
+PASS rejected: Unhandled explicit effect
+"80 metaprogramming checks passed"
+PASS generated metaprogramming library image
+PASS lbuild expand
+"Extended metaprogramming checks: 31"
+"Extended metaprogramming total checks: 54"
+"Extended metaprogramming checks including collection: 57"
+"Extended metaprogramming checks: 31"
+"Extended metaprogramming total checks: 54"
+"Extended metaprogramming checks including collection: 57"
+PASS rejected: reload signature mismatch
+PASS rejected: invalid reload target or candidate
+PASS rejected: stale rollback receipt
+PASS rejected: policy rejection
+PASS shared explicit multi-file expansion, optimization and lexical shadowing
+PASS lbuild multi-file expansion
+PASS compiler macro ARM64 cross-assembly (not executed)
+PASS rejected batch leaves earlier function unchanged
+PASS module macro prelude, runtime initialization exclusion, cache hit, invalidation and rebuilt bytecode execution
+"Advanced metaprogramming checks: 65"
+"Advanced metaprogramming checks: 65"
+PASS meta generated library image
+"Advanced metaprogramming checks: 65"
+PASS control generated library image
+"Advanced metaprogramming checks: 65"
+PASS optimizer generated library image
+"Advanced metaprogramming checks: 65"
+PASS ui generated library image
+PASS macro origins CLI
+PASS public IR ARM64 cross-assembly (not executed)
+PASS invalid IR rejected
+PASS unknown reader rejected
+PASS private phase export rejected
+PASS unsupported contextual static syntax rejected
+"32 assistant library checks passed (including 24 and 60 tool calls)"
+7 chat recovery checks passed
+HOST TERMINAL
+$ (set -eu; d='/tmp/native-lisp-project-tools18045352256300359289/shared/Download/native-lisp-fs-test-02982b42-9504-4851-9dc6-e195007052bd'; f="$d/test.txt"; p='680b26f1-91c6-4c55-a4c7-da9e7840abc5'; mkdir "$d"; printf '%s\n' 'PASS mkdir'; trap 'rm -f -- "$f"; rmdir -- "$d" 2>/dev/null || true' EXIT; test -d "$d"; printf '%s\n' 'PASS directory-exists'; (set -C; : > "$f"); test -f "$f"; printf '%s\n' 'PASS create-file'; printf '%s' "$p" > "$f"; printf '%s\n' 'PASS write'; actual=$(cat "$f"); printf 'READ %s\n' "$actual"; printf '%s\n' 'PASS read'; test "$actual" = "$p"; printf '%s' "$p" | cmp -s - "$f"; printf '%s\n' 'PASS content-match'; ls -l "$f"; printf '%s\n' 'PASS metadata'; rm -- "$f"; printf '%s\n' 'PASS delete-file'; test ! -e "$f"; printf '%s\n' 'PASS file-absent'; rmdir -- "$d"; printf '%s\n' 'PASS rmdir'; test ! -e "$d"; trap - EXIT; printf '%s\n' 'PASS directory-absent'; )
+PASS mkdir
+PASS directory-exists
+PASS create-file
+PASS write
+READ 680b26f1-91c6-4c55-a4c7-da9e7840abc5
+PASS read
+PASS content-match
+-rw-r--r-- 1 root root 36 Nov 30 20:57 /tmp/native-lisp-project-tools18045352256300359289/shared/Download/native-lisp-fs-test-02982b42-9504-4851-9dc6-e195007052bd/test.txt
+PASS metadata
+PASS delete-file
+PASS file-absent
+PASS rmdir
+PASS directory-absent
+
+[exit 0]
+HOST TOOL EXECUTOR (not live API)
+$ (set -eu; d='/tmp/native-lisp-project-tools18045352256300359289/shared/Download/native-lisp-fs-test-4b6f6150-d8b2-4af3-b1de-2754b87a1cb3'; f="$d/test.txt"; p='9ebe2965-afe3-4c75-85e4-c57bfa623019'; mkdir "$d"; printf '%s\n' 'PASS mkdir'; trap 'rm -f -- "$f"; rmdir -- "$d" 2>/dev/null || true' EXIT; test -d "$d"; printf '%s\n' 'PASS directory-exists'; (set -C; : > "$f"); test -f "$f"; printf '%s\n' 'PASS create-file'; printf '%s' "$p" > "$f"; printf '%s\n' 'PASS write'; actual=$(cat "$f"); printf 'READ %s\n' "$actual"; printf '%s\n' 'PASS read'; test "$actual" = "$p"; printf '%s' "$p" | cmp -s - "$f"; printf '%s\n' 'PASS content-match'; ls -l "$f"; printf '%s\n' 'PASS metadata'; rm -- "$f"; printf '%s\n' 'PASS delete-file'; test ! -e "$f"; printf '%s\n' 'PASS file-absent'; rmdir -- "$d"; printf '%s\n' 'PASS rmdir'; test ! -e "$d"; trap - EXIT; printf '%s\n' 'PASS directory-absent'; )
+PASS mkdir
+PASS directory-exists
+PASS create-file
+PASS write
+READ 9ebe2965-afe3-4c75-85e4-c57bfa623019
+PASS read
+PASS content-match
+-rw-r--r-- 1 root root 36 Nov 30 20:57 /tmp/native-lisp-project-tools18045352256300359289/shared/Download/native-lisp-fs-test-4b6f6150-d8b2-4af3-b1de-2754b87a1cb3/test.txt
+PASS metadata
+PASS delete-file
+PASS file-absent
+PASS rmdir
+PASS directory-absent
+
+[exit 0]
+44 project access, terminal and observer checks passed
+PASS initial directory
+PASS cd parent / [exit 0]
+PASS cwd persists across separate calls
+PASS define variable and function / [exit 0]
+PASS function and Unicode variable persist
+PASS exported environment inherited
+PASS nonzero command preserves session
+PASS state after failure
+PASS unrelated framing bytes preserved
+PASS merged output without newline
+PASS bounded output and frame drain
+PASS session survives capped output / [exit 0]
+PASS history newest first
+PASS session display
+PASS new independent session
+PASS new session starts clean
+PASS switch back
+PASS original session retained
+PASS project sessions isolated by selection
+PASS persistent terminal lifecycle 11/11
+PASS persistent assistant executor lifecycle 11/11 (offline)
+PASS diagnostics do not change state
+PASS simultaneous calls rejected
+PASS stop interrupts waiting command
+PASS stop resets directory
+PASS timeout resets shell
+PASS after timeout shell usable / [exit 0]
+PASS explicit exit detected
+PASS after exit shell usable / [exit 0]
+PASS explicit reset
+PASS clear transcript
+PASS close selected session
+PASS bundled Lisp command runs source with spaces in filename
+PASS bundled Lisp expression execution
+PASS Lisp error propagates exit status
+PASS Lisp command survives reset
+36 persistent terminal checks passed
+PASS create real source file
+PASS read returns version hash
+PASS existing-file creation rejected
+PASS unique exact edit
+PASS stale write rejected
+PASS changed bytes on disk
+PASS missing exact fragment rejected
+PASS ambiguous exact fragment rejected
+PASS outside project write rejected
+PASS binary content rejected
+PASS documentation pagination
+PASS task traversal rejected
+PASS unknown task rejected
+PASS legacy project does not expose IDE source
+PASS named project cannot escape into IDE source
+PASS separate IDE source discovery
+PASS IDE chunk read Unicode and hash
+PASS IDE long-line chunk pagination
+PASS IDE edit emits diff
+PASS IDE scope traversal rejected
+PASS IDE chunk past end rejected
+PASS IDE symlink traversal rejected
+PASS actual failing project test reaches terminal
+PASS edit?test?repair loop passed
+PASS both real outcomes retained in terminal transcript
+PASS actual manifest build
+PASS incremental build cache reused
+PASS actual mixed execution
+PASS regression returns nonzero status
+29 development agent checks passed
+PASS command help
+PASS build uses selected project independent of cwd
+PASS saved successful build report
+PASS incremental cache reused
+PASS clean command
+PASS release profile and rebuild
+PASS file build
+PASS configured tests pass
+PASS real failed assertion
+PASS failed log retains failure status
+PASS parse error fails module and build
+PASS isolated IDE startup check
+PASS invalid IDE candidate rejected
+PASS library image generation
+PASS Lisp client reaches authenticated platform broker (mock signing handler)
+PASS invalid broker credential rejected
+PASS running package suffix rejected
+PASS Lisp clone plan avoids unrelated project files
+18 build toolkit integration checks passed
+PACKAGING_REGRESSIONS_PASSED
+
+Seed consistency: passed after linalg update
+Clang 17 C++20 syntax verification of new collection implementation: passed
+Android APK compilation, signing and on-device behavior: not verified.

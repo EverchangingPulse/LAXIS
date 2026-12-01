@@ -1,0 +1,12 @@
+(defn kit-safe-field? (value)
+    (if (string? value) (if (text-contains? value "\n") false (not (text-contains? value "\r"))) false))
+(defn kit-apk (port credential project suffix entry profile)
+    (if (not (reduce (fn (ok value) (if ok (kit-safe-field? value) false)) (list credential project suffix entry profile) true))
+        (list false "FAIL Invalid platform request field")
+        (let ((socket (tcp-connect "127.0.0.1" (read port))))
+            (unwind-protect
+                (do (tcp-set-timeout socket 120)
+                    (tcp-send socket (text+ credential "\n" project "\n" suffix "\n" entry "\n" profile "\n"))
+                    (let ((state (tcp-read-line socket)))
+                        (list (eq? state "OK") (tcp-read-all socket))))
+                (socket-close socket)))))

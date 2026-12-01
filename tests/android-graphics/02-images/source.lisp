@@ -1,0 +1,11 @@
+(def c (canvas 320 240 (rgb 19 24 35)))
+(def w (window "Image clipping" c))
+(def img (load-image "@CASE_DIR@/image.ppm"))
+(assert-equal '(32 32) (canvas-size img))
+(draw-image c img 100 50)
+(draw-image c img 304 220)
+(assert-equal 16711935 (pixel c 105 55))
+(assert-equal 65535 (pixel c 125 55))
+(assert-equal 16711935 (pixel c 310 225))
+(window-render w)
+true

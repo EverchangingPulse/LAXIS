@@ -1,0 +1,132 @@
+Native Lisp Studio 0.23.9: device capability API
+
+The C++ runtime provides two primitives: (device-capabilities) and
+(device-call "operation" arguments...). These discover and invoke registered
+platform capabilities, not arbitrary Android methods. On Android Studio's
+interactive IDE runtime, the Java/JNI platform adapter uses Android system APIs.
+On the standalone CLI, only the generic native clock is available. The chat
+transport and agent's subprocess terminal do not expose Android hardware calls.
+
+Permission model
+----------------
+Open Settings > Device capabilities / permissions (or the editor's More menu),
+then Grant / revoke device permissions. All hardware categories are disabled
+by default. Grant only the categories needed by trusted scripts. Grants are
+app-wide for Studio's interactive Lisp code, not per-project/per-agent. Android
+system permissions must also be granted; the app's settings cannot override them.
+USB access requires per-device Android consent. Screen recording requires the
+system capture picker for each recording session; the user can stop recording
+from the foreground notification. Device calls other than the clock are normally
+foreground-only; the screen recording session can continue with its notification.
+Turning off recording permission stops recording. Leaving the Studio activity
+stops the torch, vibration and local media playback. No hardware permissions are
+given to the model automatically. A script running with an enabled capability
+can read its data and may itself use existing networking functions; use trusted
+scripts and revoke grants when done. Device data is not automatically attached to
+chat. Hardware operations are prohibited in isolated parallel execution, macro
+expansion and candidate live-reload validation.
+
+Discovery and examples
+----------------------
+(device-capabilities) returns a list of (operation status description) entries.
+Status: available, disabled, permission-required, foreground-required,
+unavailable, not-implemented. Available means the category and its ordinary
+runtime permissions are enabled and the operation is registered; it does not
+guarantee hardware availability at the instant of execution, a sensor sample,
+a paired device, a connected receiver, USB consent or screen-capture consent.
+Calls return values, or raise a Lisp Error with the reason for rejection/failure.
+
+(load "src/lib/device.lisp")
+(device-capability-names)
+(device-capability-status "accelerometer")
+(if (device-available? "accelerometer") (device-accelerometer) nil)
+
+The library contains optional convenience wrappers. Use device-call directly
+for any registered operation; strings below are exact operation names.
+
+Operation and arguments                Result / behavior
+------------------------------------   --------------------------------------
+time                                   Unix epoch milliseconds (integer)
+date-time                              (local ISO datetime, time zone ID)
+accelerometer                          (x y z timestamp), m/s^2
+gyroscope                              (x y z timestamp), rad/s
+magnetometer                           (x y z timestamp), microtesla
+orientation                            (azimuth pitch roll timestamp), degrees
+light                                  (lux timestamp)
+proximity                              (cm timestamp)
+pressure                               (hPa timestamp)
+ambient-temperature                    (degrees-C timestamp)
+humidity                               (relative-percent timestamp)
+location                               (lat lon accuracy-m time-ms provider)
+location-current                       same, request fresh fix (up to 12 s)
+camera-list                            ((id facing flash?) ...)
+camera-photo camera-id                 ("image/jpeg" base64)
+torch boolean                          true, toggle flash
+screenshot                             ("image/png" base64), Studio window
+wifi-status                            (enabled? supplicant-state RSSI speed)
+wifi-scan-cache                        ((SSID frequency-MHz RSSI timestamp-us) ...)
+wifi-settings                          open Android Wi-Fi settings
+bluetooth-paired                       ((name address type) ...)
+bluetooth-settings                     open Android Bluetooth settings
+bluetooth-exchange address uuid data max-read timeout
+                                       (bytes-written reply-base64), RFCOMM
+usb-devices                            ((name vendor product permission? interfaces) ...)
+usb-request-permission name            request Android USB permission, then query again
+usb-bulk name interface endpoint data timeout
+usb-interrupt name interface endpoint data timeout
+usb-control name type request value index data
+                                       (bytes-transferred reply-base64)
+vibrate milliseconds                   true, one pulse (1 to 5000 ms)
+notify title body                      integer notification ID
+battery                                (battery-degrees-C level scale status)
+thermal-status                         Android thermal severity (0 to 6), API 29+
+play-audio workspace-path              start local audio playback
+play-video workspace-path              start local video in visible player
+stop-media                             true, stop playback
+screen-record-start seconds            "consent-requested" (1 to 300 seconds)
+screen-record-status                   (state workspace-relative-MP4-path reason)
+screen-record-stop                     request recording stop
+screen-share                           open Android cast settings
+preview-input event args               inject an event into Lisp preview only
+system-input                           not implemented
+
+Sensor timestamps use Android monotonic elapsed realtime nanoseconds. Orientation
+requires a rotation-vector sensor; the compass wrapper normalizes its azimuth to
+0..360 degrees. Location uses only the precision granted by Android. The cached
+location operation may return old data; inspect the timestamp. Fresh sensor reads
+wait up to three seconds. Cameras enumerate logical IDs exposed by the device;
+select a front/back ID from the list. Not all physical lenses are exposed. A photo
+uses bounded JPEG resolution; images are returned as base64 (4 MiB compressed
+limit before base64 encoding), never automatically written or sent to the model.
+
+Wi-Fi reads current state and cached scan results, not forced scans; Android
+requires fine-location permission and enabled location services for scan results.
+Bluetooth exchanges use an already-paired classic Bluetooth RFCOMM device and
+explicit service UUID; max-read 0..65536 bytes, timeout 1..10000 ms. No BLE GATT
+or pairing automation is included. USB host mode requires supported hardware and
+per-device permission. Interface entries contain (index class endpoints); endpoint
+entries contain (address type direction max-packet-size). Each bulk/interrupt
+transfer opens and closes its interface and device connection, uses endpoint
+addresses (not endpoint ordinal indexes), and accepts 1..5000 ms timeout. USB
+control transfers use a 5000 ms timeout. For input transfers, data is the requested
+byte count (1..65536); for output, it is base64 text (at most 65536 decoded bytes).
+Only bulk, control and interrupt transfers are supported; device protocols and
+serial/HID class drivers are separate higher-level libraries. No isochronous or
+USB gadget/accessory mode. Use only a peripheral whose protocol you understand.
+
+Media paths are relative to the app's internal workspace (not the currently
+selected project's source path); use an existing local file. Screen recording is
+video-only, saved under device-media/ in the private workspace. Check status after
+approving consent; Android may permit either an app window or entire screen. The
+recording stops after its requested duration or on user/system stop. Screen-share
+opens Android's cast settings; it does not implement a network casting protocol.
+Screenshot captures only Studio's window; full-device still screenshots are not
+implemented. The battery temperature is not the CPU temperature; unavailable
+thermal readings must not be inferred. Synthetic input supports pointer-move,
+pointer-down, pointer-up, click (x y), key-down and key-up (text) within an active
+Lisp graphics preview. It does not inject arbitrary system input or control other
+apps. No AccessibilityService, root or privileged Android permission is requested.
+
+Host tests cover primitive dispatch, validation, errors, and a mock JNI adapter.
+Hardware, Android SDK compilation, and real-device permission/capture flows must
+be verified on Android. A mock success is not a hardware test.

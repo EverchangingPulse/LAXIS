@@ -1,0 +1,415 @@
+Native Lisp v0.21 host verification
+Host: x86_64
+CMake release build with mobile graphics enabled, PNG disabled.
+
+[0/1] Re-running CMake...
+-- Configuring done (0.0s)
+-- Generating done (0.0s)
+-- Build files have been written to: /tmp/nl21build
+[1/3] Building CXX object CMakeFiles/lisp_ide_tests.dir/tests/ide_tests.cpp.o
+[2/3] Linking CXX executable lisp_ide_tests
+
+CTest verbose results (final tree)
+Internal ctest changing into directory: /tmp/nl21build
+UpdateCTestConfiguration  from :/tmp/nl21build/DartConfiguration.tcl
+UpdateCTestConfiguration  from :/tmp/nl21build/DartConfiguration.tcl
+Test project /tmp/nl21build
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 1
+      Start  1: core
+
+1: Test command: /tmp/nl21build/lisp_tests
+1: Working Directory: /tmp/nl21build
+1: Test timeout computed to be: 10000000
+1: 396 checks passed
+ 1/10 Test  #1: core .............................   Passed    6.97 sec
+test 2
+      Start  2: mobile
+
+2: Test command: /tmp/nl21build/lisp_mobile_tests
+2: Working Directory: /tmp/nl21build
+2: Test timeout computed to be: 10000000
+2: 20 mobile graphics checks passed
+ 2/10 Test  #2: mobile ...........................   Passed    0.00 sec
+test 3
+      Start  3: ide
+
+3: Test command: /tmp/nl21build/lisp_ide_tests "/mnt/data/work21/native-lisp-v21/android/app/src/main/assets/studio.lisp"
+3: Working Directory: /tmp/nl21build
+3: Test timeout computed to be: 10000000
+3: 309 IDE checks passed
+ 3/10 Test  #3: ide ..............................   Passed    5.04 sec
+test 4
+      Start  4: stdlib
+
+4: Test command: /tmp/nl21build/lisp "run" "/mnt/data/work21/native-lisp-v21/lib/math.lisp" "/mnt/data/work21/native-lisp-v21/lib/sequence.lisp" "/mnt/data/work21/native-lisp-v21/lib/linalg.lisp" "/mnt/data/work21/native-lisp-v21/tests/stdlib.lisp"
+4: Working Directory: /tmp/nl21build
+4: Test timeout computed to be: 10000000
+4: "51 standard library checks passed"
+ 4/10 Test  #4: stdlib ...........................   Passed    0.01 sec
+test 5
+      Start  5: bytecode
+
+5: Test command: /tmp/nl21build/lisp "run" "/mnt/data/work21/native-lisp-v21/lib/sequence.lisp" "/mnt/data/work21/native-lisp-v21/lib/bytecode.lisp" "/mnt/data/work21/native-lisp-v21/tests/bytecode.lisp"
+5: Working Directory: /tmp/nl21build
+5: Test timeout computed to be: 10000000
+5: "18 bytecode checks passed"
+ 5/10 Test  #5: bytecode .........................   Passed    0.01 sec
+test 6
+      Start  6: assistant
+
+6: Test command: /tmp/nl21build/lisp "run" "/mnt/data/work21/native-lisp-v21/lib/assistant.lisp" "/mnt/data/work21/native-lisp-v21/tests/assistant.lisp"
+6: Working Directory: /tmp/nl21build
+6: Test timeout computed to be: 10000000
+6: "24 assistant library checks passed"
+ 6/10 Test  #6: assistant ........................   Passed    0.02 sec
+test 7
+      Start  7: library_image
+
+7: Test command: /tmp/nl21build/lisp_library_image_tests
+7: Working Directory: /tmp/nl21build
+7: Test timeout computed to be: 10000000
+7: 10 library image checks passed
+ 7/10 Test  #7: library_image ....................   Passed    0.00 sec
+test 8
+      Start  8: meta
+
+8: Test command: /tmp/nl21build/lisp "run" "/mnt/data/work21/native-lisp-v21/lib/sequence.lisp" "/mnt/data/work21/native-lisp-v21/lib/bytecode.lisp" "/mnt/data/work21/native-lisp-v21/lib/meta.lisp" "/mnt/data/work21/native-lisp-v21/tests/meta.lisp"
+8: Working Directory: /tmp/nl21build
+8: Test timeout computed to be: 10000000
+8: "80 metaprogramming checks passed"
+ 8/10 Test  #8: meta .............................   Passed    0.01 sec
+test 9
+      Start  9: meta_extended
+
+9: Test command: /tmp/nl21build/lisp "run" "/mnt/data/work21/native-lisp-v21/lib/sequence.lisp" "/mnt/data/work21/native-lisp-v21/lib/bytecode.lisp" "/mnt/data/work21/native-lisp-v21/lib/meta.lisp" "/mnt/data/work21/native-lisp-v21/tests/meta_extended.lisp"
+9: Working Directory: /tmp/nl21build
+9: Test timeout computed to be: 10000000
+9: "Extended metaprogramming checks: 31"
+9: "Extended metaprogramming total checks: 54"
+9: "Extended metaprogramming checks including collection: 57"
+ 9/10 Test  #9: meta_extended ....................   Passed    0.01 sec
+test 10
+      Start 10: meta_advanced
+
+10: Test command: /tmp/nl21build/lisp "run" "/mnt/data/work21/native-lisp-v21/lib/sequence.lisp" "/mnt/data/work21/native-lisp-v21/lib/meta.lisp" "/mnt/data/work21/native-lisp-v21/lib/control.lisp" "/mnt/data/work21/native-lisp-v21/lib/optimizer.lisp" "/mnt/data/work21/native-lisp-v21/lib/ui.lisp" "/mnt/data/work21/native-lisp-v21/tests/meta_advanced.lisp"
+10: Working Directory: /tmp/nl21build
+10: Test timeout computed to be: 10000000
+10: "Advanced metaprogramming checks: 65"
+10/10 Test #10: meta_advanced ....................   Passed    0.04 sec
+
+100% tests passed, 0 tests failed out of 10
+
+Total Test time (real) =  12.11 sec
+
+--- advanced ---
+"Advanced metaprogramming checks: 65"
+"Advanced metaprogramming checks: 65"
+PASS meta generated library image
+"Advanced metaprogramming checks: 65"
+PASS control generated library image
+"Advanced metaprogramming checks: 65"
+PASS optimizer generated library image
+"Advanced metaprogramming checks: 65"
+PASS ui generated library image
+PASS macro origins CLI
+PASS public IR ARM64 cross-assembly (not executed)
+PASS invalid IR rejected
+PASS unknown reader rejected
+PASS private phase export rejected
+PASS unsupported contextual static syntax rejected
+
+--- test-meta ---
+PASS rejected: macro expansion limit exceeded
+PASS rejected: incorrect macro argument count
+PASS rejected: invalid macro rest parameter
+PASS rejected: unquote outside quasiquote
+PASS rejected: splice requires a list element
+PASS rejected: duplicate operative evaluator parameter
+PASS rejected: transformer cannot be invoked as an ordinary function
+PASS CLI expansion
+PASS compile-time helper reflection and generated macro
+PASS top-level function shadows macro during static expansion
+PASS macro-expanded ARM64 cross-assembly (not executed)
+PASS compile-time network rejection
+PASS compile-time evaluation budget
+PASS rejected: Contract precondition failed
+PASS rejected: Contract postcondition failed
+PASS rejected: Rewrite did not converge
+PASS rejected: Partial evaluator supports pure binary integer operations and if only
+PASS rejected: Unhandled explicit effect
+"80 metaprogramming checks passed"
+PASS generated metaprogramming library image
+PASS lbuild expand
+
+--- test-meta-extended ---
+"Extended metaprogramming checks: 31"
+"Extended metaprogramming total checks: 54"
+"Extended metaprogramming checks including collection: 57"
+"Extended metaprogramming checks: 31"
+"Extended metaprogramming total checks: 54"
+"Extended metaprogramming checks including collection: 57"
+PASS rejected: reload signature mismatch
+PASS rejected: invalid reload target or candidate
+PASS rejected: stale rollback receipt
+PASS rejected: policy rejection
+PASS shared explicit multi-file expansion, optimization and lexical shadowing
+PASS lbuild multi-file expansion
+PASS compiler macro ARM64 cross-assembly (not executed)
+PASS rejected batch leaves earlier function unchanged
+PASS module macro prelude, runtime initialization exclusion, cache hit, invalidation and rebuilt bytecode execution
+
+--- test-native ---
+PASS cross-assembly: (* (+ 10 20) 3) (execution not tested)
+PASS cross-assembly: (do (defn sum ((a :i64) (b :i64)) :i64 (+ a b)) (sum 23 19)) (execution not tested)
+PASS cross-assembly: (do (defn sum ((a :i64) (b :i64)) :i64 (+ a b)) (sum 9223372036854775807 1)) (execution not tested)
+PASS cross-assembly: (do (defn max ((a :i64) (b :i64)) :i64 (if (> a b) a b)) (max -9 5)) (execution not tested)
+PASS cross-assembly: (do (defn max ((a :i64) (b :i64)) :i64 (if (> a b) a b)) (max 9 -5)) (execution not tested)
+PASS cross-assembly: (do (defn f ((a :i64) (b :i64) (c :i64)) :i64 (- (* a b) c)) (f 7 -3 2)) (execution not tested)
+PASS cross-assembly: (do (defn f ((a :bool) (b :i64)) :i64 (if a b (- 0 b))) (f false 9)) (execution not tested)
+PASS cross-assembly: (do (defn f ((a :i64)) :bool (< a 0)) (f -4)) (execution not tested)
+PASS cross-assembly: (do (defn f ((a :i64) (b :i64) (c :i64) (d :i64) (e :i64) (f :i64) (g :i64) (h :i64)) :i64 (+ a h)) (f 1 2 3 4 5 6 7 8)) (execution not tested)
+PASS cross-assembly: (do (defn f ((a :i64)) :i64 (if (< a 0) (if (= a -2) 12 20) 30)) (f -2)) (execution not tested)
+PASS cross-assembly: (do (defn sumdown ((n :i64) (acc :i64)) :i64 (if (= n 0) acc (sumdown (- n 1) (+ acc n)))) (sumdown 1000000 0)) (execution not tested)
+PASS cross-assembly: (do (defn fact-tail ((n :i64) (acc :i64)) :i64 (if (< n 2) acc (fact-tail (- n 1) (* acc n)))) (fact-tail 20 1)) (execution not tested)
+PASS cross-assembly: (do (defn rotate ((n :i64) (a :i64) (b :i64) (c :i64) (d :i64) (e :i64) (f :i64) (g :i64)) :i64 (if (= n 0) (+ (* a 100) g) (rotate (- n 1) b c d e f g a))) (rotate 100001 1 2 3 4 5 6 7)) (execution not tested)
+PASS cross-assembly: (do (defn parity ((n :i64) (p :bool)) :bool (if (= n 0) p (parity (- n 1) (= p false)))) (parity 100001 true)) (execution not tested)
+PASS cross-assembly: (do (defn branch ((n :i64) (acc :i64)) :i64 (if (= n 0) acc (if (> n 10) (branch (- n 2) (+ acc 2)) (branch (- n 1) (+ acc 1))))) (branch 100001 0)) (execution not tested)
+PASS cross-assembly: (do (defn base ((n :i64)) :i64 (if (= n 0) 42 (base (- n 1)))) (base 0)) (execution not tested)
+PASS cross-assembly: (do (defn fib ((n :i64) (a :i64) (b :i64)) :i64 (if (= n 0) a (fib (- n 1) b (+ a b)))) (fib 92 0 1)) (execution not tested)
+PASS cross-assembly: (do (defn fib ((n :i64) (a :i64) (b :i64)) :i64 (if (= n 0) a (fib (- n 1) b (+ a b)))) (fib 1000000 0 1)) (execution not tested)
+PASS cross-assembly: (do (defn f ((x :i64)) :i64 (if true (+ x 0) (* x 42))) (f -42)) (execution not tested)
+PASS cross-assembly: (do (defn f ((x :i64)) :i64 (+ x 4095)) (f 9223372036854775807)) (execution not tested)
+PASS cross-assembly: (do (defn f ((x :i64)) :bool (> x 42)) (f 43)) (execution not tested)
+PASS cross-assembly: (* (+ 9223372036854775807 1) 2) (execution not tested)
+22 cases cross-assembled on x86_64; native execution not tested
+
+--- test-bootstrap-compiler ---
+PASS Lisp backend cross-assembly: (* (+ 10 20) 3) (expected 90; execution not tested)
+PASS Lisp backend cross-assembly: -9223372036854775808 (expected -9223372036854775808; execution not tested)
+PASS Lisp backend cross-assembly: -65537 (expected -65537; execution not tested)
+PASS Lisp backend cross-assembly: 9223372036854775807 (expected 9223372036854775807; execution not tested)
+PASS Lisp backend cross-assembly: (defn sum ((a :i64) (b :i64)) :i64 (+ a b)) (expected -9223372036854775808; execution not tested)
+PASS Lisp backend cross-assembly: (defn f ((a :bool) (b :i64)) :i64 (if a b (- 0 b))) (expected -9; execution not tested)
+PASS Lisp backend cross-assembly: (defn f ((a :i64)) :bool (< a 0)) (expected 1; execution not tested)
+PASS Lisp backend cross-assembly: (defn f ((a :i64)) :i64 (if (< a 0) (if (= a -2) 12 20) 30)) (expected 12; execution not tested)
+PASS Lisp backend cross-assembly: (defn f ((a :i64) (b :i64) (c :i64) (d :i64) (e :i64) (f :i64) (g :i64) (h :i64)) :i64 (+ a h)) (expected 9; execution not tested)
+PASS Lisp backend rejection: (+ true 1)
+PASS Lisp backend rejection: (if 1 2 3)
+PASS Lisp backend rejection: (if true 1 false)
+PASS Lisp backend rejection: (unknown 1 2)
+PASS Lisp backend rejection: (defn f ((a :i64) (a :i64)) :i64 a)
+PASS Lisp backend rejection: (defn f ((a :i64)) :bool a)
+PASS Lisp backend rejection: (defn f ((a :i64)) :i64 (f a))
+9 Lisp compiler assembly cases, 7 invalid forms rejected
+
+--- test-chat-tools-host ---
+HOST TERMINAL
+$ (set -eu; d='/tmp/native-lisp-project-tools12201895621491639149/shared/Download/native-lisp-fs-test-a1018e1d-ac8f-4523-9321-9e2da28d5322'; f="$d/test.txt"; p='0fa21d07-95bc-4fa7-8a6a-d54acc77266c'; mkdir "$d"; printf '%s\n' 'PASS mkdir'; trap 'rm -f -- "$f"; rmdir -- "$d" 2>/dev/null || true' EXIT; test -d "$d"; printf '%s\n' 'PASS directory-exists'; (set -C; : > "$f"); test -f "$f"; printf '%s\n' 'PASS create-file'; printf '%s' "$p" > "$f"; printf '%s\n' 'PASS write'; actual=$(cat "$f"); printf 'READ %s\n' "$actual"; printf '%s\n' 'PASS read'; test "$actual" = "$p"; printf '%s' "$p" | cmp -s - "$f"; printf '%s\n' 'PASS content-match'; ls -l "$f"; printf '%s\n' 'PASS metadata'; rm -- "$f"; printf '%s\n' 'PASS delete-file'; test ! -e "$f"; printf '%s\n' 'PASS file-absent'; rmdir -- "$d"; printf '%s\n' 'PASS rmdir'; test ! -e "$d"; trap - EXIT; printf '%s\n' 'PASS directory-absent'; )
+PASS mkdir
+PASS directory-exists
+PASS create-file
+PASS write
+READ 0fa21d07-95bc-4fa7-8a6a-d54acc77266c
+PASS read
+PASS content-match
+-rw-r--r-- 1 root root 36 Nov 30 14:25 /tmp/native-lisp-project-tools12201895621491639149/shared/Download/native-lisp-fs-test-a1018e1d-ac8f-4523-9321-9e2da28d5322/test.txt
+PASS metadata
+PASS delete-file
+PASS file-absent
+PASS rmdir
+PASS directory-absent
+
+[exit 0]
+HOST TOOL EXECUTOR (not live API)
+$ (set -eu; d='/tmp/native-lisp-project-tools12201895621491639149/shared/Download/native-lisp-fs-test-5c897d86-2f2f-4f7b-9b5e-fecc35590abb'; f="$d/test.txt"; p='bd232538-49f6-4861-b5a9-4b00a775869c'; mkdir "$d"; printf '%s\n' 'PASS mkdir'; trap 'rm -f -- "$f"; rmdir -- "$d" 2>/dev/null || true' EXIT; test -d "$d"; printf '%s\n' 'PASS directory-exists'; (set -C; : > "$f"); test -f "$f"; printf '%s\n' 'PASS create-file'; printf '%s' "$p" > "$f"; printf '%s\n' 'PASS write'; actual=$(cat "$f"); printf 'READ %s\n' "$actual"; printf '%s\n' 'PASS read'; test "$actual" = "$p"; printf '%s' "$p" | cmp -s - "$f"; printf '%s\n' 'PASS content-match'; ls -l "$f"; printf '%s\n' 'PASS metadata'; rm -- "$f"; printf '%s\n' 'PASS delete-file'; test ! -e "$f"; printf '%s\n' 'PASS file-absent'; rmdir -- "$d"; printf '%s\n' 'PASS rmdir'; test ! -e "$d"; trap - EXIT; printf '%s\n' 'PASS directory-absent'; )
+PASS mkdir
+PASS directory-exists
+PASS create-file
+PASS write
+READ bd232538-49f6-4861-b5a9-4b00a775869c
+PASS read
+PASS content-match
+-rw-r--r-- 1 root root 36 Nov 30 14:25 /tmp/native-lisp-project-tools12201895621491639149/shared/Download/native-lisp-fs-test-5c897d86-2f2f-4f7b-9b5e-fecc35590abb/test.txt
+PASS metadata
+PASS delete-file
+PASS file-absent
+PASS rmdir
+PASS directory-absent
+
+[exit 0]
+44 project access, terminal and observer checks passed
+PASS initial directory
+PASS cd parent / [exit 0]
+PASS cwd persists across separate calls
+PASS define variable and function / [exit 0]
+PASS function and Unicode variable persist
+PASS exported environment inherited
+PASS nonzero command preserves session
+PASS state after failure
+PASS unrelated framing bytes preserved
+PASS merged output without newline
+PASS bounded output and frame drain
+PASS session survives capped output / [exit 0]
+PASS history newest first
+PASS session display
+PASS new independent session
+PASS new session starts clean
+PASS switch back
+PASS original session retained
+PASS project sessions isolated by selection
+PASS persistent terminal lifecycle 11/11
+PASS persistent assistant executor lifecycle 11/11 (offline)
+PASS diagnostics do not change state
+PASS simultaneous calls rejected
+PASS stop interrupts waiting command
+PASS stop resets directory
+PASS timeout resets shell
+PASS after timeout shell usable / [exit 0]
+PASS explicit exit detected
+PASS after exit shell usable / [exit 0]
+PASS explicit reset
+PASS clear transcript
+PASS close selected session
+PASS bundled Lisp command runs source with spaces in filename
+PASS bundled Lisp expression execution
+PASS Lisp error propagates exit status
+PASS Lisp command survives reset
+36 persistent terminal checks passed
+PASS create real source file
+PASS read returns version hash
+PASS existing-file creation rejected
+PASS unique exact edit
+PASS stale write rejected
+PASS changed bytes on disk
+PASS missing exact fragment rejected
+PASS ambiguous exact fragment rejected
+PASS outside project write rejected
+PASS binary content rejected
+PASS documentation pagination
+PASS task traversal rejected
+PASS unknown task rejected
+PASS legacy project does not expose IDE source
+PASS named project cannot escape into IDE source
+PASS separate IDE source discovery
+PASS IDE chunk read Unicode and hash
+PASS IDE long-line chunk pagination
+PASS IDE edit emits diff
+PASS IDE scope traversal rejected
+PASS IDE chunk past end rejected
+PASS IDE symlink traversal rejected
+PASS actual failing project test reaches terminal
+PASS edit?test?repair loop passed
+PASS both real outcomes retained in terminal transcript
+PASS actual manifest build
+PASS incremental build cache reused
+PASS actual mixed execution
+PASS regression returns nonzero status
+29 development agent checks passed
+PASS command help
+PASS build uses selected project independent of cwd
+PASS saved successful build report
+PASS incremental cache reused
+PASS clean command
+PASS release profile and rebuild
+PASS file build
+PASS configured tests pass
+PASS real failed assertion
+PASS failed log retains failure status
+PASS parse error fails module and build
+PASS isolated IDE startup check
+PASS invalid IDE candidate rejected
+PASS library image generation
+PASS Lisp client reaches authenticated platform broker (mock signing handler)
+PASS invalid broker credential rejected
+PASS running package suffix rejected
+PASS Lisp clone plan avoids unrelated project files
+18 build toolkit integration checks passed
+
+--- test-git-host ---
+PASS diff counts (+2 added | -1 removed)
+PASS old line number (- 2 | b)
+PASS new line number (+ 2 | x)
+PASS appended line number (+ 4 | y)
+PASS new file diff (+2 added | -0 removed)
+PASS deleted file diff (+0 added | -1 removed)
+PASS unchanged file (+0 added | -0 removed)
+PASS final newline change (+1 added | -1 removed)
+PASS write tool reports diff (+1 added | -0 removed)
+PASS replace tool reports diff (+1 added | -1 removed)
+PASS actual edited source (+ 1 | (print 42))
+PASS semantic commit arguments
+PASS quoted single-token message
+PASS quoted path and string path
+PASS semantic log limit
+PASS order-independent log modes
+PASS fast-forward-only pull translation
+PASS reject (git status)
+PASS reject (commit -m "old syntax")
+PASS reject (diff '--cached)
+PASS reject (add main.lisp)
+PASS reject (add '-A)
+PASS reject (log 'limit 0)
+PASS reject (log 'limit 1 'limit 2)
+PASS reject (status 'short 'long)
+PASS actual Git version (git version)
+PASS real repository created
+PASS untracked status (?? main.lisp)
+PASS staged diff (+(print 42))
+PASS literal commit message (literal ; touch SHOULD_NOT_EXIST)
+PASS detailed log execution (literal ; touch SHOULD_NOT_EXIST)
+PASS long status execution (nothing to commit)
+PASS no shell interpolation
+PASS branch selection (* feature)
+PASS Git removed line (-(print 42))
+PASS Git added line (+(print 43))
+PASS GitHub remote configured (offline) (https://github.com/example/example.git)
+PASS reject (push '--force)
+PASS reject (remote 'add 'origin "https://example.com/a/b")
+PASS reject (add '../outside)
+PASS reject (reset 'hard)
+PASS reject (status (print 1))
+PASS reject (status) (status)
+PASS actual Git in persistent shell ( M main.lisp)
+PASS shell sees same repository (literal ; touch SHOULD_NOT_EXIST)
+PASS Lisp Git form launches actual Git from shell ( M main.lisp)
+PASS shell source edit observed (+ 1 | (print 44))
+PASS shell new file observed (+ 1 | hello)
+PASS semantic staging from shell ([exit 0])
+PASS semantic commit from shell ([exit 0])
+PASS dedicated executor sees shell commit (Second commit)
+PASS shell rejects raw Git flags ([exit 1])
+PASS session token accepted locally (not authenticated)
+PASS token excluded from shell environment
+PASS session token removed
+55 Git and diff checks passed (local Git; no live GitHub)
+
+--- test-chat-auth-host ---
+8 ChatGPT authentication helper checks passed (offline)
+
+--- test-network ---
+"12 TCP, UDP, FTP and cleanup checks passed"
+
+--- test-numeric-rejections ---
+16 invalid numeric or dimension cases rejected
+
+--- test-service-jni-host ---
+6 generic Lisp service JNI checks passed
+Native Lisp assistant JNI tool round trip passed (mock transport)
+
+--- images ---
+"24 assistant library checks passed"
+
+--- Seed and shell syntax consistency ---
+All bundled Lisp libraries match their standalone source
+Bundled IDE layout matches ide/layout.lisp
+Bundled agent task and library documentation match source
+All shell scripts parsed successfully with bash -n.
+
+Regression corrections: removed standalone pattern library dependencies on take/drop/sequence-all?. Final suites passed after correction. Earlier fixture expected v20 upgrade filename; corrected for v21.
+Not verified: full Android SDK Java compilation, installation, Android Keystore export, physical UI, actual ARM64 execution, live ChatGPT/GitHub, full device self-rebuild, sanitizers, fuzzing, performance, upgrade migration for this specific version. Host JNI uses mock transport; native results are cross-assembly. Images are pre-parsed syntax, not executable binaries.

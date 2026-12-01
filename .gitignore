@@ -34,3 +34,7 @@ __pycache__/
 **/chat-history*
 **/studio-live-before-*.lisp
 **/layout-backups/
+
+/build-cache/
+/build-asm/
+/build-bytecode/

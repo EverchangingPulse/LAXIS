@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="100 30 1054 1054" role="img" aria-labelledby="title">
+  <title id="title">LAXIS orbital lambda — vector interpretation</title>
+  <g fill="none" stroke-width="15">
+    <ellipse cx="628" cy="524" rx="451" ry="129" transform="rotate(-27 628 524)" stroke="#00E9F5"/>
+    <ellipse cx="613" cy="542" rx="449" ry="127" transform="rotate(24 613 542)" stroke="#A8FF00"/>
+  </g>
+  <path d="M449 226H588L854 758H898L930 823H818L612 461L439 823H340L568 376L531 306H420Z" fill="#00E9F5"/>
+  <g fill="none" stroke-width="18" stroke-linecap="round">
+    <path d="M-451 0A451 129 0 0 0 451 0" transform="translate(628 524) rotate(-27)" stroke="#00E9F5"/>
+    <path d="M-449 0A449 127 0 0 0 449 0" transform="translate(613 542) rotate(24)" stroke="#A8FF00"/>
+  </g>
+  <circle cx="907" cy="312" r="31" fill="#00E9F5"/>
+  <circle cx="321" cy="728" r="29" fill="#A8FF00"/>
+  <g fill="none" stroke="#F5FAFF" stroke-width="23" stroke-linejoin="miter">
+    <path d="M224 921V1022H328"/>
+    <path d="M610 922L745 1022M745 922L610 1022"/>
+    <path d="M839 921V1033"/>
+    <path d="M1051 932H961Q930 932 930 956Q930 980 961 980H1020Q1051 980 1051 1001Q1051 1022 1020 1022H925"/>
+  </g>
+  <path d="M398 1028L468 931L537 1028" fill="none" stroke="#A8FF00" stroke-width="23" stroke-linejoin="miter"/>
+</svg>

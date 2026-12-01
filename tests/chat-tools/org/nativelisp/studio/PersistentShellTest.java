@@ -1,0 +1,60 @@
+package org.nativelisp.studio;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+public final class PersistentShellTest {
+    private static int checks;
+    private static void check(boolean value,String name){if(!value)throw new AssertionError(name);checks++;System.out.println("PASS "+name);}
+    private static void ok(String result,String name){check(result.endsWith("[exit 0]"),name+" / "+result.substring(result.lastIndexOf('\n')+1));}
+    public static void main(String[] args)throws Exception {
+        Path base=Files.createTempDirectory("native-lisp-persistent-test");String sh=Files.exists(Paths.get("/system/bin/sh"))?"/system/bin/sh":"/bin/sh";
+        Path root=Files.createDirectories(base.resolve("projects/Demo"));Path other=Files.createDirectories(base.resolve("projects/Other"));Path downloads=Files.createDirectories(base.resolve("Download"));
+        ExecutorService worker=Executors.newSingleThreadExecutor();
+        try(TerminalSessions sessions=new TerminalSessions(base.toFile(),sh)){
+            String result=sessions.execute("Demo","pwd",3);check(result.contains("\n"+root+"\n"),"initial directory");
+            ok(sessions.execute("Demo","cd ..",3),"cd parent");
+            check(sessions.execute("Demo","pwd",3).contains("\n"+root.getParent()+"\n"),"cwd persists across separate calls");
+            ok(sessions.execute("Demo","export NL_TEST='α β'; test_function() { printf '%s' \"$NL_TEST\"; }",3),"define variable and function");
+            check(sessions.execute("Demo","test_function",3).contains("\nα β\n[exit 0]"),"function and Unicode variable persist");
+            check(sessions.execute("Demo","sh -c 'printf %s \"$NL_TEST\"'",3).contains("\nα β\n[exit 0]"),"exported environment inherited");
+            check(sessions.execute("Demo","false",3).endsWith("[exit 1]"),"nonzero command preserves session");
+            check(sessions.execute("Demo","printf '%s' \"$NL_TEST\"",3).contains("\nα β\n"),"state after failure");
+            check(sessions.execute("Demo","printf 'a\\036b\\037c'",3).contains("a\036b\037c"),"unrelated framing bytes preserved");
+            check(sessions.execute("Demo","printf 'one'; printf 'two' >&2",3).contains("\nonetwo\n"),"merged output without newline");
+            check(sessions.execute("Demo","head -c 50000 /dev/zero | tr '\\000' x",3).contains("[output capped]"),"bounded output and frame drain");
+            ok(sessions.execute("Demo","true",3),"session survives capped output");
+            check(sessions.history("Demo")[0].equals("true"),"history newest first");
+            check(sessions.display("Demo").contains("Shell 1"),"session display");
+            check(sessions.manage("Demo","new").contains("Shell 2"),"new independent session");
+            check(sessions.execute("Demo","pwd; printf '<%s>' \"$NL_TEST\"",3).contains("\n"+root+"\n<>"),"new session starts clean");
+            check(sessions.manage("Demo","next").contains("Shell 1"),"switch back");
+            check(sessions.execute("Demo","test_function",3).contains("\nα β\n"),"original session retained");
+            check(sessions.execute("Other","pwd; printf '<%s>' \"$NL_TEST\"",3).contains("\n"+other+"\n<>"),"project sessions isolated by selection");
+            FilesystemDiagnostic local=new FilesystemDiagnostic(downloads);result=sessions.execute("Demo",local.command(),10);local.verify(result);check(Files.notExists(local.directory),"persistent terminal lifecycle 11/11");
+            FilesystemDiagnostic remote=new FilesystemDiagnostic(downloads);FilesystemDiagnostic.validateCall(remote.command(),"run_terminal",remote.command(),1);result=sessions.execute("Demo",remote.command(),10);remote.verify(result);check(Files.notExists(remote.directory),"persistent assistant executor lifecycle 11/11 (offline)");
+            check(sessions.execute("Demo","test_function",3).contains("\nα β\n"),"diagnostics do not change state");
+            Future<String> running=worker.submit(()->sessions.execute("Demo","sleep 4",10));Thread.sleep(150);
+            try{sessions.execute("Demo","pwd",1);throw new AssertionError("concurrent call allowed");}catch(IOException expected){check(expected.getMessage().contains("busy"),"simultaneous calls rejected");}
+            sessions.manage("Demo","stop");check(running.get(2,TimeUnit.SECONDS).contains("interrupted"),"stop interrupts waiting command");
+            check(sessions.execute("Demo","pwd",3).contains("\n"+root+"\n"),"stop resets directory");
+            check(sessions.execute("Demo","sleep 3",1).contains("timeout"),"timeout resets shell");
+            ok(sessions.execute("Demo","true",3),"after timeout shell usable");
+            check(sessions.execute("Demo","exit 7",3).contains("session reset"),"explicit exit detected");
+            ok(sessions.execute("Demo","true",3),"after exit shell usable");
+            check(sessions.manage("Demo","reset").contains("shell reset"),"explicit reset");
+            check(sessions.manage("Demo","clear").endsWith("persistent shell\n"),"clear transcript");
+            check(sessions.manage("Demo","close").contains("Shell 2"),"close selected session");
+            if(args.length>0){try(TerminalSessions cli=new TerminalSessions(base.toFile(),sh,Paths.get(args[0]).toAbsolutePath())){
+                Files.write(root.resolve("script test.lisp"),"(print (+ 19 23))".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                check(cli.execute("Demo","lisp run 'script test.lisp'",5).contains("\n42\n"),"bundled Lisp command runs source with spaces in filename");
+                check(cli.execute("Demo","lisp eval '(* 6 7)'",5).contains("\n42\n"),"bundled Lisp expression execution");
+                check(cli.execute("Demo","lisp run nonexistent.lisp",5).endsWith("[exit 1]"),"Lisp error propagates exit status");
+                cli.manage("Demo","reset");check(cli.execute("Demo","lisp eval '(+ 20 22)'",5).contains("\n42\n"),"Lisp command survives reset");
+            }}
+            System.out.println(checks+" persistent terminal checks passed");
+        }finally{worker.shutdownNow();try(java.util.stream.Stream<Path> paths=Files.walk(base)){for(Path p:paths.sorted(Comparator.reverseOrder()).toArray(Path[]::new))Files.deleteIfExists(p);}}
+    }
+}
