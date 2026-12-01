@@ -2110,6 +2110,7 @@
   (if (not (member? ide-live-entry (host-files))) (host-write ide-live-entry (host-ide-source)) unit)
   (if (not (member? ide-live-modules (host-files))) (host-write ide-live-modules "()\n") unit)
   (map ide-live-upgrade-chat-source (list ide-live-entry ide-live-active ide-live-previous))
+  (set studio-entry ide-live-entry)
   (if (member? ide-live-active (host-files))
     (let ((saved (host-read ide-live-active)))
       (if (eq? saved (host-ide-source)) model
