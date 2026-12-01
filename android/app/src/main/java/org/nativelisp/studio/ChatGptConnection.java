@@ -45,6 +45,26 @@ final class ChatGptConnection implements AutoCloseable {
     private volatile boolean cancelled=false;
     private volatile HttpsURLConnection activeResponse;
     private boolean inferActive=false;
+    private final ArrayDeque<String> steeringMessages=new ArrayDeque<>();
+    private boolean steeringOpen=false;
+    private int steeringAccepted=0;
+
+    private synchronized void beginSteering(){
+        steeringMessages.clear();steeringAccepted=0;steeringOpen=true;
+    }
+    private synchronized String offerSteering(String message){
+        if(!steeringOpen||cancelled||closed)return "The current task has finished or is stopping. Send this as a new message.";
+        if(message.trim().isEmpty()||message.length()>2000)return "Steering must contain 1–2000 characters.";
+        if(steeringAccepted>=16)return "The steering limit for this task has been reached. Continue in a new task.";
+        steeringMessages.addLast(message);steeringAccepted++;return null;
+    }
+    private synchronized List<String> takeSteering(boolean finish){
+        List<String> messages=new ArrayList<>(steeringMessages);steeringMessages.clear();
+        if(finish&&messages.isEmpty())steeringOpen=false;
+        return messages;
+    }
+    private synchronized void stopSteering(){steeringOpen=false;}
+    private synchronized List<String> finishSteering(){steeringOpen=false;return takeSteering(true);}
     private boolean running=false;
     private long backgroundToken;
     private Set<String> offered=new HashSet<>();
@@ -60,6 +80,11 @@ final class ChatGptConnection implements AutoCloseable {
                 else {String memoryProject=action.optString(1, "");boolean memoryShell=action.optBoolean(2,false);start(()->{restoreMemory(memoryProject,memoryShell);models();});}break;
             case "chat-connect":offerLogin();break;
             case "chat-models":start(this::models);break;
+            case "chat-steer":{
+                String reason=offerSteering(action.getString(1));
+                if(reason!=null){post("chat-steering-rejected",reason);return false;}
+                return true;
+            }
             case "chat-stop":
                 if(inferActive){cancelInference();post("chat-progress","Cancellation requested; an executing terminal command may take until its timeout.");}break;
             case "chat-clear":
@@ -93,7 +118,7 @@ final class ChatGptConnection implements AutoCloseable {
         return true;
     }
     private void cancelInference() {
-        cancelled=true;
+        cancelled=true;stopSteering();
         HttpsURLConnection active=activeResponse;
         if(active!=null)new Thread(active::disconnect,"chat-cancel").start();
     }
@@ -115,7 +140,7 @@ final class ChatGptConnection implements AutoCloseable {
     }
     private void startInference(String model,String question,String project,String path,boolean shell,int budget,List<Uri> selectedAttachments,String agentConfig,String agentId) {
         if(closed)return;
-        cancelled=false;inferActive=true;running=true;
+        cancelled=false;inferActive=true;running=true;beginSteering();
         backgroundToken=ChatBackgroundService.begin(activity,this::cancelInference,
             ()->post("chat-progress","Android background protection unavailable. Keep Studio visible for this request."));
         worker.execute(()->{
@@ -123,10 +148,14 @@ final class ChatGptConnection implements AutoCloseable {
             try{message=infer(model,question,project,path,shell,budget,selectedAttachments,agentConfig,agentId);}
             catch(Exception e){event="chat-error";message=inferenceFailure(e);}
             final String resultEvent=event,resultMessage=message;
+            final List<String> undelivered=finishSteering();
             activity.runOnUiThread(()->{
                 ChatBackgroundService.end(activity,backgroundToken);backgroundToken=0;
                 inferActive=false;running=false;
-                if(!closed&&!activity.isDestroyed())events.publish(resultEvent,resultMessage);
+                if(!closed&&!activity.isDestroyed()){
+                    if(!undelivered.isEmpty())events.publish("chat-steering-rejected",undelivered.size()+" steering message(s) were not delivered before the task ended. Resubmit them to continue.");
+                    events.publish(resultEvent,resultMessage);
+                }
             });
         });
     }
@@ -525,11 +554,12 @@ final class ChatGptConnection implements AutoCloseable {
         List<List<?>> attachmentMetadata=new ArrayList<>();JSONArray attachmentParts=readAttachments(selectedAttachments,attachmentMetadata);
         String[] answer={"Completed without text output."};
         List<String> catalog=new ArrayList<>(offered);Collections.sort(catalog);
-        LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("assistant-develop-team",model,catalog,context(project,name,shell),journal(scope),journal(meterKey),input,shell,storage,budget,restoreView,marker,attachmentMetadata,agentConfig,agentId),args->{
+        LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("assistant-develop-steered-team",model,catalog,context(project,name,shell),journal(scope),journal(meterKey),input,shell,storage,budget,restoreView,marker,attachmentMetadata,agentConfig,agentId),args->{
             String operation=args.getString(0);
             if(!operation.equals("journal-save"))require(!closed&&!cancelled,"Request cancelled");
             switch(operation){
                 case "check":return true;
+                case "steering":return takeSteering(args.getBoolean(1));
                 case "json-string":return JSONObject.quote(args.getString(1));
                 case "json-string-fields":{
                     JSONArray pair=args.getJSONArray(1);ArrayList<String> values=new ArrayList<>();
