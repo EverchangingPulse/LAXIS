@@ -278,6 +278,9 @@ public final class StudioActivity extends Activity {
         return reply.get();
     }
     private void reloadResult(String event,String result){
+        if(event.equals("chat-steer")){
+            steeringSubmissionPending=false;if(composerSend!=null)composerSend.setEnabled(true);
+        }
         if(event.equals("chat-ide-agent-reload")){
             CompletableFuture<String> reply=reloadReply;reloadReply=null;if(reply!=null)reply.complete(result);
         }else if(!result.isEmpty())Toast.makeText(this,result,Toast.LENGTH_LONG).show();
@@ -286,9 +289,24 @@ public final class StudioActivity extends Activity {
     private String composerDraft="";
     private final java.util.List<android.net.Uri> chatAttachments=new java.util.ArrayList<>();
     private EditText composerInput;
-    private ScrollView activeChatScroll;
+    private ChatScrollView activeChatScroll;
     private int chatScrollY=0;
-    private boolean chatFollow=true;
+    private Button composerSend,composerStop;
+    private String composerMode="",composerEvent="chat-prompt";
+    private boolean steeringSubmissionPending=false;
+    private JSONArray renderedTree;
+    private java.util.IdentityHashMap<JSONArray,View> renderedViews=new java.util.IdentityHashMap<>();
+
+    private final class ChatScrollView extends ScrollView {
+        boolean updating=false;
+        ChatScrollView(){super(StudioActivity.this);}
+        @Override public void requestChildFocus(View child,View focused){
+            if(!updating)super.requestChildFocus(child,focused);
+        }
+        @Override public boolean requestChildRectangleOnScreen(View child,android.graphics.Rect rectangle,boolean immediate){
+            return !updating&&super.requestChildRectangleOnScreen(child,rectangle,immediate);
+        }
+    }
     private void chatResult(String event,String value){
         if(isDestroyed())return;
         if(event.equals("chat-delta")&&!observedEvents.isEmpty()&&observedEvents.peekLast()[0].equals(event)){
@@ -302,24 +320,78 @@ public final class StudioActivity extends Activity {
         eventHandler.post(()->{drainScheduled=false;if(isDestroyed()||busy)return;String[] next=observedEvents.pollFirst();if(next!=null)request(next[0],next[1]);});
     }
     private void idle(){busy=false;scheduleDrain();shell.post(this::dispatchWindow);}
-    private View chatLog(JSONArray children)throws JSONException {
-        ScrollView scroll=new ScrollView(this);activeChatScroll=scroll;scroll.setFillViewport(true);scroll.setBackgroundColor(bg);
-        LinearLayout messages=new LinearLayout(this);messages.setOrientation(1);messages.setPadding(dp(6),dp(5),dp(6),dp(5));
-        for(int i=0;i<children.length();i++){
-            JSONArray item=children.getJSONArray(i);String role=item.getString(2),message=item.getString(3);boolean user=role.equals("user");boolean activity=role.equals("activity")||role.equals("error")||role.equals("diff");
-            LinearLayout bubble=new LinearLayout(this);bubble.setOrientation(1);bubble.setPadding(dp(9),dp(5),dp(9),dp(6));bubble.setBackground(surface(user?selected:activity?bg:panel));
-            String heading=user?"You":role.equals("assistant")?"ChatGPT":role.equals("error")?"Error":role.equals("diff")?"File changes":"Activity";
-            TextView title=text(heading,activity?"muted":"status",11);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);bubble.addView(title,new LinearLayout.LayoutParams(-1,-2));
-            TextView content=text(message,activity?"muted":"editor",activity?12:14);content.setGravity(Gravity.TOP);if(role.equals("diff")){content.setText(colorDiff(message));content.setTypeface(Typeface.MONOSPACE);}content.setTextIsSelectable(true);bubble.addView(content,new LinearLayout.LayoutParams(-1,-2));
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(user?38:0),dp(3),dp(user?0:activity?0:22),dp(3));messages.addView(bubble,lp);
-        }
-        scroll.addView(messages,new ScrollView.LayoutParams(-1,-2));scroll.post(()->{if(chatFollow)scroll.fullScroll(View.FOCUS_DOWN);else scroll.scrollTo(0,chatScrollY);});return scroll;
+    private LinearLayout chatBubble(){
+        LinearLayout bubble=new LinearLayout(this);bubble.setOrientation(1);bubble.setPadding(dp(9),dp(5),dp(9),dp(6));
+        TextView title=text("","status",11);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);bubble.addView(title,new LinearLayout.LayoutParams(-1,-2));
+        TextView content=text("","editor",14);content.setGravity(Gravity.TOP);content.setTextIsSelectable(true);bubble.addView(content,new LinearLayout.LayoutParams(-1,-2));
+        return bubble;
     }
-    private View chatComposer(String hint,String event,boolean disabled){
+    private void updateChatBubble(LinearLayout bubble,JSONArray item)throws JSONException {
+        String role=item.getString(2),message=item.getString(3);
+        boolean user=role.equals("user"),activity=role.equals("activity")||role.equals("error")||role.equals("diff");
+        TextView title=(TextView)bubble.getChildAt(0),content=(TextView)bubble.getChildAt(1);
+        boolean roleChanged=!role.equals(bubble.getTag());
+        if(roleChanged){
+            bubble.setTag(role);bubble.setBackground(surface(user?selected:activity?bg:panel));
+            title.setText(user?"You":role.equals("assistant")?"ChatGPT":role.equals("error")?"Error":role.equals("diff")?"File changes":"Activity");
+            title.setTextColor(activity?muted:accent);content.setTextColor(activity?muted:ink);
+            content.setTextSize(activity?12:14);content.setTypeface(role.equals("diff")?Typeface.MONOSPACE:Typeface.DEFAULT);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(user?38:0),dp(3),dp(user?0:activity?0:22),dp(3));bubble.setLayoutParams(lp);
+        }
+        String previous=content.getText().toString();
+        if(roleChanged||!previous.equals(message)){
+            if(role.equals("diff"))content.setText(colorDiff(message));
+            else if(!roleChanged&&message.startsWith(previous))content.append(message.substring(previous.length()));
+            else content.setText(message);
+        }
+    }
+    private void updateChatLog(ChatScrollView scroll,JSONArray children)throws JSONException {
+        LinearLayout messages=(LinearLayout)scroll.getChildAt(0);
+        scroll.updating=true;
+        try{
+            for(int i=0;i<children.length();i++){
+                LinearLayout bubble;
+                if(i<messages.getChildCount())bubble=(LinearLayout)messages.getChildAt(i);
+                else{bubble=chatBubble();messages.addView(bubble,new LinearLayout.LayoutParams(-1,-2));}
+                updateChatBubble(bubble,children.getJSONArray(i));
+            }
+            while(messages.getChildCount()>children.length())messages.removeViewAt(messages.getChildCount()-1);
+        }finally{scroll.updating=false;}
+    }
+    private View chatLog(JSONArray children)throws JSONException {
+        ChatScrollView scroll=new ChatScrollView();activeChatScroll=scroll;scroll.setFillViewport(true);scroll.setBackgroundColor(bg);
+        LinearLayout messages=new LinearLayout(this);messages.setOrientation(1);messages.setPadding(dp(6),dp(5),dp(6),dp(5));
+        scroll.addView(messages,new ScrollView.LayoutParams(-1,-2));updateChatLog(scroll,children);
+        final int position=chatScrollY;
+        scroll.post(()->{if(activeChatScroll==scroll&&position>0&&scroll.getScrollY()==0)scroll.scrollTo(0,position);});
+        return scroll;
+    }
+    private void configureComposer(String hint,String event,String mode){
+        composerMode=mode;composerEvent=event;
+        boolean disabled=mode.equals("disabled"),steering=mode.equals("steering");
+        if(!hint.contentEquals(composerInput.getHint()==null?"":composerInput.getHint()))composerInput.setHint(hint);
+        composerInput.setEnabled(!disabled);
+        composerSend.setText(disabled?"Stop":steering?"Steer":"Send");
+        composerSend.setEnabled(!steeringSubmissionPending||disabled);
+        composerStop.setVisibility(steering?View.VISIBLE:View.GONE);
+    }
+    private void submitComposer(){
+        if(composerMode.equals("disabled")){chatResult("chat-stop","");return;}
+        String message=composerInput.getText().toString();
+        if(composerMode.equals("steering")){
+            if(steeringSubmissionPending||message.trim().isEmpty())return;
+            steeringSubmissionPending=true;composerSend.setEnabled(false);chatResult(composerEvent,message);return;
+        }
+        if((message.trim().isEmpty()&&chatAttachments.isEmpty())||busy||steeringSubmissionPending)return;
+        request(composerEvent,message);
+    }
+    private View chatComposer(String hint,String event,String mode){
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(4),dp(3),dp(4),dp(3));
-        EditText input=new EditText(this);composerInput=input;input.setSingleLine(false);input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setTextSize(14);input.setTextColor(ink);input.setHintTextColor(muted);input.setHint(hint);input.setText(composerDraft);input.setSelection(input.length());input.setEnabled(!disabled);input.setMaxLines(5);row.addView(input,new LinearLayout.LayoutParams(0,-1,1));
+        EditText input=new EditText(this);composerInput=input;input.setSingleLine(false);input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setTextSize(14);input.setTextColor(ink);input.setHintTextColor(muted);input.setText(composerDraft);input.setSelection(input.length());input.setMaxLines(5);row.addView(input,new LinearLayout.LayoutParams(0,-1,1));
         input.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){composerDraft=s.toString();}public void afterTextChanged(Editable e){}});
-        Button send=new Button(this);send.setText(disabled?"Stop":"Send");send.setBackground(controlSurface(selected,AppearanceStyle.Element.BUTTON,true,appearance));send.setTextColor(ink);send.setEnabled(true);row.addView(send,new LinearLayout.LayoutParams(dp(76),-1));send.setOnClickListener(v->{if(disabled){request("chat-stop", "");return;}String message=input.getText().toString();if((message.trim().isEmpty()&&chatAttachments.isEmpty())||busy)return;request(event,message);});return row;
+        composerSend=new Button(this);composerSend.setBackground(controlSurface(selected,AppearanceStyle.Element.BUTTON,true,appearance));composerSend.setTextColor(ink);row.addView(composerSend,new LinearLayout.LayoutParams(dp(76),-1));composerSend.setOnClickListener(v->submitComposer());
+        composerStop=new Button(this);composerStop.setText("Stop");composerStop.setTextColor(ink);composerStop.setBackground(controlSurface(toolbar,AppearanceStyle.Element.BUTTON,true,appearance));row.addView(composerStop,new LinearLayout.LayoutParams(dp(68),-1));composerStop.setOnClickListener(v->chatResult("chat-stop",""));
+        configureComposer(hint,event,mode);return row;
     }
     private boolean designerTreeMode=false;
     private String designerSection="";
@@ -505,13 +577,19 @@ public final class StudioActivity extends Activity {
                 try{startActivityForResult(select,CHAT_ATTACH_DOCUMENT);}catch(android.content.ActivityNotFoundException e){chatResult("chat-attachment-result",attachmentLabel());Toast.makeText(this,"Android file picker unavailable",Toast.LENGTH_LONG).show();}return;
             }
             case "chat-attachments-clear": chatAttachments.clear();chatResult("chat-attachment-result","");return;
-            case "chat-status": case "chat-connect": case "chat-models": case "chat-logout": case "chat-send": case "chat-diagnostic": case "chat-clear": case "chat-stop": case "chat-memory-load":
+            case "chat-status": case "chat-connect": case "chat-models": case "chat-logout": case "chat-send": case "chat-diagnostic": case "chat-clear": case "chat-stop": case "chat-steer": case "chat-memory-load":
                 if(chat==null)chat=new ChatGptConnection(this,this::chatResult,terminals(),this::gitTask,this::reloadForAgent);
                 String chatAction=action.getString(0);
-                if(chatAction.equals("chat-clear")){composerDraft="";chatFollow=true;chatScrollY=0;}
+                if(chatAction.equals("chat-clear")){composerDraft="";chatScrollY=0;}
                 if(chatAction.equals("chat-clear")||chatAction.equals("chat-logout")||chatAction.equals("chat-memory-load")){chatAttachments.clear();chatResult("chat-attachment-result","");}
                 if(chatAction.equals("chat-send")){
-                    if(chat.action(action,new java.util.ArrayList<>(chatAttachments))){chatAttachments.clear();chatResult("chat-attachment-result","");composerDraft="";chatFollow=true;if(composerInput!=null)composerInput.setText("");}
+                    if(chat.action(action,new java.util.ArrayList<>(chatAttachments))){chatAttachments.clear();chatResult("chat-attachment-result","");composerDraft="";if(composerInput!=null)composerInput.setText("");}
+                }else if(chatAction.equals("chat-steer")){
+                    String message=action.getString(1);
+                    if(chat.action(action,java.util.Collections.emptyList())){
+                        if(composerDraft.equals(message)){composerDraft="";if(composerInput!=null)composerInput.setText("");}
+                        chatResult("chat-steering-queued",message);
+                    }
                 }else chat.action(action,java.util.Collections.emptyList());return;
             case "prompt": {
                 final String event=action.getString(3);
@@ -668,8 +746,106 @@ public final class StudioActivity extends Activity {
     private int color(String role){if(role.equals("selected"))return selected;if(role.equals("editor"))return bg;if(role.equals("toolbar")||role.equals("activity-rail")||role.equals("navigation"))return toolbar;return panel;}
     private TextView text(String value,String role,int size){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(role.equals("muted")?muted:role.equals("status")?accent:ink);t.setPadding(dp(7),dp(3),dp(7),dp(3));t.setGravity(Gravity.CENTER_VERTICAL);if(role.equals("heading"))t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
     private LinearLayout.LayoutParams params(int weight,boolean horizontal){if(weight>0)return horizontal?new LinearLayout.LayoutParams(0,-1,weight):new LinearLayout.LayoutParams(-1,0,weight);return horizontal?new LinearLayout.LayoutParams(dp(-weight),-1):new LinearLayout.LayoutParams(-1,dp(-weight));}
-    private void request(String event,String arg){if(busy)return;if(gitBusy&&!event.equals("chat-ide-agent-reload")&&!event.equals("git-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")){Toast.makeText(this,"Wait for Git to finish.",Toast.LENGTH_SHORT).show();return;}if(assistantBusy&&!event.startsWith("chat-")&&!event.equals("git-result")&&!event.equals("terminal-replace")&&!event.equals("terminal-result")&&!event.equals("storage-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")){Toast.makeText(this,"Wait for the assistant or press Stop before changing the workspace.",Toast.LENGTH_SHORT).show();return;}if(event.equals("show-terminal")||(event.equals("panel")&&arg.equals("Terminal"))||event.equals("terminal-run"))terminalExpanded=true;else if(event.equals("panel"))terminalExpanded=false;if(event.equals("terminal-run"))terminalDraft="";if(arg.equals("$selection")){arg="";if(editor!=null&&editor.getSelectionStart()>=0&&editor.getSelectionEnd()>=0){int start=Math.min(editor.getSelectionStart(),editor.getSelectionEnd()),end=Math.max(editor.getSelectionStart(),editor.getSelectionEnd());arg=editor.getText().subSequence(start,end).toString();}}final String argument=arg;busy=true;String buffer=editor==null?previousBuffer:editor.getText().toString();if(editor!=null){saveViewport();refocusEditor=editor.hasFocus();editor.setEnabled(false);}final String source=buffer;previousBuffer=source;worker.execute(()->{try{byte[] r=nativeRequest(utf(new File(getFilesDir(),"workspace").getAbsolutePath()),utf(program),utf(event),utf(argument),utf(source));JSONArray reply=new JSONArray(new String(r,StandardCharsets.UTF_8));final int[] frame=MainActivity.nativeFrame();final String[] buttons=MainActivity.nativeButtons();runOnUiThread(()->{if(isDestroyed())return;idle();try{if(!reply.getBoolean(0)){if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+reply.getString(1));return;}previewFrame=frame;previewButtons=buttons;JSONArray model=reply.getJSONArray(1);render(model);if(event.equals("chat-ide-agent-reload"))reloadResult(event,model.optString(11,"Tool error: IDE did not return a reload result"));else if(model.length()>11)reloadResult(event,model.optString(11,""));JSONArray action=model.optJSONArray(2);if(action!=null&&action.length()>0)platformAction(action);}catch(Exception ex){if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);}});}catch(Exception ex){runOnUiThread(()->{idle();if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);});}});}
-    private void render(JSONArray model)throws JSONException {if(activeChatScroll!=null){chatScrollY=activeChatScroll.getScrollY();chatFollow=activeChatScroll.getChildCount()==0||activeChatScroll.getChildAt(0).getHeight()-activeChatScroll.getHeight()-chatScrollY<dp(70);activeChatScroll=null;}dark=model.getBoolean(0);assistantBusy=model.optBoolean(4,false);if(model.length()>3)previousBuffer=model.getString(3);readRenderStyle(model);palette();boolean restoreTerminal=terminalInput!=null&&terminalInput.hasFocus()&&terminalExpanded;boolean restoreEditor=refocusEditor||(editor!=null&&editor.hasFocus());refocusEditor=false;boolean restoreComposer=composerInput!=null&&composerInput.hasFocus();activeFile=model.optString(5,activeFile);adaptiveProtocol=model.length()>=8&&program.contains("(defn adaptive-window ");layoutVariant=model.optString(6,"legacy");String notice=model.optString(7,"Layout ready");if(!notice.equals(layoutNotice)&&!notice.equals("Layout ready"))Toast.makeText(this,notice,Toast.LENGTH_LONG).show();layoutNotice=notice;bottomNavigation=null;lispKeys=null;keyboardAuxiliary.clear();shell.removeAllViews();composerInput=null;terminalInput=null;terminalLog=null;terminalArea=null;terminalParams=null;shell.setBackgroundColor(bg);editor=null;shell.addView(build(model.getJSONArray(1)),new LinearLayout.LayoutParams(-1,-1));findTerminalArea();if(editor!=null)editor.setEnabled(!assistantBusy);if(restoreTerminal&&terminalInput!=null)terminalInput.requestFocus();else if(restoreEditor&&editor!=null)editor.requestFocus();else if(restoreComposer&&composerInput!=null)composerInput.requestFocus();initialized=true;updateKeyboardChrome();shell.post(this::updateWindow);}
+    private void request(String event,String arg){if(busy)return;if(gitBusy&&!chatStreamEvent(event)&&!event.equals("chat-ide-agent-reload")&&!event.equals("git-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")){Toast.makeText(this,"Wait for Git to finish.",Toast.LENGTH_SHORT).show();return;}if(assistantBusy&&!event.startsWith("chat-")&&!event.equals("git-result")&&!event.equals("terminal-replace")&&!event.equals("terminal-result")&&!event.equals("storage-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")){Toast.makeText(this,"Wait for the assistant or press Stop before changing the workspace.",Toast.LENGTH_SHORT).show();return;}if(event.equals("show-terminal")||(event.equals("panel")&&arg.equals("Terminal"))||event.equals("terminal-run"))terminalExpanded=true;else if(event.equals("panel"))terminalExpanded=false;if(event.equals("terminal-run"))terminalDraft="";if(arg.equals("$selection")){arg="";if(editor!=null&&editor.getSelectionStart()>=0&&editor.getSelectionEnd()>=0){int start=Math.min(editor.getSelectionStart(),editor.getSelectionEnd()),end=Math.max(editor.getSelectionStart(),editor.getSelectionEnd());arg=editor.getText().subSequence(start,end).toString();}}final String argument=arg;busy=true;String buffer=editor==null?previousBuffer:editor.getText().toString();if(editor!=null){saveViewport();refocusEditor=editor.hasFocus();editor.setEnabled(false);}final String source=buffer;previousBuffer=source;worker.execute(()->{try{byte[] r=nativeRequest(utf(new File(getFilesDir(),"workspace").getAbsolutePath()),utf(program),utf(event),utf(argument),utf(source));JSONArray reply=new JSONArray(new String(r,StandardCharsets.UTF_8));final int[] frame=MainActivity.nativeFrame();final String[] buttons=MainActivity.nativeButtons();runOnUiThread(()->{if(isDestroyed())return;idle();try{if(!reply.getBoolean(0)){if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+reply.getString(1));return;}previewFrame=frame;previewButtons=buttons;JSONArray model=reply.getJSONArray(1);render(model,event);if(event.equals("chat-ide-agent-reload"))reloadResult(event,model.optString(11,"Tool error: IDE did not return a reload result"));else if(model.length()>11)reloadResult(event,model.optString(11,""));JSONArray action=model.optJSONArray(2);if(action!=null&&action.length()>0)platformAction(action);}catch(Exception ex){if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);}});}catch(Exception ex){runOnUiThread(()->{idle();if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);});}});}
+    private boolean chatStreamEvent(String event){
+        switch(event){
+            case "chat-delta":case "chat-progress":case "chat-segment":case "chat-answer":case "chat-error":
+            case "chat-usage":case "chat-diff":case "chat-restored":case "chat-memory-result":
+            case "chat-command-proposal":case "chat-attachment-result":case "chat-status-result":case "chat-models-result":
+            case "chat-steer":case "chat-stop":case "chat-steering-queued":case "chat-steering-rejected":return true;
+            default:return false;
+        }
+    }
+    private boolean layoutNode(JSONArray node){
+        String kind=node.optString(0);return kind.equals("col")||kind.equals("row")||kind.equals("scroll")||kind.equals("hscroll");
+    }
+    private boolean sameHeader(JSONArray before,JSONArray after){
+        if(before.length()!=after.length())return false;
+        for(int i=0;i<before.length();i++)if(i!=6&&!java.util.Objects.equals(before.opt(i),after.opt(i)))return false;
+        return true;
+    }
+    private boolean sameLeaf(JSONArray before,JSONArray after){
+        return sameHeader(before,after)&&before.optJSONArray(6).toString().equals(after.optJSONArray(6).toString());
+    }
+    private JSONArray findNode(JSONArray node,String kind)throws JSONException {
+        if(node.optString(0).equals(kind))return node;
+        if(layoutNode(node)){
+            JSONArray children=node.getJSONArray(6);
+            for(int i=0;i<children.length();i++){JSONArray found=findNode(children.getJSONArray(i),kind);if(found!=null)return found;}
+        }
+        return null;
+    }
+    private boolean hasChatControl(JSONArray node)throws JSONException {
+        return findNode(node,"chat-log")!=null||findNode(node,"composer")!=null;
+    }
+    private boolean sameLayout(JSONArray before,JSONArray after)throws JSONException {
+        return layoutNode(before)&&sameHeader(before,after)&&before.getJSONArray(6).length()==after.getJSONArray(6).length();
+    }
+    private boolean canPatchChatTree(JSONArray before,JSONArray after)throws JSONException {
+        View view=renderedViews.get(before);if(view==null)return false;
+        String oldKind=before.getString(0),newKind=after.getString(0);
+        if(oldKind.equals(newKind)&&(oldKind.equals("chat-log")||oldKind.equals("composer")))return true;
+        if(sameLayout(before,after)){
+            JSONArray a=before.getJSONArray(6),b=after.getJSONArray(6);
+            for(int i=0;i<a.length();i++)if(!canPatchChatTree(a.getJSONArray(i),b.getJSONArray(i)))return false;
+            return true;
+        }
+        if(sameLeaf(before,after))return true;
+        return !hasChatControl(before)&&!hasChatControl(after)&&view.getParent() instanceof LinearLayout
+            &&!before.optString(2).equals("subwindow")&&!after.optString(2).equals("subwindow");
+    }
+    private void bindUnchangedTree(JSONArray before,JSONArray after,java.util.IdentityHashMap<JSONArray,View> previous)throws JSONException {
+        View view=previous.get(before);if(view!=null)renderedViews.put(after,view);
+        if(layoutNode(before)){
+            JSONArray a=before.getJSONArray(6),b=after.getJSONArray(6);
+            for(int i=0;i<a.length();i++)bindUnchangedTree(a.getJSONArray(i),b.getJSONArray(i),previous);
+        }
+    }
+    private void patchChatTree(JSONArray before,JSONArray after,String parentKind,String parentRole,java.util.IdentityHashMap<JSONArray,View> previous)throws JSONException {
+        View view=previous.get(before);String kind=after.getString(0);
+        if(kind.equals("chat-log")&&before.getString(0).equals(kind)){
+            updateChatLog((ChatScrollView)view,after.getJSONArray(6));renderedViews.put(after,view);return;
+        }
+        if(kind.equals("composer")&&before.getString(0).equals(kind)){
+            configureComposer(after.getString(3),after.getString(4),after.getString(5));renderedViews.put(after,view);return;
+        }
+        if(sameLayout(before,after)){
+            renderedViews.put(after,view);JSONArray a=before.getJSONArray(6),b=after.getJSONArray(6);
+            for(int i=0;i<a.length();i++)patchChatTree(a.getJSONArray(i),b.getJSONArray(i),kind,after.getString(2),previous);
+            return;
+        }
+        if(sameLeaf(before,after)){bindUnchangedTree(before,after,previous);return;}
+        if(kind.equals("label")&&before.getString(0).equals(kind)&&before.getInt(1)==after.getInt(1)&&before.getString(2).equals(after.getString(2))){
+            ((TextView)view).setText(after.getString(3));renderedViews.put(after,view);return;
+        }
+        LinearLayout parent=(LinearLayout)view.getParent();int index=parent.indexOfChild(view);
+        LinearLayout.LayoutParams lp=params(after.getInt(1),parent.getOrientation()==LinearLayout.HORIZONTAL);
+        if(kind.equals("button")||after.getString(2).equals("subwindow")||kind.equals("console")||kind.equals("editor"))lp.setMargins(dp(appearance.gap),dp(appearance.gap),dp(appearance.gap),dp(appearance.gap));
+        View replacement=build(after,parentKind,parentRole);parent.removeViewAt(index);parent.addView(replacement,index,lp);
+    }
+    private boolean renderChatUpdate(JSONArray model)throws JSONException {
+        if(activeChatScroll==null||renderedTree==null)return false;
+        JSONArray next=model.getJSONArray(1),log=findNode(next,"chat-log");
+        if(log==null)return false;
+        assistantBusy=model.optBoolean(4,false);if(model.length()>3)previousBuffer=model.getString(3);
+        activeFile=model.optString(5,activeFile);refocusEditor=false;
+        if(canPatchChatTree(renderedTree,next)){
+            java.util.IdentityHashMap<JSONArray,View> previous=renderedViews;renderedViews=new java.util.IdentityHashMap<>();
+            patchChatTree(renderedTree,next,"","",previous);renderedTree=next;
+        }else{
+            updateChatLog(activeChatScroll,log.getJSONArray(6));
+            JSONArray composer=findNode(next,"composer");
+            if(composer!=null&&composerInput!=null)configureComposer(composer.getString(3),composer.getString(4),composer.getString(5));
+        }
+        if(editor!=null)editor.setEnabled(!assistantBusy);
+        return true;
+    }
+    private void render(JSONArray model,String event)throws JSONException {
+        if(event.equals("chat-steer"))steeringSubmissionPending=false;
+        if(chatStreamEvent(event)&&renderChatUpdate(model))return;
+        if(event.equals("chat-clear"))chatScrollY=0;else if(activeChatScroll!=null)chatScrollY=activeChatScroll.getScrollY();
+        activeChatScroll=null;renderedViews.clear();renderedTree=model.getJSONArray(1);
+        dark=model.getBoolean(0);assistantBusy=model.optBoolean(4,false);if(model.length()>3)previousBuffer=model.getString(3);readRenderStyle(model);palette();boolean restoreTerminal=terminalInput!=null&&terminalInput.hasFocus()&&terminalExpanded;boolean restoreEditor=refocusEditor||(editor!=null&&editor.hasFocus());refocusEditor=false;boolean restoreComposer=composerInput!=null&&composerInput.hasFocus();activeFile=model.optString(5,activeFile);adaptiveProtocol=model.length()>=8&&program.contains("(defn adaptive-window ");layoutVariant=model.optString(6,"legacy");String notice=model.optString(7,"Layout ready");if(!notice.equals(layoutNotice)&&!notice.equals("Layout ready"))Toast.makeText(this,notice,Toast.LENGTH_LONG).show();layoutNotice=notice;bottomNavigation=null;lispKeys=null;keyboardAuxiliary.clear();shell.removeAllViews();composerInput=null;composerSend=null;composerStop=null;terminalInput=null;terminalLog=null;terminalArea=null;terminalParams=null;shell.setBackgroundColor(bg);editor=null;shell.addView(build(model.getJSONArray(1)),new LinearLayout.LayoutParams(-1,-1));findTerminalArea();if(editor!=null)editor.setEnabled(!assistantBusy);if(restoreTerminal&&terminalInput!=null)terminalInput.requestFocus();else if(restoreEditor&&editor!=null)editor.requestFocus();else if(restoreComposer&&composerInput!=null)composerInput.requestFocus();initialized=true;updateKeyboardChrome();shell.post(this::updateWindow);}
     private String accessibleButton(String value,String event,String arg){
         switch(event){case "chat-attach":return "Attach images or files";case "chat-attachments-clear":return "Clear attached files";case "adaptive-files":return "Files";case "adaptive-editor":return "Editor";case "adaptive-tools":return "Tools";case "adaptive-search":return "Search";case "adaptive-close-sidebar":return "Close sidebar";case "adaptive-close-tool":return "Close tool panel";case "adaptive-unpin-chat":return "Close ChatGPT panel";case "file-menu":if(value.equals("☰"))return "Project and files";break;case "run-mode":if(value.equals("▶"))return "Run";break;case "more-menu":return "More commands";case "panel":return arg;default:break;}return value;
     }
@@ -698,6 +874,9 @@ public final class StudioActivity extends Activity {
     }
     private View build(JSONArray n)throws JSONException {return build(n,"","");}
     private View build(JSONArray n,String parentKind,String parentRole)throws JSONException {
+        View view=buildNode(n,parentKind,parentRole);renderedViews.put(n,view);return view;
+    }
+    private View buildNode(JSONArray n,String parentKind,String parentRole)throws JSONException {
         String kind=n.getString(0),role=n.getString(2),value=n.getString(3),event=n.getString(4),arg=n.getString(5);JSONArray children=n.getJSONArray(6);
         if(kind.equals("lisp-keys"))return keyboardKeys();
         if(kind.equals("col")||kind.equals("row")||kind.equals("scroll")||kind.equals("hscroll")){
@@ -725,7 +904,7 @@ public final class StudioActivity extends Activity {
             view.update(previewFrame,previewButtons);view.setContentDescription("Lisp program preview");return view;
         }
         if(kind.equals("chat-log"))return chatLog(children);
-        if(kind.equals("composer"))return chatComposer(value,event,arg.equals("disabled"));
+        if(kind.equals("composer"))return chatComposer(value,event,arg);
         if(kind.equals("console")){ScrollView s=new ScrollView(this);TextView t=text(value,"editor",11);t.setTypeface(Typeface.MONOSPACE);if(role.equals("diff"))t.setText(colorDiff(value));if(role.equals("build-log")||role.equals("terminal"))t.setText(colorBuildLog(value));t.setTextIsSelectable(true);t.setGravity(Gravity.TOP);s.setBackground(surface(bg));s.setClipToOutline(true);s.addView(t,new ScrollView.LayoutParams(-1,-2));if(role.equals("terminal")){terminalLog=s;s.post(()->s.fullScroll(View.FOCUS_DOWN));}String currentLog=latestCommand(value);int[] progress=buildProgress(currentLog);if((role.equals("build-log")||role.equals("terminal"))&&progress[1]>0){LinearLayout block=new LinearLayout(this);block.setOrientation(1);ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(progress[1]);bar.setProgress(Math.min(progress[0],progress[1]));boolean failed=currentLog.matches("(?s).*\\bFAIL (TASK|BUILD|TESTS|APK EXPORT)\\b.*")||currentLog.matches("(?s).*\\[exit [1-9][0-9]*\\]\\s*$");bar.setProgressTintList(android.content.res.ColorStateList.valueOf(failed?0xffdc2626:0xff16a34a));block.addView(text("Progress: "+progress[0]+" / "+progress[1]+(failed?" — failed":""),"muted",11),new LinearLayout.LayoutParams(-1,-2));block.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));block.addView(s,new LinearLayout.LayoutParams(-1,0,1));return block;}return s;}
         if(kind.equals("editor")){LinearLayout row=new LinearLayout(this);row.setBackground(surface(bg));row.setClipToOutline(true);TextView gutter=text("1","muted",11);gutter.setTypeface(Typeface.MONOSPACE);gutter.setGravity(Gravity.TOP|Gravity.RIGHT);gutter.setPadding(dp(2),dp(8),dp(3),0);row.addView(gutter,new LinearLayout.LayoutParams(dp(31),-1));CodeEditor edit=new CodeEditor(gutter);java.util.LinkedHashSet<String> unique=new java.util.LinkedHashSet<>();for(int i=0;i<children.length();i++)unique.add(children.getString(i));ArrayAdapter<String> options=new ArrayAdapter<>(this,android.R.layout.simple_dropdown_item_1line,new java.util.ArrayList<>(unique));edit.setAdapter(options);edit.setThreshold(2);edit.setTokenizer(new MultiAutoCompleteTextView.Tokenizer(){private boolean boundary(char c){return Character.isWhitespace(c)||c=='('||c==')'||c=='"'||c=='\'';}public int findTokenStart(CharSequence t,int c){while(c>0&&!boundary(t.charAt(c-1)))c--;return c;}public int findTokenEnd(CharSequence t,int c){while(c<t.length()&&!boundary(t.charAt(c)))c++;return c;}public CharSequence terminateToken(CharSequence t){return t+" ";}});editor=edit;edit.setText(value);edit.refresh();WorkspaceViewports.Position position=viewports.restore(activeFile,value);if(position!=null){edit.setSelection(position.start,position.end);edit.post(()->edit.scrollTo(position.x,position.y));}edit.setOnFocusChangeListener((v,focused)->updateKeyboardChrome());previousBuffer=value;row.addView(edit,new LinearLayout.LayoutParams(0,-1,1));return row;}
         throw new JSONException("Unknown Lisp UI node: "+kind);
