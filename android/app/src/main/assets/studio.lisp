@@ -3875,7 +3875,7 @@
         (alien-session-fail (text+ "Branch dependency conflict: " order) true)))
     (let ((name (car alien-session-queue)))
       (set alien-session-queue (cdr alien-session-queue))
-      (if (alien-find name alien-session-graph) (alien-session-next)
+      (if (not (null? (alien-find name alien-session-graph))) (alien-session-next)
         (do (set alien-session-reading name)
           (let ((ref (alien-shell-quote (text+ "refs/heads/" name))))
             (alien-session-read "alien-gitdep"
