@@ -39,7 +39,7 @@ final class GitRuntime {
         for(String s:a)if(s.indexOf('\0')>=0||s.indexOf('\r')>=0||s.indexOf('\n')>=0||s.length()>2048)throw new IOException("Invalid Git argument");
         String op=a.get(0);List<String> rest=a.subList(1,a.size());boolean ok=false;
         switch(op){
-            case "version":case "branch":ok=rest.isEmpty();break;
+            case "version":case "branch":case "repositories":case "auth-status":ok=rest.isEmpty();break;
             case "init":ok=rest.equals(Arrays.asList("--template=","-b","main"));break;
             case "status":ok=rest.equals(Collections.singletonList("--short"))||rest.equals(Collections.singletonList("--long"));break;
             case "log":ok=(rest.size()==2||rest.size()==3&&rest.get(2).equals("--oneline"))&&rest.get(0).equals("-n")&&rest.get(1).matches("(?:[1-9][0-9]{0,2}|1000)");break;
@@ -54,19 +54,51 @@ final class GitRuntime {
         }
         if(!ok)throw new IOException("Unsupported Git form or arguments. Consult git-guide.txt. No force pushes, reset or arbitrary config in the dedicated tool.");
     }
+    private static boolean repository(Path root){
+        return Files.isDirectory(root.resolve(".git"),LinkOption.NOFOLLOW_LINKS)&&!Files.isSymbolicLink(root.resolve(".git"));
+    }
+    private static void collectRepositories(Path directory,Set<String> results)throws IOException {
+        if(!Files.isDirectory(directory,LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(directory))return;
+        if(repository(directory))results.add(directory.toString());
+        try(DirectoryStream<Path> entries=Files.newDirectoryStream(directory)){
+            int inspected=0;
+            for(Path child:entries){
+                if(++inspected>1000)break;
+                if(Files.isDirectory(child,LinkOption.NOFOLLOW_LINKS)&&repository(child))results.add(child.toString());
+            }
+        }
+    }
+    private String repositories(Path root)throws IOException {
+        Set<String> candidates=new TreeSet<>();
+        collectRepositories(root,candidates);
+        collectRepositories(root.resolve("projects"),candidates);
+        return "Directory: "+root+"\n"+(candidates.isEmpty()?"No repository found at this directory or its immediate children. Select an exact accessible repository directory.":String.join("\n",candidates))+"\n[exit 0]";
+    }
     synchronized String execute(Path root,String form)throws Exception {
         if(!Files.isExecutable(executable))throw new IOException("Git executable unavailable; rebuild with Git support");
         List<String> args=compile(root,form);String op=args.get(0);
-        Path metadata=root.resolve(".git");if(Files.isSymbolicLink(metadata)||(!op.equals("init")&&!op.equals("version")&&!Files.isDirectory(metadata,LinkOption.NOFOLLOW_LINKS)))throw new IOException("Select a project with its own Git repository or run (init)");List<String> command=new ArrayList<>(Arrays.asList(executable.toString(),"--no-pager","-c","core.hooksPath=/dev/null","-c","credential.helper=","-c","http.followRedirects=false","-c","http.sslVerify=true","-c","protocol.allow=never","-c","protocol.https.allow=always"));Map<String,String> extra=new HashMap<>();String token=githubToken,header="";
+        if(op.equals("repositories"))return repositories(root);
+        if(op.equals("auth-status")){
+            Output version=process(root,Arrays.asList(executable.toString(),"--version"),Collections.emptyMap(),4096);
+            return "Directory: "+root+"\n"+version.text+"\nRepository: "+(repository(root)?"present":"not found")+"\nGitHub token: "+(connected()?"loaded for this session; fetch verifies authentication":"not connected; public repositories may still be accessible")+"\n[exit "+version.exit+"]";
+        }
+        Path metadata=root.resolve(".git");
+        if(Files.isSymbolicLink(metadata))throw new IOException("Symlink Git metadata rejected: "+root);
+        if(!op.equals("init")&&!op.equals("version")&&!repository(root))throw new IOException("No self-contained Git repository at "+root+". Use (repositories), choose the actual repository directory, or initialize only if requested. Linked worktrees must have accessible metadata.");
+        List<String> command=new ArrayList<>(Arrays.asList(executable.toString(),"--no-pager","-c","safe.directory="+root,"-c","core.hooksPath=/dev/null","-c","credential.helper=","-c","http.extraHeader=","-c","http.followRedirects=false","-c","http.sslVerify=true","-c","protocol.allow=never","-c","protocol.https.allow=always"));
+        Map<String,String> extra=new HashMap<>();String token=githubToken,header="";
         if(Arrays.asList("fetch","pull","push").contains(op)){
-            Output remote=process(root,op.equals("push")?Arrays.asList(executable.toString(),"remote","get-url","--push","--all","origin"):Arrays.asList(executable.toString(),"remote","get-url","--all","origin"),Collections.emptyMap(),4096);
+            List<String> remoteCommand=new ArrayList<>(command);
+            remoteCommand.addAll(op.equals("push")?Arrays.asList("remote","get-url","--push","--all","origin"):Arrays.asList("remote","get-url","--all","origin"));
+            Output remote=process(root,remoteCommand,Collections.emptyMap(),4096);
             if(remote.exit!=0||!githubUrl(remote.text.trim()))throw new IOException("Configure a single HTTPS GitHub origin first");
             command.addAll(Arrays.asList("-c","http."+remote.text.trim()+".sslVerify=true","-c","http."+remote.text.trim()+".followRedirects=false"));
-            if(!token.isEmpty()){header=Base64.getEncoder().encodeToString(("x-access-token:"+token).getBytes(StandardCharsets.UTF_8));extra.put("GIT_CONFIG_COUNT","1");extra.put("GIT_CONFIG_KEY_0","http.https://github.com/.extraHeader");extra.put("GIT_CONFIG_VALUE_0","Authorization: Basic "+header);}
+            if(!token.isEmpty()){header=Base64.getEncoder().encodeToString(("x-access-token:"+token).getBytes(StandardCharsets.UTF_8));extra.put("GIT_CONFIG_COUNT","1");extra.put("GIT_CONFIG_KEY_0","http."+remote.text.trim()+".extraHeader");extra.put("GIT_CONFIG_VALUE_0","Authorization: Basic "+header);}
             command.addAll(args);
         }else if(op.equals("version"))command.add("--version");else{command.add(op);if(op.equals("diff"))command.addAll(Arrays.asList("--no-ext-diff","--no-color","--numstat","--patch"));if(op.equals("config"))command.add("--local");command.addAll(args.subList(1,args.size()));}
         Output result=process(root,command,extra,32768);String text=result.text;if(!token.isEmpty())text=text.replace(token,"[redacted]");if(!header.isEmpty())text=text.replace(header,"[redacted]");
         String displayed=String.join(" ",args);if(!token.isEmpty())displayed=displayed.replace(token,"[redacted]");
-        return "$ git "+displayed+"\n"+text+"\n[exit "+result.exit+"]";
+        text=text.replaceAll("https://[^/@\\s]+@","https://[redacted]@");
+        return "Repository: "+root+"\n$ git "+displayed+"\n"+text+"\n[exit "+result.exit+"]";
     }
 }
