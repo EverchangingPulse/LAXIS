@@ -35,8 +35,9 @@ public:
         const auto& op = symbol(xs[0]);
         if (op == "if") {
             if (xs.size() != 4) throw Error("invalid native conditional");
-            auto c = expression(xs[1]); auto a = expression(xs[2], tail); auto b = expression(xs[3], tail);
-            if (c.type != Type::Bool || a.type != b.type) throw Error("native conditional type mismatch");
+            auto c = std::holds_alternative<Nil>(xs[1].data) ? Node{Op::Constant, Type::Bool, 0, {}} : expression(xs[1]);
+            auto a = expression(xs[2], tail); auto b = expression(xs[3], tail);
+            if (a.type != b.type) throw Error("native conditional type mismatch");
             return {Op::If, a.type, 0, {std::move(c), std::move(a), std::move(b)}};
         }
         if (!function_name_.empty() && op == function_name_) {
@@ -88,6 +89,7 @@ public:
 };
 Node optimize(Node n) {
     for (auto& child : n.children) child = optimize(std::move(child));
+    if (n.op == Op::If && n.children[0].type == Type::I64) return std::move(n.children[1]);
     if (n.op == Op::If && n.children[0].op == Op::Constant) return std::move(n.children[n.children[0].value ? 1 : 2]);
     if (n.op == Op::TailCall || n.children.size() != 2) return n;
     auto& a = n.children[0]; auto& b = n.children[1];
