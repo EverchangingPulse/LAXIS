@@ -47,3 +47,10 @@
 (assert-equal '(true (defn f (x a y b) (+ a b))) (alien-three-way '(defn f (a b) (+ a b)) '(defn f (x a b) (+ a b)) '(defn f (a y b) (+ a b))))
 (assert-equal '(true (defmacro m (x a b y) a)) (alien-merge-declaration '(defmacro m (a b) a) '(defmacro m (x a b) a) '(defmacro m (a b y) a)))
 (print "Alien Git dependency and declaration checks passed")
+
+(assert-equal "a\nb\n" (alien-source-text '("a" "b")))
+(assert-equal true (alien-workspace-name? "integration"))
+(assert-equal false (alien-workspace-name? "../unsafe"))
+(assert-equal true (text-contains? (alien-compose-command "integration" "refs/heads/main" "" '(("main" nil "abc"))) "git update-ref --stdin"))
+(assert-equal true (text-contains? (alien-travel-command "integration" "aaa" "bbb" "aaa" false) "verify $ref/before"))
+(print "Alien Git workspace command checks passed")
