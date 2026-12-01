@@ -47,7 +47,7 @@ Structured assistant write/replace operations return the actual before/after dif
 
 ## Git panel
 
-Open a **named project** and select Git in the output tab row, or More > Git panel. If you have a customized layout, add `(tab -82 "Git")` and `(tab -100 "Changes")` to the desired tab container in `ide/layout.lisp`; alternatively use More or the Layout recovery menu. Unmodified prior default layouts migrate automatically. Git has Status, Diff, Commands, GitHub authentication and Changes controls. The dedicated Git executor always works at the selected project's root, not the terminal's current directory.
+Open Git in the output tab row or More > Git panel from any project, including Workspace (legacy). If you have a customized layout, add `(tab -82 "Git")` and `(tab -100 "Changes")` to the desired tab container in `ide/layout.lisp`; alternatively use More or the Layout recovery menu. Unmodified prior default layouts migrate automatically. Git has Status, Diff, Repo…, Commands, GitHub…, Disconnect, Find and Check controls. Repo… selects an exact existing directory. An empty target uses the current project; projects/NAME is relative to the internal workspace; an absolute shared-storage directory requires Android all-files access. Find lists repositories in the target directory and its immediate children, including internal projects. Check reports the actual Git executable version, whether the target contains .git, and whether a session token has been loaded. The dedicated Git executor uses the selected repository, not the terminal's current directory. The Android app cannot access Termux's private home directory. A Git-linked worktree with .git pointing outside the accessible directory is not a self-contained repository. Do not initialize a directory merely because discovery did not find the intended repository.
 
 In Commands > Run custom Lisp Git form, execute:
 
@@ -79,7 +79,7 @@ Create a fine-grained personal access token on GitHub, with access limited to th
 (push 'origin 'main)
 ```
 
-Create the remote repository on GitHub first. For an existing origin use `(remote 'change-url 'origin "https://github.com/OWNER/REPOSITORY.git")`. Pull is fast-forward only; unrelated or diverged history needs manual resolution. No forced pushes or destructive reset in the dedicated executor. Dedicated remote actions currently support a single HTTPS GitHub origin. Automatic clone/import, GitHub OAuth/device login, pull requests, visual merges and other VCS backends are not implemented. Remote GitHub operations have not been tested live in this environment.
+Create the remote repository on GitHub first. For an existing origin use `(remote 'change-url 'origin "https://github.com/OWNER/REPOSITORY.git")`. Pull is fast-forward only; unrelated or diverged history needs manual resolution. No forced pushes or destructive reset in the dedicated executor. Dedicated remote actions currently support a single HTTPS GitHub origin. To clone an accessible GitHub repository, select its intended existing parent directory and execute (clone "https://github.com/OWNER/REPOSITORY.git" "NewRepo"). The child directory must not already exist. Then select the new repository directory with Repo… or specify it in git_task. Clone and fetch use the same local token when present; no credentials are included in the repository URL. GitHub OAuth/device login, pull requests, visual merges and other VCS backends are not implemented. Remote GitHub operations have not been tested live in this environment.
 
 ## Native Lisp Git translator and terminal
 
@@ -91,11 +91,11 @@ gitl "(status 'short)"
 gitl "(log 'limit 1 'oneline)"
 ```
 
-Shell commands use the persistent shell's working directory; the dedicated Git tool uses the selected project root. The raw shell and gitl do not receive the GitHub token. Use the Git panel or assistant `git_task` for authenticated HTTPS actions. Raw shell commands have the IDE's Android permissions, including the ability to execute destructive commands, and are not restricted by the dedicated Git operation allowlist.
+Shell commands use the persistent shell's working directory; the dedicated Git tool uses the selected Git repository target. The raw shell and gitl do not receive the GitHub token. Use the Git panel or assistant `git_task` for authenticated HTTPS actions. Raw shell commands have the IDE's Android permissions, including the ability to execute destructive commands, and are not restricted by the dedicated Git operation allowlist.
 
 ## Assistant workflow
 
-The ChatGPT tab receives `git_task` with a literal `form` string, along with existing project edits, documentation, shell and test tools. The policy asks the model to inspect diffs, edit via conflict-checked tools, test locally, and not commit, push, change remotes or switch branches unless explicitly requested. GitHub token entry is a local UI action, never an assistant tool. `read_documentation` can retrieve `git-guide.txt` and `git.lisp`. Existing shell permission is needed for assistant Git actions. Dedicated Git operations do not run shell interpolation. The general-purpose shell remains available as before.
+The ChatGPT tab receives git_task with repository and form strings. repository="" uses the Git panel target captured at the start of the task, falling back to the selected project; repository="." explicitly targets the selected project. Other repository values are workspace-relative paths or exact authorized shared-storage directory paths. Use (repositories), (version), (auth-status), (status), (remote) and (fetch 'origin) to discover and diagnose the actual repository. The active project does not need to be switched. If the user asks to clone, use the authorized parent directory as repository and a new child name in the clone form. The policy asks the model to inspect diffs, edit via conflict-checked tools, test locally, and not commit, push, change remotes or switch branches unless explicitly requested. GitHub token entry is a local UI action, never an assistant tool. `read_documentation` can retrieve `git-guide.txt` and `git.lisp`. Existing shell permission is needed for assistant Git actions. Dedicated Git operations do not run shell interpolation. The general-purpose shell remains available as before.
 
 ## Validation and limitations
 
