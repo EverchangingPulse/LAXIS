@@ -95,6 +95,7 @@ struct Object {
     ClassRef type;
     std::unordered_map<std::string, Value> slots;
 };
+bool truth(const Value& value);
 bool is_list(const Value& value);
 using Error = std::runtime_error;
 std::string repr(const Value& value);
