@@ -24,10 +24,10 @@ bool truth(const Value& value) {
 namespace {
 template<class T> const T& expect(const Value& v, const char* message) {
     if (const auto* p = std::get_if<T>(&v.data)) return *p;
-    throw Error(message);
+    throw TypedError(":type-error", message);
 }
 void arity(const List& xs, std::size_t n) {
-    if (xs.size() != n) throw Error("incorrect argument count");
+    if (xs.size() != n) throw TypedError(":arity-error", "incorrect argument count", List{Symbol{"expected"}, std::int64_t(n), Symbol{"actual"}, std::int64_t(xs.size())});
 }
 template<class T> Value type_predicate(Runtime&, Environment&, const List& args) {
     arity(args, 1);
@@ -269,7 +269,7 @@ Value read_one(const std::string& source) {
 Value Environment::get(const std::string& name) const {
     if (auto it = bindings.find(name); it != bindings.end()) return it->second;
     if (parent) return parent->get(name);
-    throw Error("unbound symbol: " + name);
+    throw TypedError(":unbound-symbol", "unbound symbol: " + name, Symbol{name});
 }
 Value Environment::define(const std::string& name, Value value) {
     bindings.insert_or_assign(name, value);
@@ -278,7 +278,7 @@ Value Environment::define(const std::string& name, Value value) {
 Value Environment::assign(const std::string& name, Value value) {
     if (auto it = bindings.find(name); it != bindings.end()) return it->second = value;
     if (parent) return parent->assign(name, value);
-    throw Error("unbound symbol: " + name);
+    throw TypedError(":unbound-symbol", "unbound symbol: " + name, Symbol{name});
 }
 Environment& Runtime::scope(Environment* parent) {
     if (scopes_.size() >= scope_limit_) collect();
@@ -673,8 +673,10 @@ Value Runtime::eval(const Value& form, Environment& env) {
     } catch (const ConditionError& failure) {
         if (failure.owner() == this) throw;
         raise_condition(trace_condition(failure.condition(), true), env);
-    } catch (const Error& failure) {
-        raise_runtime_error(failure.what(), env);
+    } catch (const std::bad_alloc&) {
+        throw;
+    } catch (const std::exception& failure) {
+        raise_runtime_error(failure, env);
     }
 }
 Value Runtime::invoke(const Value& function, const List& args, Environment& env) {
@@ -884,7 +886,7 @@ void Runtime::install() {
     bind("eval", [](Runtime& rt, Environment& env, const List& a) -> Value { arity(a, 1); return rt.eval(a[0], env); })->evaluates_code = true;
     bind("print", [](Runtime& rt, Environment&, const List& a) -> Value { arity(a, 1); if (rt.isolated_) throw Error("print is not allowed inside parallel branches"); *rt.output_ << repr(a[0]) << '\n'; return a[0]; });
     bind("assert-equal", [](Runtime&, Environment&, const List& a) -> Value {
-        arity(a, 2); if (!(a[0] == a[1])) throw Error("assertion failed: expected " + repr(a[0]) + ", got " + repr(a[1])); return true;
+        arity(a, 2); if (!(a[0] == a[1])) throw TypedError(":assertion-error", "assertion failed: expected " + repr(a[0]) + ", got " + repr(a[1]), List{Symbol{"expected"}, a[0], Symbol{"actual"}, a[1]}); return true;
     });
 }
 Value Runtime::execute(std::istream& source,const std::string& name) {
