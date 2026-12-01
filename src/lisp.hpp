@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <atomic>
 #include <functional>
+#include <deque>
 #include <iostream>
 #include <memory>
 #include <map>
@@ -98,6 +99,15 @@ struct Object {
 bool truth(const Value& value);
 bool is_list(const Value& value);
 using Error = std::runtime_error;
+class Runtime;
+class ConditionError : public Error {
+    Value condition_;
+    const Runtime* owner_;
+public:
+    ConditionError(Value condition, const Runtime* owner);
+    const Value& condition() const { return condition_; }
+    const Runtime* owner() const { return owner_; }
+};
 std::string repr(const Value& value);
 BigInt parse_big(const std::string& text);
 std::string repr_big(const BigInt& value);
@@ -147,6 +157,7 @@ struct Function {
     using Native = std::function<Value(Runtime&, Environment&, const List&)>;
     struct Method { std::vector<ClassRef> types; std::shared_ptr<Function> implementation; };
     Native native;
+    std::string debug_name;
     std::shared_ptr<Function> replacement;
     bool generic = false;
     bool macro = false;
@@ -196,6 +207,52 @@ class Runtime {
     Environment* module_base_ = nullptr;
     bool module_syntax_phase_=false;
     unsigned depth_ = 0;
+    struct TraceFrame {
+        std::string name;
+        std::shared_ptr<const SourceOrigin> origin;
+        std::shared_ptr<const SourceOrigin> definition;
+        std::string kind;
+    };
+    class TraceScope {
+        Runtime& runtime_;
+        TraceScope* previous_;
+        TraceFrame expression_;
+        TraceFrame function_;
+        std::deque<TraceFrame> tail_;
+        std::size_t omitted_ = 0;
+        friend class Runtime;
+    public:
+        explicit TraceScope(Runtime& runtime);
+        ~TraceScope();
+        TraceScope(const TraceScope&) = delete;
+        TraceScope& operator=(const TraceScope&) = delete;
+        void expression(const Value& form);
+        void enter(const Function& function, const Value& call);
+    };
+    TraceScope* trace_ = nullptr;
+    struct HandlerGroup {
+        HandlerGroup* previous;
+        std::vector<std::pair<std::string, Value>> bindings;
+    };
+    struct RestartGroup {
+        RestartGroup* previous;
+        List clauses;
+    };
+    struct RestartTransfer {
+        RestartGroup* target;
+        std::size_t index;
+        List args;
+    };
+    HandlerGroup* handlers_ = nullptr;
+    RestartGroup* restarts_ = nullptr;
+    Value capture_trace() const;
+    Value trace_condition(const Value& condition, bool append = false) const;
+    void notify_condition(const Value& condition, Environment& env);
+    [[noreturn]] void raise_condition(const Value& condition, Environment& env);
+    Value eval_try(const List& forms, Environment& env, bool handler_case);
+    Value eval_handler_bind(const List& forms, Environment& env);
+    Value eval_restart_case(const List& forms, Environment& env);
+    void install_conditions(const std::function<std::shared_ptr<Function>(const std::string&, Function::Native)>& bind);
     bool has_transformers_ = false;
     std::optional<std::size_t> expansion_fuel_;
     std::optional<std::size_t> validation_fuel_;
