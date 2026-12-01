@@ -8,7 +8,8 @@ import java.util.concurrent.*;
 import java.util.concurrent.locks.ReentrantLock;
 
 final class PersistentShell implements AutoCloseable {
-    private static final int LIMIT=32768;
+    static final int DEFAULT_CAPTURE_LIMIT=32768;
+    private static final int MAX_CAPTURE_LIMIT=921600;
     private final String executable;
     private final Path root;
     private final Path nativeCli;
@@ -38,8 +39,9 @@ final class PersistentShell implements AutoCloseable {
     private static String quote(String s){return "'"+s.replace("'","'\\''")+"'";}
     private static final class Capture {
         final ByteArrayOutputStream data=new ByteArrayOutputStream();boolean capped;final java.util.function.Consumer<String> observer;long last=0;
-        Capture(java.util.function.Consumer<String> observer){this.observer=observer;}
-        void add(int b){String snapshot=null;synchronized(this){if(data.size()<LIMIT)data.write(b);else capped=true;if(observer!=null&&b=='\n'&&System.nanoTime()-last>=200_000_000L){last=System.nanoTime();snapshot=text();}}if(snapshot!=null)try{observer.accept(snapshot);}catch(RuntimeException ignored){}}
+        final int limit;
+        Capture(int limit,java.util.function.Consumer<String> observer){this.limit=limit;this.observer=observer;}
+        void add(int b){String snapshot=null;synchronized(this){if(data.size()<limit)data.write(b);else capped=true;if(observer!=null&&b=='\n'&&System.nanoTime()-last>=200_000_000L){last=System.nanoTime();snapshot=text();}}if(snapshot!=null)try{observer.accept(snapshot);}catch(RuntimeException ignored){}}
         synchronized String text(){return new String(data.toByteArray(),StandardCharsets.UTF_8)+(capped?"\n[output capped]":"");}
     }
     private static int frame(InputStream in,String nonce,Capture capture)throws IOException {
@@ -54,9 +56,13 @@ final class PersistentShell implements AutoCloseable {
     }
     String execute(String command,int seconds)throws Exception {return execute(command,seconds,null);}
     String execute(String command,int seconds,java.util.function.Consumer<String> observer)throws Exception {
-        if(command.trim().isEmpty()||command.length()>8192||command.indexOf('\0')>=0||seconds<1||seconds>120)throw new IOException("Invalid command or timeout");
+        return execute(command,seconds,DEFAULT_CAPTURE_LIMIT,observer);
+    }
+    String execute(String command,int seconds,int captureLimit,java.util.function.Consumer<String> observer)throws Exception {
+        if(captureLimit<1||captureLimit>MAX_CAPTURE_LIMIT)throw new IOException("Invalid shell capture limit");
+        if(command.trim().isEmpty()||command.length()>(captureLimit>DEFAULT_CAPTURE_LIMIT?262144:8192)||command.indexOf('\0')>=0||seconds<1||seconds>120)throw new IOException("Invalid command or timeout");
         if(!commandLock.tryLock())throw new IOException("Session busy; wait for its current command");
-        Capture capture=new Capture(observer);Process current=null;long id=0;FutureTask<Integer> task=null;
+        Capture capture=new Capture(captureLimit,observer);Process current=null;long id=0;FutureTask<Integer> task=null;
         try {
             synchronized(lifecycle){start();current=process;id=generation;final InputStream stream=output;final String nonce=UUID.randomUUID().toString();
                 task=new FutureTask<>(()->frame(stream,nonce,capture));activeTask=task;Thread reader=new Thread(task,"studio-persistent-shell-reader");reader.setDaemon(true);reader.start();

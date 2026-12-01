@@ -171,19 +171,94 @@ public final class StudioActivity extends Activity {
         return gitRuntime().execute(root,form);
     }
     private void runGit(String project,String repository,String form){
+        runGitOperation(()->gitTask(project,repository,form));
+    }
+    private void runGitShell(String project,String command,int captureLimit){
+        runGitOperation(()->terminals().execute(project,command,60,captureLimit,null));
+    }
+    private void runGitOperation(Callable<String> operation){
         if(gitBusy||terminalBusy){chatResult("git-result","A command is already running.");return;}
         gitBusy=true;if(editor!=null)editor.setEnabled(false);
-        terminalWorker.execute(()->{String output;try{output=gitTask(project,repository,form);}catch(Exception e){output="Git error: "+e.getMessage();}final String result=output;runOnUiThread(()->{gitBusy=false;chatResult("git-result",result);});});
+        terminalWorker.execute(()->{String output;try{output=operation.call();}catch(Exception e){output="Git error: "+e.getMessage();}final String result=output;runOnUiThread(()->{gitBusy=false;chatResult("git-result",result);});});
     }
     private void connectGitHub(){
         final GitRuntime runtime;try{runtime=gitRuntime();}catch(Exception e){chatResult("git-result","Git error: "+e.getMessage());return;}
         EditText token=new EditText(this);token.setSingleLine(true);token.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);token.setHint("Fine-grained GitHub access token");
         new AlertDialog.Builder(this).setTitle("GitHub HTTPS authentication").setMessage("Create a fine-grained token limited to your repository and its Contents permissions. Paste it here, never in chat. It is held in memory for this IDE session, not written to files. Fetch or push verifies the token. The IDE shell is not a security sandbox.").setView(token).setNegativeButton("Cancel",null).setNeutralButton("Create token",(d,w)->startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/settings/personal-access-tokens/new")))).setPositiveButton("Connect",(d,w)->{try{runtime.connect(token.getText().toString().trim());token.setText("");chatResult("git-result","GitHub token loaded for this session; not yet verified. Set HTTPS origin, then fetch.");}catch(IOException e){chatResult("git-result",e.getMessage());}}).show();
     }
-    private CharSequence colorDiff(String message){
+    private int[] diffColors(String specification){
+        int[] defaults=dark?new int[]{0xff86efac,0xff143322,0xfffca5a5,0xff402025}:new int[]{0xff166534,0xffdcfce7,0xff991b1b,0xfffee2e2};
+        String[] parts=specification.split(",",-1);
+        if(parts.length!=4)return defaults;
+        int[] colors=new int[4];
+        try{for(int i=0;i<4;i++){if(!parts[i].matches("#[0-9A-Fa-f]{6}"))return defaults;colors[i]=Color.parseColor(parts[i]);}}catch(IllegalArgumentException ignored){return defaults;}
+        return colors;
+    }
+    private CharSequence colorDiff(String message){return colorDiff(message,false,"");}
+    private CharSequence colorDiff(String message,boolean contentOnly,String specification){
+        int[] colors=diffColors(specification);
         SpannableString span=new SpannableString(message);int start=0;
-        for(String line:message.split("\n",-1)){int end=start+line.length();if(end>start){boolean added=line.startsWith("+")&&!line.startsWith("+++"),removed=line.startsWith("-")&&!line.startsWith("---");if(added||removed){int fg=added?(dark?0xff86efac:0xff166534):(dark?0xfffca5a5:0xff991b1b);int fill=added?(dark?0xff143322:0xffdcfce7):(dark?0xff402025:0xfffee2e2);span.setSpan(new ForegroundColorSpan(fg),start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);span.setSpan(new BackgroundColorSpan(fill),start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);}}start=end+1;}
+        for(String line:message.split("\n",-1)){
+            int end=start+line.length();
+            if(end>start){
+                boolean added=line.startsWith("+")&&(contentOnly||!line.startsWith("+++ "));
+                boolean removed=line.startsWith("-")&&(contentOnly||!line.startsWith("--- "));
+                if(added||removed){
+                    int fg=colors[added?0:2];
+                    int fill=colors[added?1:3];
+                    span.setSpan(new ForegroundColorSpan(fg),start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    span.setSpan(new BackgroundColorSpan(fill),start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    if(contentOnly)span.setSpan((android.text.style.LineBackgroundSpan)(canvas,paint,left,right,top,baseline,bottom,text,from,to,lineNumber)->{
+                        int previous=paint.getColor();
+                        paint.setColor(fill);canvas.drawRect(left,top,right,bottom,paint);
+                        paint.setColor(fg);canvas.drawRect(left,top,left+dp(2),bottom,paint);
+                        paint.setColor(previous);
+                    },start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+            }
+            start=end+1;
+        }
         return span;
+    }
+    private View scrollableDiff(String value,String palette){
+        TextView code=text(value,"editor",11);
+        code.setTypeface(Typeface.MONOSPACE);
+        code.setGravity(Gravity.TOP|Gravity.START);
+        code.setHorizontallyScrolling(true);
+        code.setText(colorDiff(value,true,palette));
+        code.setTextIsSelectable(true);
+        HorizontalScrollView horizontal=new HorizontalScrollView(this);
+        horizontal.setFillViewport(true);
+        horizontal.setHorizontalScrollBarEnabled(true);
+        horizontal.addView(code,new HorizontalScrollView.LayoutParams(-2,-2));
+        ScrollView vertical=new ScrollView(this);
+        vertical.setFillViewport(true);
+        vertical.setTag("paired-code-scroll");
+        vertical.setVerticalScrollBarEnabled(true);
+        vertical.setBackground(surface(bg));
+        vertical.addView(horizontal,new ScrollView.LayoutParams(-1,-2));
+        return vertical;
+    }
+    private void collectCodeScrolls(View view,java.util.List<ScrollView> result){
+        if(view instanceof ScrollView&&"paired-code-scroll".equals(view.getTag())){result.add((ScrollView)view);return;}
+        if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)collectCodeScrolls(group.getChildAt(i),result);
+        }
+    }
+    private void synchronizeCodeScrolls(View view){
+        java.util.List<ScrollView> panes=new java.util.ArrayList<>();
+        collectCodeScrolls(view,panes);
+        if(panes.size()!=2)return;
+        boolean[] syncing={false};
+        View.OnScrollChangeListener listener=(source,x,y,oldX,oldY)->{
+            if(syncing[0]||y==oldY)return;
+            syncing[0]=true;
+            try{
+                for(ScrollView pane:panes)if(pane!=source)pane.scrollTo(pane.getScrollX(),y);
+            }finally{syncing[0]=false;}
+        };
+        for(ScrollView pane:panes)pane.setOnScrollChangeListener(listener);
     }
     private CharSequence colorBuildLog(String message){
         SpannableStringBuilder out=new SpannableStringBuilder();
@@ -268,6 +343,46 @@ public final class StudioActivity extends Activity {
     private final java.util.ArrayDeque<String[]> observedEvents=new java.util.ArrayDeque<>();
     private final android.os.Handler eventHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean drainScheduled=false;
+    private String shellWatchProject="",shellWatchCommand="",nextShellWatchProject="",nextShellWatchCommand="";
+    private String shellWatchLast=null;
+    private boolean shellWatchRunning=false,shellWatchForeground=false;
+    private long shellWatchGeneration=0;
+    private final Runnable shellWatchTick=this::pollShellWatch;
+    private void configureShellWatch(){
+        if(shellWatchProject.equals(nextShellWatchProject)&&shellWatchCommand.equals(nextShellWatchCommand))return;
+        shellWatchProject=nextShellWatchProject;shellWatchCommand=nextShellWatchCommand;shellWatchLast=null;shellWatchGeneration++;
+        eventHandler.removeCallbacks(shellWatchTick);
+        scheduleShellWatch();
+    }
+    private void scheduleShellWatch(){
+        if(!shellWatchForeground||shellWatchCommand.isEmpty()||isDestroyed())return;
+        eventHandler.removeCallbacks(shellWatchTick);
+        eventHandler.postDelayed(shellWatchTick,4000);
+    }
+    private void pollShellWatch(){
+        if(!shellWatchForeground||shellWatchCommand.isEmpty()||isDestroyed())return;
+        if(shellWatchRunning||busy||gitBusy||terminalBusy||assistantBusy||!hasWindowFocus()||!observedEvents.isEmpty()){scheduleShellWatch();return;}
+        shellWatchRunning=true;
+        final long generation=shellWatchGeneration;
+        final String project=shellWatchProject,command=shellWatchCommand;
+        terminalWorker.execute(()->{
+            String output;
+            try{output=terminals().probe(project,command,8,PersistentShell.DEFAULT_CAPTURE_LIMIT);}
+            catch(Exception e){output="Shell watch error: "+e.getMessage();}
+            final String result=output;
+            runOnUiThread(()->{
+                shellWatchRunning=false;
+                if(isDestroyed())return;
+                if(shellWatchForeground&&generation==shellWatchGeneration&&hasWindowFocus()&&!busy&&!gitBusy&&!terminalBusy&&!assistantBusy&&observedEvents.isEmpty()){
+                    if(!result.equals(shellWatchLast)){
+                        shellWatchLast=result;
+                        request("git-watch-result",result);
+                    }
+                }
+                scheduleShellWatch();
+            });
+        });
+    }
     private CompletableFuture<String> reloadReply;
     private String reloadForAgent(String operation)throws Exception {
         CompletableFuture<String> reply=new CompletableFuture<>();
@@ -525,6 +640,7 @@ public final class StudioActivity extends Activity {
             case "storage-settings": sharedStorageSettings();return;
             case "storage-status": reportSharedStorage();return;
             case "git-run": runGit(action.getString(1),action.length()>3?action.getString(2):"",action.getString(action.length()>3?3:2));return;
+            case "git-shell": runGitShell(action.getString(1),action.getString(2),action.optInt(3,PersistentShell.DEFAULT_CAPTURE_LIMIT));return;
             case "git-connect": connectGitHub();return;
             case "git-disconnect": if(git!=null)git.disconnect();chatResult("git-result","GitHub token removed from this session.");return;
             case "terminal-run": runTerminal(action.getString(1),action.getString(2));return;
@@ -545,9 +661,10 @@ public final class StudioActivity extends Activity {
                 }else if(chatAction.equals("chat-steer")){
                     if(chat.action(action,java.util.Collections.emptyList())){composerDraft="";if(composerInput!=null)composerInput.setText("");}
                 }else chat.action(action,java.util.Collections.emptyList());return;
+            case "prompt-multiline":
             case "prompt": {
                 final String event=action.getString(3);
-                EditText field=new EditText(this);field.setSingleLine(true);field.setHint(action.getString(2));field.setText(action.getString(4));field.setSelection(field.length());
+                EditText field=new EditText(this);boolean multiline=action.getString(0).equals("prompt-multiline");field.setSingleLine(!multiline);if(multiline){field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);field.setTypeface(Typeface.MONOSPACE);field.setGravity(Gravity.TOP|Gravity.START);field.setMinLines(10);field.setMaxLines(20);field.setHorizontallyScrolling(true);}field.setHint(action.getString(2));field.setText(action.getString(4));field.setSelection(field.length());
                 LinearLayout content=new LinearLayout(this);content.setPadding(dp(20),dp(8),dp(20),0);content.addView(field,new LinearLayout.LayoutParams(-1,-2));
                 android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle(action.getString(1)).setView(content).setNegativeButton("Cancel",null).setPositiveButton("OK",(d,w)->request(event,field.getText().toString())).create();
                 dialog.setOnShowListener(d->{field.requestFocus();dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);});dialog.show();return;
@@ -701,7 +818,7 @@ public final class StudioActivity extends Activity {
     private TextView text(String value,String role,int size){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(role.equals("muted")?muted:role.equals("status")?accent:ink);t.setPadding(dp(7),dp(3),dp(7),dp(3));t.setGravity(Gravity.CENTER_VERTICAL);if(role.equals("heading"))t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
     private LinearLayout.LayoutParams params(int weight,boolean horizontal){if(weight>0)return horizontal?new LinearLayout.LayoutParams(0,-1,weight):new LinearLayout.LayoutParams(-1,0,weight);return horizontal?new LinearLayout.LayoutParams(dp(-weight),-1):new LinearLayout.LayoutParams(-1,dp(-weight));}
     private void request(String event,String arg){if(busy)return;if(gitBusy&&!event.equals("chat-ide-agent-reload")&&!event.equals("git-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")){Toast.makeText(this,"Wait for Git to finish.",Toast.LENGTH_SHORT).show();return;}if(assistantBusy&&!event.startsWith("chat-")&&!event.equals("git-result")&&!event.equals("terminal-replace")&&!event.equals("terminal-result")&&!event.equals("storage-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")){Toast.makeText(this,"Wait for the assistant or press Stop before changing the workspace.",Toast.LENGTH_SHORT).show();return;}if(event.equals("show-terminal")||(event.equals("panel")&&arg.equals("Terminal"))||event.equals("terminal-run"))terminalExpanded=true;else if(event.equals("panel"))terminalExpanded=false;if(event.equals("terminal-run"))terminalDraft="";if(arg.equals("$selection")){arg="";if(editor!=null&&editor.getSelectionStart()>=0&&editor.getSelectionEnd()>=0){int start=Math.min(editor.getSelectionStart(),editor.getSelectionEnd()),end=Math.max(editor.getSelectionStart(),editor.getSelectionEnd());arg=editor.getText().subSequence(start,end).toString();}}final String argument=arg;busy=true;String buffer=editor==null?previousBuffer:editor.getText().toString();if(editor!=null){saveViewport();refocusEditor=editor.hasFocus();editor.setEnabled(false);}final String source=buffer;previousBuffer=source;worker.execute(()->{try{byte[] r=nativeRequest(utf(new File(getFilesDir(),"workspace").getAbsolutePath()),utf(program),utf(event),utf(argument),utf(source));JSONArray reply=new JSONArray(new String(r,StandardCharsets.UTF_8));final int[] frame=MainActivity.nativeFrame();final String[] buttons=MainActivity.nativeButtons();runOnUiThread(()->{if(isDestroyed())return;idle();try{if(!reply.getBoolean(0)){if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+reply.getString(1));return;}previewFrame=frame;previewButtons=buttons;JSONArray model=reply.getJSONArray(1);render(model);if(event.equals("chat-ide-agent-reload"))reloadResult(event,model.optString(11,"Tool error: IDE did not return a reload result"));else if(model.length()>11)reloadResult(event,model.optString(11,""));JSONArray action=model.optJSONArray(2);if(action!=null&&action.length()>0)platformAction(action);}catch(Exception ex){if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);}});}catch(Exception ex){runOnUiThread(()->{idle();if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);});}});}
-    private void render(JSONArray model)throws JSONException {if(activeChatScroll!=null){chatScrollY=activeChatScroll.getScrollY();chatFollow=activeChatScroll.getChildCount()==0||activeChatScroll.getChildAt(0).getHeight()-activeChatScroll.getHeight()-chatScrollY<dp(70);activeChatScroll=null;}dark=model.getBoolean(0);assistantBusy=model.optBoolean(4,false);if(model.length()>3)previousBuffer=model.getString(3);readRenderStyle(model);palette();boolean restoreTerminal=terminalInput!=null&&terminalInput.hasFocus()&&terminalExpanded;boolean restoreEditor=refocusEditor||(editor!=null&&editor.hasFocus());refocusEditor=false;boolean restoreComposer=composerInput!=null&&composerInput.hasFocus();activeFile=model.optString(5,activeFile);adaptiveProtocol=model.length()>=8&&program.contains("(defn adaptive-window ");layoutVariant=model.optString(6,"legacy");String notice=model.optString(7,"Layout ready");if(!notice.equals(layoutNotice)&&!notice.equals("Layout ready"))Toast.makeText(this,notice,Toast.LENGTH_LONG).show();layoutNotice=notice;bottomNavigation=null;lispKeys=null;keyboardAuxiliary.clear();shell.removeAllViews();composerInput=null;terminalInput=null;terminalLog=null;terminalArea=null;terminalParams=null;shell.setBackgroundColor(bg);editor=null;shell.addView(build(model.getJSONArray(1)),new LinearLayout.LayoutParams(-1,-1));findTerminalArea();if(editor!=null)editor.setEnabled(!assistantBusy);if(restoreTerminal&&terminalInput!=null)terminalInput.requestFocus();else if(restoreEditor&&editor!=null)editor.requestFocus();else if(restoreComposer&&composerInput!=null)composerInput.requestFocus();initialized=true;updateKeyboardChrome();shell.post(this::updateWindow);}
+    private void render(JSONArray model)throws JSONException {nextShellWatchProject="";nextShellWatchCommand="";if(activeChatScroll!=null){chatScrollY=activeChatScroll.getScrollY();chatFollow=activeChatScroll.getChildCount()==0||activeChatScroll.getChildAt(0).getHeight()-activeChatScroll.getHeight()-chatScrollY<dp(70);activeChatScroll=null;}dark=model.getBoolean(0);assistantBusy=model.optBoolean(4,false);if(model.length()>3)previousBuffer=model.getString(3);readRenderStyle(model);palette();boolean restoreTerminal=terminalInput!=null&&terminalInput.hasFocus()&&terminalExpanded;boolean restoreEditor=refocusEditor||(editor!=null&&editor.hasFocus());refocusEditor=false;boolean restoreComposer=composerInput!=null&&composerInput.hasFocus();activeFile=model.optString(5,activeFile);adaptiveProtocol=model.length()>=8&&program.contains("(defn adaptive-window ");layoutVariant=model.optString(6,"legacy");String notice=model.optString(7,"Layout ready");if(!notice.equals(layoutNotice)&&!notice.equals("Layout ready"))Toast.makeText(this,notice,Toast.LENGTH_LONG).show();layoutNotice=notice;bottomNavigation=null;lispKeys=null;keyboardAuxiliary.clear();shell.removeAllViews();composerInput=null;terminalInput=null;terminalLog=null;terminalArea=null;terminalParams=null;shell.setBackgroundColor(bg);editor=null;shell.addView(build(model.getJSONArray(1)),new LinearLayout.LayoutParams(-1,-1));findTerminalArea();configureShellWatch();if(editor!=null)editor.setEnabled(!assistantBusy);if(restoreTerminal&&terminalInput!=null)terminalInput.requestFocus();else if(restoreEditor&&editor!=null)editor.requestFocus();else if(restoreComposer&&composerInput!=null)composerInput.requestFocus();initialized=true;updateKeyboardChrome();shell.post(this::updateWindow);}
     private String accessibleButton(String value,String event,String arg){
         switch(event){case "chat-attach":return "Attach images or files";case "chat-attachments-clear":return "Clear attached files";case "adaptive-files":return "Files";case "adaptive-editor":return "Editor";case "adaptive-tools":return "Tools";case "adaptive-search":return "Search";case "adaptive-close-sidebar":return "Close sidebar";case "adaptive-close-tool":return "Close tool panel";case "adaptive-unpin-chat":return "Close ChatGPT panel";case "file-menu":if(value.equals("☰"))return "Project and files";break;case "run-mode":if(value.equals("▶"))return "Run";break;case "more-menu":return "More commands";case "panel":return arg;default:break;}return value;
     }
@@ -745,9 +862,11 @@ public final class StudioActivity extends Activity {
                 if(dock&&horizontal&&c.getString(3).equals("sidebar"))addDivider(box,child,lp,"sidebar",true,true,declaredDockSize(c));
                 if(dock)keyboardAuxiliary.add(child);
             }
+            if(role.equals("paired-code"))synchronizeCodeScrolls(box);
             if(kind.equals("scroll")){ScrollView s=new ScrollView(this);s.setFillViewport(false);s.addView(box,new ScrollView.LayoutParams(-1,-2));return s;}
             if(kind.equals("hscroll")){HorizontalScrollView s=new HorizontalScrollView(this);s.setHorizontalScrollBarEnabled(false);s.addView(box,new HorizontalScrollView.LayoutParams(-2,-1));return s;}return box;
         }
+        if(kind.equals("label")&&role.equals("shell-watch")){nextShellWatchProject=event;nextShellWatchCommand=arg;return text(value,"muted",11);}
         if(kind.equals("label")){TextView label=text(value,role,12);label.setMaxLines(2);label.setEllipsize(TextUtils.TruncateAt.END);return label;}
         if(kind.equals("button")){TextView b=text(value,role,12);b.setGravity(Gravity.CENTER);b.setBackground(controlSurface(role.equals("panel")&&!parentRole.equals("toolbar")?toolbar:color(role),n.optString(7,"").equals("tab")?AppearanceStyle.Element.TAB:AppearanceStyle.control(parentKind,parentRole,event),role.equals("selected"),appearance));if(role.equals("run"))b.setTextColor(success);if(role.equals("selected"))b.setTextColor(accent);if(value.length()<=3)b.setTextSize(19);b.setMaxLines(2);b.setEllipsize(TextUtils.TruncateAt.END);b.setTooltipText(value);b.setClickable(true);b.setFocusable(true);b.setContentDescription(accessibleButton(value,event,arg));b.setTooltipText(accessibleButton(value,event,arg));b.setOnClickListener(v->request(event,arg));return b;}
         if(kind.equals("field")){LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);EditText f=new EditText(this);f.setSingleLine(true);if(event.equals("terminal-run"))terminalInput=f;f.setTextSize(12);f.setTextColor(ink);f.setHintTextColor(muted);f.setHint(value);f.setText(event.equals("terminal-run")?terminalDraft:arg);if(event.equals("terminal-run")){f.setSelection(f.length());f.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){terminalDraft=s.toString();}public void afterTextChanged(Editable e){}});}f.setPadding(dp(4),0,dp(2),0);f.setImeOptions(EditorInfo.IME_ACTION_DONE);row.addView(f,new LinearLayout.LayoutParams(0,-1,1));TextView go=text("›","selected",18);go.setGravity(Gravity.CENTER);go.setBackground(controlSurface(selected,AppearanceStyle.Element.BUTTON,true,appearance));go.setContentDescription(value+" submit");row.addView(go,new LinearLayout.LayoutParams(dp(28),-1));go.setOnClickListener(v->request(event,f.getText().toString()));f.setOnEditorActionListener((v,a,e)->{request(event,f.getText().toString());return true;});return row;}
@@ -764,17 +883,46 @@ public final class StudioActivity extends Activity {
         }
         if(kind.equals("chat-log"))return chatLog(children);
         if(kind.equals("composer"))return chatComposer(value,event,arg.equals("disabled"));
-        if(kind.equals("console")){ScrollView s=new ScrollView(this);TextView t=text(value,"editor",11);t.setTypeface(Typeface.MONOSPACE);if(role.equals("diff"))t.setText(colorDiff(value));if(role.equals("build-log")||role.equals("terminal"))t.setText(colorBuildLog(value));t.setTextIsSelectable(true);t.setGravity(Gravity.TOP);s.setBackground(surface(bg));s.setClipToOutline(true);s.addView(t,new ScrollView.LayoutParams(-1,-2));if(role.equals("terminal")){terminalLog=s;s.post(()->s.fullScroll(View.FOCUS_DOWN));}String currentLog=latestCommand(value);int[] progress=buildProgress(currentLog);if((role.equals("build-log")||role.equals("terminal"))&&progress[1]>0){LinearLayout block=new LinearLayout(this);block.setOrientation(1);ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(progress[1]);bar.setProgress(Math.min(progress[0],progress[1]));boolean failed=currentLog.matches("(?s).*\\bFAIL (TASK|BUILD|TESTS|APK EXPORT)\\b.*")||currentLog.matches("(?s).*\\[exit [1-9][0-9]*\\]\\s*$");bar.setProgressTintList(android.content.res.ColorStateList.valueOf(failed?0xffdc2626:0xff16a34a));block.addView(text("Progress: "+progress[0]+" / "+progress[1]+(failed?" — failed":""),"muted",11),new LinearLayout.LayoutParams(-1,-2));block.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));block.addView(s,new LinearLayout.LayoutParams(-1,0,1));return block;}return s;}
-        if(kind.equals("editor")){LinearLayout row=new LinearLayout(this);row.setBackground(surface(bg));row.setClipToOutline(true);TextView gutter=text("1","muted",11);gutter.setTypeface(Typeface.MONOSPACE);gutter.setGravity(Gravity.TOP|Gravity.RIGHT);gutter.setPadding(dp(2),dp(8),dp(3),0);row.addView(gutter,new LinearLayout.LayoutParams(dp(31),-1));CodeEditor edit=new CodeEditor(gutter);java.util.LinkedHashSet<String> unique=new java.util.LinkedHashSet<>();for(int i=0;i<children.length();i++)unique.add(children.getString(i));ArrayAdapter<String> options=new ArrayAdapter<>(this,android.R.layout.simple_dropdown_item_1line,new java.util.ArrayList<>(unique));edit.setAdapter(options);edit.setThreshold(2);edit.setTokenizer(new MultiAutoCompleteTextView.Tokenizer(){private boolean boundary(char c){return Character.isWhitespace(c)||c=='('||c==')'||c=='"'||c=='\'';}public int findTokenStart(CharSequence t,int c){while(c>0&&!boundary(t.charAt(c-1)))c--;return c;}public int findTokenEnd(CharSequence t,int c){while(c<t.length()&&!boundary(t.charAt(c)))c++;return c;}public CharSequence terminateToken(CharSequence t){return t+" ";}});editor=edit;edit.setText(value);edit.refresh();WorkspaceViewports.Position position=viewports.restore(activeFile,value);if(position!=null){edit.setSelection(position.start,position.end);edit.post(()->edit.scrollTo(position.x,position.y));}edit.setOnFocusChangeListener((v,focused)->updateKeyboardChrome());previousBuffer=value;row.addView(edit,new LinearLayout.LayoutParams(0,-1,1));return row;}
+        if(kind.equals("console")&&role.equals("diff-content"))return scrollableDiff(value,arg);
+        if(kind.equals("console")){ScrollView s=new ScrollView(this);TextView t=text(value,"editor",11);t.setTypeface(Typeface.MONOSPACE);if(role.equals("diff"))t.setText(colorDiff(value,false,arg));if(role.equals("build-log")||role.equals("terminal"))t.setText(colorBuildLog(value));t.setTextIsSelectable(true);t.setGravity(Gravity.TOP);s.setBackground(surface(bg));s.setClipToOutline(true);s.addView(t,new ScrollView.LayoutParams(-1,-2));if(role.equals("terminal")){terminalLog=s;s.post(()->s.fullScroll(View.FOCUS_DOWN));}String currentLog=latestCommand(value);int[] progress=buildProgress(currentLog);if((role.equals("build-log")||role.equals("terminal"))&&progress[1]>0){LinearLayout block=new LinearLayout(this);block.setOrientation(1);ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(progress[1]);bar.setProgress(Math.min(progress[0],progress[1]));boolean failed=currentLog.matches("(?s).*\\bFAIL (TASK|BUILD|TESTS|APK EXPORT)\\b.*")||currentLog.matches("(?s).*\\[exit [1-9][0-9]*\\]\\s*$");bar.setProgressTintList(android.content.res.ColorStateList.valueOf(failed?0xffdc2626:0xff16a34a));block.addView(text("Progress: "+progress[0]+" / "+progress[1]+(failed?" — failed":""),"muted",11),new LinearLayout.LayoutParams(-1,-2));block.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));block.addView(s,new LinearLayout.LayoutParams(-1,0,1));return block;}return s;}
+        if(kind.equals("editor")){LinearLayout row=new LinearLayout(this);row.setBackground(surface(bg));row.setClipToOutline(true);TextView gutter=text("1","muted",11);gutter.setTypeface(Typeface.MONOSPACE);gutter.setGravity(Gravity.TOP|Gravity.RIGHT);gutter.setPadding(dp(2),dp(8),dp(3),0);row.addView(gutter,new LinearLayout.LayoutParams(dp(event.isEmpty()?31:52),-1));TextView blame=null;if(!arg.isEmpty()){blame=text("","muted",13);blame.setTypeface(Typeface.MONOSPACE);blame.setGravity(Gravity.TOP|Gravity.START);blame.setPadding(dp(6),dp(8),dp(4),dp(8));blame.setHorizontallyScrolling(true);blame.setIncludeFontPadding(true);}CodeEditor edit=new CodeEditor(gutter,blame,value,event,arg);java.util.LinkedHashSet<String> unique=new java.util.LinkedHashSet<>();for(int i=0;i<children.length();i++)unique.add(children.getString(i));ArrayAdapter<String> options=new ArrayAdapter<>(this,android.R.layout.simple_dropdown_item_1line,new java.util.ArrayList<>(unique));edit.setAdapter(options);edit.setThreshold(2);edit.setTokenizer(new MultiAutoCompleteTextView.Tokenizer(){private boolean boundary(char c){return Character.isWhitespace(c)||c=='('||c==')'||c=='"'||c=='\'';}public int findTokenStart(CharSequence t,int c){while(c>0&&!boundary(t.charAt(c-1)))c--;return c;}public int findTokenEnd(CharSequence t,int c){while(c<t.length()&&!boundary(t.charAt(c)))c++;return c;}public CharSequence terminateToken(CharSequence t){return t+" ";}});editor=edit;edit.setText(value);edit.refresh();WorkspaceViewports.Position position=viewports.restore(activeFile,value);if(position!=null){edit.setSelection(position.start,position.end);edit.post(()->edit.scrollTo(position.x,position.y));}edit.setOnFocusChangeListener((v,focused)->updateKeyboardChrome());previousBuffer=value;row.addView(edit,new LinearLayout.LayoutParams(0,-1,1));if(blame!=null)row.addView(blame,new LinearLayout.LayoutParams(dp(140),-1));return row;}
         throw new JSONException("Unknown Lisp UI node: "+kind);
     }
-    private final class CodeEditor extends MultiAutoCompleteTextView {
-        final TextView gutter;boolean coloring=false;final Pattern tokens=Pattern.compile(";[^\\n]*|\"(?:\\\\.|[^\"\\\\])*\"|(?<![\\w-])(?:defn|defclass|defmethod|defgeneric|def|set|fn|if|do|let-values|let|parallel|for/list|loop|quote|true|false|nil|unit)(?![\\w-])|(?<![\\w])[-+]?[0-9]+n?|[():]",Pattern.MULTILINE);
-        CodeEditor(TextView gutter){super(StudioActivity.this);this.gutter=gutter;setTypeface(Typeface.MONOSPACE);setTextSize(13);setTextColor(ink);setGravity(Gravity.TOP|Gravity.LEFT);setBackgroundColor(bg);setPadding(dp(4),dp(8),dp(5),dp(8));setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);setSingleLine(false);setHorizontallyScrolling(true);setHorizontalScrollBarEnabled(true);setVerticalScrollBarEnabled(true);setIncludeFontPadding(true);gutter.setTextSize(13);gutter.setIncludeFontPadding(true);addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){}public void afterTextChanged(Editable e){refresh();}});}
-        void refresh(){if(coloring)return;coloring=true;Editable e=getText();for(ForegroundColorSpan s:e.getSpans(0,e.length(),ForegroundColorSpan.class))e.removeSpan(s);Matcher m=tokens.matcher(e);while(m.find()){String s=m.group();int c=s.startsWith(";")?muted:s.startsWith("\"")?Color.parseColor(dark?"#e6b781":"#9a4c18"):Character.isDigit(s.charAt(s.length()-1))||s.matches("[-+]?[0-9]+n")?Color.parseColor(dark?"#a2d4a0":"#087950"):s.length()==1?muted:accent;e.setSpan(new ForegroundColorSpan(c),m.start(),m.end(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);}int lines=1;for(int i=0;i<e.length();i++)if(e.charAt(i)=='\n')lines++;StringBuilder b=new StringBuilder();for(int i=1;i<=lines;i++){if(i>1)b.append('\n');b.append(i);}gutter.setText(b);gutter.scrollTo(0,getScrollY());coloring=false;}
-        @Override protected void onScrollChanged(int x,int y,int ox,int oy){super.onScrollChanged(x,y,ox,oy);if(gutter!=null)gutter.scrollTo(0,y);}
+    private static java.util.Map<Integer,String> editorAnnotations(String encoded,char separator){
+        java.util.Map<Integer,String> result=new java.util.HashMap<>();
+        for(String row:encoded.split("\n",-1)){
+            int at=row.indexOf(separator);
+            if(at<=0)continue;
+            try{int line=Integer.parseInt(row.substring(0,at));if(line>0)result.put(line,row.substring(at+1));}
+            catch(NumberFormatException ignored){}
+        }
+        return result;
     }
-    @Override protected void onResume(){super.onResume();if(devices!=null)devices.resume();}
-    @Override protected void onPause(){if(devices!=null)devices.pause();super.onPause();}
+    private final class CodeEditor extends MultiAutoCompleteTextView {
+        final TextView gutter,blame;final String annotationSource;final java.util.Map<Integer,String> lineMarkers,blameLines;boolean coloring=false;final Pattern tokens=Pattern.compile(";[^\\n]*|\"(?:\\\\.|[^\"\\\\])*\"|(?<![\\w-])(?:defn|defclass|defmethod|defgeneric|def|set|fn|if|do|let-values|let|parallel|for/list|loop|quote|true|false|nil|unit)(?![\\w-])|(?<![\\w])[-+]?[0-9]+n?|[():]",Pattern.MULTILINE);
+        CodeEditor(TextView gutter,TextView blame,String annotationSource,String markers,String blameText){super(StudioActivity.this);this.gutter=gutter;this.blame=blame;this.annotationSource=annotationSource;lineMarkers=editorAnnotations(markers,':');blameLines=editorAnnotations(blameText,'\t');setTypeface(Typeface.MONOSPACE);setTextSize(13);setTextColor(ink);setGravity(Gravity.TOP|Gravity.LEFT);setBackgroundColor(bg);setPadding(dp(4),dp(8),dp(5),dp(8));setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);setSingleLine(false);setHorizontallyScrolling(true);setHorizontalScrollBarEnabled(true);setVerticalScrollBarEnabled(true);setIncludeFontPadding(true);gutter.setTextSize(13);gutter.setIncludeFontPadding(true);addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){}public void afterTextChanged(Editable e){refresh();}});}
+        private void renderAnnotations(CharSequence current,int lines){
+            boolean valid=annotationSource.contentEquals(current);
+            SpannableStringBuilder numbers=new SpannableStringBuilder();
+            StringBuilder authors=new StringBuilder();
+            for(int i=1;i<=lines;i++){
+                if(i>1){numbers.append('\n');authors.append('\n');}
+                int from=numbers.length();
+                String marker=valid?lineMarkers.get(i):null;
+                if(marker!=null){
+                    int highlight=marker.equals("A")?(dark?0xff86efac:0xff166534):marker.equals("D")?(dark?0xfffca5a5:0xff991b1b):accent;
+                    numbers.append("│ ").append(Integer.toString(i));
+                    numbers.setSpan(new ForegroundColorSpan(highlight),from,numbers.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }else numbers.append(Integer.toString(i));
+                if(valid&&blameLines.containsKey(i))authors.append(blameLines.get(i));
+            }
+            gutter.setText(numbers);gutter.scrollTo(0,getScrollY());
+            if(blame!=null){blame.setVisibility(valid?View.VISIBLE:View.GONE);blame.setText(authors);blame.scrollTo(0,getScrollY());}
+        }
+        void refresh(){if(coloring)return;coloring=true;Editable e=getText();for(ForegroundColorSpan s:e.getSpans(0,e.length(),ForegroundColorSpan.class))e.removeSpan(s);Matcher m=tokens.matcher(e);while(m.find()){String s=m.group();int c=s.startsWith(";")?muted:s.startsWith("\"")?Color.parseColor(dark?"#e6b781":"#9a4c18"):Character.isDigit(s.charAt(s.length()-1))||s.matches("[-+]?[0-9]+n")?Color.parseColor(dark?"#a2d4a0":"#087950"):s.length()==1?muted:accent;e.setSpan(new ForegroundColorSpan(c),m.start(),m.end(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);}int lines=1;for(int i=0;i<e.length();i++)if(e.charAt(i)=='\n')lines++;renderAnnotations(e,lines);coloring=false;}
+        @Override protected void onScrollChanged(int x,int y,int ox,int oy){super.onScrollChanged(x,y,ox,oy);if(gutter!=null)gutter.scrollTo(0,y);if(blame!=null)blame.scrollTo(0,y);}
+    }
+    @Override protected void onResume(){super.onResume();if(devices!=null)devices.resume();shellWatchForeground=true;shellWatchLast=null;scheduleShellWatch();}
+    @Override protected void onPause(){shellWatchForeground=false;shellWatchGeneration++;eventHandler.removeCallbacks(shellWatchTick);if(devices!=null)devices.pause();super.onPause();}
     @Override protected void onDestroy(){if(deviceBridge.get()==devices)deviceBridge.clear();if(reloadReply!=null){reloadReply.complete("Tool error: Activity destroyed before reload result");reloadReply=null;}if(chat!=null)chat.close();if(git!=null)git.disconnect();eventHandler.removeCallbacksAndMessages(null);observedEvents.clear();if(terminals!=null)terminals.close();if(buildService!=null)buildService.close();terminalWorker.shutdownNow();worker.shutdown();super.onDestroy();}
 }
