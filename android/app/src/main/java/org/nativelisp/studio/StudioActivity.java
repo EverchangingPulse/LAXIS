@@ -165,15 +165,15 @@ public final class StudioActivity extends Activity {
             terminals=new TerminalSessions(new File(getFilesDir(),"workspace"),"/system/bin/sh",new File(getApplicationInfo().nativeLibraryDir,"libnativelisp_cli.so").toPath(),gitEnv);}
         return terminals;
     }
-    String gitTask(String project,String form)throws Exception {
-        if(project.isEmpty())throw new IOException("Select a named project first");
-        Path root=new ProjectTools(new File(getFilesDir(),"workspace"),project).rootPath();
+    String gitTask(String project,String repository,String form)throws Exception {
+        Path shared=android.os.Environment.isExternalStorageManager()?android.os.Environment.getExternalStorageDirectory().toPath():null;
+        Path root=ProjectTools.gitRoot(new File(getFilesDir(),"workspace"),project,repository,shared);
         return gitRuntime().execute(root,form);
     }
-    private void runGit(String project,String form){
+    private void runGit(String project,String repository,String form){
         if(gitBusy||terminalBusy){chatResult("git-result","A command is already running.");return;}
         gitBusy=true;if(editor!=null)editor.setEnabled(false);
-        terminalWorker.execute(()->{String output;try{output=gitTask(project,form);}catch(Exception e){output="Git error: "+e.getMessage();}final String result=output;runOnUiThread(()->{gitBusy=false;chatResult("git-result",result);});});
+        terminalWorker.execute(()->{String output;try{output=gitTask(project,repository,form);}catch(Exception e){output="Git error: "+e.getMessage();}final String result=output;runOnUiThread(()->{gitBusy=false;chatResult("git-result",result);});});
     }
     private void connectGitHub(){
         final GitRuntime runtime;try{runtime=gitRuntime();}catch(Exception e){chatResult("git-result","Git error: "+e.getMessage());return;}
@@ -524,7 +524,7 @@ public final class StudioActivity extends Activity {
             case "device-permissions": devices.settings();return;
             case "storage-settings": sharedStorageSettings();return;
             case "storage-status": reportSharedStorage();return;
-            case "git-run": runGit(action.getString(1),action.getString(2));return;
+            case "git-run": runGit(action.getString(1),action.length()>3?action.getString(2):"",action.getString(action.length()>3?3:2));return;
             case "git-connect": connectGitHub();return;
             case "git-disconnect": if(git!=null)git.disconnect();chatResult("git-result","GitHub token removed from this session.");return;
             case "terminal-run": runTerminal(action.getString(1),action.getString(2));return;
