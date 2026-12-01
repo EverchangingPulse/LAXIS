@@ -231,8 +231,10 @@ Value Runtime::apply_transformer(const std::shared_ptr<Function>& fn, const List
     } catch (const ConditionError& failure) {
         if (failure.owner() == this) throw;
         raise_condition(trace_condition(failure.condition(), true), env);
-    } catch (const Error& failure) {
-        raise_runtime_error(failure.what(), env);
+    } catch (const std::bad_alloc&) {
+        throw;
+    } catch (const std::exception& failure) {
+        raise_runtime_error(failure, env);
     }
 }
 Value Runtime::expand(const Value& form, Environment& env, bool recursive) {
