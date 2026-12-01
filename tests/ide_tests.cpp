@@ -507,6 +507,11 @@ int main(int argc,char** argv){
         auto split=pg("git-diff-style","split",mathCode);
         contains(split,"Before");contains(split,"After");contains(split," header\\n-old\\n\\n footer");contains(split," header\\n+new\\n+extra\\n footer");
         contains(pg("git-diff-style","unified",mathCode)," header\\n-old\\n+new\\n+extra\\n footer");
+        contains(pg("git-file-selected","src/main.lisp",mathCode),"921600");
+        auto literalCap=pg("git-result","$ git diff\ndiff --git a/file b/file\n@@ -1 +1,2 @@\n [output capped]\n+new\n\n[exit 0]",mathCode);
+        contains(literalCap,"diff-content");contains(literalCap,"+new");
+        pg("git-file-selected","file with spaces.lisp",mathCode);
+        contains(pg("git-result","$ git diff\n[output capped]\n[exit 0]",mathCode),"incomplete output");
         contains(pg("git-diff-mode","staged",mathCode),"--cached");
         contains(pg("git-diff-mode","unstaged",mathCode),"--unified=1000000");
         contains(pg("git-diff-mode","combined",mathCode),"HEAD --");
