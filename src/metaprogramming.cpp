@@ -200,6 +200,12 @@ Value Runtime::expand_once(const Value& form, Environment& env) {
     return result;
 }
 Value Runtime::apply_transformer(const std::shared_ptr<Function>& fn, const List& args, Environment& env) {
+    TraceScope trace(*this);
+    Value call = Symbol{fn->debug_name.empty() ? "<transformer>" : fn->debug_name};
+    call.origin = fn->definition_origin;
+    trace.expression(call);
+    trace.enter(*fn, call);
+    try {
     if(args.size()<fn->params.size() || (fn->rest_parameter.empty() && args.size()!=fn->params.size())) throw Error("incorrect macro argument count");
     ScopeChain chain(*this);
     auto& frame=chain.push(fn->closure);
@@ -222,6 +228,14 @@ Value Runtime::apply_transformer(const std::shared_ptr<Function>& fn, const List
     transformer_contexts_.push_back(fn);
     struct TransformerGuard {std::vector<std::shared_ptr<Function>>& contexts;~TransformerGuard(){contexts.pop_back();}} transformer_guard{transformer_contexts_};
     return sequence(fn->body,0,frame);
+    } catch (const ConditionError& failure) {
+        if (failure.owner() == this) throw;
+        raise_condition(trace_condition(failure.condition(), true), env);
+    } catch (const std::bad_alloc&) {
+        throw;
+    } catch (const std::exception& failure) {
+        raise_runtime_error(failure, env);
+    }
 }
 Value Runtime::expand(const Value& form, Environment& env, bool recursive) {
     if(recursive) return expand_tree(form,env,0);

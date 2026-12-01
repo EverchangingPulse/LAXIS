@@ -32,6 +32,34 @@ LAXIS is a Lisp language, compiler and runtime. LAXIS Studio is its self-modifyi
 
 C++ provides capabilities; Lisp implements high-level functionality; Java/JNI exists only where Android integration requires it. See [AGENTS.md](AGENTS.md).
 
+## Conditions and diagnostics
+
+LAXIS supports structured typed conditions, Clojure-style exception data and `try`/`catch`/`finally`, and dynamically scoped Common Lisp-inspired handlers and named restarts. See [Conditions and stack traces](docs/conditions.md). The APK build retains original failure diagnostics and runs mandatory condition/trace regressions.
+
+## Truthiness and runtime type predicates
+
+Only `nil` (including the empty list) and `false` are false in conditional contexts. All other values, including numeric zero, empty strings and `unit`, are true. This applies to `if`, `loop`, `not`, collection filtering and comprehension guards. Explicit `:bool` argument and return annotations still require Boolean values.
+
+Runtime predicates return `true` or `false` without coercion:
+
+| Category | Predicates |
+|---|---|
+| Numbers | `number?`, `integer?` / `i64?`, `float?` / `f64?`, `bigint?` |
+| Scalars | `boolean?` / `bool?`, `symbol?`, `string?` / `text?`, `unit?`, `nil?` / `null?` |
+| Lists | `cons?` / `pair?`, `list?` |
+| Runtime references | `function?`, `class?`, `object?`, `canvas?`, `window?`, `socket?`, `text-line-index?` |
+| Native collections | `collection?` (advanced native collections), `dictionary?`, `vector?`, `tuple?`, `array?`, `deque?`, `queue?`, `stack?`, `set?`, `sorted-dictionary?`, `sorted-set?`, `priority-queue?` |
+
+`number?` includes i64, floating-point and arbitrary-precision integers. `integer?` retains its existing i64-only meaning. `type-of` returns the concrete runtime type symbol, for example `:i64`, `:bool`, `:symbol`, `:nil`, `:cons` or `:vector`. It does not evaluate truthiness or coerce values. Identifiers remain case-sensitive.
+
+```lisp
+(number? 1)
+(symbol? 'hi)
+(boolean? false)
+(type-of 1)
+(if 0 'yes 'no)
+```
+
 ## Mandatory project manifest
 
 Every named LAXIS project requires a valid `project.lisp` at its root. The root manifest in this repository defines the executable Lisp runtime self-check in `src/main.lisp`, the collection library source, Debug and Release profiles, and real runtime and Unicode regression tests. This is a Lisp development target; building the complete native runtime and Android IDE still uses CMake and the platform build scripts below.

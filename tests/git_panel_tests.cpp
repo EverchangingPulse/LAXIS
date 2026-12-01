@@ -53,6 +53,7 @@ class GitPanelTest {
     Value model;
     bool initialized=false;
     int checks=0;
+    std::string lastEvent, lastArgument;
 
     static bool findNode(const Value& node,const std::string& role,const std::string& event,const std::string& argument){
         if(!is_list(node))return false;
@@ -98,8 +99,12 @@ class GitPanelTest {
 
     void dispatch(const std::string& event,const std::string& arg){
         auto buffer=initialized?textValue(list(model).at(3)):"";
-        model=host.dispatch(event,arg,buffer);
-        initialized=true;
+        try{
+            model=host.dispatch(event,arg,buffer);
+            initialized=true;
+        }catch(const std::exception& error){
+            throw Error("Dispatch "+event+" failed: "+error.what()+"\nArgument: "+arg);
+        }
     }
 
     void drive(){
@@ -112,17 +117,21 @@ class GitPanelTest {
     }
 
     void send(const std::string& event,const std::string& arg=""){
+        lastEvent=event;
+        lastArgument=arg;
         dispatch(event,arg);
         drive();
     }
 
     void expect(bool condition,const std::string& label){
-        require(condition,label);
+        if (!condition) throw Error(label+"\nCheck: "+std::to_string(checks+1)+"\nEvent: "+lastEvent+"\nArgument: "+lastArgument);
         ++checks;
     }
 
     void expectModel(const std::string& text){
-        expect(IdeHost::json(model).find(text)!=std::string::npos,"Model missing "+text);
+        auto actual=IdeHost::json(model);
+        if (actual.find(text)==std::string::npos) expect(false,"Model missing "+text+"\nRendered model: "+actual);
+        else expect(true,"Model contains "+text);
     }
 
     bool hasFile(const std::string& path){
@@ -131,7 +140,7 @@ class GitPanelTest {
 
     std::string selectValue(const std::string& expectedEvent,const std::string& label){
         const auto action=list(list(model).at(2));
-        require(action.size()>=4&&textValue(action[0])=="choose"&&textValue(action[2])==expectedEvent,"Expected selector "+expectedEvent);
+        require(action.size()>=4&&textValue(action[0])=="choose"&&textValue(action[2])==expectedEvent,"Expected selector "+expectedEvent+"\nActual action: "+repr(list(model).at(2))+"\nModel: "+IdeHost::json(model));
         for(const auto& choice:list(action[3])){
             const auto entry=list(choice);
             if(textValue(entry[0]).find(label)!=std::string::npos)return textValue(entry[1]);

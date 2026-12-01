@@ -441,19 +441,6 @@ public final class StudioActivity extends Activity {
             return !updating&&super.requestChildRectangleOnScreen(child,rectangle,immediate);
         }
     }
-    private void chatResult(String event,String value){
-        if(isDestroyed())return;
-        if(event.equals("chat-delta")&&!observedEvents.isEmpty()&&observedEvents.peekLast()[0].equals(event)){
-            String[] last=observedEvents.peekLast();last[1]+=value;
-        }else observedEvents.addLast(new String[]{event,value});
-        scheduleDrain();
-    }
-    private void scheduleDrain(){
-        if(drainScheduled||busy||observedEvents.isEmpty()||isDestroyed())return;
-        drainScheduled=true;
-        eventHandler.post(()->{drainScheduled=false;if(isDestroyed()||busy)return;String[] next=observedEvents.pollFirst();if(next!=null)request(next[0],next[1]);});
-    }
-    private void idle(){busy=false;scheduleDrain();shell.post(this::dispatchWindow);}
     private LinearLayout chatBubble(){
         LinearLayout bubble=new LinearLayout(this);bubble.setOrientation(1);bubble.setPadding(dp(9),dp(5),dp(9),dp(6));
         TextView title=text("","status",11);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);bubble.addView(title,new LinearLayout.LayoutParams(-1,-2));

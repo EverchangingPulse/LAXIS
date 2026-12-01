@@ -39,8 +39,8 @@ JDK=${JAVA_HOME:-$(dirname "$(dirname "$(realpath "$(command -v javac)")")")}
 JNI_FLAGS="-I$JDK/include"
 if [[ -f "$JDK/include/linux/jni_md.h" ]]; then JNI_FLAGS+=" -I$JDK/include/linux"; elif [[ ! -f "$JDK/include/jni_md.h" ]]; then fail 'JNI platform headers missing.'; fi
 echo 'Pre-build host/Termux shell and tool-executor tests (not Android app UID or live API):'
-bash "$PROJECT/scripts/test-chat-tools-host.sh"
-bash "$PROJECT/scripts/test-chat-auth-host.sh"
+build_step 'Host shell and executor tests' bash "$PROJECT/scripts/test-chat-tools-host.sh"
+build_step 'Authentication helper tests' bash "$PROJECT/scripts/test-chat-auth-host.sh"
 SRC="$PROJECT/android/app/src/main"
 SDK_JAR=${ANDROID_JAR:-$CACHE/android-35/android.jar}
 R8=${R8_JAR:-$CACHE/r8.jar}
@@ -79,7 +79,7 @@ echo "Checking all Java sources against the actual Android SDK before native com
 mkdir -p "$OUT/classes"
 find "$OUT/classes" -type f -name '*.class' -delete
 mapfile -t sources < <(find "$SRC/java" -name '*.java' -type f)
-javac --release 8 -classpath "$SDK_JAR" -d "$OUT/classes" "${sources[@]}"
+build_step 'Android Java compilation' javac --release 8 -classpath "$SDK_JAR" -d "$OUT/classes" "${sources[@]}"
 jar cf "$OUT/classes.jar" -C "$OUT/classes" .
 printf 'Building on Android %s / %s\n' "$(getprop ro.build.version.release)" "$(uname -m)"
 clang++ --version
@@ -89,7 +89,7 @@ cmake -S "$SRC/cpp" -B "$OUT/native" -G Ninja \
     "-DCMAKE_CXX_FLAGS=$JNI_FLAGS" \
     -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384
 source "$PROJECT/scripts/native-build-cache.sh"
-build_native_targets "$PROJECT" "$OUT/native" "${BUILD_JOBS:-2}"
+build_step 'Native runtime compilation' build_native_targets "$PROJECT" "$OUT/native" "${BUILD_JOBS:-2}"
 NATIVE="$OUT/native/liblisp_studio.so"
 [[ -f "$NATIVE" ]] || fail 'Native library not generated.'
 require_aarch64 "$NATIVE"
@@ -99,31 +99,32 @@ cp "$NATIVE" "$STAGING/lib/arm64-v8a/"
 CLI="$OUT/native/core/libnativelisp_cli.so"
 [[ -f "$CLI" ]] || fail 'Native Lisp executable not generated.'
 require_aarch64 "$CLI"
+build_step 'Condition handling and stack traces' bash "$PROJECT/scripts/test-conditions.sh" "$CLI"
 echo 'Testing isolated macro expansion before IDE integration:'
-bash "$PROJECT/scripts/test-macro-isolation.sh" "$CLI"
-bash "$PROJECT/scripts/test-laxis-project.sh" "$CLI"
-"$CLI" run "$PROJECT/lib/alien-git.lisp" "$PROJECT/tests/alien-git.lisp"
+build_step 'Macro isolation' bash "$PROJECT/scripts/test-macro-isolation.sh" "$CLI"
+build_step 'Project manifest and Debug/Release tests' bash "$PROJECT/scripts/test-laxis-project.sh" "$CLI"
+build_step 'Alien Git library' "$CLI" run "$PROJECT/lib/alien-git.lisp" "$PROJECT/tests/alien-git.lisp"
 if [[ $BUNDLE_GIT == 1 ]]; then
-    cmake --build "$OUT/native" --target lisp_git_panel_tests --parallel "${BUILD_JOBS:-2}"
-    "$OUT/native/core/lisp_git_panel_tests" "$SRC/assets/studio.lisp"
+    build_step 'Compile Git panel integration tests' cmake --build "$OUT/native" --target lisp_git_panel_tests --parallel "${BUILD_JOBS:-2}"
+    build_step 'Git panel integration' "$OUT/native/core/lisp_git_panel_tests" "$SRC/assets/studio.lisp"
 fi
 echo 'Testing native device capability isolation and live IDE replacement:'
-cmake --build "$OUT/native" --target lisp_device_tests lisp_ide_reload_tests --parallel "${BUILD_JOBS:-2}"
-"$OUT/native/core/lisp_device_tests"
-"$OUT/native/core/lisp_ide_reload_tests" "$SRC/assets/studio.lisp"
+build_step 'Compile device and IDE reload tests' cmake --build "$OUT/native" --target lisp_device_tests lisp_ide_reload_tests --parallel "${BUILD_JOBS:-2}"
+build_step 'Device capability tests' "$OUT/native/core/lisp_device_tests"
+build_step 'IDE reload tests' "$OUT/native/core/lisp_ide_reload_tests" "$SRC/assets/studio.lisp"
 echo 'Testing the newly compiled Lisp CLI through persistent shell sessions:' 
-bash "$PROJECT/scripts/test-chat-tools-host.sh" "$CLI"
-"$CLI" run "$PROJECT/lib/assistant.lisp" "$PROJECT/tests/assistant.lisp"
-"$CLI" run "$PROJECT/lib/assistant.lisp" "$PROJECT/tests/assistant-budgeted.lisp"
-"$CLI" run "$PROJECT/tests/unicode.lisp"
-"$CLI" run "$PROJECT/lib/assistant.lisp" "$PROJECT/tests/agent-team.lisp"
-bash "$PROJECT/scripts/test-meta.sh" "$CLI"
-bash "$PROJECT/scripts/test-meta-extended.sh" "$CLI"
-bash "$PROJECT/scripts/test-meta-advanced.sh" "$CLI"
-bash "$PROJECT/scripts/test-stdlib-seeds.sh" "$CLI"
-bash "$PROJECT/scripts/test-indexed-data.sh" "$CLI"
-bash "$PROJECT/scripts/test-collections.sh" "$CLI"
-if command -v git >/dev/null; then bash "$PROJECT/scripts/test-git-host.sh" "$CLI"; fi
+build_step 'Persistent shell tests with CLI' bash "$PROJECT/scripts/test-chat-tools-host.sh" "$CLI"
+build_step 'Assistant tests' "$CLI" run "$PROJECT/lib/assistant.lisp" "$PROJECT/tests/assistant.lisp"
+build_step 'Assistant budget tests' "$CLI" run "$PROJECT/lib/assistant.lisp" "$PROJECT/tests/assistant-budgeted.lisp"
+build_step 'Unicode tests' "$CLI" run "$PROJECT/tests/unicode.lisp"
+build_step 'Agent team tests' "$CLI" run "$PROJECT/lib/assistant.lisp" "$PROJECT/tests/agent-team.lisp"
+build_step 'meta tests' bash "$PROJECT/scripts/test-meta.sh" "$CLI"
+build_step 'meta-extended tests' bash "$PROJECT/scripts/test-meta-extended.sh" "$CLI"
+build_step 'meta-advanced tests' bash "$PROJECT/scripts/test-meta-advanced.sh" "$CLI"
+build_step 'stdlib-seeds tests' bash "$PROJECT/scripts/test-stdlib-seeds.sh" "$CLI"
+build_step 'indexed-data tests' bash "$PROJECT/scripts/test-indexed-data.sh" "$CLI"
+build_step 'collections tests' bash "$PROJECT/scripts/test-collections.sh" "$CLI"
+if command -v git >/dev/null; then build_step 'Git host tests' bash "$PROJECT/scripts/test-git-host.sh" "$CLI"; fi
 cp "$CLI" "$STAGING/lib/arm64-v8a/"
 # Only Android public system libraries are left external; package other required Termux libraries.
 bundle_dependencies() {
@@ -178,7 +179,7 @@ if [[ $BUNDLE_GIT == 1 ]]; then
     [[ -s "$CA_FILE" ]] || fail 'CA bundle missing. Install ca-certificates or set GIT_CA_FILE.'
     mkdir -p "$STAGING/assets"
     cp -L "$CA_FILE" "$STAGING/assets/git-ca.pem"
-    bash "$PROJECT/scripts/test-staged-git.sh" "$STAGING/lib/arm64-v8a" "$STAGING/assets/git-ca.pem"
+    build_step 'Staged Git tests' bash "$PROJECT/scripts/test-staged-git.sh" "$STAGING/lib/arm64-v8a" "$STAGING/assets/git-ca.pem"
     echo 'Staged Git and HTTPS helper. App-UID execution still requires Android verification.'
 else
     rm -f "$STAGING/assets/git-ca.pem"
@@ -241,7 +242,7 @@ rm -rf "$STAGING/assets/docs"
 cp -r "$SRC/assets/docs" "$STAGING/assets/docs"
 rm -rf "$STAGING/assets/compiled"
 mkdir -p "$STAGING/assets/compiled"
-bash "$PROJECT/scripts/compile-libraries.sh" "$CLI" "$STAGING/assets/compiled"
+build_step 'Compile bundled Lisp libraries' bash "$PROJECT/scripts/compile-libraries.sh" "$CLI" "$STAGING/assets/compiled"
 (cd "$STAGING" && zip -q -9 "$OUT/unsigned.apk" classes*.dex lib/arm64-v8a/*.so assets/studio.lisp assets/layout.lisp assets/docs/* assets/compiled/* && if [[ -f assets/git-ca.pem ]]; then zip -q -9 "$OUT/unsigned.apk" assets/git-ca.pem; fi)
 APK_TO_SIGN="$OUT/unsigned.apk"
 if command -v zipalign >/dev/null; then
@@ -258,7 +259,7 @@ if [[ ! -f "$KEYSTORE" ]]; then
 fi
 APK="$OUT/native-lisp-studio-debug.apk"
 apksigner sign --ks "$KEYSTORE" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$APK" "$APK_TO_SIGN"
-apksigner verify --verbose --print-certs "$APK"
+build_step 'APK signature verification' apksigner verify --verbose --print-certs "$APK"
 unzip -tq "$APK"
 unzip -Z1 "$APK" > "$OUT/apk-files.txt"
 grep -Eq '^res/drawable[^/]*/laxis_launcher\.png$' "$OUT/apk-files.txt" || fail "APK launcher logo is missing."

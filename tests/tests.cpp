@@ -46,7 +46,70 @@ int main() {
         check("(loop (< x 24) (set x (+ x 1)))", "24");
         check("(loop false 1)", "unit");
         check("(assert-equal '(1 2) (list 1 2))", "true");
-        rejects("(/ 1 0)"); rejects("(+ 1 true)"); rejects("(if 1 2 3)");
+        rejects("(/ 1 0)"); rejects("(+ 1 true)");
+        check("(number? 1)", "true");
+        check("(number? 1.5)", "true");
+        check("(number? 100n)", "true");
+        check("(number? true)", "false");
+        check("(number? \"1\")", "false");
+        check("(symbol? 'hi)", "true");
+        check("(symbol? \"hi\")", "false");
+        check("(symbol? nil)", "false");
+        check("(boolean? false)", "true");
+        check("(boolean? true)", "true");
+        check("(boolean? nil)", "false");
+        check("(bool? 0)", "false");
+        check("(unit? unit)", "true");
+        check("(unit? nil)", "false");
+        check("(nil? '())", "true");
+        check("(nil? false)", "false");
+        check("(i64? 1)", "true");
+        check("(f64? 1.5)", "true");
+        check("(text? \"hi\")", "true");
+        check("(function? +)", "true");
+        check("(function? (fn (x) x))", "true");
+        check("(function? 'hi)", "false");
+        check("(pair? (cons 1 2))", "true");
+        check("(list? (cons 1 2))", "false");
+        check("(list? nil)", "true");
+        check("(class? (class 'validator nil nil))", "true");
+        check("(object? (new (class 'validator nil nil)))", "true");
+        check("(class? 1)", "false");
+        check("(object? nil)", "false");
+        check("(canvas? 1)", "false");
+        check("(window? nil)", "false");
+        check("(socket? false)", "false");
+        check("(collection? (vector 1 2))", "true");
+        check("(collection? '(1 2))", "false");
+        check("(type-of 1)", ":i64");
+        check("(type-of 1.5)", ":f64");
+        check("(type-of 100n)", ":bigint");
+        check("(type-of false)", ":bool");
+        check("(type-of 'hi)", ":symbol");
+        check("(type-of \"hi\")", ":string");
+        check("(type-of nil)", ":nil");
+        check("(type-of unit)", ":unit");
+        check("(type-of '(1 2))", ":cons");
+        check("(type-of +)", ":function");
+        check("(type-of (dictionary))", ":dictionary");
+        check("(type-of (vector 1 2))", ":vector");
+        check("(type-of (class 'validator nil nil))", ":class");
+        check("(type-of (new (class 'validator nil nil)))", ":object");
+        rejects("(boolean?)");
+        rejects("(type-of 1 2)");
+        check("(if 1 2 3)", "2");
+        check("(if 0 2 3)", "2");
+        check("(if 0.0 2 3)", "2");
+        check("(if nil 2 3)", "3");
+        check("(if false 2 3)", "3");
+        check("(if '() 2 3)", "3");
+        check("(if '(false) 2 3)", "2");
+        check("(if 'symbol 2 3)", "2");
+        check("(if \"\" 2 3)", "2");
+        check("(if unit 2 3)", "2");
+        check("(if (fn () nil) 2 3)", "2");
+        check("(map not (list nil false true 0 \"\" 'symbol unit))", "(true true false false false false false)");
+        check("(let ((items '(1 2 3))) (loop items (set items (cdr items))) items)", "()");
         rejects("(at '(1) -1)"); rejects("(set missing 1)"); rejects("(+ 1)");
         rejects("(1 2)"); rejects("(+ 1 2"); rejects("9223372036854775808");
         rejects("(assert-equal 1 2)"); rejects("(fn (x x) x)");
@@ -195,6 +258,10 @@ int main() {
         ++count;
         if (emit("(defn max ((a :i64) (b :i64)) :i64 (if (> a b) a b))").find("cbz x0, .Lelse0") == std::string::npos) throw lisp::Error("native branch missing");
         ++count;
+        if (emit("(if 0 2 3)").find("movz x0, #2") == std::string::npos) throw lisp::Error("zero must be truthy in native code");
+        if (emit("(if nil 2 3)").find("movz x0, #3") == std::string::npos) throw lisp::Error("nil must be false in native code");
+        if (emit("(defn truthy ((a :i64)) :i64 (if a 2 3))").find("cbz") != std::string::npos) throw lisp::Error("native integer truthiness must not branch on zero");
+        ++count;
         auto tail_assembly = emit("(defn sumdown ((n :i64) (acc :i64)) :i64 (if (= n 0) acc (sumdown (- n 1) (+ acc n))))");
         if (tail_assembly.find(".Ltail_entry:") == std::string::npos || tail_assembly.find("b .Ltail_entry") == std::string::npos || tail_assembly.find("    bl ") != std::string::npos || tail_assembly.find("    blr ") != std::string::npos) throw lisp::Error("native tail branch missing");
         ++count;
@@ -202,7 +269,7 @@ int main() {
             try { emit(invalid); } catch (const lisp::Error&) { ++count; continue; }
             throw lisp::Error("invalid native recursion accepted");
         }
-        for (const auto* invalid : {"(defn f ((a :i64)) :bool a)", "(defn f ((a :i64)) :i64 (+ a true))", "(if 1 2 3)", "(defn f ((a :i64) (a :i64)) :i64 a)"}) {
+        for (const auto* invalid : {"(defn f ((a :i64)) :bool a)", "(defn f ((a :i64)) :i64 (+ a true))", "(defn f ((a :i64) (a :i64)) :i64 a)"}) {
             try { emit(invalid); } catch (const lisp::Error&) { ++count; continue; }
             throw lisp::Error("native type error not detected");
         }
@@ -341,7 +408,13 @@ int main() {
         runtime.collect();
         if (runtime.scope_count() != cons_baseline) throw lisp::Error("comprehension leaked scope");
         ++count;
-        rejects("(map 7 nil)"); rejects("(filter (fn (x) x) '(1))"); rejects("(range 0 2 0)"); rejects("(for/list ((x '(1)) (where 1)) x)");
+        rejects("(map 7 nil)"); rejects("(range 0 2 0)");
+        check("(filter (fn (x) x) (list nil false 0 \"\" 'symbol true))", "(0 \"\" symbol true)");
+        check("(for/list ((x '(nil false 0 1)) (where x)) x)", "(0 1)");
+        check("(defn strict-bool ((x :bool)) :bool x)", "<function>");
+        rejects("(strict-bool 0)");
+        check("(defn invalid-bool () :bool 1)", "<function>");
+        rejects("(invalid-bool)");
         check("(bigint? 100n)", "true");
         check("(bigint? 100)", "false");
         check("(+ 9223372036854775807n 1)", "9223372036854775808n");
