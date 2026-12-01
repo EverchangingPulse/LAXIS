@@ -32,7 +32,7 @@ final class ChatGptConnection implements AutoCloseable {
     private static final String ALIAS="native-lisp-chatgpt-credential-v1";
     private static final int LIMIT=2*1024*1024;
     private final Activity activity;
-    interface GitOperation { String run(String project,String form) throws Exception; }
+    interface GitOperation { String run(String project,String repository,String form) throws Exception; }
     private final GitOperation gitOperation;
     interface ReloadOperation { String run(String operation) throws Exception; }
     private final ReloadOperation reloadOperation;
@@ -107,7 +107,7 @@ final class ChatGptConnection implements AutoCloseable {
                 if(budget<10000||budget>500000){post("chat-error","Invalid local task token budget.");return false;}
                 String agentConfig=action.optString(7,""),agentId=action.optString(8,"assistant");
                 if(agentConfig.getBytes(StandardCharsets.UTF_8).length>1024*1024){post("chat-error","Agent configuration too large");return false;}
-                startInference(model,question,project,path,shell,budget,selectedAttachments,agentConfig,agentId);return true;
+                startInference(model,question,project,path,shell,budget,selectedAttachments,agentConfig,agentId,action.optString(9,""));return true;
             default:throw new JSONException("Unknown ChatGPT action");
         }
         return true;
@@ -133,7 +133,7 @@ final class ChatGptConnection implements AutoCloseable {
         if(error instanceof IOException)return "Network or local I/O interrupted the request. Existing edits remain applied; verify and continue.";
         return "Agent request failed ("+error.getClass().getSimpleName()+"). Existing edits may remain applied.";
     }
-    private void startInference(String model,String question,String project,String path,boolean shell,int budget,List<Uri> selectedAttachments,String agentConfig,String agentId) {
+    private void startInference(String model,String question,String project,String path,boolean shell,int budget,List<Uri> selectedAttachments,String agentConfig,String agentId,String gitTarget) {
         if(closed)return;
         cancelled=false;inferActive=true;running=true;
         closeMailbox();
@@ -141,7 +141,7 @@ final class ChatGptConnection implements AutoCloseable {
             ()->post("chat-progress","Android background protection unavailable. Keep Studio visible for this request."));
         worker.execute(()->{
             String event="chat-answer",message;
-            try{message=infer(model,question,project,path,shell,budget,selectedAttachments,agentConfig,agentId);}
+            try{message=infer(model,question,project,path,shell,budget,selectedAttachments,agentConfig,agentId,gitTarget);}
             catch(Exception e){event="chat-error";message=inferenceFailure(e);}
             final String resultEvent=event,resultMessage=message;
             activity.runOnUiThread(()->{
@@ -228,7 +228,7 @@ final class ChatGptConnection implements AutoCloseable {
         ByteArrayOutputStream b=new ByteArrayOutputStream();int ch;while((ch=in.read())!=-1&&ch!='\n'){if(b.size()>=max)throw new SafeError("Callback header too long");if(ch!='\r')b.write(ch);}if(ch==-1&&b.size()==0)return null;return b.toString("UTF-8");
     }
     private static void reply(Socket socket,boolean ok)throws IOException {
-        byte[] body=(ok?"Authorization received. Return to Native Lisp Studio.":"Invalid or expired authorization request.").getBytes(StandardCharsets.UTF_8);
+        byte[] body=(ok?"Authorization received. Return to LAXIS.":"Invalid or expired authorization request.").getBytes(StandardCharsets.UTF_8);
         OutputStream out=socket.getOutputStream();out.write(("HTTP/1.1 "+(ok?"200 OK":"400 Bad Request")+"\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: "+body.length+"\r\n\r\n").getBytes(StandardCharsets.US_ASCII));out.write(body);out.flush();
     }
     private Map<String,String> awaitCallback(ServerSocket server,String state)throws Exception {
@@ -278,7 +278,7 @@ final class ChatGptConnection implements AutoCloseable {
             listener=server;server.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"),0));
             String redirect="http://127.0.0.1:"+server.getLocalPort()+"/auth/callback";
             String url=AUTH+"/api/accounts/authorize?"+form("client_id",client,"ext_agent_host_id",host,"response_type","code","redirect_uri",redirect,"scope",SCOPES,"resource",API,"state",state,"nonce",nonce,"code_challenge_method","S256","code_challenge",ChatAuthCrypto.challenge(verifier));
-            if(prior==null)url+="&"+form("agent_name_hint","Native Lisp Studio");else if(!prior.optString("id_token").isEmpty())url+="&"+form("id_token_hint",prior.getString("id_token"));
+            if(prior==null)url+="&"+form("agent_name_hint","LAXIS");else if(!prior.optString("id_token").isEmpty())url+="&"+form("id_token_hint",prior.getString("id_token"));
             final String address=url;activity.runOnUiThread(()->{if(!closed&&!activity.isDestroyed())try{activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(address)));}catch(Exception ex){post("chat-status-result","No browser available for sign-in.");try{server.close();}catch(IOException ignored){}}});
             post("chat-status-result","Waiting for browser authorization…");Map<String,String> response=awaitCallback(server,state);
             require(!response.containsKey("error"),"Authorization declined or unavailable");String code=response.get("code");require(code!=null&&!code.isEmpty(),"Authorization code missing");
@@ -322,8 +322,8 @@ final class ChatGptConnection implements AutoCloseable {
         }catch(IOException unavailable){return null;}
     }
     private ProjectTools ideSource()throws IOException {return ProjectTools.ide(new File(activity.getFilesDir(),"workspace"));}
-    private String context(ProjectTools project,String name,boolean shell)throws Exception {
-        return "Native Lisp Studio v0.23.9\nSelected project: "+(name.isEmpty()?"Workspace (legacy)":name)+"\nProject root: "+project.rootPath()+"\nEditable IDE source root: "+new File(activity.getFilesDir(),"workspace/ide").getAbsolutePath()+" (list_ide_files/read_ide_file; independent of selected project).\nShared storage: "+android.os.Environment.getExternalStorageDirectory()+"; Downloads: "+android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)+". Complete extracted toolchain location must be discovered and verified.\nAccess: "+(shell?"development + Android shell":"read-only")+"\nDocuments: "+String.join(", ",DOCUMENTS)+"\n"+document("agent-guide.txt");
+    private String context(ProjectTools project,String name,boolean shell,String gitTarget)throws Exception {
+        return "LAXIS v0.23.9\nDefault Git repository target: "+(gitTarget.isEmpty()?"selected project":gitTarget)+"\nGit target may be overridden with an exact authorized repository path.\nSelected project: "+(name.isEmpty()?"Workspace (legacy)":name)+"\nProject root: "+project.rootPath()+"\nEditable IDE source root: "+new File(activity.getFilesDir(),"workspace/ide").getAbsolutePath()+" (list_ide_files/read_ide_file; independent of selected project).\nShared storage: "+android.os.Environment.getExternalStorageDirectory()+"; Downloads: "+android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)+". Complete extracted toolchain location must be discovered and verified.\nAccess: "+(shell?"development + Android shell":"read-only")+"\nDocuments: "+String.join(", ",DOCUMENTS)+"\n"+document("agent-guide.txt");
     }
     private String ideTask(String project,String action,String target,String profile)throws Exception {
         java.nio.file.Path workspace=new File(activity.getFilesDir(),"workspace").toPath();
@@ -340,7 +340,7 @@ final class ChatGptConnection implements AutoCloseable {
     private void publishChanges(ProjectSnapshot before,ProjectTools project){
         for(String diff:before.differences(ProjectSnapshot.capture(project)))post(diff.startsWith("EDIT DIFF ")?"chat-diff":"chat-progress",diff);
     }
-    private String invoke(ProjectTools project,JSONObject call,boolean shell,String projectName)throws JSONException {
+    private String invoke(ProjectTools project,JSONObject call,boolean shell,String projectName,String gitTarget)throws JSONException {
         try{JSONObject args=new JSONObject(call.getString("arguments"));switch(call.getString("name")){
             case "list_project_files":return project.list(args.getString("path"),args.getInt("offset"));
             case "read_project_file":return new DevelopmentTools(project).read(args.getString("path"),args.getInt("start_line"),args.getInt("line_count"));
@@ -349,11 +349,11 @@ final class ChatGptConnection implements AutoCloseable {
             case "write_ide_file":if(shell)return new DevelopmentTools(ideSource()).write(args.getString("path"),args.getString("expected_sha256"),args.getString("content"));break;
             case "replace_ide_text":if(shell)return new DevelopmentTools(ideSource()).replace(args.getString("path"),args.getString("expected_sha256"),args.getString("old_text"),args.getString("new_text"));break;
             case "reload_ide":if(shell){String operation=args.getString("operation");if(!operation.equals("apply")&&!operation.equals("rollback"))return "Tool error: invalid reload operation";return reloadOperation.run(operation);}break;
-            case "get_development_context":return context(project,projectName,shell);
+            case "get_development_context":return context(project,projectName,shell,gitTarget);
             case "read_documentation":return DevelopmentTools.page(document(args.getString("name")),args.getInt("start_line"),args.getInt("line_count"));
             case "write_project_file":if(shell)return new DevelopmentTools(project).write(args.getString("path"),args.getString("expected_sha256"),args.getString("content"));break;
             case "replace_project_text":if(shell)return new DevelopmentTools(project).replace(args.getString("path"),args.getString("expected_sha256"),args.getString("old_text"),args.getString("new_text"));break;
-            case "git_task":if(shell){ProjectSnapshot before=ProjectSnapshot.capture(project);try{String result=gitOperation.run(projectName,args.getString("form"));post("git-result",result);return result;}finally{publishChanges(before,project);}}break;
+            case "git_task":if(shell){ProjectSnapshot before=ProjectSnapshot.capture(project);try{String requested=args.optString("repository","");String result=gitOperation.run(projectName,requested.isEmpty()?gitTarget:requested,args.getString("form"));post("git-result",result);return result;}finally{publishChanges(before,project);}}break;
             case "ide_task":if(shell)return ideTask(projectName,args.getString("action"),args.getString("target"),args.getString("profile"));break;
             case "list_shared_directory":if(shell&&android.os.Environment.isExternalStorageManager())return ProjectTools.listShared(android.os.Environment.getExternalStorageDirectory().toPath(),args.getString("path"),args.getInt("offset"));break;
             case "run_terminal":if(shell){ProjectSnapshot before=ProjectSnapshot.capture(project);try{String result=terminals.execute(projectName,args.getString("command"),args.getString("command").trim().startsWith("lbuild ")?120:30,partial->post("terminal-replace",projectName+"\n"+partial));post("terminal-replace",projectName+"\n"+terminals.display(projectName));return result;}finally{publishChanges(before,project);}}break;
@@ -604,7 +604,7 @@ final class ChatGptConnection implements AutoCloseable {
         }
         require(replacements==1,"Attachment reference missing or duplicated; request not sent");
     }
-    private String infer(String model,String question,String name,String path,boolean shell,int budget,List<Uri> selectedAttachments,String agentConfig,String agentId)throws Exception {
+    private String infer(String model,String question,String name,String path,boolean shell,int budget,List<Uri> selectedAttachments,String agentConfig,String agentId,String gitTarget)throws Exception {
         require(question.length()<=10000,"Question too large");
         ProjectTools project=new ProjectTools(new File(activity.getFilesDir(),"workspace"),name);
         boolean storage=android.os.Environment.isExternalStorageManager();
@@ -618,7 +618,7 @@ final class ChatGptConnection implements AutoCloseable {
         List<List<?>> attachmentMetadata=new ArrayList<>();JSONArray attachmentParts=readAttachments(selectedAttachments,attachmentMetadata);
         String[] answer={"Completed without text output."};
         List<String> catalog=new ArrayList<>(offered);Collections.sort(catalog);
-        LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("assistant-develop-team",model,catalog,context(project,name,shell),journal(scope),journal(meterKey),input,shell,storage,budget,restoreView,marker,attachmentMetadata,agentConfig,agentId),args->{
+        LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("assistant-develop-team",model,catalog,context(project,name,shell,gitTarget),journal(scope),journal(meterKey),input,shell,storage,budget,restoreView,marker,attachmentMetadata,agentConfig,agentId),args->{
             String operation=args.getString(0);
             if(!operation.equals("journal-save"))require(!closed&&!cancelled,"Request cancelled");
             switch(operation){
@@ -637,7 +637,7 @@ final class ChatGptConnection implements AutoCloseable {
                 case "journal-save":{JSONArray pair=args.getJSONArray(1);saveJournal(scope,pair.getString(0),meterKey,pair.getString(1));return true;}
                 case "metered-response":{JSONArray pair=args.getJSONArray(1);return meteredResponse(pair.getString(0),pair.getBoolean(1),pair.getInt(2),marker,attachmentParts);}
                 case "event":{JSONArray event=args.getJSONArray(1);if(event.getString(0).equals("chat-answer"))answer[0]=event.getString(1);else post(event.getString(0),event.getString(1));return true;}
-                case "tool":{JSONArray tool=args.getJSONArray(1);return invoke(project,new JSONObject().put("name",tool.getString(0)).put("arguments",tool.getString(1)),shell,name);}
+                case "tool":{JSONArray tool=args.getJSONArray(1);return invoke(project,new JSONObject().put("name",tool.getString(0)).put("arguments",tool.getString(1)),shell,name,gitTarget);}
                 default:throw new SafeError("Unknown service primitive");
             }
         });
