@@ -60,6 +60,7 @@ Value IdeHost::execute_source(Runtime& runtime,const std::string& source,bool mi
         if(is_list(candidate)) {auto parts=list(candidate);if(parts.size()==5 && std::holds_alternative<Symbol>(parts[0].data) && symbol(parts[0])=="defn" && std::holds_alternative<Symbol>(parts[3].data) && symbol(parts[3]).starts_with(":")) candidate=runtime.expand(candidate,true);}
         if(has_lexical_context(candidate)){result=runtime.eval(*form);continue;}
         auto converted=runtime.eval(List{Symbol{"hybrid-form"},List{Symbol{"quote"},candidate}});
+        if (!converted.origin) converted.origin=form->origin;
         result=runtime.eval(converted==candidate?*form:converted);
     }
     return result;
