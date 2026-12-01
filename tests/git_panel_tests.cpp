@@ -54,15 +54,15 @@ class GitPanelTest {
     bool initialized=false;
     int checks=0;
 
-    static const Value* findNode(const Value& node,const std::string& role,const std::string& event,const std::string& argument){
-        if(!is_list(node))return nullptr;
+    static bool findNode(const Value& node,const std::string& role,const std::string& event,const std::string& argument){
+        if(!is_list(node))return false;
         const auto fields=list(node);
-        if(fields.size()<7)return nullptr;
+        if(fields.size()<7)return false;
         if((role.empty()||textValue(fields[2])==role)
             &&(event.empty()||textValue(fields[4])==event)
-            &&(argument.empty()||textValue(fields[5])==argument))return &node;
-        if(is_list(fields[6]))for(const auto& child:list(fields[6]))if(findNode(child,role,event,argument))return &node;
-        return nullptr;
+            &&(argument.empty()||textValue(fields[5])==argument))return true;
+        if(is_list(fields[6]))for(const auto& child:list(fields[6]))if(findNode(child,role,event,argument))return true;
+        return false;
     }
 
     static std::string nodeArgument(const Value& node,const std::string& role){
@@ -126,7 +126,7 @@ class GitPanelTest {
     }
 
     bool hasFile(const std::string& path){
-        return findNode(list(model).at(1),"","git-file-selected",path)!=nullptr;
+        return findNode(list(model).at(1),"","git-file-selected",path);
     }
 
     std::string selectValue(const std::string& expectedEvent,const std::string& label){
