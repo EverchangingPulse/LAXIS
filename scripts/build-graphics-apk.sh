@@ -102,6 +102,11 @@ require_aarch64 "$CLI"
 echo 'Testing isolated macro expansion before IDE integration:'
 bash "$PROJECT/scripts/test-macro-isolation.sh" "$CLI"
 bash "$PROJECT/scripts/test-laxis-project.sh" "$CLI"
+"$CLI" run "$PROJECT/lib/alien-git.lisp" "$PROJECT/tests/alien-git.lisp"
+if [[ $BUNDLE_GIT == 1 ]]; then
+    cmake --build "$OUT/native" --target lisp_git_panel_tests --parallel "${BUILD_JOBS:-2}"
+    "$OUT/native/core/lisp_git_panel_tests" "$SRC/assets/studio.lisp"
+fi
 echo 'Testing native device capability isolation and live IDE replacement:'
 cmake --build "$OUT/native" --target lisp_device_tests lisp_ide_reload_tests --parallel "${BUILD_JOBS:-2}"
 "$OUT/native/core/lisp_device_tests"
@@ -260,15 +265,18 @@ grep -Eq '^res/drawable[^/]*/laxis_launcher\.png$' "$OUT/apk-files.txt" || fail 
 grep -Eq '^res/drawable[^/]*/laxis_artwork\.png$' "$OUT/apk-files.txt" || fail "APK original LAXIS artwork is missing."
 unzip -p "$APK" assets/studio.lisp | cmp - "$SRC/assets/studio.lisp" || fail "Packaged IDE source differs from the current source."
 unzip -p "$APK" assets/layout.lisp | cmp - "$PROJECT/ide/layout.lisp" || fail "Packaged layout differs from the current layout."
+unzip -p "$APK" assets/docs/alien-git.lisp | cmp - "$PROJECT/lib/alien-git.lisp" || fail "Packaged Alien Git source differs from the current source."
+grep -Fxq 'assets/compiled/alien-git.nlir' "$OUT/apk-files.txt" || fail "Compiled Alien Git library missing."
 if badging=$(aapt2 dump badging "$APK"); then
     printf '%s\n' "$badging"
     grep -Fq "name='org.nativelisp.studio' versionCode='41' versionName='0.23.9-preview'" <<< "$badging" || fail "APK package or version differs from this release."
-    grep -Fq "application-label:'LAXIS'" <<< "$badging" || fail "APK label is not LAXIS."
+    grep -Fq "application-label:'LAXIS Studio'" <<< "$badging" || fail "APK label is not LAXIS Studio."
 else
     echo "Warning: AAPT2 badging inspection failed; APK signature and embedded layout/source were verified."
 fi
 cp "$APK" "$DOWNLOADS/native-lisp-studio-v239-debug.apk"
-printf '\nAPK generated and signature verified: %s/native-lisp-studio-v239-debug.apk\n' "$DOWNLOADS"
+cp "$APK" "$DOWNLOADS/LAXIS-Studio.apk"
+printf '\nAPK generated and signature verified: %s/LAXIS-Studio.apk\n' "$DOWNLOADS"
 printf 'SHA-256: '; sha256sum "$APK"
 printf 'Report: %s/apk-build-report.txt\n' "$OUT"
 

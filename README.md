@@ -80,3 +80,9 @@ The imported v0.23.9 host report records 18 passing native test suites. Android 
 ## License
 
 See the repository's existing [GPLv3 license](LICENSE). Third-party notices, including [Unicode data licensing](docs/UNICODE-LICENSE.txt), are retained. The name and generated logo are not a claim of trademark clearance or affiliation with other products.
+
+## Update and build from main on Termux
+
+In a clean checkout, run `bash scripts/update-and-build.sh`. It fetches main, fast-forwards only, refuses divergent or dirty local source, preserves the existing Android signing key, and runs the normal APK builder. Alien Git interpreted, compiled and Git-panel regression checks are mandatory with bundled Git. The generated APK is also copied to `~/storage/downloads/LAXIS-Studio.apk` (the legacy output filename remains available). The live IDE revision is advanced so pre-Alien saved IDE source is backed up rather than silently overriding the updated bundled source.
+
+The consolidated source preserves the newer persistent steering mailbox and budget controls while recovering in-place chat rendering and composer focus handling from the earlier chat branch. Android SDK compilation and device testing remain required.
