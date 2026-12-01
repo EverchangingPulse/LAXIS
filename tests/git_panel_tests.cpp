@@ -1,0 +1,313 @@
+#include "ide_host.hpp"
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sys/wait.h>
+
+using namespace lisp;
+namespace fs=std::filesystem;
+
+static std::string readFile(const fs::path& path){
+    std::ifstream input(path,std::ios::binary);
+    return {std::istreambuf_iterator<char>(input),{}};
+}
+
+static void writeFile(const fs::path& path,const std::string& value){
+    std::ofstream output(path,std::ios::binary|std::ios::trunc);
+    output<<value;
+    if(!output)throw Error("Unable to write "+path.string());
+}
+
+static std::string shellQuote(const std::string& value){
+    std::string result="'";
+    for(char ch:value)if(ch=='\'')result+="'\\''";else result+=ch;
+    return result+"'";
+}
+
+static std::string textValue(const Value& value){
+    if(auto text=std::get_if<Text>(&value.data))return *text->storage;
+    throw Error("Expected text in Git panel model");
+}
+
+static void require(bool condition,const std::string& message){
+    if(!condition)throw Error(message);
+}
+
+static std::string replaceOne(std::string source,const std::string& before,const std::string& after){
+    const auto position=source.find(before);
+    require(position!=std::string::npos,"Fixture replacement not found");
+    source.replace(position,before.size(),after);
+    return source;
+}
+
+struct ShellResult {
+    std::string output;
+    int status;
+};
+
+class GitPanelTest {
+    fs::path root,repository,workspace,log;
+    IdeHost host;
+    Value model;
+    bool initialized=false;
+    int checks=0;
+
+    static const Value* findNode(const Value& node,const std::string& role,const std::string& event,const std::string& argument){
+        if(!is_list(node))return nullptr;
+        const auto fields=list(node);
+        if(fields.size()<7)return nullptr;
+        if((role.empty()||textValue(fields[2])==role)
+            &&(event.empty()||textValue(fields[4])==event)
+            &&(argument.empty()||textValue(fields[5])==argument))return &node;
+        if(is_list(fields[6]))for(const auto& child:list(fields[6]))if(findNode(child,role,event,argument))return &node;
+        return nullptr;
+    }
+
+    static std::string nodeArgument(const Value& node,const std::string& role){
+        if(!is_list(node))return "";
+        const auto fields=list(node);
+        if(fields.size()<7)return "";
+        if(textValue(fields[2])==role)return textValue(fields[5]);
+        if(is_list(fields[6]))for(const auto& child:list(fields[6])){
+            auto result=nodeArgument(child,role);
+            if(!result.empty())return result;
+        }
+        return "";
+    }
+
+    ShellResult shell(const std::string& command){
+        auto script="cd "+shellQuote(repository.string())+" && export NATIVE_LISP_WORKSPACE="+shellQuote(workspace.string())+
+            " GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 && (\n"+command+"\n) >"+shellQuote(log.string())+" 2>&1";
+        int result=std::system(script.c_str());
+        if(result<0||!WIFEXITED(result))throw Error("Git fixture shell failed to run");
+        return {readFile(log),WEXITSTATUS(result)};
+    }
+
+    std::string transcript(const std::string& command){
+        const auto result=shell(command);
+        return "$ "+command+"\n"+result.output+"\n[exit "+std::to_string(result.status)+"]";
+    }
+
+    std::string git(const std::string& command){
+        auto result=shell("git "+command);
+        require(result.status==0,"Fixture Git command failed: "+command+"\n"+result.output);
+        return result.output;
+    }
+
+    void dispatch(const std::string& event,const std::string& arg){
+        auto buffer=initialized?textValue(list(model).at(3)):"";
+        model=host.dispatch(event,arg,buffer);
+        initialized=true;
+    }
+
+    void drive(){
+        for(int i=0;i<12;i++){
+            const auto action=list(list(model).at(2));
+            if(action.empty()||textValue(action[0])!="git-shell")return;
+            dispatch("git-result",transcript(textValue(action.at(2))));
+        }
+        throw Error("Git panel shell workflow failed to settle");
+    }
+
+    void send(const std::string& event,const std::string& arg=""){
+        dispatch(event,arg);
+        drive();
+    }
+
+    void expect(bool condition,const std::string& label){
+        require(condition,label);
+        ++checks;
+    }
+
+    void expectModel(const std::string& text){
+        expect(IdeHost::json(model).find(text)!=std::string::npos,"Model missing "+text);
+    }
+
+    bool hasFile(const std::string& path){
+        return findNode(list(model).at(1),"","git-file-selected",path)!=nullptr;
+    }
+
+    std::string selectValue(const std::string& expectedEvent,const std::string& label){
+        const auto action=list(list(model).at(2));
+        require(action.size()>=4&&textValue(action[0])=="choose"&&textValue(action[2])==expectedEvent,"Expected selector "+expectedEvent);
+        for(const auto& choice:list(action[3])){
+            const auto entry=list(choice);
+            if(textValue(entry[0]).find(label)!=std::string::npos)return textValue(entry[1]);
+        }
+        throw Error("Missing Git selector option: "+label);
+    }
+
+    void partial(const std::string& operation,const std::string& hunk,const std::string& line){
+        send("git-partial-operation",operation);
+        send("git-partial-hunk-selected",hunk);
+        auto selected=line=="hunk"?"hunk":selectValue("git-partial-line-selected",line);
+        send("git-partial-line-selected",selected);
+        if(operation=="revert")send("git-partial-confirm","yes");
+    }
+
+    std::string indexFile(const std::string& file){
+        return git("show "+shellQuote(":"+file));
+    }
+
+public:
+    GitPanelTest(const fs::path& directory,const std::string& source):
+        root(directory),repository(root/"repository"),workspace(root/"workspace"),log(root/"shell-result.txt"),host(workspace,source){
+        fs::create_directories(repository);
+    }
+
+    int run(){
+        const std::string tracked="tracked file.lisp",untracked="new file.lisp",staged="staged.lisp",mixed="mixed.lisp",conflict="conflict.lisp";
+        std::string base;
+        for(int i=1;i<=30;i++)base+="line "+std::to_string(i)+"\n";
+        const std::string first=replaceOne(base,"line 2\n","two-new\n");
+        const std::string modified=replaceOne(first,"line 25\n","later-new\n");
+        git("init -q -b main");
+        git("config user.name 'Git Panel Test'");
+        git("config user.email git-panel-test@example.invalid");
+        git("config core.autocrlf false");
+        git("config commit.gpgsign false");
+        git("config core.hooksPath /dev/null");
+        writeFile(repository/tracked,base);
+        writeFile(repository/staged,"base\n");
+        writeFile(repository/mixed,"base\n");
+        writeFile(repository/conflict,"base\n");
+        git("add -- .");git("commit -qm base");
+        writeFile(repository/tracked,modified);
+        writeFile(repository/untracked,"first\nsecond\nthird\n");
+        writeFile(repository/staged,"staged\n");
+        writeFile(repository/mixed,"staged\n");
+        git("add -- staged.lisp mixed.lisp");
+        writeFile(repository/mixed,"working\n");
+
+        send("init","(360 780 \"Git panel test\")");
+        send("git-target-selected",repository.string());
+        send("git-changes");
+        expect(hasFile(tracked)&&hasFile(untracked)&&hasFile(staged)&&hasFile(mixed),"All changed files are visible");
+        send("git-file-filter","staged");
+        expect(hasFile(staged)&&hasFile(mixed)&&!hasFile(tracked)&&!hasFile(untracked),"Staged filter includes mixed status");
+        send("git-file-filter","unstaged");
+        expect(hasFile(tracked)&&hasFile(mixed)&&!hasFile(staged)&&!hasFile(untracked),"Unstaged filter includes mixed status");
+        send("git-file-filter","untracked");
+        expect(hasFile(untracked)&&!hasFile(tracked)&&!hasFile(staged),"Untracked filter");
+        send("git-file-filter","all");
+        send("git-file-selected",tracked);
+        expectModel("two-new");
+        expectModel("later-new");
+
+        partial("stage","0","+two-new");
+        expect(indexFile(tracked)==replaceOne(base,"line 2\n","line 2\ntwo-new\n"),"Stage one added line only");
+        expect(readFile(repository/tracked)==modified,"Partial stage preserves working file");
+        partial("unstage","0","-two-new");
+        expect(indexFile(tracked)==base,"Unstage one line only");
+
+        partial("stage","0","hunk");
+        expect(indexFile(tracked)==first,"Stage first hunk without second");
+        partial("unstage","0","hunk");
+        expect(indexFile(tracked)==base,"Unstage first hunk");
+
+        send("git-partial-operation","stage");
+        send("git-partial-hunk-selected","0");
+        writeFile(repository/tracked,replaceOne(modified,"two-new\n","changed-after-selection\n"));
+        send("git-partial-line-selected","hunk");
+        expect(indexFile(tracked)==base,"Stale patch did not modify index");
+        expectModel("Changes no longer match the inspected snapshot");
+        writeFile(repository/tracked,modified);
+        send("git-diff-refresh");
+
+        partial("revert","1","hunk");
+        expect(readFile(repository/tracked)==first,"Revert selected second hunk only");
+        expect(indexFile(tracked)==base,"Revert hunk does not alter index");
+        partial("revert","0","-two-new");
+        expect(readFile(repository/tracked)==replaceOne(base,"line 2\n",""),"Revert one added line without reverting the deletion");
+        partial("revert","0","+line 2");
+        expect(readFile(repository/tracked)==base,"Revert selected deleted line");
+
+        send("git-file-selected",untracked);
+        partial("stage","0","+second");
+        expect(indexFile(untracked)=="second\n","Stage one line of a new file");
+        expect(readFile(repository/untracked)=="first\nsecond\nthird\n","Partial new file stage preserves all working content");
+        send("git-file-selected",untracked);
+        partial("unstage","0","hunk");
+        expect(git("ls-files -- "+shellQuote(untracked)).empty(),"Unstage new file hunk");
+
+        send("git-file-selected",untracked);
+        send("git-revert-file-operation","clean");
+        send("git-revert-file-confirm","no");
+        expect(fs::exists(repository/untracked),"Cancel keeps untracked file");
+        send("git-revert-file-operation","clean");
+        writeFile(repository/untracked,"changed after confirmation\n");
+        send("git-revert-file-confirm","yes");
+        expect(fs::exists(repository/untracked),"Stale file deletion refused");
+        send("git-diff-refresh");
+        send("git-file-selected",untracked);
+        send("git-revert-file-operation","clean");
+        send("git-revert-file-confirm","yes");
+        expect(!fs::exists(repository/untracked),"Confirmed untracked file deletion");
+
+        writeFile(repository/tracked,first);
+        git("add -- "+shellQuote(tracked));
+        writeFile(repository/tracked,modified);
+        send("git-diff-refresh");
+        send("git-file-selected",tracked);
+        send("git-revert-file-operation","worktree");
+        send("git-revert-file-confirm","yes");
+        expect(readFile(repository/tracked)==first&&indexFile(tracked)==first,"Whole-file unstaged revert preserves index");
+        send("git-revert-file-operation","head");
+        send("git-revert-file-confirm","yes");
+        expect(readFile(repository/tracked)==base&&indexFile(tracked)==base,"Whole-file HEAD revert resets file and index");
+
+        auto watcher=nodeArgument(list(model).at(1),"shell-watch");
+        expect(!watcher.empty(),"Visible working-tree view exposes a quiet watch command");
+        auto before=transcript(watcher);
+        writeFile(repository/tracked,first);
+        auto after=transcript(watcher);
+        expect(before!=after&&after.ends_with("[exit 0]"),"External change changes repository fingerprint");
+        send("git-watch-result",after);
+        expect(hasFile(tracked),"Watcher refreshes changed-file list");
+        send("git-file-selected",tracked);
+        watcher=nodeArgument(list(model).at(1),"shell-watch");
+        before=transcript(watcher);
+        writeFile(repository/tracked,modified);
+        after=transcript(watcher);
+        expect(before!=after,"Watcher detects edits even when status code is unchanged");
+        send("git-watch-result",after);
+        expectModel("later-new");
+        send("git-auto-toggle");
+        expect(nodeArgument(list(model).at(1),"shell-watch").empty(),"Watch can be disabled");
+
+        auto trim=[](std::string value){while(!value.empty()&&(value.back()=='\n'||value.back()=='\r'))value.pop_back();return value;};
+        auto common=trim(git("rev-parse HEAD:conflict.lisp"));
+        auto ours=trim(shell("printf 'ours\\n' | git hash-object -w --stdin").output);
+        auto theirs=trim(shell("printf 'theirs\\n' | git hash-object -w --stdin").output);
+        git("update-index --force-remove -- conflict.lisp");
+        auto stages="100644 "+common+" 1\tconflict.lisp\n100644 "+ours+" 2\tconflict.lisp\n100644 "+theirs+" 3\tconflict.lisp\n";
+        expect(shell("printf '%s' "+shellQuote(stages)+" | git update-index --index-info").status==0,"Create real unmerged index entries");
+        writeFile(repository/conflict,"<<<<<<< ours\nours\n=======\ntheirs\n>>>>>>> theirs\n");
+        send("git-diff-refresh");
+        send("git-file-filter","conflicted");
+        expect(hasFile(conflict)&&!hasFile(tracked)&&!hasFile(staged),"Conflicted filter");
+        send("git-file-selected",conflict);
+        send("git-partial-menu");
+        expectModel("non-conflicted working-tree file");
+        return checks;
+    }
+};
+
+int main(int argc,char** argv){
+    if(argc!=2)return 2;
+    auto root=fs::temp_directory_path()/("laxis-git-panel-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    try{
+        fs::create_directories(root);
+        GitPanelTest test(root,readFile(argv[1]));
+        auto checks=test.run();
+        fs::remove_all(root);
+        std::cout<<checks<<" Git panel integration checks passed\n";
+        return 0;
+    }catch(const std::exception& error){
+        std::cerr<<error.what()<<"\n";
+        fs::remove_all(root);
+        return 1;
+    }
+}
