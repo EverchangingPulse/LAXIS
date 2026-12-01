@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">LAXIS — orbital lambda</title>
+  <rect width="512" height="512" rx="112" fill="#030914"/>
+  <g fill="none" stroke-width="8">
+    <ellipse cx="256" cy="218" rx="175" ry="48" transform="rotate(-27 256 218)" stroke="#00E9F5"/>
+    <ellipse cx="256" cy="218" rx="175" ry="48" transform="rotate(27 256 218)" stroke="#A8FF00"/>
+  </g>
+  <path d="M184 91h57l110 220h18l15 30h-55l-79-156-78 156h-41l101-203-14-17h-48z" fill="#00E9F5"/>
+  <path d="M86 200c-12 37 53 99 151 148s184 62 192 32" fill="none" stroke="#A8FF00" stroke-width="0" opacity="0"/>
+  <path d="M83 281C107 320 226 285 337 228S443 139 419 132" fill="none" stroke="#00E9F5" stroke-width="8" stroke-linecap="round"/>
+  <path d="M87 159C65 190 139 253 250 303S428 310 429 284" fill="none" stroke="#A8FF00" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="370" cy="130" r="13" fill="#00E9F5"/>
+  <circle cx="132" cy="299" r="12" fill="#A8FF00"/>
+  <g fill="none" stroke="#F5FAFF" stroke-width="9" stroke-linejoin="round">
+    <path d="M85 386v44h43"/>
+    <path d="M253 386l48 44m0-44-48 44"/>
+    <path d="M333 386v44"/>
+    <path d="M423 386h-30c-19 0-19 22 0 22h12c19 0 19 22 0 22h-30" stroke-linecap="round"/>
+  </g>
+  <path d="M164 430l28-44 28 44" fill="none" stroke="#A8FF00" stroke-width="9" stroke-linejoin="round"/>
+</svg>
