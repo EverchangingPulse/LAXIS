@@ -13,7 +13,13 @@ A native Lisp language, runtime, compiler and self-modifying development environ
 - Adaptive Android development environment with integrated coding agents, model routing, persistent conversation context, delegation and local token budgets.
 - Unicode text processing, native collections, graphics and permission-controlled device interfaces.
 
-The initial source import is prepared from Native Lisp Studio **0.23.9-preview (41)**. The source files and original high-resolution selected logo are pending import; this initial commit establishes the public project identity and engineering conventions.
+The initial source import is prepared from Native Lisp Studio **0.23.9-preview (41)**. The root project manifest, Lisp runtime self-check entry, collection library and configured tests are now published. The complete native runtime, Android IDE source, remaining libraries, and original high-resolution logo are still pending the full source import.
+
+## Mandatory project manifest
+
+Every named LAXIS project, including this repository, requires a valid root [project.lisp](project.lisp). Its entry point runs an actual Lisp runtime self-check; its sources and two configured test files are tracked. The full native and Android builds will continue to use CMake and the platform build scripts when their source import is complete.
+
+Do not create a dummy project over a Git checkout. Register its existing manifest in the workspace solution and select the named project.
 
 ## Architecture
 
