@@ -16,6 +16,11 @@
 #include <cerrno>
 
 namespace lisp {
+bool truth(const Value& value) {
+    if (std::holds_alternative<Nil>(value.data)) return false;
+    if (const auto* boolean = std::get_if<bool>(&value.data)) return *boolean;
+    return true;
+}
 namespace {
 template<class T> const T& expect(const Value& v, const char* message) {
     if (const auto* p = std::get_if<T>(&v.data)) return *p;
@@ -27,7 +32,6 @@ void arity(const List& xs, std::size_t n) {
 void minimum(const List& xs, std::size_t n) {
     if (xs.size() < n) throw Error("too few arguments");
 }
-bool truth(const Value& value) { return expect<bool>(value, "expected Boolean"); }
 bool delimiter(int ch) {
     return ch == EOF || std::isspace(static_cast<unsigned char>(ch)) || ch == '(' || ch == ')' || ch == '\'' || ch == '`' || ch == ',' || ch == '"' || ch == ';';
 }
@@ -349,10 +353,10 @@ Value Runtime::eval(const Value& form, Environment& env) {
     bool check_float = false;
     bool last_boolean = false;
     auto finish = [&](Value result) {
-        if (last_boolean && check_boolean) truth(result);
+        if (last_boolean && check_boolean) expect<bool>(result, "expected Boolean return value");
         if (check_integer) integer(result);
         if (check_float) expect<double>(result, "expected f64 return value");
-        if (!last_boolean && check_boolean) truth(result);
+        if (!last_boolean && check_boolean) expect<bool>(result, "expected Boolean return value");
         return result;
     };
     auto last = [&](const List& forms, std::size_t start, Environment& local) {
@@ -600,7 +604,7 @@ Value Runtime::eval(const Value& form, Environment& env) {
         arity(args, fn->params.size());
         for (std::size_t i = 0; i < args.size(); ++i) {
             if (fn->types[i] == ":i64") integer(args[i]);
-            if (fn->types[i] == ":bool") truth(args[i]);
+            if (fn->types[i] == ":bool") expect<bool>(args[i], "expected Boolean argument");
             if (fn->types[i] == ":f64") expect<double>(args[i], "expected f64 argument");
         }
         if (fn->result_type == ":i64") { check_integer = true; last_boolean = false; }
