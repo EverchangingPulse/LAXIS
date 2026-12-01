@@ -199,6 +199,12 @@ public final class StudioActivity extends Activity {
                     int fill=added?(dark?0xff143322:0xffdcfce7):(dark?0xff402025:0xfffee2e2);
                     span.setSpan(new ForegroundColorSpan(fg),start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     span.setSpan(new BackgroundColorSpan(fill),start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    if(contentOnly)span.setSpan((android.text.style.LineBackgroundSpan)(canvas,paint,left,right,top,baseline,bottom,text,from,to,lineNumber)->{
+                        int previous=paint.getColor();
+                        paint.setColor(fill);canvas.drawRect(left,top,right,bottom,paint);
+                        paint.setColor(fg);canvas.drawRect(left,top,left+dp(2),bottom,paint);
+                        paint.setColor(previous);
+                    },start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }
             }
             start=end+1;
@@ -218,10 +224,32 @@ public final class StudioActivity extends Activity {
         horizontal.addView(code,new HorizontalScrollView.LayoutParams(-2,-2));
         ScrollView vertical=new ScrollView(this);
         vertical.setFillViewport(true);
+        vertical.setTag("paired-code-scroll");
         vertical.setVerticalScrollBarEnabled(true);
         vertical.setBackground(surface(bg));
         vertical.addView(horizontal,new ScrollView.LayoutParams(-1,-2));
         return vertical;
+    }
+    private void collectCodeScrolls(View view,java.util.List<ScrollView> result){
+        if(view instanceof ScrollView&&"paired-code-scroll".equals(view.getTag())){result.add((ScrollView)view);return;}
+        if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)collectCodeScrolls(group.getChildAt(i),result);
+        }
+    }
+    private void synchronizeCodeScrolls(View view){
+        java.util.List<ScrollView> panes=new java.util.ArrayList<>();
+        collectCodeScrolls(view,panes);
+        if(panes.size()!=2)return;
+        boolean[] syncing={false};
+        View.OnScrollChangeListener listener=(source,x,y,oldX,oldY)->{
+            if(syncing[0]||y==oldY)return;
+            syncing[0]=true;
+            try{
+                for(ScrollView pane:panes)if(pane!=source)pane.scrollTo(pane.getScrollX(),y);
+            }finally{syncing[0]=false;}
+        };
+        for(ScrollView pane:panes)pane.setOnScrollChangeListener(listener);
     }
     private CharSequence colorBuildLog(String message){
         SpannableStringBuilder out=new SpannableStringBuilder();
@@ -784,6 +812,7 @@ public final class StudioActivity extends Activity {
                 if(dock&&horizontal&&c.getString(3).equals("sidebar"))addDivider(box,child,lp,"sidebar",true,true,declaredDockSize(c));
                 if(dock)keyboardAuxiliary.add(child);
             }
+            if(role.equals("paired-code"))synchronizeCodeScrolls(box);
             if(kind.equals("scroll")){ScrollView s=new ScrollView(this);s.setFillViewport(false);s.addView(box,new ScrollView.LayoutParams(-1,-2));return s;}
             if(kind.equals("hscroll")){HorizontalScrollView s=new HorizontalScrollView(this);s.setHorizontalScrollBarEnabled(false);s.addView(box,new HorizontalScrollView.LayoutParams(-2,-1));return s;}return box;
         }
