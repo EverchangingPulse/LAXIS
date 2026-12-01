@@ -68,6 +68,7 @@ endif()
 
 add_test(NAME stdlib COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/math.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lib/sequence.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lib/linalg.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib.lisp)
 add_test(NAME bytecode COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/sequence.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lib/bytecode.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/bytecode.lisp)
+add_test(NAME conditions COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/sequence.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/conditions.lisp)
 
 add_test(NAME assistant COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/assistant.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/assistant.lisp)
 
