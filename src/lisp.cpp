@@ -145,7 +145,11 @@ std::optional<Value> Reader::next() {
     skip();
     if (peek() == EOF) return std::nullopt;
     start_line_=line_;
-    return form(0);
+    try { return form(0); }
+    catch (const ConditionError&) { throw; }
+    catch (const Error& failure) {
+        throw Error(source_ + ":" + std::to_string(line_) + ":" + std::to_string(column_) + ": " + failure.what());
+    }
 }
 Value Reader::form(unsigned depth) {
     skip();auto line=line_, column=column_;
@@ -319,6 +323,7 @@ Value Runtime::make_function(const Value& params, const List& forms, std::size_t
     std::unordered_set<std::string> names;
     auto parameters = list(params);
     function->macro = transformer;
+    function->definition_origin = params.origin;
     for (std::size_t i = 0; i < parameters.size(); ++i) {
         const auto& p = parameters[i];
         if (auto marker = std::get_if<Symbol>(&p.data); marker && (marker->name() == "&rest" || marker->name() == "&body")) {
@@ -368,6 +373,8 @@ void Runtime::ScopeChain::clear() {
     }
 }
 Value Runtime::eval(const Value& form, Environment& env) {
+    TraceScope trace(*this);
+    trace.expression(form);
     DepthGuard guard(depth_);
     ScopeChain scopes(*this);
     Environment* current_env = &env;
@@ -389,7 +396,9 @@ Value Runtime::eval(const Value& form, Environment& env) {
         return forms.back();
     };
     unsigned macro_steps = 0;
+    try {
     for (;;) {
+        trace.expression(current);
         if (validation_fuel_) {if(*validation_fuel_==0) throw Error("candidate evaluation budget exhausted");--*validation_fuel_;}
         if (expansion_fuel_) {if(*expansion_fuel_==0) throw Error("compile-time evaluation budget exhausted");--*expansion_fuel_;}
         auto& local = *current_env;
@@ -424,7 +433,9 @@ Value Runtime::eval(const Value& form, Environment& env) {
                 if(name=="defreader") key="%reader:"+key;
                 has_transformers_ = true;
                 auto value=make_function((*xs)[2], *xs, 3, local, true);
-                expect<std::shared_ptr<Function>>(value,"expected transformer")->definition_origin=current.origin;
+                auto fn = expect<std::shared_ptr<Function>>(value,"expected transformer");
+                fn->definition_origin = current.origin;
+                fn->debug_name = key;
                 return finish(local.define(key,value));
             }
             if (name == "macro") {
@@ -458,6 +469,7 @@ Value Runtime::eval(const Value& form, Environment& env) {
                 auto value=make_function((*xs)[2], *xs, 4, local, true);
                 auto fn=expect<std::shared_ptr<Function>>(value,"expected transformer");
                 fn->macro=false; fn->operative=true; fn->caller_parameter=symbol((*xs)[3]);
+                fn->debug_name=symbol((*xs)[1]); fn->definition_origin=current.origin;
                 if (std::find(fn->params.begin(),fn->params.end(),fn->caller_parameter)!=fn->params.end() || fn->rest_parameter==fn->caller_parameter) throw Error("duplicate operative evaluator parameter");
                 has_transformers_=true;
                 return finish(local.define(symbol((*xs)[1]), value));
@@ -475,6 +487,9 @@ Value Runtime::eval(const Value& form, Environment& env) {
                 current = (*xs)[truth(eval((*xs)[1], local)) ? 2 : 3];
                 continue;
             }
+            if (name == "try" || name == "handler-case") return finish(eval_try(*xs, local, name == "handler-case"));
+            if (name == "handler-bind") return finish(eval_handler_bind(*xs, local));
+            if (name == "restart-case") return finish(eval_restart_case(*xs, local));
             if (name == "unwind-protect") {
                 minimum(*xs, 3);Value result;
                 try {result=eval((*xs)[1],local);} catch (...) {auto failure=std::current_exception();sequence(*xs,2,local);std::rethrow_exception(failure);}
@@ -489,6 +504,12 @@ Value Runtime::eval(const Value& form, Environment& env) {
                 arity(*xs, 3);
                 auto key = symbol((*xs)[1]);
                 auto value = eval((*xs)[2], local);
+                if (name == "def") {
+                    if (auto fn = std::get_if<std::shared_ptr<Function>>(&value.data); fn && (*fn)->debug_name.empty()) {
+                        (*fn)->debug_name = key;
+                        if (!(*fn)->definition_origin) (*fn)->definition_origin = current.origin;
+                    }
+                }
                 auto& target=expect<Symbol>((*xs)[1],"expected binding name");
                 if(name=="def" && target.lexical_context)throw Error("contextual definition requires an explicit name");
                 auto& destination=target.lexical_context?*target.lexical_context->closure:local;
@@ -498,7 +519,11 @@ Value Runtime::eval(const Value& form, Environment& env) {
             if (name == "defn") {
                 minimum(*xs, 4);
                 auto key = symbol((*xs)[1]);
-                return finish(local.define(key, make_function((*xs)[2], *xs, 3, local)));
+                auto value = make_function((*xs)[2], *xs, 3, local);
+                auto fn = expect<std::shared_ptr<Function>>(value, "expected function");
+                fn->debug_name = key;
+                fn->definition_origin = current.origin;
+                return finish(local.define(key, value));
             }
             if (name == "defclass") {
                 arity(*xs, 4);
@@ -525,6 +550,8 @@ Value Runtime::eval(const Value& form, Environment& env) {
                     else { auto spec = list(item); arity(spec, 2); symbol(spec[0]); params.push_back(spec[0]); specializers.push_back(eval(spec[1], local)); }
                 }
                 auto method = make_function(Value(std::move(params)), *xs, 3, local);
+                auto fn = expect<std::shared_ptr<Function>>(method, "expected method");
+                fn->debug_name = symbol((*xs)[1]); fn->definition_origin = current.origin;
                 return finish(invoke(local.get("add-method"), List{generic, Value(std::move(specializers)), method}, local));
             }
             if (name == "parallel") {if(validation_fuel_)throw Error("parallel execution unavailable during candidate validation");if(expansion_fuel_)throw Error("parallel execution unavailable during compile-time expansion");return finish(parallel_eval(*xs, local));}
@@ -619,6 +646,7 @@ Value Runtime::eval(const Value& form, Environment& env) {
         if (fn->macro || fn->operative) throw Error("transformer cannot be invoked as an ordinary function");
         if (fn->evaluates_in_closure) { arity(args,1); return finish(eval(args[0],*fn->closure)); }
         if (fn->generic) fn = resolve_replacement(dispatch_generic(fn, args, local));
+        trace.enter(*fn, current);
         if (fn->evaluates_code) {
             arity(args, 1);
             current = std::move(args[0]);
@@ -642,17 +670,26 @@ Value Runtime::eval(const Value& form, Environment& env) {
         current_env = &next;
         current = last(code_owner->body, 0, next);
     }
+    } catch (const ConditionError& failure) {
+        if (failure.owner() == this) throw;
+        raise_condition(trace_condition(failure.condition(), true), env);
+    } catch (const Error& failure) {
+        raise_runtime_error(failure.what(), env);
+    }
 }
 Value Runtime::invoke(const Value& function, const List& args, Environment& env) {
     List call;
     call.reserve(args.size() + 1);
     call.push_back(function);
     for (const auto& arg : args) call.emplace_back(List{Symbol{"quote"}, arg});
-    return eval(call, env);
+    Value expression(call);
+    if (trace_) expression.origin = trace_->expression_.origin;
+    return eval(expression, env);
 }
 void Runtime::bind_host(const std::string& name, Function::Native native) {
     auto fn = std::make_shared<Function>();
     fn->native = std::move(native);
+    fn->debug_name = name;
     functions_.push_back(fn);
     global_->define(name, fn);
 }
@@ -660,6 +697,7 @@ void Runtime::install() {
     auto bind = [this](const std::string& name, Function::Native native) {
         auto fn = std::make_shared<Function>();
         fn->native = std::move(native);
+        fn->debug_name = name;
         functions_.push_back(fn);
         global_->define(name, fn);
         return fn;
@@ -684,7 +722,7 @@ void Runtime::install() {
     bind("real-pow", [](Runtime&, Environment&, const List& a) -> Value { arity(a,2);auto real=[](const Value& v){return std::holds_alternative<double>(v.data)?std::get<double>(v.data):static_cast<double>(integer(v));};auto r=std::pow(real(a[0]),real(a[1]));if(!std::isfinite(r))throw Error("power domain or range error");return r; });
     bind("float?", type_predicate<double>);
     bind("number?", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return numeric(a[0]); });
-    bind("error", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); throw Error(*expect<Text>(a[0], "expected error message").storage); });
+    install_conditions(bind);
     bind("integer?", type_predicate<std::int64_t>);
     bind("string?", type_predicate<Text>);
     bind("symbol?", type_predicate<Symbol>);
