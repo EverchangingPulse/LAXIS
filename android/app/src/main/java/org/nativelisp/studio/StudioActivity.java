@@ -519,7 +519,7 @@ public final class StudioActivity extends Activity {
             case "agent-flow": agentFlow(action);return;
             case "chat-composer-clear": composerDraft="";if(composerInput!=null)composerInput.setText("");return;
             case "layout-appearance": new AppearanceDialog(this,appearance,dark,bg,panel,toolbar,ink,edge,success,this::dp,style->{saveLegacyAppearance(style);request("ui-note","Legacy appearance applied");},()->{}).show();return;
-            case "layout-notice": new AlertDialog.Builder(this).setTitle("Native Lisp Studio "+installedVersion()).setMessage(nativeLayoutInfo()+"\n"+action.getString(1)).setPositiveButton("OK",null).show();return;
+            case "layout-notice": new AlertDialog.Builder(this).setTitle("LAXIS "+installedVersion()).setMessage(nativeLayoutInfo()+"\n"+action.getString(1)).setPositiveButton("OK",null).show();return;
             case "keyboard-accessory": accessoryEnabled=!accessoryEnabled;getPreferences(MODE_PRIVATE).edit().putBoolean("lispKeys",accessoryEnabled).apply();updateKeyboardChrome();return;
             case "device-permissions": devices.settings();return;
             case "storage-settings": sharedStorageSettings();return;
@@ -755,6 +755,12 @@ public final class StudioActivity extends Activity {
             if(previewFrame==null)return text(value,"muted",12);
             GraphicsSurface view=new GraphicsSurface(this){@Override public boolean onTouchEvent(MotionEvent e){if(!hasFrame()||busy)return false;int a=e.getActionMasked();if(a!=MotionEvent.ACTION_DOWN&&a!=MotionEvent.ACTION_UP&&a!=MotionEvent.ACTION_CANCEL)return true;int x=logicalX(e.getX()),y=logicalY(e.getY());worker.execute(()->MainActivity.nativeTouch(a,x,y,""));if(a==MotionEvent.ACTION_UP)performClick();return true;}@Override public boolean performClick(){super.performClick();return true;}};
             view.update(previewFrame,previewButtons);view.setContentDescription("Lisp program preview");return view;
+        }
+        if(kind.equals("image")){
+            if(!value.matches("[a-z][a-z0-9_]{0,80}"))throw new JSONException("Invalid drawable resource name");
+            int resource=getResources().getIdentifier(value,"drawable",getPackageName());
+            if(resource==0)throw new JSONException("Drawable resource not found: "+value);
+            ImageView image=new ImageView(this);image.setImageResource(resource);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setAdjustViewBounds(true);image.setContentDescription(arg);return image;
         }
         if(kind.equals("chat-log"))return chatLog(children);
         if(kind.equals("composer"))return chatComposer(value,event,arg.equals("disabled"));
