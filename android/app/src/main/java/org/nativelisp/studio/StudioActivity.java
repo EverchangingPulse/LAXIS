@@ -307,13 +307,42 @@ public final class StudioActivity extends Activity {
         LinearLayout messages=new LinearLayout(this);messages.setOrientation(1);messages.setPadding(dp(6),dp(5),dp(6),dp(5));
         for(int i=0;i<children.length();i++){
             JSONArray item=children.getJSONArray(i);String role=item.getString(2),message=item.getString(3);boolean user=role.equals("user");boolean activity=role.equals("activity")||role.equals("error")||role.equals("diff");
-            LinearLayout bubble=new LinearLayout(this);bubble.setOrientation(1);bubble.setPadding(dp(9),dp(5),dp(9),dp(6));bubble.setBackground(surface(user?selected:activity?bg:panel));
+            LinearLayout bubble=new LinearLayout(this);bubble.setTag(role);bubble.setOrientation(1);bubble.setPadding(dp(9),dp(5),dp(9),dp(6));bubble.setBackground(surface(user?selected:activity?bg:panel));
             String heading=user?"You":role.equals("assistant")?"ChatGPT":role.equals("error")?"Error":role.equals("diff")?"File changes":"Activity";
             TextView title=text(heading,activity?"muted":"status",11);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);bubble.addView(title,new LinearLayout.LayoutParams(-1,-2));
             TextView content=text(message,activity?"muted":"editor",activity?12:14);content.setGravity(Gravity.TOP);if(role.equals("diff")){content.setText(colorDiff(message));content.setTypeface(Typeface.MONOSPACE);}content.setTextIsSelectable(true);bubble.addView(content,new LinearLayout.LayoutParams(-1,-2));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(user?38:0),dp(3),dp(user?0:activity?0:22),dp(3));messages.addView(bubble,lp);
         }
         scroll.addView(messages,new ScrollView.LayoutParams(-1,-2));scroll.post(()->{if(chatFollow)scroll.fullScroll(View.FOCUS_DOWN);else scroll.scrollTo(0,chatScrollY);});return scroll;
+    }
+    private void navigateChat(String direction){
+        ScrollView scroll=activeChatScroll;
+        if(scroll==null)return;
+        scroll.post(()->{
+            if(scroll!=activeChatScroll||scroll.getChildCount()==0)return;
+            LinearLayout messages=(LinearLayout)scroll.getChildAt(0);
+            int maximum=Math.max(0,messages.getHeight()-scroll.getHeight()+scroll.getPaddingTop()+scroll.getPaddingBottom());
+            int current=scroll.getScrollY(),target=current;
+            if(direction.equals("bottom"))target=maximum;
+            else if(direction.equals("previous")){
+                target=0;
+                for(int i=0;i<messages.getChildCount();i++){
+                    View item=messages.getChildAt(i);
+                    if(!"user".equals(item.getTag())&&!"assistant".equals(item.getTag()))continue;
+                    if(item.getTop()>=current-dp(4))break;
+                    target=item.getTop();
+                }
+            }else if(direction.equals("next")){
+                target=maximum;
+                for(int i=0;i<messages.getChildCount();i++){
+                    View item=messages.getChildAt(i);
+                    if(!"user".equals(item.getTag())&&!"assistant".equals(item.getTag()))continue;
+                    if(item.getTop()>current+dp(4)){target=item.getTop();break;}
+                }
+            }
+            chatScrollY=Math.max(0,Math.min(maximum,target));chatFollow=chatScrollY>=maximum-dp(4);
+            scroll.scrollTo(0,chatScrollY);
+        });
     }
     private View chatComposer(String hint,String event,boolean disabled){
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(4),dp(3),dp(4),dp(3));
@@ -505,13 +534,16 @@ public final class StudioActivity extends Activity {
                 try{startActivityForResult(select,CHAT_ATTACH_DOCUMENT);}catch(android.content.ActivityNotFoundException e){chatResult("chat-attachment-result",attachmentLabel());Toast.makeText(this,"Android file picker unavailable",Toast.LENGTH_LONG).show();}return;
             }
             case "chat-attachments-clear": chatAttachments.clear();chatResult("chat-attachment-result","");return;
-            case "chat-status": case "chat-connect": case "chat-models": case "chat-logout": case "chat-send": case "chat-diagnostic": case "chat-clear": case "chat-stop": case "chat-memory-load":
+            case "chat-scroll": navigateChat(action.getString(1));return;
+            case "chat-status": case "chat-connect": case "chat-models": case "chat-logout": case "chat-send": case "chat-diagnostic": case "chat-clear": case "chat-stop": case "chat-memory-load": case "chat-steer": case "chat-history": case "chat-history-open":
                 if(chat==null)chat=new ChatGptConnection(this,this::chatResult,terminals(),this::gitTask,this::reloadForAgent);
                 String chatAction=action.getString(0);
-                if(chatAction.equals("chat-clear")){composerDraft="";chatFollow=true;chatScrollY=0;}
-                if(chatAction.equals("chat-clear")||chatAction.equals("chat-logout")||chatAction.equals("chat-memory-load")){chatAttachments.clear();chatResult("chat-attachment-result","");}
+                if(chatAction.equals("chat-clear")||chatAction.equals("chat-history-open")){composerDraft="";chatFollow=true;chatScrollY=0;}
+                if(chatAction.equals("chat-clear")||chatAction.equals("chat-logout")||chatAction.equals("chat-memory-load")||chatAction.equals("chat-history-open")){chatAttachments.clear();chatResult("chat-attachment-result","");}
                 if(chatAction.equals("chat-send")){
                     if(chat.action(action,new java.util.ArrayList<>(chatAttachments))){chatAttachments.clear();chatResult("chat-attachment-result","");composerDraft="";chatFollow=true;if(composerInput!=null)composerInput.setText("");}
+                }else if(chatAction.equals("chat-steer")){
+                    if(chat.action(action,java.util.Collections.emptyList())){composerDraft="";if(composerInput!=null)composerInput.setText("");}
                 }else chat.action(action,java.util.Collections.emptyList());return;
             case "prompt": {
                 final String event=action.getString(3);
