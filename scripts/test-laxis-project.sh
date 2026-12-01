@@ -20,5 +20,11 @@ if "$cli" ide-task "$work" "$studio" LAXIS build '' Debug >"$work/rejection.log"
     printf '%s\n' 'FAIL: missing project manifest accepted' >&2
     exit 1
 fi
-grep -E 'project does not exist|Manifest not found|Missing manifest' "$work/rejection.log"
+if ! grep -Eq 'project does not exist|Manifest not found|Missing manifest' "$work/rejection.log"; then
+    printf '%s\n' 'FAIL: missing project manifest rejected for an unexpected reason' >&2
+    cat "$work/rejection.log" >&2
+    exit 1
+fi
+printf '%s\n' 'PASS: project without a manifest correctly rejected'
+mv "$project/project.saved" "$project/project.lisp"
 printf '%s\n' 'PASS: mandatory LAXIS project manifest and both build/test profiles'
