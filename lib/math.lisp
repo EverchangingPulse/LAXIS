@@ -1,3 +1,5 @@
+(defn min (a b) (if (< b a) b a))
+(defn max (a b) (if (> b a) b a))
 (defn math-abs (x) (if (< x 0) (- 0 x) x))
 (defn mod (a b)
     (let ((r (% a b)))
