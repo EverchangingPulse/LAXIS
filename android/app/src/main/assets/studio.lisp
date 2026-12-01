@@ -2363,6 +2363,9 @@
       (if (git-valid-file? git-file)
         (let ((entry (git-selected-entry)))
           (if (null? entry) false (not (git-conflict-status? (git-entry-status entry))))) false) false) false))
+(defn git-partial-refuse (message)
+  (set git-operation-notice message)
+  (set git-output message))
 (defn git-partial-menu ()
   (if (git-partial-ready?)
     (choose-action (text+ "Select changes in " git-file) "git-partial-operation"
@@ -2370,7 +2373,7 @@
         ("Unstage lines or hunks (index → HEAD)" "unstage")
         ("Revert lines or hunks (discard unstaged changes)" "revert")
         ("Revert entire file…" "file")))
-    (set git-output "Select a non-conflicted working-tree file first.")))
+    (git-partial-refuse "Select a non-conflicted working-tree file first.")))
 (defn git-partial-reset ()
   (set git-partial-op "") (set git-partial-path "") (set git-partial-root "") (set git-partial-tab "")
   (set git-partial-hash "") (set git-partial-header nil) (set git-partial-hunks nil)
@@ -2402,7 +2405,7 @@
     (if (if (git-partial-ready?) (member? op '("stage" "unstage" "revert")) false)
       (do (git-partial-capture-target op)
         (git-read "partial-source" (git-partial-snapshot-command (git-partial-diff-command))))
-      (set git-output "Select a non-conflicted working-tree file first."))))
+      (git-partial-refuse "Select a non-conflicted working-tree file first."))))
 (defn git-partial-prefix-lines (lines)
   (if (null? lines) nil (if (text-prefix? (car lines) "@@ ") nil
     (cons (car lines) (git-partial-prefix-lines (cdr lines))))))
@@ -2506,7 +2509,7 @@
       (choose-action (text+ "Revert " git-file) "git-revert-file-operation"
         (if (eq? status "??") '(("Delete this untracked file…" "clean"))
           '(("Discard unstaged changes (restore index)…" "worktree") ("Discard staged AND unstaged changes (restore HEAD)…" "head")))))
-    (set git-output "Select a non-conflicted working-tree file first.")))
+    (git-partial-refuse "Select a non-conflicted working-tree file first.")))
 (defn git-file-fingerprint-command (path)
   (let ((q (git-shell-quote path)))
     (text+ "git --literal-pathspecs status --porcelain=v1 --untracked-files=all -- " q
