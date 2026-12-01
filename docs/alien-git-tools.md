@@ -30,3 +30,11 @@ ctest --test-dir build -R alien_git --output-on-failure
 ## Remaining work
 
 Persist immutable edit records and history indexes in Git; generate stable IDs; capture structural editor changes; infer language-specific dependency edges; handle overlapping subexpression edits; compose actual branch workspaces and stage per branch; materialize selected changes with transactional validation and ref leases. This preview does not implement these operations, automated merging of real branches, or persistent undo/redo.
+
+## Structural merge and persistence
+
+The `structural-plan` form enables conservative three-way expression merging. It merges disjoint changes in lists of equal length whose leading element has not changed. Competing changes to the same subtree, ambiguous shape changes and incompatible operator changes are rejected. This is structural rather than semantic proof: a successful plan must still be compiled and tested. Strict mode is unchanged.
+
+The Git panel can store a validated `(history records)` document as a Git blob under `refs/alien/history/<branch-ref-hash>/<blob-hash>`. The branch key is derived from the exact checked-out branch reference, and the blob hash makes each saved history immutable. Existing history blobs remain reachable through their refs. Saving does not create a source commit. Reading, listing and native two-branch merge previews are also available. Detached HEAD cannot save branch history. History refs require explicit synchronization; normal clones do not fetch them, and hosting servers may restrict custom refs.
+
+The two-branch preview runs `git merge-tree --write-tree` against local branch refs. It can write temporary Git objects but does not update branch refs, the worktree or index. Structural plans are still not automatically materialized into actual source files or committed.
