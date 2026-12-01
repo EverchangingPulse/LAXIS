@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="1254dp" android:height="1254dp" android:viewportWidth="1254" android:viewportHeight="1254">
+    <path android:fillColor="#030914" android:pathData="M268,0 H986 Q1254,0 1254,268 V986 Q1254,1254 986,1254 H268 Q0,1254 0,986 V268 Q0,0 268,0 Z"/>
+    <group android:rotation="-27" android:pivotX="628" android:pivotY="524">
+        <path android:strokeColor="#00E9F5" android:strokeWidth="15" android:pathData="M177,524 A451,129 0,1 0,1079,524 A451,129 0,1 0,177,524"/>
+    </group>
+    <group android:rotation="24" android:pivotX="613" android:pivotY="542">
+        <path android:strokeColor="#A8FF00" android:strokeWidth="15" android:pathData="M164,542 A449,127 0,1 0,1062,542 A449,127 0,1 0,164,542"/>
+    </group>
+    <path android:fillColor="#00E9F5" android:pathData="M449,226 H588 L854,758 H898 L930,823 H818 L612,461 L439,823 H340 L568,376 L531,306 H420 Z"/>
+    <group android:rotation="-27" android:pivotX="628" android:pivotY="524">
+        <path android:strokeColor="#00E9F5" android:strokeWidth="18" android:strokeLineCap="round" android:pathData="M177,524 A451,129 0,0 0,1079,524"/>
+    </group>
+    <group android:rotation="24" android:pivotX="613" android:pivotY="542">
+        <path android:strokeColor="#A8FF00" android:strokeWidth="18" android:strokeLineCap="round" android:pathData="M164,542 A449,127 0,0 0,1062,542"/>
+    </group>
+    <path android:fillColor="#00E9F5" android:pathData="M876,312 A31,31 0,1 0,938,312 A31,31 0,1 0,876,312"/>
+    <path android:fillColor="#A8FF00" android:pathData="M292,728 A29,29 0,1 0,350,728 A29,29 0,1 0,292,728"/>
+    <path android:strokeColor="#F5FAFF" android:strokeWidth="23" android:pathData="M224,921 V1022 H328 M610,922 L745,1022 M745,922 L610,1022 M839,921 V1033 M1051,932 H961 Q930,932 930,956 Q930,980 961,980 H1020 Q1051,980 1051,1001 Q1051,1022 1020,1022 H925"/>
+    <path android:strokeColor="#A8FF00" android:strokeWidth="23" android:pathData="M398,1028 L468,931 L537,1028"/>
+</vector>
