@@ -26,8 +26,16 @@ final class GitRuntime {
         String[] parts=path.split("[/?]");
         return !Arrays.asList(parts).contains("..")&&!Arrays.asList(parts).contains(".");
     }
+    static boolean githubApiAllowed(String method,String path){
+        if(!githubApiPath(path))return false;
+        String endpoint=path.split("\\?",2)[0].replaceFirst("^/repos/[^/]+/[^/]+","");
+        if(method.equals("GET"))return endpoint.matches("/(?:pulls(?:/[0-9]+(?:/files)?)?|issues(?:/[0-9]+(?:/comments)?)?|actions/runs(?:/[0-9]+(?:/jobs)?)?|commits/[0-9a-fA-F]{40,64}/check-runs)");
+        if(path.indexOf('?')>=0)return false;
+        if(method.equals("POST"))return endpoint.matches("/(?:pulls(?:/[0-9]+/reviews)?|issues(?:/[0-9]+/comments)?|actions/runs/[0-9]+/(?:rerun-failed-jobs|cancel))");
+        return method.equals("PUT")&&endpoint.matches("/pulls/[0-9]+/merge");
+    }
     String githubRequest(String method,String path,String body)throws IOException{
-        if(!Arrays.asList("GET","POST","PUT").contains(method)||!githubApiPath(path)||body.length()>32768)throw new IOException("Invalid GitHub API request");
+        if(!githubApiAllowed(method,path)||body.length()>32768)throw new IOException("Invalid GitHub API request");
         String token=githubToken;
         if(!method.equals("GET")&&token.isEmpty())throw new IOException("Connect a repository-scoped GitHub token before changing remote data");
         List<byte[]> args=new ArrayList<>();

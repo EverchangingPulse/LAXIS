@@ -182,6 +182,14 @@ public final class StudioActivity extends Activity {
         gitBusy=true;if(editor!=null)editor.setEnabled(false);
         terminalWorker.execute(()->{String output;try{output=operation.call();}catch(Exception e){output="Git error: "+e.getMessage();}final String result=output;runOnUiThread(()->{gitBusy=false;chatResult(event,result);});});
     }
+    private void runGitHubApi(String method,String path,String body,String requestId){
+        if(!requestId.matches("[0-9]{1,20}"))return;
+        if(gitBusy||terminalBusy){chatResult("github-result",requestId+"\nA command is already running.");return;}
+        runGitOperation("github-result",()->{
+            try{return requestId+"\n"+gitRuntime().githubRequest(method,path,body);}
+            catch(Exception e){return requestId+"\nGitHub error: "+e.getMessage();}
+        });
+    }
     private void connectGitHub(){
         final GitRuntime runtime;try{runtime=gitRuntime();}catch(Exception e){chatResult("git-result","Git error: "+e.getMessage());return;}
         EditText token=new EditText(this);token.setSingleLine(true);token.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);token.setHint("Fine-grained GitHub access token");
@@ -642,7 +650,7 @@ public final class StudioActivity extends Activity {
             case "storage-status": reportSharedStorage();return;
             case "git-run": runGit(action.getString(1),action.length()>3?action.getString(2):"",action.getString(action.length()>3?3:2));return;
             case "git-shell": runGitShell(action.getString(1),action.getString(2),action.optInt(3,PersistentShell.DEFAULT_CAPTURE_LIMIT));return;
-            case "github-api": runGitOperation("github-result",()->gitRuntime().githubRequest(action.getString(1),action.getString(2),action.getString(3)));return;
+            case "github-api": runGitHubApi(action.getString(1),action.getString(2),action.getString(3),action.getString(4));return;
             case "git-connect": connectGitHub();return;
             case "git-disconnect": if(git!=null)git.disconnect();chatResult("git-result","GitHub token removed from this session.");return;
             case "terminal-run": runTerminal(action.getString(1),action.getString(2));return;
