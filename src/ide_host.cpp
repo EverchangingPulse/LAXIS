@@ -14,7 +14,7 @@ std::string json_string(const std::string& s) {
 }
 }
 IdeHost::IdeHost(const fs::path& root,const std::string& program,Function::Native network,std::function<void(const std::string&)> progress,Function::Native device):root_(fs::absolute(root)),program_(program),network_(std::move(network)),device_(std::move(device)),progress_(std::move(progress)) {
-    fs::create_directories(root_); root_=fs::canonical(root_); ide_=std::make_unique<Runtime>(input_,output_); install(*ide_); install_project(*ide_); execute_source(*ide_,program,false);
+    fs::create_directories(root_); root_=fs::canonical(root_); ide_=std::make_unique<Runtime>(input_,output_); install(*ide_); install_project(*ide_); execute_source(*ide_,program,false,"ide/studio.lisp");
 }
 fs::path IdeHost::path(const std::string& name) const {
     fs::path p(name); if(name.empty()||name.size()>240||p.is_absolute()||p.extension()!=".lisp") throw Error("use a relative .lisp path");
@@ -52,8 +52,8 @@ Value IdeHost::write_artifact(const std::string& kind,const std::string& source,
 Value IdeHost::clear_artifact(const std::string& kind,const std::string& source) {
     require_live();auto dir=artifact_path(kind,source,1).parent_path();if(fs::is_directory(dir))fs::remove_all(dir);return true;
 }
-Value IdeHost::execute_source(Runtime& runtime,const std::string& source,bool mixed) {
-    Reader reader(source);runtime.configure_reader(reader);Value result;
+Value IdeHost::execute_source(Runtime& runtime,const std::string& source,bool mixed,const std::string& name) {
+    Reader reader(source,name);runtime.configure_reader(reader);Value result;
     while(auto form=reader.next()) {
         if(!mixed){result=runtime.eval(*form);continue;}
         Value candidate=*form;
@@ -80,7 +80,7 @@ void IdeHost::install_project(Runtime& runtime,bool mixed){
         if (std::filesystem::path(name).is_absolute()) throw Error("use a relative project path");
         return read((staging_?std::string{}:project_) + name);
     });
-    runtime.bind_host("load",[this,mixed](Runtime& rt,Environment&,const List& a)->Value{count(a,1);auto name=txt(a[0]);auto scoped=(staging_?std::string{}:project_)+name;auto p=path(scoped);if(!fs::is_regular_file(p)&&name.starts_with("src/lib/"))scoped=name;return execute_source(rt,read(scoped),mixed);});
+    runtime.bind_host("load",[this,mixed](Runtime& rt,Environment&,const List& a)->Value{count(a,1);auto name=txt(a[0]);auto scoped=(staging_?std::string{}:project_)+name;auto p=path(scoped);if(!fs::is_regular_file(p)&&name.starts_with("src/lib/"))scoped=name;return execute_source(rt,read(scoped),mixed,scoped);});
     runtime.bind_host("load-bytecode",[this](Runtime&,Environment&,const List& a)->Value{
         count(a,2);auto source=project_+txt(a[0]);auto target=artifact_path("bytecode",source,integer(a[1]));
         if(!fs::is_regular_file(target)||fs::file_size(target)>1024*1024)throw Error("missing or oversized bytecode artifact");
@@ -190,7 +190,7 @@ Value IdeHost::stage_program(const std::string& source,const std::string& state)
         auto candidate=std::make_unique<Runtime>(input_,output_);
         candidate->begin_validation(10000000);
         install(*candidate);install_project(*candidate);
-        execute_source(*candidate,source,false);
+        execute_source(*candidate,source,false,"ide/studio.lisp");
         auto entry=candidate->eval(Symbol{"dispatch"});
         auto fn=std::get_if<std::shared_ptr<Function>>(&entry.data);
         if(!fn||(*fn)->params.size()!=3||(*fn)->native||(*fn)->macro||(*fn)->operative)throw Error("candidate dispatch must be a three-argument Lisp function");
