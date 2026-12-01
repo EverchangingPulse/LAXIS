@@ -32,6 +32,10 @@ LAXIS is a Lisp language, compiler and runtime. LAXIS Studio is its self-modifyi
 
 C++ provides capabilities; Lisp implements high-level functionality; Java/JNI exists only where Android integration requires it. See [AGENTS.md](AGENTS.md).
 
+## Conditions and diagnostics
+
+LAXIS supports structured typed conditions, Clojure-style exception data and `try`/`catch`/`finally`, and dynamically scoped Common Lisp-inspired handlers and named restarts. See [Conditions and stack traces](docs/conditions.md). The APK build retains original failure diagnostics and runs mandatory condition/trace regressions.
+
 ## Truthiness and runtime type predicates
 
 Only `nil` (including the empty list) and `false` are false in conditional contexts. All other values, including numeric zero, empty strings and `unit`, are true. This applies to `if`, `loop`, `not`, collection filtering and comprehension guards. Explicit `:bool` argument and return annotations still require Boolean values.
