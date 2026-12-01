@@ -171,9 +171,15 @@ public final class StudioActivity extends Activity {
         return gitRuntime().execute(root,form);
     }
     private void runGit(String project,String repository,String form){
+        runGitOperation(()->gitTask(project,repository,form));
+    }
+    private void runGitShell(String project,String command){
+        runGitOperation(()->terminals().execute(project,command,60));
+    }
+    private void runGitOperation(Callable<String> operation){
         if(gitBusy||terminalBusy){chatResult("git-result","A command is already running.");return;}
         gitBusy=true;if(editor!=null)editor.setEnabled(false);
-        terminalWorker.execute(()->{String output;try{output=gitTask(project,repository,form);}catch(Exception e){output="Git error: "+e.getMessage();}final String result=output;runOnUiThread(()->{gitBusy=false;chatResult("git-result",result);});});
+        terminalWorker.execute(()->{String output;try{output=operation.call();}catch(Exception e){output="Git error: "+e.getMessage();}final String result=output;runOnUiThread(()->{gitBusy=false;chatResult("git-result",result);});});
     }
     private void connectGitHub(){
         final GitRuntime runtime;try{runtime=gitRuntime();}catch(Exception e){chatResult("git-result","Git error: "+e.getMessage());return;}
@@ -525,6 +531,7 @@ public final class StudioActivity extends Activity {
             case "storage-settings": sharedStorageSettings();return;
             case "storage-status": reportSharedStorage();return;
             case "git-run": runGit(action.getString(1),action.length()>3?action.getString(2):"",action.getString(action.length()>3?3:2));return;
+            case "git-shell": runGitShell(action.getString(1),action.getString(2));return;
             case "git-connect": connectGitHub();return;
             case "git-disconnect": if(git!=null)git.disconnect();chatResult("git-result","GitHub token removed from this session.");return;
             case "terminal-run": runTerminal(action.getString(1),action.getString(2));return;
