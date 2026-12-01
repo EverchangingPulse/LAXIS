@@ -492,9 +492,11 @@ int main(int argc,char** argv){
         contains(historyChoices,"feature/example (local)");
         contains(historyChoices,"origin/main (remote-tracking)");
         contains(historyChoices,"All branches");
-        contains(pg("git-history-selected","refs/heads/main",mathCode),"log --graph --decorate --oneline");
+        contains(pg("git-history-selected","refs/heads/main",mathCode),"log --graph --decorate --format");
         contains(pg("git-history-selected","refs/heads/main",mathCode),"refs/heads/main");
         contains(pg("git-history-selected","all",mathCode),"--all");
+        contains(pg("git-action-selected","inspect-commit",mathCode),"git-inspect-commit");
+        contains(pg("git-inspect-commit","a1b2c3d",mathCode),"git show --format=fuller");
         contains(pg("git-changes","",mathCode),"status --porcelain=v1");
         auto changedFiles=pg("git-result","$ git status\n M src/main.lisp\n?? file with spaces.lisp\nM  staged.lisp\n\n[exit 0]",mathCode);
         contains(changedFiles,"file with spaces.lisp");contains(changedFiles,"staged.lisp");
