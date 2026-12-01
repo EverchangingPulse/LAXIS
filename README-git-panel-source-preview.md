@@ -1,0 +1,27 @@
+# Git panel cumulative source preview — 2026-12-01
+
+Base: feature/persistent-chat-controls (0.23.9-preview). This source checkpoint preserves the shell-backed Git panel and the high- and medium-priority work. It is not a validated Android APK release.
+
+## Changes
+
+- Git repository discovery, history, status, staging, commit, stash and network actions.
+- Full-context unified and synchronized split diffs, themed highlights and independent working-tree, file, branch and commit comparison tabs.
+- Guarded line/hunk stage, unstage and discard operations; status filters and foreground auto-refresh.
+- Selectable commit history, author/message/date/path filtering, file history, blame, upstream divergence and rename/numstat reports.
+- Branch rename, non-force deletion and upstream configuration; HTTPS remote management; local tag management.
+- Merge, rebase, cherry-pick, revert and amend, with explicit confirmation; sequencer continue/abort.
+- Three index-stage conflict inspection, accept either side, manually edit a regular textual result and mark resolved.
+- Reflog recovery through new branches; non-overwriting patch export, checked patch import; ignore a selected untracked path.
+- Editor gutter, inline blame and explorer status annotations for checkouts mapped to the workspace.
+
+## Architecture
+
+Native Lisp owns the Git commands, parsing, patch construction, application policies, menus, tab state, conflict decisions, editor annotation mapping and view models. Java provides Android rendering, multiline dialogs, shell transport and foreground scheduling. No new C++ application logic is introduced.
+
+## Verification and limitations
+
+23 Phase 1 real-Git smoke checks passed in a disposable local repository. Additional real-Git checks passed for branch, remote and tag management, recovery branch creation, merge, upstream tracking, history, blame, patch roundtrip and index-stage conflict resolution. These check the underlying Git operations, not the complete compiled IDE. Native integration tests are registered in CTest but remain unexecuted. GitHub checkout was unavailable from the execution environment. Android compilation, signing and on-device testing are outstanding. The existing app version and package/signing configuration are unchanged.
+
+History and reflog selectors show the latest 100 results. Rename detection and repository-wide per-file statistics are available in a dedicated report; selected-file diff counters are also shown. Conflict resolution uses stage-level choices and manual editing, not a fully aligned per-hunk three-way merge editor. The text editor only annotates workspace-mapped repositories; the selected external checkout remains accessible through the Git panel. Large or unsupported patches and binary conflicts have restrictions. No forced branch deletion, force push or existing-branch reset is introduced.
+
+Build and test from the checked-out source using the repository's existing documented build procedure. Run the native IDE and Git panel CTest targets before distributing an APK. Do not clear existing app data or change the signing key.
