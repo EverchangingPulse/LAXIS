@@ -490,7 +490,7 @@ int main(int argc,char** argv){
         contains(pg("git-find","",mathCode),"(repositories)");
         contains(pg("git-check","",mathCode),"(auth-status)");
         contains(pg("git-target-selected","",mathCode),"git-run");
-        contains(pg("show-git","",mathCode),"laxis_logo");
+        contains(pg("show-git","",mathCode),"laxis_artwork");
         contains(pg("git-status","",mathCode),"git-run");
         contains(pg("git-form","(branch)",mathCode),"(branch)");
         contains(pg("git-result","git version test",mathCode),"git version test");
