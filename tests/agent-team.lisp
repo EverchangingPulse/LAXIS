@@ -72,7 +72,7 @@
                     (if (= team-reviewer-round 1) (team-call "write_project_file" "{}" "denied")
                         (do (assert-equal true (text-contains? request "Tool error: denied by agent access policy")) (team-answer "Review complete"))))))))
         (list rows 70 30 100 "completed")))
-(defn team-gateway (op value)
+(defn team-gateway-base (op value)
     (if (eq? op "json-string") (team-quote value)
         (if (eq? op "check") true
             (if (eq? op "journal-save") (do (set team-journal (car value)) (set team-meter (at value 1)) true)
@@ -81,6 +81,11 @@
                         (if (eq? op "json-string-fields")
                             (if (eq? (car value) "proposal") '("analyze" "Inspect dependencies.") (list (car value) "Inspect the code"))
                             (if (eq? op "tool") (do (set team-calls (+ team-calls 1)) (error "Forbidden tool reached gateway")) (error "Unexpected gateway operation")))))))))
+(defn team-gateway (op value)
+    (if (eq? op "steering-peek") nil
+        (if (eq? op "steering-pending") false
+            (if (agent-member? op '("steering-open" "steering-ack")) true
+                (team-gateway-base op value)))))
 (assistant-develop-team team-gateway "gpt-6.2-sol" '("gpt-6.2-sol" "gpt-6-luna") "Context" "" "" "Build and review" true false 100000 true "" nil (text+ g5) "assistant")
 (assert-equal 0 team-calls)
 (assert-equal 2 agent-delegations)
