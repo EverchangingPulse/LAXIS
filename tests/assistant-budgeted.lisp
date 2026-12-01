@@ -198,7 +198,7 @@
 (assert-equal 1 agent-unknown)
 (assert-equal true (> agent-stall-reserve 0))
 (assert-equal true (mock-has-event? "chat-retry"))
-(assert-equal true (text-contains? (at mock-requests 2) "Previous model response"))
+(assert-equal true (text-contains? (at mock-requests 2) "previous model response"))
 (assert-equal true (text-contains? (at mock-requests 2) "Saved"))
 (assert-equal "Done ✓" mock-last-answer)
 (reset-mock)
