@@ -19,3 +19,12 @@ android {
     packaging { jniLibs { useLegacyPackaging = true } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
+
+def laxisBrandingRes = layout.buildDirectory.dir('generated/laxisBranding/res')
+def stageLaxisBranding = tasks.register('stageLaxisBranding', Copy) {
+    from(rootProject.file('../branding/laxis-logo.png')) { rename { 'laxis_artwork.png' } }
+    from(rootProject.file('../branding/laxis-launcher-preview.png')) { rename { 'laxis_launcher.png' } }
+    into(laxisBrandingRes.map { it.dir('drawable-nodpi') })
+}
+android.sourceSets.main.res.srcDir(laxisBrandingRes)
+tasks.named('preBuild').configure { dependsOn(stageLaxisBranding) }
