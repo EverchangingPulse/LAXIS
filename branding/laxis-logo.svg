@@ -1,21 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title">
-  <title id="title">LAXIS — orbital lambda</title>
-  <rect width="512" height="512" rx="112" fill="#030914"/>
-  <g fill="none" stroke-width="8">
-    <ellipse cx="256" cy="218" rx="175" ry="48" transform="rotate(-27 256 218)" stroke="#00E9F5"/>
-    <ellipse cx="256" cy="218" rx="175" ry="48" transform="rotate(27 256 218)" stroke="#A8FF00"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1254" height="1254" viewBox="0 0 1254 1254" role="img" aria-labelledby="title">
+  <title id="title">LAXIS orbital lambda — vector interpretation</title>
+  <rect width="1254" height="1254" rx="268" fill="#030914"/>
+  <g fill="none" stroke-width="15">
+    <ellipse cx="628" cy="524" rx="451" ry="129" transform="rotate(-27 628 524)" stroke="#00E9F5"/>
+    <ellipse cx="613" cy="542" rx="449" ry="127" transform="rotate(24 613 542)" stroke="#A8FF00"/>
   </g>
-  <path d="M184 91h57l110 220h18l15 30h-55l-79-156-78 156h-41l101-203-14-17h-48z" fill="#00E9F5"/>
-  <path d="M86 200c-12 37 53 99 151 148s184 62 192 32" fill="none" stroke="#A8FF00" stroke-width="0" opacity="0"/>
-  <path d="M83 281C107 320 226 285 337 228S443 139 419 132" fill="none" stroke="#00E9F5" stroke-width="8" stroke-linecap="round"/>
-  <path d="M87 159C65 190 139 253 250 303S428 310 429 284" fill="none" stroke="#A8FF00" stroke-width="8" stroke-linecap="round"/>
-  <circle cx="370" cy="130" r="13" fill="#00E9F5"/>
-  <circle cx="132" cy="299" r="12" fill="#A8FF00"/>
-  <g fill="none" stroke="#F5FAFF" stroke-width="9" stroke-linejoin="round">
-    <path d="M85 386v44h43"/>
-    <path d="M253 386l48 44m0-44-48 44"/>
-    <path d="M333 386v44"/>
-    <path d="M423 386h-30c-19 0-19 22 0 22h12c19 0 19 22 0 22h-30" stroke-linecap="round"/>
+  <path d="M449 226H588L854 758H898L930 823H818L612 461L439 823H340L568 376L531 306H420Z" fill="#00E9F5"/>
+  <g fill="none" stroke-width="18" stroke-linecap="round">
+    <path d="M-451 0A451 129 0 0 0 451 0" transform="translate(628 524) rotate(-27)" stroke="#00E9F5"/>
+    <path d="M-449 0A449 127 0 0 0 449 0" transform="translate(613 542) rotate(24)" stroke="#A8FF00"/>
   </g>
-  <path d="M164 430l28-44 28 44" fill="none" stroke="#A8FF00" stroke-width="9" stroke-linejoin="round"/>
+  <circle cx="907" cy="312" r="31" fill="#00E9F5"/>
+  <circle cx="321" cy="728" r="29" fill="#A8FF00"/>
+  <g fill="none" stroke="#F5FAFF" stroke-width="23" stroke-linejoin="miter">
+    <path d="M224 921V1022H328"/>
+    <path d="M610 922L745 1022M745 922L610 1022"/>
+    <path d="M839 921V1033"/>
+    <path d="M1051 932H961Q930 932 930 956Q930 980 961 980H1020Q1051 980 1051 1001Q1051 1022 1020 1022H925"/>
+  </g>
+  <path d="M398 1028L468 931L537 1028" fill="none" stroke="#A8FF00" stroke-width="23" stroke-linejoin="miter"/>
 </svg>
