@@ -46,13 +46,13 @@ Value numeric_binary(char op, const Value& a, const Value& b) {
             case '+': result = static_cast<double>(x+y); break;
             case '-': result = static_cast<double>(x-y); break;
             case '*': result = static_cast<double>(x*y); break;
-            case '/': if (y == 0) throw Error("division by zero"); result = static_cast<double>(x/y); break;
-            case '%': if (y == 0) throw Error("division by zero"); result = static_cast<double>(std::fmod(x,y)); break;
+            case '/': if (y == 0) throw TypedError(":division-by-zero", "division by zero"); result = static_cast<double>(x/y); break;
+            case '%': if (y == 0) throw TypedError(":division-by-zero", "division by zero"); result = static_cast<double>(std::fmod(x,y)); break;
             case '<': return x<y;
             case '>': return x>y;
             default: throw Error("unknown numeric operation");
         }
-        if (!std::isfinite(result)) throw Error("floating result out of range");
+        if (!std::isfinite(result)) throw TypedError(":arithmetic-error", "floating result out of range");
         return result;
     }
     if (!std::holds_alternative<BigInt>(a.data) && !std::holds_alternative<BigInt>(b.data)) {
@@ -64,7 +64,7 @@ Value numeric_binary(char op, const Value& a, const Value& b) {
             case '<': return x < y;
             case '>': return x > y;
             case '/': case '%':
-                if (!y) throw Error("division by zero");
+                if (!y) throw TypedError(":division-by-zero", "division by zero");
                 if (x == std::numeric_limits<std::int64_t>::min() && y == -1) return op == '/' ? x : std::int64_t(0);
                 return op == '/' ? x/y : x%y;
         }
@@ -76,8 +76,8 @@ Value numeric_binary(char op, const Value& a, const Value& b) {
         case '*': return box(x*y);
         case '<': return x<y;
         case '>': return x>y;
-        case '/': if (!y) throw Error("division by zero"); return box(x/y);
-        case '%': if (!y) throw Error("division by zero"); return box(x%y);
+        case '/': if (!y) throw TypedError(":division-by-zero", "division by zero"); return box(x/y);
+        case '%': if (!y) throw TypedError(":division-by-zero", "division by zero"); return box(x%y);
     }
     throw Error("unknown numeric operation");
 }
