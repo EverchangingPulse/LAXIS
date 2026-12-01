@@ -2,7 +2,6 @@
 #include <cstdint>
 #include <atomic>
 #include <functional>
-#include <deque>
 #include <iostream>
 #include <memory>
 #include <map>
@@ -218,7 +217,7 @@ class Runtime {
         TraceScope* previous_;
         TraceFrame expression_;
         TraceFrame function_;
-        std::deque<TraceFrame> tail_;
+        std::vector<TraceFrame> tail_;
         std::size_t omitted_ = 0;
         friend class Runtime;
     public:
@@ -249,6 +248,7 @@ class Runtime {
     Value trace_condition(const Value& condition, bool append = false) const;
     void notify_condition(const Value& condition, Environment& env);
     [[noreturn]] void raise_condition(const Value& condition, Environment& env);
+    [[noreturn]] void raise_runtime_error(const std::string& message, Environment& env);
     Value eval_try(const List& forms, Environment& env, bool handler_case);
     Value eval_handler_bind(const List& forms, Environment& env);
     Value eval_restart_case(const List& forms, Environment& env);
