@@ -485,6 +485,12 @@ int main(int argc,char** argv){
         contains(pg("terminal-run","cd ..",mathCode),"cd ..");
         contains(pg("terminal-replace","Demo\nPersistent result",mathCode),"terminal");
         contains(pg("show-git","",mathCode),"GitHub");
+        contains(pg("git-target","",mathCode),"git-target-selected");
+        contains(pg("git-target-selected","projects/Demo",mathCode),"projects/Demo");
+        contains(pg("git-find","",mathCode),"(repositories)");
+        contains(pg("git-check","",mathCode),"(auth-status)");
+        contains(pg("git-target-selected","",mathCode),"git-run");
+        contains(pg("show-git","",mathCode),"laxis_logo");
         contains(pg("git-status","",mathCode),"git-run");
         contains(pg("git-form","(branch)",mathCode),"(branch)");
         contains(pg("git-result","git version test",mathCode),"git version test");
