@@ -194,8 +194,10 @@ sed -e 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|
 rm -f "$OUT/unsigned.apk" "$OUT/aligned.apk" "$OUT/native-lisp-studio-debug.apk"
 echo "AAPT2 version: $(aapt2 version 2>&1)"
 LINK_TARGET=35
+rm -f "$OUT/laxis-res.zip"
+aapt2 compile --dir "$SRC/res" -o "$OUT/laxis-res.zip"
 link_resources() {
-    aapt2 link -I "$1" --manifest "$OUT/AndroidManifest.xml" --min-sdk-version 30 --target-sdk-version "$2" -o "$OUT/unsigned.apk"
+    aapt2 link -I "$1" --manifest "$OUT/AndroidManifest.xml" --min-sdk-version 30 --target-sdk-version "$2" -o "$OUT/unsigned.apk" "$OUT/laxis-res.zip"
 }
 if link_resources "$SDK_JAR" 35; then
     echo 'Resource linking succeeded with API 35.'
@@ -247,11 +249,13 @@ APK="$OUT/native-lisp-studio-debug.apk"
 apksigner sign --ks "$KEYSTORE" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$APK" "$APK_TO_SIGN"
 apksigner verify --verbose --print-certs "$APK"
 unzip -tq "$APK"
+unzip -Z1 "$APK" | grep -Fxq "res/drawable/laxis_logo.xml" || fail "APK launcher logo is missing."
 unzip -p "$APK" assets/studio.lisp | cmp - "$SRC/assets/studio.lisp" || fail "Packaged IDE source differs from the current source."
 unzip -p "$APK" assets/layout.lisp | cmp - "$PROJECT/ide/layout.lisp" || fail "Packaged layout differs from the current layout."
 if badging=$(aapt2 dump badging "$APK"); then
     printf '%s\n' "$badging"
     grep -Fq "name='org.nativelisp.studio' versionCode='41' versionName='0.23.9-preview'" <<< "$badging" || fail "APK package or version differs from this release."
+    grep -Fq "application-label:'LAXIS'" <<< "$badging" || fail "APK label is not LAXIS."
 else
     echo "Warning: AAPT2 badging inspection failed; APK signature and embedded layout/source were verified."
 fi
