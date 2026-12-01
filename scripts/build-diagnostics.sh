@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 build_trace() {
-    local status=$1 command=$2 line=$3 pipeline=${4:-} i
+    local status=$1 command=$2 line=$3 pipeline=${4:-} source=${5:-${BASH_SOURCE[1]:-unknown}} i
     BUILD_TRACE_STATUS=$status
     BUILD_TRACE_REPORTED=1
     printf '\nBUILD FAILURE (exit %s)\n' "$status" >&2
@@ -10,7 +10,7 @@ build_trace() {
         printf 'Expanded stage command: %s\n' "${BUILD_ACTIVE_COMMAND:-unknown}" >&2
     fi
     printf 'Failed command: %s\n' "$command" >&2
-    printf 'Failure location: %s:%s\n' "${BASH_SOURCE[1]:-unknown}" "$line" >&2
+    printf 'Failure location: %s:%s\n' "$source" "$line" >&2
     if [[ -n "$pipeline" ]]; then
         printf 'Pipeline exit statuses: %s\n' "$pipeline" >&2
     fi
@@ -27,7 +27,7 @@ build_trace() {
 
 build_fail() {
     printf 'ERROR: %s\n' "$*" >&2
-    build_trace 1 "explicit failure: $*" "${BASH_LINENO[0]:-$LINENO}"
+    build_trace 1 "explicit failure: $*" "${BASH_LINENO[0]:-$LINENO}" "" "${BASH_SOURCE[1]:-unknown}"
     trap - ERR
     exit 1
 }
@@ -52,6 +52,15 @@ build_step() {
     printf 'Command: %s\n' "$BUILD_ACTIVE_COMMAND"
     "$@"
     printf 'PASS %s (%ss)\n' "$label" "$((SECONDS - start))"
+}
+
+build_expect_diagnostic() {
+    local file=$1 expected=$2
+    if ! grep -Fq -- "$expected" "$file"; then
+        printf 'FAIL: expected diagnostic containing: %s\nActual diagnostic:\n' "$expected" >&2
+        cat -- "$file" >&2
+        return 1
+    fi
 }
 
 build_enable_diagnostics() {
