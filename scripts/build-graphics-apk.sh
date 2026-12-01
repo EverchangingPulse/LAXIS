@@ -99,7 +99,7 @@ cp "$NATIVE" "$STAGING/lib/arm64-v8a/"
 CLI="$OUT/native/core/libnativelisp_cli.so"
 [[ -f "$CLI" ]] || fail 'Native Lisp executable not generated.'
 require_aarch64 "$CLI"
-build_step 'Condition handling and stack traces' "$CLI" run "$PROJECT/lib/sequence.lisp" "$PROJECT/tests/conditions.lisp"
+build_step 'Condition handling and stack traces' bash "$PROJECT/scripts/test-conditions.sh" "$CLI"
 echo 'Testing isolated macro expansion before IDE integration:'
 build_step 'Macro isolation' bash "$PROJECT/scripts/test-macro-isolation.sh" "$CLI"
 build_step 'Project manifest and Debug/Release tests' bash "$PROJECT/scripts/test-laxis-project.sh" "$CLI"
