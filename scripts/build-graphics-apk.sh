@@ -115,7 +115,7 @@ bash "$PROJECT/scripts/test-chat-tools-host.sh" "$CLI"
 bash "$PROJECT/scripts/test-meta.sh" "$CLI"
 bash "$PROJECT/scripts/test-meta-extended.sh" "$CLI"
 bash "$PROJECT/scripts/test-meta-advanced.sh" "$CLI"
-python3 "$PROJECT/scripts/test-stdlib-seeds.py"
+bash "$PROJECT/scripts/test-stdlib-seeds.sh" "$CLI"
 bash "$PROJECT/scripts/test-indexed-data.sh" "$CLI"
 bash "$PROJECT/scripts/test-collections.sh" "$CLI"
 if command -v git >/dev/null; then bash "$PROJECT/scripts/test-git-host.sh" "$CLI"; fi
