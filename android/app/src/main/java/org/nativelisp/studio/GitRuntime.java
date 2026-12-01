@@ -25,7 +25,7 @@ final class GitRuntime {
     private Output process(Path root,List<String> args,Map<String,String> extra,int limit)throws Exception {
         ProcessBuilder pb=new ProcessBuilder(args).directory(root.toFile()).redirectErrorStream(true);Map<String,String> env=pb.environment();env.keySet().removeIf(k->k.startsWith("GIT_")||k.contains("TOKEN")||k.contains("SECRET")||k.contains("PASSWORD"));env.putAll(environment);env.putAll(extra);env.put("HOME",root.toString());
         Process p=pb.start();p.getOutputStream().close();ByteArrayOutputStream data=new ByteArrayOutputStream();boolean[] capped={false};FutureTask<Void> task=new FutureTask<>(()->{try(InputStream in=p.getInputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){int keep=Math.min(n,Math.max(0,limit-data.size()));data.write(b,0,keep);if(keep<n)capped[0]=true;}}return null;});Thread thread=new Thread(task,"git-output");thread.setDaemon(true);thread.start();
-        try{if(!p.waitFor(30,TimeUnit.SECONDS))throw new IOException("Git timed out; inspect status before retrying");task.get(3,TimeUnit.SECONDS);return new Output(p.exitValue(),new String(data.toByteArray(),StandardCharsets.UTF_8)+(capped[0]?"\n[output capped]":""));}finally{if(p.isAlive())p.destroyForcibly();task.cancel(true);}
+        try{if(!p.waitFor(args.contains("clone")?180:60,TimeUnit.SECONDS))throw new IOException("Git timed out; inspect status before retrying");task.get(3,TimeUnit.SECONDS);return new Output(p.exitValue(),new String(data.toByteArray(),StandardCharsets.UTF_8)+(capped[0]?"\n[output capped]":""));}finally{if(p.isAlive())p.destroyForcibly();task.cancel(true);}
     }
     List<String> compile(Path root,String form)throws Exception {
         if(form.length()>4096||form.indexOf('\0')>=0)throw new IOException("Invalid Git form");
@@ -41,6 +41,7 @@ final class GitRuntime {
         switch(op){
             case "version":case "branch":case "repositories":case "auth-status":ok=rest.isEmpty();break;
             case "init":ok=rest.equals(Arrays.asList("--template=","-b","main"));break;
+            case "clone":ok=rest.size()==5&&rest.subList(0,3).equals(Arrays.asList("--no-recurse-submodules","--template=","--"))&&githubUrl(rest.get(3))&&rest.get(4).matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")&&!rest.get(4).equals(".git");break;
             case "status":ok=rest.equals(Collections.singletonList("--short"))||rest.equals(Collections.singletonList("--long"));break;
             case "log":ok=(rest.size()==2||rest.size()==3&&rest.get(2).equals("--oneline"))&&rest.get(0).equals("-n")&&rest.get(1).matches("(?:[1-9][0-9]{0,2}|1000)");break;
             case "diff":ok=rest.isEmpty()||rest.equals(Collections.singletonList("--cached"));break;
@@ -84,16 +85,23 @@ final class GitRuntime {
         }
         Path metadata=root.resolve(".git");
         if(Files.isSymbolicLink(metadata))throw new IOException("Symlink Git metadata rejected: "+root);
-        if(!op.equals("init")&&!op.equals("version")&&!repository(root))throw new IOException("No self-contained Git repository at "+root+". Use (repositories), choose the actual repository directory, or initialize only if requested. Linked worktrees must have accessible metadata.");
+        if(!op.equals("init")&&!op.equals("version")&&!op.equals("clone")&&!repository(root))throw new IOException("No self-contained Git repository at "+root+". Use (repositories), choose the actual repository directory, or initialize only if requested. Linked worktrees must have accessible metadata.");
         List<String> command=new ArrayList<>(Arrays.asList(executable.toString(),"--no-pager","-c","safe.directory="+root,"-c","core.hooksPath=/dev/null","-c","credential.helper=","-c","http.extraHeader=","-c","http.followRedirects=false","-c","http.sslVerify=true","-c","protocol.allow=never","-c","protocol.https.allow=always"));
         Map<String,String> extra=new HashMap<>();String token=githubToken,header="";
-        if(Arrays.asList("fetch","pull","push").contains(op)){
+        if(op.equals("clone")||Arrays.asList("fetch","pull","push").contains(op)){
+            String url;
+            if(op.equals("clone")){
+                url=args.get(4);
+                if(Files.exists(root.resolve(args.get(5)),LinkOption.NOFOLLOW_LINKS))throw new IOException("Clone destination already exists; choose a new directory");
+            }else{
             List<String> remoteCommand=new ArrayList<>(command);
             remoteCommand.addAll(op.equals("push")?Arrays.asList("remote","get-url","--push","--all","origin"):Arrays.asList("remote","get-url","--all","origin"));
             Output remote=process(root,remoteCommand,Collections.emptyMap(),4096);
-            if(remote.exit!=0||!githubUrl(remote.text.trim()))throw new IOException("Configure a single HTTPS GitHub origin first");
-            command.addAll(Arrays.asList("-c","http."+remote.text.trim()+".sslVerify=true","-c","http."+remote.text.trim()+".followRedirects=false"));
-            if(!token.isEmpty()){header=Base64.getEncoder().encodeToString(("x-access-token:"+token).getBytes(StandardCharsets.UTF_8));extra.put("GIT_CONFIG_COUNT","1");extra.put("GIT_CONFIG_KEY_0","http."+remote.text.trim()+".extraHeader");extra.put("GIT_CONFIG_VALUE_0","Authorization: Basic "+header);}
+            if(remote.exit!=0||!githubUrl(remote.text.trim()))throw new IOException("Configure a single HTTPS GitHub origin first: (remote 'verbose)");
+            url=remote.text.trim();
+            }
+            command.addAll(Arrays.asList("-c","http."+url+".sslVerify=true","-c","http."+url+".followRedirects=false","-c","submodule.recurse=false","-c","fetch.recurseSubmodules=false"));
+            if(!token.isEmpty()){header=Base64.getEncoder().encodeToString(("x-access-token:"+token).getBytes(StandardCharsets.UTF_8));extra.put("GIT_CONFIG_COUNT","1");extra.put("GIT_CONFIG_KEY_0","http."+url+".extraHeader");extra.put("GIT_CONFIG_VALUE_0","Authorization: Basic "+header);}
             command.addAll(args);
         }else if(op.equals("version"))command.add("--version");else{command.add(op);if(op.equals("diff"))command.addAll(Arrays.asList("--no-ext-diff","--no-color","--numstat","--patch"));if(op.equals("config"))command.add("--local");command.addAll(args.subList(1,args.size()));}
         Output result=process(root,command,extra,32768);String text=result.text;if(!token.isEmpty())text=text.replace(token,"[redacted]");if(!header.isEmpty())text=text.replace(header,"[redacted]");
