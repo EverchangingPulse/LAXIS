@@ -409,6 +409,43 @@ public:
         send("git-admin-integration","rebase-continue");send("git-admin-confirm","yes");
         expect(trim(git("rev-list --count "+rebaseBase+"..HEAD"))=="3","Reorder, fixup, drop and edit produce three commits");
         expect(!fs::exists(repository/"rebase-c")&&fs::exists(repository/"rebase-a")&&fs::exists(repository/"rebase-b"),"Rebase retains selected changes and drops selected commit");
+        for(int i=0;i<8;i++){
+            writeFile(repository/"bisect-version",std::to_string(i));
+            git("add -- bisect-version");git("commit -qm bisect-version-"+std::to_string(i));
+        }
+        auto bisectBad=trim(git("rev-parse HEAD"));
+        auto bisectGood=trim(git("rev-parse HEAD~7"));
+        auto expectedBad=trim(git("rev-parse HEAD~3"));
+        send("git-action-selected","bisect");send("git-bisect-action","start");
+        send("git-bisect-good",bisectGood);send("git-bisect-bad",bisectBad);send("git-admin-confirm","yes");
+        for(int i=0;i<8&&git("bisect log").find("# first bad commit:")==std::string::npos;i++){
+            send("git-action-selected","bisect");
+            send("git-bisect-action",std::stoi(readFile(repository/"bisect-version"))<4?"good":"bad");
+            send("git-admin-confirm","yes");
+        }
+        expect(git("bisect log").find("# first bad commit: ["+expectedBad+"]")!=std::string::npos,"Bisect identifies first bad commit");
+        send("git-action-selected","bisect");send("git-bisect-action","reset");send("git-admin-confirm","yes");
+        expect(trim(git("rev-parse HEAD"))==bisectBad,"Bisect reset restores original HEAD");
+        writeFile(repository/"bisect-version","stash-change");
+        writeFile(repository/"stash-other","other");
+        git("add -- stash-other");
+        send("git-action-selected","stash-save");send("git-stash-save-mode","all");
+        send("git-stash-save-message","named-fixture");send("git-admin-confirm","yes");
+        auto stashHash=trim(git("rev-parse stash@{0}"));
+        expect(git("stash list").find("named-fixture")!=std::string::npos,"Named stash exists");
+        send("git-stash-management-action","stash-file");send("git-stash-entry-selected","stash@{0}");
+        send("git-stash-path","bisect-version");send("git-admin-confirm","yes");
+        expect(readFile(repository/"bisect-version")=="stash-change"&&!fs::exists(repository/"stash-other"),"Selective stash applies only the chosen tracked path");
+        git("restore -- bisect-version");
+        send("git-stash-management-action","stash-apply-index");send("git-stash-entry-selected","stash@{0}");send("git-admin-confirm","yes");
+        expect(git("diff --cached --name-only").find("stash-other")!=std::string::npos,"Stash apply restores original index");
+        git("restore --staged --worktree -- stash-other");git("restore -- bisect-version");
+        send("git-stash-management-action","stash-drop");send("git-stash-entry-selected","stash@{0}");
+        writeFile(repository/"bisect-version","newer");git("stash push -m newer");
+        send("git-admin-confirm","yes");
+        expect(trim(git("rev-parse stash@{1}"))==stashHash,"Stale stash drop is rejected");
+        send("git-stash-management-action","stash-drop");send("git-stash-entry-selected","stash@{1}");send("git-admin-confirm","yes");
+        expect(git("stash list").find("named-fixture")==std::string::npos,"Confirmed stash drop removes selected entry");
         return checks;
     }
 };
