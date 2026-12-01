@@ -1,0 +1,12 @@
+(defn laxis-runtime-checks ()
+    (list
+        (list 'arithmetic (= (+ 20 22) 42))
+        (list 'dictionary (= (dictionary-get (dictionary 'answer 42) 'answer) 42))
+        (list 'balanced-tree (red-black-tree-valid? (red-black-tree 3 "three" 1 "one" 2 "two")))
+        (list 'set-algebra (= (set-size (set-intersection (make-set 1 2) (make-set 2 3))) 1))
+        (list 'unicode (= (text-grapheme-length "👩🏽‍💻") 1))))
+(defn laxis-check-runtime ()
+    (map (fn (check) (assert-equal true (at check 1))) (laxis-runtime-checks))
+    true)
+(print (list "LAXIS 0.23.9 runtime self-check" (laxis-runtime-checks)))
+(laxis-check-runtime)
