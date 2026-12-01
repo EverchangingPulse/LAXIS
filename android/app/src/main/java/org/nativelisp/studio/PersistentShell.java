@@ -60,7 +60,7 @@ final class PersistentShell implements AutoCloseable {
     }
     String execute(String command,int seconds,int captureLimit,java.util.function.Consumer<String> observer)throws Exception {
         if(captureLimit<1||captureLimit>MAX_CAPTURE_LIMIT)throw new IOException("Invalid shell capture limit");
-        if(command.trim().isEmpty()||command.length()>8192||command.indexOf('\0')>=0||seconds<1||seconds>120)throw new IOException("Invalid command or timeout");
+        if(command.trim().isEmpty()||command.length()>(captureLimit>DEFAULT_CAPTURE_LIMIT?262144:8192)||command.indexOf('\0')>=0||seconds<1||seconds>120)throw new IOException("Invalid command or timeout");
         if(!commandLock.tryLock())throw new IOException("Session busy; wait for its current command");
         Capture capture=new Capture(captureLimit,observer);Process current=null;long id=0;FutureTask<Integer> task=null;
         try {
