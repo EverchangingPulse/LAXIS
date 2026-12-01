@@ -368,13 +368,24 @@
     (let ((ref (alien-shell-quote (alien-workspace-prefix name))))
         (text+ "set -eu; ref=" ref "; git check-ref-format \"$ref\"; "
             "base=$(git rev-parse --verify " (alien-shell-quote (text+ base "^{commit}")) "); "
-            "if git show-ref --verify --quiet \"$ref/current\"; then expected=$(git rev-parse --verify \"$ref/current\"); before=$expected; else expected=; before=$base; fi; ")))
-(defn alien-lease-command (name expected)
-    (text+ "test \"$expected\" = " (alien-shell-quote expected) "; "))
+            "if git show-ref --verify --quiet \"$ref/current\"; then expected=$(git rev-parse --verify \"$ref/current\"); before=$expected; else expected=; before=$base; fi; "
+            "pos=$(git rev-parse --verify \"$ref/position\" 2>/dev/null || true); tip=$(git rev-parse --verify \"$ref/tip\" 2>/dev/null || true); ")))
+(defn alien-lease-command (name expected position tip)
+    (text+ "test \"$expected\" = " (alien-shell-quote expected) "; test \"$pos\" = " (alien-shell-quote position)
+        "; test \"$tip\" = " (alien-shell-quote tip) "; "))
 (defn alien-branch-lease (entry)
     (text+ "test \"$(git rev-parse --verify " (alien-shell-quote (text+ "refs/heads/" (car entry) "^{commit}")) ")\" = " (alien-shell-quote (at entry 2)) "; "))
-(defn alien-transaction-command ()
-    "if [ -z \"$expected\" ]; then current_line=\"create $ref/current $candidate\"; else current_line=\"update $ref/current $candidate $expected\"; fi; oldb=$(git rev-parse --verify \"$ref/before\" 2>/dev/null || true); olda=$(git rev-parse --verify \"$ref/after\" 2>/dev/null || true); zero=$(printf '%s' \"$candidate\" | tr '0-9a-f' 0); journal=$ref/journal/$candidate; { printf '%s\\n' start \"$current_line\" \"update $ref/before $before ${oldb:-$zero}\" \"update $ref/after $candidate ${olda:-$zero}\" \"create $journal $candidate\" prepare commit; } | git update-ref --stdin; printf 'Alien workspace: %s\\nBefore: %s\\nAfter: %s\\n' \"$ref/current\" \"$before\" \"$candidate\"; ")
+(defn alien-branch-verify (entry)
+    (text+ (alien-shell-quote (text+ "verify refs/heads/" (car entry) " " (at entry 2))) " "))
+(defn alien-transaction-command (entries)
+    (text+ "zero=$(printf '%s' \"$candidate\" | tr '0-9a-f' 0); empty=$(git mktree </dev/null); "
+        "if [ -n \"$pos\" ]; then log=$(printf '%s\\n%s\\n' \"$before\" \"$candidate\" | git commit-tree \"$empty\" -p \"$pos\"); else log=$(printf '%s\\n%s\\n' \"$before\" \"$candidate\" | git commit-tree \"$empty\"); fi; "
+        "journal=$ref/journal/$log; "
+        "if [ -z \"$expected\" ]; then current_line=\"create $ref/current $candidate\"; else current_line=\"update $ref/current $candidate $expected\"; fi; "
+        "{ printf '%s\\n' start \"$current_line\" \"update $ref/position $log ${pos:-$zero}\" \"update $ref/tip $log ${tip:-$zero}\" "
+        "\"update $journal/record $log\" \"update $journal/before $before\" \"update $journal/after $candidate\" "
+        (alien-join (map alien-branch-verify entries) "") " prepare commit; } | git update-ref --stdin; "
+        "printf 'Alien workspace: %s\\nBefore: %s\\nAfter: %s\\nTransaction: %s\\n' \"$ref/current\" \"$before\" \"$candidate\" \"$log\"; "))
 (defn alien-compose-step (entry)
     (text+ "next=" (alien-shell-quote (at entry 2)) "; "
         "if [ \"$candidate\" != \"$next\" ]; then "
@@ -385,14 +396,14 @@
         "tree=$(GIT_INDEX_FILE=$tmp/index git write-tree); candidate=$(git commit-tree \"$tree\" -p \"$candidate\" -p \"$next\" -m 'Alien workspace composition'); fi; "))
 (defn alien-temp-index ()
     "tmp=$(mktemp -d); trap 'rm -rf -- \"$tmp\"' EXIT; ")
-(defn alien-compose-command (name base expected entries)
-    (text+ (alien-workspace-setup name base) (alien-lease-command name expected)
+(defn alien-compose-command (name base expected position tip entries)
+    (text+ (alien-workspace-setup name base) (alien-lease-command name expected position tip)
         (alien-join (map alien-branch-lease entries) "") (alien-temp-index)
         "candidate=$base; "
         (alien-join (map alien-compose-step entries) "")
         "GIT_INDEX_FILE=$tmp/index git read-tree \"$candidate\"; GIT_INDEX_FILE=$tmp/index git update-index --force-remove -- .gitdep; tree=$(GIT_INDEX_FILE=$tmp/index git write-tree); "
         "candidate=$(git commit-tree \"$tree\" -p \"$candidate\" -m 'Alien workspace snapshot'); "
-        (alien-transaction-command)))
+        (alien-transaction-command entries)))
 (defn alien-file-write-command (old new)
     (let ((path (car old)) (mode (at old 1)) (before (alien-source-text (at old 2))) (after (alien-source-text (at new 2))))
         (text+ "path=" (alien-shell-quote path) "; "
@@ -401,18 +412,30 @@
             "test \"$actual\" = \"$(printf '%s blob %s\\t%s' " (alien-shell-quote mode) " \"$oldblob\" \"$path\")\"; "
             "newblob=$(printf '%s' " (alien-shell-quote after) " | git hash-object -w --stdin); "
             "GIT_INDEX_FILE=$tmp/index git update-index --cacheinfo " (alien-shell-quote mode) " \"$newblob\" \"$path\"; ")))
-(defn alien-materialize-command (name base expected files projected)
-    (text+ (alien-workspace-setup name base) (alien-lease-command name expected)
-        (alien-temp-index) "GIT_INDEX_FILE=$tmp/index git read-tree \"$base\"; "
+(defn alien-materialize-command (name base expected position tip entries files projected)
+    (text+ (alien-workspace-setup name base) (alien-lease-command name expected position tip)
+        (alien-join (map alien-branch-lease entries) "") (alien-temp-index) "GIT_INDEX_FILE=$tmp/index git read-tree \"$base\"; "
         (alien-join (map (fn (file) (alien-file-write-command file (alien-find (car file) projected))) files) "")
         "tree=$(GIT_INDEX_FILE=$tmp/index git write-tree); candidate=$(git commit-tree \"$tree\" -p \"$base\" -m 'Alien anchored materialization'); "
-        (alien-transaction-command)))
-(defn alien-travel-command (name expected before after redo)
+        (alien-transaction-command entries)))
+(defn alien-travel-query (name redo)
+    (text+ "set -eu; ref=" (alien-shell-quote (alien-workspace-prefix name)) "; "
+        "old=$(git rev-parse --verify \"$ref/current\"); pos=$(git rev-parse --verify \"$ref/position\" 2>/dev/null || true); tip=$(git rev-parse --verify \"$ref/tip\"); "
+        (if redo
+            "if [ -n \"$pos\" ]; then log=$(git rev-list --first-parent --reverse \"$tip\" \"^$pos\" | head -n 1); else log=$(git rev-list --first-parent --reverse \"$tip\" | head -n 1); fi; test -n \"$log\"; next=$log; "
+            "test -n \"$pos\"; log=$pos; next=$(git rev-parse --verify \"$log^1\" 2>/dev/null || true); ")
+        "before=$(git rev-parse --verify \"$ref/journal/$log/before\"); after=$(git rev-parse --verify \"$ref/journal/$log/after\"); "
+        "test \"$old\" = " (if redo "\"$before\"" "\"$after\"") "; "
+        "printf '%s\\n' \"$old\" \"${pos:-absent}\" \"$tip\" \"$log\" \"${next:-absent}\" \"$before\" \"$after\"; "))
+(defn alien-travel-command (name old position tip log next before after redo)
     (let ((ref (alien-shell-quote (alien-workspace-prefix name))))
-        (text+ "set -eu; ref=" ref "; old=" (alien-shell-quote expected) "; before=" (alien-shell-quote before)
-            "; after=" (alien-shell-quote after) "; "
-            "test \"$old\" = \"$(git rev-parse --verify \"$ref/current\")\"; "
-            "test \"$before\" = \"$(git rev-parse --verify \"$ref/before\")\"; "
-            "test \"$after\" = \"$(git rev-parse --verify \"$ref/after\")\"; "
+        (text+ "set -eu; ref=" ref "; old=" (alien-shell-quote old) "; pos=" (alien-shell-quote position)
+            "; tip=" (alien-shell-quote tip) "; log=" (alien-shell-quote log) "; next=" (alien-shell-quote next)
+            "; before=" (alien-shell-quote before) "; after=" (alien-shell-quote after) "; "
+            "target=" (if redo "$after" "$before") "; "
             "test \"$old\" = " (if redo "\"$before\"" "\"$after\"") "; "
-            "printf '%s\\n' start \"verify $ref/before $before\" \"verify $ref/after $after\" \"update $ref/current " (if redo "$after" "$before") " $old\" prepare commit | git update-ref --stdin; git rev-parse \"$ref/current\"; ")))
+            "if [ -z \"$next\" ]; then movement=\"delete $ref/position $pos\"; elif [ -z \"$pos\" ]; then movement=\"create $ref/position $next\"; else movement=\"update $ref/position $next $pos\"; fi; "
+            "printf '%s\\n' start \"verify $ref/tip $tip\" \"verify $ref/journal/$log/before $before\" \"verify $ref/journal/$log/after $after\" "
+            "\"update $ref/current $target $old\" \"$movement\" prepare commit | git update-ref --stdin; git rev-parse \"$ref/current\"; ")))
+(defn alien-plan-paths (plan)
+    (alien-distinct (append (map (fn (edit) (at edit 1)) (at plan 1)) (map car (at plan 2)))))
