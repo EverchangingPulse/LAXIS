@@ -256,7 +256,8 @@ apksigner sign --ks "$KEYSTORE" --ks-key-alias androiddebugkey --ks-pass pass:an
 apksigner verify --verbose --print-certs "$APK"
 unzip -tq "$APK"
 unzip -Z1 "$APK" > "$OUT/apk-files.txt"
-grep -Eq '^res/drawable[^/]*/laxis_launcher\.png
+grep -Eq '^res/drawable[^/]*/laxis_launcher\.png$' "$OUT/apk-files.txt" || fail "APK launcher logo is missing."
+grep -Eq '^res/drawable[^/]*/laxis_artwork\.png$' "$OUT/apk-files.txt" || fail "APK original LAXIS artwork is missing."
 unzip -p "$APK" assets/studio.lisp | cmp - "$SRC/assets/studio.lisp" || fail "Packaged IDE source differs from the current source."
 unzip -p "$APK" assets/layout.lisp | cmp - "$PROJECT/ide/layout.lisp" || fail "Packaged layout differs from the current layout."
 if badging=$(aapt2 dump badging "$APK"); then
@@ -277,46 +278,4 @@ if [[ $DEVICE_TEST == true ]]; then
 else
     echo 'Live Android filesystem and ChatGPT API tests: NOT RUN. To run them after installing, use bash scripts/test-ide-device.sh.'
 fi
- "$OUT/apk-files.txt" || fail "APK launcher logo is missing."
-grep -Eq '^res/drawable[^/]*/laxis_artwork\.png
-unzip -p "$APK" assets/studio.lisp | cmp - "$SRC/assets/studio.lisp" || fail "Packaged IDE source differs from the current source."
-unzip -p "$APK" assets/layout.lisp | cmp - "$PROJECT/ide/layout.lisp" || fail "Packaged layout differs from the current layout."
-if badging=$(aapt2 dump badging "$APK"); then
-    printf '%s\n' "$badging"
-    grep -Fq "name='org.nativelisp.studio' versionCode='41' versionName='0.23.9-preview'" <<< "$badging" || fail "APK package or version differs from this release."
-    grep -Fq "application-label:'LAXIS'" <<< "$badging" || fail "APK label is not LAXIS."
-else
-    echo "Warning: AAPT2 badging inspection failed; APK signature and embedded layout/source were verified."
-fi
-cp "$APK" "$DOWNLOADS/native-lisp-studio-v239-debug.apk"
-printf '\nAPK generated and signature verified: %s/native-lisp-studio-v239-debug.apk\n' "$DOWNLOADS"
-printf 'SHA-256: '; sha256sum "$APK"
-printf 'Report: %s/apk-build-report.txt\n' "$OUT"
 
-if [[ $DEVICE_TEST == true ]]; then
-    echo 'APK built. The following gate requires installing it and running the diagnostic inside the IDE.'
-    bash "$PROJECT/scripts/test-ide-device.sh"
-else
-    echo 'Live Android filesystem and ChatGPT API tests: NOT RUN. To run them after installing, use bash scripts/test-ide-device.sh.'
-fi
- "$OUT/apk-files.txt" || fail "APK original LAXIS artwork is missing."
-unzip -p "$APK" assets/studio.lisp | cmp - "$SRC/assets/studio.lisp" || fail "Packaged IDE source differs from the current source."
-unzip -p "$APK" assets/layout.lisp | cmp - "$PROJECT/ide/layout.lisp" || fail "Packaged layout differs from the current layout."
-if badging=$(aapt2 dump badging "$APK"); then
-    printf '%s\n' "$badging"
-    grep -Fq "name='org.nativelisp.studio' versionCode='41' versionName='0.23.9-preview'" <<< "$badging" || fail "APK package or version differs from this release."
-    grep -Fq "application-label:'LAXIS'" <<< "$badging" || fail "APK label is not LAXIS."
-else
-    echo "Warning: AAPT2 badging inspection failed; APK signature and embedded layout/source were verified."
-fi
-cp "$APK" "$DOWNLOADS/native-lisp-studio-v239-debug.apk"
-printf '\nAPK generated and signature verified: %s/native-lisp-studio-v239-debug.apk\n' "$DOWNLOADS"
-printf 'SHA-256: '; sha256sum "$APK"
-printf 'Report: %s/apk-build-report.txt\n' "$OUT"
-
-if [[ $DEVICE_TEST == true ]]; then
-    echo 'APK built. The following gate requires installing it and running the diagnostic inside the IDE.'
-    bash "$PROJECT/scripts/test-ide-device.sh"
-else
-    echo 'Live Android filesystem and ChatGPT API tests: NOT RUN. To run them after installing, use bash scripts/test-ide-device.sh.'
-fi
