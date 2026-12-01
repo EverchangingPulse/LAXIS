@@ -91,7 +91,7 @@ final class ChatGptConnection implements AutoCloseable {
                 if(!running&&prefs.contains("credentials")){String selectedProject=action.optString(1,"");boolean selectedShell=action.optBoolean(2,false);start(()->restoreMemory(selectedProject,selectedShell));}break;
             case "chat-logout":
                 if(running){post("chat-status-result","Wait for the current request or sign-in to finish.");return false;}
-                prefs.edit().remove("credentials").apply();journals.edit().clear().commit();offered.clear();conversationScope="";post("chat-status-result","Signed out locally. Manage or revoke the authorization from ChatGPT account settings.");break;
+                prefs.edit().remove("credentials").apply();offered.clear();conversationScope="";post("chat-status-result","Signed out locally. Manage or revoke the authorization from ChatGPT account settings.");break;
             case "chat-diagnostic":
                 String diagnosticModel=action.getString(1), diagnosticProject=action.getString(2);
                 if(running){post("chat-error","An account request is already in progress.");return false;}
