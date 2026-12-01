@@ -1924,8 +1924,14 @@
               (cons (list line line) (git-pair-lines (reverse removed) (reverse added) result)))))))))
 (defn git-join-lines (lines)
   (apply text+ (cons "" (map (fn (line) (text+ line "\n")) lines))))
+(defn git-diff-palette (dark?)
+  (if dark?
+    "#86EFAC,#143322,#FCA5A5,#402025"
+    "#166534,#DCFCE7,#991B1B,#FEE2E2"))
+(defn git-console (size role value)
+  (node "console" size role value "" (git-diff-palette dark) nil))
 (defn git-diff-console (size value)
-  (node "console" size "diff-content" value "" "" nil))
+  (git-console size "diff-content" value))
 (defn git-split-view (lines)
   (let ((aligned (git-align-lines lines nil nil nil)))
     (node "row" 1 "paired-code" "" "" "" (list
@@ -1935,7 +1941,7 @@
         (git-diff-console 1 (git-join-lines (map (fn (pair) (at pair 1)) aligned)))))))))
 (defn git-diff-view ()
   (let ((lines (git-patch-lines git-patch)))
-    (if (null? lines) (node "console" 1 "diff" git-output "" "" nil)
+    (if (null? lines) (git-console 1 "diff" git-output)
       (if (eq? git-diff-style "split") (git-split-view lines)
         (git-diff-console 1 (git-join-lines lines))))))
 (defn git-file-list ()
@@ -1947,13 +1953,13 @@
 (defn git-mode-button (title mode)
   (button 1 (if (eq? git-diff-mode mode) "selected" "panel") title "git-diff-mode" mode))
 (defn git-panel-body (size)
-  (if (not git-change-view) (node "console" size "diff" git-output "" "" nil)
+  (if (not git-change-view) (git-console size "diff" git-output)
     (col size (append
       (list (row -36 (list
         (button 1 "panel" (text+ "Files (" (length git-files) ") " (if git-files-visible "▾" "▸")) "git-files-toggle" "")
         (button 1 "panel" "Refresh" "git-changes" ""))))
       (append (if git-files-visible (list (git-file-list)) nil)
-        (if (eq? git-file "") (list (node "console" 1 "diff" git-output "" "" nil))
+        (if (eq? git-file "") (list (git-console 1 "diff" git-output))
           (list (label -30 "heading" git-file)
             (row -36 (list (git-mode-button "All" "combined") (git-mode-button "Staged" "staged") (git-mode-button "Unstaged" "unstaged")))
             (row -36 (list
