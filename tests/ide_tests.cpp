@@ -498,7 +498,7 @@ int main(int argc,char** argv){
         contains(pg("git-action-selected","inspect-commit",mathCode),"git-inspect-commit");
         contains(pg("git-inspect-commit","a1b2c3d",mathCode),"git show --format=fuller");
         contains(pg("git-changes","",mathCode),"status --porcelain=v1");
-        auto changedFiles=pg("git-result","$ git status\n M src/main.lisp\n?? file with spaces.lisp\nM  staged.lisp\n\n[exit 0]",mathCode);
+        auto changedFiles=pg("git-result","$ git status\n M src/main.lisp\n?? \"file with spaces.lisp\"\nM  staged.lisp\n\n[exit 0]",mathCode);
         contains(changedFiles,"file with spaces.lisp");contains(changedFiles,"staged.lisp");
         auto fileDiff=pg("git-file-selected","file with spaces.lisp",mathCode);
         contains(fileDiff,"--cached");contains(fileDiff,"--no-index");contains(fileDiff,"'file with spaces.lisp'");
