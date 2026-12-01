@@ -98,8 +98,12 @@ class GitPanelTest {
 
     void dispatch(const std::string& event,const std::string& arg){
         auto buffer=initialized?textValue(list(model).at(3)):"";
-        model=host.dispatch(event,arg,buffer);
-        initialized=true;
+        try{
+            model=host.dispatch(event,arg,buffer);
+            initialized=true;
+        }catch(const std::exception& error){
+            throw Error("Dispatch "+event+" failed: "+error.what()+"\nArgument: "+arg);
+        }
     }
 
     void drive(){
@@ -131,7 +135,7 @@ class GitPanelTest {
 
     std::string selectValue(const std::string& expectedEvent,const std::string& label){
         const auto action=list(list(model).at(2));
-        require(action.size()>=4&&textValue(action[0])=="choose"&&textValue(action[2])==expectedEvent,"Expected selector "+expectedEvent);
+        require(action.size()>=4&&textValue(action[0])=="choose"&&textValue(action[2])==expectedEvent,"Expected selector "+expectedEvent+"\nActual action: "+repr(list(model).at(2))+"\nModel: "+IdeHost::json(model));
         for(const auto& choice:list(action[3])){
             const auto entry=list(choice);
             if(textValue(entry[0]).find(label)!=std::string::npos)return textValue(entry[1]);
