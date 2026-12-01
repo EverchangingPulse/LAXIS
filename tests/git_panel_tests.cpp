@@ -384,6 +384,31 @@ public:
         send("git-admin-patch-path","changes.patch");
         send("git-admin-confirm","yes");
         expect(readFile(repository/"changes.patch")==patch,"Patch export never overwrites");
+        git("add -A -- .");git("commit -qm pre-rebase-fixture");
+        auto rebaseBase=trim(git("rev-parse HEAD"));
+        for(const auto& name:{"rebase-a","rebase-b","rebase-c","rebase-d","rebase-e"}){
+            writeFile(repository/name,name);
+            git("add -- "+std::string(name));git("commit -qm "+std::string(name));
+        }
+        auto rebaseHead=trim(git("rev-parse HEAD"));
+        send("git-admin-integration","interactive-rebase");
+        send("git-rebase-base",rebaseBase);
+        auto firstTodo=selectValue("git-rebase-selection","rebase-a");
+        send("git-rebase-selection",firstTodo);send("git-rebase-edit","down");
+        auto movedTodo=selectValue("git-rebase-selection","rebase-a");
+        send("git-rebase-selection",movedTodo);send("git-rebase-edit","fixup");
+        send("git-rebase-selection",selectValue("git-rebase-selection","rebase-c"));send("git-rebase-edit","drop");
+        send("git-rebase-selection",selectValue("git-rebase-selection","rebase-e"));send("git-rebase-edit","edit");
+        send("git-rebase-selection","start");
+        send("git-admin-confirm","no");
+        expect(trim(git("rev-parse HEAD"))==rebaseHead,"Cancel does not rewrite history");
+        send("git-rebase-selection","start");
+        send("git-admin-confirm","yes");
+        expect(fs::exists(repository/".git/rebase-merge"),"Interactive rebase stops for edit");
+        expect(trim(git("rev-parse laxis/recovery-"+rebaseHead))==rebaseHead,"Rebase recovery branch preserves original HEAD");
+        send("git-admin-integration","rebase-continue");send("git-admin-confirm","yes");
+        expect(trim(git("rev-list --count "+rebaseBase+"..HEAD"))=="3","Reorder, fixup, drop and edit produce three commits");
+        expect(!fs::exists(repository/"rebase-c")&&fs::exists(repository/"rebase-a")&&fs::exists(repository/"rebase-b"),"Rebase retains selected changes and drops selected commit");
         return checks;
     }
 };
