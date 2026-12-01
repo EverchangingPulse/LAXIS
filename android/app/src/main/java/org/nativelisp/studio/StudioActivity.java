@@ -186,8 +186,17 @@ public final class StudioActivity extends Activity {
         EditText token=new EditText(this);token.setSingleLine(true);token.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);token.setHint("Fine-grained GitHub access token");
         new AlertDialog.Builder(this).setTitle("GitHub HTTPS authentication").setMessage("Create a fine-grained token limited to your repository and its Contents permissions. Paste it here, never in chat. It is held in memory for this IDE session, not written to files. Fetch or push verifies the token. The IDE shell is not a security sandbox.").setView(token).setNegativeButton("Cancel",null).setNeutralButton("Create token",(d,w)->startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/settings/personal-access-tokens/new")))).setPositiveButton("Connect",(d,w)->{try{runtime.connect(token.getText().toString().trim());token.setText("");chatResult("git-result","GitHub token loaded for this session; not yet verified. Set HTTPS origin, then fetch.");}catch(IOException e){chatResult("git-result",e.getMessage());}}).show();
     }
-    private CharSequence colorDiff(String message){return colorDiff(message,false);}
-    private CharSequence colorDiff(String message,boolean contentOnly){
+    private int[] diffColors(String specification){
+        int[] defaults=dark?new int[]{0xff86efac,0xff143322,0xfffca5a5,0xff402025}:new int[]{0xff166534,0xffdcfce7,0xff991b1b,0xfffee2e2};
+        String[] parts=specification.split(",",-1);
+        if(parts.length!=4)return defaults;
+        int[] colors=new int[4];
+        try{for(int i=0;i<4;i++){if(!parts[i].matches("#[0-9A-Fa-f]{6}"))return defaults;colors[i]=Color.parseColor(parts[i]);}}catch(IllegalArgumentException ignored){return defaults;}
+        return colors;
+    }
+    private CharSequence colorDiff(String message){return colorDiff(message,false,"");}
+    private CharSequence colorDiff(String message,boolean contentOnly,String specification){
+        int[] colors=diffColors(specification);
         SpannableString span=new SpannableString(message);int start=0;
         for(String line:message.split("\n",-1)){
             int end=start+line.length();
@@ -195,8 +204,8 @@ public final class StudioActivity extends Activity {
                 boolean added=line.startsWith("+")&&(contentOnly||!line.startsWith("+++ "));
                 boolean removed=line.startsWith("-")&&(contentOnly||!line.startsWith("--- "));
                 if(added||removed){
-                    int fg=added?(dark?0xff86efac:0xff166534):(dark?0xfffca5a5:0xff991b1b);
-                    int fill=added?(dark?0xff143322:0xffdcfce7):(dark?0xff402025:0xfffee2e2);
+                    int fg=colors[added?0:2];
+                    int fill=colors[added?1:3];
                     span.setSpan(new ForegroundColorSpan(fg),start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     span.setSpan(new BackgroundColorSpan(fill),start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     if(contentOnly)span.setSpan((android.text.style.LineBackgroundSpan)(canvas,paint,left,right,top,baseline,bottom,text,from,to,lineNumber)->{
@@ -211,12 +220,12 @@ public final class StudioActivity extends Activity {
         }
         return span;
     }
-    private View scrollableDiff(String value){
+    private View scrollableDiff(String value,String palette){
         TextView code=text(value,"editor",11);
         code.setTypeface(Typeface.MONOSPACE);
         code.setGravity(Gravity.TOP|Gravity.START);
         code.setHorizontallyScrolling(true);
-        code.setText(colorDiff(value,true));
+        code.setText(colorDiff(value,true,palette));
         code.setTextIsSelectable(true);
         HorizontalScrollView horizontal=new HorizontalScrollView(this);
         horizontal.setFillViewport(true);
@@ -832,8 +841,8 @@ public final class StudioActivity extends Activity {
         }
         if(kind.equals("chat-log"))return chatLog(children);
         if(kind.equals("composer"))return chatComposer(value,event,arg.equals("disabled"));
-        if(kind.equals("console")&&role.equals("diff-content"))return scrollableDiff(value);
-        if(kind.equals("console")){ScrollView s=new ScrollView(this);TextView t=text(value,"editor",11);t.setTypeface(Typeface.MONOSPACE);if(role.equals("diff"))t.setText(colorDiff(value));if(role.equals("build-log")||role.equals("terminal"))t.setText(colorBuildLog(value));t.setTextIsSelectable(true);t.setGravity(Gravity.TOP);s.setBackground(surface(bg));s.setClipToOutline(true);s.addView(t,new ScrollView.LayoutParams(-1,-2));if(role.equals("terminal")){terminalLog=s;s.post(()->s.fullScroll(View.FOCUS_DOWN));}String currentLog=latestCommand(value);int[] progress=buildProgress(currentLog);if((role.equals("build-log")||role.equals("terminal"))&&progress[1]>0){LinearLayout block=new LinearLayout(this);block.setOrientation(1);ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(progress[1]);bar.setProgress(Math.min(progress[0],progress[1]));boolean failed=currentLog.matches("(?s).*\\bFAIL (TASK|BUILD|TESTS|APK EXPORT)\\b.*")||currentLog.matches("(?s).*\\[exit [1-9][0-9]*\\]\\s*$");bar.setProgressTintList(android.content.res.ColorStateList.valueOf(failed?0xffdc2626:0xff16a34a));block.addView(text("Progress: "+progress[0]+" / "+progress[1]+(failed?" — failed":""),"muted",11),new LinearLayout.LayoutParams(-1,-2));block.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));block.addView(s,new LinearLayout.LayoutParams(-1,0,1));return block;}return s;}
+        if(kind.equals("console")&&role.equals("diff-content"))return scrollableDiff(value,arg);
+        if(kind.equals("console")){ScrollView s=new ScrollView(this);TextView t=text(value,"editor",11);t.setTypeface(Typeface.MONOSPACE);if(role.equals("diff"))t.setText(colorDiff(value,false,arg));if(role.equals("build-log")||role.equals("terminal"))t.setText(colorBuildLog(value));t.setTextIsSelectable(true);t.setGravity(Gravity.TOP);s.setBackground(surface(bg));s.setClipToOutline(true);s.addView(t,new ScrollView.LayoutParams(-1,-2));if(role.equals("terminal")){terminalLog=s;s.post(()->s.fullScroll(View.FOCUS_DOWN));}String currentLog=latestCommand(value);int[] progress=buildProgress(currentLog);if((role.equals("build-log")||role.equals("terminal"))&&progress[1]>0){LinearLayout block=new LinearLayout(this);block.setOrientation(1);ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(progress[1]);bar.setProgress(Math.min(progress[0],progress[1]));boolean failed=currentLog.matches("(?s).*\\bFAIL (TASK|BUILD|TESTS|APK EXPORT)\\b.*")||currentLog.matches("(?s).*\\[exit [1-9][0-9]*\\]\\s*$");bar.setProgressTintList(android.content.res.ColorStateList.valueOf(failed?0xffdc2626:0xff16a34a));block.addView(text("Progress: "+progress[0]+" / "+progress[1]+(failed?" — failed":""),"muted",11),new LinearLayout.LayoutParams(-1,-2));block.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));block.addView(s,new LinearLayout.LayoutParams(-1,0,1));return block;}return s;}
         if(kind.equals("editor")){LinearLayout row=new LinearLayout(this);row.setBackground(surface(bg));row.setClipToOutline(true);TextView gutter=text("1","muted",11);gutter.setTypeface(Typeface.MONOSPACE);gutter.setGravity(Gravity.TOP|Gravity.RIGHT);gutter.setPadding(dp(2),dp(8),dp(3),0);row.addView(gutter,new LinearLayout.LayoutParams(dp(31),-1));CodeEditor edit=new CodeEditor(gutter);java.util.LinkedHashSet<String> unique=new java.util.LinkedHashSet<>();for(int i=0;i<children.length();i++)unique.add(children.getString(i));ArrayAdapter<String> options=new ArrayAdapter<>(this,android.R.layout.simple_dropdown_item_1line,new java.util.ArrayList<>(unique));edit.setAdapter(options);edit.setThreshold(2);edit.setTokenizer(new MultiAutoCompleteTextView.Tokenizer(){private boolean boundary(char c){return Character.isWhitespace(c)||c=='('||c==')'||c=='"'||c=='\'';}public int findTokenStart(CharSequence t,int c){while(c>0&&!boundary(t.charAt(c-1)))c--;return c;}public int findTokenEnd(CharSequence t,int c){while(c<t.length()&&!boundary(t.charAt(c)))c++;return c;}public CharSequence terminateToken(CharSequence t){return t+" ";}});editor=edit;edit.setText(value);edit.refresh();WorkspaceViewports.Position position=viewports.restore(activeFile,value);if(position!=null){edit.setSelection(position.start,position.end);edit.post(()->edit.scrollTo(position.x,position.y));}edit.setOnFocusChangeListener((v,focused)->updateKeyboardChrome());previousBuffer=value;row.addView(edit,new LinearLayout.LayoutParams(0,-1,1));return row;}
         throw new JSONException("Unknown Lisp UI node: "+kind);
     }
