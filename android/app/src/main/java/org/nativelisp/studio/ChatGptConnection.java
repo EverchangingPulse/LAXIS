@@ -70,6 +70,10 @@ final class ChatGptConnection implements AutoCloseable {
                 else {String memoryProject=action.optString(1, "");boolean memoryShell=action.optBoolean(2,false);start(()->{restoreMemory(memoryProject,memoryShell);models();});}break;
             case "chat-connect":offerLogin();break;
             case "chat-models":start(this::models);break;
+            case "chat-goal-view":
+                if(!running&&prefs.contains("credentials")){String p=action.optString(1,"");boolean sh=action.optBoolean(2,false);start(()->showGoal(conversationKey(p,sh,"current","")));}break;
+            case "chat-fork":
+                if(!running&&prefs.contains("credentials")){String p=action.optString(1,"");boolean sh=action.optBoolean(2,false);start(()->{conversationCatalog(p,sh,"fork","");restoreMemory(p,sh);post("chat-status-result","Conversation forked from saved checkpoint. Project files are shared; no file changes were made.");});}break;
             case "chat-diagnostics-view":
                 if(!running&&prefs.contains("credentials")){String selectedProject=action.optString(1,"");boolean selectedShell=action.optBoolean(2,false);start(()->showDiagnostics(conversationKey(selectedProject,selectedShell,"current","")));}break;
             case "chat-archive-export":
@@ -119,6 +123,10 @@ final class ChatGptConnection implements AutoCloseable {
             default:throw new JSONException("Unknown ChatGPT action");
         }
         return true;
+    }
+    private void showGoal(String scope)throws Exception {
+        JSONArray result=LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("agent-goal-view",journal(scope)),args->{throw new SafeError("Unexpected goal service operation");});
+        activity.runOnUiThread(()->{if(!closed&&!activity.isDestroyed())new AlertDialog.Builder(activity).setTitle("Saved task goal").setMessage(result.optString(0,"No saved goal.")).setPositiveButton("Close",null).show();});
     }
     private void showDiagnostics(String scope)throws IOException {
         String report=archive.diagnostic(scope);
@@ -556,6 +564,16 @@ final class ChatGptConnection implements AutoCloseable {
             switch(args.getString(0)){
                 case "catalog-read":return journal(base+"-catalog");
                 case "legacy-exists":return journals.contains(base);
+                case "catalog-fork":{
+                    JSONArray pair=args.getJSONArray(1);String parent=pair.getString(0),child=pair.getString(1);
+                    require(parent.matches("[0-9]{1,18}")&&child.matches("[0-9]{1,18}")&&!parent.equals(child),"Invalid fork identifiers");
+                    String from=parent.equals("0")?base:base+"-chat-"+parent,to=base+"-chat-"+child;
+                    String checkpoint=journal(from);require(!checkpoint.isEmpty(),"No conversation checkpoint to fork");
+                    String reference=archive.saveCheckpoint(to,checkpoint);
+                    require(journals.edit().putString(to,reference).commit(),"Unable to save fork checkpoint");
+                    try{archive.pruneCheckpoints(to,reference);}catch(IOException ignored){}
+                    return true;
+                }
                 case "catalog-write":{
                     String data=args.getString(1);
                     require(data.getBytes(StandardCharsets.UTF_8).length<=1024*1024,"Local conversation catalog exceeds storage limit");

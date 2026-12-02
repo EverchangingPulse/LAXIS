@@ -61,6 +61,7 @@
 (def mock-stall-rounds nil)
 (def mock-steer-round -1)
 (def mock-catalog "")
+(def mock-fork nil)
 (defn mock-gateway (operation value)
     (if (eq? operation "steering-peek") mock-mailbox
         (if (eq? operation "steering-ack") (do (set mock-mailbox nil) true)
@@ -77,7 +78,7 @@
 (defn mock-catalog-gateway (operation value)
     (if (eq? operation "catalog-read") mock-catalog
         (if (eq? operation "catalog-write") (do (set mock-catalog value) true)
-            (if (eq? operation "legacy-exists") true (error "Unexpected catalog operation")))))
+            (if (eq? operation "legacy-exists") true (if (eq? operation "catalog-fork") (do (set mock-fork value) true) (error "Unexpected catalog operation"))))))
 (defn reset-mock ()
     (set mock-mailbox nil) (set mock-stall-rounds nil) (set mock-steer-round -1)
     (set agent-steering-seen nil) (set agent-steering-log nil)
@@ -566,3 +567,13 @@
 (set agent-local-tools-enabled false)
 (assert-equal true (text-contains? (text+ mock-archive) "execution-metrics"))
 (print "Guidance, escalation classification and metrics checks passed")
+
+(assert-equal true (text-contains? (car (agent-goal-view mock-gateway goal-saved)) "Regression suite passes"))
+(set mock-catalog "")
+(agent-conversations mock-catalog-gateway "new" "")
+(agent-conversations mock-catalog-gateway "prepare" "Original")
+(assert-equal "2" (car (agent-conversations mock-catalog-gateway "fork" "")))
+(assert-equal '(1 2) mock-fork)
+(assert-equal true (text-contains? mock-catalog "Fork: Original"))
+(assert-equal "1" (car (agent-conversations mock-catalog-gateway "open" "1")))
+(print "Local goal view and conversation fork catalog checks passed")

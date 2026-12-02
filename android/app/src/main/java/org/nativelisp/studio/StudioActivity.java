@@ -730,7 +730,7 @@ public final class StudioActivity extends Activity {
             case "chat-manage-usage":
                 try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://chatgpt.com/#settings/usage")));}
                 catch(android.content.ActivityNotFoundException e){Toast.makeText(this,"Open ChatGPT settings to manage usage.",Toast.LENGTH_LONG).show();}return;
-            case "chat-diagnostics-view": case "chat-archive-export": case "chat-status": case "chat-connect": case "chat-models": case "chat-logout": case "chat-send": case "chat-diagnostic": case "chat-clear": case "chat-stop": case "chat-memory-load": case "chat-steer": case "chat-history": case "chat-history-open":
+            case "chat-goal-view": case "chat-fork": case "chat-diagnostics-view": case "chat-archive-export": case "chat-status": case "chat-connect": case "chat-models": case "chat-logout": case "chat-send": case "chat-diagnostic": case "chat-clear": case "chat-stop": case "chat-memory-load": case "chat-steer": case "chat-history": case "chat-history-open":
                 if(chat==null)chat=new ChatGptConnection(this,this::chatResult,terminals(),this::gitTask,this::reloadForAgent);
                 String chatAction=action.getString(0);
                 if(chatAction.equals("chat-clear")||chatAction.equals("chat-history-open")){composerDraft="";chatFollow=true;chatScrollY=0;}

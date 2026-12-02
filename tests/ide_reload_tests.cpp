@@ -70,6 +70,9 @@ int main(int argc,char** argv){
         expect(send("chat-optimization"),"Maximum quality");
         expect(send("chat-optimization-selected","economy"),"Optimization: economy");
         expect(send("chat-scroll","previous"),"chat-scroll");
+        expect(send("chat-prompt","/goal"),"chat-goal-view");
+        expect(send("chat-prompt","/status"),"chat-diagnostics-view");
+        expect(send("chat-fork"),"chat-fork");
         expect(send("chat-history"),"chat-history");
         expect(send("chat-history-result","((\"Saved chat\" \"0\"))"),"Saved chat");
         expect(send("chat-history-selected","0"),"chat-history-open");
