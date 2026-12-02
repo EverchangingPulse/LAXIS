@@ -31,10 +31,10 @@ int main(int argc,char** argv){
         std::ifstream layoutInput(layoutPath);std::string layout{std::istreambuf_iterator<char>(layoutInput),{}};
         std::string marker="(tool-launcher (scroll 1";auto pos=layout.find(marker);if(pos==std::string::npos)throw lisp::Error("missing layout section");
         std::string nodes;for(int i=0;i<200;i++)nodes+=" (label -32 \"heading\" \"PERF-"+std::to_string(i)+"#\")";
-        layout.insert(pos+marker.size(),nodes);{std::ofstream file(layoutPath);file<<layout;}
+        layout.insert(pos+marker.size(),nodes);host.dispatch("layout-edit","","");
         times.clear();
         for(int repeat=0;repeat<5;repeat++){
-            auto start=Clock::now();auto result=host.dispatch("layout-designer","","");auto end=Clock::now();auto json=lisp::IdeHost::json(result);
+            auto start=Clock::now();auto result=host.dispatch("layout-designer","",layout);auto end=Clock::now();auto json=lisp::IdeHost::json(result);
             if(json.find("layout-designer")==std::string::npos||json.find("PERF-199#")==std::string::npos){std::ifstream diagnostic(root/"ide/.laxis-last-condition.lisp");std::string detail{std::istreambuf_iterator<char>(diagnostic),{}};throw lisp::Error("layout benchmark result mismatch: "+detail+"; view tail: "+json.substr(json.size()>1800?json.size()-1800:0));}
             times.push_back(std::chrono::duration<double,std::milli>(end-start).count());
         }
