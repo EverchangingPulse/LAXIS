@@ -63,6 +63,9 @@ int main(int argc,char** argv){
         expect(send("chat-prompt","#analyze"),"Invoke saved agent command #analyze");send("chat-answer","Analysis done");
         expect(send("chat-usage","Task 100/100000 tokens | 99900 remaining (99%)"),"99% left");
         expect(send("chat-budget-toggle"),"Next task:");
+        send("chat-budget-selected","0");
+        expect(send("chat-usage","Task 100 accounted tokens | local limit disabled"),"No local cap");
+        expect(model,"Next task: Unlimited");
         expect(send("chat-scroll","previous"),"chat-scroll");
         expect(send("chat-history"),"chat-history");
         expect(send("chat-history-result","((\"Saved chat\" \"0\"))"),"Saved chat");

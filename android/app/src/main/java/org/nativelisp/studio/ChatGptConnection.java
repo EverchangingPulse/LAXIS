@@ -103,8 +103,8 @@ final class ChatGptConnection implements AutoCloseable {
                 boolean shell=action.getBoolean(5);
                 if(!(offered.contains(model)||("auto".equals(model)&&!offered.isEmpty()))){post("chat-error","Refresh and choose a model from your account catalog.");return false;}
                 if(running){post("chat-error","An account request is already in progress. Try again when it finishes.");return false;}
-                int budget=action.optInt(6,100000);
-                if(budget<10000||budget>500000){post("chat-error","Invalid local task token budget.");return false;}
+                int budget=action.optInt(6,0);
+                if(budget!=0&&(budget<10000||budget>500000)){post("chat-error","Invalid local task token budget.");return false;}
                 String agentConfig=action.optString(7,""),agentId=action.optString(8,"assistant");
                 if(agentConfig.getBytes(StandardCharsets.UTF_8).length>1024*1024){post("chat-error","Agent configuration too large");return false;}
                 startInference(model,question,project,path,shell,budget,selectedAttachments,agentConfig,agentId,action.optString(9,""));return true;
