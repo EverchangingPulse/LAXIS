@@ -73,6 +73,7 @@ add_test(NAME conditions COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/sequen
 add_test(NAME assistant COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/assistant.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/assistant.lisp)
 
 add_test(NAME assistant_budgeted COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/assistant.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/assistant-budgeted.lisp)
+add_test(NAME assistant_efficiency COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/assistant.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/assistant-efficiency.lisp)
 
 add_executable(lisp_library_image_tests tests/library_image_tests.cpp)
 target_link_libraries(lisp_library_image_tests PRIVATE lisp_core)

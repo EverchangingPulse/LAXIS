@@ -42,6 +42,12 @@ jobs:
         run: bash scripts/test-stdlib-seeds.sh build/lisp
       - name: Assistant and IDE regression tests
         run: ctest --test-dir build --output-on-failure -R '^(assistant|assistant_budgeted|agent_team|ide_reload)$'
+      - name: Deterministic assistant payload benchmark
+        run: ctest --test-dir build --output-on-failure -V -R '^assistant_efficiency
+        run: bash scripts/compile-libraries.sh build/lisp "$RUNNER_TEMP/compiled"
+      - name: Chat platform host checks
+        run: bash scripts/test-chat-tools-host.sh build/lisp
+
       - name: Compiled Lisp library regression tests
         run: bash scripts/compile-libraries.sh build/lisp "$RUNNER_TEMP/compiled"
       - name: Chat platform host checks

@@ -11,6 +11,7 @@ for library in lib/*.lisp; do
 done
 "$CLI" run-compiled lib/assistant.lisp "$OUT/assistant.nlir" tests/assistant.lisp
 "$CLI" run-compiled lib/assistant.lisp "$OUT/assistant.nlir" tests/assistant-budgeted.lisp
+"$CLI" run-compiled lib/assistant.lisp "$OUT/assistant.nlir" tests/assistant-efficiency.lisp
 
 "$CLI" run-compiled lib/assistant.lisp "$OUT/assistant.nlir" tests/agent-team.lisp
 
