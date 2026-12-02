@@ -14,7 +14,7 @@
                     (let ((results (agent-test-items paths prelude (eq? (ps-mode (at record 1)) 'mixed) 0 (length paths) nil)))
                         (list (sequence-all? car results)
                             (text+ (kit-line "PHASE" "Execute configured tests") (kit-progress 0 (length paths))
-                                (reduce (fn (a i) (text+ a (if (car (at results i)) "PASS " "FAIL ") (at paths i) "\n" (at (at results i) 1) "\n")) (range (length paths)) "")
+                                (ps-test-result-lines paths results)
                                 (length (filter car results)) "/" (length results) " test files passed\n" (kit-progress (length results) (length paths)) (kit-line (if (sequence-all? car results) "PASS" "FAIL") "TESTS")))))))))
 (defn agent-manifest-task (action target)
     (let ((root (if (eq? action "test-file") (ps-root) (if (eq? target "") (ps-root) (project-path target)))))

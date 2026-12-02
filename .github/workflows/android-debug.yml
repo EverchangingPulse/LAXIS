@@ -9,6 +9,7 @@ on:
       - fix/chat-progress-drop
       - feature/conditional-selector
       - perf/runtime-evaluation
+      - perf/laxis-hotpaths
   workflow_dispatch:
 permissions:
   contents: read

@@ -9,6 +9,7 @@ on:
       - fix/chat-progress-drop
       - feature/conditional-selector
       - perf/runtime-evaluation
+      - perf/laxis-hotpaths
       - integration/studio-merge-verification
   workflow_dispatch:
 permissions:

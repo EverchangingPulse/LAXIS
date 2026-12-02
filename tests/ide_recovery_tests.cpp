@@ -37,6 +37,26 @@ int main(int argc,char** argv) {
         if(progress.find("latest-progress-marker")==std::string::npos)throw Error("new progress missing");
         if(progress.find("record-0#")!=std::string::npos||progress.find("record-5#")!=std::string::npos)throw Error("old entries not trimmed");
         if(progress.find("record-6#")==std::string::npos||progress.find("record-124#")==std::string::npos)throw Error("recent history lost");
+        {
+            auto layoutRoot=root/"layout-perf-fixture";
+            IdeHost layoutHost(layoutRoot,program);
+            layoutHost.dispatch("init","legacy","");
+            auto path=layoutRoot/"ide/layout.lisp";
+            std::ifstream input(path);
+            std::string layout{std::istreambuf_iterator<char>(input),{}};
+            std::string marker="(tool-launcher (scroll 1";
+            auto position=layout.find(marker);
+            if(position==std::string::npos)throw Error("layout benchmark fixture missing section");
+            std::string nodes;
+            for(int i=0;i<200;++i)nodes+=" (label -32 \"heading\" \"BULK-"+std::to_string(i)+"#\")";
+            layout.insert(position+marker.size(),nodes);
+            {std::ofstream output(path);output<<layout;}
+            auto view=IdeHost::json(layoutHost.dispatch("layout-designer","",""));
+            if(view.find("layout-designer")==std::string::npos || view.find("BULK-0#")==std::string::npos || view.find("BULK-199#")==std::string::npos)throw Error("large layout designer lost rows");
+            auto edited=IdeHost::json(layoutHost.dispatch("layout-resize-node","((tool-launcher 2) -30)",""));
+            std::ifstream updated(path);std::string changed{std::istreambuf_iterator<char>(updated),{}};
+            if(changed.find("(label -30 \"heading\" \"BULK-0#\")")==std::string::npos || changed.find("BULK-199#")==std::string::npos)throw Error("large layout resize lost nodes or changed target");
+        }
         std::filesystem::remove_all(root);
         std::cout<<"Lisp event recovery, retained buffer, condition report and chat history limit passed\n";
         return 0;

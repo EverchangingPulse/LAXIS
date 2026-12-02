@@ -1,0 +1,50 @@
+name: LAXIS IDE and bytecode performance comparison
+on:
+  push:
+    branches:
+      - perf/laxis-hotpaths
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout candidate and baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${#GITHUB_SHA}" in 40) format=sha1 ;; 64) format=sha256 ;; *) exit 1 ;; esac
+          git init --object-format="$format" .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git fetch --depth=1 origin "$GITHUB_REF"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch --depth=1 origin e06f32d1040e6903cbe941d0629d1871b2e0622c4bd4e7282091885b58f83aa7
+          git worktree add --detach "$RUNNER_TEMP/laxis-baseline" FETCH_HEAD
+      - name: Dependencies
+        run: |
+          if ! command -v clang++ >/dev/null || ! command -v ninja >/dev/null || [ ! -f /usr/include/boost/multiprecision/cpp_int.hpp ]; then
+            sudo apt-get update
+            sudo apt-get install -y clang ninja-build libboost-dev
+          fi
+      - name: Build identical release configurations
+        run: |
+          set -euo pipefail
+          for variant in baseline candidate; do
+            if [ "$variant" = baseline ]; then source="$RUNNER_TEMP/laxis-baseline"; else source="$GITHUB_WORKSPACE"; fi
+            cmake -S "$source" -B "$RUNNER_TEMP/build-$variant" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DLISP_MOBILE_WINDOW=ON -DLISP_ENABLE_X11=OFF -DLISP_ENABLE_PNG=OFF
+            cmake --build "$RUNNER_TEMP/build-$variant" --parallel 2 --target lisp_core
+            clang++ -O3 -std=c++20 -I"$source/src" tests/laxis_hotpath_benchmark.cpp "$RUNNER_TEMP/build-$variant/liblisp_core.a" -pthread -o "$RUNNER_TEMP/hotpath-$variant"
+          done
+      - name: Compare repeated runs
+        run: |
+          set -euo pipefail
+          for iteration in 1 2 3; do
+            for variant in baseline candidate; do
+              if [ "$variant" = baseline ]; then source="$RUNNER_TEMP/laxis-baseline"; else source="$GITHUB_WORKSPACE"; fi
+              echo "Run $iteration: $variant"
+              "$RUNNER_TEMP/hotpath-$variant" "$source"
+            done
+          done

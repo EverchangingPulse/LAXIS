@@ -35,3 +35,12 @@
 (assert-equal 0 (cond-classify 0))
 (assert-equal 1 (cond-classify 3))
 (print "Typed bytecode conditional selector checks passed")
+
+(def branch-continuation-program (bytecode-compile '(defn branches ((x :i64) (y :i64)) :i64 (+ (if (< x 0) (+ x 2) (* x 3)) (if (= y 0) 7 (/ 100 y))))))
+(assert-equal true (car branch-continuation-program))
+(def branch-continuation-fn (bytecode-link branch-continuation-program))
+(assert-equal 6 (branch-continuation-fn -3 0))
+(assert-equal 16 (branch-continuation-fn 2 10))
+(assert-equal 4 (branch-continuation-fn -3 20))
+(assert-equal 11 (branch-continuation-fn 2 20))
+(print "Bytecode branch continuations passed")
