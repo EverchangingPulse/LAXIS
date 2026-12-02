@@ -1,5 +1,8 @@
 (def snapshot-count 0)
 (def snapshot-files '("project.lisp" "src/main.lisp" "modules/a/module.lisp" "src/lib/a.lisp"))
+(defn text-suffix? (source suffix)
+  (let ((offset (- (text-length source) (text-length suffix))))
+    (if (< offset 0) false (eq? suffix (text-slice source offset (text-length source))))))
 (defn host-files () (do (set snapshot-count (+ snapshot-count 1)) snapshot-files))
 (defn host-path-parts (p) (if (eq? p "project.lisp") (list p) '("modules" "a" "module.lisp")))
 (defn host-relative (p prefix) p)
