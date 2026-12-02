@@ -83,3 +83,9 @@
 (assert-equal 9 ((compose1 (fn (x) (* x x)) (fn (x) (+ x 1))) 2))
 (assert-equal 3 ((flip2 -) 2 5))
 (assert-equal '(11 12) (let ((n 10)) (map ((curry2 +) n) '(1 2))))
+
+(def scoped-sem (semaphore 1))
+(assert-equal 42 (with-semaphore scoped-sem 0 (fn () 42)))
+(assert-equal "expected" (try (with-semaphore scoped-sem 0 (fn () (error "expected"))) (catch error c (ex-message c))))
+(assert-equal true (semaphore-acquire! scoped-sem 0))
+(semaphore-release! scoped-sem)

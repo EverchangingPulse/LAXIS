@@ -2,7 +2,7 @@
 
 `parallel-map` and `parallel-filter` preserve input order, use isolated worker snapshots and fall back to serial execution on small lists. Callbacks should be pure and return immutable data. The existing `parallel` form is a join point: it waits for all its branches and propagates errors after joining them.
 
-`(semaphore capacity)` creates a shared counting semaphore. `(semaphore-acquire! semaphore timeout-ms)` returns true after taking a permit, or false on timeout. `(semaphore-release! semaphore)` returns a permit and rejects a release beyond capacity. Use `try` with `finally` to release a successfully acquired permit on errors.
+`(semaphore capacity)` creates a shared counting semaphore. `(semaphore-acquire! semaphore timeout-ms)` returns true after taking a permit, or false on timeout. `(semaphore-release! semaphore)` returns a permit and rejects a release beyond capacity. Use `(with-semaphore sem timeout-ms (fn () ...))` to release a successfully acquired permit even if the callback fails; the helper raises an error if acquisition times out.
 
 `(checkpoint count)` creates a one-shot countdown checkpoint. Each `(checkpoint-arrive! checkpoint)` decrements it once; `(checkpoint-await checkpoint timeout-ms)` returns true when all arrivals have occurred, or false on timeout. Repeated arrival after completion is an error. A zero-count checkpoint starts complete.
 

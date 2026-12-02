@@ -38,3 +38,8 @@
 (defn uncurry2 (f) (fn (x y) ((f x) y)))
 (defn compose1 (f g) (fn (x) (f (g x))))
 (defn flip2 (f) (fn (x y) (f y x)))
+
+(defn with-semaphore (sem timeout-ms action)
+    (if (semaphore-acquire! sem timeout-ms)
+        (try (action) (finally (semaphore-release! sem)))
+        (error "semaphore acquisition timed out")))
