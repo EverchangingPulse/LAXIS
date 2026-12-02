@@ -56,6 +56,13 @@ int main() {
         benchmark(rt, "Map Fibonacci sequential", "(reduce + (map fib-naive performance-input) 0)", "204416");
         limit(4);
         benchmark(rt, "Map Fibonacci parallel, limit=4", "(reduce + (parallel-map fib-naive performance-input) 0)", "204416");
+        std::ifstream bytecode(LISP_LIBRARY_DIR "/bytecode.lisp");
+        if (!bytecode) throw lisp::Error("missing bytecode library");
+        rt.execute(bytecode);
+        rt.eval(lisp::read_one("(def performance-code (bytecode-compile '(defn branches ((x :i64) (y :i64)) :i64 (+ (if (< x 0) (+ x 2) (* x 3)) (if (= y 0) 7 (/ 100 y))))))"));
+        rt.eval(lisp::read_one("(def performance-vm (bytecode-vm-compile performance-code))"));
+        benchmark(rt, "Lisp bytecode 400 calls", "(let ((i 0) (v 0)) (loop (< i 400) (set v (bytecode-run performance-code '(2 10))) (set i (+ i 1))) v)", "16");
+        benchmark(rt, "Compact bytecode 400 calls", "(let ((i 0) (v 0)) (loop (< i 400) (set v (bytecode-vm-run performance-vm '(2 10))) (set i (+ i 1))) v)", "16");
         for (auto workers : {1u, 2u, 4u}) {
             limit(workers);
             benchmark(rt, "Fibonacci divide-and-conquer workers=" + std::to_string(workers), "(fib-par 26 22)", "121393");

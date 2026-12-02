@@ -100,3 +100,8 @@
                 (let ((ir (native-ir definition)))
                     (list true (at validated 1) (at validated 2) (bc-ir-code (at ir 4))))
                 (catch error c (bc-fail (ex-message c)))))))
+(defn bytecode-vm-link (program)
+    (if (not (car program)) (error (at program 1))
+        (let ((compiled (bytecode-vm-compile program)))
+            (eval (list 'fn (at program 1) (at program 2)
+                (list bytecode-vm-run (list 'quote compiled) (cons list (map car (at program 1)))))))))

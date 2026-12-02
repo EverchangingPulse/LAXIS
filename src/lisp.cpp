@@ -1,3 +1,4 @@
+#include "bytecode_vm.hpp"
 #include "lisp.hpp"
 #include "unicode.hpp"
 #include "stdlib_bootstrap.hpp"
@@ -784,6 +785,7 @@ void Runtime::install() {
     bind("apply", [](Runtime&, Environment&, const List&) -> Value { throw Error("invalid apply dispatch"); })->applies_function = true;
     bind("funcall", [](Runtime&, Environment&, const List&) -> Value { throw Error("invalid funcall dispatch"); })->calls_function = true;
     install_collections(bind);
+    install_bytecode_vm(bind);
     bind("read-text-file", [](Runtime& rt, Environment&, const List& a) -> Value {
         arity(a, 1);
         if (rt.isolated_ || rt.module_syntax_phase_) throw Error("file reading unavailable in isolated or module syntax execution");
