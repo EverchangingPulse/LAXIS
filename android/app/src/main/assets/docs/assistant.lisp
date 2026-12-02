@@ -334,12 +334,15 @@
     (if (if (null? left) true (null? right)) count
         (if (eq? (car left) (car right))
             (agent-archive-prefix-count (cdr left) (cdr right) (+ count 1)) count)))
+(defn agent-list-drop (items count)
+    (if (if (= count 0) true (null? items)) items
+        (agent-list-drop (cdr items) (- count 1))))
 (defn agent-archive-request (gateway model input tools quiet)
     (if agent-archive-enabled
         (let ((common (agent-archive-prefix-count agent-archive-prior-input input 0)))
             (agent-archive-record gateway "request"
                 (list agent-task-requests model quiet (agent-reasoning-effort model quiet)
-                    common (drop input common) (if (eq? tools agent-archive-prior-tools) nil tools)))
+                    common (agent-list-drop input common) (if (eq? tools agent-archive-prior-tools) nil tools)))
             (set agent-archive-prior-input input) (set agent-archive-prior-tools tools)) unit))
 (defn agent-diagnostic-summary (checkpoint)
     (text+ "LAXIS assistant diagnostics (content excluded)\n"
