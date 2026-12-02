@@ -33,8 +33,10 @@ jobs:
           git rev-parse HEAD
       - name: Dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang ninja-build libboost-dev default-jdk
+          if ! command -v clang++ >/dev/null || ! command -v ninja >/dev/null || ! command -v javac >/dev/null || [ ! -f /usr/include/boost/multiprecision/cpp_int.hpp ]; then
+            sudo apt-get update
+            sudo apt-get install -y clang ninja-build libboost-dev default-jdk
+          fi
       - name: Build native verification targets
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DLISP_MOBILE_WINDOW=ON -DLISP_ENABLE_X11=OFF -DLISP_ENABLE_PNG=OFF
