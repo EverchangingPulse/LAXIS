@@ -25,6 +25,15 @@ int main(int argc,char** argv){
             times.push_back(std::chrono::duration<double,std::milli>(end-start).count());
         }
         std::sort(times.begin(),times.end());std::cout<<"bytecode branches: median "<<std::fixed<<std::setprecision(3)<<times[2]<<" ms for 400 calls\n";
+        std::ifstream algorithms(source/"examples/parallel.lisp");
+        if(!algorithms)throw lisp::Error("benchmark algorithms missing");
+        runtime.execute(algorithms);auto recursive=lisp::read_one("(fib-naive 24)");times.clear();
+        for(int repeat=0;repeat<5;repeat++){
+            auto start=Clock::now();auto result=runtime.eval(recursive);auto end=Clock::now();
+            if(lisp::repr(result)!="46368")throw lisp::Error("interpreter benchmark result mismatch");
+            times.push_back(std::chrono::duration<double,std::milli>(end-start).count());
+        }
+        std::sort(times.begin(),times.end());std::cout<<"interpreter fibonacci n=24: median "<<times[2]<<" ms per call\n";
         std::ifstream programInput(source/"android/app/src/main/assets/studio.lisp");std::string program{std::istreambuf_iterator<char>(programInput),{}};
         if(program.empty())throw lisp::Error("IDE source missing");
         lisp::IdeHost host(root,program);host.dispatch("init","legacy","");auto layoutPath=root/"ide/layout.lisp";

@@ -410,6 +410,25 @@ Value Runtime::eval(const Value& form, Environment& env) {
             return finish((s->lexical_context?*s->lexical_context->closure:local).get(s->name()));
         }
         if (!std::holds_alternative<Pair>(current.data)) return finish(current);
+        const auto& head = *std::get<Pair>(current.data);
+        if (const auto* special = std::get_if<Symbol>(&head.head.data)) {
+            if (const auto* first = std::get_if<Pair>(&head.tail.data)) {
+                if (special->name() == "quote" && std::holds_alternative<Nil>((*first)->tail.data))
+                    return finish((*first)->head);
+                if (special->name() == "if") {
+                    if (const auto* second = std::get_if<Pair>(&(*first)->tail.data)) {
+                        if (const auto* third = std::get_if<Pair>(&(*second)->tail.data)) {
+                            if (std::holds_alternative<Nil>((*third)->tail.data)) {
+                                const bool selected = truth(eval((*first)->head, local));
+                                Value next = selected ? (*second)->head : (*third)->head;
+                                current = std::move(next);
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         auto forms = list(current);
         auto* xs = &forms;
         auto op = std::get_if<Symbol>(&(*xs)[0].data);

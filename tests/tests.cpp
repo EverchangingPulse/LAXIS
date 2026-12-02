@@ -25,6 +25,12 @@ int main() {
         check("(/ -9 2)", "-4");
         check("(+ 9223372036854775807 1)", "-9223372036854775808");
         check("(if true 1 (/ 1 0))", "1");
+        check("(if false (/ 1 0) '(a b))", "(a b)");
+        check("(if (if false true true) (if 0 42 0) 0)", "42");
+        rejects("(if true 1)");
+        rejects("(if true 1 2 3)");
+        rejects("(quote a b)");
+
         check("(do)", "unit");
         check("(def x 10)", "10");
         check("(set x 20)", "20");
