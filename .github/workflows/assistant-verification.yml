@@ -15,6 +15,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Record checked-out revision
+        run: git rev-parse HEAD
       - name: Dependencies
         run: |
           sudo apt-get update
