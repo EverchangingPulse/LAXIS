@@ -5,6 +5,9 @@
 #include <iomanip>
 #include <sstream>
 #include <thread>
+#if defined(__linux__)
+#include <sys/resource.h>
+#endif
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -22,7 +25,8 @@ void benchmark(lisp::Runtime& rt, const std::string& label, const std::string& s
     std::sort(samples.begin(), samples.end());
     auto stats = rt.eval(lisp::read_one("(parallel-stats)"));
     std::cout << label << ": median " << std::fixed << std::setprecision(3)
-              << samples[samples.size() / 2] << " ms; result " << expected
+              << samples[samples.size() / 2] << " ms; min " << samples.front()
+              << " ms; max " << samples.back() << " ms; result " << expected
               << "; worker stats " << lisp::repr(stats) << '\n';
 }
 }
@@ -30,7 +34,10 @@ int main() {
     try {
         std::istringstream input;
         std::ostringstream output;
+        const auto init_start = Clock::now();
         lisp::Runtime rt(input, output);
+        const auto init_end = Clock::now();
+        std::cout << "Runtime initialization: " << std::chrono::duration<double, std::milli>(init_end - init_start).count() << " ms\n";
         std::ifstream algorithms(LISP_EXAMPLE_DIR "/parallel.lisp");
         if (!algorithms) throw lisp::Error("missing algorithm fixtures");
         rt.execute(algorithms);
@@ -48,6 +55,11 @@ int main() {
             limit(workers);
             benchmark(rt, "Range statistics divide-and-conquer workers=" + std::to_string(workers), "(divide-stats 1 200000 12500)", "(20000100000 200000)");
         }
+#if defined(__linux__)
+        struct rusage usage{};
+        if (getrusage(RUSAGE_SELF, &usage) == 0)
+            std::cout << "Process peak resident memory: " << usage.ru_maxrss << " KiB\n";
+#endif
         return 0;
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }
