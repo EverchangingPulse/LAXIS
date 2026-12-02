@@ -525,11 +525,14 @@ final class ChatGptConnection implements AutoCloseable {
     private String meterKey()throws Exception {
         return "meter-"+ChatAuthCrypto.encode(java.security.MessageDigest.getInstance("SHA-256").digest(readRecord().getString("subject").getBytes(StandardCharsets.UTF_8)));
     }
-    private String journal(String key){return journals.getString(key,"");}
+    private String journal(String key)throws IOException {
+        return archive.readCheckpoint(key,journals.getString(key,""));
+    }
     private void saveJournal(String key,String data,String meterKey,String meter)throws Exception {
-        require(data.getBytes(StandardCharsets.UTF_8).length<=1024*1024,"Local conversation journal exceeds its storage limit");
         require(meter.length()<=1024,"Local account meter exceeds its storage limit");
-        require(journals.edit().putString(key,data).putString(meterKey,meter).commit(),"Unable to save the local conversation checkpoint");
+        String reference=archive.saveCheckpoint(key,data);
+        require(journals.edit().putString(key,reference).putString(meterKey,meter).commit(),"Unable to save the local conversation checkpoint");
+        try{archive.pruneCheckpoints(key,reference);}catch(IOException ignored){}
     }
     private List<?> meteredResponse(String body,boolean quiet,int idleMs,String marker,JSONArray parts)throws Exception {
         JSONObject request=new JSONObject(body);

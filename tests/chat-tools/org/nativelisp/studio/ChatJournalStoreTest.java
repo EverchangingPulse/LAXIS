@@ -21,6 +21,15 @@ public final class ChatJournalStoreTest {
             store.exportArchive("scope",exported);
             check(exported.toString("UTF-8").equals(record+"\n(1 \"response\" ())\n"));
             check(store.empty("other"));
+            check(store.readCheckpoint("scope","legacy").equals("legacy"));
+            String first=store.saveCheckpoint("scope",record);
+            String second=store.saveCheckpoint("scope",record+" updated");
+            check(store.readCheckpoint("scope",first).equals(record));
+            check(store.readCheckpoint("scope",second).equals(record+" updated"));
+            store.pruneCheckpoints("scope",second);
+            check(store.readCheckpoint("scope",second).equals(record+" updated"));
+            try{store.readCheckpoint("scope",first);throw new AssertionError();}catch(IOException expected){}
+            try{store.readCheckpoint("other",second);throw new AssertionError();}catch(IOException expected){}
             store.diagnostic("scope","State: running");
             store.diagnostic("scope","State: completed");
             check(store.diagnostic("scope").equals("State: completed"));

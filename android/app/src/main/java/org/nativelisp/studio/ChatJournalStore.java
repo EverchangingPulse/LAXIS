@@ -7,6 +7,8 @@ import java.nio.file.*;
 final class ChatJournalStore {
     private static final int RECORD_LIMIT=32*1024*1024;
     private static final int DIAGNOSTIC_LIMIT=64*1024;
+    private static final int CHECKPOINT_LIMIT=8*1024*1024;
+    static final String CHECKPOINT_PREFIX="@laxis-checkpoint-v1:";
     private final Path root;
 
     ChatJournalStore(File privateDirectory) {
@@ -66,14 +68,48 @@ final class ChatJournalStore {
         }
     }
 
-    synchronized void diagnostic(String scope,String report)throws IOException {
-        byte[] bytes=report.getBytes(StandardCharsets.UTF_8);
-        if(bytes.length>DIAGNOSTIC_LIMIT)throw new IOException("Diagnostic exceeds limit");
-        Path file=path(scope,".diagnostic"),temp=Files.createTempFile(root,"diagnostic-",".tmp");
+    private void atomicWrite(Path file,byte[] bytes)throws IOException {
+        Path temp=Files.createTempFile(root,"checkpoint-",".tmp");
         try{
             try(FileOutputStream out=new FileOutputStream(temp.toFile())){out.write(bytes);out.getFD().sync();}
             Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
         }finally{Files.deleteIfExists(temp);}
+    }
+
+    private Path checkpointPath(String scope,String reference)throws IOException {
+        if(!reference.startsWith(CHECKPOINT_PREFIX))throw new IOException("Invalid checkpoint reference");
+        String id=reference.substring(CHECKPOINT_PREFIX.length());
+        if(!id.matches("[0-9a-f]{32}"))throw new IOException("Invalid checkpoint generation");
+        return path(scope,".checkpoint-"+id);
+    }
+
+    synchronized String saveCheckpoint(String scope,String data)throws IOException {
+        byte[] bytes=data.getBytes(StandardCharsets.UTF_8);
+        if(bytes.length>CHECKPOINT_LIMIT)throw new IOException("Recovery checkpoint exceeds file storage limit");
+        String reference=CHECKPOINT_PREFIX+java.util.UUID.randomUUID().toString().replace("-","");
+        atomicWrite(checkpointPath(scope,reference),bytes);
+        return reference;
+    }
+
+    synchronized String readCheckpoint(String scope,String stored)throws IOException {
+        if(!stored.startsWith(CHECKPOINT_PREFIX))return stored;
+        Path file=checkpointPath(scope,stored);
+        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)>CHECKPOINT_LIMIT)
+            throw new IOException("Recovery checkpoint is missing or oversized");
+        return new String(Files.readAllBytes(file),StandardCharsets.UTF_8);
+    }
+
+    synchronized void pruneCheckpoints(String scope,String reference)throws IOException {
+        Path current=checkpointPath(scope,reference);
+        try(DirectoryStream<Path> entries=Files.newDirectoryStream(root,scope+".checkpoint-*")){
+            for(Path file:entries)if(!file.equals(current)&&!Files.isSymbolicLink(file))Files.deleteIfExists(file);
+        }
+    }
+
+    synchronized void diagnostic(String scope,String report)throws IOException {
+        byte[] bytes=report.getBytes(StandardCharsets.UTF_8);
+        if(bytes.length>DIAGNOSTIC_LIMIT)throw new IOException("Diagnostic exceeds limit");
+        atomicWrite(path(scope,".diagnostic"),bytes);
     }
 
     synchronized String diagnostic(String scope)throws IOException {
