@@ -36,9 +36,6 @@ public final class LispServices {
                 String req=text(raw);
                 if(req.startsWith("[\"json-string\","))return utf(quote(req.substring(15,req.length()-1)));
                 if(req.startsWith("[\"check\","))return utf("true");
-                if(req.startsWith("[\"steering-peek\","))return utf("()");
-                if(req.startsWith("[\"steering-pending\","))return utf("false");
-                if(req.startsWith("[\"steering-open\",")||req.startsWith("[\"steering-ack\","))return utf("true");
                 if(req.startsWith("[\"journal-save\",")){check(req.contains("previous conversation receipt"));journalWrites.incrementAndGet();return utf("true");}
                 if(req.startsWith("[\"event\",")){if(req.contains("chat-usage"))usageEvents.incrementAndGet();return utf("true");}
                 if(req.startsWith("[\"tool\",")){

@@ -4,7 +4,7 @@
 
 **Lambda Architecture for eXtensible Intelligent Systems**
 
-LAXIS is a Lisp language, compiler and runtime. LAXIS Studio is its self-modifying development environment. Previously developed as Native Lisp Studio.
+A native Lisp language, compiler, runtime and self-modifying development environment. Previously developed as Native Lisp Studio.
 
 **Current source baseline:** 0.23.9-preview (Android build 41). Experimental preview.
 
@@ -15,8 +15,6 @@ LAXIS is a Lisp language, compiler and runtime. LAXIS Studio is its self-modifyi
 - Unicode code-point and grapheme operations, graphics, networking and permission-controlled device capabilities.
 - Responsive Android IDE with editable Lisp layouts, project tooling, terminal, tests, and live IDE reload without resetting the separate chat worker.
 - Integrated coding agents with configurable roles, delegation graphs, `@agent` selection, `#commands`, model routing, attachments, persistent context and local token budgets.
-
-- [Alien Git Tools](docs/alien-git-tools.md): dependency-aware semantic inheritance planning preview in LAXIS Studio.
 
 ## Architecture
 
@@ -31,34 +29,6 @@ LAXIS is a Lisp language, compiler and runtime. LAXIS Studio is its self-modifyi
 | `branding/` | Original selected logo and vector/icon derivatives |
 
 C++ provides capabilities; Lisp implements high-level functionality; Java/JNI exists only where Android integration requires it. See [AGENTS.md](AGENTS.md).
-
-## Conditions and diagnostics
-
-LAXIS supports structured typed conditions, Clojure-style exception data and `try`/`catch`/`finally`, and dynamically scoped Common Lisp-inspired handlers and named restarts. See [Conditions and stack traces](docs/conditions.md). The APK build retains original failure diagnostics and runs mandatory condition/trace regressions.
-
-## Truthiness and runtime type predicates
-
-Only `nil` (including the empty list) and `false` are false in conditional contexts. All other values, including numeric zero, empty strings and `unit`, are true. This applies to `if`, `loop`, `not`, collection filtering and comprehension guards. Explicit `:bool` argument and return annotations still require Boolean values.
-
-Runtime predicates return `true` or `false` without coercion:
-
-| Category | Predicates |
-|---|---|
-| Numbers | `number?`, `integer?` / `i64?`, `float?` / `f64?`, `bigint?` |
-| Scalars | `boolean?` / `bool?`, `symbol?`, `string?` / `text?`, `unit?`, `nil?` / `null?` |
-| Lists | `cons?` / `pair?`, `list?` |
-| Runtime references | `function?`, `class?`, `object?`, `canvas?`, `window?`, `socket?`, `text-line-index?` |
-| Native collections | `collection?` (advanced native collections), `dictionary?`, `vector?`, `tuple?`, `array?`, `deque?`, `queue?`, `stack?`, `set?`, `sorted-dictionary?`, `sorted-set?`, `priority-queue?` |
-
-`number?` includes i64, floating-point and arbitrary-precision integers. `integer?` retains its existing i64-only meaning. `type-of` returns the concrete runtime type symbol, for example `:i64`, `:bool`, `:symbol`, `:nil`, `:cons` or `:vector`. It does not evaluate truthiness or coerce values. Identifiers remain case-sensitive.
-
-```lisp
-(number? 1)
-(symbol? 'hi)
-(boolean? false)
-(type-of 1)
-(if 0 'yes 'no)
-```
 
 ## Mandatory project manifest
 
@@ -88,7 +58,7 @@ bash scripts/build-graphics-apk.sh
 termux-open ~/storage/downloads/native-lisp-studio-v239-debug.apk
 ```
 
-For an existing installation, use the original signing key and retain the original app data. The internal package `org.nativelisp.studio`, output names and runtime identifiers remain unchanged in this branding import. The Android launcher display label is LAXIS Studio; the internal package and signing identity are preserved. The new label still requires Android build verification.
+For an existing installation, use the original signing key and retain the original app data. The internal package `org.nativelisp.studio`, output names and runtime identifiers remain unchanged in this branding import. An Android launcher resource/label change is a separate build-tested migration.
 
 ## Device permissions and AI
 
@@ -108,9 +78,3 @@ The imported v0.23.9 host report records 18 passing native test suites. Android 
 ## License
 
 See the repository's existing [GPLv3 license](LICENSE). Third-party notices, including [Unicode data licensing](docs/UNICODE-LICENSE.txt), are retained. The name and generated logo are not a claim of trademark clearance or affiliation with other products.
-
-## Update and build from main on Termux
-
-In a clean checkout, run `bash scripts/update-and-build.sh`. It fetches main, fast-forwards only, refuses divergent or dirty local source, preserves the existing Android signing key, and runs the normal APK builder. Alien Git interpreted, compiled and Git-panel regression checks are mandatory with bundled Git. The generated APK is also copied to `~/storage/downloads/LAXIS-Studio.apk` (the legacy output filename remains available). The live IDE revision is advanced so pre-Alien saved IDE source is backed up rather than silently overriding the updated bundled source.
-
-The consolidated source preserves the newer persistent steering mailbox and budget controls while recovering in-place chat rendering and composer focus handling from the earlier chat branch. Android SDK compilation and device testing remain required.

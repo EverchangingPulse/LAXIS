@@ -12,7 +12,7 @@ trap 'rm -rf "$work"' EXIT
 check_reject() {
     local expression=$1 expected=$2
     if "$cli" eval "$expression" >"$work/error" 2>&1; then echo "FAIL accepted: $expression"; exit 1; fi
-    build_expect_diagnostic "$work/error" "$expected"
+    grep -F "$expected" "$work/error" >/dev/null
     printf 'PASS rejected: %s\n' "$expected"
 }
 check_reject '(do (defn a (x) x) (reload-functions (list (list a (fn (x y) x)))))' 'reload signature mismatch'

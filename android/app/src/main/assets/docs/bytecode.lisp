@@ -30,10 +30,12 @@
                                 (append (at a 2) (at b 2) (list (list 'binary (car f)))))))))))))
 (defn bc-if (f params)
     (if (not (= (length f) 4)) (bc-fail "if arity")
-        (let ((c (bc-lower (if (null? (at f 1)) false (at f 1)) params)) (a (bc-lower (at f 2) params)) (b (bc-lower (at f 3) params)))
+        (let ((c (bc-lower (at f 1) params)) (a (bc-lower (at f 2) params)) (b (bc-lower (at f 3) params)))
             (if (not (car c)) c (if (not (car a)) a (if (not (car b)) b
+                (if (not (eq? (at c 1) ':bool)) (bc-fail "Boolean condition required")
                     (if (not (eq? (at a 1) (at b 1))) (bc-fail "branch type mismatch")
                         (bc-ok (at a 1) (append (at c 2) (list (list 'branch (at a 2) (at b 2))))))))))))
+)
 (defn bc-lower (f params)
     (if (integer? f) (bc-ok ':i64 (list (list 'push f)))
         (if (if (eq? f true) true (eq? f false)) (bc-ok ':bool (list (list 'push f)))

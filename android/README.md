@@ -1,4 +1,4 @@
-# LAXIS Studio — historical v0.11 Android application
+# Native Lisp Studio v0.11 Android application
 
 The Android launcher opens `StudioActivity`, which interprets the bundled `assets/studio.lisp` workspace definition. `MainActivity` is retained as a native graphics bridge; the separate local graphical test activity remains accessible from Termux. See the parent README for the verified host tests, on-device acceptance checks, and limitations.
 

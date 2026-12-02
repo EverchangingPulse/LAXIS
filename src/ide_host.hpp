@@ -25,7 +25,7 @@ class IdeHost {
     Value write_artifact(const std::string& kind, const std::string& source, std::int64_t index, const std::string& content);
     Value clear_artifact(const std::string& kind, const std::string& source);
     Value run(const std::string& source, bool reset, bool mixed = false);
-    Value execute_source(Runtime& runtime, const std::string& source, bool mixed, const std::string& name = "<editor>");
+    Value execute_source(Runtime& runtime, const std::string& source, bool mixed);
     std::string mixed_report(Runtime& runtime);
     void install(Runtime& runtime);
     void install_project(Runtime& runtime, bool mixed = false);

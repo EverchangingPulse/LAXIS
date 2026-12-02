@@ -176,7 +176,6 @@ Value Runtime::isolated_eval(const Value& form, Environment& env) {
             functions.emplace(fn->get(), copy);
             worker.functions_.push_back(copy);
             copy->native = (*fn)->native;
-            copy->debug_name = (*fn)->debug_name;
             if((*fn)->replacement)copy->replacement=std::get<std::shared_ptr<Function>>(clone_value((*fn)->replacement).data);
             copy->generic = (*fn)->generic;
             copy->macro = (*fn)->macro;
@@ -211,15 +210,9 @@ Value Runtime::isolated_eval(const Value& form, Environment& env) {
     frames.clear();
     pairs.clear();
     objects.clear();
-    try {
-        auto result = worker.eval(expression, *local);
-        verify_data(result);
-        return result;
-    } catch (const ConditionError& failure) {
-        try { verify_data(failure.condition()); }
-        catch (const Error&) { throw Error(failure.what()); }
-        throw;
-    }
+    auto result = worker.eval(expression, *local);
+    verify_data(result);
+    return result;
 }
 Value Runtime::parallel_eval(const List& forms, Environment& env) {
     std::vector<std::future<Value>> jobs;

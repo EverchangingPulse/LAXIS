@@ -1,4 +1,4 @@
-; LAXIS Studio layout. This is Lisp data, not executable code.
+; Native Lisp Studio layout. This is Lisp data, not executable code.
 ; Positive sizes are relative weights, negative sizes are fixed dp.
 ; Lisp selects the layout from window dp; compact is safe when metrics are unavailable.
 (layout
@@ -46,7 +46,7 @@
       (when dock-chat (part -300 adaptive-chat)))
     (part -28 status)))
   (toolbar (row 1
-    (button -48 "panel" "☰" "file-menu" "")
+    (button -48 "panel" "☰[]" "file-menu" "")
     (part 1 title)
     (button -48 "run" "▶" "run-mode" "")
     (button -48 "panel" "⌕" "adaptive-search" "")

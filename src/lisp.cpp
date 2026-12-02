@@ -16,47 +16,18 @@
 #include <cerrno>
 
 namespace lisp {
-bool truth(const Value& value) {
-    if (std::holds_alternative<Nil>(value.data)) return false;
-    if (const auto* boolean = std::get_if<bool>(&value.data)) return *boolean;
-    return true;
-}
 namespace {
 template<class T> const T& expect(const Value& v, const char* message) {
     if (const auto* p = std::get_if<T>(&v.data)) return *p;
-    throw TypedError(":type-error", message);
+    throw Error(message);
 }
 void arity(const List& xs, std::size_t n) {
-    if (xs.size() != n) throw TypedError(":arity-error", "incorrect argument count", List{Symbol{"expected"}, std::int64_t(n), Symbol{"actual"}, std::int64_t(xs.size())});
-}
-template<class T> Value type_predicate(Runtime&, Environment&, const List& args) {
-    arity(args, 1);
-    return std::holds_alternative<T>(args[0].data);
-}
-std::string value_type_name(const Value& value) {
-    if (std::holds_alternative<Unit>(value.data)) return ":unit";
-    if (std::holds_alternative<std::int64_t>(value.data)) return ":i64";
-    if (std::holds_alternative<double>(value.data)) return ":f64";
-    if (std::holds_alternative<bool>(value.data)) return ":bool";
-    if (std::holds_alternative<Symbol>(value.data)) return ":symbol";
-    if (std::holds_alternative<Text>(value.data)) return ":string";
-    if (std::holds_alternative<Nil>(value.data)) return ":nil";
-    if (std::holds_alternative<Pair>(value.data)) return ":cons";
-    if (std::holds_alternative<BigInt>(value.data)) return ":bigint";
-    if (std::holds_alternative<std::shared_ptr<Canvas>>(value.data)) return ":canvas";
-    if (std::holds_alternative<std::shared_ptr<GraphicsWindow>>(value.data)) return ":window";
-    if (std::holds_alternative<std::shared_ptr<Function>>(value.data)) return ":function";
-    if (std::holds_alternative<ClassRef>(value.data)) return ":class";
-    if (std::holds_alternative<ObjectRef>(value.data)) return ":object";
-    if (std::holds_alternative<std::shared_ptr<NetworkSocket>>(value.data)) return ":socket";
-    if (std::holds_alternative<HashMapRef>(value.data)) return ":dictionary";
-    if (std::holds_alternative<TextLineIndexRef>(value.data)) return ":text-line-index";
-    if (const auto* collection = std::get_if<AdvancedCollectionRef>(&value.data)) return ":" + (*collection)->kind;
-    throw Error("unknown runtime value type");
+    if (xs.size() != n) throw Error("incorrect argument count");
 }
 void minimum(const List& xs, std::size_t n) {
     if (xs.size() < n) throw Error("too few arguments");
 }
+bool truth(const Value& value) { return expect<bool>(value, "expected Boolean"); }
 bool delimiter(int ch) {
     return ch == EOF || std::isspace(static_cast<unsigned char>(ch)) || ch == '(' || ch == ')' || ch == '\'' || ch == '`' || ch == ',' || ch == '"' || ch == ';';
 }
@@ -145,11 +116,7 @@ std::optional<Value> Reader::next() {
     skip();
     if (peek() == EOF) return std::nullopt;
     start_line_=line_;
-    try { return form(0); }
-    catch (const ConditionError&) { throw; }
-    catch (const Error& failure) {
-        throw Error(source_ + ":" + std::to_string(line_) + ":" + std::to_string(column_) + ": " + failure.what());
-    }
+    return form(0);
 }
 Value Reader::form(unsigned depth) {
     skip();auto line=line_, column=column_;
@@ -269,7 +236,7 @@ Value read_one(const std::string& source) {
 Value Environment::get(const std::string& name) const {
     if (auto it = bindings.find(name); it != bindings.end()) return it->second;
     if (parent) return parent->get(name);
-    throw TypedError(":unbound-symbol", "unbound symbol: " + name, Symbol{name});
+    throw Error("unbound symbol: " + name);
 }
 Value Environment::define(const std::string& name, Value value) {
     bindings.insert_or_assign(name, value);
@@ -278,7 +245,7 @@ Value Environment::define(const std::string& name, Value value) {
 Value Environment::assign(const std::string& name, Value value) {
     if (auto it = bindings.find(name); it != bindings.end()) return it->second = value;
     if (parent) return parent->assign(name, value);
-    throw TypedError(":unbound-symbol", "unbound symbol: " + name, Symbol{name});
+    throw Error("unbound symbol: " + name);
 }
 Environment& Runtime::scope(Environment* parent) {
     if (scopes_.size() >= scope_limit_) collect();
@@ -323,7 +290,6 @@ Value Runtime::make_function(const Value& params, const List& forms, std::size_t
     std::unordered_set<std::string> names;
     auto parameters = list(params);
     function->macro = transformer;
-    function->definition_origin = params.origin;
     for (std::size_t i = 0; i < parameters.size(); ++i) {
         const auto& p = parameters[i];
         if (auto marker = std::get_if<Symbol>(&p.data); marker && (marker->name() == "&rest" || marker->name() == "&body")) {
@@ -373,8 +339,6 @@ void Runtime::ScopeChain::clear() {
     }
 }
 Value Runtime::eval(const Value& form, Environment& env) {
-    TraceScope trace(*this);
-    trace.expression(form);
     DepthGuard guard(depth_);
     ScopeChain scopes(*this);
     Environment* current_env = &env;
@@ -385,10 +349,10 @@ Value Runtime::eval(const Value& form, Environment& env) {
     bool check_float = false;
     bool last_boolean = false;
     auto finish = [&](Value result) {
-        if (last_boolean && check_boolean) expect<bool>(result, "expected Boolean return value");
+        if (last_boolean && check_boolean) truth(result);
         if (check_integer) integer(result);
         if (check_float) expect<double>(result, "expected f64 return value");
-        if (!last_boolean && check_boolean) expect<bool>(result, "expected Boolean return value");
+        if (!last_boolean && check_boolean) truth(result);
         return result;
     };
     auto last = [&](const List& forms, std::size_t start, Environment& local) {
@@ -396,9 +360,7 @@ Value Runtime::eval(const Value& form, Environment& env) {
         return forms.back();
     };
     unsigned macro_steps = 0;
-    try {
     for (;;) {
-        trace.expression(current);
         if (validation_fuel_) {if(*validation_fuel_==0) throw Error("candidate evaluation budget exhausted");--*validation_fuel_;}
         if (expansion_fuel_) {if(*expansion_fuel_==0) throw Error("compile-time evaluation budget exhausted");--*expansion_fuel_;}
         auto& local = *current_env;
@@ -433,9 +395,7 @@ Value Runtime::eval(const Value& form, Environment& env) {
                 if(name=="defreader") key="%reader:"+key;
                 has_transformers_ = true;
                 auto value=make_function((*xs)[2], *xs, 3, local, true);
-                auto fn = expect<std::shared_ptr<Function>>(value,"expected transformer");
-                fn->definition_origin = current.origin;
-                fn->debug_name = key;
+                expect<std::shared_ptr<Function>>(value,"expected transformer")->definition_origin=current.origin;
                 return finish(local.define(key,value));
             }
             if (name == "macro") {
@@ -469,7 +429,6 @@ Value Runtime::eval(const Value& form, Environment& env) {
                 auto value=make_function((*xs)[2], *xs, 4, local, true);
                 auto fn=expect<std::shared_ptr<Function>>(value,"expected transformer");
                 fn->macro=false; fn->operative=true; fn->caller_parameter=symbol((*xs)[3]);
-                fn->debug_name=symbol((*xs)[1]); fn->definition_origin=current.origin;
                 if (std::find(fn->params.begin(),fn->params.end(),fn->caller_parameter)!=fn->params.end() || fn->rest_parameter==fn->caller_parameter) throw Error("duplicate operative evaluator parameter");
                 has_transformers_=true;
                 return finish(local.define(symbol((*xs)[1]), value));
@@ -487,9 +446,6 @@ Value Runtime::eval(const Value& form, Environment& env) {
                 current = (*xs)[truth(eval((*xs)[1], local)) ? 2 : 3];
                 continue;
             }
-            if (name == "try" || name == "handler-case") return finish(eval_try(*xs, local, name == "handler-case"));
-            if (name == "handler-bind") return finish(eval_handler_bind(*xs, local));
-            if (name == "restart-case") return finish(eval_restart_case(*xs, local));
             if (name == "unwind-protect") {
                 minimum(*xs, 3);Value result;
                 try {result=eval((*xs)[1],local);} catch (...) {auto failure=std::current_exception();sequence(*xs,2,local);std::rethrow_exception(failure);}
@@ -504,12 +460,6 @@ Value Runtime::eval(const Value& form, Environment& env) {
                 arity(*xs, 3);
                 auto key = symbol((*xs)[1]);
                 auto value = eval((*xs)[2], local);
-                if (name == "def") {
-                    if (auto fn = std::get_if<std::shared_ptr<Function>>(&value.data); fn && (*fn)->debug_name.empty()) {
-                        (*fn)->debug_name = key;
-                        if (!(*fn)->definition_origin) (*fn)->definition_origin = current.origin;
-                    }
-                }
                 auto& target=expect<Symbol>((*xs)[1],"expected binding name");
                 if(name=="def" && target.lexical_context)throw Error("contextual definition requires an explicit name");
                 auto& destination=target.lexical_context?*target.lexical_context->closure:local;
@@ -519,11 +469,7 @@ Value Runtime::eval(const Value& form, Environment& env) {
             if (name == "defn") {
                 minimum(*xs, 4);
                 auto key = symbol((*xs)[1]);
-                auto value = make_function((*xs)[2], *xs, 3, local);
-                auto fn = expect<std::shared_ptr<Function>>(value, "expected function");
-                fn->debug_name = key;
-                fn->definition_origin = current.origin;
-                return finish(local.define(key, value));
+                return finish(local.define(key, make_function((*xs)[2], *xs, 3, local)));
             }
             if (name == "defclass") {
                 arity(*xs, 4);
@@ -550,8 +496,6 @@ Value Runtime::eval(const Value& form, Environment& env) {
                     else { auto spec = list(item); arity(spec, 2); symbol(spec[0]); params.push_back(spec[0]); specializers.push_back(eval(spec[1], local)); }
                 }
                 auto method = make_function(Value(std::move(params)), *xs, 3, local);
-                auto fn = expect<std::shared_ptr<Function>>(method, "expected method");
-                fn->debug_name = symbol((*xs)[1]); fn->definition_origin = current.origin;
                 return finish(invoke(local.get("add-method"), List{generic, Value(std::move(specializers)), method}, local));
             }
             if (name == "parallel") {if(validation_fuel_)throw Error("parallel execution unavailable during candidate validation");if(expansion_fuel_)throw Error("parallel execution unavailable during compile-time expansion");return finish(parallel_eval(*xs, local));}
@@ -646,7 +590,6 @@ Value Runtime::eval(const Value& form, Environment& env) {
         if (fn->macro || fn->operative) throw Error("transformer cannot be invoked as an ordinary function");
         if (fn->evaluates_in_closure) { arity(args,1); return finish(eval(args[0],*fn->closure)); }
         if (fn->generic) fn = resolve_replacement(dispatch_generic(fn, args, local));
-        trace.enter(*fn, current);
         if (fn->evaluates_code) {
             arity(args, 1);
             current = std::move(args[0]);
@@ -657,7 +600,7 @@ Value Runtime::eval(const Value& form, Environment& env) {
         arity(args, fn->params.size());
         for (std::size_t i = 0; i < args.size(); ++i) {
             if (fn->types[i] == ":i64") integer(args[i]);
-            if (fn->types[i] == ":bool") expect<bool>(args[i], "expected Boolean argument");
+            if (fn->types[i] == ":bool") truth(args[i]);
             if (fn->types[i] == ":f64") expect<double>(args[i], "expected f64 argument");
         }
         if (fn->result_type == ":i64") { check_integer = true; last_boolean = false; }
@@ -670,28 +613,17 @@ Value Runtime::eval(const Value& form, Environment& env) {
         current_env = &next;
         current = last(code_owner->body, 0, next);
     }
-    } catch (const ConditionError& failure) {
-        if (failure.owner() == this) throw;
-        raise_condition(trace_condition(failure.condition(), true), env);
-    } catch (const std::bad_alloc&) {
-        throw;
-    } catch (const std::exception& failure) {
-        raise_runtime_error(failure, env);
-    }
 }
 Value Runtime::invoke(const Value& function, const List& args, Environment& env) {
     List call;
     call.reserve(args.size() + 1);
     call.push_back(function);
     for (const auto& arg : args) call.emplace_back(List{Symbol{"quote"}, arg});
-    Value expression(call);
-    if (trace_) expression.origin = trace_->expression_.origin;
-    return eval(expression, env);
+    return eval(call, env);
 }
 void Runtime::bind_host(const std::string& name, Function::Native native) {
     auto fn = std::make_shared<Function>();
     fn->native = std::move(native);
-    fn->debug_name = name;
     functions_.push_back(fn);
     global_->define(name, fn);
 }
@@ -699,7 +631,6 @@ void Runtime::install() {
     auto bind = [this](const std::string& name, Function::Native native) {
         auto fn = std::make_shared<Function>();
         fn->native = std::move(native);
-        fn->debug_name = name;
         functions_.push_back(fn);
         global_->define(name, fn);
         return fn;
@@ -722,26 +653,14 @@ void Runtime::install() {
     bind("bit-not", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return ~integer(a[0]); });
     bind("sqrt", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1);auto x=std::holds_alternative<double>(a[0].data)?std::get<double>(a[0].data):static_cast<double>(integer(a[0]));if(x<0)throw Error("sqrt domain error");return std::sqrt(x); });
     bind("real-pow", [](Runtime&, Environment&, const List& a) -> Value { arity(a,2);auto real=[](const Value& v){return std::holds_alternative<double>(v.data)?std::get<double>(v.data):static_cast<double>(integer(v));};auto r=std::pow(real(a[0]),real(a[1]));if(!std::isfinite(r))throw Error("power domain or range error");return r; });
-    bind("float?", type_predicate<double>);
+    bind("float?", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return std::holds_alternative<double>(a[0].data); });
     bind("number?", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return numeric(a[0]); });
-    install_conditions(bind);
-    bind("integer?", type_predicate<std::int64_t>);
-    bind("string?", type_predicate<Text>);
-    bind("symbol?", type_predicate<Symbol>);
+    bind("error", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); throw Error(*expect<Text>(a[0], "expected error message").storage); });
+    bind("integer?", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return std::holds_alternative<std::int64_t>(a[0].data); });
+    bind("string?", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return std::holds_alternative<Text>(a[0].data); });
+    bind("symbol?", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return std::holds_alternative<Symbol>(a[0].data); });
     bind("text+", [](Runtime&, Environment&, const List& a) -> Value { std::string s; for(const auto& v:a)if(auto p=std::get_if<Text>(&v.data))s+=*p->storage;else s+=repr(v);return s; });
-    bind("bigint?", type_predicate<BigInt>);
-    bind("boolean?", type_predicate<bool>);
-    bind("unit?", type_predicate<Unit>);
-    bind("function?", type_predicate<std::shared_ptr<Function>>);
-    bind("class?", type_predicate<ClassRef>);
-    bind("object?", type_predicate<ObjectRef>);
-    bind("canvas?", type_predicate<std::shared_ptr<Canvas>>);
-    bind("window?", type_predicate<std::shared_ptr<GraphicsWindow>>);
-    bind("socket?", type_predicate<std::shared_ptr<NetworkSocket>>);
-    bind("collection?", type_predicate<AdvancedCollectionRef>);
-    bind("type-of", [](Runtime&, Environment&, const List& args) -> Value {
-        arity(args, 1); return Symbol{value_type_name(args[0])};
-    });
+    bind("bigint?", [](Runtime&, Environment&, const List& a) -> Value { arity(a, 1); return std::holds_alternative<BigInt>(a[0].data); });
     bind("apply", [](Runtime&, Environment&, const List&) -> Value { throw Error("invalid apply dispatch"); })->applies_function = true;
     bind("funcall", [](Runtime&, Environment&, const List&) -> Value { throw Error("invalid funcall dispatch"); })->calls_function = true;
     install_collections(bind);
@@ -755,7 +674,7 @@ void Runtime::install() {
     install_network(bind);
     install_objects(bind);
     install_timers(bind);
-    for (const auto& alias : std::vector<std::pair<std::string,std::string>>{{"mapcar","map"},{"first","car"},{"rest","cdr"},{"consp","cons?"},{"null","null?"},{"listp","list?"},{"remove-if-not","filter"},{"bool?","boolean?"},{"nil?","null?"},{"pair?","cons?"},{"i64?","integer?"},{"f64?","float?"},{"text?","string?"}})
+    for (const auto& alias : std::vector<std::pair<std::string,std::string>>{{"mapcar","map"},{"first","car"},{"rest","cdr"},{"consp","cons?"},{"null","null?"},{"listp","list?"},{"remove-if-not","filter"}})
         global_->define(alias.first, global_->get(alias.second));
     install_graphics(bind);
     bind("not", [](Runtime&, Environment&, const List& a) -> Value { arity(a, 1); return !truth(a[0]); });
@@ -886,7 +805,7 @@ void Runtime::install() {
     bind("eval", [](Runtime& rt, Environment& env, const List& a) -> Value { arity(a, 1); return rt.eval(a[0], env); })->evaluates_code = true;
     bind("print", [](Runtime& rt, Environment&, const List& a) -> Value { arity(a, 1); if (rt.isolated_) throw Error("print is not allowed inside parallel branches"); *rt.output_ << repr(a[0]) << '\n'; return a[0]; });
     bind("assert-equal", [](Runtime&, Environment&, const List& a) -> Value {
-        arity(a, 2); if (!(a[0] == a[1])) throw TypedError(":assertion-error", "assertion failed: expected " + repr(a[0]) + ", got " + repr(a[1]), List{Symbol{"expected"}, a[0], Symbol{"actual"}, a[1]}); return true;
+        arity(a, 2); if (!(a[0] == a[1])) throw Error("assertion failed: expected " + repr(a[0]) + ", got " + repr(a[1])); return true;
     });
 }
 Value Runtime::execute(std::istream& source,const std::string& name) {

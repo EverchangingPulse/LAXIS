@@ -95,6 +95,7 @@ const TextLineIndex& line_index(const Value& value) {
 }
 void arity(const List& args, std::size_t n) { if (args.size() != n) throw Error("incorrect argument count"); }
 void callable(const Value& value) { if (!std::holds_alternative<std::shared_ptr<Function>>(value.data)) throw Error("expected function"); }
+bool predicate(const Value& value) { if (auto p = std::get_if<bool>(&value.data)) return *p; throw Error("expected Boolean predicate"); }
 }
 void validate_collection_data(const Value& value) { require_immutable_data(value); }
 void Runtime::install_collections(const std::function<std::shared_ptr<Function>(const std::string&, Function::Native)>& bind) {
@@ -219,7 +220,7 @@ void Runtime::install_collections(const std::function<std::shared_ptr<Function>(
     });
     bind("filter", [](Runtime& rt, Environment& env, const List& a) -> Value {
         arity(a, 2); callable(a[0]); List result;
-        for (const auto& value : list(a[1])) if (truth(rt.invoke(a[0], List{value}, env))) result.push_back(value);
+        for (const auto& value : list(a[1])) if (predicate(rt.invoke(a[0], List{value}, env))) result.push_back(value);
         return result;
     });
     bind("reduce", [](Runtime& rt, Environment& env, const List& a) -> Value {

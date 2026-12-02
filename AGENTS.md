@@ -3,7 +3,7 @@
 ## Architecture
 
 - C++ owns only the native runtime foundation: execution, compilation, memory management, native storage, low-level I/O and necessary primitives.
-- LAXIS (formerly Native Lisp) owns standard-library abstractions, IDE logic, UI layouts, workflows, agent orchestration, routing, task continuation and high-level algorithms.
+- Native Lisp owns standard-library abstractions, IDE logic, UI layouts, workflows, agent orchestration, routing, task continuation and high-level algorithms.
 - Java/JNI is reserved for necessary Android platform integration. Justify any new Java class or native primitive; never move higher-level logic into C++ or Java as a build workaround.
 - These rules apply to fixes as well as features.
 - Follow existing Python/Scheme naming conventions; prefer descriptive names, small cohesive functions and SOLID design where applicable. Avoid explanatory comments in application code where clear naming and decomposition suffice.

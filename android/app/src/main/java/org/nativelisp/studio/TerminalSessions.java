@@ -33,20 +33,9 @@ final class TerminalSessions implements AutoCloseable {
     private Session current(String project)throws IOException{return sessions(project).get(selected.get(project));}
     String execute(String project,String command,int timeout)throws Exception {return execute(project,command,timeout,null);}
     String execute(String project,String command,int timeout,java.util.function.Consumer<String> observer)throws Exception {
-        return execute(project,command,timeout,PersistentShell.DEFAULT_CAPTURE_LIMIT,observer);
-    }
-    String execute(String project,String command,int timeout,int captureLimit,java.util.function.Consumer<String> observer)throws Exception {
         Session s;synchronized(this){s=current(project);if(s.running)throw new IOException("Session busy; wait or press Stop");s.running=true;s.history.addLast(command);while(s.history.size()>MAX_HISTORY)s.history.removeFirst();}
-        try{String result=s.shell.execute(command,timeout,captureLimit,observer==null?null:partial->{String display;synchronized(this){s.partial="$ "+command+"\n"+partial;display=displaySession(project,s);}observer.accept(display);});synchronized(this){s.append(result);s.partial="";}return result;}
+        try{String result=s.shell.execute(command,timeout,observer==null?null:partial->{String display;synchronized(this){s.partial="$ "+command+"\n"+partial;display=displaySession(project,s);}observer.accept(display);});synchronized(this){s.append(result);s.partial="";}return result;}
         finally{synchronized(this){s.running=false;s.partial="";}}
-    }
-    String probe(String project,String command,int timeout,int captureLimit)throws Exception {
-        Map<String,String> environment=new HashMap<>(gitEnvironment);
-        environment.put("NATIVE_LISP_WORKSPACE",workspace.getAbsolutePath());
-        environment.put("NATIVE_LISP_PROJECT",project);
-        try(PersistentShell shell=new PersistentShell(executable,new ProjectTools(workspace,project).rootPath(),nativeCli,environment)){
-            return shell.execute(command,timeout,captureLimit,null);
-        }
     }
     synchronized String display(String project)throws IOException {Session s=current(project);return displaySession(project,s);}
     private static String displaySession(String project,Session s){return s.name+" / "+(project.isEmpty()?"Workspace":project)+" — persistent shell\n"+s.transcript+(s.partial.isEmpty()?"":"\n"+s.partial);}

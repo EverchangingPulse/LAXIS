@@ -20,8 +20,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 
 final class ChatGptConnection implements AutoCloseable {
     private interface Job { void run() throws Exception; }
@@ -32,7 +30,7 @@ final class ChatGptConnection implements AutoCloseable {
     private static final String ALIAS="native-lisp-chatgpt-credential-v1";
     private static final int LIMIT=2*1024*1024;
     private final Activity activity;
-    interface GitOperation { String run(String project,String repository,String form) throws Exception; }
+    interface GitOperation { String run(String project,String form) throws Exception; }
     private final GitOperation gitOperation;
     interface ReloadOperation { String run(String operation) throws Exception; }
     private final ReloadOperation reloadOperation;
@@ -42,10 +40,6 @@ final class ChatGptConnection implements AutoCloseable {
     private final SharedPreferences journals;
     private final SharedPreferences prefs;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private final ScheduledExecutorService deadlines=Executors.newSingleThreadScheduledExecutor();
-    private String mailboxKey="";
-    private boolean mailboxOpen=false;
-    private JSONArray mailbox=new JSONArray();
     private volatile ServerSocket listener;
     private volatile boolean closed=false;
     private volatile boolean cancelled=false;
@@ -69,29 +63,15 @@ final class ChatGptConnection implements AutoCloseable {
             case "chat-stop":
                 if(inferActive){cancelInference();post("chat-progress","Cancellation requested; an executing terminal command may take until its timeout.");}break;
             case "chat-clear":
-                if(!running&&prefs.contains("credentials")){String selectedProject=action.optString(1,"");boolean selectedShell=action.optBoolean(2,false);start(()->{
-                    conversationCatalog(selectedProject,selectedShell,"new","");
-                    restoreMemory(selectedProject,selectedShell);
+                if(!running&&prefs.contains("credentials")){String clearProject=action.optString(1,"");boolean clearShell=action.optBoolean(2,false);start(()->{
+                    require(journals.edit().remove(journalKey(clearProject,clearShell,android.os.Environment.isExternalStorageManager())).commit(),"Unable to clear local chat memory");
+                    conversationScope="";restoreMemory(clearProject,clearShell);
                 });}break;
-            case "chat-history":
-                if(!running&&prefs.contains("credentials")){String selectedProject=action.optString(1,"");boolean selectedShell=action.optBoolean(2,false);start(()->{
-                    JSONArray catalog=conversationCatalog(selectedProject,selectedShell,"list","");
-                    post("chat-history-result",lispChoices(catalog.getJSONArray(1)));
-                });}break;
-            case "chat-history-open":
-                if(!running&&prefs.contains("credentials")){String selectedProject=action.optString(1,"");boolean selectedShell=action.optBoolean(2,false);String id=action.getString(3);start(()->{
-                    conversationCatalog(selectedProject,selectedShell,"open",id);
-                    restoreMemory(selectedProject,selectedShell);
-                });}break;
-            case "chat-steer":
-                String suggestion=action.getString(1);
-                if(!offerMailbox(suggestion)){post("chat-steer-rejected","Steering not accepted: task is ending, not ready, or the suggestion exceeds the queue limit.");return false;}
-                post("chat-steer-accepted",suggestion);return true;
             case "chat-memory-load":
                 if(!running&&prefs.contains("credentials")){String selectedProject=action.optString(1,"");boolean selectedShell=action.optBoolean(2,false);start(()->restoreMemory(selectedProject,selectedShell));}break;
             case "chat-logout":
                 if(running){post("chat-status-result","Wait for the current request or sign-in to finish.");return false;}
-                prefs.edit().remove("credentials").apply();offered.clear();conversationScope="";post("chat-status-result","Signed out locally. Manage or revoke the authorization from ChatGPT account settings.");break;
+                prefs.edit().remove("credentials").apply();journals.edit().clear().commit();offered.clear();conversationScope="";post("chat-status-result","Signed out locally. Manage or revoke the authorization from ChatGPT account settings.");break;
             case "chat-diagnostic":
                 String diagnosticModel=action.getString(1), diagnosticProject=action.getString(2);
                 if(running){post("chat-error","An account request is already in progress.");return false;}
@@ -107,7 +87,7 @@ final class ChatGptConnection implements AutoCloseable {
                 if(budget<10000||budget>500000){post("chat-error","Invalid local task token budget.");return false;}
                 String agentConfig=action.optString(7,""),agentId=action.optString(8,"assistant");
                 if(agentConfig.getBytes(StandardCharsets.UTF_8).length>1024*1024){post("chat-error","Agent configuration too large");return false;}
-                startInference(model,question,project,path,shell,budget,selectedAttachments,agentConfig,agentId,action.optString(9,""));return true;
+                startInference(model,question,project,path,shell,budget,selectedAttachments,agentConfig,agentId);return true;
             default:throw new JSONException("Unknown ChatGPT action");
         }
         return true;
@@ -133,20 +113,18 @@ final class ChatGptConnection implements AutoCloseable {
         if(error instanceof IOException)return "Network or local I/O interrupted the request. Existing edits remain applied; verify and continue.";
         return "Agent request failed ("+error.getClass().getSimpleName()+"). Existing edits may remain applied.";
     }
-    private void startInference(String model,String question,String project,String path,boolean shell,int budget,List<Uri> selectedAttachments,String agentConfig,String agentId,String gitTarget) {
+    private void startInference(String model,String question,String project,String path,boolean shell,int budget,List<Uri> selectedAttachments,String agentConfig,String agentId) {
         if(closed)return;
         cancelled=false;inferActive=true;running=true;
-        closeMailbox();
         backgroundToken=ChatBackgroundService.begin(activity,this::cancelInference,
             ()->post("chat-progress","Android background protection unavailable. Keep Studio visible for this request."));
         worker.execute(()->{
             String event="chat-answer",message;
-            try{message=infer(model,question,project,path,shell,budget,selectedAttachments,agentConfig,agentId,gitTarget);}
+            try{message=infer(model,question,project,path,shell,budget,selectedAttachments,agentConfig,agentId);}
             catch(Exception e){event="chat-error";message=inferenceFailure(e);}
             final String resultEvent=event,resultMessage=message;
             activity.runOnUiThread(()->{
                 ChatBackgroundService.end(activity,backgroundToken);backgroundToken=0;
-                closeMailbox();
                 inferActive=false;running=false;
                 if(!closed&&!activity.isDestroyed())events.publish(resultEvent,resultMessage);
             });
@@ -200,12 +178,9 @@ final class ChatGptConnection implements AutoCloseable {
         StringBuilder b=new StringBuilder();for(int i=0;i<args.length;i+=2){if(i>0)b.append('&');b.append(URLEncoder.encode(args[i],"UTF-8")).append('=').append(URLEncoder.encode(args[i+1],"UTF-8"));}return b.toString();
     }
     private static HttpsURLConnection connection(String url,String method,String type,String body,String token)throws Exception {
-        return connection(url,method,type,body,token,300000);
-    }
-    private static HttpsURLConnection connection(String url,String method,String type,String body,String token,int timeout)throws Exception {
         require(url.startsWith(AUTH+"/")||url.startsWith(API+"/"),"Unexpected authentication endpoint");
         HttpsURLConnection c=(HttpsURLConnection)new URL(url).openConnection();
-        c.setRequestMethod(method);c.setInstanceFollowRedirects(false);c.setConnectTimeout(20000);c.setReadTimeout(timeout);
+        c.setRequestMethod(method);c.setInstanceFollowRedirects(false);c.setConnectTimeout(20000);c.setReadTimeout(300000);
         c.setRequestProperty("User-Agent","native_lisp_studio/0.14");
         if(token!=null){require(token.length()<65536&&!token.contains("\n")&&!token.contains("\r"),"Invalid credential");c.setRequestProperty("Authorization","Bearer "+token);}
         if(body!=null){byte[] b=body.getBytes(StandardCharsets.UTF_8);c.setDoOutput(true);c.setRequestProperty("Content-Type",type);c.setFixedLengthStreamingMode(b.length);try(OutputStream out=c.getOutputStream()){out.write(b);}}
@@ -228,7 +203,7 @@ final class ChatGptConnection implements AutoCloseable {
         ByteArrayOutputStream b=new ByteArrayOutputStream();int ch;while((ch=in.read())!=-1&&ch!='\n'){if(b.size()>=max)throw new SafeError("Callback header too long");if(ch!='\r')b.write(ch);}if(ch==-1&&b.size()==0)return null;return b.toString("UTF-8");
     }
     private static void reply(Socket socket,boolean ok)throws IOException {
-        byte[] body=(ok?"Authorization received. Return to LAXIS.":"Invalid or expired authorization request.").getBytes(StandardCharsets.UTF_8);
+        byte[] body=(ok?"Authorization received. Return to Native Lisp Studio.":"Invalid or expired authorization request.").getBytes(StandardCharsets.UTF_8);
         OutputStream out=socket.getOutputStream();out.write(("HTTP/1.1 "+(ok?"200 OK":"400 Bad Request")+"\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: "+body.length+"\r\n\r\n").getBytes(StandardCharsets.US_ASCII));out.write(body);out.flush();
     }
     private Map<String,String> awaitCallback(ServerSocket server,String state)throws Exception {
@@ -278,7 +253,7 @@ final class ChatGptConnection implements AutoCloseable {
             listener=server;server.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"),0));
             String redirect="http://127.0.0.1:"+server.getLocalPort()+"/auth/callback";
             String url=AUTH+"/api/accounts/authorize?"+form("client_id",client,"ext_agent_host_id",host,"response_type","code","redirect_uri",redirect,"scope",SCOPES,"resource",API,"state",state,"nonce",nonce,"code_challenge_method","S256","code_challenge",ChatAuthCrypto.challenge(verifier));
-            if(prior==null)url+="&"+form("agent_name_hint","LAXIS");else if(!prior.optString("id_token").isEmpty())url+="&"+form("id_token_hint",prior.getString("id_token"));
+            if(prior==null)url+="&"+form("agent_name_hint","Native Lisp Studio");else if(!prior.optString("id_token").isEmpty())url+="&"+form("id_token_hint",prior.getString("id_token"));
             final String address=url;activity.runOnUiThread(()->{if(!closed&&!activity.isDestroyed())try{activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(address)));}catch(Exception ex){post("chat-status-result","No browser available for sign-in.");try{server.close();}catch(IOException ignored){}}});
             post("chat-status-result","Waiting for browser authorization…");Map<String,String> response=awaitCallback(server,state);
             require(!response.containsKey("error"),"Authorization declined or unavailable");String code=response.get("code");require(code!=null&&!code.isEmpty(),"Authorization code missing");
@@ -322,8 +297,8 @@ final class ChatGptConnection implements AutoCloseable {
         }catch(IOException unavailable){return null;}
     }
     private ProjectTools ideSource()throws IOException {return ProjectTools.ide(new File(activity.getFilesDir(),"workspace"));}
-    private String context(ProjectTools project,String name,boolean shell,String gitTarget)throws Exception {
-        return "LAXIS v0.23.9\nDefault Git repository target: "+(gitTarget.isEmpty()?"selected project":gitTarget)+"\nGit target may be overridden with an exact authorized repository path.\nSelected project: "+(name.isEmpty()?"Workspace (legacy)":name)+"\nProject root: "+project.rootPath()+"\nEditable IDE source root: "+new File(activity.getFilesDir(),"workspace/ide").getAbsolutePath()+" (list_ide_files/read_ide_file; independent of selected project).\nShared storage: "+android.os.Environment.getExternalStorageDirectory()+"; Downloads: "+android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)+". Complete extracted toolchain location must be discovered and verified.\nAccess: "+(shell?"development + Android shell":"read-only")+"\nDocuments: "+String.join(", ",DOCUMENTS)+"\n"+document("agent-guide.txt");
+    private String context(ProjectTools project,String name,boolean shell)throws Exception {
+        return "Native Lisp Studio v0.23.9\nSelected project: "+(name.isEmpty()?"Workspace (legacy)":name)+"\nProject root: "+project.rootPath()+"\nEditable IDE source root: "+new File(activity.getFilesDir(),"workspace/ide").getAbsolutePath()+" (list_ide_files/read_ide_file; independent of selected project).\nShared storage: "+android.os.Environment.getExternalStorageDirectory()+"; Downloads: "+android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)+". Complete extracted toolchain location must be discovered and verified.\nAccess: "+(shell?"development + Android shell":"read-only")+"\nDocuments: "+String.join(", ",DOCUMENTS)+"\n"+document("agent-guide.txt");
     }
     private String ideTask(String project,String action,String target,String profile)throws Exception {
         java.nio.file.Path workspace=new File(activity.getFilesDir(),"workspace").toPath();
@@ -340,7 +315,7 @@ final class ChatGptConnection implements AutoCloseable {
     private void publishChanges(ProjectSnapshot before,ProjectTools project){
         for(String diff:before.differences(ProjectSnapshot.capture(project)))post(diff.startsWith("EDIT DIFF ")?"chat-diff":"chat-progress",diff);
     }
-    private String invoke(ProjectTools project,JSONObject call,boolean shell,String projectName,String gitTarget)throws JSONException {
+    private String invoke(ProjectTools project,JSONObject call,boolean shell,String projectName)throws JSONException {
         try{JSONObject args=new JSONObject(call.getString("arguments"));switch(call.getString("name")){
             case "list_project_files":return project.list(args.getString("path"),args.getInt("offset"));
             case "read_project_file":return new DevelopmentTools(project).read(args.getString("path"),args.getInt("start_line"),args.getInt("line_count"));
@@ -349,11 +324,11 @@ final class ChatGptConnection implements AutoCloseable {
             case "write_ide_file":if(shell)return new DevelopmentTools(ideSource()).write(args.getString("path"),args.getString("expected_sha256"),args.getString("content"));break;
             case "replace_ide_text":if(shell)return new DevelopmentTools(ideSource()).replace(args.getString("path"),args.getString("expected_sha256"),args.getString("old_text"),args.getString("new_text"));break;
             case "reload_ide":if(shell){String operation=args.getString("operation");if(!operation.equals("apply")&&!operation.equals("rollback"))return "Tool error: invalid reload operation";return reloadOperation.run(operation);}break;
-            case "get_development_context":return context(project,projectName,shell,gitTarget);
+            case "get_development_context":return context(project,projectName,shell);
             case "read_documentation":return DevelopmentTools.page(document(args.getString("name")),args.getInt("start_line"),args.getInt("line_count"));
             case "write_project_file":if(shell)return new DevelopmentTools(project).write(args.getString("path"),args.getString("expected_sha256"),args.getString("content"));break;
             case "replace_project_text":if(shell)return new DevelopmentTools(project).replace(args.getString("path"),args.getString("expected_sha256"),args.getString("old_text"),args.getString("new_text"));break;
-            case "git_task":if(shell){ProjectSnapshot before=ProjectSnapshot.capture(project);try{String requested=args.optString("repository","");String result=gitOperation.run(projectName,requested.isEmpty()?gitTarget:requested,args.getString("form"));post("git-result",result);return result;}finally{publishChanges(before,project);}}break;
+            case "git_task":if(shell){ProjectSnapshot before=ProjectSnapshot.capture(project);try{String result=gitOperation.run(projectName,args.getString("form"));post("git-result",result);return result;}finally{publishChanges(before,project);}}break;
             case "ide_task":if(shell)return ideTask(projectName,args.getString("action"),args.getString("target"),args.getString("profile"));break;
             case "list_shared_directory":if(shell&&android.os.Environment.isExternalStorageManager())return ProjectTools.listShared(android.os.Environment.getExternalStorageDirectory().toPath(),args.getString("path"),args.getInt("offset"));break;
             case "run_terminal":if(shell){ProjectSnapshot before=ProjectSnapshot.capture(project);try{String result=terminals.execute(projectName,args.getString("command"),args.getString("command").trim().startsWith("lbuild ")?120:30,partial->post("terminal-replace",projectName+"\n"+partial));post("terminal-replace",projectName+"\n"+terminals.display(projectName));return result;}finally{publishChanges(before,project);}}break;
@@ -412,22 +387,16 @@ final class ChatGptConnection implements AutoCloseable {
         post(passed?"chat-answer":"chat-error",report.toString()+destination);
     }
     private ChatEvents streamEvents(){ChatEvents bus=new ChatEvents();bus.subscribe(this::post);return bus;}
-    private static final class ResponseStalled extends IOException {}
-    private JSONObject response(JSONObject body)throws Exception {return response(body,false,false,0);}
-    private JSONObject response(JSONObject body,boolean quiet,boolean metered,int idleMs)throws Exception {
-        HttpsURLConnection c=connection(API+"/responses","POST","application/json",body.toString(),current().getString("access_token"),idleMs>0?idleMs:300000);
+    private JSONObject response(JSONObject body)throws Exception {return response(body,false,false);}
+    private JSONObject response(JSONObject body,boolean quiet,boolean metered)throws Exception {
+        HttpsURLConnection c=connection(API+"/responses","POST","application/json",body.toString(),current().getString("access_token"));
         activeResponse=c;ChatStream stream = new ChatStream(quiet?new ChatEvents():streamEvents());
-        AtomicLong activityNanos=new AtomicLong(System.nanoTime());AtomicBoolean stalled=new AtomicBoolean(false);
-        ScheduledFuture<?> deadline=idleMs>0?deadlines.scheduleWithFixedDelay(()->{
-            if(System.nanoTime()-activityNanos.get()>=TimeUnit.MILLISECONDS.toNanos(idleMs)&&stalled.compareAndSet(false,true))c.disconnect();
-        },250,250,TimeUnit.MILLISECONDS):null;
         try{require(!closed&&!cancelled,"Request cancelled");checkHttp(c);StringBuilder data=new StringBuilder();int consumed=0;
             try(InputStream in=new BufferedInputStream(c.getInputStream())){
                 String line;while((line=headerLine(in,LIMIT))!=null){if(closed||cancelled)throw new SafeError("Request cancelled");consumed+=line.length();require(consumed<=8*LIMIT,"Response exceeds limit");
                     if(line.startsWith("data:")){if(data.length()>0)data.append('\n');data.append(line.substring(5).trim());}
                     else if(line.isEmpty()&&data.length()>0){String event=data.toString();data.setLength(0);if(event.equals("[DONE]"))break;
                         JSONObject e=new JSONObject(event);String kind=e.optString("type");
-                        if((kind.endsWith(".delta")&&!e.optString("delta").isEmpty())||kind.equals("response.output_item.done")||kind.equals("response.reasoning_summary_text.done"))activityNanos.set(System.nanoTime());
                         if(kind.equals("response.failed")||kind.equals("response.incomplete")||kind.equals("error")){
                             if(metered&&e.optJSONObject("response")!=null)return e.getJSONObject("response");
                             throw new SafeError("OpenAI response failed or was incomplete. Check your account limits and try again.");
@@ -439,8 +408,7 @@ final class ChatGptConnection implements AutoCloseable {
                     }
                 }
             }throw new SafeError("Response ended without completion");
-        }catch(Exception error){if(!closed&&!cancelled&&idleMs>0&&(stalled.get()||error instanceof java.net.SocketTimeoutException))throw new ResponseStalled();throw error;}
-        finally{if(deadline!=null)deadline.cancel(false);stream.flush();stream.flushSummary();activeResponse=null;c.disconnect();}
+        }finally{stream.flush();stream.flushSummary();activeResponse=null;c.disconnect();}
     }
     private List<List<String>> responseRows(JSONObject result)throws Exception {
         JSONArray output=result.optJSONArray("output");if(output==null)output=new JSONArray();
@@ -466,75 +434,15 @@ final class ChatGptConnection implements AutoCloseable {
         require(meter.length()<=1024,"Local account meter exceeds its storage limit");
         require(journals.edit().putString(key,data).putString(meterKey,meter).commit(),"Unable to save the local conversation checkpoint");
     }
-    private List<?> meteredResponse(String body,boolean quiet,int idleMs,String marker,JSONArray parts)throws Exception {
+    private List<?> meteredResponse(String body,boolean quiet,String marker,JSONArray parts)throws Exception {
         JSONObject request=new JSONObject(body);
         materializeAttachments(request,marker,parts,quiet);
         require(offered.contains(request.getString("model")),"Requested model is not in the account catalog");
-        require(idleMs>=1000&&idleMs<=300000,"Invalid response inactivity timeout");
-        JSONObject result;
-        try{result=response(request,quiet,true,idleMs);}catch(ResponseStalled stalled){return Arrays.asList(Collections.emptyList(),-1,-1,-1,"stalled");}
-        JSONObject usage=result.optJSONObject("usage");
+        JSONObject result=response(request,quiet,true),usage=result.optJSONObject("usage");
         return Arrays.asList(responseRows(result),usage==null?-1:usage.optLong("input_tokens",-1),usage==null?-1:usage.optLong("output_tokens",-1),usage==null?-1:usage.optLong("total_tokens",-1),result.optString("status","unknown"));
     }
-    private JSONArray conversationCatalog(String project,boolean shell,String operation,String argument)throws Exception {
-        String base=journalKey(project,shell,android.os.Environment.isExternalStorageManager());
-        return LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("agent-conversations",operation,argument),args->{
-            switch(args.getString(0)){
-                case "catalog-read":return journal(base+"-catalog");
-                case "legacy-exists":return journals.contains(base);
-                case "catalog-write":{
-                    String data=args.getString(1);
-                    require(data.getBytes(StandardCharsets.UTF_8).length<=1024*1024,"Local conversation catalog exceeds storage limit");
-                    require(journals.edit().putString(base+"-catalog",data).commit(),"Unable to save conversation catalog");return true;
-                }
-                default:throw new SafeError("Unexpected conversation storage operation");
-            }
-        });
-    }
-    private String conversationKey(String project,boolean shell,String operation,String argument)throws Exception {
-        String base=journalKey(project,shell,android.os.Environment.isExternalStorageManager());
-        String id=conversationCatalog(project,shell,operation,argument).getString(0);
-        require(id.matches("[0-9]{1,18}"),"Invalid conversation identifier");
-        return id.equals("0")?base:base+"-chat-"+id;
-    }
-    private static String lispChoices(JSONArray choices)throws JSONException {
-        StringBuilder result=new StringBuilder("(");
-        for(int i=0;i<choices.length();i++){
-            JSONArray entry=choices.getJSONArray(i);
-            result.append('(').append(ChatAuthCrypto.lispString(entry.getString(0))).append(' ').append(ChatAuthCrypto.lispString(entry.getString(1))).append(") ");
-        }
-        return result.append(')').toString();
-    }
-    private synchronized void loadMailbox(String scope)throws JSONException {
-        mailboxOpen=false;mailboxKey=scope+"-steering";
-        mailbox=new JSONArray(journals.getString(mailboxKey,"[]"));
-    }
-    private synchronized void closeMailbox(){mailboxOpen=false;}
-    private synchronized boolean offerMailbox(String message)throws JSONException {
-        if(!mailboxOpen||cancelled||closed||message.trim().isEmpty()||message.length()>4000||mailbox.length()>=16)return false;
-        JSONArray next=new JSONArray(mailbox.toString());
-        next.put(new JSONArray().put(UUID.randomUUID().toString()).put(message));
-        if(!journals.edit().putString(mailboxKey,next.toString()).commit())return false;
-        mailbox=next;return true;
-    }
-    private synchronized boolean openMailbox(){mailboxOpen=true;return true;}
-    private synchronized boolean mailboxPending(){return mailbox.length()>0;}
-    private synchronized List<List<String>> peekMailbox(String mode)throws JSONException {
-        if(mode.equals("close")||(mode.equals("finish")&&mailbox.length()==0))mailboxOpen=false;
-        List<List<String>> result=new ArrayList<>();
-        for(int i=0;i<mailbox.length();i++){JSONArray item=mailbox.getJSONArray(i);result.add(Arrays.asList(item.getString(0),item.getString(1)));}
-        return result;
-    }
-    private synchronized boolean acknowledgeMailbox(JSONArray ids)throws Exception {
-        Set<String> accepted=new HashSet<>();
-        for(int i=0;i<ids.length();i++)accepted.add(ids.getString(i));
-        JSONArray next=new JSONArray();
-        for(int i=0;i<mailbox.length();i++){JSONArray item=mailbox.getJSONArray(i);if(!accepted.contains(item.getString(0)))next.put(item);}
-        require(journals.edit().putString(mailboxKey,next.toString()).commit(),"Unable to save steering acknowledgement");
-        mailbox=next;return true;
-    }
     private void restoreMemory(String project,boolean shell)throws Exception {
-        String key=conversationKey(project,shell,"current","");
+        String key=journalKey(project,shell,android.os.Environment.isExternalStorageManager());
         JSONArray result=LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("agent-memory-view",journal(key),journal(meterKey())),args->{throw new SafeError("Unexpected memory service operation");});
         StringBuilder entries=new StringBuilder("(");JSONArray history=result.getJSONArray(0);
         for(int i=0;i<history.length();i++){JSONArray item=history.getJSONArray(i);entries.append('(').append(ChatAuthCrypto.lispString(item.getString(0))).append(' ').append(ChatAuthCrypto.lispString(item.getString(1))).append(") ");}
@@ -604,12 +512,11 @@ final class ChatGptConnection implements AutoCloseable {
         }
         require(replacements==1,"Attachment reference missing or duplicated; request not sent");
     }
-    private String infer(String model,String question,String name,String path,boolean shell,int budget,List<Uri> selectedAttachments,String agentConfig,String agentId,String gitTarget)throws Exception {
+    private String infer(String model,String question,String name,String path,boolean shell,int budget,List<Uri> selectedAttachments,String agentConfig,String agentId)throws Exception {
         require(question.length()<=10000,"Question too large");
         ProjectTools project=new ProjectTools(new File(activity.getFilesDir(),"workspace"),name);
         boolean storage=android.os.Environment.isExternalStorageManager();
-        String scope=conversationKey(name,shell,"prepare",question),meterKey=meterKey();
-        loadMailbox(scope);
+        String scope=journalKey(name,shell,storage),meterKey=meterKey();
         boolean restoreView=!scope.equals(conversationScope);
         String prefix=name.isEmpty()?"":"projects/"+name+"/";
         String relative=path.startsWith(prefix)?path.substring(prefix.length()):path;
@@ -618,15 +525,11 @@ final class ChatGptConnection implements AutoCloseable {
         List<List<?>> attachmentMetadata=new ArrayList<>();JSONArray attachmentParts=readAttachments(selectedAttachments,attachmentMetadata);
         String[] answer={"Completed without text output."};
         List<String> catalog=new ArrayList<>(offered);Collections.sort(catalog);
-        LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("assistant-develop-team",model,catalog,context(project,name,shell,gitTarget),journal(scope),journal(meterKey),input,shell,storage,budget,restoreView,marker,attachmentMetadata,agentConfig,agentId),args->{
+        LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("assistant-develop-team",model,catalog,context(project,name,shell),journal(scope),journal(meterKey),input,shell,storage,budget,restoreView,marker,attachmentMetadata,agentConfig,agentId),args->{
             String operation=args.getString(0);
             if(!operation.equals("journal-save"))require(!closed&&!cancelled,"Request cancelled");
             switch(operation){
                 case "check":return true;
-                case "steering-open":return openMailbox();
-                case "steering-pending":return mailboxPending();
-                case "steering-peek":return peekMailbox(args.getString(1));
-                case "steering-ack":return acknowledgeMailbox(args.getJSONArray(1));
                 case "json-string":return JSONObject.quote(args.getString(1));
                 case "json-string-fields":{
                     JSONArray pair=args.getJSONArray(1);ArrayList<String> values=new ArrayList<>();
@@ -635,13 +538,13 @@ final class ChatGptConnection implements AutoCloseable {
                     }catch(JSONException invalid){return Collections.emptyList();}return values;
                 }
                 case "journal-save":{JSONArray pair=args.getJSONArray(1);saveJournal(scope,pair.getString(0),meterKey,pair.getString(1));return true;}
-                case "metered-response":{JSONArray pair=args.getJSONArray(1);return meteredResponse(pair.getString(0),pair.getBoolean(1),pair.getInt(2),marker,attachmentParts);}
+                case "metered-response":{JSONArray pair=args.getJSONArray(1);return meteredResponse(pair.getString(0),pair.getBoolean(1),marker,attachmentParts);}
                 case "event":{JSONArray event=args.getJSONArray(1);if(event.getString(0).equals("chat-answer"))answer[0]=event.getString(1);else post(event.getString(0),event.getString(1));return true;}
-                case "tool":{JSONArray tool=args.getJSONArray(1);return invoke(project,new JSONObject().put("name",tool.getString(0)).put("arguments",tool.getString(1)),shell,name,gitTarget);}
+                case "tool":{JSONArray tool=args.getJSONArray(1);return invoke(project,new JSONObject().put("name",tool.getString(0)).put("arguments",tool.getString(1)),shell,name);}
                 default:throw new SafeError("Unknown service primitive");
             }
         });
         conversationScope=scope;return answer[0];
     }
-    @Override public void close(){ChatBackgroundService.end(activity,backgroundToken);backgroundToken=0;closed=true;cancelled=true;HttpsURLConnection c=activeResponse;if(c!=null)c.disconnect();ServerSocket s=listener;if(s!=null)try{s.close();}catch(IOException ignored){}worker.shutdownNow();deadlines.shutdownNow();}
+    @Override public void close(){ChatBackgroundService.end(activity,backgroundToken);backgroundToken=0;closed=true;cancelled=true;HttpsURLConnection c=activeResponse;if(c!=null)c.disconnect();ServerSocket s=listener;if(s!=null)try{s.close();}catch(IOException ignored){}worker.shutdownNow();}
 }

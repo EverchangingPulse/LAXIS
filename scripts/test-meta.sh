@@ -9,7 +9,7 @@ trap 'rm -rf "$work"' EXIT
 check_reject() {
     local expression=$1 expected=$2
     if "$cli" eval "$expression" >"$work/error" 2>&1; then echo "FAIL accepted: $expression"; exit 1; fi
-    build_expect_diagnostic "$work/error" "$expected"
+    grep -F "$expected" "$work/error" >/dev/null
     printf 'PASS rejected: %s\n' "$expected"
 }
 check_reject '(do (defmacro infinite () (quote (infinite))) (infinite))' 'macro expansion limit exceeded'
@@ -57,20 +57,20 @@ cat > "$work/restricted.lisp" <<'LISP'
 (unsafe)
 LISP
 if "$cli" expand-macros "$work/restricted.lisp" >"$work/error" 2>&1; then echo 'FAIL network primitive allowed'; exit 1; fi
-build_expect_diagnostic "$work/error" 'network unavailable during compile-time expansion'
+grep -F 'network unavailable during compile-time expansion' "$work/error" >/dev/null
 echo 'PASS compile-time network rejection'
 cat > "$work/restricted.lisp" <<'LISP'
 (defmacro infinite () (loop true unit))
 (infinite)
 LISP
 if "$cli" expand-macros "$work/restricted.lisp" >"$work/error" 2>&1; then echo 'FAIL unbounded macro execution'; exit 1; fi
-build_expect_diagnostic "$work/error" 'compile-time evaluation budget exhausted'
+grep -F 'compile-time evaluation budget exhausted' "$work/error" >/dev/null
 echo 'PASS compile-time evaluation budget'
 check_library_reject() {
     local expression=$1 expected=$2
     printf '%s\n' "$expression" > "$work/library-error.lisp"
     if "$cli" run lib/meta.lisp "$work/library-error.lisp" > "$work/error" 2>&1; then echo "FAIL accepted: $expression"; exit 1; fi
-    build_expect_diagnostic "$work/error" "$expected"
+    grep -F "$expected" "$work/error" >/dev/null
     printf 'PASS rejected: %s\n' "$expected"
 }
 check_library_reject '(with-contract false (error "unexpected") result true)' 'Contract precondition failed'

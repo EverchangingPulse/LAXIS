@@ -12,7 +12,7 @@ set(LISP_STDLIB_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/lib/collections.lisp")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${LISP_STDLIB_SOURCE}")
 file(READ "${LISP_STDLIB_SOURCE}" LISP_STDLIB_BOOTSTRAP)
 configure_file(src/stdlib_bootstrap.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/generated/stdlib_bootstrap.hpp" @ONLY)
-add_library(lisp_core src/conditions.cpp src/lisp.cpp src/library_image.cpp src/metaprogramming.cpp src/arm64.cpp src/heap.cpp src/parallel.cpp src/symbol.cpp src/bigint.cpp src/collections.cpp src/advanced_collections.cpp src/objects.cpp src/timers.cpp src/device.cpp src/ide_host.cpp src/network.cpp src/graphics.cpp src/image.cpp)
+add_library(lisp_core src/lisp.cpp src/library_image.cpp src/metaprogramming.cpp src/arm64.cpp src/heap.cpp src/parallel.cpp src/symbol.cpp src/bigint.cpp src/collections.cpp src/advanced_collections.cpp src/objects.cpp src/timers.cpp src/device.cpp src/ide_host.cpp src/network.cpp src/graphics.cpp src/image.cpp)
 if(LISP_MOBILE_WINDOW)
     target_sources(lisp_core PRIVATE src/mobile_window.cpp)
     target_compile_definitions(lisp_core PUBLIC LISP_MOBILE_WINDOW)
@@ -60,15 +60,9 @@ endif()
 add_executable(lisp_ide_tests tests/ide_tests.cpp)
 target_link_libraries(lisp_ide_tests PRIVATE lisp_core)
 add_test(NAME ide COMMAND lisp_ide_tests ${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets/studio.lisp)
-if(UNIX)
-    add_executable(lisp_git_panel_tests tests/git_panel_tests.cpp)
-    target_link_libraries(lisp_git_panel_tests PRIVATE lisp_core)
-    add_test(NAME git_panel COMMAND lisp_git_panel_tests ${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets/studio.lisp)
-endif()
 
 add_test(NAME stdlib COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/math.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lib/sequence.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lib/linalg.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib.lisp)
 add_test(NAME bytecode COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/sequence.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lib/bytecode.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/bytecode.lisp)
-add_test(NAME conditions COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/sequence.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/conditions.lisp)
 
 add_test(NAME assistant COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/assistant.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/assistant.lisp)
 
@@ -102,7 +96,3 @@ target_link_libraries(lisp_device_tests PRIVATE lisp_core)
 add_test(NAME device COMMAND lisp_device_tests)
 
 add_test(NAME laxis_project COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-laxis-project.sh $<TARGET_FILE:lisp>)
-
-add_test(NAME github_json COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/sequence.lisp ${CMAKE_CURRENT_SOURCE_DIR}/ide/github.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/github-json.lisp)
-
-add_test(NAME alien_git COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/alien-git.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/alien-git.lisp)

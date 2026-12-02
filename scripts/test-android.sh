@@ -21,7 +21,7 @@ fi
 clang++ --version
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DLISP_MOBILE_WINDOW=ON -DLISP_ENABLE_PNG=OFF
 cmake --build build
-bash scripts/test-stdlib-seeds.sh ./build/lisp
+python3 scripts/test-stdlib-seeds.py
 ./build/lisp run lib/assistant.lisp tests/assistant.lisp
 bash scripts/test-meta.sh build/lisp
 bash scripts/test-meta-extended.sh build/lisp

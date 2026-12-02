@@ -30,15 +30,6 @@ final class ProjectTools {
         return new ProjectTools(workspace.toPath().toRealPath().resolve("ide"));
     }
     Path rootPath(){return root;}
-    static Path gitRoot(File workspace,String project,String target,Path sharedRoot)throws IOException {
-        if(target.isEmpty()||target.equals("."))return new ProjectTools(workspace,project).rootPath();
-        if(target.length()>2048||target.indexOf('\0')>=0||target.indexOf('\n')>=0||target.indexOf('\r')>=0)throw new IOException("Invalid Git repository path");
-        Path base=workspace.toPath().toRealPath(),requested=Paths.get(target);
-        Path candidate=(requested.isAbsolute()?requested:base.resolve(requested)).toRealPath();
-        if(!candidate.startsWith(base)&&(sharedRoot==null||!candidate.startsWith(sharedRoot.toRealPath())))throw new IOException("Repository outside accessible workspace or authorized shared storage");
-        if(!Files.isDirectory(candidate,LinkOption.NOFOLLOW_LINKS))throw new IOException("Git repository target is not a directory");
-        return candidate;
-    }
     private boolean visible(Path path){
         if(path.equals(root))return true;
         for(Path part:root.relativize(path))if(part.toString().equals(".git"))return false;
