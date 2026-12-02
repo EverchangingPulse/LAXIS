@@ -50,7 +50,7 @@ target_compile_definitions(lisp_tests PRIVATE LISP_EXAMPLE_DIR="${CMAKE_CURRENT_
 add_test(NAME core COMMAND lisp_tests)
 add_executable(lisp_benchmarks tests/benchmarks.cpp)
 target_link_libraries(lisp_benchmarks PRIVATE lisp_core)
-target_compile_definitions(lisp_benchmarks PRIVATE LISP_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
+target_compile_definitions(lisp_benchmarks PRIVATE LISP_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples" LISP_LIBRARY_DIR="${CMAKE_CURRENT_SOURCE_DIR}/lib")
 
 if(LISP_MOBILE_WINDOW)
     add_executable(lisp_mobile_tests tests/mobile_tests.cpp)
