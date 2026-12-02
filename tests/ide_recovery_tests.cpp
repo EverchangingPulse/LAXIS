@@ -1,0 +1,29 @@
+#include "ide_host.hpp"
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+
+using namespace lisp;
+int main(int argc,char** argv) {
+    if(argc!=2)return 2;
+    std::ifstream source(argv[1]);
+    std::string program{std::istreambuf_iterator<char>(source),{}};
+    auto root=std::filesystem::temp_directory_path()/("laxis-recovery-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    try {
+        IdeHost host(root,program);
+        host.dispatch("init","legacy","");
+        auto model=list(host.dispatch("new","../escape.lisp","(print 42)"));
+        auto json=IdeHost::json(model);
+        if(json.find("IDE error during new")==std::string::npos)throw Error("missing recoverable failure");
+        if(json.find("(print 42)")==std::string::npos)throw Error("editor buffer was not retained");
+        if(!list(model.at(2)).empty())throw Error("failed event left an action pending");
+        std::ifstream report(root/"ide/.laxis-last-condition.lisp");
+        std::string text{std::istreambuf_iterator<char>(report),{}};
+        if(text.find("LAXIS event: new")==std::string::npos||text.find("Lisp trace:")==std::string::npos||text.find("Message:")==std::string::npos)throw Error("missing Lisp diagnostic details");
+        if(IdeHost::json(host.dispatch("memory-status","","(print 42)")).find("memory-status")==std::string::npos)throw Error("memory action unavailable after failure");
+        std::filesystem::remove_all(root);
+        std::cout<<"Lisp event recovery, retained buffer and condition report passed\n";
+        return 0;
+    } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';std::filesystem::remove_all(root);return 1;}
+}
