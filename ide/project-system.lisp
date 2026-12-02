@@ -266,7 +266,7 @@
   (filter (fn (p) (not (eq? p (ps-entry-path (car record) (at record 1))))) (at record 2)))
 (defn ps-all-sources (plan entry)
   (filter (fn (p) (not (eq? p entry))) (ps-unique (reduce append (map ps-runtime-sources plan) nil))))
-(defn ps-source-bundle (paths) (reduce (fn (a p) (text+ a (host-read p) "\n")) paths ""))
+(defn ps-source-bundle (paths) (apply text+ (cons "" (map (fn (p) (text+ (host-read p) "\n")) paths))))
 (defn ps-named-sources (paths)
   (map (fn (path) (list path (host-read path))) paths))
 (defn ps-test-prelude (plan)
