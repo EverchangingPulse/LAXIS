@@ -46,7 +46,7 @@
   (ide-live-result (view) message))
 (defn ide-live-chat-current? (source)
   (if (text-contains? source "(def ide-chat-controls-revision 3)")
-    (if (text-contains? source "(def ide-git-panel-revision 13)") (text-contains? source "(def ide-recovery-revision 1)") false) false))
+    (if (text-contains? source "(def ide-git-panel-revision 13)") (text-contains? source "(def ide-recovery-revision 2)") false) false))
 (defn ide-live-activate (source persist)
   (set build-action nil)
   (if (not (ide-live-chat-current? source)) (ide-live-failure "FAIL Source predates current chat controls or Alien Git Tools; preserved but not activated")

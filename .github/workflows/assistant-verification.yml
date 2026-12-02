@@ -6,6 +6,7 @@ on:
       - fix/chat-autofill-crash
       - fix/app-recovery
       - fix/task-recovery-contract
+      - fix/chat-progress-drop
       - integration/studio-merge-verification
   workflow_dispatch:
 permissions:

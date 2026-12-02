@@ -27,8 +27,18 @@ int main(int argc,char** argv) {
             try {host.dispatch(event,"(","");} catch(const Error& e) {rejected=true;if(std::string(e.what()).find("invalid task result")!=std::string::npos)throw Error("task error was replaced");}
             if(!rejected)throw Error(std::string(event)+" returned an IDE view instead of the original failure");
         }
+        host.dispatch("show-chat","","(print 42)");
+        std::string history="(";
+        for(int i=0;i<125;i++)history+="(\"activity\" \"record-"+std::to_string(i)+"#\") ";
+        history+=")";
+        host.dispatch("chat-restored",history,"(print 42)");
+        auto progress=IdeHost::json(host.dispatch("chat-progress","latest-progress-marker","(print 42)"));
+        if(progress.find("IDE error during chat-progress")!=std::string::npos)throw Error("chat progress entered recovery");
+        if(progress.find("latest-progress-marker")==std::string::npos)throw Error("new progress missing");
+        if(progress.find("record-0#")!=std::string::npos||progress.find("record-5#")!=std::string::npos)throw Error("old entries not trimmed");
+        if(progress.find("record-6#")==std::string::npos||progress.find("record-124#")==std::string::npos)throw Error("recent history lost");
         std::filesystem::remove_all(root);
-        std::cout<<"Lisp event recovery, retained buffer and condition report passed\n";
+        std::cout<<"Lisp event recovery, retained buffer, condition report and chat history limit passed\n";
         return 0;
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';std::filesystem::remove_all(root);return 1;}
 }

@@ -23,7 +23,7 @@
 (defn chat-add (role message)
     (if (eq? message "") unit
         (do (set chat-history (append chat-history (list (list role message))))
-            (if (> (length chat-history) 120) (set chat-history (drop chat-history 1)) unit))))
+            (if (> (length chat-history) 120) (set chat-history (drop (- (length chat-history) 120) chat-history)) unit))))
 (defn chat-flush (message)
     (chat-add "assistant" (if (eq? message "") chat-draft message)) (set chat-draft ""))
 (defn chat-observe (event arg)
