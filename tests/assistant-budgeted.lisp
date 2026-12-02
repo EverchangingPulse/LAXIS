@@ -315,7 +315,7 @@
 (assert-equal true (text-contains? (text+ agent-context-items) "function_call_output"))
 (def structured-journal mock-journal)
 (def structured-meter mock-meter-state)
-(assert-equal 4 (car (read structured-journal)))
+(assert-equal 5 (car (read structured-journal)))
 (reset-mock)
 (set mock-final-after 0)
 (assistant-develop-budgeted mock-gateway "gpt-6.2-sol" models "context" structured-journal structured-meter "Continue" true false 0 false)
