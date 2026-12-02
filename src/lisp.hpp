@@ -45,6 +45,7 @@ struct AdvancedCollection {
     virtual ~AdvancedCollection() = default;
     virtual std::size_t size() const = 0;
     virtual bool parallel_immutable() const { return true; }
+    virtual bool parallel_shareable() const { return false; }
     virtual std::shared_ptr<const AdvancedCollection> parallel_clone() const { return {}; }
 };
 using AdvancedCollectionRef = std::shared_ptr<const AdvancedCollection>;

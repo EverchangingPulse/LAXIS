@@ -1,6 +1,8 @@
 #include "advanced_collections.hpp"
 #include <algorithm>
 #include <deque>
+#include <chrono>
+#include <condition_variable>
 #include <iterator>
 #include <list>
 #include <mutex>
@@ -174,6 +176,55 @@ const ArrayList& array_list(const Value& value) {
     if(!p)throw Error("expected array-list");
     return *p;
 }
+struct SyncCounter final : AdvancedCollection {
+    mutable std::mutex mutex;
+    mutable std::condition_variable changed;
+    mutable std::int64_t value;
+    const std::int64_t maximum;
+    SyncCounter(std::string kind, std::int64_t initial, std::int64_t max)
+        : AdvancedCollection(std::move(kind)), value(initial), maximum(max) {}
+    std::size_t size() const override { std::lock_guard lock(mutex); return static_cast<std::size_t>(value); }
+    bool parallel_immutable() const override { return false; }
+    bool parallel_shareable() const override { return true; }
+};
+const SyncCounter& sync_counter(const Value& value, std::string_view kind) {
+    auto p=dynamic_cast<const SyncCounter*>(collection(value,kind));
+    if (!p) throw Error("expected " + std::string(kind));
+    return *p;
+}
+std::chrono::milliseconds sync_timeout(const Value& value) {
+    auto n=integer(value); if(n<0 || n>60000) throw Error("timeout must be between 0 and 60000 milliseconds");
+    return std::chrono::milliseconds(n);
+}
+void synchronization(const Binder& bind) {
+    bind("semaphore",[](Runtime&,Environment&,const List& a)->Value {
+        arity(a,1);auto n=integer(a[0]);if(n<1||n>count(limit))throw Error("invalid semaphore capacity");
+        return AdvancedCollectionRef(std::make_shared<SyncCounter>("semaphore",n,n));
+    });
+    bind("semaphore-acquire!",[](Runtime&,Environment&,const List& a)->Value {
+        arity(a,2);const auto& s=sync_counter(a[0],"semaphore");auto timeout=sync_timeout(a[1]);
+        std::unique_lock lock(s.mutex);if(!s.changed.wait_for(lock,timeout,[&]{return s.value>0;}))return false;
+        --s.value;return true;
+    });
+    bind("semaphore-release!",[](Runtime&,Environment&,const List& a)->Value {
+        arity(a,1);const auto& s=sync_counter(a[0],"semaphore");
+        {std::lock_guard lock(s.mutex);if(s.value>=s.maximum)throw Error("semaphore release exceeds capacity");++s.value;}
+        s.changed.notify_one();return Unit{};
+    });
+    bind("checkpoint",[](Runtime&,Environment&,const List& a)->Value {
+        arity(a,1);auto n=integer(a[0]);if(n<0||n>count(limit))throw Error("invalid checkpoint count");
+        return AdvancedCollectionRef(std::make_shared<SyncCounter>("checkpoint",n,n));
+    });
+    bind("checkpoint-arrive!",[](Runtime&,Environment&,const List& a)->Value {
+        arity(a,1);const auto& c=sync_counter(a[0],"checkpoint");bool done;
+        {std::lock_guard lock(c.mutex);if(c.value==0)throw Error("checkpoint already complete");done=--c.value==0;}
+        if(done)c.changed.notify_all();return done;
+    });
+    bind("checkpoint-await",[](Runtime&,Environment&,const List& a)->Value {
+        arity(a,2);const auto& c=sync_counter(a[0],"checkpoint");auto timeout=sync_timeout(a[1]);
+        std::unique_lock lock(c.mutex);return c.changed.wait_for(lock,timeout,[&]{return c.value==0;});
+    });
+}
 void array_lists(const Binder& bind) {
     common(bind,"array-list","array-list");
     bind("array-list",[](Runtime&,Environment&,const List& a)->Value {
@@ -232,6 +283,7 @@ void heaps(const Binder& bind){
 }
 }
 void install_advanced_collections(const Binder& bind){
+    synchronization(bind);
     array_lists(bind);
     sequence_api<List>(bind,"vector",true,false,true);
     bind("make-vector",[](Runtime&,Environment&,const List& a)->Value{if(a.size()!=1&&a.size()!=2)throw Error("make-vector requires size and optional fill");auto n=integer(a[0]);if(n<0||n>count(limit))throw Error("invalid vector size");auto fill=a.size()==2?a[1]:Value(Nil{});validate_collection_data(fill);return boxed("vector",List(static_cast<std::size_t>(n),fill));});

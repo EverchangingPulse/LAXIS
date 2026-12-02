@@ -304,7 +304,22 @@ int main() {
         check("(let ((id (worker-id))) (let-values (((a b) (parallel (worker-id) (worker-id)))) (if (= a id) (= b id) false)))", "true");
         check("(fib-par 23 19)", "28657");
         check("(divide-stats 1 10000 1000)", "(50005000 10000)");
+        check("(def sync-sem (semaphore 1))", "<semaphore 1>");
+        check("(semaphore-acquire! sync-sem 0)", "true");
+        check("(semaphore-acquire! sync-sem 0)", "false");
+        check("(semaphore-release! sync-sem)", "unit");
+        rejects("(semaphore-release! sync-sem)");
+        check("(def sync-check (checkpoint 2))", "<checkpoint 2>");
+        check("(checkpoint-await sync-check 0)", "false");
+        check("(length (filter (fn (x) x) (parallel (checkpoint-arrive! sync-check) (checkpoint-arrive! sync-check))))", "1");
+        check("(checkpoint-await sync-check 0)", "true");
+        rejects("(checkpoint-arrive! sync-check)");
         check("(parallel-limit 4)", "4");
+        check("(length (filter (fn (x) x) (parallel (semaphore-acquire! sync-sem 0) (semaphore-acquire! sync-sem 0))))", "1");
+        check("(semaphore-release! sync-sem)", "unit");
+        rejects("(semaphore-acquire! sync-sem -1)");
+        rejects("(checkpoint-await sync-check 60001)");
+
         check("(let ((id (worker-id))) (let-values (((a b) (parallel (worker-id) (worker-id)))) (if (= a id) false (= b id))))", "true");
         check("(parallel)", "()");
         check("(parallel 42)", "(42)");

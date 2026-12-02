@@ -107,7 +107,7 @@ void verify_data(const Value& value) {
     while (!pending.empty()) {
         auto* v = pending.back(); pending.pop_back();
         if(auto id=std::get_if<Symbol>(&v->data);id && id->lexical_context)throw Error("contextual syntax cannot leave parallel branches");
-        if(auto collection=std::get_if<AdvancedCollectionRef>(&v->data);collection && *collection && !(*collection)->parallel_immutable())throw Error("parallel results must contain only immutable data");
+        if(auto collection=std::get_if<AdvancedCollectionRef>(&v->data);collection && *collection && !(*collection)->parallel_immutable() && !(*collection)->parallel_shareable())throw Error("parallel results must contain only immutable data or synchronization handles");
         if (std::holds_alternative<std::shared_ptr<NetworkSocket>>(v->data)) throw Error("socket handles cannot leave parallel branches");
         if (std::holds_alternative<std::shared_ptr<Canvas>>(v->data) || std::holds_alternative<std::shared_ptr<GraphicsWindow>>(v->data)) throw Error("graphics handles cannot leave parallel branches");
         if (std::holds_alternative<std::shared_ptr<Function>>(v->data) || std::holds_alternative<ObjectRef>(v->data)) throw Error("parallel results must contain only immutable data");
@@ -146,7 +146,7 @@ Value Runtime::isolated_eval(const Value& form, Environment& env) {
     };
     clone_value = [&](const Value& value) -> Value {
         if(auto id=std::get_if<Symbol>(&value.data);id && id->lexical_context)throw Error("contextual syntax cannot cross parallel branches");
-        if(auto collection=std::get_if<AdvancedCollectionRef>(&value.data);collection && *collection && !(*collection)->parallel_immutable()) {
+        if(auto collection=std::get_if<AdvancedCollectionRef>(&value.data);collection && *collection && !(*collection)->parallel_immutable() && !(*collection)->parallel_shareable()) {
             if(auto existing=mutable_collections.find(collection->get());existing!=mutable_collections.end())return existing->second;
             auto copy=(*collection)->parallel_clone();
             if(!copy)throw Error("mutable collection cannot cross parallel branches");
