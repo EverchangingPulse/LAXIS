@@ -42,7 +42,7 @@ public final class StudioActivity extends Activity {
         // Android can request autofill while a dynamic text layout is being refreshed.
         @Override public void dispatchProvideAutofillStructure(ViewStructure structure,int flags){
             try{super.dispatchProvideAutofillStructure(structure,flags);}
-            catch(IndexOutOfBoundsException e){android.util.Log.w("LAXIS", "Unable to collect autofill structure while text is changing",e);}
+            catch(IndexOutOfBoundsException e){((LaxisApplication)getApplication()).recordException("autofill snapshot",Thread.currentThread(),e);android.util.Log.w("LAXIS", "Unable to collect autofill structure while text is changing",e);}
         }
     }
     
@@ -706,6 +706,24 @@ public final class StudioActivity extends Activity {
                 catch(android.content.ActivityNotFoundException e){try{startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),SHARED_STORAGE_SETTINGS);}catch(android.content.ActivityNotFoundException unavailable){chatResult("storage-result","Android storage settings unavailable.");}}
             }).show();
     }
+    private void showMemoryStatus(){
+        Runtime runtime=Runtime.getRuntime();
+        long used=runtime.totalMemory()-runtime.freeMemory(),limit=runtime.maxMemory();
+        android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);
+        android.app.ActivityManager.MemoryInfo system=new android.app.ActivityManager.MemoryInfo();
+        manager.getMemoryInfo(system);
+        android.os.Debug.MemoryInfo process=new android.os.Debug.MemoryInfo();
+        android.os.Debug.getMemoryInfo(process);
+        String message="Java heap in use: "+(used/1048576)+" MiB\nJava heap limit: "+(limit/1048576)+" MiB\nNative heap allocated: "+(android.os.Debug.getNativeHeapAllocatedSize()/1048576)+" MiB\nProcess PSS: "+(process.getTotalPss()/1024)+" MiB\nSystem memory available: "+(system.availMem/1048576)+" MiB\nSystem low memory: "+(system.lowMemory?"yes":"no")+"\n\nThese figures overlap. Android may reclaim the app before the heap limit is reached.";
+        new AlertDialog.Builder(this).setTitle("Memory status").setMessage(message).setPositiveButton("Close",null).show();
+    }
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && level<=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL){
+            android.util.Log.w("LAXIS","Android reports memory pressure level "+level+"; preserve your work");
+            if(shellWatchForeground)runOnUiThread(()->Toast.makeText(this,"Memory is low. Save your work and check Memory.",Toast.LENGTH_LONG).show());
+        }
+    }
     private void platformAction(JSONArray action)throws JSONException {
         switch(action.getString(0)) {
             case "select-range": {
@@ -713,6 +731,7 @@ public final class StudioActivity extends Activity {
                 if(start<0||end<start||end>bytes.length)throw new JSONException("Invalid editor selection");
                 editor.requestFocus();editor.setSelection(new String(bytes,0,start,StandardCharsets.UTF_8).length(),new String(bytes,0,end,StandardCharsets.UTF_8).length());return;
             }
+            case "memory-status": showMemoryStatus();return;
             case "layout-designer": layoutDesigner(action);return;
             case "agent-flow": agentFlow(action);return;
             case "chat-composer-clear": composerDraft="";if(composerInput!=null)composerInput.setText("");return;
@@ -888,7 +907,24 @@ public final class StudioActivity extends Activity {
         try{android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),0);return ApkIdentity.label(info.versionName,android.os.Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode);}
         catch(android.content.pm.PackageManager.NameNotFoundException e){return "APK version unavailable";}
     }
-    @Override public void onCreate(Bundle b){super.onCreate(b);devices=new DevicePlatform(this);deviceBridge=new java.lang.ref.WeakReference<>(devices);loadLegacyAppearance();createNativeWorkspace();accessoryEnabled=getPreferences(MODE_PRIVATE).getBoolean("lispKeys",true);shell.getViewTreeObserver().addOnGlobalLayoutListener(this::updateWindow);try{program=readAsset();restoreWorkspace("workspace",new File(getFilesDir(),"workspace"));request("init",initialLayoutDimensions());}catch(IOException e){Toast.makeText(this,e.toString(),Toast.LENGTH_LONG).show();}}
+    private void showPreviousCrash() {
+        CrashJournal journal=((LaxisApplication)getApplication()).crashes();
+        long modified=journal.modified();
+        android.content.SharedPreferences preferences=getPreferences(MODE_PRIVATE);
+        if(modified==0 || modified==preferences.getLong("lastShownJavaException",0))return;
+        try {
+            String report=journal.read();
+            if(report.isEmpty())return;
+            new AlertDialog.Builder(this).setTitle("Previous app error")
+                .setMessage("A Java error report was saved on this device. It may contain private paths or error details.\n\n"+report)
+                .setPositiveButton("Share report",(dialog,which)->{
+                    Intent share=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report);
+                    startActivity(Intent.createChooser(share,"Share error report"));
+                }).setNegativeButton("Close",null).show();
+            preferences.edit().putLong("lastShownJavaException",modified).apply();
+        } catch(IOException e) { android.util.Log.e("LAXIS","Cannot read saved exception report",e); }
+    }
+    @Override public void onCreate(Bundle b){super.onCreate(b);devices=new DevicePlatform(this);deviceBridge=new java.lang.ref.WeakReference<>(devices);loadLegacyAppearance();createNativeWorkspace();accessoryEnabled=getPreferences(MODE_PRIVATE).getBoolean("lispKeys",true);shell.getViewTreeObserver().addOnGlobalLayoutListener(this::updateWindow);try{program=readAsset();restoreWorkspace("workspace",new File(getFilesDir(),"workspace"));request("init",initialLayoutDimensions());shell.post(this::showPreviousCrash);}catch(IOException e){((LaxisApplication)getApplication()).recordException("studio startup",Thread.currentThread(),e);Toast.makeText(this,e.toString(),Toast.LENGTH_LONG).show();}}
     private String initialLayoutDimensions(){
         if(!program.contains("(defn adaptive-window "))return "";
         android.content.res.Configuration config=getResources().getConfiguration();
@@ -905,7 +941,7 @@ public final class StudioActivity extends Activity {
     private int color(String role){if(role.equals("selected"))return selected;if(role.equals("editor"))return bg;if(role.equals("toolbar")||role.equals("activity-rail")||role.equals("navigation"))return toolbar;return panel;}
     private TextView text(String value,String role,int size){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(role.equals("muted")?muted:role.equals("status")?accent:ink);t.setPadding(dp(7),dp(3),dp(7),dp(3));t.setGravity(Gravity.CENTER_VERTICAL);if(role.equals("heading"))t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
     private LinearLayout.LayoutParams params(int weight,boolean horizontal){if(weight>0)return horizontal?new LinearLayout.LayoutParams(0,-1,weight):new LinearLayout.LayoutParams(-1,0,weight);return horizontal?new LinearLayout.LayoutParams(dp(-weight),-1):new LinearLayout.LayoutParams(-1,dp(-weight));}
-    private void request(String event,String arg){if(busy)return;if(gitBusy&&!chatStreamEvent(event)&&!event.equals("chat-ide-agent-reload")&&!event.equals("git-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")){Toast.makeText(this,"Wait for Git to finish.",Toast.LENGTH_SHORT).show();return;}if(assistantBusy&&!event.startsWith("chat-")&&!event.equals("git-result")&&!event.equals("terminal-replace")&&!event.equals("terminal-result")&&!event.equals("storage-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")){Toast.makeText(this,"Wait for the assistant or press Stop before changing the workspace.",Toast.LENGTH_SHORT).show();return;}if(event.equals("show-terminal")||(event.equals("panel")&&arg.equals("Terminal"))||event.equals("terminal-run"))terminalExpanded=true;else if(event.equals("panel"))terminalExpanded=false;if(event.equals("terminal-run"))terminalDraft="";if(arg.equals("$selection")){arg="";if(editor!=null&&editor.getSelectionStart()>=0&&editor.getSelectionEnd()>=0){int start=Math.min(editor.getSelectionStart(),editor.getSelectionEnd()),end=Math.max(editor.getSelectionStart(),editor.getSelectionEnd());arg=editor.getText().subSequence(start,end).toString();}}final String argument=arg;busy=true;String buffer=editor==null?previousBuffer:editor.getText().toString();if(editor!=null){saveViewport();refocusEditor=editor.hasFocus();editor.setEnabled(false);}final String source=buffer;previousBuffer=source;worker.execute(()->{try{byte[] r=nativeRequest(utf(new File(getFilesDir(),"workspace").getAbsolutePath()),utf(program),utf(event),utf(argument),utf(source));JSONArray reply=new JSONArray(new String(r,StandardCharsets.UTF_8));final int[] frame=MainActivity.nativeFrame();final String[] buttons=MainActivity.nativeButtons();runOnUiThread(()->{if(isDestroyed())return;idle();try{if(!reply.getBoolean(0)){if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+reply.getString(1));return;}previewFrame=frame;previewButtons=buttons;JSONArray model=reply.getJSONArray(1);render(model,event);if(event.equals("chat-ide-agent-reload"))reloadResult(event,model.optString(11,"Tool error: IDE did not return a reload result"));else if(model.length()>11)reloadResult(event,model.optString(11,""));JSONArray action=model.optJSONArray(2);if(action!=null&&action.length()>0)platformAction(action);}catch(Exception ex){if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);}});}catch(Exception ex){runOnUiThread(()->{idle();if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);});}});}
+    private void request(String event,String arg){if(busy)return;if(gitBusy&&!chatStreamEvent(event)&&!event.equals("chat-ide-agent-reload")&&!event.equals("git-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")){Toast.makeText(this,"Wait for Git to finish.",Toast.LENGTH_SHORT).show();return;}if(assistantBusy&&!event.startsWith("chat-")&&!event.equals("git-result")&&!event.equals("terminal-replace")&&!event.equals("terminal-result")&&!event.equals("storage-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")&&!event.equals("memory-status")){Toast.makeText(this,"Wait for the assistant or press Stop before changing the workspace.",Toast.LENGTH_SHORT).show();return;}if(event.equals("show-terminal")||(event.equals("panel")&&arg.equals("Terminal"))||event.equals("terminal-run"))terminalExpanded=true;else if(event.equals("panel"))terminalExpanded=false;if(event.equals("terminal-run"))terminalDraft="";if(arg.equals("$selection")){arg="";if(editor!=null&&editor.getSelectionStart()>=0&&editor.getSelectionEnd()>=0){int start=Math.min(editor.getSelectionStart(),editor.getSelectionEnd()),end=Math.max(editor.getSelectionStart(),editor.getSelectionEnd());arg=editor.getText().subSequence(start,end).toString();}}final String argument=arg;busy=true;String buffer=editor==null?previousBuffer:editor.getText().toString();if(editor!=null){saveViewport();refocusEditor=editor.hasFocus();editor.setEnabled(false);}final String source=buffer;previousBuffer=source;worker.execute(()->{try{byte[] r=nativeRequest(utf(new File(getFilesDir(),"workspace").getAbsolutePath()),utf(program),utf(event),utf(argument),utf(source));JSONArray reply=new JSONArray(new String(r,StandardCharsets.UTF_8));final int[] frame=MainActivity.nativeFrame();final String[] buttons=MainActivity.nativeButtons();runOnUiThread(()->{if(isDestroyed())return;idle();try{if(!reply.getBoolean(0)){if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+reply.getString(1));return;}previewFrame=frame;previewButtons=buttons;JSONArray model=reply.getJSONArray(1);render(model,event);if(event.equals("chat-ide-agent-reload"))reloadResult(event,model.optString(11,"Tool error: IDE did not return a reload result"));else if(model.length()>11)reloadResult(event,model.optString(11,""));JSONArray action=model.optJSONArray(2);if(action!=null&&action.length()>0)platformAction(action);}catch(Exception ex){((LaxisApplication)getApplication()).recordException("render event: "+event,Thread.currentThread(),ex);if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);}});}catch(Exception ex){((LaxisApplication)getApplication()).recordException("worker event: "+event,Thread.currentThread(),ex);runOnUiThread(()->{idle();if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);});}});}
     private boolean chatStreamEvent(String event){
         switch(event){
             case "chat-delta":case "chat-progress":case "chat-segment":case "chat-answer":case "chat-error":

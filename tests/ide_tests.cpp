@@ -32,7 +32,9 @@ int main(int argc,char** argv){
         contains(get("test","","(assert-equal 1 2)"),"1/2 test files passed");
         contains(get("open","src/main.lisp","(assert-equal 1 2)"),"(+ 1 2)");
         auto theme=get("theme","","(+ 1 2)");if(!theme.starts_with("[false,"))throw Error("theme not changed");++checks;
-        try{get("new","../escape.lisp","(+ 1 2)");throw std::logic_error("path traversal accepted");}catch(const Error&){++checks;}
+        contains(get("new","../escape.lisp","(+ 1 2)"),"IDE error during new");
+        {std::ifstream report(root/"ide/.laxis-last-condition.txt");std::string text{std::istreambuf_iterator<char>(report),{}};contains(text,"LAXIS event: new");contains(text,"Lisp trace:");}
+        contains(get("memory-status","","(+ 1 2)"),"memory-status");
         contains(get("sidebar","Build","(+ 1 2)"),"Export APK");
         contains(get("build","","(+ 1 2)"),"export-apk");
         contains(get("build-package","BAD","(+ 1 2)"),"BAD");

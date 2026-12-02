@@ -4,6 +4,7 @@ on:
     branches:
       - feature/assistant-unlimited-budget
       - fix/chat-autofill-crash
+      - fix/app-recovery
       - integration/studio-merge-verification
   workflow_dispatch:
 permissions:
@@ -41,11 +42,11 @@ jobs:
       - name: Build native verification targets
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DLISP_MOBILE_WINDOW=ON -DLISP_ENABLE_X11=OFF -DLISP_ENABLE_PNG=OFF
-          cmake --build build --parallel 2 --target lisp lisp_ide_reload_tests
+          cmake --build build --parallel 2 --target lisp lisp_ide_reload_tests lisp_ide_tests
       - name: Validate bundled source migration
         run: bash scripts/test-stdlib-seeds.sh build/lisp
       - name: Assistant and IDE regression tests
-        run: ctest --test-dir build --output-on-failure -R '^(assistant|assistant_budgeted|agent_team|ide_reload)$'
+        run: ctest --test-dir build --output-on-failure -R '^(assistant|assistant_budgeted|agent_team|ide_reload|ide)$'
       - name: Deterministic assistant payload benchmark
         run: ctest --test-dir build --output-on-failure -V -R '^assistant_efficiency$'
       - name: Compiled Lisp library regression tests

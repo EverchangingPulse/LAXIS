@@ -4104,7 +4104,7 @@
         (let ((entry (filter (fn (x) (eq? (car x) arg)) templates)))
           (if (null? entry) (git-submit arg) (prompt-action "Execute Lisp Git form" "Git command" "git-form" (at (car entry) 1)))))) unit)
   (if (eq? event "git-form") (git-submit arg) unit))
-(defn ide-version-row () (row -44 (list (node "image" -44 "panel" "laxis_artwork" "" "LAXIS logo" nil) (label 1 "heading" (text+ "LAXIS Studio " ide-release " | " (if (adaptive-enabled?) (adaptive-variant) "legacy") " | " runtime-identity)) (button -78 "panel" "Layout…" "layout-menu" ""))))
+(defn ide-version-row () (row -44 (list (node "image" -44 "panel" "laxis_artwork" "" "LAXIS logo" nil) (label 1 "heading" (text+ "LAXIS Studio " ide-release " | " (if (adaptive-enabled?) (adaptive-variant) "legacy") " | " runtime-identity)) (button -60 "panel" "Memory" "memory-status" "") (button -78 "panel" "Layout…" "layout-menu" ""))))
 (defn view () (list dark (col 1 (list (ide-version-row) (if git-conflict-active (col 1 (list (row -38 (list (button -72 "panel" "Back" "git-conflict-close" "") (label 1 "heading" "Conflict resolver"))) (git-conflict-view 1))) (if git-diff-focused (git-diff-workspace) (if chat-focused (col 1 (list (row -40 (list (button -72 "panel" "Back" "chat-focus" "") (label 1 "heading" "ChatGPT"))) (layout-render-section 'chat -80) (chat-body 1))) (if (adaptive-enabled?) (layout-render-section (adaptive-variant) 1) (layout-render-section 'root 1))))))) build-action buffer chat-working active (if (adaptive-enabled?) (text+ (adaptive-variant)) "legacy") layout-message (layout-style-model layout-current) (layout-palette layout-current dark) layout-accessory-enabled))
 
 (def editor-undo-list nil)
@@ -4160,6 +4160,7 @@
     (if (member? event '("kit-terminal-build" "kit-terminal-test" "kit-terminal-log" "kit-terminal-check"))
       (do (set panel "Terminal") (set bottom-visible true)
         (set build-action (list "terminal-run" project (if (eq? event "kit-terminal-check") (text+ "lbuild check-ide \"$NATIVE_LISP_WORKSPACE/" studio-entry "\"") (text+ "lbuild " (if (eq? event "kit-terminal-build") "build" (if (eq? event "kit-terminal-test") "test" "log")) " '' " profile))))) unit)
+    (if (eq? event "memory-status") (set build-action (list "memory-status")) unit)
     (if (eq? event "file-menu") (file-menu) unit)
     (if (eq? event "new-project-dialog") (prompt-action "New project" "Project name" "new-project" "") unit)
     (if (eq? event "new-file-dialog") (prompt-action "New source file" "Relative .lisp path" "new" "src/") unit)
@@ -4457,10 +4458,25 @@
     (ide-live-failure "FAIL Unknown IDE reload operation")))
 
 (defn dispatch-base (event argument edited) (if (eq? event "agent-export-plan") (apply agent-export-plan (read argument)) (if (eq? event "agent-task") (apply agent-task (read argument)) (if (eq? event "window-layout") (do (set build-action nil) (adaptive-window argument edited)) (if (eq? event "window-panel-resize") (do (set build-action nil) (layout-panel-resize argument edited)) (dispatch-ui event argument edited))))))
-(defn dispatch (event argument edited)
+(defn dispatch-unsafe (event argument edited)
   (if (eq? event "init") (ide-live-start (dispatch-base event argument edited))
     (if (eq? event "chat-ide-agent-reload") (ide-live-command argument edited)
       (if (if (eq? event "file-command") (eq? argument "ide-live-apply") (eq? event "ide-live-apply")) (ide-live-command "apply" edited)
         (if (if (eq? event "file-command") (eq? argument "ide-live-rollback") (eq? event "ide-live-rollback")) (ide-live-command "rollback" edited)
           (if (if (eq? event "file-command") (eq? argument "ide-live-open") (eq? event "ide-live-open")) (dispatch-base "open" ide-live-entry edited)
             (dispatch-base event argument edited)))))))
+
+(def ide-last-condition nil)
+(defn dispatch (event argument edited)
+  (let ((previous-active active))
+    (try (dispatch-unsafe event argument edited)
+      (catch error c
+        (set ide-last-condition c)
+        (set active previous-active) (set buffer edited) (set observer-dirty true)
+        (set build-action nil)
+        (set layout-message (text+ "IDE error during " event ": " (ex-message c) "\n" (condition-trace c)))
+        (try (host-write "ide/.laxis-last-condition.txt"
+          (text+ "LAXIS event: " event "\nType: " (condition-type c) "\nMessage: " (ex-message c)
+                 "\nData: " (ex-data c) "\nCause: " (ex-cause c) "\nLisp trace: " (condition-trace c) "\n"))
+          (catch error report-error unit))
+        (view)))))
