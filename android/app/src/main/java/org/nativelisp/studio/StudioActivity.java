@@ -39,6 +39,7 @@ public final class StudioActivity extends Activity {
     private LinearLayout shell;
     private final class AutofillSafeShell extends LinearLayout {
         AutofillSafeShell(){super(StudioActivity.this);}
+        // Android can request autofill while a dynamic text layout is being refreshed.
         @Override public void dispatchProvideAutofillStructure(ViewStructure structure,int flags){
             try{super.dispatchProvideAutofillStructure(structure,flags);}
             catch(IndexOutOfBoundsException e){android.util.Log.w("LAXIS", "Unable to collect autofill structure while text is changing",e);}
