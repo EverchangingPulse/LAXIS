@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/assistant-unlimited-budget
+      - integration/studio-merge-verification
   workflow_dispatch:
 permissions:
   contents: read
