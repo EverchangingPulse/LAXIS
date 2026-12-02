@@ -197,7 +197,7 @@ final class ChatGptConnection implements AutoCloseable {
         worker.execute(()->{
             String event="chat-answer",message;
             try{message=infer(model,question,project,path,shell,budget,selectedAttachments,agentConfig,agentId,gitTarget,profile);}
-            catch(Exception e){event="chat-error";message=inferenceFailure(e);}
+            catch(Exception e){((LaxisApplication)activity.getApplication()).recordException("chat inference",Thread.currentThread(),e);event="chat-error";message=inferenceFailure(e);}
             final String resultEvent=event,resultMessage=message;
             activity.runOnUiThread(()->{
                 ChatBackgroundService.end(activity,backgroundToken);backgroundToken=0;
@@ -221,7 +221,7 @@ final class ChatGptConnection implements AutoCloseable {
         if(running){post("chat-status-result","A ChatGPT request is already in progress.");return;}
         running=true;worker.execute(()->{
             try{job.run();}
-            catch(Exception e){post("chat-status-result",e instanceof SafeError?e.getMessage():"ChatGPT connection failed ("+e.getClass().getSimpleName()+"). Reconnect or retry.");}
+            catch(Exception e){((LaxisApplication)activity.getApplication()).recordException("chat operation",Thread.currentThread(),e);post("chat-status-result",e instanceof SafeError?e.getMessage():"ChatGPT connection failed ("+e.getClass().getSimpleName()+"). Reconnect or retry.");}
             finally{activity.runOnUiThread(()->running=false);}
         });
     }
