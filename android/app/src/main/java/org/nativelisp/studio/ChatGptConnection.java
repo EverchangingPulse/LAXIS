@@ -75,7 +75,7 @@ final class ChatGptConnection implements AutoCloseable {
             case "chat-archive-export":
                 if(!running&&prefs.contains("credentials")){String selectedProject=action.optString(1,"");boolean selectedShell=action.optBoolean(2,false);start(()->offerArchiveExport(conversationKey(selectedProject,selectedShell,"current","")));}break;
             case "chat-stop":
-                if(inferActive){cancelInference();post("chat-progress","Cancellation requested; an executing terminal command may take until its timeout.");}break;
+                if(inferActive){cancelInference();post("chat-progress","Cancellation requested; assistant-owned shell interrupted. Detached child processes may survive.");}break;
             case "chat-clear":
                 if(!running&&prefs.contains("credentials")){String selectedProject=action.optString(1,"");boolean selectedShell=action.optBoolean(2,false);start(()->{
                     conversationCatalog(selectedProject,selectedShell,"new","");
@@ -160,6 +160,7 @@ final class ChatGptConnection implements AutoCloseable {
     }
     private void cancelInference() {
         cancelled=true;
+        terminals.cancelOwner(this);
         HttpsURLConnection active=activeResponse;
         if(active!=null)new Thread(active::disconnect,"chat-cancel").start();
     }
@@ -379,7 +380,7 @@ final class ChatGptConnection implements AutoCloseable {
             java.nio.file.Path activeProgram=workspace.resolve("ide/studio-active-v239.lisp");
             if(java.nio.file.Files.isRegularFile(activeProgram,java.nio.file.LinkOption.NOFOLLOW_LINKS))java.nio.file.Files.copy(activeProgram,program,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             else try(InputStream in=activity.getAssets().open("studio.lisp")){java.nio.file.Files.copy(in,program,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
-            String result=terminals.execute(project,DevelopmentTools.taskCommand(cli,workspace,program,project,action,target,profile),120,partial->post("terminal-replace",project+"\n"+partial));
+            String result=terminals.executeOwned(project,DevelopmentTools.taskCommand(cli,workspace,program,project,action,target,profile),120,PersistentShell.DEFAULT_CAPTURE_LIMIT,partial->post("terminal-replace",project+"\n"+partial),this,()->cancelled||closed);
             post("terminal-replace",project+"\n"+terminals.display(project));return result;
         }finally{java.nio.file.Files.deleteIfExists(program);}
     }
@@ -402,7 +403,7 @@ final class ChatGptConnection implements AutoCloseable {
             case "git_task":if(shell){ProjectSnapshot before=ProjectSnapshot.capture(project);try{String requested=args.optString("repository","");String result=gitOperation.run(projectName,requested.isEmpty()?gitTarget:requested,args.getString("form"));post("git-result",result);return result;}finally{publishChanges(before,project);}}break;
             case "ide_task":if(shell)return ideTask(projectName,args.getString("action"),args.getString("target"),args.getString("profile"));break;
             case "list_shared_directory":if(shell&&android.os.Environment.isExternalStorageManager())return ProjectTools.listShared(android.os.Environment.getExternalStorageDirectory().toPath(),args.getString("path"),args.getInt("offset"));break;
-            case "run_terminal":if(shell){ProjectSnapshot before=ProjectSnapshot.capture(project);try{String result=terminals.execute(projectName,args.getString("command"),args.getString("command").trim().startsWith("lbuild ")?120:30,partial->post("terminal-replace",projectName+"\n"+partial));post("terminal-replace",projectName+"\n"+terminals.display(projectName));return result;}finally{publishChanges(before,project);}}break;
+            case "run_terminal":if(shell){ProjectSnapshot before=ProjectSnapshot.capture(project);try{String result=terminals.executeOwned(projectName,args.getString("command"),args.getString("command").trim().startsWith("lbuild ")?120:30,PersistentShell.DEFAULT_CAPTURE_LIMIT,partial->post("terminal-replace",projectName+"\n"+partial),this,()->cancelled||closed);post("terminal-replace",projectName+"\n"+terminals.display(projectName));return result;}finally{publishChanges(before,project);}}break;
         }return "Tool unavailable in this access mode";}catch(Exception e){return "Tool error: "+e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());}
     }
     private void diagnose(String model,String name,boolean modelAvailable) {
@@ -735,5 +736,5 @@ final class ChatGptConnection implements AutoCloseable {
         });
         conversationScope=scope;return answer[0];
     }
-    @Override public void close(){ChatBackgroundService.end(activity,backgroundToken);backgroundToken=0;closed=true;cancelled=true;HttpsURLConnection c=activeResponse;if(c!=null)c.disconnect();ServerSocket s=listener;if(s!=null)try{s.close();}catch(IOException ignored){}worker.shutdownNow();deadlines.shutdownNow();}
+    @Override public void close(){ChatBackgroundService.end(activity,backgroundToken);backgroundToken=0;closed=true;cancelled=true;terminals.cancelOwner(this);HttpsURLConnection c=activeResponse;if(c!=null)c.disconnect();ServerSocket s=listener;if(s!=null)try{s.close();}catch(IOException ignored){}worker.shutdownNow();deadlines.shutdownNow();}
 }

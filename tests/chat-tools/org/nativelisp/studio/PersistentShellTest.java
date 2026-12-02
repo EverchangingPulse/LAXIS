@@ -40,6 +40,16 @@ public final class PersistentShellTest {
             try{sessions.execute("Demo","pwd",1);throw new AssertionError("concurrent call allowed");}catch(IOException expected){check(expected.getMessage().contains("busy"),"simultaneous calls rejected");}
             sessions.manage("Demo","stop");check(running.get(2,TimeUnit.SECONDS).contains("interrupted"),"stop interrupts waiting command");
             check(sessions.execute("Demo","pwd",3).contains("\n"+root+"\n"),"stop resets directory");
+            Object assistantOwner=new Object();
+            java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean(false);
+            CountDownLatch commandStarted=new CountDownLatch(1);
+            Future<String> owned=worker.submit(()->sessions.executeOwned("Demo","printf 'started\\n'; sleep 10",15,PersistentShell.DEFAULT_CAPTURE_LIMIT,partial->commandStarted.countDown(),assistantOwner,cancelled::get));
+            check(commandStarted.await(3,TimeUnit.SECONDS),"assistant-owned command started");
+            sessions.cancelOwner(new Object());check(!owned.isDone(),"unrelated cancellation leaves command running");
+            cancelled.set(true);sessions.cancelOwner(assistantOwner);
+            check(owned.get(3,TimeUnit.SECONDS).contains("interrupted"),"assistant cancellation interrupts only its command");
+            try{sessions.executeOwned("Demo","touch never-created",3,PersistentShell.DEFAULT_CAPTURE_LIMIT,null,assistantOwner,cancelled::get);throw new AssertionError("cancelled command started");}catch(IOException expected){check(Files.notExists(root.resolve("never-created")),"pre-cancelled command has no side effects");}
+            ok(sessions.execute("Demo","true",3),"user terminal remains usable after assistant cancellation");
             check(sessions.execute("Demo","sleep 3",1).contains("timeout"),"timeout resets shell");
             ok(sessions.execute("Demo","true",3),"after timeout shell usable");
             check(sessions.execute("Demo","exit 7",3).contains("session reset"),"explicit exit detected");

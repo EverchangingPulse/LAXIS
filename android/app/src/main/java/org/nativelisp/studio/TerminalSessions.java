@@ -14,7 +14,7 @@ final class TerminalSessions implements AutoCloseable {
     private final Map<String,Integer> selected=new HashMap<>();
     private boolean closed;
     private static final class Session {
-        final PersistentShell shell;final String name;final ArrayDeque<String> history=new ArrayDeque<>();String transcript="",partial="";boolean running;
+        final PersistentShell shell;final String name;final ArrayDeque<String> history=new ArrayDeque<>();String transcript="",partial="";boolean running;Object owner;
         Session(String name,PersistentShell shell){this.name=name;this.shell=shell;}
         void append(String text){transcript+=(transcript.isEmpty()?"":"\n")+text;if(transcript.length()>MAX_TRANSCRIPT)transcript="[earlier output omitted]\n"+transcript.substring(transcript.length()-MAX_TRANSCRIPT+26);}
     }
@@ -36,9 +36,16 @@ final class TerminalSessions implements AutoCloseable {
         return execute(project,command,timeout,PersistentShell.DEFAULT_CAPTURE_LIMIT,observer);
     }
     String execute(String project,String command,int timeout,int captureLimit,java.util.function.Consumer<String> observer)throws Exception {
-        Session s;synchronized(this){s=current(project);if(s.running)throw new IOException("Session busy; wait or press Stop");s.running=true;s.history.addLast(command);while(s.history.size()>MAX_HISTORY)s.history.removeFirst();}
-        try{String result=s.shell.execute(command,timeout,captureLimit,observer==null?null:partial->{String display;synchronized(this){s.partial="$ "+command+"\n"+partial;display=displaySession(project,s);}observer.accept(display);});synchronized(this){s.append(result);s.partial="";}return result;}
-        finally{synchronized(this){s.running=false;s.partial="";}}
+        return executeOwned(project,command,timeout,captureLimit,observer,null,()->false);
+    }
+    String executeOwned(String project,String command,int timeout,int captureLimit,java.util.function.Consumer<String> observer,Object owner,java.util.function.BooleanSupplier cancelled)throws Exception {
+        Session s;synchronized(this){if(cancelled.getAsBoolean())throw new IOException("Command cancelled before execution");s=current(project);if(s.running)throw new IOException("Session busy; wait or press Stop");s.running=true;s.owner=owner;s.history.addLast(command);while(s.history.size()>MAX_HISTORY)s.history.removeFirst();}
+        try{String result=s.shell.execute(command,timeout,captureLimit,observer==null?null:partial->{String display;synchronized(this){s.partial="$ "+command+"\n"+partial;display=displaySession(project,s);}observer.accept(display);},cancelled);synchronized(this){s.append(result);s.partial="";}return result;}
+        finally{synchronized(this){s.running=false;s.owner=null;s.partial="";}}
+    }
+    synchronized void cancelOwner(Object owner){
+        if(owner==null)return;
+        for(List<Session> list:projects.values())for(Session s:list)if(s.running&&s.owner==owner)s.shell.reset();
     }
     String probe(String project,String command,int timeout,int captureLimit)throws Exception {
         Map<String,String> environment=new HashMap<>(gitEnvironment);

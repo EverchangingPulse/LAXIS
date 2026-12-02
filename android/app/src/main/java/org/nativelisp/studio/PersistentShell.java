@@ -59,12 +59,15 @@ final class PersistentShell implements AutoCloseable {
         return execute(command,seconds,DEFAULT_CAPTURE_LIMIT,observer);
     }
     String execute(String command,int seconds,int captureLimit,java.util.function.Consumer<String> observer)throws Exception {
+        return execute(command,seconds,captureLimit,observer,()->false);
+    }
+    String execute(String command,int seconds,int captureLimit,java.util.function.Consumer<String> observer,java.util.function.BooleanSupplier cancelled)throws Exception {
         if(captureLimit<1||captureLimit>MAX_CAPTURE_LIMIT)throw new IOException("Invalid shell capture limit");
         if(command.trim().isEmpty()||command.length()>(captureLimit>DEFAULT_CAPTURE_LIMIT?262144:8192)||command.indexOf('\0')>=0||seconds<1||seconds>120)throw new IOException("Invalid command or timeout");
         if(!commandLock.tryLock())throw new IOException("Session busy; wait for its current command");
         Capture capture=new Capture(captureLimit,observer);Process current=null;long id=0;FutureTask<Integer> task=null;
         try {
-            synchronized(lifecycle){start();current=process;id=generation;final InputStream stream=output;final String nonce=UUID.randomUUID().toString();
+            synchronized(lifecycle){if(cancelled.getAsBoolean())return transcript(command,capture,"cancelled before execution");start();current=process;id=generation;final InputStream stream=output;final String nonce=UUID.randomUUID().toString();
                 task=new FutureTask<>(()->frame(stream,nonce,capture));activeTask=task;Thread reader=new Thread(task,"studio-persistent-shell-reader");reader.setDaemon(true);reader.start();
                 String script="eval "+quote(command)+" </dev/null\ncommand printf '\\036%s:%s\\037' "+quote(nonce)+" \"$?\"\n";
                 current.getOutputStream().write(script.getBytes(StandardCharsets.UTF_8));current.getOutputStream().flush();}
