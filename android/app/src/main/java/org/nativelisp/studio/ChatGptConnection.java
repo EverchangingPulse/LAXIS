@@ -707,6 +707,22 @@ final class ChatGptConnection implements AutoCloseable {
                         for(int i=0;i<keys.length();i++){Object value=object.opt(keys.getString(i));if(!(value instanceof String))return Collections.emptyList();values.add((String)value);}
                     }catch(JSONException invalid){return Collections.emptyList();}return values;
                 }
+                case "source-directory":{
+                    JSONArray values=args.getJSONArray(1);
+                    try{
+                        String sourceScope=values.getString(0);
+                        require(sourceScope.equals("project")||sourceScope.equals("ide"),"Invalid source scope");
+                        return (sourceScope.equals("ide")?ideSource():project).directoryPage(values.getString(1),values.getInt(2));
+                    }catch(Exception e){return Arrays.asList(false,Collections.emptyList(),-1);}
+                }
+                case "source-snapshot":{
+                    JSONArray values=args.getJSONArray(1);
+                    try{
+                        String sourceScope=values.getString(0);
+                        require(sourceScope.equals("project")||sourceScope.equals("ide"),"Invalid source scope");
+                        return new DevelopmentTools(sourceScope.equals("ide")?ideSource():project).sourceSnapshot(values.getString(1),values.getString(2));
+                    }catch(Exception e){return Arrays.asList(false,"",false,e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage()));}
+                }
                 case "archive-empty":return archive.empty(scope);
                 case "archive-append":archive.append(scope,args.getString(1));return true;
                 case "diagnostic-save":archive.diagnostic(scope,args.getString(1));return true;

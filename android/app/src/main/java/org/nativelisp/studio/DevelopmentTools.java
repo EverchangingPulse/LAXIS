@@ -25,6 +25,12 @@ final class DevelopmentTools {
     static String hash(byte[] bytes)throws Exception {
         StringBuilder out=new StringBuilder();for(byte b:MessageDigest.getInstance("SHA-256").digest(bytes))out.append(String.format(Locale.ROOT,"%02x",b&255));return out.toString();
     }
+    List<?> sourceSnapshot(String name,String knownHash)throws Exception {
+        byte[] bytes=readBytes(project.resolve(name));
+        String digest=hash(bytes);
+        boolean unchanged=digest.equals(knownHash);
+        return Arrays.asList(true,digest,unchanged,unchanged?"":decode(bytes));
+    }
     String read(String name,int start,int count)throws Exception {
         Path p=project.resolve(name);String digest=hash(readBytes(p));String result=project.read(name,start,count);
         if(!digest.equals(hash(readBytes(p))))throw new IOException("File changed during read; retry");

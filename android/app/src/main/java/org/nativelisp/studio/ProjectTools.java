@@ -55,12 +55,21 @@ final class ProjectTools {
         if(!visible(p)||!p.normalize().startsWith(root))throw new IOException("Outside selected project");
         return p;
     }
-    String list(String name,int offset)throws IOException {
-        if(offset<0)throw new IOException("Negative offset");
+    private List<String> directoryEntries(String name)throws IOException {
         Path dir=resolve(name);if(!Files.isDirectory(dir,LinkOption.NOFOLLOW_LINKS))throw new IOException("Not a directory");
         List<String> entries=new ArrayList<>();
         try(DirectoryStream<Path> stream=Files.newDirectoryStream(dir)){for(Path p:stream){if(!visible(p)||Files.isSymbolicLink(p))continue;entries.add(root.relativize(p).toString()+(Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS)?"/":""));if(entries.size()>10000)throw new IOException("Directory exceeds 10000 entries");}}
-        Collections.sort(entries);StringBuilder b=new StringBuilder();int i=Math.min(offset,entries.size());for(;i<entries.size()&&i-offset<200;i++){String entry=entries.get(i);if(b.length()+entry.length()>OUTPUT_LIMIT)break;b.append(entry).append('\n');}
+        Collections.sort(entries);return entries;
+    }
+    List<?> directoryPage(String name,int offset)throws IOException {
+        if(offset<0)throw new IOException("Negative offset");
+        List<String> entries=directoryEntries(name);
+        int start=Math.min(offset,entries.size()),end=Math.min(start+200,entries.size());
+        return Arrays.asList(true,new ArrayList<>(entries.subList(start,end)),end<entries.size()?end:-1);
+    }
+    String list(String name,int offset)throws IOException {
+        if(offset<0)throw new IOException("Negative offset");
+        List<String> entries=directoryEntries(name);StringBuilder b=new StringBuilder();int i=Math.min(offset,entries.size());for(;i<entries.size()&&i-offset<200;i++){String entry=entries.get(i);if(b.length()+entry.length()>OUTPUT_LIMIT)break;b.append(entry).append('\n');}
         if(i<entries.size())b.append("NEXT_OFFSET ").append(i);return b.length()==0?"(empty directory)":b.toString();
     }
     static String listShared(Path sharedRoot,String name,int offset)throws IOException {
