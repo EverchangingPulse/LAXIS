@@ -115,7 +115,7 @@ final class ChatGptConnection implements AutoCloseable {
                 if(budget!=0&&(budget<10000||budget>500000)){post("chat-error","Invalid local task token budget.");return false;}
                 String agentConfig=action.optString(7,""),agentId=action.optString(8,"assistant");
                 if(agentConfig.getBytes(StandardCharsets.UTF_8).length>1024*1024){post("chat-error","Agent configuration too large");return false;}
-                startInference(model,question,project,path,shell,budget,selectedAttachments,agentConfig,agentId,action.optString(9,""));return true;
+                startInference(model,question,project,path,shell,budget,selectedAttachments,agentConfig,agentId,action.optString(9,""),action.optString(10,"balanced"));return true;
             default:throw new JSONException("Unknown ChatGPT action");
         }
         return true;
@@ -179,7 +179,7 @@ final class ChatGptConnection implements AutoCloseable {
         if(error instanceof IOException)return "Network or local I/O interrupted the request. Existing edits remain applied; verify and continue.";
         return "Agent request failed ("+error.getClass().getSimpleName()+"). Existing edits may remain applied.";
     }
-    private void startInference(String model,String question,String project,String path,boolean shell,int budget,List<Uri> selectedAttachments,String agentConfig,String agentId,String gitTarget) {
+    private void startInference(String model,String question,String project,String path,boolean shell,int budget,List<Uri> selectedAttachments,String agentConfig,String agentId,String gitTarget,String profile) {
         if(closed)return;
         cancelled=false;inferActive=true;running=true;
         closeMailbox();
@@ -187,7 +187,7 @@ final class ChatGptConnection implements AutoCloseable {
             ()->post("chat-progress","Android background protection unavailable. Keep Studio visible for this request."));
         worker.execute(()->{
             String event="chat-answer",message;
-            try{message=infer(model,question,project,path,shell,budget,selectedAttachments,agentConfig,agentId,gitTarget);}
+            try{message=infer(model,question,project,path,shell,budget,selectedAttachments,agentConfig,agentId,gitTarget,profile);}
             catch(Exception e){event="chat-error";message=inferenceFailure(e);}
             final String resultEvent=event,resultMessage=message;
             activity.runOnUiThread(()->{
@@ -677,7 +677,7 @@ final class ChatGptConnection implements AutoCloseable {
         }
         require(replacements==1,"Attachment reference missing or duplicated; request not sent");
     }
-    private String infer(String model,String question,String name,String path,boolean shell,int budget,List<Uri> selectedAttachments,String agentConfig,String agentId,String gitTarget)throws Exception {
+    private String infer(String model,String question,String name,String path,boolean shell,int budget,List<Uri> selectedAttachments,String agentConfig,String agentId,String gitTarget,String profile)throws Exception {
         require(question.length()<=10000,"Question too large");
         ProjectTools project=new ProjectTools(new File(activity.getFilesDir(),"workspace"),name);
         boolean storage=android.os.Environment.isExternalStorageManager();
@@ -691,7 +691,7 @@ final class ChatGptConnection implements AutoCloseable {
         List<List<?>> attachmentMetadata=new ArrayList<>();JSONArray attachmentParts=readAttachments(selectedAttachments,attachmentMetadata);
         String[] answer={"Completed without text output."};
         List<String> catalog=new ArrayList<>(offered);Collections.sort(catalog);
-        LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("assistant-develop-persistent",model,catalog,context(project,name,shell,gitTarget),journal(scope),journal(meterKey),input,shell,storage,budget,restoreView,marker,attachmentMetadata,agentConfig,agentId),args->{
+        LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("assistant-develop-optimized",model,catalog,context(project,name,shell,gitTarget),journal(scope),journal(meterKey),input,shell,storage,budget,restoreView,marker,attachmentMetadata,agentConfig,agentId,profile),args->{
             String operation=args.getString(0);
             if(!Arrays.asList("journal-save","archive-append","diagnostic-save").contains(operation))require(!closed&&!cancelled,"Request cancelled");
             switch(operation){
