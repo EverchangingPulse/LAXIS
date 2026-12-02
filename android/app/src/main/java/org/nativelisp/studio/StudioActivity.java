@@ -37,6 +37,13 @@ public final class StudioActivity extends Activity {
     static native byte[] nativeRequest(byte[] root,byte[] program,byte[] event,byte[] arg,byte[] buffer);
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private LinearLayout shell;
+    private final class AutofillSafeShell extends LinearLayout {
+        AutofillSafeShell(){super(StudioActivity.this);}
+        @Override public void dispatchProvideAutofillStructure(ViewStructure structure,int flags){
+            try{super.dispatchProvideAutofillStructure(structure,flags);}
+            catch(IndexOutOfBoundsException e){android.util.Log.w("LAXIS", "Unable to collect autofill structure while text is changing",e);}
+        }
+    }
     
     
     private String apkIdentity="APK version unavailable";
@@ -433,7 +440,7 @@ public final class StudioActivity extends Activity {
     private void idle(){busy=false;scheduleDrain();shell.post(this::dispatchWindow);}
     private final class ChatScrollView extends ScrollView {
         boolean updating=false;
-        ChatScrollView(){super(StudioActivity.this);}
+        ChatScrollView(){super(StudioActivity.this);setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);}
         @Override public void requestChildFocus(View child,View focused){
             if(!updating)super.requestChildFocus(child,focused);
         }
@@ -535,7 +542,7 @@ public final class StudioActivity extends Activity {
     }
     private View chatComposer(String hint,String event,String mode){
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(4),dp(3),dp(4),dp(3));
-        EditText input=new EditText(this);composerInput=input;input.setSingleLine(false);input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setTextSize(14);input.setTextColor(ink);input.setHintTextColor(muted);input.setText(composerDraft);input.setSelection(input.length());input.setMaxLines(5);row.addView(input,new LinearLayout.LayoutParams(0,-1,1));
+        EditText input=new EditText(this);input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);composerInput=input;input.setSingleLine(false);input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setTextSize(14);input.setTextColor(ink);input.setHintTextColor(muted);input.setText(composerDraft);input.setSelection(input.length());input.setMaxLines(5);row.addView(input,new LinearLayout.LayoutParams(0,-1,1));
         input.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){composerDraft=s.toString();}public void afterTextChanged(Editable e){}});
         composerSend=new Button(this);composerSend.setBackground(controlSurface(selected,AppearanceStyle.Element.BUTTON,true,appearance));composerSend.setTextColor(ink);row.addView(composerSend,new LinearLayout.LayoutParams(dp(76),-1));composerSend.setOnClickListener(v->submitComposer());
         configureComposer(hint,event,mode);return row;
@@ -873,7 +880,7 @@ public final class StudioActivity extends Activity {
         for(String name:names){if(!name.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]*"))throw new IOException("Invalid bundled filename");String path=assetPath+"/"+name;File target=new File(directory,name);String[] descendants=getAssets().list(path);if(descendants!=null&&descendants.length>0){restoreWorkspace(path,target);continue;}if(!name.endsWith(".lisp")||target.exists())continue;try(InputStream in=getAssets().open(path);OutputStream out=new FileOutputStream(target)){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}}
     }
     private void createNativeWorkspace(){
-        apkIdentity=readApkIdentity();shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setFocusableInTouchMode(true);
+        apkIdentity=readApkIdentity();shell=new AutofillSafeShell();shell.setOrientation(LinearLayout.VERTICAL);shell.setFocusableInTouchMode(true);
         setContentView(shell);palette();
     }
     private String readApkIdentity(){
@@ -1073,7 +1080,7 @@ public final class StudioActivity extends Activity {
     }
     private final class CodeEditor extends MultiAutoCompleteTextView {
         final TextView gutter,blame;final String annotationSource;final java.util.Map<Integer,String> lineMarkers,blameLines;boolean coloring=false;final Pattern tokens=Pattern.compile(";[^\\n]*|\"(?:\\\\.|[^\"\\\\])*\"|(?<![\\w-])(?:defn|defclass|defmethod|defgeneric|def|set|fn|if|do|let-values|let|parallel|for/list|loop|quote|true|false|nil|unit)(?![\\w-])|(?<![\\w])[-+]?[0-9]+n?|[():]",Pattern.MULTILINE);
-        CodeEditor(TextView gutter,TextView blame,String annotationSource,String markers,String blameText){super(StudioActivity.this);this.gutter=gutter;this.blame=blame;this.annotationSource=annotationSource;lineMarkers=editorAnnotations(markers,':');blameLines=editorAnnotations(blameText,'\t');setTypeface(Typeface.MONOSPACE);setTextSize(13);setTextColor(ink);setGravity(Gravity.TOP|Gravity.LEFT);setBackgroundColor(bg);setPadding(dp(4),dp(8),dp(5),dp(8));setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);setSingleLine(false);setHorizontallyScrolling(true);setHorizontalScrollBarEnabled(true);setVerticalScrollBarEnabled(true);setIncludeFontPadding(true);gutter.setTextSize(13);gutter.setIncludeFontPadding(true);addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){}public void afterTextChanged(Editable e){refresh();}});}
+        CodeEditor(TextView gutter,TextView blame,String annotationSource,String markers,String blameText){super(StudioActivity.this);setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);this.gutter=gutter;this.blame=blame;this.annotationSource=annotationSource;lineMarkers=editorAnnotations(markers,':');blameLines=editorAnnotations(blameText,'\t');setTypeface(Typeface.MONOSPACE);setTextSize(13);setTextColor(ink);setGravity(Gravity.TOP|Gravity.LEFT);setBackgroundColor(bg);setPadding(dp(4),dp(8),dp(5),dp(8));setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);setSingleLine(false);setHorizontallyScrolling(true);setHorizontalScrollBarEnabled(true);setVerticalScrollBarEnabled(true);setIncludeFontPadding(true);gutter.setTextSize(13);gutter.setIncludeFontPadding(true);addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){}public void afterTextChanged(Editable e){refresh();}});}
         private void renderAnnotations(CharSequence current,int lines){
             boolean valid=annotationSource.contentEquals(current);
             SpannableStringBuilder numbers=new SpannableStringBuilder();

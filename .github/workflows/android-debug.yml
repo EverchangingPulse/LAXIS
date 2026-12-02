@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/assistant-unlimited-budget
+      - fix/chat-autofill-crash
   workflow_dispatch:
 permissions:
   contents: read

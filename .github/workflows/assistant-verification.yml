@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/assistant-unlimited-budget
+      - fix/chat-autofill-crash
       - integration/studio-merge-verification
   workflow_dispatch:
 permissions:
