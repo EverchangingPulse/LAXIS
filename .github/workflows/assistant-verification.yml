@@ -1,0 +1,33 @@
+name: LAXIS assistant verification
+on:
+  push:
+    branches:
+      - feature/assistant-unlimited-budget
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: assistant-verification-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang ninja-build libboost-dev default-jdk
+      - name: Build native verification targets
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DLISP_MOBILE_WINDOW=ON -DLISP_ENABLE_X11=OFF -DLISP_ENABLE_PNG=OFF
+          cmake --build build --parallel 2 --target lisp lisp_ide_reload_tests
+      - name: Validate bundled source migration
+        run: bash scripts/test-stdlib-seeds.sh build/lisp
+      - name: Assistant and IDE regression tests
+        run: ctest --test-dir build --output-on-failure -R '^(assistant|assistant_budgeted|agent_team|ide_reload)$'
+      - name: Compiled Lisp library regression tests
+        run: bash scripts/compile-libraries.sh build/lisp "$RUNNER_TEMP/compiled"
+      - name: Chat platform host checks
+        run: bash scripts/test-chat-tools-host.sh build/lisp
