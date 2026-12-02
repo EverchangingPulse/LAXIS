@@ -30,7 +30,7 @@ int main(int argc,char** argv){
         lisp::IdeHost host(root,program);host.dispatch("init","legacy","");auto layoutPath=root/"ide/layout.lisp";
         std::ifstream layoutInput(layoutPath);std::string layout{std::istreambuf_iterator<char>(layoutInput),{}};
         std::string marker="(tool-launcher (scroll 1";auto pos=layout.find(marker);if(pos==std::string::npos)throw lisp::Error("missing layout section");
-        std::string nodes;for(int i=0;i<200;i++)nodes+=" (label -32 \"heading\" \"PERF-"+std::to_string(i)+"#\")";
+        std::string nodes;for(int i=0;i<200;i++)nodes+=" (button -32 \"panel\" \"PERF-"+std::to_string(i)+"#\" \"save\" \"\")";
         layout.insert(pos+marker.size(),nodes);host.dispatch("layout-edit","","");
         times.clear();
         for(int repeat=0;repeat<5;repeat++){
