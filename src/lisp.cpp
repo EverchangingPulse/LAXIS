@@ -806,9 +806,20 @@ void Runtime::install() {
         return List{static_cast<std::int64_t>(rt.parallel_->pool ? rt.parallel_->limit - 1 : 0), rt.parallel_->steals.load()};
     });
     bind("at", [](Runtime&, Environment&, const List& a) -> Value {
-        arity(a, 2); const auto& xs = list(a[0]); auto i = integer(a[1]);
-        if (i < 0 || std::uint64_t(i) >= xs.size()) throw Error("index out of range");
-        return xs[static_cast<std::size_t>(i)];
+        arity(a, 2);
+        auto index = std::get_if<std::int64_t>(&a[1].data);
+        const Value* found = nullptr;
+        const Value* next = &a[0];
+        std::uint64_t position = 0;
+        while (auto pair = std::get_if<Pair>(&next->data)) {
+            if (index && *index >= 0 && position == static_cast<std::uint64_t>(*index)) found = &(*pair)->head;
+            ++position;
+            next = &(*pair)->tail;
+        }
+        if (!std::holds_alternative<Nil>(next->data)) throw Error("expected proper list");
+        auto i = integer(a[1]);
+        if (i < 0 || !found) throw Error("index out of range");
+        return *found;
     });
     bind("with-at", [](Runtime&, Environment&, const List& a) -> Value {
         arity(a, 3); auto xs = list(a[0]); auto i = integer(a[1]);

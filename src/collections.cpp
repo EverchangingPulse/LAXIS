@@ -194,7 +194,14 @@ void Runtime::install_collections(const std::function<std::shared_ptr<Function>(
         if (auto p = std::get_if<Pair>(&a[0].data)) { auto q = std::get_if<Pair>(&a[1].data); return q && *p == *q; }
         return a[0] == a[1];
     });
-    bind("length", [](Runtime&, Environment&, const List& a) -> Value { arity(a, 1); return static_cast<std::int64_t>(list(a[0]).size()); });
+    bind("length", [](Runtime&, Environment&, const List& a) -> Value {
+        arity(a, 1);
+        std::int64_t size = 0;
+        const Value* next = &a[0];
+        while (auto pair = std::get_if<Pair>(&next->data)) { ++size; next = &(*pair)->tail; }
+        if (!std::holds_alternative<Nil>(next->data)) throw Error("expected proper list");
+        return size;
+    });
     bind("append", [](Runtime&, Environment&, const List& a) -> Value {
         List result;
         for (const auto& value : a) { const auto& xs = list(value); result.insert(result.end(), xs.begin(), xs.end()); }

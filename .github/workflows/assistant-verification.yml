@@ -8,6 +8,7 @@ on:
       - fix/task-recovery-contract
       - fix/chat-progress-drop
       - feature/conditional-selector
+      - perf/runtime-evaluation
       - integration/studio-merge-verification
   workflow_dispatch:
 permissions:

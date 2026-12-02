@@ -372,6 +372,15 @@ int main() {
         check("(append '(1 2) nil '(3 4))", "(1 2 3 4)");
         check("(reverse '(1 2 3))", "(3 2 1)");
         check("(length '(1 2 3))", "3");
+        check("(length nil)", "0");
+        check("(at '(10 20 30) 0)", "10");
+        check("(at '(10 20 30) 2)", "30");
+        rejects("(at '(10 20 30) -1)");
+        rejects("(at '(10 20 30) 3)");
+        rejects("(at '(10 . 20) 0)");
+        check("(try (at '(10 . 20) 'bad-index) (catch error c (ex-message c)))", "\"expected proper list\"");
+        check("(try (at '(10 20) 'bad-index) (catch error c (ex-message c)))", "\"expected integer\"");
+        rejects("(at nil 0)");
         rejects("(car 1)"); rejects("(length '(1 . 2))"); rejects("'( . 2)"); rejects("'(1 . 2 3)"); rejects("(eval '(+ 1 . 2))");
         runtime.collect();
         auto cons_baseline = runtime.scope_count();
