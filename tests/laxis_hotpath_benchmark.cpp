@@ -35,7 +35,7 @@ int main(int argc,char** argv){
         times.clear();
         for(int repeat=0;repeat<5;repeat++){
             auto start=Clock::now();auto result=host.dispatch("layout-designer","","");auto end=Clock::now();auto json=lisp::IdeHost::json(result);
-            if(json.find("layout-designer")==std::string::npos||json.find("PERF-199#")==std::string::npos)throw lisp::Error("layout benchmark result mismatch");
+            if(json.find("layout-designer")==std::string::npos||json.find("PERF-199#")==std::string::npos){std::ifstream diagnostic(root/"ide/.laxis-last-condition.lisp");std::string detail{std::istreambuf_iterator<char>(diagnostic),{}};throw lisp::Error("layout benchmark result mismatch: "+detail+"; view tail: "+json.substr(json.size()>1800?json.size()-1800:0));}
             times.push_back(std::chrono::duration<double,std::milli>(end-start).count());
         }
         std::sort(times.begin(),times.end());std::cout<<"layout designer 200 siblings: median "<<times[2]<<" ms per request\n";

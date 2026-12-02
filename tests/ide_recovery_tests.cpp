@@ -52,7 +52,7 @@ int main(int argc,char** argv) {
             layout.insert(position+marker.size(),nodes);
             {std::ofstream output(path);output<<layout;}
             auto view=IdeHost::json(layoutHost.dispatch("layout-designer","",""));
-            if(view.find("layout-designer")==std::string::npos || view.find("BULK-0#")==std::string::npos || view.find("BULK-199#")==std::string::npos)throw Error("large layout designer lost rows");
+            if(view.find("layout-designer")==std::string::npos || view.find("BULK-0#")==std::string::npos || view.find("BULK-199#")==std::string::npos){std::ifstream diagnostic(layoutRoot/"ide/.laxis-last-condition.lisp");std::string detail{std::istreambuf_iterator<char>(diagnostic),{}};throw Error("large layout designer lost rows: "+detail+"; view tail: "+view.substr(view.size()>1800?view.size()-1800:0));}
             auto edited=IdeHost::json(layoutHost.dispatch("layout-resize-node","((tool-launcher 2) -30)",""));
             std::ifstream updated(path);std::string changed{std::istreambuf_iterator<char>(updated),{}};
             if(changed.find("(label -30 \"heading\" \"BULK-0#\")")==std::string::npos || changed.find("BULK-199#")==std::string::npos)throw Error("large layout resize lost nodes or changed target");
