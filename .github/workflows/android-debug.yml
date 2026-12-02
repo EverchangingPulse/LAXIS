@@ -5,6 +5,7 @@ on:
       - feature/assistant-unlimited-budget
       - fix/chat-autofill-crash
       - fix/app-recovery
+      - fix/task-recovery-contract
   workflow_dispatch:
 permissions:
   contents: read

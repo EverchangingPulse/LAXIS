@@ -5,6 +5,7 @@ on:
       - feature/assistant-unlimited-budget
       - fix/chat-autofill-crash
       - fix/app-recovery
+      - fix/task-recovery-contract
       - integration/studio-merge-verification
   workflow_dispatch:
 permissions:
@@ -47,6 +48,8 @@ jobs:
         run: bash scripts/test-stdlib-seeds.sh build/lisp
       - name: Assistant and IDE regression tests
         run: ctest --test-dir build --output-on-failure -R '^(assistant|assistant_budgeted|agent_team|ide_reload|ide_recovery)$'
+      - name: Project manifest and Debug/Release tests
+        run: bash scripts/test-laxis-project.sh build/lisp
       - name: Deterministic assistant payload benchmark
         run: ctest --test-dir build --output-on-failure -V -R '^assistant_efficiency$'
       - name: Compiled Lisp library regression tests

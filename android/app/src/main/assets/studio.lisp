@@ -4481,11 +4481,14 @@
     (try (dispatch-unsafe event argument edited)
       (catch error c
         (set ide-last-condition c)
-        (set active previous-active) (set buffer edited) (set observer-dirty true)
-        (set build-action nil)
-        (set layout-message (text+ "IDE error during " event ": " (ex-message c) "\n" (condition-trace c)))
         (try (host-write "ide/.laxis-last-condition.lisp"
           (text+ "LAXIS event: " event "\nType: " (condition-type c) "\nMessage: " (ex-message c)
                  "\nData: " (ex-data c) "\nCause: " (ex-cause c) "\nLisp trace: " (condition-trace c) "\n"))
           (catch error report-error unit))
-        (view)))))
+        (if (member? event '("agent-task" "agent-export-plan"))
+          (throw c)
+          (do
+            (set active previous-active) (set buffer edited) (set observer-dirty true)
+            (set build-action nil)
+            (set layout-message (text+ "IDE error during " event ": " (ex-message c) "\n" (condition-trace c)))
+            (view)))))))

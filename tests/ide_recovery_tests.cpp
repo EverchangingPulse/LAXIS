@@ -22,6 +22,11 @@ int main(int argc,char** argv) {
         std::string text{std::istreambuf_iterator<char>(report),{}};
         if(text.find("LAXIS event: new")==std::string::npos||text.find("Lisp trace:")==std::string::npos||text.find("Message:")==std::string::npos)throw Error("missing Lisp diagnostic details");
         if(IdeHost::json(host.dispatch("memory-status","","(print 42)")).find("memory-status")==std::string::npos)throw Error("memory action unavailable after failure");
+        for (const auto* event : {"agent-task", "agent-export-plan"}) {
+            bool rejected=false;
+            try {host.dispatch(event,"(","");} catch(const Error& e) {rejected=true;if(std::string(e.what()).find("invalid task result")!=std::string::npos)throw Error("task error was replaced");}
+            if(!rejected)throw Error(std::string(event)+" returned an IDE view instead of the original failure");
+        }
         std::filesystem::remove_all(root);
         std::cout<<"Lisp event recovery, retained buffer and condition report passed\n";
         return 0;
