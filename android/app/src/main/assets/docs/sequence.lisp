@@ -32,3 +32,9 @@
 (defn parallel-filter (predicate xs)
     (map car (filter (fn (entry) (at entry 1))
         (parallel-map (fn (x) (list x (predicate x))) xs))))
+
+; Explicit currying retains normal eager LAXIS evaluation.
+(defn curry2 (f) (fn (x) (fn (y) (f x y))))
+(defn uncurry2 (f) (fn (x y) ((f x) y)))
+(defn compose1 (f g) (fn (x) (f (g x))))
+(defn flip2 (f) (fn (x y) (f y x)))

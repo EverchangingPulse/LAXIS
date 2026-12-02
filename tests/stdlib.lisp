@@ -77,3 +77,9 @@
 (assert-equal '(2 4) (parallel-filter (fn (x) (= (mod x 2) 0)) '(1 2 3 4 5)))
 (assert-equal (map (fn (x) (* x x)) (range 300)) (parallel-map (fn (x) (* x x)) (range 300)))
 (assert-equal (filter (fn (x) (= (mod x 2) 0)) (range 300)) (parallel-filter (fn (x) (= (mod x 2) 0)) (range 300)))
+
+(assert-equal 42 (((curry2 +) 40) 2))
+(assert-equal 42 ((uncurry2 (curry2 +)) 40 2))
+(assert-equal 9 ((compose1 (fn (x) (* x x)) (fn (x) (+ x 1))) 2))
+(assert-equal 3 ((flip2 -) 2 5))
+(assert-equal '(11 12) (let ((n 10)) (map ((curry2 +) n) '(1 2))))
