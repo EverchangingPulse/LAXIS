@@ -133,3 +133,16 @@ expressions execute in order and the final one is returned. The interpreter
 executes the selector as a runtime special form. The typed bytecode and ARM64
 backends support selectors with one expression per clause and an `else` branch;
 unsupported bytecode forms fall back to interpretation.
+
+### Growable array lists
+
+`array-list` creates a mutable, array-backed collection. `array-list-ref` and
+`array-list-set!` access an element by index, while `array-list-add!` appends,
+`array-list-pop!` removes and returns the last element, and
+`array-list-reserve!` reserves storage. `array-list-size`, `list->array-list`
+and `array-list->list` provide size and snapshot conversion. Mutating
+operations affect every alias to the same array-list. Its elements must be data
+accepted by the existing immutable collection validation, and other mutable
+array-lists cannot be nested inside it. A parallel branch receives its own
+snapshot; mutable array-lists cannot be returned as parallel results. Existing
+`array` and `vector` operations retain their original immutable behavior.

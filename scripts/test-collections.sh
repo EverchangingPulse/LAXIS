@@ -22,6 +22,13 @@ reject() {
 }
 check 'vector Scheme API' '(do (def v (make-vector 3 8)) (list (vector? v) (vector-length v) (vector-ref v 1) (vector->list (vector-set v 1 4)) (vector->list v)))' '(true 3 8 (8 4 8) (8 8 8))'
 check 'tuple round trip' '(do (def t (list->tuple (quote (1 2 3)))) (list (tuple? t) (vector? t) (tuple-size t) (tuple-ref t 0) (tuple->list t)))' '(true false 3 1 (1 2 3))'
+check 'mutable array-list append, access, update and pop' '(do (def a (array-list 1 2)) (array-list-reserve! a 32) (array-list-add! a 3) (array-list-set! a 0 7) (list (array-list? a) (array-list-size a) (array-list-ref a 0) (array-list-pop! a) (array-list->list a)))' '(true 3 7 3 (7 2))'
+check 'mutable array-list conversion and shared identity' '(do (def a (list->array-list (quote (1 2)))) (def b a) (array-list-add! b 3) (list (eq? a b) (array-list->list a)))' '(true (1 2 3))'
+check 'mutable array-list parallel snapshots preserve aliases' '(do (def a (array-list 1)) (def b a) (list (parallel (do (array-list-add! a 2) (array-list-size b)) (array-list-size a)) (array-list->list a)))' '((2 1) (1))'
+reject 'mutable array-list cannot escape parallel' '(parallel (array-list 1) 3)' 'parallel results must contain only immutable data'
+reject 'mutable array-list nesting rejected' '(vector (array-list 1))' 'collection values must contain only immutable data'
+reject 'array-list negative index' '(array-list-ref (array-list 1) -1)' 'index out of bounds'
+reject 'array-list empty pop' '(array-list-pop! (array-list))' 'empty collection'
 check 'dynamic array' '(do (def a (array 1 2)) (def b (array-insert (array-append a 4) 2 3)) (list (array? a) (array->list b) (array->list (array-pop (array-remove b 1))) (array->list a)))' '(true (1 2 3 4) (1 3) (1 2))'
 check 'deque rotation Python convention' '(list (deque->list (deque-rotate (deque 1 2 3) 1)) (deque->list (deque-rotate (deque 1 2 3) -1)) (deque-empty? (deque-rotate (deque) 1)))' '((3 1 2) (2 3 1) true)'
 check 'sorted set persistent balanced storage' '(do (def s (sorted-set 10 2 3 2)) (def t (sorted-set-remove (sorted-set-add s 1) 3)) (list (sorted-set->list s) (sorted-set->list t) (sorted-set-min t) (sorted-set-max t) (sorted-set-valid? t) (sorted-set-contains? t 3) (sorted-dictionary? t)))' '((2 3 10) (1 2 10) 1 10 true false false)'

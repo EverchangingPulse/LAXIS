@@ -7,6 +7,7 @@ namespace {
 bool references_runtime(const Value& v) {
     if (auto pair = std::get_if<Pair>(&v.data)) return (*pair)->managed;
     if(auto id=std::get_if<Symbol>(&v.data))return bool(id->lexical_context);
+    if(auto collection=std::get_if<AdvancedCollectionRef>(&v.data))return *collection && !(*collection)->parallel_immutable();
     return std::holds_alternative<std::shared_ptr<NetworkSocket>>(v.data) || std::holds_alternative<ObjectRef>(v.data) || std::holds_alternative<std::shared_ptr<Function>>(v.data) || std::holds_alternative<std::shared_ptr<Canvas>>(v.data) || std::holds_alternative<std::shared_ptr<GraphicsWindow>>(v.data);
 }
 }

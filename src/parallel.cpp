@@ -107,6 +107,7 @@ void verify_data(const Value& value) {
     while (!pending.empty()) {
         auto* v = pending.back(); pending.pop_back();
         if(auto id=std::get_if<Symbol>(&v->data);id && id->lexical_context)throw Error("contextual syntax cannot leave parallel branches");
+        if(auto collection=std::get_if<AdvancedCollectionRef>(&v->data);collection && *collection && !(*collection)->parallel_immutable())throw Error("parallel results must contain only immutable data");
         if (std::holds_alternative<std::shared_ptr<NetworkSocket>>(v->data)) throw Error("socket handles cannot leave parallel branches");
         if (std::holds_alternative<std::shared_ptr<Canvas>>(v->data) || std::holds_alternative<std::shared_ptr<GraphicsWindow>>(v->data)) throw Error("graphics handles cannot leave parallel branches");
         if (std::holds_alternative<std::shared_ptr<Function>>(v->data) || std::holds_alternative<ObjectRef>(v->data)) throw Error("parallel results must contain only immutable data");
@@ -127,6 +128,7 @@ Value Runtime::isolated_eval(const Value& form, Environment& env) {
     std::unordered_map<const Function*, std::shared_ptr<Function>> functions;
     std::unordered_map<const ConsCell*, Pair> pairs;
     std::unordered_map<const Object*, ObjectRef> objects;
+    std::unordered_map<const AdvancedCollection*, AdvancedCollectionRef> mutable_collections;
     std::function<Environment*(const Environment*)> clone_frame;
     std::function<Value(const Value&)> clone_value;
     clone_frame = [&](const Environment* original) -> Environment* {
@@ -144,6 +146,13 @@ Value Runtime::isolated_eval(const Value& form, Environment& env) {
     };
     clone_value = [&](const Value& value) -> Value {
         if(auto id=std::get_if<Symbol>(&value.data);id && id->lexical_context)throw Error("contextual syntax cannot cross parallel branches");
+        if(auto collection=std::get_if<AdvancedCollectionRef>(&value.data);collection && *collection && !(*collection)->parallel_immutable()) {
+            if(auto existing=mutable_collections.find(collection->get());existing!=mutable_collections.end())return existing->second;
+            auto copy=(*collection)->parallel_clone();
+            if(!copy)throw Error("mutable collection cannot cross parallel branches");
+            mutable_collections.emplace(collection->get(),copy);
+            return copy;
+        }
         if (std::holds_alternative<std::shared_ptr<NetworkSocket>>(value.data)) throw Error("socket handles cannot be shared with parallel branches");
         if (auto pair = std::get_if<Pair>(&value.data)) {
             if (!(*pair)->managed) return value;

@@ -44,6 +44,8 @@ struct AdvancedCollection {
     explicit AdvancedCollection(std::string name) : kind(std::move(name)) {}
     virtual ~AdvancedCollection() = default;
     virtual std::size_t size() const = 0;
+    virtual bool parallel_immutable() const { return true; }
+    virtual std::shared_ptr<const AdvancedCollection> parallel_clone() const { return {}; }
 };
 using AdvancedCollectionRef = std::shared_ptr<const AdvancedCollection>;
 struct HashMap;

@@ -3,6 +3,7 @@
 #include <deque>
 #include <iterator>
 #include <list>
+#include <mutex>
 #include <string_view>
 #include <unordered_map>
 
@@ -158,6 +159,51 @@ void trees(const Binder& bind){
     bind(prefix+"-max",[](Runtime&,Environment&,const List& a)->Value{arity(a,1);auto t=tree(a[0]);nonempty(tree_size(t));while(t->right)t=t->right;return cons(t->key,t->value);});
     bind(prefix+"-valid?",[](Runtime&,Environment&,const List& a)->Value{arity(a,1);auto& t=tree(a[0]);return !red(t)&&verify(t,nullptr,nullptr)>0;});
 }
+struct ArrayList final : AdvancedCollection {
+    mutable std::mutex mutex;
+    mutable List values;
+    explicit ArrayList(List initial = {}) : AdvancedCollection("array-list"), values(std::move(initial)) {}
+    std::size_t size() const override { std::lock_guard lock(mutex); return values.size(); }
+    bool parallel_immutable() const override { return false; }
+    std::shared_ptr<const AdvancedCollection> parallel_clone() const override {
+        std::lock_guard lock(mutex); return std::make_shared<ArrayList>(values);
+    }
+};
+const ArrayList& array_list(const Value& value) {
+    auto p=dynamic_cast<const ArrayList*>(collection(value,"array-list"));
+    if(!p)throw Error("expected array-list");
+    return *p;
+}
+void array_lists(const Binder& bind) {
+    common(bind,"array-list","array-list");
+    bind("array-list",[](Runtime&,Environment&,const List& a)->Value {
+        capacity(a.size()); for(const auto& v:a)validate_collection_data(v);
+        return AdvancedCollectionRef(std::make_shared<ArrayList>(a));
+    });
+    bind("list->array-list",[](Runtime&,Environment&,const List& a)->Value {
+        arity(a,1);auto values=list(a[0]);capacity(values.size());for(const auto& v:values)validate_collection_data(v);
+        return AdvancedCollectionRef(std::make_shared<ArrayList>(std::move(values)));
+    });
+    bind("array-list->list",[](Runtime&,Environment&,const List& a)->Value {
+        arity(a,1);const auto& items=array_list(a[0]);std::lock_guard lock(items.mutex);return items.values;
+    });
+    bind("array-list-ref",[](Runtime&,Environment&,const List& a)->Value {
+        arity(a,2);const auto& items=array_list(a[0]);std::lock_guard lock(items.mutex);return items.values[index(a[1],items.values.size(),false)];
+    });
+    bind("array-list-set!",[](Runtime&,Environment&,const List& a)->Value {
+        arity(a,3);validate_collection_data(a[2]);const auto& items=array_list(a[0]);std::lock_guard lock(items.mutex);items.values[index(a[1],items.values.size(),false)]=a[2];return Unit{};
+    });
+    bind("array-list-add!",[](Runtime&,Environment&,const List& a)->Value {
+        arity(a,2);validate_collection_data(a[1]);const auto& items=array_list(a[0]);std::lock_guard lock(items.mutex);capacity(items.values.size()+1);items.values.push_back(a[1]);return Unit{};
+    });
+    bind("array-list-pop!",[](Runtime&,Environment&,const List& a)->Value {
+        arity(a,1);const auto& items=array_list(a[0]);std::lock_guard lock(items.mutex);nonempty(items.values.size());Value result=items.values.back();items.values.pop_back();return result;
+    });
+    bind("array-list-reserve!",[](Runtime&,Environment&,const List& a)->Value {
+        arity(a,2);auto requested=integer(a[1]);if(requested<0||static_cast<std::uint64_t>(requested)>limit)throw Error("invalid array-list capacity");
+        const auto& items=array_list(a[0]);std::lock_guard lock(items.mutex);items.values.reserve(static_cast<std::size_t>(requested));return Unit{};
+    });
+}
 void sorted_sets(const Binder& bind){
     const std::string kind="sorted-set";
     common(bind,kind,kind);
@@ -186,6 +232,7 @@ void heaps(const Binder& bind){
 }
 }
 void install_advanced_collections(const Binder& bind){
+    array_lists(bind);
     sequence_api<List>(bind,"vector",true,false,true);
     bind("make-vector",[](Runtime&,Environment&,const List& a)->Value{if(a.size()!=1&&a.size()!=2)throw Error("make-vector requires size and optional fill");auto n=integer(a[0]);if(n<0||n>count(limit))throw Error("invalid vector size");auto fill=a.size()==2?a[1]:Value(Nil{});validate_collection_data(fill);return boxed("vector",List(static_cast<std::size_t>(n),fill));});
     sequence_api<List>(bind,"tuple",false,false,true);

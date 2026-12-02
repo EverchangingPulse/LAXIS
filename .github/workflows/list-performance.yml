@@ -47,3 +47,5 @@ jobs:
               "$RUNNER_TEMP/list-bench-$variant"
             done
           done
+          echo "Candidate array-list builder comparison"
+          "$RUNNER_TEMP/list-bench-candidate" --builders
