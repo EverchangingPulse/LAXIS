@@ -114,3 +114,22 @@ See the repository's existing [GPLv3 license](LICENSE). Third-party notices, inc
 In a clean checkout, run `bash scripts/update-and-build.sh`. It fetches main, fast-forwards only, refuses divergent or dirty local source, preserves the existing Android signing key, and runs the normal APK builder. Alien Git interpreted, compiled and Git-panel regression checks are mandatory with bundled Git. The generated APK is also copied to `~/storage/downloads/LAXIS-Studio.apk` (the legacy output filename remains available). The live IDE revision is advanced so pre-Alien saved IDE source is backed up rather than silently overriding the updated bundled source.
 
 The consolidated source preserves the newer persistent steering mailbox and budget controls while recovering in-place chat rendering and composer focus handling from the earlier chat branch. Android SDK compilation and device testing remain required.
+
+### Conditional selector
+
+Use `cond` to select the first matching clause without nesting `if` forms:
+
+```lisp
+(cond
+  ((< temperature 0) "freezing")
+  ((< temperature 20) "cool")
+  (else "warm"))
+```
+
+Tests run in order and later tests are skipped after a match. Each clause must
+contain a test and at least one body expression. An optional `else` must be
+last; without a match and without `else`, the result is `nil`. Multiple body
+expressions execute in order and the final one is returned. The interpreter
+executes the selector as a runtime special form. The typed bytecode and ARM64
+backends support selectors with one expression per clause and an `else` branch;
+unsupported bytecode forms fall back to interpretation.
