@@ -52,7 +52,7 @@ jobs:
       - name: Validate bundled source migration
         run: bash scripts/test-stdlib-seeds.sh build/lisp
       - name: Assistant and IDE regression tests
-        run: ctest --test-dir build --output-on-failure -R '^(core|stdlib|project_source_discovery|assistant|assistant_budgeted|agent_team|ide_reload|ide_recovery|conditional|bytecode|advanced_collections)$'
+        run: ctest --test-dir build --output-on-failure -R '^(core|stdlib|project_source_discovery|project_snapshot|assistant|assistant_budgeted|agent_team|ide_reload|ide_recovery|conditional|bytecode|advanced_collections)$'
       - name: Runtime performance baseline
         run: build/lisp_benchmarks
       - name: Native selector lowering

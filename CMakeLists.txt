@@ -113,3 +113,4 @@ add_test(NAME github_json COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/seque
 add_test(NAME alien_git COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/alien-git.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/alien-git.lisp)
 
 add_test(NAME project_source_discovery COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/sequence.lisp ${CMAKE_CURRENT_SOURCE_DIR}/ide/project-system.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/project-source-discovery.lisp)
+add_test(NAME project_snapshot COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/sequence.lisp ${CMAKE_CURRENT_SOURCE_DIR}/ide/project-system.lisp ${CMAKE_CURRENT_SOURCE_DIR}/tests/project-snapshot.lisp)
