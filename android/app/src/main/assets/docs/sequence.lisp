@@ -17,3 +17,18 @@
 (defn iterator-collect-step (it acc)
     (let-values (((has v) (it))) (if has (iterator-collect-step it (cons v acc)) (reverse acc))))
 (defn iterator-collect (it) (iterator-collect-step it nil))
+
+; Parallel callbacks must operate on immutable data and avoid external side effects.
+(defn parallel-map-part (f xs count workers)
+    (if (if (< count 128) true (< workers 2)) (map f xs)
+        (let ((half (/ count 2)) (left-workers (/ workers 2)))
+            (let-values (((left right) (parallel
+                    (parallel-map-part f (take half xs) half left-workers)
+                    (parallel-map-part f (drop half xs) (- count half) (- workers left-workers)))))
+                (append left right)))))
+(defn parallel-map (f xs)
+    (if (list? xs) (parallel-map-part f xs (length xs) (parallel-limit))
+        (error "parallel-map expects a proper list")))
+(defn parallel-filter (predicate xs)
+    (map car (filter (fn (entry) (at entry 1))
+        (parallel-map (fn (x) (list x (predicate x))) xs))))

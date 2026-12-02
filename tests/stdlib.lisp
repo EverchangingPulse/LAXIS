@@ -71,3 +71,9 @@
 (assert-equal 2n (min 100000000000000000000n 2n))
 (assert-equal 100000000000000000000n (max 100000000000000000000n 2n))
 (print "70 standard library checks passed")
+
+(assert-equal '() (parallel-map (fn (x) (+ x 1)) '()))
+(assert-equal '(2 3 4) (parallel-map (fn (x) (+ x 1)) '(1 2 3)))
+(assert-equal '(2 4) (parallel-filter (fn (x) (= (mod x 2) 0)) '(1 2 3 4 5)))
+(assert-equal (map (fn (x) (* x x)) (range 300)) (parallel-map (fn (x) (* x x)) (range 300)))
+(assert-equal (filter (fn (x) (= (mod x 2) 0)) (range 300)) (parallel-filter (fn (x) (= (mod x 2) 0)) (range 300)))

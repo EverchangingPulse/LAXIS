@@ -51,7 +51,7 @@ jobs:
       - name: Validate bundled source migration
         run: bash scripts/test-stdlib-seeds.sh build/lisp
       - name: Assistant and IDE regression tests
-        run: ctest --test-dir build --output-on-failure -R '^(core|assistant|assistant_budgeted|agent_team|ide_reload|ide_recovery|conditional|bytecode|advanced_collections)$'
+        run: ctest --test-dir build --output-on-failure -R '^(core|stdlib|assistant|assistant_budgeted|agent_team|ide_reload|ide_recovery|conditional|bytecode|advanced_collections)$'
       - name: Native selector lowering
         run: |
           build/lisp emit-arm64 '(defn classify ((x :i64)) :i64 (cond ((< x 0) -1) ((> x 0) 1) (else 0)))' > "$RUNNER_TEMP/selector.s"
