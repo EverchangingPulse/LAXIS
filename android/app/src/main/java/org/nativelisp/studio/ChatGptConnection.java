@@ -40,6 +40,9 @@ final class ChatGptConnection implements AutoCloseable {
     private final ChatEvents events = new ChatEvents();
     private String conversationScope = "";
     private final SharedPreferences journals;
+    private final ChatJournalStore archive;
+    static final int ARCHIVE_EXPORT_REQUEST=908;
+    private String pendingArchiveScope="";
     private final SharedPreferences prefs;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ScheduledExecutorService deadlines=Executors.newSingleThreadScheduledExecutor();
@@ -58,6 +61,7 @@ final class ChatGptConnection implements AutoCloseable {
         this.activity=activity;this.terminals=terminals;this.gitOperation=gitOperation;this.reloadOperation=reloadOperation;events.subscribe(observer);
         prefs=activity.getSharedPreferences("chatgpt-private",Context.MODE_PRIVATE);
         journals=activity.getSharedPreferences("chatgpt-agent-memory",Context.MODE_PRIVATE);
+        archive=new ChatJournalStore(activity.getNoBackupFilesDir());
     }
     boolean action(JSONArray action,List<Uri> selectedAttachments) throws JSONException {
         switch(action.getString(0)) {
@@ -66,6 +70,10 @@ final class ChatGptConnection implements AutoCloseable {
                 else {String memoryProject=action.optString(1, "");boolean memoryShell=action.optBoolean(2,false);start(()->{restoreMemory(memoryProject,memoryShell);models();});}break;
             case "chat-connect":offerLogin();break;
             case "chat-models":start(this::models);break;
+            case "chat-diagnostics-view":
+                if(!running&&prefs.contains("credentials")){String selectedProject=action.optString(1,"");boolean selectedShell=action.optBoolean(2,false);start(()->showDiagnostics(conversationKey(selectedProject,selectedShell,"current","")));}break;
+            case "chat-archive-export":
+                if(!running&&prefs.contains("credentials")){String selectedProject=action.optString(1,"");boolean selectedShell=action.optBoolean(2,false);start(()->offerArchiveExport(conversationKey(selectedProject,selectedShell,"current","")));}break;
             case "chat-stop":
                 if(inferActive){cancelInference();post("chat-progress","Cancellation requested; an executing terminal command may take until its timeout.");}break;
             case "chat-clear":
@@ -111,6 +119,44 @@ final class ChatGptConnection implements AutoCloseable {
             default:throw new JSONException("Unknown ChatGPT action");
         }
         return true;
+    }
+    private void showDiagnostics(String scope)throws IOException {
+        String report=archive.diagnostic(scope);
+        activity.runOnUiThread(()->{
+            if(closed||activity.isDestroyed())return;
+            new AlertDialog.Builder(activity).setTitle("Assistant diagnostics").setMessage(report)
+                .setPositiveButton("Share",(dialog,which)->{
+                    Intent share=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report);
+                    activity.startActivity(Intent.createChooser(share,"Share diagnostics"));
+                }).setNegativeButton("Close",null).show();
+        });
+    }
+    private void offerArchiveExport(String scope)throws IOException {
+        if(archive.empty(scope))throw new SafeError("No archive recorded for this conversation");
+        activity.runOnUiThread(()->{
+            if(closed||activity.isDestroyed())return;
+            new AlertDialog.Builder(activity).setTitle("Export conversation archive")
+                .setMessage("The full archive may contain private messages, source files and tool results. Export only to a trusted destination.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Choose file",(dialog,which)->{
+                    pendingArchiveScope=scope;
+                    Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("text/plain").putExtra(Intent.EXTRA_TITLE,"LAXIS-conversation.lisp");
+                    try{activity.startActivityForResult(save,ARCHIVE_EXPORT_REQUEST);}
+                    catch(android.content.ActivityNotFoundException e){pendingArchiveScope="";post("chat-status-result","No document picker available.");}
+                }).show();
+        });
+    }
+    void archiveExportResult(int resultCode,Intent data){
+        String scope=pendingArchiveScope;pendingArchiveScope="";
+        if(resultCode!=Activity.RESULT_OK||data==null||data.getData()==null||scope.isEmpty())return;
+        Uri destination=data.getData();
+        start(()->{
+            try(OutputStream out=activity.getContentResolver().openOutputStream(destination,"wt")){
+                if(out==null)throw new IOException("Unable to open export destination");
+                archive.exportArchive(scope,out);
+            }
+            post("chat-status-result","Conversation archive exported.");
+        });
     }
     private void cancelInference() {
         cancelled=true;
@@ -642,9 +688,9 @@ final class ChatGptConnection implements AutoCloseable {
         List<List<?>> attachmentMetadata=new ArrayList<>();JSONArray attachmentParts=readAttachments(selectedAttachments,attachmentMetadata);
         String[] answer={"Completed without text output."};
         List<String> catalog=new ArrayList<>(offered);Collections.sort(catalog);
-        LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("assistant-develop-team",model,catalog,context(project,name,shell,gitTarget),journal(scope),journal(meterKey),input,shell,storage,budget,restoreView,marker,attachmentMetadata,agentConfig,agentId),args->{
+        LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("assistant-develop-persistent",model,catalog,context(project,name,shell,gitTarget),journal(scope),journal(meterKey),input,shell,storage,budget,restoreView,marker,attachmentMetadata,agentConfig,agentId),args->{
             String operation=args.getString(0);
-            if(!operation.equals("journal-save"))require(!closed&&!cancelled,"Request cancelled");
+            if(!Arrays.asList("journal-save","archive-append","diagnostic-save").contains(operation))require(!closed&&!cancelled,"Request cancelled");
             switch(operation){
                 case "check":return true;
                 case "steering-open":return openMailbox();
@@ -658,6 +704,9 @@ final class ChatGptConnection implements AutoCloseable {
                         for(int i=0;i<keys.length();i++){Object value=object.opt(keys.getString(i));if(!(value instanceof String))return Collections.emptyList();values.add((String)value);}
                     }catch(JSONException invalid){return Collections.emptyList();}return values;
                 }
+                case "archive-empty":return archive.empty(scope);
+                case "archive-append":archive.append(scope,args.getString(1));return true;
+                case "diagnostic-save":archive.diagnostic(scope,args.getString(1));return true;
                 case "journal-save":{JSONArray pair=args.getJSONArray(1);saveJournal(scope,pair.getString(0),meterKey,pair.getString(1));return true;}
                 case "metered-response":{JSONArray pair=args.getJSONArray(1);return meteredResponse(pair.getString(0),pair.getBoolean(1),pair.getInt(2),marker,attachmentParts);}
                 case "event":{JSONArray event=args.getJSONArray(1);if(event.getString(0).equals("chat-answer"))answer[0]=event.getString(1);else post(event.getString(0),event.getString(1));return true;}

@@ -279,6 +279,9 @@
 (def agent-stall-retry-limit 2)
 (def agent-stall-reserve 0)
 (def agent-response-input nil)
+(def agent-archive-enabled false)
+(def agent-archive-prior-input nil)
+(def agent-archive-prior-tools "")
 
 (defn agent-member? (value items) (if (null? items) false (if (eq? value (car items)) true (agent-member? value (cdr items)))))
 (defn agent-min (a b) (if (< a b) a b))
@@ -324,8 +327,40 @@
                 (do (set agent-account-total (at meter 1)) (set agent-account-input (at meter 2))
                     (set agent-account-output (at meter 3)) (set agent-account-unknown (at meter 4)))
                 (error "Unsupported local account meter version")))))
+(defn agent-archive-record (gateway kind fields)
+    (if agent-archive-enabled
+        (gateway "archive-append" (text+ (list 1 kind fields))) unit))
+(defn agent-archive-prefix-count (left right count)
+    (if (if (null? left) true (null? right)) count
+        (if (eq? (car left) (car right))
+            (agent-archive-prefix-count (cdr left) (cdr right) (+ count 1)) count)))
+(defn agent-archive-request (gateway model input tools quiet)
+    (if agent-archive-enabled
+        (let ((common (agent-archive-prefix-count agent-archive-prior-input input 0)))
+            (agent-archive-record gateway "request"
+                (list agent-task-requests model quiet (agent-reasoning-effort model quiet)
+                    common (drop input common) (if (eq? tools agent-archive-prior-tools) nil tools)))
+            (set agent-archive-prior-input input) (set agent-archive-prior-tools tools)) unit))
+(defn agent-diagnostic-summary (checkpoint)
+    (text+ "LAXIS assistant diagnostics (content excluded)\n"
+        "State: " agent-phase "\n"
+        "Operation: " (if (text-prefix? agent-inflight "tool:") "tool" (if (text-prefix? agent-inflight "response:") "response" "none")) "\n"
+        "Requests: " agent-task-requests "\n"
+        "Tool calls: " agent-global-tools "\n"
+        "Reported tokens: " agent-task-reported "\n"
+        "Cached input tokens: " (if (= agent-task-cache-samples 0) "unknown" agent-task-cached) "\n"
+        "Last reported context tokens: " agent-last-context "\n"
+        "Checkpoint text length: " (text-length checkpoint) "\n"
+        "Structured items: " (length agent-context-items) "\n"
+        "Task pending: " (not (eq? agent-pending "")) "\n"
+        "Uncertain operation: " (not (eq? agent-inflight "")) "\n"
+        "Stalled retries: " agent-stall-retries "\n"
+        "Repeated operation detected: " (not (eq? agent-progress-blocked "")) "\n"
+        "Provider failure: " (not (eq? agent-provider-blocked "")) "\n"))
 (defn agent-save (gateway)
-    (gateway "journal-save" (list (text+ (agent-state)) (text+ (agent-meter-state)))))
+    (let ((checkpoint (text+ (agent-state))))
+        (gateway "journal-save" (list checkpoint (text+ (agent-meter-state))))
+        (if agent-archive-enabled (gateway "diagnostic-save" (agent-diagnostic-summary checkpoint)) unit)))
 (defn agent-journal-supported? (data)
     (if (list? data)
         (if (= (length data) 9) (= (car data) 1)
@@ -459,6 +494,7 @@
             (if (null? fresh) unit
                 (do
                     (agent-progress-reset)
+                    (agent-archive-record gateway "steering" fresh)
                     (set agent-steering-seen (append agent-steering-seen (map car fresh)))
                     (if (> (length agent-steering-seen) 128) (set agent-steering-seen (drop agent-steering-seen (- (length agent-steering-seen) 128))) unit)
                     (set agent-steering-log (append agent-steering-log (map (fn (entry) (at entry 1)) fresh)))
@@ -553,8 +589,10 @@
             (do
                 (set agent-inflight (text+ "response:" model))
                 (set agent-task-requests (+ agent-task-requests 1))
+                (agent-archive-request gateway model input tools quiet)
                 (set agent-unknown (+ agent-unknown 1)) (set agent-account-unknown (+ agent-account-unknown 1)) (agent-save gateway)
                 (let ((result (gateway "metered-response" (list body quiet agent-idle-timeout-ms))))
+                    (agent-archive-record gateway "response" (list agent-task-requests result))
                     (agent-record-usage-details result)
                     (if (eq? (at result 4) "failed") (set agent-provider-blocked (agent-provider-reason result)) unit)
                     (let ((input-count (at result 1)) (output-count (at result 2)) (total (at result 3)))
@@ -688,6 +726,7 @@
         (do (set agent-handoff-last-tools agent-global-tools) (set agent-handoff-stalls 0)))
     (< agent-handoff-stalls 3))
 (defn agent-record-tool (gateway name args result)
+    (agent-archive-record gateway "tool-result" (list name args result))
     (agent-remember-receipt (text+ name " " (agent-brief gateway args 1000) "\nResult: " (agent-brief gateway result 1600)))
     (set agent-inflight "") (agent-save gateway))
 (defn agent-role-policy (id)
@@ -720,6 +759,7 @@
         "Tool error: shared task limit reached"
         (do (set agent-global-tools (+ agent-global-tools 1))
             (set agent-inflight (text+ "tool:" name " (agent @" id ") " (agent-brief gateway args 1000))) (agent-save gateway)
+            (agent-archive-record gateway "delegated-tool-start" (list id name args))
             (let ((result (if (eq? name "call_agent") (agent-call-child gateway id model shell storage args)
                     (if (agent-tool-permitted? name shell storage) (agent-observation-read gateway name args) "Tool error: denied by agent access policy"))))
                 (agent-progress-observe name args result)
@@ -780,6 +820,7 @@
             (gateway "check" "")
             (let ((name (at call 3)) (args (at call 4)) (id (at call 5)))
                 (set agent-inflight (text+ "tool:" name " " (agent-brief gateway args 1000))) (agent-save gateway)
+                (agent-archive-record gateway "tool-start" (list id name args))
                 (assistant-emit gateway "chat-progress" (text+ "Tool " number " started: " name "\n" (agent-brief gateway args 1000)))
                 (set agent-global-tools (+ agent-global-tools 1))
                 (let ((result (if (if (agent-budget-unmetered?) true (agent-budget-exhausted?)) "Tool error: shared task budget reached"
@@ -800,8 +841,9 @@
             (do (agent-add-exchange gateway agent-pending (text+ message (if (null? agent-receipts) "" (text+ "\n" (agent-checkpoint)))))
                 (set agent-pending "") (set agent-receipts nil) (set agent-inflight "") (agent-context-clear))
             unit)
-        (agent-save gateway)
         (set agent-phase (if complete "completed" "paused"))
+        (agent-archive-record gateway "task-end" (list agent-phase message))
+        (agent-save gateway)
         (assistant-emit gateway "chat-answer" message) nil))
 (defn agent-pause (gateway reason)
     (agent-steering-messages gateway "close")
@@ -869,6 +911,7 @@
     (set selected (ag-model (ag-profile agent-graph agent-root) selected))
     (set agent-budget budget) (set agent-auto (eq? selected "auto")) (set agent-catalog catalog)
     (agent-restore persisted) (agent-restore-meter meter)
+    (agent-archive-record gateway "user" (list question selected budget))
     (agent-steering-messages gateway "peek") (agent-recover gateway question) (set agent-steering-log nil)
     (if agent-recovery-active (set agent-original-question agent-pending)
         (do (set agent-pending question) (agent-context-clear)))
@@ -900,3 +943,14 @@
         (if (null? (ag-profile graph root)) (error "Unknown selected agent") unit)
         (set agent-graph graph) (set agent-root root)
         (assistant-develop-attached gateway selected catalog context persisted meter question shell storage budget restore-view marker entries)))
+
+(defn assistant-develop-persistent (gateway selected catalog context persisted meter question shell storage budget restore-view marker entries config root)
+    (set agent-archive-enabled true)
+    (set agent-archive-prior-input nil) (set agent-archive-prior-tools "")
+    (if (gateway "archive-empty" "")
+        (if (eq? persisted "") unit (agent-archive-record gateway "legacy-checkpoint" (list persisted))) unit)
+    (agent-archive-record gateway "execution-start" (list root entries))
+    (let ((result (assistant-develop-team gateway selected catalog context persisted meter question shell storage budget restore-view marker entries config root)))
+        (set agent-archive-enabled false)
+        (set agent-archive-prior-input nil) (set agent-archive-prior-tools "")
+        result))
