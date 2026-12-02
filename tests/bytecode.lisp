@@ -44,3 +44,13 @@
 (assert-equal 4 (branch-continuation-fn -3 20))
 (assert-equal 11 (branch-continuation-fn 2 20))
 (print "Bytecode branch continuations passed")
+(def shared-ir-source '(defn shared-ir-sample ((x :i64) (flag :bool)) :i64
+  (+ (if flag (* x 2) (- x 3)) (if (< x 0) 7 11))))
+(def shared-ir-program (bytecode-compile-via-ir shared-ir-source))
+(assert-equal true (car shared-ir-program))
+(assert-equal (at (bytecode-compile shared-ir-source) 3) (at shared-ir-program 3))
+(def shared-ir-fn (bytecode-link shared-ir-program))
+(assert-equal 3 (shared-ir-fn -2 true))
+(assert-equal 10 (shared-ir-fn 2 false))
+(assert-equal false (car (bytecode-compile-via-ir '(defn f ((+ :i64)) :i64 (+ 1 2)))))
+(assert-equal false (car (bytecode-compile-via-ir '(defn f ((x :i64)) :i64 (/ x 2)))))

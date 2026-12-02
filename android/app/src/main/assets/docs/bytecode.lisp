@@ -82,3 +82,21 @@
 (defn hybrid-form (form)
     (let ((compiled (bytecode-compile form)))
         (if (car compiled) (do (set bc-compilations (+ bc-compilations 1)) (list 'def (at form 1) (list 'bytecode-link (list 'quote compiled)))) form)))
+
+; Translate the shared typed native IR into the existing bytecode format.
+(defn bc-ir-code (node)
+    (let ((op (car node)) (type (at node 1)) (payload (at node 2)) (children (at node 3)))
+        (cond
+            ((eq? op 'constant) (list (list 'push (if (eq? type ':bool) (not (= payload 0)) payload))))
+            ((eq? op 'argument) (list (list 'argument payload)))
+            ((eq? op 'if) (append (bc-ir-code (car children))
+                (list (list 'branch (bc-ir-code (at children 1)) (bc-ir-code (at children 2))))))
+            ((bc-op? op) (append (bc-ir-code (car children)) (bc-ir-code (at children 1)) (list (list 'binary op))))
+            (else (error "Typed IR operation is not supported by bytecode")))))
+(defn bytecode-compile-via-ir (definition)
+    (let ((validated (bytecode-compile definition)))
+        (if (not (car validated)) validated
+            (try
+                (let ((ir (native-ir definition)))
+                    (list true (at validated 1) (at validated 2) (bc-ir-code (at ir 4))))
+                (catch error c (bc-fail (ex-message c)))))))
