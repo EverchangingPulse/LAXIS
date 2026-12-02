@@ -39,8 +39,7 @@ JDK=${JAVA_HOME:-$(dirname "$(dirname "$(realpath "$(command -v javac)")")")}
 JNI_FLAGS="-I$JDK/include"
 if [[ -f "$JDK/include/linux/jni_md.h" ]]; then JNI_FLAGS+=" -I$JDK/include/linux"; elif [[ ! -f "$JDK/include/jni_md.h" ]]; then fail 'JNI platform headers missing.'; fi
 echo 'Pre-build host/Termux shell and tool-executor tests (not Android app UID or live API):'
-build_step 'Host shell and executor tests' bash "$PROJECT/scripts/test-chat-tools-host.sh"
-build_step 'Authentication helper tests' bash "$PROJECT/scripts/test-chat-auth-host.sh"
+build_step 'Host shell, executor, and authentication tests' bash "$PROJECT/scripts/test-prebuild-host.sh"
 SRC="$PROJECT/android/app/src/main"
 SDK_JAR=${ANDROID_JAR:-$CACHE/android-35/android.jar}
 R8=${R8_JAR:-$CACHE/r8.jar}

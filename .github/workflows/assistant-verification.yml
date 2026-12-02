@@ -67,4 +67,7 @@ jobs:
       - name: Compiled Lisp library regression tests
         run: bash scripts/compile-libraries.sh build/lisp "$RUNNER_TEMP/compiled"
       - name: Chat platform host checks
-        run: bash scripts/test-chat-tools-host.sh build/lisp
+        run: |
+          bash scripts/test-chat-tools-host.sh build/lisp
+          bash scripts/test-prebuild-host.sh
+          PREBUILD_JOBS=1 bash scripts/test-prebuild-host.sh
