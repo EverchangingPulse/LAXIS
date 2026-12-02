@@ -6,7 +6,6 @@
                     (if (eq? (car clause) 'else)
                         (if (null? (cdr clauses)) body (error "cond else must be the final clause"))
                         (list 'if (car clause) body (laxis-cond-expand (cdr clauses)))))))))
-(defmacro cond (&body clauses) (laxis-cond-expand clauses))
 
 (def vector-length vector-size)
 (defn vector-empty? (collection) (= (vector-size collection) 0))

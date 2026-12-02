@@ -50,6 +50,14 @@ jobs:
         run: bash scripts/test-stdlib-seeds.sh build/lisp
       - name: Assistant and IDE regression tests
         run: ctest --test-dir build --output-on-failure -R '^(assistant|assistant_budgeted|agent_team|ide_reload|ide_recovery|conditional|bytecode)$'
+      - name: Native selector lowering
+        run: |
+          build/lisp emit-arm64 '(defn classify ((x :i64)) :i64 (cond ((< x 0) -1) ((> x 0) 1) (else 0)))' > "$RUNNER_TEMP/selector.s"
+          grep -q 'cbz' "$RUNNER_TEMP/selector.s"
+          if build/lisp emit-arm64 '(defn incomplete ((x :i64)) :i64 (cond ((< x 0) -1)))'; then
+            echo 'Native selector without else unexpectedly compiled' >&2
+            exit 1
+          fi
       - name: Project manifest and Debug/Release tests
         run: bash scripts/test-laxis-project.sh build/lisp
       - name: Deterministic assistant payload benchmark

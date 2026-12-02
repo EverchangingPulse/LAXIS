@@ -33,6 +33,25 @@ public:
         const auto& xs = list(value);
         if (xs.empty()) throw Error("empty native expression");
         const auto& op = symbol(xs[0]);
+        if (op == "cond") {
+            if (xs.size() < 2) throw Error("native cond requires a final else clause");
+            auto final = list(xs.back());
+            if (final.size() != 2 || !std::holds_alternative<Symbol>(final[0].data) || symbol(final[0]) != "else")
+                throw Error("native cond requires a final else clause with one expression");
+            auto result = expression(final[1], tail);
+            for (std::size_t i = xs.size() - 1; i > 1; --i) {
+                auto clause = list(xs[i - 1]);
+                if (clause.size() != 2) throw Error("native cond requires one expression per clause");
+                if (std::holds_alternative<Symbol>(clause[0].data) && symbol(clause[0]) == "else")
+                    throw Error("cond else must be the final clause");
+                auto test = std::holds_alternative<Nil>(clause[0].data) ? Node{Op::Constant, Type::Bool, 0, {}} : expression(clause[0]);
+                auto branch = expression(clause[1], tail);
+                if (branch.type != result.type) throw Error("native conditional type mismatch");
+                auto type = result.type;
+                result = Node{Op::If, type, 0, {std::move(test), std::move(branch), std::move(result)}};
+            }
+            return result;
+        }
         if (op == "if") {
             if (xs.size() != 4) throw Error("invalid native conditional");
             auto c = std::holds_alternative<Nil>(xs[1].data) ? Node{Op::Constant, Type::Bool, 0, {}} : expression(xs[1]);
@@ -68,7 +87,7 @@ public:
     Node function(const List& xs) {
         if (xs.size() != 5) throw Error("native defn requires typed parameters, return type and one expression");
         function_name_ = symbol(xs[1]);
-        for (const auto* reserved : {"+", "-", "*", "/", "<", ">", "=", "if", "do", "quote", "def", "set", "fn", "defn", "let", "loop", "let-values", "parallel"}) {
+        for (const auto* reserved : {"+", "-", "*", "/", "<", ">", "=", "if", "cond", "do", "quote", "def", "set", "fn", "defn", "let", "loop", "let-values", "parallel"}) {
             if (function_name_ == reserved) throw Error("reserved native function name");
         }
         return_type_ = parse_type(xs[3]);

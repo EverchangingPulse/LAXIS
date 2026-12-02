@@ -482,6 +482,26 @@ Value Runtime::eval(const Value& form, Environment& env) {
                 continue;
             }
             macro_steps = 0;
+            if (name == "cond") {
+                for (std::size_t i = 1; i < xs->size(); ++i) {
+                    auto clause = list((*xs)[i]);
+                    if (clause.size() < 2) throw Error("cond requires clauses with a test and body");
+                    if (auto key = std::get_if<Symbol>(&clause[0].data); key && key->name() == "else" && i + 1 != xs->size())
+                        throw Error("cond else must be the final clause");
+                }
+                bool selected = false;
+                for (std::size_t i = 1; i < xs->size(); ++i) {
+                    auto clause = list((*xs)[i]);
+                    auto key = std::get_if<Symbol>(&clause[0].data);
+                    if ((key && key->name() == "else") || truth(eval(clause[0], local))) {
+                        current = last(clause, 1, local);
+                        selected = true;
+                        break;
+                    }
+                }
+                if (!selected) return finish(Nil{});
+                continue;
+            }
             if (name == "if") {
                 arity(*xs, 4);
                 current = (*xs)[truth(eval((*xs)[1], local)) ? 2 : 3];

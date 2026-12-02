@@ -10,3 +10,6 @@
 (assert-equal true (try (eval '(cond (else 1) (true 2))) (catch error c (text-contains? (ex-message c) "final"))))
 (assert-equal true (try (eval '(cond (true))) (catch error c (text-contains? (ex-message c) "body"))))
 (print "Conditional selector checks passed")
+(defn cond-tail (n) (cond ((= n 0) 17) (else (cond-tail (- n 1)))))
+(assert-equal 17 (cond-tail 20000))
+(assert-equal 42 (cond ((do false) 0) (else 42)))

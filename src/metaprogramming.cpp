@@ -109,7 +109,7 @@ Value Runtime::hygienic_template(const Value& form,Environment& env,const std::s
     for(std::size_t i=0;i<parts.size();++i) {
         auto& item=parts[i];
         if(headed(item,"unquote-splicing")) {auto splice=list(item);if(splice.size()!=2)throw Error("invalid hygienic splice");auto values=list(eval(splice[1],env));result.insert(result.end(),values.begin(),values.end());}
-        else if(i==0 && (named(item,"if")||named(item,"do")||named(item,"set")||named(item,"loop")||named(item,"unwind-protect")||named(item,"parallel")))result.push_back(item);
+        else if(i==0 && (named(item,"if")||named(item,"cond")||named(item,"do")||named(item,"set")||named(item,"loop")||named(item,"unwind-protect")||named(item,"parallel")))result.push_back(item);
         else result.push_back(walk(item,bindings));
     }
     Value value(result);value.origin=form.origin;return value;
