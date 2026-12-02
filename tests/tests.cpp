@@ -256,6 +256,8 @@ int main() {
         };
         if (emit("(defn sum ((a :i64) (b :i64)) :i64 (+ a b))").find("add x0, x0, x1\n    ret") == std::string::npos) throw lisp::Error("native fast path missing");
         ++count;
+        if (emit("(defn classify ((x :i64)) :i64 (cond ((< x 0) -1) ((> x 0) 1) (else 0)))").find("cbz") == std::string::npos) throw lisp::Error("native cond branch missing");
+        ++count;
         if (emit("(defn max ((a :i64) (b :i64)) :i64 (if (> a b) a b))").find("cbz x0, .Lelse0") == std::string::npos) throw lisp::Error("native branch missing");
         ++count;
         if (emit("(if 0 2 3)").find("movz x0, #2") == std::string::npos) throw lisp::Error("zero must be truthy in native code");
