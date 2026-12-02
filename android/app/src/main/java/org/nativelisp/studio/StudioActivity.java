@@ -706,16 +706,8 @@ public final class StudioActivity extends Activity {
                 catch(android.content.ActivityNotFoundException e){try{startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),SHARED_STORAGE_SETTINGS);}catch(android.content.ActivityNotFoundException unavailable){chatResult("storage-result","Android storage settings unavailable.");}}
             }).show();
     }
-    private void showMemoryStatus(){
-        Runtime runtime=Runtime.getRuntime();
-        long used=runtime.totalMemory()-runtime.freeMemory(),limit=runtime.maxMemory();
-        android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);
-        android.app.ActivityManager.MemoryInfo system=new android.app.ActivityManager.MemoryInfo();
-        manager.getMemoryInfo(system);
-        android.os.Debug.MemoryInfo process=new android.os.Debug.MemoryInfo();
-        android.os.Debug.getMemoryInfo(process);
-        String message="Java heap in use: "+(used/1048576)+" MiB\nJava heap limit: "+(limit/1048576)+" MiB\nNative heap allocated: "+(android.os.Debug.getNativeHeapAllocatedSize()/1048576)+" MiB\nProcess PSS: "+(process.getTotalPss()/1024)+" MiB\nSystem memory available: "+(system.availMem/1048576)+" MiB\nSystem low memory: "+(system.lowMemory?"yes":"no")+"\n\nThese figures overlap. Android may reclaim the app before the heap limit is reached.";
-        new AlertDialog.Builder(this).setTitle("Memory status").setMessage(message).setPositiveButton("Close",null).show();
+    private void showMemoryStatus(String report){
+        new AlertDialog.Builder(this).setTitle("Memory status").setMessage(report).setPositiveButton("Close",null).show();
     }
     @Override public void onTrimMemory(int level){
         super.onTrimMemory(level);
@@ -731,7 +723,7 @@ public final class StudioActivity extends Activity {
                 if(start<0||end<start||end>bytes.length)throw new JSONException("Invalid editor selection");
                 editor.requestFocus();editor.setSelection(new String(bytes,0,start,StandardCharsets.UTF_8).length(),new String(bytes,0,end,StandardCharsets.UTF_8).length());return;
             }
-            case "memory-status": showMemoryStatus();return;
+            case "memory-status": showMemoryStatus(action.getString(1));return;
             case "layout-designer": layoutDesigner(action);return;
             case "agent-flow": agentFlow(action);return;
             case "chat-composer-clear": composerDraft="";if(composerInput!=null)composerInput.setText("");return;

@@ -215,7 +215,7 @@ int main(int argc,char** argv){
             IdeHost adaptive(adaptiveRoot,program);
             auto ag=[&](auto e,auto a,auto b){return IdeHost::json(adaptive.dispatch(e,a,b));};
             auto absent=[&](const std::string& model,const std::string& needle){if(model.find(needle)!=std::string::npos)throw Error("Unexpected adaptive UI element: "+needle);++checks;};
-            auto noMetrics=ag("init","","");contains(noMetrics,"IDE 0.23");contains(noMetrics,"\"compact\"");contains(noMetrics,"\"navigation\"");absent(noMetrics,"\"lisp-keys\"");
+            auto noMetrics=ag("init","","");contains(noMetrics,"LAXIS Studio 0.23");contains(noMetrics,"\"compact\"");contains(noMetrics,"\"navigation\"");absent(noMetrics,"\"lisp-keys\"");
             const auto saved=readFile(adaptiveRoot/"src/main.lisp");
             const std::string draft="(print 314159)";
             auto compact=ag("window-layout","(360 780)",draft);
@@ -314,18 +314,18 @@ int main(int argc,char** argv){
             seed("ide/layout-preferences.lisp","(legacy false)\n");
             IdeHost upgraded(upgradeRoot,program);
             auto init=IdeHost::json(upgraded.dispatch("init","(360 780 \"APK 0.23.2-preview (34)\")",""));
-            contains(init,"IDE 0.23.9 | compact");contains(init,"\"navigation\"");
+            contains(init,"LAXIS Studio 0.23.9 | compact");contains(init,"\"navigation\"");
             contains(init,"previous layouts backed up");
             if(readFile(upgradeRoot/"ide/layout-backups/1-draft.lisp")!=custom||readFile(upgradeRoot/"ide/layout-backups/1-active.lisp")!=custom)throw Error("Upgrade lost old layout");++checks;
             contains(readFile(upgradeRoot/"ide/layout-preferences.lisp"),"auto false");
             auto code=readFile(upgradeRoot/"src/main.lisp");
-            contains(IdeHost::json(upgraded.dispatch("layout-mode-choice","legacy",code)),"IDE 0.23.9 | legacy");
+            contains(IdeHost::json(upgraded.dispatch("layout-mode-choice","legacy",code)),"LAXIS Studio 0.23.9 | legacy");
             IdeHost reopened(upgradeRoot,program);
-            contains(IdeHost::json(reopened.dispatch("init","(360 780 \"APK 0.23.2-preview (34)\")","")),"IDE 0.23.9 | legacy");
-            contains(IdeHost::json(reopened.dispatch("layout-switch-adaptive","",code)),"IDE 0.23.9 | compact");
+            contains(IdeHost::json(reopened.dispatch("init","(360 780 \"APK 0.23.2-preview (34)\")","")),"LAXIS Studio 0.23.9 | legacy");
+            contains(IdeHost::json(reopened.dispatch("layout-switch-adaptive","",code)),"LAXIS Studio 0.23.9 | compact");
             contains(readFile(upgradeRoot/"ide/layout-preferences.lisp"),"auto false");
             IdeHost rotated(upgradeRoot,program);
-            contains(IdeHost::json(rotated.dispatch("init","(900 600 \"APK 0.23.2-preview (34)\")","")),"IDE 0.23.9 | expanded");
+            contains(IdeHost::json(rotated.dispatch("init","(900 600 \"APK 0.23.2-preview (34)\")","")),"LAXIS Studio 0.23.9 | expanded");
             auto otherRoot=root/"adaptive-existing-v231";
             std::filesystem::create_directories(otherRoot/"ide");
             auto styled=change(defaults,"(button-radius 12)","(button-radius 19)");
@@ -333,7 +333,7 @@ int main(int argc,char** argv){
             {std::ofstream f(otherRoot/"ide/layout-preferences.lisp");f<<"(legacy false)\n";}
             IdeHost existing(otherRoot,program);
             auto preserved=IdeHost::json(existing.dispatch("init","(360 780 \"APK 0.23.2-preview (34)\")",""));
-            contains(preserved,"IDE 0.23.9 | compact");contains(preserved,"[19,10,14,3,1,0,1]");
+            contains(preserved,"LAXIS Studio 0.23.9 | compact");contains(preserved,"[19,10,14,3,1,0,1]");
             if(readFile(otherRoot/"ide/layout-active.lisp")!=styled||readFile(otherRoot/"ide/layout.lisp")!=styled)throw Error("Existing adaptive customization overwritten");++checks;
             contains(readFile(otherRoot/"ide/layout-preferences.lisp"),"auto false");
         }
@@ -374,7 +374,7 @@ int main(int argc,char** argv){
             for(const auto& name:{"layout.lisp","layout-active.lisp","layout-bundled.lisp"}){std::ofstream f(cloneRoot/"ide"/name);f<<prior;}
             IdeHost clone(cloneRoot,program);
             auto cg=[&](auto e,auto a,auto b){return IdeHost::json(clone.dispatch(e,a,b));};
-            auto first=cg("init","","");contains(first,"IDE 0.23.9 | compact | APK version unreported by adapter");contains(first,"\"navigation\"");
+            auto first=cg("init","","");contains(first,"LAXIS Studio 0.23.9 | compact | APK version unreported by adapter");contains(first,"\"navigation\"");
             if(first.find("\"lisp-keys\"")!=std::string::npos||first.find("\"subwindow\"")!=std::string::npos)throw Error("Old renderer received incompatible initial widget");++checks;
             if(readFile(cloneRoot/"ide/layout-active.lisp")!=defaults)throw Error("Stale clone asset overrode executing Lisp source");++checks;
             auto code=readFile(cloneRoot/"src/main.lisp");
@@ -392,14 +392,14 @@ int main(int argc,char** argv){
             contains(readFile(cloneRoot/"ide/layout.lisp"),"(button-radius 19)");
             contains(cg("layout-apply","",code),"Layout applied");
             contains(readFile(cloneRoot/"ide/layout-active.lisp"),"(button-radius 19)");
-            contains(cg("layout-mode-choice","wide",code),"IDE 0.23.9 | wide");
-            contains(cg("layout-mode-choice","auto",code),"IDE 0.23.9 | compact");
+            contains(cg("layout-mode-choice","wide",code),"LAXIS Studio 0.23.9 | wide");
+            contains(cg("layout-mode-choice","auto",code),"LAXIS Studio 0.23.9 | compact");
             contains(cg("layout-style-choice","accent",code),"layout-style-value");
             contains(cg("layout-style-value","2",code),"#C4B5FD");
             contains(cg("layout-style-choice","apply",code),"Layout applied");
             IdeHost reopened(cloneRoot,program);
             auto rebuilt=IdeHost::json(reopened.dispatch("init","(360 780 \"APK 0.23-preview (32)\")",""));
-            contains(rebuilt,"IDE 0.23.9 | compact | APK 0.23-preview (32)");contains(rebuilt,"[19,10,14,3,1,2,1]");contains(rebuilt,"#C4B5FD");
+            contains(rebuilt,"LAXIS Studio 0.23.9 | compact | APK 0.23-preview (32)");contains(rebuilt,"[19,10,14,3,1,2,1]");contains(rebuilt,"#C4B5FD");
             auto activeBefore=readFile(cloneRoot/"ide/layout-active.lisp");
             auto d=IdeHost::json(reopened.dispatch("layout-designer","",code));contains(d,"toolbar / row");contains(d,"navigation / row");contains(d,"tool-launcher / scroll");contains(d,"layout-style-menu");
             contains(IdeHost::json(reopened.dispatch("layout-resize-node","((toolbar 2) -52)",code)),"Layout preview");

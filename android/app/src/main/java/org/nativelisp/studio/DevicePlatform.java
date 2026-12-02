@@ -120,6 +120,14 @@ final class DevicePlatform {
     private static int bounded(JSONArray a,int i,int min,int max)throws Exception{Object o=a.get(i);if(!(o instanceof Number))throw new IOException("Expected integer");long n=((Number)o).longValue();if(n<min||n>max||((Number)o).doubleValue()!=n)throw new IOException("Argument outside allowed range");return (int)n;}
     private Object execute(JSONArray a)throws Exception{
         String op=a.getString(0);switch(op){
+            case "memory-info": {
+                arity(a,0);
+                Runtime runtime=Runtime.getRuntime();
+                ActivityManager manager=(ActivityManager)activity.getSystemService(Context.ACTIVITY_SERVICE);
+                ActivityManager.MemoryInfo system=new ActivityManager.MemoryInfo();manager.getMemoryInfo(system);
+                Debug.MemoryInfo process=new Debug.MemoryInfo();Debug.getMemoryInfo(process);
+                return row(runtime.totalMemory()-runtime.freeMemory(),runtime.maxMemory(),Debug.getNativeHeapAllocatedSize(),(long)process.getTotalPss()*1024,system.availMem,system.lowMemory);
+            }
             case "capabilities":arity(a,0);return capabilities();
             case "date-time":arity(a,0);return row(java.time.ZonedDateTime.now().toString(),java.time.ZoneId.systemDefault().getId());
             case "accelerometer":arity(a,0);return sensor(Sensor.TYPE_ACCELEROMETER,false);
