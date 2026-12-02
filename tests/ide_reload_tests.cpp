@@ -66,6 +66,7 @@ int main(int argc,char** argv){
         send("chat-budget-selected","0");
         expect(send("chat-usage","Task 100 accounted tokens | local limit disabled"),"No local cap");
         expect(IdeHost::json(model),"Next task: Unlimited");
+        expect(send("chat-manage-usage"),"chat-manage-usage");
         expect(send("chat-scroll","previous"),"chat-scroll");
         expect(send("chat-history"),"chat-history");
         expect(send("chat-history-result","((\"Saved chat\" \"0\"))"),"Saved chat");

@@ -415,13 +415,27 @@ final class ChatGptConnection implements AutoCloseable {
     private static final class ResponseStalled extends IOException {}
     private JSONObject response(JSONObject body)throws Exception {return response(body,false,false,0);}
     private JSONObject response(JSONObject body,boolean quiet,boolean metered,int idleMs)throws Exception {
+        require(!closed&&!cancelled,"Request cancelled");
         HttpsURLConnection c=connection(API+"/responses","POST","application/json",body.toString(),current().getString("access_token"),idleMs>0?idleMs:300000);
         activeResponse=c;ChatStream stream = new ChatStream(quiet?new ChatEvents():streamEvents());
         AtomicLong activityNanos=new AtomicLong(System.nanoTime());AtomicBoolean stalled=new AtomicBoolean(false);
         ScheduledFuture<?> deadline=idleMs>0?deadlines.scheduleWithFixedDelay(()->{
             if(System.nanoTime()-activityNanos.get()>=TimeUnit.MILLISECONDS.toNanos(idleMs)&&stalled.compareAndSet(false,true))c.disconnect();
         },250,250,TimeUnit.MILLISECONDS):null;
-        try{require(!closed&&!cancelled,"Request cancelled");checkHttp(c);StringBuilder data=new StringBuilder();int consumed=0;
+        try{require(!closed&&!cancelled,"Request cancelled");
+            int status=c.getResponseCode();
+            if(status<200||status>=300){
+                if(!metered)throw new SafeError("OpenAI request failed (HTTP "+status+"). Check account permissions or reconnect.");
+                JSONObject failed=new JSONObject().put("status","failed").put("http_status",status);
+                InputStream errorStream=c.getErrorStream();
+                if(errorStream!=null)try{
+                    JSONObject errorBody=new JSONObject(read(errorStream,LIMIT));
+                    JSONObject error=errorBody.optJSONObject("error");
+                    if(error!=null)failed.put("error",error);
+                }catch(IOException|JSONException ignored){}
+                return failed;
+            }
+            StringBuilder data=new StringBuilder();int consumed=0;
             try(InputStream in=new BufferedInputStream(c.getInputStream())){
                 String line;while((line=headerLine(in,LIMIT))!=null){if(closed||cancelled)throw new SafeError("Request cancelled");consumed+=line.length();require(consumed<=8*LIMIT,"Response exceeds limit");
                     if(line.startsWith("data:")){if(data.length()>0)data.append('\n');data.append(line.substring(5).trim());}
@@ -429,7 +443,12 @@ final class ChatGptConnection implements AutoCloseable {
                         JSONObject e=new JSONObject(event);String kind=e.optString("type");
                         if((kind.endsWith(".delta")&&!e.optString("delta").isEmpty())||kind.equals("response.output_item.done")||kind.equals("response.reasoning_summary_text.done"))activityNanos.set(System.nanoTime());
                         if(kind.equals("response.failed")||kind.equals("response.incomplete")||kind.equals("error")){
-                            if(metered&&e.optJSONObject("response")!=null)return e.getJSONObject("response");
+                            if(metered){
+                                JSONObject failed=e.optJSONObject("response");
+                                if(failed!=null)return failed;
+                                JSONObject error=e.optJSONObject("error");
+                                return new JSONObject().put("status","failed").put("error",error==null?e:error);
+                            }
                             throw new SafeError("OpenAI response failed or was incomplete. Check your account limits and try again.");
                         }
                         if(kind.equals("response.output_text.delta"))stream.delta(e.optString("delta"));
@@ -474,7 +493,12 @@ final class ChatGptConnection implements AutoCloseable {
         JSONObject result;
         try{result=response(request,quiet,true,idleMs);}catch(ResponseStalled stalled){return Arrays.asList(Collections.emptyList(),-1,-1,-1,"stalled");}
         JSONObject usage=result.optJSONObject("usage");
-        return Arrays.asList(responseRows(result),usage==null?-1:usage.optLong("input_tokens",-1),usage==null?-1:usage.optLong("output_tokens",-1),usage==null?-1:usage.optLong("total_tokens",-1),result.optString("status","unknown"));
+        JSONObject inputDetails=usage==null?null:usage.optJSONObject("input_tokens_details");
+        JSONObject outputDetails=usage==null?null:usage.optJSONObject("output_tokens_details");
+        JSONObject error=result.optJSONObject("error");
+        return Arrays.asList(responseRows(result),usage==null?-1:usage.optLong("input_tokens",-1),usage==null?-1:usage.optLong("output_tokens",-1),usage==null?-1:usage.optLong("total_tokens",-1),result.optString("status","unknown"),
+            inputDetails==null?-1:inputDetails.optLong("cached_tokens",-1),outputDetails==null?-1:outputDetails.optLong("reasoning_tokens",-1),
+            inputDetails==null?-1:inputDetails.optLong("cache_write_tokens",-1),error==null?"":error.optString("code",""),result.optInt("http_status",0));
     }
     private JSONArray conversationCatalog(String project,boolean shell,String operation,String argument)throws Exception {
         String base=journalKey(project,shell,android.os.Environment.isExternalStorageManager());
