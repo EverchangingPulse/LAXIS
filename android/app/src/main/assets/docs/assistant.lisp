@@ -1388,8 +1388,17 @@
         result))
 
 (defn assistant-develop-optimized (gateway selected catalog context persisted meter question shell storage budget restore-view marker entries config root profile)
-    (if (not (agent-profile-valid? profile)) (error "Invalid optimization profile") unit)
-    (set agent-optimization-profile profile) (set agent-local-routing-enabled true)
-    (let ((result (assistant-develop-persistent gateway selected catalog context persisted meter question shell storage budget restore-view marker entries config root)))
-        (set agent-optimization-profile "balanced") (set agent-local-routing-enabled false)
-        result))
+    (try
+        (do
+            (if (not (agent-profile-valid? profile)) (error "Invalid optimization profile") unit)
+            (set agent-optimization-profile profile) (set agent-local-routing-enabled true)
+            (assistant-develop-persistent gateway selected catalog context persisted meter question shell storage budget restore-view marker entries config root))
+        (catch error c
+            (try (gateway "diagnostic-save" (text+ "LAXIS assistant condition\nType: " (condition-type c)
+                "\nMessage: " (ex-message c) "\nData: " (ex-data c) "\nCause: " (ex-cause c)
+                "\nLisp trace: " (condition-trace c) "\n")) (catch error diagnostic-error unit))
+            (throw c))
+        (finally
+            (set agent-optimization-profile "balanced") (set agent-local-routing-enabled false)
+            (set agent-archive-enabled false) (set agent-local-tools-enabled false)
+            (set agent-archive-prior-input nil) (set agent-archive-prior-tools ""))))
