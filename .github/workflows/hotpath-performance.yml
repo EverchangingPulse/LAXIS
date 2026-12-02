@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - perf/laxis-hotpaths
+      - perf/compiler-increments
   workflow_dispatch:
 permissions:
   contents: read

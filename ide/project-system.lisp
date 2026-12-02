@@ -81,7 +81,14 @@
 (defn ps-listed-sources (path doc)
   (let ((prefix (ps-owner-prefix path)) (sources (ps-field doc 'sources nil)))
     (if (eq? sources 'auto)
-      (filter (fn (p) (if (text-prefix? p (text+ prefix "src/")) (not (sequence-any? (fn (m) (let ((r (ps-read m))) (if (car r) (member? p (map (fn (s) (text+ prefix s)) (ps-field (at r 1) 'sources nil))) false))) (ps-modules prefix))) false)) (host-files))
+      (let ((candidates (filter (fn (p) (text-prefix? p (text+ prefix "src/"))) (host-files))))
+        (if (null? candidates) nil
+          (let ((owned (list->sorted-set
+                    (apply append (cons nil (map (fn (m)
+                      (let ((r (ps-read m)))
+                        (if (car r) (map (fn (s) (text+ prefix s)) (ps-field (at r 1) 'sources nil)) nil)))
+                      (ps-modules prefix)))))))
+            (filter (fn (p) (not (sorted-set-contains? owned p))) candidates))))
       (map (fn (s) (text+ prefix s)) sources))))
 (defn ps-entry-path (path doc)
   (if (eq? (car doc) 'project) (text+ (ps-owner-prefix path) (ps-field doc 'entry "")) ""))
