@@ -547,7 +547,7 @@ final class ChatGptConnection implements AutoCloseable {
         JSONObject error=result.optJSONObject("error");
         return Arrays.asList(responseRows(result),usage==null?-1:usage.optLong("input_tokens",-1),usage==null?-1:usage.optLong("output_tokens",-1),usage==null?-1:usage.optLong("total_tokens",-1),result.optString("status","unknown"),
             inputDetails==null?-1:inputDetails.optLong("cached_tokens",-1),outputDetails==null?-1:outputDetails.optLong("reasoning_tokens",-1),
-            inputDetails==null?-1:inputDetails.optLong("cache_write_tokens",-1),error==null?"":error.optString("code",""),result.optInt("http_status",0));
+            inputDetails==null?-1:inputDetails.optLong("cache_write_tokens",-1),error==null?"":error.optString("code",""),result.optInt("http_status",0),error==null?"":error.optString("param",""));
     }
     private JSONArray conversationCatalog(String project,boolean shell,String operation,String argument)throws Exception {
         String base=journalKey(project,shell,android.os.Environment.isExternalStorageManager());
