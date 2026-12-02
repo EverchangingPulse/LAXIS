@@ -10,12 +10,14 @@
 (defn bc-parameter-list? (params seen)
     (if (null? params) true
         (let ((p (car params)))
-            (if (not (list? p)) false
-                (if (not (= (length p) 2)) false
-                    (if (if (not (symbol? (car p))) true (bc-op? (car p))) false
-                        (if (not (bc-type? (at p 1))) false
-                            (if (not (null? (bc-find (car p) seen 0))) false
-                                (bc-parameter-list? (cdr params) (cons p seen))))))))))
+            (cond
+                ((not (list? p)) false)
+                ((not (= (length p) 2)) false)
+                ((not (symbol? (car p))) false)
+                ((bc-op? (car p)) false)
+                ((not (bc-type? (at p 1))) false)
+                ((not (null? (bc-find (car p) seen 0))) false)
+                (else (bc-parameter-list? (cdr params) (cons p seen)))))))
 (defn bc-op? (op)
     (sequence-any? (fn (x) (eq? x op)) '(+ - * / % < > =)))
 (defn bc-compare? (op) (sequence-any? (fn (x) (eq? x op)) '(< > =)))
@@ -40,7 +42,11 @@
             (if (symbol? f)
                 (let ((p (bc-find f params 0))) (if (null? p) (bc-fail "unknown parameter") (bc-ok (car p) (list (list 'argument (at p 1))))))
                 (if (list? f)
-                    (if (null? f) (bc-fail "empty form") (if (eq? (car f) 'if) (bc-if f params) (bc-binary f params)))
+                    (if (null? f) (bc-fail "empty form")
+                        (if (eq? (car f) 'if) (bc-if f params)
+                            (if (eq? (car f) 'cond)
+                                (try (bc-lower (laxis-cond-expand (cdr f)) params) (catch error c (bc-fail (ex-message c))))
+                                (bc-binary f params))))
                     (bc-fail "unsupported value"))))))
 (defn bytecode-compile (f)
     (if (not (list? f)) (bc-fail "typed defn required")

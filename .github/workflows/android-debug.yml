@@ -7,6 +7,7 @@ on:
       - fix/app-recovery
       - fix/task-recovery-contract
       - fix/chat-progress-drop
+      - feature/conditional-selector
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,3 +1,13 @@
+(defn laxis-cond-expand (clauses)
+    (if (null? clauses) nil
+        (let ((clause (car clauses)))
+            (if (if (list? clause) (< (length clause) 2) true) (error "cond requires clauses with a test and body")
+                (let ((body (if (= (length clause) 2) (at clause 1) (cons 'do (cdr clause)))))
+                    (if (eq? (car clause) 'else)
+                        (if (null? (cdr clauses)) body (error "cond else must be the final clause"))
+                        (list 'if (car clause) body (laxis-cond-expand (cdr clauses)))))))))
+(defmacro cond (&body clauses) (laxis-cond-expand clauses))
+
 (def vector-length vector-size)
 (defn vector-empty? (collection) (= (vector-size collection) 0))
 (defn tuple-empty? (collection) (= (tuple-size collection) 0))

@@ -7,6 +7,7 @@ on:
       - fix/app-recovery
       - fix/task-recovery-contract
       - fix/chat-progress-drop
+      - feature/conditional-selector
       - integration/studio-merge-verification
   workflow_dispatch:
 permissions:
@@ -48,7 +49,7 @@ jobs:
       - name: Validate bundled source migration
         run: bash scripts/test-stdlib-seeds.sh build/lisp
       - name: Assistant and IDE regression tests
-        run: ctest --test-dir build --output-on-failure -R '^(assistant|assistant_budgeted|agent_team|ide_reload|ide_recovery)$'
+        run: ctest --test-dir build --output-on-failure -R '^(assistant|assistant_budgeted|agent_team|ide_reload|ide_recovery|conditional|bytecode)$'
       - name: Project manifest and Debug/Release tests
         run: bash scripts/test-laxis-project.sh build/lisp
       - name: Deterministic assistant payload benchmark
