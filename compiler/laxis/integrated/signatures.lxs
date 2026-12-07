@@ -1,0 +1,70 @@
+; Native declaration validation port of artifact::require_named and managed_params.
+; Validate list shape before looking at elements to preserve error precedence.
+(defn bootstrap-signature-name-text (symbol-value)
+    (let ((empty "")) (text+ empty symbol-value)))
+
+(defn bootstrap-signature-require-named (source-form)
+    (if (list? source-form)
+        (let ((size (length source-form)))
+            (if (< size 4) (error "native artifact requires a named definition")
+                (if (> size 35) (error "native artifact requires a named definition")
+                    (if (symbol? (car source-form))
+                        (if (eq? (bootstrap-signature-name-text (car source-form)) "defn")
+                            (if (symbol? (car (cdr source-form))) unit
+                                (error "native artifact requires a named definition"))
+                            (error "native artifact requires a named definition"))
+                        (error "native artifact requires a named definition")))))
+        (error "expected proper list")))
+
+(defn bootstrap-signature-parameter-name (parameter-form)
+    (if (cons? parameter-form)
+        (if (list? parameter-form)
+            (if (= (length parameter-form) 2)
+                (let ((type (car (cdr parameter-form))))
+                    (if (eq? type ':i64) (car parameter-form)
+                        (if (eq? type ':bool) (car parameter-form)
+                            (if (eq? type ':f64) (car parameter-form)
+                                (error "invalid managed native parameter type")))))
+                (error "invalid managed native parameter type"))
+            (error "expected proper list"))
+        parameter-form))
+
+(defn bootstrap-signature-prefix-marker? (name)
+    (let ((matches (text-prefix? name "&"))) matches))
+
+(defn bootstrap-signature-parameter-reserved? (name)
+    (if (eq? name "cons") true
+        (if (eq? name "car") true
+            (if (eq? name "cdr") true (bootstrap-signature-prefix-marker? name)))))
+
+(defn bootstrap-signature-name-in? (name names)
+    (if (null? names) false
+        (if (eq? name (car names)) true
+            (bootstrap-signature-name-in? name (cdr names)))))
+
+(defn bootstrap-signature-collect-parameters (remaining names count)
+    (if (null? remaining)
+        (let ((ordered (reverse names))) ordered)
+        (let ((parameter (bootstrap-signature-parameter-name (car remaining))))
+            (if (symbol? parameter)
+                (let ((name (bootstrap-signature-name-text parameter)))
+                    (if (bootstrap-signature-parameter-reserved? name)
+                        (error "invalid or shadowing managed native parameter")
+                        (if (bootstrap-signature-name-in? name names)
+                            (error "invalid or shadowing managed native parameter")
+                            (if (= count 64) (error "managed native slot limit exceeded")
+                                (bootstrap-signature-collect-parameters
+                                    (cdr remaining) (cons name names) (+ count 1))))))
+                (error "invalid or shadowing managed native parameter")))))
+
+(defn bootstrap-signature-managed-parameters (parameters)
+    (if (list? parameters) (bootstrap-signature-collect-parameters parameters nil 0)
+        (error "expected proper list")))
+
+; Compare incrementally, before committing each item to the module.
+; Methods add implementations to an existing generic; they do not reserve names.
+(defn bootstrap-signature-require-distinct-name (name previous-names method?)
+    (if method? unit
+        (if (bootstrap-signature-name-in? name previous-names)
+            (error "native module requires distinct definition names")
+            unit)))

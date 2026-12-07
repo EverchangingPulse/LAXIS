@@ -1,0 +1,12 @@
+; These functions are ordinary checked named callables, not new primitives.
+(defn arm64-linalg-call-arity (name)
+    (cond
+        ((arm64-control-name-member? name
+            '(numeric-vector vector-norm2 vector-norm matrix-shape matrix transpose matrix-identity)) 1)
+        ((arm64-control-name-member? name
+            '(sequence-all? vector-check vector+ vector- vector-scale dot cross matrix+ matrix*)) 2)
+        (true 0)))
+
+(defn arm64-scoped-linalg-call! (form path context locals depth)
+    (arm64-scoped-authenticated-call! form path context locals depth
+        (arm64-linalg-call-arity (car form))))

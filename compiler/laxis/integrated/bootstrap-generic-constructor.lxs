@@ -1,0 +1,13 @@
+; The generic constructor accepts precisely a signed i64 arity in [0,8].
+(defn bootstrap-generic-constructor (name form)
+    (if (list? form)
+        (if (= (length form) 2)
+            (let ((head (car form)) (arity (at form 1)))
+                (if (if (eq? head 'generic) (not (syntax-contextual? head)) false)
+                    (if (if (integer? arity) (not (bigint? arity)) false)
+                        (if (< arity 0) nil
+                            (if (> arity 8) nil (list ':generic name arity)))
+                        nil)
+                    nil))
+            nil)
+        nil))

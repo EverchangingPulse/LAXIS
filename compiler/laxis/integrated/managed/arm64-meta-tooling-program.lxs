@@ -1,0 +1,59 @@
+; Preserve the original callbacks, pipeline steps, and lexical captures.
+; The named entries select the ABI authenticated by the existing verifier.
+(defn arm64-meta-tooling-source (owner)
+    (cond
+        ((eq? owner 'meta-transform-module)
+            '(defn meta-transform-module (forms context passes)
+                (map (fn (form) (meta-pipeline form context passes)) forms)))
+        ((eq? owner 'meta-language-expand)
+            '(defn meta-language-expand (language form context)
+                (meta-pipeline form context (at language 1))))
+        ((eq? owner 'meta-lint)
+            '(defn meta-lint (form rules)
+                (reduce append (map (fn (rule) (funcall rule form)) rules) nil)))
+        ((eq? owner 'meta-refactor)
+            '(defn meta-refactor (form rules) (meta-rewrite form rules 128)))
+        ((eq? owner 'meta-around)
+            '(defn meta-around (function advice)
+                (fn (arguments) (funcall advice (fn () (apply function arguments)) arguments))))
+        (true nil)))
+
+(defn arm64-meta-tooling-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-meta-tooling-source (at definition 1))))
+            (if (null? original) false (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-meta-language-expand-program (body params)
+    (let ((ops (array-list)) (state (array-list 3 0 (arm64-parameter-slots params 0) 0)))
+        (let ((args (cdr body)))
+            (let ((site (+ (array-list-ref state 0) (arm64-expression-widths args))))
+                (arm64-unary! ops site 40 3)
+                (let ((form (arm64-lexical-read (car args) state))
+                      (context (arm64-lexical-read (at args 1) state))
+                      (passes (arm64-complex-index! (at args 2) ops state true)))
+                    (arm64-require (= site (arm64-next-slot! state)) "Native pipeline import site mismatch")
+                    (arm64-indexed! ops site 41 (list form context passes))
+                    (arm64-managed-code (array-list->list ops) (array-list-ref state 0)
+                        site (array-list-ref state 1) 3))))))
+
+(defn arm64-meta-refactor-program (body params)
+    (let ((ops (array-list)) (state (array-list 2 0 (arm64-parameter-slots params 0) 0)))
+        (let ((result (arm64-module-invoke! body 'meta-refactor nil ops state 0 (array-list))))
+            (arm64-managed-code (array-list->list ops) (array-list-ref state 0)
+                result (array-list-ref state 1) 2))))
+
+(defn arm64-meta-tooling-program (definition)
+    (bootstrap-signature-require-named definition)
+    (arm64-require (arm64-meta-tooling-entry? definition) "Expected an original meta tooling declaration")
+    (let ((owner (at definition 1)) (params (at definition 2)) (body (at definition 3)))
+        (bootstrap-signature-managed-parameters params)
+        (cond
+            ; The scoped verifier outlines these unary map callbacks rather
+            ; than materializing an externally callable closure.
+            ((arm64-control-name-member? owner '(meta-transform-module meta-lint))
+                (arm64-matrix-inline-program body params))
+            ((eq? owner 'meta-language-expand) (arm64-meta-language-expand-program body params))
+            ((eq? owner 'meta-refactor) (arm64-meta-refactor-program body params))
+            ; The advice and nested thunk really escape and retain captures.
+            (true (arm64-compile-scoped-body (list body) params)))))

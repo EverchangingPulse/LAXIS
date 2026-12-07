@@ -1,0 +1,5 @@
+(defn bootstrap-signature-parameter-reserved? (name)
+    (if (eq? name "cons") true
+        (if (eq? name "car") true
+            (if (eq? name "cdr") true (bootstrap-signature-prefix-marker? name)))))
+

@@ -1,0 +1,17 @@
+(defn bootstrap-prepare-inert-template-macro (source)
+    (if (template-exact-form-p source 'defmacro 4)
+        (let ((name (at source 1)) (signature (at source 2)) (body (at source 3)))
+            (let ((name-text (template-symbol-name name)))
+                (if (null? name-text) nil
+                    (if (> (text-length name-text) 256) nil
+                        (if (list? signature)
+                            (if (> (length signature) 8) nil
+                                (let ((parameters (template-parameters signature nil)))
+                                    (if (null? parameters) nil
+                                        (if (list? body)
+                                            (if (if (template-body-p body (car parameters)) true
+                                                    (template-promise-body-p body (car parameters) (at parameters 1)))
+                                                (list ':template-macro name) nil)
+                                            nil))))
+                            nil)))))
+        nil))

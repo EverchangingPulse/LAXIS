@@ -1,0 +1,66 @@
+; Preserve the exact directives and the original specialized semaphore frame.
+; Control macro declarations and executing their expansions are separate paths.
+(defn arm64-control-declaration-source (name)
+    (cond
+        ((eq? name 'with-control)
+            '(defmacro with-control (&body body)
+                (let ((handlers (gensym)))
+                    (quasiquote
+                        (let (((unquote handlers) nil))
+                            (unquote (control-sequence body '(fn (value) value) handlers)))))))
+        ((eq? name 'with-effect-handlers)
+            '(defmacro with-effect-handlers (handlers &body body)
+                (let ((context (gensym)))
+                    (quasiquote
+                        (let (((unquote context) (unquote handlers)))
+                            (unquote (control-sequence body '(fn (value) value) context)))))))
+        ((eq? name 'with-semaphore)
+            '(defn with-semaphore (sem timeout-ms action)
+                (if (semaphore-acquire! sem timeout-ms)
+                    (try (action) (finally (semaphore-release! sem)))
+                    (error "semaphore acquisition timed out"))))
+        (true nil)))
+
+(defn arm64-control-declaration-entry? (form)
+    (if (arm64-phase-form? form 'defmacro 4)
+        (let ((name (at form 1)))
+            (if (arm64-control-name-member? name '(with-control with-effect-handlers))
+                (arm64-iterator-source-matches? form (arm64-control-declaration-source name))
+                false))
+        false))
+
+(defn arm64-control-declaration-record (form)
+    (arm64-require (arm64-control-declaration-entry? form)
+        "Expected an original control macro declaration")
+    '(template-macro))
+
+(defn arm64-control-declaration-transformer-definition (form)
+    (arm64-require (arm64-control-declaration-entry? form)
+        "Expected an original control macro declaration")
+    ; A verified phase caller supplies the already-packed body as the last
+    ; argument. Runtime macro records must keep the original variadic signature.
+    (let ((params (if (eq? (at form 1) 'with-control) '(body) '(handlers body))))
+        (list 'defn (at form 1) params (at form 3))))
+
+(defn arm64-control-declaration-transformer-program (form)
+    (let ((definition (arm64-control-declaration-transformer-definition form)))
+        (arm64-compile-scoped-body (list (at definition 3)) (at definition 2))))
+
+(defn arm64-with-semaphore-entry? (form)
+    (arm64-iterator-source-matches? form (arm64-control-declaration-source 'with-semaphore)))
+
+(defn arm64-with-semaphore-program (form)
+    (arm64-require (arm64-with-semaphore-entry? form) "Expected the original semaphore scope")
+    (let ((ops (array-list)))
+        (arm64-target! ops 3)
+        (arm64-op! ops '(call 36))
+        (arm64-op! ops '(false-branch 3 0))
+        (arm64-target! ops 3)
+        (arm64-op! ops '(call 38))
+        (arm64-op! ops '(jump 1))
+        (arm64-op! ops '(label 0))
+        (arm64-target! ops 3)
+        (arm64-op! ops '(call 39))
+        (arm64-op! ops '(label 1))
+        (arm64-op! ops '(arg 0 0))
+        (arm64-managed-code (array-list->list ops) 4 3 0 3)))

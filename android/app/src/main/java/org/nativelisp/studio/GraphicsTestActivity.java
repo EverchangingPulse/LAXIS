@@ -105,10 +105,10 @@ public class GraphicsTestActivity extends Activity {
                 String[] xy=read(tapFile).trim().split("\\s+");
                 if(xy.length!=2)throw new IOException("tap.txt must contain x y");
                 tap=new int[]{Integer.parseInt(xy[0]),Integer.parseInt(xy[1])};
-                handler=read(new File(directory,"handler.lisp")).replace("@CASE_DIR@",directory.getAbsolutePath());
+                handler=read(new File(directory,"handler.lxs")).replace("@CASE_DIR@",directory.getAbsolutePath());
                 if(after.isEmpty())throw new IOException("Touch test requires after.tsv");
             }
-            String source=read(new File(directory,"source.lisp")).replace("@CASE_DIR@",directory.getAbsolutePath());
+            String source=read(new File(directory,"source.lxs")).replace("@CASE_DIR@",directory.getAbsolutePath());
             engine.execute(()->evaluate(source));
         }catch(Exception e){fail(e.toString());}
     }

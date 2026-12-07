@@ -1,0 +1,5 @@
+(defn arm64-quoted-slots! (values ops state)
+    (if (null? values) nil
+        (let ((slot (arm64-datum! (car values) ops state)))
+            (cons slot (arm64-quoted-slots! (cdr values) ops state)))))
+

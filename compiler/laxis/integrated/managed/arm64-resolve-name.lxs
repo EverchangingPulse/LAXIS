@@ -1,0 +1,9 @@
+; A lexical slot shadows a module declaration even when that slot is zero.
+; A module binding describes a native name, never a compile-time callable.
+(defn arm64-resolve-name (name locals module)
+    (let ((local (arm64-lexical-slot name locals)))
+        (cond
+            ((integer? local) (list 'local local))
+            ((cons? local) local)
+            (true (let ((arity (arm64-lexical-slot name module)))
+                (if (integer? arity) (list 'module arity) nil))))))

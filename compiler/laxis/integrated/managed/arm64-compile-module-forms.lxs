@@ -1,0 +1,9 @@
+(defn arm64-compile-module-forms (source forms)
+    (let ((projected (arm64-meta-declaration-project-forms
+                          (arm64-layout-containers-project-forms forms false false) nil false)))
+        (let ((records (arm64-file-records projected nil (arm64-module-signatures projected))))
+            (cond
+                ((arm64-file-has-initializer? records) (arm64-mixed-module-artifact source records))
+                ((null? (cdr records)) (arm64-artifact source (at (car records) 1) true))
+                (true (arm64-named-module-artifact source (arm64-file-definition-programs records)))))))
+

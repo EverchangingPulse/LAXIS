@@ -31,12 +31,21 @@ public class MainActivity {
     public static void main(String[] args)throws Exception{
         int checks=0;
         for(Path path:Files.list(Paths.get(args[0])).sorted().toArray(Path[]::new)){
+            String[] fixture;
+            switch (path.getFileName().toString()) {
+                case "01-primitives": fixture = new String[]{"draw-primitives.lxs", ""}; break;
+                case "02-images": fixture = new String[]{"image-clipping.lxs", ""}; break;
+                case "03-button": fixture = new String[]{"button-click-setup.lxs", "assert-button-click.lxs"}; break;
+                case "04-miss": fixture = new String[]{"button-miss-setup.lxs", "assert-button-miss.lxs"}; break;
+                case "05-timed-object": fixture = new String[]{"timed-sprite-setup.lxs", "reverse-sprite-motion.lxs"}; break;
+                default: fixture = new String[]{"source.lxs", "handler.lxs"};
+            }
             nativeReset();
-            equal("true",nativeEval(read(path.resolve("source.lisp")).replace("@CASE_DIR@",path.toAbsolutePath().toString())).trim());checks++;
+            equal("true",nativeEval(read(path.resolve(fixture[0])).replace("@CASE_DIR@",path.toAbsolutePath().toString())).trim());checks++;
             checks+=checkSamples(path.resolve("before.tsv"));
             if(Files.exists(path.resolve("tap.txt"))){
                 String[] p=read(path.resolve("tap.txt")).trim().split("\\s+");int x=Integer.parseInt(p[0]),y=Integer.parseInt(p[1]);
-                nativeTouch(0,x,y,"");equal("true",nativeTouch(1,x,y,read(path.resolve("handler.lisp"))).trim());checks++;
+                nativeTouch(0,x,y,"");equal("true",nativeTouch(1,x,y,read(path.resolve(fixture[1]))).trim());checks++;
                 checks+=checkSamples(path.resolve("after.tsv"));
             }
             System.out.println("PASS native fixture: "+path.getFileName());

@@ -1,0 +1,31 @@
+; Exact owned lexical definitions. The slot policy validates before reading
+; or mutating the slot, then observes the original and new values in order.
+; Syntax parameters query the live syntax context rather than a saved literal.
+(defn arm64-meta-slot-syntax-source (owner)
+    (cond
+        ((eq? owner 'meta-set-slot)
+            '(defn meta-set-slot (policy object key value)
+                (if (funcall (car policy) object key value)
+                    (let ((old (slot object key)))
+                        (set-slot object key value)
+                        (funcall (at policy 1) object key old value)
+                        value)
+                    (error "Slot policy rejected value"))))
+        ((eq? owner 'syntax-parameter)
+            '(defn syntax-parameter (name fallback)
+                (meta-get (syntax-context) name fallback)))
+        (true nil)))
+
+(defn arm64-meta-slot-syntax-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-meta-slot-syntax-source (at definition 1))))
+            (if (null? original) false
+                (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-meta-slot-syntax-program (definition)
+    (arm64-require (arm64-meta-slot-syntax-entry? definition) "Expected an original meta policy or syntax declaration")
+    (bootstrap-signature-require-named definition)
+    (let ((parameters (at definition 2)) (body (at definition 3)))
+        (bootstrap-signature-managed-parameters parameters)
+        (arm64-compile-scoped-body (list body) parameters)))

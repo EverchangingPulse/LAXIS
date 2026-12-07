@@ -1,0 +1,4 @@
+(defn arm64-file-definition-programs (records)
+    (if (null? records) nil
+        (cons (at (car records) 1) (arm64-file-definition-programs (cdr records)))))
+

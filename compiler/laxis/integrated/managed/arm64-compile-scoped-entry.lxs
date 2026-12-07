@@ -1,0 +1,2 @@
+(defn arm64-compile-scoped-entry (form)
+    (arm64-compile-scoped-body (list form) nil))

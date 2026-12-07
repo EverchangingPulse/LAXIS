@@ -1,0 +1,19 @@
+(defn arm64-file-literal-value-record (definition)
+    (if (if (arm64-iterator-source-matches? definition '(def %lazy-list-class (class '%lazy-list nil '(promise))))
+            true
+            (if (arm64-iterator-source-matches? definition
+                    '(def %lazy-array-class (class '%lazy-array nil '(elements force))))
+                true
+                (arm64-iterator-source-matches? definition
+                    '(def %lazy-matrix-class (class '%lazy-matrix nil '(left right rows cols entries))))))
+        (list 'literal-class)
+        (if (arm64-wiki-table-definition? definition) (list 'empty-wiki-tables)
+            (let ((literal (bootstrap-prepare-literal-def definition)))
+                (if (not (null? literal)) (list 'literal-binding)
+                    (let ((class (bootstrap-prepare-literal-class definition)))
+                        (if (not (null? class)) (arm64-class-record class)
+                            (do
+                                (arm64-require (not (null? (bootstrap-prepare-literal-generic definition)))
+                                    "Unsupported native def initializer in the LAXIS port")
+                                (list 'generic)))))))))
+

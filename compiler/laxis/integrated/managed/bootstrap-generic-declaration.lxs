@@ -1,0 +1,8 @@
+(defn bootstrap-generic-declaration (name form)
+    (if (list? form)
+        (let ((arity (length form)))
+            (if (> arity 8) nil
+                (if (bootstrap-generic-parameters-p form nil)
+                    (list ':generic name arity)
+                    nil)))
+        nil))

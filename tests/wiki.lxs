@@ -1,0 +1,181 @@
+; Run from the checkout root: lisp run lib/wiki.lxs tests/wiki.lxs.
+(assert-equal true (text-contains? (wiki 'cons) "Constructs a pair"))
+(assert-equal '(delay force delay-force) (cdr (at (%wiki-result 'delay) 1)))
+(assert-equal '((delay . "`(force (delay (+ 2 3)))` returns 5.")) (cdr (at (%wiki-result 'delay) 3)))
+(assert-equal true (text-contains? (wiki "DEFERRED Promise") "Creates a promise"))
+(assert-equal true (text-contains? (wiki "DEFERRED Promise") "caches the successful value"))
+(assert-equal true (text-contains? (wiki "FIFO buffer") "fixed capacity"))
+(assert-equal true (text-contains? (wiki "split work across workers") "worker isolation"))
+(assert-equal true (text-contains? (wiki 'bounded-queue-enqueue!) "Attempts to add"))
+(assert-equal true (text-contains? (wiki "bounded-queue-enqueue!") "Attempts to add"))
+(assert-equal "No Wiki entries found." (wiki 'unknown-wiki-symbol))
+(assert-equal "No Wiki entries found." (wiki "unknown-wiki-term"))
+(assert-equal "No Wiki entries found." (wiki ""))
+(assert-equal '(cons car cdr) (cdr (at (%wiki-result 'cons) 1)))
+(assert-equal '(car cdr cons) (cdr (at (%wiki-result 'cons) 2)))
+
+; Confirmed core evaluator forms are available by name and feature search.
+(assert-equal true (text-contains? (wiki 'quote) "without evaluating"))
+(assert-equal true (text-contains? (wiki 'if) "only the selected"))
+(assert-equal true (text-contains? (wiki 'cond) "first matching clause"))
+(assert-equal true (text-contains? (wiki 'loop) "Repeatedly evaluates"))
+(assert-equal true (text-contains? (wiki 'try) "finally"))
+(assert-equal true (text-contains? (wiki 'handler-case) "after unwinding"))
+(assert-equal true (text-contains? (wiki 'handler-bind) "before unwinding"))
+(assert-equal true (text-contains? (wiki 'restart-case) "dynamically scoped restarts"))
+(assert-equal true (text-contains? (wiki "condition handler") "before unwinding"))
+(assert-equal true (text-contains? (wiki "quotation") "without evaluating"))
+
+; Quotation forms and cleanup describe their valid contexts.
+(assert-equal true (text-contains? (wiki 'quasiquote) "active nesting level"))
+(assert-equal true (text-contains? (wiki 'unquote) "Outside a template"))
+(assert-equal true (text-contains? (wiki 'unquote-splicing) "list-element position"))
+(assert-equal true (text-contains? (wiki 'syntax-quote) "fresh symbol"))
+(assert-equal true (text-contains? (wiki 'hygienic-quote) "inside a macro transformer"))
+(assert-equal true (text-contains? (wiki 'unwind-protect) "cleanup forms"))
+(assert-equal true (text-contains? (wiki "hygienic template") "definition-site references"))
+(assert-equal true (text-contains? (wiki "cleanup") "cleanup forms"))
+
+; Bindings and class declarations reflect evaluator semantics.
+(assert-equal true (text-contains? (wiki 'def) "current environment"))
+(assert-equal true (text-contains? (wiki 'set) "nearest existing binding"))
+(assert-equal true (text-contains? (wiki 'do) "empty body returns unit"))
+(assert-equal true (text-contains? (wiki 'let) "surrounding environment"))
+(assert-equal true (text-contains? (wiki 'let-values) "Counts must match"))
+(assert-equal true (text-contains? (wiki 'defclass) "zero or one parent"))
+(assert-equal true (text-contains? (wiki "lexical scope") "new lexical environment"))
+(assert-equal true (text-contains? (wiki "assignment") "nearest existing binding"))
+
+; Explicit metaprogramming forms and their documented scope.
+(assert-equal true (text-contains? (wiki 'defreader) "runtime-local reader transformer"))
+(assert-equal true (text-contains? (wiki 'macro) "anonymous macro transformer"))
+(assert-equal true (text-contains? (wiki 'defsymbol) "symbol macro"))
+(assert-equal true (text-contains? (wiki 'defsetter) "setter transformer"))
+(assert-equal true (text-contains? (wiki 'defcompiler-macro) "not ordinary runtime"))
+(assert-equal true (text-contains? (wiki 'defphase-module) "explicit export lists"))
+(assert-equal true (text-contains? (wiki 'import-phase) "optionally giving an import an alias"))
+(assert-equal true (text-contains? (wiki 'compile-time) "omitted from expansion output"))
+(assert-equal true (text-contains? (wiki "reader extension") "before reading"))
+(assert-equal true (text-contains? (wiki "phase module") "explicit export lists"))
+
+; Remaining directly dispatched evaluator forms.
+(assert-equal true (text-contains? (wiki 'with-syntax-context) "nested environment"))
+(assert-equal true (text-contains? (wiki 'defoperative) "caller evaluator"))
+(assert-equal true (text-contains? (wiki 'defgeneric) "arity"))
+(assert-equal true (text-contains? (wiki 'defmethod) "class specializers"))
+(assert-equal true (text-contains? (wiki 'for/list) "where clause"))
+(assert-equal true (text-contains? (wiki "list comprehension") "where clause"))
+; Capability words differ from the bounded-queue symbol.
+(assert-equal true (text-contains? (wiki "FIFO buffer") "fixed capacity"))
+
+; Contextual clause markers and a library-defined syntax macro.
+(assert-equal true (text-contains? (wiki 'else) "final clause"))
+(assert-equal true (text-contains? (wiki 'where) "filters the current combination"))
+(assert-equal true (text-contains? (wiki 'catch) "first matching catch"))
+(assert-equal true (text-contains? (wiki 'finally) "must be last"))
+(assert-equal true (text-contains? (wiki 'defsyntax) "metaprogramming library"))
+(assert-equal true (text-contains? (wiki "comprehension filter") "current combination"))
+(assert-equal true (text-contains? (wiki "pattern macro") "ordered rules"))
+
+; Explicit library macro references, not new evaluator special forms.
+(assert-equal true (text-contains? (wiki 'defrewrite) "always-true guard"))
+(assert-equal true (text-contains? (wiki 'code) "quasiquoted code template"))
+(assert-equal true (text-contains? (wiki 'with-contract) "evaluates its expression once"))
+(assert-equal true (text-contains? (wiki 'with-resource) "cleanup function"))
+(assert-equal true (text-contains? (wiki 'defcompiler-pass) "supplied order"))
+(assert-equal true (text-contains? (wiki 'defelaborator) "named source-pass representation"))
+(assert-equal true (text-contains? (wiki "resource cleanup") "cleanup function"))
+(assert-equal true (text-contains? (wiki "type elaborator") "named source-pass representation"))
+
+; Library descriptors and helpers preserve their implemented limits.
+(assert-equal true (text-contains? (wiki 'deflanguage) "ordered source passes"))
+(assert-equal true (text-contains? (wiki 'defspecialization) "restricted subset"))
+(assert-equal true (text-contains? (wiki 'defschema) "slot accessor functions"))
+(assert-equal true (text-contains? (wiki 'defaspect) "does not automatically weave"))
+(assert-equal true (text-contains? (wiki 'let-macro) "local macro transformer"))
+(assert-equal true (text-contains? (wiki 'defattribute) "attribute transformation function"))
+(assert-equal true (text-contains? (wiki "schema accessors") "slot accessor functions"))
+(assert-equal true (text-contains? (wiki "local macro") "local macro transformer"))
+
+; Explicit library transformations and their current limits.
+(assert-equal true (text-contains? (wiki 'with-attributes) "in order"))
+(assert-equal true (text-contains? (wiki 'with-derivations) "original definition"))
+(assert-equal true (text-contains? (wiki 'defnative-pass) "restricted native IR"))
+(assert-equal true (text-contains? (wiki 'deftyped-macro) "not a full static type checker"))
+(assert-equal true (text-contains? (wiki 'defcoroutine) "specific statement positions"))
+(assert-equal true (text-contains? (wiki 'defgenerated) "not automatic native code generation"))
+(assert-equal true (text-contains? (wiki "resumable function") "resumable driver"))
+(assert-equal true (text-contains? (wiki "native ir pass") "restricted native IR"))
+
+; Exact marker lookup works as both symbol and text.
+(assert-equal true (text-contains? (wiki '&rest) "ordinary functions cannot use"))
+(assert-equal true (text-contains? (wiki "&rest") "remaining operand forms"))
+(assert-equal true (text-contains? (wiki '&body) "alternative spelling"))
+(assert-equal true (text-contains? (wiki "&body") "alternative spelling"))
+(assert-equal true (text-contains? (wiki 'syntax) "syntax exports"))
+(assert-equal true (text-contains? (wiki "syntax") "syntax exports"))
+(assert-equal true (text-contains? (wiki 'runtime) "runtime exports"))
+(assert-equal true (text-contains? (wiki "runtime") "runtime exports"))
+(assert-equal true (text-contains? (wiki ':i64) "signed 64-bit integer"))
+(assert-equal true (text-contains? (wiki ":i64") "signed 64-bit integer"))
+(assert-equal true (text-contains? (wiki ':bool) "actual Boolean"))
+(assert-equal true (text-contains? (wiki ":bool") "actual Boolean"))
+(assert-equal true (text-contains? (wiki ':f64) "not f64"))
+(assert-equal true (text-contains? (wiki ":f64") "not f64"))
+(assert-equal true (text-contains? (wiki "float annotation") "floating-point value"))
+
+; Pattern, coroutine and condition markers retain their contexts.
+(assert-equal true (text-contains? (wiki '...) "repetition marker"))
+(assert-equal true (text-contains? (wiki "...") "repetition marker"))
+(assert-equal true (text-contains? (wiki 'yield) "only in certain statement positions"))
+(assert-equal true (text-contains? (wiki "yield") "suspends"))
+(assert-equal true (text-contains? (wiki 'condition) "matches all condition types"))
+(assert-equal true (text-contains? (wiki "condition") "constructs a tagged condition"))
+(assert-equal true (text-contains? (wiki 'default) "matches all condition types"))
+(assert-equal true (text-contains? (wiki "default") "matches all condition types"))
+(assert-equal true (text-contains? (wiki "pattern repetition") "repetition marker"))
+
+; Condition selector and pattern classes have exact symbol and string entries.
+(assert-equal true (text-contains? (wiki 'error) "not general condition or warning"))
+(assert-equal true (text-contains? (wiki "error") "selector matching error conditions"))
+(assert-equal true (text-contains? (wiki ':integer) "signed 64-bit"))
+(assert-equal true (text-contains? (wiki ":integer") "integer?"))
+(assert-equal true (text-contains? (wiki ':symbol) "symbol?"))
+(assert-equal true (text-contains? (wiki ':string) "string?"))
+(assert-equal true (text-contains? (wiki ':list) "empty list"))
+(assert-equal true (text-contains? (wiki ':expression) "accepts any value"))
+(assert-equal true (text-contains? (wiki "expression pattern class") "accepts any value"))
+
+; Reader literals use named topics and explicit punctuation terms.
+(assert-equal true (text-contains? (wiki "true") "Boolean true"))
+(assert-equal true (text-contains? (wiki "false") "Boolean false"))
+(assert-equal true (text-contains? (wiki "nil") "empty list"))
+(assert-equal true (text-contains? (wiki "unit") "unit value"))
+(assert-equal true (text-contains? (wiki 'dotted-pair) "single final tail"))
+(assert-equal true (text-contains? (wiki "dotted pair") "single final tail"))
+(assert-equal true (text-contains? (wiki 'reader-tag) "registered reader-extension"))
+(assert-equal true (text-contains? (wiki "reader tag") "registered reader-extension"))
+(assert-equal true (text-contains? (wiki ".") "single final tail"))
+(assert-equal true (text-contains? (wiki "#@") "registered reader-extension"))
+(assert-equal "No Wiki entries found." (wiki "#"))
+
+(def wiki-before-error (wiki 'cons))
+(defn wiki-rejected? (entries terms)
+  (try (do (%wiki-load! entries terms) false) (catch error condition true)))
+(assert-equal true (wiki-rejected? "(lxd (kind bad) (name \"wiki-entries\") (payload ()))"
+  "(lxd (kind wiki-terms) (name \"wiki-terms\") (payload ()))"))
+(assert-equal true (wiki-rejected? "(lxd (kind wiki-entries) (name \"wiki-entries\") (payload ((foo . (\"text\" nil (bar))))))"
+  "(lxd (kind wiki-terms) (name \"wiki-terms\") (payload ()))"))
+(assert-equal true (wiki-rejected? "(lxd (kind wiki-entries) (name \"wiki-entries\") (payload ((foo . (\"text\" nil ())))))"
+  "(lxd (kind wiki-terms) (name \"wiki-terms\") (payload ((\"term\" . (bar)))))"))
+(assert-equal true (wiki-rejected? "(lxd (kind wiki-entries) (name \"wiki-entries\") (payload ((foo . (\"text\" nil ())) (foo . (\"text\" nil ())))))"
+  "(lxd (kind wiki-terms) (name \"wiki-terms\") (payload ()))"))
+(assert-equal true (wiki-rejected?
+  "(lxd (kind wiki-entries) (name \"wiki-entries\") (payload ((foo . (\"text\" nil ())))))"
+  "(lxd (kind wiki-terms) (name \"wiki-terms\") (payload ((\". .\" . (foo)))))"))
+(assert-equal wiki-before-error (wiki 'cons))
+(%wiki-load! "(lxd (kind wiki-entries) (name \"wiki-entries\") (payload ((fresh . (\"Replacement snapshot\" nil ())))))"
+  "(lxd (kind wiki-terms) (name \"wiki-terms\") (payload ((\"snapshot\" . (fresh)))))")
+(assert-equal "fresh\nReplacement snapshot" (wiki "Snapshot"))
+(assert-equal "No Wiki entries found." (wiki 'cons))
+(print "PASS Wiki exact lookup, terms, bounded relations, markup, and atomic reloading")

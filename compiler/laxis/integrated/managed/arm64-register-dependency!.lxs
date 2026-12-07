@@ -1,0 +1,3 @@
+(defn arm64-register-dependency! (state bit)
+    (array-list-set! state 1 (bit-or (array-list-ref state 1) bit)))
+

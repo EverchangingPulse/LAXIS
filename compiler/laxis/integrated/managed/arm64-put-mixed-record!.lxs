@@ -1,0 +1,11 @@
+(defn arm64-put-mixed-record! (output record)
+    (let ((kind (car record)))
+        (cond
+            ((eq? kind 'native-template-macro)
+                (arm64-put-u32! output 4)
+                (arm64-put-named-module-record! output (at record 1)))
+            ((eq? kind 'native-method) (arm64-put-native-method-record! output record))
+            ((eq? kind 'native-closure-factory) (arm64-put-native-closure-factory-record! output record))
+            ((eq? kind 'template-setter) (arm64-put-mixed-initializer! output '(template-macro)))
+            (true (arm64-put-mixed-initializer! output record)))))
+

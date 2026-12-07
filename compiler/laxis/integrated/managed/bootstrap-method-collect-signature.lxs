@@ -1,0 +1,11 @@
+(defn bootstrap-method-collect-signature (name pending parameters specializers)
+    (if (null? pending)
+        (list name (reverse parameters) (reverse specializers))
+        (let ((entry (bootstrap-method-parameter-pair (car pending))))
+            (if (null? entry) nil
+                (let ((parameter (car entry)) (specializer (car (cdr entry))))
+                    (if (bootstrap-signature-prefix-marker? (bootstrap-signature-name-text parameter)) nil
+                        (if (bootstrap-signature-name-in? parameter parameters) nil
+                            (bootstrap-method-collect-signature name (cdr pending)
+                                (cons parameter parameters) (cons specializer specializers)))))))))
+

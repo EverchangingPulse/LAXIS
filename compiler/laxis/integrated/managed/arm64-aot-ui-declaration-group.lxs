@@ -1,0 +1,30 @@
+; Group the original UI class/generic/retained-method declarations without
+; moving a load or rewriting source spans. The verifier derives this same
+; bounded grouping independently before preparing it for replay.
+(defn arm64-aot-ui-group-head? (form)
+    (if (arm64-phase-form? form 'defclass 4)
+        (eq? (at form 1) 'UiRequest)
+        false))
+
+(defn arm64-aot-join-fragments (source rest remaining)
+    (if (= remaining 0) source
+        (do
+            (arm64-require (cons? rest) "Incomplete UI declaration group")
+            (let ((fragment (car rest)))
+                (arm64-require (<= (text-length source) (text-length fragment))
+                    "Invalid UI declaration fragment extent")
+                (arm64-aot-join-fragments
+                    (text+ source (text-slice fragment (text-length source) (text-length fragment)))
+                    (cdr rest) (- remaining 1))))))
+
+(defn arm64-aot-after-fragments (forms count)
+    (if (= count 0) forms
+        (do
+            (arm64-require (cons? forms) "Missing original UI declaration")
+            (arm64-aot-after-fragments (cdr forms) (- count 1)))))
+
+(defn arm64-aot-ui-declaration-group (fragments)
+    (let ((source (arm64-aot-join-fragments (car fragments) (cdr fragments) 5)))
+        (arm64-require (arm64-ui-request-group? (arm64-file-source-forms source))
+            "Expected the original UI declarations in source order")
+        (arm64-compile-file-port source)))

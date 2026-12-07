@@ -1,0 +1,8 @@
+(defn arm64-artifact-header! (output named source-size words program)
+    (arm64-put-utf8! output (if named "LAXCX1\r\n" "LAXCE1\r\n"))
+    (arm64-put-u32! output source-size)
+    (arm64-put-u32! output (length words))
+    (arm64-put-u32! output (at program 2))
+    (arm64-put-u32! output (at program 3))
+    (arm64-put-u32! output (at program 4)))
+

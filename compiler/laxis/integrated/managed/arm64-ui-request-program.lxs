@@ -1,0 +1,41 @@
+; The UI source constructs plain request objects/data. A compiled request
+; dispatches the same checked generic after constructing its exact subclass.
+(defn arm64-ui-request-entry? (definition)
+    (if (list? definition)
+        (if (= (length definition) 4)
+            (let ((owner (at definition 1)) (params (at definition 2)))
+                (if (arm64-compact-signature? params)
+                    (cond
+                        ((eq? owner 'ui-choice) (= (length params) 3))
+                        ((eq? owner 'ui-prompt) (= (length params) 4))
+                        ((eq? owner 'ui-selection-button) (= (length params) 5))
+                        (true false))
+                    false))
+            false)
+        false))
+
+(defn arm64-ui-request-program (definition)
+    (bootstrap-signature-require-named definition)
+    (let ((name (at definition 1)) (params (at definition 2)) (body (at definition 3)))
+        (bootstrap-signature-managed-parameters params)
+        (arm64-require (if (cons? body) (list? body) false) "Incorrect native UI constructor body")
+        (if (eq? name 'ui-selection-button)
+            (do
+                (arm64-require (if (= (length body) 6) (eq? (car body) 'button) false)
+                    "Expected the original button layout")
+                (arm64-compile-scoped-body (list body) params))
+            (do
+                (arm64-require (if (= (length body) 2) (eq? (car body) 'ui-request-data) false)
+                    "Expected the original UI request generic")
+                (let ((constructor (at body 1)))
+                    (arm64-require (if (cons? constructor) (list? constructor) false)
+                        "Expected an ordinary UI request construction")
+                    (arm64-require (= (length constructor) (+ (length params) 2))
+                        "Incorrect native UI request construction arity")
+                    (arm64-require (eq? (car constructor) 'new) "Expected native UI request construction")
+                    (arm64-require (eq? (at constructor 1)
+                                       (if (eq? name 'ui-choice) 'UiChoiceRequest 'UiPromptRequest))
+                        "Incorrect native UI request class"))
+                ; Scoped capture verifies ui-request-data before its operand.
+                ; new and the live class are then resolved in source order.
+                (arm64-compile-scoped-body (list body) params)))))

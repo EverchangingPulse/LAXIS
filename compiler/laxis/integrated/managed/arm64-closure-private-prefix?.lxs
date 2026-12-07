@@ -1,0 +1,3 @@
+(defn arm64-closure-private-prefix? (name)
+    (let ((matches (text-prefix? name "%"))) matches))
+

@@ -1,0 +1,5 @@
+; Inspect code positions only. A let initializer is outside its new lexical scope.
+(defn arm64-assigned-in? (forms name depth)
+    (if (null? forms) false
+        (if (arm64-assignment? (car forms) name depth) true
+            (arm64-assigned-in? (cdr forms) name depth))))

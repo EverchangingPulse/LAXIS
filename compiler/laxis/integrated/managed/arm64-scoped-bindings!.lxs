@@ -1,0 +1,12 @@
+; An initializer sees only the enclosing environment, including when a new
+; binding shadows an existing name. Install all resulting slots for the body.
+(defn arm64-scoped-bindings! (entries path context outer locals names depth)
+    (if (null? entries) locals
+        (let ((entry (car entries)))
+            (arm64-require (if (list? entry) (= (length entry) 2) false) "Invalid native let binding")
+            (let ((name (car entry)) (init (at entry 1)))
+                (arm64-require (arm64-control-global-name? name) "Invalid native lexical name")
+                (arm64-require (not (arm64-control-name-member? name names)) "Duplicate native lexical name")
+                (let ((slot (arm64-scoped-value! init (cons init path) context outer depth)))
+                    (arm64-scoped-bindings! (cdr entries) path context outer
+                        (cons (cons name slot) locals) (cons name names) depth))))))

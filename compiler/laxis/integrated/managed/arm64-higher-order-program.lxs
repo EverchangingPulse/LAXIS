@@ -1,0 +1,93 @@
+; The four source factories use the stock captured-call ABI. Authentication
+; reconstructs the capture plan from the embedded source, not a new evaluator.
+(defn arm64-higher-order-form=? (left right depth)
+    (if (< depth 12)
+        (if (cons? left)
+            (if (cons? right)
+                (if (arm64-higher-order-form=? (car left) (car right) (+ depth 1))
+                    (arm64-higher-order-form=? (cdr left) (cdr right) (+ depth 1))
+                    false)
+                false)
+            (if (cons? right) false (eq? left right)))
+        false))
+
+(defn arm64-higher-order-require-names (names seen)
+    (if (null? names) unit
+        (let ((name (car names)))
+            (arm64-require (arm64-compact-closure-name? name) "Invalid captured-call local name")
+            (arm64-require (null? (arm64-core-primitive name)) "Captured-call local shadows a primitive")
+            (arm64-require (not (arm64-control-name-member? name seen)) "Duplicate captured-call local")
+            (arm64-higher-order-require-names (cdr names) (cons name seen)))))
+
+(defn arm64-higher-order-lambda? (form arity)
+    (if (list? form)
+        (if (= (length form) 3)
+            (if (eq? (car form) 'fn)
+                (if (list? (at form 1)) (= (length (at form 1)) arity) false)
+                false)
+            false)
+        false))
+
+(defn arm64-higher-order-entry? (definition)
+    (if (list? definition)
+        (if (= (length definition) 4)
+            (arm64-control-name-member? (at definition 1) '(compose1 curry2 uncurry2 flip2))
+            false)
+        false))
+
+(defn arm64-higher-order-require-source (owner params lambda)
+    (let ((outer (if (eq? owner 'compose1) 2 1))
+          (inner (if (arm64-control-name-member? owner '(uncurry2 flip2)) 2 1)))
+        (arm64-require (= (length params) outer) "Incorrect captured-call factory arity")
+        (arm64-require (arm64-higher-order-lambda? lambda inner) "Incorrect captured-call lambda arity")
+        (let ((args (at lambda 1)) (body (at lambda 2)))
+            (arm64-higher-order-require-names (append params args) nil)
+            (let ((f (car params)) (x (car args)))
+                (cond
+                    ((eq? owner 'compose1)
+                        (arm64-require (arm64-higher-order-form=? body
+                            (list f (list (at params 1) x)) 0) "Invalid compiled composition"))
+                    ((eq? owner 'curry2)
+                        (arm64-require (arm64-higher-order-lambda? body 1) "Expected nested curry lambda")
+                        (let ((y (car (at body 1))))
+                            (arm64-higher-order-require-names (list y) (append params args))
+                            (arm64-require (arm64-higher-order-form=? (at body 2)
+                                (list f x y) 0) "Invalid compiled curry")))
+                    ((eq? owner 'uncurry2)
+                        (arm64-require (arm64-higher-order-form=? body
+                            (list (list f x) (at args 1)) 0) "Invalid compiled uncurry"))
+                    (true
+                        (arm64-require (arm64-higher-order-form=? body
+                            (list f (at args 1) x) 0) "Invalid compiled flip")))))))
+
+(defn arm64-higher-order-child (owner)
+    (let ((ops (array-list)))
+        (cond
+            ((eq? owner 'compose1)
+                ; Capture f first; g may otherwise change its live binding.
+                (arm64-unary! ops 2 40 0)
+                (arm64-binary! ops 1 38 0 0)
+                (arm64-binary! ops 2 38 1 0))
+            ((eq? owner 'uncurry2)
+                ; Save the actual f(x) closure and call that value on y.
+                (arm64-binary! ops 2 38 0 0)
+                (arm64-binary! ops 2 38 1 0))
+            ((eq? owner 'curry2)
+                ; Both authenticated stages share this machine entry.
+                (arm64-binary! ops 2 38 0 0))
+            (true (arm64-binary! ops 2 38 1 0)))
+        (arm64-managed-code (array-list->list ops) 3 2 0
+            (if (arm64-control-name-member? owner '(uncurry2 flip2)) 2 1))))
+
+(defn arm64-higher-order-program (definition)
+    (bootstrap-signature-require-named definition)
+    (let ((owner (at definition 1)) (params (at definition 2)) (lambda (at definition 3)))
+        (bootstrap-signature-managed-parameters params)
+        (arm64-higher-order-require-source owner params lambda)
+        (let ((arity (length params)) (ops (array-list)))
+            ; Thunk 45 is rebound to the checked captured factory entry only
+            ; when the stock verifier has recognized and authenticated this body.
+            (arm64-unary! ops arity 45 0)
+            (let ((main (arm64-managed-code (array-list->list ops) (+ arity 1) arity 0 arity))
+                  (child (arm64-higher-order-child owner)))
+                (cons (append (car main) (car child)) (cdr main))))))

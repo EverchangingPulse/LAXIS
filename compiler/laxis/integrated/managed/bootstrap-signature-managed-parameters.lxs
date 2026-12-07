@@ -1,0 +1,6 @@
+(defn bootstrap-signature-managed-parameters (parameters)
+    (if (list? parameters) (bootstrap-signature-collect-parameters parameters nil 0)
+        (error "expected proper list")))
+
+; Compare incrementally, before committing each item to the module.
+; Methods add implementations to an existing generic; they do not reserve names.

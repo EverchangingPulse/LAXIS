@@ -52,13 +52,13 @@ jobs:
       - name: Validate bundled source migration
         run: bash scripts/test-stdlib-seeds.sh build/lisp
       - name: Assistant and IDE regression tests
-        run: ctest --test-dir build --output-on-failure -R '^(core|stdlib|project_source_discovery|assistant|assistant_budgeted|agent_team|ide_reload|ide_recovery|conditional|bytecode|advanced_collections)$'
+        run: ctest --test-dir build --output-on-failure -R '^(core|stdlib|project_source_discovery|project_snapshot|assistant|assistant_budgeted|agent_team|ide_reload|ide_recovery|conditional|bytecode|advanced_collections)$'
       - name: Runtime performance baseline
         run: build/lisp_benchmarks
       - name: Native selector lowering
         run: |
-          build/lisp emit-arm64 '(defn classify ((x :i64)) :i64 (cond ((< x 0) -1) ((> x 0) 1) (else 0)))' > "$RUNNER_TEMP/selector.s"
-          grep -q 'cbz' "$RUNNER_TEMP/selector.s"
+          build/lisp emit-arm64 '(defn classify ((x :i64)) :i64 (cond ((< x 0) -1) ((> x 0) 1) (else 0)))' > "$RUNNER_TEMP/selector.lxc"
+          grep -q 'cbz' "$RUNNER_TEMP/selector.lxc"
           if build/lisp emit-arm64 '(defn incomplete ((x :i64)) :i64 (cond ((< x 0) -1)))'; then
             echo 'Native selector without else unexpectedly compiled' >&2
             exit 1

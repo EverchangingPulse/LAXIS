@@ -1,0 +1,5 @@
+(defn bootstrap-class-slots-p (remaining)
+    (if (null? remaining) true
+        (if (bootstrap-class-symbol-p (car remaining))
+            (bootstrap-class-slots-p (cdr remaining))
+            false)))

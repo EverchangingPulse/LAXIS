@@ -6,6 +6,10 @@
 #include <mutex>
 #include <thread>
 
+#include "native-pair-trace.hpp"
+#include "native-pair-bindings.hpp"
+#include <array>
+
 namespace lisp {
 class WorkerPool {
     using Job = std::function<void()>;
@@ -115,15 +119,15 @@ void verify_data(const Value& value) {
     }
 }
 }
-Value Runtime::isolated_eval(const Value& form, Environment& env) {
+// Worker bindings, including the standard library, come from the parent snapshot.
+Runtime::Runtime(std::istream& input, std::ostream& output, std::shared_ptr<ParallelState> parent_scheduler)
+    : input_(&input), output_(&output), global_(nullptr), parallel_(std::move(parent_scheduler)), isolated_(true) {}
+
+template<class Run> Value Runtime::isolated_run(const Value& form, Environment& env, Run&& run) {
     std::istringstream input;
     std::ostringstream output;
-    Runtime worker(input, output);
-    worker.parallel_ = parallel_;
-    worker.isolated_ = true;
+    Runtime worker(input, output, parallel_);
     worker.depth_ = depth_;
-    worker.scopes_.clear();
-    worker.functions_.clear();
     std::unordered_map<const Environment*, Environment*> frames;
     std::unordered_map<const Function*, std::shared_ptr<Function>> functions;
     std::unordered_map<const ConsCell*, Pair> pairs;
@@ -141,6 +145,7 @@ Value Runtime::isolated_eval(const Value& form, Environment& env) {
         address->active = false;
         address->captured = original->captured;
         address->parent = clone_frame(original->parent);
+        if (!original->bindings.empty()) address->bindings.reserve(original->bindings.size());
         for (const auto& [name, value] : original->bindings) address->bindings.emplace(name, clone_value(value));
         return address;
     };
@@ -200,6 +205,7 @@ Value Runtime::isolated_eval(const Value& form, Environment& env) {
             copy->applies_function = (*fn)->applies_function;
             copy->calls_function = (*fn)->calls_function;
             copy->params = (*fn)->params;
+            copy->returned_parameter = (*fn)->returned_parameter;
             copy->types = (*fn)->types;
             copy->result_type = (*fn)->result_type;
             copy->closure = clone_frame((*fn)->closure);
@@ -211,6 +217,8 @@ Value Runtime::isolated_eval(const Value& form, Environment& env) {
     };
     worker.has_transformers_ = has_transformers_;
     worker.global_ = clone_frame(global_);
+    worker.promise_class_ = promise_class_;
+    worker.promise_force_ = clone_value(promise_force_);
     worker.module_base_=clone_frame(module_base_);worker.module_base_->active=true;
     worker.global_->active = true;
     auto* local = clone_frame(&env);
@@ -221,7 +229,7 @@ Value Runtime::isolated_eval(const Value& form, Environment& env) {
     pairs.clear();
     objects.clear();
     try {
-        auto result = worker.eval(expression, *local);
+        auto result = run(worker, *local, expression);
         verify_data(result);
         return result;
     } catch (const ConditionError& failure) {
@@ -230,16 +238,21 @@ Value Runtime::isolated_eval(const Value& form, Environment& env) {
         throw;
     }
 }
-Value Runtime::parallel_eval(const List& forms, Environment& env) {
+Value Runtime::isolated_eval(const Value& form, Environment& env) {
+    return isolated_run(form,env,[](Runtime& worker,Environment& local,const Value& expression) {
+        return worker.eval(expression,local);
+    });
+}
+template<class Run> Value Runtime::parallel_run(std::size_t branches, Run&& branch) {
     std::vector<std::future<Value>> jobs;
-    jobs.reserve(forms.size() - 1);
-    List results(forms.size() - 1);
-    std::vector<std::exception_ptr> errors(forms.size() - 1);
-    if (forms.size() > 2 && parallel_->limit > 1) parallel_->scheduler();
+    jobs.reserve(branches);
+    List results(branches);
+    std::vector<std::exception_ptr> errors(branches);
+    if (branches > 1 && parallel_->limit > 1) parallel_->scheduler();
     try {
-        for (std::size_t i = 1; i < forms.size(); ++i) {
-            auto run = [this, &forms, &env, i] { return isolated_eval(forms[i], env); };
-            if (i + 1 < forms.size() && parallel_->acquire()) {
+        for (std::size_t i = 0; i < branches; ++i) {
+            auto run = [&branch,i] { return branch(i); };
+            if (i + 1 < branches && parallel_->acquire()) {
                 try {
                     auto* state = parallel_.get();
                     jobs.push_back(state->scheduler().submit([state, run] {
@@ -264,4 +277,48 @@ Value Runtime::parallel_eval(const List& forms, Environment& env) {
     for (const auto& error : errors) if (error) std::rethrow_exception(error);
     return results;
 }
+Value Runtime::parallel_eval(const List& forms, Environment& env) {
+    return parallel_run(forms.size()-1,[&](std::size_t index) {
+        return isolated_eval(forms[index+1],env);
+    });
+}
+Value NativePairTraceAccess::run_outlined_parallel(Runtime& rt,Environment& env,std::size_t branches,
+        const Value& captures,const IsolatedBranchEntry& entry,const Runtime* isolated_owner) {
+    if (isolated_owner) require_isolated_native_leaf(rt,isolated_owner);
+    else require_native_context(rt);
+    return rt.parallel_run(branches,[&](std::size_t i) {
+        return rt.isolated_run(captures,env,[&](Runtime& worker,Environment& scope,const Value& cloned) {
+            return entry(i,worker,scope,cloned);
+        });
+    });
+}
+
+Value NativePairTraceAccess::run_parallel_arithmetic(Runtime& rt,Environment& env,
+                                                     std::span<const ParallelArithmeticBranch> branches) {
+    using namespace native_pair;
+    if (branches.size()!=2) throw Error("invalid compiled parallel branches");
+    List forms{Symbol{"parallel"}};
+    std::array<Primitive,2> bindings;
+    for (std::size_t i=0;i<branches.size();++i) {
+        const auto& branch=branches[i];
+        if (!branch.entry) throw Error("missing compiled parallel arithmetic entry");
+        switch (branch.operation) {
+        case '+': bindings[i]=Primitive::Add; break;
+        case '-': bindings[i]=Primitive::Subtract; break;
+        case '*': bindings[i]=Primitive::Multiply; break;
+        default: throw Error("invalid compiled parallel arithmetic operation");
+        }
+        forms.emplace_back(List{Symbol{std::string(1,branch.operation)},branch.left,branch.right});
+    }
+    if (rt.macro_binding(Value(forms),env)) throw Error("compiled parallel requires unshadowed parallel syntax");
+    return rt.parallel_run(branches.size(),[&](std::size_t i) {
+        const auto& branch=branches[i];
+        return rt.isolated_run(forms[i+1],env,[&](Runtime& worker,Environment& local,const Value& expr) -> Value {
+            if (!has_inert_expansion(worker,local,expr) || !bindings_match(local,mask(bindings[i])))
+                throw Error(std::string("compiled parallel branch requires canonical ")+branch.operation+" binding");
+            return branch.entry(branch.left,branch.right);
+        });
+    });
+}
+
 }

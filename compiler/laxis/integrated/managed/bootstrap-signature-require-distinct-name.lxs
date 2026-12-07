@@ -1,0 +1,5 @@
+(defn bootstrap-signature-require-distinct-name (name previous-names method?)
+    (if method? unit
+        (if (bootstrap-signature-name-in? name previous-names)
+            (error "native module requires distinct definition names")
+            unit)))

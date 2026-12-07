@@ -1,0 +1,12 @@
+(defn arm64-control-global-name? (name)
+    (if (symbol? name)
+        (let ((text (text+ name)))
+            (cond
+                ((syntax-contextual? name) false)
+                ((= (text-length text) 0) false)
+                ((text-prefix? text ":") false)
+                ((text-prefix? text "&") false)
+                ((text-prefix? text "%") (eq? name '%))
+                (true (not (arm64-control-syntax-name? name)))))
+        false))
+

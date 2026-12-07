@@ -1,0 +1,5 @@
+(defn arm64-scoped-inputs! (forms path context locals depth)
+    (if (null? forms) nil
+        (let ((slot (arm64-scoped-value! (car forms) (cons (car forms) path)
+                        context locals depth)))
+            (cons slot (arm64-scoped-inputs! (cdr forms) path context locals depth)))))

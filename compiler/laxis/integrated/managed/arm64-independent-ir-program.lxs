@@ -1,0 +1,67 @@
+; Independent scalar IR producer for the audited staging surface.
+; Keep arithmetic nodes unoptimized: the stock IR encoder exposes the
+; original typed tree and only the later assembly emission folds it.
+(defn arm64-independent-ir-constant (number)
+    (list 'constant ':i64 (+ number 0) nil))
+
+(defn arm64-independent-ir-plus (operator left right)
+    ; Retain the original plain operator symbol, including its source origin.
+    (list operator ':i64 0 (list left right)))
+
+(defn arm64-independent-ir-literal-plus? (form)
+    (if (arm64-phase-form? form '+ 3)
+        (let ((op (car form)))
+            (if (syntax-contextual? op) false
+                (if (arm64-phase-i64? (at form 1)) (arm64-phase-i64? (at form 2)) false)))
+        false))
+
+(defn arm64-independent-ir-typed-name? (name)
+    (if (arm64-control-global-name? name)
+        (not (arm64-control-name-member? name
+            '(+ - * bit-and bit-or bit-xor bit-not not integer? i64? number?
+              float? f64? bigint? boolean? bool? null? nil? null cons? pair? consp
+              list? listp symbol? string? text? / < > = if cond do quote def set fn
+              defn let loop let-values parallel)))
+        false))
+
+(defn arm64-independent-ir-unary-add? (form)
+    (if (arm64-phase-form? form 'defn 5)
+        (let ((name (at form 1)) (signature (at form 2)) (type (at form 3)) (body (at form 4)))
+            (cond
+                ((syntax-contextual? (car form)) false)
+                ((not (arm64-independent-ir-typed-name? name)) false)
+                ((not (eq? type ':i64)) false)
+                ((syntax-contextual? type) false)
+                ((not (if (cons? signature) (null? (cdr signature)) false)) false)
+                ((not (arm64-phase-form? body '+ 3)) false)
+                ((syntax-contextual? (car body)) false)
+                (true
+                    (let ((param (car signature)) (left (at body 1)))
+                        (if (if (list? param) (= (length param) 2) false)
+                            (let ((argument (car param)) (annotation (at param 1)))
+                                (cond
+                                    ((not (arm64-control-global-name? argument)) false)
+                                    ((eq? argument '+) false)
+                                    ((not (eq? annotation ':i64)) false)
+                                    ((syntax-contextual? annotation) false)
+                                    ((not (eq? left argument)) false)
+                                    ((syntax-contextual? left) false)
+                                    (true (arm64-phase-i64? (at body 2)))))
+                            false)))))
+        false))
+
+(defn arm64-independent-native-ir (source)
+    (cond
+        ((arm64-phase-i64? source)
+            (list 'native-ir-v1 nil nil ':i64 (arm64-independent-ir-constant source)))
+        ((arm64-independent-ir-literal-plus? source)
+            (list 'native-ir-v1 nil nil ':i64
+                (arm64-independent-ir-plus (car source)
+                    (arm64-independent-ir-constant (at source 1))
+                    (arm64-independent-ir-constant (at source 2)))))
+        ((arm64-independent-ir-unary-add? source)
+            (let ((body (at source 4)))
+                (list 'native-ir-v1 (at source 1) (at source 2) (at source 3)
+                    (arm64-independent-ir-plus (car body) '(argument :i64 0 nil)
+                        (arm64-independent-ir-constant (at body 2))))))
+        (true (error "Unsupported independent native IR source"))))

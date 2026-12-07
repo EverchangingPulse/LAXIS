@@ -1,0 +1,41 @@
+; Native effect handling and continuation factories keep the exact checked
+; forwards and lexical captures. No compiler-side effect is performed.
+(defn arm64-meta-continuation-source (owner)
+    (cond
+        ((eq? owner 'meta-effect)
+            '(defn meta-effect (handler name payload)
+                (let ((entry (meta-assoc name handler)))
+                    (if (null? entry) (error "Unhandled explicit effect")
+                        (funcall (at entry 1) payload)))))
+        ((eq? owner 'meta-perform)
+            '(defn meta-perform (handler name payload continuation)
+                (let ((entry (meta-assoc name handler)))
+                    (if (null? entry) (error "Unhandled resumable effect")
+                        (funcall (at entry 1) payload continuation)))))
+        ((eq? owner 'meta-cps-return)
+            '(defn meta-cps-return (value)
+                (fn (continuation) (funcall continuation value))))
+        ((eq? owner 'meta-cps-bind)
+            '(defn meta-cps-bind (computation next)
+                (fn (continuation)
+                    (funcall computation
+                        (fn (value) (funcall (funcall next value) continuation))))))
+        ((eq? owner 'meta-service-binding)
+            '(defn meta-service-binding (gateway operation)
+                (fn (arguments) (funcall gateway operation arguments))))
+        (true nil)))
+
+(defn arm64-meta-continuation-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-meta-continuation-source (at definition 1))))
+            (if (null? original) false (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-meta-continuation-program (definition)
+    (bootstrap-signature-require-named definition)
+    (arm64-require (arm64-meta-continuation-entry? definition) "Expected an original meta continuation declaration")
+    (let ((params (at definition 2)) (body (at definition 3)))
+        (bootstrap-signature-managed-parameters params)
+        ; The original ordered verifier selects owned forwarding for these
+        ; fn / nested funcall forms before checking generic named encodings.
+        (arm64-compile-scoped-body (list body) params)))

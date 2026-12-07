@@ -1,0 +1,9 @@
+(defn arm64-put-u32! (output value)
+    (arm64-require (if (integer? value) (if (< value 0) false (< value 4294967296)) false)
+        "Invalid native artifact u32")
+    (let ((bits value) (i 0))
+        (loop (< i 4)
+            (array-list-add! output (% bits 256))
+            (set bits (/ bits 256))
+            (set i (+ i 1)))))
+

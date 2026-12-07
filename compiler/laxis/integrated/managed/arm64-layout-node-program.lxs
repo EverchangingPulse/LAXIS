@@ -1,0 +1,37 @@
+; Layout nodes are plain language values. The named constructors invoke the
+; verified node binding and do not depend on the renderer or platform.
+(defn arm64-layout-node-source (name)
+    (cond
+        ((eq? name 'node)
+            '(defn node (kind weight role text event arg children)
+                (list kind weight role text event arg children)))
+        ((eq? name 'label)
+            '(defn label (weight role text)
+                (node "label" weight role text "" "" nil)))
+        ((eq? name 'button)
+            '(defn button (weight role title event argument)
+                (node "button" weight role title event argument nil)))
+        ((eq? name 'field)
+            '(defn field (weight hint event)
+                (node "field" weight "panel" hint event "" nil)))
+        (true nil)))
+
+(defn arm64-layout-node-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-layout-node-source (at definition 1))))
+            (if (null? original) false
+                (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-layout-node-program (definition)
+    (arm64-require (arm64-layout-node-entry? definition) "Expected an original layout node definition")
+    (let ((params (at definition 2)) (body (at definition 3)))
+        (if (eq? (at definition 1) 'node)
+            (arm64-compile-managed-arguments body params)
+            (let ((ops (array-list)) (sites (array-list)))
+                (let ((locals (arm64-scoped-parameters! params sites nil nil)))
+                    (let ((out (arm64-scoped-authenticated-call! body (list body)
+                                      (list ops sites (array-list) (array-list)) locals 0 7)))
+                        (arm64-op! ops '(arg 0 0))
+                        (arm64-managed-code (array-list->list ops) (array-list-size sites)
+                            out 0 (length params))))))))

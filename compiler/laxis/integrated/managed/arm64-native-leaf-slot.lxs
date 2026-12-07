@@ -1,0 +1,4 @@
+(defn arm64-native-leaf-slot (name locals)
+    (let ((binding (arm64-resolve-name name locals nil)))
+        (arm64-require (cons? binding) "Expected a native parameter reference")
+        (at binding 1)))

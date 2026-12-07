@@ -1,0 +1,9 @@
+(defn arm64-scoped-entry? (form)
+    (if (cons? form)
+        (if (list? form)
+            (if (if (cons? (car form)) true
+                    (arm64-control-name-member? (car form) '(if do let let-values quote quasiquote error eval fn funcall apply set loop cond map filter))) true
+                (if (arm64-scoped-primitive? (car form) (length (cdr form))) true
+                    (arm64-closed-builtin? (car form) (length (cdr form)))))
+            false)
+        false))

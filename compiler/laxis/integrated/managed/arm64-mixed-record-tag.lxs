@@ -1,0 +1,11 @@
+(defn arm64-mixed-record-tag (kind)
+    (cond
+        ((eq? kind (quote definition)) 0)
+        ((eq? kind (quote literal-class)) 1)
+        ((eq? kind (quote empty-wiki-tables)) 2)
+        ((eq? kind (quote template-macro)) 3)
+        ((eq? kind (quote literal-binding)) 6)
+        ((eq? kind (quote inherited-class)) 7)
+        ((eq? kind (quote generic)) 8)
+        (else (error "unsupported mixed native module record"))))
+

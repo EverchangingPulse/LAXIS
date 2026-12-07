@@ -1,0 +1,16 @@
+(defn arm64-compact-closure-name? (name)
+    (if (bootstrap-method-plain-symbol? name)
+        (let ((text (bootstrap-signature-name-text name)))
+            (if (eq? text "") false
+                (if (arm64-closure-keyword-prefix? text) false
+                    (if (arm64-closure-private-prefix? text) false
+                        (if (bootstrap-signature-prefix-marker? text) false
+                            (not (bootstrap-signature-name-in? name
+                                '(quote hygienic-quote syntax-quote quasiquote unquote unquote-splicing
+                                  defmacro defreader macro defsymbol defsetter defcompiler-macro
+                                  defphase-module import-phase compile-time with-syntax-context defoperative
+                                  cond if try handler-case handler-bind restart-case unwind-protect
+                                  do def set fn defn defclass defgeneric defmethod
+                                  parallel for/list let-values let loop))))))))
+        false))
+

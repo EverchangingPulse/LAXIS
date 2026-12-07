@@ -1,0 +1,5 @@
+(defn arm64-control-global-read! (name path ops sites)
+    (arm64-require (arm64-control-global-name? name) "Unsupported ordinary lexical global name")
+    (let ((out (arm64-control-site! sites 16 0 name 0 (reverse path))))
+        (arm64-unary! ops out 37 0)))
+

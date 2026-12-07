@@ -1,0 +1,9 @@
+(defn arm64-file-record (definition)
+    (arm64-require (list? definition) "Expected a native module declaration")
+    (if (arm64-ui-request-declaration? definition)
+        (arm64-ui-request-record definition)
+        (let ((operator (car definition)))
+            (if (eq? operator 'defn) (list 'definition (arm64-compile-named-program definition))
+                (if (eq? operator 'defmethod) (arm64-compile-method-record definition)
+                    (arm64-file-declaration-record definition operator))))))
+

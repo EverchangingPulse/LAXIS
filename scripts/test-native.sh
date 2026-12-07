@@ -13,14 +13,14 @@ check() {
     shift 2
     expected=$("$lisp" eval "$expression")
     case "$expected" in true) expected=1;; false) expected=0;; esac
-    "$lisp" emit-arm64 "$definition" > "$work/expression.s"
+    "$lisp" emit-arm64 "$definition" > "$work/expression.lxc"
     if [[ "$arch" == aarch64 || "$arch" == arm64 ]]; then
-        "$compiler" -O2 examples/native_driver.cpp "$work/expression.s" -o "$work/native-expression"
+        "$compiler" -O2 examples/native_driver.cpp -x assembler "$work/expression.lxc" -x none -o "$work/native-expression"
         actual=$("$work/native-expression" "$@")
         [[ "$actual" == "$expected" ]] || { printf 'FAIL: %s: expected %s, got %s\n' "$expression" "$expected" "$actual"; exit 1; }
         printf 'PASS native: %s -> %s\n' "$expression" "$actual"
     else
-        "$compiler" --target=aarch64-linux-android21 -c "$work/expression.s" -o "$work/expression.o"
+        "$compiler" --target=aarch64-linux-android21 -x assembler "$work/expression.lxc" -x none -c -o "$work/expression.o"
         printf 'PASS cross-assembly: %s (execution not tested)\n' "$expression"
     fi
     count=$((count+1))

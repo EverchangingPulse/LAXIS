@@ -1,0 +1,6 @@
+(defn arm64-control-site! (sites kind primitive name slot path)
+    (let ((id (array-list-size sites)))
+        (arm64-require (< id 192) "Managed lexical source site limit")
+        (array-list-add! sites (list kind primitive name slot path))
+        id))
+

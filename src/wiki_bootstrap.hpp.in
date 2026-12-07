@@ -1,0 +1,7 @@
+#pragma once
+#include <string_view>
+namespace lisp {
+inline constexpr std::string_view wiki_source = R"LAXIS_WIKI(@LISP_WIKI_SOURCE@)LAXIS_WIKI";
+inline constexpr std::string_view wiki_entries = R"LAXIS_WIKI(@LISP_WIKI_ENTRIES@)LAXIS_WIKI";
+inline constexpr std::string_view wiki_terms = R"LAXIS_WIKI(@LISP_WIKI_TERMS@)LAXIS_WIKI";
+}

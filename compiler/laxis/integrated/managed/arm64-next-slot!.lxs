@@ -1,0 +1,6 @@
+(defn arm64-next-slot! (state)
+    (let ((n (array-list-ref state 0)))
+        (arm64-require (< n 256) "Managed native slot limit")
+        (array-list-set! state 0 (+ n 1))
+        n))
+

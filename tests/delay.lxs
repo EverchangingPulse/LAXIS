@@ -1,0 +1,11 @@
+; The opt-in delay macro expands without evaluating and retains caller bindings.
+(def calls 0)
+(def expanded (macroexpand '(delay (set calls (+ calls 1)))))
+(assert-equal 0 calls)
+(def delayed
+  (let ((captured 41) (make-promise (fn (ignored) (error "captured wrong binding"))))
+    (delay (do (set calls (+ calls 1)) captured))))
+(assert-equal 0 calls)
+(assert-equal 41 (force delayed))
+(assert-equal 41 (force delayed))
+(assert-equal 1 calls)

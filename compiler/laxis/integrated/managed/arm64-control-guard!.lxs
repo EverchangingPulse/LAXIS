@@ -1,0 +1,6 @@
+(defn arm64-control-guard! (ops sites kind primitive name path)
+    (let ((site (arm64-control-site! sites kind primitive name 0 path)))
+        (arm64-target! ops site)
+        (arm64-op! ops '(call 36))
+        site))
+

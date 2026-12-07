@@ -38,6 +38,7 @@ jobs:
             cmake -S "$source" -B "$RUNNER_TEMP/build-$variant" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DLISP_MOBILE_WINDOW=ON -DLISP_ENABLE_X11=OFF -DLISP_ENABLE_PNG=OFF
             cmake --build "$RUNNER_TEMP/build-$variant" --parallel 2 --target lisp_core
             clang++ -O3 -std=c++20 -I"$source/src" tests/laxis_hotpath_benchmark.cpp "$RUNNER_TEMP/build-$variant/liblisp_core.a" -pthread -o "$RUNNER_TEMP/hotpath-$variant"
+            clang++ -O3 -std=c++20 -I"$source/src" tests/studio_chat_benchmark.cpp "$RUNNER_TEMP/build-$variant/liblisp_core.a" -pthread -o "$RUNNER_TEMP/chat-$variant"
           done
       - name: Compare repeated runs
         run: |
@@ -47,5 +48,6 @@ jobs:
               if [ "$variant" = baseline ]; then source="$RUNNER_TEMP/laxis-baseline"; else source="$GITHUB_WORKSPACE"; fi
               echo "Run $iteration: $variant"
               "$RUNNER_TEMP/hotpath-$variant" "$source"
+              "$RUNNER_TEMP/chat-$variant" "$source"
             done
           done

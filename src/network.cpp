@@ -1,4 +1,5 @@
 #include "lisp.hpp"
+#include "native-pair-bindings.hpp"
 #include "unicode.hpp"
 #include <cerrno>
 #include <cstring>
@@ -50,12 +51,158 @@ std::int64_t send_all(const std::shared_ptr<NetworkSocket>& socket,const std::st
     while(offset<data.size()){auto n=send(socket->fd(),data.data()+offset,data.size()-offset,MSG_NOSIGNAL);if(n<0&&errno==EINTR)continue;if(n<=0)throw Error("socket write failed or timed out");offset+=static_cast<size_t>(n);}return static_cast<std::int64_t>(offset);
 }
 }
+std::int64_t native_pair::text_byte_length(const Value& value) {
+    return static_cast<std::int64_t>(str(value).size());
+}
+Value native_pair::TextLengthEntry::operator()(Runtime&, Environment&, const List& args) const {
+    arity(args,1);
+    return text_byte_length(args[0]);
+}
+std::int64_t native_pair::text_codepoint_length(const Value& value) {
+    const auto& text=str(value);
+    std::size_t count=0;
+    for (std::size_t offset=0;offset<text.size();++count) unicode::next(text,offset);
+    return static_cast<std::int64_t>(count);
+}
+Value native_pair::TextCodepointLengthEntry::operator()(Runtime&, Environment&, const List& args) const {
+    arity(args,1);
+    return text_codepoint_length(args[0]);
+}
+std::int64_t native_pair::text_grapheme_length(const Value& value) {
+    return static_cast<std::int64_t>(unicode::grapheme_offsets(str(value)).size()-1);
+}
+std::string native_pair::text_grapheme_slice(const Value& value,const Value& first,const Value& past) {
+    const auto& text=str(value);
+    return unicode::slice(text,unicode::grapheme_offsets(text),integer(first),integer(past));
+}
+std::vector<std::uint32_t> native_pair::text_to_codepoints(const Value& value) {
+    return unicode::decode(str(value));
+}
+std::string native_pair::codepoints_to_text(const Value& value) {
+    std::string result;
+    for (const auto& item:list(value)) {
+        const auto scalar=integer(item);
+        if (scalar<0||scalar>0x10ffff) throw Error("invalid Unicode scalar");
+        unicode::append(result,static_cast<std::uint32_t>(scalar));
+    }
+    return result;
+}
+Value native_pair::TextGraphemeLengthEntry::operator()(Runtime&, Environment&, const List& args) const {
+    arity(args,1);
+    return text_grapheme_length(args[0]);
+}
+Value native_pair::TextGraphemeSliceEntry::operator()(Runtime&, Environment&, const List& args) const {
+    arity(args,3);
+    return text_grapheme_slice(args[0],args[1],args[2]);
+}
+Value native_pair::text_codepoint_list(const Value& value) {
+    List result;
+    for (auto scalar:text_to_codepoints(value)) result.emplace_back(static_cast<std::int64_t>(scalar));
+    return result;
+}
+Value native_pair::TextToCodepointsEntry::operator()(Runtime&, Environment&, const List& args) const {
+    arity(args,1);
+    return text_codepoint_list(args[0]);
+}
+Value native_pair::CodepointsToTextEntry::operator()(Runtime&, Environment&, const List& args) const {
+    arity(args,1);
+    return codepoints_to_text(args[0]);
+}
+const char* native_pair::text_search_name(TextSearch operation) {
+    switch (operation) {
+    case TextSearch::Find: return "text-find";
+    case TextSearch::Contains: return "text-contains?";
+    case TextSearch::Prefix: return "text-prefix?";
+    }
+    throw Error("invalid native text search operation");
+}
+std::optional<native_pair::TextSearch> native_pair::text_search_operation(std::string_view name) {
+    if (name == "text-find") return TextSearch::Find;
+    if (name == "text-contains?") return TextSearch::Contains;
+    if (name == "text-prefix?") return TextSearch::Prefix;
+    return std::nullopt;
+}
+std::int64_t native_pair::text_search_result(TextSearch operation, std::string_view haystack, std::string_view needle) {
+    switch (operation) {
+    case TextSearch::Find: {
+        const auto position=haystack.find(needle);
+        return position==std::string_view::npos ? -1 : static_cast<std::int64_t>(position);
+    }
+    case TextSearch::Contains: return haystack.find(needle)!=std::string_view::npos;
+    case TextSearch::Prefix: return haystack.starts_with(needle);
+    }
+    throw Error("invalid native text search operation");
+}
+template<native_pair::TextSearch Operation, bool Host>
+Value native_pair::TextSearchEntry<Operation,Host>::operator()(Runtime&, Environment&, const List& args) const {
+    if constexpr (Host) {
+        if(args.size()!=2) throw Error("incorrect host argument count");
+    } else {
+        arity(args,2);
+    }
+    const auto value=text_search_result(Operation,str(args[0]),str(args[1]));
+    if constexpr (Operation==TextSearch::Find) return value;
+    else return value!=0;
+}
+template struct native_pair::TextSearchEntry<native_pair::TextSearch::Contains,true>;
+template struct native_pair::TextSearchEntry<native_pair::TextSearch::Prefix,true>;
+std::string_view native_pair::text_slice(TextSliceKind kind, const Value& value, const Value& first, const Value& last) {
+    const auto& text=str(value);
+    auto start=integer(first),end=integer(last);
+    if (start<0 || end<start || static_cast<std::uint64_t>(end)>text.size())
+        throw Error("text index out of range");
+    if (kind==TextSliceKind::Utf8) {
+        const auto continuation=[&](std::size_t i) {
+            return i<text.size() && (static_cast<unsigned char>(text[i])&0xc0)==0x80;
+        };
+        while (start<end && continuation(static_cast<std::size_t>(start))) ++start;
+        while (end>start && continuation(static_cast<std::size_t>(end))) --end;
+    }
+    return std::string_view{text}.substr(static_cast<std::size_t>(start),static_cast<std::size_t>(end-start));
+}
+Value native_pair::TextSliceEntry::operator()(Runtime&, Environment&, const List& args) const {
+    arity(args,3);
+    return std::string(text_slice(TextSliceKind::Bytes,args[0],args[1],args[2]));
+}
+Value native_pair::TextUtf8SliceEntry::operator()(Runtime&, Environment&, const List& args) const {
+    arity(args,3);
+    return std::string(text_slice(TextSliceKind::Utf8,args[0],args[1],args[2]));
+}
+bool native_pair::text_valid_utf8(const Value& value) {
+    return unicode::valid(str(value));
+}
+std::int64_t native_pair::text_codepoint_ref(const Value& value,const Value& index) {
+    const auto& text=str(value);
+    const auto offsets=unicode::codepoint_offsets(text);
+    const auto position=integer(index);
+    if (position<0||static_cast<std::uint64_t>(position)>=offsets.size()-1)
+        throw Error("Unicode index out of range");
+    auto offset=offsets[position];
+    return static_cast<std::int64_t>(unicode::next(text,offset));
+}
+std::string native_pair::text_codepoint_slice(const Value& value,const Value& first,const Value& past) {
+    const auto& text=str(value);
+    return unicode::slice(text,unicode::codepoint_offsets(text),integer(first),integer(past));
+}
+Value native_pair::TextValidUtf8Entry::operator()(Runtime&, Environment&, const List& args) const {
+    arity(args,1);
+    return text_valid_utf8(args[0]);
+}
+Value native_pair::TextCodepointRefEntry::operator()(Runtime&, Environment&, const List& args) const {
+    arity(args,2);
+    return text_codepoint_ref(args[0],args[1]);
+}
+Value native_pair::TextCodepointSliceEntry::operator()(Runtime&, Environment&, const List& args) const {
+    arity(args,3);
+    return text_codepoint_slice(args[0],args[1],args[2]);
+}
 void Runtime::install_network(const std::function<std::shared_ptr<Function>(const std::string&, Function::Native)>& bind){
-    auto network = [&bind](const std::string& name, Function::Native native) {
-        bind(name,[native=std::move(native)](Runtime& rt,Environment& env,const List& a)->Value{
-            if(rt.validation_fuel_)throw Error("network unavailable during candidate validation");
-            return native(rt,env,a);
-        });
+    auto network = [&bind](const char* name, Function::Native native) {
+        bind(name,native_pair::CheckedHostPrimitive{name,[native=std::move(native)]
+            (Runtime& rt,Environment& env,const List& a)->Value {
+                if(rt.validation_fuel_)throw Error("network unavailable during candidate validation");
+                return native(rt,env,a);
+            }});
     };
     network("tcp-connect",[](Runtime&,Environment&,const List& a)->Value{arity(a,2);return connect_to(str(a[0]),integer(a[1]),SOCK_STREAM);});
     network("tcp-send",[](Runtime&,Environment&,const List& a)->Value{arity(a,2);return send_all(handle(a[0]),str(a[1]));});
@@ -68,27 +215,19 @@ void Runtime::install_network(const std::function<std::shared_ptr<Function>(cons
         auto n=send(s->fd(),data.data(),data.size(),MSG_NOSIGNAL);if(n<0||static_cast<size_t>(n)!=data.size())throw Error("UDP send failed");
         std::string response(65507,'\0');n=recv(s->fd(),response.data(),response.size(),0);if(n<0)throw Error("UDP read failed or timed out");response.resize(static_cast<size_t>(n));return response;
     });
-    bind("text-length",[](Runtime&,Environment&,const List& a)->Value{arity(a,1);return static_cast<std::int64_t>(str(a[0]).size());});
-    bind("text-slice",[](Runtime&,Environment&,const List& a)->Value{arity(a,3);auto& text=str(a[0]);auto start=integer(a[1]),end=integer(a[2]);if(start<0||end<start||static_cast<uint64_t>(end)>text.size())throw Error("text index out of range");return text.substr(start,end-start);});
-    bind("text-utf8-slice",[](Runtime&,Environment&,const List& a)->Value{
-        arity(a,3);const auto& text=str(a[0]);auto start=integer(a[1]),end=integer(a[2]);
-        if(start<0||end<start||static_cast<uint64_t>(end)>text.size())throw Error("text index out of range");
-        auto continuation=[&](size_t i){return i<text.size()&&(static_cast<unsigned char>(text[i])&0xc0)==0x80;};
-        while(start<end&&continuation(static_cast<size_t>(start)))++start;
-        while(end>start&&continuation(static_cast<size_t>(end)))--end;
-        if(start==end)return std::string{};
-        return text.substr(static_cast<size_t>(start),static_cast<size_t>(end-start));
-    });
-    bind("text-valid-utf8?",[](Runtime&,Environment&,const List& a)->Value{arity(a,1);return unicode::valid(str(a[0]));});
-    bind("text-codepoint-length",[](Runtime&,Environment&,const List& a)->Value{arity(a,1);return static_cast<int64_t>(unicode::codepoint_offsets(str(a[0])).size()-1);});
-    bind("text-codepoint-ref",[](Runtime&,Environment&,const List& a)->Value{arity(a,2);auto offsets=unicode::codepoint_offsets(str(a[0]));auto i=integer(a[1]);if(i<0||static_cast<uint64_t>(i)>=offsets.size()-1)throw Error("Unicode index out of range");size_t p=offsets[i];return static_cast<int64_t>(unicode::next(str(a[0]),p));});
-    bind("text-codepoint-slice",[](Runtime&,Environment&,const List& a)->Value{arity(a,3);const auto& s=str(a[0]);return unicode::slice(s,unicode::codepoint_offsets(s),integer(a[1]),integer(a[2]));});
-    bind("text-grapheme-length",[](Runtime&,Environment&,const List& a)->Value{arity(a,1);return static_cast<int64_t>(unicode::grapheme_offsets(str(a[0])).size()-1);});
-    bind("text-grapheme-slice",[](Runtime&,Environment&,const List& a)->Value{arity(a,3);const auto& s=str(a[0]);return unicode::slice(s,unicode::grapheme_offsets(s),integer(a[1]),integer(a[2]));});
-    bind("text->codepoints",[](Runtime&,Environment&,const List& a)->Value{arity(a,1);List out;for(auto c:unicode::decode(str(a[0])))out.emplace_back(static_cast<int64_t>(c));return out;});
-    bind("codepoints->text",[](Runtime&,Environment&,const List& a)->Value{arity(a,1);std::string out;for(const auto& item:list(a[0])){auto c=integer(item);if(c<0||c>0x10ffff)throw Error("invalid Unicode scalar");unicode::append(out,static_cast<uint32_t>(c));}return out;});
-    bind("text-find",[](Runtime&,Environment&,const List& a)->Value{arity(a,2);auto pos=str(a[0]).find(str(a[1]));return pos==std::string::npos?std::int64_t(-1):static_cast<std::int64_t>(pos);});
-    bind("text-contains?",[](Runtime&,Environment&,const List& a)->Value{arity(a,2);return str(a[0]).find(str(a[1]))!=std::string::npos;});
-    bind("text-prefix?",[](Runtime&,Environment&,const List& a)->Value{arity(a,2);return str(a[0]).starts_with(str(a[1]));});
+    bind("text-length",native_pair::TextLengthEntry{});
+    bind("text-slice",native_pair::TextSliceEntry{});
+    bind("text-utf8-slice",native_pair::TextUtf8SliceEntry{});
+    bind("text-valid-utf8?",native_pair::TextValidUtf8Entry{});
+    bind("text-codepoint-length",native_pair::TextCodepointLengthEntry{});
+    bind("text-codepoint-ref",native_pair::TextCodepointRefEntry{});
+    bind("text-codepoint-slice",native_pair::TextCodepointSliceEntry{});
+    bind("text-grapheme-length",native_pair::TextGraphemeLengthEntry{});
+    bind("text-grapheme-slice",native_pair::TextGraphemeSliceEntry{});
+    bind("text->codepoints",native_pair::TextToCodepointsEntry{});
+    bind("codepoints->text",native_pair::CodepointsToTextEntry{});
+    bind("text-find",native_pair::TextSearchEntry<native_pair::TextSearch::Find>{});
+    bind("text-contains?",native_pair::TextSearchEntry<native_pair::TextSearch::Contains>{});
+    bind("text-prefix?",native_pair::TextSearchEntry<native_pair::TextSearch::Prefix>{});
 }
 }

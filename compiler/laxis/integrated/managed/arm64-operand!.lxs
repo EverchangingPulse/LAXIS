@@ -1,0 +1,6 @@
+(defn arm64-operand! (expression ops state)
+    (let ((depth (array-list-ref state 3)))
+        (array-list-set! state 3 -1)
+        (let ((result (arm64-expression! expression ops state)))
+            (array-list-set! state 3 depth)
+            result)))

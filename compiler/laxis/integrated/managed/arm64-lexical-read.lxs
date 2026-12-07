@@ -1,0 +1,5 @@
+(defn arm64-lexical-read (name state)
+    (let ((binding (arm64-resolve-name name (array-list-ref state 2) nil)))
+        (arm64-require (cons? binding) "Unbound managed expression symbol")
+        (at binding 1)))
+

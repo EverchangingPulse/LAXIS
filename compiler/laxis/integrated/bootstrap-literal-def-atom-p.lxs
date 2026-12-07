@@ -1,0 +1,5 @@
+; The quoted-literal branch is deliberately narrower than the bare branch.
+(defn bootstrap-literal-def-atom-p (datum)
+    (if (null? datum) true
+        (if (boolean? datum) true
+            (if (integer? datum) (not (bigint? datum)) false))))

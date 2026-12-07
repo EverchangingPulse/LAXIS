@@ -1,0 +1,10 @@
+; Argument registers start at x2; x0 and x1 hold the frame and result slot.
+(defn arm64-leaf-registers! (ops thunk out args)
+    (arm64-target! ops out)
+    (let ((reg 2) (remaining args))
+        (loop (cons? remaining)
+            (arm64-op! ops (list 'arg reg (car remaining)))
+            (set remaining (cdr remaining))
+            (set reg (+ reg 1))))
+    (arm64-op! ops (list 'call thunk))
+    out)

@@ -1,0 +1,15 @@
+(defn bootstrap-prepare-literal-def (source)
+    (if (list? source)
+        (if (= (length source) 3)
+            (let ((head (car source)) (name (at source 1)))
+                (if (if (eq? head 'def) (not (syntax-contextual? head)) false)
+                    (if (symbol? name)
+                        (if (syntax-contextual? name) nil
+                            (let ((empty ""))
+                                (let ((name-text (text+ empty name)))
+                                    (if (> (text-length name-text) 256) nil
+                                        (bootstrap-literal-def-value name (at source 2))))))
+                        nil)
+                    nil))
+            nil)
+        nil))

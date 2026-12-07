@@ -1,0 +1,5 @@
+(defn arm64-lexical-slot (name bindings)
+    (if (null? bindings) nil
+        (if (eq? name (car (car bindings))) (cdr (car bindings))
+            (arm64-lexical-slot name (cdr bindings)))))
+

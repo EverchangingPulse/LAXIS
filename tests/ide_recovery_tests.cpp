@@ -41,7 +41,7 @@ int main(int argc,char** argv) {
             auto layoutRoot=root/"layout-perf-fixture";
             IdeHost layoutHost(layoutRoot,program);
             layoutHost.dispatch("init","legacy","");
-            auto path=layoutRoot/"ide/layout.lisp";
+            auto path=layoutRoot/"ide/layout.lxd";
             std::ifstream input(path);
             std::string layout{std::istreambuf_iterator<char>(input),{}};
             std::string marker="(tool-launcher (scroll 1";

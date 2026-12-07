@@ -6,13 +6,13 @@ cd "$(dirname "$0")/.."
 CLI=${1:-build/lisp}
 OUT=${2:-compiled}
 mkdir -p "$OUT"
-for library in lib/*.lisp; do
-    "$CLI" compile-library "$library" "$OUT/$(basename "${library%.lisp}").nlir"
+for library in lib/*.lxs; do
+    "$CLI" compile-library "$library" "$OUT/$(basename "${library%.lxs}").nlir"
 done
-"$CLI" run-compiled lib/assistant.lisp "$OUT/assistant.nlir" tests/assistant.lisp
-"$CLI" run-compiled lib/assistant.lisp "$OUT/assistant.nlir" tests/assistant-budgeted.lisp
-"$CLI" run-compiled lib/assistant.lisp "$OUT/assistant.nlir" tests/assistant-efficiency.lisp
+"$CLI" run-compiled lib/assistant.lxs "$OUT/assistant.nlir" tests/assistant.lxs
+"$CLI" run-compiled lib/assistant.lxs "$OUT/assistant.nlir" tests/assistant-budgeted.lxs
+"$CLI" run-compiled lib/assistant.lxs "$OUT/assistant.nlir" tests/assistant-efficiency.lxs
 
-"$CLI" run-compiled lib/assistant.lisp "$OUT/assistant.nlir" tests/agent-team.lisp
+"$CLI" run-compiled lib/assistant.lxs "$OUT/assistant.nlir" tests/agent-team.lxs
 
-"$CLI" run-compiled lib/alien-git.lisp "$OUT/alien-git.nlir" tests/alien-git.lisp
+"$CLI" run-compiled lib/alien-git.lxs "$OUT/alien-git.nlir" tests/alien-git.lxs

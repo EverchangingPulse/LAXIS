@@ -1,0 +1,14 @@
+(defn bootstrap-closure-bindings? (remaining)
+    (if (null? remaining) true
+        (let ((binding (car remaining)))
+            (if (list? binding)
+                (if (= (length binding) 2)
+                    (if (symbol? (car binding))
+                        (let ((value (car (cdr binding))))
+                            (if (if (null? value) true (bootstrap-closure-inert-fn? value))
+                                (bootstrap-closure-bindings? (cdr remaining))
+                                false))
+                        false)
+                    false)
+                false))))
+

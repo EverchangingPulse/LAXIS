@@ -1,0 +1,13 @@
+(defn arm64-let-locals! (bindings ops state locals)
+    (if (null? bindings) locals
+        (let ((binding (car bindings)))
+            (arm64-require (if (list? binding) (= (length binding) 2) false)
+                "Expected a managed let name and initializer")
+            (let ((name (car binding)))
+                (arm64-require (arm64-let-name? name) "Invalid managed let name")
+                (arm64-require (null? (arm64-lexical-slot name locals))
+                    "Duplicate or shadowing managed let name")
+                (let ((slot (arm64-operand! (at binding 1) ops state)))
+                    (arm64-let-locals! (cdr bindings) ops state
+                        (cons (cons name slot) locals)))))))
+

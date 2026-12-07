@@ -1,0 +1,4 @@
+(defn arm64-datum-widths (data)
+    (if (null? data) 0
+        (+ (arm64-datum-width (car data)) (arm64-datum-widths (cdr data)))))
+

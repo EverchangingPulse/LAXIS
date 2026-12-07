@@ -1,0 +1,28 @@
+; EGraph itself uses the standard class initializer; no renderer or special
+; runtime object representation is needed for either checked operation.
+(defn arm64-egraph-class-source? (form)
+    (arm64-iterator-source-matches? form
+        '(defclass EGraph () (nodes parents revision limit))))
+
+(defn arm64-egraph-object-source (name)
+    (cond
+        ((eq? name 'egraph-create)
+            '(defn egraph-create (limit)
+                (if (if (integer? limit) (if (> limit 0) (not (> limit 512)) false) false)
+                    (new EGraph nil nil 0 limit)
+                    (error "E-graph node limit must be between 1 and 512"))))
+        ((eq? name 'egraph-touch)
+            '(defn egraph-touch (graph)
+                (set-slot graph 'revision (+ 1 (slot graph 'revision)))))
+        (true nil)))
+
+(defn arm64-egraph-object-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-egraph-object-source (at definition 1))))
+            (if (null? original) false
+                (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-egraph-object-program (definition)
+    (arm64-require (arm64-egraph-object-entry? definition) "Expected an original EGraph object operation")
+    (arm64-compile-scoped-body (cdr (cdr (cdr definition))) (at definition 2)))

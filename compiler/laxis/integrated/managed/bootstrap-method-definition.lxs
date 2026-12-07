@@ -1,0 +1,5 @@
+(defn bootstrap-method-definition (source descriptor)
+    (let ((header (list 'defn (car descriptor) (car (cdr descriptor))))
+          (body (cdr (cdr (cdr source)))))
+        (append header body)))
+

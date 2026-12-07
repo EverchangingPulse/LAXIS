@@ -1,0 +1,56 @@
+; Emit the original control-flow source producers as native owned bodies.
+; Fresh bindings, builder callbacks, and nested quasiquotes remain separate
+; from subsequent processing of the source data they construct.
+(defn arm64-control-structures-source (owner)
+    (cond
+        ((eq? owner 'control-lambda)
+            '(defn control-lambda (expression continuation)
+                (let ((arguments (gensym)) (next (gensym)) (handlers (gensym)))
+                    `(funcall ,continuation
+                        (new ControlProcedure
+                            (fn (,arguments ,next ,handlers)
+                                (apply (fn (,next ,handlers ,@(at expression 1))
+                                    ,(control-sequence (cdr (cdr expression)) next handlers))
+                                    (cons ,next (cons ,handlers ,arguments)))))))))
+        ((eq? owner 'control-let)
+            '(defn control-let (expression continuation handlers)
+                (let ((declarations (at expression 1)) (next (gensym)))
+                    `(let ((,next ,continuation))
+                        ,(control-values (map (fn (entry) (at entry 1)) declarations) handlers nil
+                            (fn (values)
+                                `(let ,(map (fn (entry value) (list (car entry) value)) declarations values)
+                                    ,(control-sequence (cdr (cdr expression)) next handlers))))))))
+        ((eq? owner 'control-loop)
+            '(defn control-loop (expression continuation handlers)
+                (let ((again (gensym)) (last (gensym)) (value (gensym)))
+                    `(let ((,again nil))
+                        (set ,again (fn (,last)
+                            ,(control-bind (at expression 1) handlers
+                                (fn (condition)
+                                    `(if ,condition
+                                        ,(control-sequence (cdr (cdr expression)) `(fn (,value) (funcall ,again ,value)) handlers)
+                                        (funcall ,continuation ,last))))))
+                        (funcall ,again unit)))))
+        ((eq? owner 'control-callcc)
+            '(defn control-callcc (expression continuation handlers)
+                (if (= (length expression) 2)
+                    (control-bind (at expression 1) handlers
+                        (fn (procedure)
+                            (let ((next (gensym)))
+                                `(let ((,next ,continuation))
+                                    (control-call ,procedure (list (control-capture ,next)) ,next ,handlers)))))
+                    (error "call/cc requires one procedure"))))
+        (true nil)))
+
+(defn arm64-control-structures-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((source (arm64-control-structures-source (at definition 1))))
+            (if (null? source) false (arm64-iterator-source-matches? definition source)))
+        false))
+
+(defn arm64-control-structures-program (definition)
+    (bootstrap-signature-require-named definition)
+    (arm64-require (arm64-control-structures-entry? definition) "Expected an original control structure generator")
+    (let ((params (at definition 2)) (body (at definition 3)))
+        (bootstrap-signature-managed-parameters params)
+        (arm64-compile-scoped-body (list body) params)))

@@ -1,0 +1,16 @@
+; Remember the raw authenticated template span per source unit. For an exact
+; declaration recognized by the port, emit both source spans so the existing
+; verifier independently projects its generated definition and origin.
+(defn arm64-aot-meta-record (fragment form templates)
+    (if (arm64-meta-declaration-macro? form)
+        (do
+            (array-list-set! templates 0
+                (sorted-dictionary-set (array-list-ref templates 0) (text+ (at form 1)) fragment))
+            (arm64-compile-file-port fragment))
+        (let ((projection (if (arm64-meta-attribute-traced-call? form)
+                              true (not (null? (arm64-meta-derive-expand-declaration form))))))
+            (if projection
+                (let ((original (sorted-dictionary-get (array-list-ref templates 0) (text+ (car form)) nil)))
+                    (arm64-require (string? original) "Compiled meta declaration requires its original template in this unit")
+                    (arm64-compile-file-port (arm64-aot-join-fragments original (list fragment) 1)))
+                (arm64-compile-file-port fragment)))))

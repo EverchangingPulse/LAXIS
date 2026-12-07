@@ -1,0 +1,6 @@
+(defn arm64-compile-method-record (source)
+    (let ((descriptor (bootstrap-method-descriptor source)))
+        (arm64-require (not (null? descriptor)) "invalid native method declaration")
+        (let ((definition (bootstrap-method-definition source descriptor)))
+            (list 'native-method (arm64-compile-named-program definition)))))
+

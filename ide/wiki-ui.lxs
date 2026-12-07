@@ -1,0 +1,94 @@
+; Studio-local Wiki presentation. The text engine owns lookup and data loading.
+(def %g-wiki-current nil)
+(def %g-wiki-history nil)
+(def %g-wiki-show-markup false)
+
+(defn %g-wiki-field (result key)
+    (if (null? result) nil
+        (if (eq? (car (car result)) key) (cdr (car result))
+            (%g-wiki-field (cdr result) key))))
+
+(defn %g-wiki-open? ()
+    (not (null? %g-wiki-current)))
+
+(defn g-wiki (query)
+    (%g-wiki-open-resolved query
+        (if (eq? query "") '((text . "Search for a LAXIS symbol or feature."))
+            (%wiki-result query))))
+
+(defn %g-wiki-open-resolved (query result)
+    (if (%g-wiki-open?)
+            (if (eq? (car %g-wiki-current) query) unit
+                (set %g-wiki-history (take 32 (cons %g-wiki-current %g-wiki-history))))
+            unit)
+        (set %g-wiki-current (list query result))
+        (set %g-wiki-show-markup false)
+    (%g-wiki-field result 'text))
+
+(defn %g-wiki-close ()
+    (set %g-wiki-current nil)
+    (set %g-wiki-history nil)
+    (set %g-wiki-show-markup false))
+
+(defn %g-wiki-back ()
+    (if (null? %g-wiki-history) (%g-wiki-close)
+        (do (set %g-wiki-current (car %g-wiki-history))
+            (set %g-wiki-history (cdr %g-wiki-history))
+            (set %g-wiki-show-markup false))))
+
+(defn %g-wiki-topic (ids argument)
+    (if (null? ids) nil
+        (if (eq? (text+ (car ids)) argument) (car ids)
+            (%g-wiki-topic (cdr ids) argument))))
+
+(defn %g-wiki-dispatch (event argument)
+    (cond
+        ((eq? event "wiki-search") (g-wiki argument))
+        ((eq? event "wiki-close") (%g-wiki-close))
+        ((%g-wiki-open?)
+            (let ((result (at %g-wiki-current 1)))
+                (cond
+                    ((eq? event "wiki-back") (%g-wiki-back))
+                    ((eq? event "wiki-markup")
+                        (if (null? (%g-wiki-field result 'markup)) unit
+                            (set %g-wiki-show-markup (not %g-wiki-show-markup))))
+                    ((eq? event "wiki-topic")
+                        (let ((topic (%g-wiki-topic (append (%g-wiki-field result 'entries)
+                                                            (%g-wiki-field result 'links))
+                                                    argument)))
+                            (if (null? topic) unit (g-wiki topic))))
+                    (true unit))))
+        (true unit)))
+
+(defn %g-wiki-topic-strip (title ids)
+    (if (null? ids) nil
+        (list (label -24 "heading" title)
+              (hscroll -42 (map (fn (id)
+                  (let ((name (text+ id))) (button -140 "panel" name "wiki-topic" name)))
+                  ids)))))
+
+(defn %g-wiki-markup-text (entries)
+    (reduce (fn (body entry)
+        (text+ body (car entry) "\n" (cdr entry) "\n\n"))
+        entries ""))
+
+(defn %g-wiki-view ()
+    (let ((query (car %g-wiki-current)) (result (at %g-wiki-current 1)))
+        (let ((markup (%g-wiki-field result 'markup)))
+            (col 1
+                (append
+                    (list (row -42
+                              (list (button -72 "panel" "Back" "wiki-back" "")
+                                    (label 1 "heading" "Wiki")
+                                    (button -66 "panel" "Close" "wiki-close" "")))
+                          (node "field" -44 "panel" "Search Wiki" "wiki-search" (text+ query) nil))
+                    (if (null? markup) nil
+                        (list (button -38 "panel"
+                                      (if %g-wiki-show-markup "Explanation" "Markup source")
+                                      "wiki-markup" "")))
+                    (list (node "console" 1 "editor"
+                                (if %g-wiki-show-markup (%g-wiki-markup-text markup)
+                                    (%g-wiki-field result 'text))
+                                "" "" nil))
+                    (%g-wiki-topic-strip "Topics" (%g-wiki-field result 'entries))
+                    (%g-wiki-topic-strip "Related" (%g-wiki-field result 'links)))))))

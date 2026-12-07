@@ -1,0 +1,106 @@
+; Candidate7's closed condition/restart forms use three fixed invocation
+; phases and retain their original syntax origins. Other forms are not folded.
+(defn arm64-control-quoted-restart? (form)
+    (if (arm64-phase-form? form 'quote 2)
+        (let ((name (at form 1)))
+            (cond ((eq? name 'use-value) true) (true (eq? name ':use-value))))
+        false))
+
+(defn arm64-control-trace-c? (form)
+    (if (arm64-phase-form? form 'condition-trace 2) (eq? (at form 1) 'c) false))
+
+(defn arm64-control-literal-error? (form)
+    (if (arm64-phase-form? form 'error 2) (string? (at form 1)) false))
+
+(defn arm64-handler-case-phase? (form)
+    (if (arm64-phase-form? form 'handler-case 3)
+        (let ((raised (at form 1)) (clause (at form 2)))
+            (cond
+                ((not (arm64-control-literal-error? raised)) false)
+                ((not (arm64-phase-form? clause 'error 3)) false)
+                ((null? (at clause 1)) (arm64-phase-i64? (at clause 2)))
+                ((arm64-phase-form? (at clause 1) 'c 1) (arm64-control-trace-c? (at clause 2)))
+                (true false)))
+        false))
+
+(defn arm64-handler-restart-scope? (scope)
+    (if (arm64-phase-form? scope 'restart-case 3)
+        (let ((clause (at scope 2)))
+            (cond
+                ((not (arm64-control-literal-error? (at scope 1))) false)
+                ((not (arm64-phase-form? clause 'use-value 3)) false)
+                ((not (arm64-phase-form? (at clause 1) 'value 1)) false)
+                (true (eq? (at clause 2) 'value))))
+        false))
+
+(defn arm64-handler-restart-invocation? (handler)
+    (if (arm64-phase-form? handler 'error 2)
+        (let ((lambda (at handler 1)))
+            (cond
+                ((not (arm64-phase-form? lambda 'fn 3)) false)
+                ((not (arm64-phase-form? (at lambda 1) 'c 1)) false)
+                (true
+                    (let ((call (at lambda 2)))
+                        (cond
+                            ((not (arm64-phase-form? call 'invoke-restart 3)) false)
+                            ((not (arm64-phase-form? (at call 1) 'quote 2)) false)
+                            ((not (eq? (at (at call 1) 1) 'use-value)) false)
+                            ((arm64-phase-i64? (at call 2)) true)
+                            (true (arm64-control-trace-c? (at call 2))))))))
+        false))
+
+(defn arm64-handler-bind-phase? (form)
+    (if (arm64-phase-form? form 'handler-bind 3)
+        (let ((handlers (at form 1)))
+            (cond
+                ((not (cons? handlers)) false)
+                ((not (null? (cdr handlers))) false)
+                ((not (arm64-handler-restart-invocation? (car handlers))) false)
+                (true (arm64-handler-restart-scope? (at form 2)))))
+        false))
+
+(defn arm64-restart-identity? (clause binder)
+    (cond
+        ((if (arm64-phase-form? clause 'use-value 3) true (arm64-phase-form? clause ':use-value 3))
+            (if (arm64-phase-form? (at clause 1) binder 1) (eq? (at clause 2) binder) false))
+        (true false)))
+
+(defn arm64-restart-inspection-phase? (form)
+    (if (arm64-phase-form? form 'restart-case 3)
+        (let ((body (at form 1)))
+            (cond
+                ((not (arm64-restart-identity? (at form 2) 'x)) false)
+                ((arm64-phase-form? body 'compute-restarts 1) true)
+                ((arm64-phase-form? body 'find-restart 2) (arm64-control-quoted-restart? (at body 1)))
+                (true false)))
+        false))
+
+(defn arm64-restart-transfer-phase? (form)
+    (if (arm64-phase-form? form 'restart-case 3)
+        (let ((call (at form 1)))
+            (cond
+                ((not (arm64-restart-identity? (at form 2) 'v)) false)
+                ((not (arm64-phase-form? call 'invoke-restart 3)) false)
+                ((not (arm64-control-quoted-restart? (at call 1))) false)
+                (true (arm64-phase-i64? (at call 2)))))
+        false))
+
+(defn arm64-closed-restart-kind (form)
+    (cond
+        ((arm64-handler-bind-phase? form) 5)
+        ((arm64-handler-case-phase? form) 8)
+        ((arm64-restart-inspection-phase? form) 14)
+        ((arm64-restart-transfer-phase? form) 15)
+        (true nil)))
+
+(defn arm64-closed-restart-program (source)
+    (let ((form (read source)))
+        (let ((kind (arm64-closed-restart-kind form)))
+            (arm64-require (not (null? kind)) "Unsupported closed condition or restart form")
+            (cond
+                ((if (= kind 5) true (= kind 8))
+                    (arm64-origin-phase-program form kind 6 (arm64-catch-origin-symbols) 7))
+                (true
+                    (arm64-origin-phase-program form kind 5
+                        '(restart-case find-restart compute-restarts use-value x quote :use-value invoke-restart v)
+                        nil))))))

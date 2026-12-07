@@ -1,0 +1,42 @@
+; Preserve the original linear-algebra definitions and their call order.
+; The return thunk for norm2 uses the binary verified-import protocol; norm
+; and cross require the scoped protocol for nested calls and lexical bindings.
+(defn arm64-vector-geometry-source (name)
+    (cond
+        ((eq? name 'vector-norm2) '(defn vector-norm2 (a) (dot a a)))
+        ((eq? name 'vector-norm) '(defn vector-norm (a) (sqrt (vector-norm2 a))))
+        ((eq? name 'cross)
+            '(defn cross (a b)
+                (vector-check a b)
+                (let ((a (numeric-vector a)) (b (numeric-vector b)))
+                    (if (= (length a) 3)
+                        (list (- (* (at a 1) (at b 2)) (* (at a 2) (at b 1)))
+                              (- (* (at a 2) (at b 0)) (* (at a 0) (at b 2)))
+                              (- (* (at a 0) (at b 1)) (* (at a 1) (at b 0))))
+                        (error "cross requires 3 dimensions")))))
+        (true nil)))
+
+(defn arm64-vector-geometry-entry? (definition)
+    (if (cons? definition)
+        (if (list? definition)
+            (if (>= (length definition) 4)
+                (let ((expected (arm64-vector-geometry-source (at definition 1))))
+                    (if (null? expected) false
+                        (arm64-iterator-source-matches? definition expected)))
+                false)
+            false)
+        false))
+
+(defn arm64-vector-norm2-program (parameters body)
+    (let ((ops (array-list))
+          (state (array-list 1 0 (arm64-parameter-slots parameters 0) 0)))
+        (let ((out (arm64-module-invoke! body 'vector-norm2 nil ops state 0 (array-list))))
+            (arm64-managed-code (array-list->list ops) (array-list-ref state 0)
+                out (array-list-ref state 1) 1))))
+
+(defn arm64-vector-geometry-program (definition)
+    (arm64-require (arm64-vector-geometry-entry? definition) "Unsupported vector geometry definition")
+    (let ((name (at definition 1)) (parameters (at definition 2)))
+        (if (eq? name 'vector-norm2)
+            (arm64-vector-norm2-program parameters (at definition 3))
+            (arm64-compile-scoped-body (cdr (cdr (cdr definition))) parameters))))

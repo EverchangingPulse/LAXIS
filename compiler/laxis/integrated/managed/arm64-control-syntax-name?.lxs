@@ -1,0 +1,9 @@
+(defn arm64-control-syntax-name? (name)
+    (arm64-control-name-member? name
+        '(quote hygienic-quote syntax-quote quasiquote unquote unquote-splicing
+          defmacro defreader macro defsymbol defsetter defcompiler-macro
+          defphase-module import-phase compile-time with-syntax-context defoperative
+          cond if try handler-case handler-bind restart-case unwind-protect
+          do def set fn defn defclass defgeneric defmethod
+          parallel for/list let-values let loop)))
+

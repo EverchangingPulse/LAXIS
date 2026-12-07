@@ -1,0 +1,3 @@
+(defn arm64-bits (number width)
+    (let ((bits (% number width))) (if (< bits 0) (+ bits width) bits)))
+

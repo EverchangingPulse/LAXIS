@@ -17,6 +17,19 @@ class IdeHost {
     Value stage_program(const std::string& source, const std::string& state);
     std::unique_ptr<Runtime> user_, debug_;
     bool user_mixed_ = false;
+    std::optional<std::pair<std::string, bool>> wiki_request_;
+#ifdef LAXIS_PORT_AOT
+    std::optional<std::string> compiled_wiki_payload_;
+#endif
+    Environment* console_compiler_ = nullptr;
+    struct ConsoleCandidate {
+        std::shared_ptr<Function> definition;
+        Value source, compiled;
+        unsigned calls = 0;
+        bool compile_attempted = false;
+        char arithmetic_op = '\0';
+    };
+    std::unordered_map<std::string, ConsoleCandidate> console_candidates_;
     std::filesystem::path path(const std::string& name) const;
     std::string read(const std::string& name) const;
     Value write(const std::string& name, const std::string& source);
@@ -26,7 +39,6 @@ class IdeHost {
     Value clear_artifact(const std::string& kind, const std::string& source);
     Value run(const std::string& source, bool reset, bool mixed = false);
     Value execute_source(Runtime& runtime, const std::string& source, bool mixed, const std::string& name = "<editor>");
-    std::string mixed_report(Runtime& runtime);
     void install(Runtime& runtime);
     void install_project(Runtime& runtime, bool mixed = false);
 public:

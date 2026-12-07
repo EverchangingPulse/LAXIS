@@ -1,0 +1,3 @@
+(defn arm64-compile-named-file (source)
+    (let ((definition (read source)))
+        (arm64-artifact source (arm64-compile-named-program definition) true)))

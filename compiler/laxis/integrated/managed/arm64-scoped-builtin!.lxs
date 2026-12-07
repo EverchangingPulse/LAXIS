@@ -1,0 +1,8 @@
+(defn arm64-scoped-builtin! (form path context locals depth)
+    (let ((ops (at context 0)) (sites (at context 1)) (op (car form)))
+        (arm64-require (null? (arm64-resolve-name op locals nil)) "Shadowed native builtin")
+        (let ((binding (arm64-control-guard! ops sites 55 0 op
+                                  (reverse (cons op path)))))
+            (let ((inputs (arm64-scoped-inputs! (cdr form) path context locals (+ depth 1))))
+                (let ((site (arm64-control-site! sites 56 0 op binding (reverse path))))
+                    (arm64-scoped-invoke! ops binding inputs site))))))

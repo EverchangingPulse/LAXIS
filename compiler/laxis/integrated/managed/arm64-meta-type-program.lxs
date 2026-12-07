@@ -1,0 +1,41 @@
+; These named type helpers use the same compact managed expression and
+; guarded lexical-car paths that the stock verifier selects.
+(defn arm64-meta-type-entry? (definition)
+    (if (list? definition)
+        (if (= (length definition) 4)
+            (if (arm64-control-name-member? (at definition 1)
+                    '(meta-runtime-type meta-integer-op? meta-type-of))
+                (let ((params (at definition 2)))
+                    (if (arm64-compact-signature? params) (= (length params) 1) false))
+                false)
+            false)
+        false))
+
+(defn arm64-meta-type-car-program (body params)
+    (arm64-require (if (list? body)
+                       (if (= (length body) 2)
+                           (if (eq? (car body) 'car) (eq? (at body 1) (car params)) false)
+                           false)
+                       false)
+        "Expected the original typed-record accessor")
+    (arm64-require (not (eq? (car params) 'car)) "Shadowed typed-record accessor")
+    (let ((ops (array-list)))
+        ; Site 1 captures the checked car binding. Site 2 invokes it on
+        ; parameter slot zero through the managed lexical-car callback table.
+        (arm64-target! ops 1)
+        (arm64-op! ops '(call 36))
+        (arm64-unary! ops 2 38 1)
+        (arm64-managed-code (array-list->list ops) 3 2 0 1)))
+
+(defn arm64-meta-type-program (definition)
+    (bootstrap-signature-require-named definition)
+    (let ((owner (at definition 1)) (params (at definition 2)) (body (at definition 3)))
+        (bootstrap-signature-managed-parameters params)
+        (if (eq? owner 'meta-type-of)
+            (arm64-meta-type-car-program body params)
+            (do
+                (arm64-require (if (list? body)
+                                   (if (= (length body) 4) (eq? (car body) 'if) false)
+                                   false)
+                    "Expected the original type or operator decision tree")
+                (arm64-compile-managed-arguments body params)))))

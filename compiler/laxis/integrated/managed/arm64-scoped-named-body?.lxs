@@ -1,0 +1,10 @@
+(defn arm64-scoped-named-body? (body params)
+    (if (cons? body)
+        (if (list? body)
+            (cond
+                ((cons? (car body)) true)
+                ((arm64-control-name-member? (car body) '(error quasiquote fn funcall set cond loop let-values map filter)) true)
+                ((eq? (car body) 'apply) true)
+                (true (arm64-control-name-member? (car body) params)))
+            false)
+        false))

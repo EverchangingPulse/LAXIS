@@ -26,13 +26,20 @@ grep -F 'sample.lisp' "$work/origins" >/dev/null
 echo 'PASS macro origins CLI'
 NATIVE_LISP_CLI="$cli" scripts/lbuild ir "$work/sample.lisp" > "$work/ir"
 grep -F 'native-ir-v1 sample' "$work/ir" >/dev/null
-NATIVE_LISP_CLI="$cli" scripts/lbuild emit-ir "$work/ir" > "$work/code.s"
+NATIVE_LISP_CLI="$cli" scripts/lbuild emit-ir "$work/ir" > "$work/code.lxc"
+typed='(defn sum-down ((n :i64) (total :i64)) :i64 (if (< n 1) total (sum-down (- n 1) (+ total n))))'
+printf '%s\n' "$typed" > "$work/typed.lisp"
+"$cli" native-ir "$work/typed.lisp" > "$work/typed.ir"
+"$cli" emit-native-ir "$work/typed.ir" > "$work/ir-assembly.lxc"
+"$cli" emit-arm64 "$typed" > "$work/source-assembly.lxc"
+cmp "$work/source-assembly.lxc" "$work/ir-assembly.lxc"
+echo 'PASS typed tail-call assembly matches direct and shared IR entry points'
 if [[ $(uname -m) == aarch64 || $(uname -m) == arm64 ]]; then
-    clang++ -O2 examples/native_driver.cpp "$work/code.s" -o "$work/native"
+    clang++ -O2 examples/native_driver.cpp -x assembler "$work/code.lxc" -x none -o "$work/native"
     [[ $("$work/native" 40) == 42 ]]
     echo 'PASS public IR ARM64 execution'
 else
-    clang++ --target=aarch64-linux-android21 -c "$work/code.s" -o "$work/code.o"
+    clang++ --target=aarch64-linux-android21 -x assembler "$work/code.lxc" -x none -c -o "$work/code.o"
     echo 'PASS public IR ARM64 cross-assembly (not executed)'
 fi
 printf '%s\n' '(native-ir-v1 sample ((x :i64)) :i64 (constant :bool true ()))' > "$work/invalid.ir"

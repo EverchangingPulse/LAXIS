@@ -1,0 +1,9 @@
+#pragma once
+#include <array>
+#include <string_view>
+
+struct LaxisCompilerUnit {
+    std::string_view origin;
+    std::string_view bytes;
+};
+inline constexpr std::array<LaxisCompilerUnit,0> laxis_port_compiled_units{};

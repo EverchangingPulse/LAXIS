@@ -1,0 +1,5 @@
+(defn arm64-file-value-record (definition)
+    (if (null? (bootstrap-closure-factory-descriptor definition))
+        (arm64-file-literal-value-record definition)
+        (arm64-compile-closure-factory-record definition)))
+

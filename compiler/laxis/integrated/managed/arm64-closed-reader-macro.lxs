@@ -1,0 +1,129 @@
+; The guarded macro-add phase accepts only the stock local template and an
+; integer input. The reader phase accepts only the stock integer-list splice.
+(defn arm64-phase-template-add? (parameters body parameter quotation)
+    (cond
+        ((not (arm64-phase-form? parameters parameter 1)) false)
+        ((not (arm64-phase-form? body quotation 2)) false)
+        (true
+            (let ((sum (at body 1)))
+                (cond
+                    ((not (arm64-phase-form? sum '+ 3)) false)
+                    ((not (arm64-phase-form? (at sum 1) 'unquote 2)) false)
+                    ((not (eq? (at (at sum 1) 1) parameter)) false)
+                    (true (arm64-phase-i64? (at sum 2))))))))
+
+(defn arm64-closed-hygienic-add? (form)
+    (if (arm64-phase-form? form 'do 3)
+        (let ((definition (at form 1)) (call (at form 2)))
+            (cond
+                ((not (arm64-phase-form? definition 'defmacro 4)) false)
+                ((not (eq? (at definition 1) 'local-plus)) false)
+                ((not (arm64-phase-form? call 'local-plus 2)) false)
+                ((not (arm64-phase-i64? (at call 1))) false)
+                (true (arm64-phase-template-add? (at definition 2) (at definition 3) 'x 'hygienic-quote))))
+        false))
+
+(defn arm64-closed-first-class-macro-add? (form)
+    (if (arm64-phase-form? form 'let 3)
+        (let ((bindings (at form 1)) (call (at form 2)))
+            (cond
+                ((not (arm64-phase-form? call 'm 2)) false)
+                ((not (arm64-phase-i64? (at call 1))) false)
+                ((not (cons? bindings)) false)
+                ((not (null? (cdr bindings))) false)
+                ((not (arm64-phase-form? (car bindings) 'm 2)) false)
+                (true
+                    (let ((closure (at (car bindings) 1)))
+                        (if (arm64-phase-form? closure 'macro 3)
+                            (arm64-phase-template-add? (at closure 1) (at closure 2) 'a 'quasiquote)
+                            false)))))
+        false))
+
+(defn arm64-reader-integer-byte? (byte)
+    (cond
+        ((if (>= byte 48) (<= byte 57) false) true)
+        (true (arm64-control-name-member? byte '(43 45 32 9 13 10)))))
+
+(defn arm64-reader-integer-list? (items)
+    (if (list? items)
+        (let ((pending items) (count 0) (valid true))
+            (loop (if valid (cons? pending) false)
+                (if (if (< count 32) (arm64-phase-i64? (car pending)) false)
+                    (do (set pending (cdr pending)) (set count (+ count 1)))
+                    (set valid false)))
+            valid)
+        false))
+
+(defn arm64-reader-integer-bytes? (pending)
+    (if (cons? pending)
+        (if (arm64-reader-integer-byte? (car pending))
+            (arm64-reader-integer-bytes? (cdr pending))
+            false)
+        true))
+
+(defn arm64-reader-dispatch-read? (text size)
+    ; Length, prefix and checked interior exclude nested reader dispatch.
+    (try (arm64-reader-integer-list? (read (text-slice text 3 size)))
+        (catch error invalid-input false)))
+
+(defn arm64-reader-dispatch-input? (text)
+    (if (string? text)
+        (let ((size (text-length text)))
+            (cond
+                ((< size 5) false)
+                ((> size 512) false)
+                ((not (text-valid-utf8? text)) false)
+                ((not (text-prefix? text "#@v(")) false)
+                ((not (text-prefix? (text-slice text (- size 1) size) ")")) false)
+                (true
+                    (if (arm64-reader-integer-bytes?
+                            (text->codepoints (text-slice text 4 (- size 1))))
+                        (arm64-reader-dispatch-read? text size)
+                        false))))
+        false))
+
+(defn arm64-reader-splice-template? (form)
+    (cond
+        ((not (arm64-phase-form? form 'quasiquote 2)) false)
+        ((not (arm64-phase-form? (at form 1) 'list 2)) false)
+        (true
+            (let ((splice (at (at form 1) 1)))
+                (if (arm64-phase-form? splice 'unquote-splicing 2)
+                    (eq? (at splice 1) 'items)
+                    false)))))
+
+(defn arm64-closed-reader-dispatch? (form)
+    (if (arm64-phase-form? form 'do 3)
+        (let ((definition (at form 1)) (call (at form 2)))
+            (cond
+                ((not (arm64-phase-form? definition 'defreader 4)) false)
+                ((not (eq? (at definition 1) 'v)) false)
+                ((not (arm64-phase-form? (at definition 2) 'items 1)) false)
+                ((not (arm64-reader-splice-template? (at definition 3))) false)
+                ((not (arm64-phase-form? call 'eval 2)) false)
+                ((not (arm64-phase-form? (at call 1) 'read 2)) false)
+                (true (arm64-reader-dispatch-input? (at (at call 1) 1)))))
+        false))
+
+(defn arm64-closed-reader-macro-kind (form)
+    (cond
+        ((arm64-closed-reader-dispatch? form) 4)
+        ((arm64-closed-hygienic-add? form) 12)
+        ((arm64-closed-first-class-macro-add? form) 12)
+        (true nil)))
+
+(defn arm64-closed-reader-macro-program (source)
+    (let ((form (read source)))
+        (let ((kind (arm64-closed-reader-macro-kind form)))
+            (arm64-require (not (null? kind)) "Unsupported closed reader or macro call")
+            (if (= kind 4)
+                (arm64-origin-phase-program form kind 9
+                    '(do defcompiler-macro local-plus x quasiquote unquote + defclass Parcel def obj new
+                      defsetter parcel-x p val set-slot quote set slot defoperative select-one yes no caller
+                      funcall defreader v items list unquote-splicing eval read)
+                    11)
+                (arm64-origin-phase-program form kind 4
+                    '(do defmacro local-plus x quasiquote unquote macro? quote macroexpand macroexpand-1
+                      macro macro-function macro-transform let m a hygienic-quote collect-remaining
+                      &rest rest cons list last-body &body body at)
+                    nil)))))

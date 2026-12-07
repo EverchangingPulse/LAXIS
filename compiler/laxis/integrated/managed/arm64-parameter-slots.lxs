@@ -1,0 +1,6 @@
+(defn arm64-parameter-slots (params next)
+    (if (null? params) nil
+        (let ((name (car params)))
+            (arm64-require (symbol? name) "The LAXIS port does not yet lower typed managed parameters")
+            (cons (cons name next) (arm64-parameter-slots (cdr params) (+ next 1))))))
+

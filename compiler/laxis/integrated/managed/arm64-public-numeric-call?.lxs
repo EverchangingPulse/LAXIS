@@ -1,0 +1,10 @@
+(defn arm64-public-numeric-call? (form)
+    (if (cons? form)
+        (if (list? form)
+            (cond
+                ((eq? (car form) 'math-abs) (= (length form) 2))
+                ((eq? (car form) 'power-step) (= (length form) 4))
+                ((arm64-control-name-member? (car form) '(min max mod gcd power complex rational)) (= (length form) 3))
+                (true false))
+            false)
+        false))

@@ -1,0 +1,14 @@
+(defn arm64-atom! (ops state value)
+    (let ((slot (arm64-next-slot! state)))
+        (arm64-target! ops slot)
+        (cond
+            ((integer? value) (arm64-scalar! ops 1 value))
+            ((eq? value true) (arm64-scalar! ops 2 1))
+            ((eq? value false) (arm64-scalar! ops 2 0))
+            ((null? value) (arm64-scalar! ops 0 0))
+            ((eq? value unit) (arm64-scalar! ops 3 0))
+            ((string? value) (arm64-named-value! ops value 15))
+            ((symbol? value) (arm64-named-value! ops (text+ value) 4))
+            (true (error "Unsupported managed literal")))
+        slot))
+

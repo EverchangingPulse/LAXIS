@@ -1,0 +1,38 @@
+; Raw source spans arrive as immutable data padded to their original positions.
+(defn arm64-emit-module-set (entry sources fragment-rows)
+    (let ((units (arm64-plan-module-set entry sources)) (image (array-list))
+          (source-fragments (sorted-dictionary-from-pairs fragment-rows)))
+        (loop (cons? units)
+            (let ((unit-record (car units)))
+                (let ((key (car unit-record)) (actions (at unit-record 3)))
+                    (let ((fragments (sorted-dictionary-get source-fragments key)) (emitted (array-list))
+                          (templates (array-list (sorted-dictionary))))
+                        (loop (cons? actions)
+                            (arm64-require (cons? fragments) "Missing AOT source fragment")
+                            (let ((action (car actions)))
+                                (let ((layout? (arm64-aot-layout-container-group? actions)))
+                                    (if (if layout? true
+                                            (if (eq? (car action) 'load) false (arm64-aot-ui-group-head? (at action 2))))
+                                        (do
+                                            (array-list-add! emitted
+                                                (list 'artifact
+                                                    (if layout?
+                                                        (arm64-compile-file-port
+                                                            (arm64-aot-join-fragments (car fragments) (cdr fragments) 5))
+                                                        (arm64-aot-ui-declaration-group fragments))))
+                                            (let ((parts 5))
+                                                (loop (> parts 0)
+                                                    (array-list-add! emitted '(artifact nil))
+                                                    (set parts (- parts 1))))
+                                            (set fragments (arm64-aot-after-fragments fragments 6))
+                                            (set actions (arm64-aot-after-fragments actions 6)))
+                                        (do
+                                            (array-list-add! emitted
+                                                (if (eq? (car action) 'load) (list 'load (at action 2))
+                                                    (list 'artifact (arm64-aot-meta-record (car fragments) (at action 2) templates))))
+                                            (set fragments (cdr fragments))
+                                            (set actions (cdr actions)))))))
+                        (arm64-require (null? fragments) "Excess AOT source fragments")
+                        (array-list-add! image (list key (array-list->list emitted))))))
+            (set units (cdr units)))
+        (array-list->list image)))

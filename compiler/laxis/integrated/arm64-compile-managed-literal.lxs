@@ -1,0 +1,19 @@
+; Lower one named nullary Text, BigInt, or quoted datum return on the ordinary
+; lexical ABI. The checked loader reconstructs the retained literal
+; and quote provenance from the declaration, not from inline bytes.
+(defn arm64-compile-managed-literal (definition)
+    (arm64-require (list? definition) "Expected a named nullary literal definition")
+    (arm64-require (= (length definition) 4) "Expected exactly one literal in the definition")
+    (arm64-require (eq? (car definition) 'defn) "Expected defn")
+    (arm64-require (symbol? (at definition 1)) "Expected a definition name")
+    (arm64-require (null? (at definition 2)) "Expected a nullary definition")
+    (let ((literal (at definition 3)))
+        (if (if (string? literal) true (bigint? literal))
+            (arm64-managed-code '((arg 0 0)) 1 0 0 0)
+            (do
+                (arm64-require (list? literal) "Expected Text, BigInt, or a quoted datum")
+                (arm64-require (= (length literal) 2) "Expected one quoted datum")
+                (arm64-require (eq? (car literal) 'quote) "Expected quote")
+                ; Slot 0 carries the canonical quote guard; slot 1 retains the
+                ; datum recovered by the checked closed-expression loader.
+                (arm64-managed-code '((frame) (arg 1 0) (call 36) (arg 0 0)) 2 1 0 0)))))

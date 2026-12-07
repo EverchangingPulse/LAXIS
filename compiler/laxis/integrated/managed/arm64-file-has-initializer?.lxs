@@ -1,0 +1,6 @@
+(defn arm64-file-has-initializer? (records)
+    (if (null? records) false
+        (if (eq? (car (car records)) 'definition)
+            (arm64-file-has-initializer? (cdr records))
+            true)))
+

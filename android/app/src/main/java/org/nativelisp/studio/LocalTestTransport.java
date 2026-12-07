@@ -9,7 +9,7 @@ import java.util.zip.*;
 
 final class LocalTestTransport {
     private static final long LIMIT=32L*1024*1024;
-    private static final Set<String> INPUTS=new HashSet<>(Arrays.asList("source.lisp","before.tsv","after.tsv","tap.txt","handler.lisp","image.ppm"));
+    private static final Set<String> INPUTS=new HashSet<>(Arrays.asList("source.lxs","before.tsv","after.tsv","tap.txt","handler.lxs","image.ppm"));
     private final int port;
     final String token;
     LocalTestTransport(int port,String token){
@@ -35,7 +35,7 @@ final class LocalTestTransport {
                     if(entry.isDirectory()||!INPUTS.contains(name)||!seen.add(name))throw new IOException("Invalid case entry");
                     try(OutputStream out=new FileOutputStream(new File(dir,name))){total+=copy(zip,out,LIMIT-total);}zip.closeEntry();
                 }
-                if(!seen.contains("source.lisp")||!seen.contains("before.tsv"))throw new IOException("Incomplete case");
+                if(!seen.contains("source.lxs")||!seen.contains("before.tsv"))throw new IOException("Incomplete case");
             }
         }finally{c.disconnect();}
     }

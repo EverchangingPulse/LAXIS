@@ -1,0 +1,13 @@
+(defn bootstrap-signature-parameter-name (parameter-form)
+    (if (cons? parameter-form)
+        (if (list? parameter-form)
+            (if (= (length parameter-form) 2)
+                (let ((type (car (cdr parameter-form))))
+                    (if (eq? type ':i64) (car parameter-form)
+                        (if (eq? type ':bool) (car parameter-form)
+                            (if (eq? type ':f64) (car parameter-form)
+                                (error "invalid managed native parameter type")))))
+                (error "invalid managed native parameter type"))
+            (error "expected proper list"))
+        parameter-form))
+

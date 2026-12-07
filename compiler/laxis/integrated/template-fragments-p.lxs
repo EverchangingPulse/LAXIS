@@ -1,0 +1,5 @@
+(defn template-fragments-p (elements parameters depth)
+    (if (null? elements) true
+        (if (template-fragment-p (car elements) parameters depth)
+            (template-fragments-p (cdr elements) parameters depth)
+            false)))

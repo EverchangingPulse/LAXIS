@@ -1,0 +1,3 @@
+(defn bootstrap-method-contextual? (identifier)
+    (let ((result (syntax-contextual? identifier))) result))
+

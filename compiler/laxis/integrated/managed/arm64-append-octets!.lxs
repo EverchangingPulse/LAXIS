@@ -1,0 +1,13 @@
+(defn arm64-append-octets! (code bytes)
+    (let ((packed 0) (lane 1) (pending bytes))
+        (loop (not (null? pending))
+            (let ((value (car pending)))
+                (arm64-require (if (integer? value) (if (< value 0) false (< value 256)) false)
+                    "Invalid ARM64 data octet")
+                (set packed (+ packed (* value lane))))
+            (if (= lane 16777216)
+                (do (arm64-word! code packed) (set packed 0) (set lane 1))
+                (set lane (* lane 256)))
+            (set pending (cdr pending)))
+        (arm64-word! code packed)))
+

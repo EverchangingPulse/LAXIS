@@ -1,0 +1,85 @@
+; Native attribute declarations are projected as inert data. Runtime
+; directives require the host's checked symbol resolver, never evaluator fallback.
+(defn arm64-meta-attribute-template? (form)
+    (arm64-iterator-source-matches? form
+        '(defmacro defattribute (name parameters &body body)
+            (quasiquote
+                (defn (unquote (read (text+ "meta-attribute-" name)))
+                    (unquote parameters) (unquote-splicing body))))))
+
+(defn arm64-meta-attribute-source (name)
+    (cond
+        ((eq? name 'meta-apply-attribute)
+            '(defn meta-apply-attribute (definition attribute)
+    (let ((transform (eval (read (text+ "meta-attribute-" (car attribute))))))
+        (apply transform (cons definition (cdr attribute)))))
+)
+        ((eq? name 'meta-apply-derive)
+            '(defn meta-apply-derive (definition derivation)
+    (let ((transform (eval (read (text+ "meta-derive-" derivation)))))
+        (funcall transform definition)))
+)
+        ((eq? name 'meta-attribute-traced)
+            '(defattribute traced (definition label)
+    (if (meta-headed? definition 'defn)
+        (let ((prefix (if (if (> (length definition) 3) (symbol? (at definition 3)) false)
+                          (if (text-prefix? (text+ (at definition 3)) ":") 4 3) 3)))
+            (append (if (= prefix 4) (list 'defn (at definition 1) (at definition 2) (at definition 3)) (list 'defn (at definition 1) (at definition 2)))
+                    (list (list 'print label))
+                    (if (= prefix 4) (cdr (cdr (cdr (cdr definition)))) (cdr (cdr (cdr definition))))))
+        (error "Trace attribute requires a function definition")))
+)
+        (true nil)))
+
+(defn arm64-meta-attribute-traced-call? (form)
+    (arm64-iterator-source-matches? form (arm64-meta-attribute-source 'meta-attribute-traced)))
+
+(defn arm64-meta-attribute-traced-project (form)
+    (arm64-require (arm64-meta-attribute-traced-call? form) "Expected the original traced attribute declaration")
+    (cons 'defn (cons 'meta-attribute-traced (cdr (cdr form)))))
+
+(defn arm64-meta-attribute-project-forms (forms template-seen?)
+    (if (null? forms) nil
+        (let ((form (car forms)))
+            (cond
+                ((arm64-meta-attribute-template? form)
+                    (cons form (arm64-meta-attribute-project-forms (cdr forms) true)))
+                ((arm64-meta-attribute-traced-call? form)
+                    (arm64-require template-seen? "Compiled traced attribute requires its original defattribute template")
+                    (cons (arm64-meta-attribute-traced-project form)
+                        (arm64-meta-attribute-project-forms (cdr forms) template-seen?)))
+                (true (cons form (arm64-meta-attribute-project-forms (cdr forms) template-seen?)))))))
+
+(defn arm64-meta-attribute-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((name (at definition 1)))
+            (if (eq? name 'meta-attribute-traced)
+                (arm64-iterator-source-matches? definition
+                    (arm64-meta-attribute-traced-project (arm64-meta-attribute-source name)))
+                (let ((original (arm64-meta-attribute-source name)))
+                    (if (null? original) false
+                        (arm64-iterator-source-matches? definition original)))))
+        false))
+
+(defn arm64-meta-attribute-runtime-program (definition)
+    (let ((ops (array-list)) (sites (array-list)) (params (at definition 2)) (form (at definition 3)))
+        (let ((context (list ops sites (array-list) (array-list)))
+              (locals (arm64-scoped-parameters! params sites nil nil)))
+            (arm64-control-guard! ops sites 2 0 'let (list form))
+            (let ((binding (car (at form 1))))
+                (let ((selector (at binding 1)) (body (at form 2)))
+                    ; Keep the original read, lexical site, and before-operand
+                    ; guards. At activation the exact selector site resolves
+                    ; only a plain symbol and never evaluates computed data.
+                    (let ((target (arm64-scoped-builtin! selector (list selector form) context locals 1)))
+                        (let ((out (arm64-scoped-value! body (list body) context
+                                        (cons (cons (car binding) target) locals) 1)))
+                            (arm64-op! ops '(arg 0 0))
+                            (arm64-managed-code (array-list->list ops) (array-list-size sites)
+                                out 0 (length params)))))))))
+
+(defn arm64-meta-attribute-program (definition)
+    (arm64-require (arm64-meta-attribute-entry? definition) "Expected an original attribute or derivation function")
+    (if (eq? (at definition 1) 'meta-attribute-traced)
+        (arm64-compile-scoped-body (cdr (cdr (cdr definition))) (at definition 2))
+        (arm64-meta-attribute-runtime-program definition)))

@@ -1,0 +1,12 @@
+; Layout nodes are plain immutable data. Calls enter the same guarded native
+; named ABI as the rest of the language, not an Android UI rendering bridge.
+(defn arm64-layout-call-arity (name)
+    (cond
+        ((eq? name 'node) 7)
+        ((eq? name 'button) 5)
+        ((arm64-control-name-member? name '(label field)) 3)
+        (true 0)))
+
+(defn arm64-scoped-layout-call! (form path context locals depth)
+    (arm64-scoped-authenticated-call! form path context locals depth
+        (arm64-layout-call-arity (car form))))

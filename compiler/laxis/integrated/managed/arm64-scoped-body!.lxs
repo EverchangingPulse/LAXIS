@@ -1,0 +1,7 @@
+(defn arm64-scoped-body! (body context locals depth)
+    (arm64-require (cons? body) "Empty native body")
+    (let ((pending body) (result 0))
+        (loop (cons? pending)
+            (set result (arm64-scoped-value! (car pending) (list (car pending)) context locals depth))
+            (set pending (cdr pending)))
+        result))

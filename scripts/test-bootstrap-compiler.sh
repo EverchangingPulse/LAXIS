@@ -12,16 +12,16 @@ check() {
     shift 2
     cp "$work/compiler.lisp" "$work/run.lisp"
     printf '\n(def result (bootstrap-compile (quote %s)))\n(assert-equal true (car result))\n(print (at result 2))\n' "$form" >> "$work/run.lisp"
-    "$lisp" run "$work/run.lisp" | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()),end="")' > "$work/code.s"
+    "$lisp" run "$work/run.lisp" | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()),end="")' > "$work/code.lxc"
     expected=$("$lisp" eval "$eval_form")
     case "$expected" in true) expected=1;; false) expected=0;; esac
     if [[ "$arch" == aarch64 || "$arch" == arm64 ]]; then
-        clang++ -O2 examples/native_driver.cpp "$work/code.s" -o "$work/native"
+        clang++ -O2 examples/native_driver.cpp -x assembler "$work/code.lxc" -x none -o "$work/native"
         actual=$("$work/native" "$@")
         [[ "$actual" == "$expected" ]] || { echo "FAIL: $form expected $expected got $actual"; exit 1; }
         echo "PASS Lisp backend native: $form => $actual"
     else
-        clang++ --target=aarch64-linux-android21 -c "$work/code.s" -o "$work/code.o"
+        clang++ --target=aarch64-linux-android21 -x assembler "$work/code.lxc" -x none -c -o "$work/code.o"
         echo "PASS Lisp backend cross-assembly: $form (expected $expected; execution not tested)"
     fi
     count=$((count+1))

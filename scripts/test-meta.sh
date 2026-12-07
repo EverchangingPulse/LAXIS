@@ -43,13 +43,13 @@ LISP
 [[ $("$cli" expand-macros "$work/shadow.lisp") == $'(defn x () 2)\n(x)' ]]
 echo 'PASS top-level function shadows macro during static expansion'
 
-"$cli" emit-arm64-macros "$work/macro.lisp" > "$work/code.s"
+"$cli" emit-arm64-macros "$work/macro.lisp" > "$work/code.lxc"
 if [[ $(uname -m) == aarch64 || $(uname -m) == arm64 ]]; then
-    clang++ -O2 examples/native_driver.cpp "$work/code.s" -o "$work/native"
+    clang++ -O2 examples/native_driver.cpp -x assembler "$work/code.lxc" -x none -o "$work/native"
     [[ $("$work/native" 40) == 42 ]]
     echo 'PASS macro-expanded ARM64 execution => 42'
 else
-    clang++ --target=aarch64-linux-android21 -c "$work/code.s" -o "$work/code.o"
+    clang++ --target=aarch64-linux-android21 -x assembler "$work/code.lxc" -x none -c -o "$work/code.o"
     echo 'PASS macro-expanded ARM64 cross-assembly (not executed)'
 fi
 cat > "$work/restricted.lisp" <<'LISP'

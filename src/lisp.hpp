@@ -13,7 +13,14 @@
 #include <variant>
 #include <vector>
 
+namespace laxis::native { struct PairProgram; }
+
 namespace lisp {
+namespace native_pair { struct EventOnEntry; struct EventOffEntry; struct EventEmitEntry; struct NativeEventEntry; }
+namespace native_pair { struct ParallelLimitEntry; struct ParallelStatsEntry; struct PoolStatsEntry; }
+namespace native_pair { template<bool Periodic> struct TimerScheduleEntry; struct TimerCancelEntry; struct NativeTimerEntry; }
+namespace native_pair { struct ObjectNewEntry; struct ObjectSlotPolicy; struct ObjectSlotReadEntry; struct ScopedRandomEntry; }
+namespace native_pair { struct SignalEntry; }
 struct Unit { bool operator==(const Unit&) const = default; };
 struct Function;
 struct Symbol {
@@ -26,6 +33,7 @@ struct Symbol {
 struct Text {
     std::shared_ptr<const std::string> storage;
     explicit Text(std::string value) : storage(std::make_shared<const std::string>(std::move(value))) {}
+    explicit Text(const Symbol& value) : storage(value.storage) {}
     bool operator==(const Text& other) const { return *storage == *other.storage; }
 };
 struct BigNumber;
@@ -121,8 +129,10 @@ public:
 };
 std::string repr(const Value& value);
 BigInt parse_big(const std::string& text);
+BigInt to_bigint(const Value& value);
 std::string repr_big(const BigInt& value);
 Value numeric_binary(char op, const Value& a, const Value& b);
+Value random_below(const Value& limit);
 bool numeric_equal(const Value& a, const Value& b);
 bool numeric(const Value& value);
 Value cons(const Value& head, const Value& tail);
@@ -184,6 +194,7 @@ struct Function {
     bool applies_function = false;
     bool calls_function = false;
     std::vector<std::string> params;
+    std::optional<std::size_t> returned_parameter;
     std::vector<std::string> types;
     std::string result_type;
     List body;
@@ -191,6 +202,7 @@ struct Function {
 };
 std::shared_ptr<Function> resolve_replacement(std::shared_ptr<Function> fn);
 std::shared_ptr<Function> resolve_generic(const std::shared_ptr<Function>& fn, const List& args);
+namespace native_pair { struct ClockEntry; struct AdvanceTimeEntry; struct RunForTimeEntry; }
 class WorkerPool;
 struct ParallelState {
     std::unique_ptr<WorkerPool> pool;
@@ -215,9 +227,19 @@ class Runtime {
     std::size_t scope_limit_ = 256;
     std::size_t function_limit_ = 256;
     Environment* global_;
+    ClassRef promise_class_;
+    Value promise_force_;
     Environment* module_base_ = nullptr;
     bool module_syntax_phase_=false;
     unsigned depth_ = 0;
+    struct DepthGuard {
+        unsigned& depth;
+        explicit DepthGuard(unsigned& d):depth(d) {
+            if (depth>=256) throw Error("evaluation depth limit exceeded");
+            ++depth;
+        }
+        ~DepthGuard() { --depth; }
+    };
     struct TraceFrame {
         std::string name;
         std::shared_ptr<const SourceOrigin> origin;
@@ -239,8 +261,44 @@ class Runtime {
         TraceScope& operator=(const TraceScope&) = delete;
         void expression(const Value& form);
         void enter(const Function& function, const Value& call);
+        void repeat_identical_tail(const Function& function, const Value& call, std::size_t count);
+        void replay_binary_tail(const Function&,const Value&,const Value&,std::uint64_t,std::size_t);
     };
     TraceScope* trace_ = nullptr;
+    // Linked only during an internal debug VM invocation.
+    struct DebugTraceContext {
+        DebugTraceContext* previous;
+        const void* ranges;
+        const std::size_t* next_instruction;
+        std::shared_ptr<const SourceOrigin> (*lookup)(const void*, std::size_t);
+    };
+    DebugTraceContext* debug_trace_ = nullptr;
+    friend struct BytecodeDebugAccess;
+    friend struct native_pair::ClockEntry;
+    friend struct native_pair::AdvanceTimeEntry;
+    friend struct native_pair::RunForTimeEntry;
+    friend struct native_pair::ObjectSlotPolicy;
+    friend struct native_pair::ObjectSlotReadEntry;
+    friend struct native_pair::ScopedRandomEntry;
+    friend struct native_pair::ParallelLimitEntry;
+    friend struct native_pair::ParallelStatsEntry;
+    friend struct native_pair::PoolStatsEntry;
+    friend struct native_pair::EventOnEntry;
+    friend struct native_pair::EventOffEntry;
+    friend struct native_pair::EventEmitEntry;
+    friend struct native_pair::NativeEventEntry;
+    template<bool Periodic> friend struct native_pair::TimerScheduleEntry;
+    friend struct native_pair::TimerCancelEntry;
+    friend struct native_pair::NativeTimerEntry;
+    friend struct native_pair::ObjectNewEntry;
+    friend struct native_pair::SignalEntry;
+    friend struct NativePairTraceAccess;
+#ifdef LAXIS_PORT_AOT
+    std::function<std::shared_ptr<const laxis::native::PairProgram>(const Value&)> prepared_promise_lookup_;
+    std::shared_ptr<const void> prepared_sequence_leaves_;
+    std::function<std::optional<Value>(std::string_view,const Value&)> prepared_stage_lookup_;
+    std::function<std::shared_ptr<const laxis::native::PairProgram>(const Value&)> prepared_sequence_callback_lookup_;
+#endif
     struct HandlerGroup {
         HandlerGroup* previous;
         std::vector<std::pair<std::string, Value>> bindings;
@@ -276,17 +334,21 @@ class Runtime {
     std::function<std::string(const std::string&)> text_reader_;
     Function::Native device_provider_;
     void install_device(const std::function<std::shared_ptr<Function>(const std::string&, Function::Native)>& bind);
-    struct Timer { std::int64_t due, period; Value callback; };
+    struct NativeTimerCallback { std::string target; std::int64_t increment; };
+    struct Timer { std::int64_t due, period; Value callback; std::shared_ptr<const NativeTimerCallback> native; };
     std::map<std::int64_t, Timer> timers_;
-    struct Subscription { std::string event; Value callback; };
+    struct NativeEventCallback { std::optional<std::int64_t> increment; };
+    struct Subscription { std::string event; Value callback; std::optional<NativeEventCallback> native; };
     std::map<std::int64_t, Subscription> subscriptions_;
     std::int64_t next_subscription_ = 1;
     std::int64_t clock_ = 0, next_timer_ = 1;
     bool ticking_ = false;
-    Value advance(std::int64_t duration, bool wall_clock);
+    Value advance(std::int64_t duration, bool wall_clock, bool native_callbacks = false);
     void install_timers(const std::function<std::shared_ptr<Function>(const std::string&, Function::Native)>& bind);
     Value parallel_eval(const List& forms, Environment& env);
     Value isolated_eval(const Value& form, Environment& env);
+    template<class Run> Value isolated_run(const Value& form, Environment& env, Run&& run);
+    template<class Run> Value parallel_run(std::size_t branches, Run&& run);
     Environment& scope(Environment* parent);
     void release(Environment* env);
     class ScopeChain {
@@ -300,16 +362,30 @@ class Runtime {
         Environment& push(Environment* parent);
         void clear();
     };
+    using ConsoleCallSelector = std::function<std::shared_ptr<Function>(const std::shared_ptr<Function>&, const List&)>;
+    Value eval_loop(const Value& form, Environment& env, const ConsoleCallSelector* selector, TraceScope& trace);
+    Value eval_impl(const Value& form, Environment& env, const ConsoleCallSelector* selector);
     Value sequence(const List& forms, std::size_t start, Environment& env);
+    Value define_symbol_transformer(const Value& name,const Value& expansion,Environment& env);
+    Value define_auxiliary_transformer(const List& forms,Environment& env,bool setter);
+    Value define_operative(const Value& source,const List& forms,Environment& env);
     Value make_function(const Value& params, const List& forms, std::size_t start, Environment& env, bool transformer = false);
+    Value define_transformer(const Value& source, const List& forms, Environment& env, bool reader);
+    template<class Body> Value read_dispatch_with(const std::string&,const Value&,Environment&,Body);
     Value quasiquote(const Value& form, Environment& env, unsigned level, unsigned depth, std::unordered_map<std::string,Value>* fresh = nullptr);
     Value hygienic_template(const Value& form,Environment& env,const std::shared_ptr<Function>& context,const std::unordered_map<std::string,Value>& bindings,unsigned depth);
+    template<class Unquote>
+    Value hygienic_template_with(const Value& form,const std::shared_ptr<Function>& context,
+        const std::unordered_map<std::string,Value>& bindings,unsigned depth,const Unquote& unquote);
     std::shared_ptr<Function> macro_binding(const Value& form, Environment& env);
     Value expand_once(const Value& form, Environment& env);
     Value apply_transformer(const std::shared_ptr<Function>& fn, const List& args, Environment& env);
+    template<class Body>
+    Value apply_transformer_body(const std::shared_ptr<Function>& fn,const List& args,Environment& env,Body body);
     std::shared_ptr<Function> lookup_transformer(const std::string& key, Environment& env);
     Value expand_tree(const Value& form, Environment& env, unsigned depth);
     Value define_phase_module(const List& forms,Environment& env);
+    template<class Run> Value define_phase_module_with(const List& forms,Run&& initialize_runtime);
     Value import_phase(const List& forms,Environment& env);
     void install();
     std::shared_ptr<Function> dispatch_generic(const std::shared_ptr<Function>& fn, const List& args, Environment& env);
@@ -317,7 +393,11 @@ class Runtime {
     void install_graphics(const std::function<std::shared_ptr<Function>(const std::string&, Function::Native)>& bind);
     void install_network(const std::function<std::shared_ptr<Function>(const std::string&, Function::Native)>& bind);
     void install_collections(const std::function<std::shared_ptr<Function>(const std::string&, Function::Native)>& bind);
+    void install_console_bytecode(Environment& destination);
+    friend class IdeHost;
+    friend struct CompactVmTestAccess;
     Runtime(std::istream* input, std::ostream* output);
+    Runtime(std::istream& input, std::ostream& output, std::shared_ptr<ParallelState> parent_scheduler);
 public:
     Runtime();
     Runtime(std::istream& input, std::ostream& output);
@@ -326,9 +406,11 @@ public:
     std::size_t object_count() const;
     std::size_t scope_count() const { return scopes_.size(); }
     Value eval(const Value& form, Environment& env);
-    Value invoke(const Value& function, const List& args, Environment& env);
+    Value invoke(const Value& function, const List& args, Environment& env,
+                 const std::shared_ptr<const SourceOrigin>& call_origin = {});
     Value eval(const Value& form) { return eval(form, *global_); }
     void restrict_expansion();
+    void consume_evaluation_step();
     void begin_validation(std::size_t budget);
     void end_validation();
     void configure_reader(Reader& reader);
@@ -343,6 +425,8 @@ public:
 };
 List expand_macro_source(const std::string& source, bool preserve_definitions = false);
 List expand_macro_sources(const std::vector<std::pair<std::string,std::string>>& sources, bool preserve_definitions = false, bool last_only = false);
+List expand_native_preview_sources(const std::vector<std::pair<std::string,std::string>>& sources);
+bool native_literal_compile_time(const Value&);
 void emit_arm64(const Value& expression, std::ostream& output);
 Value native_ir(const Value& expression);
 void emit_arm64_ir(const Value& ir, std::ostream& output);

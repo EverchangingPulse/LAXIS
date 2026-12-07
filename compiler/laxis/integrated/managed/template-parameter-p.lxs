@@ -1,0 +1,4 @@
+(defn template-parameter-p (symbol-value parameters)
+    (if (null? parameters) false
+        (if (eq? symbol-value (car parameters)) true
+            (template-parameter-p symbol-value (cdr parameters)))))

@@ -1,0 +1,18 @@
+(defn arm64-relative (operation delta)
+    (cond
+        ((eq? operation 'jump)
+            (arm64-require (if (< delta -33554432) false (< delta 33554432))
+                "Managed ARM64 jump displacement limit")
+            (+ #x14000000 (arm64-bits delta 67108864)))
+        ((eq? operation 'address)
+            (let ((offset (* delta 4)))
+                (arm64-require (if (< offset -1048576) false (< offset 1048576))
+                    "Managed ARM64 address displacement limit")
+                (let ((bits (arm64-bits offset 2097152)))
+                    (+ #x10000002 (+ (* (arm64-bits bits 4) 536870912) (* (/ bits 4) 32))))))
+        (true
+            (arm64-require (if (< delta -262144) false (< delta 262144))
+                "Managed ARM64 conditional displacement limit")
+            (+ (if (eq? operation 'failure) #x35000000 #x34000000)
+                (* (arm64-bits delta 524288) 32)))))
+

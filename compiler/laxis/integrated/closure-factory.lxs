@@ -1,0 +1,122 @@
+; Classify inert lexical closure factories without evaluating any initializer.
+(defn bootstrap-closure-inert-fn? (form)
+    (if (list? form)
+        (let ((size (length form)))
+            (if (< size 3) false
+                (if (> size 34) false
+                    (if (eq? (car form) 'fn) (list? (car (cdr form))) false))))
+        false))
+
+(defn bootstrap-closure-bindings? (remaining)
+    (if (null? remaining) true
+        (let ((binding (car remaining)))
+            (if (list? binding)
+                (if (= (length binding) 2)
+                    (if (symbol? (car binding))
+                        (let ((value (car (cdr binding))))
+                            (if (if (null? value) true (bootstrap-closure-inert-fn? value))
+                                (bootstrap-closure-bindings? (cdr remaining))
+                                false))
+                        false)
+                    false)
+                false))))
+
+(defn bootstrap-closure-factory-initializer? (form)
+    (if (list? form)
+        (if (= (length form) 3)
+            (if (eq? (car form) 'let)
+                (let ((bindings (car (cdr form))) (result (car (cdr (cdr form)))))
+                    (if (list? bindings)
+                        (if (null? bindings) false
+                            (if (> (length bindings) 8) false
+                                (if (bootstrap-closure-inert-fn? result)
+                                    (bootstrap-closure-bindings? bindings)
+                                    false)))
+                        false))
+                false)
+            false)
+        false))
+
+(defn bootstrap-closure-factory-descriptor (source)
+    (if (list? source)
+        (if (= (length source) 3)
+            (if (eq? (car source) 'def)
+                (let ((name (car (cdr source))) (body (car (cdr (cdr source)))))
+                    (if (bootstrap-method-plain-symbol? name)
+                        (if (bootstrap-closure-factory-initializer? body)
+                            (list 'native-closure-factory name (list 'defn name nil body))
+                            nil)
+                        nil))
+                nil)
+            nil)
+        nil))
+
+; Compact owned closure: nil bindings, an fn with one parameter, and a
+; single read of that parameter. The loader reconstructs authenticated sites
+; and callback provenance; the emitted sections use their matching slot IDs.
+(defn arm64-closure-identity-guard! (ops slot)
+    (arm64-target! ops slot)
+    (arm64-op! ops '(call 36)))
+
+(defn arm64-closure-keyword-prefix? (name)
+    (let ((matches (text-prefix? name ":"))) matches))
+
+(defn arm64-closure-private-prefix? (name)
+    (let ((matches (text-prefix? name "%"))) matches))
+
+(defn arm64-compact-closure-name? (name)
+    (if (bootstrap-method-plain-symbol? name)
+        (let ((text (bootstrap-signature-name-text name)))
+            (if (eq? text "") false
+                (if (arm64-closure-keyword-prefix? text) false
+                    (if (arm64-closure-private-prefix? text) false
+                        (if (bootstrap-signature-prefix-marker? text) false
+                            (not (bootstrap-signature-name-in? name
+                                '(quote hygienic-quote syntax-quote quasiquote unquote unquote-splicing
+                                  defmacro defreader macro defsymbol defsetter defcompiler-macro
+                                  defphase-module import-phase compile-time with-syntax-context defoperative
+                                  cond if try handler-case handler-bind restart-case unwind-protect
+                                  do def set fn defn defclass defgeneric defmethod
+                                  parallel for/list let-values let loop))))))))
+        false))
+
+(defn arm64-closure-identity-code (body)
+    (let ((bindings (car (cdr body))) (fn-form (car (cdr (cdr body)))))
+        (let ((binding (car bindings)) (parameters (car (cdr fn-form))))
+            (arm64-require (= (length bindings) 1) "compact closure factory requires one nil binding")
+            (arm64-require (null? (car (cdr binding))) "compact closure factory requires one nil binding")
+            (arm64-require (arm64-compact-closure-name? (car binding)) "invalid compact closure binding")
+            (arm64-require (= (length fn-form) 3) "compact closure factory requires one identity body")
+            (arm64-require (= (length parameters) 1) "compact closure factory requires one parameter")
+            (arm64-require (arm64-compact-closure-name? (car parameters)) "invalid compact closure parameter")
+            (arm64-require (eq? (car parameters) (car (cdr (cdr fn-form))))
+                "compact closure factory requires one identity body")
+            (let ((main (array-list)) (callback (array-list)))
+                (arm64-closure-identity-guard! main 0)
+                (arm64-target! main 1)
+                (arm64-scalar! main 0 0)
+                (arm64-closure-identity-guard! main 2)
+                ; Site 3 is the callback parameter, site 4 authenticates its read.
+                (arm64-closure-identity-guard! callback 4)
+                (arm64-op! callback '(arg 0 0))
+                ; Site 5 creates the owned closure from the first callback section.
+                (arm64-target! main 5)
+                (arm64-op! main '(arg 2 0))
+                (arm64-op! main '(call 37))
+                (arm64-op! main '(arg 0 0))
+                (let ((owner (arm64-managed-code (array-list->list main) 6 5 0 0))
+                      (child (arm64-managed-code (array-list->list callback) 5 3 0 0)))
+                    (list (append (car owner) (car child)) 0 6 5 0))))))
+
+(defn arm64-compile-closure-factory-record (source)
+    (let ((descriptor (bootstrap-closure-factory-descriptor source)))
+        (arm64-require (not (null? descriptor)) "invalid native closure factory")
+        (let ((body (car (cdr (cdr source)))))
+            (list 'native-closure-factory (arm64-closure-identity-code body)))))
+
+(defn arm64-put-native-closure-factory-record! (output record)
+    (arm64-require (= (length record) 2) "native closure factory record requires a program")
+    (arm64-require (eq? (car record) 'native-closure-factory) "expected native closure factory record")
+    (arm64-require (not (> (+ (array-list-size output) 4) 1048576)) "native module artifact size limit")
+    (arm64-put-u32! output 5)
+    (arm64-put-named-module-record! output (car (cdr record))))

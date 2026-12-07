@@ -1,0 +1,10 @@
+(defn arm64-datum! (value ops state)
+    (if (cons? value)
+        (if (list? value)
+            (let ((items (arm64-quoted-slots! value ops state)))
+                (arm64-indexed! ops (arm64-next-slot! state) 5 items))
+            (let ((head (arm64-datum! (car value) ops state))
+                  (tail (arm64-datum! (cdr value) ops state)))
+                (arm64-binary! ops (arm64-next-slot! state) 0 head tail)))
+        (arm64-atom! ops state value)))
+

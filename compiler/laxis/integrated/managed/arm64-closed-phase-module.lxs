@@ -1,0 +1,58 @@
+; Candidate7's bounded phase module exports one compiled nullary runtime
+; function. Compile that child here, before placing it in the parent payload.
+(defn arm64-phase-module-runtime? (section)
+    (if (arm64-phase-form? section 'runtime 3)
+        (let ((exports (at section 1)) (definition (at section 2)))
+            (cond
+                ((not (arm64-phase-form? exports 'f 1)) false)
+                ((not (arm64-phase-form? definition 'defn 4)) false)
+                ((not (eq? (at definition 1) 'f)) false)
+                ((not (null? (at definition 2))) false)
+                (true (arm64-phase-i64? (at definition 3)))))
+        false))
+
+(defn arm64-closed-phase-module? (form)
+    (if (arm64-phase-form? form 'do 4)
+        (let ((definition (at form 1)) (imported (at form 2)) (call (at form 3)))
+            (cond
+                ((not (arm64-phase-form? definition 'defphase-module 4)) false)
+                ((not (arm64-phase-form? imported 'import-phase 4)) false)
+                ((not (arm64-phase-form? call 'f 1)) false)
+                ((not (eq? (at definition 1) 'PS)) false)
+                ((not (eq? (at imported 1) 'PS)) false)
+                ((not (eq? (at imported 2) 'runtime)) false)
+                ((not (eq? (at imported 3) 'f)) false)
+                (true
+                    (let ((syntax (at definition 2)) (runtime (at definition 3)))
+                        (cond
+                            ((not (arm64-phase-form? syntax 'syntax 2)) false)
+                            ((not (null? (at syntax 1))) false)
+                            (true (arm64-phase-module-runtime? runtime)))))))
+        false))
+
+(defn arm64-phase-module-origin (form)
+    (let ((output (array-list)) (count (array-list 0)))
+        (arm64-put-utf8! output "LXo1")
+        (arm64-origin-node! output form 0 count 10
+            '(do defphase-module PS syntax runtime f defn import-phase) nil)
+        (array-list->list output)))
+
+(defn arm64-closed-phase-module-program (source)
+    (let ((form (read source)))
+        (arm64-require (arm64-closed-phase-module? form) "Unsupported closed phase module form")
+        (let ((child (at (at (at form 1) 3) 2))
+              (origin (arm64-phase-module-origin form)))
+            ; text+ uses the runtime's canonical repr for a list. The original
+            ; verifier identifies the same ordinary named child using repr.
+            (let ((artifact (arm64-artifact (text+ "" child)
+                                            (arm64-compile-named-program child) true))
+                  (prefix (array-list)))
+                (let ((size (length origin)))
+                    (arm64-require (<= (+ 2 (+ size (length artifact))) 4096)
+                        "Saved native phase child payload limit")
+                    (arm64-origin-number! prefix size 2)
+                    (let ((payload (append (append (array-list->list prefix) origin) artifact)))
+                        (arm64-managed-code
+                            (list '(frame) '(arg 1 0) (list 'data-octets payload)
+                                  (list 'arg 3 (length payload)) '(arg 4 19) '(call 37))
+                            1 0 0 0)))))))

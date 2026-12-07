@@ -1,0 +1,9 @@
+; Nonempty plain symbols only. The declaration, unlike its parameters, is
+; limited to 256 bytes by the reference validator.
+(defn template-symbol-name (symbol-value)
+    (if (symbol? symbol-value)
+        (if (syntax-contextual? symbol-value) nil
+            (let ((empty ""))
+                (let ((name (text+ empty symbol-value)))
+                    (if (= (text-length name) 0) nil name))))
+        nil))

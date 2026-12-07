@@ -1,0 +1,17 @@
+(defn bootstrap-closure-factory-descriptor (source)
+    (if (list? source)
+        (if (= (length source) 3)
+            (if (eq? (car source) 'def)
+                (let ((name (car (cdr source))) (body (car (cdr (cdr source)))))
+                    (if (bootstrap-method-plain-symbol? name)
+                        (if (bootstrap-closure-factory-initializer? body)
+                            (list 'native-closure-factory name (list 'defn name nil body))
+                            nil)
+                        nil))
+                nil)
+            nil)
+        nil))
+
+; Compact owned closure: nil bindings, an fn with one parameter, and a
+; single read of that parameter. The loader reconstructs authenticated sites
+; and callback provenance; the emitted sections use their matching slot IDs.

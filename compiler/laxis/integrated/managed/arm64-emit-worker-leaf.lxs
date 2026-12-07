@@ -1,0 +1,9 @@
+; The isolated worker has the guarded managed self-tail ABI even if the
+; ordinary named lowerer can select a different compatible lexical plan.
+(defn arm64-emit-worker-leaf (source)
+    (let ((definition (read source)))
+        (arm64-require (arm64-phase-form? definition 'defn 4) "Expected an isolated worker definition")
+        (let ((owner (at definition 1)) (params (at definition 2)) (body (at definition 3)))
+            (arm64-require (arm64-control-name-member? owner '(drop take-step))
+                "Unsupported isolated worker definition")
+            (arm64-artifact source (arm64-sequence-tail-program owner params body) true))))

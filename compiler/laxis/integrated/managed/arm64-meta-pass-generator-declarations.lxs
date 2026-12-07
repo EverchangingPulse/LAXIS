@@ -1,0 +1,90 @@
+; Install the exact inert source transformers. Bounded expansion below is
+; pure data construction and requires authenticated preceding declarations.
+(defn arm64-meta-pass-generator-source (owner)
+    (cond
+        ((eq? owner 'defaspect)
+            '(defmacro defaspect (name parameters &body body)
+                (quasiquote (defn (unquote name) (unquote parameters) (unquote-splicing body)))))
+        ((eq? owner 'defcompiler-pass)
+            '(defmacro defcompiler-pass (name parameters &body body)
+                (quasiquote (def (unquote name)
+                    (meta-pass (quote (unquote name))
+                        (fn (unquote parameters) (unquote-splicing body)))))))
+        ((eq? owner 'defelaborator)
+            '(defmacro defelaborator (name parameters &body body)
+                (quasiquote (defcompiler-pass (unquote name) (unquote parameters)
+                    (unquote-splicing body)))))
+        ((eq? owner 'deflanguage)
+            '(defmacro deflanguage (name &body passes)
+                (quasiquote (def (unquote name)
+                    (meta-language (quote (unquote name)) (list (unquote-splicing passes)))))))
+        (true nil)))
+
+(defn arm64-meta-generator-entry? (definition)
+    (if (arm64-phase-form? definition 'defmacro 4)
+        (let ((expected (arm64-meta-pass-generator-source (at definition 1))))
+            (if (null? expected) false (arm64-iterator-source-matches? definition expected)))
+        false))
+
+(defn arm64-meta-generator-record (definition)
+    (arm64-require (arm64-meta-generator-entry? definition) "Expected an original meta generator declaration")
+    (list 'template-macro))
+
+(defn arm64-meta-generator-plain-names? (names)
+    (if (null? names) true
+        (if (arm64-control-global-name? (car names))
+            (arm64-meta-generator-plain-names? (cdr names)) false)))
+
+(defn arm64-meta-generator-expansion (form transformer compiler-pass-transformer)
+    ; Both transformers come from the trusted, preceding source environment.
+    ; The second is needed only for the intentional nested elaborator macro.
+    (arm64-require (arm64-meta-generator-entry? transformer) "Expected an authenticated meta generator")
+    (arm64-require (if (list? form) (>= (length form) 2) false) "Invalid native meta declaration")
+    (let ((op (car form)) (name (at form 1)))
+        (arm64-require (eq? op (at transformer 1)) "Meta generator does not match the call")
+        (arm64-require (arm64-control-global-name? name) "Invalid generated declaration name")
+        (if (eq? op 'deflanguage)
+            (let ((passes (cdr (cdr form))))
+                (arm64-require (<= (length passes) 8) "Too many native language passes")
+                (arm64-require (arm64-meta-generator-plain-names? passes)
+                    "Expected ordinary language pass bindings")
+                (list 'def name (list 'meta-language (list 'quote name) (cons 'list passes))))
+            (do (arm64-require (if (>= (length form) 4) (<= (length form) 35) false)
+                    "Expected a bounded generated function body")
+                (let ((parameters (at form 2)) (body (cdr (cdr (cdr form)))))
+                    (arm64-require (arm64-compact-signature? parameters) "Expected ordinary generated parameters")
+                    (bootstrap-signature-managed-parameters parameters)
+                    (cond
+                        ((eq? op 'defaspect) (cons 'defn (cons name (cons parameters body))))
+                        ((eq? op 'defelaborator)
+                            (arm64-require (arm64-meta-generator-entry? compiler-pass-transformer)
+                                "Expected the original compiler-pass transformer")
+                            (arm64-require (eq? (at compiler-pass-transformer 1) 'defcompiler-pass)
+                                "Elaborator requires the canonical compiler-pass transformer")
+                            (arm64-meta-generator-expansion (cons 'defcompiler-pass (cdr form))
+                                compiler-pass-transformer nil))
+                        (true
+                            (list 'def name
+                                (list 'meta-pass (list 'quote name) (cons 'fn (cons parameters body)))))))))))
+
+(defn arm64-meta-language-factory-entry? (definition)
+    (if (arm64-phase-form? definition 'def 3)
+        (let ((name (at definition 1)) (factory (at definition 2)))
+            (cond
+                ((not (arm64-control-global-name? name)) false)
+                ((not (arm64-phase-form? factory 'meta-language 3)) false)
+                ((not (arm64-phase-form? (at factory 1) 'quote 2)) false)
+                ((not (eq? (at (at factory 1) 1) name)) false)
+                (true
+                    (let ((passes (at factory 2)))
+                        (if (if (cons? passes) (list? passes) false)
+                            (if (eq? (car passes) 'list)
+                                (if (<= (length passes) 9)
+                                    (arm64-meta-generator-plain-names? (cdr passes)) false)
+                                false)
+                            false)))))
+        false))
+
+(defn arm64-meta-language-factory-record (definition)
+    (arm64-require (arm64-meta-language-factory-entry? definition) "Expected a checked native language factory")
+    (list 'native-closure-factory (arm64-compile-scoped-body (list (at definition 2)) nil)))

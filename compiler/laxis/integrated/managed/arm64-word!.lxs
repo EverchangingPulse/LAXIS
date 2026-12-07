@@ -1,0 +1,3 @@
+(defn arm64-word! (code word)
+    (array-list-add! code (arm64-u32 word)))
+

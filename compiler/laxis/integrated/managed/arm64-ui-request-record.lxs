@@ -1,0 +1,74 @@
+; Preserve source declaration positions: base class, derived classes, generic,
+; then its methods. The existing mixed-module tags retain the original class
+; names, inherited slots, and method specializers in the artifact's source.
+(defn arm64-ui-request-declaration? (source)
+    (if (cons? source)
+        (if (list? source)
+            (if (>= (length source) 2)
+                (let ((kind (car source)) (name (at source 1)))
+                    (cond
+                        ((eq? kind 'defclass)
+                            (let ((original
+                                    (cond
+                                        ((eq? name 'UiRequest)
+                                            '(defclass UiRequest () (title event)))
+                                        ((eq? name 'UiChoiceRequest)
+                                            '(defclass UiChoiceRequest (UiRequest) (choices)))
+                                        ((eq? name 'UiPromptRequest)
+                                            '(defclass UiPromptRequest (UiRequest) (hint initial)))
+                                        (true nil))))
+                                (if (null? original) false
+                                    (arm64-iterator-source-matches? source original))))
+                        ((eq? kind 'defgeneric)
+                            (arm64-iterator-source-matches? source
+                                '(defgeneric ui-request-data (request))))
+                        ((eq? kind 'defmethod)
+                            (if (arm64-iterator-source-matches? source
+                                    '(defmethod ui-request-data ((request UiChoiceRequest))
+                                        (list "choose" (slot request 'title) (slot request 'event)
+                                            (slot request 'choices))))
+                                true
+                                (arm64-iterator-source-matches? source
+                                    '(defmethod ui-request-data ((request UiPromptRequest))
+                                        (list "prompt" (slot request 'title) (slot request 'event)
+                                            (slot request 'hint) (slot request 'initial))))))
+                        (true false)))
+                false)
+            false)
+        false))
+
+(defn arm64-ui-request-record (source)
+    (arm64-require (arm64-ui-request-declaration? source) "Expected an original UI request declaration")
+    (let ((kind (car source)))
+        (if (eq? kind 'defmethod)
+            (let ((descriptor (bootstrap-method-descriptor source)))
+                (arm64-require (not (null? descriptor)) "Invalid UI native method declaration")
+                ; The specializers stay in the descriptor; the compiled
+                ; implementation receives the ordinary request argument.
+                (list 'native-method
+                    (arm64-compile-scoped-body (cdr (cdr (cdr source))) (at descriptor 1))))
+            (arm64-file-declaration-record source kind))))
+
+(defn arm64-ui-request-group? (forms)
+    (if (= (length forms) 6)
+        (let ((expected '(UiRequest UiChoiceRequest UiPromptRequest
+                          ui-request-data ui-request-data ui-request-data))
+              (pending forms))
+            (loop (cons? pending)
+                (let ((form (car pending)))
+                    (arm64-require (arm64-ui-request-declaration? form)
+                        "Unsupported UI declaration")
+                    (arm64-require (eq? (at form 1) (car expected))
+                        "Unexpected UI declaration order"))
+                (set pending (cdr pending))
+                (set expected (cdr expected)))
+            (if (eq? (car (at forms 3)) 'defgeneric)
+                (if (eq? (car (at forms 4)) 'defmethod)
+                    (if (eq? (car (at forms 5)) 'defmethod)
+                        (if (eq? (at (car (at (at forms 4) 2)) 1) 'UiChoiceRequest)
+                            (eq? (at (car (at (at forms 5) 2)) 1) 'UiPromptRequest)
+                            false)
+                        false)
+                    false)
+                false))
+        false))

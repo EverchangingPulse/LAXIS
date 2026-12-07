@@ -1,0 +1,13 @@
+(defn arm64-append-text! (code text)
+    (let ((packed 0) (lane 1) (points (text->codepoints text)) (octets nil))
+        (loop (not (null? points))
+            (set octets (arm64-codepoint-octets (car points)))
+            (loop (not (null? octets))
+                (set packed (+ packed (* (car octets) lane)))
+                (if (= lane 16777216)
+                    (do (arm64-word! code packed) (set packed 0) (set lane 1))
+                    (set lane (* lane 256)))
+                (set octets (cdr octets)))
+            (set points (cdr points)))
+        (arm64-word! code packed)))
+

@@ -1,0 +1,6 @@
+(defn arm64-datum-width (datum)
+    (if (cons? datum)
+        (+ 1 (if (list? datum) (arm64-datum-widths datum)
+            (+ (arm64-datum-width (car datum)) (arm64-datum-width (cdr datum)))))
+        1))
+

@@ -1,0 +1,12 @@
+(defn arm64-closed-atom? (expression)
+    (cond
+        ((null? expression) true)
+        ((eq? expression unit) true)
+        ((eq? expression true) true)
+        ((eq? expression false) true)
+        ((bigint? expression) false)
+        ((integer? expression) true)
+        ((float? expression) true)
+        ((string? expression) true)
+        (true false)))
+

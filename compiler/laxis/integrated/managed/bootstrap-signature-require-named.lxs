@@ -1,0 +1,13 @@
+(defn bootstrap-signature-require-named (source-form)
+    (if (list? source-form)
+        (let ((size (length source-form)))
+            (if (< size 4) (error "native artifact requires a named definition")
+                (if (> size 35) (error "native artifact requires a named definition")
+                    (if (symbol? (car source-form))
+                        (if (eq? (bootstrap-signature-name-text (car source-form)) "defn")
+                            (if (symbol? (car (cdr source-form))) unit
+                                (error "native artifact requires a named definition"))
+                            (error "native artifact requires a named definition"))
+                        (error "native artifact requires a named definition")))))
+        (error "expected proper list")))
+

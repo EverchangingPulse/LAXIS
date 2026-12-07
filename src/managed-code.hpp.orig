@@ -1,0 +1,42 @@
+#pragma once
+#include "lisp.hpp"
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace laxis::native {
+// A single authenticated unary lambda child, entirely inside serialized outer words.
+struct OwnedCodeSite {
+    unsigned slot, word_offset, word_count, slots, result_slot, dependencies;
+};
+struct OwnedPredicateSite : OwnedCodeSite {
+    std::optional<unsigned> quoted_slot{};
+};
+// Position-independent ARM64 code and metadata. No runtime addresses.
+struct SharedFinallyCode {
+    unsigned body_offset;
+    unsigned cleanup_offset;
+    unsigned second_body_offset=0;
+    unsigned second_cleanup_offset=0;
+};
+struct PairProgram {
+    std::vector<std::uint32_t> words;
+    unsigned arity = 0;
+    unsigned slots = 0;
+    unsigned result_slot = 0;
+    unsigned dependencies = 0;
+    // Derived only by verified source lowering; never serialized in .lxc.
+    std::uint64_t retained_bigint_slots = 0;
+    std::optional<OwnedPredicateSite> owned_predicate, owned_predicate_sibling;
+    std::optional<OwnedCodeSite> owned_iterator;
+    std::optional<OwnedCodeSite> owned_captured_call;
+    std::optional<SharedFinallyCode> shared_finally;
+    bool dynamic_result_call=false;
+    bool semaphore_operand=false;
+
+};
+
+// Internal compiler entry. It takes source, never arbitrary machine code.
+PairProgram compile_pair_program(const lisp::Value& source);
+PairProgram compile_owned_native_predicate(const lisp::Value& source);
+}

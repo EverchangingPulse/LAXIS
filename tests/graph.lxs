@@ -1,0 +1,22 @@
+; Directed persistent graph: vertices use the existing dictionary key types.
+(def empty (graph))
+(def with-a (graph-add-vertex empty 'a))
+(def connected (graph-add-edge with-a 'a 'b))
+(def two-edges (graph-add-edge connected 'a "b"))
+(assert-equal '() (graph-neighbors empty 'a))
+(assert-equal '() (graph-neighbors with-a 'a))
+(assert-equal '(b) (graph-neighbors connected 'a))
+(assert-equal '() (graph-neighbors connected 'b))
+(def chain (graph-add-edge connected 'b 'c))
+(assert-equal '(b) (graph-neighbors chain 'a))
+(assert-equal '(c) (graph-neighbors chain 'b))
+(assert-equal '() (graph-neighbors chain 'c))
+(assert-equal '(b) (graph-neighbors (graph-add-vertex chain 'a) 'a))
+(assert-equal '(b "b") (graph-neighbors two-edges 'a))
+(assert-equal '(b "b") (graph-neighbors (graph-add-edge two-edges 'a 'b) 'a))
+(assert-equal '(true 1) (graph-neighbors (graph-add-edge (graph-add-edge (graph) "root" true) "root" 1) "root"))
+(assert-equal '((b "b") ()) (parallel (graph-neighbors two-edges 'a) (graph-neighbors two-edges 'b)))
+(assert-equal "collection values must contain only immutable data"
+  (try (graph-add-vertex empty (list (array-list 1))) (catch error c (ex-message c))))
+(assert-equal "collection values must contain only immutable data"
+  (try (graph-add-edge empty 'a (list (array-list 1))) (catch error c (ex-message c))))

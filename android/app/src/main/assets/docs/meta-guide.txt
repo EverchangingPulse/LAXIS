@@ -30,6 +30,34 @@ nested repetition and full syntax classes are not implemented.
 (let-macro ((local-add (x) `(+ ,x 2))) (local-add 40))
 (macro-transform (macro (x) `(+ ,x 2)) '(40))
 
+Deferred formulas and macro-generated work
+
+Load lib/lazy.lxs before using delay. Bind a numeric formula's inputs with an
+ordinary function, then return a promise:
+
+(defn deferred-affine (a b)
+    (delay (+ (* a 3) b)))
+(def formula (deferred-affine 2 5))
+(force formula) ; 11
+(force formula) ; 11, cached by this promise
+
+A macro can generate delayed runtime work without delaying its transformer:
+
+(defmacro lazy-body (expression)
+    (hygienic-quote (make-promise (fn () ,expression))))
+(def pending (lazy-body (+ 20 22)))
+(force pending) ; 42
+
+The transformer runs during expansion and produces code that creates a
+promise. The caller's expression runs only when that promise is forced.
+This is the same pattern used by delay itself.
+
+A caller can try admission with (force-with-budget permit promise), where
+permit is an existing semaphore. It returns (values false unit) if no permit
+is immediately available, or (values true result) after forcing. A caller may
+retry later. This limits admission, not CPU time; an admitted computation runs
+on the caller and can still wait on its dependencies.
+
 (defcompiler-macro square (arg)
     (if (integer? arg) (* arg arg) (keep-original)))
 
@@ -55,6 +83,25 @@ object, key, old value, proposed value; the returned value is stored. Policies
 are inherited, with nearest non-nil hook winning. Passing two nil hooks removes
 that class registration. Construction does not call hooks. Raw access bypasses
 policies. These are customization hooks, not a security boundary.
+
+Lazy named fields
+
+Use the existing class, new and slot operations; no separate record type is
+needed. Load lazy.lxs to use delay (in Studio: (load "src/lib/lazy.lxs")).
+
+(def Quote (class 'Quote nil '(label total)))
+(def quote-item (new Quote "parts" (delay (* 6 7))))
+(slot quote-item 'label)    ; "parts"
+(raw-slot quote-item 'total) ; the stored promise, not forced
+(slot quote-item 'total)    ; 42 on first read; later reads reuse it
+
+new stores a delayed field without evaluating it. slot forces only the
+selected stored promise, after any read policy. A policy that masks or
+replaces that value leaves the hidden promise unforced. raw-slot never
+forces. Successful results, including nil, are cached; failures can be
+retried. These are ordinary objects with existing access and mutation rules,
+not immutable value records with structural equality. Isolated workers do
+not share the unresolved promise or its cache.
 
 (defn f (x) (+ x 1))
 (def previous-reference f)

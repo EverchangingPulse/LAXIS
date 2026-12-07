@@ -1,0 +1,99 @@
+; Native IR remains ordinary source data. Transform children in their
+; original order before forwarding the rebuilt node to the live transformer.
+(defn arm64-meta-ir-inspection-source (owner)
+    (cond
+        ((eq? owner 'native-ir-node-map)
+            '(defn native-ir-node-map (node transformer)
+                (funcall transformer
+                    (with-at node 3
+                        (map (fn (child) (native-ir-node-map child transformer)) (at node 3))))))
+        ((eq? owner 'native-ir-transform)
+            '(defn native-ir-transform (ir transformer)
+                (with-at ir 4 (native-ir-node-map (at ir 4) transformer))))
+        ((eq? owner 'meta-macro-trace)
+            '(defn meta-macro-trace (form budget)
+                (if (if (cons? form) (macro? (car form)) false)
+                    (if (< budget 1) (error "Macro trace limit")
+                        (let ((next (macroexpand-1 form)))
+                            (cons form (meta-macro-trace next (- budget 1)))))
+                    (list form))))
+        (true nil)))
+
+(defn arm64-meta-ir-inspection-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-meta-ir-inspection-source (at definition 1))))
+            (if (null? original) false
+                (arm64-iterator-source-matches? definition original)))
+        false))
+
+; The stock checked expansion op is guarded at activation for this exact
+; declaration: only native, non-operative macros can expand at the trace site.
+(defn arm64-meta-ir-trace-if! (form path context locals depth)
+    (let ((ops (at context 0)) (sites (at context 1)))
+        (arm64-control-guard! ops sites 2 0 'if (reverse path))
+        (let ((test (at form 1)) (yes (at form 2)) (no (at form 3)))
+            (let ((condition (arm64-meta-ir-trace-value! test (cons test path) context locals (+ depth 1))))
+                (let ((out (arm64-control-site! sites 0 0 nil 0 nil)))
+                    (let ((alternate (* 2 out)) (done (+ 1 (* 2 out))))
+                        (arm64-op! ops (list 'false-branch condition alternate))
+                        (arm64-unary! ops out 21 (arm64-meta-ir-trace-value! yes
+                            (cons yes (cdr path)) context locals (+ depth 1)))
+                        (arm64-op! ops (list 'jump done))
+                        (arm64-op! ops (list 'label alternate))
+                        (arm64-unary! ops out 21 (arm64-meta-ir-trace-value! no
+                            (cons no (cdr path)) context locals (+ depth 1)))
+                        (arm64-op! ops (list 'label done))
+                        out))))))
+
+(defn arm64-meta-ir-trace-let! (form path context locals depth)
+    (let ((ops (at context 0)) (sites (at context 1)))
+        (arm64-control-guard! ops sites 2 0 'let (reverse path))
+        (let ((binding (car (at form 1))) (body (at form 2)))
+            (let ((init (at binding 1)))
+                (let ((input (arm64-meta-ir-trace-value! init (cons init path) context locals (+ depth 1))))
+                    (arm64-meta-ir-trace-value! body (cons body (cdr path)) context
+                        (cons (cons (car binding) input) locals) (+ depth 1)))))))
+
+(defn arm64-meta-ir-trace-value! (form path context locals depth)
+    (arm64-require (< depth 24) "Native macro trace nesting limit")
+    (let ((ops (at context 0)) (sites (at context 1)))
+        (cond
+            ((arm64-phase-form? form 'if 4) (arm64-meta-ir-trace-if! form path context locals depth))
+            ((arm64-phase-form? form 'let 3) (arm64-meta-ir-trace-let! form path context locals depth))
+            ((arm64-phase-form? form 'macro? 2)
+                (arm64-scoped-builtin! form path context locals depth))
+            ((arm64-phase-form? form 'macroexpand-1 2)
+                (arm64-scoped-builtin! form path context locals depth))
+            ((arm64-phase-form? form 'meta-macro-trace 3)
+                (let ((target (arm64-control-site! sites 29 0 'meta-macro-trace 2
+                                (reverse (cons 'meta-macro-trace path)))))
+                    (arm64-unary! ops target 40 2)
+                    (let ((inputs (arm64-scoped-inputs! (cdr form) path context locals (+ depth 1))))
+                        (let ((invoke (arm64-control-site! sites 45 0 'meta-macro-trace target (reverse path))))
+                            (arm64-scoped-invoke! ops target inputs invoke)))))
+            ((arm64-phase-form? form 'cons 3)
+                (arm64-control-guard! ops sites 41 1 'cons (reverse (cons 'cons path)))
+                (let ((head (at form 1)) (tail (at form 2)))
+                    (let ((first (arm64-meta-ir-trace-value! head (cons head path) context locals (+ depth 1))))
+                        (let ((second (arm64-meta-ir-trace-value! tail (cons tail path) context locals (+ depth 1))))
+                            (arm64-binary! ops (arm64-control-site! sites 4 1 'cons 0 (reverse path))
+                                0 first second)))))
+            (true (arm64-scoped-value! form path context locals depth)))))
+
+(defn arm64-meta-ir-trace-program (body params)
+    (let ((ops (array-list)) (sites (array-list)))
+        (let ((locals (arm64-scoped-parameters! params sites nil nil)))
+            (arm64-op! ops '(label 0))
+            (let ((out (arm64-meta-ir-trace-value! body (list body)
+                            (list ops sites (array-list) (array-list)) locals 0)))
+                (arm64-op! ops '(arg 0 0))
+                (arm64-managed-code (array-list->list ops) (array-list-size sites) out 0 2)))))
+
+(defn arm64-meta-ir-inspection-program (definition)
+    (arm64-require (arm64-meta-ir-inspection-entry? definition) "Expected an original native IR transformer or macro trace")
+    (bootstrap-signature-require-named definition)
+    (let ((params (at definition 2)) (body (at definition 3)))
+        (bootstrap-signature-managed-parameters params)
+        (if (eq? (at definition 1) 'meta-macro-trace)
+            (arm64-meta-ir-trace-program body params)
+            (arm64-compile-scoped-body (list body) params))))

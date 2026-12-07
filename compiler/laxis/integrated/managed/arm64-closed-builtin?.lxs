@@ -1,0 +1,94 @@
+; Closed-call activation checks the live builtin before evaluating operands.
+; Indexed calls use at most eight byte-sized slot numbers.
+(defn arm64-closed-builtin? (name arity)
+    (cond
+        ((> arity 8) false)
+        ((arm64-checked-fold? name arity) true)
+        ((arm64-control-name-member? name '(force make-promise %make-forward-promise)) (= arity 1))
+        ((eq? name 'force-with-budget) (= arity 2))
+        ((arm64-control-name-member? name '(lazy-vector lazy-tuple)) (= arity 1))
+        ((eq? name 'new) (>= arity 1))
+        ((eq? name 'canvas) (if (= arity 2) true (= arity 3)))
+        ((eq? name 'add-method) (= arity 3))
+        ((arm64-control-name-member? name '(read syntax->datum native-ir native-emit-ir)) (= arity 1))
+        ((eq? name 'values) (= arity 2))
+        ((arm64-control-name-member? name
+            '(advance-time-ms array array->list array-append array-empty? array-insert
+              array-list array-list->list array-list-add! array-list-pop! array-list-ref
+              array-list-reserve! array-list-set! array-list-size array-list? array-pop
+              array-remove array-set array-size array? assert-equal bit-and bit-not bit-or
+              bit-xor bounded-queue bounded-queue-dequeue! bounded-queue-enqueue!
+              cancel-timer canvas-size canvas? checkpoint checkpoint-arrive!
+              checkpoint-await circular-list circular-list->list circular-list-append
+              circular-list-back circular-list-empty? circular-list-front
+              circular-list-insert circular-list-pop-back circular-list-pop-front
+              circular-list-prepend circular-list-ref circular-list-remove
+              circular-list-reverse circular-list-rotate circular-list-set
+              circular-list-size circular-list? class class-info class-of class? clear
+              clock-ms codepoints->text collect collection? condition condition-trace
+              condition-type condition? deque deque->list deque-append deque-appendleft
+              deque-back deque-empty? deque-front deque-pop deque-popleft deque-ref
+              deque-rotate deque-set deque-size deque? dictionary dictionary-contains?
+              dictionary-from-pairs dictionary-get dictionary-items dictionary-keys
+              dictionary-remove dictionary-set dictionary-size dictionary-values
+              dictionary? doubly-linked-list doubly-linked-list->list
+              doubly-linked-list-append doubly-linked-list-back doubly-linked-list-empty?
+              doubly-linked-list-front doubly-linked-list-insert
+              doubly-linked-list-pop-back doubly-linked-list-pop-front
+              doubly-linked-list-prepend doubly-linked-list-ref doubly-linked-list-remove
+              doubly-linked-list-reverse doubly-linked-list-set doubly-linked-list-size
+              doubly-linked-list? draw-circle draw-image draw-line draw-pixel draw-rect
+              ex-cause ex-data ex-info ex-message function-info generic graph
+              graph-add-edge graph-add-vertex graph-neighbors heap-objects heap-scopes
+              keep-original list->array list->array-list list->circular-list list->deque
+              list->doubly-linked-list list->queue list->set list->sorted-set list->stack
+              list->tuple list->vector load-image make-set make-vector object?
+              parallel-limit parallel-stats pixel pool-stats print priority-queue
+              priority-queue->list priority-queue-empty? priority-queue-peek
+              priority-queue-pop priority-queue-push priority-queue-size priority-queue?
+              queue queue->list queue-dequeue queue-empty? queue-enqueue queue-peek
+              queue-size queue? random raw-set-slot raw-slot read-text-file real-pow
+              red-black-tree red-black-tree-contains? red-black-tree-empty?
+              red-black-tree-from-pairs red-black-tree-get red-black-tree-items
+              red-black-tree-keys red-black-tree-max red-black-tree-min
+              red-black-tree-remove red-black-tree-set red-black-tree-size
+              red-black-tree-valid? red-black-tree-values red-black-tree? rgb save-image
+              semaphore semaphore-acquire! semaphore-release! set->list set-add
+              set-contains? set-difference set-empty? set-intersection set-remove set-size
+              set-subset-step? set-subset? set-symmetric-difference set-union set?
+              shared-lazy-array socket? sorted-dictionary sorted-dictionary-contains?
+              sorted-dictionary-empty? sorted-dictionary-from-pairs sorted-dictionary-get
+              sorted-dictionary-items sorted-dictionary-keys sorted-dictionary-max
+              sorted-dictionary-min sorted-dictionary-remove sorted-dictionary-set
+              sorted-dictionary-size sorted-dictionary-valid? sorted-dictionary-values
+              sorted-dictionary? sorted-set sorted-set->list sorted-set-add
+              sorted-set-contains? sorted-set-empty? sorted-set-max sorted-set-min
+              sorted-set-remove sorted-set-size sorted-set-valid? sorted-set? stack
+              stack->list stack-empty? stack-peek stack-pop stack-push stack-size
+              stack-trace stack? syntax-contextual? syntax-location syntax-map syntax?
+              text+ text->codepoints text-codepoint-length text-codepoint-ref
+              text-codepoint-slice text-contains? text-find text-grapheme-length
+              text-grapheme-slice text-length text-line-at text-line-count text-line-index
+              text-line-index? text-prefix? text-slice text-utf8-slice text-valid-utf8?
+              trie trie-insert trie-lookup trie-prefix tuple tuple->list tuple-empty?
+              tuple-size tuple? type-of value-size vector vector->list vector-empty?
+              vector-length vector-set vector-size vector? window? worker-id)) true)
+        ((= arity 0) (arm64-control-name-member? name
+            '(device-capabilities gensym graphics-capabilities syntax-context)))
+        ((= arity 1) (arm64-control-name-member? name
+            '(bigint bigint? bool? boolean? consp device-call f64? first float? function?
+              i64? integer? listp net-request nil? null off-event pair? range
+              reload-functions rest reverse rollback-functions run-for-ms socket-close
+              sqrt tcp-read-all tcp-read-line text? unit? window-close window-poll
+              window-render window-size window-wait)))
+        ((= arity 2) (arm64-control-name-member? name
+            '(% after-ms append array-ref at center emit-event every-ms instance? on-event
+              range register-dispatch-policy slot tcp-connect tcp-send tcp-set-timeout
+              tuple-ref vector-ref window)))
+        ((= arity 3) (arm64-control-name-member? name
+            '(register-slot-policy set-slot udp-exchange with-at)))
+        ((= arity 4) (arm64-control-name-member? name
+            '(anchor)))
+        ((= arity 7) (arm64-control-name-member? name
+            '(window-button)))
+        (true false)))

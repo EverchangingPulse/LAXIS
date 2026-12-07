@@ -1,0 +1,28 @@
+; Run with lib/bytecode.lisp loaded. Link and warm both paths before timing.
+(defn interpreted-light ((n :i64) (s :i64)) :i64
+  (do (loop (> n 0) (set s (+ s n)) (set n (- n 1))) s))
+(defn interpreted-heavy ((n :i64) (s :i64)) :i64
+  (do (loop (> n 0) (set s (+ s (% (+ (* n 3) 7) 97))) (set n (- n 1))) s))
+(defn link-loop (term)
+  (bytecode-vm-link (list true '((n :i64) (s :i64)) ':i64
+    (list (list 'while '((argument 0) (push 0) (binary >))
+      (append '((argument 1)) term '((binary +) (store-argument 1)
+          (argument 0) (push 1) (binary -) (store-argument 0))))
+      '(argument 1)))))
+(def compact-light (link-loop '((argument 0))))
+(def compact-heavy (link-loop '((argument 0) (push 3) (binary *) (push 7) (binary +) (push 97) (binary %))))
+(defn measure-loop (f expected)
+  (let ((start (device-call "time")))
+    (let ((result (funcall f 30000 0)))
+      (let ((elapsed (- (device-call "time") start)))
+        (assert-equal expected result)
+        elapsed))))
+(defn compare-loops (reference compact expected)
+  (measure-loop reference expected)
+  (measure-loop compact expected)
+  (map (fn (i) (if (= (% i 2) 0)
+    (list (measure-loop reference expected) (measure-loop compact expected))
+    (let ((vm (measure-loop compact expected))) (list (measure-loop reference expected) vm))))
+    (range 9)))
+(print (compare-loops interpreted-light compact-light 450015000))
+(print (compare-loops interpreted-heavy compact-heavy 1440027))

@@ -1,0 +1,3 @@
+(defn template-parameter-name-p (parameter)
+    (let ((name (template-symbol-name parameter)))
+        (if (null? name) false (not (text-prefix? name "&")))))

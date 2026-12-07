@@ -1,0 +1,79 @@
+; Preserve Candidate7's bounded definition phases and their source origins.
+; Broader transformer registration and expansion still require lowering.
+(defn arm64-defsymbol-phase? (form)
+    (if (arm64-phase-form? form 'do 4)
+        (let ((definition (at form 1)) (transformer (at form 2)))
+            (cond
+                ((not (eq? (at form 3) 'alias)) false)
+                ((not (arm64-phase-form? definition 'def 3)) false)
+                ((not (arm64-phase-form? transformer 'defsymbol 3)) false)
+                ((not (eq? (at definition 1) 'base)) false)
+                ((not (arm64-phase-i64? (at definition 2))) false)
+                ((not (eq? (at transformer 1) 'alias)) false)
+                (true (eq? (at transformer 2) 'base))))
+        false))
+
+(defn arm64-compiler-macro-template? (form)
+    (if (arm64-phase-form? form 'quasiquote 2)
+        (let ((addition (at form 1)))
+            (if (arm64-phase-form? addition '+ 3)
+                (let ((hole (at addition 1)))
+                    (cond
+                        ((not (arm64-phase-i64? (at addition 2))) false)
+                        ((not (arm64-phase-form? hole 'unquote 2)) false)
+                        (true (eq? (at hole 1) 'x))))
+                false))
+        false))
+
+(defn arm64-compiler-macro-phase? (form)
+    (if (arm64-phase-form? form 'do 3)
+        (let ((definition (at form 1)))
+            (cond
+                ((not (arm64-phase-i64? (at form 2))) false)
+                ((not (arm64-phase-form? definition 'defcompiler-macro 4)) false)
+                ((not (eq? (at definition 1) 'local-plus)) false)
+                ((not (arm64-phase-form? (at definition 2) 'x 1)) false)
+                (true (arm64-compiler-macro-template? (at definition 3)))))
+        false))
+
+(defn arm64-operative-phase? (form)
+    (if (arm64-phase-form? form 'do 3)
+        (let ((definition (at form 1)) (invocation (at form 2)))
+            (cond
+                ((not (arm64-phase-form? definition 'defoperative 5)) false)
+                ((not (arm64-phase-form? invocation 'select-one 3)) false)
+                ((not (eq? (at definition 1) 'select-one)) false)
+                ((not (eq? (at definition 3) 'caller)) false)
+                ((not (arm64-phase-i64? (at invocation 1))) false)
+                ((not (arm64-phase-i64? (at invocation 2))) false)
+                (true
+                    (let ((parameters (at definition 2)) (body (at definition 4)))
+                        (cond
+                            ((not (arm64-phase-form? parameters 'yes 2)) false)
+                            ((not (eq? (at parameters 1) 'no)) false)
+                            ((not (arm64-phase-form? body 'funcall 3)) false)
+                            ((not (eq? (at body 1) 'caller)) false)
+                            (true (eq? (at body 2) 'yes)))))))
+        false))
+
+(defn arm64-closed-definition-kind (form)
+    (cond
+        ((arm64-defsymbol-phase? form) 0)
+        ((arm64-compiler-macro-phase? form) 1)
+        ((arm64-operative-phase? form) 3)
+        (true nil)))
+
+(defn arm64-compiler-macro-origin-symbols ()
+    '(do defcompiler-macro local-plus x quasiquote unquote +
+      defclass Parcel def obj new defsetter parcel-x p val
+      set-slot quote set slot defoperative select-one yes no caller funcall
+      defreader v items list unquote-splicing eval read))
+
+(defn arm64-closed-definition-program (source)
+    (let ((form (read source)))
+        (let ((kind (arm64-closed-definition-kind form)))
+            (arm64-require (not (null? kind)) "Unsupported closed definition form")
+            (if (= kind 0)
+                (arm64-origin-phase-program form 0 8 '(do def base defsymbol alias) nil)
+                (arm64-origin-phase-program form kind 9
+                    (arm64-compiler-macro-origin-symbols) nil)))))

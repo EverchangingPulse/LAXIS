@@ -1,0 +1,28 @@
+; These exact source transformers are installed as inert declarations.
+; Their Lisp phase applications are not executed by native artifact activation.
+(defn arm64-surface-phase-declaration-source (owner)
+    (cond
+        ((eq? owner 'code)
+            '(defmacro code (expression)
+                (list 'quasiquote expression)))
+        ((eq? owner 'compile-if)
+            '(defmacro compile-if (condition yes no)
+                (if (eval condition) yes no)))
+        ((eq? owner 'define-menu)
+            '(defmacro define-menu (name title event &body choices)
+                (quasiquote (defn (unquote name) ()
+                    (choose-action (unquote title) (unquote event) (quote (unquote choices)))))))
+        (true nil)))
+
+(defn arm64-surface-phase-declaration-entry? (definition)
+    (if (arm64-phase-form? definition 'defmacro 4)
+        (let ((original (arm64-surface-phase-declaration-source (at definition 1))))
+            (if (null? original) false
+                (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-surface-phase-declaration-record (definition)
+    (arm64-require (arm64-surface-phase-declaration-entry? definition) "Expected an original surface phase declaration")
+    ; The stock template validator authenticates the exact declaration from
+    ; the artifact source. A record carries no computed phase result.
+    (list 'template-macro))

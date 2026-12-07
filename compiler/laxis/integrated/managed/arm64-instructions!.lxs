@@ -1,0 +1,5 @@
+(defn arm64-instructions! (instructions code fixes symbols labels)
+    (if (null? instructions) labels
+        (arm64-instructions! (cdr instructions) code fixes symbols
+            (arm64-step! (car instructions) code fixes symbols labels))))
+

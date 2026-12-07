@@ -1,0 +1,5 @@
+(defn bootstrap-signature-name-in? (name names)
+    (if (null? names) false
+        (if (eq? name (car names)) true
+            (bootstrap-signature-name-in? name (cdr names)))))
+

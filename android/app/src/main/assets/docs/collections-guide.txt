@@ -56,6 +56,16 @@ Ordered dictionaries and sets (persistent left-leaning red-black trees)
 (sorted-set value ...) (list->sorted-set list) (sorted-set->list set) (sorted-set? value) (sorted-set-size set) (sorted-set-empty? set) (sorted-set-contains? set value) (sorted-set-add set value) (sorted-set-remove set value) (sorted-set-min set) (sorted-set-max set) (sorted-set-valid? set). Same ordered tree infrastructure, distinct set type, duplicate elements collapse. min/max return individual values.
 
 Priority queue (min binary heap)
+(make-promise thunk) creates an explicit deferred value without calling its zero-argument function. (force promise) evaluates it on demand and caches a successful result, including nil. A failed force preserves the condition and leaves the promise available for a later retry; recursive forcing raises an error. Ordinary eager values are not forced automatically. Promises are mutable runtime objects and follow the existing parallel worker isolation rules.
+
+Load src/lib/lazy.lxs explicitly to use (delay expression), which creates a promise without evaluating the expression. The macro uses definition-site binding for make-promise and preserves the expression's lexical bindings. Loading it enables macro lookup for that runtime; eager values are not automatically delayed.
+
+(trie) creates an empty persistent text-key trie. (trie-insert trie text value) returns an updated trie; values must be immutable data. (trie-lookup trie text [default]) returns the stored value, including nil, or the supplied default for an absent key (nil when omitted). (trie-prefix trie text) returns matching keys in UTF-8 byte order. For example, inserting "car" and "cart" makes (trie-prefix t "ca") return ("car" "cart"). Updates currently copy the indexed nodes; their performance has not been measured.
+
+(bounded-queue capacity) creates a fixed-capacity mutable FIFO. (bounded-queue-enqueue! queue value) adds immutable data and returns false without adding when full. (bounded-queue-dequeue! queue) removes and returns the oldest value, or raises an empty-collection error. Parallel workers receive isolated snapshots; their mutations do not change the original queue.
+
+(graph) creates an empty persistent directed graph. (graph-add-vertex graph vertex) adds one vertex; (graph-add-edge graph from to) adds a directed edge and any missing endpoints. Duplicate vertices and edges have no additional effect. (graph-neighbors graph vertex) returns outgoing neighbors in insertion order, or an empty list for a missing or isolated vertex. Vertices use dictionary key types: plain symbols, text, i64, or Boolean. Updates currently copy the graph; their performance has not been measured.
+
 (priority-queue priority value ...) creates a heap from alternating signed i64 priorities and values. Equal priorities are served in insertion order. Values can be heterogeneous immutable data. (priority-queue? value) (priority-queue-size heap) (priority-queue-empty? heap) (priority-queue-push heap priority value) (priority-queue-peek heap) (priority-queue-pop heap) (priority-queue->list heap). Peek returns a cons pair (priority . value), pop returns the remaining heap, conversion returns priority-ordered cons pairs.
 
 Complexity (n = element count; key hashing/comparison cost additional):

@@ -1,0 +1,15 @@
+; Capture and arity-check the live target before evaluating any operand.
+; The capture and invocation share the postorder slot used by the loader's
+; call-site table. Nested calls can never overwrite a pending outer target.
+(defn arm64-module-invoke! (form owner signatures ops state depth sites)
+    (arm64-require (cond
+                       ((not (< depth 2)) false)
+                       (true (< (array-list-size sites) 8))) "Native import tree limit")
+    (array-list-add! sites (car form))
+    (let ((args (cdr form)))
+        (let ((out (+ (array-list-ref state 0) (arm64-expression-widths args))))
+            (arm64-require (< out 256) "Managed native slot limit")
+            (arm64-unary! ops out 40 (length args))
+            (let ((inputs (arm64-module-arguments! args owner signatures ops state (+ depth 1) sites)))
+                (arm64-require (= out (arm64-next-slot! state)) "Native import site mismatch")
+                (arm64-indexed! ops out 41 inputs)))))

@@ -1,0 +1,15 @@
+; Parameters occupy the incoming managed slots, in declaration order.
+(defn arm64-parameter-slots (params next)
+    (if (null? params) nil
+        (let ((name (car params)))
+            (arm64-require (symbol? name) "The LAXIS port does not yet lower typed managed parameters")
+            (cons (cons name next) (arm64-parameter-slots (cdr params) (+ next 1))))))
+
+(defn arm64-compile-managed-arguments (body params)
+    (let ((count (length params)) (ops (array-list)))
+        (arm64-require (not (> count 8)) "The LAXIS port supports at most eight compact managed parameters")
+        (let ((state (array-list count 0 (arm64-parameter-slots params 0) 0)))
+            (let ((result (arm64-expression! body ops state)))
+                (if (= 0 (array-list-size ops)) (arm64-op! ops '(arg 0 0)) unit)
+                (arm64-managed-code (array-list->list ops) (array-list-ref state 0)
+                    result (array-list-ref state 1) count)))))

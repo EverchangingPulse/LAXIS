@@ -1,0 +1,4 @@
+(defn arm64-record-site! (code fixes operation target)
+    (array-list-add! fixes (list operation (array-list-size code) target))
+    (arm64-word! code 0))
+

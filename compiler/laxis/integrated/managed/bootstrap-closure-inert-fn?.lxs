@@ -1,0 +1,8 @@
+(defn bootstrap-closure-inert-fn? (form)
+    (if (list? form)
+        (let ((size (length form)))
+            (if (< size 3) false
+                (if (> size 34) false
+                    (if (eq? (car form) 'fn) (list? (car (cdr form))) false))))
+        false))
+

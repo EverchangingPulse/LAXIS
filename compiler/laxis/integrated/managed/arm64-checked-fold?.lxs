@@ -1,0 +1,6 @@
+(defn arm64-checked-fold? (name count)
+    (cond
+        ((eq? name 'mapcar) (= count 2))
+        ((eq? name 'remove-if-not) (= count 2))
+        ((eq? name 'reduce) (= count 3))
+        (true false)))

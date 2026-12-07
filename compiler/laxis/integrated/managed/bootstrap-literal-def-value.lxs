@@ -1,0 +1,8 @@
+(defn bootstrap-literal-def-value (name value)
+    (if (bootstrap-literal-def-atom-p value)
+        (if (if (null? value) (eq? name '%wiki-tables) false)
+            nil
+            (list ':literal-binding name value))
+        (if (if (float? value) true (string? value))
+            (list ':literal-binding name value)
+            (bootstrap-literal-def-quoted name value))))

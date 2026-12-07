@@ -1,0 +1,133 @@
+; Independent textual AArch64 emission for the audited scalar IR shapes.
+; This does not replace the canonical runtime binding or invoke a host emitter.
+(defn arm64-independent-ir-symbol? (value)
+    (if (symbol? value) (not (syntax-contextual? value)) false))
+
+(defn arm64-independent-ir-i64? (value)
+    (if (integer? value) (not (bigint? value)) false))
+
+(defn arm64-independent-ir-tag? (value tag)
+    (if (arm64-independent-ir-symbol? value) (eq? value tag) false))
+
+(defn arm64-independent-ir-list-size? (value n)
+    (if (list? value) (= (length value) n) false))
+
+(defn arm64-independent-ir-i64-node? (node opcode)
+    (if (arm64-independent-ir-list-size? node 4)
+        (if (arm64-independent-ir-tag? (car node) opcode)
+            (if (arm64-independent-ir-tag? (at node 1) ':i64)
+                (arm64-independent-ir-i64? (at node 2)) false)
+            false)
+        false))
+
+(defn arm64-independent-ir-function-name? (name)
+    (if (arm64-independent-ir-symbol? name)
+        (not (arm64-control-name-member? name
+            '(+ - * bit-and bit-or bit-xor bit-not not integer? i64? number?
+              float? f64? bigint? boolean? bool? null? nil? null cons?
+              pair? consp list? listp symbol? string? text? / < > =
+              if cond do quote def set fn defn let loop let-values parallel)))
+        false))
+
+(defn arm64-independent-ir-constant? (node)
+    (if (arm64-independent-ir-i64-node? node 'constant) (null? (at node 3)) false))
+
+(defn arm64-independent-ir-zero-argument? (node)
+    (if (arm64-independent-ir-i64-node? node 'argument)
+        (if (= (at node 2) 0) (null? (at node 3)) false)
+        false))
+
+(defn arm64-independent-ir-single-parameter? (parameters)
+    (if (arm64-independent-ir-list-size? parameters 1)
+        (let ((formal (car parameters)))
+            (if (arm64-independent-ir-list-size? formal 2)
+                (if (arm64-independent-ir-symbol? (car formal))
+                    (arm64-independent-ir-tag? (at formal 1) ':i64) false)
+                false))
+        false))
+
+(defn arm64-independent-ir-unary-add-node? (node)
+    (if (arm64-independent-ir-i64-node? node '+)
+        (if (= (at node 2) 0)
+            (let ((operands (at node 3)))
+                (if (arm64-independent-ir-list-size? operands 2)
+                    (if (arm64-independent-ir-zero-argument? (car operands))
+                        (arm64-independent-ir-constant? (at operands 1)) false)
+                    false))
+            false)
+        false))
+
+(defn arm64-independent-ir-literal-add-node? (node)
+    (if (arm64-independent-ir-i64-node? node '+)
+        (let ((operands (at node 3)))
+            (if (if (= (at node 2) 0) (arm64-independent-ir-list-size? operands 2) false)
+                (if (arm64-independent-ir-constant? (car operands))
+                    (arm64-independent-ir-constant? (at operands 1)) false)
+                false))
+        false))
+
+(defn arm64-independent-ir-fold-literal-plus (node)
+    (let ((operands (at node 3)))
+        (let ((left (at (car operands) 2))
+              (right (at (at operands 1) 2)))
+            ; Check the signed limits before adding so every intermediate fits i64.
+            (if (> right 0)
+                (let ((limit (- 9223372036854775807 right)))
+                    (if (> left limit)
+                        (+ -9223372036854775808 (- (- left limit) 1))
+                        (+ left right)))
+                (if (< right 0)
+                    (let ((limit (- -9223372036854775808 right)))
+                        (if (< left limit)
+                            (- 9223372036854775807 (- (- limit left) 1))
+                            (+ left right)))
+                    left)))))
+
+(defn arm64-independent-ir-assembly-body (ir)
+    (arm64-require (arm64-independent-ir-list-size? ir 5) "invalid native IR header")
+    (arm64-require (arm64-independent-ir-tag? (car ir) 'native-ir-v1) "invalid native IR header")
+    (arm64-require (arm64-independent-ir-tag? (at ir 3) ':i64) "native IR type or structure mismatch")
+    (let ((name (at ir 1)) (parameters (at ir 2)) (node (at ir 4)))
+        (if (null? name)
+            (do (arm64-require (null? parameters) "native expression IR cannot have parameters")
+                (cond
+                    ((arm64-independent-ir-constant? node)
+                        (arm64-independent-ir-constant-assembly (at node 2)))
+                    ((arm64-independent-ir-literal-add-node? node)
+                        (arm64-independent-ir-constant-assembly (arm64-independent-ir-fold-literal-plus node)))
+                    (true (error "Unsupported independent native scalar expression IR"))))
+            (do (arm64-require (arm64-independent-ir-function-name? name)
+                    "reserved or contextual native function name")
+                (arm64-require (arm64-independent-ir-single-parameter? parameters)
+                    "Expected one ordinary :i64 native formal parameter")
+                (arm64-require (arm64-independent-ir-unary-add-node? node)
+                    "Unsupported independent native unary-add IR")
+                (arm64-independent-ir-add-assembly (at (at (at node 3) 1) 2))))))
+
+(defn arm64-independent-ir-constant-assembly (n)
+    (let ((lane (arm64-lane n)) (shift 16))
+        (let ((bits (/ (- n lane) 65536)) (out (text+ "    movz x0, #" lane "\n")))
+            (loop (< shift 64)
+                (let ((next (arm64-lane bits)))
+                    (if (= next 0) unit
+                        (set out (text+ out "    movk x0, #" next ", lsl #" shift "\n")))
+                    (set bits (/ (- bits next) 65536)))
+                (set shift (+ shift 16)))
+            out)))
+
+(defn arm64-independent-ir-add-assembly (n)
+    (let ((argument "    mov x9, x0\n"))
+        (cond
+            ; The stock optimizer folds addition by zero back to the argument.
+            ((= n 0) (text+ argument "    mov x0, x9\n"))
+            ((if (> n 0) (<= n 4095) false)
+                (text+ argument "    mov x0, x9\n    add x0, x0, #" n "\n"))
+            (true
+                (text+ argument (arm64-independent-ir-constant-assembly n)
+                    "    add x0, x9, x0\n")))))
+
+(defn arm64-independent-native-emit-ir (ir)
+    (text+
+        ".text\n.p2align 2\n.global lisp_entry\n.type lisp_entry, %function\n"
+        (arm64-independent-ir-assembly-body ir)
+        "    ret\n.size lisp_entry, .-lisp_entry\n.section .note.GNU-stack,\"\",%progbits\n"))

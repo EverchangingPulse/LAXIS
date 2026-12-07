@@ -1,0 +1,5 @@
+(defn arm64-compile-managed (expression)
+    (let ((ops (array-list)) (state (array-list 0 0 nil 0)))
+        (let ((result (arm64-expression! expression ops state)))
+            (arm64-managed-code (array-list->list ops) (array-list-ref state 0)
+                result (array-list-ref state 1) 0))))

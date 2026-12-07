@@ -1,0 +1,6 @@
+(defn bootstrap-method-plain-symbol? (identifier)
+    (if (symbol? identifier)
+        (if (bootstrap-method-contextual? identifier) false
+            (not (> (bootstrap-method-name-size (bootstrap-signature-name-text identifier)) 256)))
+        false))
+

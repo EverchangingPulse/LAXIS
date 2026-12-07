@@ -1,0 +1,15 @@
+(defn arm64-forward-call! (form path context locals depth)
+    (let ((op (car form)) (ops (at context 0)) (sites (at context 1)))
+        (let ((explicit (arm64-control-name-member? op '(funcall apply))))
+            (if explicit
+                (do (arm64-require (if (eq? op 'apply) (> (length form) 2) (> (length form) 1))
+                        "Missing native forwarding operand")
+                    (arm64-require (null? (arm64-resolve-name op locals nil)) "Shadowed native forwarding")
+                    (arm64-control-guard! ops sites 26 0 op (reverse (cons op path)))) unit)
+            (let ((call (if explicit (cdr form) form)))
+                (arm64-require (< (length call) 10) "Native forwarding arity limit")
+                (let ((target (arm64-scoped-value! (car call) (cons (car call) path) context locals (+ depth 1))))
+                    (let ((args (arm64-scoped-inputs! (cdr call) path context locals (+ depth 1))))
+                        (let ((out (arm64-control-site! sites (if (eq? op 'apply) 53 47) 0
+                                    (if (cons? op) 'call op) target (reverse path))))
+                            (arm64-scoped-invoke! ops out args out))))))))

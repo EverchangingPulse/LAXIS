@@ -23,7 +23,7 @@ printf '%s\n' '(defn answer () 42)' > "$root/src/main.lisp"
 printf '%s\n' '(load "src/main.lisp")' '(assert-equal 43 (answer))' > "$root/tests/core.lisp"
 printf '%s\n' 'α α' > "$root/src/duplicate.txt"
 { printf 'λ😀'; printf '%040000d' 0 | tr 0 a; } > "$workspace/ide/studio.lisp"
-printf '%s\n' '(layout (root))' > "$workspace/ide/layout.lisp"
+printf '%s\n' '(lxd (kind layout) (name "studio-layout") (payload (layout (root))))' > "$workspace/ide/layout.lxd"
 ln -s "$root" "$workspace/ide/other"
 printf 'Native manifest crash reproducer\nCLI: %s\nIDE: %s\n' "$CLI" "$PROGRAM"
 uname -a

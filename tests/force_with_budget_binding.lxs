@@ -1,0 +1,6 @@
+; This file does not load lazy.lxs: the gate must retain the bootstrap force
+; even if the public binding is changed before an opt-in library is loaded.
+(def force (fn (value) 999))
+(def p (make-promise (fn () 23)))
+(assert-equal (values true 23) (force-with-budget (semaphore 1) p))
+(assert-equal 999 (force p))

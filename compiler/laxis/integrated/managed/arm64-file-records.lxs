@@ -1,0 +1,10 @@
+(defn arm64-file-records (remaining names signatures)
+    (if (null? remaining) nil
+        (let ((definition (car remaining)))
+            (let ((record (arm64-linked-record definition signatures)))
+                (let ((name (arm64-file-record-name definition record))
+                      (method? (eq? (car record) 'native-method)))
+                    (bootstrap-signature-require-distinct-name name names method?)
+                    (cons record (arm64-file-records (cdr remaining)
+                        (if method? names (cons name names)) signatures)))))))
+

@@ -1,0 +1,7 @@
+(defn arm64-binary! (ops slot thunk left right)
+    (arm64-target! ops slot)
+    (arm64-op! ops (list 'arg 2 left))
+    (arm64-op! ops (list 'arg 3 right))
+    (arm64-op! ops (list 'call thunk))
+    slot)
+

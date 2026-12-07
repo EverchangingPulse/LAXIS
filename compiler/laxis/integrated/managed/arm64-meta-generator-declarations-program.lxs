@@ -1,0 +1,65 @@
+; Preserve source-declared transformers as data at registration. Compiled
+; transformer bodies produce syntax; this does not execute generated code.
+(defn arm64-meta-generator-source (name)
+    (cond
+        ((eq? name 'defcoroutine)
+            '(defmacro defcoroutine (name parameters &body body)
+    `(defn ,name ,parameters
+        (meta-coroutine-driver
+            (fn () ,(meta-coroutine-sequence body (fn (value) `(list 'done ,value nil)))))))
+)
+        ((eq? name 'defgenerated)
+            '(defmacro defgenerated (name parameters types &body generator)
+    (let ((cache (gensym)) (factory (gensym)) (arguments (gensym)) (signature (gensym)) (hit (gensym)) (implementation (gensym)))
+        `(def ,name
+            (let ((,cache nil) (,factory (fn (,types) ,@generator)))
+                (fn ,parameters
+                    (let ((,arguments (list ,@parameters)))
+                        (let ((,signature (map meta-runtime-type ,arguments)))
+                            (let ((,hit (meta-generated-cache-find ,signature ,cache)))
+                                (if (null? ,hit)
+                                    (let ((,implementation (eval (list 'fn ',parameters (funcall ,factory ,signature)))))
+                                        (set ,cache (cons (list ,signature ,implementation) ,cache))
+                                        (apply ,implementation ,arguments))
+                                    (apply (at ,hit 1) ,arguments))))))))))
+)
+        ((eq? name 'defschema)
+            '(defmacro defschema (name slots)
+    `(do ,(meta-schema-class name slots) ,@(meta-schema-accessors name slots)))
+)
+        (true nil)))
+
+(defn arm64-meta-generator-declaration? (form)
+    (if (arm64-phase-form? form 'defmacro 4)
+        (let ((original (arm64-meta-generator-source (at form 1))))
+            (if (null? original) false
+                (arm64-iterator-source-matches? form original)))
+        false))
+
+(defn arm64-meta-generator-parameters (name)
+    (cond
+        ((eq? name 'defcoroutine) '(name parameters body))
+        ((eq? name 'defgenerated) '(name parameters types generator))
+        ((eq? name 'defschema) '(name slots))
+        (true (error "Unsupported native generator signature"))))
+
+(defn arm64-meta-generator-transformer-definition (form)
+    (arm64-require (arm64-meta-generator-declaration? form) "Expected an original meta generator declaration")
+    (let ((name (at form 1)))
+        (list 'defn name (arm64-meta-generator-parameters name) (at form 3))))
+
+(defn arm64-meta-generator-transformer-program (form)
+    (let ((definition (arm64-meta-generator-transformer-definition form)))
+        (arm64-compile-scoped-body (list (at definition 3)) (at definition 2))))
+
+(defn arm64-meta-generator-stock-record? (form)
+    (if (arm64-meta-generator-declaration? form)
+        (arm64-control-name-member? (at form 1) '(defcoroutine defgenerated defschema))
+        false))
+
+(defn arm64-meta-generator-stock-record (form)
+    (arm64-require (arm64-meta-generator-stock-record? form)
+        "Meta generator requires explicit verifier support")
+    (if (eq? (at form 1) 'defcoroutine)
+        (list 'native-template-macro (arm64-meta-generator-transformer-program form))
+        '(template-macro)))

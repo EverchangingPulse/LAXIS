@@ -1,0 +1,20 @@
+(defn arm64-control-value! (form path ops sites literals depth)
+    (arm64-require (< depth 24) "Managed lexical source nesting limit")
+    (cond
+        ((eq? form true) (arm64-control-scalar! ops sites 2 1))
+        ((eq? form false) (arm64-control-scalar! ops sites 2 0))
+        ((null? form) (arm64-control-scalar! ops sites 0 0))
+        ((eq? form unit) (arm64-control-scalar! ops sites 3 0))
+        ((integer? form) (arm64-control-literal! literals sites form))
+        ((string? form) (arm64-control-literal! literals sites form))
+        ((float? form) (arm64-control-literal! literals sites form))
+        ((bigint? form) (arm64-control-literal! literals sites form))
+        ((symbol? form) (arm64-control-global-read! form path ops sites))
+        ((cons? form)
+            (do
+                (arm64-require (list? form) "Expected a proper ordinary lexical form")
+                (if (eq? (car form) 'do)
+                    (arm64-control-do! (cdr form) path ops sites literals depth)
+                    (arm64-control-primitive! form path ops sites literals depth))))
+        (true (error "Unsupported ordinary lexical expression"))))
+

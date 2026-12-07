@@ -1,0 +1,40 @@
+; Native read of an ordinary global binding. The canonical activation
+; resolves the name on each invocation, and rejects symbol transformers.
+(defn arm64-control-name-member? (name names)
+    (if (null? names) false
+        (if (eq? name (car names)) true
+            (arm64-control-name-member? name (cdr names)))))
+
+(defn arm64-control-syntax-name? (name)
+    (arm64-control-name-member? name
+        '(quote hygienic-quote syntax-quote quasiquote unquote unquote-splicing
+          defmacro defreader macro defsymbol defsetter defcompiler-macro
+          defphase-module import-phase compile-time with-syntax-context defoperative
+          cond if try handler-case handler-bind restart-case unwind-protect
+          do def set fn defn defclass defgeneric defmethod
+          parallel for/list let-values let loop)))
+
+(defn arm64-control-global-name? (name)
+    (if (symbol? name)
+        (let ((text (text+ name)))
+            (cond
+                ((syntax-contextual? name) false)
+                ((= (text-length text) 0) false)
+                ((text-prefix? text ":") false)
+                ((text-prefix? text "&") false)
+                ((text-prefix? text "%") (eq? name '%))
+                (true (not (arm64-control-syntax-name? name)))))
+        false))
+
+(defn arm64-control-global-read! (name path ops sites)
+    (arm64-require (arm64-control-global-name? name) "Unsupported ordinary lexical global name")
+    (let ((out (arm64-control-site! sites 16 0 name 0 (reverse path))))
+        (arm64-unary! ops out 37 0)))
+
+(defn arm64-control-plan-global (source)
+    (arm64-require (symbol? source) "Expected an ordinary lexical global name")
+    (let ((ops (array-list)) (sites (array-list)))
+        (let ((result (arm64-control-global-read! source (list source) ops sites)))
+            (arm64-op! ops '(arg 0 0))
+            (list (arm64-managed-code (array-list->list ops) (array-list-size sites) result 0 0)
+                (array-list->list sites) nil))))

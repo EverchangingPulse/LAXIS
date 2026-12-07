@@ -1,0 +1,6 @@
+(defn arm64-control-scalar! (ops sites kind value)
+    (let ((out (arm64-control-site! sites 0 0 nil 0 nil)))
+        (arm64-target! ops out)
+        (arm64-scalar! ops kind value)
+        out))
+

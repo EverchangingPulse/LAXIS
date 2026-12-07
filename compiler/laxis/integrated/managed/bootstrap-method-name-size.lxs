@@ -1,0 +1,3 @@
+(defn bootstrap-method-name-size (name)
+    (let ((size (text-length name))) size))
+

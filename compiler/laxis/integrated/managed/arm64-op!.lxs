@@ -1,0 +1,4 @@
+(defn arm64-op! (ops instruction)
+    (array-list-add! ops instruction)
+    unit)
+

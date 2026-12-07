@@ -47,7 +47,7 @@ final class DevelopmentTools {
     private static void validateText(String text)throws IOException {if(text.indexOf('\0')>=0||text.getBytes(StandardCharsets.UTF_8).length>LIMIT)throw new IOException("Invalid text or larger than 1 MiB");}
     private Path editPath(String name)throws IOException {
         if(name.isEmpty()||name.equals(".")||!name.matches("(?:[A-Za-z0-9_-][A-Za-z0-9_. -]*/)*[A-Za-z0-9_-][A-Za-z0-9_. -]*"))throw new IOException("Invalid relative file name");
-        if(name.endsWith(".lisp")&&name.indexOf(' ')>=0)throw new IOException("IDE Lisp paths cannot contain spaces");
+        if((name.endsWith(".lisp")||name.endsWith(".lxd"))&&name.indexOf(' ')>=0)throw new IOException("IDE Lisp paths cannot contain spaces");
         return project.resolve(name);
     }
     private static void expect(Path path,String expected)throws Exception {

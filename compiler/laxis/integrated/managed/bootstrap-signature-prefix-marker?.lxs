@@ -1,0 +1,3 @@
+(defn bootstrap-signature-prefix-marker? (name)
+    (let ((matches (text-prefix? name "&"))) matches))
+

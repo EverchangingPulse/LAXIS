@@ -151,7 +151,7 @@ public final class StudioActivity extends Activity {
         Path exe=nativeDir.resolve("libnativelisp_git.so"),remote=nativeDir.resolve("libnativelisp_git_https.so");
         if(!Files.isExecutable(exe)||!Files.isExecutable(remote))throw new IOException("Git binaries are missing. Rebuild the APK with Git enabled.");
         linkTool(tools.resolve("git"),exe);linkTool(tools.resolve("git-remote-https"),remote);linkTool(tools.resolve("git-remote-http"),remote);
-        Path cert=copyToolAsset("git-ca.pem",tools),library=copyToolAsset("docs/git.lisp",tools);
+        Path cert=copyToolAsset("git-ca.pem",tools),library=copyToolAsset("docs/git.lxs",tools);
         git=new GitRuntime(exe,tools,cert,nativeDir.resolve("libnativelisp_cli.so"),library);
         return git;
     }
@@ -165,8 +165,8 @@ public final class StudioActivity extends Activity {
     }
     private TerminalSessions terminals(){
         if(terminals==null){Map<String,String> gitEnv=new java.util.HashMap<>();try{gitEnv.putAll(gitRuntime().shellEnvironment());}catch(IOException ignored){}
-            try{Path activeProgram=new File(getFilesDir(),"workspace/ide/studio-active-v239.lisp").toPath();Path program=Files.isRegularFile(activeProgram,LinkOption.NOFOLLOW_LINKS)?activeProgram:copyToolAsset("studio.lisp",getCacheDir().toPath());gitEnv.put("NATIVE_LISP_IDE_SOURCE",program.toString());
-                gitEnv.put("NATIVE_LISP_BUILD_LIBRARY",copyToolAsset("docs/build-kit.lisp",getCacheDir().toPath()).toString());
+            try{Path activeProgram=new File(getFilesDir(),"workspace/ide/studio-active-v239.lisp").toPath();Path program=Files.isRegularFile(activeProgram,LinkOption.NOFOLLOW_LINKS)?activeProgram:copyToolAsset("studio.lxs",getCacheDir().toPath());gitEnv.put("NATIVE_LISP_IDE_SOURCE",program.toString());
+                gitEnv.put("NATIVE_LISP_BUILD_LIBRARY",copyToolAsset("docs/build-kit.lxs",getCacheDir().toPath()).toString());
                 buildService=new LocalBuildService((project,suffix,entry,profile)->buildFromShell(program,project,suffix,entry,profile));
                 gitEnv.put("NATIVE_LISP_BUILD_PORT",Integer.toString(buildService.port()));gitEnv.put("NATIVE_LISP_BUILD_AUTH",buildService.credential());
             }catch(IOException ignored){}
@@ -885,7 +885,7 @@ public final class StudioActivity extends Activity {
     }
     private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private byte[] utf(String s){return s.getBytes(StandardCharsets.UTF_8);}
-    private String readAsset() throws IOException {try(InputStream in=getAssets().open("studio.lisp");ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return new String(out.toByteArray(),StandardCharsets.UTF_8);}}
+    private String readAsset() throws IOException {try(InputStream in=getAssets().open("studio.lxs");ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return new String(out.toByteArray(),StandardCharsets.UTF_8);}}
     private void restoreWorkspace(String assetPath,File directory)throws IOException{
         String[] names=getAssets().list(assetPath);if(names==null||names.length==0)return;
         if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("Cannot create workspace");

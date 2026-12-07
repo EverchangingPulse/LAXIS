@@ -1,0 +1,11 @@
+; A closed import captures the authenticated live binding before evaluating its
+; operands. Its result slot follows the operand slots in source order.
+(defn arm64-public-numeric-program (form)
+    (let ((ops (array-list)) (state (array-list 0 0 nil 0)))
+        (let ((pending (cdr form)))
+            (loop (cons? pending)
+                (arm64-require (if (integer? (car pending)) (not (bigint? (car pending))) false)
+                    "Expected a compact integer for this native numeric import")
+                (set pending (cdr pending))))
+        (let ((result (arm64-module-invoke! form nil nil ops state 0 (array-list))))
+            (arm64-managed-code (array-list->list ops) (array-list-ref state 0) result 0 0))))

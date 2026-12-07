@@ -1,0 +1,15 @@
+(defn arm64-argument! (code register value)
+    (arm64-require (if (integer? register) (if (< register 0) false (< register 8)) false)
+        "Invalid ARM64 argument register")
+    (arm64-require (integer? value) "Invalid ARM64 argument value")
+    (let ((lane (arm64-lane value)))
+        (arm64-word! code (+ #xd2800000 (+ (* lane 32) register)))
+        (let ((bits (/ (- value lane) 65536)) (shift 1))
+            (loop (< shift 4)
+                (let ((next (arm64-lane bits)))
+                    (if (= next 0) unit
+                        (arm64-word! code
+                            (+ #xf2800000 (+ (* shift 2097152) (+ (* next 32) register)))))
+                    (set bits (/ (- bits next) 65536)))
+                (set shift (+ shift 1))))))
+

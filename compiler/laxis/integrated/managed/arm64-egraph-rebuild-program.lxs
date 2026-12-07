@@ -1,0 +1,37 @@
+; Preserve the EGraph's original traversal, member order and callback plans.
+(defn arm64-egraph-row-source (owner)
+    (cond
+        ((eq? owner 'egraph-signature)
+            '(defn egraph-signature (graph node)
+                (list (car node) (map (fn (id) (egraph-find graph id)) (at node 1)))))
+        ((eq? owner 'egraph-rebuild-row)
+            '(defn egraph-rebuild-row (graph entries index)
+                (if (null? entries) unit
+                    (let ((signature (egraph-signature graph (car entries))))
+                        (let ((match (egraph-node-id graph signature (slot graph 'nodes) 0)))
+                            (egraph-union graph index match)
+                            (egraph-rebuild-row graph (cdr entries) (+ index 1)))))))
+        ((eq? owner 'egraph-members)
+            '(defn egraph-members (graph id)
+                (let ((root (egraph-find graph id)))
+                    (map (fn (entry) (at entry 1))
+                        (filter (fn (entry) (= root (egraph-find graph (car entry))))
+                            (enumerate (slot graph 'nodes)))))))
+        (true nil)))
+
+(defn arm64-egraph-row-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-egraph-row-source (at definition 1))))
+            (if (null? original) false (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-egraph-row-program (definition)
+    (bootstrap-signature-require-named definition)
+    (arm64-require (arm64-egraph-row-entry? definition) "Expected an original EGraph row declaration")
+    (let ((owner (at definition 1)) (params (at definition 2)) (body (at definition 3)))
+        (bootstrap-signature-managed-parameters params)
+        (if (eq? owner 'egraph-rebuild-row)
+            (arm64-egraph-link-tail-program owner params body)
+            ; Both callback-bearing originals select scoped inline map. In
+            ; members the outer map callback is outlined before its filter input.
+            (arm64-matrix-inline-program body params))))

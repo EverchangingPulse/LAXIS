@@ -1,0 +1,18 @@
+; Record load as an action at its exact source position. A repeated load gets
+; another action referencing the same planned unit. Never hoist a load past
+; an earlier initializer. Source ordinals address the original form list.
+(defn arm64-module-actions (name forms catalog active planned order)
+    (let ((remaining forms) (ordinal 0) (actions (array-list)))
+        (loop (cons? remaining)
+            (let ((form (car remaining)))
+                (if (if (cons? form) (eq? (car form) 'load) false)
+                    (do
+                        (arm64-require (if (list? form) (= (length form) 2) false) "Invalid native module load")
+                        (let ((target (at form 1)))
+                            (arm64-require (string? target) "Dynamic module path requires runtime resolution")
+                            (arm64-plan-module! target catalog active planned order)
+                            (array-list-add! actions (list 'load ordinal target))))
+                    (array-list-add! actions (list 'form ordinal form))))
+            (set ordinal (+ ordinal 1))
+            (set remaining (cdr remaining)))
+        (array-list->list actions)))

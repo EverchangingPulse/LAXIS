@@ -1,0 +1,17 @@
+(defn arm64-expression! (expression ops state)
+    (if (cons? expression)
+        (do
+            (arm64-require (list? expression) "Expected a proper managed expression")
+            (if (eq? (car expression) 'quote)
+                (do
+                    (arm64-require (= (length expression) 2) "quote expects one datum")
+                    (arm64-datum! (at expression 1) ops state))
+                (if (eq? (car expression) 'if)
+                    (arm64-if! expression ops state)
+                    (if (eq? (car expression) 'let)
+                        (arm64-let! expression ops state)
+                        (arm64-core-call! expression ops state)))))
+        (if (symbol? expression)
+            (arm64-lexical-read expression state)
+            (arm64-atom! ops state expression))))
+

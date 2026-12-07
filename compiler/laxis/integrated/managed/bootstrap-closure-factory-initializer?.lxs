@@ -1,0 +1,16 @@
+(defn bootstrap-closure-factory-initializer? (form)
+    (if (list? form)
+        (if (= (length form) 3)
+            (if (eq? (car form) 'let)
+                (let ((bindings (car (cdr form))) (result (car (cdr (cdr form)))))
+                    (if (list? bindings)
+                        (if (null? bindings) false
+                            (if (> (length bindings) 8) false
+                                (if (bootstrap-closure-inert-fn? result)
+                                    (bootstrap-closure-bindings? bindings)
+                                    false)))
+                        false))
+                false)
+            false)
+        false))
+

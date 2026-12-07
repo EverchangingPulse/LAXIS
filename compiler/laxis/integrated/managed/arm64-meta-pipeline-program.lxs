@@ -1,0 +1,39 @@
+; Compile the original declarative descriptors and callback pipelines.
+; The checked loader keeps function identity and arity tied to the source.
+(defn arm64-meta-pipeline-source (name)
+    (cond
+        ((eq? name 'meta-rule)
+            '(defn meta-rule (pattern replacement guard)
+                (list pattern replacement guard)))
+        ((eq? name 'meta-pass)
+            '(defn meta-pass (name transform) (list name transform)))
+        ((eq? name 'meta-language)
+            '(defn meta-language (name passes) (list name passes)))
+        ((eq? name 'meta-pipeline)
+            '(defn meta-pipeline (form context passes)
+                (if (null? passes) form
+                    (meta-pipeline (funcall (at (car passes) 1) form context) context (cdr passes)))))
+        ((eq? name 'meta-pipeline-trace)
+            '(defn meta-pipeline-trace (form context passes)
+                (if (null? passes) nil
+                    (let ((next (funcall (at (car passes) 1) form context)))
+                        (cons (list (car (car passes)) next)
+                            (meta-pipeline-trace next context (cdr passes)))))))
+        (true nil)))
+
+(defn arm64-meta-pipeline-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-meta-pipeline-source (at definition 1))))
+            (if (null? original) false (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-meta-pipeline-program (definition)
+    (bootstrap-signature-require-named definition)
+    (arm64-require (arm64-meta-pipeline-entry? definition) "Expected an original meta pipeline declaration")
+    (let ((owner (at definition 1)) (params (at definition 2)) (body (at definition 3)))
+        (bootstrap-signature-managed-parameters params)
+        ; The stock ordered backend chooses owned forwarding for these two
+        ; funcall bodies before its dedicated recursive machine plans.
+        (if (arm64-control-name-member? owner '(meta-pipeline meta-pipeline-trace))
+            (arm64-compile-scoped-body (list body) params)
+            (arm64-compile-managed-arguments body params))))

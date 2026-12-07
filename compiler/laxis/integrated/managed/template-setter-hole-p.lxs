@@ -1,0 +1,4 @@
+(defn template-setter-hole-p (hole parameter)
+    (if (template-exact-form-p hole 'unquote 2)
+        (eq? (at hole 1) parameter)
+        false))

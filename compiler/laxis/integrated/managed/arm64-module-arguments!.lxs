@@ -1,0 +1,4 @@
+(defn arm64-module-arguments! (forms owner signatures ops state depth sites)
+    (if (null? forms) nil
+        (let ((first-slot (arm64-module-argument! (car forms) owner signatures ops state depth sites)))
+            (cons first-slot (arm64-module-arguments! (cdr forms) owner signatures ops state depth sites)))))

@@ -1,0 +1,8 @@
+; A class declaration names only ordinary symbols of at most 256 bytes.
+(defn bootstrap-class-symbol-p (name)
+    (if (symbol? name)
+        (if (syntax-contextual? name) false
+            (let ((empty ""))
+                (let ((text (text+ empty name)))
+                    (not (> (text-length text) 256)))))
+        false))

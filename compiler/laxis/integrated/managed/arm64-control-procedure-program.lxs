@@ -1,0 +1,28 @@
+; ControlProcedure uses the stock class initializer. Both branches retain
+; native checked forwarding, including the owned identity continuation.
+(defn arm64-control-procedure-class? (form)
+    (arm64-iterator-source-matches? form
+        '(defclass ControlProcedure () (implementation))))
+
+(defn arm64-control-procedure-source (name)
+    (cond
+        ((eq? name 'control-call)
+            '(defn control-call (procedure arguments continuation handlers)
+                (if (instance? procedure ControlProcedure)
+                    (funcall (slot procedure 'implementation) arguments continuation handlers)
+                    (funcall continuation (apply procedure arguments)))))
+        ((eq? name 'control-resume)
+            '(defn control-resume (procedure value)
+                (control-call procedure (list value) (fn (result) result) nil)))
+        (true nil)))
+
+(defn arm64-control-procedure-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-control-procedure-source (at definition 1))))
+            (if (null? original) false
+                (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-control-procedure-program (definition)
+    (arm64-require (arm64-control-procedure-entry? definition) "Expected an original control procedure definition")
+    (arm64-compile-scoped-body (cdr (cdr (cdr definition))) (at definition 2)))

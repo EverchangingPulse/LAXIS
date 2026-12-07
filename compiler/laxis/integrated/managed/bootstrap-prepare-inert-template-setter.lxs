@@ -1,0 +1,20 @@
+; Validate only the original inert three-parameter exact set-slot template.
+(defn bootstrap-prepare-inert-template-setter (declaration)
+    (if (template-exact-form-p declaration 'defsetter 4)
+        (let ((name (template-symbol-name (at declaration 1))) (parameters (at declaration 2)))
+            (if (null? name) nil
+                (if (> (text-length name) 256) nil
+                    (if (list? parameters)
+                        (if (= (length parameters) 3)
+                            (let ((signature (template-parameters parameters nil)))
+                                (if (null? signature) nil
+                                    (if (if (null? (at signature 1))
+                                            (not (template-parameter-p 'set-slot parameters)) false)
+                                        (if (template-setter-expansion-p (at declaration 3) parameters)
+                                            (let ((prefix "%setter:"))
+                                                (list ':template-setter (text+ prefix name)))
+                                            nil)
+                                        nil)))
+                            nil)
+                        nil))))
+        nil))

@@ -1,0 +1,963 @@
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -1,3 +1,6 @@
++#ifdef LAXIS_PORT_AOT
++#include "port-files.hpp"
++#endif
+ #include "lisp.hpp"
+ #include "native-activation.hpp"
+ #include "ide_host.hpp"
+@@ -67,20 +70,24 @@
+     });
+ }
+ void install_native_cli_files(Runtime& runtime) {
+-    runtime.bind_host("compile-file",[](Runtime& rt,Environment&,const List& a)->Value {
++    const auto source_reader=[](const std::string& name) -> HostLoadSource {
++        const auto path=fs::path(name);
++        return {read_native_file(path),path.string()};
++    };
++    runtime.bind_host("compile-file",[source_reader](Runtime& rt,Environment&,const List& a)->Value {
+         require_pair_compiler_context(rt);
+         auto source=fs::path(file_name(a));
+         if(source.extension()!=".lxs")throw Error("expected .lxs native source");
++#ifdef LAXIS_PORT_AOT
++        const auto artifact=laxis::aot::compile_file("<entry>",source_reader(source.string()),source_reader);
++#else
+         const auto artifact=compile_pair_file_source(rt,read_native_file(source));
++#endif
+         auto target=source;
+         target.replace_extension(".lxc");
+         save_native_file(target,artifact);
+         return target.string();
+     });
+-    const auto source_reader=[](const std::string& name) -> HostLoadSource {
+-        const auto path=fs::path(name);
+-        return {read_native_file(path),path.string()};
+-    };
+     runtime.bind_host("load",HostLoadEntry{[source_reader](Runtime& rt,Environment&,const List& a)->Value {
+         const auto name=file_name(a);
+         const auto path=fs::path(name);
+@@ -89,7 +96,11 @@
+         if(ext==".lxc") {
+             auto source=path;
+             source.replace_extension(".lxs");
++#ifdef LAXIS_PORT_AOT
++            return laxis::aot::load_file(rt,"<entry>",source_reader(source.string()),source_reader,read_native_file(path));
++#else
+             return load_pair_compiler_artifact(rt,read_native_file(path),source.string());
++#endif
+         }
+         if(ext!=".lxs")throw Error("expected .lxs source or .lxc native artifact");
+         auto source=source_reader(name);
+--- a/src/ide_host.cpp
++++ b/src/ide_host.cpp
+@@ -1,3 +1,6 @@
++#ifdef LAXIS_PORT_AOT
++#include "port-files.hpp"
++#endif
+ #include "ide_host.hpp"
+ #include "native-activation.hpp"
+ #include "native-pair-bindings.hpp"
+@@ -151,6 +154,9 @@
+     return result;
+ }
+ Value IdeHost::run(const std::string& source,bool reset,bool mixed) {
++#ifdef LAXIS_PORT_AOT
++    compiled_wiki_payload_.reset();
++#endif
+     require_live();wiki_request_.reset();if(reset||!user_) {console_candidates_.clear();user_mixed_=mixed;user_=std::make_unique<Runtime>(user_input_,user_output_);console_compiler_=nullptr;if(mixed){console_compiler_=&user_->scope(user_->global_);console_compiler_->bindings=user_->global_->bindings;user_->install_console_bytecode(*console_compiler_);}install_project(*user_,mixed);
+         user_->bind_host("g-wiki", native_pair::WikiWindowEntry{[this](Runtime& caller, Environment&, const List& a)->Value {
+             if (&caller != user_.get()) throw Error("Wiki requests are console-only");
+@@ -158,8 +164,23 @@
+             if (auto text=std::get_if<Text>(&a[0].data)) wiki_request_=std::pair{*text->storage,false};
+             else if (auto symbol=std::get_if<Symbol>(&a[0].data)) wiki_request_=std::pair{symbol->name(),true};
+             else throw Error("Wiki expects a symbol or a search string");
++#ifdef LAXIS_PORT_AOT
++            compiled_wiki_payload_.reset();
++#endif
+             return Unit{};
+-        }});
++        }
++#ifdef LAXIS_PORT_AOT
++        ,[this](Runtime& caller,Environment&,const List& a)->Value {
++            if (&caller!=user_.get()) throw Error("Wiki requests are console-only");
++            count(a,2);
++            if (const auto* text=std::get_if<Text>(&a[0].data)) wiki_request_=std::pair{*text->storage,false};
++            else if (const auto* sym=std::get_if<Symbol>(&a[0].data)) wiki_request_=std::pair{sym->name(),true};
++            else throw Error("Wiki expects a symbol or a search string");
++            compiled_wiki_payload_=repr(a[1]);
++            return Unit{};
++        }
++#endif
++        });
+     }
+     user_output_.str("");user_output_.clear();auto start=std::chrono::steady_clock::now();bool ok=true;std::string result;
+     try{result=repr(execute_source(*user_,source,user_mixed_));}catch(const std::exception& e){wiki_request_.reset();ok=false;result=std::string("Error: ")+e.what();}
+@@ -184,14 +205,25 @@
+             throw Error("use a project-relative .lxs native source path");
+         return path((staging_?std::string{}:project_)+source_name);
+     };
+-    runtime.bind_host("compile-file",[this,native_project_path](Runtime& rt,Environment&,const List& a)->Value {
++    const auto source_reader=[this](const std::string& name) -> HostLoadSource {
++        auto scoped=(staging_?std::string{}:project_)+name;
++        auto p=path(scoped);
++        if(!fs::is_regular_file(p)&&name.starts_with("src/lib/"))scoped=name;
++        return {read(scoped),std::move(scoped)};
++    };
++    runtime.bind_host("compile-file",[this,native_project_path,source_reader](Runtime& rt,Environment&,const List& a)->Value {
+         count(a,1);
+         require_pair_compiler_context(rt);
+         auto source_path=native_project_path(txt(a[0]));
+         auto target=source_path;
+         target.replace_extension(".lxc");
+         if(fs::is_symlink(target)) throw Error("symlink not permitted");
++#ifdef LAXIS_PORT_AOT
++        const auto origin=source_path.lexically_relative(root_).generic_string();
++        const auto artifact=laxis::aot::compile_file("<entry>",{read(origin),origin},source_reader);
++#else
+         const auto artifact=compile_pair_file_source(rt,read(source_path.lexically_relative(root_).generic_string()));
++#endif
+         require_live();
+         auto temporary=target;
+         temporary+=".tmp";
+@@ -203,12 +235,6 @@
+         result.replace_extension(".lxc");
+         return result.generic_string();
+     });
+-    const auto source_reader=[this](const std::string& name) -> HostLoadSource {
+-        auto scoped=(staging_?std::string{}:project_)+name;
+-        auto p=path(scoped);
+-        if(!fs::is_regular_file(p)&&name.starts_with("src/lib/"))scoped=name;
+-        return {read(scoped),std::move(scoped)};
+-    };
+     runtime.bind_host("load",HostLoadEntry{[this,native_project_path,source_reader](Runtime& rt,Environment&,const List& a)->Value {
+         count(a,1);
+         auto name=txt(a[0]);
+@@ -229,7 +255,12 @@
+             if(input.bad()||!input.eof()||static_cast<std::size_t>(input.gcount())>limit)
+                 throw Error("invalid native artifact size");
+             bytes.resize(input.gcount());
++#ifdef LAXIS_PORT_AOT
++            const auto origin=native_project_path(source.generic_string()).lexically_relative(root_).generic_string();
++            return laxis::aot::load_file(rt,"<entry>",{read(origin),origin},source_reader,bytes);
++#else
+             return load_pair_compiler_artifact(rt,bytes,(staging_?std::string{}:project_)+source.generic_string());
++#endif
+         }
+         if(ext==".lxw" || ext==".lxp" || ext==".lxd") throw Error("data file cannot be loaded as source");
+         auto source=source_reader(name);
+@@ -304,7 +335,13 @@
+     runtime.bind_host("host-take-wiki-request",[this](Runtime&,Environment&,const List& a)->Value {
+         count(a,0); auto request=std::move(wiki_request_); wiki_request_.reset();
+         if (!request) return Nil{};
+-        return List{request->second ? Value(Symbol{request->first}) : Value(request->first),request->second};
++        List reply{request->second ? Value(Symbol{request->first}) : Value(request->first),request->second};
++#ifdef LAXIS_PORT_AOT
++        auto payload=std::move(compiled_wiki_payload_);
++        compiled_wiki_payload_.reset();
++        if (payload) reply.emplace_back(std::move(*payload));
++#endif
++        return reply;
+     });
+     runtime.bind_host("host-run",[this](Runtime&,Environment&,const List& a){count(a,2);return run(txt(a[0]),std::get<bool>(a[1].data));});
+     runtime.bind_host("host-run-mixed",[this](Runtime&,Environment&,const List& a)->Value{count(a,1);return run(txt(a[0]),true,true);});
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -20,7 +20,32 @@
+ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/lib/wiki-entries.lxd" LISP_WIKI_ENTRIES)
+ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/lib/wiki-terms.lxd" LISP_WIKI_TERMS)
+ configure_file(src/wiki_bootstrap.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/generated/wiki_bootstrap.hpp" @ONLY)
+-add_library(lisp_core src/conditions.cpp src/lisp.cpp src/library_image.cpp src/metaprogramming.cpp src/arm64.cpp src/managed-frame.cpp src/native-activation.cpp src/heap.cpp src/parallel.cpp src/bytecode_vm.cpp src/symbol.cpp src/bigint.cpp src/collections.cpp src/advanced_collections.cpp src/graph_collections.cpp src/trie.cpp src/bounded_queue.cpp src/objects.cpp src/timers.cpp src/device.cpp src/ide_host.cpp src/network.cpp src/graphics.cpp src/image.cpp)
++set(LAXIS_PORT_SOURCE_DIR "" CACHE PATH "Source root of the independent LAXIS compiler")
++set(LAXIS_ACTIVATION_SOURCES src/native-activation.cpp)
++if(LAXIS_PORT_SOURCE_DIR)
++    set(port_host "${LAXIS_PORT_SOURCE_DIR}/aot-host")
++    set(LAXIS_ACTIVATION_SOURCES "${port_host}/module-set.cpp" "${port_host}/port-files.cpp")
++    file(GLOB port_units CONFIGURE_DEPENDS "${LAXIS_PORT_SOURCE_DIR}/integrated/managed/*.lxs")
++    if(NOT port_units)
++        message(FATAL_ERROR "No installed LAXIS compiler units")
++    endif()
++    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${port_units})
++    set(LAXIS_COMPILER_TEXT "")
++    foreach(unit IN LISTS port_units)
++        file(READ "${unit}" definition)
++        string(FIND "${definition}" [=[)LaxisPort"]=] delimiter_collision)
++        if(NOT delimiter_collision EQUAL -1)
++            message(FATAL_ERROR "Embedded compiler delimiter in ${unit}")
++        endif()
++        string(APPEND LAXIS_COMPILER_TEXT "${definition}\n")
++    endforeach()
++    configure_file("${port_host}/laxis-port-compiler.hpp.in" "${CMAKE_CURRENT_BINARY_DIR}/generated/laxis-port-compiler.hpp" @ONLY)
++endif()
++add_library(lisp_core src/conditions.cpp src/lisp.cpp src/library_image.cpp src/metaprogramming.cpp src/arm64.cpp src/managed-frame.cpp ${LAXIS_ACTIVATION_SOURCES} src/heap.cpp src/parallel.cpp src/bytecode_vm.cpp src/symbol.cpp src/bigint.cpp src/collections.cpp src/advanced_collections.cpp src/graph_collections.cpp src/trie.cpp src/bounded_queue.cpp src/objects.cpp src/timers.cpp src/device.cpp src/ide_host.cpp src/network.cpp src/graphics.cpp src/image.cpp)
++if(LAXIS_PORT_SOURCE_DIR)
++    target_include_directories(lisp_core PUBLIC "${port_host}")
++    target_compile_definitions(lisp_core PUBLIC LAXIS_PORT_AOT)
++endif()
+ if(LISP_MOBILE_WINDOW)
+     target_sources(lisp_core PRIVATE src/mobile_window.cpp)
+     target_compile_definitions(lisp_core PUBLIC LISP_MOBILE_WINDOW)
+--- a/src/native-pair-trace.hpp
++++ b/src/native-pair-trace.hpp
+@@ -23,6 +23,50 @@
+         return (name!="force" || expected==rt.promise_force_) && current.get(name)==expected;
+     }
+     static Function::Native link_bundled_force(Runtime&);
++#ifdef LAXIS_PORT_AOT
++    static List original_promise_definitions(Runtime&);
++    static void set_prepared_stage_lookup(Runtime& rt,
++        std::function<std::optional<Value>(std::string_view,const Value&)> lookup) {
++        rt.prepared_stage_lookup_=std::move(lookup);
++    }
++    static Value prepared_stage(Runtime& rt,std::string_view operation,const Value& operand) {
++        if (rt.prepared_stage_lookup_)
++            if (auto result=rt.prepared_stage_lookup_(operation,operand)) return std::move(*result);
++        throw Error("compiled stage has no prepared LAXIS route for "+std::string(operation));
++    }
++    static void set_prepared_sequence_leaves(Runtime& rt,std::shared_ptr<const void> leaves) {
++        rt.prepared_sequence_leaves_=std::move(leaves);
++    }
++    static const std::shared_ptr<const void>& prepared_sequence_leaves(const Runtime& rt) {
++        return rt.prepared_sequence_leaves_;
++    }
++    static void set_prepared_sequence_callback_lookup(Runtime& rt,
++        std::function<std::shared_ptr<const laxis::native::PairProgram>(const Value&)> lookup) {
++        rt.prepared_sequence_callback_lookup_=std::move(lookup);
++    }
++    static std::shared_ptr<const laxis::native::PairProgram> prepared_sequence_callback(
++        Runtime& rt,const Value& source) {
++        if (!rt.prepared_sequence_callback_lookup_) throw Error("missing prepared sequence callback");
++        auto program=rt.prepared_sequence_callback_lookup_(source);
++        if (!program) throw Error("sequence callback was not emitted in the prepared source set");
++        return program;
++    }
++    static bool checked_native_expander(Runtime& rt,Environment& env,const Value& form) {
++        const auto fn=rt.macro_binding(form,env);
++        return !fn || !fn->macro ||
++            (!fn->operative && !fn->symbol_macro && static_cast<bool>(fn->native));
++    }
++    static void set_prepared_promise_lookup(Runtime& rt,
++        std::function<std::shared_ptr<const laxis::native::PairProgram>(const Value&)> lookup) {
++        rt.prepared_promise_lookup_=std::move(lookup);
++    }
++    static std::shared_ptr<const laxis::native::PairProgram> prepared_promise_program(Runtime& rt,const Value& source) {
++        if (!rt.prepared_promise_lookup_) throw Error("missing prepared Promise program set");
++        auto program=rt.prepared_promise_lookup_(source);
++        if (!program) throw Error("Promise source differs from the prepared program set");
++        return program;
++    }
++#endif
+     using CallPolicy=std::function<Value(const Value&,const List&)>;
+     static std::shared_ptr<Function> dispatch_generic_using(Runtime&,
+         const std::shared_ptr<Function>&,const List&,const CallPolicy&);
+@@ -125,6 +169,12 @@
+     static Value run_literal_lazy_builder(Runtime&,Environment&,const Value&,std::string_view);
++    using LazyTransformInstaller=std::function<Value(Runtime&,Environment&,const Value&)>;
++    static Value run_authenticated_lazy_builder(Runtime&,Environment&,const Value&,const LazyTransformInstaller&);
++    static Value prepare_authenticated_lazy_transform(Runtime&,Environment&,const Value&,
++        const Value&,const laxis::native::PairProgram&);
+     static Value load_and_call_checked_native_module(Runtime&,const Value&);
+     static Value prepare_owned_lazy_transform(Runtime&,Environment&,const Value&,std::string_view);
++    using PhaseDefinitionInstaller=std::function<void(Runtime&,Environment&,const Value&)>;
++    static Value run_authenticated_phase_module(Runtime&,Environment&,const Value&,const PhaseDefinitionInstaller&);
+     static Value run_literal_phase_module(Runtime&,Environment&,const Value&,std::string_view);
+     static void install_literal_phase_definition(Runtime&,Environment&,const Value&,std::string_view);
+     static Value interpreter_read(Runtime&,Environment&,const List&);
+--- a/src/metaprogramming.cpp
++++ b/src/metaprogramming.cpp
+@@ -706,6 +706,12 @@
+ }
+ Value NativePairTraceAccess::run_literal_lazy_builder(Runtime& rt,Environment& env,const Value& source,
+                                                        std::string_view artifact) {
++    return run_authenticated_lazy_builder(rt,env,source,[&](Runtime& runtime,Environment& scope,const Value& lambda) {
++        return prepare_owned_lazy_transform(runtime,scope,lambda,artifact);
++    });
++}
++Value NativePairTraceAccess::run_authenticated_lazy_builder(Runtime& rt,Environment& env,const Value& source,
++                                                            const LazyTransformInstaller& installer) {
+     using namespace native_pair;
+     const auto block=list(source);
+     const auto definition=list(list(block[1]).front());
+@@ -720,7 +726,7 @@
+         !canonical_array_ref(env) || !canonical_object_call(env,ObjectCall::New) ||
+         !has_inert_expansion(rt,env,list(make[2])[2]))
+         throw Error("compiled lazy builder requires canonical operation bindings");
+-    const auto transform=prepare_owned_lazy_transform(rt,env,make[2],artifact);
++    const auto transform=installer(rt,env,make[2]);
+     const auto builder=make_checked_lazy_builder(rt,env,{make[1],transform});
+     Runtime::ScopeChain scopes(rt);
+     auto& local=scopes.push(&env);
+@@ -735,11 +741,17 @@
+ }
+ Value NativePairTraceAccess::run_literal_phase_module(Runtime& rt,Environment& env,const Value& source,
+                                                        std::string_view artifact) {
++    return run_authenticated_phase_module(rt,env,source,[&](Runtime& runtime,Environment& scope,const Value& definition) {
++        install_literal_phase_definition(runtime,scope,definition,artifact);
++    });
++}
++Value NativePairTraceAccess::run_authenticated_phase_module(Runtime& rt,Environment& env,const Value& source,
++                                                           const PhaseDefinitionInstaller& install) {
+     const auto forms=list(source);
+     if (rt.macro_binding(source,env)) throw Error("compiled phase module requires unshadowed do syntax");
+     rt.define_phase_module_with(list(forms[1]),[&](const List& runtime,Environment& scope) {
+         if (rt.macro_binding(runtime[2],scope)) throw Error("compiled phase module requires unshadowed defn syntax");
+-        install_literal_phase_definition(rt,scope,runtime[2],artifact);
++        install(rt,scope,runtime[2]);
+     });
+     rt.import_phase(list(forms[2]),env);
+     const auto value=env.get(symbol(car(forms[3])));
+--- a/src/lisp.hpp
++++ b/src/lisp.hpp
+@@ -12,6 +12,8 @@
+ #include <unordered_map>
+ #include <variant>
+ #include <vector>
++
++namespace laxis::native { struct PairProgram; }
+ 
+ namespace lisp {
+ namespace native_pair { struct EventOnEntry; struct EventOffEntry; struct EventEmitEntry; struct NativeEventEntry; }
+@@ -291,6 +293,12 @@
+     friend struct native_pair::ObjectNewEntry;
+     friend struct native_pair::SignalEntry;
+     friend struct NativePairTraceAccess;
++#ifdef LAXIS_PORT_AOT
++    std::function<std::shared_ptr<const laxis::native::PairProgram>(const Value&)> prepared_promise_lookup_;
++    std::shared_ptr<const void> prepared_sequence_leaves_;
++    std::function<std::optional<Value>(std::string_view,const Value&)> prepared_stage_lookup_;
++    std::function<std::shared_ptr<const laxis::native::PairProgram>(const Value&)> prepared_sequence_callback_lookup_;
++#endif
+     struct HandlerGroup {
+         HandlerGroup* previous;
+         std::vector<std::pair<std::string, Value>> bindings;
+--- a/src/native-activation.cpp
++++ b/src/native-activation.cpp
+@@ -3685,6 +3685,9 @@
+     Runtime* runtime;
+     std::shared_ptr<Function> owner;
+     const NativePairTraceAccess::IsolatedSequenceCallback* rebind;
++#ifdef LAXIS_PORT_AOT
++    std::shared_ptr<const void> prepared_leaves;
++#endif
+ };
+ std::shared_ptr<Function> authenticate_sequence_clone(const VerifiedLexicalControl&,const Function&,
+     Runtime&,const Value&);
+@@ -4209,6 +4212,11 @@
+             if (rebind) {
+                 scope={&worker,authenticate_sequence_clone(*parent.recursive_code,*parent.recursive_owner,
+                     worker,inputs.back()),rebind};
++#ifdef LAXIS_PORT_AOT
++                scope.prepared_leaves=parent.sequence_recursion ? parent.sequence_recursion->prepared_leaves :
++                    NativePairTraceAccess::prepared_sequence_leaves(*parent.runtime);
++                if (!scope.prepared_leaves) throw Error("prepared isolated worker code is missing");
++#endif
+                 (*rebind)(worker,inputs.front());
+             }
+             std::vector<Value> slots(parent.slots.size());
+@@ -4332,6 +4340,40 @@
+         return 0;
+     }
+     const auto function=std::get<std::shared_ptr<Function>>(root.get(info.name).data);
++#ifdef LAXIS_PORT_AOT
++    if (info.name=="map" || info.name=="filter" || info.name=="reduce") {
++        const auto reduce=info.name=="reduce";
++        if (arguments.size()!=(reduce ? 3u : 2u)) throw Error("invalid generated Wiki collection operands");
++        const auto* callback=std::get_if<std::shared_ptr<Function>>(&arguments.front().data);
++        if (!callback || !*callback || !(*callback)->native ||
++            (info.slot==~0u && !is_verified_pair_callable(**callback,root) &&
++             !native_pair::is_canonical_collection_callback(**callback,reduce ? 2 : 1)))
++            throw Error("compiled Wiki requires its prepared collection callback");
++        if (info.name=="map")
++            frame.slots[target]=NativePairTraceAccess::map_native_unary(
++                rt,*frame.env,info.path,*function,arguments[0],arguments[1],true);
++        else if (info.name=="filter")
++            frame.slots[target]=NativePairTraceAccess::filter_native_unary(
++                rt,*frame.env,info.path,*function,arguments[0],arguments[1]);
++        else {
++            const auto fold=[&](Runtime& active,Environment& env,const List& input)->Value {
++                return native_pair::reduce_using(input,[&](const List& values) {
++                    List invocation{input.front()};
++                    for (const auto& value:values)
++                        invocation.push_back(std::holds_alternative<std::int64_t>(value.data) ||
++                            std::holds_alternative<bool>(value.data) ? value : Value(List{Symbol{"quote"},value}));
++                    Value expression(std::move(invocation));
++                    expression.origin=info.path.back().origin;
++                    return NativePairTraceAccess::invoke_native_multicall(
++                        active,env,std::array{info.path.back(),expression},**callback,values);
++                });
++            };
++            frame.slots[target]=NativePairTraceAccess::invoke_scoped_native_multicall(
++                rt,*frame.env,info.path,*function,fold,arguments);
++        }
++        return 0;
++    }
++#endif
+     frame.slots[target]=NativePairTraceAccess::invoke_native_multicall(rt,*frame.env,info.path,*function,arguments);
+     return 0;
+ }
+@@ -4485,6 +4527,59 @@
+     fn->native=OwnedLexicalClosure{fn,&root,std::move(program),0,fn->closure->parent,{}};
+ }
+ 
++#ifdef LAXIS_PORT_AOT
++std::string_view original_meta_selector(std::span<const Value> path) {
++    if (path.empty()) return {};
++    static const auto attribute=list(read_one(R"LAXIS((defn meta-apply-attribute (definition attribute)
++    (let ((transform (eval (read (text+ "meta-attribute-" (car attribute))))))
++        (apply transform (cons definition (cdr attribute))))))LAXIS"))[3];
++    if (path.back()==list(car(list(attribute)[1]))[1]) return "meta-attribute-";
++    static const auto derive=list(read_one(R"LAXIS((defn meta-apply-derive (definition derivation)
++    (let ((transform (eval (read (text+ "meta-derive-" derivation)))))
++        (funcall transform definition))))LAXIS"))[3];
++    if (path.back()==list(car(list(derive)[1]))[1]) return "meta-derive-";
++    static const auto typed=list(read_one(R"LAXIS((defn meta-typed-expand (form bindings resolvers)
++    (let ((transformer (eval (read (text+ "meta-typed-" (car form))))))
++        (funcall transformer (cdr form)
++            (map (fn (argument) (native-infer argument bindings resolvers)) (cdr form))))))LAXIS"))[3];
++    if (path.back()==list(car(list(typed)[1]))[1]) return "meta-typed-";
++    return {};
++}
++
++Value prepared_inert_stage_source(Runtime& active,Environment& lexical,const Value& input) {
++    std::size_t visited=0;
++    const auto inert=[&](auto&& scan,const Value& value,unsigned depth) -> bool {
++        if (++visited>4096 || depth>64 || NativePairTraceAccess::has_call_transformer(active,lexical,value))
++            return false;
++        if (!std::holds_alternative<Pair>(value.data)) return true;
++        if (!is_list(value)) return false;
++        const auto f=list(value);
++        if (f.front()==Value(Symbol{"quote"})) return true;
++        return std::all_of(f.begin(),f.end(),[&](const auto& item) { return scan(scan,item,depth+1); });
++    };
++    if (!inert(inert,input,0)) throw Error("compiled staging requires an authenticated macro expansion");
++    return input;
++}
++
++Value resolve_native_meta_symbol(LexicalControlFrame& frame,const Value& source,std::string_view prefix,
++                                 std::span<const std::pair<std::string,unsigned>> bindings) {
++    const auto* name=std::get_if<Symbol>(&source.data);
++    if (!name || name->lexical_context || !name->name().starts_with(prefix) || name->name().size()<=prefix.size())
++        throw Error("compiled meta selector requires an ordinary prefixed symbol");
++    const auto lookup=[&]() -> Value {
++        for (auto it=bindings.rbegin();it!=bindings.rend();++it) {
++            if (it->first!=name->name()) continue;
++            if (it->second>=frame.slots.size()) throw Error("invalid generated meta selector binding");
++            return frame.slots[it->second];
++        }
++        return lexical_control_environment(frame).get(std::string(name->name()));
++    };
++    auto target=lookup();
++    if (symbol_transformer(target)) throw Error("compiled meta selector cannot expand a symbol macro");
++    return target;
++}
++#endif
++
+ unsigned invoke_wiki_root_member(void* opaque,unsigned target,const unsigned char* slots,
+                                  unsigned count,unsigned site) noexcept {
+     auto& frame=*static_cast<LexicalControlFrame*>(opaque);
+@@ -4513,6 +4608,64 @@
+                 restore_scoped_tail(frame);
+                 auto& definition=lexical_control_environment(frame);
+                 const auto& bindings=frame.syntax_scopes[call.width];
++#ifdef LAXIS_PORT_AOT
++                static const auto macro_trace_site=read_one("(macroexpand-1 form)");
++                static const auto syntax_guard_site=read_one("(eval (at rule 2))");
++                static const auto stage_expand_site=read_one("(macroexpand-all definition)");
++                if (call.name=="macroexpand-all" && call.path.back()==stage_expand_site) {
++                    NativePairTraceAccess::LexicalScopes scopes(rt);
++                    auto& lexical=scopes.push(&definition);
++                    for (const auto& [name,index]:bindings) {
++                        if (index>=frame.slots.size()) throw Error("invalid generated expansion binding");
++                        lexical.define(name,frame.slots[index]);
++                    }
++                    auto expand=[&](Runtime& active,Environment&,const List& arguments) -> Value {
++                        return prepared_inert_stage_source(active,lexical,arguments.front());
++                    };
++                    frame.slots[target]=NativePairTraceAccess::invoke_scoped_native_multicall(
++                        rt,env,call.path,*operation,expand,inputs);
++                } else if (call.name=="macroexpand-1" && call.path.back()==macro_trace_site) {
++                    NativePairTraceAccess::LexicalScopes scopes(rt);
++                    auto& lexical=scopes.push(&definition);
++                    for (const auto& [name,index]:bindings) {
++                        if (index>=frame.slots.size()) throw Error("invalid generated macro trace binding");
++                        lexical.define(name,frame.slots[index]);
++                    }
++                    auto expand=[&](Runtime& active,Environment&,const List& arguments) -> Value {
++                        if (!NativePairTraceAccess::checked_native_expander(active,lexical,arguments.front()))
++                            throw Error("compiled macro trace requires a native transformer");
++                        return NativePairTraceAccess::macroexpand_once(active,lexical,arguments.front());
++                    };
++                    frame.slots[target]=NativePairTraceAccess::invoke_scoped_native_multicall(
++                        rt,env,call.path,*operation,expand,inputs);
++                } else if (call.name=="eval" && call.path.back()==syntax_guard_site) {
++                    auto resolve=[&](Runtime& active,Environment&,const List& arguments) -> Value {
++                        Value value=arguments.front();
++                        if (const auto* name=std::get_if<Symbol>(&value.data)) {
++                            if (name->lexical_context) throw Error("compiled syntax guard requires an ordinary name");
++                            const auto local=std::find_if(bindings.rbegin(),bindings.rend(),
++                                [&](const auto& entry){return entry.first==name->name();});
++                            if (local!=bindings.rend() && local->second>=frame.slots.size())
++                                throw Error("invalid compiled syntax guard binding");
++                            value=local==bindings.rend() ? definition.get(std::string(name->name())) :
++                                frame.slots[local->second];
++                        }
++                        const auto* fn=std::get_if<std::shared_ptr<Function>>(&value.data);
++                        if (!fn || !*fn || !is_verified_untyped_unary_pair_callable(
++                                **fn,NativePairTraceAccess::top_level(active)))
++                            throw Error("compiled syntax guard needs a prepared native unary binding");
++                        return value;
++                    };
++                    frame.slots[target]=NativePairTraceAccess::invoke_scoped_native_multicall(
++                        rt,env,call.path,*operation,resolve,inputs);
++                } else if (const auto prefix=original_meta_selector(call.path); call.name=="eval" && !prefix.empty()) {
++                    auto resolve=[&](Runtime&,Environment&,const List& arguments) -> Value {
++                        return resolve_native_meta_symbol(frame,arguments.front(),prefix,bindings);
++                    };
++                    frame.slots[target]=NativePairTraceAccess::invoke_scoped_native_multicall(
++                        rt,env,call.path,*operation,resolve,inputs);
++                } else
++#endif
+                 if (call.name=="eval" && control_generated_eval(call.path.back())) {
+                     frame.slots[target]=compile_control_eval(frame,call,*operation,inputs.front());
+                 } else if (call.name=="eval") {
+@@ -4523,6 +4676,15 @@
+                         });
+                 } else frame.slots[target]=NativePairTraceAccess::invoke_lexical_primitive(rt,env,
+                     definition,call.path,*operation,inputs,bindings,frame.slots);
++#ifdef LAXIS_PORT_AOT
++            } else if (call.name=="native-ir" || call.name=="native-emit-ir") {
++                if (count!=1) throw Error("invalid generated compiler operation arity");
++                const auto prepared=[&](Runtime& active,Environment&,const List& values) {
++                    return NativePairTraceAccess::prepared_stage(active,call.name,values.front());
++                };
++                frame.slots[target]=NativePairTraceAccess::invoke_scoped_native_multicall(
++                    rt,env,call.path,*operation,prepared,inputs);
++#endif
+             } else if (call.name=="force" || call.name=="make-promise" || call.name=="%make-forward-promise") {
+                 if (count!=1) throw Error("invalid generated Promise call");
+                 const auto linked=call.name=="force" ? NativePairTraceAccess::link_bundled_force(rt) :
+@@ -5002,6 +5164,17 @@
+             const auto fn=std::get<std::shared_ptr<Function>>(lexical.get(site.name).data);
+             List args{frame.slots[source]};
+             if (site.width==2) args.push_back(frame.slots[site.slot]);
++#ifdef LAXIS_PORT_AOT
++            if (site.name=="native-ir" || site.name=="native-emit-ir" || site.name=="macroexpand-all") {
++                auto let_prepared=[&](Runtime& active,Environment&,const List& values) -> Value {
++                    if (site.name=="macroexpand-all")
++                        return prepared_inert_stage_source(active,lexical,values.front());
++                    return NativePairTraceAccess::prepared_stage(active,site.name,values.front());
++                };
++                frame.slots[target]=NativePairTraceAccess::invoke_scoped_native_multicall(
++                    rt,env,site.path,*fn,let_prepared,args);
++            } else
++#endif
+             if (site.name=="macroexpand-all") {
+                 const auto* owner=frame.explicit_eval_owner;
+                 if (!owner || owner->params.size()>frame.slots.size())
+@@ -5040,6 +5213,24 @@
+                 throw Error("invalid generated explicit eval activation");
+             auto& lexical=lexical_control_environment(frame);
+             const auto evaluator=std::get<std::shared_ptr<Function>>(lexical.get("eval").data);
++#ifdef LAXIS_PORT_AOT
++            if (owner->debug_name=="meta-stage-run") {
++                const auto& expression=frame.slots[source];
++                if (!std::holds_alternative<Pair>(expression.data) || !is_list(expression) ||
++                    !NativePairTraceAccess::has_inert_expansion(*frame.runtime,lexical,expression))
++                    throw Error("compiled stage run requires a supported native expression");
++                const auto input=list(expression);
++                if (input.size()!=3 || input[0]!=Value(Symbol{"+"}) ||
++                    !std::holds_alternative<std::int64_t>(input[1].data) ||
++                    !std::holds_alternative<std::int64_t>(input[2].data) ||
++                    !native_pair::bindings_match(lexical,native_pair::mask(native_pair::Primitive::Add)))
++                    throw Error("compiled stage run supports canonical i64 addition");
++                const auto add=std::get<std::shared_ptr<Function>>(lexical.get("+").data);
++                const std::array path{site.path.back(),expression};
++                frame.slots[target]=NativePairTraceAccess::invoke_native_multicall(
++                    *frame.runtime,*frame.env,path,*add,List{input[1],input[2]});
++            } else
++#endif
+             frame.slots[target]=NativePairTraceAccess::evaluate_explicit_native_tail(*frame.runtime,*owner,*evaluator,
+                 site.path.back(),frame.slots[source],frame.slots.first(owner->params.size()));
+             return 0;
+@@ -5399,9 +5590,17 @@
+ struct SequenceLeafCode {
+     PairProgram program;
+     std::shared_ptr<void> mapping;
++#ifdef LAXIS_PORT_AOT
++    explicit SequenceLeafCode(const PairProgram& prepared)
++        :program(prepared),mapping(seal(program)) {}
++#else
+     explicit SequenceLeafCode(std::string_view name)
+         :program(laxis::native::compile_isolated_self_tail(sequence_partition_definition(name))),mapping(seal(program)) {}
++#endif
+ };
++#ifdef LAXIS_PORT_AOT
++using SequenceLeafPair=std::array<SequenceLeafCode,2>;
++#endif
+ 
+ Value run_sequence_leaf(const SequenceRecursionScope& worker,Environment& env,
+         std::span<const Value> path,const Function& leaf,const List& arguments,const SequenceLeafCode& code) {
+@@ -5424,7 +5623,13 @@
+ Value invoke_sequence_partition(const SequenceRecursionScope& worker,Environment& env,
+         std::span<const Value> path,const Function& partition,const List& args) {
+     if (partition.debug_name=="drop") {
++#ifdef LAXIS_PORT_AOT
++        const auto leaves=std::static_pointer_cast<const SequenceLeafPair>(worker.prepared_leaves);
++        if (!leaves) throw Error("missing prepared drop worker leaf");
++        const auto& drop_code=(*leaves)[0];
++#else
+         static const SequenceLeafCode drop_code("drop");
++#endif
+         return run_sequence_leaf(worker,env,path,partition,args,drop_code);
+     }
+     auto& runtime=*worker.runtime;
+@@ -5443,7 +5648,13 @@
+         NativePairTraceAccess::has_call_transformer(runtime,lexical,test[1]) ||
+         NativePairTraceAccess::has_call_transformer(runtime,lexical,parts[3]))
+         throw Error("compiled eager take requires original untransformed dispatch");
++#ifdef LAXIS_PORT_AOT
++    const auto leaves=std::static_pointer_cast<const SequenceLeafPair>(worker.prepared_leaves);
++    if (!leaves) throw Error("missing prepared take worker leaf");
++    const auto& take_step_code=(*leaves)[1];
++#else
+     static const SequenceLeafCode take_step_code("take-step");
++#endif
+     return NativePairTraceAccess::invoke_scoped_native_multicall(runtime,env,path,partition,
+         [&](Runtime&,Environment& context,const List& input) {
+             const auto take_step=verified_sequence_member(lexical,"take-step");
+@@ -7211,7 +7422,11 @@
+     Value definition=List{Symbol{"defn"},Symbol{"force-with-budget"},
+         List{Symbol{"permit"},Symbol{"promise"}},body};
+     definition.origin=binding->definition_origin;
++#ifdef LAXIS_PORT_AOT
++    const auto program=*NativePairTraceAccess::prepared_promise_program(rt,definition);
++#else
+     const auto program=laxis::native::compile_pair_program(definition);
++#endif
+     const auto prepared=NativePairTraceAccess::prepare_definition(rt,list(definition),definition,root);
+     const auto owner=std::get<std::shared_ptr<Function>>(prepared.data);
+     owner->native=prepare_checked_native(*owner,program,root);
+@@ -7245,7 +7460,11 @@
+     const auto& actual_body=(*fn)->body.front();
+     const auto forms=List{Symbol{"defn"},Symbol{(*fn)->debug_name},
+                           List{Symbol{(*fn)->params.front()}},actual_body};
++#ifdef LAXIS_PORT_AOT
++    const auto program=*prepared_promise_program(rt,Value(forms));
++#else
+     const auto program=laxis::native::compile_pair_program(forms);
++#endif
+     auto sites=verified_constructor_source(**fn,program);
+     if (sites.class_name!=Value(Symbol{"%promise-class"}) ||
+         sites.initial_state!=state)
+@@ -7306,8 +7525,12 @@
+         member.body=std::get<Pair>((*actual)->body.front().data);
+         List parameters;
+         for (const auto& param:(*actual)->params) parameters.emplace_back(Symbol{param});
+-        const auto program=laxis::native::compile_pair_program(
+-            List{Symbol{"defn"},Symbol{names[i]},parameters,(*actual)->body.front()});
++        const auto definition=Value(List{Symbol{"defn"},Symbol{names[i]},parameters,(*actual)->body.front()});
++#ifdef LAXIS_PORT_AOT
++        const auto program=*prepared_promise_program(rt,definition);
++#else
++        const auto program=laxis::native::compile_pair_program(definition);
++#endif
+         if (!i) {
+             auto plan=named_forward_guard(**actual);
+             if (!plan) throw Error("missing original bundled forwarding reader shape");
+@@ -7573,9 +7796,15 @@
+         !std::holds_alternative<std::int64_t>(parts[2].data) ||
+         !has_inert_expansion(runtime,lexical,body))
+         throw Error("native sequence worker currently requires an inert unary arithmetic callback");
++#ifdef LAXIS_PORT_AOT
++    const Value source=List{Symbol{"defn"},Symbol{original->debug_name},
++        List{Symbol{original->params.front()}},body};
++    auto program=*prepared_sequence_callback(runtime,source);
++#else
+     const Value source=List{Symbol{"defn"},Symbol{"%sequence-worker-callback"},
+         List{Symbol{original->params.front()}},body};
+     auto program=laxis::native::compile_pair_program(source);
++#endif
+     if (program.arity!=1 || program.slots!=3 || program.result_slot!=2 ||
+         program.dependencies!=native_pair::mask(native_pair::Primitive::Add) ||
+         !native_pair::bindings_match(lexical,program.dependencies))
+@@ -7604,6 +7833,12 @@
+     require_native_context(rt);
+     const auto verified=laxis::native::verify_pair_file_artifact(
+         std::span(reinterpret_cast<const std::uint8_t*>(bytes.data()),bytes.size()));
++    if (verified.size()!=1) throw Error("invalid compiled lazy transform artifact count");
++    return prepare_authenticated_lazy_transform(rt,env,source,verified[0].source,verified[0].program);
++}
++Value NativePairTraceAccess::prepare_authenticated_lazy_transform(Runtime& rt,Environment& env,const Value& source,
++        const Value& expected,const PairProgram& program) {
++    require_native_context(rt);
+     const auto lambda=list(source);
+     if (lambda.size()!=3 || lambda.front()!=Value(Symbol{"fn"}) ||
+         lambda[1]!=Value(List{Symbol{"v"}}))
+@@ -7613,12 +7848,11 @@
+         !std::holds_alternative<std::int64_t>(body[2].data))
+         throw Error("invalid compiled lazy transform");
+     const Value definition=List{Symbol{"defn"},Symbol{"%owned-lazy-transform"},lambda[1],lambda[2]};
+-    if (verified.size()!=1 || verified[0].source!=definition ||
+-        verified[0].program.arity!=1 || !native_pair::bindings_match(env,verified[0].program.dependencies))
++    if (expected!=definition || program.arity!=1 || !native_pair::bindings_match(env,program.dependencies))
+         throw Error("invalid compiled lazy transform bindings or payload");
+     auto function=rt.make_function(lambda[1],lambda,2,env);
+     auto fn=std::get<std::shared_ptr<Function>>(function.data);
+-    fn->native=prepare_checked_native(*fn,verified[0].program,env);
++    fn->native=prepare_checked_native(*fn,program,env);
+     return function;
+ }
+ 
+@@ -8148,6 +8382,25 @@
+         if (target!=1 || arity!=1 || !slots || *slots!=0 || !frame.callee)
+             throw Error("invalid generated Wiki operands");
+         const List arguments{frame.slots[0]};
++#ifdef LAXIS_PORT_AOT
++        if (frame.callee->debug_name=="g-wiki") {
++            const auto* ui=frame.callee->native.target<native_pair::WikiWindowEntry>();
++            if (!ui || !ui->open_resolved) throw Error("Graphical Wiki needs a Studio window; use wiki for text");
++            Value result;
++            if (arguments.front()==Value(std::string{}))
++                result=read_one("((text . \"Search for a LAXIS symbol or feature.\"))");
++            else {
++                const auto lookup=root.get("%wiki-result");
++                const auto* fn=std::get_if<std::shared_ptr<Function>>(&lookup.data);
++                if (!fn || !*fn || !is_wiki_root_member(**fn,root,17))
++                    throw Error("compiled graphical Wiki requires its prepared resolver");
++                result=NativePairTraceAccess::invoke_native_multicall(*frame.runtime,root,frame.path,**fn,arguments);
++            }
++            frame.slots[target]=NativePairTraceAccess::invoke_scoped_native_multicall(
++                *frame.runtime,root,frame.path,*frame.callee,ui->open_resolved,List{arguments.front(),std::move(result)});
++            return 0;
++        }
++#endif
+         if (frame.scoped) {
+             frame.slots[target]=NativePairTraceAccess::invoke_scoped_native_multicall(
+                 *frame.runtime,root,frame.path,*frame.callee,frame.scoped,arguments);
+--- a/src/arm64.cpp
++++ b/src/arm64.cpp
+@@ -8986,6 +8986,80 @@
+     bool sequence_part_=false;
+     bool compiling_sequence_closure_=false;
+     bool collection_expression_=false;
++#ifdef LAXIS_PORT_AOT
++    bool exact_partial_residual_=false;
++    bool exact_control_perform_=false;
++    bool exact_control_compile_=false;
++    bool exact_effect_error(const List& form) const {
++        static const auto effect_error=list(read_one("(error (text+ \"Unhandled control effect: \" name))"));
++        static const auto syntax_error=list(read_one("(error (text+ \"Unsupported control syntax: \" head))"));
++        return (exact_control_perform_ && form==effect_error) ||
++            (exact_control_compile_ && form==syntax_error);
++    }
++    void enable_residual_selector(const Value& signature,const Value& source) {
++        static const auto original=list(read_one(R"LAXIS((defn partial-residual (expression constants depth)
++    (if (< depth 1) (error "Partial residualization limit")
++        (if (symbol? expression) (meta-get constants expression expression)
++            (if (cons? expression)
++                (if (meta-headed? expression 'quote) expression
++                (if (meta-headed? expression 'let) (partial-residual-let expression constants depth)
++                (if (meta-headed? expression 'if)
++                    (let ((condition (partial-residual (at expression 1) constants (- depth 1))))
++                        (if (eq? condition true) (partial-residual (at expression 2) constants (- depth 1))
++                            (if (eq? condition false) (partial-residual (at expression 3) constants (- depth 1))
++                                (list 'if condition (partial-residual (at expression 2) constants (- depth 1)) (partial-residual (at expression 3) constants (- depth 1))))))
++                (if (if (meta-integer-op? (car expression)) (= (length expression) 3) false)
++                    (let ((a (partial-residual (at expression 1) constants (- depth 1))) (b (partial-residual (at expression 2) constants (- depth 1))))
++                        (if (if (integer? a) (integer? b) false) (funcall (eval (car expression)) a b) (list (car expression) a b)))
++                    expression))))
++                expression)))))LAXIS"));
++        static const auto partial=list(read_one(R"LAXIS((defn meta-partial (expression constants depth)
++    (if (= depth 0) (error "Partial evaluation nesting limit")
++        (if (symbol? expression) (meta-get constants expression expression)
++            (if (cons? expression)
++                (if (meta-headed? expression 'if)
++                    (if (= (length expression) 4)
++                        (let ((condition (meta-partial (at expression 1) constants (- depth 1))))
++                            (if (eq? condition true) (meta-partial (at expression 2) constants (- depth 1))
++                                (if (eq? condition false) (meta-partial (at expression 3) constants (- depth 1))
++                                    (list 'if condition (meta-partial (at expression 2) constants (- depth 1)) (meta-partial (at expression 3) constants (- depth 1))))))
++                        (error "Invalid conditional"))
++                    (if (if (meta-integer-op? (car expression)) (= (length expression) 3) false)
++                        (let ((a (meta-partial (at expression 1) constants (- depth 1))) (b (meta-partial (at expression 2) constants (- depth 1))))
++                            (if (if (integer? a) (integer? b) false)
++                                (funcall (eval (car expression)) a b) (list (car expression) a b)))
++                        (error "Partial evaluator supports pure binary integer operations and if only")))
++                (if (integer? expression) expression (if (if (eq? expression true) true (eq? expression false)) expression (error "Unsupported partial evaluation value"))))))))LAXIS"));
++        exact_partial_residual_=(signature==original[2] && source==original[3]) ||
++            (signature==partial[2] && source==partial[3]);
++        static const auto effect=list(read_one(R"LAXIS((defn control-perform (handlers name payload continuation)
++    (let ((handler (meta-assoc name handlers)))
++        (if (null? handler) (error (text+ "Unhandled control effect: " name))
++            (funcall (at handler 1) payload continuation)))))LAXIS"));
++        exact_control_perform_=signature==effect[2] && source==effect[3];
++        static const auto control=list(read_one(R"LAXIS((defn control-compile (expression continuation handlers)
++    (if (cons? expression)
++        (let ((head (car expression)))
++            (if (eq? head 'quote) `(funcall ,continuation ,expression)
++            (if (eq? head 'if)
++                (control-bind (at expression 1) handlers
++                    (fn (condition) `(if ,condition
++                        ,(control-compile (at expression 2) continuation handlers)
++                        ,(control-compile (at expression 3) continuation handlers))))
++            (if (eq? head 'do) (control-sequence (cdr expression) continuation handlers)
++            (if (eq? head 'fn) (control-lambda expression continuation)
++            (if (eq? head 'let) (control-let expression continuation handlers)
++            (if (eq? head 'set) (control-set expression continuation handlers)
++            (if (eq? head 'loop) (control-loop expression continuation handlers)
++            (if (eq? head 'call/cc) (control-callcc expression continuation handlers)
++            (if (eq? head 'perform) (control-effect expression continuation handlers)
++            (if (eq? head 'funcall) (control-application (cdr expression) continuation handlers)
++            (if (control-unsupported? head) (error (text+ "Unsupported control syntax: " head))
++                (control-application expression continuation handlers)))))))))))))
++        `(funcall ,continuation ,expression))))LAXIS"));
++        exact_control_compile_=signature==control[2] && source==control[3];
++    }
++#endif
+     bool text_expression_=false;
+     bool branching_number_test_=false;
+     bool scoped_order_test_=false;
+@@ -9382,6 +9456,31 @@
+             std::find(locals_.begin(),locals_.end(),name)!=locals_.end())
+             throw Error("invalid or shadowed native forwarding operator");
+         guard({Kind::WikiBuiltinGuard,{},name,0,append_path(path,form.front())});
++#ifdef LAXIS_PORT_AOT
++        // The original residualizer calls only a canonical integer operator
++        // selected by meta-integer-op?. Use the scoped numeric ABI instead of
++        // sending that fixed selector through the evaluator.
++        static const auto residual_selector=list(read_one("(funcall (eval (car expression)) a b)"));
++        if (exact_partial_residual_ && form==residual_selector) {
++            if (std::find(locals_.begin(),locals_.end(),"eval")!=locals_.end() ||
++                std::any_of(native_pair::symbolic_integer_operators.begin(),native_pair::symbolic_integer_operators.end(),
++                    [&](const auto& operation) {
++                        return std::find(locals_.begin(),locals_.end(),operation.first)!=locals_.end();
++                    }))
++                throw Error("shadowing managed arithmetic selector");
++            const auto selector=list(form[1]);
++            const auto operator_path=append_path(path,form[1]);
++            guard({Kind::WikiBuiltinGuard,{},"eval",0,append_path(operator_path,selector.front())});
++            const auto operation=value(selector[1],append_path(operator_path,selector[1]),depth+2);
++            const auto callable=slot({Kind::ScopedNumericLookup,{},"eval",0,operator_path});
++            emit(Thunk::TailRebind,callable,{operation});
++            std::string args;
++            for (std::size_t n=2;n<form.size();++n)
++                args.push_back(static_cast<char>(value(form[n],append_path(path,form[n]),depth+1)));
++            const auto site=slot({Kind::ScopedNumericForwardInvoke,{},"funcall",callable,std::move(path)});
++            return wiki_indexed(Thunk::InvokeVerifiedArgs,site,args,site);
++        }
++#endif
+         const auto callable=forwarded_callable(form[1],append_path(path,form[1]),depth+1);
+         std::string args;
+         for (std::size_t n=2;n<form.size();++n)
+@@ -9702,6 +9801,9 @@
+                 (name=="quote" && items.size()==2) ||
+                 native_pair::checked_host_call(name,items.size()-1) ||
+                 native_pair::checked_closed_core(name,items.size()-1) ||
++#ifdef LAXIS_PORT_AOT
++                exact_effect_error(items) ||
++#endif
+                 literal_error_branch(items) ||
+                 ((name=="syntax-context" || name=="gensym") && items.size()==1);
+             if (!intrinsic && (items.size()>9 || !standalone_callable_name(items.front())))
+@@ -10148,6 +10250,17 @@
+                     return out;
+                 }
+             }
++#ifdef LAXIS_PORT_AOT
++        if (exact_effect_error(items)) {
++            if (std::find(locals_.begin(),locals_.end(),"error")!=locals_.end())
++                throw Error("shadowing managed effect error binding");
++            guard({Kind::ErrorGuard,{},"error",0,append_path(path,items.front())});
++            const auto payload=value(items[1],append_path(path,items[1]),depth+1);
++            const auto out=slot({Kind::ErrorInvoke,{},"error",0,std::move(path)});
++            emit(Thunk::RaiseLiteralError,out,{payload});
++            return out;
++        }
++#endif
+         if (literal_error_branch(items)) {
+             if (std::find(locals_.begin(),locals_.end(),"error")!=locals_.end())
+                 throw Error("shadowing managed lexical loop error binding");
+@@ -10511,6 +10624,9 @@
+         collection_expression_=shape!=ForwardShape::Fixed;
+         reader_expression_=shape==ForwardShape::SyntaxMap;
+         predicate_expression_=shape==ForwardShape::CheckedPredicates;
++#ifdef LAXIS_PORT_AOT
++        if (plan_.owned_closures) enable_residual_selector(signature,source);
++#endif
+         for (const auto& parameter:list(signature)) (void)reserve_local(parameter);
+         plan_.arity=static_cast<unsigned>(locals_.size());
+         plan_.result=shape==ForwardShape::Fixed ? forwarded_call(list(source),{source},0) : value(source,{source});
+@@ -10518,6 +10634,9 @@
+         return std::move(plan_);
+     }
+     ControlPlan ordinary_lexical(const Value& signature,std::span<const Value> body) {
++#ifdef LAXIS_PORT_AOT
++        if (body.size()==1) enable_residual_selector(signature,body.front());
++#endif
+         plan_.ordered_body=true;
+         plan_.scoped_forward=true;
+         plan_.owned_closures=true;
+--- a/src/native-pair-bindings.hpp
++++ b/src/native-pair-bindings.hpp
+@@ -914,6 +914,9 @@
+ };
+ struct WikiWindowEntry {
+     Function::Native open;
++#ifdef LAXIS_PORT_AOT
++    Function::Native open_resolved;
++#endif
+     Value operator()(Runtime&,Environment&,const List&) const;
+ };
+ std::optional<std::int64_t> literal_scoped_semaphore_capacity(const Value& source);
+--- a/src/ide_host.hpp
++++ b/src/ide_host.hpp
+@@ -18,6 +18,9 @@
+     std::unique_ptr<Runtime> user_, debug_;
+     bool user_mixed_ = false;
+     std::optional<std::pair<std::string, bool>> wiki_request_;
++#ifdef LAXIS_PORT_AOT
++    std::optional<std::string> compiled_wiki_payload_;
++#endif
+     Environment* console_compiler_ = nullptr;
+     struct ConsoleCandidate {
+         std::shared_ptr<Function> definition;
+--- a/ide/wiki-ui.lxs
++++ b/ide/wiki-ui.lxs
+@@ -12,16 +12,18 @@
+     (not (null? %g-wiki-current)))
+ 
+ (defn g-wiki (query)
+-    (let ((result (if (eq? query "")
+-                      '((text . "Search for a LAXIS symbol or feature."))
+-                      (%wiki-result query))))
+-        (if (%g-wiki-open?)
++    (%g-wiki-open-resolved query
++        (if (eq? query "") '((text . "Search for a LAXIS symbol or feature."))
++            (%wiki-result query))))
++
++(defn %g-wiki-open-resolved (query result)
++    (if (%g-wiki-open?)
+             (if (eq? (car %g-wiki-current) query) unit
+                 (set %g-wiki-history (take 32 (cons %g-wiki-current %g-wiki-history))))
+             unit)
+         (set %g-wiki-current (list query result))
+         (set %g-wiki-show-markup false)
+-        (%g-wiki-field result 'text)))
++    (%g-wiki-field result 'text))
+ 
+ (defn %g-wiki-close ()
+     (set %g-wiki-current nil)
+--- a/android/app/src/main/assets/studio.lxs
++++ b/android/app/src/main/assets/studio.lxs
+@@ -426,7 +426,10 @@
+         (if (at result 0) (open-requested-wiki) unit)))
+ (defn open-requested-wiki ()
+     (let ((request (host-take-wiki-request)))
+-        (if (null? request) unit (g-wiki (car request)))))
++        (if (null? request) unit
++            (if (= (length request) 3)
++                (%g-wiki-open-resolved (car request) (read (at request 2)))
++                (g-wiki (car request))))))
+ (defn run-tests-mode (mixed)
+     (let ((files (filter (fn (p) (text-prefix? p (project-path "tests/"))) (project-files))))
+         (let ((results (map (fn (p) (list p (host-test (list (list p (host-read p))) mixed))) files)))

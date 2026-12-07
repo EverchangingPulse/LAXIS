@@ -1,0 +1,16 @@
+; The tag distinguishes accepted nullary and rejected signatures.
+(defn template-parameters (remaining fixed)
+    (if (null? remaining) (list fixed nil)
+        (let ((name (car remaining)))
+            (if (if (eq? name '&rest) true (eq? name '&body))
+                (if (= (length remaining) 2)
+                    (let ((rest-name (at remaining 1)))
+                        (if (template-parameter-name-p rest-name)
+                            (if (template-parameter-p rest-name fixed) nil
+                                (list (cons rest-name fixed) rest-name))
+                            nil))
+                    nil)
+                (if (template-parameter-name-p name)
+                    (if (template-parameter-p name fixed) nil
+                        (template-parameters (cdr remaining) (cons name fixed)))
+                    nil)))))

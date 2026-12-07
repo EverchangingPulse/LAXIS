@@ -1,0 +1,6 @@
+(defn arm64-thunk! (code index)
+    (arm64-require (if (integer? index) (if (< index 0) false (< index 59)) false)
+        "Invalid managed ARM64 thunk")
+    (arm64-word! code (+ #xf9400290 (* index 1024)))
+    (arm64-word! code #xd63f0200))
+

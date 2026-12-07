@@ -1,0 +1,17 @@
+(defn arm64-core-call! (expression ops state)
+    (let ((descriptor (arm64-core-primitive (car expression)))
+          (operands (cdr expression)))
+        (arm64-require (null? (arm64-lexical-slot (car expression) (array-list-ref state 2)))
+            "Shadowed managed operator")
+        (arm64-require (not (null? descriptor)) "Unsupported managed operator")
+        (let ((thunk (at descriptor 0)) (arity (at descriptor 1)))
+            (arm64-require (if (= arity -1) true (= (length operands) arity))
+                "Incorrect managed operator arity")
+            (arm64-register-dependency! state (at descriptor 2))
+            (let ((inputs (arm64-operand-slots! operands ops state)))
+                (let ((slot (arm64-next-slot! state)))
+                    (cond
+                        ((= arity -1) (arm64-indexed! ops slot thunk inputs))
+                        ((= arity 1) (arm64-unary! ops slot thunk (car inputs)))
+                        (true (arm64-binary! ops slot thunk (car inputs) (at inputs 1)))))))))
+

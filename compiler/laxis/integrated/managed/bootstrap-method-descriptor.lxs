@@ -1,0 +1,16 @@
+(defn bootstrap-method-descriptor (source)
+    (if (list? source)
+        (let ((size (length source)))
+            (if (< size 4) nil
+                (if (> size 35) nil
+                    (if (eq? (car source) 'defmethod)
+                        (let ((name (car (cdr source))) (signature (car (cdr (cdr source)))))
+                            (if (bootstrap-method-plain-symbol? name)
+                                (if (list? signature)
+                                    (if (null? signature) nil
+                                        (if (> (length signature) 8) nil
+                                            (bootstrap-method-collect-signature name signature nil nil)))
+                                    nil)
+                                nil))
+                        nil))))
+        nil))

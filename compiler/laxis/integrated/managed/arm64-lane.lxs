@@ -1,0 +1,3 @@
+(defn arm64-lane (number)
+    (arm64-bits number 65536))
+

@@ -1,0 +1,9 @@
+(defn arm64-put-utf8! (output source)
+    (let ((remaining (text->codepoints source)) (bytes nil))
+        (loop (not (null? remaining))
+            (set bytes (arm64-codepoint-octets (car remaining)))
+            (loop (not (null? bytes))
+                (array-list-add! output (car bytes))
+                (set bytes (cdr bytes)))
+            (set remaining (cdr remaining)))))
+

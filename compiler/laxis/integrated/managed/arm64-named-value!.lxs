@@ -1,0 +1,5 @@
+(defn arm64-named-value! (ops text thunk)
+    (arm64-op! ops (list 'data text))
+    (arm64-op! ops (list 'arg 3 (text-length text)))
+    (arm64-op! ops (list 'call thunk)))
+

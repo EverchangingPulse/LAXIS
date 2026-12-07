@@ -1,0 +1,13 @@
+; Preserve the two original hygienic promise constructors only.
+(defn template-promise-body-p (body parameters rest-name)
+    (if (if (null? rest-name) (= (length parameters) 1) false)
+        (if (template-exact-form-p body 'hygienic-quote 2)
+            (let ((parameter (car parameters)) (call-form (at body 1)))
+                (if (if (eq? parameter 'fn) true (eq? parameter 'hygienic-quote)) false
+                    (if (if (template-exact-form-p call-form 'make-promise 2) true
+                            (template-exact-form-p call-form '%make-forward-promise 2))
+                        (if (eq? parameter (car call-form)) false
+                            (template-promise-closure-p (at call-form 1) parameter))
+                        false)))
+            false)
+        false))

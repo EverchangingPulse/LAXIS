@@ -1,0 +1,5 @@
+(defn arm64-control-name-member? (name names)
+    (if (null? names) false
+        (if (eq? name (car names)) true
+            (arm64-control-name-member? name (cdr names)))))
+

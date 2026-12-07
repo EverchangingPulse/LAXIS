@@ -1,0 +1,53 @@
+; Preserve the exact stock phase declarations without executing their
+; transformers or evaluating the generated forms.
+(defn arm64-wiki-surface-declaration-source (owner)
+    (cond
+        ((eq? owner 'let-macro)
+            '(defmacro let-macro (bindings &body body)
+                (quasiquote (let
+                    (unquote (map (fn (binding) (list (car binding) (cons 'macro (cdr binding)))) bindings))
+                    (unquote-splicing body)))))
+        ((eq? owner 'with-contract)
+            '(defmacro with-contract (precondition expression result-name postcondition)
+                (quasiquote (if (unquote precondition)
+                    (let (((unquote result-name) (unquote expression)))
+                        (if (unquote postcondition) (unquote result-name) (error "Contract postcondition failed")))
+                    (error "Contract precondition failed")))))
+        ((eq? owner 'with-resource)
+            '(defmacro with-resource (binding &body body)
+                (quasiquote (let (((unquote (car binding)) (unquote (at binding 1))))
+                    (unwind-protect (do (unquote-splicing body))
+                        (funcall (unquote (at binding 2)) (unquote (car binding))))))))
+        (true nil)))
+
+(defn arm64-wiki-surface-declaration-entry? (definition)
+    (if (arm64-phase-form? definition 'defmacro 4)
+        (let ((original (arm64-wiki-surface-declaration-source (at definition 1))))
+            (if (null? original) false
+                (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-wiki-surface-declaration-record (definition)
+    (arm64-require (arm64-wiki-surface-declaration-entry? definition) "Expected an original guarded phase declaration")
+    (list 'template-macro))
+
+; Prepared bytes for the stock two-slot verified expression. This emitter
+; must only be routed alongside an activator that supplies the resolved
+; native Wiki result to the UI. The original host thunk queues a raw query.
+(defn arm64-g-wiki-standard-entry? (form)
+    (if (arm64-phase-form? form 'g-wiki 2)
+        (let ((query (at form 1)))
+            (if (string? query) true
+                (if (arm64-phase-form? query 'quote 2)
+                    (let ((name (at query 1)))
+                        (if (symbol? name) (not (syntax-contextual? name)) false))
+                    false)))
+        false))
+
+(defn arm64-g-wiki-standard-program (form)
+    (arm64-require (arm64-g-wiki-standard-entry? form) "Expected a verified literal graphical Wiki query")
+    (let ((ops (array-list)))
+        ; The verifier roots the exact Text/quoted symbol from source in slot 0.
+        (arm64-unary! ops 1 40 1)
+        (arm64-indexed! ops 1 41 '(0))
+        (arm64-managed-code (array-list->list ops) 2 1 0 0)))

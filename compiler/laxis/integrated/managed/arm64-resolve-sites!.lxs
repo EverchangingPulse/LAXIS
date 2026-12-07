@@ -1,0 +1,10 @@
+(defn arm64-resolve-sites! (code fixes labels failure)
+    (let ((pending (array-list->list fixes)))
+        (loop (not (null? pending))
+            (let ((fix (car pending)))
+                (let ((op (car fix)) (site (at fix 1)) (target (at fix 2)))
+                    (let ((destination (if (eq? op 'failure) failure (sorted-dictionary-get labels target nil))))
+                        (arm64-require (integer? destination) "Unresolved ARM64 branch label")
+                        (array-list-set! code site (arm64-relative op (- destination site))))))
+            (set pending (cdr pending)))))
+

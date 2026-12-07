@@ -1,0 +1,19 @@
+; Explicit opt-in: installing this macro enables transformer lookup in this runtime.
+(defmacro delay (expression)
+    (hygienic-quote (make-promise (fn () ,expression))))
+(defmacro delay-force (expression)
+    (hygienic-quote (%make-forward-promise (fn () ,expression))))
+
+; An explicitly lazy array holds promises in managed object slots.
+(def %lazy-array-class (class '%lazy-array nil '(elements force)))
+(defn %lazy-array-promises? (elements)
+    (if (null? elements) true
+        (let ((element (car elements)))
+            (if (object? element)
+                (if (eq? (class-of element) %promise-class)
+                    (%lazy-array-promises? (cdr elements)) false)
+                false))))
+(defn lazy-array (elements)
+    (if (%lazy-array-promises? elements)
+        (new %lazy-array-class elements force)
+        (error "lazy-array expects promises")))

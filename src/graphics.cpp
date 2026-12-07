@@ -1,4 +1,6 @@
 #include "graphics.hpp"
+#include "native-pair-bindings.hpp"
+#include "native-pair-trace.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -80,51 +82,94 @@ WindowPtr window(const Value& v) {
     throw Error("expected window");
 }
 }
-void Runtime::install_graphics(const std::function<std::shared_ptr<Function>(const std::string&, Function::Native)>& bind) {
-    auto graphics = [&bind](const std::string& name, Function::Native native) {
-        bind(name, [native = std::move(native)](Runtime& rt, Environment& env, const List& a) -> Value {
-            if (rt.isolated_) throw Error("graphics operations are restricted to the main runtime");
-            return native(rt,env,a);
-        });
-    };
-    graphics("rgb", [](Runtime&, Environment&, const List& a) -> Value {
-        arity(a,3); std::int64_t result = 0;
-        for (const auto& channel : a) { auto n = integer(channel); if (n < 0 || n > 255) throw Error("RGB channel out of range"); result = (result << 8) | n; }
+std::int64_t native_pair::layout_number(LayoutScalar operation,const List& args) {
+    using Op=LayoutScalar;
+    switch (operation) {
+    case Op::Anchor: {
+        arity(args,4);
+        const auto extent=coordinate(args[0]), n=coordinate(args[1]), d=coordinate(args[2]), offset=coordinate(args[3]);
+        if (extent<0 || d<=0) throw Error("invalid anchor extent or denominator");
+        return std::int64_t(extent)*n/d+offset;
+    }
+    case Op::Center:
+        arity(args,2);
+        return (std::int64_t(coordinate(args[0]))-coordinate(args[1]))/2;
+    case Op::Rgb: {
+        arity(args,3);
+        std::int64_t result=0;
+        for (const auto& channel:args) {
+            const auto code=integer(channel);
+            if (code<0 || code>255) throw Error("RGB channel out of range");
+            result=(result<<8)|code;
+        }
         return result;
-    });
-    graphics("canvas", [](Runtime&, Environment&, const List& a) -> Value {
+    }
+    default: throw Error("invalid graphics numeric operation");
+    }
+}
+template<native_pair::LayoutScalar Operation>
+Value native_pair::LayoutNumberEntry<Operation>::operator()(Runtime& runtime,Environment&,const List& args) const {
+    NativePairTraceAccess::require_graphics_context(runtime);
+    return layout_number(Operation,args);
+}
+template<native_pair::HeadlessCanvas Operation>
+Value native_pair::HeadlessCanvasEntry<Operation>::operator()(Runtime& rt,Environment&,const List& a) const {
+    NativePairTraceAccess::require_main_graphics(rt);
+    if constexpr (Operation==HeadlessCanvas::Make) {
         if (a.size() != 2 && a.size() != 3) throw Error("canvas expects width, height, optional color");
         return std::make_shared<Canvas>(coordinate(a[0]), coordinate(a[1]), a.size() == 3 ? color(a[2]) : 0);
-    });
-    graphics("canvas-size", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); auto c = canvas(a[0]); return List{std::int64_t(c->width), std::int64_t(c->height)}; });
-    graphics("clear", [](Runtime&, Environment&, const List& a) -> Value { arity(a,2); auto c=canvas(a[0]); std::fill(c->pixels.begin(),c->pixels.end(),color(a[1])); return c; });
-    graphics("draw-pixel", [](Runtime&, Environment&, const List& a) -> Value { arity(a,4); auto c=canvas(a[0]); c->pixel(coordinate(a[1]),coordinate(a[2]),color(a[3])); return c; });
-    graphics("pixel", [](Runtime&, Environment&, const List& a) -> Value { arity(a,3); return std::int64_t(canvas(a[0])->pixel(coordinate(a[1]),coordinate(a[2]))); });
-    graphics("draw-rect", [](Runtime&, Environment&, const List& a) -> Value { arity(a,6); auto c=canvas(a[0]); c->rectangle(coordinate(a[1]),coordinate(a[2]),coordinate(a[3]),coordinate(a[4]),color(a[5])); return c; });
-    graphics("draw-line", [](Runtime&, Environment&, const List& a) -> Value { arity(a,6); auto c=canvas(a[0]); c->line(coordinate(a[1]),coordinate(a[2]),coordinate(a[3]),coordinate(a[4]),color(a[5])); return c; });
-    graphics("draw-circle", [](Runtime&, Environment&, const List& a) -> Value { arity(a,5); auto c=canvas(a[0]); c->circle(coordinate(a[1]),coordinate(a[2]),coordinate(a[3]),color(a[4])); return c; });
-    graphics("draw-image", [](Runtime&, Environment&, const List& a) -> Value { arity(a,4); auto c=canvas(a[0]); c->blit(*canvas(a[1]),coordinate(a[2]),coordinate(a[3])); return c; });
-    graphics("load-image", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return load_image(text(a[0])); });
-    graphics("save-image", [](Runtime&, Environment&, const List& a) -> Value { arity(a,2); save_image(*canvas(a[0]),text(a[1])); return a[1]; });
-    graphics("anchor", [](Runtime&, Environment&, const List& a) -> Value {
-        arity(a,4); auto extent = coordinate(a[0]), n=coordinate(a[1]), d=coordinate(a[2]), offset=coordinate(a[3]);
-        if (extent < 0 || d <= 0) throw Error("invalid anchor extent or denominator");
-        return std::int64_t(extent)*n/d+offset;
-    });
-    graphics("center", [](Runtime&, Environment&, const List& a) -> Value { arity(a,2); return (std::int64_t(coordinate(a[0]))-coordinate(a[1]))/2; });
-    graphics("window", [](Runtime&, Environment&, const List& a) -> Value { arity(a,2); return make_window(text(a[0]),canvas(a[1])); });
-    graphics("window-render", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); window(a[0])->render(); return a[0]; });
-    graphics("window-button", [](Runtime&, Environment&, const List& a) -> Value {
-        arity(a,7);
-        Button b{text(a[1]),text(a[2]),coordinate(a[3]),coordinate(a[4]),coordinate(a[5]),coordinate(a[6])};
-        if (b.id.empty() || b.width < 1 || b.height < 1 || b.width > 4096 || b.height > 4096 || b.label.size() > 256 || std::abs(b.x) > 32767 || std::abs(b.y) > 32767) throw Error("invalid button");
-        window(a[0])->button(std::move(b)); return a[1];
-    });
-    graphics("window-poll", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return window(a[0])->event(false); });
-    graphics("window-wait", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return window(a[0])->event(true); });
-    graphics("window-size", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return window(a[0])->size(); });
-    graphics("window-close", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); window(a[0])->close(); return true; });
-    graphics("graphics-capabilities", [](Runtime&, Environment&, const List& a) -> Value {
+    }
+    else if constexpr (Operation==HeadlessCanvas::Size) {
+        arity(a,1); auto c = canvas(a[0]); return List{std::int64_t(c->width), std::int64_t(c->height)};
+    }
+    else if constexpr (Operation==HeadlessCanvas::Clear) {
+        arity(a,2); auto c=canvas(a[0]); std::fill(c->pixels.begin(),c->pixels.end(),color(a[1])); return c;
+    }
+    else if constexpr (Operation==HeadlessCanvas::DrawPixel) {
+        arity(a,4); auto c=canvas(a[0]); c->pixel(coordinate(a[1]),coordinate(a[2]),color(a[3])); return c;
+    }
+    else if constexpr (Operation==HeadlessCanvas::Pixel) {
+        arity(a,3); return std::int64_t(canvas(a[0])->pixel(coordinate(a[1]),coordinate(a[2])));
+    }
+    else if constexpr (Operation==HeadlessCanvas::Rectangle) {
+        arity(a,6); auto c=canvas(a[0]); c->rectangle(coordinate(a[1]),coordinate(a[2]),coordinate(a[3]),coordinate(a[4]),color(a[5])); return c;
+    }
+    else if constexpr (Operation==HeadlessCanvas::Line) {
+        arity(a,6); auto c=canvas(a[0]); c->line(coordinate(a[1]),coordinate(a[2]),coordinate(a[3]),coordinate(a[4]),color(a[5])); return c;
+    }
+    else if constexpr (Operation==HeadlessCanvas::Circle) {
+        arity(a,5); auto c=canvas(a[0]); c->circle(coordinate(a[1]),coordinate(a[2]),coordinate(a[3]),color(a[4])); return c;
+    }
+    else if constexpr (Operation==HeadlessCanvas::SaveImage) {
+        arity(a,2); save_image(*canvas(a[0]),text(a[1])); return a[1];
+    }
+    else if constexpr (Operation==HeadlessCanvas::LoadImage) {
+        arity(a,1); return load_image(text(a[0]));
+    }
+    else if constexpr (Operation==HeadlessCanvas::Image) {
+        arity(a,4); auto c=canvas(a[0]); c->blit(*canvas(a[1]),coordinate(a[2]),coordinate(a[3])); return c;
+    }
+}
+
+Value native_pair::call_headless_canvas(Runtime& rt,Environment& env,HeadlessCanvas op,const List& args) {
+    switch(op) {
+    case HeadlessCanvas::Make: return HeadlessCanvasEntry<HeadlessCanvas::Make>{}(rt,env,args);
+    case HeadlessCanvas::Size: return HeadlessCanvasEntry<HeadlessCanvas::Size>{}(rt,env,args);
+    case HeadlessCanvas::Clear: return HeadlessCanvasEntry<HeadlessCanvas::Clear>{}(rt,env,args);
+    case HeadlessCanvas::DrawPixel: return HeadlessCanvasEntry<HeadlessCanvas::DrawPixel>{}(rt,env,args);
+    case HeadlessCanvas::Pixel: return HeadlessCanvasEntry<HeadlessCanvas::Pixel>{}(rt,env,args);
+    case HeadlessCanvas::Rectangle: return HeadlessCanvasEntry<HeadlessCanvas::Rectangle>{}(rt,env,args);
+    case HeadlessCanvas::Line: return HeadlessCanvasEntry<HeadlessCanvas::Line>{}(rt,env,args);
+    case HeadlessCanvas::Circle: return HeadlessCanvasEntry<HeadlessCanvas::Circle>{}(rt,env,args);
+    case HeadlessCanvas::Image: return HeadlessCanvasEntry<HeadlessCanvas::Image>{}(rt,env,args);
+    case HeadlessCanvas::SaveImage: return HeadlessCanvasEntry<HeadlessCanvas::SaveImage>{}(rt,env,args);
+    case HeadlessCanvas::LoadImage: return HeadlessCanvasEntry<HeadlessCanvas::LoadImage>{}(rt,env,args);
+    case HeadlessCanvas::Predicate: return ResourceTypeEntry<LayoutScalar::CanvasPredicate>{}(rt,env,args);
+    default: throw Error("invalid native headless canvas operation");
+    }
+}
+template<> Value native_pair::RuntimeObservationEntry<native_pair::RuntimeObservation::GraphicsCapabilities>::operator()(Runtime& rt,Environment&,const List& a) const {
+    NativePairTraceAccess::require_graphics_context(rt);
         arity(a,0);
         return List{Symbol{"software"}, Symbol{"ppm"},
 #ifdef LISP_PNG
@@ -137,6 +182,43 @@ void Runtime::install_graphics(const std::function<std::shared_ptr<Function>(con
             Symbol{"x11"},
 #endif
         };
+}
+void Runtime::install_graphics(const std::function<std::shared_ptr<Function>(const std::string&, Function::Native)>& bind) {
+    auto graphics = [&bind](const char* name, Function::Native native) {
+        bind(name,native_pair::CheckedHostPrimitive{name,[native=std::move(native)]
+            (Runtime& rt,Environment& env,const List& a)->Value {
+                NativePairTraceAccess::require_graphics_context(rt);
+                return native(rt,env,a);
+            }});
+    };
+    using native_pair::LayoutScalar;
+    using native_pair::LayoutNumberEntry;
+    bind("rgb",LayoutNumberEntry<LayoutScalar::Rgb>{});
+    bind("canvas",native_pair::HeadlessCanvasEntry<native_pair::HeadlessCanvas::Make>{});
+    bind("canvas-size",native_pair::HeadlessCanvasEntry<native_pair::HeadlessCanvas::Size>{});
+    bind("clear",native_pair::HeadlessCanvasEntry<native_pair::HeadlessCanvas::Clear>{});
+    bind("draw-pixel",native_pair::HeadlessCanvasEntry<native_pair::HeadlessCanvas::DrawPixel>{});
+    bind("pixel",native_pair::HeadlessCanvasEntry<native_pair::HeadlessCanvas::Pixel>{});
+    bind("draw-rect",native_pair::HeadlessCanvasEntry<native_pair::HeadlessCanvas::Rectangle>{});
+    bind("draw-line",native_pair::HeadlessCanvasEntry<native_pair::HeadlessCanvas::Line>{});
+    bind("draw-circle",native_pair::HeadlessCanvasEntry<native_pair::HeadlessCanvas::Circle>{});
+    bind("draw-image",native_pair::HeadlessCanvasEntry<native_pair::HeadlessCanvas::Image>{});
+    bind("load-image",native_pair::HeadlessCanvasEntry<native_pair::HeadlessCanvas::LoadImage>{});
+    bind("save-image",native_pair::HeadlessCanvasEntry<native_pair::HeadlessCanvas::SaveImage>{});
+    bind("anchor",LayoutNumberEntry<LayoutScalar::Anchor>{});
+    bind("center",LayoutNumberEntry<LayoutScalar::Center>{});
+    graphics("window", [](Runtime&, Environment&, const List& a) -> Value { arity(a,2); return make_window(text(a[0]),canvas(a[1])); });
+    graphics("window-render", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); window(a[0])->render(); return a[0]; });
+    graphics("window-button", [](Runtime&, Environment&, const List& a) -> Value {
+        arity(a,7);
+        Button b{text(a[1]),text(a[2]),coordinate(a[3]),coordinate(a[4]),coordinate(a[5]),coordinate(a[6])};
+        if (b.id.empty() || b.width < 1 || b.height < 1 || b.width > 4096 || b.height > 4096 || b.label.size() > 256 || std::abs(b.x) > 32767 || std::abs(b.y) > 32767) throw Error("invalid button");
+        window(a[0])->button(std::move(b)); return a[1];
     });
+    graphics("window-poll", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return window(a[0])->event(false); });
+    graphics("window-wait", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return window(a[0])->event(true); });
+    graphics("window-size", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return window(a[0])->size(); });
+    graphics("window-close", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); window(a[0])->close(); return true; });
+    bind("graphics-capabilities",native_pair::RuntimeObservationEntry<native_pair::RuntimeObservation::GraphicsCapabilities>{});
 }
 }

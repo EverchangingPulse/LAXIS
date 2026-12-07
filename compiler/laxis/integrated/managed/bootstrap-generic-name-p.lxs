@@ -1,0 +1,7 @@
+(defn bootstrap-generic-name-p (name)
+    (if (symbol? name)
+        (if (syntax-contextual? name) false
+            (let ((empty ""))
+                (let ((text (text+ empty name)))
+                    (not (> (text-length text) 256)))))
+        false))

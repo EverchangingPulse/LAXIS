@@ -1,0 +1,7 @@
+(defn arm64-standalone-literal? (expression)
+    (if (string? expression) true
+        (if (bigint? expression) true
+            (if (list? expression)
+                (if (= (length expression) 2) (eq? (car expression) 'quote) false)
+                false))))
+

@@ -125,7 +125,7 @@ final class ChatGptConnection implements AutoCloseable {
         return true;
     }
     private void showGoal(String scope)throws Exception {
-        JSONArray result=LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("agent-goal-view",journal(scope)),args->{throw new SafeError("Unexpected goal service operation");});
+        JSONArray result=LispServices.invoke(document("assistant.lxs"),assistantImage(),Arrays.asList("agent-goal-view",journal(scope)),args->{throw new SafeError("Unexpected goal service operation");});
         activity.runOnUiThread(()->{if(!closed&&!activity.isDestroyed())new AlertDialog.Builder(activity).setTitle("Saved task goal").setMessage(result.optString(0,"No saved goal.")).setPositiveButton("Close",null).show();});
     }
     private void showDiagnostics(String scope)throws IOException {
@@ -364,7 +364,7 @@ final class ChatGptConnection implements AutoCloseable {
             .put("parameters",new JSONObject().put("type","object").put("properties",properties).put("required",required).put("additionalProperties",false));
     }
     private static JSONObject type(String t)throws JSONException{return new JSONObject().put("type",t);}
-    private static final List<String> DOCUMENTS=Arrays.asList("agent-guide.txt","device-guide.txt","device.lisp","collections-guide.txt","collections.lisp","meta-guide.txt","meta.lisp","control.lisp","optimizer.lisp","ui.lisp","metaprogramming-roadmap.lisp","README-v09.md","README-v10.md","README-v13.md","README.md","README-v15.1.md","math.lisp","sequence.lisp","linalg.lisp","bytecode.lisp","http.lisp","ftp.lisp","git.lisp","git-guide.txt","assistant.lisp","build-kit.lisp","editor.lisp","build-guide.txt");
+    private static final List<String> DOCUMENTS=Arrays.asList("agent-guide.txt","device-guide.txt","device.lxs","collections-guide.txt","collections.lxs","meta-guide.txt","meta.lxs","control.lxs","optimizer.lxs","ui.lxs","metaprogramming-roadmap.lxd","README-v09.md","README-v10.md","README-v13.md","README.md","README-v15.1.md","math.lxs","lazy.lxs","sequence.lxs","linalg.lxs","bytecode.lxs","http.lxs","ftp.lxs","git.lxs","git-guide.txt","assistant.lxs","build-kit.lxs","editor.lxs","build-guide.txt");
     private String document(String name)throws IOException {
         if(!DOCUMENTS.contains(name))throw new IOException("Unknown document; call get_development_context for the catalog");
         try(InputStream in=activity.getAssets().open("docs/"+name);ByteArrayOutputStream out=new ByteArrayOutputStream()){
@@ -387,7 +387,7 @@ final class ChatGptConnection implements AutoCloseable {
         try{
             java.nio.file.Path activeProgram=workspace.resolve("ide/studio-active-v239.lisp");
             if(java.nio.file.Files.isRegularFile(activeProgram,java.nio.file.LinkOption.NOFOLLOW_LINKS))java.nio.file.Files.copy(activeProgram,program,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            else try(InputStream in=activity.getAssets().open("studio.lisp")){java.nio.file.Files.copy(in,program,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
+            else try(InputStream in=activity.getAssets().open("studio.lxs")){java.nio.file.Files.copy(in,program,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
             String result=terminals.executeOwned(project,DevelopmentTools.taskCommand(cli,workspace,program,project,action,target,profile),120,PersistentShell.DEFAULT_CAPTURE_LIMIT,partial->post("terminal-replace",project+"\n"+partial),this,()->cancelled||closed);
             post("terminal-replace",project+"\n"+terminals.display(project));return result;
         }finally{java.nio.file.Files.deleteIfExists(program);}
@@ -560,7 +560,7 @@ final class ChatGptConnection implements AutoCloseable {
     }
     private JSONArray conversationCatalog(String project,boolean shell,String operation,String argument)throws Exception {
         String base=journalKey(project,shell,android.os.Environment.isExternalStorageManager());
-        return LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("agent-conversations",operation,argument),args->{
+        return LispServices.invoke(document("assistant.lxs"),assistantImage(),Arrays.asList("agent-conversations",operation,argument),args->{
             switch(args.getString(0)){
                 case "catalog-read":return journal(base+"-catalog");
                 case "legacy-exists":return journals.contains(base);
@@ -627,7 +627,7 @@ final class ChatGptConnection implements AutoCloseable {
     }
     private void restoreMemory(String project,boolean shell)throws Exception {
         String key=conversationKey(project,shell,"current","");
-        JSONArray result=LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("agent-memory-view",journal(key),journal(meterKey())),args->{throw new SafeError("Unexpected memory service operation");});
+        JSONArray result=LispServices.invoke(document("assistant.lxs"),assistantImage(),Arrays.asList("agent-memory-view",journal(key),journal(meterKey())),args->{throw new SafeError("Unexpected memory service operation");});
         StringBuilder entries=new StringBuilder("(");JSONArray history=result.getJSONArray(0);
         for(int i=0;i<history.length();i++){JSONArray item=history.getJSONArray(i);entries.append('(').append(ChatAuthCrypto.lispString(item.getString(0))).append(' ').append(ChatAuthCrypto.lispString(item.getString(1))).append(") ");}
         post("chat-memory-result","("+ChatAuthCrypto.lispString(project)+" "+shell+" "+entries.append(')')+" "+ChatAuthCrypto.lispString(result.getString(1))+")");conversationScope=key;
@@ -710,7 +710,7 @@ final class ChatGptConnection implements AutoCloseable {
         List<List<?>> attachmentMetadata=new ArrayList<>();JSONArray attachmentParts=readAttachments(selectedAttachments,attachmentMetadata);
         String[] answer={"Completed without text output."};
         List<String> catalog=new ArrayList<>(offered);Collections.sort(catalog);
-        LispServices.invoke(document("assistant.lisp"),assistantImage(),Arrays.asList("assistant-develop-optimized",model,catalog,context(project,name,shell,gitTarget),journal(scope),journal(meterKey),input,shell,storage,budget,restoreView,marker,attachmentMetadata,agentConfig,agentId,profile),args->{
+        LispServices.invoke(document("assistant.lxs"),assistantImage(),Arrays.asList("assistant-develop-optimized",model,catalog,context(project,name,shell,gitTarget),journal(scope),journal(meterKey),input,shell,storage,budget,restoreView,marker,attachmentMetadata,agentConfig,agentId,profile),args->{
             String operation=args.getString(0);
             if(!Arrays.asList("journal-save","archive-append","diagnostic-save").contains(operation))require(!closed&&!cancelled,"Request cancelled");
             switch(operation){

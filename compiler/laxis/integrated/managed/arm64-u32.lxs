@@ -1,0 +1,3 @@
+(defn arm64-u32 (number)
+    (arm64-bits number 4294967296))
+

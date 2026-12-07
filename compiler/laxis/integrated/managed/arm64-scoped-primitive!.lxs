@@ -1,0 +1,11 @@
+(defn arm64-scoped-primitive! (form path context locals depth)
+    (let ((op (car form)) (ops (at context 0)) (sites (at context 1)))
+        (arm64-require (null? (arm64-resolve-name op locals nil)) "Shadowed native primitive")
+        (let ((desc (arm64-core-primitive op)))
+            (arm64-control-guard! ops sites 41 (at desc 2) op (reverse (cons op path)))
+            (let ((inputs (arm64-scoped-inputs! (cdr form) path context locals (+ depth 1))))
+                (let ((out (arm64-control-site! sites 4 (at desc 2) op 0 (reverse path))))
+                    (cond
+                        ((= (at desc 1) -1) (arm64-indexed! ops out (car desc) inputs))
+                        ((= (at desc 1) 1) (arm64-unary! ops out (car desc) (car inputs)))
+                        (true (arm64-binary! ops out (car desc) (car inputs) (at inputs 1)))))))))

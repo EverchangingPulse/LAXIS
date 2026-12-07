@@ -1,0 +1,15 @@
+(defn bootstrap-signature-collect-parameters (remaining names count)
+    (if (null? remaining)
+        (let ((ordered (reverse names))) ordered)
+        (let ((parameter (bootstrap-signature-parameter-name (car remaining))))
+            (if (symbol? parameter)
+                (let ((name (bootstrap-signature-name-text parameter)))
+                    (if (bootstrap-signature-parameter-reserved? name)
+                        (error "invalid or shadowing managed native parameter")
+                        (if (bootstrap-signature-name-in? name names)
+                            (error "invalid or shadowing managed native parameter")
+                            (if (= count 64) (error "managed native slot limit exceeded")
+                                (bootstrap-signature-collect-parameters
+                                    (cdr remaining) (cons name names) (+ count 1))))))
+                (error "invalid or shadowing managed native parameter")))))
+

@@ -1,0 +1,10 @@
+; Promote assigned let bindings after every initializer, in declaration order.
+(defn arm64-bind-cells! (entries body path context env)
+    (if (null? entries) env
+        (let ((name (car (car entries))))
+            (let ((next (if (arm64-assigned-in? body name 0)
+                          (let ((cell (arm64-control-site! (at context 1) 57 0 name 0 (reverse path))))
+                              (arm64-unary! (at context 0) cell 37 (arm64-lexical-slot name env))
+                              (cons (cons name (list 'cell cell)) env))
+                          env)))
+                (arm64-bind-cells! (cdr entries) body path context next)))))

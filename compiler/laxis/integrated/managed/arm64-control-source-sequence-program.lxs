@@ -1,0 +1,43 @@
+; Native generators preserve the original order of source data, capture the
+; original builder callbacks, and never evaluate the forms they produce.
+(defn arm64-control-source-sequence-source (owner)
+    (cond
+        ((eq? owner 'control-bind)
+            '(defn control-bind (expression handlers builder)
+                (let ((value (gensym)))
+                    (control-compile expression
+                        (quasiquote (fn ((unquote value)) (unquote (funcall builder value))))
+                        handlers))))
+        ((eq? owner 'control-values)
+            '(defn control-values (expressions handlers values builder)
+                (if (null? expressions) (funcall builder (reverse values))
+                    (control-bind (car expressions) handlers
+                        (fn (value) (control-values (cdr expressions) handlers (cons value values) builder))))))
+        ((eq? owner 'control-sequence)
+            '(defn control-sequence (forms continuation handlers)
+                (if (null? forms) (quasiquote (funcall (unquote continuation) unit))
+                    (if (null? (cdr forms)) (control-compile (car forms) continuation handlers)
+                        (control-bind (car forms) handlers
+                            (fn (ignored) (control-sequence (cdr forms) continuation handlers)))))))
+        ((eq? owner 'control-set)
+            '(defn control-set (expression continuation handlers)
+                (if (symbol? (at expression 1))
+                    (control-bind (at expression 2) handlers
+                        (fn (value) (quasiquote
+                            (funcall (unquote continuation) (set (unquote (at expression 1)) (unquote value))))))
+                    (error "Control assignment requires a symbol"))))
+        (true nil)))
+
+(defn arm64-control-source-sequence-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-control-source-sequence-source (at definition 1))))
+            (if (null? original) false
+                (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-control-source-sequence-program (definition)
+    (arm64-require (arm64-control-source-sequence-entry? definition) "Expected an original control source generator")
+    (bootstrap-signature-require-named definition)
+    (let ((params (at definition 2)) (body (at definition 3)))
+        (bootstrap-signature-managed-parameters params)
+        (arm64-compile-scoped-body (list body) params)))

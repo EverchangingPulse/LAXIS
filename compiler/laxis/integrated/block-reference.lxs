@@ -1,0 +1,3 @@
+(defn compile-file (ignored) (error "stage zero compilation disabled"))
+(defn native-ir (ignored) (error "stage zero IR disabled"))
+(defn native-emit-ir (ignored) (error "stage zero emission disabled"))

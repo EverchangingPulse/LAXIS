@@ -1,0 +1,14 @@
+(defn template-list-fragment-p (form parameters depth)
+    (let ((head (car form)) (size (length form)))
+        (if (eq? head 'unquote)
+            (if (= size 2)
+                (let ((item (at form 1)))
+                    (if (template-parameter-p item parameters) true
+                        (template-projection-p item parameters)))
+                false)
+            (if (eq? head 'unquote-splicing)
+                (if (> depth 0)
+                    (if (= size 2) (template-parameter-p (at form 1) parameters) false)
+                    false)
+                (if (eq? head 'quasiquote) false
+                    (template-fragments-p form parameters (+ depth 1)))))))

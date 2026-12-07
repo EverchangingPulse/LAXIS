@@ -1,0 +1,16 @@
+(def bounded (bounded-queue 2))
+(assert-equal true (bounded-queue-enqueue! bounded 'a))
+(assert-equal true (bounded-queue-enqueue! bounded 'b))
+(assert-equal false (bounded-queue-enqueue! bounded 'c))
+(assert-equal 'a (bounded-queue-dequeue! bounded))
+(assert-equal true (bounded-queue-enqueue! bounded 'c))
+(assert-equal 'b (bounded-queue-dequeue! bounded))
+(assert-equal 'c (bounded-queue-dequeue! bounded))
+(assert-equal "empty collection" (try (bounded-queue-dequeue! bounded) (catch error c (ex-message c))))
+(assert-equal true (bounded-queue-enqueue! bounded nil))
+(assert-equal nil (bounded-queue-dequeue! bounded))
+(assert-equal "collection values must contain only immutable data"
+  (try (bounded-queue-enqueue! bounded (list (array-list 1))) (catch error c (ex-message c))))
+; Mutable queues are cloned for isolated workers; their writes do not affect this queue.
+(assert-equal '(true true) (parallel (bounded-queue-enqueue! bounded 'left) (bounded-queue-enqueue! bounded 'right)))
+(assert-equal "empty collection" (try (bounded-queue-dequeue! bounded) (catch error c (ex-message c))))

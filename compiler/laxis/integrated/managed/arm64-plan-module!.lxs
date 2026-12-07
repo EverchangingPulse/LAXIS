@@ -1,0 +1,10 @@
+(defn arm64-plan-module! (name catalog active planned order)
+    (arm64-require (not (arm64-control-name-member? name active))
+        (text+ "Circular native module dependency at " name))
+    (if (sorted-dictionary-contains? (array-list-ref planned 0) name) unit
+        (do
+            (arm64-require (sorted-dictionary-contains? catalog name) (text+ "Missing native module input " name))
+            (let ((source (sorted-dictionary-get catalog name nil)))
+                (let ((actions (arm64-module-actions name (at source 1) catalog (cons name active) planned order)))
+                    (array-list-add! order (list name (car source) (at source 2) actions))
+                    (array-list-set! planned 0 (sorted-dictionary-set (array-list-ref planned 0) name true)))))))

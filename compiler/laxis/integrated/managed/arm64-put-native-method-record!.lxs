@@ -1,0 +1,7 @@
+(defn arm64-put-native-method-record! (output record)
+    (arm64-require (= (length record) 2) "native method record requires a program")
+    (arm64-require (eq? (car record) 'native-method) "expected native method record")
+    (arm64-require (not (> (+ (array-list-size output) 4) 1048576))
+        "native module artifact size limit")
+    (arm64-put-u32! output 9)
+    (arm64-put-named-module-record! output (car (cdr record))))

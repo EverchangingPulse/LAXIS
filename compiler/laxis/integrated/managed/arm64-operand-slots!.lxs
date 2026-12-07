@@ -1,0 +1,5 @@
+(defn arm64-operand-slots! (values ops state)
+    (if (null? values) nil
+        (let ((slot (arm64-operand! (car values) ops state)))
+            (cons slot (arm64-operand-slots! (cdr values) ops state)))))
+

@@ -1,0 +1,19 @@
+(defn arm64-scoped-cond! (form path context locals depth)
+    (let ((ops (at context 0)) (sites (at context 1)))
+        (arm64-control-guard! ops sites 2 0 'cond (reverse path))
+        (let ((out (arm64-control-scalar! ops sites 0 0)) (clauses (cdr form)))
+            (let ((done (* out 2)))
+                (loop (cons? clauses)
+                    (let ((clause (car clauses)))
+                        (arm64-require (if (list? clause) (> (length clause) 1) false) "Invalid native cond clause")
+                        (let ((test (car clause)) (next (- 0 (+ 1 (array-list-size ops)))))
+                            (if (eq? test 'else) (arm64-require (null? (cdr clauses)) "else must be final")
+                                (arm64-op! ops (list 'false-branch
+                                    (arm64-scoped-value! test (cons test path) context locals (+ depth 1)) next)))
+                            (arm64-unary! ops out 21
+                                (arm64-scoped-sequence! (cdr clause) path context locals (+ depth 1)))
+                            (if (eq? test 'else) unit
+                                (do (arm64-op! ops (list 'jump done)) (arm64-op! ops (list 'label next))))))
+                    (set clauses (cdr clauses)))
+                (arm64-op! ops (list 'label done))
+                out))))

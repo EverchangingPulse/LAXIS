@@ -1,0 +1,20 @@
+; Native method record lowering reuses the ordinary named managed compiler.
+; Specializers stay in the original declaration, not in the lowered signature.
+(defn bootstrap-method-definition (source descriptor)
+    (let ((header (list 'defn (car descriptor) (car (cdr descriptor))))
+          (body (cdr (cdr (cdr source)))))
+        (append header body)))
+
+(defn arm64-compile-method-record (source)
+    (let ((descriptor (bootstrap-method-descriptor source)))
+        (arm64-require (not (null? descriptor)) "invalid native method declaration")
+        (let ((definition (bootstrap-method-definition source descriptor)))
+            (list 'native-method (arm64-compile-named-program definition)))))
+
+(defn arm64-put-native-method-record! (output record)
+    (arm64-require (= (length record) 2) "native method record requires a program")
+    (arm64-require (eq? (car record) 'native-method) "expected native method record")
+    (arm64-require (not (> (+ (array-list-size output) 4) 1048576))
+        "native module artifact size limit")
+    (arm64-put-u32! output 9)
+    (arm64-put-named-module-record! output (car (cdr record))))

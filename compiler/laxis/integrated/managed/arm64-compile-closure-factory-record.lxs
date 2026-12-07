@@ -1,0 +1,6 @@
+(defn arm64-compile-closure-factory-record (source)
+    (let ((descriptor (bootstrap-closure-factory-descriptor source)))
+        (arm64-require (not (null? descriptor)) "invalid native closure factory")
+        (let ((body (car (cdr (cdr source)))))
+            (list 'native-closure-factory (arm64-closure-identity-code body)))))
+

@@ -1,0 +1,16 @@
+; Non-nullary named callers use the single terminal call ABI. Nested imports,
+; division, equality and boolean literals belong to the nullary tree ABI.
+(defn arm64-module-direct-record (definition signatures)
+    (let ((owner (at definition 1)) (params (at definition 2)) (body (at definition 3)))
+        (let ((arity (length params)) (locals (arm64-parameter-slots params 0)))
+            (if (arm64-module-call? body owner locals signatures)
+                (if (if (= arity 0) true (> (length body) 2))
+                    (do
+                        (bootstrap-signature-require-named definition)
+                        (bootstrap-signature-managed-parameters params)
+                        (let ((ops (array-list)) (state (array-list arity 0 locals 0)))
+                            (let ((result (arm64-module-invoke! body owner signatures ops state 0 (array-list))))
+                                (list 'definition (arm64-managed-code (array-list->list ops)
+                                    (array-list-ref state 0) result (array-list-ref state 1) arity)))))
+                    (arm64-file-record definition))
+                (arm64-file-record definition)))))

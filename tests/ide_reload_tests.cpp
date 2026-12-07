@@ -46,7 +46,9 @@ int main(int argc,char** argv){
         expect(send("chat-agent-selected","!create"),"Unique name");
         send("chat-agent-new-id","reviewer");send("chat-agent-new-role","Review changes");
         expect(send("chat-prompt","#define verify Verify evidence"),"Saved @reviewer #verify");
+        {const auto registry=contents(root/"ide/assistant-agents.lxd");expect(registry,"(lxd (kind agent-registry) (name \"assistant-agents\") (payload ");expect(registry,"\"reviewer\"");}
         send("chat-agent-selected","builder");
+        if(contents(root/"ide/assistant-agent-selection.lxd")!="(lxd (kind agent-selection) (name \"assistant-agent-selection\") (payload (\"builder\")))")throw Error("agent selection data envelope mismatch");++checks;
         expect(send("chat-agent-flow"),"agent-flow");
         expect(send("chat-agent-edge","(\"builder\" \"reviewer\")"),"agent-flow");
         expect(send("chat-agent-edge","(\"reviewer\" \"builder\")"),"cyclic delegation");
@@ -63,12 +65,14 @@ int main(int argc,char** argv){
         expect(send("chat-prompt","#analyze"),"Invoke saved agent command #analyze");send("chat-answer","Analysis done");
         expect(send("chat-usage","Task 100/100000 tokens | 99900 remaining (99%)"),"99% left");
         expect(send("chat-budget-toggle"),"Next task:");
+        expect(contents(root/"ide/assistant-budget-expanded.lxd"),"(lxd (kind assistant-budget-display) (name \"assistant-budget-expanded\") (payload true))");
         send("chat-budget-selected","0");
         expect(send("chat-usage","Task 100 accounted tokens | local limit disabled"),"No local cap");
         expect(IdeHost::json(model),"Next task: Unlimited");
         expect(send("chat-manage-usage"),"chat-manage-usage");
         expect(send("chat-optimization"),"Maximum quality");
         expect(send("chat-optimization-selected","economy"),"Optimization: economy");
+        expect(contents(root/"ide/assistant-optimization.lxd"),"(lxd (kind assistant-optimization) (name \"assistant-optimization\") (payload \"economy\"))");
         expect(send("chat-scroll","previous"),"chat-scroll");
         expect(send("chat-prompt","/goal"),"chat-goal-view");
         expect(send("chat-prompt","/status"),"chat-diagnostics-view");

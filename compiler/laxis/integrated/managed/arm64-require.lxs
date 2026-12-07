@@ -1,0 +1,3 @@
+(defn arm64-require (test message)
+    (if test unit (error message)))
+

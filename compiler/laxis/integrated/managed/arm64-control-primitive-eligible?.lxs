@@ -1,0 +1,14 @@
+(defn arm64-control-primitive-eligible? (name)
+    (cond
+        ((eq? name '+) true)
+        ((eq? name '-) true)
+        ((eq? name '*) true)
+        ((eq? name '/) true)
+        ((eq? name 'car) true)
+        ((eq? name 'cdr) true)
+        ((eq? name 'not) true)
+        ((eq? name 'null?) true)
+        ((eq? name 'cons?) true)
+        ((eq? name 'eq?) true)
+        (true false)))
+

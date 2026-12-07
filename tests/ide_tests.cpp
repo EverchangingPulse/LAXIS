@@ -9,8 +9,21 @@ int main(int argc,char** argv){
     auto root=std::filesystem::temp_directory_path()/("lisp-ide-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     int checks=0;
     try{
+        auto seedRoot=root.parent_path()/(root.filename().string()+"-assistant-seed");
+        std::filesystem::create_directories(seedRoot/"src/lib");
+        const std::string existingAssistant="; existing assistant content\n";
+        {std::ofstream file(seedRoot/"src/lib/assistant.lxs");file<<existingAssistant;}
+        {IdeHost seedHost(seedRoot,program);}
+        {std::ifstream file(seedRoot/"src/lib/assistant.lxs");
+         if(std::string(std::istreambuf_iterator<char>(file),{})!=existingAssistant)throw Error("startup overwrote existing assistant seed");}
+        std::filesystem::remove_all(seedRoot);++checks;
         IdeHost host(root,program);
         auto get=[&](auto e,auto a,auto b){return IdeHost::json(host.dispatch(e,a,b));};
+        // Compile-time dependency prelude must not run ordinary initialization.
+        contains(get("eval", R"LAXIS((let ((r (host-compile-forms (list
+            (list "provider.lxs" "(defmacro add-value (x) `(+ ,x 2))\n(error \"runtime initializer executed\")")
+            (list "consumer.lxs" "(defn sample ((x :i64)) :i64 (add-value x))")))))
+          (if (car r) (do (assert-equal '(defn sample ((x :i64)) :i64 (+ x 2)) (read (car (at r 1)))) true) (error (at r 1)))))LAXIS", ""), "true");
         auto contains=[&](const std::string& model,const std::string& needle){if(model.find(needle)==std::string::npos)throw Error("missing "+needle+" in "+model);++checks;};
         auto first=get("init","legacy","");contains(first,"LAXIS Studio / Workspace");contains(first,"src/main.lisp");contains(first,"tests/core.lisp");
         auto src="(print (+ 20 22))";
@@ -32,7 +45,7 @@ int main(int argc,char** argv){
         contains(get("test","","(assert-equal 1 2)"),"1/2 test files passed");
         contains(get("open","src/main.lisp","(assert-equal 1 2)"),"(+ 1 2)");
         auto theme=get("theme","","(+ 1 2)");if(!theme.starts_with("[false,"))throw Error("theme not changed");++checks;
-        try{get("new","../escape.lisp","(+ 1 2)");throw std::logic_error("path traversal accepted");}catch(const Error&){++checks;}
+        contains(get("new","../escape.lisp","(+ 1 2)"),"Invalid project file path");
         contains(get("sidebar","Build","(+ 1 2)"),"Export APK");
         contains(get("build","","(+ 1 2)"),"export-apk");
         contains(get("build-package","BAD","(+ 1 2)"),"BAD");
@@ -72,16 +85,36 @@ int main(int argc,char** argv){
         contains(get("new-module","mathutil","(defn main () 42)"),"projects/demo/src/lib/mathutil.lisp");
         auto module="(defn plus ((x :i64) (y :i64)) :i64 (+ x y))";
         contains(get("save-all","",module),"Saved all");
-        contains(get("build-module","mathutil",module),"build-asm/projects/demo/src/lib/mathutil.lisp/form-1.s");
-        auto artifact=root/"build-asm/projects/demo/src/lib/mathutil.lisp/form-1.s";
+        contains(get("build-module","mathutil",module),"build-asm/projects/demo/src/lib/mathutil.lisp/form-1.lxc");
+        auto artifact=root/"build-asm/projects/demo/src/lib/mathutil.lisp/form-1.lxc";
         if(!std::filesystem::is_regular_file(artifact))throw Error("missing assembly artifact");++checks;
-        if(!std::filesystem::is_regular_file(root/"build-bytecode/projects/demo/src/lib/mathutil.lisp/form-1.nlbc"))throw Error("missing bytecode artifact");++checks;
+        if(std::filesystem::exists(root/"build-bytecode/projects/demo/src/lib/mathutil.lisp/form-1.nlbc"))throw Error("unexpected bytecode artifact");++checks;
         contains(get("new","tests/built.lisp",module),"projects/demo/tests/built.lisp");
-        auto built="(load \"src/lib/sequence.lisp\") (load \"src/lib/bytecode.lisp\") (def p (bytecode-link (load-bytecode \"src/lib/mathutil.lisp\" 1))) (assert-equal 42 (p 20 22))";
+        auto built="(load \"src/lib/mathutil.lisp\") (assert-equal 42 (plus 20 22))";
         contains(get("test-file","",built),"Test passed");
         contains(get("open","projects/demo/src/lib/mathutil.lisp",built),module);
-        contains(get("open","projects/demo/tests/built.lisp",module),"load-bytecode");
-        contains(get("run-mixed","","(defn sum ((a :i64) (b :i64)) :i64 (+ a b)) (defn wrap (x) (sum x 2)) (wrap 40)"),"Mixed bytecode (compiled definitions, calls): (1 1)");
+        contains(get("open","projects/demo/tests/built.lisp",module),"assert-equal 42");
+        contains(get("run","","(load-bytecode \"src/lib/mathutil.lisp\" 1)"),"unbound symbol: load-bytecode");
+        contains(get("run","","(load \"src/lib/layout-data.lxd\")"),"data file cannot be loaded as source");
+        contains(get("run-mixed","","(defn sum ((a :i64) (b :i64)) :i64 (+ a b)) (defn wrap (x) (sum x 2)) (wrap 40)"),"42");
+        contains(get("run-mixed","","(try bytecode-vm-run (catch :unbound-symbol c \"private VM\"))"),"private VM");
+        contains(get("run-mixed","","(defn literal () :i64 42) (literal) (literal) (def saved-literal literal) (defn literal () :i64 7) (list (literal) (saved-literal))"),"(7 42)");
+        contains(get("run-mixed","","(def n 0) (defn identity ((x :i64)) :i64 x) (identity 1) (identity (do (set n (+ n 1)) (if (= n 1) 731 (error \"evaluated twice\"))))"),"731");
+        contains(get("run-mixed","","(defn identity ((x :i64)) :i64 x) (identity 1) (identity (do (defn identity ((x :i64)) :i64 99) 843))"),"843");
+        contains(get("run-mixed","","(defn sum ((x :i64) (y :i64)) :i64 (+ x y)) (sum 1 2) (sum 300 431)"),"731");
+        contains(get("run-mixed","","(defn sum ((x :i64) (y :i64)) :i64 (+ x y)) (sum 0 0) (sum 9223372036854775807 1)"),"-9223372036854775808");
+        contains(get("run-mixed","","(defn difference ((x :i64) (y :i64)) :i64 (- x y)) (difference 0 0) (difference -9223372036854775808 1)"),"9223372036854775807");
+        contains(get("run-mixed","","(defn product ((x :i64) (y :i64)) :i64 (* x y)) (product 1 1) (product 9223372036854775807 2)"),"-2");
+        contains(get("run-mixed","","(defn difference ((x :i64) (y :i64)) :i64 (- x y)) (difference 3 2) (difference 4 2) (difference (do (def - (fn (a b) 673)) 6) 2)"),"673");
+        contains(get("run-mixed","","(defn product ((x :i64) (y :i64)) :i64 (* x y)) (product 1 2) (product 3 4) (product (do (def * (fn (a b) 677)) 5) 6)"),"677");
+        contains(get("run-mixed","","(defn sum ((x :i64) (y :i64)) :i64 (+ x y)) (sum 1 2) (sum 3 4) (sum (do (def + (fn (a b) 671)) 5) 6)"),"671");
+        contains(get("run-mixed","","(defn sum ((x :i64) (y :i64)) :i64 (+ x y)) (sum 1 2) (sum \"wrong\" 2)"),"expected integer");
+        contains(get("run-mixed","","(defn divide ((x :i64) (y :i64)) :i64 (/ x y)) (divide 4 2) (divide 4 0)"),"division by zero");
+        contains(get("run-mixed","","(def n 0) (defn take-two ((x :i64) (y :i64)) :i64 (+ x y)) (list (take-two (do (set n (+ n 1)) n) (do (set n (+ n 1)) n)) n)"),"(3 2)");
+        contains(get("run-mixed","","(defn literal () :i64 42) (literal) (literal) (def saved (fn () (literal))) (defn literal () :i64 7) (saved)"),"7");
+        {std::ofstream hidden(root/"projects/demo/src/lib/private-vm-check.lxs");
+         hidden << "(def vm-visibility (try bytecode-vm-compile (catch :unbound-symbol c \"private VM\")))\n";}
+        contains(get("run-mixed","","(load \"src/lib/private-vm-check.lxs\") vm-visibility"),"private VM");
         contains(get("run-mixed","","(load \"src/lib/mathutil.lisp\") (plus 20 22)"),"Mixed run succeeded");
         contains(get("open","projects/demo/src/lib/mathutil.lisp",built),module);
         contains(get("build-file","","(def x 1)"),"Interpreter only");
@@ -150,20 +183,20 @@ int main(int argc,char** argv){
         IdeHost layoutHost(layoutRoot,program);
         auto layoutGet=[&](auto e,auto a,auto b){return IdeHost::json(layoutHost.dispatch(e,a,b));};
         auto readFile=[](const auto& p){std::ifstream in(p,std::ios::binary);return std::string(std::istreambuf_iterator<char>(in),{});};
-        const auto draftPath=layoutRoot/"ide/layout.lisp", activePath=layoutRoot/"ide/layout-active.lisp";
+        const auto draftPath=layoutRoot/"ide/layout.lxd", activePath=layoutRoot/"ide/layout-active.lxd";
         auto defaults=readFile(draftPath);
         if(defaults!=readFile(activePath))throw Error("layout seed mismatch");++checks;
         contains(layoutGet("init","legacy",""),"Layout ready");
         contains(layoutGet("layout-menu","","(print 17)"),"Preview draft");
-        contains(layoutGet("file-command","layout-edit","(print 17)"),"ide/layout.lisp");
-        const std::string custom=R"LISP((layout
+        contains(layoutGet("file-command","layout-edit","(print 17)"),"ide/layout.lxd");
+        const std::string custom=R"LISP((lxd (kind layout) (name "studio-layout") (payload (layout
           (root (col 1 (row -50 (button 1 "panel" "My Save" "save" "") (button 1 "selected" "Execute" "run-mode" ""))
             (row 8 (part 7 editor) (when sidebar (part 3 sidebar)) (file-tabs -100 vertical -40))
             (row 2 (part 1 preview) (col 1 (tab -40 "Tests") (tab -40 "Console"))) (part -32 path)))
           (files (col 1 (label -40 "heading" "My Explorer") (part 1 file-list)))
           (search (part 1 search-results)) (settings (part 1 theme)) (build (part 1 build-entry))
           (debug (field 1 "Watch" "debug-watch")) (tests (button 1 "selected" "Check" "test" ""))
-          (console (field 1 "Command" "eval")) (other (label 1 "muted" "Idle"))))LISP";
+          (console (field 1 "Command" "eval")) (other (label 1 "muted" "Idle"))))))LISP";
         auto preview=layoutGet("layout-preview","",custom);
         contains(preview,"Layout preview (not saved as active)");contains(preview,"My Save");contains(preview,"My Explorer");contains(preview,"\"scroll\",-100");contains(preview,"\"preview\",1");
         auto editorPos=preview.find("\"editor\",7,\"editor\""), explorerPos=preview.find("\"label\",-40,\"heading\",\"My Explorer\"");if(editorPos==std::string::npos||explorerPos==std::string::npos||editorPos>explorerPos)throw Error("editor not placed before explorer");++checks;
@@ -198,7 +231,8 @@ int main(int argc,char** argv){
         contains(layoutGet("layout-discard","",custom),"Preview discarded");
         if(readFile(activePath)!=custom)throw Error("discard changed active layout");++checks;
         auto invalid=custom;auto change=[&](std::string source,const std::string& from,const std::string& to){auto pos=source.find(from);if(pos==std::string::npos)throw Error("bad test replacement");source.replace(pos,from.size(),to);return source;};
-        for(const auto& bad:std::vector<std::string>{"(layout", "(print 99)",custom+" (print 99)",change(custom,"(part 7 editor)","(part 7 preview)"),change(custom,"(part 7 editor)","(row 7 (part 1 editor) (part 1 editor))"),change(custom,"(part 7 editor)","(when sidebar (part 7 editor))"),change(custom,"(part 7 editor)","(part 0 editor)"),change(custom,"\"run-mode\"","\"eval\""),change(custom,"(part 7 editor)","(part 7 . editor)"),change(custom,"(part 7 editor)","(part 7 mystery)"),change(custom,"(settings (part 1 theme))","(files (part 1 theme))"),change(custom,"(part 7 editor)","(part 7.0 editor)"),change(custom,"(part 7 editor)","(part 7 (print 99))"),change(custom,"vertical -40","vertical 40"),std::string(32769,'a')}){
+        auto bareLayout=custom.substr(custom.find("(layout"));bareLayout.resize(bareLayout.size()-2);
+        for(const auto& bad:std::vector<std::string>{bareLayout, "(layout", "(print 99)",custom+" (print 99)",change(custom,"(kind layout)","(kind other)"),change(custom,"(name \"studio-layout\")","(name \"\")"),change(custom,"(payload (layout","(body (layout"),change(custom,"(part 7 editor)","(part 7 preview)"),change(custom,"(part 7 editor)","(row 7 (part 1 editor) (part 1 editor))"),change(custom,"(part 7 editor)","(when sidebar (part 7 editor))"),change(custom,"(part 7 editor)","(part 0 editor)"),change(custom,"\"run-mode\"","\"eval\""),change(custom,"(part 7 editor)","(part 7 . editor)"),change(custom,"(part 7 editor)","(part 7 mystery)"),change(custom,"(settings (part 1 theme))","(files (part 1 theme))"),change(custom,"(part 7 editor)","(part 7.0 editor)"),change(custom,"(part 7 editor)","(part 7 (print 99))"),change(custom,"vertical -40","vertical 40"),std::string(32769,'a')}){
             contains(layoutGet("layout-apply","",bad),"Layout rejected:");
             if(readFile(activePath)!=custom)throw Error("invalid layout replaced active snapshot");++checks;
         }
@@ -252,23 +286,23 @@ int main(int argc,char** argv){
             auto rightOnly=ag("panel","Console",draft);contains(rightOnly,"\"subwindow\",\"tool\"");absent(rightOnly,"\"subwindow\",\"sidebar\"");contains(rightOnly,"\"editor\",1,\"editor\"");
             auto restored=ag("window-layout","(1000 680)",draft);contains(restored,"\"subwindow\",\"sidebar\"");contains(restored,"\"subwindow\",\"tool\"");
             ag("adaptive-editor","",draft);
-            const auto oldLayout=readFile(adaptiveRoot/"ide/layout-active.lisp");
+            const auto oldLayout=readFile(adaptiveRoot/"ide/layout-active.lxd");
             ag("layout-edit","",draft);
             auto designer=ag("layout-designer","",oldLayout);
             for(const auto& section:{"compact / col","wide / col","expanded / col","when dock-sidebar"})contains(designer,section);
             contains(ag("layout-resize-node","((wide 3 3) -196)",oldLayout),"Layout preview (not saved as active)");
-            auto wideResized=readFile(adaptiveRoot/"ide/layout.lisp");
+            auto wideResized=readFile(adaptiveRoot/"ide/layout.lxd");
             contains(wideResized,"(part -196 adaptive-sidebar)");
             contains(ag("layout-drag","((wide 3 3 2) (wide 3 4) after)",wideResized),"Move rejected");
-            if(readFile(adaptiveRoot/"ide/layout.lisp")!=wideResized)throw Error("Conditional child drop changed draft");++checks;
+            if(readFile(adaptiveRoot/"ide/layout.lxd")!=wideResized)throw Error("Conditional child drop changed draft");++checks;
             contains(ag("layout-drag","((wide 3 3) (wide 3 4) after)",wideResized),"Layout preview (not saved as active)");
-            auto wideMoved=readFile(adaptiveRoot/"ide/layout.lisp");
+            auto wideMoved=readFile(adaptiveRoot/"ide/layout.lxd");
             if(wideMoved.find("(part 1 adaptive-workspace)",wideMoved.find("(wide"))>wideMoved.find("(part -196 adaptive-sidebar)"))throw Error("Adaptive conditional wrapper did not move");++checks;
-            if(readFile(adaptiveRoot/"ide/layout-active.lisp")!=oldLayout)throw Error("Designer changed active layout before apply");++checks;
+            if(readFile(adaptiveRoot/"ide/layout-active.lxd")!=oldLayout)throw Error("Designer changed active layout before apply");++checks;
             contains(ag("layout-discard","",wideMoved),"Preview discarded");
             auto invalidAdaptive=change(oldLayout,"(wide (col 1","(wrong (col 1");
             contains(ag("layout-apply","",invalidAdaptive),"Layout rejected:");
-            if(readFile(adaptiveRoot/"ide/layout-active.lisp")!=oldLayout)throw Error("Invalid variant replaced active layout");++checks;
+            if(readFile(adaptiveRoot/"ide/layout-active.lxd")!=oldLayout)throw Error("Invalid variant replaced active layout");++checks;
             contains(ag("layout-apply","",custom),"Layout applied");
             auto oldView=ag("window-layout","(400 700)",custom);contains(oldView,"\"legacy\"");contains(oldView,"My Explorer");
         }
@@ -277,28 +311,28 @@ int main(int argc,char** argv){
             std::filesystem::create_directories(oldRoot/"ide");
             std::filesystem::create_directories(oldRoot/"src");
             {std::ofstream f(oldRoot/"src/main.lisp");f<<"(print 42)";}
-            auto fixture=std::filesystem::path(argv[1]).parent_path()/"../../../../../tests/fixtures/layout-v21.lisp";
+            auto fixture=std::filesystem::path(argv[1]).parent_path()/"../../../../../tests/fixtures/layout-v21.lxd";
             const auto prior=readFile(fixture);
             if(prior.empty())throw Error("missing v21 layout fixture");
             const auto formatted="; User formatting only\n\n"+prior+"\n";
             auto seed=[&](const std::string& name,const std::string& data){std::ofstream f(oldRoot/"ide"/name);f<<data;};
-            seed("layout.lisp",formatted);seed("layout-active.lisp",formatted);
+            seed("layout.lxd",formatted);seed("layout-active.lxd",formatted);
             IdeHost migrated(oldRoot,program);
             auto startup=IdeHost::json(migrated.dispatch("init","(360 780)",""));
             contains(startup,"\"compact\",\"Layout ready\"");contains(startup,"\"navigation\"");
-            if(readFile(oldRoot/"ide/layout.lisp")!=defaults||readFile(oldRoot/"ide/layout-active.lisp")!=defaults)throw Error("formatted stock layout not migrated");++checks;
+            if(readFile(oldRoot/"ide/layout.lxd")!=defaults||readFile(oldRoot/"ide/layout-active.lxd")!=defaults)throw Error("formatted stock layout not migrated");++checks;
             auto initial=readFile(oldRoot/"src/main.lisp");
             if(initial!="(print 42)"||startup.find(initial)==std::string::npos)throw Error("startup discarded initial buffer");++checks;
-            seed("layout.lisp",custom);seed("layout-active.lisp",custom);
+            seed("layout.lxd",custom);seed("layout-active.lxd",custom);
             IdeHost legacy(oldRoot,program);
             auto legacyView=IdeHost::json(legacy.dispatch("init","(360 780)",""));
             contains(legacyView,"Legacy custom layout active");contains(legacyView,"My Explorer");
             contains(IdeHost::json(legacy.dispatch("layout-designer","","(print 42)")),"Legacy draft: switch to adaptive default");
-            if(readFile(oldRoot/"ide/layout.lisp")!=custom||readFile(oldRoot/"ide/layout-active.lisp")!=custom)throw Error("custom layout overwritten");++checks;
+            if(readFile(oldRoot/"ide/layout.lxd")!=custom||readFile(oldRoot/"ide/layout-active.lxd")!=custom)throw Error("custom layout overwritten");++checks;
             auto switched=IdeHost::json(legacy.dispatch("layout-switch-adaptive","",initial));
             contains(switched,"\"compact\"");contains(switched,"\"navigation\"");contains(switched,"previous layouts backed up");
-            if(readFile(oldRoot/"ide/layout-backups/1-draft.lisp")!=custom||readFile(oldRoot/"ide/layout-backups/1-active.lisp")!=custom)throw Error("layout backup differs");++checks;
-            if(readFile(oldRoot/"ide/layout.lisp")!=defaults||readFile(oldRoot/"ide/layout-active.lisp")!=defaults)throw Error("adaptive switch did not synchronize draft and active");++checks;
+            if(readFile(oldRoot/"ide/layout-backups/1-draft.lxd")!=custom||readFile(oldRoot/"ide/layout-backups/1-active.lxd")!=custom)throw Error("layout backup differs");++checks;
+            if(readFile(oldRoot/"ide/layout.lxd")!=defaults||readFile(oldRoot/"ide/layout-active.lxd")!=defaults)throw Error("adaptive switch did not synchronize draft and active");++checks;
             auto designer=IdeHost::json(legacy.dispatch("layout-designer","",initial));contains(designer,"compact / col");contains(designer,"wide / col");contains(designer,"expanded / col");
             auto diagnostic=IdeHost::json(legacy.dispatch("layout-status","",initial));contains(diagnostic,"mode: compact");contains(diagnostic,"360 x 780 dp");
             IdeHost restartedAdaptive(oldRoot,program);
@@ -308,88 +342,88 @@ int main(int argc,char** argv){
             auto upgradeRoot=root/"adaptive-upgrade-v231";
             std::filesystem::create_directories(upgradeRoot/"ide");
             auto seed=[&](const std::string& path,const std::string& data){std::ofstream f(upgradeRoot/path);f<<data;};
-            seed("ide/layout.lisp",custom);seed("ide/layout-active.lisp",custom);
-            seed("ide/layout-preferences.lisp","(legacy false)\n");
+            seed("ide/layout.lxd",custom);seed("ide/layout-active.lxd",custom);
+            seed("ide/layout-preferences.lxd","(lxd (kind layout-preferences) (name \"layout-preferences\") (payload (legacy false)))\n");
             IdeHost upgraded(upgradeRoot,program);
             auto init=IdeHost::json(upgraded.dispatch("init","(360 780 \"APK 0.23.2-preview (34)\")",""));
             contains(init,"IDE 0.23.9 | compact");contains(init,"\"navigation\"");
             contains(init,"previous layouts backed up");
-            if(readFile(upgradeRoot/"ide/layout-backups/1-draft.lisp")!=custom||readFile(upgradeRoot/"ide/layout-backups/1-active.lisp")!=custom)throw Error("Upgrade lost old layout");++checks;
-            contains(readFile(upgradeRoot/"ide/layout-preferences.lisp"),"auto false");
+            if(readFile(upgradeRoot/"ide/layout-backups/1-draft.lxd")!=custom||readFile(upgradeRoot/"ide/layout-backups/1-active.lxd")!=custom)throw Error("Upgrade lost old layout");++checks;
+            contains(readFile(upgradeRoot/"ide/layout-preferences.lxd"),"(lxd (kind layout-preferences) (name \"layout-preferences\") (payload (auto false)))");
             auto code=readFile(upgradeRoot/"src/main.lisp");
             contains(IdeHost::json(upgraded.dispatch("layout-mode-choice","legacy",code)),"IDE 0.23.9 | legacy");
             IdeHost reopened(upgradeRoot,program);
             contains(IdeHost::json(reopened.dispatch("init","(360 780 \"APK 0.23.2-preview (34)\")","")),"IDE 0.23.9 | legacy");
             contains(IdeHost::json(reopened.dispatch("layout-switch-adaptive","",code)),"IDE 0.23.9 | compact");
-            contains(readFile(upgradeRoot/"ide/layout-preferences.lisp"),"auto false");
+            contains(readFile(upgradeRoot/"ide/layout-preferences.lxd"),"(lxd (kind layout-preferences) (name \"layout-preferences\") (payload (auto false)))");
             IdeHost rotated(upgradeRoot,program);
             contains(IdeHost::json(rotated.dispatch("init","(900 600 \"APK 0.23.2-preview (34)\")","")),"IDE 0.23.9 | expanded");
             auto otherRoot=root/"adaptive-existing-v231";
             std::filesystem::create_directories(otherRoot/"ide");
             auto styled=change(defaults,"(button-radius 12)","(button-radius 19)");
-            for(const auto& name:{"layout.lisp","layout-active.lisp"}){std::ofstream f(otherRoot/"ide"/name);f<<styled;}
-            {std::ofstream f(otherRoot/"ide/layout-preferences.lisp");f<<"(legacy false)\n";}
+            for(const auto& name:{"layout.lxd","layout-active.lxd"}){std::ofstream f(otherRoot/"ide"/name);f<<styled;}
+            {std::ofstream f(otherRoot/"ide/layout-preferences.lxd");f<<"(lxd (kind layout-preferences) (name \"layout-preferences\") (payload (legacy false)))\n";}
             IdeHost existing(otherRoot,program);
             auto preserved=IdeHost::json(existing.dispatch("init","(360 780 \"APK 0.23.2-preview (34)\")",""));
             contains(preserved,"IDE 0.23.9 | compact");contains(preserved,"[19,10,14,3,1,0,1]");
-            if(readFile(otherRoot/"ide/layout-active.lisp")!=styled||readFile(otherRoot/"ide/layout.lisp")!=styled)throw Error("Existing adaptive customization overwritten");++checks;
-            contains(readFile(otherRoot/"ide/layout-preferences.lisp"),"auto false");
+            if(readFile(otherRoot/"ide/layout-active.lxd")!=styled||readFile(otherRoot/"ide/layout.lxd")!=styled)throw Error("Existing adaptive customization overwritten");++checks;
+            contains(readFile(otherRoot/"ide/layout-preferences.lxd"),"(lxd (kind layout-preferences) (name \"layout-preferences\") (payload (auto false)))");
         }
         {
             auto packagedRoot=root/"packaged-layout-tests";
             std::filesystem::create_directories(packagedRoot/"ide");
             auto seed=[&](const std::string& path,const std::string& data){std::ofstream f(packagedRoot/"ide"/path);f<<data;};
             auto packageDefault=defaults;auto pos=packageDefault.find("Appearance…");if(pos==std::string::npos)throw Error("missing appearance button");packageDefault.replace(pos,std::string("Appearance…").size(),"Packaged appearance");
-            seed("layout-bundled.lisp",packageDefault);
-            auto fixture=std::filesystem::path(argv[1]).parent_path()/"../../../../../tests/fixtures/layout-v22.1.lisp";
-            auto prior=readFile(fixture);if(prior.empty())throw Error("missing v22.1 fixture");seed("layout.lisp",prior);seed("layout-active.lisp",prior);
+            seed("layout-bundled.lxd",packageDefault);
+            auto fixture=std::filesystem::path(argv[1]).parent_path()/"../../../../../tests/fixtures/layout-v22.1.lxd";
+            auto prior=readFile(fixture);if(prior.empty())throw Error("missing v22.1 fixture");seed("layout.lxd",prior);seed("layout-active.lxd",prior);
             IdeHost packaged(packagedRoot,program);
             auto pg=[&](auto e,auto a,auto b){return IdeHost::json(packaged.dispatch(e,a,b));};
             auto init=pg("init","(360 780)","");contains(init,"\"compact\"");
-            if(readFile(packagedRoot/"ide/layout-active.lisp")!=defaults||readFile(packagedRoot/"ide/layout.lisp")!=defaults)throw Error("Running IDE default did not migrate previous stock layout");++checks;
+            if(readFile(packagedRoot/"ide/layout-active.lxd")!=defaults||readFile(packagedRoot/"ide/layout.lxd")!=defaults)throw Error("Running IDE default did not migrate previous stock layout");++checks;
             auto buffer=readFile(packagedRoot/"src/main.lisp");
             contains(pg("layout-menu","",buffer),"Appearance: buttons, tabs and windows");
             contains(pg("layout-appearance","",buffer),"layout-style-choice");
             contains(pg("layout-source-menu","",buffer),"Use running IDE adaptive default");
             contains(pg("layout-status","",buffer),"default source: running Lisp IDE source");
-            contains(pg("layout-status","",buffer),"rendered source: ide/layout-active.lisp");
+            contains(pg("layout-status","",buffer),"rendered source: ide/layout-active.lxd");
             contains(pg("adaptive-settings","",buffer),"Appearance…");
             pg("layout-edit","",buffer);
             contains(pg("layout-preview","",custom),"Layout preview");
-            contains(pg("layout-status","",custom),"rendered source: ide/layout.lisp");
+            contains(pg("layout-status","",custom),"rendered source: ide/layout.lxd");
             contains(pg("layout-switch-adaptive","",custom),"\"compact\"");
-            if(readFile(packagedRoot/"ide/layout.lisp")!=defaults)throw Error("Running IDE default switch did not use embedded source");++checks;
-            if(readFile(packagedRoot/"ide/layout-backups/1-draft.lisp")!=custom)throw Error("packaged switch lost custom draft");++checks;
-            seed("layout-bundled.lisp","(invalid)");seed("layout-active.lisp","(invalid)");
+            if(readFile(packagedRoot/"ide/layout.lxd")!=defaults)throw Error("Running IDE default switch did not use embedded source");++checks;
+            if(readFile(packagedRoot/"ide/layout-backups/1-draft.lxd")!=custom)throw Error("packaged switch lost custom draft");++checks;
+            seed("layout-bundled.lxd","(invalid)");seed("layout-active.lxd","(invalid)");
             IdeHost fallback(packagedRoot,program);auto f=IdeHost::json(fallback.dispatch("init","(360 780)",""));contains(f,"Invalid saved layout; using default");contains(f,"\"compact\"");
             contains(IdeHost::json(fallback.dispatch("layout-status","",buffer)),"running Lisp IDE source (different adapter asset ignored)");
         }
         {
             auto cloneRoot=root/"source-only-clone";
             std::filesystem::create_directories(cloneRoot/"ide");
-            auto fixture=std::filesystem::path(argv[1]).parent_path()/"../../../../../tests/fixtures/layout-v21.lisp";
+            auto fixture=std::filesystem::path(argv[1]).parent_path()/"../../../../../tests/fixtures/layout-v21.lxd";
             auto prior=readFile(fixture);
-            for(const auto& name:{"layout.lisp","layout-active.lisp","layout-bundled.lisp"}){std::ofstream f(cloneRoot/"ide"/name);f<<prior;}
+            for(const auto& name:{"layout.lxd","layout-active.lxd","layout-bundled.lxd"}){std::ofstream f(cloneRoot/"ide"/name);f<<prior;}
             IdeHost clone(cloneRoot,program);
             auto cg=[&](auto e,auto a,auto b){return IdeHost::json(clone.dispatch(e,a,b));};
             auto first=cg("init","","");contains(first,"IDE 0.23.9 | compact | APK version unreported by adapter");contains(first,"\"navigation\"");
             if(first.find("\"lisp-keys\"")!=std::string::npos||first.find("\"subwindow\"")!=std::string::npos)throw Error("Old renderer received incompatible initial widget");++checks;
-            if(readFile(cloneRoot/"ide/layout-active.lisp")!=defaults)throw Error("Stale clone asset overrode executing Lisp source");++checks;
+            if(readFile(cloneRoot/"ide/layout-active.lxd")!=defaults)throw Error("Stale clone asset overrode executing Lisp source");++checks;
             auto code=readFile(cloneRoot/"src/main.lisp");
             contains(cg("layout-style-menu","",code),"button-radius: 12");
             contains(cg("layout-style-choice","button-radius",code),"layout-style-value");
             auto edited=cg("layout-style-value","19",code);contains(edited,"[19,10,14,3,1,0,1]");
-            auto styleDraft=readFile(cloneRoot/"ide/layout.lisp");contains(styleDraft,"(button-radius 19)");
-            if(readFile(cloneRoot/"ide/layout-active.lisp")!=defaults)throw Error("Style preview committed active document");++checks;
+            auto styleDraft=readFile(cloneRoot/"ide/layout.lxd");contains(styleDraft,"(button-radius 19)");
+            if(readFile(cloneRoot/"ide/layout-active.lxd")!=defaults)throw Error("Style preview committed active document");++checks;
             contains(cg("layout-style-value","25",code),"Appearance rejected");
-            if(readFile(cloneRoot/"ide/layout.lisp")!=styleDraft)throw Error("Invalid style changed draft");++checks;
+            if(readFile(cloneRoot/"ide/layout.lxd")!=styleDraft)throw Error("Invalid style changed draft");++checks;
             contains(cg("layout-designer","",code),"compact / col");
             contains(cg("layout-resize-node","((wide 3 3) -196)",code),"Layout preview");
-            contains(readFile(cloneRoot/"ide/layout.lisp"),"(button-radius 19)");
+            contains(readFile(cloneRoot/"ide/layout.lxd"),"(button-radius 19)");
             contains(cg("layout-drag","((wide 3 3) (wide 3 4) after)",code),"Layout preview");
-            contains(readFile(cloneRoot/"ide/layout.lisp"),"(button-radius 19)");
+            contains(readFile(cloneRoot/"ide/layout.lxd"),"(button-radius 19)");
             contains(cg("layout-apply","",code),"Layout applied");
-            contains(readFile(cloneRoot/"ide/layout-active.lisp"),"(button-radius 19)");
+            contains(readFile(cloneRoot/"ide/layout-active.lxd"),"(button-radius 19)");
             contains(cg("layout-mode-choice","wide",code),"IDE 0.23.9 | wide");
             contains(cg("layout-mode-choice","auto",code),"IDE 0.23.9 | compact");
             contains(cg("layout-style-choice","accent",code),"layout-style-value");
@@ -398,11 +432,11 @@ int main(int argc,char** argv){
             IdeHost reopened(cloneRoot,program);
             auto rebuilt=IdeHost::json(reopened.dispatch("init","(360 780 \"APK 0.23-preview (32)\")",""));
             contains(rebuilt,"IDE 0.23.9 | compact | APK 0.23-preview (32)");contains(rebuilt,"[19,10,14,3,1,2,1]");contains(rebuilt,"#C4B5FD");
-            auto activeBefore=readFile(cloneRoot/"ide/layout-active.lisp");
+            auto activeBefore=readFile(cloneRoot/"ide/layout-active.lxd");
             auto d=IdeHost::json(reopened.dispatch("layout-designer","",code));contains(d,"toolbar / row");contains(d,"navigation / row");contains(d,"tool-launcher / scroll");contains(d,"layout-style-menu");
             contains(IdeHost::json(reopened.dispatch("layout-resize-node","((toolbar 2) -52)",code)),"Layout preview");
-            contains(readFile(cloneRoot/"ide/layout.lisp"),"(button -52");
-            if(readFile(cloneRoot/"ide/layout-active.lisp")!=activeBefore)throw Error("Fragment resize committed active document");++checks;
+            contains(readFile(cloneRoot/"ide/layout.lxd"),"(button -52");
+            if(readFile(cloneRoot/"ide/layout-active.lxd")!=activeBefore)throw Error("Fragment resize committed active document");++checks;
             reopened.dispatch("layout-discard","",code);
             reopened.dispatch("window-layout","(1000 680)",code);
             reopened.dispatch("adaptive-files","",code);
@@ -410,33 +444,37 @@ int main(int argc,char** argv){
             contains(resized,"\"col\",-260,\"subwindow\",\"sidebar\"");
             contains(resized,"(print 999)");
             if(readFile(cloneRoot/"src/main.lisp")=="(print 999)")throw Error("Panel resize saved unsaved buffer");++checks;
-            contains(readFile(cloneRoot/"ide/panel-sizes.lisp"),"260");
+            contains(readFile(cloneRoot/"ide/panel-sizes.lxd"),"(lxd (kind panel-sizes) (name \"panel-sizes\") (payload ");
+            contains(readFile(cloneRoot/"ide/panel-sizes.lxd"),"260");
             reopened.dispatch("keyboard-accessory","",code);
-            contains(readFile(cloneRoot/"ide/layout-preferences.lisp"),"false");
+            contains(readFile(cloneRoot/"ide/layout-preferences.lxd"),"(kind layout-preferences)");
             auto malformed=change(defaults,"(button-radius 12)","(button-radius 99)");
             IdeHost::json(reopened.dispatch("layout-edit","",code));
             contains(IdeHost::json(reopened.dispatch("layout-apply","",malformed)),"Layout rejected:");
-            contains(readFile(cloneRoot/"ide/layout-active.lisp"),"(button-radius 19)");
+            contains(readFile(cloneRoot/"ide/layout-active.lxd"),"(button-radius 19)");
         }
         auto psRoot=root/"project-system-tests";
         IdeHost ps(psRoot,program);
         auto pg=[&](auto e,auto a,auto b){return IdeHost::json(ps.dispatch(e,a,b));};
         auto write=[&](const std::string& path,const std::string& value){auto target=psRoot/path;std::filesystem::create_directories(target.parent_path());std::ofstream f(target);f<<value;};
         contains(pg("init","legacy",""),"Solution setup");
+        if(!std::filesystem::is_regular_file(psRoot/"modules/sequence/sequence.lxd"))throw Error("named library module not discovered");++checks;
+        if(std::filesystem::exists(psRoot/"modules/sequenc/sequenc.lxd"))throw Error("library name truncated");++checks;
+
         contains(pg("new-project","demo","(print 17)"),"Opened project demo");
         contains(readFile(psRoot/"solution.lisp"),"projects/demo/project.lisp");
         contains(readFile(psRoot/"projects/demo/project.lisp"),"(profiles ((Debug mixed) (Release mixed)))");
         contains(pg("new-module","base","(print 42)"),"Created module:");
         contains(pg("new-module","math","(defn base ((x :i64)) :i64 (+ x 1))"),"Created module:");
         const std::string baseCode="(defn base ((x :i64)) :i64 (+ x 1))",mathCode="(defn twice ((x :i64)) :i64 (* x 2))";
-        const std::string basePath="projects/demo/modules/base/module.lisp",mathPath="projects/demo/modules/math/module.lisp";
-        contains(readFile(psRoot/basePath),"(name \"base\")");
+        const std::string basePath="projects/demo/modules/base/base.lxd",mathPath="projects/demo/modules/math/math.lxd";
+        contains(readFile(psRoot/basePath),"(lxd (kind module) (name \"base\") (payload (module");
         contains(pg("module-select",mathPath,mathCode),"Module properties");
         contains(pg("module-dependency-add",basePath,mathCode),"Dependency added");
         contains(readFile(psRoot/mathPath),basePath);
         contains(pg("build-project","",mathCode),"rebuilt 4");
         auto cached=pg("build-project","",mathCode);contains(cached,"rebuilt 0");contains(cached,"UP-TO-DATE");
-        write("projects/demo/src/lib/base.lisp","(defn base ((x :i64)) :i64 (+ x 2))");
+        write("projects/demo/src/lib/base.lxs","(defn base ((x :i64)) :i64 (+ x 2))");
         auto changed=pg("build-project","",mathCode);contains(changed,"rebuilt 4");
         auto originalBase=readFile(psRoot/basePath),originalMath=readFile(psRoot/mathPath);
         contains(pg("module-select",basePath,mathCode),"Module properties");
@@ -445,6 +483,7 @@ int main(int argc,char** argv){
         auto incompatible=originalBase;auto version=incompatible.find("1.0.0");incompatible.replace(version,5,"2.0.0");write(basePath,incompatible);
         contains(pg("build-project","",mathCode),"Version mismatch");write(basePath,originalBase);
         contains(pg("set-profile","Release",mathCode),"Profile: Release");
+        contains(readFile(psRoot/"ide/build-profile.lxd"),"(lxd (kind build-profile) (name \"build-profile\") (payload Release))");
         contains(pg("build-project","",mathCode),"rebuilt 4");
         contains(pg("clean-project","",mathCode),"Build artifacts cleaned");
         contains(pg("build-project","",mathCode),"rebuilt 4");
@@ -616,6 +655,7 @@ int main(int argc,char** argv){
         contains(eg("editor-line-value","invalid",replaced),"Invalid line number");
         eg("show-chat","",replaced);
         contains(eg("chat-access-selected","remember",replaced),"Project + shell");
+        contains(readFile(editorRoot/"ide/assistant-access.lxd"),"(kind assistant-access)");
         IdeHost restored(editorRoot,program);
         contains(IdeHost::json(restored.dispatch("show-chat","",replaced)),"Project + shell");
         contains(IdeHost::json(restored.dispatch("chat-access-selected","read",replaced)),"Project read-only");

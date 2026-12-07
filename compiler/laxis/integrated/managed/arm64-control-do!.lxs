@@ -1,0 +1,5 @@
+(defn arm64-control-do! (forms path ops sites literals depth)
+    (arm64-require (not (null? forms)) "Native do expects at least one expression")
+    (arm64-control-guard! ops sites 2 0 'do (reverse path))
+    (arm64-control-do-body! forms path ops sites literals (+ depth 1)))
+

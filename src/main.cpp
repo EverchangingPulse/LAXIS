@@ -1,11 +1,114 @@
+#ifdef LAXIS_PORT_AOT
+#include "port-files.hpp"
+#endif
 #include "lisp.hpp"
+#include "native-activation.hpp"
 #include "ide_host.hpp"
 #include "library_image.hpp"
 #include <fstream>
+#include <sstream>
 #include <cstdlib>
 #include <unistd.h>
 #include <filesystem>
+#include <cerrno>
 
+namespace {
+using namespace lisp;
+namespace fs=std::filesystem;
+std::string file_name(const List& a) {
+    if(a.size()!=1)throw Error("exactly one file path is required");
+    auto text=std::get_if<Text>(&a[0].data);
+    if(!text || text->storage->empty() || text->storage->find('\0')!=std::string::npos)
+        throw Error("expected a file path");
+    return *text->storage;
+}
+std::string read_native_file(const fs::path& path) {
+    constexpr std::size_t limit=1024*1024;
+    if(!fs::is_regular_file(path)||fs::file_size(path)>limit)throw Error("missing or oversized file");
+    std::ifstream input(path,std::ios::binary);
+    if(!input)throw Error("cannot open file");
+    std::string bytes(limit+1,'\0');
+    input.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+    if(input.bad()||!input.eof()||static_cast<std::size_t>(input.gcount())>limit)throw Error("invalid file size");
+    bytes.resize(input.gcount());
+    return bytes;
+}
+void save_native_file(const fs::path& path,const std::string& bytes) {
+    auto temporary=path.string()+".tmp.XXXXXX";
+    const auto fd=mkstemp(temporary.data());
+    if(fd<0)throw Error("cannot create temporary native artifact");
+    struct Staging {
+        int fd;
+        std::string& path;
+        ~Staging(){if(fd>=0)close(fd);if(!path.empty())unlink(path.c_str());}
+    } staging{fd,temporary};
+    std::size_t offset=0;
+    while(offset<bytes.size()) {
+        auto n=write(fd,bytes.data()+offset,bytes.size()-offset);
+        if(n<0 && errno==EINTR)continue;
+        if(n<=0)throw Error("cannot write native artifact");
+        offset+=static_cast<std::size_t>(n);
+    }
+    staging.fd=-1;
+    if(close(fd)!=0)throw Error("cannot close native artifact");
+    fs::rename(temporary,path);
+    temporary.clear();
+}
+void install_cli_text_reader(Runtime& runtime) {
+    runtime.set_text_reader([](const std::string& name) {
+        namespace fs = std::filesystem;
+        if (name.empty() || name.find('\0') != std::string::npos || !fs::is_regular_file(name)) throw lisp::Error("not a regular file");
+        constexpr std::size_t limit = 1024 * 1024;
+        std::ifstream input(name, std::ios::binary);
+        if (!input) throw lisp::Error("cannot read text file");
+        std::string result(limit + 1, '\0');
+        input.read(result.data(), static_cast<std::streamsize>(result.size()));
+        if (input.bad() || (!input.eof() && input.fail())) throw lisp::Error("text file read failed");
+        if (static_cast<std::size_t>(input.gcount()) > limit) throw lisp::Error("text file exceeds 1 MiB");
+        result.resize(static_cast<std::size_t>(input.gcount()));
+        return result;
+    });
+}
+void install_native_cli_files(Runtime& runtime) {
+    const auto source_reader=[](const std::string& name) -> HostLoadSource {
+        const auto path=fs::path(name);
+        return {read_native_file(path),path.string()};
+    };
+    runtime.bind_host("compile-file",[source_reader](Runtime& rt,Environment&,const List& a)->Value {
+        require_pair_compiler_context(rt);
+        auto source=fs::path(file_name(a));
+        if(source.extension()!=".lxs")throw Error("expected .lxs native source");
+#ifdef LAXIS_PORT_AOT
+        const auto artifact=laxis::aot::compile_file("<entry>",source_reader(source.string()),source_reader);
+#else
+        const auto artifact=compile_pair_file_source(rt,read_native_file(source));
+#endif
+        auto target=source;
+        target.replace_extension(".lxc");
+        save_native_file(target,artifact);
+        return target.string();
+    });
+    runtime.bind_host("load",HostLoadEntry{[source_reader](Runtime& rt,Environment&,const List& a)->Value {
+        const auto name=file_name(a);
+        const auto path=fs::path(name);
+        const auto ext=path.extension();
+        require_pair_compiler_context(rt);
+        if(ext==".lxc") {
+            auto source=path;
+            source.replace_extension(".lxs");
+#ifdef LAXIS_PORT_AOT
+            return laxis::aot::load_file(rt,"<entry>",source_reader(source.string()),source_reader,read_native_file(path));
+#else
+            return load_pair_compiler_artifact(rt,read_native_file(path),source.string());
+#endif
+        }
+        if(ext!=".lxs")throw Error("expected .lxs source or .lxc native artifact");
+        auto source=source_reader(name);
+        std::istringstream input(std::move(source.bytes));
+        return rt.execute(input,source.origin);
+    },source_reader});
+}
+}
 int main(int argc, char** argv) {
     try {
         if (argc == 4 && std::string(argv[1]) == "ide-check") {
@@ -54,19 +157,8 @@ int main(int argc, char** argv) {
             return std::get<bool>(values[0].data)?0:1;
         }
         lisp::Runtime runtime(std::cin, std::cout);
-        runtime.set_text_reader([](const std::string& name) {
-            namespace fs = std::filesystem;
-            if (name.empty() || name.find('\0') != std::string::npos || !fs::is_regular_file(name)) throw lisp::Error("not a regular file");
-            constexpr std::size_t limit = 1024 * 1024;
-            std::ifstream input(name, std::ios::binary);
-            if (!input) throw lisp::Error("cannot read text file");
-            std::string result(limit + 1, '\0');
-            input.read(result.data(), static_cast<std::streamsize>(result.size()));
-            if (input.bad() || (!input.eof() && input.fail())) throw lisp::Error("text file read failed");
-            if (static_cast<std::size_t>(input.gcount()) > limit) throw lisp::Error("text file exceeds 1 MiB");
-            result.resize(static_cast<std::size_t>(input.gcount()));
-            return result;
-        });
+        install_cli_text_reader(runtime);
+        install_native_cli_files(runtime);
         if(argc>=4 && std::string(argv[1])=="call-task") {
             std::ifstream input(argv[2],std::ios::binary);
             if(!input)throw lisp::Error("cannot read task library");
@@ -138,7 +230,9 @@ int main(int argc, char** argv) {
                 if(!input)throw lisp::Error(std::string("cannot read macro source: ")+argv[i]);
                 sources.emplace_back(argv[i],std::string{std::istreambuf_iterator<char>(input),{}});
             }
-            auto forms=lisp::expand_macro_sources(sources);
+            const auto operation=std::string_view(argv[1]);
+            auto forms=operation=="native-ir" || operation=="emit-arm64-macros"
+                ? lisp::expand_native_preview_sources(sources) : lisp::expand_macro_sources(sources);
             if(std::string(argv[1])=="expand-macros") {for(auto& form:forms)std::cout<<lisp::repr(form)<<'\n';}
             else if(std::string(argv[1])=="expand-origins") {for(auto& form:forms)std::cout<<lisp::repr(lisp::List{form,lisp::syntax_source_map(form)})<<'\n';}
             else if(std::string(argv[1])=="native-ir") {for(auto& form:forms)std::cout<<lisp::repr(lisp::native_ir(form))<<'\n';}
@@ -152,6 +246,7 @@ int main(int argc, char** argv) {
             lisp::emit_arm64(lisp::read_one(argv[2]), std::cout); return 0;
         }
         std::cerr << "Usage: lisp [repl | eval EXPR | run FILE [FILE ...] | compile-library SOURCE IMAGE | run-compiled SOURCE IMAGE [FILE ...] | expand-macros FILE [FILE ...] | emit-arm64-macros FILE [FILE ...] | native-ir FILE [FILE ...] | expand-origins FILE [FILE ...] | emit-native-ir FILE | emit-arm64 EXPR | git-compile LIB FORM | git-run LIB FORM | call-task LIB FUNCTION [ARGS ...] | ide-export-plan WORKSPACE IDE_SOURCE PROJECT ENTRY PROFILE SUFFIX | ide-check WORKSPACE IDE_SOURCE | ide-task WORKSPACE IDE_SOURCE PROJECT ACTION TARGET PROFILE]\n";
+        std::cerr << "compile-library writes an NLIR2 serialized Lisp parse-tree cache, not native assembly or machine code.\n";
         return 2;
     } catch (const std::exception& e) { std::cerr << "error: " << e.what() << '\n'; return 1; }
 }

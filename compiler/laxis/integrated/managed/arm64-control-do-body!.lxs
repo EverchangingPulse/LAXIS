@@ -1,0 +1,9 @@
+(defn arm64-control-do-body! (forms path ops sites literals depth)
+    (if (null? (cdr forms))
+        (arm64-control-value! (car forms) (arm64-control-last-path path (car forms))
+            ops sites literals depth)
+        (do
+            (arm64-control-value! (car forms) (arm64-control-child-path path (car forms))
+                ops sites literals depth)
+            (arm64-control-do-body! (cdr forms) path ops sites literals depth))))
+

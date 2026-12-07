@@ -1,0 +1,37 @@
+(defn arm64-module-argument! (form owner signatures ops state depth sites)
+    (cond
+        ((arm64-module-call? form owner (array-list-ref state 2) signatures)
+            (arm64-require (null? (array-list-ref state 2)) "Nested call requires a nullary import tree")
+            (arm64-module-invoke! form owner signatures ops state depth sites))
+        ((cond
+             ((not (cons? form)) false)
+             ((not (list? form)) false)
+             (true (arm64-control-name-member? (car form) '(+ - * / = car list))))
+            (if (arm64-control-name-member? (car form) '(/ =))
+                (arm64-require (null? (array-list-ref state 2)) "Operation requires a nullary import tree") unit)
+            (let ((desc (arm64-core-primitive (car form))) (args (cdr form)))
+                (arm64-require (cond
+                            ((= (at desc 1) -1) true)
+                            (true (= (at desc 1) (length args))))
+                    "Incorrect managed operator arity")
+                (arm64-require (null? (arm64-lexical-slot (car form) (array-list-ref state 2)))
+                    "Shadowed managed operator")
+                (arm64-register-dependency! state (at desc 2))
+                (let ((inputs (arm64-module-arguments! args owner signatures ops state depth sites)))
+                    (let ((out (arm64-next-slot! state)))
+                        (cond
+                            ((= (at desc 1) -1) (arm64-indexed! ops out (car desc) inputs))
+                            ((= (at desc 1) 1) (arm64-unary! ops out (car desc) (car inputs)))
+                            (true (arm64-binary! ops out (car desc) (car inputs) (at inputs 1))))))))
+        ((symbol? form) (arm64-lexical-read form state))
+        ((cond
+             ((null? form) true)
+             ((eq? form true) true)
+             ((eq? form false) true)
+             (true (cond
+                       ((not (integer? form)) false)
+                       (true (not (bigint? form))))))
+            (if (boolean? form) (arm64-require (null? (array-list-ref state 2))
+                "Boolean operand requires a nullary import tree") unit)
+            (arm64-atom! ops state form))
+        (true (error "Unsupported native import operand"))))

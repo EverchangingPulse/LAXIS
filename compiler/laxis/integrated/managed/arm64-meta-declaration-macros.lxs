@@ -1,0 +1,113 @@
+; These three exact declaration macros have a stock inert TemplateMacro
+; record. Projection substitutes data into their known shape, not macro eval.
+(defn arm64-meta-declaration-prefix (name)
+    (cond
+        ((eq? name 'defattribute) "meta-attribute-")
+        ((eq? name 'defderive) "meta-derive-")
+        ((eq? name 'deftyped-macro) "meta-typed-")
+        (true nil)))
+
+(defn arm64-meta-declaration-macro-source (name prefix)
+    (list 'defmacro name '(name parameters &body body)
+        (list 'quasiquote
+            (list 'defn (list 'unquote (list 'read (list 'text+ prefix 'name)))
+                '(unquote parameters) '(unquote-splicing body)))))
+
+(defn arm64-meta-declaration-macro? (form)
+    (if (arm64-phase-form? form 'defmacro 4)
+        (let ((name (at form 1)))
+            (let ((prefix (arm64-meta-declaration-prefix name)))
+                (if (null? prefix) false
+                    (arm64-iterator-source-matches? form
+                        (arm64-meta-declaration-macro-source name prefix)))))
+        false))
+
+(defn arm64-meta-declaration-macro-record (form)
+    (arm64-require (arm64-meta-declaration-macro? form) "Expected an original meta declaration macro")
+    '(template-macro))
+
+(defn arm64-meta-declaration-codepoint? (ch)
+    (cond
+        ((if (>= ch 97) (<= ch 122) false) true)
+        ((if (>= ch 48) (<= ch 57) false) true)
+        ((= ch 45) true)
+        ((= ch 95) true)
+        ((= ch 63) true)
+        (true false)))
+
+(defn arm64-meta-declaration-identifier? (id)
+    (let ((name (template-symbol-name id)) (valid? true))
+        (if (null? name) false
+            (if (> (text-length name) 128) false
+                (let ((letters (text->codepoints name)))
+                    (loop (cons? letters)
+                        (if (arm64-meta-declaration-codepoint? (car letters)) unit (set valid? false))
+                        (set letters (cdr letters)))
+                    valid?)))))
+
+(defn arm64-meta-declaration-call? (form)
+    (if (cons? form)
+        (if (list? form)
+            (if (null? (arm64-meta-declaration-prefix (car form))) false
+                (if (>= (length form) 4)
+                    (if (<= (length form) 35)
+                        (if (arm64-meta-declaration-identifier? (at form 1))
+                            (list? (at form 2)) false)
+                        false) false))
+            false)
+        false))
+
+(defn arm64-meta-declaration-project (form)
+    (arm64-require (arm64-meta-declaration-call? form) "Invalid native meta declaration source")
+    (let ((prefix (arm64-meta-declaration-prefix (car form))) (id (at form 1)))
+        ; The prechecked ASCII suffix forms exactly one ordinary reader symbol.
+        (let ((name (read (text+ prefix id))))
+            (arm64-require (if (symbol? name) (not (syntax-contextual? name)) false)
+                "Native meta declaration did not produce an ordinary name")
+            (cons 'defn (cons name (cdr (cdr form)))))))
+
+(defn arm64-meta-declaration-shadows? (form)
+    (if (cons? form)
+        (if (list? form)
+            (if (>= (length form) 2)
+                (if (arm64-control-name-member? (car form) '(def defn defmacro defclass defgeneric defsetter))
+                    (arm64-control-name-member? (at form 1) '(read text+ defn quasiquote)) false)
+                false)
+            false)
+        false))
+
+(defn arm64-meta-declaration-project-forms (forms enabled shadowed?)
+    (if (null? forms) nil
+        (let ((form (car forms)))
+            (cond
+                ((arm64-meta-declaration-macro? form)
+                    (cons form (arm64-meta-declaration-project-forms (cdr forms)
+                        (cons (at form 1) enabled) shadowed?)))
+                ((if (cons? form) (arm64-control-name-member? (car form) enabled) false)
+                    (arm64-require (not shadowed?) "Shadowed native declaration template dependency")
+                    (cons (arm64-meta-declaration-project form)
+                        (arm64-meta-declaration-project-forms (cdr forms) enabled shadowed?)))
+                (true
+                    (cons form (arm64-meta-declaration-project-forms (cdr forms) enabled
+                        (if shadowed? true (arm64-meta-declaration-shadows? form)))))))))
+
+; A mixed artifact cannot carry only a macro. An AOT caller may group two
+; adjacent original source fragments when the next one is real native code.
+; No declaration or load is moved. Typed uses a literal invocation here,
+; since its original dynamic meta-typed-expand is deliberately not assumed.
+(defn arm64-meta-declaration-group? (forms)
+    (if (cons? forms)
+        (if (cons? (cdr forms))
+            (let ((declaration (car forms)) (next (at forms 1)))
+                (if (arm64-meta-declaration-macro? declaration)
+                    (let ((name (at declaration 1)))
+                        (cond
+                            ((if (arm64-meta-declaration-call? next) (eq? (car next) name) false) true)
+                            ((eq? name 'defattribute)
+                                (arm64-iterator-source-matches? next (arm64-meta-attribute-source 'meta-apply-attribute)))
+                            ((eq? name 'defderive)
+                                (arm64-iterator-source-matches? next (arm64-meta-attribute-source 'meta-apply-derive)))
+                            (true false)))
+                    false))
+            false)
+        false))

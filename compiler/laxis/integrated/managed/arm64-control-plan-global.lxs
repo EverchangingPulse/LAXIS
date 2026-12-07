@@ -1,0 +1,7 @@
+(defn arm64-control-plan-global (source)
+    (arm64-require (symbol? source) "Expected an ordinary lexical global name")
+    (let ((ops (array-list)) (sites (array-list)))
+        (let ((result (arm64-control-global-read! source (list source) ops sites)))
+            (arm64-op! ops '(arg 0 0))
+            (list (arm64-managed-code (array-list->list ops) (array-list-size sites) result 0 0)
+                (array-list->list sites) nil))))

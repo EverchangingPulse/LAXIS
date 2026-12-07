@@ -1,0 +1,5 @@
+(defn arm64-file-record-name (definition record)
+    (if (eq? (car record) 'template-setter)
+        (at record 1)
+        (bootstrap-signature-name-text (at definition 1))))
+

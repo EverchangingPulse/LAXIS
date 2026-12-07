@@ -1,0 +1,32 @@
+; Preserve the exact source-declared hygienic macros. The stock template
+; artifact loader installs their inert source as a transformer; emitting a
+; definition must not evaluate its argument, thunk or Promise constructor.
+(defn arm64-delay-expansion-entry? (definition)
+    (if (list? definition)
+        (if (>= (length definition) 2)
+            (if (eq? (car definition) 'defmacro)
+                (arm64-control-name-member? (at definition 1) '(delay delay-force))
+                false)
+            false)
+        false))
+
+(defn arm64-delay-expansion-source (owner)
+    (cond
+        ((eq? owner 'delay)
+            '(defmacro delay (expression)
+                (hygienic-quote (make-promise (fn () (unquote expression))))))
+        ((eq? owner 'delay-force)
+            '(defmacro delay-force (expression)
+                (hygienic-quote (%make-forward-promise (fn () (unquote expression))))))
+        (true nil)))
+
+(defn arm64-delay-expansion-record (definition)
+    (arm64-require (arm64-delay-expansion-entry? definition) "Expected a native lazy macro declaration")
+    (let ((owner (at definition 1)))
+        (arm64-require (arm64-iterator-source-matches? definition (arm64-delay-expansion-source owner))
+            "Expected the original hygienic delay template")
+        (let ((descriptor (bootstrap-prepare-inert-template-macro definition)))
+            (arm64-require (if (null? descriptor) false
+                              (if (eq? (car descriptor) ':template-macro) (eq? (at descriptor 1) owner) false))
+                "Unsupported hygienic promise template")
+            (list 'template-macro))))

@@ -1,0 +1,4 @@
+(defn bootstrap-generic-seen-p (name seen)
+    (if (null? seen) false
+        (if (eq? name (car seen)) true
+            (bootstrap-generic-seen-p name (cdr seen)))))

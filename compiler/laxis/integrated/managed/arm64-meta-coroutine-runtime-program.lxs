@@ -1,0 +1,38 @@
+; The scoped emitter captures real lexical cells for state and done. It
+; preserves the original read, transition, write, and result order.
+(defn arm64-meta-coroutine-runtime-source (name)
+    (cond
+        ((eq? name 'meta-coroutine)
+            '(defn meta-coroutine (initial transition)
+                (let ((state initial) (done false))
+                    (fn (input)
+                        (if done (list false unit)
+                            (let ((step (funcall transition state input)))
+                                (do (set state (at step 1))
+                                    (set done (not (car step)))
+                                    (list (car step) (at step 2)))))))))
+        ((eq? name 'meta-coroutine-driver)
+            '(defn meta-coroutine-driver (step)
+                (let ((state step) (done false))
+                    (fn ()
+                        (if done (list 'done unit)
+                            (let ((result (funcall state)))
+                                (if (eq? (car result) 'yield)
+                                    (do (set state (at result 2)) (list 'yield (at result 1)))
+                                    (do (set done true) (list 'done (at result 1))))))))))
+        ((eq? name 'meta-coroutine-plain)
+            '(defn meta-coroutine-plain (expression)
+                (if (meta-control-marker? expression 'yield)
+                    (error "yield is unsupported in this expression position") expression)))
+        (true nil)))
+
+(defn arm64-meta-coroutine-runtime-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-meta-coroutine-runtime-source (at definition 1))))
+            (if (null? original) false
+                (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-meta-coroutine-runtime-program (definition)
+    (arm64-require (arm64-meta-coroutine-runtime-entry? definition) "Expected an original coroutine runtime function")
+    (arm64-compile-scoped-body (cdr (cdr (cdr definition))) (at definition 2)))

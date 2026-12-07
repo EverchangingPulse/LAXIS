@@ -6,7 +6,7 @@ lbuild help
 lbuild build
 lbuild rebuild '' Release
 lbuild clean
-lbuild build modules/Physics/module.lisp Debug
+lbuild build modules/Physics/Physics.lxd Debug
 lbuild build-file src/main.lisp
 lbuild test
 lbuild test-file tests/core.lisp

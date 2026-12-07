@@ -1,0 +1,4 @@
+(defn template-exact-form-p (form head count)
+    (if (list? form)
+        (if (= (length form) count) (eq? (car form) head) false)
+        false))

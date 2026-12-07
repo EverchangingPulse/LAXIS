@@ -1,0 +1,29 @@
+#pragma once
+#include "native-activation.hpp"
+#include <map>
+#include <memory>
+#include <span>
+
+namespace laxis::aot {
+using Sources = std::map<std::string,lisp::HostLoadSource>;
+
+// The caller owns the compiler runtime populated with the port. No compiled
+// module is installed into this runtime by the linker.
+lisp::Value emit(lisp::Runtime& compiler,const std::string& entry,const Sources& sources);
+
+// Verify every physical artifact, then link all compiled bootstrap units
+// transactionally so ordinary recursive references and private members share
+// one checked native scope.
+void install_native_bootstrap(lisp::Runtime& compiler,std::span<const std::string_view> units);
+
+class PreparedSet {
+    struct Plan;
+    std::shared_ptr<const Plan> plan_;
+    explicit PreparedSet(std::shared_ptr<const Plan> plan) : plan_(std::move(plan)) {}
+public:
+    // Sources are the embedding host's trusted snapshot, independent of image.
+    static PreparedSet authenticate(lisp::Runtime& reference,const std::string& entry,
+        const Sources& sources,const lisp::Value& image);
+    lisp::Value activate(lisp::Runtime& target) const;
+};
+}

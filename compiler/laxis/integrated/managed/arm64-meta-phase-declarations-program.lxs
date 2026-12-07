@@ -1,0 +1,33 @@
+; Exact inert declarations for the four original phase transformers.
+; Descriptors register source templates without invoking them. Bounded phase
+; application is a separate task: never run the old evaluator in this emitter.
+(defn arm64-meta-phase-declaration-source (owner)
+    (cond
+        ((eq? owner 'defstatic)
+            '(defmacro defstatic (name expression)
+                (quasiquote (def (unquote name) (quote (unquote (eval expression)))))))
+        ((eq? owner 'defspecialization)
+            '(defmacro defspecialization (name definition constants)
+                (meta-specialize name definition constants)))
+        ((eq? owner 'defsyntax)
+            '(defmacro defsyntax (name &body rules)
+                (let ((arguments (gensym)))
+                    (quasiquote (defmacro (unquote name) (&rest (unquote arguments))
+                        (meta-syntax-choose (unquote arguments) (quote (unquote rules))))))))
+        ((eq? owner 'with-attributes)
+            '(defmacro with-attributes (attributes definition)
+                (reduce meta-apply-attribute attributes definition)))
+        (true nil)))
+
+(defn arm64-meta-phase-declaration-entry? (definition)
+    (if (arm64-phase-form? definition 'defmacro 4)
+        (let ((original (arm64-meta-phase-declaration-source (at definition 1))))
+            (if (null? original) false
+                (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-meta-phase-declaration-record (definition)
+    (arm64-require (arm64-meta-phase-declaration-entry? definition) "Expected an original meta phase declaration")
+    ; Original runtime template_transformer authentication checks the phase
+    ; helper identity and inferred dependency shape for each descriptor.
+    (list 'template-macro))

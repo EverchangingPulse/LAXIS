@@ -1,0 +1,6 @@
+(defn bootstrap-generic-parameter-name-p (name)
+    (if (bootstrap-generic-name-p name)
+        (let ((empty ""))
+            (let ((text (text+ empty name)))
+                (not (text-prefix? text "&"))))
+        false))

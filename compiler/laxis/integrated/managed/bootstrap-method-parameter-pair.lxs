@@ -1,0 +1,11 @@
+(defn bootstrap-method-parameter-pair (parameter)
+    (if (bootstrap-method-plain-symbol? parameter)
+        (list parameter nil)
+        (if (list? parameter)
+            (if (= (length parameter) 2)
+                (if (bootstrap-method-plain-symbol? (car parameter))
+                    (if (bootstrap-method-plain-symbol? (car (cdr parameter))) parameter nil)
+                    nil)
+                nil)
+            nil)))
+

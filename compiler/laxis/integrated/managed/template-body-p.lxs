@@ -1,0 +1,10 @@
+(defn template-body-p (body parameters)
+    (if (null? body) false
+        (if (if (null? parameters) (template-exact-form-p body 'quote 2) false)
+            (not (syntax-contextual? (at body 1)))
+            (if (eq? (car body) 'list)
+                (if (> (length body) 9) false
+                    (template-list-operands-p (cdr body) parameters))
+                (if (template-exact-form-p body 'quasiquote 2)
+                    (template-fragment-p (at body 1) parameters 0)
+                    false)))))

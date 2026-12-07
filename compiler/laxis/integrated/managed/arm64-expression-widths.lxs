@@ -1,0 +1,5 @@
+(defn arm64-expression-widths (expressions)
+    (if (null? expressions) 0
+        (+ (arm64-expression-width (car expressions))
+           (arm64-expression-widths (cdr expressions)))))
+

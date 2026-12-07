@@ -1,0 +1,11 @@
+(defn arm64-put-mixed-initializer! (output record)
+    (let ((kind (car record)))
+        (let ((tag (arm64-mixed-record-tag kind)))
+            (arm64-require (not (> (+ (array-list-size output) 4) 1048576))
+                "native module artifact size limit")
+            (arm64-put-u32! output tag)
+            (if (= tag 0)
+                (do (arm64-require (= (length record) 2) "native definition record requires a program")
+                    (arm64-put-named-module-record! output (car (cdr record))))
+                (arm64-require (= (length record) 1) "native initializer record carries no program")))))
+

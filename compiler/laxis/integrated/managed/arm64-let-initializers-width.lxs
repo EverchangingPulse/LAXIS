@@ -1,0 +1,5 @@
+(defn arm64-let-initializers-width (bindings)
+    (if (null? bindings) 0
+        (+ (arm64-expression-width (at (car bindings) 1))
+           (arm64-let-initializers-width (cdr bindings)))))
+

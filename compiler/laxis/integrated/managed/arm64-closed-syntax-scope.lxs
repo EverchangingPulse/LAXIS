@@ -1,0 +1,28 @@
+; A literal result cannot escape the temporary syntax context. Preserve the
+; original scope datum, and leave general lexical bodies to native lowering.
+(defn arm64-syntax-scope-datum? (datum budget)
+    (array-list-set! budget 0 (- (array-list-ref budget 0) 1))
+    (cond
+        ((< (array-list-ref budget 0) 0) false)
+        ((cons? datum)
+            (if (arm64-syntax-scope-datum? (car datum) budget)
+                (arm64-syntax-scope-datum? (cdr datum) budget) false))
+        ((symbol? datum) (not (syntax-contextual? datum)))
+        ((null? datum) true)
+        ((arm64-phase-i64? datum) true)
+        (true (boolean? datum))))
+
+(defn arm64-closed-syntax-scope? (form)
+    (if (arm64-phase-form? form 'with-syntax-context 3)
+        (let ((scope (at form 1)) (body (at form 2)))
+            (cond
+                ((not (arm64-phase-form? scope 'quote 2)) false)
+                ((not (list? (at scope 1))) false)
+                ((not (if (arm64-phase-i64? body) true
+                          (if (null? body) true (if (eq? body unit) true (boolean? body))))) false)
+                (true (arm64-syntax-scope-datum? (at scope 1) (array-list 128)))))
+        false))
+
+(defn arm64-closed-syntax-scope-program (form)
+    (arm64-require (arm64-closed-syntax-scope? form) "Expected a closed syntax scope")
+    (arm64-saved-phase-program 16 (text+ "" (list (at (at form 1) 1) (at form 2)))))

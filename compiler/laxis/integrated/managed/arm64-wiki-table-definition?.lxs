@@ -1,0 +1,7 @@
+(defn arm64-wiki-table-definition? (definition)
+    (if (= (length definition) 3)
+        (if (eq? (car definition) 'def)
+            (if (eq? (at definition 1) '%wiki-tables) (null? (at definition 2)) false)
+            false)
+        false))
+

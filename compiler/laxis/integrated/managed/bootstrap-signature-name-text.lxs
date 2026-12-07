@@ -1,0 +1,3 @@
+(defn bootstrap-signature-name-text (symbol-value)
+    (let ((empty "")) (text+ empty symbol-value)))
+

@@ -1,0 +1,24 @@
+; Lower the unchanged validation bodies through the ordinary lexical ABI.
+; Named validation calls and the predicate remain guarded LAXIS callables.
+(defn arm64-linalg-validation-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((owner (at definition 1)) (parameters (at definition 2)) (body (at definition 3)))
+            (cond
+                ((not (arm64-compact-signature? parameters)) false)
+                ((eq? owner 'numeric-vector)
+                    (if (= (length parameters) 1) (arm64-phase-form? body 'let 3) false))
+                ((eq? owner 'vector-check)
+                    (if (= (length parameters) 2) (arm64-phase-form? body 'if 4) false))
+                ((eq? owner 'matrix-shape)
+                    (if (= (length parameters) 1) (arm64-phase-form? body 'if 4) false))
+                (true false)))
+        false))
+
+(defn arm64-linalg-validation-program (definition)
+    (arm64-require (arm64-linalg-validation-entry? definition) "Expected a native linear-algebra validator")
+    (bootstrap-signature-require-named definition)
+    (let ((parameters (at definition 2)))
+        (bootstrap-signature-managed-parameters parameters)
+        ; This consumes the declaration's actual body, so errors, conversion,
+        ; short-circuit order, and the captured column count retain their sites.
+        (arm64-compile-scoped-body (list (at definition 3)) parameters)))

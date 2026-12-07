@@ -1,0 +1,26 @@
+; The standard scoped emitter owns both callback bodies. It captures the actual
+; outer lexical values and checks the live meta-lens/lens-get/lens-set bindings.
+(defn arm64-owned-lens-source (name)
+    (cond
+        ((eq? name 'lens-compose)
+            '(defn lens-compose (outer inner)
+                (meta-lens (fn (value) (lens-get inner (lens-get outer value)))
+                    (fn (value replacement)
+                        (lens-set outer value
+                            (lens-set inner (lens-get outer value) replacement))))))
+        ((eq? name 'meta-index-lens)
+            '(defn meta-index-lens (index)
+                (meta-lens (fn (xs) (at xs index))
+                    (fn (xs value) (with-at xs index value)))))
+        (true nil)))
+
+(defn arm64-owned-lens-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-owned-lens-source (at definition 1))))
+            (if (null? original) false
+                (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-owned-lens-program (definition)
+    (arm64-require (arm64-owned-lens-entry? definition) "Expected an original owned lens definition")
+    (arm64-compile-scoped-body (cdr (cdr (cdr definition))) (at definition 2)))

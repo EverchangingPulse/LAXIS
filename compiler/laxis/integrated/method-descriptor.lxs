@@ -1,0 +1,52 @@
+; Native module defmethod classifier. Return (binding parameters specializers)
+; or nil for declarations outside the accepted module descriptor shape.
+(defn bootstrap-method-contextual? (identifier)
+    (let ((result (syntax-contextual? identifier))) result))
+
+(defn bootstrap-method-name-size (name)
+    (let ((size (text-length name))) size))
+
+(defn bootstrap-method-plain-symbol? (identifier)
+    (if (symbol? identifier)
+        (if (bootstrap-method-contextual? identifier) false
+            (not (> (bootstrap-method-name-size (bootstrap-signature-name-text identifier)) 256)))
+        false))
+
+(defn bootstrap-method-parameter-pair (parameter)
+    (if (bootstrap-method-plain-symbol? parameter)
+        (list parameter nil)
+        (if (list? parameter)
+            (if (= (length parameter) 2)
+                (if (bootstrap-method-plain-symbol? (car parameter))
+                    (if (bootstrap-method-plain-symbol? (car (cdr parameter))) parameter nil)
+                    nil)
+                nil)
+            nil)))
+
+(defn bootstrap-method-collect-signature (name pending parameters specializers)
+    (if (null? pending)
+        (list name (reverse parameters) (reverse specializers))
+        (let ((entry (bootstrap-method-parameter-pair (car pending))))
+            (if (null? entry) nil
+                (let ((parameter (car entry)) (specializer (car (cdr entry))))
+                    (if (bootstrap-signature-prefix-marker? (bootstrap-signature-name-text parameter)) nil
+                        (if (bootstrap-signature-name-in? parameter parameters) nil
+                            (bootstrap-method-collect-signature name (cdr pending)
+                                (cons parameter parameters) (cons specializer specializers)))))))))
+
+(defn bootstrap-method-descriptor (source)
+    (if (list? source)
+        (let ((size (length source)))
+            (if (< size 4) nil
+                (if (> size 35) nil
+                    (if (eq? (car source) 'defmethod)
+                        (let ((name (car (cdr source))) (signature (car (cdr (cdr source)))))
+                            (if (bootstrap-method-plain-symbol? name)
+                                (if (list? signature)
+                                    (if (null? signature) nil
+                                        (if (> (length signature) 8) nil
+                                            (bootstrap-method-collect-signature name signature nil nil)))
+                                    nil)
+                                nil))
+                        nil))))
+        nil))

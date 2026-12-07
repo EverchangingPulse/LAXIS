@@ -1,0 +1,104 @@
+; Candidate7's bounded macro actions use fixed phase thunks and an
+; origin-bearing template. The emitter does not execute the expansion.
+(defn arm64-macro-quoted-name? (form name)
+    (if (arm64-phase-form? form 'quote 2) (eq? (at form 1) name) false))
+
+(defn arm64-macro-plus-template? (parameters body)
+    (cond
+        ((not (arm64-phase-form? parameters 'x 1)) false)
+        ((not (arm64-phase-form? body 'quasiquote 2)) false)
+        (true
+            (let ((sum (at body 1)))
+                (cond
+                    ((not (arm64-phase-form? sum '+ 3)) false)
+                    ((not (arm64-phase-form? (at sum 1) 'unquote 2)) false)
+                    ((not (eq? (at (at sum 1) 1) 'x)) false)
+                    (true (arm64-phase-i64? (at sum 2))))))))
+
+(defn arm64-macro-plus-definition? (form)
+    (cond
+        ((not (arm64-phase-form? form 'defmacro 4)) false)
+        ((not (eq? (at form 1) 'local-plus)) false)
+        (true (arm64-macro-plus-template? (at form 2) (at form 3)))))
+
+(defn arm64-macroexpand-once-query? (form)
+    (cond
+        ((not (arm64-phase-form? form 'macroexpand-1 2)) false)
+        ((not (arm64-phase-form? (at form 1) 'quote 2)) false)
+        (true
+            (let ((call (at (at form 1) 1)))
+                (if (arm64-phase-form? call 'local-plus 2) (arm64-phase-i64? (at call 1)) false)))))
+
+(defn arm64-macro-raw-arguments? (form)
+    (cond
+        ((not (arm64-phase-form? form 'macro-transform 3)) false)
+        ((not (arm64-phase-form? (at form 2) 'quote 2)) false)
+        (true
+            (let ((input (at (at form 2) 1)))
+                (if (cons? input)
+                    (if (null? (cdr input)) (arm64-phase-i64? (car input)) false)
+                    false)))))
+
+(defn arm64-macro-raw-literal? (form)
+    (if (arm64-macro-raw-arguments? form)
+        (let ((lambda (at form 1)))
+            (if (arm64-phase-form? lambda 'macro 3)
+                (arm64-macro-plus-template? (at lambda 1) (at lambda 2))
+                false))
+        false))
+
+(defn arm64-macro-raw-lookup? (form)
+    (if (arm64-macro-raw-arguments? form)
+        (let ((lookup (at form 1)))
+            (if (arm64-phase-form? lookup 'macro-function 2)
+                (arm64-macro-quoted-name? (at lookup 1) 'local-plus)
+                false))
+        false))
+
+(defn arm64-macro-named-phase (form)
+    (if (arm64-phase-form? form 'do 3)
+        (if (arm64-macro-plus-definition? (at form 1))
+            (let ((query (at form 2)))
+                (cond
+                    ((if (arm64-phase-form? query 'macro? 2)
+                         (arm64-macro-quoted-name? (at query 1) 'local-plus)
+                         false) 9)
+                    ((arm64-macroexpand-once-query? query) 10)
+                    ((arm64-macro-raw-lookup? query) 11)
+                    (true nil)))
+            nil)
+        nil))
+
+(defn arm64-syntax-quote-datum? (datum depth count)
+    (cond
+        ((>= depth 64) false)
+        ((>= (array-list-ref count 0) 127) false)
+        (true
+            (array-list-set! count 0 (+ (array-list-ref count 0) 1))
+            (cond
+                ((null? datum) true)
+                ((arm64-phase-i64? datum) true)
+                ((cons? datum)
+                    (if (arm64-syntax-quote-datum? (car datum) (+ depth 1) count)
+                        (arm64-syntax-quote-datum? (cdr datum) (+ depth 1) count)
+                        false))
+                (true false)))))
+
+(defn arm64-closed-macro-kind (form)
+    (cond
+        ((arm64-phase-form? form 'syntax-quote 2)
+            (if (arm64-syntax-quote-datum? (at form 1) 0 (array-list 0)) 6 nil))
+        ((arm64-macro-raw-literal? form) 11)
+        (true (arm64-macro-named-phase form))))
+
+(defn arm64-closed-macro-program (source)
+    (let ((form (read source)))
+        (let ((kind (arm64-closed-macro-kind form)))
+            (arm64-require (not (null? kind)) "Unsupported closed macro inspection or syntax quote")
+            (if (= kind 6)
+                (arm64-origin-phase-program (at form 1) kind nil nil nil)
+                (arm64-origin-phase-program form kind 4
+                    '(do defmacro local-plus x quasiquote unquote macro? quote macroexpand macroexpand-1
+                      macro macro-function macro-transform let m a hygienic-quote collect-remaining
+                      &rest rest cons list last-body &body body at)
+                    nil)))))

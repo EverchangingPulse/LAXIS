@@ -1,0 +1,7 @@
+(defn bootstrap-generic-parameters-p (remaining seen)
+    (if (null? remaining) true
+        (let ((name (car remaining)))
+            (if (bootstrap-generic-parameter-name-p name)
+                (if (bootstrap-generic-seen-p name seen) false
+                    (bootstrap-generic-parameters-p (cdr remaining) (cons name seen)))
+                false))))

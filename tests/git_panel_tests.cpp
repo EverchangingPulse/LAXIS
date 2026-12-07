@@ -486,12 +486,18 @@ public:
         auto expectedBad=trim(git("rev-parse HEAD~3"));
         send("git-action-selected","bisect");send("git-bisect-action","start");
         send("git-bisect-good",bisectGood);send("git-bisect-bad",bisectBad);send("git-admin-confirm","yes");
-        for(int i=0;i<8&&git("bisect log").find("# first bad commit:")==std::string::npos;i++){
+        auto identifiedFirstBad = [&] {
+            auto log = git("bisect log");
+            for (auto marker : {"# first bad commit: [", "# first 'bad' commit: ["})
+                if (log.find(std::string(marker) + expectedBad + "]") != std::string::npos) return true;
+            return false;
+        };
+        for(int i=0;i<8&&!identifiedFirstBad();i++){
             send("git-action-selected","bisect");
             send("git-bisect-action",std::stoi(readFile(repository/"bisect-version"))<4?"good":"bad");
             send("git-admin-confirm","yes");
         }
-        expect(git("bisect log").find("# first bad commit: ["+expectedBad+"]")!=std::string::npos,"Bisect identifies first bad commit");
+        expect(identifiedFirstBad(),"Bisect identifies first bad commit");
         send("git-action-selected","bisect");send("git-bisect-action","reset");send("git-admin-confirm","yes");
         expect(trim(git("rev-parse HEAD"))==bisectBad,"Bisect reset restores original HEAD");
         writeFile(repository/"bisect-version","stash-change");

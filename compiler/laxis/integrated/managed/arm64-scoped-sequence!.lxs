@@ -1,0 +1,6 @@
+(defn arm64-scoped-sequence! (forms path context locals depth)
+    (arm64-require (cons? forms) "Expected a native expression body")
+    (if (null? (cdr forms))
+        (arm64-scoped-value! (car forms) (cons (car forms) (cdr path)) context locals depth)
+        (do (arm64-scoped-value! (car forms) (cons (car forms) path) context locals depth)
+            (arm64-scoped-sequence! (cdr forms) path context locals depth))))

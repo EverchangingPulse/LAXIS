@@ -1,0 +1,5 @@
+(defn arm64-scalar! (ops kind data)
+    (arm64-op! ops (list 'arg 2 kind))
+    (arm64-op! ops (list 'arg 3 data))
+    (arm64-op! ops '(call 3)))
+

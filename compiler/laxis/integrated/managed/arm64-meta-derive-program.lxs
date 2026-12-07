@@ -1,0 +1,108 @@
+; Preserve symbolic differentiation and derivation source producers. The
+; producer returns source data; it does not compile or evaluate that data.
+(defn arm64-meta-derive-source (owner)
+    (cond
+        ((eq? owner 'meta-derive)
+            '(defn meta-derive (expr variable depth)
+                (if (= depth 0) (error "Derivative nesting limit")
+                    (if (number? expr) 0
+                        (if (symbol? expr) (if (eq? expr variable) 1 0)
+                            (if (if (list? expr) (= (length expr) 3) false)
+                                (let ((a (at expr 1)) (b (at expr 2)) (op (car expr)))
+                                    (let ((da (meta-derive a variable (- depth 1)))
+                                          (db (meta-derive b variable (- depth 1))))
+                                        (if (if (eq? op '+) true (eq? op '-)) (list op da db)
+                                            (if (eq? op '*) (list '+ (list '* da b) (list '* a db))
+                                                (error "Unsupported derivative operator")))))
+                                (error "Derivative expects polynomial syntax")))))))
+        ((eq? owner 'meta-derive-accessors)
+            '(defn meta-derive-accessors (definition)
+                (if (meta-headed? definition 'defclass)
+                    (cons 'do (meta-schema-accessors (at definition 1) (at definition 3)))
+                    (error "Accessor derivation requires a class"))))
+        ((eq? owner 'meta-derive-equality)
+            '(defn meta-derive-equality (definition)
+                (if (meta-headed? definition 'defclass)
+                    (let ((name (at definition 1)) (slots (at definition 3)))
+                        `(defn ,(read (text+ name "-equal?")) (left right)
+                            (if (instance? left ,name)
+                                (if (instance? right ,name)
+                                    (reduce (fn (same key) (if same (meta-equal? (slot left key) (slot right key)) false))
+                                        ',slots true)
+                                    false)
+                                false)))
+                    (error "Equality derivation requires a class"))))
+        (true nil)))
+
+(defn arm64-meta-derive-transformer-source? (form)
+    (arm64-iterator-source-matches? form
+        '(defmacro defderive (name parameters &body body)
+            `(defn ,(read (text+ "meta-derive-" name)) ,parameters ,@body))))
+
+(defn arm64-meta-derive-expand-declaration (form)
+    ; The caller must attest the installed macro with the exact transformer
+    ; above. Accept these two declaration bodies only, not arbitrary macros.
+    (if (arm64-phase-form? form 'defderive 4)
+        (let ((name (at form 1)))
+            (let ((owner (cond
+                            ((eq? name 'accessors) 'meta-derive-accessors)
+                            ((eq? name 'equality) 'meta-derive-equality)
+                            (true nil))))
+                (if (null? owner) nil
+                    (let ((generated (arm64-meta-derive-source owner)))
+                        (if (arm64-iterator-source-matches? form
+                                (cons 'defderive (cons name (cdr (cdr generated)))))
+                            generated nil)))))
+        nil))
+
+(defn arm64-meta-derive-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-meta-derive-source (at definition 1))))
+            (if (null? original) false (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-meta-derive-self? (form context)
+    (if (> (length context) 5)
+        (if (eq? (at context 5) 'meta-derive) (eq? (car form) 'meta-derive) false)
+        false))
+
+(defn arm64-meta-derive-self! (form path context locals depth)
+    (let ((ops (at context 0)) (sites (at context 1)))
+        (arm64-require (null? (arm64-resolve-name 'meta-derive locals nil)) "Shadowed derivative self-call")
+        (let ((target (arm64-control-site! sites 29 0 'meta-derive 3 (reverse (cons 'meta-derive path)))))
+            (arm64-unary! ops target 40 3)
+            (let ((inputs (arm64-scoped-inputs! (cdr form) path context locals (+ depth 1))))
+                (let ((site (arm64-control-site! sites 45 0 'meta-derive target (reverse path))))
+                    ; Both original differentiations must return. The second
+                    ; starts only after the first initializer has completed.
+                    (arm64-scoped-invoke! ops target inputs site))))))
+
+(defn arm64-meta-derive-recursive-program (params body)
+    (let ((ops (array-list)) (sites (array-list)))
+        (let ((env (arm64-scoped-parameters! params sites nil nil)))
+            (let ((result (arm64-scoped-value! body (list body)
+                            (list ops sites (array-list) (array-list) 'matrix-inline 'meta-derive) env 0)))
+                (arm64-op! ops '(arg 0 0))
+                (arm64-managed-code (array-list->list ops) (array-list-size sites)
+                    result 0 (length params))))))
+
+(defn arm64-meta-derive-program (definition)
+    (bootstrap-signature-require-named definition)
+    (arm64-require (arm64-meta-derive-entry? definition) "Expected an original derivation definition")
+    (let ((owner (at definition 1)) (params (at definition 2)) (body (at definition 3)))
+        (bootstrap-signature-managed-parameters params)
+        (if (eq? owner 'meta-derive)
+            (arm64-meta-derive-recursive-program params body)
+            (arm64-compile-scoped-body (list body) params))))
+
+(defn arm64-meta-derive-project-forms (forms template-seen?)
+    (if (null? forms) nil
+        (let ((form (car forms)))
+            (if (arm64-meta-derive-transformer-source? form)
+                (cons form (arm64-meta-derive-project-forms (cdr forms) true))
+                (let ((projected (arm64-meta-derive-expand-declaration form)))
+                    (if (null? projected)
+                        (cons form (arm64-meta-derive-project-forms (cdr forms) template-seen?))
+                        (do
+                            (arm64-require template-seen? "Compiled derivation requires its original defderive template")
+                            (cons projected (arm64-meta-derive-project-forms (cdr forms) template-seen?)))))))))

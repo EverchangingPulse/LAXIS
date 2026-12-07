@@ -1,0 +1,15 @@
+(defn arm64-module-call? (form owner locals signatures)
+    (cond
+        ((not (cons? form)) false)
+        ((not (list? form)) false)
+        ((not (> (length form) 1)) false)
+        ((not (< (length form) 10)) false)
+        ((not (arm64-control-global-name? (car form))) false)
+        ((eq? owner (car form)) false)
+        ((arm64-control-name-member? (car form)
+             '(at error raw-slot raw-set-slot bigint bigint? boolean? float? sqrt real-pow)) false)
+        ((not (null? (arm64-core-primitive (car form)))) false)
+        (true (let ((binding (arm64-resolve-name (car form) locals signatures)))
+             (cond
+                 ((not (cons? binding)) false)
+                 (true (eq? (car binding) 'module)))))))

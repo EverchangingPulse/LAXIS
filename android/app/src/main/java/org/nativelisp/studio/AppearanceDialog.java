@@ -35,7 +35,7 @@ final class AppearanceDialog {
     private void addPreview(LinearLayout content){
         preview=column();preview.setPadding(px(8),px(8),px(8),px(8));LinearLayout controls=new LinearLayout(activity);LinearLayout tabs=new LinearLayout(activity);
         preview.addView(controls,new LinearLayout.LayoutParams(-1,px(52)));preview.addView(tabs,new LinearLayout.LayoutParams(-1,px(44)));content.addView(preview,new LinearLayout.LayoutParams(-1,-2));
-        run=sample(controls,"Run");save=sample(controls,"Save");activeTab=sample(tabs,"layout.lisp");otherTab=sample(tabs,"main.lisp");
+        run=sample(controls,"Run");save=sample(controls,"Save");activeTab=sample(tabs,"layout.lxd");otherTab=sample(tabs,"main.lisp");
     }
     private int[] values(AppearanceStyle style){return new int[]{style.buttonRadius,style.tabRadius,style.windowRadius,style.gap,style.border};}
     private AppearanceStyle draft(){return new AppearanceStyle(sliders[0].getProgress(),sliders[1].getProgress(),sliders[2].getProgress(),sliders[3].getProgress(),sliders[4].getProgress(),colors.getSelectedItemPosition(),underline.isChecked());}

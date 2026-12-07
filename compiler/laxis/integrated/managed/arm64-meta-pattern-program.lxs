@@ -1,0 +1,111 @@
+; These three entries preserve the original matcher's bounded sequence walk.
+(defn arm64-meta-pattern-source (name)
+    (cond
+        ((eq? name 'meta-pattern-all?)
+            '(defn meta-pattern-all? (predicate values)
+                (if (null? values) true
+                    (if (predicate (car values))
+                        (meta-pattern-all? predicate (cdr values)) false))))
+        ((eq? name 'meta-pattern-drop)
+            '(defn meta-pattern-drop (count values)
+                (if (< count 1) values
+                    (if (null? values) values
+                        (meta-pattern-drop (- count 1) (cdr values))))))
+        ((eq? name 'meta-pattern-take)
+            '(defn meta-pattern-take (count values)
+                (if (< count 1) nil
+                    (if (null? values) nil
+                        (cons (car values) (meta-pattern-take (- count 1) (cdr values)))))))
+        (true nil)))
+
+(defn arm64-meta-pattern-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-meta-pattern-source (at definition 1))))
+            (if (null? original) false
+                (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-meta-pattern-tail-program (owner params body)
+    (let ((ops (array-list))
+          (state (array-list 2 0 (arm64-parameter-slots params 0) 0)))
+        (arm64-op! ops '(label 0))
+        (let ((out (if (eq? owner 'meta-pattern-all?)
+                        (arm64-predicate-walker-lower! body owner (car params) ops state)
+                        (arm64-math-tail-body! body owner 2 ops state))))
+            (arm64-managed-code (array-list->list ops) (array-list-ref state 0)
+                out (array-list-ref state 1) 2))))
+
+(defn arm64-meta-pattern-take-value-if! (form path context locals depth op ops sites)
+    (arm64-control-guard! ops sites 2 0 op (reverse path))
+    (let ((test (at form 1)) (yes (at form 2)) (no (at form 3)))
+        (let ((condition (arm64-scoped-value! test (cons test path)
+                           context locals (+ depth 1))))
+            (let ((out (arm64-control-site! sites 0 0 nil 0 nil)))
+                (let ((alternate (* 2 out)) (done (+ 1 (* 2 out))))
+                    (arm64-op! ops (list 'false-branch condition alternate))
+                    (arm64-unary! ops out 21 (arm64-meta-pattern-take-value! yes
+                        (cons yes (cdr path)) context locals (+ depth 1)))
+                    (arm64-op! ops (list 'jump done))
+                    (arm64-op! ops (list 'label alternate))
+                    (arm64-unary! ops out 21 (arm64-meta-pattern-take-value! no
+                        (cons no (cdr path)) context locals (+ depth 1)))
+                    (arm64-op! ops (list 'label done))
+                    out)))))
+
+(defn arm64-meta-pattern-take-value-cons! (form path context locals depth op ops sites)
+    (arm64-control-guard! ops sites 41 1 op (reverse (cons op path)))
+    (let ((head (at form 1)) (tail (at form 2)))
+        (let ((first (arm64-scoped-value! head (cons head path)
+                         context locals (+ depth 1))))
+            (let ((second (arm64-meta-pattern-take-value! tail (cons tail path)
+                             context locals (+ depth 1))))
+                (arm64-binary! ops
+                    (arm64-control-site! sites 4 1 op 0 (reverse path))
+                    0 first second)))))
+
+(defn arm64-meta-pattern-take-value-recur! (form path context locals depth op ops sites)
+    (let ((binding (arm64-control-site! sites 29 0 op 2
+                    (reverse (cons op path))))
+      (count (at form 1)) (values (at form 2)))
+    (arm64-unary! ops binding 40 2)
+    ; The original recursive ABI guards ordinary numeric
+    ; subtraction before reading either operand.
+    (arm64-control-guard! ops sites 1 268435456 '- (reverse (cons '- (cons count path))))
+    (let ((args (arm64-scoped-inputs! (cdr count) (cons count path)
+                    context locals (+ depth 2))))
+        (let ((reduced (arm64-binary! ops
+                    (arm64-control-site! sites 4 268435456 '- 0 (reverse (cons count path)))
+                    31 (car args) (at args 1))))
+            (let ((rest (arm64-scoped-value! values (cons values path)
+                            context locals (+ depth 1))))
+                (let ((site (arm64-control-site! sites 45 0 op binding (reverse path))))
+                    (arm64-scoped-invoke! ops binding (list reduced rest) site)))))))
+
+(defn arm64-meta-pattern-take-value! (form path context locals depth)
+    (let ((ops (at context 0)) (sites (at context 1)))
+        (if (cons? form)
+            (let ((op (car form)))
+                (cond
+                    ((eq? op 'if)
+                (arm64-meta-pattern-take-value-if! form path context locals depth op ops sites))
+                    ((eq? op 'cons)
+                (arm64-meta-pattern-take-value-cons! form path context locals depth op ops sites))
+                    ((eq? op 'meta-pattern-take)
+                (arm64-meta-pattern-take-value-recur! form path context locals depth op ops sites))
+                    (true (arm64-scoped-value! form path context locals depth))))
+            (arm64-scoped-value! form path context locals depth))))
+
+(defn arm64-meta-pattern-take-program (params body)
+    (let ((ops (array-list)) (sites (array-list)))
+        (let ((locals (arm64-scoped-parameters! params sites nil nil)))
+            (let ((out (arm64-meta-pattern-take-value! body (list body)
+                            (list ops sites (array-list) (array-list)) locals 0)))
+                (arm64-op! ops '(arg 0 0))
+                (arm64-managed-code (array-list->list ops) (array-list-size sites) out 0 2)))))
+
+(defn arm64-meta-pattern-program (definition)
+    (arm64-require (arm64-meta-pattern-entry? definition) "Expected an original meta pattern walker")
+    (let ((owner (at definition 1)) (params (at definition 2)) (body (at definition 3)))
+        (if (eq? owner 'meta-pattern-take)
+            (arm64-meta-pattern-take-program params body)
+            (arm64-meta-pattern-tail-program owner params body))))

@@ -1,0 +1,8 @@
+(defn arm64-scoped-parameters! (params sites locals seen)
+    (if (null? params) locals
+        (let ((name (car params)))
+            (arm64-require (arm64-control-global-name? name) "Invalid native parameter")
+            (arm64-require (not (arm64-control-name-member? name seen)) "Duplicate native parameter")
+            (let ((slot (arm64-control-site! sites 0 0 nil 0 nil)))
+                (arm64-scoped-parameters! (cdr params) sites (cons (cons name slot) locals)
+                    (cons name seen))))))

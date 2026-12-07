@@ -1,0 +1,6 @@
+; The host supplies keys resolved in its original source namespace. This
+; separate link-planning API leaves original file artifact headers intact.
+(defn arm64-plan-module-set (entry inputs)
+    (let ((catalog (arm64-module-catalog inputs)) (order (array-list)))
+        (arm64-plan-module! entry catalog nil (array-list (sorted-dictionary)) order)
+        (array-list->list order)))

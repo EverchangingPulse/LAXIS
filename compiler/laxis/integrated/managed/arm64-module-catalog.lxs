@@ -1,0 +1,16 @@
+; Input consists of (resolved-source-name exact-source-text) pairs supplied by
+; the host. Parsing does not install definitions, touch files or execute load.
+(defn arm64-module-catalog (inputs)
+    (let ((catalog (sorted-dictionary)) (pending inputs))
+        (loop (cons? pending)
+            (let ((entry (car pending)))
+                (arm64-require (if (list? entry) (= (length entry) 2) false) "Invalid native module input")
+                (let ((name (car entry)) (text (at entry 1)))
+                    (arm64-require (string? name) "Expected a resolved module name")
+                    (arm64-require (string? text) "Expected module source text")
+                    (arm64-require (not (sorted-dictionary-contains? catalog name)) "Duplicate native module input")
+                    (let ((forms (arm64-file-source-forms text)))
+                        (set catalog (sorted-dictionary-set catalog name
+                            (list text forms (arm64-module-signatures forms)))))))
+            (set pending (cdr pending)))
+        catalog))

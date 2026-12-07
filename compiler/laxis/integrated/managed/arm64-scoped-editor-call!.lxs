@@ -1,0 +1,10 @@
+(defn arm64-editor-call-arity (name)
+    (cond
+        ((eq? name 'editor-replace-step) 6)
+        ((arm64-control-name-member? name '(editor-find editor-line-range editor-replace-all)) 3)
+        ((arm64-control-name-member? name '(editor-history-add editor-history-find editor-history-remove)) 2)
+        (true 0)))
+
+(defn arm64-scoped-editor-call! (form path context locals depth)
+    (arm64-scoped-authenticated-call! form path context locals depth
+        (arm64-editor-call-arity (car form))))

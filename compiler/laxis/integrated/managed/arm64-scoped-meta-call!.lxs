@@ -1,0 +1,25 @@
+; Ordinary meta-library functions have the same guarded call convention
+; as other verified named functions. This does not execute a macro pass.
+(defn arm64-meta-call-arity (name)
+    (cond
+        ((arm64-control-name-member? name '(meta-stage-run meta-stage-compile control-unsupported? meta-variable? meta-runtime-type meta-integer-op? meta-type-of meta-index-lens meta-typed-code
+              meta-syntax-repeat? meta-syntax-class-pattern? meta-syntax-template-variables
+              meta-cps-return meta-coroutine-driver meta-coroutine-plain)) 1)
+        ((arm64-control-name-member? name '(meta-coroutine-expression meta-coroutine-sequence control-lambda native-ir-node-map native-ir-transform native-infer-operator meta-generated-cache-find meta-headed? meta-assoc meta-equal? meta-control-marker?
+              meta-pattern-all? meta-pattern-drop meta-pattern-take meta-lens lens-get lens-compose meta-typed
+              meta-syntax-class? meta-substitute meta-rewrite-once meta-pass meta-language
+              meta-lint meta-refactor meta-around meta-syntax-ranks meta-syntax-unique-ranks
+              meta-syntax-merge meta-syntax-capture meta-syntax-template-drivers
+              meta-syntax-template-repeat meta-syntax-template meta-schema-class
+              meta-schema-accessors meta-slot-policy meta-cps-bind meta-service-binding
+              meta-coroutine syntax-parameter)) 2)
+        ((arm64-control-name-member? name '(native-pass-run native-compile-pipeline meta-compile-pipeline control-application control-effect control-let control-loop control-callcc control-bind control-sequence control-set control-compile native-infer meta-typed-expand meta-partial meta-get meta-put lens-set meta-match meta-rewrite-tree meta-rewrite meta-rule
+              meta-pipeline meta-pipeline-trace meta-transform-module meta-language-expand
+              meta-syntax-match-items meta-syntax-match meta-syntax-template-index meta-effect)) 3)
+        ((arm64-control-name-member? name '(control-call control-values meta-perform meta-set-slot)) 4)
+        ((eq? name 'meta-syntax-match-repeat) 5)
+        (true 0)))
+
+(defn arm64-scoped-meta-call! (form path context locals depth)
+    (arm64-scoped-authenticated-call! form path context locals depth
+        (arm64-meta-call-arity (car form))))

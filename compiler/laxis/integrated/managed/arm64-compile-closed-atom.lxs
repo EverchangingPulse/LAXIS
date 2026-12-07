@@ -1,0 +1,6 @@
+; A standalone atom uses the reference's ordinary lexical frame.
+(defn arm64-compile-closed-atom (source)
+    (let ((ops (array-list)) (sites (array-list)) (literals (array-list)))
+        (let ((result (arm64-control-value! source (list source) ops sites literals 0)))
+            (arm64-op! ops '(arg 0 0))
+            (arm64-managed-code (array-list->list ops) (array-list-size sites) result 0 0))))

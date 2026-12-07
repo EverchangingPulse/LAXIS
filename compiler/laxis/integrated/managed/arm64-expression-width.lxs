@@ -1,0 +1,10 @@
+(defn arm64-expression-width (expression)
+    (if (cons? expression)
+        (if (eq? (car expression) 'quote)
+            (arm64-datum-width (at expression 1))
+            (if (eq? (car expression) 'let)
+                (+ (arm64-let-initializers-width (at expression 1))
+                   (arm64-expression-width (at expression 2)))
+                (+ 1 (arm64-expression-widths (cdr expression)))))
+        (if (symbol? expression) 0 1)))
+

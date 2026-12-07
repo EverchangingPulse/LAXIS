@@ -1,0 +1,63 @@
+; Locals alias initializer slots; no copies are needed for HostedPairs let.
+; The environment and lexical depth use state indexes 2 and 3.
+(defn arm64-lexical-slot (name bindings)
+    (if (null? bindings) nil
+        (if (eq? name (car (car bindings))) (cdr (car bindings))
+            (arm64-lexical-slot name (cdr bindings)))))
+
+(defn arm64-lexical-read (name state)
+    (let ((binding (arm64-resolve-name name (array-list-ref state 2) nil)))
+        (arm64-require (cons? binding) "Unbound managed expression symbol")
+        (at binding 1)))
+
+(defn arm64-let-name? (name)
+    (if (symbol? name)
+        (if (eq? name 'cons) false
+            (if (eq? name 'car) false
+                (if (eq? name 'cdr) false
+                    (not (text-prefix? (text+ name) "&")))))
+        false))
+
+(defn arm64-let-locals! (bindings ops state locals)
+    (if (null? bindings) locals
+        (let ((binding (car bindings)))
+            (arm64-require (if (list? binding) (= (length binding) 2) false)
+                "Expected a managed let name and initializer")
+            (let ((name (car binding)))
+                (arm64-require (arm64-let-name? name) "Invalid managed let name")
+                (arm64-require (null? (arm64-lexical-slot name locals))
+                    "Duplicate or shadowing managed let name")
+                (let ((slot (arm64-operand! (at binding 1) ops state)))
+                    (arm64-let-locals! (cdr bindings) ops state
+                        (cons (cons name slot) locals)))))))
+
+(defn arm64-let-initializers-width (bindings)
+    (if (null? bindings) 0
+        (+ (arm64-expression-width (at (car bindings) 1))
+           (arm64-let-initializers-width (cdr bindings)))))
+
+(defn arm64-let! (expression ops state)
+    (arm64-require (= (length expression) 3) "Managed let expects bindings and one body")
+    (let ((depth (array-list-ref state 3))
+          (outer (array-list-ref state 2))
+          (bindings (at expression 1)))
+        (arm64-require (if (< depth 0) false (< depth 4)) "Managed let is not allowed at this scope")
+        (arm64-require (null? (arm64-lexical-slot 'let outer)) "Shadowed managed let syntax")
+        (arm64-require (if (list? bindings)
+                            (if (null? bindings) false (< (length bindings) 9))
+                            false)
+            "Managed let expects one to eight bindings")
+        (let ((locals (arm64-let-locals! bindings ops state outer)))
+            (array-list-set! state 2 locals)
+            (array-list-set! state 3 (+ depth 1))
+            (let ((result (arm64-expression! (at expression 2) ops state)))
+                (array-list-set! state 2 outer)
+                (array-list-set! state 3 depth)
+                result))))
+
+(defn arm64-operand! (expression ops state)
+    (let ((depth (array-list-ref state 3)))
+        (array-list-set! state 3 -1)
+        (let ((result (arm64-expression! expression ops state)))
+            (array-list-set! state 3 depth)
+            result)))

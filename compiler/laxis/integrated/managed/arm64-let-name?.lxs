@@ -1,0 +1,8 @@
+(defn arm64-let-name? (name)
+    (if (symbol? name)
+        (if (eq? name 'cons) false
+            (if (eq? name 'car) false
+                (if (eq? name 'cdr) false
+                    (not (text-prefix? (text+ name) "&")))))
+        false))
+

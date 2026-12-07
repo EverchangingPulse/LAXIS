@@ -1,0 +1,42 @@
+(defn arm64-template-marker! (fragment path context locals nesting depth level head)
+    (arm64-require (if (list? fragment) (= (length fragment) 2) false) "Incorrect quasiquote form arity")
+    (let ((inner (at fragment 1)))
+        (cond
+            ((if (= level 1) (eq? head 'unquote) false)
+                (arm64-scoped-value! inner (cons inner path) context locals (+ depth 1)))
+            ((if (= level 1) (eq? head 'unquote-splicing) false)
+                (error "Splice requires a list element"))
+            (true
+                (let ((input (arm64-template-node! inner path context locals (+ nesting 1) depth
+                           (if (arm64-control-name-member? head '(quasiquote syntax-quote))
+                               (+ level 1) (- level 1)))))
+                    (let ((out (arm64-control-site! (at context 1) 63 0 nil 0 (list head))))
+                        (arm64-unary! (at context 0) out 37 input)))))))
+
+(defn arm64-template-splice! (head tail path context locals nesting depth level)
+    (arm64-require (if (list? head) (= (length head) 2) false) "Incorrect splice arity")
+    (let ((ops (at context 0)) (sites (at context 1)))
+        (let ((slot (arm64-scoped-value! (at head 1) (cons (at head 1) path) context locals (+ depth 1))))
+            (let ((checked (arm64-control-site! sites 64 0 nil 0 (reverse path))))
+                (arm64-unary! ops checked 37 slot)
+                (let ((rest-slot (arm64-template-node! tail path context locals (+ nesting 1) depth level)))
+                    (let ((out (arm64-control-site! sites 65 0 nil rest-slot (reverse path))))
+                        (arm64-unary! ops out 37 checked)))))))
+
+(defn arm64-template-node! (fragment path context locals nesting depth level)
+    (arm64-require (< nesting 48) "Compiled quasiquote nesting limit")
+    (let ((ops (at context 0)) (sites (at context 1)))
+        (if (not (cons? fragment)) (arm64-control-literal! (at context 2) sites fragment)
+            (let ((head (car fragment)) (tail (cdr fragment)))
+                (cond
+                    ((arm64-control-name-member? head '(quasiquote syntax-quote unquote unquote-splicing))
+                        (arm64-template-marker! fragment path context locals nesting depth level head))
+                    ((if (= level 1) (if (cons? head) (eq? (car head) 'unquote-splicing) false) false)
+                        (arm64-template-splice! head tail path context locals nesting depth level))
+                    (true
+                        (let ((left (if (cons? head)
+                                      (arm64-template-node! head path context locals (+ nesting 1) depth level) 0)))
+                            (let ((right (if (cons? tail)
+                                           (arm64-template-node! tail path context locals (+ nesting 1) depth level) 0)))
+                                (let ((out (arm64-control-site! sites 60 0 nil right (list fragment))))
+                                    (arm64-unary! ops out 37 left))))))))))

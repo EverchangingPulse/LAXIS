@@ -16,15 +16,27 @@ exec > >(tee "$out/summary.txt") 2>&1
 pass=0; fail=0; index=0
 for case_dir in "${cases[@]}"; do
     ((index+=1))
-    [[ -d "$case_dir" && -f "$case_dir/source.lisp" && -f "$case_dir/before.tsv" ]] || { echo "Invalid test directory: $case_dir"; exit 2; }
     name=$(basename "$case_dir")
+    case "$name" in
+        01-primitives) source=draw-primitives.lxs; handler= ;;
+        02-images) source=image-clipping.lxs; handler= ;;
+        03-button) source=button-click-setup.lxs; handler=assert-button-click.lxs ;;
+        04-miss) source=button-miss-setup.lxs; handler=assert-button-miss.lxs ;;
+        05-timed-object) source=timed-sprite-setup.lxs; handler=reverse-sprite-motion.lxs ;;
+        *) source=source.lxs; handler=handler.lxs ;;
+    esac
+    [[ -d "$case_dir" && -f "$case_dir/$source" && -f "$case_dir/before.tsv" ]] || { echo "Invalid test directory: $case_dir"; exit 2; }
     id="$stamp-$index"
     remote="files/graphics-tests/$id"
     local_out="$out/$index-$name"
     mkdir -p "$local_out"
     echo "=== $name ==="
     "${ADB[@]}" shell "run-as $package mkdir -p $remote"
-    for file in source.lisp before.tsv after.tsv tap.txt handler.lisp image.ppm; do
+    "${ADB[@]}" shell -T "run-as $package sh -c 'cat > $remote/source.lxs'" < "$case_dir/$source"
+    if [[ -n "$handler" && -f "$case_dir/$handler" ]]; then
+        "${ADB[@]}" shell -T "run-as $package sh -c 'cat > $remote/handler.lxs'" < "$case_dir/$handler"
+    fi
+    for file in before.tsv after.tsv tap.txt image.ppm; do
         [[ -f "$case_dir/$file" ]] || continue
         "${ADB[@]}" shell -T "run-as $package sh -c 'cat > $remote/$file'" < "$case_dir/$file"
     done

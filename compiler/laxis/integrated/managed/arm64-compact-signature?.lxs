@@ -1,0 +1,5 @@
+(defn arm64-compact-signature? (params)
+    (if (null? params) true
+        (if (cons? params)
+            (if (symbol? (car params)) (arm64-compact-signature? (cdr params)) false)
+            false)))

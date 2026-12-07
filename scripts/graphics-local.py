@@ -10,7 +10,14 @@ import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-INPUTS = ('source.lisp', 'before.tsv', 'after.tsv', 'tap.txt', 'handler.lisp', 'image.ppm')
+INPUTS = ('source.lxs', 'before.tsv', 'after.tsv', 'tap.txt', 'handler.lxs', 'image.ppm')
+SOURCES = {
+    '01-primitives': ('draw-primitives.lxs', None),
+    '02-images': ('image-clipping.lxs', None),
+    '03-button': ('button-click-setup.lxs', 'assert-button-click.lxs'),
+    '04-miss': ('button-miss-setup.lxs', 'assert-button-miss.lxs'),
+    '05-timed-object': ('timed-sprite-setup.lxs', 'reverse-sprite-motion.lxs'),
+}
 OUTPUTS = {'report.txt', 'status.txt', 'before.png', 'after.png'}
 LIMIT = 32 * 1024 * 1024
 COMPONENT = 'org.nativelisp.studio/.LocalGraphicsTestActivity'
@@ -20,8 +27,12 @@ def bundle(path):
     out = io.BytesIO()
     total = 0
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+        source, handler = SOURCES.get(path.name, ('source.lxs', 'handler.lxs'))
         for name in INPUTS:
-            file = path / name
+            local_name = source if name == 'source.lxs' else handler if name == 'handler.lxs' else name
+            if local_name is None:
+                continue
+            file = path / local_name
             if file.is_file():
                 total += file.stat().st_size
                 if total > LIMIT:
@@ -115,7 +126,7 @@ def main():
     root = Path(__file__).resolve().parent.parent
     os.chdir(root)
     paths = [Path(p) for p in args.cases] or sorted(Path('tests/android-graphics').glob('*'))
-    if not 1 <= len(paths) <= 100 or any(not (p / 'source.lisp').is_file() or not (p / 'before.tsv').is_file() for p in paths):
+    if not 1 <= len(paths) <= 100 or any(not (p / SOURCES.get(p.name, ('source.lxs', 'handler.lxs'))[0]).is_file() or not (p / 'before.tsv').is_file() for p in paths):
         parser.error('Invalid test directories')
     session = Session([bundle(p) for p in paths])
     out = root / 'graphics-apk-results' / (time.strftime('%Y%m%d-%H%M%S') + '-local-' + str(os.getpid()))

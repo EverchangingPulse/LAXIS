@@ -1,3 +1,4 @@
+#include "compact_vm_test_access.hpp"
 #include "lisp.hpp"
 #include <sstream>
 #include <cstdlib>
@@ -50,6 +51,20 @@ int main() {
         if (output.str() != "\"hello\"\n") throw lisp::Error("print output mismatch");
         ++count;
         check("(loop (< x 24) (set x (+ x 1)))", "24");
+        // Thirty finite, single-iteration loops. Only the backedges consume
+        // evaluation steps inside this program (it invokes no Lisp operators).
+        rejects("(bytecode-vm-compile '(true () :i64 ((push 1))))");
+        rejects("(bytecode-vm-run nil nil)");
+        lisp::CompactVmTestAccess::enable(runtime);
+        std::string budget_code;
+        for (int i = 0; i < 30; ++i)
+            budget_code += "(push true) (store-argument 0) (while ((argument 0)) ((push false) (store-argument 0))) ";
+        runtime.eval(lisp::read_one("(def budget-loop (bytecode-vm-compile '(true ((flag :bool)) :bool (" +
+                                    budget_code + "(argument 0)))))"));
+        runtime.begin_validation(24);
+        rejects("(bytecode-vm-run budget-loop '(false))");
+        runtime.end_validation();
+        check("(bytecode-vm-run budget-loop '(false))", "false");
         check("(loop false 1)", "unit");
         check("(assert-equal '(1 2) (list 1 2))", "true");
         rejects("(/ 1 0)"); rejects("(+ 1 true)");
@@ -270,8 +285,18 @@ int main() {
         if (emit("(if nil 2 3)").find("movz x0, #3") == std::string::npos) throw lisp::Error("nil must be false in native code");
         if (emit("(defn truthy ((a :i64)) :i64 (if a 2 3))").find("cbz") != std::string::npos) throw lisp::Error("native integer truthiness must not branch on zero");
         ++count;
+        auto distance = emit("(defn distance ((x :i64) (y :i64)) :i64 (- x (* y 3)))");
+        if (distance.find("[sp") != std::string::npos ||
+            distance.find("mul x0, x10, x0") == std::string::npos ||
+            distance.find("sub x0, x9, x0") == std::string::npos)
+            throw lisp::Error("native argument registers or subtraction order lost");
+        ++count;
         auto tail_assembly = emit("(defn sumdown ((n :i64) (acc :i64)) :i64 (if (= n 0) acc (sumdown (- n 1) (+ acc n))))");
         if (tail_assembly.find(".Ltail_entry:") == std::string::npos || tail_assembly.find("b .Ltail_entry") == std::string::npos || tail_assembly.find("    bl ") != std::string::npos || tail_assembly.find("    blr ") != std::string::npos) throw lisp::Error("native tail branch missing");
+        ++count;
+        auto rotate = emit("(defn rotate ((n :i64) (a :i64) (b :i64) (c :i64) (d :i64) (e :i64) (f :i64) (g :i64)) :i64 (if (= n 0) a (rotate (- n 1) b c d e f g a)))");
+        if (rotate.find("[sp") != std::string::npos || rotate.find("mov x16, x0") == std::string::npos)
+            throw lisp::Error("eight-parameter tail call lost register staging");
         ++count;
         for (const auto* invalid : {"(defn rec ((n :i64)) :i64 (if (= n 0) 1 (* n (rec (- n 1)))))", "(defn rec ((n :i64)) :i64 (rec true))", "(defn rec ((n :i64)) :i64 (rec))", "(defn rec ((rec :i64)) :i64 (rec rec))"}) {
             try { emit(invalid); } catch (const lisp::Error&) { ++count; continue; }

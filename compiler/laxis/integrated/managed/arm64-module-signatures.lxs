@@ -1,0 +1,17 @@
+; Collect declarations before lowering bodies, preserving declaration order for
+; serialization. Other record kinds continue through their own validation.
+(defn arm64-module-signatures (forms)
+    (let ((signatures nil) (pending forms))
+        (loop (cons? pending)
+            (let ((form (car pending)))
+                (if (cond
+                        ((not (cons? form)) false)
+                        ((not (list? form)) false)
+                        ((not (= (length form) 4)) false)
+                        ((not (eq? (car form) 'defn)) false)
+                        ((not (symbol? (at form 1))) false)
+                        (true (list? (at form 2))))
+                    (set signatures (cons (cons (at form 1) (length (at form 2))) signatures))
+                    unit))
+            (set pending (cdr pending)))
+        signatures))

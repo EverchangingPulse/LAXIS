@@ -1,0 +1,5 @@
+(defn arm64-control-literal! (literals sites value)
+    (let ((site (arm64-control-site! sites 0 0 nil 0 nil)))
+        (array-list-add! literals (list site value))
+        site))
+

@@ -1,0 +1,7 @@
+(defn arm64-scoped-invoke! (ops target args site)
+    (arm64-target! ops target)
+    (arm64-op! ops (list 'data-octets args))
+    (arm64-op! ops (list 'arg 3 (length args)))
+    (arm64-op! ops (list 'arg 4 site))
+    (arm64-op! ops '(call 41))
+    target)

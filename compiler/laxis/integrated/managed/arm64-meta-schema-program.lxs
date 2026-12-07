@@ -1,0 +1,32 @@
+; Native schema tooling returns the original descriptors and generated
+; source data. The compiler does not execute the generated definitions.
+(defn arm64-meta-schema-source (owner)
+    (cond
+        ((eq? owner 'meta-schema-class)
+            '(defn meta-schema-class (name slots) (list 'defclass name nil slots)))
+        ((eq? owner 'meta-schema-accessors)
+            '(defn meta-schema-accessors (name slots)
+                (map (fn (key)
+                       (list 'defn (read (text+ name "-" key)) '(object)
+                           (list 'slot 'object (list 'quote key))))
+                    slots)))
+        ((eq? owner 'meta-slot-policy)
+            '(defn meta-slot-policy (validate observe) (list validate observe)))
+        (true nil)))
+
+(defn arm64-meta-schema-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-meta-schema-source (at definition 1))))
+            (if (null? original) false (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-meta-schema-program (definition)
+    (bootstrap-signature-require-named definition)
+    (arm64-require (arm64-meta-schema-entry? definition) "Expected an original meta schema declaration")
+    (let ((owner (at definition 1)) (params (at definition 2)) (body (at definition 3)))
+        (bootstrap-signature-managed-parameters params)
+        ; SyntaxMap is the stock earlier plan for the accessors: outline the
+        ; callback, then keep text+ and read scoped to that invocation.
+        (if (eq? owner 'meta-schema-accessors)
+            (arm64-matrix-inline-program body params)
+            (arm64-compile-managed-arguments body params))))

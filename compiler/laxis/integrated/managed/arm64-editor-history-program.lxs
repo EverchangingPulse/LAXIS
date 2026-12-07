@@ -1,0 +1,102 @@
+; Preserve the three original editor history definitions. The add route
+; trims exactly one oldest item, even if the input is already over capacity.
+(defn arm64-editor-history-source (name)
+    (cond
+        ((eq? name 'editor-history-add)
+            '(defn editor-history-add (history record)
+                (let ((next (cons record history)))
+                    (if (> (length next) 20) (reverse (cdr (reverse next))) next))))
+        ((eq? name 'editor-history-find)
+            '(defn editor-history-find (history path)
+                (if (null? history) nil
+                    (if (eq? (car (car history)) path) (car history)
+                        (editor-history-find (cdr history) path)))))
+        ((eq? name 'editor-history-remove)
+            '(defn editor-history-remove (history record)
+                (if (null? history) nil
+                    (if (eq? (car history) record) (cdr history)
+                        (cons (car history) (editor-history-remove (cdr history) record))))))
+        (true nil)))
+
+(defn arm64-editor-history-entry? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((original (arm64-editor-history-source (at definition 1))))
+            (if (null? original) false
+                (arm64-iterator-source-matches? definition original)))
+        false))
+
+(defn arm64-editor-history-find-program (body params)
+    (let ((ops (array-list))
+          (state (array-list 2 0 (arm64-parameter-slots params 0) 0)))
+        (arm64-op! ops '(label 0))
+        (let ((out (arm64-math-tail-body! body 'editor-history-find 2 ops state)))
+            (arm64-managed-code (array-list->list ops) (array-list-ref state 0)
+                out (array-list-ref state 1) 2))))
+
+; Returning recursion uses checked owner capture before evaluating arguments.
+; The managed Cons must still run after the recursive call returns.
+(defn arm64-editor-history-remove-value-if! (form path context locals depth op ops sites)
+    (arm64-control-guard! ops sites 2 0 op (reverse path))
+    (let ((test (at form 1)) (yes (at form 2)) (no (at form 3)))
+        (let ((condition (arm64-editor-history-remove-value! test (cons test path)
+                               context locals (+ depth 1)))
+              (out (arm64-control-site! sites 0 0 nil 0 nil)))
+            (let ((alternate (* 2 out)) (done (+ 1 (* 2 out))))
+                (arm64-op! ops (list 'false-branch condition alternate))
+                (arm64-unary! ops out 21 (arm64-editor-history-remove-value! yes
+                    (cons yes (cdr path)) context locals (+ depth 1)))
+                (arm64-op! ops (list 'jump done))
+                (arm64-op! ops (list 'label alternate))
+                (arm64-unary! ops out 21 (arm64-editor-history-remove-value! no
+                    (cons no (cdr path)) context locals (+ depth 1)))
+                (arm64-op! ops (list 'label done))
+                out))))
+
+(defn arm64-editor-history-remove-value-cons! (form path context locals depth op ops sites)
+    (arm64-control-guard! ops sites 41 1 op (reverse (cons op path)))
+    (let ((head (at form 1)) (tail (at form 2)))
+        (let ((first (arm64-editor-history-remove-value! head (cons head path)
+                         context locals (+ depth 1)))
+              (second (arm64-editor-history-remove-value! tail (cons tail path)
+                          context locals (+ depth 1))))
+            (arm64-binary! ops
+                (arm64-control-site! sites 4 1 op 0 (reverse path))
+                0 first second))))
+
+(defn arm64-editor-history-remove-value-recur! (form path context locals depth op ops sites)
+    (let ((binding (arm64-control-site! sites 29 0 op 2
+                    (reverse (cons op path)))))
+    (arm64-unary! ops binding 40 2)
+    (let ((inputs (arm64-scoped-inputs! (cdr form) path context locals (+ depth 1))))
+        (let ((site (arm64-control-site! sites 45 0 op binding (reverse path))))
+            (arm64-scoped-invoke! ops binding inputs site)))))
+
+(defn arm64-editor-history-remove-value! (form path context locals depth)
+    (let ((ops (at context 0)) (sites (at context 1)))
+        (if (cons? form)
+            (let ((op (car form)))
+                (cond
+                    ((eq? op 'if)
+                (arm64-editor-history-remove-value-if! form path context locals depth op ops sites))
+                    ((eq? op 'cons)
+                (arm64-editor-history-remove-value-cons! form path context locals depth op ops sites))
+                    ((eq? op 'editor-history-remove)
+                (arm64-editor-history-remove-value-recur! form path context locals depth op ops sites))
+                    (true (arm64-scoped-value! form path context locals depth))))
+            (arm64-scoped-value! form path context locals depth))))
+
+(defn arm64-editor-history-remove-program (body params)
+    (let ((ops (array-list)) (sites (array-list)))
+        (let ((locals (arm64-scoped-parameters! params sites nil nil)))
+            (let ((out (arm64-editor-history-remove-value! body (list body)
+                            (list ops sites (array-list) (array-list)) locals 0)))
+                (arm64-op! ops '(arg 0 0))
+                (arm64-managed-code (array-list->list ops) (array-list-size sites) out 0 2)))))
+
+(defn arm64-editor-history-program (definition)
+    (arm64-require (arm64-editor-history-entry? definition) "Expected an original editor history definition")
+    (let ((name (at definition 1)) (params (at definition 2)) (body (at definition 3)))
+        (cond
+            ((eq? name 'editor-history-add) (arm64-compile-managed-arguments body params))
+            ((eq? name 'editor-history-find) (arm64-editor-history-find-program body params))
+            (true (arm64-editor-history-remove-program body params)))))

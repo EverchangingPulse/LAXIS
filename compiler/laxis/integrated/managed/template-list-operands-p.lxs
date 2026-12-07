@@ -1,0 +1,8 @@
+(defn template-list-operands-p (forms parameters)
+    (if (null? forms) true
+        (let ((form (car forms)))
+            (if (if (symbol? form)
+                    (template-parameter-p form parameters)
+                    (template-exact-form-p form 'quote 2))
+                (template-list-operands-p (cdr forms) parameters)
+                false))))
