@@ -2,6 +2,8 @@
 (def %g-wiki-current nil)
 (def %g-wiki-history nil)
 (def %g-wiki-show-markup false)
+(def %g-wiki-catalogue-cache (list nil nil nil))
+(def %g-wiki-article-cache (list nil nil nil false nil))
 
 (defn %g-wiki-field (result key)
     (if (null? result) nil
@@ -11,23 +13,49 @@
 (defn %g-wiki-open? ()
     (not (null? %g-wiki-current)))
 
+(defn %g-wiki-page-id (query)
+    (let ((name (%wiki-lower (text+ query))) (names (at %wiki-tables 1)))
+        (let ((exact (dictionary-get names name nil)))
+            (if (not (null? exact)) exact
+                (if (not (string? query)) nil
+                    (let ((indexed (dictionary-get (at %wiki-tables 2) name nil)))
+                        (if (null? indexed) nil
+                            (if (null? (cdr indexed)) (car indexed) nil))))))))
+
+(defn %g-wiki-exact-page (query)
+    (if (if (string? query) false (not (symbol? query))) nil
+        (if (null? %wiki-tables) nil
+            (let ((id (%g-wiki-page-id query)))
+                (if (null? id) nil
+                    (let ((entry (dictionary-get (car %wiki-tables) id)))
+                        (list (cons 'page id)
+                              (cons 'text (text+ id "\n" (car entry)))
+                              (cons 'links (filter (fn (related) (not (eq? related id))) (at entry 2)))
+                              (cons 'markup (if (null? (at entry 1)) nil
+                                               (list (cons id (at entry 1))))))))))))
+
 (defn g-wiki (query)
     (%g-wiki-open-resolved query
-        (if (eq? query "") '((text . "Search for a LAXIS symbol or feature."))
-            (%wiki-result query))))
+        (if (eq? query "") '((text . "Search for a LAXIS symbol or feature, or open the Quick Start guide below.") (entries . (quick-start)))
+            (let ((page (%g-wiki-exact-page query)))
+                (if (null? page) (%wiki-result query) page)))))
 
 (defn %g-wiki-open-resolved (query result)
-    (if (%g-wiki-open?)
-            (if (eq? (car %g-wiki-current) query) unit
-                (set %g-wiki-history (take 32 (cons %g-wiki-current %g-wiki-history))))
-            unit)
-        (set %g-wiki-current (list query result))
-        (set %g-wiki-show-markup false)
-    (%g-wiki-field result 'text))
+    ; A supplied native-console result may be a breadth-first text result.
+    (let ((page (if (null? (%g-wiki-field result 'page)) (%g-wiki-exact-page query) result)))
+        (let ((article (if (null? page) result page)))
+            (if (%g-wiki-open?)
+                (if (eq? (car %g-wiki-current) query) unit
+                    (set %g-wiki-history (take 32 (cons %g-wiki-current %g-wiki-history))))
+                unit)
+            (set %g-wiki-current (list query article))
+            (set %g-wiki-show-markup false)
+            (%g-wiki-field article 'text))))
 
 (defn %g-wiki-close ()
     (set %g-wiki-current nil)
     (set %g-wiki-history nil)
+    (set %g-wiki-article-cache (list nil nil nil false nil))
     (set %g-wiki-show-markup false))
 
 (defn %g-wiki-back ()
@@ -53,10 +81,15 @@
                         (if (null? (%g-wiki-field result 'markup)) unit
                             (set %g-wiki-show-markup (not %g-wiki-show-markup))))
                     ((eq? event "wiki-topic")
-                        (let ((topic (%g-wiki-topic (append (%g-wiki-field result 'entries)
-                                                            (%g-wiki-field result 'links))
-                                                    argument)))
-                            (if (null? topic) unit (g-wiki topic))))
+                        (let ((runs (%g-wiki-article-runs (car %g-wiki-current) result
+                                                          (%g-wiki-field result 'markup))))
+                            (if (%g-wiki-rendered-topic runs argument)
+                                (let ((topic (if (null? %wiki-tables)
+                                                 (%g-wiki-topic (append (%g-wiki-field result 'entries)
+                                                                        (%g-wiki-field result 'links)) argument)
+                                                 (dictionary-get (at %wiki-tables 1) (%wiki-lower argument) nil))))
+                                    (if (null? topic) unit (g-wiki topic)))
+                                unit)))
                     (true unit))))
         (true unit)))
 
@@ -69,62 +102,144 @@
 (defn %g-wiki-text-run (text)
     (node "wiki-text" 0 "" text "" "" nil))
 
-(defn %g-wiki-link-run (name)
-    (node "wiki-link" 0 "" name "wiki-topic" name nil))
+(defn %g-wiki-link-run (label target)
+    (node "wiki-link" 0 "" label "wiki-topic" (text+ target) nil))
+
+(defn %g-wiki-add-prefixes (codes reversed prefixes)
+    (if (null? codes) prefixes
+        (let ((code (car codes)))
+            (%g-wiki-add-prefixes (cdr codes) (cons code reversed)
+                (if (= code 32)
+                    (sorted-set-add prefixes (codepoints->text (reverse reversed)))
+                    prefixes)))))
+
+; Canonical names outrank aliases. Ambiguous aliases and sentence periods stay plain.
+(defn %g-wiki-catalogue ()
+    (if (eq? %wiki-tables (car %g-wiki-catalogue-cache))
+        (cdr %g-wiki-catalogue-cache)
+        (let ((names (at %wiki-tables 1)) (terms (at %wiki-tables 2)))
+            (let ((spellings (reduce (fn (index term)
+                      (let ((label (car term)) (targets (cdr term)))
+                          (if (if (eq? label ".") false
+                                  (if (dictionary-contains? names label) false (null? (cdr targets))))
+                              (dictionary-set index label (car targets))
+                              index)))
+                      (dictionary-items terms) names)))
+                (let ((prefixes (reduce (fn (known item)
+                          (%g-wiki-add-prefixes (text->codepoints (car item)) nil known))
+                          (dictionary-items spellings) (sorted-set))))
+                    (set %g-wiki-catalogue-cache (list %wiki-tables spellings prefixes))
+                    (cdr %g-wiki-catalogue-cache))))))
 
 (defn %g-wiki-symbol-code? (code)
     (cond
+        ((if (< code 8192) false (not (> code 8303))) false)
         ((not (< code 128)) true)
         ((if (< code 48) false (not (> code 57))) true)
         ((if (< code 65) false (not (> code 90))) true)
         ((if (< code 97) false (not (> code 122))) true)
-        (true (text-contains? "-_?!+*/<>=:%&@" (codepoints->text (list code))))))
+        (true (text-contains? "-_?!+*/<>=:%&@#" (codepoints->text (list code))))))
 
 (defn %g-wiki-read-token (codes dots? reversed)
     (if (null? codes) (cons reversed nil)
         (let ((code (car codes)))
-            (if (if dots? (= code 46) (%g-wiki-symbol-code? code))
+            (if (if dots? (= code 46)
+                    (if (= code 58)
+                        (if (null? (cdr codes)) false (%g-wiki-symbol-code? (car (cdr codes))))
+                        (%g-wiki-symbol-code? code)))
                 (%g-wiki-read-token (cdr codes) dots? (cons code reversed))
                 (cons reversed codes)))))
+
+(defn %g-wiki-read-gap (codes reversed)
+    (if (null? codes) (cons reversed nil)
+        (let ((code (car codes)))
+            (if (if (= code 32) true (= code 9))
+                (%g-wiki-read-gap (cdr codes) (cons code reversed))
+                (cons reversed codes)))))
+
+; Descend only through indexed prefixes, remembering the longest complete match.
+(defn %g-wiki-longest (spelling reversed remaining spellings prefixes best)
+    (let ((target (dictionary-get spellings spelling nil)))
+        (let ((candidate (if (null? target) best (list target reversed remaining))))
+            (if (sorted-set-contains? prefixes spelling)
+                (let ((gap (%g-wiki-read-gap remaining nil)))
+                    (if (if (null? (car gap)) true (null? (cdr gap))) candidate
+                        (let ((code (car (cdr gap))))
+                            (if (%g-wiki-symbol-code? code)
+                                (let ((next (%g-wiki-read-token (cdr (cdr gap)) false (list code))))
+                                    (%g-wiki-longest
+                                        (text+ spelling " " (codepoints->text (map %wiki-lower-code (reverse (car next)))))
+                                        (append (car next) (car gap) reversed) (cdr next)
+                                        spellings prefixes candidate))
+                                candidate))))
+                candidate))))
 
 (defn %g-wiki-flush-text (plain runs)
     (if (null? plain) runs
         (cons (%g-wiki-text-run (codepoints->text (reverse plain))) runs)))
 
-(defn %g-wiki-inline-runs (codes allowed plain runs)
+(defn %g-wiki-inline-runs (codes spellings prefixes self plain runs)
     (if (null? codes) (reverse (%g-wiki-flush-text plain runs))
         (let ((code (car codes)))
             (if (if (= code 46) true (%g-wiki-symbol-code? code))
                 (let ((token (%g-wiki-read-token (cdr codes) (= code 46) (list code))))
-                    (let ((name (codepoints->text (reverse (car token)))))
-                        (if (sorted-set-contains? allowed name)
-                            (%g-wiki-inline-runs (cdr token) allowed nil
-                                (cons (%g-wiki-link-run name) (%g-wiki-flush-text plain runs)))
-                            (%g-wiki-inline-runs (cdr token) allowed (append (car token) plain) runs))))
-                (%g-wiki-inline-runs (cdr codes) allowed (cons code plain) runs)))))
+                    (let ((match (%g-wiki-longest
+                                      (codepoints->text (map %wiki-lower-code (reverse (car token))))
+                                      (car token) (cdr token) spellings prefixes nil)))
+                        (if (null? match)
+                            (%g-wiki-inline-runs (cdr token) spellings prefixes self
+                                (append (car token) plain) runs)
+                            (let ((target (car match)) (span (at match 1)) (remaining (at match 2)))
+                                (if (eq? target self)
+                                    (%g-wiki-inline-runs remaining spellings prefixes self (append span plain) runs)
+                                    (%g-wiki-inline-runs remaining spellings prefixes self nil
+                                        (cons (%g-wiki-link-run (codepoints->text (reverse span)) target)
+                                              (%g-wiki-flush-text plain runs))))))))
+                (%g-wiki-inline-runs (cdr codes) spellings prefixes self (cons code plain) runs)))))
 
 (defn %g-wiki-link-section (title ids)
     (if (null? ids) nil
         (cons (%g-wiki-text-run (text+ "\n\n" title ": "))
-            (cons (%g-wiki-link-run (text+ (car ids)))
+            (cons (%g-wiki-link-run (text+ (car ids)) (car ids))
                 (apply append (map (fn (id)
-                    (list (%g-wiki-text-run " · ") (%g-wiki-link-run (text+ id))))
+                    (list (%g-wiki-text-run " · ") (%g-wiki-link-run (text+ id) id)))
                     (cdr ids)))))))
 
-(defn %g-wiki-article (result markup)
-    (let ((entries (%g-wiki-field result 'entries))
-          (links (%g-wiki-field result 'links)))
-        (let ((allowed (reduce (fn (keys id) (sorted-set-add keys (text+ id)))
-                               (append entries links) (sorted-set))))
-            (let ((body (if %g-wiki-show-markup
-                            (list (%g-wiki-text-run (%g-wiki-markup-text markup)))
-                            (%g-wiki-inline-runs (text->codepoints (%g-wiki-field result 'text))
-                                                  allowed nil nil))))
-                (let ((runs (append body (%g-wiki-link-section "Topics" entries)
-                                         (%g-wiki-link-section "Related" links))))
-                    (node "wiki-article" 1 "editor"
-                          (apply text+ (map (fn (run) (at run 3)) runs))
-                          "" "" runs))))))
+(defn %g-wiki-body-runs (result markup)
+    (cond
+        (%g-wiki-show-markup (list (%g-wiki-text-run (%g-wiki-markup-text markup))))
+        ((null? %wiki-tables) (list (%g-wiki-text-run (%g-wiki-field result 'text))))
+        (true
+            (let ((catalogue (%g-wiki-catalogue)))
+                (let ((spellings (car catalogue)) (prefixes (at catalogue 1)))
+                    (%g-wiki-inline-runs (text->codepoints (%g-wiki-field result 'text))
+                        spellings prefixes (%g-wiki-field result 'page)
+                        nil nil))))))
+
+(defn %g-wiki-rendered-topic (runs argument)
+    (if (null? runs) false
+        (let ((run (car runs)))
+            (if (if (eq? (car run) "wiki-link") (eq? (at run 5) argument) false)
+                true
+                (%g-wiki-rendered-topic (cdr runs) argument)))))
+
+(defn %g-wiki-article-runs (query result markup)
+    (if (if (eq? result (at %g-wiki-article-cache 1))
+            (if (eq? query (car %g-wiki-article-cache))
+                (if (eq? %wiki-tables (at %g-wiki-article-cache 2))
+                    (eq? %g-wiki-show-markup (at %g-wiki-article-cache 3)) false) false) false)
+        (at %g-wiki-article-cache 4)
+        (let ((runs (append (%g-wiki-body-runs result markup)
+                           (%g-wiki-link-section "Topics" (%g-wiki-field result 'entries))
+                           (%g-wiki-link-section "Related" (%g-wiki-field result 'links)))))
+            (set %g-wiki-article-cache (list query result %wiki-tables %g-wiki-show-markup runs))
+            runs)))
+
+(defn %g-wiki-article (query result markup)
+    (let ((runs (%g-wiki-article-runs query result markup)))
+        (node "wiki-article" 1 "editor"
+              (apply text+ (map (fn (run) (at run 3)) runs))
+              "" "" runs)))
 
 (defn %g-wiki-view ()
     (let ((query (car %g-wiki-current)) (result (at %g-wiki-current 1)))
@@ -140,4 +255,4 @@
                         (list (button -38 "panel"
                                       (if %g-wiki-show-markup "Explanation" "Markup source")
                                       "wiki-markup" "")))
-                    (list (%g-wiki-article result markup)))))))
+                    (list (%g-wiki-article query result markup)))))))
