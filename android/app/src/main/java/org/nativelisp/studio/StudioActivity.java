@@ -37,6 +37,7 @@ public final class StudioActivity extends Activity {
     static native byte[] nativeRequest(byte[] root,byte[] program,byte[] event,byte[] arg,byte[] buffer);
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private LinearLayout shell;
+    private FrameLayout windowFrame;
     private final class AutofillSafeShell extends LinearLayout {
         AutofillSafeShell(){super(StudioActivity.this);}
         // Android can request autofill while a dynamic text layout is being refreshed.
@@ -893,7 +894,28 @@ public final class StudioActivity extends Activity {
     }
     private void createNativeWorkspace(){
         apkIdentity=readApkIdentity();shell=new AutofillSafeShell();shell.setOrientation(LinearLayout.VERTICAL);shell.setFocusableInTouchMode(true);
-        setContentView(shell);palette();
+        if (android.os.Build.VERSION.SDK_INT >= 35 && getApplicationInfo().targetSdkVersion >= 35) {
+            installInsetContent();
+        } else {
+            setContentView(shell);
+        }
+        palette();
+    }
+    private void installInsetContent() {
+        getWindow().setDecorFitsSystemWindows(false);
+        windowFrame = new FrameLayout(this);
+        windowFrame.addView(shell, new FrameLayout.LayoutParams(-1, -1));
+        windowFrame.setOnApplyWindowInsetsListener((view, insets) -> {
+            android.graphics.Insets safe = insets.getInsets(
+                WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            if (view.getPaddingLeft() != safe.left || view.getPaddingTop() != safe.top
+                    || view.getPaddingRight() != safe.right || view.getPaddingBottom() != safe.bottom) {
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            }
+            return insets;
+        });
+        setContentView(windowFrame);
+        windowFrame.post(windowFrame::requestApplyInsets);
     }
     private String readApkIdentity(){
         try{android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),0);return ApkIdentity.label(info.versionName,android.os.Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode);}
@@ -927,7 +949,23 @@ public final class StudioActivity extends Activity {
         try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
         catch(android.content.pm.PackageManager.NameNotFoundException e){return "unknown";}
     }
-    private void palette(){bg=Color.parseColor(dark?"#15181E":"#f5f7fa");panel=Color.parseColor(dark?"#1D222B":"#ffffff");toolbar=Color.parseColor(dark?"#252A33":"#e8edf4");ink=Color.parseColor(dark?"#E1E7EF":"#263347");muted=Color.parseColor(dark?"#94A3B8":"#627189");edge=Color.parseColor(dark?"#343942":"#d5dce5");accent=appearance.accentColor(dark);success=Color.parseColor(dark?"#69C995":"#137448");selected=appearance.selectedColor(dark);if(renderPalette!=null){bg=renderPalette[0];panel=renderPalette[1];toolbar=renderPalette[2];ink=renderPalette[3];muted=renderPalette[4];edge=renderPalette[5];success=renderPalette[6];accent=renderPalette[7];selected=renderPalette[8];}getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);}
+    private void palette(){bg=Color.parseColor(dark?"#15181E":"#f5f7fa");panel=Color.parseColor(dark?"#1D222B":"#ffffff");toolbar=Color.parseColor(dark?"#252A33":"#e8edf4");ink=Color.parseColor(dark?"#E1E7EF":"#263347");muted=Color.parseColor(dark?"#94A3B8":"#627189");edge=Color.parseColor(dark?"#343942":"#d5dce5");accent=appearance.accentColor(dark);success=Color.parseColor(dark?"#69C995":"#137448");selected=appearance.selectedColor(dark);if(renderPalette!=null){bg=renderPalette[0];panel=renderPalette[1];toolbar=renderPalette[2];ink=renderPalette[3];muted=renderPalette[4];edge=renderPalette[5];success=renderPalette[6];accent=renderPalette[7];selected=renderPalette[8];}applySystemBarAppearance();}
+    private void applySystemBarAppearance() {
+        if (windowFrame != null) {
+            windowFrame.setBackgroundColor(bg);
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(dark ? 0 : lightBars, lightBars);
+            }
+        } else {
+            getWindow().setStatusBarColor(bg);
+            getWindow().setNavigationBarColor(bg);
+            getWindow().getDecorView().setSystemUiVisibility(
+                dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
+    }
     private GradientDrawable surface(int color){return StyleDrawables.surface(color,edge,AppearanceStyle.Element.WINDOW,appearance,this::dp);}
     private android.graphics.drawable.Drawable controlSurface(int color,AppearanceStyle.Element element,boolean active,AppearanceStyle style){return StyleDrawables.control(color,toolbar,edge,dark,element,active,style,accent,this::dp);}
     private int color(String role){if(role.equals("selected"))return selected;if(role.equals("editor"))return bg;if(role.equals("toolbar")||role.equals("activity-rail")||role.equals("navigation"))return toolbar;return panel;}
