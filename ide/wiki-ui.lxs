@@ -3,7 +3,72 @@
 (def %g-wiki-history nil)
 (def %g-wiki-show-markup false)
 (def %g-wiki-catalogue-cache (list nil nil nil))
-(def %g-wiki-article-cache (list nil nil nil false nil))
+(def %g-wiki-article-cache (list nil nil nil false nil nil))
+(def %g-wiki-learning nil)
+
+; Separate the one-parent learning tree from the wiki's lateral reference graph.
+(defn %g-wiki-learning-visit (pending nodes seen)
+    (if (null? pending) seen
+        (let ((id (car pending)))
+            (%wiki-require (not (sorted-set-contains? seen id)) "Wiki learning tree has a cycle")
+            (%g-wiki-learning-visit
+                (append (at (dictionary-get nodes id) 1) (cdr pending))
+                nodes (sorted-set-add seen id)))))
+
+(defn %g-wiki-load-learning! (source)
+    (let ((rows (%wiki-payload source 'wiki-learning "wiki-learning"))
+          (entries (car %wiki-tables)))
+        (let ((nodes (dictionary-from-pairs rows)))
+            (%wiki-require (dictionary-contains? nodes 'quick-start) "Missing Wiki learning root")
+            (map (fn (row)
+                (let ((id (car row)) (value (cdr row)))
+                    (%wiki-require (dictionary-contains? entries id) "Unknown Wiki learning page")
+                    (%wiki-require (if (list? value) (= (length value) 2) false) "Invalid Wiki learning page")
+                    (%wiki-require (if (string? (car value)) (> (text-length (car value)) 0) false)
+                        "Missing Wiki learning title")
+                    (%wiki-check-keys (at value 1) nodes 32 "Invalid Wiki learning children")))
+                rows)
+            (let ((parents (dictionary-from-pairs
+                            (apply append (map (fn (row)
+                                (map (fn (child) (cons child (car row))) (at (cdr row) 1))) rows)))))
+                (%wiki-require (not (dictionary-contains? parents 'quick-start)) "Wiki learning root has a parent")
+                (let ((reached (%g-wiki-learning-visit '(quick-start) nodes (sorted-set))))
+                    (map (fn (row)
+                        (%wiki-require (sorted-set-contains? reached (car row)) "Unreachable Wiki learning page"))
+                        rows))
+                (set %g-wiki-learning (list nodes parents))
+                unit))))
+
+(defn %g-wiki-learning-record (id)
+    (if (null? %g-wiki-learning) nil
+        (dictionary-get (car %g-wiki-learning) id nil)))
+
+(defn %g-wiki-learning-title (id)
+    (let ((record (%g-wiki-learning-record id)))
+        (if (null? record) (text+ id) (car record))))
+
+(defn %g-wiki-learning-neighbors (lessons id previous)
+    (if (null? lessons) nil
+        (if (eq? id (car lessons)) (list previous (car (cdr lessons)))
+            (%g-wiki-learning-neighbors (cdr lessons) id (car lessons)))))
+
+(defn %g-wiki-learning-section (id)
+    (if (if (null? id) true (null? %g-wiki-learning)) nil
+        (let ((node (%g-wiki-learning-record id))
+              (parent (dictionary-get (at %g-wiki-learning 1) id nil)))
+            (if (null? node) nil
+                (let ((neighbors (if (eq? parent 'quick-start)
+                                    (%g-wiki-learning-neighbors
+                                        (at (%g-wiki-learning-record 'quick-start) 1) id nil)
+                                    '(nil nil))))
+                    (append (if (null? (at neighbors 1)) nil
+                                (%g-wiki-link-section "Next lesson" (list (at neighbors 1))))
+                            (if (null? (car neighbors)) nil
+                                (%g-wiki-link-section "Previous lesson" (list (car neighbors))))
+                            (%g-wiki-link-section (if (eq? id 'quick-start) "Lessons" "Building blocks")
+                                                  (at node 1))
+                            (if (null? parent) nil
+                                (%g-wiki-link-section "Part of" (list parent)))))))))
 
 (defn %g-wiki-field (result key)
     (if (null? result) nil
@@ -29,7 +94,7 @@
                 (if (null? id) nil
                     (let ((entry (dictionary-get (car %wiki-tables) id)))
                         (list (cons 'page id)
-                              (cons 'text (text+ id "\n" (car entry)))
+                              (cons 'text (text+ (%g-wiki-learning-title id) "\n" (car entry)))
                               (cons 'links (filter (fn (related) (not (eq? related id))) (at entry 2)))
                               (cons 'markup (if (null? (at entry 1)) nil
                                                (list (cons id (at entry 1))))))))))))
@@ -55,7 +120,7 @@
 (defn %g-wiki-close ()
     (set %g-wiki-current nil)
     (set %g-wiki-history nil)
-    (set %g-wiki-article-cache (list nil nil nil false nil))
+    (set %g-wiki-article-cache (list nil nil nil false nil nil))
     (set %g-wiki-show-markup false))
 
 (defn %g-wiki-back ()
@@ -200,9 +265,9 @@
 (defn %g-wiki-link-section (title ids)
     (if (null? ids) nil
         (cons (%g-wiki-text-run (text+ "\n\n" title ": "))
-            (cons (%g-wiki-link-run (text+ (car ids)) (car ids))
+            (cons (%g-wiki-link-run (%g-wiki-learning-title (car ids)) (car ids))
                 (apply append (map (fn (id)
-                    (list (%g-wiki-text-run " · ") (%g-wiki-link-run (text+ id) id)))
+                    (list (%g-wiki-text-run " · ") (%g-wiki-link-run (%g-wiki-learning-title id) id)))
                     (cdr ids)))))))
 
 (defn %g-wiki-body-runs (result markup)
@@ -227,12 +292,14 @@
     (if (if (eq? result (at %g-wiki-article-cache 1))
             (if (eq? query (car %g-wiki-article-cache))
                 (if (eq? %wiki-tables (at %g-wiki-article-cache 2))
-                    (eq? %g-wiki-show-markup (at %g-wiki-article-cache 3)) false) false) false)
+                    (if (eq? %g-wiki-show-markup (at %g-wiki-article-cache 3))
+                        (eq? %g-wiki-learning (at %g-wiki-article-cache 5)) false) false) false) false)
         (at %g-wiki-article-cache 4)
         (let ((runs (append (%g-wiki-body-runs result markup)
                            (%g-wiki-link-section "Topics" (%g-wiki-field result 'entries))
+                           (%g-wiki-learning-section (%g-wiki-field result 'page))
                            (%g-wiki-link-section "Related" (%g-wiki-field result 'links)))))
-            (set %g-wiki-article-cache (list query result %wiki-tables %g-wiki-show-markup runs))
+            (set %g-wiki-article-cache (list query result %wiki-tables %g-wiki-show-markup runs %g-wiki-learning))
             runs)))
 
 (defn %g-wiki-article (query result markup)

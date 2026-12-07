@@ -1,0 +1,64 @@
+; parallel-practice
+(defn next-progress (current event)
+  (cond
+    ((eq? event 'add)
+     (let ((next (+ current 10)))
+       (if (> next 100) 100 next)))
+    ((eq? event 'reset) 0)
+    (else current)))
+(defn progress-after (current events)
+  (if (null? events) current
+    (progress-after (next-progress current (car events)) (cdr events))))
+(def morning-events '(add add))
+(def evening-events '(reset add))
+(def parallel-report
+  (parallel
+    (list 'morning (progress-after 80 morning-events))
+    (list 'evening (progress-after 55 evening-events))))
+(assert-equal '((morning 100) (evening 10)) parallel-report)
+
+; parallel-worker-isolation
+(def outside-progress 20)
+(assert-equal '(30 0)
+  (parallel
+    (do (set outside-progress 30) outside-progress)
+    (do (set outside-progress 0) outside-progress)))
+(assert-equal 20 outside-progress)
+
+; parallel-synchronization
+(def practice-ready (checkpoint 1))
+(assert-equal false (checkpoint-await practice-ready 0))
+(checkpoint-arrive! practice-ready)
+(assert-equal true (checkpoint-await practice-ready 0))
+(def saved-practice-limit (parallel-limit))
+(def practice-complete (checkpoint 1))
+(assert-equal '(100 ready)
+  (unwind-protect
+    (do
+      (parallel-limit 2)
+      (parallel
+        (let ((result (progress-after 80 morning-events)))
+          (do (checkpoint-arrive! practice-complete) result))
+        (if (checkpoint-await practice-complete 2000)
+          'ready
+          (error "Morning calculation did not report readiness"))))
+    (parallel-limit saved-practice-limit)))
+
+; parallel-determinism
+(def serial-report
+  (list
+    (list 'morning (progress-after 80 morning-events))
+    (list 'evening (progress-after 55 evening-events))))
+(assert-equal serial-report parallel-report)
+
+; parallel-lazy-results
+(def practice-detail
+  (lazy-array
+    (list (delay (progress-after 80 morning-events))
+          (delay (progress-after 55 evening-events)))))
+(assert-equal 10 (array-ref practice-detail 1))
+
+; parallel-measurement
+(parallel-limit)
+(parallel-stats)
+(print "parallel practice examples passed")

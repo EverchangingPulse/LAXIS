@@ -98,6 +98,8 @@ add_test(NAME wiki_gesture COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/ide/wiki
 add_test(NAME wiki_catalogue COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/sequence.lxs ${CMAKE_CURRENT_SOURCE_DIR}/lib/ui.lxs ${CMAKE_CURRENT_SOURCE_DIR}/lib/wiki.lxs ${CMAKE_CURRENT_SOURCE_DIR}/ide/wiki-ui.lxs ${CMAKE_CURRENT_SOURCE_DIR}/tests/wiki_catalogue.lxs)
 set_tests_properties(wiki_catalogue PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME wiki_quickstart COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/lazy.lxs ${CMAKE_CURRENT_SOURCE_DIR}/tests/wiki_quickstart.lxs)
+add_test(NAME wiki_beginner_examples COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/lazy.lxs ${CMAKE_CURRENT_SOURCE_DIR}/tests/wiki_beginner_examples.lxs)
+add_test(NAME wiki_parallel_examples COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/lazy.lxs ${CMAKE_CURRENT_SOURCE_DIR}/tests/wiki_parallel_examples.lxs)
 add_executable(lisp_ide_recovery_tests tests/ide_recovery_tests.cpp)
 target_link_libraries(lisp_ide_recovery_tests PRIVATE lisp_core)
 add_test(NAME ide_recovery COMMAND lisp_ide_recovery_tests ${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets/studio.lxs)
