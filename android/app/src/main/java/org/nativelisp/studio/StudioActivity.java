@@ -1089,6 +1089,124 @@ public final class StudioActivity extends Activity {
     private int otherDockSize(LinearLayout parent,View dock,boolean horizontal){
         int sum=0;for(int i=0;i<parent.getChildCount();i++){View v=parent.getChildAt(i);if(v==dock||v.getVisibility()==View.GONE||!(v.getLayoutParams() instanceof LinearLayout.LayoutParams))continue;LinearLayout.LayoutParams p=(LinearLayout.LayoutParams)v.getLayoutParams();if(p.weight==0)sum+=horizontal?v.getWidth():v.getHeight();}return sum;
     }
+    // All link targets and gesture transforms come from the LAXIS article model.
+    private View wikiArticle(String fallback, JSONArray segments)throws JSONException {
+        TextView article=text("", "editor", 14);
+        article.setPadding(dp(12),dp(8),dp(12),dp(12));
+        article.setLinkTextColor(accent);
+        article.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+        SpannableStringBuilder text=new SpannableStringBuilder();
+        for(int i=0;i<segments.length();i++){
+            JSONArray part=segments.getJSONArray(i);
+            String kind=part.getString(0), target=part.getString(5);
+            int start=text.length();
+            text.append(part.getString(3));
+            if(kind.equals("wiki-link") && part.getString(4).equals("wiki-topic")
+                    && !target.isEmpty() && start<text.length()){
+                text.setSpan(new android.text.style.ClickableSpan(){
+                    @Override public void onClick(View view){request("wiki-topic",target);}
+                },start,text.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        article.setText(text.length()==0 ? fallback : text);
+        return new WikiArticleViewport(article);
+    }
+
+    private final class WikiArticleViewport extends ScrollView {
+        private final TextView article;
+        private final FrameLayout paper;
+        private int first=-1, second=-1, epoch, scale=1000, x, desiredY=-1;
+        private boolean captured, frameInFlight;
+        private String origin, pendingFrame;
+        WikiArticleViewport(TextView article){
+            super(StudioActivity.this);
+            this.article=article;
+            article.setPivotX(0);article.setPivotY(0);
+            paper=new FrameLayout(StudioActivity.this);
+            paper.addView(article,new FrameLayout.LayoutParams(-1,-2));
+            addView(paper,new ScrollView.LayoutParams(-1,-2));
+            setClipToPadding(true);
+        }
+        private String point(MotionEvent event,int index){
+            return Math.round(event.getX(index))+" "+Math.round(event.getY(index));
+        }
+        @Override public boolean dispatchTouchEvent(MotionEvent event){
+            int action=event.getActionMasked();
+            if(action==MotionEvent.ACTION_DOWN){
+                captured=false; first=second=-1; pendingFrame=null; epoch++;
+            }
+            if(action==MotionEvent.ACTION_POINTER_DOWN && !captured && event.getPointerCount()==2){
+                MotionEvent cancel=MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                try{super.dispatchTouchEvent(cancel);}finally{cancel.recycle();}
+                captured=true;first=event.getPointerId(0);second=event.getPointerId(1);
+                getParent().requestDisallowInterceptTouchEvent(true);
+                int y=desiredY>=0?desiredY:getScrollY();
+                origin="("+scale+" "+x+" "+y+" "+article.getWidth()+" "
+                    +article.getHeight()+" "+getWidth()+" "+getHeight()+" "
+                    +point(event,0)+" "+point(event,1)+" ";
+                return true;
+            }
+            if(!captured)return super.dispatchTouchEvent(event);
+            if(action==MotionEvent.ACTION_MOVE && first!=-1 && second!=-1)queueFrame(event);
+            if(action==MotionEvent.ACTION_POINTER_UP){
+                int lifted=event.getPointerId(event.getActionIndex());
+                if(lifted==first || lifted==second){
+                    queueFrame(event);first=second=-1;
+                }
+            }
+            if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL){
+                first=second=-1; captured=false;
+                if(action==MotionEvent.ACTION_CANCEL){pendingFrame=null;epoch++;}
+                getParent().requestDisallowInterceptTouchEvent(false);
+            }
+            return true;
+        }
+        private void queueFrame(MotionEvent event){
+            int a=event.findPointerIndex(first),b=event.findPointerIndex(second);
+            if(a<0 || b<0)return;
+            pendingFrame=origin+point(event,a)+" "+point(event,b)+")";
+            submitFrame();
+        }
+        private void submitFrame(){
+            if(frameInFlight || pendingFrame==null || !isAttachedToWindow())return;
+            final String payload=pendingFrame;pendingFrame=null;
+            final int generation=epoch;frameInFlight=true;
+            worker.execute(()->{
+                JSONArray frame=null;
+                try{
+                    byte[] empty=new byte[0];
+                    byte[] response=nativeRequest(empty,empty,utf("wiki-article-frame"),utf(payload),empty);
+                    JSONArray result=new JSONArray(new String(response,StandardCharsets.UTF_8));
+                    if(result.getBoolean(0))frame=result.getJSONArray(1);
+                }catch(Exception failure){
+                    android.util.Log.w("LAXIS","Wiki viewport frame failed",failure);
+                }
+                final JSONArray applied=frame;
+                runOnUiThread(()->{
+                    frameInFlight=false;
+                    if(!isAttachedToWindow() || isDestroyed())return;
+                    if(generation==epoch && applied!=null && applied.length()==3)applyFrame(applied);
+                    submitFrame();
+                });
+            });
+        }
+        private void applyFrame(JSONArray frame){
+            scale=frame.optInt(0,1000);x=frame.optInt(1,0);desiredY=frame.optInt(2,0);
+            float displayScale=scale/1000f;
+            article.setScaleX(displayScale);article.setScaleY(displayScale);
+            article.setTranslationX(-x);
+            ViewGroup.LayoutParams bounds=paper.getLayoutParams();
+            int height=(int)(article.getHeight()*(long)scale/1000);
+            if(bounds.height!=height){bounds.height=height;paper.setLayoutParams(bounds);}
+            else{scrollTo(0,desiredY);desiredY=-1;}
+        }
+        @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom){
+            super.onLayout(changed,left,top,right,bottom);
+            if(desiredY>=0){scrollTo(0,desiredY);desiredY=-1;}
+        }
+    }
+
     private View build(JSONArray n)throws JSONException {return build(n,"","");}
     private View build(JSONArray n,String parentKind,String parentRole)throws JSONException {
         View view=buildNode(n,parentKind,parentRole);renderedViews.put(n,view);return view;
@@ -1128,6 +1246,7 @@ public final class StudioActivity extends Activity {
             if(resource==0)throw new JSONException("Drawable resource not found: "+value);
             ImageView image=new ImageView(this);image.setImageResource(resource);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setAdjustViewBounds(true);image.setContentDescription(arg);return image;
         }
+        if(kind.equals("wiki-article"))return wikiArticle(value,children);
         if(kind.equals("chat-log"))return chatLog(children);
         if(kind.equals("composer"))return chatComposer(value,event,arg);
         if(kind.equals("console")&&role.equals("diff-content"))return scrollableDiff(value,arg);

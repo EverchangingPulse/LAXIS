@@ -1,0 +1,12 @@
+(defn check-wiki-frame (input expected)
+    (if (eq? (text+ (%wiki-article-frame input)) (text+ expected)) true
+        (error (text+ "wiki frame mismatch: " input " -> " (%wiki-article-frame input)))))
+(check-wiki-frame "(1000 0 0 300 800 300 200 50 50 150 50 0 50 200 50)" '(2000 100 50))
+(check-wiki-frame "(2000 100 50 300 800 300 200 0 50 200 50 50 50 150 50)" '(1000 0 0))
+(check-wiki-frame "(2000 100 50 300 800 300 200 50 50 150 50 70 70 170 70)" '(2000 80 30))
+(check-wiki-frame "(1000 0 0 300 800 300 200 50 50 150 50 70 20 170 20)" '(1000 0 30))
+(check-wiki-frame "(1000 0 0 300 800 300 200 50 50 150 50 -100 50 300 50)" '(3000 200 100))
+(check-wiki-frame "(1000 0 600 300 800 300 200 50 50 150 50 50 0 150 0)" '(1000 0 600))
+(check-wiki-frame "(1000 0 0 300 800 300 200 100 100 100 100 0 50 200 50)" '(1000 0 50))
+(check-wiki-frame "(1000 0 bogus)" '(1000 0 0))
+(print "Wiki article frame: 8 cases passed")

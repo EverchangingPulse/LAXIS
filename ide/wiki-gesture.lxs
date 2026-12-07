@@ -1,0 +1,51 @@
+; Article coordinates are physical pixels; scale is expressed in thousandths.
+(defn %wiki-clamp (value lower upper)
+    (if (< value lower) lower (if (> value upper) upper value)))
+
+(defn %wiki-abs (value) (if (< value 0) (- 0 value) value))
+
+(defn %wiki-sqrt-step (square guess)
+    (let ((next (/ (+ guess (/ square guess)) 2)))
+        (if (not (< next guess)) guess (%wiki-sqrt-step square next))))
+
+(defn %wiki-finger-gap (ax ay bx by)
+    (let ((dx (- bx ax)) (dy (- by ay)))
+        (let ((bound (+ (%wiki-abs dx) (%wiki-abs dy))))
+            (if (= bound 0) 0 (%wiki-sqrt-step (+ (* dx dx) (* dy dy)) bound)))))
+
+(defn %wiki-midpoint (a b) (/ (+ a b) 2))
+
+(defn %wiki-offset (offset old-center center scale next-scale extent viewport)
+    (let ((limit (- (/ (* extent next-scale) 1000) viewport)))
+        (%wiki-clamp (- (/ (* (+ offset old-center) next-scale) scale) center)
+                     0 (if (> limit 0) limit 0))))
+
+(defn %wiki-article-transform
+    (scale x y width height viewport-width viewport-height ax ay bx by cx cy dx dy)
+    (let ((previous-gap (%wiki-finger-gap ax ay bx by))
+          (gap (%wiki-finger-gap cx cy dx dy)))
+        (let ((next-scale
+                (cond ((< previous-gap 8) scale) ((< gap 8) scale)
+                      (true (%wiki-clamp (/ (* scale gap) previous-gap) 1000 3000)))))
+            (list next-scale
+                  (%wiki-offset x (%wiki-midpoint ax bx) (%wiki-midpoint cx dx)
+                                 scale next-scale width viewport-width)
+                  (%wiki-offset y (%wiki-midpoint ay by) (%wiki-midpoint cy dy)
+                                 scale next-scale height viewport-height)))))
+
+(defn %wiki-frame-integers? (values)
+    (if (null? values) true
+        (let ((value (car values)))
+            (cond ((not (integer? value)) false)
+                  ((< value -10000000) false)
+                  ((> value 10000000) false)
+                  (true (%wiki-frame-integers? (cdr values)))))))
+
+(defn %wiki-article-frame (argument)
+    (let ((sample (read argument)))
+        (cond ((not (list? sample)) '(1000 0 0))
+              ((not (= (length sample) 15)) '(1000 0 0))
+              ((not (%wiki-frame-integers? sample)) '(1000 0 0))
+              ((< (car sample) 1000) '(1000 0 0))
+              ((> (car sample) 3000) '(1000 0 0))
+              (true (apply %wiki-article-transform sample)))))

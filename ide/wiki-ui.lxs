@@ -60,17 +60,71 @@
                     (true unit))))
         (true unit)))
 
-(defn %g-wiki-topic-strip (title ids)
-    (if (null? ids) nil
-        (list (label -24 "heading" title)
-              (hscroll -42 (map (fn (id)
-                  (let ((name (text+ id))) (button -140 "panel" name "wiki-topic" name)))
-                  ids)))))
-
 (defn %g-wiki-markup-text (entries)
     (reduce (fn (body entry)
         (text+ body (car entry) "\n" (cdr entry) "\n\n"))
         entries ""))
+
+; The viewport receives text runs, not HTML or executable navigation targets.
+(defn %g-wiki-text-run (text)
+    (node "wiki-text" 0 "" text "" "" nil))
+
+(defn %g-wiki-link-run (name)
+    (node "wiki-link" 0 "" name "wiki-topic" name nil))
+
+(defn %g-wiki-symbol-code? (code)
+    (cond
+        ((not (< code 128)) true)
+        ((if (< code 48) false (not (> code 57))) true)
+        ((if (< code 65) false (not (> code 90))) true)
+        ((if (< code 97) false (not (> code 122))) true)
+        (true (text-contains? "-_?!+*/<>=:%&@" (codepoints->text (list code))))))
+
+(defn %g-wiki-read-token (codes dots? reversed)
+    (if (null? codes) (cons reversed nil)
+        (let ((code (car codes)))
+            (if (if dots? (= code 46) (%g-wiki-symbol-code? code))
+                (%g-wiki-read-token (cdr codes) dots? (cons code reversed))
+                (cons reversed codes)))))
+
+(defn %g-wiki-flush-text (plain runs)
+    (if (null? plain) runs
+        (cons (%g-wiki-text-run (codepoints->text (reverse plain))) runs)))
+
+(defn %g-wiki-inline-runs (codes allowed plain runs)
+    (if (null? codes) (reverse (%g-wiki-flush-text plain runs))
+        (let ((code (car codes)))
+            (if (if (= code 46) true (%g-wiki-symbol-code? code))
+                (let ((token (%g-wiki-read-token (cdr codes) (= code 46) (list code))))
+                    (let ((name (codepoints->text (reverse (car token)))))
+                        (if (sorted-set-contains? allowed name)
+                            (%g-wiki-inline-runs (cdr token) allowed nil
+                                (cons (%g-wiki-link-run name) (%g-wiki-flush-text plain runs)))
+                            (%g-wiki-inline-runs (cdr token) allowed (append (car token) plain) runs))))
+                (%g-wiki-inline-runs (cdr codes) allowed (cons code plain) runs)))))
+
+(defn %g-wiki-link-section (title ids)
+    (if (null? ids) nil
+        (cons (%g-wiki-text-run (text+ "\n\n" title ": "))
+            (cons (%g-wiki-link-run (text+ (car ids)))
+                (apply append (map (fn (id)
+                    (list (%g-wiki-text-run " · ") (%g-wiki-link-run (text+ id))))
+                    (cdr ids)))))))
+
+(defn %g-wiki-article (result markup)
+    (let ((entries (%g-wiki-field result 'entries))
+          (links (%g-wiki-field result 'links)))
+        (let ((allowed (reduce (fn (keys id) (sorted-set-add keys (text+ id)))
+                               (append entries links) (sorted-set))))
+            (let ((body (if %g-wiki-show-markup
+                            (list (%g-wiki-text-run (%g-wiki-markup-text markup)))
+                            (%g-wiki-inline-runs (text->codepoints (%g-wiki-field result 'text))
+                                                  allowed nil nil))))
+                (let ((runs (append body (%g-wiki-link-section "Topics" entries)
+                                         (%g-wiki-link-section "Related" links))))
+                    (node "wiki-article" 1 "editor"
+                          (apply text+ (map (fn (run) (at run 3)) runs))
+                          "" "" runs))))))
 
 (defn %g-wiki-view ()
     (let ((query (car %g-wiki-current)) (result (at %g-wiki-current 1)))
@@ -86,9 +140,4 @@
                         (list (button -38 "panel"
                                       (if %g-wiki-show-markup "Explanation" "Markup source")
                                       "wiki-markup" "")))
-                    (list (node "console" 1 "editor"
-                                (if %g-wiki-show-markup (%g-wiki-markup-text markup)
-                                    (%g-wiki-field result 'text))
-                                "" "" nil))
-                    (%g-wiki-topic-strip "Topics" (%g-wiki-field result 'entries))
-                    (%g-wiki-topic-strip "Related" (%g-wiki-field result 'links)))))))
+                    (list (%g-wiki-article result markup)))))))
