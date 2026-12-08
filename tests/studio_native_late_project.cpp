@@ -1,9 +1,11 @@
 // Verify the exact early project menu declaration without moving source actions.
 #include "ide_host.hpp"
 #include "port-files.hpp"
+#include "native-pair-trace.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 
 int main(int argc,char** argv) try {
     using namespace lisp;
@@ -45,10 +47,23 @@ int main(int argc,char** argv) try {
     bool rejected=false;
     try { IdeHost incomplete(root/"rejected",bad,{}, {},{},bad_image); }
     catch (const Error& e) {
-        rejected=std::string(e.what()).find("missing or ambiguous deferred Studio project member: ps-project-paths")!=std::string::npos;
+        rejected=std::string(e.what()).find("AOT member was not installed from this prepared set: ps-project-paths")!=std::string::npos;
     }
     if (!rejected) throw Error("missing same-unit project peer was accepted");
-    std::cout << "PASS: original early project menu links exact later declarations and rejects a missing peer\n";
+    std::istringstream input;
+    std::ostringstream output;
+    Runtime stale(input,output);
+    auto& stale_root=NativePairTraceAccess::top_level(stale);
+    stale_root.define("ps-project-paths","unrelated older binding"s);
+    bool stale_rejected=false;
+    try { laxis::aot::load_file(stale,"<entry>",{source,"ide/studio.lxs"},no_deps,image); }
+    catch (const Error& e) {
+        stale_rejected=std::string(e.what()).find("stale binding for deferred AOT member: ps-project-paths")!=std::string::npos;
+    }
+    if (!stale_rejected || stale_root.get("ps-project-paths")!=Value("unrelated older binding"s) ||
+        stale_root.bindings.contains("project-manifests"))
+        throw Error("loader reused a stale target or installed the forward caller before rejecting");
+    std::cout << "PASS: original early project menu links later declarations and rejects missing or stale peers\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;
