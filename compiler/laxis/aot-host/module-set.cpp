@@ -2335,6 +2335,8 @@ Action authenticate_form(const Form& form,const Value& encoded,const std::string
         return parts.size()>=4 && std::holds_alternative<Symbol>(parts[1].data)
             ? native_pair::assistant_tail_sites(symbol(parts[1]),parts[2],std::span(parts).subspan(3)) : 0u;
     }();
+    if (assistant_tail_edges==1 && symbol(car(cdr(form.ast)))=="debug-continue")
+        required_members={"member?","debug-step"};
     if (assistant_tail_edges==1 && symbol(car(cdr(form.ast)))=="assistant-round")
         required_members={"assistant-request","assistant-emit","assistant-trim-history","assistant-message","assistant-tools-run","assistant-array"};
     static const Value assistant_run=read_one(R"LAXIS((defn assistant-run (gateway model policy history question tools)

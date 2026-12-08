@@ -548,3 +548,11 @@
                     (if (at check 0)
                         (do (set build-action (list "export-apk" package-suffix source (export-files))) (set build-report (text+ (at check 1) "; preparing signed APK")))
                         (set build-report (at check 1)))))))))))
+
+(defn arm64-studio-debug-continue? (definition)
+    (arm64-source-form-member? definition
+        '((defn debug-continue (skip-current-break)
+    (if debug-active
+        (if (if skip-current-break false (member? (+ debug-index 1) debug-breaks))
+            (do (set debug-paused true) (set debug-log (text+ debug-log "\nPaused before form #" (+ debug-index 1))))
+            (do (debug-step) (debug-continue false))) unit)))))

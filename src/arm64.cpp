@@ -10785,6 +10785,7 @@ public:
 #ifdef LAXIS_PORT_AOT
         const auto expected=native_pair::assistant_tail_sites(name,signature,body);
         studio_test_items_=name=="agent-test-items" && expected==1;
+        if (name=="debug-continue" && expected==1) plan_.owned_closures=true;
         if (name=="ps-build-records" && expected==1) {
             plan_.owned_closures=true;
             wide_layout_frame_=true;
@@ -11048,6 +11049,14 @@ bool native_pair::original_meta_equal_frame(std::string_view name,const Value& s
     return signature==declaration[2] && body.front()==declaration[3];
 }
 unsigned native_pair::assistant_tail_sites(std::string_view name,const Value& signature,std::span<const Value> body) {
+    if (name=="debug-continue") {
+        static const auto declaration=list(read_one(R"LAXIS((defn debug-continue (skip-current-break)
+    (if debug-active
+        (if (if skip-current-break false (member? (+ debug-index 1) debug-breaks))
+            (do (set debug-paused true) (set debug-log (text+ debug-log "\nPaused before form #" (+ debug-index 1))))
+            (do (debug-step) (debug-continue false))) unit)))LAXIS"));
+        return body.size()==1 && signature==declaration[2] && body.front()==declaration[3] ? 1 : 0;
+    }
     if (name=="agent-test-items") {
         static const auto declaration=list(read_one(R"LAXIS((defn agent-test-items (paths prelude done total results)
     (if (null? paths) (reverse results)
@@ -11158,11 +11167,12 @@ unsigned native_pair::assistant_tail_sites(std::string_view name,const Value& si
 std::optional<native_pair::LexicalControlPlan> native_pair::scoped_recursive_control_plan(
         std::string_view name,const Value& signature,std::span<const Value> body,
         laxis::native::PairMachineSink* sink,LexicalControlSections* sections) {
-    bool exact_round=false,exact_records=false,exact_test_items=false;
+    bool exact_round=false,exact_records=false,exact_test_items=false,exact_debug_continue=false;
 #ifdef LAXIS_PORT_AOT
     exact_round=name=="assistant-round" && assistant_tail_sites(name,signature,body)==1;
     exact_records=name=="ps-build-records" && assistant_tail_sites(name,signature,body)==1;
     exact_test_items=name=="agent-test-items" && assistant_tail_sites(name,signature,body)==1;
+    exact_debug_continue=name=="debug-continue" && assistant_tail_sites(name,signature,body)==1;
 #endif
     if ((sink && !sections) || (!exact_round && body.size()!=1) || !is_list(signature) || has_lexical_context(signature) ||
         has_lexical_context(body.front()) ||
@@ -11204,9 +11214,9 @@ std::optional<native_pair::LexicalControlPlan> native_pair::scoped_recursive_con
             return visit(visit,arg,depth+1);
         });
     };
-    if (!exact_records && !exact_test_items && !std::all_of(body.begin(),body.end(),[&](const auto& expr) {return supported(supported,expr,0);})) return {};
+    if (!exact_records && !exact_test_items && !exact_debug_continue && !std::all_of(body.begin(),body.end(),[&](const auto& expr) {return supported(supported,expr,0);})) return {};
     try { return LexicalControl(sink,sections).scoped_recursion(name,signature,body); }
-    catch (const Error&) { if (exact_test_items) throw; return {}; }
+    catch (const Error&) { if (exact_test_items || exact_debug_continue) throw; return {}; }
 }
 std::optional<native_pair::LexicalControlPlan> native_pair::mixed_self_control_plan(
         std::string_view name,const Value& signature,std::span<const Value> body,
@@ -13556,13 +13566,13 @@ PairProgram compile_pair_program(const lisp::Value& source) {
                 return self(self,child,depth+1);
             });
         };
-        if (forms[1]==Value(Symbol{"agent-test-items"}) &&
-            native_pair::assistant_tail_sites("agent-test-items",forms[2],std::span(forms).subspan(3))) {
+        if ((forms[1]==Value(Symbol{"agent-test-items"}) || forms[1]==Value(Symbol{"debug-continue"})) &&
+            native_pair::assistant_tail_sites(symbol(forms[1]),forms[2],std::span(forms).subspan(3))) {
             PairMachineSink emit;
             native_pair::LexicalControlSections sections;
-            const auto checked=native_pair::scoped_recursive_control_plan("agent-test-items",forms[2],
+            const auto checked=native_pair::scoped_recursive_control_plan(symbol(forms[1]),forms[2],
                 std::span(forms).subspan(3),&emit,&sections);
-            if (!checked) throw Error("cannot verify exact Studio test runner tail frame");
+            if (!checked) throw Error("cannot verify exact Studio tail frame");
             return finish_outlined_control(emit,*checked,sections);
         }
         if (list(forms[2]).size()>self_tail_max_arguments ||

@@ -17,7 +17,7 @@
                     ; A parser-only plan mark. Parameter slot 0 is unchanged
                     ; in generated code and in the independent verifier.
                     (array-list-set! sites 0 '(0 0 studio-manifest-read 0 nil)))
-                ((arm64-control-name-member? mode '(studio-layout-backup assistant-skip-space assistant-find-mentions assistant-tools-run assistant-trim-history assistant-round ps-order-deps-in agent-test-items ps-build-records agent-trim)) (do (if (eq? mode 'ps-build-records)
+                ((arm64-control-name-member? mode '(studio-layout-backup assistant-skip-space assistant-find-mentions assistant-tools-run assistant-trim-history assistant-round ps-order-deps-in agent-test-items ps-build-records agent-trim debug-continue)) (do (if (eq? mode 'ps-build-records)
                             (do
                                 (array-list-set! sites 0 '(0 0 ps-build-records 0 nil))
                                 (arm64-reserve-wide-layout! sites 8)
@@ -48,7 +48,7 @@
             ((eq? operator 'assistant-tools-run) 4)
             ((eq? operator 'assistant-round) 8)
             ((eq? operator 'assistant-trim-history) 1)
-            ((eq? operator 'agent-trim) 3)
+            ((eq? operator 'agent-trim) 3) ((eq? operator 'debug-continue) 1)
             ((eq? operator 'ps-order-deps-in) 4)
             ((eq? operator 'ps-build-records) 6) ((eq? operator 'agent-test-items) 5)
             (true 0))

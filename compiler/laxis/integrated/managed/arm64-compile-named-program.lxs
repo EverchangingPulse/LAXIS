@@ -166,13 +166,15 @@
         (true (arm64-named-studio-build-dispatch definition))))
 
 (defn arm64-named-studio-build-dispatch (definition)
-    (if (arm64-original-studio-build-entry? definition)
+    (if (arm64-studio-debug-continue? definition)
+        (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'debug-continue)
+        (if (arm64-original-studio-build-entry? definition)
         (let ((mode (if (eq? (at definition 1) 'build-report-file) 'studio-build-report 'studio-build-files)))
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) mode))
         (if (arm64-original-studio-source-list? definition)
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2)
                 (if (arm64-control-name-member? (at definition 1) '(ps-order-deps-in ps-build-sources ps-build-prelude ps-all-sources agent-test-items agent-task-core run-one-test ps-build-records)) (at definition 1) nil))
-            (arm64-named-studio-workspace-dispatch definition))))
+            (arm64-named-studio-workspace-dispatch definition)))))
 
 (defn arm64-named-studio-workspace-dispatch (definition)
     (if (cond ((arm64-original-studio-workspace-entry? definition) true)
