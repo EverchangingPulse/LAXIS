@@ -632,7 +632,7 @@ inline constexpr std::pair<std::string_view,unsigned> checked_host_operations[]{
     {"register-dispatch-policy",2},{"register-slot-policy",3},{"net-request",1},
 #ifdef LAXIS_PORT_AOT
     {"host-files",0},{"host-write",2},{"host-read",1},{"host-progress",1},{"host-test",1},{"host-test",2},{"host-clear-assembly",1},{"host-compile-forms",1},{"host-content-id",1},{"host-forms",1},{"host-write-assembly",3},{"host-layout-read",1},{"host-symbols",1},{"host-text?",1},{"host-ide-source",0},{"host-staging?",0},
-    {"host-run",2},{"host-run-mixed",1},{"host-take-wiki-request",0},
+    {"host-check-source",1},{"host-package-id?",1},{"host-run",2},{"host-run-mixed",1},{"host-take-wiki-request",0},
     {"host-path-parts",1},{"host-project-from-manifest",1},{"host-project-name?",1},{"host-set-project",1},
     {"host-relative",2},{"text-suffix?",2},{"file-name",1},{"host-version?",1},{"host-safe-path?",1},
 #endif

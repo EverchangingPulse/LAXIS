@@ -13521,8 +13521,21 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         (let ((r (host-test (list (list path (host-read path))))))
             (set test-output (text+ (if (car r) "PASS " "FAIL ") path "\n" (at r 1))) (set panel "Tests") (set status (if (car r) "Test passed" "Test failed")))
         (set status "Test file not found"))))LAXIS");
+    static const Value studio_export_files=read_one(R"LAXIS((defn export-files ()
+    (if (text-prefix? build-entry "ide/studio") (map (fn (p) (list p (host-read p))) (filter (fn (p) (if (member? p '("ide/assistant-access.lisp" "ide/assistant-access.lxd")) false (not (text-prefix? p "build-cache/")))) (host-files)))
+        (append (map (fn (p) (list p (host-read p))) (filter (fn (p) (text-prefix? p "src/lib/")) (host-files)))
+            (map (fn (p) (list (host-relative p project-prefix) (host-read p))) (filter (fn (p) (text-prefix? p (project-path "src/"))) (project-files)))))))LAXIS");
+    static const Value studio_request_build=read_one(R"LAXIS((defn request-build ()
+    (if (not (host-package-id? package-suffix)) (set build-report "Invalid package suffix. Use six lowercase letters/digits, starting with a letter; not studio.")
+        (if (not (member? build-entry (host-files))) (set build-report "Entry file not found.")
+            (let ((source (host-read build-entry)))
+                (let ((check (host-check-source source)))
+                    (if (at check 0)
+                        (do (set build-action (list "export-apk" package-suffix source (export-files))) (set build-report (text+ (at check 1) "; preparing signed APK")))
+                        (set build-report (at check 1)))))))))LAXIS");
     static const Value studio_run_tests=read_one("(defn run-tests () (run-tests-mode false))");
-    if (source==native_pair::original_studio_run_tests_definition() || source==studio_run_tests ||
+    if (source==studio_export_files || source==studio_request_build ||
+        source==native_pair::original_studio_run_tests_definition() || source==studio_run_tests ||
         source==studio_wiki_entry || source==studio_wiki_resolved || source==studio_wiki_request ||
         source==studio_run_one_test || source==studio_build_project || source==studio_agent_manifest_task || source==studio_agent_task_core ||
         source==studio_agent_task || source==project_all || source==assembly_file || source==module_dependencies || source==project_plan ||

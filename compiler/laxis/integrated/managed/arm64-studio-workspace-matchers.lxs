@@ -533,3 +533,18 @@
         ((eq? name 'agent-test-items) 5)
         ((arm64-control-name-member? name '(agent-task agent-task-core)) 4)
         (true 6)))
+
+(defn arm64-studio-export-entry? (definition)
+    (arm64-source-form-member? definition
+        '((defn export-files ()
+    (if (text-prefix? build-entry "ide/studio") (map (fn (p) (list p (host-read p))) (filter (fn (p) (if (member? p '("ide/assistant-access.lisp" "ide/assistant-access.lxd")) false (not (text-prefix? p "build-cache/")))) (host-files)))
+        (append (map (fn (p) (list p (host-read p))) (filter (fn (p) (text-prefix? p "src/lib/")) (host-files)))
+            (map (fn (p) (list (host-relative p project-prefix) (host-read p))) (filter (fn (p) (text-prefix? p (project-path "src/"))) (project-files))))))
+(defn request-build ()
+    (if (not (host-package-id? package-suffix)) (set build-report "Invalid package suffix. Use six lowercase letters/digits, starting with a letter; not studio.")
+        (if (not (member? build-entry (host-files))) (set build-report "Entry file not found.")
+            (let ((source (host-read build-entry)))
+                (let ((check (host-check-source source)))
+                    (if (at check 0)
+                        (do (set build-action (list "export-apk" package-suffix source (export-files))) (set build-report (text+ (at check 1) "; preparing signed APK")))
+                        (set build-report (at check 1)))))))))))
