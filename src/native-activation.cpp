@@ -12,6 +12,8 @@
 #include "artifact.hpp"
 #ifdef LAXIS_PORT_AOT
 #include "native-studio-alien-dispatch.hpp"
+#include "native-studio-memory-report.hpp"
+#include "native-studio-memory-report.hpp"
 #endif
 #include "wiki_bootstrap.hpp"
 #include "managed-frame.hpp"
@@ -336,6 +338,4 @@ int map_sites(const Value& form,std::vector<Site>& sites,bool computed_binary_op
     if (std::holds_alternative<Pair>(form.data)) {
         const auto call=list(form);
         const bool computed=!call.empty() && !std::holds_alternative<Symbol>(call.front().data);
-        if (!call.empty() && (computed || symbol(call.front())!="quote"))
-            for(std::size_t i=computed?0:1;i<call.size();++i) {
-       
+        if (!call.empty() && (computed || symbol(call.front

@@ -16,6 +16,7 @@
 #include "artifact.hpp"
 #ifdef LAXIS_PORT_AOT
 #include "native-studio-alien-dispatch.hpp"
+#include "native-studio-memory-report.hpp"
 #endif
 #include "stdlib_bootstrap.hpp"
 #include <sstream>
@@ -274,4 +275,4 @@ public:
     std::size_t arity() const { return arguments_.size(); }
 };
 Node optimize(Node n) {
-    for (auto& child : n.children) child = optimize(std::move(child
+    for (auto& child : n
