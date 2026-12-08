@@ -138,7 +138,7 @@
         ((arm64-console-bytecode-entry? definition) (arm64-console-bytecode-program definition))
         ((arm64-studio-access-reader? definition)
             (arm64-compile-scoped-body (cdr (cdr (cdr definition))) (at definition 2)))
-        ((if (arm64-studio-run-tests-entry? definition) true (arm64-studio-export-entry? definition))
+        ((if (arm64-studio-run-tests-entry? definition) true (arm64-studio-scoped-handler? definition))
             (arm64-compile-scoped-body (cdr (cdr (cdr definition))) (at definition 2)))
         ((arm64-studio-wiki-history-entry? definition)
             (if (eq? (at definition 1) '%g-wiki-topic-strip)

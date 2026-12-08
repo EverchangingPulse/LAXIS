@@ -534,7 +534,7 @@
         ((arm64-control-name-member? name '(agent-task agent-task-core)) 4)
         (true 6)))
 
-(defn arm64-studio-export-entry? (definition)
+(defn arm64-studio-scoped-handler? (definition)
     (arm64-source-form-member? definition
         '((defn export-files ()
     (if (text-prefix? build-entry "ide/studio") (map (fn (p) (list p (host-read p))) (filter (fn (p) (if (member? p '("ide/assistant-access.lisp" "ide/assistant-access.lxd")) false (not (text-prefix? p "build-cache/")))) (host-files)))
@@ -558,7 +558,17 @@
     (text+ "Top-level expression debugger\nNext: " (if debug-active (+ debug-index 1) "stopped") " / " (length debug-forms) "\nBreakpoints: " debug-breaks
         "\nWatches:\n" (reduce (fn (acc w) (text+ acc w " = " (at (host-debug-watch w) 1) "\n")) debug-watches "") "\n" debug-log))
 (defn profile-report ()
-    (text+ "Elapsed evaluation time per top-level form (microseconds)\n" (reduce (fn (acc t) (text+ acc "#" (at t 0) ": " (at t 1) " us\n")) debug-timings "") "Total: " (reduce + (map (fn (t) (at t 1)) debug-timings) 0) " us")))))
+    (text+ "Elapsed evaluation time per top-level form (microseconds)\n" (reduce (fn (acc t) (text+ acc "#" (at t 0) ": " (at t 1) " us\n")) debug-timings "") "Total: " (reduce + (map (fn (t) (at t 1)) debug-timings) 0) " us"))
+(defn bootstrap-compile-buffer (selection)
+    (let ((parsed (host-compile-forms (if (eq? selection "") buffer selection))))
+        (if (not (at parsed 0))
+            (do (set panel "Problems") (set problems (at parsed 1)))
+            (if (not (= (length (at parsed 1)) 1))
+                (do (set panel "Problems") (set problems "Native compiler accepts exactly one expression or typed defn"))
+                (let ((result (bootstrap-compile (read (car (at parsed 1))))))
+                    (if (at result 0)
+                        (do (set output (at result 2)) (set status "ARM64 assembly generated") (set panel "Output"))
+                        (do (set problems (at result 1)) (set panel "Problems")))))))))))
 
 (defn arm64-studio-debug-continue? (definition)
     (arm64-source-form-member? definition

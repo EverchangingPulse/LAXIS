@@ -13554,8 +13554,18 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         "\nWatches:\n" (reduce (fn (acc w) (text+ acc w " = " (at (host-debug-watch w) 1) "\n")) debug-watches "") "\n" debug-log)))LAXIS");
     static const Value studio_profile_report=read_one(R"LAXIS((defn profile-report ()
     (text+ "Elapsed evaluation time per top-level form (microseconds)\n" (reduce (fn (acc t) (text+ acc "#" (at t 0) ": " (at t 1) " us\n")) debug-timings "") "Total: " (reduce + (map (fn (t) (at t 1)) debug-timings) 0) " us")))LAXIS");
+    static const Value studio_compile_buffer=read_one(R"LAXIS((defn bootstrap-compile-buffer (selection)
+    (let ((parsed (host-compile-forms (if (eq? selection "") buffer selection))))
+        (if (not (at parsed 0))
+            (do (set panel "Problems") (set problems (at parsed 1)))
+            (if (not (= (length (at parsed 1)) 1))
+                (do (set panel "Problems") (set problems "Native compiler accepts exactly one expression or typed defn"))
+                (let ((result (bootstrap-compile (read (car (at parsed 1))))))
+                    (if (at result 0)
+                        (do (set output (at result 2)) (set status "ARM64 assembly generated") (set panel "Output"))
+                        (do (set problems (at result 1)) (set panel "Problems")))))))))LAXIS");
     static const Value studio_run_tests=read_one("(defn run-tests () (run-tests-mode false))");
-    if (source==studio_debug_break || source==studio_debug_watch || source==studio_debug_report || source==studio_profile_report ||
+    if (source==studio_compile_buffer || source==studio_debug_break || source==studio_debug_watch || source==studio_debug_report || source==studio_profile_report ||
         source==studio_export_files || source==studio_request_build ||
         source==native_pair::original_studio_run_tests_definition() || source==studio_run_tests ||
         source==studio_wiki_entry || source==studio_wiki_resolved || source==studio_wiki_request ||
