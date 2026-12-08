@@ -4,6 +4,9 @@
 #include <filesystem>
 #include <sstream>
 namespace lisp {
+#if defined(LAXIS_PORT_AOT) && defined(__aarch64__)
+class StudioNativeTier;
+#endif
 class IdeHost {
     std::filesystem::path root_;
     std::string program_, project_;
@@ -18,6 +21,9 @@ class IdeHost {
             Value program;
             unsigned operators;
             std::vector<std::string> argument_types;
+#if defined(LAXIS_PORT_AOT) && defined(__aarch64__)
+            std::string native_source, native_name;
+#endif
         };
         std::array<std::shared_ptr<Function>, 6> primitives{};
         std::unordered_map<const Function*, Entry> entries;
@@ -25,6 +31,11 @@ class IdeHost {
     };
     bool studio_bytecode_enabled_;
     StudioBytecode studio_bytecode_, pending_bytecode_;
+#if defined(LAXIS_PORT_AOT) && defined(__aarch64__)
+    std::shared_ptr<StudioNativeTier> studio_native_;
+    std::size_t studio_native_hits_=0;
+    void queue_studio_native();
+#endif
     static StudioBytecode capture_studio_bytecode(Runtime& runtime);
     static void prepare_studio_bytecode(Runtime& runtime, StudioBytecode& cache);
     std::optional<Value> run_studio_bytecode(const std::shared_ptr<Function>& fn, const List& args);
@@ -61,6 +72,9 @@ class IdeHost {
 public:
     IdeHost(const std::filesystem::path& root, const std::string& program, Function::Native network = {}, std::function<void(const std::string&)> progress = {}, Function::Native device = {}, bool studio_bytecode = true);
     std::size_t studio_bytecode_hits() const { return studio_bytecode_.hits; }
+#if defined(LAXIS_PORT_AOT) && defined(__aarch64__)
+    std::size_t studio_native_hits() const { return studio_native_hits_; }
+#endif
     std::size_t studio_bytecode_functions() const { return studio_bytecode_.entries.size(); }
     Value dispatch(const std::string& event, const std::string& argument, const std::string& buffer);
     static std::string json(const Value& value);

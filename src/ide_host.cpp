@@ -2,6 +2,9 @@
 #include "port-files.hpp"
 #endif
 #include "ide_host.hpp"
+#if defined(LAXIS_PORT_AOT) && defined(__aarch64__)
+#include "studio-native-tier.hpp"
+#endif
 #include "bytecode_vm.hpp"
 #include "stdlib_bootstrap.hpp"
 #include "native-activation.hpp"
@@ -25,6 +28,9 @@ IdeHost::IdeHost(const fs::path& root,const std::string& program,Function::Nativ
     fs::create_directories(root_); root_=fs::canonical(root_); ide_=std::make_unique<Runtime>(input_,output_); install(*ide_); install_project(*ide_); if (studio_bytecode_enabled_) studio_bytecode_=capture_studio_bytecode(*ide_);
     execute_source(*ide_,program,false,"ide/studio.lxs");
     if (studio_bytecode_enabled_) prepare_studio_bytecode(*ide_,studio_bytecode_);
+#if defined(LAXIS_PORT_AOT) && defined(__aarch64__)
+    queue_studio_native();
+#endif
 }
 namespace {
 constexpr std::array<const char*, 6> studio_ops{"+", "-", "*", "<", ">", "="};
@@ -58,6 +64,31 @@ bool studio_value_tree(const Value& form, const Function& fn, unsigned& deps, un
     return true;
 }
 }
+#if defined(LAXIS_PORT_AOT) && defined(__aarch64__)
+namespace {
+bool studio_native_leaf(const Function& fn, const std::string& result, const std::vector<std::string>& types) {
+    if (result != ":i64" || types != std::vector<std::string>{":i64",":i64"} ||
+        fn.body.size()!=1 || !is_list(fn.body[0])) return false;
+    auto xs=list(fn.body[0]);
+    if (xs.size()!=3 || !std::holds_alternative<Symbol>(xs[0].data) ||
+        !std::holds_alternative<Symbol>(xs[1].data) || !std::holds_alternative<Symbol>(xs[2].data)) return false;
+    auto op=symbol(xs[0]);
+    return (op=="+" || op=="-" || op=="*") && symbol(xs[1])==fn.params[0] && symbol(xs[2])==fn.params[1];
+}
+}
+void IdeHost::queue_studio_native() {
+    try {
+        std::deque<std::pair<std::string,std::string>> definitions;
+        for (const auto& [fn, entry]:studio_bytecode_.entries)
+            if (!entry.native_source.empty()) definitions.emplace_back(entry.native_source,entry.native_name);
+        std::sort(definitions.begin(),definitions.end());
+        if (!studio_native_ && !definitions.empty()) studio_native_=std::make_shared<StudioNativeTier>();
+        if (studio_native_) studio_native_->submit(std::move(definitions));
+    } catch (const std::exception&) {
+        // This optimization must not make a validated revision fail to open.
+    }
+}
+#endif
 IdeHost::StudioBytecode IdeHost::capture_studio_bytecode(Runtime& runtime) {
     StudioBytecode cache;
     for (std::size_t i=0; i<studio_ops.size(); ++i)
@@ -103,7 +134,18 @@ void IdeHost::prepare_studio_bytecode(Runtime& runtime, StudioBytecode& cache) {
             const auto fields = list(lowered);
             if (fields.empty() || !truth(fields[0])) continue;
             auto program = compiler->eval(List{Symbol{"bytecode-vm-compile"}, List{Symbol{"quote"}, lowered}});
-            cache.entries.emplace(fn.get(), StudioBytecode::Entry{fn, std::move(program), deps, std::move(types)});
+            StudioBytecode::Entry entry{fn, std::move(program), deps, std::move(types)
+#if defined(LAXIS_PORT_AOT) && defined(__aarch64__)
+                , {}, {}
+#endif
+            };
+#if defined(LAXIS_PORT_AOT) && defined(__aarch64__)
+            if (studio_native_leaf(*fn,result,entry.argument_types)) {
+                entry.native_source=repr(definition);
+                entry.native_name=name;
+            }
+#endif
+            cache.entries.emplace(fn.get(), std::move(entry));
         } catch (const std::bad_alloc&) {
             throw;
         } catch (const std::exception&) {
@@ -125,6 +167,15 @@ std::optional<Value> IdeHost::run_studio_bytecode(const std::shared_ptr<Function
         if (!current || current != studio_bytecode_.primitives[i] || resolve_replacement(current) != current)
             return std::nullopt;
     }
+#if defined(LAXIS_PORT_AOT) && defined(__aarch64__)
+    if (studio_native_ && !entry.native_source.empty() &&
+        std::all_of(args.begin(),args.end(),[](const auto& arg){
+            const auto* number=std::get_if<std::int64_t>(&arg.data);
+            return number && *number>=-(std::int64_t{1}<<30) && *number<=(std::int64_t{1}<<30);
+        })) {
+        if (auto native=studio_native_->run(entry.native_source,args)) { ++studio_native_hits_; return native; }
+    }
+#endif
     auto result = try_studio_bytecode(entry.program, args);
     if (result) ++studio_bytecode_.hits;
     return result;
@@ -577,7 +628,12 @@ Value IdeHost::dispatch(const std::string& event,const std::string& argument,con
             Runtime::studio_bytecode_scope_=&scope;
             return ide_->eval(call);
         }();
-        if(pending_){json(model);studio_bytecode_=std::move(pending_bytecode_);ide_=std::move(pending_);program_=std::move(pending_source_);}
+        if(pending_){
+            json(model);studio_bytecode_=std::move(pending_bytecode_);ide_=std::move(pending_);program_=std::move(pending_source_);
+#if defined(LAXIS_PORT_AOT) && defined(__aarch64__)
+            queue_studio_native();
+#endif
+        }
         return model;
     }catch(...){pending_bytecode_={};pending_.reset();pending_source_.clear();throw;}
 }

@@ -196,3 +196,10 @@ add_test(NAME project_snapshot COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/
 add_executable(lisp_studio_bytecode_tests tests/studio_bytecode_tests.cpp)
 target_link_libraries(lisp_studio_bytecode_tests PRIVATE lisp_core)
 add_test(NAME studio_bytecode COMMAND lisp_studio_bytecode_tests ${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets/studio.lxs ${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets/wiki)
+
+if(LAXIS_PORT_SOURCE_DIR)
+    add_executable(lisp_studio_native_tier_tests tests/studio_native_tier_tests.cpp)
+    target_link_libraries(lisp_studio_native_tier_tests PRIVATE lisp_core)
+    add_test(NAME studio_native_tier COMMAND lisp_studio_native_tier_tests)
+    set_tests_properties(studio_native_tier PROPERTIES SKIP_RETURN_CODE 77)
+endif()
