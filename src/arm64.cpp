@@ -13960,6 +13960,48 @@ PairProgram compile_pair_program(const lisp::Value& source) {
       (set layout-message "Appearance rejected: expected integer")))))LAXIS"),
     };
     static const auto studio_project_inventory=std::array{
+        read_one(R"LAXIS((defn git-file-list ()
+  (scroll -124 (if (null? (git-filtered-files))
+    (list (label -36 "muted" "No changed files match this filter."))
+    (map (fn (entry) (if (eq? (at entry 1) "")
+      (label -36 "muted" (text+ (car entry) " · unsupported path"))
+      (button -36 (if (eq? (at entry 1) git-file) "selected" "panel") (car entry) "git-file-selected" (at entry 1)))) (git-filtered-files))))))LAXIS"),
+        read_one(R"LAXIS((defn git-mode-button (title mode)
+  (button 1 (if (eq? git-diff-mode mode) "selected" "panel") title "git-diff-mode" mode)))LAXIS"),
+        read_one(R"LAXIS((defn git-panel-body (size)
+  (if git-conflict-active (git-conflict-view size)
+  (if (not (eq? git-report-kind "")) (git-report-view size)
+  (if (not git-change-view) (git-console size "diff" git-output)
+    (col size (append
+      (list (row -36 (list
+        (button 1 "panel" (text+ "Files (" (length git-files) ") " (if git-files-visible "▾" "▸")) "git-files-toggle" "")
+        (button 1 "panel" "Refresh" "git-diff-refresh" ""))))
+      (append (if git-files-visible (append (if (eq? git-compare-kind "") (list (git-filter-controls)) nil) (list (git-file-list))) nil)
+        (if (eq? git-file "") (list (git-console 1 "diff" git-output))
+          (list (label -30 "heading" (git-file-diff-title))
+            (if (eq? git-compare-kind "") (row -36 (list (git-mode-button "All" "combined") (git-mode-button "Staged" "staged") (git-mode-button "Unstaged" "unstaged"))) (label -36 "muted" (text+ git-compare-left " → " git-compare-right)))
+            (row -36 (list
+              (button 1 (if (eq? git-diff-style "unified") "selected" "panel") "Unified" "git-diff-style" "unified")
+              (button 1 (if (eq? git-diff-style "split") "selected" "panel") "Side by side" "git-diff-style" "split")))
+            (git-diff-view)))))))))))LAXIS"),
+        read_one(R"LAXIS((defn git-entry-status (entry)
+  (if (< (text-length (car entry)) 2) "" (text-slice (car entry) 0 2))))LAXIS"),
+        read_one(R"LAXIS((defn git-conflict-status? (status)
+  (member? status '("DD" "AU" "UD" "UA" "DU" "AA" "UU"))))LAXIS"),
+        read_one(R"LAXIS((defn git-entry-matches-filter? (entry)
+  (let ((status (git-entry-status entry)))
+    (if (eq? git-file-filter "all") true
+      (if (eq? git-file-filter "conflicted") (git-conflict-status? status)
+        (if (eq? git-file-filter "untracked") (eq? status "??")
+          (if (if (eq? status "??") true (git-conflict-status? status)) false
+            (if (eq? git-file-filter "staged") (not (text-prefix? status " "))
+              (if (eq? git-file-filter "unstaged") (not (text-suffix? status " ")) false)))))))))LAXIS"),
+        read_one(R"LAXIS((defn git-filtered-files ()
+  (if (eq? git-compare-kind "") (filter git-entry-matches-filter? git-files) git-files)))LAXIS"),
+        read_one(R"LAXIS((defn git-filter-controls ()
+  (hscroll -36 (map (fn (entry)
+    (button -94 (if (eq? (at entry 1) git-file-filter) "selected" "panel") (car entry) "git-file-filter" (at entry 1)))
+    '(("All" "all") ("Staged" "staged") ("Unstaged" "unstaged") ("Untracked" "untracked") ("Conflicted" "conflicted"))))))LAXIS"),
         read_one(R"LAXIS((defn git-join-lines (lines)
   (apply text+ (cons "" (map (fn (line) (text+ line "\n")) lines)))))LAXIS"),
         read_one(R"LAXIS((defn git-diff-palette (dark?)
