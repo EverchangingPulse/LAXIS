@@ -116,3 +116,47 @@
     (git-read "display" (text+ "git show --format=fuller --stat --patch --no-ext-diff --no-textconv --no-color " (git-shell-quote sha) " --"))
     (set git-output "Enter a hexadecimal commit SHA from History.")))) true)
         (true false)))
+
+(defn arm64-original-studio-git-partial-target? (definition)
+    (cond
+        ((arm64-iterator-source-matches? definition '(defn git-selected-entry ()
+  (car (filter (fn (entry) (eq? (at entry 1) git-file)) git-files)))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-partial-ready? ()
+  (if git-ready
+    (if (eq? git-compare-kind "")
+      (if (git-valid-file? git-file)
+        (let ((entry (git-selected-entry)))
+          (if (null? entry) false (not (git-conflict-status? (git-entry-status entry))))) false) false) false))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-partial-menu ()
+  (if (git-partial-ready?)
+    (choose-action (text+ "Select changes in " git-file) "git-partial-operation"
+      '(("Stage lines or hunks (working tree → index)" "stage")
+        ("Unstage lines or hunks (index → HEAD)" "unstage")
+        ("Revert lines or hunks (discard unstaged changes)" "revert")
+        ("Revert entire file…" "file")))
+    (git-partial-refuse "Select a non-conflicted working-tree file first.")))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-partial-capture-target (op)
+  (git-partial-reset)
+  (set git-operation-notice "")
+  (set git-partial-op op) (set git-partial-path git-file) (set git-partial-root git-target) (set git-partial-tab git-diff-tab))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-partial-target-current? ()
+  (if (git-partial-ready?)
+    (if (eq? git-file git-partial-path)
+      (if (eq? git-target git-partial-root) (eq? git-diff-tab git-partial-tab) false) false) false))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-partial-diff-command ()
+  (let ((q (git-shell-quote git-partial-path)) (reverse-flag (if (eq? git-partial-op "stage") "" " -R")))
+    (let ((normal (text+ "git --literal-pathspecs -c core.quotepath=false -c diff.suppressBlankEmpty=false diff " (git-partial-flags) reverse-flag
+      (if (eq? git-partial-op "unstage") " --cached" "") " -- " q)))
+      (if (eq? git-partial-op "unstage") normal
+        (text+ "if [ -f " q " ] && [ ! -L " q " ] && [ -n \"$(git --literal-pathspecs ls-files --others --exclude-standard -- " q ")\" ]; then "
+          "if git -c core.quotepath=false -c diff.suppressBlankEmpty=false diff --no-index " (git-partial-flags) reverse-flag " -- /dev/null " q
+          "; then :; else code=$?; [ \"$code\" -eq 1 ]; fi; else " normal "; fi")))))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-partial-snapshot-command (command)
+  (text+ "patch=$(" command ") && printf 'LAXIS-PATCH-HASH:%s\\n' " (git-partial-hash-expression) " && printf '%s\\n' \"$patch\""))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-partial-start (op)
+  (if (eq? op "file") (git-revert-file-menu)
+    (if (if (git-partial-ready?) (member? op '("stage" "unstage" "revert")) false)
+      (do (git-partial-capture-target op)
+        (git-read "partial-source" (git-partial-snapshot-command (git-partial-diff-command))))
+      (git-partial-refuse "Select a non-conflicted working-tree file first."))))) true)
+        (true false)))
