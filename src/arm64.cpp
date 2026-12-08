@@ -13960,6 +13960,23 @@ PairProgram compile_pair_program(const lisp::Value& source) {
       (set layout-message "Appearance rejected: expected integer")))))LAXIS"),
     };
     static const auto studio_project_inventory=std::array{
+        read_one(R"LAXIS((defn git-command-trim-end (command end)
+  (if (= end 0) ""
+    (if (text-contains? " \t\r\n" (text-slice command (- end 1) end))
+      (git-command-trim-end command (- end 1))
+      (text-slice command 0 end)))))LAXIS"),
+        read_one(R"LAXIS((defn git-command-terminate (command)
+  (let ((trimmed (git-command-trim-end command (text-length command))))
+    (if (text-suffix? trimmed ";") trimmed (text+ trimmed ";")))))LAXIS"),
+        read_one(R"LAXIS((defn git-at-root (command)
+  (let ((root (git-shell-quote git-target)))
+    (text+ "(cd " root " && resolved=$(git rev-parse --show-toplevel) && { [ \"$resolved\" = " root " ] || { printf '%s\\n' 'Repository root changed. Select the repository again.' >&2; exit 1; }; } && { " (git-command-terminate command) " })"))))LAXIS"),
+        read_one(R"LAXIS((defn git-read (kind command)
+  (if git-ready (git-shell-run kind (git-at-root command))
+    (do (set git-deferred (list kind command)) (git-discover false)))))LAXIS"),
+        read_one(R"LAXIS((defn git-write (command)
+  (if git-ready (git-shell-run "display" (git-at-root (text+ command " && " (git-status-command))))
+    (set git-output "Select and verify a repository before modifying it."))))LAXIS"),
         read_one(R"LAXIS((defn git-probe (target)
   (if (member? target '("" ".")) "git rev-parse --show-toplevel"
     (text+ "git -C " (if (text-prefix? target "/") (git-shell-quote target) (text+ "\"$NATIVE_LISP_WORKSPACE\"/" (git-shell-quote target))) " rev-parse --show-toplevel"))))LAXIS"),

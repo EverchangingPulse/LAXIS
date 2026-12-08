@@ -192,7 +192,8 @@
                 (if (eq? (at definition 1) 'chat-command) 'studio-chat-command 'studio-agent-command)))
         ((arm64-original-studio-git-shell-quote? definition)
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-git-shell-quote))
-        ((if (arm64-original-studio-git-output? definition) true (arm64-original-studio-git-repository? definition))
+        ((if (arm64-original-studio-git-output? definition) true
+             (if (arm64-original-studio-git-repository? definition) true (arm64-original-studio-git-framing? definition)))
             (arm64-compile-scoped-body (cdr (cdr (cdr definition))) (at definition 2)))
         ((if (arm64-original-studio-chat-flush? definition) true
              (if (arm64-original-studio-chat-render? definition) true
