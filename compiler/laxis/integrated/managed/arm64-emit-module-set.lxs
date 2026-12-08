@@ -65,6 +65,8 @@
             ((if (cons? fragment) (> (length fragment) 4) false) (arm64-aot-compact-action fragment form))
             ((not (null? reference)) (list 'binding-reference reference))
             ((list? fragment) (list 'artifact (arm64-aot-inline-declaration-do fragment form)))
+            ((arm64-control-declaration-entry? form)
+                (list 'artifact (arm64-aot-declaration-record fragment (arm64-control-declaration-record form))))
             ((arm64-original-managed-class? form)
                 (list 'artifact (arm64-aot-declaration-record fragment '(literal-class))))
             ((arm64-wiki-table-definition? form)
