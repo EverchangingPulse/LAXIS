@@ -115,6 +115,7 @@
 (load "managed/arm64-assistant-source-matchers.lxc")
 (load "managed/arm64-git-source-dispatch.lxc")
 (load "managed/arm64-compile-named-program.lxc")
+(load "managed/arm64-named-library-tail-dispatch.lxc")
 (load "managed/arm64-control-child-path.lxc")
 (load "managed/arm64-control-do!.lxc")
 (load "managed/arm64-control-do-body!.lxc")
