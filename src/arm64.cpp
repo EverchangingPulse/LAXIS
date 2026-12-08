@@ -275,4 +275,343 @@ public:
     std::size_t arity() const { return arguments_.size(); }
 };
 Node optimize(Node n) {
-    for (auto& child : n
+    for (auto& child : n.children) child = optimize(std::move(child));
+    if (n.op == Op::If && n.children[0].type == Type::I64) return std::move(n.children[1]);
+    if (n.op == Op::If && n.children[0].op == Op::Constant) return std::move(n.children[n.children[0].value ? 1 : 2]);
+    if (n.op == Op::BitNot && n.children[0].op == Op::Constant)
+        return {Op::Constant, Type::I64, ~n.children[0].value, {}};
+    if (n.op == Op::TailCall || n.op == Op::Let || n.children.size() != 2) return n;
+    auto& a = n.children[0]; auto& b = n.children[1];
+    if (a.op == Op::Constant && b.op == Op::Constant) {
+        std::int64_t result;
+        switch (n.op) {
+            case Op::Add: result = add(a.value,b.value); break;
+            case Op::Sub: result = sub(a.value,b.value); break;
+            case Op::Mul: result = mul(a.value,b.value); break;
+            case Op::Div: result = integer(numeric_binary('/', a.value, b.value)); break;
+            case Op::Mod: result = integer(numeric_binary('%', a.value, b.value)); break;
+            case Op::BitOr: result = a.value | b.value; break;
+            case Op::BitXor: result = a.value ^ b.value; break;
+            case Op::BitAnd: result = a.value & b.value; break;
+            case Op::Less: result = a.value < b.value; break;
+            case Op::Greater: result = a.value > b.value; break;
+            case Op::Equal: result = a.value == b.value; break;
+            default: return n;
+        }
+        return {Op::Constant,n.type,result,{}};
+    }
+    if (n.op == Op::Add && b.op == Op::Constant && b.value == 0) return std::move(a);
+    if (n.op == Op::Sub && b.op == Op::Cons.children) child = optimize(std::move(child));
+    if (n.op == Op::If && n.children[0].type == Type::I64) return std::move(n.children[1]);
+    if (n.op == Op::If && n.children[0].op == Op::Constant) return std::move(n.children[n.children[0].value ? 1 : 2]);
+    if (n.op == Op::BitNot && n.children[0].op == Op::Constant)
+        return {Op::Constant, Type::I64, ~n.children[0].value, {}};
+    if (n.op == Op::TailCall || n.op == Op::Let || n.children.size() != 2) return n;
+    auto& a = n.children[0]; auto& b = n.children[1];
+    if (a.op == Op::Constant && b.op == Op::Constant) {
+        std::int64_t result;
+        switch (n.op) {
+            case Op::Add: result = add(a.value,b.value); break;
+            case Op::Sub: result = sub(a.value,b.value); break;
+            case Op::Mul: result = mul(a.value,b.value); break;
+            case Op::Div: result = integer(numeric_binary('/', a.value, b.value)); break;
+            case Op::Mod: result = integer(numeric_binary('%', a.value, b.value)); break;
+            case Op::BitOr: result = a.value | b.value; break;
+            case Op::BitXor: result = a.value ^ b.value; break;
+            case Op::BitAnd: result = a.value & b.value; break;
+            case Op::Less: result = a.value < b.value; break;
+            case Op::Greater: result = a.value > b.value; break;
+            case Op::Equal: result = a.value == b.value; break;
+            default: return n;
+        }
+        return {Op::Constant,n.type,result,{}};
+    }
+    if (n.op == Op::Add && b.op == Op::Constant && b.value == 0) return std::move(a);
+    if (n.op == Op::Sub && b.op == Op::Constant && b.value == 0) return std::move(a);
+    if ((n.op == Op::Mul || n.op == Op::Div) && b.op == Op::Constant && b.value == 1) return std::move(a);
+    return n;
+}
+std::size_t lexical_frame_slots(const Node& node, std::size_t depth=0) {
+    if (node.op == Op::Let) depth += static_cast<std::size_t>(node.value);
+    auto peak = depth;
+    for (const auto& child : node.children) peak = std::max(peak, lexical_frame_slots(child, depth));
+    return peak;
+}
+class Arm64Emitter {
+    std::ostream& out_;
+    unsigned label_ = 0;
+    std::size_t local_depth_ = 0;
+    void constant(std::int64_t n, const char* target = "x0") {
+        auto bits = static_cast<std::uint64_t>(n);
+        out_ << "    movz " << target << ", #" << (bits & 65535) << '\n';
+        for (unsigned shift = 16; shift < 64; shift += 16) {
+            auto part = (bits >> shift) & 65535;
+            if (part) out_ << "    movk " << target << ", #" << part << ", lsl #" << shift << '\n';
+        }
+    }
+    void binary(Op op, const std::string& a, const std::string& b) {
+        if (op == Op::BitXor) {
+            out_ << "    eor x0, " << a << ", " << b << '\n';
+        } else if (op == Op::BitOr) {
+            out_ << "    orr x0, " << a << ", " << b << '\n';
+        } else if (op == Op::BitAnd) {
+            out_ << "    and x0, " << a << ", " << b << '\n';
+        } else if (op == Op::Add || op == Op::Sub || op == Op::Mul) {
+            out_ << "    " << (op == Op::Add ? "add" : op == Op::Sub ? "sub" : "mul") << " x0, " << a << ", " << b << '\n';
+        } else {
+            out_ << "    cmp " << a << ", " << b << "\n    cset x0, " << (op == Op::Less ? "lt" : op == Op::Greater ? "gt" : "eq") << '\n';
+        }
+    }
+    static bool has_tail_call(const Node& n) {
+        if (n.op == Op::TailCall) return true;
+        for (const auto& child : n.children) if (has_tail_call(child)) return true;
+        return false;
+    }
+    void tail_call(const Node& n) {
+        // x9-x16 hold the old parameters until every new argument has been evaluated.
+        // Stage the first seven results in x2-x8. The final result is already in x0.
+        const auto count = n.children.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            expression(n.children[i]);
+            if (i + 1 < count) out_ << "    mov x" << i + 2 << ", x0\n";
+        }
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto source = i + 1 == count ? 0 : i + 2;
+            out_ << "    mov x" << i + 9 << ", x" << source << '\n';
+        }
+        out_ << "    b .Ltail_entry\n";
+    }
+    void expression(const Node& n) {
+        if (n.op == Op::TailCall) { tail_call(n); return; }
+        if (n.op == Op::Constant) { constant(n.value); return; }
+        if (n.op == Op::Argument) { out_ << "    mov x0, x" << n.value + 9 << '\n'; return; }
+        if (n.op == Op::Local) {
+            out_ << "    ldr x0, [x17, #" << 8 * n.value << "]\n";
+            return;
+        }
+        if (n.op == Op::Let) {
+            const auto first = local_depth_;
+            local_depth_ += static_cast<std::size_t>(n.value);
+            for (std::size_t i = 0; i < n.children.size(); ++i) {
+                expression(n.children[i]);
+                if (i < static_cast<std::size_t>(n.value))
+                    out_ << "    str x0, [x17, #" << 8 * (first + i) << "]\n";
+            }
+            local_depth_ = first;
+            return;
+        }
+        if (n.op == Op::If) {
+            auto id = label_++;
+            expression(n.children[0]);
+            out_ << "    cbz x0, .Lelse" << id << '\n';
+            expression(n.children[1]);
+            out_ << "    b .Lend" << id << "\n.Lelse" << id << ":\n";
+            expression(n.children[2]);
+            out_ << ".Lend" << id << ":\n";
+            return;
+        }
+        if (n.op == Op::BitNot) {
+            expression(n.children[0]);
+            out_ << "    mvn x0, x0\n";
+            return;
+        }
+        const auto& rhs = n.children[1];
+        if (n.op == Op::Div || n.op == Op::Mod) {
+            expression(n.children[0]);
+            if (n.op == Op::Mod && (rhs.value == 1 || rhs.value == -1))
+                constant(0);
+            else if (rhs.value == -1)
+                out_ << "    neg x0, x0\n";
+            else {
+                // A proven constant divisor needs no exceptional branch or stack temporary.
+                constant(rhs.value, "x1");
+                if (n.op == Op::Div)
+                    out_ << "    sdiv x0, x0, x1\n";
+                else
+                    out_ << "    sdiv x2, x0, x1\n    msub x0, x2, x1, x0\n";
+            }
+            return;
+        }
+        if (rhs.op == Op::Constant && rhs.value >= 0 && rhs.value <= 4095 && n.op != Op::Mul && n.op != Op::BitAnd && n.op != Op::BitOr && n.op != Op::BitXor) {
+            expression(n.children[0]);
+            if (n.op == Op::Add || n.op == Op::Sub) out_ << "    " << (n.op == Op::Add ? "add" : "sub") << " x0, x0, #" << rhs.value << '\n';
+            else out_ << "    cmp x0, #" << rhs.value << "\n    cset x0, " << (n.op == Op::Less ? "lt" : n.op == Op::Greater ? "gt" : "eq") << '\n';
+            return;
+        }
+        if (rhs.op == Op::Argument) {
+            expression(n.children[0]);
+            binary(n.op, "x0", "x" + std::to_string(rhs.value + 9));
+            return;
+        }
+        const auto& lhs = n.children[0];
+        if (lhs.op == Op::Argument) {
+            expression(rhs);
+            binary(n.op, "x" + std::to_string(lhs.value + 9), "x0");
+            return;
+        }
+        expression(n.children[0]);
+        out_ << "    str x0, [sp, #-16]!\n";
+        expression(n.children[1]);
+        out_ << "    ldr x1, [sp], #16\n";
+        binary(n.op, "x1", "x0");
+    }
+public:
+    explicit Arm64Emitter(std::ostream& out) : out_(out) {}
+    void emit(const Node& n, std::size_t arity) {
+        if (n.op == Op::BitNot && n.children[0].op == Op::Argument) {
+            out_ << "    mvn x0, x" << n.children[0].value << '\n';
+            return;
+        }
+        if (n.op != Op::If && n.op != Op::TailCall && n.op != Op::Let && n.children.size() == 2 && n.children[0].op == Op::Argument && n.children[1].op == Op::Argument) {
+            binary(n.op, "x" + std::to_string(n.children[0].value), "x" + std::to_string(n.children[1].value));
+            return;
+        }
+        const auto frame_bytes = ((lexical_frame_slots(n) + 1) / 2) * 16;
+        if (frame_bytes) out_ << "    sub sp, sp, #" << frame_bytes << "\n    mov x17, sp\n";
+        for (std::size_t i = 0; i < arity; ++i) out_ << "    mov x" << i + 9 << ", x" << i << '\n';
+        if (has_tail_call(n)) out_ << ".Ltail_entry:\n";
+        expression(n);
+        if (frame_bytes) out_ << "    add sp, sp, #" << frame_bytes << '\n';
+    }
+};
+const char* op_name(Op op) {
+    switch(op) {
+        case Op::Constant:return "constant";case Op::Argument:return "argument";
+        case Op::Add:return "+";case Op::Sub:return "-";case Op::Mul:return "*";case Op::Div:return "/";case Op::Mod:return "%";case Op::BitAnd:return "bit-and";case Op::BitOr:return "bit-or";case Op::BitXor:return "bit-xor";case Op::BitNot:return "bit-not";
+        case Op::Less:return "<";case Op::Greater:return ">";case Op::Equal:return "=";
+        case Op::If:return "if";case Op::TailCall:return "tail-call";
+        case Op::Local:return "local";case Op::Let:return "let";
+    }
+    throw Error("unknown native IR operation");
+}
+Value type_value(Type type){return Symbol{type==Type::I64?":i64":":bool"};}
+Value encode_node(const Node& node) {
+    List children;for(auto& child:node.children)children.push_back(encode_node(child));
+    Value operation = Symbol{op_name(node.op)};
+    operation.origin = node.operator_origin;
+    return List{operation,type_value(node.type),node.value,children};
+}
+Value ir_expression(const Value& value,const List& params,const Value& name,unsigned depth,
+                    const std::vector<std::string>& locals = {}) {
+    if(depth>128)throw Error("native IR nesting limit");
+    auto fields=list(value);if(fields.size()!=4)throw Error("invalid native IR node");
+    auto op=symbol(fields[0]);auto type=parse_type(fields[1]);auto payload=integer(fields[2]);auto children=list(fields[3]);
+    if(op=="constant") {
+        if(!children.empty() || (type==Type::Bool && payload!=0 && payload!=1))throw Error("invalid native IR constant");
+        return type==Type::Bool?Value(bool(payload)):Value(payload);
+    }
+    if(op=="argument") {
+        if(!children.empty() || payload<0 || static_cast<std::size_t>(payload)>=params.size())throw Error("invalid native IR argument");
+        auto param=list(params[payload]);if(param.size()!=2 || parse_type(param[1])!=type)throw Error("invalid native IR argument type");return param[0];
+    }
+    if (op == "local") {
+        if (!children.empty() || payload < 0 || static_cast<std::size_t>(payload) >= locals.size()
+                || locals[payload].empty()) throw Error("invalid native IR local");
+        return Symbol{locals[payload]};
+    }
+    if (op == "let") {
+        if (payload < 0 || static_cast<std::size_t>(payload) >= children.size()
+                || static_cast<std::size_t>(payload) > max_lexical_slots - locals.size())
+            throw Error("invalid native IR let");
+        const auto count = static_cast<std::size_t>(payload);
+        auto reserved = locals;
+        reserved.resize(locals.size() + count);
+        auto visible = reserved;
+        List bindings;
+        for (std::size_t i = 0; i < count; ++i) {
+            auto local = "__native_lexical_" + std::to_string(locals.size() + i);
+            auto clashes = [&] {
+                if (name == Value(Symbol{local})) return true;
+                for (const auto& param : params) {
+                    const auto fields = list(param);
+                    if (!fields.empty() && fields[0] == Value(Symbol{local})) return true;
+                }
+                return std::find(visible.begin(), visible.end(), local) != visible.end();
+            };
+            while (clashes()) local += '_';
+            visible[locals.size() + i] = local;
+            bindings.push_back(List{Symbol{local}, ir_expression(children[i], params, name, depth+1, reserved)});
+        }
+        List expression{Symbol{"let"}, bindings};
+        for (std::size_t i = count; i < children.size(); ++i)
+            expression.push_back(ir_expression(children[i], params, name, depth+1, visible));
+        return expression;
+    }
+    if(payload!=0)throw Error("invalid native IR payload");
+    if(op=="bit-not" && (type!=Type::I64 || children.size()!=1))
+        throw Error("invalid native IR bit-not");
+    if(op!="tail-call" && op!="if" && op!="+" && op!="-" && op!="*" && op!="/" && op!="%" && op!="bit-and" && op!="bit-or" && op!="bit-xor" && op!="bit-not" && op!="<" && op!=">" && op!="=")throw Error("invalid native IR operation");
+    if(op=="tail-call" && std::holds_alternative<Nil>(name.data))throw Error("tail call requires function");
+    List expression{op=="tail-call"?name:fields[0]};
+    for(auto& child:children)expression.push_back(ir_expression(child,params,name,depth+1,locals));
+    return expression;
+}
+
+// Hosted entries take a managed invocation frame instead of scalar x0-x7.
+// Both source entry points use the same validated Lisp IR and emitter.
+constexpr unsigned managed_slot_limit = 64;
+using laxis::native::PairThunk;
+using native_pair::Primitive;
+struct ManagedPairOp {
+    std::string_view name;
+    Primitive binding;
+    PairThunk thunk;
+    constexpr unsigned arity() const { return (thunk==PairThunk::Cons || thunk==PairThunk::IdentityEqual || thunk==PairThunk::NumericEqual || thunk==PairThunk::Less || thunk==PairThunk::Greater || thunk==PairThunk::Divide || thunk==PairThunk::Remainder || thunk==PairThunk::Add || thunk==PairThunk::Subtract || thunk==PairThunk::Multiply || thunk==PairThunk::RealPow) ? 2 : 1; }
+    constexpr bool indexed_operands() const { return thunk==PairThunk::List || thunk==PairThunk::Append; }
+    constexpr bool accepts(unsigned n) const {
+        return indexed_operands() ? n<=managed_slot_limit : n==arity();
+    }
+    constexpr bool reserved_parameter() const {
+        return binding==Primitive::Cons || binding==Primitive::Car || binding==Primitive::Cdr;
+    }
+};
+// The name controls the binding guard, the thunk controls native execution.
+constexpr ManagedPairOp pair_ops[]{
+    {"cons", Primitive::Cons, PairThunk::Cons},
+    {"car", Primitive::Car, PairThunk::Car},
+    {"cdr", Primitive::Cdr, PairThunk::Cdr},
+    {"first", Primitive::First, PairThunk::Car},
+    {"rest", Primitive::Rest, PairThunk::Cdr},
+    {"list", Primitive::List, PairThunk::List},
+    {"list?", Primitive::IsList, PairThunk::IsList},
+    {"cons?", Primitive::IsCons, PairThunk::IsCons},
+    {"length", Primitive::Length, PairThunk::Length},
+    {"reverse", Primitive::Reverse, PairThunk::Reverse},
+    {"append", Primitive::Append, PairThunk::Append},
+    {"eq?", Primitive::IdentityEqual, PairThunk::IdentityEqual},
+    {"bigint", Primitive::ToBigInt, PairThunk::ToBigInt},
+    {"string?", Primitive::IsString, PairThunk::IsString},
+    {"bigint?", Primitive::IsBigInt, PairThunk::IsBigInt},
+    {"symbol?", Primitive::IsSymbol, PairThunk::IsSymbol},
+    {"number?", Primitive::IsNumber, PairThunk::IsNumber},
+    {"float?", Primitive::IsFloat, PairThunk::IsFloat},
+    {"integer?", Primitive::IsInteger, PairThunk::IsInteger},
+    {"boolean?", Primitive::IsBoolean, PairThunk::IsBoolean},
+    {"not", Primitive::LogicalNot, PairThunk::LogicalNot},
+    {"null?", Primitive::IsNull, PairThunk::IsNull},
+    {"=", Primitive::NumericEqual, PairThunk::NumericEqual},
+    {"<", Primitive::Less, PairThunk::Less},
+    {">", Primitive::Greater, PairThunk::Greater},
+    {"/", Primitive::Divide, PairThunk::Divide},
+    {"%", Primitive::Remainder, PairThunk::Remainder},
+    {"+", Primitive::Add, PairThunk::Add},
+    {"-", Primitive::Subtract, PairThunk::Subtract},
+    {"*", Primitive::Multiply, PairThunk::Multiply},
+    {"sqrt", Primitive::Sqrt, PairThunk::Sqrt},
+    {"real-pow", Primitive::RealPow, PairThunk::RealPow}
+};
+const ManagedPairOp* pair_operation(const Value& op) {
+    if (const auto* key=std::get_if<Symbol>(&op.data))
+        for (const auto& candidate:pair_ops)
+            if (candidate.name==key->name()) return &candidate;
+    return nullptr;
+}
+bool managed_if(const List& form) {
+    return form.size()==4 && form.front()==Value(Symbol{"if"});
+}
+bool managed_cond(const List& form) {
+    if (form.size()<2 || form.front()!=Value(Symbol{"cond"})) return false;
+    return std::all_of(form.begin()+1,form.end(),[](const auto& value) {
+        if (!is_list(value)) return false;
+        const auto clause=list(value);
+        return clause.size()==2
