@@ -394,8 +394,11 @@ void IdeHost::install(Runtime& runtime){
 #endif
         return reply;
     });
-    runtime.bind_host("host-run",[this](Runtime&,Environment&,const List& a){count(a,2);return run(txt(a[0]),std::get<bool>(a[1].data));});
-    runtime.bind_host("host-run-mixed",[this](Runtime&,Environment&,const List& a)->Value{count(a,1);return run(txt(a[0]),true,true);});
+    // Native Studio still runs user programs in the separate console runtime.
+    runtime.bind_host("host-run",native_pair::CheckedHostPrimitive{"host-run",
+        [this](Runtime&,Environment&,const List& a){count(a,2);return run(txt(a[0]),std::get<bool>(a[1].data));}});
+    runtime.bind_host("host-run-mixed",native_pair::CheckedHostPrimitive{"host-run-mixed",
+        [this](Runtime&,Environment&,const List& a)->Value{count(a,1);return run(txt(a[0]),true,true);}});
     runtime.bind_host("host-test",native_pair::CheckedHostPrimitive{"host-test",[this](Runtime&,Environment&,const List& a)->Value{
         require_live();if(a.size()!=1&&a.size()!=2)throw Error("incorrect host argument count");if(a.size()==2)(void)std::get<bool>(a[1].data);const bool mixed=false;std::istringstream empty;std::ostringstream output;Runtime rt(empty,output);bool ok=true;std::string value;auto start=std::chrono::steady_clock::now();
         try {
