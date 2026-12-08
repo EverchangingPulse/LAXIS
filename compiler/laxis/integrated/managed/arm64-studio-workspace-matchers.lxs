@@ -613,7 +613,28 @@
 (defn ld-path? (p) (if (list? p) (if (null? p) false (if (member? (car p) (append (cons 'chat layout-keys) (append adaptive-keys layout-fragment-keys))) (sequence-all? (fn (i) (if (integer? i) (not (< i 2)) false)) (cdr p)) false)) false))
 (defn ld-designer-controls (doc)
   (append '(("Appearance…" "layout-style-menu"))
-    (if (null? (layout-variant-keys doc)) '(("Switch to adaptive default (back up both)" "layout-switch-adaptive")) nil))))))
+    (if (null? (layout-variant-keys doc)) '(("Switch to adaptive default (back up both)" "layout-switch-adaptive")) nil)))
+(defn ld-collect-rows (n path depth movable rows)
+  (array-list-add! rows (list (text+ path) (ld-title n path) depth (ld-container? n) movable (ld-effective-size n)))
+  (ld-collect-row-children (ld-children n) path depth (not (eq? (car n) 'when)) 0 rows))
+(defn ld-rows (n path depth movable)
+  (let ((rows (array-list))) (ld-collect-rows n path depth movable rows) (array-list->list rows)))
+(defn ld-document-rows (doc)
+  (let ((rows (array-list)))
+    (map (fn (section) (ld-collect-rows (at section 1) (list (car section)) 0 false rows)) (ld-visual-sections doc))
+    (array-list->list rows)))
+(defn ld-canvas (n path movable)
+  (let ((children (ld-children n)))
+    (list (text+ path) (ld-title n path) (text+ (car n)) (ld-effective-size n) (ld-container? n) movable
+      (map (fn (child index) (ld-canvas child (append path (list (+ index 2))) (not (eq? (car n) 'when)))) children (range (length children))))))
+(defn ld-designer ()
+  (let ((r (layout-validate (host-read layout-path))))
+    (if (car r) (let ((doc (at r 1)))
+      (set build-action (list "layout-designer"
+        (text+ (if (null? (layout-variant-keys doc)) (text+ layout-message " | Legacy draft: switch to adaptive default to edit its three variants") layout-message)
+          " | Draft radii: " (layout-style-value doc 'button-radius) "/" (layout-style-value doc 'tab-radius) "/" (layout-style-value doc 'window-radius) " dp")
+        (ld-document-rows doc) (map (fn (section) (ld-canvas (at section 1) (list (car section)) false)) (ld-visual-sections doc)) (ld-designer-controls doc))))
+      (set layout-message (text+ "Designer cannot open invalid draft: " (at r 1)))))))))
 
 (defn arm64-studio-debug-continue? (definition)
     (arm64-source-form-member? definition
@@ -627,4 +648,8 @@
     (arm64-source-form-member? definition
         '((defn ld-effective-size (n) (if (eq? (car n) 'when) (ld-effective-size (at n 2)) (at n 1)))
 (defn ld-node-at (n path) (if (null? path) n (let ((i (- (car path) 2)) (kids (ld-children n))) (if (< i (length kids)) (ld-node-at (at kids i) (cdr path)) nil))))
-(defn ld-prefix? (a b) (if (null? a) true (if (null? b) false (if (eq? (car a) (car b)) (ld-prefix? (cdr a) (cdr b)) false)))))))
+(defn ld-prefix? (a b) (if (null? a) true (if (null? b) false (if (eq? (car a) (car b)) (ld-prefix? (cdr a) (cdr b)) false))))
+(defn ld-collect-row-children (children path depth movable index rows)
+  (if (null? children) unit
+    (do (ld-collect-rows (car children) (append path (list (+ index 2))) (+ depth 1) movable rows)
+      (ld-collect-row-children (cdr children) path depth movable (+ index 1) rows)))))))

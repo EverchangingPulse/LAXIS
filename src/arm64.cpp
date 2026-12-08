@@ -10831,7 +10831,7 @@ public:
         const auto expected=native_pair::assistant_tail_sites(name,signature,body);
         studio_test_items_=name=="agent-test-items" && expected==1;
         verified_layout_tail=expected==1 &&
-            (name=="ld-effective-size" || name=="ld-node-at" || name=="ld-prefix?");
+            (name=="ld-effective-size" || name=="ld-node-at" || name=="ld-prefix?" || name=="ld-collect-row-children");
         if ((name=="debug-continue" && expected==1) || verified_layout_tail) plan_.owned_closures=true;
         if (name=="ps-build-records" && expected==1) {
             plan_.owned_closures=true;
@@ -11096,11 +11096,15 @@ bool native_pair::original_meta_equal_frame(std::string_view name,const Value& s
     return signature==declaration[2] && body.front()==declaration[3];
 }
 unsigned native_pair::assistant_tail_sites(std::string_view name,const Value& signature,std::span<const Value> body) {
-    if (name=="ld-effective-size" || name=="ld-node-at" || name=="ld-prefix?") {
+    if (name=="ld-effective-size" || name=="ld-node-at" || name=="ld-prefix?" || name=="ld-collect-row-children") {
         static const auto definitions=std::array{
             list(read_one(R"LAXIS((defn ld-effective-size (n) (if (eq? (car n) 'when) (ld-effective-size (at n 2)) (at n 1))))LAXIS")),
             list(read_one(R"LAXIS((defn ld-node-at (n path) (if (null? path) n (let ((i (- (car path) 2)) (kids (ld-children n))) (if (< i (length kids)) (ld-node-at (at kids i) (cdr path)) nil)))))LAXIS")),
             list(read_one(R"LAXIS((defn ld-prefix? (a b) (if (null? a) true (if (null? b) false (if (eq? (car a) (car b)) (ld-prefix? (cdr a) (cdr b)) false)))))LAXIS")),
+            list(read_one(R"LAXIS((defn ld-collect-row-children (children path depth movable index rows)
+  (if (null? children) unit
+    (do (ld-collect-rows (car children) (append path (list (+ index 2))) (+ depth 1) movable rows)
+      (ld-collect-row-children (cdr children) path depth movable (+ index 1) rows)))))LAXIS")),
         };
         const auto it=std::find_if(definitions.begin(),definitions.end(),[&](const auto& form) {
             return symbol(form[1])==name && body.size()==1 && signature==form[2] && body.front()==form[3];
@@ -11231,7 +11235,7 @@ std::optional<native_pair::LexicalControlPlan> native_pair::scoped_recursive_con
     exact_records=name=="ps-build-records" && assistant_tail_sites(name,signature,body)==1;
     exact_test_items=name=="agent-test-items" && assistant_tail_sites(name,signature,body)==1;
     exact_debug_continue=name=="debug-continue" && assistant_tail_sites(name,signature,body)==1;
-    exact_layout_tail=(name=="ld-effective-size" || name=="ld-node-at" || name=="ld-prefix?") &&
+    exact_layout_tail=(name=="ld-effective-size" || name=="ld-node-at" || name=="ld-prefix?" || name=="ld-collect-row-children") &&
         assistant_tail_sites(name,signature,body)==1;
 #endif
     if ((sink && !sections) || (!exact_round && body.size()!=1) || !is_list(signature) || has_lexical_context(signature) ||
@@ -13674,6 +13678,27 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ld-designer-controls (doc)
   (append '(("Appearance…" "layout-style-menu"))
     (if (null? (layout-variant-keys doc)) '(("Switch to adaptive default (back up both)" "layout-switch-adaptive")) nil))))LAXIS"),
+        read_one(R"LAXIS((defn ld-collect-rows (n path depth movable rows)
+  (array-list-add! rows (list (text+ path) (ld-title n path) depth (ld-container? n) movable (ld-effective-size n)))
+  (ld-collect-row-children (ld-children n) path depth (not (eq? (car n) 'when)) 0 rows)))LAXIS"),
+        read_one(R"LAXIS((defn ld-rows (n path depth movable)
+  (let ((rows (array-list))) (ld-collect-rows n path depth movable rows) (array-list->list rows))))LAXIS"),
+        read_one(R"LAXIS((defn ld-document-rows (doc)
+  (let ((rows (array-list)))
+    (map (fn (section) (ld-collect-rows (at section 1) (list (car section)) 0 false rows)) (ld-visual-sections doc))
+    (array-list->list rows))))LAXIS"),
+        read_one(R"LAXIS((defn ld-canvas (n path movable)
+  (let ((children (ld-children n)))
+    (list (text+ path) (ld-title n path) (text+ (car n)) (ld-effective-size n) (ld-container? n) movable
+      (map (fn (child index) (ld-canvas child (append path (list (+ index 2))) (not (eq? (car n) 'when)))) children (range (length children)))))))LAXIS"),
+        read_one(R"LAXIS((defn ld-designer ()
+  (let ((r (layout-validate (host-read layout-path))))
+    (if (car r) (let ((doc (at r 1)))
+      (set build-action (list "layout-designer"
+        (text+ (if (null? (layout-variant-keys doc)) (text+ layout-message " | Legacy draft: switch to adaptive default to edit its three variants") layout-message)
+          " | Draft radii: " (layout-style-value doc 'button-radius) "/" (layout-style-value doc 'tab-radius) "/" (layout-style-value doc 'window-radius) " dp")
+        (ld-document-rows doc) (map (fn (section) (ld-canvas (at section 1) (list (car section)) false)) (ld-visual-sections doc)) (ld-designer-controls doc))))
+      (set layout-message (text+ "Designer cannot open invalid draft: " (at r 1)))))))LAXIS"),
     };
     static const Value studio_run_tests=read_one("(defn run-tests () (run-tests-mode false))");
     if (std::find(studio_layout_tree_queries.begin(),studio_layout_tree_queries.end(),source)!=studio_layout_tree_queries.end() ||
@@ -13704,7 +13729,7 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         };
         if ((forms[1]==Value(Symbol{"agent-test-items"}) || forms[1]==Value(Symbol{"debug-continue"}) ||
              forms[1]==Value(Symbol{"ld-effective-size"}) || forms[1]==Value(Symbol{"ld-node-at"}) ||
-             forms[1]==Value(Symbol{"ld-prefix?"})) &&
+             forms[1]==Value(Symbol{"ld-prefix?"}) || forms[1]==Value(Symbol{"ld-collect-row-children"})) &&
             native_pair::assistant_tail_sites(symbol(forms[1]),forms[2],std::span(forms).subspan(3))) {
             PairMachineSink emit;
             native_pair::LexicalControlSections sections;

@@ -2335,6 +2335,8 @@ Action authenticate_form(const Form& form,const Value& encoded,const std::string
         return parts.size()>=4 && std::holds_alternative<Symbol>(parts[1].data)
             ? native_pair::assistant_tail_sites(symbol(parts[1]),parts[2],std::span(parts).subspan(3)) : 0u;
     }();
+    if (assistant_tail_edges==1 && symbol(car(cdr(form.ast)))=="ld-collect-row-children")
+        required_members={"ld-collect-rows"};
     if (assistant_tail_edges==1 && symbol(car(cdr(form.ast)))=="ld-node-at")
         required_members={"ld-children"};
     if (assistant_tail_edges==1 && symbol(car(cdr(form.ast)))=="debug-continue")
