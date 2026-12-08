@@ -1,0 +1,59 @@
+; Plan reuse from compiler-issued manifests, not from text scanning.
+; A row is (stable-definition-id input-fingerprint dependency-ids).
+; The caller must attest that its graph includes expansion, initialization,
+; and all assumptions baked into machine code before using this plan.
+
+(defn %native-rebuild-index (rows)
+  (if (not (list? rows)) (error "native manifest must be a list") unit)
+  (let ((index (dictionary)))
+    (for/list ((row rows))
+      (if (if (list? row) (= (length row) 3) false) unit
+          (error "invalid native manifest row"))
+      (let ((id (car row)) (stamp (at row 1)) (deps (at row 2)))
+        (if (if (string? id) (> (text-length id) 0) false) unit (error "invalid native definition ID"))
+        (if (if (string? stamp) (> (text-length stamp) 0) false) unit (error "invalid native input fingerprint"))
+        (if (list? deps) unit (error "invalid native dependency list"))
+        (if (dictionary-contains? index id) (error "duplicate native definition ID") unit)
+        (set index (dictionary-set index id row))))
+    (for/list ((row rows) (dep (at row 2)))
+      (if (if (string? dep) (dictionary-contains? index dep) false) unit
+          (error "native dependency is missing from its manifest")))
+    index))
+
+(defn %native-rebuild-reverse (rows edges)
+  (let ((result edges))
+    (for/list ((row rows) (dep (at row 2)))
+      (set result (dictionary-set result dep (cons (car row) (dictionary-get result dep)))))
+    result))
+
+(defn %native-rebuild-dirty (pending edges seen)
+  (if (null? pending) seen
+    (let ((id (car pending)))
+      (if (dictionary-contains? seen id)
+          (%native-rebuild-dirty (cdr pending) edges seen)
+          (%native-rebuild-dirty (append (dictionary-get edges id) (cdr pending))
+             edges (dictionary-set seen id true))))))
+
+(defn %native-rebuild-changed? (row previous)
+  (let ((old (dictionary-get previous (car row))))
+    (if (null? old) true
+        (if (eq? (at row 1) (at old 1))
+            (not (eq? (at row 2) (at old 2)))
+            true))))
+
+(defn native-rebuild-plan (old-context new-context previous current)
+  (if (if (string? old-context) (string? new-context) false) unit
+      (error "native compilation context fingerprints must be text"))
+  (let ((old (%native-rebuild-index previous)) (next (%native-rebuild-index current)))
+    (let ((removed (for/list ((row previous) (where (not (dictionary-contains? next (car row))))) (car row))))
+      (let ((direct (for/list ((row current)
+                               (where (if (eq? old-context new-context)
+                                          (%native-rebuild-changed? row old)
+                                          true)))
+                       (car row)))
+            (edges (%native-rebuild-reverse current (%native-rebuild-reverse previous (dictionary)))))
+        (let ((dirty (%native-rebuild-dirty (append direct removed) edges (dictionary))))
+          (list
+            (for/list ((row current) (where (dictionary-contains? dirty (car row)))) (car row))
+            (for/list ((row current) (where (not (dictionary-contains? dirty (car row))))) (car row))
+            removed))))))
