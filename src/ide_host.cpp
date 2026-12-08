@@ -356,14 +356,14 @@ void IdeHost::install(Runtime& runtime){
         [](Runtime&,Environment&,const List& a)->Value{
             count(a,1);try{std::istringstream input(txt(a[0]));Reader reader(input);List forms;while(auto form=reader.next())forms.emplace_back(repr(*form));return List{true,forms};}catch(const std::exception& e){return List{false,std::string(e.what())};}
         }});
-    runtime.bind_host("host-debug-reset",[this](Runtime&,Environment&,const List& a)->Value{
+    runtime.bind_host("host-debug-reset",native_pair::CheckedHostPrimitive{"host-debug-reset",[this](Runtime&,Environment&,const List& a)->Value{
         count(a,0);require_live();debug_=std::make_unique<Runtime>(debug_input_,debug_output_);install_project(*debug_);return true;
-    });
-    runtime.bind_host("host-debug-eval",[this](Runtime&,Environment&,const List& a)->Value{
+    }});
+    runtime.bind_host("host-debug-eval",native_pair::CheckedHostPrimitive{"host-debug-eval",[this](Runtime&,Environment&,const List& a)->Value{
         count(a,1);require_live();if(!debug_)throw Error("No debug session");debug_output_.str("");debug_output_.clear();auto start=std::chrono::steady_clock::now();bool ok=true;std::string value;
         try{value=repr(debug_->eval(read_one(txt(a[0]))));}catch(const std::exception& e){ok=false;value=std::string("Error: ")+e.what();}
         auto us=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start).count();return List{ok,debug_output_.str()+value,static_cast<int64_t>(us)};
-    });
+    }});
     runtime.bind_host("host-debug-expand",[this](Runtime&,Environment&,const List& a)->Value{
         count(a,1);require_live();if(!debug_)return List{false,std::string("No debug session")};try{return List{true,repr(debug_->expand(read_one(txt(a[0])),true))};}catch(const std::exception& e){return List{false,std::string(e.what())};}
     });

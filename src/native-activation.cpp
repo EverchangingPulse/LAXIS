@@ -3790,6 +3790,17 @@ bool original_studio_assembly_form(const Function& owner) {
             (list false (text+ "Native unsupported: form " index " — " (at r 1)))))))LAXIS"));
     return owner.body==body;
 }
+bool original_studio_debug_start(const Function& owner) {
+    if (owner.debug_name!="debug-start" || !owner.params.empty() || owner.body.size()!=1) return false;
+    static const auto declaration=list(read_one(R"LAXIS((defn debug-start ()
+    (let ((parsed (host-forms buffer)))
+        (set panel "Debug")
+        (set debug-paused false)
+        (if (at parsed 0)
+            (do (host-debug-reset) (set debug-forms (at parsed 1)) (set debug-index 0) (set debug-active (not (null? debug-forms))) (set debug-log "New isolated debug session. No function-level stepping.") (set debug-timings nil))
+            (do (set debug-active false) (set debug-log (at parsed 1)))))))LAXIS"));
+    return owner.body.front()==declaration[3];
+}
 bool original_studio_parse_source(const Function& owner) {
     if (owner.debug_name!="ps-parse-source" || owner.params!=std::vector<std::string>{"p"}) return false;
     static const auto body=list(read_one(R"LAXIS(((host-clear-assembly p)
@@ -4054,9 +4065,14 @@ unsigned require_lexical_control_site(void* opaque,unsigned index) noexcept {
                  site.path.size()<2 || site.path[site.path.size()-2]!=original_studio_fingerprint_body()))
                 throw Error("compiled fingerprint requires the original Studio hash operand");
             if (site.name=="host-forms") {
-                static const auto original=read_one("(host-forms (host-read p))");
-                if (!frame.checked_source_owner || !original_studio_parse_source(*frame.checked_source_owner) ||
-                    site.path.size()<2 || site.path[site.path.size()-2]!=original)
+                static const auto parse=read_one("(host-forms (host-read p))");
+                static const auto debug=read_one("(host-forms buffer)");
+                const auto* owner=frame.checked_source_owner;
+                if (!owner || site.path.size()<2)
+                    throw Error("compiled source reading requires the original Studio parse operand");
+                const auto& call=site.path[site.path.size()-2];
+                if (!(call==parse && original_studio_parse_source(*owner)) &&
+                    !(call==debug && original_studio_debug_start(*owner)))
                     throw Error("compiled source reading requires the original Studio parse operand");
             }
             if (site.name=="host-write-assembly" &&
@@ -6020,7 +6036,7 @@ struct VerifiedLexicalControl {
         if (plan.scoped_eval || plan.scoped_catch) base.checked_source_owner=owner;
 #ifdef LAXIS_PORT_AOT
         if (owner && (original_console_bytecode_link(*owner) || original_studio_save_body(*owner) || original_studio_assembly_form(*owner) ||
-                      original_studio_parse_source(*owner) || original_studio_fingerprint(*owner) ||
+                      original_studio_parse_source(*owner) || original_studio_debug_start(*owner) || original_studio_fingerprint(*owner) ||
                       original_studio_test_items(*owner) || original_studio_task_core(*owner) ||
                       original_studio_run_one_test(*owner)))
             base.checked_source_owner=owner;
