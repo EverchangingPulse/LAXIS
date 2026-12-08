@@ -42,7 +42,7 @@ int main(int argc,char** argv) try {
                           "alien-studio-output","alien-studio-save","alien-session-valid?","alien-session-reset",
                           "alien-session-start","alien-session-fail","alien-session-read","alien-session-confirm",
                           "member?","alien-session-workspace-query","alien-session-source-leases",
-                          "alien-session-materialize-confirm","alien-session-source-next","alien-session-next",
+                          "alien-session-materialize-confirm","alien-session-source-next","alien-session-order","alien-session-next",
                           "alien-session-parse-edit","alien-session-compose","alien-session-materialize","git-lines","git-result-lines",
                           "git-capped?","git-shell-ok?","git-valid-sha?","alien-session-travel","alien-session-result",
                           "alien-session-ai","alien-session-event","alien-studio-command"}) {
@@ -56,6 +56,7 @@ int main(int argc,char** argv) try {
         ((eq? event "seed") (alien-session-start "workspace" argument "refs/heads/main"))
         ((eq? event "travel-result") (alien-session-result "alien-travel-state" argument))
         ((eq? event "gitdep-result") (alien-session-result "alien-gitdep" argument))
+        ((eq? event "workspace-result") (alien-session-result "alien-workspace-state" argument))
         ((eq? event "stale") (set project "different"))
         (true (alien-studio-command event argument)))
       (list build-action git-output alien-session-command alien-session-kind))
@@ -100,6 +101,32 @@ int main(int argc,char** argv) try {
     const auto cancelled=run("alien-confirm","no");
     if (cancelled.at(0)!=Value(Nil{}) || cancelled.at(2)!=Value(""s))
         throw Error("cancel did not clear the pending confirmation");
+    const auto compose=[&](const std::string& request) {
+        (void)run("alien-compose",request);
+        const auto snapshot=run("workspace-result","fixture\nabsent\nabsent\nabsent\nabcd\n[exit 0]");
+        if (repr(snapshot.at(0)).find("--format=%ct")==std::string::npos)
+            throw Error("dependency query did not request the pinned commit timestamp");
+        (void)run("gitdep-result","fixture\nabcd\n900\n(depends)\n[exit 0]");
+    };
+    const auto confirm=[&](const List& result,const std::string& order) {
+        const auto action=list(result.at(0));
+        if (action.at(0)!=Value(order) || action.at(1)!=Value("alien-confirm"s))
+            throw Error("unexpected compose order: "+repr(result.at(0)));
+        (void)run("alien-confirm","no");
+    };
+    compose(R"(("workspace" "main" "newer" "older" "equal"))");
+    (void)run("gitdep-result","fixture\nacde\n200\n(depends)\n[exit 0]");
+    (void)run("gitdep-result","fixture\nbcde\n100\n(depends)\n[exit 0]");
+    confirm(run("gitdep-result","fixture\ncdef\n100\n(depends)\n[exit 0]"),
+            "Compose workspace from (\"main\" \"older\" \"equal\" \"newer\")?");
+    compose(R"(("workspace" "main" "older" "newer" "child"))");
+    (void)run("gitdep-result","fixture\nbcde\n100\n(depends)\n[exit 0]");
+    (void)run("gitdep-result","fixture\nacde\n200\n(depends)\n[exit 0]");
+    confirm(run("gitdep-result","fixture\ncdef\n50\n(depends \"newer\" \"older\")\n[exit 0]"),
+            "Compose workspace from (\"main\" \"newer\" \"older\" \"child\")?");
+    compose(R"(("workspace" "main" "other"))");
+    const auto bad_time=run("gitdep-result","fixture\nbcde\nnot-a-time\n(depends)\n[exit 0]");
+    if (bad_time.at(0)!=Value(Nil{})) throw Error("invalid timestamp reached confirmation");
     (void)run("seed","compose");
     (void)run("stale");
     const auto stale=run("gitdep-result","fixture\nabcd\n(depends)\n[exit 0]");

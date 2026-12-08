@@ -23,13 +23,9 @@ The result contains the ordered edit IDs and projected entity state. This is a r
 For CLI testing:
 
 ```sh
-build/lisp run lib/alien-git.lisp tests/alien-git.lisp
+build/lisp run lib/alien-git.lxs tests/alien-git.lxs
 ctest --test-dir build -R alien_git --output-on-failure
 ```
-
-## Remaining work
-
-Automatically index and synchronize the immutable history refs; generate stable IDs; capture structural editor changes; infer language-specific dependency edges; handle overlapping subexpression edits; compose actual branch workspaces and stage per branch; materialize selected changes with transactional validation and ref leases. This preview does not implement these operations, automatic application to real branches, or persistent undo/redo.
 
 ## Structural merge and persistence
 
@@ -45,7 +41,7 @@ A line edit is `(id "file" one-based-line "before" "after" (required-anchor ...)
 
 Declaration merging supports simple positional parameter lists for `defn`, `defmacro` and the `defstatement` data shape. Additions in separate gaps merge automatically. Competing additions in the same gap, parameter removal, reordered existing parameters, duplicate names, and complex/default/rest parameters fail closed. Call sites still require validation. The parameter planner does not prove semantic compatibility.
 
-Branch manifests are root-level `.gitdep` files containing one inert form, for example `(depends "feature/auth" "feature/database")`. The library parses this format and resolves its dependency DAG, rejecting cycles and missing nodes.
+Branch manifests are root-level `.gitdep` files containing one inert form, for example `(depends "feature/auth" "feature/database")`. The library parses this format and resolves its dependency DAG, rejecting cycles and missing nodes. The base is processed first, subject to its own prerequisites. Independent selections are processed by their pinned branch-tip committer time, oldest first; ties retain selection order. A manifest keeps its listed prerequisite order. Time orders otherwise independent selections, not conflicting changes.
 
 ## Local composition, materialization and undo/redo
 

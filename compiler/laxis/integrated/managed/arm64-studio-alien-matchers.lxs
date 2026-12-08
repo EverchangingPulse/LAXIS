@@ -78,9 +78,20 @@
         (text+ "set -eu; path=" (alien-shell-quote path) "; oid=" (alien-shell-quote alien-session-base-oid) "; "
           "entry=$(git ls-tree \"$oid\" -- \"$path\"); case \"$entry\" in '100644 blob '*|'100755 blob '*) ;; *) printf 'Not a regular source file: %s\\n' \"$path\" >&2; exit 1;; esac; "
           "printf '%s\\n' \"${entry%% *}\"; git cat-file blob \"$oid:$path\" | sed 's/^/L:/'")))))) true)
+        ((arm64-iterator-source-matches? definition '(defn alien-session-order (selected graph)
+  (let ((required (reduce append (map (fn (entry) (at entry 1)) graph) nil)))
+    (let ((roots (filter (fn (name) (not (member? name required))) (cdr selected))))
+      (let ((chronological (reduce
+              (fn (ordered name)
+                (let ((time (at (alien-find name graph) 3)))
+                  (append
+                    (filter (fn (other) (not (> (at (alien-find other graph) 3) time))) ordered)
+                    (cons name (filter (fn (other) (> (at (alien-find other graph) 3) time)) ordered)))))
+              roots nil)))
+        (alien-order (cons (car selected) (append chronological selected)) graph)))))) true)
         ((arm64-iterator-source-matches? definition '(defn alien-session-next ()
   (if (null? alien-session-queue)
-    (let ((order (alien-order alien-session-selected alien-session-graph)))
+    (let ((order (alien-session-order alien-session-selected alien-session-graph)))
       (if (car order)
         (let ((entries (map (fn (name) (alien-find name alien-session-graph)) (at order 1))))
           (if (eq? alien-session-base-oid (at (alien-find (text-slice alien-session-base 11 (text-length alien-session-base)) entries) 2))
@@ -94,7 +105,7 @@
         (do (set alien-session-reading name)
           (let ((ref (alien-shell-quote (text+ "refs/heads/" name))))
             (alien-session-read "alien-gitdep"
-              (text+ "set -eu; ref=" ref "; git check-ref-format \"$ref\"; oid=$(git rev-parse --verify \"$ref^{commit}\"); printf '%s\\n' \"$oid\"; "
+              (text+ "set -eu; ref=" ref "; git check-ref-format \"$ref\"; oid=$(git rev-parse --verify \"$ref^{commit}\"); printf '%s\\n' \"$oid\"; git show -s --format=%ct \"$oid\"; "
                 "if git cat-file -e \"$oid:.gitdep\" 2>/dev/null; then git cat-file blob \"$oid:.gitdep\"; else printf '(depends)\\n'; fi"))))))))) true)
         ((arm64-iterator-source-matches? definition '(defn alien-session-parse-edit (edit)
   (let ((parsed (host-layout-read (at edit 4))))
@@ -161,12 +172,13 @@
                 (alien-session-source-next))
               (alien-session-fail "Invalid source file response." false)) unit)
           (if (eq? kind "alien-gitdep")
-            (if (if (> (length lines) 1) (git-valid-sha? (car lines)) false)
-              (let ((parsed (host-layout-read (alien-join (cdr lines) "\n"))))
-                (if (car parsed)
+            (if (if (> (length lines) 2) (git-valid-sha? (car lines)) false)
+              (let ((parsed (host-layout-read (alien-join (cdr (cdr lines)) "\n")))
+                    (stamp (host-layout-read (at lines 1))))
+                (if (if (car parsed) (if (car stamp) (integer? (at stamp 1)) false) false)
                   (let ((deps (alien-gitdep (at parsed 1))))
                     (if (car deps)
-                      (do (set alien-session-graph (append alien-session-graph (list (list alien-session-reading (at deps 1) (car lines)))))
+                      (do (set alien-session-graph (append alien-session-graph (list (list alien-session-reading (at deps 1) (car lines) (at stamp 1)))))
                         (set alien-session-queue (alien-distinct (append alien-session-queue (at deps 1))))
                         (alien-session-next))
                       (alien-session-fail (text+ "Invalid .gitdep in " alien-session-reading ": " deps) true)))
