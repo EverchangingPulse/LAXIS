@@ -13791,6 +13791,20 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ps-record (path doc) (ps-record-in path doc (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn ps-indent (n) (if (= n 0) "" (text+ "  " (ps-indent (- n 1))))))LAXIS"),
+        read_one(R"LAXIS((defn ps-children (prefix files)
+  (ps-unique (map (fn (p) (car (host-path-parts (host-relative p prefix)))) files))))LAXIS"),
+        read_one(R"LAXIS((defn ps-tree-entry (prefix name files depth)
+  (let ((p (text+ prefix name)) (indent (ps-indent depth)))
+    (if (member? p files)
+      (list (button -38 (if (eq? active p) "selected" "panel") (text+ indent (git-explorer-indicator p) name) "open" p))
+      (let ((folder (text+ p "/")))
+        (let ((rel (host-relative folder project-prefix)))
+          (append (list (button -38 "panel" (text+ indent (if (member? rel expanded-folders) "▾ " "▸ ") name) "tree-toggle" rel))
+            (if (member? rel expanded-folders) (ps-tree folder files (+ depth 1)) nil))))))))LAXIS"),
+        read_one(R"LAXIS((defn ps-tree (prefix files depth)
+  (let ((children (filter (fn (p) (text-prefix? p prefix)) files)))
+    (reduce append (map (fn (name) (ps-tree-entry prefix name children depth)) (ps-children prefix children)) nil))))LAXIS"),
         read_one(R"LAXIS((defn ps-import-plan (path)
   (let ((plan (ps-plan path))) (if (car plan)
     (list true (reduce append (map (fn (r) (at r 2)) (at plan 1)) nil)) plan))))LAXIS"),
