@@ -13960,6 +13960,32 @@ PairProgram compile_pair_program(const lisp::Value& source) {
       (set layout-message "Appearance rejected: expected integer")))))LAXIS"),
     };
     static const auto studio_project_inventory=std::array{
+        read_one(R"LAXIS((defn git-patch-lines-step (lines inside result)
+  (if (null? lines) (reverse result)
+    (let ((line (car lines)))
+      (if (text-prefix? line "diff --git ")
+        (git-patch-lines-step (cdr lines) false result)
+        (if (text-prefix? line "@@ ")
+          (git-patch-lines-step (cdr lines) true result)
+          (if (if inside (if (eq? line "") false (member? (text-slice line 0 1) '(" " "+" "-" "\\"))) false)
+            (git-patch-lines-step (cdr lines) inside (cons line result))
+            (git-patch-lines-step (cdr lines) inside result))))))))LAXIS"),
+        read_one(R"LAXIS((defn git-patch-lines (value)
+  (git-patch-lines-step (git-result-lines value) false nil)))LAXIS"),
+        read_one(R"LAXIS((defn git-line-sign? (line sign) (text-prefix? line sign)))LAXIS"),
+        read_one(R"LAXIS((defn git-pair-lines (removed added result)
+  (if (if (null? removed) (null? added) false) result
+    (git-pair-lines (if (null? removed) nil (cdr removed)) (if (null? added) nil (cdr added))
+      (cons (list (if (null? removed) "" (car removed)) (if (null? added) "" (car added))) result)))))LAXIS"),
+        read_one(R"LAXIS((defn git-align-lines (lines removed added result)
+  (if (null? lines) (reverse (git-pair-lines (reverse removed) (reverse added) result))
+    (let ((line (car lines)))
+      (if (git-line-sign? line "-") (git-align-lines (cdr lines) (cons line removed) added result)
+        (if (git-line-sign? line "+") (git-align-lines (cdr lines) removed (cons line added) result)
+          (if (git-line-sign? line "\\")
+            (git-align-lines (cdr lines) removed added result)
+            (git-align-lines (cdr lines) nil nil
+              (cons (list line line) (git-pair-lines (reverse removed) (reverse added) result))))))))))LAXIS"),
         read_one(R"LAXIS((defn git-index-diff (path)
   (text+ "git --literal-pathspecs diff " (git-diff-flags) " --cached -- " (git-shell-quote path))))LAXIS"),
         read_one(R"LAXIS((defn git-working-diff (path)
