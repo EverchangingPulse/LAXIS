@@ -1,0 +1,40 @@
+; Exact Studio Git view routes keep verification anchored to the unchanged source.
+(defn arm64-original-studio-git-watch? (definition)
+    (cond
+        ((arm64-iterator-source-matches? definition '(defn git-watch-command ()
+  (git-at-root
+    (text+ "export GIT_OPTIONAL_LOCKS=0 && snapshot=$(git -c color.ui=false -c core.quotepath=false status --porcelain=v1 --untracked-files=all --no-renames"
+      (if (git-valid-file? git-file) (text+ " && " (git-file-fingerprint-command git-file)) "")
+      ") && printf '%s\\n' \"$snapshot\" | git hash-object --stdin")))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-watch-visible? ()
+  (if git-auto-refresh
+    (if git-diff-focused
+      (if git-ready (if (eq? git-compare-kind "") git-change-view false) false) false) false))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-watch-row ()
+  (row -30 (list
+    (if (git-watch-visible?)
+      (node "label" 1 "shell-watch" (if (eq? git-watch-notice "") "Auto refresh · every 4 s" git-watch-notice) project (git-watch-command) nil)
+      (label 1 "muted" (if git-auto-refresh "Auto refresh unavailable" "Auto refresh off")))
+    (button -82 (if git-auto-refresh "selected" "panel") (if git-auto-refresh "Auto on" "Auto off") "git-auto-toggle" ""))))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-watch-result (value)
+  (if (if (git-watch-visible?) (eq? git-pending "") false)
+    (if (git-shell-ok? value)
+      (do (set git-watch-notice "") (git-changes-menu))
+      (set git-watch-notice "Auto refresh failed · use Refresh")) unit))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-diff-workspace ()
+  (col 1 (list
+    (row -40 (list (button -64 "panel" "Back" "git-diff-back" "") (label 1 "heading" "Diff viewer") (button -64 "panel" "Theme" "theme" "")))
+    (hscroll -42 (append
+      (map (fn (tab) (button -180 (if (eq? (car tab) git-diff-tab) "selected" "panel") (if (eq? (car tab) git-diff-tab) (git-tab-title) (at tab 1)) "git-diff-tab" (car tab))) git-diff-tabs)
+      (list (button -84 "panel" "+ Changes" "git-diff-new" "") (button -88 "panel" "Compare" "git-compare" "") (button -72 "panel" "Close" "git-diff-close" ""))))
+    (if (eq? git-compare-kind "") (git-watch-row) (label -1 "muted" ""))
+    (if (eq? git-operation-notice "") (label -1 "muted" "") (label -30 "status" git-operation-notice))
+    (git-panel-body 1)
+    (if (eq? git-compare-kind "") (row -40 (list (button 1 "panel" "Stage" "git-action-selected" "stage") (button 1 "panel" "Unstage" "git-action-selected" "unstage") (button 1 "panel" "Partial…" "git-partial-menu" "") (button 1 "panel" "Actions…" "git-actions" ""))) (label -26 "muted" "Read-only comparison")))))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-file-fingerprint-command (path)
+  (let ((q (git-shell-quote path)))
+    (text+ "git --literal-pathspecs status --porcelain=v1 --untracked-files=all -- " q
+      " && git --literal-pathspecs diff --binary --no-ext-diff --no-textconv --no-color -- " q
+      " && git --literal-pathspecs diff --cached --binary --no-ext-diff --no-textconv --no-color -- " q
+      " && { if [ -L " q " ]; then readlink -- " q "; elif [ -f " q " ]; then git hash-object --no-filters -- " q "; fi; }")))) true)
+        (true false)))
