@@ -13791,6 +13791,10 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ps-record (path doc) (ps-record-in path doc (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn ps-project-apk ()
+  (let ((r (ps-plan (ps-root))))
+    (if (car r) (let ((entry (project-path (ps-field (at (car (reverse (at r 1))) 1) 'entry ""))))
+      (if (member? entry (host-files)) (if (ps-build (ps-root) false) (do (set build-entry entry) (set panel "Build") (ps-export-app (at r 1) entry)) unit) (set status "Project entry missing"))) (set status (at r 1))))))LAXIS"),
         read_one(R"LAXIS((defn ps-test-plan (root)
   (let ((r (ps-plan root)))
     (if (car r)
