@@ -149,6 +149,7 @@ public final class StudioActivity extends Activity {
     private GitRuntime git;
     private boolean gitBusy;
     private TextView gitProgressText;
+    private TextView gitProgressHeadline;
     private ScrollView gitProgressScroll;
     private final java.util.ArrayDeque<String> gitProgressHistory=new java.util.ArrayDeque<>();
     private String gitProgressStage="";
@@ -167,10 +168,12 @@ public final class StudioActivity extends Activity {
         gitProgressStage=stage;gitProgressStarted=now;refreshGitProgress(true);
     }
     private void refreshGitProgress(boolean follow){
-        if(gitProgressText==null)return;
+        if(gitProgressText==null||gitProgressHeadline==null)return;
         String text=String.join("\n",gitProgressHistory);
-        if(!gitProgressStage.isEmpty())text+=(text.isEmpty()?"":"\n")+"Running "+((android.os.SystemClock.elapsedRealtime()-gitProgressStarted)/1000)+" s  "+gitProgressStage;
-        gitProgressText.setText(text.isEmpty()?"Git process log":text);
+        gitProgressHeadline.setText(!gitProgressStage.isEmpty()?
+            "Running "+((android.os.SystemClock.elapsedRealtime()-gitProgressStarted)/1000)+" s  "+gitProgressStage:
+            gitProgressHistory.isEmpty()?"Git process log":gitProgressHistory.getLast());
+        gitProgressText.setText(text);
         if(follow&&gitProgressScroll!=null){
             ScrollView view=gitProgressScroll;TextView log=gitProgressText;
             view.post(()->view.scrollTo(0,log.getHeight()));
@@ -191,10 +194,14 @@ public final class StudioActivity extends Activity {
         return false;
     }
     private View gitProgressStrip(){
+        LinearLayout strip=new LinearLayout(this);strip.setOrientation(LinearLayout.VERTICAL);
+        gitProgressHeadline=text("","editor",11);gitProgressHeadline.setMaxLines(2);
+        strip.addView(gitProgressHeadline,new LinearLayout.LayoutParams(-1,-2));
         ScrollView view=new ScrollView(this);TextView log=text("","muted",11);
         log.setTypeface(Typeface.MONOSPACE);log.setTextIsSelectable(true);
         view.addView(log,new ScrollView.LayoutParams(-1,-2));gitProgressText=log;gitProgressScroll=view;
-        refreshGitProgress(true);return view;
+        strip.addView(view,new LinearLayout.LayoutParams(-1,0,1));
+        refreshGitProgress(true);return strip;
     }
     private GitRuntime gitRuntime() throws IOException {return gitRuntime(stage->{});}
     private synchronized GitRuntime gitRuntime(java.util.function.Consumer<String> progress) throws IOException {
@@ -232,12 +239,4 @@ public final class StudioActivity extends Activity {
         return terminals;
     }
     String gitTask(String project,String repository,String form)throws Exception {
-        Path shared=android.os.Environment.isExternalStorageManager()?android.os.Environment.getExternalStorageDirectory().toPath():null;
-        Path root=ProjectTools.gitRoot(new File(getFilesDir(),"workspace"),project,repository,shared);
-        return gitRuntime().execute(root,form);
-    }
-    private void runGit(String project,String repository,String form){
-        runGitOperation(()->gitTask(project,repository,form));
-    }
-    private void runGitShell(String project,String command,int captureLimit){
-        if(gitBusy||terminalBusy){chatResult("git-result","A command is alr
+        Path shared=android.os.Environment.isExternalStorageManager()?android.os.Environment.getExternalStorageDirectory().toP

@@ -59,6 +59,16 @@ public final class PersistentShellTest {
                 ok(result,"real offline Git commands complete");
                 check(result.contains("\n?? untracked.txt\n"),"real offline Git status output");
                 check(actualStages.equals(List.of("Checking the installed Git executable","Resolving or validating the local repository","Scanning local storage for repositories","Reading tracked and untracked changes")),"real Git stages remain visible through shell redirections");
+                Path nested=Files.createDirectories(base.resolve("a/b/c/deep-checkout"));
+                Files.createDirectory(nested.resolve(".git"));
+                List<String> scan=new CopyOnWriteArrayList<>();
+                String auto="find \"$NATIVE_LISP_WORKSPACE\" /storage/emulated/0/Download /storage/emulated/0/Documents -maxdepth 7 -name .git -print -prune 2>/dev/null";
+                result=sessions.executeGit("Demo",auto,5,131072,scan::add);
+                ok(result,"automatic discovery is bounded to the app workspace");
+                check(scan.equals(List.of("Checking workspace only; use Repo to browse shared storage")),"automatic discovery skips shared storage");
+                check(result.contains(fixture.resolve(".git").toString())&&!result.contains(nested.resolve(".git").toString()),"automatic discovery finds shallow checkouts without walking deep trees");
+                result=sessions.executeGit("Demo","find \"$NATIVE_LISP_WORKSPACE\" -maxdepth 7 -name .git -print -prune",5,131072,stage->{});
+                check(result.contains(nested.resolve(".git").toString()),"explicit repository search can still find a deeper checkout");
             }
             check(sessions.execute("Other","pwd; printf '<%s>' \"$NL_TEST\"",3).contains("\n"+other+"\n<>"),"project sessions isolated by selection");
             FilesystemDiagnostic local=new FilesystemDiagnostic(downloads);result=sessions.execute("Demo",local.command(),10);local.verify(result);check(Files.notExists(local.directory),"persistent terminal lifecycle 11/11");

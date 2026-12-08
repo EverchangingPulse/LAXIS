@@ -50,7 +50,13 @@ final class PersistentShell implements AutoCloseable {
             +"fetch|pull|push|ls-remote|clone) laxis_git_step 'Running a Git request that may contact the remote'; return;; "
             +"-*) ;; *) laxis_git_step 'Running the requested Git command'; return;; esac; shift; done; }; "
             +"git() { laxis_git_phase \"$@\"; if [ -n \"${NATIVE_GIT:-}\" ]; then \"$NATIVE_GIT\" --no-pager \"$@\"; else command git \"$@\"; fi; }; "
-            +"find() { laxis_git_step 'Scanning local storage for repositories'; command find \"$@\"; }; ";
+            +"find() { if [ \"$#\" -eq 9 ] && [ \"$1\" = \"${NATIVE_LISP_WORKSPACE:-}\" ] "
+            +"&& [ \"$2\" = /storage/emulated/0/Download ] && [ \"$3\" = /storage/emulated/0/Documents ] "
+            +"&& [ \"$4\" = -maxdepth ] && [ \"$5\" = 7 ] && [ \"$6\" = -name ] && [ \"$7\" = .git ] "
+            +"&& [ \"$8\" = -print ] && [ \"$9\" = -prune ]; then "
+            +"laxis_git_step 'Checking workspace only; use Repo to browse shared storage'; "
+            +"command find \"$1\" -maxdepth 3 -name .git -print -prune; "
+            +"else laxis_git_step 'Scanning local storage for repositories'; command find \"$@\"; fi; }; ";
     }
     private static final class Capture {
         final ByteArrayOutputStream data=new ByteArrayOutputStream();boolean capped;final java.util.function.Consumer<String> observer;long last=0;
