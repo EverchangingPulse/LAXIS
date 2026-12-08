@@ -137,3 +137,8 @@
             (row -38 (list (button 3 "panel" (text+ "@" chat-agent " ▾") "chat-agent-select" "") (button 2 "panel" "Agents / flow" "chat-agent-flow" "")))
             (if (null? chat-agent-proposal) (label -1 "muted" "") (button -38 "selected" (text+ "Review proposed #" (at chat-agent-proposal 1)) "chat-agent-review" ""))
             (chat-composer-row))))))))
+
+(defn arm64-original-studio-chat-model-entry? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn chat-model-entry? (x)
+  (if (list? x) (if (= (length x) 2) (sequence-all? host-text? x) false) false))))

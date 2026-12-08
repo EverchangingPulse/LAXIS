@@ -13946,6 +13946,8 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ps-record (path doc) (ps-record-in path doc (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn chat-model-entry? (x)
+  (if (list? x) (if (= (length x) 2) (sequence-all? host-text? x) false) false)))LAXIS"),
         read_one(R"LAXIS((defn chat-budget-detail-lines (usage)
     (let ((newline (text-find usage "\n")) (separator (text-find usage " | ")))
         (if (if (< newline 0) (< separator 0) false) (list (label -38 "muted" usage))
