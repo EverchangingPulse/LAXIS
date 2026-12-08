@@ -9,6 +9,8 @@ Sources collect_sources(const std::string& entry,lisp::HostLoadSource source,con
 std::string compile_file(const std::string& entry,lisp::HostLoadSource source,const ResolveSource& resolve);
 lisp::Value load_file(lisp::Runtime& target,const std::string& entry,lisp::HostLoadSource source,
                       const ResolveSource& resolve,std::string_view bytes);
+// Authenticated replacements, ready for the runtime's atomic reload protocol.
+lisp::List prepare_live_functions(lisp::Runtime& target,lisp::HostLoadSource source);
 namespace detail {
 enum class StudioPreviewQuery { Template, Definition, Call, Lexical };
 class StudioPreviewPolicy {

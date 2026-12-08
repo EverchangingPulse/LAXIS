@@ -230,6 +230,17 @@ std::string compile_file(const std::string& entry,lisp::HostLoadSource source,co
     return encode(image);
 }
 
+lisp::List prepare_live_functions(lisp::Runtime& target,lisp::HostLoadSource source) {
+    constexpr auto entry="<entry>";
+    if (source.bytes.size()>64*1024) throw lisp::Error("native reload unit is too large");
+    const auto catalog=collect_sources(entry,std::move(source),[](const std::string&) -> lisp::HostLoadSource {
+        throw lisp::Error("native reload cannot load other sources");
+    });
+    BootstrapCompiler compiler;
+    const auto image=emit(compiler.runtime,entry,catalog);
+    return PreparedSet::authenticate(compiler.runtime,entry,catalog,image).live_function_candidates(target);
+}
+
 lisp::Value load_file(lisp::Runtime& target,const std::string& entry,lisp::HostLoadSource source,
                       const ResolveSource& resolve,std::string_view bytes) {
     auto image=decode(bytes);

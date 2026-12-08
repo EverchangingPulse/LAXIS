@@ -31,5 +31,7 @@ public:
     static PreparedSet authenticate(lisp::Runtime& reference,const std::string& entry,
         const Sources& sources,const lisp::Value& image);
     lisp::Value activate(lisp::Runtime& target) const;
+    // Prepare distinct named native replacements without changing the live root.
+    lisp::List live_function_candidates(lisp::Runtime& target) const;
 };
 }
