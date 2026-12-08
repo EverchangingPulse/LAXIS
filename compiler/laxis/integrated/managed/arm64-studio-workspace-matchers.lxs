@@ -701,7 +701,16 @@
   (let ((r (ps-workspace-read))) (if (car r) (ps-field (at r 1) 'projects nil) nil)))
 (defn ps-modules-in (prefix files)
   (filter (fn (p) (if (text-prefix? p (text+ prefix "modules/")) (if (ps-module-name p) true false) false)) files))
-(defn ps-modules (prefix) (ps-modules-in prefix (host-files))))))
+(defn ps-modules (prefix) (ps-modules-in prefix (host-files)))
+(defn ps-listed-sources (path doc)
+  (if (eq? (ps-field doc 'sources nil) 'auto)
+    (ps-listed-sources-in path doc (host-files))
+    (ps-listed-sources-in path doc nil)))
+(defn ps-source-paths (path doc) (ps-source-paths-in path doc (host-files)))
+(defn ps-deps (path doc) (ps-deps-in path doc (host-files)))
+(defn ps-record (path doc) (ps-record-in path doc (host-files)))
+(defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files)))
+(defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))))
 
 (defn arm64-studio-debug-continue? (definition)
     (arm64-source-form-member? definition

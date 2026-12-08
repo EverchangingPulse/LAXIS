@@ -13768,6 +13768,15 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ps-modules-in (prefix files)
   (filter (fn (p) (if (text-prefix? p (text+ prefix "modules/")) (if (ps-module-name p) true false) false)) files)))LAXIS"),
         read_one(R"LAXIS((defn ps-modules (prefix) (ps-modules-in prefix (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn ps-listed-sources (path doc)
+  (if (eq? (ps-field doc 'sources nil) 'auto)
+    (ps-listed-sources-in path doc (host-files))
+    (ps-listed-sources-in path doc nil))))LAXIS"),
+        read_one(R"LAXIS((defn ps-source-paths (path doc) (ps-source-paths-in path doc (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn ps-deps (path doc) (ps-deps-in path doc (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn ps-record (path doc) (ps-record-in path doc (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))LAXIS"),
     };
     static const Value studio_run_tests=read_one("(defn run-tests () (run-tests-mode false))");
     if (std::find(studio_project_inventory.begin(),studio_project_inventory.end(),source)!=studio_project_inventory.end() ||
