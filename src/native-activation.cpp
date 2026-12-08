@@ -3770,6 +3770,12 @@ const Value& original_studio_test_render_apply() {
     static const auto expression=read_one(R"LAXIS((apply text+ (map (fn (path result) (text+ (if (car result) "PASS " "FAIL ") path "\n" (at result 1) "\n")) paths results)))LAXIS");
     return expression;
 }
+bool original_studio_text_render_apply(const Value& expression) {
+    if (expression==original_studio_test_render_apply()) return true;
+    static const auto node=read_one(R"LAXIS((apply text+ (cons "" (map (fn (child) (text+ "\n" (ld-indent (+ depth 1)) (ld-format-node child (+ depth 1)))) (ld-children n)))))LAXIS");
+    static const auto document=read_one(R"LAXIS((apply text+ (cons "" (map (fn (s) (text+ "\n  (" (car s) "\n    " (if (eq? (car s) 'styles) (text+ (at s 1)) (ld-format-node (at s 1) 2)) ")")) (cdr doc)))))LAXIS");
+    return expression==node || expression==document;
+}
 const Value& original_studio_fingerprint_body() {
     static const auto body=read_one(R"LAXIS((host-content-id (append (list "native-lisp-v20" (text+ profile) (host-read (car record))) (map host-read (at record 2)) previous)))LAXIS");
     return body;
@@ -5305,7 +5311,7 @@ unsigned invoke_wiki_root_member(void* opaque,unsigned target,const unsigned cha
                 bool canonical_test_render=false;
 #ifdef LAXIS_PORT_AOT
                 canonical_test_render=apply && !call.path.empty() &&
-                    call.path.back()==original_studio_test_render_apply() && native_pair::canonical_text_plus(lexical) &&
+                    original_studio_text_render_apply(call.path.back()) && native_pair::canonical_text_plus(lexical) &&
                     lexical.get("text+")==frame.slots[call.slot];
                 canonical_source_list_append=apply && !call.path.empty() &&
                     call.path.back()==original_studio_source_list_append() &&
@@ -5841,9 +5847,9 @@ unsigned run_lexical_control_try(void* opaque,unsigned target,unsigned source) n
                     throw Error("compiled Studio prelude requires canonical append before reading dependency stamps");
             }
             if (site.name=="text+" && site.path.size()>1 &&
-                site.path[site.path.size()-2]==original_studio_test_render_apply() &&
+                original_studio_text_render_apply(site.path[site.path.size()-2]) &&
                 !native_pair::canonical_text_plus(lexical_control_environment(frame)))
-                throw Error("compiled Studio test rendering requires canonical text+ before formatting results");
+                throw Error("compiled Studio formatting requires canonical text+ before formatting results");
             if (site.name=="append" && site.path.size()>1 &&
                 site.path[site.path.size()-2]==original_studio_source_list_append()) {
                 const auto* function=std::get_if<std::shared_ptr<Function>>(&value.data);

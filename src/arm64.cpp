@@ -13699,6 +13699,17 @@ PairProgram compile_pair_program(const lisp::Value& source) {
           " | Draft radii: " (layout-style-value doc 'button-radius) "/" (layout-style-value doc 'tab-radius) "/" (layout-style-value doc 'window-radius) " dp")
         (ld-document-rows doc) (map (fn (section) (ld-canvas (at section 1) (list (car section)) false)) (ld-visual-sections doc)) (ld-designer-controls doc))))
       (set layout-message (text+ "Designer cannot open invalid draft: " (at r 1)))))))LAXIS"),
+        read_one(R"LAXIS((defn ld-indent (depth) (if (= depth 0) "" (text+ "  " (ld-indent (- depth 1))))))LAXIS"),
+        read_one(R"LAXIS((defn ld-format-node (n depth)
+  (if (null? (ld-children n)) (text+ n)
+    (text+ "(" (car n) " " (at n 1) (apply text+ (cons "" (map (fn (child) (text+ "\n" (ld-indent (+ depth 1)) (ld-format-node child (+ depth 1)))) (ld-children n)))) ")"))))LAXIS"),
+        read_one(R"LAXIS((defn ld-format (doc)
+  (text+ "; Layout edited visually. Sizes: positive weights, negative dp.\n(lxd (kind layout) (name \"studio-layout\") (payload (layout" (apply text+ (cons "" (map (fn (s) (text+ "\n  (" (car s) "\n    " (if (eq? (car s) 'styles) (text+ (at s 1)) (ld-format-node (at s 1) 2)) ")")) (cdr doc)))) ")))\n")))LAXIS"),
+        read_one(R"LAXIS((defn ld-store (doc)
+  (let ((source (ld-format doc)))
+    (let ((r (layout-validate source)))
+      (if (car r) (do (host-write layout-path source) (if (eq? active layout-path) (set buffer source) unit) (layout-try false) true)
+        (do (set layout-message (text+ "Move rejected: " (at r 1))) false))))))LAXIS"),
     };
     static const Value studio_run_tests=read_one("(defn run-tests () (run-tests-mode false))");
     if (std::find(studio_layout_tree_queries.begin(),studio_layout_tree_queries.end(),source)!=studio_layout_tree_queries.end() ||
