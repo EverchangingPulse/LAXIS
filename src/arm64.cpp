@@ -13564,8 +13564,22 @@ PairProgram compile_pair_program(const lisp::Value& source) {
                     (if (at result 0)
                         (do (set output (at result 2)) (set status "ARM64 assembly generated") (set panel "Output"))
                         (do (set problems (at result 1)) (set panel "Problems")))))))))LAXIS");
+    static const auto studio_menu_handlers=std::array{
+        read_one(R"LAXIS((defn file-button (p) (ui-selection-button -44 (file-name p) "open" p (eq? p active))))LAXIS"),
+        read_one(R"LAXIS((defn command (title event arg) (button -100 "panel" title event arg)))LAXIS"),
+        read_one(R"LAXIS((defn prompt-action (title hint event initial) (set build-action (ui-prompt title hint event initial))))LAXIS"),
+        read_one(R"LAXIS((defn choose-action (title event choices) (set build-action (ui-choice title event choices))))LAXIS"),
+        read_one(R"LAXIS((defn path-options (paths) (map (fn (p) (list (host-relative p project-prefix) p)) paths)))LAXIS"),
+        read_one(R"LAXIS((defn choose-project ()
+    (choose-action "Open workspace project" "switch-project" (map (fn (p) (let ((n (project-name-from-manifest p))) (list n n))) (project-manifests)))))LAXIS"),
+        read_one(R"LAXIS((defn choose-file () (choose-action "Open workspace file" "open" (path-options (project-files)))))LAXIS"),
+        read_one(R"LAXIS((defn choose-entry () (choose-action "Select APK entry file" "select-entry" (path-options (project-files)))))LAXIS"),
+        read_one(R"LAXIS((defn choose-test () (choose-action "Select test file" "test-selected" (path-options (filter (fn (p) (text-prefix? p (project-path "tests/"))) (project-files))))))LAXIS"),
+        read_one(R"LAXIS((defn choose-library () (choose-action "Select library to build" "build-selected" (path-options (filter (fn (p) (text-prefix? p (project-path "src/lib/"))) (project-files))))))LAXIS"),
+    };
     static const Value studio_run_tests=read_one("(defn run-tests () (run-tests-mode false))");
-    if (source==studio_compile_buffer || source==studio_debug_break || source==studio_debug_watch || source==studio_debug_report || source==studio_profile_report ||
+    if (std::find(studio_menu_handlers.begin(),studio_menu_handlers.end(),source)!=studio_menu_handlers.end() ||
+        source==studio_compile_buffer || source==studio_debug_break || source==studio_debug_watch || source==studio_debug_report || source==studio_profile_report ||
         source==studio_export_files || source==studio_request_build ||
         source==native_pair::original_studio_run_tests_definition() || source==studio_run_tests ||
         source==studio_wiki_entry || source==studio_wiki_resolved || source==studio_wiki_request ||
