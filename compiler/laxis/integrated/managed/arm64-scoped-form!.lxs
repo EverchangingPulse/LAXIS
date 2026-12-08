@@ -188,7 +188,7 @@
                 (arm64-scoped-authenticated-call! form path context locals depth 1))
         ((arm64-control-name-member? op '(assistant-run ps-build-records agent-test-items))
                 (arm64-scoped-authenticated-call! form path context locals depth (arm64-studio-agent-call-arity op)))
-        ((arm64-control-name-member? op '(assistant-schema-list assistant-policy))
+        ((arm64-control-name-member? op '(assistant-schema-list assistant-policy agent-test-record))
                 (arm64-scoped-authenticated-call! form path context locals depth 3))
         ((eq? op 'assistant-schema)
                 (arm64-scoped-authenticated-call! form path context locals depth 4))
