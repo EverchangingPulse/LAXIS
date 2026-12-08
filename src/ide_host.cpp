@@ -4,6 +4,7 @@
 #include "native-pair-trace.hpp"
 #endif
 #include "ide_host.hpp"
+#include "wiki_bootstrap.hpp"
 #include "native-activation.hpp"
 #include "native-pair-bindings.hpp"
 #include <algorithm>
@@ -52,6 +53,12 @@ IdeHost::IdeHost(const fs::path& root,const std::string& program,Function::Nativ
                     native_companions_.try_emplace(name,NativeCompanion{source.bytes,source.origin,{},std::nullopt});
                 return source;
             },*startup_image);
+        // Older verified startup images seed the legacy catalogue in an
+        // inline initializer. Drop that table so the first graphical lookup
+        // reads the current, immutable bundled catalogue through the host.
+        auto& root=NativePairTraceAccess::top_level(*ide_);
+        if (root.bindings.contains("%wiki-tables"))
+            root.assign("%wiki-tables",Value(Nil{}));
         return;
     }
 #endif
@@ -230,8 +237,4 @@ Value IdeHost::run(const std::string& source,bool reset,bool mixed) {
     return List{ok,user_output_.str()+result,static_cast<int64_t>(ms)};
 }
 void IdeHost::install_project(Runtime& runtime,bool mixed){
-    if(device_) runtime.set_device_provider([this](Runtime& rt,Environment& env,const List& a){require_live();return device_(rt,env,a);});
-    runtime.set_text_reader([this](const std::string& name) {
-        if ((std::filesystem::path(name).extension() == ".lxw" || std::filesystem::path(name).extension() == ".lxp")) throw Error("project or workspace descriptor is data");
-        if (name.starts_with("ide/") || name.starts_with("projects/") || name.starts_with("build-cache/") ||
-            name.starts_with("build-asm/") || name.starts_with
+    if(device_) runtime.set_device_provider([this](Runtime& rt,Environment& env,const List& a){require_live();return device_

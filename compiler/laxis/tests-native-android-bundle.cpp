@@ -57,11 +57,19 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
         auto model=lisp::IdeHost::json(original.dispatch("init",dimensions,""));
         return std::pair{std::move(model),read(scratch/"reference"/layout)};
     }();
-    lisp::IdeHost candidate(scratch/"candidate",source,{},{},{},std::string_view(startup),companions);
-    const auto actual=lisp::IdeHost::json(candidate.dispatch("init",dimensions,""));
-    require(actual==expected.first,"Candidate Studio startup model differs from the original");
-    require(read(scratch/"candidate"/layout)==expected.second,"Candidate Studio wrote a different active layout");
+    {
+        lisp::IdeHost candidate(scratch/"candidate",source,{},{},{},std::string_view(startup),companions);
+        const auto actual=lisp::IdeHost::json(candidate.dispatch("init",dimensions,""));
+        require(actual==expected.first,"Candidate Studio startup model differs from the original");
+        require(actual.find("IDE error during init")==std::string::npos,"Cold startup reported an IDE error");
+        require(read(scratch/"candidate"/layout)==expected.second,"Candidate Studio wrote a different active layout");
+        const auto wiki=lisp::IdeHost::json(candidate.dispatch("wiki-search","quick-start",""));
+        require(wiki.find("a batch of jobs to finish")!=std::string::npos &&
+                wiki.find("No Wiki entries found")==std::string::npos,
+                "Packaged graphical Wiki has no Quick Start lesson");
+    }
     std::cout << "PASS: exact packaged Studio startup and cold active layout\n";
+    std::cout << "PASS: bundled graphical Quick Start opens\n";
 }
 
 void check_assistant(const fs::path& source_assets,const fs::path& bundle) {
