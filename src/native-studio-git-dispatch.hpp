@@ -184,18 +184,16 @@ inline const lisp::Value& original_studio_ui_command() {
     (if (eq? event "compile-menu") (do (set compile-selection argument) (compile-menu)) unit)))LAXIS");
     return declaration;
 }
-inline const lisp::Value& original_studio_dispatch_ui() {
-    static const auto declaration=lisp::read_one(R"LAXIS((defn dispatch-ui (event argument edited)
-    (set build-action nil)
-    (if (if (eq? event "file-command") (eq? argument "wiki-open") (eq? event "wiki-open")) (g-wiki "") unit)
-    (if (if chat-working (member? event '("switch-project" "new-project")) false) (do (set event "ui-note") (set argument "Wait for the current assistant response before switching projects.")) unit)
-    (if (eq? event "file-command") (do (set event argument) (set argument (if (member? event '("compile-menu" "compile" "bootstrap-compile")) compile-selection ""))) unit)
-    (if (eq? event "init")
-        (do
-            (set ide-initialized true)
-            (layout-load-preferences)
-            (if (eq? argument "legacy") (set layout-mode-override 'legacy) uor-menu") ("Build in terminal" "kit-terminal-build") ("Test in terminal" "kit-terminal-test") ("Last build log" "kit-terminal-log") ("Check IDE source" "kit-terminal-check") ("Open live IDE source" "ide-live-open") ("Apply live IDE source" "ide-live-apply") ("Rollback live IDE" "ide-live-rollback") ("Compile…" "compile-menu") ("Tests panel" "show-tests") ("ChatGPT panel" "show-chat") ("Terminal panel" "show-terminal") ("Git panel" "show-git") ("Assistant changes" "show-diffs") ("Assistant access…" "chat-access") ("Debug panel" "show-debug") ("Close current tab" "close") ("Toggle output panel" "toggle-bottom")))) unit)
-    (if (eq? event "compile-menu") (do (set compile-selection argument) (compile-menu)) unit)))LAXIS");
+inline const lisp::Value& original_studio_live_activate() {
+    static const auto declaration=lisp::read_one(R"LAXIS((defn ide-live-activate (source persist)
+  (set build-action nil)
+  (if (not (ide-live-chat-current? source)) (ide-live-failure "FAIL Source predates current chat controls or Alien Git Tools; preserved but not activated")
+  (let ((staged (host-stage-ide source (text+ (ide-live-snapshot)))))
+    (if (car staged)
+      (do
+        (if persist (do (host-write ide-live-previous (host-ide-source)) (host-write ide-live-active source)) unit)
+        (ide-live-result (at staged 1) "PASS Live IDE activated; existing chat and workspace retained"))
+      (ide-live-failure (text+ "FAIL IDE reload rejected; previous runtime retained: " (at staged 1))))))))LAXIS");
     return declaration;
 }
 inline const lisp::Value& original_studio_dispatch_ui() {
@@ -283,4 +281,19 @@ inline const lisp::Value& original_studio_dispatch_ui() {
             (if (eq? event "theme") (set dark (not dark)) unit)
             (if (eq? event "clear") (do (set output "") (set problems "") (set test-output "")) unit)
             (if (eq? event "close") (close-tab) unit)
-            (if
+            (if (eq? event "debug-start") (debug-start) unit)
+            (if (eq? event "debug-expand")
+                (do (set panel "Debug") (set bottom-visible true)
+                    (if debug-active (let ((result (host-debug-expand (at debug-forms debug-index))))
+                        (set debug-log (text+ debug-log "\nExpansion of form #" (+ debug-index 1) " (macro bodies may execute):\n" (at result 1))))
+                        (set debug-log (text+ debug-log "\nNo active debug form.")))) unit)
+            (if (eq? event "debug-step") (debug-step) unit)
+            (if (eq? event "debug-continue") (debug-continue debug-paused) unit)
+            (if (eq? event "debug-stop") (set debug-active false) unit)
+            (if (eq? event "debug-break") (debug-break argument) unit)
+            (if (eq? event "debug-watch") (debug-watch argument) unit)))
+    (adaptive-track event argument)
+    (view)))LAXIS");
+    return declaration;
+}
+}
