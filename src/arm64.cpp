@@ -13960,6 +13960,25 @@ PairProgram compile_pair_program(const lisp::Value& source) {
       (set layout-message "Appearance rejected: expected integer")))))LAXIS"),
     };
     static const auto studio_project_inventory=std::array{
+        read_one(R"LAXIS((defn git-index-diff (path)
+  (text+ "git --literal-pathspecs diff " (git-diff-flags) " --cached -- " (git-shell-quote path))))LAXIS"),
+        read_one(R"LAXIS((defn git-working-diff (path)
+  (text+ "git --literal-pathspecs diff " (git-diff-flags) " -- " (git-shell-quote path))))LAXIS"),
+        read_one(R"LAXIS((defn git-combined-diff (path)
+  (text+ "if git rev-parse --verify HEAD >/dev/null 2>&1; then git --literal-pathspecs diff " (git-diff-flags) " HEAD -- " (git-shell-quote path)
+    "; else git --literal-pathspecs diff " (git-diff-flags) " \"$(git hash-object -t tree /dev/null)\" -- " (git-shell-quote path) "; fi")))LAXIS"),
+        read_one(R"LAXIS((defn git-diff-command (path)
+  (let ((q (git-shell-quote path)))
+    (if (eq? git-diff-mode "staged") (git-index-diff path)
+      (text+ "if [ -f " q " ] && [ ! -L " q " ] && [ -n \"$(git --literal-pathspecs ls-files --others --exclude-standard -- " q ")\" ]; then "
+        "if git diff --no-index --no-ext-diff --no-textconv --no-color --unified=1000000 -- /dev/null " q "; then :; else code=$?; [ \"$code\" -eq 1 ]; fi; else "
+        (if (eq? git-diff-mode "unstaged") (git-working-diff path) (git-combined-diff path)) "; fi")))))LAXIS"),
+        read_one(R"LAXIS((defn git-file-diff (path)
+  (if (not (eq? git-compare-kind "")) (git-compare-path path)
+  (if (git-valid-file? path)
+    (do (set git-file path) (set git-change-view true) (set git-patch "")
+      (git-read "file-diff" (git-diff-command path)))
+    (set git-output "Use a repository-relative file path.")))))LAXIS"),
         read_one(R"LAXIS((defn git-history (ref)
   (if (if (member? ref '("all" "HEAD")) true (git-branch-ref? ref))
     (git-read "display" (text+ "git -c color.ui=false log --graph --decorate --format='%h%d %ad %an | %s' --date=short -n 100 " (if (eq? ref "all") "--all" (git-shell-quote ref)) " --"))
