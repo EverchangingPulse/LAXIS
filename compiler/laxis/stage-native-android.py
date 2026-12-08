@@ -16,9 +16,13 @@ def checked_image(image):
     if not image.is_file():
         raise ValueError(f"{image.name}: compiler did not produce the native image")
     with image.open("rb") as stream:
-        if stream.read(8) not in NATIVE_MAGIC:
+        magic = stream.read(8)
+        if magic not in NATIVE_MAGIC:
             raise ValueError(f"{image.name}: expected an independent native compiler artifact")
-    if image.stat().st_size > ANDROID_IMAGE_LIMIT:
+    # Match the runtime loader and APK packager: only the compact format
+    # has the larger aggregate bound.
+    limit = ANDROID_IMAGE_LIMIT * (4 if magic == b"LAXAOT2\n" else 1)
+    if image.stat().st_size > limit:
         raise ValueError(f"{image.name}: exceeds the Android loader bound")
 
 

@@ -25,9 +25,17 @@ std::string read(const fs::path& path,std::size_t bound=limit) {
     return {std::istreambuf_iterator<char>{input},{}};
 }
 
+std::string read_machine_image(const fs::path& path) {
+    auto bytes=read(path,laxis::aot::saved_image_size_limit);
+    require(bytes.starts_with("LAXAOT2\n") ||
+            (bytes.starts_with("LAXAOT1\n") && bytes.size()<=limit),
+            "Android image has the wrong format or legacy size");
+    return bytes;
+}
+
 void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs::path& scratch) {
     const auto source=read(source_assets/"studio.lxs");
-    const auto startup=read(bundle/"native-startup/studio.lxc");
+    const auto startup=read_machine_image(bundle/"native-startup/studio.lxc");
     lisp::IdeHost::StartupCompanions companions;
     std::size_t remaining=limit;
     for (const auto& entry:fs::directory_iterator(bundle/"native-startup/src/lib")) {
@@ -55,7 +63,7 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
 void check_assistant(const fs::path& source_assets,const fs::path& bundle) {
     using namespace lisp;
     const auto source=read(source_assets/"docs/assistant.lxs");
-    const auto image=read(bundle/"compiled/assistant.lxc");
+    const auto image=read_machine_image(bundle/"compiled/assistant.lxc");
     std::istringstream input;
     std::ostringstream output;
     Runtime runtime(input,output);
