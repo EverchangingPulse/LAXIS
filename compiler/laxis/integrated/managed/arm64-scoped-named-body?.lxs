@@ -128,7 +128,7 @@
             (cond
                 ((eq? op 'quote) false)
                 ((arm64-control-name-member? op '(for/list do set)) true)
-                ((arm64-control-name-member? op '(host-read host-write)) true)
+                ((arm64-control-name-member? op '(host-read host-write choose-action)) true)
                 ((if (eq? op 'let) (> (length expression) 3) false) true)
                 ((if (eq? op 'text+) (> (length expression) 9) false) true)
                 (true (arm64-inputs-need-ordered-scope? expression (+ depth 1)))))

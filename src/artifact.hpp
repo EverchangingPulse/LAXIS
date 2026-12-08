@@ -503,7 +503,8 @@ inline bool needs_ordered_scope(const lisp::Value& expression,unsigned depth=0) 
     const auto parts=list(expression);
     if (parts.empty() || parts.front()==Value(Symbol{"quote"})) return false;
     if (parts.front()==Value(Symbol{"for/list"}) || parts.front()==Value(Symbol{"host-read"}) ||
-        parts.front()==Value(Symbol{"host-write"}) || parts.front()==Value(Symbol{"do"}) ||
+        parts.front()==Value(Symbol{"host-write"}) || parts.front()==Value(Symbol{"choose-action"}) ||
+        parts.front()==Value(Symbol{"do"}) ||
         parts.front()==Value(Symbol{"set"})) return true;
     if (parts.front()==Value(Symbol{"let"}) && parts.size()>3) return true;
     return std::any_of(parts.begin(),parts.end(),[&](const auto& part) {return needs_ordered_scope(part,depth+1);});
