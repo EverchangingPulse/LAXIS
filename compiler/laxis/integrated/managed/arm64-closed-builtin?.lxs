@@ -4,6 +4,7 @@
     (cond
         ((> arity 8) (if (eq? name 'text+) (< arity 33) false))
         ((arm64-checked-fold? name arity) true)
+        ((eq? name 'device-call) (arm64-control-name-member? arity '(1 2 3 4 6 7)))
         ((arm64-control-name-member? name '(force make-promise %make-forward-promise)) (= arity 1))
         ((eq? name 'force-with-budget) (= arity 2))
         ((arm64-control-name-member? name '(lazy-vector lazy-tuple)) (= arity 1))
@@ -76,7 +77,7 @@
         ((= arity 0) (arm64-control-name-member? name
             '(device-capabilities gensym graphics-capabilities host-debug-reset host-files host-ide-source host-staging? host-take-wiki-request syntax-context)))
         ((= arity 1) (arm64-control-name-member? name
-            '(bigint bigint? bool? boolean? consp device-call f64? first float? function? host-clear-assembly host-check-source host-package-id? host-debug-eval host-debug-index host-debug-watch host-compile-forms host-content-id host-forms host-progress host-read host-run-mixed host-layout-read host-symbols host-text? host-path-parts host-project-from-manifest host-project-name? host-set-project file-name host-version? host-safe-path?
+            '(bigint bigint? bool? boolean? consp f64? first float? function? host-clear-assembly host-check-source host-package-id? host-debug-eval host-debug-index host-debug-watch host-compile-forms host-content-id host-forms host-progress host-read host-run-mixed host-layout-read host-symbols host-text? host-path-parts host-project-from-manifest host-project-name? host-set-project file-name host-version? host-safe-path?
               i64? integer? listp nil? null off-event pair? range
               reload-functions rest reverse rollback-functions run-for-ms socket-close
               sqrt tcp-read-all tcp-read-line text? unit? window-close window-poll

@@ -315,4 +315,273 @@ template<LazyIndexedKind Kind> struct LazyIndexedConstructor {
 bool canonical_lazy_indexed_constructor(const Environment&,LazyIndexedKind);
 using LazyIndexedCallback=std::function<Value(const Value&,const List&)>;
 Value construct_lazy_indexed(Runtime&,Environment&,const List&,LazyIndexedKind,const LazyIndexedCallback&);
-Value read_lazy_indexed(Environment&,const List&,LazyI
+Value read_lazy_indexed(Environment&,const List&,LazyIndexedKind,const LazyIndexedCallback&);
+enum class EmptySequence : unsigned { Vector, Tuple };
+const Environment* canonical_empty_predicate(const Environment&, const char* predicate, const char* size);
+bool canonical_empty_sequence(const Environment&, EmptySequence);
+enum class LiteralIndexed : unsigned { VectorRef, TupleRef, DequeRef, DequeFront, VectorSet, ArraySet, DequeSet, ArrayInsert, ArrayRemove, ArrayAppend, ArrayPop, DequeAppend, DequePrepend, DequePop, DequePopFront, DequeRotate, MakeVector };
+template<LiteralIndexed Operation> struct LiteralIndexedEntry {
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+const char* literal_indexed_name(LiteralIndexed);
+bool canonical_literal_indexed(const Environment&, LiteralIndexed);
+bool canonical_literal_indexed_constructor(const Environment&, LiteralIndexed, bool filled);
+bool canonical_literal_indexed_observer(const Environment&, LiteralIndexed);
+std::optional<LiteralIndexed> literal_indexed_operation(std::string_view);
+const char* literal_indexed_kind(LiteralIndexed);
+unsigned literal_indexed_arity(LiteralIndexed);
+bool literal_indexed_is_scalar(LiteralIndexed);
+List fold_literal_indexed(LiteralIndexed, List values, const List& operands);
+std::int64_t fold_filled_vector_ref(const Value& size,const Value& fill,const Value& at);
+struct CollectionEntry {
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+enum class LinearOperation : unsigned { DequeBack, QueueEnqueue, QueueDequeue, QueuePeek,
+    StackPush, StackPop, StackPeek, StackEmpty, CollectionPredicate, VectorLength };
+bool canonical_linear(const EnndexedKind,const LazyIndexedCallback&);
+enum class EmptySequence : unsigned { Vector, Tuple };
+const Environment* canonical_empty_predicate(const Environment&, const char* predicate, const char* size);
+bool canonical_empty_sequence(const Environment&, EmptySequence);
+enum class LiteralIndexed : unsigned { VectorRef, TupleRef, DequeRef, DequeFront, VectorSet, ArraySet, DequeSet, ArrayInsert, ArrayRemove, ArrayAppend, ArrayPop, DequeAppend, DequePrepend, DequePop, DequePopFront, DequeRotate, MakeVector };
+template<LiteralIndexed Operation> struct LiteralIndexedEntry {
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+const char* literal_indexed_name(LiteralIndexed);
+bool canonical_literal_indexed(const Environment&, LiteralIndexed);
+bool canonical_literal_indexed_constructor(const Environment&, LiteralIndexed, bool filled);
+bool canonical_literal_indexed_observer(const Environment&, LiteralIndexed);
+std::optional<LiteralIndexed> literal_indexed_operation(std::string_view);
+const char* literal_indexed_kind(LiteralIndexed);
+unsigned literal_indexed_arity(LiteralIndexed);
+bool literal_indexed_is_scalar(LiteralIndexed);
+List fold_literal_indexed(LiteralIndexed, List values, const List& operands);
+std::int64_t fold_filled_vector_ref(const Value& size,const Value& fill,const Value& at);
+struct CollectionEntry {
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+enum class LinearOperation : unsigned { DequeBack, QueueEnqueue, QueueDequeue, QueuePeek,
+    StackPush, StackPop, StackPeek, StackEmpty, CollectionPredicate, VectorLength };
+bool canonical_linear(const Environment&, LinearOperation);
+enum class DictionaryCall : unsigned { Make = 1, FromPairs, Predicate, Get, Contains, Size, Items, Set, Remove, Keys, Values };
+Value literal_dictionary_call(DictionaryCall, const List&);
+bool canonical_dictionary_call(const Environment&, DictionaryCall);
+Value dictionary_get(const Value& map,const Value& key,const Value* fallback=nullptr);
+bool dictionary_contains(const Value& map,const Value& key);
+bool literal_named_dictionary_lookup_form(const Value&);
+bool literal_named_dictionary_at_form(const Value&);
+Value dictionary_from_pairs(const Value& pairs);
+bool named_dictionary_from_pairs_form(const Value&);
+bool named_dictionary_map_pairs_form(const Value&, std::string_view parameter);
+struct DictionaryFilterSource { Value lambda; std::string captured; unsigned collection_slot; };
+std::optional<DictionaryFilterSource> named_dictionary_filter_form(const Value&,const List& params);
+bool canonical_filter(const Environment&);
+Value filter_using(const List&,const std::function<Value(const List&)>&);
+enum class CircularCall : unsigned { None, Make, FromList, ToList, Predicate, Size, Empty, Ref, Set, Append, Prepend, PopBack, PopFront, Insert, Remove, Reverse, Rotate, Front, Back };
+template<CircularCall Operation> struct CircularEntry {
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+inline constexpr const char* circular_call_name(CircularCall op) {
+    switch (op) {
+        case CircularCall::Make: return "circular-list";
+        case CircularCall::FromList: return "list->circular-list";
+        case CircularCall::ToList: return "circular-list->list";
+        case CircularCall::Predicate: return "circular-list?";
+        case CircularCall::Size: return "circular-list-size";
+        case CircularCall::Empty: return "circular-list-empty?";
+        case CircularCall::Ref: return "circular-list-ref";
+        case CircularCall::Set: return "circular-list-set";
+        case CircularCall::Append: return "circular-list-append";
+        case CircularCall::Prepend: return "circular-list-prepend";
+        case CircularCall::PopBack: return "circular-list-pop-back";
+        case CircularCall::PopFront: return "circular-list-pop-front";
+        case CircularCall::Insert: return "circular-list-insert";
+        case CircularCall::Remove: return "circular-list-remove";
+        case CircularCall::Reverse: return "circular-list-reverse";
+        case CircularCall::Rotate: return "circular-list-rotate";
+        case CircularCall::Front: return "circular-list-front";
+        case CircularCall::Back: return "circular-list-back";
+        default: return nullptr;
+    }
+}
+const Environment* canonical_linked_reverse(const Environment&, const char* name, const char* to_list, const char* from_list);
+bool canonical_circular_call(const Environment&, CircularCall);
+Value circular_literal_result(CircularCall outer, CircularCall edit, const List& values, const List& arguments);
+enum class DoublyListCall : unsigned {
+    None, Make, FromList, ToList, Predicate, Size, Empty,
+    Ref, Set, Append, Prepend, PopBack, PopFront, Insert, Remove, Reverse, Front, Back
+};
+template<DoublyListCall Call> struct DoublyListEntry {
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+const char* doubly_list_name(DoublyListCall);
+bool canonical_doubly_list(const Environment&, DoublyListCall);
+Value project_literal_doubly_list(DoublyListCall outer, DoublyListCall edit, const List& values, const List& arguments);
+enum class SortedSetOperation : unsigned { Make, FromList, ToList, Contains, Add, Remove,
+    Min, Max, Valid, Predicate, Size, Empty, None };
+template<SortedSetOperation Operation> struct SortedSetEntry {
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+List literal_i64_sorted_set(SortedSetOperation projection, SortedSetOperation constructor,
+                            SortedSetOperation modifier, const List& values, const Value& key);
+bool canonical_sorted_set(const Environment&, SortedSetOperation);
+Value sorted_set_contains(const Value& set,const Value& key);
+Value sorted_set_add(const Value& set,const Value& key);
+bool literal_named_sorted_set_form(const Value&);
+enum class LiteralHeap : unsigned { Make, Push, Peek, Pop, ToList, Predicate, Size, Empty, Count };
+inline constexpr const char* literal_heap_names[]{"priority-queue","priority-queue-push","priority-queue-peek","priority-queue-pop",
+                                                  "priority-queue->list","priority-queue?","priority-queue-size","priority-queue-empty?"};
+constexpr unsigned heap_mask(LiteralHeap operation) {return 1u<<static_cast<unsigned>(operation);}
+template<LiteralHeap Operation> struct LiteralHeapEntry {
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+bool canonical_literal_heap(const Environment&, LiteralHeap);
+Value fold_literal_heap(LiteralHeap observer,LiteralHeap edit,const List& input,const List& operands);
+enum class LiteralTrie : unsigned { Make, Insert, Lookup, Prefix, Collection, Count };
+inline constexpr const char* literal_trie_names[]{"trie","trie-insert","trie-lookup","trie-prefix","collection?"};
+constexpr unsigned trie_mask(LiteralTrie operation) {return 1u<<static_cast<unsigned>(operation);}
+template<LiteralTrie Operation> struct LiteralTrieEntry {
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+bool canonical_literal_trie(const Environment&, LiteralTrie);
+Value fold_literal_trie(LiteralTrie observer,const Value& stored_key,const Value& stored_value,const List& query);
+enum class TextLineOperation : unsigned { Make, Predicate, Count, At };
+Value literal_text_line(TextLineOperation, const Value& source, const Value& line);
+bool canonical_text_line(const Environment&, TextLineOperation);
+enum class LayoutScalar : unsigned { Anchor, Center, Rgb, CanvasPredicate, WindowPredicate, SocketPredicate };
+template<LayoutScalar Operation> struct LayoutNumberEntry {
+    Value operator()(Runtime&,Environment&,const List&) const;
+};
+template<LayoutScalar Operation> struct ResourceTypeEntry {
+    Value operator()(Runtime&,Environment&,const List&) const;
+};
+std::int64_t layout_number(LayoutScalar,const List&);
+bool resource_type(LayoutScalar,const Value&);
+bool canonical_layout_scalar(const Environment&,LayoutScalar);
+enum class OrdinarySetCall : unsigned {
+    None, Make, FromList, ToList, Add, Contains, Remove, Predicate, Size, Empty,
+    Union, Intersection, Difference, SymmetricDifference, Subset, SubsetStep
+};
+template<OrdinarySetCall Call> struct OrdinarySetEntry {
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+const char* ordinary_set_name(OrdinarySetCall);
+bool canonical_ordinary_set(const Environment&, OrdinarySetCall);
+List project_literal_ordinary_set(OrdinarySetCall outer, OrdinarySetCall edit, const List& values,
+                                  const Value& edit_key, const Value& query, const List& right);
+enum class ArrayListCall : unsigned { Make, FromList, ToList, Ref, Predicate, Size, Set, Add, Pop, Reserve };
+template<ArrayListCall> struct ArrayListEntry {
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+std::size_t literal_array_list_index(const Value&, std::size_t);
+bool canonical_array_list_call(const Environment&,ArrayListCall);
+Value native_array_list_call(ArrayListCall,const List&);
+enum class GraphCall : unsigned { Make, AddVertex, AddEdge, Neighbors, Collection, Count };
+template<GraphCall Operation> struct GraphEntry {
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+inline constexpr const char* graph_call_names[]{"graph","graph-add-vertex","graph-add-edge","graph-neighbors","collection?"};
+constexpr unsigned graph_call_bit(GraphCall operation) { return 1u<<static_cast<unsigned>(operation); }
+Value fold_graph_call(GraphCall, const List&);
+bool canonical_graph_call(const Environment&, GraphCall);
+enum class HeadlessCanvas : unsigned { Make, Size, Clear, DrawPixel, Pixel, Rectangle, Line, Circle, Image, Predicate, LoadImage, SaveImage, Count };
+inline constexpr const char* headless_canvas_names[]{"canvas","canvas-size","clear","draw-pixel","pixel",
+                                                   "draw-rect","draw-line","draw-circle","draw-image","canvas?","load-image","save-image"};
+inline constexpr unsigned headless_canvas_arity[]{2,1,2,4,3,6,6,5,4,1,1,2};
+template<HeadlessCanvas Operation> struct HeadlessCanvasEntry {
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+template<> Value HeadlessCanvasEntry<HeadlessCanvas::Predicate>::operator()(Runtime&,Environment&,const List&) const;
+bool canonical_headless_canvas(const Environment&, HeadlessCanvas);
+Value call_headless_canvas(Runtime&,Environment&,HeadlessCanvas,const List&);
+enum class ConditionCall : unsigned char { Make, ExInfo, Predicate, Type, Message, Data, Cause, Trace, Count };
+template<ConditionCall Call> struct ConditionEntry {
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+const char* condition_call_name(ConditionCall);
+bool canonical_condition_call(const Environment&, ConditionCall);
+bool canonical_throw(const Environment&);
+Value native_condition_call(ConditionCall, std::span<const Value* const> args);
+struct ClockEntry {
+    static std::int64_t read(const Runtime&);
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+struct AdvanceTimeEntry {
+    static Value advance_checked(Runtime&,std::int64_t,bool);
+    static void advance_without_timers(Runtime&, std::int64_t duration);
+    Value operator()(Runtime&, Environment&, const List&) const;
+};
+struct RunForTimeEntry {
+    static void run_checked(Runtime&,std::int64_t duration);
+    Value operator()(Runtime&,Environment&,const List&) const;
+};
+enum class VirtualClock : unsigned { Read, Equal, AdvanceRead, RunRead };
+bool canonical_virtual_clock(const Environment&, VirtualClock);
+enum class LiteralMeta : unsigned { Read, SyntaxPredicate, Datum, Contextual, NotContextual, FunctionPredicate,
+    Location, SourceMap, ListLocation, ListSourceMap, SyntaxContext };
+struct SyntaxContextEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+Value syntax_metadata(LiteralMeta,const Value&);
+struct ReadEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+bool canonical_reader(const Environment&);
+template<LiteralMeta Operation> struct SyntaxEntry {
+    Value operator()(Runtime&,Environment&,const List&) const;
+};
+bool safe_literal_read_source(std::string_view);
+Value read_literal_syntax(std::string_view);
+bool canonical_literal_meta(const Environment&,LiteralMeta);
+bool function_value(const Value&);
+enum class ObjectCall : unsigned {
+    Class, New, ClassPredicate, ObjectPredicate, Info, Of, Instance, Identity,
+    Slot, RawSlot, SetSlot, RawSetSlot
+};
+struct ObjectClassEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct ObjectNewEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct ClassPredicateEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct ObjectPredicateEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct ObjectInfoEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct ObjectOfEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct ObjectInstanceEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct ObjectSlotReadEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct ObjectRawSlotReadEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct ObjectSlotWriteEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct ObjectRawSlotWriteEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+const char* object_call_name(ObjectCall);
+bool canonical_object_call(const Environment&,ObjectCall);
+Value native_object_call(Runtime&,Environment&,ObjectCall,const List&);
+enum class FreshSyncCall : unsigned { Collection, QueueMake, QueueEnqueue, QueueDequeue, SemaphoreMake, SemaphoreAcquire, SemaphoreRelease, CheckpointMake, CheckpointArrive, CheckpointAwait };
+template<FreshSyncCall> struct FreshSyncEntry {
+    Value operator()(Runtime&,Environment&,const List&) const;
+};
+bool canonical_fresh_sync_call(const Environment&,FreshSyncCall);
+Value native_fresh_sync_call(FreshSyncCall,Runtime&,Environment&,const List&);
+[[noreturn]] void rethrow_cleanup_condition(Runtime&,const ConditionError&,const std::exception_ptr& pending);
+inline Value keep_original() { return Symbol{":keep-original"}; }
+struct KeepOriginalEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+bool canonical_keep_original(const Environment&);
+enum class RuntimeObservation : unsigned { GraphicsCapabilities, ValueSize, AssertEqual, Print, ReadTextFile, StackTrace, Count };
+inline constexpr const char* runtime_observation_names[]{"graphics-capabilities","value-size","assert-equal","print","read-text-file","stack-trace"};
+template<RuntimeObservation Operation> struct RuntimeObservationEntry {
+    Value operator()(Runtime&,Environment&,const List&) const;
+};
+template<> Value RuntimeObservationEntry<RuntimeObservation::GraphicsCapabilities>::operator()(Runtime&,Environment&,const List&) const;
+template<> Value RuntimeObservationEntry<RuntimeObservation::StackTrace>::operator()(Runtime&,Environment&,const List&) const;
+bool canonical_runtime_observation(const Environment&,RuntimeObservation);
+struct WikiReadDataEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+bool canonical_wiki_input(const Environment&,std::string_view);
+
+Value call_runtime_observation(Runtime&,Environment&,RuntimeObservation,const List&);
+enum class ContextCall : unsigned { Gensym, Worker, HeapObjects, HeapScopes, Random };
+struct GensymEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct WorkerIdEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct HeapObjectsEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct HeapScopesEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct RandomEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct ScopedRandomEntry {
+    Value operator()(Runtime&,Environment&,const std::string&,std::int64_t,std::int64_t) const;
+};
+const char* context_call_name(ContextCall);
+bool canonical_context_call(const Environment&,ContextCall);
+Value native_context_observation(Runtime&,Environment&,ContextCall);
+std::optional<std::pair<std::string,unsigned>> literal_named_native_initializer(std::string_view self,const Value& body);
+bool managed_lexical_let_form(const Value&);
+bool managed_lexical_write_form(const Value&);
+inline void requi
