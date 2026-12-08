@@ -6,19 +6,21 @@ namespace laxis::aot {
 namespace {
 using namespace lisp;
 constexpr std::string_view magic="LAXAOT1\n", compact_magic="LAXAOT2\n";
-constexpr std::size_t limit=1024*1024;
-// v1 is unchanged; v2 permits many actions but not more units or bytes.
+constexpr std::size_t field_limit=1024*1024;
+constexpr std::size_t legacy_image_limit=field_limit;
+// v2 has a bounded aggregate budget; neither fields nor unit counts grow.
 constexpr std::size_t unit_limit=128;
 constexpr std::size_t legacy_action_limit=128;
 constexpr std::size_t extended_action_limit=2048;
 
 void append_number(std::string& out,std::size_t value) {
-    if (value>limit || out.size()>limit-4) throw Error("oversized AOT image");
+    if (value>field_limit || out.size()>saved_image_size_limit-4) throw Error("oversized AOT image");
     for (unsigned shift=0;shift<32;shift+=8) out.push_back(static_cast<char>((value>>shift)&255));
 }
 void append_field(std::string& out,std::string_view field) {
+    if (field.size()>field_limit) throw Error("oversized AOT field");
     append_number(out,field.size());
-    if (field.size()>limit-out.size()) throw Error("oversized AOT field");
+    if (field.size()>saved_image_size_limit-out.size()) throw Error("oversized compact AOT image");
     out.append(field);
 }
 const std::string& field_text(const Value& v) {
@@ -70,7 +72,7 @@ std::string encode(const Value& image) {
                 }
                 for (const auto& v:octets) {
                     const auto n=integer(v);
-                    if (n<0 || n>255 || payload.size()>=limit) throw Error("invalid AOT byte");
+                    if (n<0 || n>255 || payload.size()>=field_limit) throw Error("invalid AOT byte");
                     payload.push_back(static_cast<char>(n));
                 }
                 append_field(out,payload);
@@ -79,6 +81,8 @@ std::string encode(const Value& image) {
         if (actions.size()>legacy_action_limit && !has_compact)
             throw Error("extended AOT unit requires compact transport");
     }
+    if (out.starts_with(magic) && out.size()>legacy_image_limit)
+        throw Error("oversized legacy AOT image");
     return out;
 }
 struct Cursor {
@@ -92,7 +96,7 @@ struct Cursor {
         return n;
     }
     std::string_view field() {
-        const auto n=number(limit);
+        const auto n=number(field_limit);
         if (n>bytes.size()) throw Error("truncated AOT field");
         const auto value=bytes.substr(0,n);
         bytes.remove_prefix(n);
@@ -101,7 +105,8 @@ struct Cursor {
 };
 Value decode(std::string_view bytes) {
     const bool version2=bytes.starts_with(compact_magic);
-    if (bytes.size()>limit || (!version2 && !bytes.starts_with(magic)))
+    if (bytes.size()>(version2 ? saved_image_size_limit : legacy_image_limit) ||
+        (!version2 && !bytes.starts_with(magic)))
         throw Error("expected a saved AOT module set");
     Cursor cursor{bytes.substr(magic.size())};
     List units;
@@ -119,7 +124,7 @@ Value decode(std::string_view bytes) {
                 Cursor artifact{field};
                 List metadata,octets;
                 if (tag>=3)
-                    for (unsigned k=0;k<4;++k) metadata.emplace_back(std::int64_t(artifact.number(limit)));
+                    for (unsigned k=0;k<4;++k) metadata.emplace_back(std::int64_t(artifact.number(field_limit)));
                 if (tag==4) metadata.emplace_back(std::string(artifact.field()));
                 octets.reserve(artifact.bytes.size());
                 for (unsigned char b:artifact.bytes) octets.emplace_back(static_cast<std::int64_t>(b));

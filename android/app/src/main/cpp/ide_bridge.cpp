@@ -78,7 +78,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_StudioActivit
 #ifdef LAXIS_PORT_AOT
     try {
         constexpr jsize limit=1024*1024;
-        if(!image||!names||!companions||e->GetArrayLength(image)<=0||e->GetArrayLength(image)>limit)
+        if(!image||!names||!companions||e->GetArrayLength(image)<=0||e->GetArrayLength(image)>static_cast<jsize>(laxis::aot::saved_image_size_limit))
             throw lisp::Error("missing or oversized Studio native startup image");
         const auto count=e->GetArrayLength(names);
         if(count>128||count!=e->GetArrayLength(companions))

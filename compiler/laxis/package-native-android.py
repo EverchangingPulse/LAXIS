@@ -36,11 +36,14 @@ def verified_native_assets(directory):
         raise ValueError("No complete native library stage")
     startup = directory / "native-startup/studio.lxc"
     for image in [startup, *sorted(compiled.iterdir())]:
-        if not image.is_file() or image.is_symlink() or image.stat().st_size > 1024 * 1024:
+        if not image.is_file() or image.is_symlink():
             raise ValueError(f"{image.name}: invalid native bundle image")
         with image.open("rb") as stream:
-            if stream.read(8) not in MACHINE_IMAGES:
+            magic = stream.read(8)
+            if magic not in MACHINE_IMAGES:
                 raise ValueError(f"{image.name}: not an authenticated native artifact format")
+        if image.stat().st_size > (4 if magic == b"LAXAOT2\n" else 1) * 1024 * 1024:
+            raise ValueError(f"{image.name}: invalid native bundle image")
 
 
 def files_in(directory, prefix):

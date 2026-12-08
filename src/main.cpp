@@ -22,8 +22,7 @@ std::string file_name(const List& a) {
         throw Error("expected a file path");
     return *text->storage;
 }
-std::string read_native_file(const fs::path& path) {
-    constexpr std::size_t limit=1024*1024;
+std::string read_native_file(const fs::path& path,std::size_t limit=1024*1024) {
     if(!fs::is_regular_file(path)||fs::file_size(path)>limit)throw Error("missing or oversized file");
     std::ifstream input(path,std::ios::binary);
     if(!input)throw Error("cannot open file");
@@ -97,7 +96,8 @@ void install_native_cli_files(Runtime& runtime) {
             auto source=path;
             source.replace_extension(".lxs");
 #ifdef LAXIS_PORT_AOT
-            return laxis::aot::load_file(rt,"<entry>",source_reader(source.string()),source_reader,read_native_file(path));
+            return laxis::aot::load_file(rt,"<entry>",source_reader(source.string()),source_reader,
+                read_native_file(path,laxis::aot::saved_image_size_limit));
 #else
             return load_pair_compiler_artifact(rt,read_native_file(path),source.string());
 #endif

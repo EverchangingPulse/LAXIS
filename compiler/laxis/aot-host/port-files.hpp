@@ -2,6 +2,8 @@
 #include "module-set.hpp"
 
 namespace laxis::aot {
+// LAXAOT1 and individual fields retain the historical 1 MiB bound.
+inline constexpr std::size_t saved_image_size_limit=4*1024*1024;
 using ResolveSource = std::function<lisp::HostLoadSource(const std::string&)>;
 Sources collect_sources(const std::string& entry,lisp::HostLoadSource source,const ResolveSource& resolve);
 std::string compile_file(const std::string& entry,lisp::HostLoadSource source,const ResolveSource& resolve);

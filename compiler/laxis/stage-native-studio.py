@@ -35,9 +35,10 @@ with tempfile.TemporaryDirectory(prefix="laxis-native-studio-", dir=destination.
         raise SystemExit("Studio native emission failed; no startup assets were staged.")
     output = root / "studio.lxc"
     with output.open("rb") as artifact:
-        if artifact.read(8) not in (b"LAXAOT1\n", b"LAXAOT2\n"):
+        magic = artifact.read(8)
+        if magic not in (b"LAXAOT1\n", b"LAXAOT2\n"):
             raise SystemExit("Studio startup needs an independent native compiler artifact")
-    if output.stat().st_size > 1024 * 1024:
+    if output.stat().st_size > (4 if magic == b"LAXAOT2\n" else 1) * 1024 * 1024:
         raise SystemExit("Studio startup artifact exceeds the Android loader bound")
     (staged / "src").mkdir(parents=True)
     sources.rename(staged / "src/lib")
