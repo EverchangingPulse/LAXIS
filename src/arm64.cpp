@@ -13762,8 +13762,16 @@ PairProgram compile_pair_program(const lisp::Value& source) {
           (set layout-message "Appearance rejected: value outside allowed range")))
       (set layout-message "Appearance rejected: expected integer")))))LAXIS"),
     };
+    static const auto studio_project_inventory=std::array{
+        read_one(R"LAXIS((defn ps-solution-projects ()
+  (let ((r (ps-workspace-read))) (if (car r) (ps-field (at r 1) 'projects nil) nil))))LAXIS"),
+        read_one(R"LAXIS((defn ps-modules-in (prefix files)
+  (filter (fn (p) (if (text-prefix? p (text+ prefix "modules/")) (if (ps-module-name p) true false) false)) files)))LAXIS"),
+        read_one(R"LAXIS((defn ps-modules (prefix) (ps-modules-in prefix (host-files))))LAXIS"),
+    };
     static const Value studio_run_tests=read_one("(defn run-tests () (run-tests-mode false))");
-    if (std::find(studio_layout_tree_queries.begin(),studio_layout_tree_queries.end(),source)!=studio_layout_tree_queries.end() ||
+    if (std::find(studio_project_inventory.begin(),studio_project_inventory.end(),source)!=studio_project_inventory.end() ||
+        std::find(studio_layout_tree_queries.begin(),studio_layout_tree_queries.end(),source)!=studio_layout_tree_queries.end() ||
         source==studio_editor_record || source==studio_file_group || std::find(studio_editor_actions.begin(),studio_editor_actions.end(),source)!=studio_editor_actions.end() ||
         std::find(studio_menu_handlers.begin(),studio_menu_handlers.end(),source)!=studio_menu_handlers.end() ||
         source==studio_compile_buffer || source==studio_debug_break || source==studio_debug_watch || source==studio_debug_report || source==studio_profile_report ||

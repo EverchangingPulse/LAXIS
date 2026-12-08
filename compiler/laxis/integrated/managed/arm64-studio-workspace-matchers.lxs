@@ -696,7 +696,12 @@
         (if (layout-style-entry? entry)
           (do (layout-style-write (map (fn (x) (if (eq? (car x) layout-style-edit-key) entry x)) (layout-style-current-entries))) (layout-style-menu))
           (set layout-message "Appearance rejected: value outside allowed range")))
-      (set layout-message "Appearance rejected: expected integer")))))))
+      (set layout-message "Appearance rejected: expected integer"))))
+(defn ps-solution-projects ()
+  (let ((r (ps-workspace-read))) (if (car r) (ps-field (at r 1) 'projects nil) nil)))
+(defn ps-modules-in (prefix files)
+  (filter (fn (p) (if (text-prefix? p (text+ prefix "modules/")) (if (ps-module-name p) true false) false)) files))
+(defn ps-modules (prefix) (ps-modules-in prefix (host-files))))))
 
 (defn arm64-studio-debug-continue? (definition)
     (arm64-source-form-member? definition
