@@ -94,23 +94,44 @@
             (arm64-meta-staging-run-program body params)
             (arm64-meta-staging-catch-program body params))))
 
+(defn arm64-original-assistant-optimized-try? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn assistant-develop-optimized (gateway selected catalog context persisted meter question shell storage budget restore-view marker entries config root profile)
+    (try
+        (do
+            (if (not (agent-profile-valid? profile)) (error "Invalid optimization profile") unit)
+            (set agent-optimization-profile profile) (set agent-local-routing-enabled true)
+            (assistant-develop-persistent gateway selected catalog context persisted meter question shell storage budget restore-view marker entries config root))
+        (catch error c
+            (try (gateway "diagnostic-save" (text+ "LAXIS assistant condition\nType: " (condition-type c)
+                "\nMessage: " (ex-message c) "\nData: " (ex-data c) "\nCause: " (ex-cause c)
+                "\nLisp trace: " (condition-trace c) "\n")) (catch error diagnostic-error unit))
+            (throw c))
+        (finally
+            (set agent-optimization-profile "balanced") (set agent-local-routing-enabled false)
+            (set agent-archive-enabled false) (set agent-local-tools-enabled false)
+            (set agent-archive-prior-input nil) (set agent-archive-prior-tools ""))))))
+
 ; Outline the two original dispatch catch regions without renumbering an
 ; outer protected body when its handler contains the second catch.
 (defn arm64-studio-final-catch-section! (body index context locals depth)
     (let ((code (array-list)) (sites (at context 1)) (children (at context 3)))
-        (arm64-op! code '(label -16))
+        (if (eq? (at context 4) 'studio-final-dispatch) (arm64-op! code '(label -16)) unit)
         (let ((out (arm64-scoped-body! body
-                        (list code sites (at context 2) children 'studio-final-dispatch) locals depth)))
+                        (list code sites (at context 2) children (at context 4)) locals depth)))
             (arm64-op! code '(arg 0 0))
             (array-list-set! children index
                 (car (arm64-managed-code-with-limit (array-list->list code) (array-list-size sites)
                     out 0 0 384))))))
 
 (defn arm64-studio-final-catch! (form path context locals depth)
+    (arm64-outlined-native-catch! form path context locals depth false))
+
+(defn arm64-outlined-native-catch! (form path context locals depth guarded)
     (let ((ops (at context 0)) (sites (at context 1)) (children (at context 3)) (clause (at form 2)))
         (let ((index (array-list-size children)))
-            (arm64-require (if (< index 3) (arm64-phase-form? form 'try 3) false) "Invalid original Studio catch")
-            (arm64-control-guard! ops sites 2 0 'try (reverse path))
+            (arm64-require (if (< index 3) (arm64-phase-form? form 'try (if guarded 4 3)) false) "Invalid checked outlined catch")
+            (if guarded unit (arm64-control-guard! ops sites 2 0 'try (reverse path)))
             (array-list-add! children nil)
             (array-list-add! children nil)
             (arm64-studio-final-catch-section! (list (at form 1)) index context locals (+ depth 1))
@@ -122,8 +143,40 @@
 
 (defn arm64-studio-final-catch-site? (op context)
     (if (> (length context) 4)
-        (if (eq? (at context 4) 'studio-final-dispatch) (eq? op 'try) false)
+        (if (arm64-control-name-member? (at context 4) '(studio-final-dispatch assistant-optimized-try))
+            (eq? op 'try) false)
         false))
+
+(defn arm64-assistant-optimized-try-program (definition)
+    (arm64-require (arm64-original-assistant-optimized-try? definition) "Expected original Assistant protected source")
+    (let ((root (array-list)) (sites (array-list)) (literals (array-list)) (children (array-list)))
+        (let ((raw (at definition 3)) (params (at definition 2))
+              (body (array-list)) (cleanup (array-list)))
+            (let ((locals (arm64-scoped-parameters! params sites nil nil)))
+                (let ((result (arm64-control-site! sites 13 0 'try 0 (list raw))))
+                    (arm64-control-guard! root sites 2 0 'try (list raw))
+                    (arm64-unary! root result 37 0)
+                    (let ((value (arm64-outlined-native-catch! raw (list raw)
+                                  (list body sites literals children 'assistant-optimized-try) locals 0 true)))
+                        (arm64-unary! body result 21 value))
+                    (arm64-scoped-body! (cdr (at raw 3))
+                        (list cleanup sites literals children 'assistant-optimized-try) locals 0)
+                    (arm64-assistant-finish-protected root body cleanup sites children result (length params)))))))
+
+(defn arm64-assistant-finish-protected (root body cleanup sites children result arity)
+    (arm64-op! root '(arg 0 0))
+    (arm64-op! body '(arg 0 0))
+    (arm64-op! cleanup '(arg 0 0))
+    (let ((n (array-list-size sites)))
+        (let ((program (arm64-managed-code (array-list->list root) n result 0 arity))
+              (body-program (arm64-managed-code (array-list->list body) n result 0 0))
+              (cleanup-program (arm64-managed-code (array-list->list cleanup) n result 0 0)))
+            ; Existing ABI: root, catch sections in reservation order, body, cleanup.
+            (let ((words (car program)) (remaining (array-list->list children)))
+                (loop (cons? remaining)
+                    (set words (append words (car remaining)))
+                    (set remaining (cdr remaining)))
+                (cons (append words (car body-program) (car cleanup-program)) (cdr program))))))
 
 (defn arm64-studio-dispatch-host? (form context op)
     (if (> (length context) 4)
@@ -132,6 +185,6 @@
                      (if (arm64-control-name-member? op '(host-expand-macros host-debug-expand)) (= (length form) 2) false))
                  (if (eq? (at context 4) 'studio-live-activate)
                      (arm64-phase-form? form 'host-stage-ide 3)
-                     (if (eq? (at context 4) 'studio-final-dispatch)
+                     (if (arm64-control-name-member? (at context 4) '(studio-final-dispatch assistant-optimized-try))
                          (if (eq? op 'throw) (= (length form) 2)
                              (if (eq? op 'text+) (> (length form) 9) false)) false))) false))
