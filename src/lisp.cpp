@@ -711,6 +711,7 @@ Value Runtime::define_operative(const Value& source,const List& forms,Environmen
     has_transformers_=true;
     return env.define(symbol(forms[1]),value);
 }
+thread_local const Runtime::StudioBytecodeScope* Runtime::studio_bytecode_scope_ = nullptr;
 Value Runtime::eval(const Value& form, Environment& env) {
     return eval_impl(form, env, nullptr);
 }
@@ -1027,6 +1028,17 @@ Value Runtime::eval_loop(const Value& form, Environment& env,const ConsoleCallSe
         if (fn->result_type == ":i64") { check_integer = true; last_boolean = false; }
         if (fn->result_type == ":bool") { check_boolean = true; last_boolean = true; }
         if (fn->result_type == ":f64") check_float = true;
+        if (!fn->native && studio_bytecode_scope_ && studio_bytecode_scope_->runtime == this &&
+            !validation_fuel_ && !expansion_fuel_ && transformer_contexts_.empty()) {
+            if (auto result = studio_bytecode_scope_->run(fn, args)) {
+                // Inherited tail-call return contracts still run below the same trace.
+                // Re-enter the ordinary body if there is any question of a typed error.
+                const bool valid = (!check_integer || std::holds_alternative<std::int64_t>(result->data)) &&
+                    (!check_float || std::holds_alternative<double>(result->data)) &&
+                    (!check_boolean || std::holds_alternative<bool>(result->data));
+                if (valid) return finish(std::move(*result));
+            }
+        }
         if (fn->native) {
             auto result = fn->native(*this, local, args);
             try {

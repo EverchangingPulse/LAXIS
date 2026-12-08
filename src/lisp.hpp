@@ -363,6 +363,12 @@ class Runtime {
         void clear();
     };
     using ConsoleCallSelector = std::function<std::shared_ptr<Function>(const std::shared_ptr<Function>&, const List&)>;
+    using StudioBytecodeHook = std::function<std::optional<Value>(const std::shared_ptr<Function>&, const List&)>;
+    struct StudioBytecodeScope {
+        Runtime* runtime;
+        const StudioBytecodeHook& run;
+    };
+    static thread_local const StudioBytecodeScope* studio_bytecode_scope_;
     Value eval_loop(const Value& form, Environment& env, const ConsoleCallSelector* selector, TraceScope& trace);
     Value eval_impl(const Value& form, Environment& env, const ConsoleCallSelector* selector);
     Value sequence(const List& forms, std::size_t start, Environment& env);

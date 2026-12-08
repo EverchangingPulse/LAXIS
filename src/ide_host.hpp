@@ -1,5 +1,6 @@
 #pragma once
 #include "lisp.hpp"
+#include <array>
 #include <filesystem>
 #include <sstream>
 namespace lisp {
@@ -11,6 +12,22 @@ class IdeHost {
     std::istringstream input_, user_input_, debug_input_;
     std::ostringstream output_, user_output_, debug_output_;
     std::unique_ptr<Runtime> ide_, pending_;
+    struct StudioBytecode {
+        struct Entry {
+            std::shared_ptr<Function> definition;
+            Value program;
+            unsigned operators;
+            std::vector<std::string> argument_types;
+        };
+        std::array<std::shared_ptr<Function>, 6> primitives{};
+        std::unordered_map<const Function*, Entry> entries;
+        std::size_t hits = 0;
+    };
+    bool studio_bytecode_enabled_;
+    StudioBytecode studio_bytecode_, pending_bytecode_;
+    static StudioBytecode capture_studio_bytecode(Runtime& runtime);
+    static void prepare_studio_bytecode(Runtime& runtime, StudioBytecode& cache);
+    std::optional<Value> run_studio_bytecode(const std::shared_ptr<Function>& fn, const List& args);
     std::string pending_source_;
     bool staging_ = false;
     void require_live() const;
@@ -42,7 +59,9 @@ class IdeHost {
     void install(Runtime& runtime);
     void install_project(Runtime& runtime, bool mixed = false);
 public:
-    IdeHost(const std::filesystem::path& root, const std::string& program, Function::Native network = {}, std::function<void(const std::string&)> progress = {}, Function::Native device = {});
+    IdeHost(const std::filesystem::path& root, const std::string& program, Function::Native network = {}, std::function<void(const std::string&)> progress = {}, Function::Native device = {}, bool studio_bytecode = true);
+    std::size_t studio_bytecode_hits() const { return studio_bytecode_.hits; }
+    std::size_t studio_bytecode_functions() const { return studio_bytecode_.entries.size(); }
     Value dispatch(const std::string& event, const std::string& argument, const std::string& buffer);
     static std::string json(const Value& value);
 };

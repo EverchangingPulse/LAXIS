@@ -1,5 +1,6 @@
 #include "bytecode_vm.hpp"
 #include <algorithm>
+#include <array>
 #include <string_view>
 #include <vector>
 
@@ -176,6 +177,50 @@ const BytecodeProgram& program(const Value& value) {
     if (!result) throw Error("expected bytecode program");
     return *result;
 }
+}
+std::optional<Value> try_studio_bytecode(const Value& bytecode, const List& arguments) {
+    const auto& code = program(bytecode);
+    if (arguments.size() != code.arity) return std::nullopt;
+    std::array<Value, 32> stack;
+    std::size_t count = 0;
+    for (std::size_t ip = 0; ip < code.instructions.size();) {
+        const auto& instruction = code.instructions[ip++];
+        switch (instruction.op) {
+        case Opcode::Push:
+        case Opcode::Argument:
+            if (count == stack.size()) return std::nullopt;
+            stack[count++] = instruction.op == Opcode::Push ? instruction.operand
+                : arguments[static_cast<std::size_t>(integer(instruction.operand))];
+            break;
+        case Opcode::Binary: {
+            auto left = std::get_if<std::int64_t>(&stack[count - 2].data);
+            auto right = std::get_if<std::int64_t>(&stack[count - 1].data);
+            if (!left || !right) return std::nullopt;
+            const auto& op = std::get<Symbol>(instruction.operand.data).name();
+            std::int64_t result;
+            if (op == "+") { if (__builtin_add_overflow(*left, *right, &result)) return std::nullopt; }
+            else if (op == "-") { if (__builtin_sub_overflow(*left, *right, &result)) return std::nullopt; }
+            else if (op == "*") { if (__builtin_mul_overflow(*left, *right, &result)) return std::nullopt; }
+            else if (op == "<") { stack[count - 2] = *left < *right; --count; break; }
+            else if (op == ">") { stack[count - 2] = *left > *right; --count; break; }
+            else if (op == "=") { stack[count - 2] = *left == *right; --count; break; }
+            else return std::nullopt;
+            stack[count - 2] = result;
+            --count;
+            break;
+        }
+        case Opcode::BranchFalse:
+            if (!truth(stack[--count])) ip = instruction.target;
+            break;
+        case Opcode::Jump:
+            if (instruction.target < ip) return std::nullopt;
+            ip = instruction.target;
+            break;
+        case Opcode::StoreArgument:
+            return std::nullopt;
+        }
+    }
+    return count == 1 ? std::optional<Value>(std::move(stack[0])) : std::nullopt;
 }
 // Internal debug invocation only; the scope is linked to this Runtime, never global.
 struct BytecodeDebugAccess {

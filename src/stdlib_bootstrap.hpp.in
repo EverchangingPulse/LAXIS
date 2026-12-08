@@ -2,5 +2,6 @@
 #include <string_view>
 namespace lisp {
 inline constexpr std::string_view stdlib_bootstrap = R"NLISP(@LISP_STDLIB_BOOTSTRAP@)NLISP";
+inline constexpr std::string_view bytecode_bootstrap = R"NLISP(@LISP_BYTECODE_BOOTSTRAP@)NLISP";
 inline constexpr std::string_view sequence_bootstrap = R"NLISP(@LISP_SEQUENCE_BOOTSTRAP@)NLISP";
 }

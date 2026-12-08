@@ -2,6 +2,8 @@
 #include "port-files.hpp"
 #endif
 #include "ide_host.hpp"
+#include "bytecode_vm.hpp"
+#include "stdlib_bootstrap.hpp"
 #include "native-activation.hpp"
 #include "native-pair-bindings.hpp"
 #include <algorithm>
@@ -19,8 +21,113 @@ std::string json_string(const std::string& s) {
     for(unsigned char c:s) { if(c=='"'||c=='\\') {out+='\\';out+=char(c);} else if(c<32) {out+="\\u00";out+=hex[c>>4];out+=hex[c&15];} else out+=char(c); } return out+'"';
 }
 }
-IdeHost::IdeHost(const fs::path& root,const std::string& program,Function::Native network,std::function<void(const std::string&)> progress,Function::Native device):root_(fs::absolute(root)),program_(program),network_(std::move(network)),device_(std::move(device)),progress_(std::move(progress)) {
-    fs::create_directories(root_); root_=fs::canonical(root_); ide_=std::make_unique<Runtime>(input_,output_); install(*ide_); install_project(*ide_); execute_source(*ide_,program,false,"ide/studio.lxs");
+IdeHost::IdeHost(const fs::path& root,const std::string& program,Function::Native network,std::function<void(const std::string&)> progress,Function::Native device,bool studio_bytecode):root_(fs::absolute(root)),program_(program),network_(std::move(network)),device_(std::move(device)),progress_(std::move(progress)),studio_bytecode_enabled_(studio_bytecode) {
+    fs::create_directories(root_); root_=fs::canonical(root_); ide_=std::make_unique<Runtime>(input_,output_); install(*ide_); install_project(*ide_); if (studio_bytecode_enabled_) studio_bytecode_=capture_studio_bytecode(*ide_);
+    execute_source(*ide_,program,false,"ide/studio.lxs");
+    if (studio_bytecode_enabled_) prepare_studio_bytecode(*ide_,studio_bytecode_);
+}
+namespace {
+constexpr std::array<const char*, 6> studio_ops{"+", "-", "*", "<", ">", "="};
+std::shared_ptr<Function> bound_function(const Environment& env, const std::string& name) {
+    auto binding = env.bindings.find(name);
+    if (binding == env.bindings.end()) return {};
+    auto fn = std::get_if<std::shared_ptr<Function>>(&binding->second.data);
+    return fn ? *fn : nullptr;
+}
+// Admit only bounded pure value trees. The shared IR compiler verifies types.
+bool studio_value_tree(const Value& form, const Function& fn, unsigned& deps, unsigned& fuel, unsigned depth) {
+    if (!fuel || depth > 16) return false;
+    --fuel;
+    if (std::holds_alternative<std::int64_t>(form.data) || std::holds_alternative<bool>(form.data)) return true;
+    if (const auto* id = std::get_if<Symbol>(&form.data))
+        return !id->lexical_context && std::find(fn.params.begin(), fn.params.end(), id->name()) != fn.params.end();
+    if (!is_list(form)) return false;
+    auto xs = list(form);
+    if (xs.size() != 3 && xs.size() != 4) return false;
+    const auto* op = std::get_if<Symbol>(&xs[0].data);
+    if (!op || op->lexical_context) return false;
+    if (xs.size() == 4) {
+        if (op->name() != "if") return false;
+    } else {
+        auto found = std::find(studio_ops.begin(), studio_ops.end(), op->name());
+        if (found == studio_ops.end() || std::find(fn.params.begin(), fn.params.end(), op->name()) != fn.params.end()) return false;
+        deps |= 1u << (found - studio_ops.begin());
+    }
+    for (std::size_t i = 1; i < xs.size(); ++i)
+        if (!studio_value_tree(xs[i], fn, deps, fuel, depth + 1)) return false;
+    return true;
+}
+}
+IdeHost::StudioBytecode IdeHost::capture_studio_bytecode(Runtime& runtime) {
+    StudioBytecode cache;
+    for (std::size_t i=0; i<studio_ops.size(); ++i)
+        cache.primitives[i] = bound_function(*runtime.global_, studio_ops[i]);
+    return cache;
+}
+void IdeHost::prepare_studio_bytecode(Runtime& runtime, StudioBytecode& cache) {
+    // Separate from the running IDE and Console. No access to editor state,
+    // project files or platform callbacks. Only verified VM instructions escape.
+    std::istringstream input;
+    std::ostringstream output;
+    std::unique_ptr<Runtime> compiler;
+    unsigned attempted = 0;
+    for (const auto& [name, value] : runtime.global_->bindings) {
+        const auto* binding = std::get_if<std::shared_ptr<Function>>(&value.data);
+        if (!binding || !*binding || cache.entries.contains(binding->get())) continue;
+        const auto& fn = *binding;
+        if (fn->native || fn->macro || fn->operative || fn->generic || fn->closure != runtime.global_ ||
+            fn->params.size() > 8 || fn->body.size() != 1) continue;
+        unsigned deps = 0, fuel = 48;
+        if (!studio_value_tree(fn->body.front(), *fn, deps, fuel, 0) || !deps) continue;
+        const bool untyped = fn->result_type.empty() &&
+            std::all_of(fn->types.begin(), fn->types.end(), [](const auto& type) { return type.empty(); });
+        auto result = untyped ? ":i64" : fn->result_type;
+        if (result != ":i64" && result != ":bool") continue;
+        auto types = untyped ? std::vector<std::string>(fn->params.size(), ":i64") : fn->types;
+        if (std::any_of(types.begin(), types.end(), [](const auto& t) { return t != ":i64" && t != ":bool"; })) continue;
+        if (++attempted > 64) break;
+        try {
+            if (!compiler) {
+                compiler = std::make_unique<Runtime>(input, output);
+                compiler->install_console_bytecode(*compiler->global_);
+                for (auto source : {sequence_bootstrap, bytecode_bootstrap}) {
+                    Reader reader{source, "<studio-bytecode>"};
+                    while (auto form = reader.next()) compiler->eval(*form);
+                }
+            }
+            List parameters;
+            for (std::size_t i=0; i<fn->params.size(); ++i)
+                parameters.emplace_back(List{Symbol{fn->params[i]}, Symbol{types[i]}});
+            Value definition(List{Symbol{"defn"}, Symbol{name}, Value(parameters), Symbol{result}, fn->body.front()});
+            auto lowered = compiler->eval(List{Symbol{"bytecode-compile-via-ir"}, List{Symbol{"quote"}, definition}});
+            const auto fields = list(lowered);
+            if (fields.empty() || !truth(fields[0])) continue;
+            auto program = compiler->eval(List{Symbol{"bytecode-vm-compile"}, List{Symbol{"quote"}, lowered}});
+            cache.entries.emplace(fn.get(), StudioBytecode::Entry{fn, std::move(program), deps, std::move(types)});
+        } catch (const std::bad_alloc&) {
+            throw;
+        } catch (const std::exception&) {
+            // Unsupported IR or a linking failure is a cache miss, not an IDE error.
+        }
+    }
+}
+std::optional<Value> IdeHost::run_studio_bytecode(const std::shared_ptr<Function>& fn, const List& args) {
+    auto found = studio_bytecode_.entries.find(fn.get());
+    if (found == studio_bytecode_.entries.end()) return std::nullopt;
+    const auto& entry = found->second;
+    for (std::size_t i=0; i<args.size(); ++i) {
+        if (entry.argument_types[i] == ":i64" && !std::holds_alternative<std::int64_t>(args[i].data)) return std::nullopt;
+        if (entry.argument_types[i] == ":bool" && !std::holds_alternative<bool>(args[i].data)) return std::nullopt;
+    }
+    for (std::size_t i=0; i<studio_ops.size(); ++i) {
+        if (!(entry.operators & (1u << i))) continue;
+        auto current = bound_function(*ide_->global_, studio_ops[i]);
+        if (!current || current != studio_bytecode_.primitives[i] || resolve_replacement(current) != current)
+            return std::nullopt;
+    }
+    auto result = try_studio_bytecode(entry.program, args);
+    if (result) ++studio_bytecode_.hits;
+    return result;
 }
 fs::path IdeHost::path(const std::string& name) const {
     fs::path p(name); if(name.empty()||name.size()>240||p.is_absolute()||(p.extension()!=".lisp" && p.extension()!=".lxs" && p.extension()!=".lxp" && p.extension()!=".lxw" && p.extension()!=".lxd")) throw Error("use a relative LAXIS file path");
@@ -438,6 +545,7 @@ Value IdeHost::stage_program(const std::string& source,const std::string& state)
         auto candidate=std::make_unique<Runtime>(input_,output_);
         candidate->begin_validation(10000000);
         install(*candidate);install_project(*candidate);
+        auto bytecode = studio_bytecode_enabled_ ? capture_studio_bytecode(*candidate) : StudioBytecode{};
         execute_source(*candidate,source,false,"ide/studio.lxs");
         auto entry=candidate->eval(Symbol{"dispatch"});
         auto fn=std::get_if<std::shared_ptr<Function>>(&entry.data);
@@ -448,16 +556,30 @@ Value IdeHost::stage_program(const std::string& source,const std::string& state)
         json(model);
         auto transferable=read_one(repr(model));
         candidate->end_validation();
+        if (studio_bytecode_enabled_) prepare_studio_bytecode(*candidate,bytecode);
+        pending_bytecode_=std::move(bytecode);
         pending_=std::move(candidate);staging_=false;
         return List{true,transferable};
-    } catch(const std::exception& e){staging_=false;pending_.reset();pending_source_.clear();return List{false,std::string(e.what())};}
+    } catch(const std::exception& e){staging_=false;pending_bytecode_={};pending_.reset();pending_source_.clear();return List{false,std::string(e.what())};}
 }
 Value IdeHost::dispatch(const std::string& event,const std::string& argument,const std::string& buffer){
     try {
-        auto model=ide_->eval(List{Symbol{"dispatch"},Value(event),Value(argument),Value(buffer)});
-        if(pending_){json(model);ide_=std::move(pending_);program_=std::move(pending_source_);}
+        auto call=List{Symbol{"dispatch"},Value(event),Value(argument),Value(buffer)};
+        auto model=[&] {
+            if (studio_bytecode_.entries.empty()) return ide_->eval(call);
+            Runtime::StudioBytecodeHook hook=[this](const auto& fn, const auto& args) { return run_studio_bytecode(fn,args); };
+            const Runtime::StudioBytecodeScope scope{ide_.get(),hook};
+            struct Restore {
+                const Runtime::StudioBytecodeScope*& current;
+                const Runtime::StudioBytecodeScope* previous;
+                ~Restore() { current=previous; }
+            } restore{Runtime::studio_bytecode_scope_,Runtime::studio_bytecode_scope_};
+            Runtime::studio_bytecode_scope_=&scope;
+            return ide_->eval(call);
+        }();
+        if(pending_){json(model);studio_bytecode_=std::move(pending_bytecode_);ide_=std::move(pending_);program_=std::move(pending_source_);}
         return model;
-    }catch(...){pending_.reset();pending_source_.clear();throw;}
+    }catch(...){pending_bytecode_={};pending_.reset();pending_source_.clear();throw;}
 }
 std::string IdeHost::json(const Value& v){if(auto t=std::get_if<Text>(&v.data))return json_string(*t->storage);if(auto t=std::get_if<Symbol>(&v.data))return json_string(t->name());if(auto t=std::get_if<int64_t>(&v.data))return std::to_string(*t);if(auto t=std::get_if<bool>(&v.data))return *t?"true":"false";if(is_list(v)){std::string out="[";bool first=true;for(auto& x:list(v)){if(!first)out+=',';first=false;out+=json(x);}return out+"]";}throw Error("UI model contains unsupported value");}
 }
