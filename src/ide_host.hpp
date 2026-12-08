@@ -15,6 +15,12 @@ class IdeHost {
     std::string pending_source_;
     bool staging_ = false;
     const bool native_preview_;
+#ifdef LAXIS_PORT_AOT
+    std::optional<List> pending_native_functions_;
+    bool native_live_user_request_=false;
+    Value stage_native_functions(Runtime&,const std::string& source);
+    void publish_native_functions();
+#endif
     void require_live() const;
     Value stage_program(const std::string& source, const std::string& state);
     std::unique_ptr<Runtime> user_, debug_;

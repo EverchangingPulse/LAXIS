@@ -5,6 +5,11 @@
                 ((cons? (car body)) true)
                 ((arm64-control-name-member? (car body) '(error quasiquote fn funcall set cond loop let-values map filter)) true)
                 ((eq? (car body) 'apply) true)
+                ((if (eq? (car body) 'text+)
+                    (if (arm64-compact-signature? params)
+                        (if (not (> (length (cdr body)) 8))
+                            (arm64-text-entry-operands? (cdr body) params) false)
+                        false) false) true)
                 ((arm64-collection-size-test? body params) true)
                 ((arm64-linked-reverse-body? body params) true)
                 ((arm64-ordered-set-collection-body? body params) true)
@@ -138,3 +143,8 @@
     (if (null? expressions) false
         (if (arm64-needs-ordered-scope? (car expressions) depth) true
             (arm64-inputs-need-ordered-scope? (cdr expressions) depth))))
+
+(defn arm64-text-entry-operands? (operands params)
+    (if (null? operands) true
+        (if (if (string? (car operands)) true (arm64-control-name-member? (car operands) params))
+            (arm64-text-entry-operands? (cdr operands) params) false)))

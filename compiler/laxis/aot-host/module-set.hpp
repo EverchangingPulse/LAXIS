@@ -22,6 +22,11 @@ lisp::Value invoke_studio_preview_policy(lisp::Runtime&,const lisp::Value& query
 lisp::Value invoke_studio_stage_entry(lisp::Runtime& compiler,bool emit_assembly,const lisp::Value& operand);
 }
 
+// Compare complete source units without evaluating them. Return only
+// changed, already-declared independent definitions in their original order.
+lisp::HostLoadSource live_definition_changes(const lisp::HostLoadSource& previous,
+                                             const lisp::HostLoadSource& updated);
+
 class PreparedSet {
     struct Plan;
     std::shared_ptr<const Plan> plan_;
