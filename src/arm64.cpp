@@ -14,6 +14,9 @@
 #include "native-lexical-loop.hpp"
 #include "native-lexical-control.hpp"
 #include "artifact.hpp"
+#ifdef LAXIS_PORT_AOT
+#include "native-studio-alien-dispatch.hpp"
+#endif
 #include "stdlib_bootstrap.hpp"
 #include <sstream>
 #include <bit>
@@ -271,5 +274,4 @@ public:
     std::size_t arity() const { return arguments_.size(); }
 };
 Node optimize(Node n) {
-    for (auto& child : n.children) child = optimize(std::move(child));
-    if (n.op == Op::If && n.children[0].type == Type::I64) return std
+    for (auto& child : n.children) child = optimize(std::move(child

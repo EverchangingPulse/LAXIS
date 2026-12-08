@@ -7,7 +7,7 @@
             (cond
                 ((eq? mode 'studio-wide-layout) (arm64-reserve-wide-layout! sites 8))
                 ; Pad parameters up to the existing slot-3 scratch bank.
-                ((arm64-control-name-member? mode '(studio-project-command studio-agent-command studio-chat-command studio-git-result studio-git-admin-event))
+                ((arm64-control-name-member? mode '(studio-project-command studio-agent-command studio-chat-command studio-git-result studio-git-admin-event studio-alien-result))
                     (arm64-reserve-studio-dispatch! sites ops mode))
                 ((eq? mode 'studio-legacy-renderer)
                     (arm64-control-site! sites 0 0 'studio-legacy-renderer 0 nil)

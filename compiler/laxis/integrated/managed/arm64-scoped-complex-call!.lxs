@@ -29,12 +29,13 @@
         ((eq? name 'alien-three-way-lists) 5)
         ((eq? name 'alien-compose-command) 6)
         ((eq? name 'alien-materialize-command) 8)
-        ((arm64-control-name-member? name '(alien-find alien-records? alien-state-get alien-closure alien-order alien-line-edges alien-line-plan alien-infer-lines
+        ((eq? name 'alien-travel-command) 9)
+        ((arm64-control-name-member? name '(alien-find alien-records? alien-state-get alien-closure alien-order alien-line-edges alien-line-plan alien-infer-lines alien-travel-query
                 alien-references-in alien-references-many alien-line-matches? alien-apply-lines alien-join alien-text-suffix? alien-workspace-setup alien-file-write-command)) 2)
         ((arm64-control-name-member? name '(alien-ancestor? alien-state-put alien-three-way alien-three-way-shape? alien-merge-declaration
                 alien-parameter-gaps alien-merge-gaps alien-merge-parameters alien-structural-replay alien-plan alien-structural-plan alien-infer-edit alien-replace-line alien-materialize)) 3)
         ((arm64-control-name-member? name '(alien-references alien-declaration? alien-declaration-key alien-parameter-list? alien-name? alien-path? alien-line? alien-anchor?
-                alien-distinct alien-line-key alien-line-after alien-line-graph alien-plan-paths alien-provider alien-source-text alien-workspace-name?
+                alien-gitdep alien-plan-form alien-distinct alien-line-key alien-line-after alien-line-graph alien-plan-paths alien-provider alien-source-text alien-workspace-name?
                 alien-shell-quote alien-workspace-prefix alien-branch-lease alien-branch-verify
                 alien-transaction-command alien-compose-step)) 1)
         (true 0)))

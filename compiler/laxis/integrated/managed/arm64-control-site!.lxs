@@ -4,7 +4,7 @@
             (if (eq? (at (array-list-ref sites 2) 2) 'studio-chat-command) (< id 1536)
             (if (eq? (at (array-list-ref sites 2) 2) 'studio-agent-command) (< id 1024)
             (if (arm64-control-name-member? (at (array-list-ref sites 2) 2)
-                    '(studio-legacy-renderer studio-git-admin-event)) (< id 512)
+                    '(studio-legacy-renderer studio-git-admin-event studio-alien-result)) (< id 512)
             (if (< id 256)
                 (if (eq? (at (array-list-ref sites 0) 2) 'ps-build-records) true
                   (if (if (eq? (at (array-list-ref sites 1) 2) 'studio-project-fields) true

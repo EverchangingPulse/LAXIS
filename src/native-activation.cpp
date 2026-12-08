@@ -10,6 +10,9 @@
 #include "native-lexical-loop.hpp"
 #include "native-lexical-control.hpp"
 #include "artifact.hpp"
+#ifdef LAXIS_PORT_AOT
+#include "native-studio-alien-dispatch.hpp"
+#endif
 #include "wiki_bootstrap.hpp"
 #include "managed-frame.hpp"
 #include "managed-sink.hpp"
@@ -335,5 +338,4 @@ int map_sites(const Value& form,std::vector<Site>& sites,bool computed_binary_op
         const bool computed=!call.empty() && !std::holds_alternative<Symbol>(call.front().data);
         if (!call.empty() && (computed || symbol(call.front())!="quote"))
             for(std::size_t i=computed?0:1;i<call.size();++i) {
-                const auto child=[&] {
-                    if (computed_binary_o
+       
