@@ -148,3 +148,18 @@
     (if (null? operands) true
         (if (if (string? (car operands)) true (arm64-control-name-member? (car operands) params))
             (arm64-text-entry-operands? (cdr operands) params) false)))
+
+(defn arm64-apk-assistant-named-dispatch (definition)
+    (cond
+        ((arm64-iterator-source-matches? definition
+            '(defn agent-context-reusable? (model)
+    (if agent-recovery-active
+        (if (eq? model agent-context-model)
+            (if (eq? agent-attachment-marker "") (not (null? agent-context-items)) false)
+            false) false)) )
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-iterator-source-matches? definition
+            '(defn agent-profile-valid? (profile)
+    (ag-member? profile '("economy" "balanced" "quality"))) )
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        (true (arm64-named-library-dispatch definition))))
