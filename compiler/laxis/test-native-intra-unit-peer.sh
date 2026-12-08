@@ -45,4 +45,20 @@ printf "(defn same-file-profile (n) (if (ag-member? n '(ready)) 42 17))\n" > sco
 grep '^[(]defn ag-member?' "$root/lib/assistant.lxs" >> scope.lxs
 test "$("$@" eval '(compile-file "scope.lxs")')" = '"scope.lxc"'
 test "$("$@" eval '(do (load "scope.lxc") (list (car (function-info same-file-profile)) (same-file-profile (quote ready)) (same-file-profile (quote missing))))')" = '(native 42 17)'
+# Inline callbacks are still authenticated against the parent source unit.
+cat > filter.lxs <<'LAXIS'
+(defn named-native-filter (xs)
+    (do (filter (fn (value) (named-native-predicate value)) xs)))
+(defn named-native-predicate (value) (< 1 value))
+LAXIS
+cat > comprehension.lxs <<'LAXIS'
+(defn named-native-comprehension (xs)
+    (do (for/list ((value xs) (where (named-native-predicate value))) value)))
+(defn named-native-predicate (value) (< 1 value))
+LAXIS
+test "$("$@" eval '(compile-file "filter.lxs")')" = '"filter.lxc"'
+test "$("$@" eval '(do (load "filter.lxc") (list (car (function-info named-native-filter)) (named-native-filter (quote (1 2 3)))))')" = '(native (2 3))'
+test "$("$@" eval '(compile-file "comprehension.lxs")')" = '"comprehension.lxc"'
+test "$("$@" eval '(do (load "comprehension.lxc") (list (car (function-info named-native-comprehension)) (named-native-comprehension (quote (1 2 3)))))')" = '(native (2 3))'
+echo 'PASS: verified same-unit calls from inline filter and comprehension predicates'
 echo 'PASS: captured earlier and later verified native peers; missing, duplicate, and imported peers were rejected'

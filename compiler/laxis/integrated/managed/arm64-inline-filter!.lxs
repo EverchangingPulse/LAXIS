@@ -8,7 +8,8 @@
         (let ((env (arm64-scoped-parameters! params sites locals nil)) (child (array-list)) (body (at callback-form 2)))
             (let ((child-context (if (if (arm64-alien-edit-index-mode? context) true
                             (if (> (length context) 4)
-                                (arm64-control-name-member? (at context 4) '(studio-constant-layout-index matrix-inline assistant-round ps-build-records meta-specialize studio-project-command studio-agent-command studio-chat-command)) false))
+                                (if (arm64-aot-peer-mode? (at context 4)) true
+                                    (arm64-control-name-member? (at context 4) '(studio-constant-layout-index matrix-inline assistant-round ps-build-records meta-specialize studio-project-command studio-agent-command studio-chat-command))) false))
                     (list child sites (at context 2) children (at context 4))
                     (list child sites (at context 2) children))))
                 (let ((wide (if (> (length context) 4) (eq? (at context 4) 'ps-build-records) false)))

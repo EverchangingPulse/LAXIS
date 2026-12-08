@@ -45,7 +45,11 @@
 
 (defn arm64-comprehension-section! (body context locals depth index)
     (let ((ops (array-list)) (sites (at context 1)) (children (at context 3)))
-        (let ((result (arm64-comprehension-body! body (list ops sites (at context 2) children) locals depth)))
+        (let ((result (arm64-comprehension-body! body
+                        (if (if (> (length context) 4) (arm64-aot-peer-mode? (at context 4)) false)
+                            (list ops sites (at context 2) children (at context 4))
+                            (list ops sites (at context 2) children))
+                        locals depth)))
             (arm64-op! ops '(arg 0 0))
             (array-list-set! children index
                 (car (arm64-managed-code-with-limit (array-list->list ops)
