@@ -62,7 +62,7 @@
         ((eq? mode 'studio-chat-command) 1536)
         ((eq? mode 'studio-agent-command) 1024)
         ((eq? mode 'studio-legacy-renderer) 512)
-        ((arm64-control-name-member? mode '(studio-wide-layout studio-project-command ps-build-records)) 384)
+        ((arm64-control-name-member? mode '(studio-wide-layout studio-project-command studio-git-result ps-build-records)) 384)
         (true 256)))
 
 (defn arm64-callback-scoped-site-limit (context six-slot-bank)
@@ -70,12 +70,12 @@
         (cond
             ((eq? (at context 4) 'studio-chat-command) 1536)
             ((eq? (at context 4) 'studio-agent-command) 1024)
-            ((if six-slot-bank true (eq? (at context 4) 'studio-project-command)) 384)
+            ((if six-slot-bank true (arm64-control-name-member? (at context 4) '(studio-project-command studio-git-result))) 384)
             (true 256))
         (if six-slot-bank 384 256)))
 
 (defn arm64-reserve-studio-dispatch! (sites ops mode)
-    (arm64-reserve-wide-layout! sites (if (eq? mode 'studio-chat-command) 17 9))
+    (arm64-reserve-wide-layout! sites (cond ((eq? mode 'studio-chat-command) 17) ((eq? mode 'studio-git-result) 10) (true 9)))
     (cond
         ((eq? mode 'studio-chat-command)
             (array-list-set! sites 2 '(0 0 studio-chat-command 0 nil))
@@ -185,4 +185,4 @@
     (if (eq? event "chat-clear") (if chat-working unit (do (set chat-history nil) (set chat-draft "") (set chat-usage "New chat.") (set build-action (list "chat-clear" project chat-shell)))) unit)
     (if (eq? event "chat-status-result") (set chat-state arg) unit)
     (if (eq? event "chat-models-result") (chat-accept-models arg) unit)
-    (if (eq? event "chat-select-model") (if chat-working unit (if (null? chat-models) (set build-action (list 
+   
