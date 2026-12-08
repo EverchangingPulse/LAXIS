@@ -25,6 +25,8 @@ int main(int argc,char** argv) try {
     (def build-action nil)
     (def expanded-folders '("src/"))
     (def selected-module "")
+    (def property-owner "")
+    (def property-key nil)
     (defn choose-action (title event choices)
       (let ((action (list title event choices)))
         (if (null? choices) unit unit)
@@ -41,9 +43,28 @@ int main(int argc,char** argv) try {
     (defn ps-run-plan () (set status "run-plan"))
     (defn ps-test-plan (path) (set status (text+ "test:" path)))
     (defn ps-project-apk () (set status "prepare-apk"))
+    (defn ps-read (path)
+      (let ((r (list true '(project (name "demo") (version "1.2.3")
+          (dependencies (("projects/other/other.lxp" "1.0.0")))))))
+        (if (eq? path "") unit unit)
+        r))
+    (defn prompt-action (title hint event value)
+      (set build-action (list title hint event value)))
+    (defn ps-set-field (owner key value)
+      (set status (text+ owner ":" key ":" value)))
+    (defn ps-profile-set (mode)
+      (set status (text+ "profile:" property-key ":" mode)))
+    (defn ps-update-pin (path remove)
+      (set status (text+ (if remove "remove:" "refresh:") path)))
+    (defn ps-solution-projects ()
+      (let ((paths (list "projects/demo/demo.lxp")))
+        (if (null? paths) unit unit)
+        paths))
+    (defn ps-startup-set (name) (set status (text+ "startup:" name)))
     )LAXIS"s;
     for (const auto* name:{"member?","ps-module-name","ps-modules-in","ps-modules",
-                           "ps-toggle-folder","ps-menu","ps-module-menu","ps-command"}) {
+                           "ps-toggle-folder","ps-menu","ps-module-menu","ps-command","ps-field","ps-owner-prefix","project-files",
+                           "ps-properties","ps-property-deps","ps-properties-command"}) {
         const auto begin=studio.find("(defn "+std::string(name)+" ");
         const auto end=studio.find("\n(def",begin+1);
         if (begin==std::string::npos || end==std::string::npos)
@@ -54,7 +75,8 @@ int main(int argc,char** argv) try {
     (defn dispatch (event argument edited)
       (set status "Ready")
       (set build-action nil)
-      (ps-command event argument)
+      (if (eq? edited "properties") (ps-properties-command event argument)
+        (ps-command event argument))
       (list status panel output profile selected-module expanded-folders build-action))
     )LAXIS";
     const auto deps=[](const std::string& path)->HostLoadSource {throw Error("unexpected dependency "+path);};
@@ -63,7 +85,7 @@ int main(int argc,char** argv) try {
     if (fs::exists(root)) throw Error("workspace already exists");
     constexpr auto module="projects/demo/modules/base/base.lxd";
     for (const auto* variant:{"stock","native"}) {
-        for (const auto* path:{module,"projects/other/modules/out/out.lxd","projects/demo/modules/bad/wrong.lxd"}) {
+        for (const auto* path:{module,"projects/other/modules/out/out.lxd","projects/demo/modules/bad/wrong.lxd","projects/demo/src/main.lxs","projects/other/src/other.lxs"}) {
             const auto file=root/variant/path;
             fs::create_directories(file.parent_path());
             std::ofstream(file)<<"fixture";
@@ -104,7 +126,32 @@ int main(int argc,char** argv) try {
         run("solution-setup").at(0)!=Value("open:demo.lxw"s) ||
         run("build-solution").at(0)!=Value("workspace-build"s))
         throw Error("downstream project command routing differs");
-    std::cout << "PASS: original native project dispatcher preserves events, module scope, and profile bytes\n";
+    const auto property=[&](const char* event,const char* argument="") {
+        const auto old=original.dispatch(event,argument,"properties");
+        const auto now=native.dispatch(event,argument,"properties");
+        if (old!=now) throw Error(std::string(event)+" native properties differs: "+repr(old)+" vs "+repr(now));
+        return list(now);
+    };
+    if (list(property("project-properties").at(6)).at(0)!=Value("Properties: demo"s) ||
+        list(property("property-version-dialog").at(6)).at(3)!=Value("1.2.3"s) ||
+        property("property-version","2.0.0").at(0)!=Value("projects/demo/demo.lxp:version:2.0.0"s) ||
+        list(property("property-release").at(6)).at(1)!=Value("property-profile-mode"s) ||
+        property("property-profile-mode","interpreted").at(0)!=Value("profile:Release:interpreted"s))
+        throw Error("version or profile menu routing differs");
+    const auto entry_options=repr(property("property-entry").at(6));
+    if (entry_options.find("projects/demo/src/main.lxs")==std::string::npos ||
+        entry_options.find("projects/other/src/other.lxs")!=std::string::npos ||
+        property("property-entry-set","projects/other/src/other.lxs").at(0)!=Value("Ready"s) ||
+        property("property-entry-set","projects/demo/src/main.lxs").at(0)!=Value("projects/demo/demo.lxp:entry:src/main.lxs"s))
+        throw Error("project entry options or path gate differs");
+    const auto dep_options=repr(property("property-refresh").at(6));
+    if (dep_options.find("projects/other/other.lxp @ 1.0.0")==std::string::npos ||
+        property("property-refresh-pin","projects/other/other.lxp").at(0)!=Value("refresh:projects/other/other.lxp"s) ||
+        property("property-remove-pin","projects/other/other.lxp").at(0)!=Value("remove:projects/other/other.lxp"s) ||
+        list(property("choose-startup").at(6)).at(1)!=Value("set-startup"s) ||
+        property("set-startup","demo").at(0)!=Value("startup:demo"s))
+        throw Error("dependency or startup routing differs");
+    std::cout << "PASS: original native project and property menu dispatch, scoped choices and profile persistence\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;

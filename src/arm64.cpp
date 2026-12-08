@@ -8998,6 +8998,28 @@ const List& original_assistant_journal_state_definition() {
     (list 5 agent-history agent-input-total agent-output-total agent-total agent-unknown agent-pending agent-receipts agent-inflight agent-steering-seen (agent-context-state) (agent-goal-state) agent-git-tracking)))LAXIS"));
     return declaration;
 }
+const List& original_studio_properties_command() {
+    static const auto declaration=list(read_one(R"LAXIS((defn ps-properties-command (event arg)
+  (if (eq? event "project-properties") (ps-properties (ps-root)) unit)
+  (if (eq? event "module-properties") (ps-properties selected-module) unit)
+  (if (eq? event "property-source") (open-file property-owner) unit)
+  (if (eq? event "property-version-dialog") (let ((r (ps-read property-owner))) (if (car r) (prompt-action "Module / project version" "MAJOR.MINOR.PATCH" "property-version" (ps-field (at r 1) 'version "")) unit)) unit)
+  (if (eq? event "property-version") (ps-set-field property-owner 'version arg) unit)
+  (if (member? event '("property-debug" "property-release"))
+    (do (set property-key (if (eq? event "property-debug") 'Debug 'Release)) (choose-action "Execution mode" "property-profile-mode" '(("Mixed bytecode + interpreted" "mixed") ("Interpreted only" "interpreted")))) unit)
+  (if (eq? event "property-profile-mode") (ps-profile-set arg) unit)
+  (if (eq? event "property-entry")
+    (choose-action "Select project entry" "property-entry-set" (map (fn (p) (list (host-relative p (ps-owner-prefix property-owner)) p)) (filter (fn (p) (text-prefix? p (ps-owner-prefix property-owner))) (project-files)))) unit)
+  (if (eq? event "property-entry-set")
+    (if (if (member? arg (host-files)) (text-prefix? arg (ps-owner-prefix property-owner)) false) (ps-set-field property-owner 'entry (host-relative arg (ps-owner-prefix property-owner))) unit) unit)
+  (if (eq? event "property-refresh") (ps-property-deps "property-refresh-pin") unit)
+  (if (eq? event "property-remove") (ps-property-deps "property-remove-pin") unit)
+  (if (eq? event "property-refresh-pin") (ps-update-pin arg false) unit)
+  (if (eq? event "property-remove-pin") (ps-update-pin arg true) unit)
+  (if (eq? event "choose-startup") (choose-action "Startup project" "set-startup" (cons '("No startup project" "") (map (fn (p) (let ((name (host-project-from-manifest p))) (list name name))) (ps-solution-projects)))) unit)
+  (if (eq? event "set-startup") (ps-startup-set arg) unit)))LAXIS"));
+    return declaration;
+}
 const List& original_studio_project_command() {
     static const auto declaration=list(read_one(R"LAXIS((defn ps-command (event arg)
   (if (eq? event "tree-toggle") (ps-toggle-folder arg) unit)
@@ -10952,9 +10974,12 @@ public:
             reserve_studio_project_fields(signature,body.front());
         }
 #ifdef LAXIS_PORT_AOT
-        const auto& project_command=original_studio_project_command();
-        if (signature==project_command[2] &&
-            std::equal(body.begin(),body.end(),project_command.begin()+3,project_command.end())) {
+        const auto exact_dispatch=[&](const List& declaration) {
+            return signature==declaration[2] &&
+                std::equal(body.begin(),body.end(),declaration.begin()+3,declaration.end());
+        };
+        if (exact_dispatch(original_studio_project_command()) ||
+            exact_dispatch(original_studio_properties_command())) {
             wide_layout_frame_=true;
             (void)slot(); // Align the operand scratch bank at slot 3.
             for (unsigned n=0;n<wide_operand_count;++n) (void)slot();
@@ -13856,6 +13881,7 @@ PairProgram compile_pair_program(const lisp::Value& source) {
             (let ((target (ps-read path)))
               (if (car target) (ps-set-field property-owner 'dependencies (map (fn (d) (if (eq? (car d) path) (list path (ps-field (at target 1) 'version "")) d)) deps)) (set status (at target 1))))) unit)) unit))))LAXIS"),
         Value(original_studio_project_command()),
+        Value(original_studio_properties_command()),
         read_one(R"LAXIS((defn ps-build-solution ()
   (let ((r (ps-workspace-read)))
     (if (car r)
