@@ -8,3 +8,15 @@
                               (cons (cons name (list 'cell cell)) env))
                           env)))
                 (arm64-bind-cells! (cdr entries) body path context next)))))
+
+; Assigned incoming arguments become mutable cells before body effects.
+(defn arm64-cell-parameter-entries (params)
+    (if (null? params) nil
+        (cons (list (car params)) (arm64-cell-parameter-entries (cdr params)))))
+
+(defn arm64-bind-incoming-cells! (params body context env mode)
+    (let ((entries (cond
+                     ((eq? mode 'studio-chat-command) '((event) (arg)))
+                     ((eq? mode 'studio-ui-dispatch) '((event) (argument)))
+                     (true (arm64-cell-parameter-entries params)))))
+        (arm64-bind-cells! entries body nil context env)))

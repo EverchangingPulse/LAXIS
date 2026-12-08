@@ -25,10 +25,7 @@
                                 (arm64-op! ops '(label -6))) unit)
                         (arm64-op! ops '(label 0))))
                 (true unit))
-            (if (arm64-control-name-member? mode '(studio-chat-command studio-ui-dispatch))
-                (set env (arm64-bind-cells! (if (eq? mode 'studio-ui-dispatch) '((event) (argument)) '((event) (arg)))
-                             body nil (list ops sites) env))
-                unit)
+            (set env (arm64-bind-incoming-cells! params body (list ops sites) env mode))
             (let ((out (arm64-scoped-body! body
                     (if (null? mode) (list ops sites (array-list) children)
                         (list ops sites (array-list) children mode)) env 0)))
