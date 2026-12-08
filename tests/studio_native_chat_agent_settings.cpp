@@ -19,6 +19,15 @@ int main(int argc,char** argv) try {
     auto source=R"LAXIS(
     (def chat-state "")
     (def chat-history nil)
+    (def chat-working false)
+    (def chat-models nil)
+    (def build-action nil)
+    (defn choose-action (title event choices)
+      (let ((action (list title event choices)))
+        (if (null? choices) unit unit)
+        (set build-action action)))
+    (defn prompt-action (title hint event value)
+      (set build-action (list title hint event value)))
     )LAXIS"s;
     const auto append=[&](const std::string& bytes,const char* name,const char* kind="defn") {
         const auto key="("+std::string(kind)+" "+name+" ";
@@ -33,12 +42,13 @@ int main(int argc,char** argv) try {
             "ag-coordinate?","ag-command-name?","ag-command?","ag-commands","ag-commands?","ag-profile?",
             "ag-default","ag-profiles","ag-edges","ag-ids","ag-profile","ag-unique?","ag-edge?",
             "ag-targets","ag-reachable?","ag-valid?","ag-with-profile","ag-command","ag-with-commands",
-            "ag-with-command","ag-without-command"})
+            "ag-with-command","ag-without-command","ag-with-edge","ag-without-edge","ag-without-profile","ag-move"})
         append(studio,name);
-    for (const auto* name:{"chat-agents-path","chat-agents","chat-agent-selection-path","chat-agent","chat-agent-edit"})
+    for (const auto* name:{"chat-agents-path","chat-agents","chat-agent-selection-path","chat-agent","chat-agent-edit","chat-agent-new","chat-agent-command-name","chat-agent-proposal"})
         append(studio,name,"def");
     for (const auto* name:{"chat-agent-select-id","chat-agent-save","chat-agent-update-field",
-                          "chat-agent-config-result","chat-agent-save-report","chat-agent-local-command"})
+                          "chat-agent-config-result","chat-agent-save-report","chat-agent-local-command","chat-agent-propose",
+                          "chat-agent-selector","chat-agent-flow","chat-agent-menu","chat-agent-command-menu","chat-agent-command"})
         append(studio,name);
     source+=R"LAXIS(
     (defn dispatch (event argument edited)
@@ -48,7 +58,9 @@ int main(int argc,char** argv) try {
       (if (eq? event "reset") (chat-agent-save-report (ag-default) argument) unit)
       (if (member? event '("define" "commands" "remove"))
         (chat-agent-local-command (list event "assistant" argument edited)) unit)
-      (list chat-agent chat-agents chat-state chat-history))
+      (if (eq? edited "menu") (do (set build-action nil) (chat-agent-command event argument)) unit)
+      (if (eq? event "fixture-busy") (set chat-working (eq? argument "true")) unit)
+      (list chat-agent chat-agents chat-state chat-history build-action chat-agent-proposal))
     )LAXIS";
     const auto deps=[](const std::string& path)->HostLoadSource {throw Error("unexpected dependency "+path);};
     const auto artifact=laxis::aot::compile_file("<entry>",{source,"ide/studio.lxs"},deps);
@@ -119,7 +131,36 @@ int main(int argc,char** argv) try {
     if (run("remove","format").at(2)!=Value("Rejected: Command does not exist"s) ||
         read(root/"native"/registry)!=after_remove)
         throw Error("missing command removal mutated registry");
-    std::cout << "PASS: native original local command metadata matches validation, persistence, listing and removal\n";
+    const auto menu=[&](const char* event,const char* argument="") {
+        const auto old=original.dispatch(event,argument,"menu"),now=native.dispatch(event,argument,"menu");
+        if (old!=now || read(root/"stock"/registry)!=read(root/"native"/registry))
+            throw Error(std::string(event)+" agent menu differs: "+repr(old)+" vs "+repr(now));
+        return list(now);
+    };
+    const auto before_review=read(root/"native"/registry);
+    if (menu("chat-command-proposal","wrong").at(5)!=Value(Nil{}))
+        throw Error("non-list proposal was accepted");
+    const auto proposal=R"(("assistant" "format" "Format local notes."))";
+    if (menu("chat-command-proposal",proposal).at(5)!=read_one(proposal) ||
+        read(root/"native"/registry)!=before_review)
+        throw Error("proposal did not remain inert until approval");
+    const auto review=list(menu("chat-agent-review").at(4));
+    if (review.at(1)!=Value("chat-agent-review-result"s) ||
+        review.at(2)!=read_one(R"((("Approve" "yes") ("Discard" "no")))"))
+        throw Error("review must offer explicit approve and discard");
+    run("fixture-busy","true");
+    if (menu("chat-agent-review-result","yes").at(5)!=read_one(proposal) ||
+        read(root/"native"/registry)!=before_review)
+        throw Error("busy Chat saved a command proposal");
+    run("fixture-busy","false");
+    if (menu("chat-agent-review-result","no").at(5)!=Value(Nil{}) ||
+        read(root/"native"/registry)!=before_review)
+        throw Error("discard changed the registry");
+    menu("chat-command-proposal",proposal);
+    if (menu("chat-agent-review-result","yes").at(5)!=Value(Nil{}) ||
+        read(root/"native"/registry).find("Format local notes.")==std::string::npos)
+        throw Error("explicitly approved proposal was not saved");
+    std::cout << "PASS: original native agent menu preserves explicit review, discard, busy and approval gates\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;

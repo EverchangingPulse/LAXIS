@@ -8,7 +8,7 @@
         (let ((env (arm64-scoped-parameters! params sites locals nil)) (child (array-list)) (body (at callback-form 2)))
             (let ((child-context (if (if (arm64-alien-edit-index-mode? context) true
                             (if (> (length context) 4)
-                                (arm64-control-name-member? (at context 4) '(studio-constant-layout-index matrix-inline assistant-round ps-build-records meta-specialize studio-project-command)) false))
+                                (arm64-control-name-member? (at context 4) '(studio-constant-layout-index matrix-inline assistant-round ps-build-records meta-specialize studio-project-command studio-agent-command)) false))
                     (list child sites (at context 2) children (at context 4))
                     (list child sites (at context 2) children))))
                 (let ((wide (if (> (length context) 4) (eq? (at context 4) 'ps-build-records) false)))
@@ -19,5 +19,5 @@
                     (arm64-op! child '(arg 0 0))
                     (let ((index (array-list-size children)))
                         (array-list-add! children (car (arm64-managed-code-with-limit (array-list->list child)
-                            (array-list-size sites) out 0 0 (if (if wide true (if (> (length context) 4) (eq? (at context 4) 'studio-project-command) false)) 384 256))))
+                            (array-list-size sites) out 0 0 (arm64-callback-scoped-site-limit context wide))))
                         index)))))))

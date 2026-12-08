@@ -9020,6 +9020,65 @@ const List& original_studio_properties_command() {
   (if (eq? event "set-startup") (ps-startup-set arg) unit)))LAXIS"));
     return declaration;
 }
+const List& original_studio_agent_command() {
+    static const auto declaration=list(read_one(R"LAXIS((defn chat-agent-command (event arg)
+    (if (eq? event "chat-command-proposal") (chat-agent-propose arg) unit)
+    (if (not chat-working)
+        (do
+            (if (eq? event "chat-agent-select") (chat-agent-selector) unit)
+            (if (eq? event "chat-agent-selected")
+                (if (eq? arg "!create") (prompt-action "Create agent" "Unique name (e.g. builder)" "chat-agent-new-id" "")
+                    (if (eq? arg "!flow") (chat-agent-flow)
+                        (if (null? (ag-profile chat-agents arg)) unit (chat-agent-select-id arg)))) unit)
+            (if (eq? event "chat-agent-new-id")
+                (if (if (ag-id? arg) (null? (ag-profile chat-agents arg)) false)
+                    (do (set chat-agent-new arg) (prompt-action (text+ "Role for @" arg) "Reusable role and instructions" "chat-agent-new-role" ""))
+                    (set chat-state "Invalid or duplicate agent name")) unit)
+            (if (eq? event "chat-agent-new-role")
+                (let ((n (length (ag-profiles chat-agents))))
+                    (if (chat-agent-save (ag-with-profile chat-agents (list chat-agent-new arg "inherit" "inherit" (+ 20 (* 174 (% n 2))) (+ 20 (* 100 (/ n 2))) nil)))
+                        (do (chat-agent-select-id chat-agent-new) (set chat-agent-edit chat-agent-new) (chat-agent-menu)) unit)) unit)
+            (if (eq? event "chat-agent-flow") (chat-agent-flow) unit)
+            (if (eq? event "chat-agent-edit") (if (null? (ag-profile chat-agents arg)) unit (do (set chat-agent-edit arg) (chat-agent-menu))) unit)
+            (if (eq? event "chat-agent-option")
+                (do
+                    (if (eq? arg "role") (prompt-action "Agent role" "Reusable instructions" "chat-agent-role" (at (ag-profile chat-agents chat-agent-edit) 1)) unit)
+                    (if (eq? arg "model") (choose-action "Agent model" "chat-agent-model" (cons '("Inherit caller / selected model" "inherit") chat-models)) unit)
+                    (if (eq? arg "access") (choose-action "Agent permissions (cannot exceed chat/caller)" "chat-agent-access" '(("Read only" "read") ("Inherit authorized permissions" "inherit"))) unit)
+                    (if (eq? arg "commands") (chat-agent-command-menu) unit)
+                    (if (eq? arg "connect") (choose-action "May call this agent" "chat-agent-connect" (map (fn (p) (list (text+ "@" (car p)) (car p))) (filter (fn (p) (not (eq? (car p) chat-agent-edit))) (ag-profiles chat-agents)))) unit)
+                    (if (eq? arg "disconnect") (choose-action "Remove delegation edge" "chat-agent-disconnect" (map (fn (id) (list (text+ "@" id) id)) (ag-targets chat-agents chat-agent-edit))) unit)
+                    (if (eq? arg "select") (chat-agent-select-id chat-agent-edit) unit)
+                    (if (eq? arg "delete") (choose-action (text+ "Delete @" chat-agent-edit " and its commands and edges?") "chat-agent-delete" '(("Delete" "yes") ("Cancel" "no"))) unit)
+                    (if (eq? arg "flow") (chat-agent-flow) unit)) unit)
+            (if (eq? event "chat-agent-role") (if (chat-agent-update-field 1 arg) (chat-agent-menu) unit) unit)
+            (if (eq? event "chat-agent-model") (if (chat-agent-update-field 2 arg) (chat-agent-menu) unit) unit)
+            (if (eq? event "chat-agent-access") (if (chat-agent-update-field 3 arg) (chat-agent-menu) unit) unit)
+            (if (eq? event "chat-agent-delete") (if (eq? arg "yes") (do (chat-agent-save (ag-without-profile chat-agents chat-agent-edit)) (chat-agent-flow)) unit) unit)
+            (if (eq? event "chat-agent-connect") (if (chat-agent-save (ag-with-edge chat-agents chat-agent-edit arg)) (chat-agent-flow) unit) unit)
+            (if (eq? event "chat-agent-disconnect") (if (chat-agent-save (ag-without-edge chat-agents chat-agent-edit arg)) (chat-agent-flow) unit) unit)
+            (if (member? event '("chat-agent-move" "chat-agent-edge"))
+                (let ((r (host-layout-read arg)))
+                    (if (car r) (let ((data (at r 1)))
+                        (if (if (list? data) (= (length data) (if (eq? event "chat-agent-move") 3 2)) false)
+                            (if (chat-agent-save (if (eq? event "chat-agent-move") (ag-move chat-agents (car data) (at data 1) (at data 2)) (ag-with-edge chat-agents (car data) (at data 1)))) (chat-agent-flow) unit) unit)) unit)) unit)
+            (if (eq? event "chat-agent-command-selected")
+                (if (eq? arg "!new") (prompt-action "New #command" "Name without #" "chat-agent-command-name" "")
+                    (if (eq? arg "!back") (chat-agent-menu)
+                        (do (set chat-agent-command-name arg) (choose-action (text+ "#" arg) "chat-agent-command-option" '(("Edit instructions" "edit") ("Delete command" "delete")))))) unit)
+            (if (eq? event "chat-agent-command-name")
+                (if (ag-command-name? arg) (do (set chat-agent-command-name arg) (prompt-action (text+ "Instructions for #" arg) "What should this command do?" "chat-agent-command-value" "")) (set chat-state "Invalid or reserved command name")) unit)
+            (if (eq? event "chat-agent-command-option")
+                (if (eq? arg "edit") (prompt-action (text+ "Instructions for #" chat-agent-command-name) "Reusable instructions" "chat-agent-command-value" (at (ag-command (ag-profile chat-agents chat-agent-edit) chat-agent-command-name) 1))
+                    (if (eq? arg "delete") (do (chat-agent-save (ag-without-command chat-agents chat-agent-edit chat-agent-command-name)) (chat-agent-command-menu)) unit)) unit)
+            (if (eq? event "chat-agent-command-value")
+                (if (ag-command? (list chat-agent-command-name arg)) (if (chat-agent-save (ag-with-command chat-agents chat-agent-edit chat-agent-command-name arg)) (chat-agent-command-menu) unit) (set chat-state "Invalid command instructions")) unit)
+            (if (eq? event "chat-agent-review")
+                (if (null? chat-agent-proposal) unit (choose-action (text+ "Save @" (car chat-agent-proposal) " #" (at chat-agent-proposal 1) "?\n" (at chat-agent-proposal 2)) "chat-agent-review-result" '(("Approve" "yes") ("Discard" "no")))) unit)
+            (if (eq? event "chat-agent-review-result")
+                (if (null? chat-agent-proposal) unit (do (if (eq? arg "yes") (chat-agent-save-report (ag-with-command chat-agents (car chat-agent-proposal) (at chat-agent-proposal 1) (at chat-agent-proposal 2)) "Approved command saved") unit) (set chat-agent-proposal nil))) unit)) unit)))LAXIS"));
+    return declaration;
+}
 const List& original_studio_project_command() {
     static const auto declaration=list(read_one(R"LAXIS((defn ps-command (event arg)
   (if (eq? event "tree-toggle") (ps-toggle-folder arg) unit)
@@ -9197,7 +9256,9 @@ class LexicalControl {
     std::vector<unsigned> local_slots_;
     static constexpr unsigned wide_operand_base=3, wide_operand_count=8, wide_site_limit=384;
     static constexpr unsigned renderer_site_limit=512;
-    std::bitset<renderer_site_limit> cell_slots_;
+    static constexpr unsigned agent_menu_site_limit=1024;
+    std::bitset<agent_menu_site_limit> cell_slots_;
+    bool original_agent_menu_=false;
     bool original_legacy_renderer_=false;
     bool wide_layout_frame_=false;
     unsigned wide_operand_base_=wide_operand_base;
@@ -9292,7 +9353,8 @@ class LexicalControl {
         // operands or BigInt bit masks. Keep a distinct bounded plan budget.
         // Indexed operands use one byte. Recursive bodies and owned closure
         // groups can use the full space; the other plans keep their bound.
-        const auto limit=original_legacy_renderer_ ? renderer_site_limit :
+        const auto limit=original_agent_menu_ ? agent_menu_site_limit :
+            original_legacy_renderer_ ? renderer_site_limit :
             wide_layout_frame_ ? wide_site_limit :
             (plan_.scoped_recursion || plan_.owned_closures) ? 256u : 192u;
         if (plan_.sites.size()>=limit)
@@ -10978,7 +11040,8 @@ public:
             return signature==declaration[2] &&
                 std::equal(body.begin(),body.end(),declaration.begin()+3,declaration.end());
         };
-        if (exact_dispatch(original_studio_project_command()) ||
+        original_agent_menu_=exact_dispatch(original_studio_agent_command());
+        if (original_agent_menu_ || exact_dispatch(original_studio_project_command()) ||
             exact_dispatch(original_studio_properties_command())) {
             wide_layout_frame_=true;
             (void)slot(); // Align the operand scratch bank at slot 3.
@@ -13909,6 +13972,7 @@ PairProgram compile_pair_program(const lisp::Value& source) {
             (let ((target (ps-read path)))
               (if (car target) (ps-set-field property-owner 'dependencies (map (fn (d) (if (eq? (car d) path) (list path (ps-field (at target 1) 'version "")) d)) deps)) (set status (at target 1))))) unit)) unit))))LAXIS"),
         Value(original_studio_project_command()),
+        Value(original_studio_agent_command()),
         Value(original_studio_properties_command()),
         read_one(R"LAXIS((defn ps-build-solution ()
   (let ((r (ps-workspace-read)))

@@ -185,6 +185,8 @@
         ((if (arm64-original-studio-project-command? definition) true
              (arm64-original-studio-properties-command? definition))
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-project-command))
+        ((arm64-original-studio-agent-command? definition)
+            (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-agent-command))
         (true (arm64-named-studio-workspace-standard-dispatch definition))))
 
 (defn arm64-named-studio-workspace-standard-dispatch (definition)
