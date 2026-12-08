@@ -32,6 +32,34 @@ public final class PersistentShellTest {
             check(sessions.execute("Demo","pwd; printf '<%s>' \"$NL_TEST\"",3).contains("\n"+root+"\n<>"),"new session starts clean");
             check(sessions.manage("Demo","next").contains("Shell 1"),"switch back");
             check(sessions.execute("Demo","test_function",3).contains("\nα β\n"),"original session retained");
+            CountDownLatch gitStageStarted=new CountDownLatch(1), releaseGitStage=new CountDownLatch(1);
+            List<String> gitStages=new CopyOnWriteArrayList<>();
+            String gitCommand="laxis_git_step 'Checking local repository'; printf 'LAXIS-REPO:%s\\n' \"$PWD\"; laxis_git_step 'Reading status'; printf 'actual error\\n' >&2; false";
+            Future<String> traced=worker.submit(()->sessions.executeGit("Demo",gitCommand,5,131072,stage->{
+                gitStages.add(stage);
+                if(gitStages.size()==1){gitStageStarted.countDown();try{releaseGitStage.await(3,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
+            }));
+            try{
+                check(gitStageStarted.await(3,TimeUnit.SECONDS)&&!traced.isDone(),"Git stages arrive before the operation finishes");
+            }finally{releaseGitStage.countDown();}
+            result=traced.get(3,TimeUnit.SECONDS);
+            check(gitStages.equals(List.of("Checking local repository","Reading status")),"Git stages arrive in order");
+            check(result.equals("$ "+gitCommand+"\nLAXIS-REPO:"+root.getParent()+"\nactual error\n\n[exit 1]"),"Git progress leaves parser output, stderr and nonzero status intact");
+            ok(sessions.execute("Demo","! command -v laxis_git_step",3),"Git progress does not leak into the interactive shell");
+            List<String> cappedGitStages=new CopyOnWriteArrayList<>();
+            result=sessions.executeGit("Demo","printf '1234567890'; laxis_git_step 'Still working'; true",3,5,cappedGitStages::add);
+            check(result.endsWith("[output capped]\n[exit 0]")&&cappedGitStages.equals(List.of("Still working")),"Git progress still arrives after normal output is capped");
+            if(new ProcessBuilder(sh,"-c","command -v git >/dev/null").start().waitFor()==0){
+                Path fixture=Files.createDirectory(base.resolve("offline-git"));
+                check(new ProcessBuilder("git","init","-q",fixture.toString()).start().waitFor()==0,"initialize disposable Git fixture");
+                Files.writeString(fixture.resolve("untracked.txt"),"fixture");
+                List<String> actualStages=new CopyOnWriteArrayList<>();
+                String offline="git --version >/dev/null && found=$(git -C \"$NATIVE_LISP_WORKSPACE/offline-git\" rev-parse --show-toplevel 2>/dev/null) && find \"$found\" -name .git -print -prune && git -C \"$found\" -c color.ui=false status --short";
+                result=sessions.executeGit("Demo",offline,5,131072,actualStages::add);
+                ok(result,"real offline Git commands complete");
+                check(result.contains("\n?? untracked.txt\n"),"real offline Git status output");
+                check(actualStages.equals(List.of("Checking the installed Git executable","Resolving or validating the local repository","Scanning local storage for repositories","Reading tracked and untracked changes")),"real Git stages remain visible through shell redirections");
+            }
             check(sessions.execute("Other","pwd; printf '<%s>' \"$NL_TEST\"",3).contains("\n"+other+"\n<>"),"project sessions isolated by selection");
             FilesystemDiagnostic local=new FilesystemDiagnostic(downloads);result=sessions.execute("Demo",local.command(),10);local.verify(result);check(Files.notExists(local.directory),"persistent terminal lifecycle 11/11");
             FilesystemDiagnostic remote=new FilesystemDiagnostic(downloads);FilesystemDiagnostic.validateCall(remote.command(),"run_terminal",remote.command(),1);result=sessions.execute("Demo",remote.command(),10);remote.verify(result);check(Files.notExists(remote.directory),"persistent assistant executor lifecycle 11/11 (offline)");

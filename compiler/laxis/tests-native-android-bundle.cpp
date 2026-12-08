@@ -67,6 +67,11 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
         require(wiki.find("a batch of jobs to finish")!=std::string::npos &&
                 wiki.find("No Wiki entries found")==std::string::npos,
                 "Packaged graphical Wiki has no Quick Start lesson");
+        candidate.dispatch("wiki-close","","");
+        const auto git=lisp::IdeHost::json(candidate.dispatch("show-git","",""));
+        require(git.find("\"git-target\"")!=std::string::npos &&
+                git.find("\"git-shell\"")!=std::string::npos,
+                "Git window has no repository toolbar or native Git shell action");
     }
     const auto upgraded=scratch/"upgraded";
     fs::create_directories(upgraded/"ide");
@@ -85,6 +90,7 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
             "Upgrade did not retain the packaged override and unrelated data");
     std::cout << "PASS: exact packaged Studio startup and cold active layout\n";
     std::cout << "PASS: upgraded workspace retains prior source and bundled Quick Start opens\n";
+    std::cout << "PASS: packaged Git window exposes the repository toolbar and shell action\n";
 }
 
 void check_assistant(const fs::path& source_assets,const fs::path& bundle) {

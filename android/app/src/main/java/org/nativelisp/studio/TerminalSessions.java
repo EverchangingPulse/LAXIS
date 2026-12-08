@@ -39,8 +39,14 @@ final class TerminalSessions implements AutoCloseable {
         return executeOwned(project,command,timeout,captureLimit,observer,null,()->false);
     }
     String executeOwned(String project,String command,int timeout,int captureLimit,java.util.function.Consumer<String> observer,Object owner,java.util.function.BooleanSupplier cancelled)throws Exception {
+        return executeOwned(project,command,timeout,captureLimit,observer,owner,cancelled,null);
+    }
+    String executeGit(String project,String command,int timeout,int captureLimit,java.util.function.Consumer<String> progress)throws Exception {
+        return executeOwned(project,command,timeout,captureLimit,null,null,()->false,progress);
+    }
+    private String executeOwned(String project,String command,int timeout,int captureLimit,java.util.function.Consumer<String> observer,Object owner,java.util.function.BooleanSupplier cancelled,java.util.function.Consumer<String> progress)throws Exception {
         Session s;synchronized(this){if(cancelled.getAsBoolean())throw new IOException("Command cancelled before execution");s=current(project);if(s.running)throw new IOException("Session busy; wait or press Stop");s.running=true;s.owner=owner;s.history.addLast(command);while(s.history.size()>MAX_HISTORY)s.history.removeFirst();}
-        try{String result=s.shell.execute(command,timeout,captureLimit,observer==null?null:partial->{String display;synchronized(this){s.partial="$ "+command+"\n"+partial;display=displaySession(project,s);}observer.accept(display);},cancelled);synchronized(this){s.append(result);s.partial="";}return result;}
+        try{String result=s.shell.execute(command,timeout,captureLimit,observer==null?null:partial->{String display;synchronized(this){s.partial="$ "+command+"\n"+partial;display=displaySession(project,s);}observer.accept(display);},cancelled,progress);synchronized(this){s.append(result);s.partial="";}return result;}
         finally{synchronized(this){s.running=false;s.owner=null;s.partial="";}}
     }
     synchronized void cancelOwner(Object owner){
