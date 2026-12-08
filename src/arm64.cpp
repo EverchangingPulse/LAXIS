@@ -13498,7 +13498,12 @@ PairProgram compile_pair_program(const lisp::Value& source) {
                          (agent-task-core name action target selected-profile)))))
           (let ((report (list (car result) (text+ (kit-line "PHASE" (text+ action " [" selected-profile "]")) (at result 1) "\n" (kit-line (if (car result) "PASS" "FAIL") "TASK")))))
             (host-write (kit-report-path) (text+ report)) report)))))))))LAXIS");
-    if (source==studio_build_project || source==studio_agent_manifest_task || source==studio_agent_task_core ||
+    static const Value studio_run_one_test=read_one(R"LAXIS((defn run-one-test (path)
+    (if (member? path (project-files))
+        (let ((r (host-test (list (list path (host-read path))))))
+            (set test-output (text+ (if (car r) "PASS " "FAIL ") path "\n" (at r 1))) (set panel "Tests") (set status (if (car r) "Test passed" "Test failed")))
+        (set status "Test file not found"))))LAXIS");
+    if (source==studio_run_one_test || source==studio_build_project || source==studio_agent_manifest_task || source==studio_agent_task_core ||
         source==studio_agent_task || source==project_all || source==assembly_file || source==module_dependencies || source==project_plan ||
         source==build_prelude || source==project_mode || source==build_total || source==named_sources || source==runtime_sources || source==all_sources || source==test_prelude || source==test_paths || source==test_result_lines)
         return compile_ordinary_lexical_function(source);

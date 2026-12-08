@@ -3751,6 +3751,20 @@ const Value& original_studio_task_host_call() {
     static const auto expression=read_one("(host-test (ps-named-sources (list path)))");
     return expression;
 }
+bool original_studio_run_one_test(const Function& owner) {
+    if (owner.debug_name!="run-one-test" || owner.body.size()!=1) return false;
+    static const auto declaration=list(read_one(R"LAXIS((defn run-one-test (path)
+    (if (member? path (project-files))
+        (let ((r (host-test (list (list path (host-read path))))))
+            (set test-output (text+ (if (car r) "PASS " "FAIL ") path "\n" (at r 1))) (set panel "Tests") (set status (if (car r) "Test passed" "Test failed")))
+        (set status "Test file not found"))))LAXIS"));
+    static const auto params=std::vector<std::string>{"path"};
+    return owner.params==params && owner.body.front()==declaration[3];
+}
+const Value& original_studio_run_one_test_host_call() {
+    static const auto expression=read_one("(host-test (list (list path (host-read path))))");
+    return expression;
+}
 const Value& original_studio_test_render_apply() {
     static const auto expression=read_one(R"LAXIS((apply text+ (map (fn (path result) (text+ (if (car result) "PASS " "FAIL ") path "\n" (at result 1) "\n")) paths results)))LAXIS");
     return expression;
@@ -3996,7 +4010,8 @@ unsigned require_lexical_control_site(void* opaque,unsigned index) noexcept {
                 const auto& call=site.path[site.path.size()-2];
                 const auto& owner=*frame.checked_source_owner;
                 if (!(original_studio_test_items(owner) && call==original_studio_test_host_call()) &&
-                    !(original_studio_task_core(owner) && call==original_studio_task_host_call()))
+                    !(original_studio_task_core(owner) && call==original_studio_task_host_call()) &&
+                    !(original_studio_run_one_test(owner) && call==original_studio_run_one_test_host_call()))
                     throw Error("compiled Studio user tests require their exact original checked call");
             }
             if (site.name=="host-compile-forms") {
@@ -5987,7 +6002,8 @@ struct VerifiedLexicalControl {
 #ifdef LAXIS_PORT_AOT
         if (owner && (original_console_bytecode_link(*owner) || original_studio_save_body(*owner) || original_studio_assembly_form(*owner) ||
                       original_studio_parse_source(*owner) || original_studio_fingerprint(*owner) ||
-                      original_studio_test_items(*owner) || original_studio_task_core(*owner)))
+                      original_studio_test_items(*owner) || original_studio_task_core(*owner) ||
+                      original_studio_run_one_test(*owner)))
             base.checked_source_owner=owner;
 #endif
         if (!plan.recursive_name.empty() || plan.sequence_part) {

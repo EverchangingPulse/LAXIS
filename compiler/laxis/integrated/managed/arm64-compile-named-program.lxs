@@ -169,7 +169,7 @@
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) mode))
         (if (arm64-original-studio-source-list? definition)
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2)
-                (if (arm64-control-name-member? (at definition 1) '(ps-order-deps-in ps-build-sources ps-build-prelude ps-all-sources agent-test-items agent-task-core ps-build-records)) (at definition 1) nil))
+                (if (arm64-control-name-member? (at definition 1) '(ps-order-deps-in ps-build-sources ps-build-prelude ps-all-sources agent-test-items agent-task-core run-one-test ps-build-records)) (at definition 1) nil))
             (arm64-named-studio-workspace-dispatch definition))))
 
 (defn arm64-named-studio-workspace-dispatch (definition)
