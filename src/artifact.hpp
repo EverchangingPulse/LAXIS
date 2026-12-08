@@ -495,14 +495,15 @@ inline artifact::Bytes make_pair_artifact(std::string_view source) {
     return encode_single_pair_artifact(source,lisp::read_one(std::string(source)));
 }
 // The compact compiler and the checked lexical compiler have distinct
-// encodings. For sequential let and comprehensions, verify the latter in LAXAOT
+// encodings. Some forms require ordinary lexical lowering; verify it in LAXAOT
 // module records. Keep bootstrap and other artifact readers unchanged.
 inline bool needs_ordered_scope(const lisp::Value& expression,unsigned depth=0) {
     using namespace lisp;
     if (depth>=24 || !std::holds_alternative<Pair>(expression.data) || !is_list(expression)) return false;
     const auto parts=list(expression);
     if (parts.empty() || parts.front()==Value(Symbol{"quote"})) return false;
-    if (parts.front()==Value(Symbol{"for/list"})) return true;
+    if (parts.front()==Value(Symbol{"for/list"}) || parts.front()==Value(Symbol{"host-read"}) ||
+        parts.front()==Value(Symbol{"host-write"})) return true;
     if (parts.front()==Value(Symbol{"let"}) && parts.size()>3) return true;
     return std::any_of(parts.begin(),parts.end(),[&](const auto& part) {return needs_ordered_scope(part,depth+1);});
 }

@@ -120,6 +120,7 @@
 
 ; The compact backend handles one result expression per let. An ordered
 ; body (or wide text join) uses the existing checked lexical lowering.
+; Checked host file operations use it even with a single expression.
 ; Quoted data is not executable; keep established compact encodings otherwise.
 (defn arm64-needs-ordered-scope? (expression depth)
     (if (if (< depth 24) (if (cons? expression) (list? expression) false) false)
@@ -127,6 +128,7 @@
             (cond
                 ((eq? op 'quote) false)
                 ((eq? op 'for/list) true)
+                ((arm64-control-name-member? op '(host-read host-write)) true)
                 ((if (eq? op 'let) (> (length expression) 3) false) true)
                 ((if (eq? op 'text+) (> (length expression) 9) false) true)
                 (true (arm64-inputs-need-ordered-scope? expression (+ depth 1)))))
