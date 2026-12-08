@@ -51,3 +51,15 @@ with tempfile.TemporaryDirectory(prefix="laxis-wiki-startup-") as directory:
                      succeeded=False)
     assert "same-unit native loader" in error, error
     print("PASS: verified native Wiki caller, exact payload/coordinates, same-unit ownership")
+
+    # Full Studio installs the original loader in a checked declaration
+    # group. The later compact initializer must accept that exact same-unit
+    # group owner, not a loader from another file (checked above).
+    original = studio.read_bytes()
+    start = original.index(b"(def %wiki-tables nil)")
+    end = original.index(b"(def %g-wiki-current nil)", start)
+    (root / "grouped.lxs").write_bytes(original[start:end] + trivia + caller)
+    assert '"grouped.lxc"' in evaluate('(compile-file "grouped.lxs")')
+    summary = evaluate('(do (load "grouped.lxc") (wiki \'cons))')
+    assert "Constructs a pair" in summary, summary
+    print("PASS: original same-unit grouped native Wiki loader supports the compact startup")

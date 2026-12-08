@@ -13,6 +13,7 @@ struct HostLoadEntry {
     }
 };
 bool checked_native_module_path(std::string_view name);
+bool is_verified_wiki_loader(const Function&,const Environment&);
 std::optional<List> checked_native_module_request(const Value&);
 List bundle_checked_native_module(List,std::optional<std::string_view> source_override={});
 bool checked_native_load_name(std::string_view name);
