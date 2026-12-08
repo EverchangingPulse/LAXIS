@@ -595,7 +595,11 @@
         (set status "Keep at least one editor tab open")))
 (defn file-group (title prefix)
     (let ((paths (filter (fn (p) (text-prefix? p (project-path prefix))) (project-files))))
-        (if (null? paths) nil (cons (label -28 "heading" title) (map file-button paths))))))))
+        (if (null? paths) nil (cons (label -28 "heading" title) (map file-button paths)))))
+(defn editor-record (path before after)
+    (if (not (eq? before after))
+        (do (set editor-undo-list (editor-history-add editor-undo-list (list path before after)))
+            (set editor-redo-list (filter (fn (r) (not (eq? (car r) path))) editor-redo-list))) unit)))))
 
 (defn arm64-studio-debug-continue? (definition)
     (arm64-source-form-member? definition

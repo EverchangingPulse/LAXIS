@@ -13639,8 +13639,12 @@ PairProgram compile_pair_program(const lisp::Value& source) {
     static const Value studio_file_group=read_one(R"LAXIS((defn file-group (title prefix)
     (let ((paths (filter (fn (p) (text-prefix? p (project-path prefix))) (project-files))))
         (if (null? paths) nil (cons (label -28 "heading" title) (map file-button paths))))))LAXIS");
+    static const Value studio_editor_record=read_one(R"LAXIS((defn editor-record (path before after)
+    (if (not (eq? before after))
+        (do (set editor-undo-list (editor-history-add editor-undo-list (list path before after)))
+            (set editor-redo-list (filter (fn (r) (not (eq? (car r) path))) editor-redo-list))) unit)))LAXIS");
     static const Value studio_run_tests=read_one("(defn run-tests () (run-tests-mode false))");
-    if (source==studio_file_group || std::find(studio_editor_actions.begin(),studio_editor_actions.end(),source)!=studio_editor_actions.end() ||
+    if (source==studio_editor_record || source==studio_file_group || std::find(studio_editor_actions.begin(),studio_editor_actions.end(),source)!=studio_editor_actions.end() ||
         std::find(studio_menu_handlers.begin(),studio_menu_handlers.end(),source)!=studio_menu_handlers.end() ||
         source==studio_compile_buffer || source==studio_debug_break || source==studio_debug_watch || source==studio_debug_report || source==studio_profile_report ||
         source==studio_export_files || source==studio_request_build ||
