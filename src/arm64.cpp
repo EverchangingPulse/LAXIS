@@ -13858,6 +13858,12 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ps-record (path doc) (ps-record-in path doc (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn chat-access-document (projects)
+    (list 'lxd (list 'kind 'assistant-access) (list 'name "assistant-access") (list 'payload projects))))LAXIS"),
+        read_one(R"LAXIS((defn chat-save-access (mode)
+    (let ((others (filter (fn (p) (not (eq? p project))) (chat-remembered))))
+        (host-write chat-access-path (text+ (chat-access-document (if (eq? mode "remember") (cons project others) others))))
+        (set chat-shell (not (eq? mode "read"))))))LAXIS"),
         read_one(R"LAXIS((defn ps-replace-field (doc key value)
   (cons (car doc) (map (fn (field) (if (eq? (car field) key) (list key value) field)) (cdr doc)))))LAXIS"),
         read_one(R"LAXIS((defn ps-set-field (owner key value)
