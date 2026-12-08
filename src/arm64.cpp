@@ -13960,6 +13960,24 @@ PairProgram compile_pair_program(const lisp::Value& source) {
       (set layout-message "Appearance rejected: expected integer")))))LAXIS"),
     };
     static const auto studio_project_inventory=std::array{
+        read_one(R"LAXIS((defn git-probe (target)
+  (if (member? target '("" ".")) "git rev-parse --show-toplevel"
+    (text+ "git -C " (if (text-prefix? target "/") (git-shell-quote target) (text+ "\"$NATIVE_LISP_WORKSPACE\"/" (git-shell-quote target))) " rev-parse --show-toplevel"))))LAXIS"),
+        read_one(R"LAXIS((defn git-scan (full)
+  (text+ "find \"$NATIVE_LISP_WORKSPACE\" " (if full "/storage/emulated/0 " "/storage/emulated/0/Download /storage/emulated/0/Documents ")
+    "-maxdepth 7 -name .git -print -prune 2>/dev/null | while IFS= read -r metadata; do root=$(git -C \"${metadata%/.git}\" rev-parse --show-toplevel 2>/dev/null) && printf 'LAXIS-REPO:%s\\n' \"$root\"; done")))LAXIS"),
+        read_one(R"LAXIS((defn git-discover (full)
+  (git-shell-run (if full "repositories" "auto-repository")
+    (text+ "(git --version >/dev/null && { "
+      (if full (text+ "root=$(git rev-parse --show-toplevel 2>/dev/null) && printf 'LAXIS-REPO:%s\\n' \"$root\"; " (git-scan true))
+        (text+ "root=$(" (git-probe git-target) " 2>/dev/null) || root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$(git -C \"$NATIVE_LISP_WORKSPACE\" rev-parse --show-toplevel 2>/dev/null) || root=; if [ -n \"$root\" ]; then printf 'LAXIS-REPO:%s\\n' \"$root\"; else " (git-scan false) "; fi"))
+      "; })"))))LAXIS"),
+        read_one(R"LAXIS((defn git-select-target (target)
+  (git-shell-run "selected-repository"
+    (text+ "(root=$(" (git-probe target) ") && printf 'LAXIS-REPO:%s\\n' \"$root\")"))))LAXIS"),
+        read_one(R"LAXIS((defn git-roots (value)
+  (ps-unique (map (fn (line) (text-slice line 11 (text-length line)))
+    (filter (fn (line) (text-prefix? line "LAXIS-REPO:/")) (git-result-lines value))))))LAXIS"),
         read_one(R"LAXIS((defn git-lines (value)
   (let ((index (text-line-index value)))
     (map (fn (i) (text-line-at index (+ i 1))) (range (text-line-count index))))))LAXIS"),

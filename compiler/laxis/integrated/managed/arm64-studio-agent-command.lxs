@@ -268,3 +268,25 @@
         ((arm64-iterator-source-matches? definition '(defn git-shell-ok? (value)
   (if (text-suffix? value "[exit 0]") (not (git-capped? value)) false))) true)
         (true false)))
+
+(defn arm64-original-studio-git-repository? (definition)
+    (cond
+        ((arm64-iterator-source-matches? definition '(defn git-probe (target)
+  (if (member? target '("" ".")) "git rev-parse --show-toplevel"
+    (text+ "git -C " (if (text-prefix? target "/") (git-shell-quote target) (text+ "\"$NATIVE_LISP_WORKSPACE\"/" (git-shell-quote target))) " rev-parse --show-toplevel")))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-scan (full)
+  (text+ "find \"$NATIVE_LISP_WORKSPACE\" " (if full "/storage/emulated/0 " "/storage/emulated/0/Download /storage/emulated/0/Documents ")
+    "-maxdepth 7 -name .git -print -prune 2>/dev/null | while IFS= read -r metadata; do root=$(git -C \"${metadata%/.git}\" rev-parse --show-toplevel 2>/dev/null) && printf 'LAXIS-REPO:%s\\n' \"$root\"; done"))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-discover (full)
+  (git-shell-run (if full "repositories" "auto-repository")
+    (text+ "(git --version >/dev/null && { "
+      (if full (text+ "root=$(git rev-parse --show-toplevel 2>/dev/null) && printf 'LAXIS-REPO:%s\\n' \"$root\"; " (git-scan true))
+        (text+ "root=$(" (git-probe git-target) " 2>/dev/null) || root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$(git -C \"$NATIVE_LISP_WORKSPACE\" rev-parse --show-toplevel 2>/dev/null) || root=; if [ -n \"$root\" ]; then printf 'LAXIS-REPO:%s\\n' \"$root\"; else " (git-scan false) "; fi"))
+      "; })")))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-select-target (target)
+  (git-shell-run "selected-repository"
+    (text+ "(root=$(" (git-probe target) ") && printf 'LAXIS-REPO:%s\\n' \"$root\")")))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-roots (value)
+  (ps-unique (map (fn (line) (text-slice line 11 (text-length line)))
+    (filter (fn (line) (text-prefix? line "LAXIS-REPO:/")) (git-result-lines value)))))) true)
+        (true false)))
