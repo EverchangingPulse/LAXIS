@@ -93,3 +93,45 @@
         (if (eq? owner 'meta-stage-run)
             (arm64-meta-staging-run-program body params)
             (arm64-meta-staging-catch-program body params))))
+
+; Outline the two original dispatch catch regions without renumbering an
+; outer protected body when its handler contains the second catch.
+(defn arm64-studio-final-catch-section! (body index context locals depth)
+    (let ((code (array-list)) (sites (at context 1)) (children (at context 3)))
+        (arm64-op! code '(label -16))
+        (let ((out (arm64-scoped-body! body
+                        (list code sites (at context 2) children 'studio-final-dispatch) locals depth)))
+            (arm64-op! code '(arg 0 0))
+            (array-list-set! children index
+                (car (arm64-managed-code-with-limit (array-list->list code) (array-list-size sites)
+                    out 0 0 384))))))
+
+(defn arm64-studio-final-catch! (form path context locals depth)
+    (let ((ops (at context 0)) (sites (at context 1)) (children (at context 3)) (clause (at form 2)))
+        (let ((index (array-list-size children)))
+            (arm64-require (if (< index 3) (arm64-phase-form? form 'try 3) false) "Invalid original Studio catch")
+            (arm64-control-guard! ops sites 2 0 'try (reverse path))
+            (array-list-add! children nil)
+            (array-list-add! children nil)
+            (arm64-studio-final-catch-section! (list (at form 1)) index context locals (+ depth 1))
+            (let ((binding (arm64-control-site! sites 0 0 nil 0 nil)))
+                (arm64-studio-final-catch-section! (cdr (cdr (cdr clause))) (+ index 1) context
+                    (cons (cons (at clause 2) binding) locals) (+ depth 1))
+                (let ((out (arm64-control-site! sites 52 0 'error index (reverse path))))
+                    (arm64-unary! ops out 37 0))))))
+
+(defn arm64-studio-final-catch-site? (op context)
+    (if (> (length context) 4)
+        (if (eq? (at context 4) 'studio-final-dispatch) (eq? op 'try) false)
+        false))
+
+(defn arm64-studio-dispatch-host? (form context op)
+    (if (> (length context) 4)
+             (if (eq? (at context 4) 'studio-ui-dispatch)
+                 (if (eq? op 'host-meta-inspect) (= (length form) 4)
+                     (if (arm64-control-name-member? op '(host-expand-macros host-debug-expand)) (= (length form) 2) false))
+                 (if (eq? (at context 4) 'studio-live-activate)
+                     (arm64-phase-form? form 'host-stage-ide 3)
+                     (if (eq? (at context 4) 'studio-final-dispatch)
+                         (if (eq? op 'throw) (= (length form) 2)
+                             (if (eq? op 'text+) (> (length form) 9) false)) false))) false))

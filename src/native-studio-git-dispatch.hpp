@@ -184,6 +184,44 @@ inline const lisp::Value& original_studio_ui_command() {
     (if (eq? event "compile-menu") (do (set compile-selection argument) (compile-menu)) unit)))LAXIS");
     return declaration;
 }
+inline const lisp::Value& original_studio_final_dispatch() {
+    static const auto declaration=lisp::read_one(R"LAXIS((defn dispatch (event argument edited)
+  (let ((previous-active active))
+    (try (dispatch-unsafe event argument edited)
+      (catch error c
+        (set ide-last-condition c)
+        (try (host-write "ide/.laxis-last-condition.lisp"
+          (text+ "LAXIS event: " event "\nType: " (condition-type c) "\nMessage: " (ex-message c)
+                 "\nData: " (ex-data c) "\nCause: " (ex-cause c) "\nLisp trace: " (condition-trace c) "\n"))
+          (catch error report-error unit))
+        (if (member? event '("agent-task" "agent-export-plan"))
+          (throw c)
+          (do
+            (set active previous-active) (set buffer edited) (set observer-dirty true)
+            (set build-action nil)
+            (set layout-message or-menu") ("Build in terminal" "kit-terminal-build") ("Test in terminal" "kit-terminal-test") ("Last build log" "kit-terminal-log") ("Check IDE source" "kit-terminal-check") ("Open live IDE source" "ide-live-open") ("Apply live IDE source" "ide-live-apply") ("Rollback live IDE" "ide-live-rollback") ("Compile…" "compile-menu") ("Tests panel" "show-tests") ("ChatGPT panel" "show-chat") ("Terminal panel" "show-terminal") ("Git panel" "show-git") ("Assistant changes" "show-diffs") ("Assistant access…" "chat-access") ("Debug panel" "show-debug") ("Close current tab" "close") ("Toggle output panel" "toggle-bottom")))) unit)
+    (if (eq? event "compile-menu") (do (set compile-selection argument) (compile-menu)) unit)))LAXIS");
+    return declaration;
+}
+inline const lisp::Value& original_studio_final_dispatch() {
+    static const auto declaration=lisp::read_one(R"LAXIS((defn dispatch (event argument edited)
+  (let ((previous-active active))
+    (try (dispatch-unsafe event argument edited)
+      (catch error c
+        (set ide-last-condition c)
+        (try (host-write "ide/.laxis-last-condition.lisp"
+          (text+ "LAXIS event: " event "\nType: " (condition-type c) "\nMessage: " (ex-message c)
+                 "\nData: " (ex-data c) "\nCause: " (ex-cause c) "\nLisp trace: " (condition-trace c) "\n"))
+          (catch error report-error unit))
+        (if (member? event '("agent-task" "agent-export-plan"))
+          (throw c)
+          (do
+            (set active previous-active) (set buffer edited) (set observer-dirty true)
+            (set build-action nil)
+            (set layout-message (text+ "IDE error during " event ": " (ex-message c) "\n" (condition-trace c)))
+            (view))))))))LAXIS");
+    return declaration;
+}
 inline const lisp::Value& original_studio_live_activate() {
     static const auto declaration=lisp::read_one(R"LAXIS((defn ide-live-activate (source persist)
   (set build-action nil)

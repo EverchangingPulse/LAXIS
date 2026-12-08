@@ -41,6 +41,8 @@
 
 (defn arm64-scoped-dispatch-2 (form path context locals depth op ops sites)
     (cond
+        ((arm64-studio-final-catch-site? op context)
+                (arm64-studio-final-catch! form path context locals depth))
         ((arm64-studio-git-tab-state-site? form context)
                 (arm64-studio-git-tab-state! form path context locals depth))
         ((eq? op 'eval)
@@ -157,12 +159,7 @@
                 (arm64-scoped-primitive! form path context locals depth))
         ((arm64-studio-run-tests-reduce? form)
                 (arm64-scoped-builtin! form path context locals depth))
-        ((if (> (length context) 4)
-             (if (eq? (at context 4) 'studio-ui-dispatch)
-                 (if (eq? op 'host-meta-inspect) (= (length form) 4)
-                     (if (arm64-control-name-member? op '(host-expand-macros host-debug-expand)) (= (length form) 2) false))
-                 (if (eq? (at context 4) 'studio-live-activate)
-                     (arm64-phase-form? form 'host-stage-ide 3) false)) false)
+        ((arm64-studio-dispatch-host? form context op)
                 (arm64-scoped-builtin! form path context locals depth))
         ((if (arm64-closed-builtin? op (length (cdr form))) true
              (arm64-studio-user-test-host? form context))
@@ -183,4 +180,4 @@
                 git-status-command git-tab-title git-selected-entry git-partial-ready? git-partial-menu git-partial-reset git-partial-target-current? git-revert-file-apply git-partial-apply git-partial-flags git-partial-diff-command git-partial-hash-expression git-revert-file-menu git-compare-menu git-compare-revision-args git-watch-command git-watch-visible? git-watch-row git-tab-save git-tab-reset git-tab-new git-tab-close git-compare-refresh git-stash-guard git-stash-save-menu git-admin-clean-guard git-sequencer-idle-guard git-stash-current? git-admin-current? git-stash-reset-state git-tab-back git-all-diffs git-file-list git-filtered-files git-filter-controls git-diff-view git-file-diff-title git-diff-flags git-history-menu git-changes-menu git-conflict-reset git-conflict-guard git-conflict-menu git-conflict-current? git-conflict-load-worktree git-editor-reset git-editor-menu git-editor-watch-enabled? git-admin-reset git-rebase-reset git-rebase-current? git-rebase-plan-menu git-admin-branch-menu git-admin-remote-menu git-admin-tag-menu git-rebase-plan-valid? git-rebase-todo git-rebase-sequence-editor git-rebase-guard git-rebase-backup-command git-rebase-review git-rebase-start git-bisect-reset-state git-bisect-current? git-bisect-state-command git-bisect-open git-bisect-active? git-bisect-active-guard git-worktree-menu git-worktree-guard git-submodule-menu git-submodule-config-guard git-submodule-network-prefix git-admin-integration-menu git-admin-patch-menu git-history-page-size git-history-paged? git-report-page-controls git-history-page-options git-history-browser-command git-history-file-command git-reflog-command git-history-load-page git-history-browser git-history-search git-reflog-browser git-admin-divergence git-actions editor-menu ide-memory-report file-menu compile-menu ask-chatgpt run-tests git-stash-management git-advanced-menu alien-studio-focus alien-session-valid? alien-session-reset alien-session-workspace-query alien-session-source-leases alien-session-materialize-confirm alien-session-source-next alien-session-next alien-session-ai github-reset github-current? github-open github-menu github-endpoint github-list git-tabs-clear git-editor-watch-label ps-visible-files layout-discard layout-reset layout-switch-adaptive layout-upgrade-adaptive ps-project-paths chat-open chat-budget-details chat-agent-selector chat-agent-flow chat-agent-menu chat-agent-command-menu ps-menu ps-run-plan ps-build-solution ps-project-apk ps-all-manifests ps-solution-projects ps-load-profile ps-workspace-read chat-load-access layout-load-bundled layout-start chat-remembered open-requested-wiki %g-wiki-close %g-wiki-open? alien-temp-index %g-wiki-back %g-wiki-view git-diff-workspace))
                 (arm64-scoped-authenticated-call! form path context locals depth 0))
         ((arm64-control-name-member? op '(member? adaptive-window layout-panel-resize %g-wiki-dispatch ide-live-command ide-live-preserve-chat-upgrade ide-live-result ide-live-activate layout-data-equal? assembly-file-with-prelude ps-entry-path alien-equal? alien-member? alien-all?
-                                        %g-wiki-open-resolved chat-agent-update-field chat-agent-save-report chat-agent-config-result chat-observe ag-model chat-command chat-agent-command min max git-editor-first-prefixed git-editor-section-lines git-editor-hunk-mark terminal-command git-conflict-event git-conflict-console git-co
+                                        %g-wiki-open-resolved chat-agent-update-field chat-agent-save-report chat-agent-config-result chat-observe ag-model chat-command chat-agent-command min max git-editor-first-prefixed git-editor-section-lines git-editor-hunk-mark terminal-command git-conflict-event git-conflict-console git-conflict-side git-conflict-load-stage git-editor-event git-partial-command git-partial-find-number git-partial-transform-line git-compare-command git-compare-select git-tab-command alien-session-result git-compare-result git-partial-result git-admin

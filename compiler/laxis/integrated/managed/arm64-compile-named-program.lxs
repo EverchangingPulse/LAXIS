@@ -178,6 +178,8 @@
 
 (defn arm64-named-studio-workspace-dispatch (definition)
     (cond
+        ((arm64-original-studio-final-dispatch? definition)
+            (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-final-dispatch))
         ((if (arm64-original-studio-live-module-source? definition) true
              (if (arm64-original-studio-live-backup? definition) true (arm64-original-studio-final-routing? definition)))
             (arm64-compile-scoped-body (cdr (cdr (cdr definition))) (at definition 2)))
@@ -213,6 +215,4 @@
         (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2)
             (if (eq? (at definition 1) 'ps-project-paths-in) 'studio-constant-layout-index nil))
         (if (arm64-original-studio-project-fields-entry? definition)
-            (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2)
-                (if (eq? (at definition 1) 'ps-valid-fields?) 'studio-project-fields nil))
-            (if (arm64
+            (arm64-compile-s
