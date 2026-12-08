@@ -363,7 +363,9 @@ class Runtime {
         void clear();
     };
     using ConsoleCallSelector = std::function<std::shared_ptr<Function>(const std::shared_ptr<Function>&, const List&)>;
-    Value eval_loop(const Value& form, Environment& env, const ConsoleCallSelector* selector, TraceScope& trace);
+    struct EvaluatedCall { Value target; List arguments; };
+    Value eval_loop(const Value& form, Environment& env, const ConsoleCallSelector* selector,
+                    TraceScope& trace, EvaluatedCall* initial_call=nullptr);
     Value eval_impl(const Value& form, Environment& env, const ConsoleCallSelector* selector);
     Value sequence(const List& forms, std::size_t start, Environment& env);
     Value define_symbol_transformer(const Value& name,const Value& expansion,Environment& env);

@@ -295,6 +295,30 @@ struct NativePairTraceAccess {
         return with_native_call_path(rt,path,[&] {
             try { return invoke_native_terminal(rt,lexical,path.back(),primitive,input); }
             catch (...) { raise_native_terminal(rt,env,std::current_exception()); }
+        })ive_call(Runtime& rt,const Function& fn,const Value& source) {
+        if (rt.trace_) rt.trace_->enter(fn,source);
+    }
+    // Explicit eval is a language operation, not a recovery path for failed
+    // compilation. Keep its lexical activation and the current tail trace.
+    static Value evaluate_explicit_native_tail(Runtime& rt,const Function& owner,const Function& evaluator,
+                                               const Value& site,const Value& expression,std::span<const Value> arguments) {
+        Runtime::ScopeChain scopes(rt);
+        auto& lexical=scopes.push(owner.closure);
+        for (std::size_t n=0;n<arguments.size();++n) lexical.define(owner.params[n],arguments[n]);
+        if (!rt.trace_) return rt.eval(expression,lexical);
+        rt.trace_->expression(site);
+        rt.trace_->enter(evaluator,site);
+        return rt.eval_loop(expression,lexical,nullptr,*rt.trace_);
+    }
+    static bool matches_compiled_condition(const std::string&,const Value&);
+    static Value invoke_scoped_expander(Runtime& rt,Environment& env,std::span<const Value> path,
+        const Function& owner,const Function& primitive,const List& input,std::span<const Value> bindings) {
+        Runtime::ScopeChain scopes(rt);
+        auto& lexical=scopes.push(owner.closure);
+        for (std::size_t n=0;n<bindings.size();++n) lexical.define(owner.params[n],bindings[n]);
+        return with_native_call_path(rt,path,[&] {
+            try { return invoke_native_terminal(rt,lexical,path.back(),primitive,input); }
+            catch (...) { raise_native_terminal(rt,env,std::current_exception()); }
         });
     }
     static Value reduce_native_verified(Runtime&,Environment&,std::span<const Value>,const Function&,const List&);
@@ -399,32 +423,20 @@ struct NativePairTraceAccess {
             catch (...) { raise_native_terminal(rt,env,std::current_exception()); }
         });
     }
-    static Value invoke_native_body_item(Runtime& rt,Environment& env,const Value& source,
-                                         const Function& fn,const List& arguments) {
-        Runtime::TraceScope nested(rt);
-        nested.expression(source);
-        try { return invoke_native_terminal(rt,env,source,fn,arguments); }
-        catch (...) { raise_native_terminal(rt,env,std::current_exception()); }
+    static bool is_runtime_interpreted_function(const Runtime& rt,const Function& fn) {
+        return !fn.native && !fn.replacement && !fn.body.empty() && fn.closure &&
+            rt.scopes_.contains(fn.closure) && fn.closure->captured;
     }
-    [[noreturn]] static void raise_native_callback_arity(Runtime& rt,Environment& env,std::span<const Value> path,
-                                                         const Function& fn,unsigned actual) {
-        with_native_call_path(rt,path,[&]() -> Value {
-            enter_native_call(rt,fn,path.back());
+    // Boundary for an explicitly interpreted user callback selected by a
+    // checked Control call site. The values have already been evaluated.
+    static Value invoke_evaluated_control_callback(Runtime& rt,Environment& env,std::span<const Value> path,
+                                                   Value target,List arguments) {
+        return with_native_call_path(rt,path,[&] {
             try {
-                throw TypedError(":arity-error","incorrect argument count",List{
-                    Symbol{"expected"},std::int64_t(fn.params.size()),Symbol{"actual"},std::int64_t(actual)});
-            } catch (...) { raise_native_terminal(rt,env,std::current_exception()); }
-        });
-        std::terminate();
-    }
-    [[noreturn]] static void raise_native_multicall(Runtime& rt,Environment& env,std::span<const Value> path,
-                                                    const std::exception_ptr& failure) {
-        with_native_call_path(rt,path,[&]() -> Value {
-            raise_native_terminal(rt,env,failure);
-        });
-        std::terminate();
-    }
-    [[noreturn]] static void raise(Runtime& rt, Environment& env,
+                Runtime::EvaluatedCall call{std::move(target),std::move(arguments)};
+                if (rt.trace_) return rt.eval_loop(path.back(),env,nullptr,*rt.trace_,&call);
+                Runtime::TraceScope trace(rt);
+                return rt Environment& env,
                                    std::span<const Value* const> ancestors,
                                    const Function& primitive, const std::exception_ptr& failure) {
         if (!rt.trace_ || ancestors.empty()) std::rethrow_exception(failure);
