@@ -505,6 +505,8 @@
         true
         (if (> (length context) 4)
         (cond
+            ((eq? (at context 4) 'ps-test-plan)
+                (arm64-source-form-member? form '((host-test (append prelude (ps-named-sources (list p)))))))
             ((eq? (at context 4) 'agent-test-items)
                 (arm64-source-form-member? form '((host-test (append prelude (ps-named-sources (list path)))))))
             ((eq? (at context 4) 'agent-task-core)
@@ -774,3 +776,15 @@
                     (let ((check (ps-plan owner)))
                       (if (car check) (do (if (eq? active owner) (set buffer (host-read owner)) unit) (set status "Dependency added")) (do (host-write owner old) (set status (at check 1))))))))))))
       (set status "Invalid dependency manifest"))))))
+
+(defn arm64-original-studio-test-plan? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn ps-test-plan (root)
+  (let ((r (ps-plan root)))
+    (if (car r)
+      (let ((record (car (reverse (at r 1)))))
+        (let ((paths (ps-test-paths root (at record 1))) (prelude (ps-test-prelude (at r 1))))
+          (let ((results (map (fn (p) (if (member? p (host-files)) (host-test (append prelude (ps-named-sources (list p)))) (list false "Missing test" 0))) paths)))
+            (set test-output (ps-test-result-lines paths results))
+            (set status (text+ (length (filter car results)) "/" (length results) " configured tests passed")) (set panel "Tests") (set bottom-visible true))))
+      (set status (at r 1)))))))

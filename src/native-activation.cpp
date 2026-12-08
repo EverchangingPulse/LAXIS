@@ -3832,6 +3832,32 @@ bool original_studio_test_mode_callback(const Function& owner) {
     static const auto forms=list(cdr(cdr(original_studio_test_mode_lambda())));
     return owner.params==std::vector<std::string>{"p"} && owner.body==forms;
 }
+bool original_studio_test_plan(const Function& owner) {
+    if (owner.debug_name!="ps-test-plan" || owner.params!=std::vector<std::string>{"root"} || owner.body.size()!=1)
+        return false;
+    static const auto original=list(read_one(R"LAXIS((defn ps-test-plan (root)
+  (let ((r (ps-plan root)))
+    (if (car r)
+      (let ((record (car (reverse (at r 1)))))
+        (let ((paths (ps-test-paths root (at record 1))) (prelude (ps-test-prelude (at r 1))))
+          (let ((results (map (fn (p) (if (member? p (host-files)) (host-test (append prelude (ps-named-sources (list p)))) (list false "Missing test" 0))) paths)))
+            (set test-output (ps-test-result-lines paths results))
+            (set status (text+ (length (filter car results)) "/" (length results) " configured tests passed")) (set panel "Tests") (set bottom-visible true))))
+      (set status (at r 1))))))LAXIS"));
+    return owner.body.front()==original[3];
+}
+const Value& original_studio_test_plan_lambda() {
+    static const auto original=read_one(R"LAXIS((fn (p) (if (member? p (host-files)) (host-test (append prelude (ps-named-sources (list p)))) (list false "Missing test" 0))))LAXIS");
+    return original;
+}
+bool original_studio_test_plan_callback(const Function& owner) {
+    static const auto body=list(cdr(cdr(original_studio_test_plan_lambda())));
+    return owner.params==std::vector<std::string>{"p"} && owner.body==body;
+}
+const Value& original_studio_test_plan_host_call() {
+    static const auto original=read_one("(host-test (append prelude (ps-named-sources (list p))))");
+    return original;
+}
 bool original_studio_clean(const Function& owner) {
     if (owner.debug_name!="ps-clean" || owner.params.size()!=1 ||
         owner.params.front()!="path" || owner.body.size()!=1) return false;
@@ -3910,6 +3936,7 @@ struct OwnedClosureProgram {
 #ifdef LAXIS_PORT_AOT
     bool studio_clean=false;
     bool studio_test_mode=false;
+    bool studio_test_plan=false;
 #endif
 };
 
@@ -4048,7 +4075,8 @@ unsigned require_lexical_control_site(void* opaque,unsigned index) noexcept {
                 if (!(original_studio_test_items(owner) && call==original_studio_test_host_call()) &&
                     !(original_studio_task_core(owner) && call==original_studio_task_host_call()) &&
                     !(original_studio_run_one_test(owner) && call==original_studio_run_one_test_host_call()) &&
-                    !(original_studio_test_mode_callback(owner) && call==original_studio_test_mode_host_call()))
+                    !(original_studio_test_mode_callback(owner) && call==original_studio_test_mode_host_call()) &&
+                    !(original_studio_test_plan_callback(owner) && call==original_studio_test_plan_host_call()))
                     throw Error("compiled Studio user tests require their exact original checked call");
             }
             if (site.name=="host-compile-forms") {
@@ -5595,7 +5623,8 @@ Value OwnedLexicalClosure::operator()(Runtime& rt,Environment& env,const List& a
     frame.owned_closures=&program;
 #ifdef LAXIS_PORT_AOT
     if ((program->studio_clean && closure.source==original_studio_clean_lambda()) ||
-        (program->studio_test_mode && closure.source==original_studio_test_mode_lambda()))
+        (program->studio_test_mode && closure.source==original_studio_test_mode_lambda()) ||
+        (program->studio_test_plan && closure.source==original_studio_test_plan_lambda()))
         frame.checked_source_owner=function.get();
 #endif
     frame.syntax_scopes=program->syntax_scopes;
@@ -6331,7 +6360,7 @@ Function::Native prepare_lexical_control(const Function& fn,const PairProgram& p
         owned=std::make_shared<const OwnedClosureProgram>(OwnedClosureProgram{
             mapping,plan.sites,plan.callbacks,plan.literals,std::move(entries),plan.syntax_scopes
 #ifdef LAXIS_PORT_AOT
-            ,original_studio_clean(fn),original_studio_test_mode(fn)
+            ,original_studio_clean(fn),original_studio_test_mode(fn),original_studio_test_plan(fn)
 #endif
         });
     }

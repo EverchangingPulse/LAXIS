@@ -177,9 +177,12 @@
             (arm64-named-studio-workspace-dispatch definition)))))
 
 (defn arm64-named-studio-workspace-dispatch (definition)
-    (if (arm64-studio-dependency-edit? definition)
-        (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-dependency-edit)
-        (arm64-named-studio-workspace-standard-dispatch definition)))
+    (cond
+        ((arm64-studio-dependency-edit? definition)
+            (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-dependency-edit))
+        ((arm64-original-studio-test-plan? definition)
+            (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'ps-test-plan))
+        (true (arm64-named-studio-workspace-standard-dispatch definition))))
 
 (defn arm64-named-studio-workspace-standard-dispatch (definition)
     (if (cond ((arm64-original-studio-workspace-entry? definition) true)

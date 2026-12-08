@@ -13791,6 +13791,15 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ps-record (path doc) (ps-record-in path doc (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn ps-test-plan (root)
+  (let ((r (ps-plan root)))
+    (if (car r)
+      (let ((record (car (reverse (at r 1)))))
+        (let ((paths (ps-test-paths root (at record 1))) (prelude (ps-test-prelude (at r 1))))
+          (let ((results (map (fn (p) (if (member? p (host-files)) (host-test (append prelude (ps-named-sources (list p)))) (list false "Missing test" 0))) paths)))
+            (set test-output (ps-test-result-lines paths results))
+            (set status (text+ (length (filter car results)) "/" (length results) " configured tests passed")) (set panel "Tests") (set bottom-visible true))))
+      (set status (at r 1))))))LAXIS"),
         read_one(R"LAXIS((defn ps-source-bundle (paths) (apply text+ (cons "" (map (fn (p) (text+ (host-read p) "\n")) paths)))))LAXIS"),
         read_one(R"LAXIS((defn ps-all-manifests () (append (ps-project-paths) (filter (fn (p) (if (ps-module-name p) true false)) (host-files)))))LAXIS"),
         read_one(R"LAXIS((defn ps-choose-dependency (owner event)
