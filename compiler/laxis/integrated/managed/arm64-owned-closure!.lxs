@@ -14,7 +14,8 @@
               (arm64-scoped-scratch-marker! child context wide)
               (let ((result (arm64-scoped-body! (cdr (cdr form))
                            (if (> (length context) 4)
-                               (if (arm64-control-name-member? (at context 4) '(studio-tree-renderer build-kit-apk ps-build-records ps-test-plan studio-project-command studio-agent-export-plan studio-agent-command studio-chat-command studio-git-tab-save studio-live-snapshot studio-live-restore-state studio-git-tab-restore studio-git-result))
+                               (if (if (arm64-aot-peer-mode? (at context 4)) true
+                                   (arm64-control-name-member? (at context 4) '(studio-tree-renderer build-kit-apk ps-build-records ps-test-plan studio-project-command studio-agent-export-plan studio-agent-command studio-chat-command studio-git-tab-save studio-live-snapshot studio-live-restore-state studio-git-tab-restore studio-git-result)))
                                    (list child sites (at context 2) children (at context 4))
                                    (list child sites (at context 2) children))
                                (list child sites (at context 2) children)) env (+ depth 1))))

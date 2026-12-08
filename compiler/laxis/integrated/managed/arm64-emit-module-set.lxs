@@ -211,3 +211,80 @@
             (let ((out (arm64-scoped-authenticated-call! call-form (list call-form) context nil 1 1)))
                 (arm64-op! ops '(arg 0 0))
                 (arm64-managed-code (array-list->list ops) (array-list-size sites) out 0 0)))))
+
+; Explicit native transport for C++ recovery only. No evaluator, exception
+; handler, or compiler-host callback is involved in this entry.
+(defn arm64-emit-module-set-retry (entry sources fragment-rows journal replacement-rows)
+    (let ((units (arm64-plan-module-set entry sources)) (image (array-list))
+          (source-fragments (sorted-dictionary-from-pairs fragment-rows))
+          (replacements (sorted-dictionary-from-pairs replacement-rows)))
+        (loop (cons? units)
+            (array-list-add! image (arm64-aot-emit-unit-retry (car units) source-fragments journal replacements))
+            (set units (cdr units)))
+        (array-list->list image)))
+
+(defn arm64-aot-retry-action (key index fragment form templates journal replacements)
+    (let ((address (text+ key "#" index)))
+        (let ((existing (sorted-dictionary-get replacements address nil)))
+            (if (null? existing)
+                (do
+                    (array-list-set! journal 0 (list key index))
+                    (let ((result (arm64-aot-form-action fragment form templates)))
+                        (array-list-set! journal 0 nil)
+                        ; A direct defn cannot mutate the per-run template table.
+                        ; Declarations, grouped rows, and expansions always replay.
+                        (if (if (cons? form) (eq? (car form) 'defn) false)
+                            (array-list-add! journal (cons address result)) unit)
+                        result))
+                existing))))
+
+(defn arm64-aot-emit-peer-artifact (fragment form signature-rows)
+    (let ((used (array-list false)) (compact (cons? fragment))
+          (peers (sorted-dictionary-from-pairs signature-rows)))
+        (arm64-require (if compact (= (length fragment) 6) (string? fragment))
+            "Peer retry requires an ordinary declaration fragment")
+        (let ((mode (list 'aot-module-peers peers used))
+              (source (if compact (at fragment 4) fragment)))
+            (let ((payload (arm64-artifact source
+                    (arm64-compile-scoped-body-mode (cdr (cdr (cdr form))) (at form 2) mode) true)))
+                (arm64-require (array-list-ref used 0) "No new same-unit peer call qualified")
+                (if compact
+                    (list 'compact-peer-declaration
+                        (list (at fragment 0) (at fragment 1) (at fragment 2) (at fragment 3) payload))
+                    (list 'peer-artifact payload))))))
+
+(defn arm64-aot-emit-unit-retry (unit-record source-fragments journal replacements)
+    (let ((key (car unit-record)) (actions (at unit-record 3)))
+        (let ((fragments (sorted-dictionary-get source-fragments key)) (emitted (array-list))
+              (templates (array-list (sorted-dictionary))) (parts 0))
+            (loop (cons? actions)
+                (arm64-require (cons? fragments) "Missing AOT source fragment")
+                (let ((action (car actions)) (fragment (car fragments))
+                      (layout? (arm64-aot-layout-container-group? actions)))
+                    (let ((edit-group? (arm64-aot-layout-edit-group? fragment)))
+                        (if (if edit-group? true (if layout? true
+                                (if (eq? (car action) 'load) false (arm64-aot-ui-group-head? (at action 2)))))
+                            (do
+                                (array-list-add! emitted
+                                    (if edit-group?
+                                        (arm64-aot-layout-edit-group fragment)
+                                        (list 'artifact
+                                            (if layout?
+                                                (arm64-compile-file-port
+                                                    (arm64-aot-join-fragments fragment (cdr fragments) 5))
+                                                (arm64-aot-ui-declaration-group fragments)))))
+                                (let ((count (if edit-group? (at fragment 6) 6)))
+                                    (set parts (- count 1))
+                                    (loop (> parts 0)
+                                        (array-list-add! emitted '(artifact nil))
+                                        (set parts (- parts 1)))
+                                    (set fragments (arm64-aot-after-fragments fragments count))
+                                    (set actions (arm64-aot-after-fragments actions count))))
+                            (do
+                                (array-list-add! emitted
+                                    (if (eq? (car action) 'load) (list 'load (at action 2))
+                                        (arm64-aot-retry-action key (array-list-size emitted) fragment (at action 2) templates journal replacements)))
+                                (set fragments (cdr fragments))
+                                (set actions (cdr actions)))))))
+            (arm64-require (null? fragments) "Excess AOT source fragments")
+            (list key (array-list->list emitted)))))

@@ -48,15 +48,19 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
     }
     require(!companions.empty() && companions.size()<=128,"Invalid Studio companion count");
 
-    lisp::IdeHost original(scratch/"reference",source);
-    lisp::IdeHost candidate(scratch/"candidate",source,{},{},{},std::string_view(startup),companions);
     constexpr auto dimensions="(360 780 \"LAXIS native build check\")";
-    const auto expected=lisp::IdeHost::json(original.dispatch("init",dimensions,""));
-    const auto actual=lisp::IdeHost::json(candidate.dispatch("init",dimensions,""));
-    require(actual==expected,"Candidate Studio startup model differs from the original");
     const auto layout="ide/layout-active.lxd";
-    require(read(scratch/"candidate"/layout)==read(scratch/"reference"/layout),
-            "Candidate Studio wrote a different active layout");
+    // Each run is a full cold start. Release the reference runtime before
+    // opening the candidate so the smoke test never holds two full IDEs.
+    const auto expected=[&] {
+        lisp::IdeHost original(scratch/"reference",source);
+        auto model=lisp::IdeHost::json(original.dispatch("init",dimensions,""));
+        return std::pair{std::move(model),read(scratch/"reference"/layout)};
+    }();
+    lisp::IdeHost candidate(scratch/"candidate",source,{},{},{},std::string_view(startup),companions);
+    const auto actual=lisp::IdeHost::json(candidate.dispatch("init",dimensions,""));
+    require(actual==expected.first,"Candidate Studio startup model differs from the original");
+    require(read(scratch/"candidate"/layout)==expected.second,"Candidate Studio wrote a different active layout");
     std::cout << "PASS: exact packaged Studio startup and cold active layout\n";
 }
 

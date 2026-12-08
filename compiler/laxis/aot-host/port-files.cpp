@@ -53,8 +53,10 @@ std::string encode(const Value& image) {
             } else {
                 const bool seed=fields[0]==Value(Symbol{"compact-seed"});
                 const bool declaration=fields[0]==Value(Symbol{"compact-declaration"});
-                const bool compact=seed || declaration || fields[0]==Value(Symbol{"compact-artifact"});
-                if (!compact && fields[0]!=Value(Symbol{"artifact"})) throw Error("unknown AOT action");
+                const bool compact_peer=fields[0]==Value(Symbol{"compact-peer-declaration"});
+                const bool peer=fields[0]==Value(Symbol{"peer-artifact"});
+                const bool compact=seed || declaration || compact_peer || fields[0]==Value(Symbol{"compact-artifact"});
+                if (!(compact || peer) && fields[0]!=Value(Symbol{"artifact"})) throw Error("unknown AOT action");
                 std::string payload;
                 List octets;
                 if (compact) {
@@ -62,12 +64,13 @@ std::string encode(const Value& image) {
                     if (parts.size()!=(seed ? 6u : 5u)) throw Error("invalid compact AOT action");
                     has_compact=true;
                     out.replace(0,magic.size(),compact_magic);
-                    append_number(out,declaration ? 5 : (seed ? 4 : 3));
+                    append_number(out,compact_peer ? 7 : (declaration ? 5 : (seed ? 4 : 3)));
                     for (std::size_t n=0;n<4;++n) append_number(payload,integer(parts[n]));
                     if (seed) append_field(payload,field_text(parts[4]));
                     octets=list(parts[seed ? 5 : 4]);
                 } else {
-                    append_number(out,1);
+                    if (peer) out.replace(0,magic.size(),compact_magic);
+                    append_number(out,peer ? 6 : 1);
                     octets=list(fields[1]);
                 }
                 for (const auto& v:octets) {
@@ -116,22 +119,24 @@ Value decode(std::string_view bytes) {
         List actions;
         const auto size=cursor.number(version2 ? extended_action_limit : legacy_action_limit);
         for (std::size_t j=0;j<size;++j) {
-            const auto tag=cursor.number(version2 ? 5 : 2);
+            const auto tag=cursor.number(version2 ? 7 : 2);
             const auto field=cursor.field();
             if (!tag) actions.emplace_back(List{Symbol{"load"},std::string(field)});
             else if (tag==2) actions.emplace_back(List{Symbol{"binding-reference"},std::string(field)});
             else {
                 Cursor artifact{field};
                 List metadata,octets;
-                if (tag>=3)
+                const bool compact=tag>=3 && tag!=6;
+                if (compact)
                     for (unsigned k=0;k<4;++k) metadata.emplace_back(std::int64_t(artifact.number(field_limit)));
                 if (tag==4) metadata.emplace_back(std::string(artifact.field()));
                 octets.reserve(artifact.bytes.size());
                 for (unsigned char b:artifact.bytes) octets.emplace_back(static_cast<std::int64_t>(b));
-                if (tag>=3) {
+                if (compact) {
                     metadata.emplace_back(std::move(octets));
-                    actions.emplace_back(List{Symbol{tag==5 ? "compact-declaration" : (tag==4 ? "compact-seed" : "compact-artifact")},std::move(metadata)});
-                } else actions.emplace_back(List{Symbol{"artifact"},std::move(octets)});
+                    actions.emplace_back(List{Symbol{tag==7 ? "compact-peer-declaration" :
+                        (tag==5 ? "compact-declaration" : (tag==4 ? "compact-seed" : "compact-artifact"))},std::move(metadata)});
+                } else actions.emplace_back(List{Symbol{tag==6 ? "peer-artifact" : "artifact"},std::move(octets)});
             }
         }
         units.emplace_back(List{std::move(name),Value(std::move(actions))});
