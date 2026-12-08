@@ -13791,6 +13791,7 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ps-record (path doc) (ps-record-in path doc (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn ps-source-bundle (paths) (apply text+ (cons "" (map (fn (p) (text+ (host-read p) "\n")) paths)))))LAXIS"),
         read_one(R"LAXIS((defn ps-all-manifests () (append (ps-project-paths) (filter (fn (p) (if (ps-module-name p) true false)) (host-files)))))LAXIS"),
         read_one(R"LAXIS((defn ps-choose-dependency (owner event)
   (choose-action "Choose dependency (exact installed version)" event (map (fn (p) (list p p)) (filter (fn (p) (not (eq? p owner))) (ps-all-manifests))))))LAXIS"),

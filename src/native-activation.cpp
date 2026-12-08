@@ -3774,7 +3774,8 @@ bool original_studio_text_render_apply(const Value& expression) {
     if (expression==original_studio_test_render_apply()) return true;
     static const auto node=read_one(R"LAXIS((apply text+ (cons "" (map (fn (child) (text+ "\n" (ld-indent (+ depth 1)) (ld-format-node child (+ depth 1)))) (ld-children n)))))LAXIS");
     static const auto document=read_one(R"LAXIS((apply text+ (cons "" (map (fn (s) (text+ "\n  (" (car s) "\n    " (if (eq? (car s) 'styles) (text+ (at s 1)) (ld-format-node (at s 1) 2)) ")")) (cdr doc)))))LAXIS");
-    return expression==node || expression==document;
+    static const auto project_bundle=read_one(R"LAXIS((apply text+ (cons "" (map (fn (p) (text+ (host-read p) "\n")) paths))))LAXIS");
+    return expression==node || expression==document || expression==project_bundle;
 }
 const Value& original_studio_fingerprint_body() {
     static const auto body=read_one(R"LAXIS((host-content-id (append (list "native-lisp-v20" (text+ profile) (host-read (car record))) (map host-read (at record 2)) previous)))LAXIS");
