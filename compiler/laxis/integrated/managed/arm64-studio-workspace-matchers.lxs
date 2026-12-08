@@ -592,7 +592,10 @@
 (defn close-tab ()
     (if (> (length tabs) 1)
         (do (set tabs (filter (fn (p) (not (eq? p active))) tabs)) (open-file (car tabs)))
-        (set status "Keep at least one editor tab open"))))))
+        (set status "Keep at least one editor tab open")))
+(defn file-group (title prefix)
+    (let ((paths (filter (fn (p) (text-prefix? p (project-path prefix))) (project-files))))
+        (if (null? paths) nil (cons (label -28 "heading" title) (map file-button paths))))))))
 
 (defn arm64-studio-debug-continue? (definition)
     (arm64-source-form-member? definition
