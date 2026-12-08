@@ -5,6 +5,8 @@
 #include "port-files.hpp"
 #include "native-studio-layout-renderer.hpp"
 #include <cctype>
+#include <cstdlib>
+#include <iostream>
 #include "promise-intrinsic-sources.inc"
 
 namespace laxis::aot {
@@ -242,6 +244,7 @@ struct Action {
     bool local_wiki_loader=false;
     bool projected_menu=false;
     bool intra_unit_peer_fallback=false;
+    std::set<std::string> required_lexical_data;
 };
 struct Unit { HostLoadSource source; std::vector<Action> actions; };
 #include "meta-declaration-admission.inc"
@@ -340,5 +343,4 @@ const Value& original_assistant_budget_allowance() {
     return declaration;
 }
 
-const Value& original_assistant_attachment_estimate() {
-    static const Value declaration=read_one(R"LAXIS((defn agent-es
+const Value& original_assistant_at
