@@ -1095,7 +1095,7 @@ void Runtime::bind_host(const std::string& name, Function::Native native) {
     global_->define(name, fn);
 }
 void Runtime::install_console_bytecode(Environment& destination) {
-    install_bytecode_vm([this, &destination](const std::string& name, Function::Native native) {
+    install_bytecode_vm(*this,destination,[this, &destination](const std::string& name, Function::Native native) {
         auto fn = std::make_shared<Function>();
         fn->native = std::move(native);
         fn->debug_name = name;

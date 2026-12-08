@@ -118,26 +118,6 @@ final class DevicePlatform {
     private static String form(Object value){if(value instanceof String){String s=(String)value;StringBuilder b=new StringBuilder("\"");for(int i=0;i<s.length();i++){char c=s.charAt(i);switch(c){case '\\':b.append("\\\\");break;case '"':b.append("\\\"");break;case '\n':b.append("\\n");break;case '\r':b.append("\\r");break;case '\t':b.append("\\t");break;default:if(c>=32)b.append(c);}}return b.append('"').toString();}if(value instanceof Boolean||value instanceof Integer||value instanceof Long)return value.toString();if(value instanceof Number){double d=((Number)value).doubleValue();return Double.isFinite(d)?Double.toString(d):"nil";}if(value instanceof List){StringBuilder b=new StringBuilder("(");for(Object item:(List<?>)value)b.append(form(item)).append(' ');return b.append(')').toString();}throw new IllegalArgumentException("Unsupported device value");}
     private static void arity(JSONArray a,int n)throws IOException{if(a.length()!=n+1)throw new IOException("Incorrect device argument count");}
     private static int bounded(JSONArray a,int i,int min,int max)throws Exception{Object o=a.get(i);if(!(o instanceof Number))throw new IOException("Expected integer");long n=((Number)o).longValue();if(n<min||n>max||((Number)o).doubleValue()!=n)throw new IOException("Argument outside allowed range");return (int)n;}
-    // Only the three fixed, read-only catalogue resources are accessible.
-    private String wikiAsset(String name)throws IOException {
-        final String path;
-        switch(name) {
-            case "wiki-entries": path="wiki/wiki-entries.lxd"; break;
-            case "wiki-terms": path="wiki/wiki-terms.lxd"; break;
-            case "wiki-learning": path="wiki/wiki-learning.lxd"; break;
-            default: throw new IOException("Unknown Studio Wiki asset");
-        }
-        try(InputStream input=activity.getAssets().open(path);
-                ByteArrayOutputStream output=new ByteArrayOutputStream()) {
-            byte[] buffer=new byte[4096];
-            for(int n;(n=input.read(buffer))!=-1;) {
-                if(output.size()>1024*1024-n)throw new IOException("Studio Wiki asset exceeds 1 MiB");
-                output.write(buffer,0,n);
-            }
-            return new String(output.toByteArray(),StandardCharsets.UTF_8);
-        }
-    }
-
     private Object execute(JSONArray a)throws Exception{
         String op=a.getString(0);switch(op){
             case "memory-info": {
@@ -148,7 +128,6 @@ final class DevicePlatform {
                 Debug.MemoryInfo process=new Debug.MemoryInfo();Debug.getMemoryInfo(process);
                 return row(runtime.totalMemory()-runtime.freeMemory(),runtime.maxMemory(),Debug.getNativeHeapAllocatedSize(),(long)process.getTotalPss()*1024,system.availMem,system.lowMemory);
             }
-            case "studio-wiki-data":arity(a,1);return wikiAsset(a.getString(1));
             case "capabilities":arity(a,0);return capabilities();
             case "date-time":arity(a,0);return row(java.time.ZonedDateTime.now().toString(),java.time.ZoneId.systemDefault().getId());
             case "accelerometer":arity(a,0);return sensor(Sensor.TYPE_ACCELEROMETER,false);

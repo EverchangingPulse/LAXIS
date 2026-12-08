@@ -28,14 +28,17 @@
 
 (defn arm64-control-effect-message? (form context)
     (if (= (length context) 5)
-        (if (eq? (at context 4) 'control-perform)
-            (arm64-iterator-source-matches? form '(error (text+ "Unhandled control effect: " name)))
-            false)
+        (cond
+            ((eq? (at context 4) 'control-perform)
+                (arm64-iterator-source-matches? form '(error (text+ "Unhandled control effect: " name))))
+            ((eq? (at context 4) 'studio-sync-project)
+                (arm64-iterator-source-matches? form '(error (at r 1))))
+            (true false))
         false))
 
 (defn arm64-control-effect-message! (form path context locals depth)
     (arm64-require (arm64-control-effect-message? form context)
-        "Expected the original control-effect error")
+        "Expected an original verified dynamic error")
     (arm64-require (null? (arm64-resolve-name 'error locals nil)) "Shadowed native error binding")
     (let ((ops (at context 0)) (sites (at context 1)) (message (at form 1)))
         (arm64-control-guard! ops sites 11 0 'error (reverse (cons 'error path)))

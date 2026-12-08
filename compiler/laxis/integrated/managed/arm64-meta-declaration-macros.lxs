@@ -28,8 +28,8 @@
 
 (defn arm64-meta-declaration-codepoint? (ch)
     (cond
-        ((if (>= ch 97) (<= ch 122) false) true)
-        ((if (>= ch 48) (<= ch 57) false) true)
+        ((if (not (< ch 97)) (not (> ch 122)) false) true)
+        ((if (not (< ch 48)) (not (> ch 57)) false) true)
         ((= ch 45) true)
         ((= ch 95) true)
         ((= ch 63) true)
@@ -49,8 +49,8 @@
     (if (cons? form)
         (if (list? form)
             (if (null? (arm64-meta-declaration-prefix (car form))) false
-                (if (>= (length form) 4)
-                    (if (<= (length form) 35)
+                (if (not (< (length form) 4))
+                    (if (not (> (length form) 35))
                         (if (arm64-meta-declaration-identifier? (at form 1))
                             (list? (at form 2)) false)
                         false) false))
@@ -69,7 +69,7 @@
 (defn arm64-meta-declaration-shadows? (form)
     (if (cons? form)
         (if (list? form)
-            (if (>= (length form) 2)
+            (if (not (< (length form) 2))
                 (if (arm64-control-name-member? (car form) '(def defn defmacro defclass defgeneric defsetter))
                     (arm64-control-name-member? (at form 1) '(read text+ defn quasiquote)) false)
                 false)

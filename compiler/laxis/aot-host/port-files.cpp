@@ -5,8 +5,12 @@
 namespace laxis::aot {
 namespace {
 using namespace lisp;
-constexpr std::string_view magic="LAXAOT1\n";
+constexpr std::string_view magic="LAXAOT1\n", compact_magic="LAXAOT2\n";
 constexpr std::size_t limit=1024*1024;
+// v1 is unchanged; v2 permits many actions but not more units or bytes.
+constexpr std::size_t unit_limit=128;
+constexpr std::size_t legacy_action_limit=128;
+constexpr std::size_t extended_action_limit=2048;
 
 void append_number(std::string& out,std::size_t value) {
     if (value>limit || out.size()>limit-4) throw Error("oversized AOT image");
@@ -25,24 +29,46 @@ const std::string& field_text(const Value& v) {
 std::string encode(const Value& image) {
     std::string out(magic);
     const auto units=list(image);
+    if (units.size()>unit_limit) throw Error("too many AOT units");
     append_number(out,units.size());
     for (const auto& unit:units) {
         const auto record=list(unit);
         if (record.size()!=2) throw Error("invalid AOT unit");
         append_field(out,field_text(record[0]));
         const auto actions=list(record[1]);
+        if (actions.size()>extended_action_limit) throw Error("AOT unit exceeds the action limit");
         append_number(out,actions.size());
+        bool has_compact=false;
         for (const auto& action:actions) {
             const auto fields=list(action);
             if (fields.size()!=2) throw Error("invalid AOT action");
             if (fields[0]==Value(Symbol{"load"})) {
                 append_number(out,0);
                 append_field(out,field_text(fields[1]));
+            } else if (fields[0]==Value(Symbol{"binding-reference"})) {
+                append_number(out,2);
+                append_field(out,field_text(fields[1]));
             } else {
-                if (fields[0]!=Value(Symbol{"artifact"})) throw Error("unknown AOT action");
-                append_number(out,1);
+                const bool seed=fields[0]==Value(Symbol{"compact-seed"});
+                const bool declaration=fields[0]==Value(Symbol{"compact-declaration"});
+                const bool compact=seed || declaration || fields[0]==Value(Symbol{"compact-artifact"});
+                if (!compact && fields[0]!=Value(Symbol{"artifact"})) throw Error("unknown AOT action");
                 std::string payload;
-                for (const auto& v:list(fields[1])) {
+                List octets;
+                if (compact) {
+                    const auto parts=list(fields[1]);
+                    if (parts.size()!=(seed ? 6u : 5u)) throw Error("invalid compact AOT action");
+                    has_compact=true;
+                    out.replace(0,magic.size(),compact_magic);
+                    append_number(out,declaration ? 5 : (seed ? 4 : 3));
+                    for (std::size_t n=0;n<4;++n) append_number(payload,integer(parts[n]));
+                    if (seed) append_field(payload,field_text(parts[4]));
+                    octets=list(parts[seed ? 5 : 4]);
+                } else {
+                    append_number(out,1);
+                    octets=list(fields[1]);
+                }
+                for (const auto& v:octets) {
                     const auto n=integer(v);
                     if (n<0 || n>255 || payload.size()>=limit) throw Error("invalid AOT byte");
                     payload.push_back(static_cast<char>(n));
@@ -50,6 +76,8 @@ std::string encode(const Value& image) {
                 append_field(out,payload);
             }
         }
+        if (actions.size()>legacy_action_limit && !has_compact)
+            throw Error("extended AOT unit requires compact transport");
     }
     return out;
 }
@@ -72,23 +100,33 @@ struct Cursor {
     }
 };
 Value decode(std::string_view bytes) {
-    if (bytes.size()>limit || !bytes.starts_with(magic)) throw Error("expected a saved AOT module set");
+    const bool version2=bytes.starts_with(compact_magic);
+    if (bytes.size()>limit || (!version2 && !bytes.starts_with(magic)))
+        throw Error("expected a saved AOT module set");
     Cursor cursor{bytes.substr(magic.size())};
     List units;
-    const auto count=cursor.number(128);
+    const auto count=cursor.number(unit_limit);
     for (std::size_t i=0;i<count;++i) {
         std::string name(cursor.field());
         List actions;
-        const auto size=cursor.number(128);
+        const auto size=cursor.number(version2 ? extended_action_limit : legacy_action_limit);
         for (std::size_t j=0;j<size;++j) {
-            const auto tag=cursor.number(1);
+            const auto tag=cursor.number(version2 ? 5 : 2);
             const auto field=cursor.field();
             if (!tag) actions.emplace_back(List{Symbol{"load"},std::string(field)});
+            else if (tag==2) actions.emplace_back(List{Symbol{"binding-reference"},std::string(field)});
             else {
-                List octets;
-                octets.reserve(field.size());
-                for (unsigned char b:field) octets.emplace_back(static_cast<std::int64_t>(b));
-                actions.emplace_back(List{Symbol{"artifact"},Value(std::move(octets))});
+                Cursor artifact{field};
+                List metadata,octets;
+                if (tag>=3)
+                    for (unsigned k=0;k<4;++k) metadata.emplace_back(std::int64_t(artifact.number(limit)));
+                if (tag==4) metadata.emplace_back(std::string(artifact.field()));
+                octets.reserve(artifact.bytes.size());
+                for (unsigned char b:artifact.bytes) octets.emplace_back(static_cast<std::int64_t>(b));
+                if (tag>=3) {
+                    metadata.emplace_back(std::move(octets));
+                    actions.emplace_back(List{Symbol{tag==5 ? "compact-declaration" : (tag==4 ? "compact-seed" : "compact-artifact")},std::move(metadata)});
+                } else actions.emplace_back(List{Symbol{"artifact"},std::move(octets)});
             }
         }
         units.emplace_back(List{std::move(name),Value(std::move(actions))});
@@ -97,24 +135,100 @@ Value decode(std::string_view bytes) {
     return Value(std::move(units));
 }
 }
+namespace {
+struct BootstrapCompiler {
+    std::istringstream input;
+    std::ostringstream output;
+    lisp::Runtime runtime{input,output};
+    BootstrapCompiler() {
+        // Private streams and verified native bootstrap only, with no Studio
+        // host bindings, caller lexical environment, or source evaluation.
+        std::vector<std::string_view> units;
+        units.reserve(laxis_port_compiled_units.size());
+        for (const auto& unit:laxis_port_compiled_units) units.push_back(unit.bytes);
+        install_native_bootstrap(runtime,units);
+    }
+};
+bool plain_studio_stage_data(const lisp::Value& input) {
+    std::size_t visited=0;
+    const auto visit=[&](auto&& self,const lisp::Value& value,unsigned depth) -> bool {
+        if (++visited>128 || depth>16) return false;
+        if (const auto* symbol=std::get_if<lisp::Symbol>(&value.data)) return !symbol->lexical_context;
+        if (const auto* pair=std::get_if<lisp::Pair>(&value.data))
+            return *pair && self(self,(*pair)->head,depth+1) && self(self,(*pair)->tail,depth+1);
+        return std::holds_alternative<lisp::Nil>(value.data) || std::holds_alternative<std::int64_t>(value.data) ||
+            std::holds_alternative<bool>(value.data);
+    };
+    return visit(visit,input,0);
+}
+}
+
+struct detail::StudioPreviewPolicy::Compiler {
+    std::istringstream input;
+    std::ostringstream output;
+    lisp::Runtime runtime{input,output};
+    Compiler() {
+        // Load only the policy and its two audited dependency units. Empty
+        // or missing native units terminate preview rather than interpreting.
+        std::vector<std::string_view> units;
+        for (const auto& unit:laxis_port_compiled_units)
+            if (unit.origin.ends_with("/arm64-studio-preview-policy.lxs") ||
+                unit.origin.ends_with("/arm64-control-name-member?.lxs") ||
+                unit.origin.ends_with("/arm64-closed-phase.lxs"))
+                units.push_back(unit.bytes);
+        install_studio_preview_policy(runtime,units);
+    }
+};
+detail::StudioPreviewPolicy::StudioPreviewPolicy()=default;
+detail::StudioPreviewPolicy::~StudioPreviewPolicy()=default;
+
+lisp::Value detail::StudioPreviewPolicy::decide(StudioPreviewQuery query,const lisp::Value& data) {
+    static const std::array<lisp::Value,4> names{
+        lisp::Symbol{":template"},lisp::Symbol{":definition"},lisp::Symbol{":call"},lisp::Symbol{":lexical"}};
+    if (!compiler_) compiler_=std::make_unique<Compiler>();
+    return invoke_studio_preview_policy(compiler_->runtime,names.at(static_cast<unsigned>(query)),data);
+}
+
+struct detail::StudioStageScope::Compiler {
+    BootstrapCompiler bootstrap;
+    std::optional<lisp::Value> ir;
+};
+thread_local detail::StudioStageScope* detail::StudioStageScope::active_=nullptr;
+detail::StudioStageScope::StudioStageScope(lisp::Runtime& caller)
+    : caller_(caller),previous_(active_) { active_=this; }
+detail::StudioStageScope::~StudioStageScope() { active_=previous_; }
+
+lisp::Value detail::StudioStageScope::call(lisp::Runtime& caller,bool emit_assembly,const lisp::Value& operand) {
+    if (!active_ || &active_->caller_!=&caller)
+        throw lisp::Error("live Studio compiler requires its authenticated invocation");
+    auto& compiler=active_->compiler_;
+    if (!emit_assembly) {
+        if (!plain_studio_stage_data(operand))
+            throw lisp::Error("Unsupported independent native IR source");
+        if (compiler) throw lisp::Error("live Studio IR can only be constructed once");
+        compiler=std::make_unique<Compiler>();
+        compiler->ir=invoke_studio_stage_entry(compiler->bootstrap.runtime,false,operand);
+        return *compiler->ir;
+    }
+    if (!compiler || !compiler->ir || *compiler->ir!=operand)
+        throw lisp::Error("live Studio assembly requires the IR from this invocation");
+    auto original=std::move(*compiler->ir);
+    compiler->ir.reset();
+    return invoke_studio_stage_entry(compiler->bootstrap.runtime,true,original);
+}
+
 std::string compile_file(const std::string& entry,lisp::HostLoadSource source,const ResolveSource& resolve) {
     auto catalog=collect_sources(entry,std::move(source),resolve);
-    // A runtime without streams is worker-isolated and disallows native calls.
-    // The verified bootstrap gets private streams, not the caller’s console.
-    std::istringstream compiler_input;
-    std::ostringstream compiler_output;
-    lisp::Runtime compiler(compiler_input,compiler_output);
-    std::vector<std::string_view> units;
-    units.reserve(laxis_port_compiled_units.size());
-    for (const auto& unit:laxis_port_compiled_units) units.push_back(unit.bytes);
-    install_native_bootstrap(compiler,units);
-    const auto image=emit(compiler,entry,catalog);
-    PreparedSet::authenticate(compiler,entry,catalog,image);
+    BootstrapCompiler compiler;
+    const auto image=emit(compiler.runtime,entry,catalog);
+    PreparedSet::authenticate(compiler.runtime,entry,catalog,image);
     return encode(image);
 }
+
 lisp::Value load_file(lisp::Runtime& target,const std::string& entry,lisp::HostLoadSource source,
                       const ResolveSource& resolve,std::string_view bytes) {
+    auto image=decode(bytes);
     auto catalog=collect_sources(entry,std::move(source),resolve);
-    return PreparedSet::authenticate(target,entry,catalog,decode(bytes)).activate(target);
+    return PreparedSet::authenticate(target,entry,catalog,image).activate(target);
 }
 }

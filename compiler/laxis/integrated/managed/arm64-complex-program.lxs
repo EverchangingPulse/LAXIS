@@ -70,16 +70,6 @@
                 (arm64-require (= site (arm64-next-slot! state)) "Complex constructor import source-site mismatch")
                 (arm64-indexed! ops site 41 (list left right))))))
 
-(defn arm64-complex-real! (form ops state)
-    (arm64-require (if (cons? form) (list? form) false) "Expected the original complex real accessor")
-    (arm64-require (if (= (length form) 2) (eq? (car form) 'car) false) "Expected the original complex real accessor")
-    (arm64-require (= (arm64-lexical-read (at form 1) state) 0) "Expected the local complex argument")
-    (let ((callback (arm64-next-slot! state)))
-        (arm64-target! ops callback)
-        (arm64-op! ops '(call 36))
-        (let ((result (arm64-next-slot! state)))
-            (arm64-unary! ops result 38 callback))))
-
 (defn arm64-complex-entry? (definition)
     (if (= (length definition) 4)
         (let ((owner (at definition 1)) (params (at definition 2)))
@@ -106,7 +96,7 @@
                 (let ((result
                        (cond
                            ((eq? owner 'complex) (arm64-complex-construction! body ops state))
-                           ((eq? owner 'complex-real) (arm64-complex-real! body ops state))
+                           ((eq? owner 'complex-real) (arm64-expression! body ops state))
                            ((arm64-control-name-member? owner '(complex+ complex- complex* complex-conjugate))
                                (arm64-complex-apply! body ops state))
                            (true (arm64-complex-calculation! body ops state false)))))

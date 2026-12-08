@@ -4,7 +4,7 @@
 (defn arm64-ui-request-declaration? (source)
     (if (cons? source)
         (if (list? source)
-            (if (>= (length source) 2)
+            (if (not (< (length source) 2))
                 (let ((kind (car source)) (name (at source 1)))
                     (cond
                         ((eq? kind 'defclass)
@@ -30,8 +30,8 @@
                                 true
                                 (arm64-iterator-source-matches? source
                                     '(defmethod ui-request-data ((request UiPromptRequest))
-                                        (list "prompt" (slot request 'title) (slot request 'event)
-                                            (slot request 'hint) (slot request 'initial))))))
+                                        (list "prompt" (slot request 'title) (slot request 'hint)
+                                            (slot request 'event) (slot request 'initial))))))
                         (true false)))
                 false)
             false)

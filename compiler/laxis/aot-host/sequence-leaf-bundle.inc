@@ -13,10 +13,9 @@ bool uses_sequence_leaves(const Sources& sources) {
 }
 Value emit_sequence_leaves(Runtime& compiler,Environment& env) {
     List artifacts;
-    const auto emit=env.get("arm64-emit-worker-leaf");
     for (const auto name:sequence_leaf_names) {
         const auto text=repr(sequence_partition_definition(name));
-        artifacts.emplace_back(List{Symbol{"artifact"},compiler.invoke(emit,{text},env)});
+        artifacts.emplace_back(List{Symbol{"artifact"},invoke_compiled_entry(compiler,env,"arm64-emit-worker-leaf",{text})});
     }
     return List{std::string(sequence_leaf_bundle_key),std::move(artifacts)};
 }

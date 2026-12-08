@@ -19,12 +19,12 @@ int main(int argc,char** argv){
         std::filesystem::remove_all(seedRoot);++checks;
         IdeHost host(root,program);
         auto get=[&](auto e,auto a,auto b){return IdeHost::json(host.dispatch(e,a,b));};
+        auto contains=[&](const std::string& model,const std::string& needle){if(model.find(needle)==std::string::npos)throw Error("missing "+needle+" in "+model);++checks;};
         // Compile-time dependency prelude must not run ordinary initialization.
         contains(get("eval", R"LAXIS((let ((r (host-compile-forms (list
             (list "provider.lxs" "(defmacro add-value (x) `(+ ,x 2))\n(error \"runtime initializer executed\")")
             (list "consumer.lxs" "(defn sample ((x :i64)) :i64 (add-value x))")))))
           (if (car r) (do (assert-equal '(defn sample ((x :i64)) :i64 (+ x 2)) (read (car (at r 1)))) true) (error (at r 1)))))LAXIS", ""), "true");
-        auto contains=[&](const std::string& model,const std::string& needle){if(model.find(needle)==std::string::npos)throw Error("missing "+needle+" in "+model);++checks;};
         auto first=get("init","legacy","");contains(first,"LAXIS Studio / Workspace");contains(first,"src/main.lisp");contains(first,"tests/core.lisp");
         auto src="(print (+ 20 22))";
         contains(get("run","",src),"42");contains(get("test","",src),"1/1 test files passed");

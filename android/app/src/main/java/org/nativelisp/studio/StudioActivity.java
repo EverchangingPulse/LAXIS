@@ -29,17 +29,17 @@ import java.util.ArrayList;
 import java.util.regex.*;
 
 public final class StudioActivity extends Activity {
+    static { System.loadLibrary("lisp_studio"); }
     public static byte[][] networkRequest(byte[][] args) throws IOException { return NetworkTransport.request(args); }
     private static volatile java.lang.ref.WeakReference<DevicePlatform> deviceBridge=new java.lang.ref.WeakReference<>(null);
     private DevicePlatform devices;
     public static byte[] deviceRequest(byte[] args){DevicePlatform d=deviceBridge.get();return d==null?"(false \"Android device bridge unavailable\")".getBytes(StandardCharsets.UTF_8):d.request(args);}
     static native byte[] nativeRequest(byte[] root,byte[] program,byte[] event,byte[] arg,byte[] buffer);
+    static native boolean requiresNativeStartup();
+    private static native byte[] nativeStartCompiled(byte[] root,byte[] source,byte[] image,
+        byte[][] names,byte[][] companions,byte[] argument,byte[] buffer);
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private LinearLayout shell;
-    private FrameLayout windowFrame;
-    private TextView startupStatus;
-    private String startupStage="Reading bundled Studio source";
-    private boolean startupFailed;
     private final class AutofillSafeShell extends LinearLayout {
         AutofillSafeShell(){super(StudioActivity.this);}
         // Android can request autofill while a dynamic text layout is being refreshed.
@@ -437,7 +437,7 @@ public final class StudioActivity extends Activity {
         scheduleDrain();
     }
     private void scheduleDrain(){
-        if(drainScheduled||busy||startupFailed||observedEvents.isEmpty()||isDestroyed())return;
+        if(drainScheduled||busy||observedEvents.isEmpty()||isDestroyed())return;
         drainScheduled=true;
         eventHandler.post(()->{drainScheduled=false;if(isDestroyed()||busy)return;String[] next=observedEvents.pollFirst();if(next!=null)request(next[0],next[1]);});
     }
@@ -825,7 +825,7 @@ public final class StudioActivity extends Activity {
         finally{if(process.isAlive())process.destroyForcibly();reader.cancel(true);}
     }
     private String saveBuildReport(String project,boolean ok,String report){
-        try{Path workspace=new File(getFilesDir(),"workspace").toPath();Path target=workspace.resolve("build-cache").resolve(project.isEmpty()?"workspace":"projects/"+project).resolve("last-build.lisp");Files.createDirectories(target.getParent());Path temp=Files.createTempFile(target.getParent(),"report-",".tmp");try{Files.write(temp,utf(LispServices.form(java.util.Arrays.asList(ok,report))));Files.move(temp,target,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(temp);}return report;}catch(Exception e){return report+"\nWARN Could not save build report: "+e.getMessage();}
+        try{Path workspace=new File(getFilesDir(),"workspace").toPath();Path target=workspace.resolve("build-cache").resolve(project.isEmpty()?"workspace":"projects/"+project).resolve("last-build.lxd");Files.createDirectories(target.getParent());Path temp=Files.createTempFile(target.getParent(),"report-",".tmp");try{Files.write(temp,utf(LispServices.form(java.util.Arrays.asList(ok,report))));Files.move(temp,target,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(temp);}return report;}catch(Exception e){return report+"\nWARN Could not save build report: "+e.getMessage();}
     }
     private String buildFromShell(Path program,String project,String suffix,String entry,String profile)throws Exception {
         try{return saveBuildReport(project,true,buildFromShellCore(program,project,suffix,entry,profile));}
@@ -888,6 +888,40 @@ public final class StudioActivity extends Activity {
     }
     private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private byte[] utf(String s){return s.getBytes(StandardCharsets.UTF_8);}
+    private byte[] boundedStudioAsset(String path,int limit) throws IOException {
+        try(InputStream in=getAssets().open(path); ByteArrayOutputStream out=new ByteArrayOutputStream()) {
+            byte[] chunk=new byte[8192];
+            int count;
+            while((count=in.read(chunk))!=-1) {
+                if(count>limit-out.size())throw new IOException("Oversized Studio startup asset: "+path);
+                out.write(chunk,0,count);
+            }
+            return out.toByteArray();
+        }
+    }
+    private byte[] requestNativeStudio(String event,String argument,String buffer) throws IOException {
+        byte[] root=utf(new File(getFilesDir(),"workspace").getAbsolutePath());
+        if(!event.equals("init")||!requiresNativeStartup()) {
+            return nativeRequest(root,utf(program),utf(event),utf(argument),utf(buffer));
+        }
+        final int limit=1024*1024;
+        byte[] startupSource=boundedStudioAsset("studio.lxs",limit);
+        byte[] image=boundedStudioAsset("native-startup/studio.lxc",limit);
+        String[] files=getAssets().list("native-startup/src/lib");
+        if(files==null||files.length==0||files.length>128)
+            throw new IOException("Missing or invalid native Studio startup companions");
+        byte[][] names=new byte[files.length][], companions=new byte[files.length][];
+        int remaining=limit;
+        for(int i=0;i<files.length;i++) {
+            if(!files[i].matches("[A-Za-z0-9_-]+\\.lxs"))
+                throw new IOException("Invalid native Studio companion filename");
+            String name="src/lib/"+files[i];
+            names[i]=utf(name);
+            companions[i]=boundedStudioAsset("native-startup/"+name,remaining);
+            remaining-=companions[i].length;
+        }
+        return nativeStartCompiled(root,startupSource,image,names,companions,utf(argument),utf(buffer));
+    }
     private String readAsset() throws IOException {try(InputStream in=getAssets().open("studio.lxs");ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return new String(out.toByteArray(),StandardCharsets.UTF_8);}}
     private void restoreWorkspace(String assetPath,File directory)throws IOException{
         String[] names=getAssets().list(assetPath);if(names==null||names.length==0)return;
@@ -896,28 +930,7 @@ public final class StudioActivity extends Activity {
     }
     private void createNativeWorkspace(){
         apkIdentity=readApkIdentity();shell=new AutofillSafeShell();shell.setOrientation(LinearLayout.VERTICAL);shell.setFocusableInTouchMode(true);
-        if (android.os.Build.VERSION.SDK_INT >= 35 && getApplicationInfo().targetSdkVersion >= 35) {
-            installInsetContent();
-        } else {
-            setContentView(shell);
-        }
-        palette();
-    }
-    private void installInsetContent() {
-        getWindow().setDecorFitsSystemWindows(false);
-        windowFrame = new FrameLayout(this);
-        windowFrame.addView(shell, new FrameLayout.LayoutParams(-1, -1));
-        windowFrame.setOnApplyWindowInsetsListener((view, insets) -> {
-            android.graphics.Insets safe = insets.getInsets(
-                WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-            if (view.getPaddingLeft() != safe.left || view.getPaddingTop() != safe.top
-                    || view.getPaddingRight() != safe.right || view.getPaddingBottom() != safe.bottom) {
-                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
-            }
-            return insets;
-        });
-        setContentView(windowFrame);
-        windowFrame.post(windowFrame::requestApplyInsets);
+        setContentView(shell);palette();
     }
     private String readApkIdentity(){
         try{android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),0);return ApkIdentity.label(info.versionName,android.os.Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode);}
@@ -940,102 +953,7 @@ public final class StudioActivity extends Activity {
             preferences.edit().putLong("lastShownJavaException",modified).apply();
         } catch(IOException e) { android.util.Log.e("LAXIS","Cannot read saved exception report",e); }
     }
-    @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
-        loadLegacyAppearance();
-        createNativeWorkspace();
-        showStartupStage("Reading bundled Studio source");
-        try {
-            devices=new DevicePlatform(this);
-            deviceBridge=new java.lang.ref.WeakReference<>(devices);
-            accessoryEnabled=getPreferences(MODE_PRIVATE).getBoolean("lispKeys",true);
-            shell.getViewTreeObserver().addOnGlobalLayoutListener(this::updateWindow);
-            beginStudioStartup();
-        } catch (RuntimeException | LinkageError error) {
-            startupFailure(error);
-        }
-    }
-
-    private void beginStudioStartup() {
-        busy=true;
-        worker.execute(()->{
-            try {
-                String bundledSource=readAsset();
-                runOnUiThread(()->{
-                    if(!isDestroyed())showStartupStage("Preparing the workspace");
-                });
-                restoreWorkspace("workspace",new File(getFilesDir(),"workspace"));
-                runOnUiThread(()->{
-                    if(isDestroyed())return;
-                    program=bundledSource;
-                    showStartupStage("Initializing LAXIS runtime and workspace");
-                    busy=false;
-                    try {
-                        request("init",initialLayoutDimensions());
-                    } catch (RuntimeException | LinkageError error) {
-                        startupFailure(error);
-                    }
-                });
-            } catch (IOException | RuntimeException | LinkageError error) {
-                runOnUiThread(()->{
-                    if(isDestroyed())return;
-                    idle();
-                    startupFailure(error);
-                });
-            }
-        });
-    }
-
-    private void showStartupStage(String stage) {
-        startupStage=stage;
-        if(startupStatus==null) {
-            shell.setBackgroundColor(bg);
-            LinearLayout content=new LinearLayout(this);
-            content.setOrientation(LinearLayout.VERTICAL);
-            content.setGravity(Gravity.CENTER_VERTICAL);
-            content.setPadding(dp(24),dp(24),dp(24),dp(24));
-            content.addView(text("Opening LAXIS Studio","heading",23));
-            startupStatus=text("","muted",15);
-            startupStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-            content.addView(startupStatus);
-            ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-            progress.setIndeterminate(true);
-            progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(accent));
-            LinearLayout.LayoutParams barSize=new LinearLayout.LayoutParams(-1,dp(8));
-            barSize.setMargins(dp(7),dp(12),dp(7),0);
-            content.addView(progress,barSize);
-            shell.addView(content,new LinearLayout.LayoutParams(-1,-1));
-        }
-        startupStatus.setText(stage+"…");
-    }
-
-    private void startupFailure(Throwable error) {
-        ((LaxisApplication)getApplication()).recordException("Studio startup: "+startupStage,Thread.currentThread(),error);
-        startupFailed=true;
-        initialized=false;
-        startupStatus=null;
-        shell.removeAllViews();
-        shell.setBackgroundColor(bg);
-        ScrollView scroll=new ScrollView(this);
-        LinearLayout content=new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(24),dp(24),dp(24),dp(24));
-        content.addView(text("LAXIS Studio could not open","heading",23));
-        content.addView(text(startupStage,"muted",15));
-        TextView details=text(error.getMessage()==null?error.toString():error.getMessage(),"editor",15);
-        details.setTextIsSelectable(true);
-        details.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE);
-        LinearLayout.LayoutParams detailSize=new LinearLayout.LayoutParams(-1,-2);
-        detailSize.setMargins(0,dp(12),0,dp(12));
-        content.addView(details,detailSize);
-        Button retry=new Button(this);
-        retry.setText("Retry");
-        retry.setOnClickListener(v->recreate());
-        content.addView(retry,new LinearLayout.LayoutParams(-2,-2));
-        scroll.addView(content,new ScrollView.LayoutParams(-1,-2));
-        shell.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
-    }
-
+    @Override public void onCreate(Bundle b){super.onCreate(b);devices=new DevicePlatform(this);deviceBridge=new java.lang.ref.WeakReference<>(devices);loadLegacyAppearance();createNativeWorkspace();accessoryEnabled=getPreferences(MODE_PRIVATE).getBoolean("lispKeys",true);shell.getViewTreeObserver().addOnGlobalLayoutListener(this::updateWindow);try{program=readAsset();restoreWorkspace("workspace",new File(getFilesDir(),"workspace"));request("init",initialLayoutDimensions());shell.post(this::showPreviousCrash);}catch(IOException e){((LaxisApplication)getApplication()).recordException("studio startup",Thread.currentThread(),e);Toast.makeText(this,e.toString(),Toast.LENGTH_LONG).show();}}
     private String initialLayoutDimensions(){
         if(!program.contains("(defn adaptive-window "))return "";
         android.content.res.Configuration config=getResources().getConfiguration();
@@ -1046,100 +964,13 @@ public final class StudioActivity extends Activity {
         try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
         catch(android.content.pm.PackageManager.NameNotFoundException e){return "unknown";}
     }
-    private void palette(){bg=Color.parseColor(dark?"#15181E":"#f5f7fa");panel=Color.parseColor(dark?"#1D222B":"#ffffff");toolbar=Color.parseColor(dark?"#252A33":"#e8edf4");ink=Color.parseColor(dark?"#E1E7EF":"#263347");muted=Color.parseColor(dark?"#94A3B8":"#627189");edge=Color.parseColor(dark?"#343942":"#d5dce5");accent=appearance.accentColor(dark);success=Color.parseColor(dark?"#69C995":"#137448");selected=appearance.selectedColor(dark);if(renderPalette!=null){bg=renderPalette[0];panel=renderPalette[1];toolbar=renderPalette[2];ink=renderPalette[3];muted=renderPalette[4];edge=renderPalette[5];success=renderPalette[6];accent=renderPalette[7];selected=renderPalette[8];}applySystemBarAppearance();}
-    private void applySystemBarAppearance() {
-        if (windowFrame != null) {
-            windowFrame.setBackgroundColor(bg);
-            WindowInsetsController controller = getWindow().getInsetsController();
-            if (controller != null) {
-                int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                controller.setSystemBarsAppearance(dark ? 0 : lightBars, lightBars);
-            }
-        } else {
-            getWindow().setStatusBarColor(bg);
-            getWindow().setNavigationBarColor(bg);
-            getWindow().getDecorView().setSystemUiVisibility(
-                dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        }
-    }
+    private void palette(){bg=Color.parseColor(dark?"#15181E":"#f5f7fa");panel=Color.parseColor(dark?"#1D222B":"#ffffff");toolbar=Color.parseColor(dark?"#252A33":"#e8edf4");ink=Color.parseColor(dark?"#E1E7EF":"#263347");muted=Color.parseColor(dark?"#94A3B8":"#627189");edge=Color.parseColor(dark?"#343942":"#d5dce5");accent=appearance.accentColor(dark);success=Color.parseColor(dark?"#69C995":"#137448");selected=appearance.selectedColor(dark);if(renderPalette!=null){bg=renderPalette[0];panel=renderPalette[1];toolbar=renderPalette[2];ink=renderPalette[3];muted=renderPalette[4];edge=renderPalette[5];success=renderPalette[6];accent=renderPalette[7];selected=renderPalette[8];}getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);}
     private GradientDrawable surface(int color){return StyleDrawables.surface(color,edge,AppearanceStyle.Element.WINDOW,appearance,this::dp);}
     private android.graphics.drawable.Drawable controlSurface(int color,AppearanceStyle.Element element,boolean active,AppearanceStyle style){return StyleDrawables.control(color,toolbar,edge,dark,element,active,style,accent,this::dp);}
     private int color(String role){if(role.equals("selected"))return selected;if(role.equals("editor"))return bg;if(role.equals("toolbar")||role.equals("activity-rail")||role.equals("navigation"))return toolbar;return panel;}
     private TextView text(String value,String role,int size){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(role.equals("muted")?muted:role.equals("status")?accent:ink);t.setPadding(dp(7),dp(3),dp(7),dp(3));t.setGravity(Gravity.CENTER_VERTICAL);if(role.equals("heading"))t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
     private LinearLayout.LayoutParams params(int weight,boolean horizontal){if(weight>0)return horizontal?new LinearLayout.LayoutParams(0,-1,weight):new LinearLayout.LayoutParams(-1,0,weight);return horizontal?new LinearLayout.LayoutParams(dp(-weight),-1):new LinearLayout.LayoutParams(-1,dp(-weight));}
-    private void request(String event,String arg){if(busy||startupFailed)return;if(gitBusy&&!chatStreamEvent(event)&&!event.equals("chat-ide-agent-reload")&&!event.equals("git-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")){Toast.makeText(this,"Wait for Git to finish.",Toast.LENGTH_SHORT).show();return;}if(assistantBusy&&!event.startsWith("chat-")&&!event.equals("git-result")&&!event.equals("terminal-replace")&&!event.equals("terminal-result")&&!event.equals("storage-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")&&!event.equals("memory-status")){Toast.makeText(this,"Wait for the assistant or press Stop before changing the workspace.",Toast.LENGTH_SHORT).show();return;}if(event.equals("show-terminal")||(event.equals("panel")&&arg.equals("Terminal"))||event.equals("terminal-run"))terminalExpanded=true;else if(event.equals("panel"))terminalExpanded=false;if(event.equals("terminal-run"))terminalDraft="";if(arg.equals("$selection")){arg="";if(editor!=null&&editor.getSelectionStart()>=0&&editor.getSelectionEnd()>=0){int start=Math.min(editor.getSelectionStart(),editor.getSelectionEnd()),end=Math.max(editor.getSelectionStart(),editor.getSelectionEnd());arg=editor.getText().subSequence(start,end).toString();}}final String argument=arg;busy=true;String buffer=editor==null?previousBuffer:editor.getText().toString();if(editor!=null){saveViewport();refocusEditor=editor.hasFocus();editor.setEnabled(false);}final String source=buffer;previousBuffer=source;
-        worker.execute(()->{
-            try {
-                if(event.equals("init"))System.loadLibrary("lisp_studio");
-                Runtime runtime=Runtime.getRuntime();
-                long characters=(long)program.length()+event.length()+argument.length()+source.length();
-                if(!BridgeMemoryBudget.hasRoom(runtime.maxMemory(),runtime.totalMemory(),runtime.freeMemory(),characters))
-                    throw new IOException("Not enough Java heap for this request; close other panels and save your work before retrying");
-                byte[] raw=nativeRequest(utf(new File(getFilesDir(),"workspace").getAbsolutePath()),
-                    utf(program),utf(event),utf(argument),utf(source));
-                if(raw==null||raw.length==0)throw new IOException("LAXIS runtime returned an empty reply");
-                JSONArray reply=new JSONArray(new String(raw,StandardCharsets.UTF_8));
-                final int[] frame=MainActivity.nativeFrame();
-                final String[] buttons=MainActivity.nativeButtons();
-                runOnUiThread(()->{
-                    if(isDestroyed())return;
-                    if(event.equals("init")&&reply.optBoolean(0,false)){
-                        showStartupStage("Rendering the editor");
-                        // Draw the last status before constructing the view tree on the UI thread.
-                        shell.postOnAnimation(()->shell.postOnAnimation(()->handleReply(event,reply,frame,buttons)));
-                    } else handleReply(event,reply,frame,buttons);
-                });
-            } catch(Exception | LinkageError error) {
-                if(!event.equals("init"))
-                    ((LaxisApplication)getApplication()).recordException("worker event: "+event,Thread.currentThread(),error);
-                runOnUiThread(()->{
-                    if(isDestroyed())return;
-                    idle();
-                    if(event.equals("init"))startupFailure(error);
-                    else {
-                        if(editor!=null)editor.setEnabled(true);
-                        reloadResult(event,"Tool error: "+error);
-                    }
-                });
-            }
-        });
-    }
-
-    private void handleReply(String event,JSONArray reply,int[] frame,String[] buttons) {
-        if(isDestroyed())return;
-        idle();
-        try {
-            if(!reply.getBoolean(0)){
-                if(event.equals("init"))startupFailure(new IOException(reply.getString(1)));
-                else {
-                    if(editor!=null)editor.setEnabled(true);
-                    reloadResult(event,"Tool error: "+reply.getString(1));
-                }
-                return;
-            }
-            previewFrame=frame;
-            previewButtons=buttons;
-            JSONArray model=reply.getJSONArray(1);
-            render(model,event);
-            if(event.equals("init")){
-                startupStatus=null;
-                shell.post(this::showPreviousCrash);
-            }
-            if(event.equals("chat-ide-agent-reload"))
-                reloadResult(event,model.optString(11,"Tool error: IDE did not return a reload result"));
-            else if(model.length()>11)reloadResult(event,model.optString(11,""));
-            JSONArray action=model.optJSONArray(2);
-            if(action!=null&&action.length()>0)platformAction(action);
-        } catch(Exception | LinkageError error) {
-            if(event.equals("init"))startupFailure(error);
-            else {
-                ((LaxisApplication)getApplication()).recordException("render event: "+event,Thread.currentThread(),error);
-                if(editor!=null)editor.setEnabled(true);
-                reloadResult(event,"Tool error: "+error);
-            }
-        }
-    }
+    private void request(String event,String arg){if(busy)return;if(gitBusy&&!chatStreamEvent(event)&&!event.equals("chat-ide-agent-reload")&&!event.equals("git-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")){Toast.makeText(this,"Wait for Git to finish.",Toast.LENGTH_SHORT).show();return;}if(assistantBusy&&!event.startsWith("chat-")&&!event.equals("git-result")&&!event.equals("terminal-replace")&&!event.equals("terminal-result")&&!event.equals("storage-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")&&!event.equals("memory-status")){Toast.makeText(this,"Wait for the assistant or press Stop before changing the workspace.",Toast.LENGTH_SHORT).show();return;}if(event.equals("show-terminal")||(event.equals("panel")&&arg.equals("Terminal"))||event.equals("terminal-run"))terminalExpanded=true;else if(event.equals("panel"))terminalExpanded=false;if(event.equals("terminal-run"))terminalDraft="";if(arg.equals("$selection")){arg="";if(editor!=null&&editor.getSelectionStart()>=0&&editor.getSelectionEnd()>=0){int start=Math.min(editor.getSelectionStart(),editor.getSelectionEnd()),end=Math.max(editor.getSelectionStart(),editor.getSelectionEnd());arg=editor.getText().subSequence(start,end).toString();}}final String argument=arg;busy=true;String buffer=editor==null?previousBuffer:editor.getText().toString();if(editor!=null){saveViewport();refocusEditor=editor.hasFocus();editor.setEnabled(false);}final String source=buffer;previousBuffer=source;worker.execute(()->{try{Runtime runtime=Runtime.getRuntime();long characters=(long)program.length()+event.length()+argument.length()+source.length();if(!BridgeMemoryBudget.hasRoom(runtime.maxMemory(),runtime.totalMemory(),runtime.freeMemory(),characters))throw new IOException("Not enough Java heap for this request; close other panels and save your work before retrying");byte[] r=requestNativeStudio(event,argument,source);JSONArray reply=new JSONArray(new String(r,StandardCharsets.UTF_8));final int[] frame=MainActivity.nativeFrame();final String[] buttons=MainActivity.nativeButtons();runOnUiThread(()->{if(isDestroyed())return;idle();try{if(!reply.getBoolean(0)){if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+reply.getString(1));return;}previewFrame=frame;previewButtons=buttons;JSONArray model=reply.getJSONArray(1);render(model,event);if(event.equals("chat-ide-agent-reload"))reloadResult(event,model.optString(11,"Tool error: IDE did not return a reload result"));else if(model.length()>11)reloadResult(event,model.optString(11,""));JSONArray action=model.optJSONArray(2);if(action!=null&&action.length()>0)platformAction(action);}catch(Exception ex){((LaxisApplication)getApplication()).recordException("render event: "+event,Thread.currentThread(),ex);if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);}});}catch(Exception ex){((LaxisApplication)getApplication()).recordException("worker event: "+event,Thread.currentThread(),ex);runOnUiThread(()->{idle();if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);});}});}
     private boolean chatStreamEvent(String event){
         switch(event){
             case "chat-delta":case "chat-progress":case "chat-segment":case "chat-answer":case "chat-error":
@@ -1257,124 +1088,6 @@ public final class StudioActivity extends Activity {
     private int otherDockSize(LinearLayout parent,View dock,boolean horizontal){
         int sum=0;for(int i=0;i<parent.getChildCount();i++){View v=parent.getChildAt(i);if(v==dock||v.getVisibility()==View.GONE||!(v.getLayoutParams() instanceof LinearLayout.LayoutParams))continue;LinearLayout.LayoutParams p=(LinearLayout.LayoutParams)v.getLayoutParams();if(p.weight==0)sum+=horizontal?v.getWidth():v.getHeight();}return sum;
     }
-    // All link targets and gesture transforms come from the LAXIS article model.
-    private View wikiArticle(String fallback, JSONArray segments)throws JSONException {
-        TextView article=text("", "editor", 14);
-        article.setPadding(dp(12),dp(8),dp(12),dp(12));
-        article.setLinkTextColor(accent);
-        article.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
-        SpannableStringBuilder text=new SpannableStringBuilder();
-        for(int i=0;i<segments.length();i++){
-            JSONArray part=segments.getJSONArray(i);
-            String kind=part.getString(0), target=part.getString(5);
-            int start=text.length();
-            text.append(part.getString(3));
-            if(kind.equals("wiki-link") && part.getString(4).equals("wiki-topic")
-                    && !target.isEmpty() && start<text.length()){
-                text.setSpan(new android.text.style.ClickableSpan(){
-                    @Override public void onClick(View view){request("wiki-topic",target);}
-                },start,text.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-        }
-        article.setText(text.length()==0 ? fallback : text);
-        return new WikiArticleViewport(article);
-    }
-
-    private final class WikiArticleViewport extends ScrollView {
-        private final TextView article;
-        private final FrameLayout paper;
-        private int first=-1, second=-1, epoch, scale=1000, x, desiredY=-1;
-        private boolean captured, frameInFlight;
-        private String origin, pendingFrame;
-        WikiArticleViewport(TextView article){
-            super(StudioActivity.this);
-            this.article=article;
-            article.setPivotX(0);article.setPivotY(0);
-            paper=new FrameLayout(StudioActivity.this);
-            paper.addView(article,new FrameLayout.LayoutParams(-1,-2));
-            addView(paper,new ScrollView.LayoutParams(-1,-2));
-            setClipToPadding(true);
-        }
-        private String point(MotionEvent event,int index){
-            return Math.round(event.getX(index))+" "+Math.round(event.getY(index));
-        }
-        @Override public boolean dispatchTouchEvent(MotionEvent event){
-            int action=event.getActionMasked();
-            if(action==MotionEvent.ACTION_DOWN){
-                captured=false; first=second=-1; pendingFrame=null; epoch++;
-            }
-            if(action==MotionEvent.ACTION_POINTER_DOWN && !captured && event.getPointerCount()==2){
-                MotionEvent cancel=MotionEvent.obtain(event);
-                cancel.setAction(MotionEvent.ACTION_CANCEL);
-                try{super.dispatchTouchEvent(cancel);}finally{cancel.recycle();}
-                captured=true;first=event.getPointerId(0);second=event.getPointerId(1);
-                getParent().requestDisallowInterceptTouchEvent(true);
-                int y=desiredY>=0?desiredY:getScrollY();
-                origin="("+scale+" "+x+" "+y+" "+article.getWidth()+" "
-                    +article.getHeight()+" "+getWidth()+" "+getHeight()+" "
-                    +point(event,0)+" "+point(event,1)+" ";
-                return true;
-            }
-            if(!captured)return super.dispatchTouchEvent(event);
-            if(action==MotionEvent.ACTION_MOVE && first!=-1 && second!=-1)queueFrame(event);
-            if(action==MotionEvent.ACTION_POINTER_UP){
-                int lifted=event.getPointerId(event.getActionIndex());
-                if(lifted==first || lifted==second){
-                    queueFrame(event);first=second=-1;
-                }
-            }
-            if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL){
-                first=second=-1; captured=false;
-                if(action==MotionEvent.ACTION_CANCEL){pendingFrame=null;epoch++;}
-                getParent().requestDisallowInterceptTouchEvent(false);
-            }
-            return true;
-        }
-        private void queueFrame(MotionEvent event){
-            int a=event.findPointerIndex(first),b=event.findPointerIndex(second);
-            if(a<0 || b<0)return;
-            pendingFrame=origin+point(event,a)+" "+point(event,b)+")";
-            submitFrame();
-        }
-        private void submitFrame(){
-            if(frameInFlight || pendingFrame==null || !isAttachedToWindow())return;
-            final String payload=pendingFrame;pendingFrame=null;
-            final int generation=epoch;frameInFlight=true;
-            worker.execute(()->{
-                JSONArray frame=null;
-                try{
-                    byte[] empty=new byte[0];
-                    byte[] response=nativeRequest(empty,empty,utf("wiki-article-frame"),utf(payload),empty);
-                    JSONArray result=new JSONArray(new String(response,StandardCharsets.UTF_8));
-                    if(result.getBoolean(0))frame=result.getJSONArray(1);
-                }catch(Exception failure){
-                    android.util.Log.w("LAXIS","Wiki viewport frame failed",failure);
-                }
-                final JSONArray applied=frame;
-                runOnUiThread(()->{
-                    frameInFlight=false;
-                    if(!isAttachedToWindow() || isDestroyed())return;
-                    if(generation==epoch && applied!=null && applied.length()==3)applyFrame(applied);
-                    submitFrame();
-                });
-            });
-        }
-        private void applyFrame(JSONArray frame){
-            scale=frame.optInt(0,1000);x=frame.optInt(1,0);desiredY=frame.optInt(2,0);
-            float displayScale=scale/1000f;
-            article.setScaleX(displayScale);article.setScaleY(displayScale);
-            article.setTranslationX(-x);
-            ViewGroup.LayoutParams bounds=paper.getLayoutParams();
-            int height=(int)(article.getHeight()*(long)scale/1000);
-            if(bounds.height!=height){bounds.height=height;paper.setLayoutParams(bounds);}
-            else{scrollTo(0,desiredY);desiredY=-1;}
-        }
-        @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom){
-            super.onLayout(changed,left,top,right,bottom);
-            if(desiredY>=0){scrollTo(0,desiredY);desiredY=-1;}
-        }
-    }
-
     private View build(JSONArray n)throws JSONException {return build(n,"","");}
     private View build(JSONArray n,String parentKind,String parentRole)throws JSONException {
         View view=buildNode(n,parentKind,parentRole);renderedViews.put(n,view);return view;
@@ -1414,7 +1127,6 @@ public final class StudioActivity extends Activity {
             if(resource==0)throw new JSONException("Drawable resource not found: "+value);
             ImageView image=new ImageView(this);image.setImageResource(resource);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setAdjustViewBounds(true);image.setContentDescription(arg);return image;
         }
-        if(kind.equals("wiki-article"))return wikiArticle(value,children);
         if(kind.equals("chat-log"))return chatLog(children);
         if(kind.equals("composer"))return chatComposer(value,event,arg);
         if(kind.equals("console")&&role.equals("diff-content"))return scrollableDiff(value,arg);

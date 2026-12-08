@@ -32,7 +32,9 @@
     (let ((owner (at definition 1)) (params (at definition 2)) (body (at definition 3)))
         (bootstrap-signature-managed-parameters params)
         (if (eq? owner 'meta-type-of)
-            (arm64-meta-type-car-program body params)
+            (if (arm64-iterator-source-matches? definition '(defn meta-type-of (typed) (car typed)))
+                (arm64-compile-managed-arguments body params)
+                (arm64-meta-type-car-program body params))
             (do
                 (arm64-require (if (list? body)
                                    (if (= (length body) 4) (eq? (car body) 'if) false)

@@ -131,7 +131,7 @@
         (cond
             ((eq? owner 'lazy-list) (arm64-lazy-list-construction-program))
             ((eq? owner 'lazy-list?) (arm64-lazy-list-predicate-program))
-            ((eq? owner 'take-step) (arm64-sequence-tail-program owner params body))
+            ((eq? owner 'take-step) (arm64-meta-structure-recursive-program owner body params))
             (true
                 (let ((arity (length params)) (ops (array-list)))
                     (if (eq? owner 'lazy-take-step) (arm64-op! ops '(label 0)) unit)

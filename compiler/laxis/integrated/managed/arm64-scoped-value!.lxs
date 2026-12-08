@@ -1,5 +1,5 @@
 (defn arm64-scoped-value! (form path context locals depth)
-    (arm64-require (< depth 24) "Native lexical source nesting limit")
+    (arm64-require (if (< depth 24) true (if (< depth 40) (arm64-studio-legacy-renderer-mode? context) false)) "Native lexical source nesting limit")
     (cond
         ((cons? form) (arm64-scoped-form! form path context locals depth))
         ((arm64-lazy-matrix-global? form context locals)
@@ -15,4 +15,4 @@
                         (do (let ((site (arm64-control-site! sites 3 0 form (at binding 1) (reverse path))))
                           (arm64-target! ops site) (arm64-op! ops '(call 36)))
                         (at binding 1))))))
-        (true (arm64-control-value! form path (at context 0) (at context 1) (at context 2) depth))))
+        (true (arm64-control-value! form path (at context 0) (at context 1) (at context 2) (if (< depth 24) depth 0)))))

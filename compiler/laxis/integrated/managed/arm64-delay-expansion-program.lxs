@@ -3,7 +3,7 @@
 ; definition must not evaluate its argument, thunk or Promise constructor.
 (defn arm64-delay-expansion-entry? (definition)
     (if (list? definition)
-        (if (>= (length definition) 2)
+        (if (not (< (length definition) 2))
             (if (eq? (car definition) 'defmacro)
                 (arm64-control-name-member? (at definition 1) '(delay delay-force))
                 false)

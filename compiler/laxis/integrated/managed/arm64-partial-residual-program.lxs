@@ -196,9 +196,14 @@
     (bootstrap-signature-require-named definition)
     (let ((owner (at definition 1)) (params (at definition 2)) (body (at definition 3)))
         (bootstrap-signature-managed-parameters params)
-        (if (eq? owner 'partial-constant?) (arm64-compile-managed-arguments body params)
+        (if (eq? owner 'partial-constant?) (arm64-compile-scoped-body (list body) params)
             (let ((ops (array-list)) (sites (array-list)) (children (array-list)))
                 (let ((locals (arm64-scoped-parameters! params sites nil nil)))
+                    ; The exact residualizer's verifier uses the owned lexical
+                    ; ABI. Mark its existing parameter slot, without adding one.
+                    (if (eq? owner 'partial-residual)
+                        (array-list-set! sites 0 '(0 0 partial-residual-owned 0 nil))
+                        unit)
                     (let ((out (arm64-partial-residual-value! body (list body)
                                     (list ops sites (array-list) children) locals 0)))
                         (arm64-op! ops '(arg 0 0))

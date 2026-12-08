@@ -1,13 +1,13 @@
 ; Closed-call activation checks the live builtin before evaluating operands.
-; Indexed calls use at most eight byte-sized slot numbers.
+; The checked text join alone may carry more than eight indexed operands.
 (defn arm64-closed-builtin? (name arity)
     (cond
-        ((> arity 8) false)
+        ((> arity 8) (if (eq? name 'text+) (< arity 33) false))
         ((arm64-checked-fold? name arity) true)
         ((arm64-control-name-member? name '(force make-promise %make-forward-promise)) (= arity 1))
         ((eq? name 'force-with-budget) (= arity 2))
         ((arm64-control-name-member? name '(lazy-vector lazy-tuple)) (= arity 1))
-        ((eq? name 'new) (>= arity 1))
+        ((eq? name 'new) (not (< arity 1)))
         ((eq? name 'canvas) (if (= arity 2) true (= arity 3)))
         ((eq? name 'add-method) (= arity 3))
         ((arm64-control-name-member? name '(read syntax->datum native-ir native-emit-ir)) (= arity 1))
@@ -74,19 +74,19 @@
               tuple-size tuple? type-of value-size vector vector->list vector-empty?
               vector-length vector-set vector-size vector? window? worker-id)) true)
         ((= arity 0) (arm64-control-name-member? name
-            '(device-capabilities gensym graphics-capabilities syntax-context)))
+            '(device-capabilities gensym graphics-capabilities host-files host-ide-source host-staging? syntax-context)))
         ((= arity 1) (arm64-control-name-member? name
-            '(bigint bigint? bool? boolean? consp device-call f64? first float? function?
+            '(bigint bigint? bool? boolean? consp device-call f64? first float? function? host-clear-assembly host-compile-forms host-content-id host-forms host-progress host-read host-layout-read host-symbols host-text? host-path-parts host-project-from-manifest host-project-name? host-set-project file-name host-version? host-safe-path?
               i64? integer? listp net-request nil? null off-event pair? range
               reload-functions rest reverse rollback-functions run-for-ms socket-close
               sqrt tcp-read-all tcp-read-line text? unit? window-close window-poll
               window-render window-size window-wait)))
         ((= arity 2) (arm64-control-name-member? name
-            '(% after-ms append array-ref at center emit-event every-ms instance? on-event
+            '(% after-ms append array-ref at center emit-event every-ms host-write host-relative text-suffix? instance? on-event
               range register-dispatch-policy slot tcp-connect tcp-send tcp-set-timeout
               tuple-ref vector-ref window)))
         ((= arity 3) (arm64-control-name-member? name
-            '(register-slot-policy set-slot udp-exchange with-at)))
+            '(host-write-assembly register-slot-policy set-slot udp-exchange with-at)))
         ((= arity 4) (arm64-control-name-member? name
             '(anchor)))
         ((= arity 7) (arm64-control-name-member? name

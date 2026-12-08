@@ -81,7 +81,7 @@
                             42 input (at form 2)))))
             ((arm64-phase-form? form 'laxis-cond-expand 2)
                 (arm64-cond-wiki-cond-return! form path context locals depth))
-            ((arm64-phase-form? form 'list 4)
+            ((arm64-phase-form? form 'list 5)
                 (arm64-control-guard! ops sites 1 32 'list (reverse (cons 'list path)))
                 (let ((inputs (arm64-cond-wiki-cond-inputs! (cdr form) path context locals (+ depth 1))))
                     (arm64-indexed! ops (arm64-control-site! sites 4 32 'list 0 (reverse path)) 5 inputs)))

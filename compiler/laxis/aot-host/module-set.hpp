@@ -16,6 +16,12 @@ lisp::Value emit(lisp::Runtime& compiler,const std::string& entry,const Sources&
 // one checked native scope.
 void install_native_bootstrap(lisp::Runtime& compiler,std::span<const std::string_view> units);
 
+namespace detail {
+void install_studio_preview_policy(lisp::Runtime&,std::span<const std::string_view> units);
+lisp::Value invoke_studio_preview_policy(lisp::Runtime&,const lisp::Value& query,const lisp::Value& data);
+lisp::Value invoke_studio_stage_entry(lisp::Runtime& compiler,bool emit_assembly,const lisp::Value& operand);
+}
+
 class PreparedSet {
     struct Plan;
     std::shared_ptr<const Plan> plan_;

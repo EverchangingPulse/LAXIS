@@ -19,7 +19,7 @@
 (defn arm64-vector-geometry-entry? (definition)
     (if (cons? definition)
         (if (list? definition)
-            (if (>= (length definition) 4)
+            (if (not (< (length definition) 4))
                 (let ((expected (arm64-vector-geometry-source (at definition 1))))
                     (if (null? expected) false
                         (arm64-iterator-source-matches? definition expected)))

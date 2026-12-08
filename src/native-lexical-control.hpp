@@ -4,10 +4,31 @@
 namespace laxis::native { class PairMachineSink; }
 namespace lisp::native_pair {
 
+// The entry receives a frame pointer, not one register per parameter.
+#ifdef LAXIS_PORT_AOT
+inline constexpr unsigned ordinary_entry_parameter_limit=16;
+#else
+inline constexpr unsigned ordinary_entry_parameter_limit=8;
+#endif
+
 inline constexpr std::array<std::pair<std::string_view,Primitive>,6> symbolic_integer_operators{{
     {"+",Primitive::Add},{"-",Primitive::Subtract},{"*",Primitive::Multiply},
     {"<",Primitive::Less},{">",Primitive::Greater},{"=",Primitive::NumericEqual}
 }};
+
+#ifdef LAXIS_PORT_AOT
+// Studio's original cold-start call transports raw data, never executable forms.
+inline bool literal_wiki_startup_call(const Value& source) {
+    if (!std::holds_alternative<Pair>(source.data) || !is_list(source)) return false;
+    const auto terms=list(source);
+    if (terms.size()!=3 || terms.front()!=Value(Symbol{"%wiki-load!"})) return false;
+    const auto* entries=std::get_if<Text>(&terms[1].data);
+    const auto* index=std::get_if<Text>(&terms[2].data);
+    return entries && index &&
+        entries->storage->starts_with("(lxd (kind wiki-entries) (name \"wiki-entries\")") &&
+        index->storage->starts_with("(lxd (kind wiki-terms) (name \"wiki-terms\")");
+}
+#endif
 
 struct LexicalControlSite {
     enum class Kind { None, Primitive, Syntax, LocalRead, Invoke, PrivateCapture, PrivateInvoke, RawReadGuard, RawReadInvoke, RawWriteGuard, RawWriteInvoke, ErrorGuard, ErrorInvoke, Protected, PendingGuard, NullaryAction, GlobalRead, ObjectGuard, ObjectInvoke, SharedLazyGuard, SharedLazyInvoke, WikiDictionaryGuard, WikiTextLengthGuard, WikiTableAtGuard, WikiInputGuard, WikiInputInvoke, WikiBuiltinGuard, WikiBuiltinInvoke, WikiPublish, SelfCapture, SelfTailInvoke, BindValues, ParallelInvoke, SequenceSelfCapture, SequenceSelfInvoke, SequencePartitionCapture, SequencePartitionInvoke, SequenceEntryCapture, SequenceEntryInvoke, SequenceClosure, SequenceCallbackInvoke, ScopedPrimitive, ScopedTextInvoke, ScopedNamedCapture, ScopedNamedInvoke, ScopedSelfInvoke, ScopedTailInvoke, ScopedForwardInvoke, ScopedNumericLookup, ScopedNumericForwardInvoke, ScopedEvalInvoke, ScopedStageInvoke, ScopedCatchInvoke, ScopedApplyInvoke, OwnedClosure, ScopedBuiltinCapture, ScopedBuiltinInvoke, BindLexicalCell, ReadLexicalCell, WriteLexicalCell, TemplatePair, GlobalAssignmentGuard, GlobalAssignment, TemplateForm, TemplateSpliceHead, TemplateSplice };
@@ -37,6 +58,9 @@ struct LexicalControlPlan {
     bool scoped_forward=false;
     bool owned_closures=false;
     bool scoped_recursion=false;
+#ifdef LAXIS_PORT_AOT
+    bool segmented_tail_trace=false;
+#endif
     bool sequence_filter=false;
     bool reads_wiki_tables=false;
     bool wiki_loader=false;
@@ -82,6 +106,9 @@ const Value& original_cond_expander();
 std::optional<LexicalControlPlan> cond_expander_control_plan(
     std::string_view name,const Value& signature,std::span<const Value> body,
     laxis::native::PairMachineSink* =nullptr);
+#ifdef LAXIS_PORT_AOT
+unsigned assistant_tail_sites(std::string_view name,const Value& signature,std::span<const Value> body);
+#endif
 std::optional<LexicalControlPlan> scoped_recursive_control_plan(
     std::string_view name,const Value& signature,std::span<const Value> body,
     laxis::native::PairMachineSink* =nullptr,LexicalControlSections* =nullptr);
@@ -94,6 +121,9 @@ std::optional<LexicalControlPlan> sequence_part_control_plan(
 std::optional<LexicalControlPlan> typed_observation_control_plan(
     const Value& signature,std::span<const Value> body,laxis::native::PairMachineSink* =nullptr,
     LexicalControlSections* =nullptr);
+#ifdef LAXIS_PORT_AOT
+bool original_meta_equal_frame(std::string_view name,const Value& signature,std::span<const Value> body);
+#endif
 bool closed_local_call_form(const Value&);
 std::optional<LexicalControlPlan> ordinary_lexical_control_plan(
     const Value&,std::span<const Value>,laxis::native::PairMachineSink* =nullptr,

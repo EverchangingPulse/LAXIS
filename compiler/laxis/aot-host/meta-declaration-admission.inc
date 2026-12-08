@@ -61,6 +61,8 @@ bool original_meta_template(const Value& source) {
     `(def ,name (meta-language ',name (list ,@passes))))
 (defmacro defschema (name slots)
     `(do ,(meta-schema-class name slots) ,@(meta-schema-accessors name slots)))
+(defsetter slot (object key value)
+    `(set-slot ,object ,key ,value))
 (defmacro let-macro (bindings &body body)
     `(let ,(map (fn (binding) (list (car binding) (cons 'macro (cdr binding)))) bindings) ,@body))
 (defmacro with-contract (precondition expression result-name postcondition)
@@ -93,9 +95,9 @@ Action authenticate_meta_projection(const Form& raw,const Form& declaration,cons
     if (!original_meta_attribute_or_property(projected,dependencies))
         throw Error("unsupported native meta projection source");
     dependencies.insert(symbol(list(declaration.ast)[1]));
-    auto source=declaration.text;
-    if (raw.text.size()<=source.size()) throw Error("invalid meta projection extent");
-    source.append(raw.text,source.size());
+    auto source=declaration.legacy_padded();
+    if (raw.end<=source.size()) throw Error("invalid meta projection extent");
+    raw.append_legacy_tail(source);
     const auto fields=list(encoded);
     if (fields.size()!=2 || fields[0]!=Value(Symbol{"artifact"}))
         throw Error("missing prepared meta projection");

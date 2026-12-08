@@ -1,0 +1,87 @@
+; Admission only. These decisions cannot load source or run a transformer.
+(defn arm64-studio-preview-symbol? (value)
+    (if (symbol? value) (not (syntax-contextual? value)) false))
+
+(defn arm64-studio-preview-reserved? (name)
+    (arm64-control-name-member? name
+        '(+ - = if print error load eval read fn do for/list let let-values
+          def set defn defmethod defclass defgeneric quote quasiquote hygienic-quote
+          syntax-quote unquote unquote-splicing defphase-module import-phase defreader
+          defmacro defoperative with-syntax-context compile-time defsymbol macro
+          defsetter defcompiler-macro)))
+
+(defn arm64-studio-preview-template-name (form)
+    (if (arm64-phase-form? form 'defmacro 4)
+        (let ((name (at form 1)) (parameters (at form 2)) (quotation (at form 3)))
+            (cond
+                ((not (arm64-studio-preview-symbol? name)) nil)
+                ((arm64-studio-preview-reserved? name) nil)
+                ((= (text-length (text+ name)) 0) nil)
+                ((text-prefix? (text+ name) "%") nil)
+                ((text-prefix? (text+ name) ":") nil)
+                ((not (if (list? parameters) (= (length parameters) 1) false)) nil)
+                ((not (arm64-phase-form? quotation 'quasiquote 2)) nil)
+                (true
+                    (let ((parameter (car parameters)) (expansion (at quotation 1)))
+                        (if (if (arm64-studio-preview-symbol? parameter)
+                                (if (text-prefix? (text+ parameter) "&") false
+                                    (if (text-prefix? (text+ parameter) ":") false
+                                        (arm64-phase-form? expansion '+ 3)))
+                                false)
+                            (let ((hole (at expansion 1)))
+                                (if (if (arm64-phase-form? hole 'unquote 2)
+                                        (eq? (at hole 1) parameter) false)
+                                    (if (arm64-phase-i64? (at expansion 2)) name nil)
+                                    nil))
+                            nil)))))
+        nil))
+
+(defn arm64-studio-preview-parameters (pending available)
+    (if (null? pending) available
+        (let ((parameter (car pending)))
+            (if (if (list? parameter) (= (length parameter) 2) false)
+                (let ((name (car parameter)))
+                    (cond
+                        ((not (arm64-studio-preview-symbol? name)) nil)
+                        ((not (eq? (at parameter 1) ':i64)) nil)
+                        ((arm64-studio-preview-reserved? name) nil)
+                        ((arm64-control-name-member? name available) nil)
+                        (true (arm64-studio-preview-parameters (cdr pending) (cons name available)))))
+                nil))))
+
+(defn arm64-studio-preview-definition-scope (form)
+    (if (arm64-phase-form? form 'defn 5)
+        (let ((name (at form 1)) (parameters (at form 2)))
+            (cond
+                ((not (arm64-studio-preview-symbol? name)) nil)
+                ((arm64-studio-preview-reserved? name) nil)
+                ((not (eq? (at form 3) ':i64)) nil)
+                ((not (list? parameters)) nil)
+                (true (arm64-studio-preview-parameters parameters (list name)))))
+        nil))
+
+(defn arm64-studio-preview-call-mode (input)
+    (let ((operator (at input 0)) (arity (at input 1)) (lexical (at input 2))
+          (functions (at input 3)) (macros (at input 4)))
+        (if (not (arm64-studio-preview-symbol? operator)) nil
+            (if (arm64-control-name-member? operator lexical) ':ordinary
+                (cond
+                    ((arm64-control-name-member? operator macros)
+                        (if (= arity 1) ':template nil))
+                    ((arm64-control-name-member? operator '(+ - =))
+                        (if (= arity 2) ':ordinary nil))
+                    ((eq? operator 'if) (if (= arity 3) ':ordinary nil))
+                    ((eq? operator 'print) (if (= arity 1) ':ordinary nil))
+                    ((arm64-control-name-member? operator functions) ':ordinary)
+                    (true nil))))))
+
+(defn arm64-studio-preview-policy (query input)
+    (cond
+        ((eq? query ':template) (arm64-studio-preview-template-name input))
+        ((eq? query ':definition) (arm64-studio-preview-definition-scope input))
+        ((eq? query ':call) (arm64-studio-preview-call-mode input))
+        ((eq? query ':lexical)
+            (if (arm64-studio-preview-symbol? (car input))
+                (arm64-control-name-member? (car input) (at input 1))
+                false))
+        (true nil)))

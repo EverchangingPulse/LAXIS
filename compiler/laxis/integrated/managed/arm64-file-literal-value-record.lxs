@@ -1,11 +1,5 @@
 (defn arm64-file-literal-value-record (definition)
-    (if (if (arm64-iterator-source-matches? definition '(def %lazy-list-class (class '%lazy-list nil '(promise))))
-            true
-            (if (arm64-iterator-source-matches? definition
-                    '(def %lazy-array-class (class '%lazy-array nil '(elements force))))
-                true
-                (arm64-iterator-source-matches? definition
-                    '(def %lazy-matrix-class (class '%lazy-matrix nil '(left right rows cols entries))))))
+    (if (arm64-original-managed-class? definition)
         (list 'literal-class)
         (if (arm64-wiki-table-definition? definition) (list 'empty-wiki-tables)
             (let ((literal (bootstrap-prepare-literal-def definition)))
@@ -17,3 +11,18 @@
                                     "Unsupported native def initializer in the LAXIS port")
                                 (list 'generic)))))))))
 
+
+(defn arm64-original-managed-class? (source)
+    (arm64-original-class-source-member? source
+        '((def %lazy-list-class (class '%lazy-list nil '(promise)))
+          (def %lazy-array-class (class '%lazy-array nil '(elements force)))
+          (def %lazy-matrix-class (class '%lazy-matrix nil '(left right rows cols entries)))
+          (def %promise-class (class '%promise nil '(thunk state value)))
+          (def %lazy-builder-class (class '%lazy-builder nil '(size count sealed)))
+          (def %lazy-vector-class (class '%lazy-vector nil '(size force)))
+          (def %lazy-tuple-class (class '%lazy-tuple nil '(size force))))))
+
+(defn arm64-original-class-source-member? (source definitions)
+    (if (null? definitions) false
+        (if (arm64-iterator-source-matches? source (car definitions)) true
+            (arm64-original-class-source-member? source (cdr definitions)))))

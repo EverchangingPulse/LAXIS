@@ -2,6 +2,11 @@
 #include "ide_host.hpp"
 #include "library_image.hpp"
 #include "mobile_window.hpp"
+#ifdef LAXIS_PORT_AOT
+#include "native-pair-bindings.hpp"
+#include "native-pair-trace.hpp"
+#include "port-files.hpp"
+#endif
 #include <memory>
 #include <charconv>
 namespace {
@@ -58,9 +63,66 @@ lisp::Value device(lisp::Runtime&,lisp::Environment&,const lisp::List& a){
 }
 
 }
+extern "C" JNIEXPORT jboolean JNICALL Java_org_nativelisp_studio_StudioActivity_requiresNativeStartup(JNIEnv*,jclass) {
+#ifdef LAXIS_PORT_AOT
+    return JNI_TRUE;
+#else
+    return JNI_FALSE;
+#endif
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_StudioActivity_nativeStartCompiled(
+        JNIEnv* e,jclass type,jbyteArray root,jbyteArray source,jbyteArray image,
+        jobjectArray names,jobjectArray companions,jbyteArray argument,jbyteArray buffer) {
+    JniScope scope(e,type);
+#ifdef LAXIS_PORT_AOT
+    try {
+        constexpr jsize limit=1024*1024;
+        if(!image||!names||!companions||e->GetArrayLength(image)<=0||e->GetArrayLength(image)>limit)
+            throw lisp::Error("missing or oversized Studio native startup image");
+        const auto count=e->GetArrayLength(names);
+        if(count>128||count!=e->GetArrayLength(companions))
+            throw lisp::Error("invalid Studio startup companions");
+        lisp::IdeHost::StartupCompanions catalog;
+        std::size_t remaining=limit;
+        for(jsize i=0;i<count;++i) {
+            auto key=static_cast<jbyteArray>(e->GetObjectArrayElement(names,i));
+            auto data=static_cast<jbyteArray>(e->GetObjectArrayElement(companions,i));
+            if(!key||!data||e->GetArrayLength(key)>240||
+               static_cast<std::size_t>(e->GetArrayLength(data))>remaining)
+                throw lisp::Error("invalid Studio startup companion");
+            auto name=bytes(e,key);
+            auto text=bytes(e,data);
+            e->DeleteLocalRef(key);
+            e->DeleteLocalRef(data);
+            remaining-=text.size();
+            if(!catalog.emplace(std::move(name),std::move(text)).second)
+                throw lisp::Error("duplicate Studio startup companion");
+        }
+        const auto startup=bytes(e,image);
+        auto candidate=std::make_unique<lisp::IdeHost>(bytes(e,root),bytes(e,source),network,
+            std::function<void(const std::string&)>{},device,std::string_view(startup),catalog);
+        auto model=candidate->dispatch("init",bytes(e,argument),bytes(e,buffer));
+        host=std::move(candidate);
+        return result(e,lisp::IdeHost::json(lisp::List{true,model}));
+    } catch (const std::exception& ex) {
+        return result(e,lisp::IdeHost::json(lisp::List{false,std::string(ex.what())}));
+    }
+#else
+    (void)root;(void)source;(void)image;(void)names;(void)companions;(void)argument;(void)buffer;
+    return result(e,lisp::IdeHost::json(lisp::List{false,std::string("native Studio startup requires the LAXIS compiler")}));
+#endif
+}
+
 extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_StudioActivity_nativeRequest(JNIEnv* e,jclass activity,jbyteArray root,jbyteArray program,jbyteArray event,jbyteArray argument,jbyteArray buffer){
     JniScope scope(e,activity);
-    try{auto op=bytes(e,event);if(op=="init")host=std::make_unique<lisp::IdeHost>(bytes(e,root),bytes(e,program),network,std::function<void(const std::string&)>{},device);if(!host)throw lisp::Error("IDE is not initialized");auto model=host->dispatch(op,bytes(e,argument),bytes(e,buffer));return result(e,lisp::IdeHost::json(lisp::List{true,model}));}
+    try{auto op=bytes(e,event);if(op=="init") {
+#ifdef LAXIS_PORT_AOT
+        throw lisp::Error("native Studio startup requires the packaged image");
+#else
+        host=std::make_unique<lisp::IdeHost>(bytes(e,root),bytes(e,program),network,std::function<void(const std::string&)>{},device);
+#endif
+    }if(!host)throw lisp::Error("IDE is not initialized");auto model=host->dispatch(op,bytes(e,argument),bytes(e,buffer));return result(e,lisp::IdeHost::json(lisp::List{true,model}));}
     catch(const std::exception& ex){return result(e,lisp::IdeHost::json(lisp::List{false,std::string(ex.what())}));}
 }
 
@@ -73,7 +135,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_LispServices_
         auto method=e->GetMethodID(cls,"call","([B)[B");
         e->DeleteLocalRef(cls);
         if(!method)return nullptr;
-        runtime.bind_host("platform-call",[&](lisp::Runtime&,lisp::Environment&,const lisp::List& a)->lisp::Value{
+        auto gateway=[&](lisp::Runtime&,lisp::Environment&,const lisp::List& a)->lisp::Value{
             auto request=result(e,lisp::IdeHost::json(lisp::Value(a)));
             auto response=static_cast<jbyteArray>(e->CallObjectMethod(callback,method,request));
             e->DeleteLocalRef(request);
@@ -81,14 +143,35 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_LispServices_
             if(!response)throw lisp::Error("Missing platform service result");
             auto value=bytes(e,response);e->DeleteLocalRef(response);
             return lisp::read_one(value);
-        });
+        };
+#ifdef LAXIS_PORT_AOT
+        runtime.bind_host("platform-call",lisp::native_pair::CheckedHostPrimitive{"platform-call",gateway});
+        const auto no_deps=[](const std::string&) -> lisp::HostLoadSource {
+            throw lisp::Error("Native assistant service has an unpackaged dependency");
+        };
+        (void)laxis::aot::load_file(runtime,"<entry>",{bytes(e,source),"assistant.lxs"},no_deps,bytes(e,image));
+#else
+        runtime.bind_host("platform-call",gateway);
         lisp::execute_library(runtime,bytes(e,source),bytes(e,image));
+#endif
         auto args=lisp::list(lisp::read_one(bytes(e,arguments)));
         if(args.empty())throw lisp::Error("Missing service function");
         auto name=as_text(args[0]);
         lisp::List call{lisp::Symbol{name},lisp::Symbol{"platform-call"}};
         for(size_t i=1;i<args.size();++i)call.emplace_back(lisp::List{lisp::Symbol{"quote"},args[i]});
+#ifdef LAXIS_PORT_AOT
+        auto& root=lisp::NativePairTraceAccess::top_level(runtime);
+        const auto target=root.get(name);
+        const auto* function=std::get_if<std::shared_ptr<lisp::Function>>(&target.data);
+        if(!function||!*function||!lisp::is_verified_pair_callable(**function,root))
+            throw lisp::Error("Assistant service requires an authenticated native function: "+name);
+        lisp::List inputs{root.get("platform-call")};
+        inputs.insert(inputs.end(),args.begin()+1,args.end());
+        const lisp::Value site(call);
+        auto value=lisp::NativePairTraceAccess::invoke_native_multicall(runtime,root,{&site,1},**function,inputs);
+#else
         auto value=runtime.eval(lisp::Value(call));
+#endif
         return result(e,lisp::IdeHost::json(lisp::List{true,value}));
     } catch(const std::exception& ex){if(e->ExceptionCheck())return nullptr;return result(e,lisp::IdeHost::json(lisp::List{false,std::string(ex.what())}));}
 }

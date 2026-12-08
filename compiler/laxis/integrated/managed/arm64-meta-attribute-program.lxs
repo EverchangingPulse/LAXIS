@@ -62,8 +62,8 @@
         false))
 
 (defn arm64-meta-attribute-runtime-program (definition)
-    (let ((ops (array-list)) (sites (array-list)) (params (at definition 2)) (form (at definition 3)))
-        (let ((context (list ops sites (array-list) (array-list)))
+    (let ((ops (array-list)) (sites (array-list)) (children (array-list)) (params (at definition 2)) (form (at definition 3)))
+        (let ((context (list ops sites (array-list) children))
               (locals (arm64-scoped-parameters! params sites nil nil)))
             (arm64-control-guard! ops sites 2 0 'let (list form))
             (let ((binding (car (at form 1))))
@@ -75,8 +75,14 @@
                         (let ((out (arm64-scoped-value! body (list body) context
                                         (cons (cons (car binding) target) locals) 1)))
                             (arm64-op! ops '(arg 0 0))
-                            (arm64-managed-code (array-list->list ops) (array-list-size sites)
-                                out 0 (length params)))))))))
+                            (let ((program (arm64-managed-code (array-list->list ops) (array-list-size sites)
+                                                out 0 (length params))))
+                                (if (eq? (at definition 1) 'meta-typed-expand)
+                                    (do
+                                        (arm64-require (= (array-list-size children) 1) "Expected the original typed inference callback")
+                                        (cons (append (car program) (array-list-ref children 0)) (cdr program)))
+                                    program)))))))))
+
 
 (defn arm64-meta-attribute-program (definition)
     (arm64-require (arm64-meta-attribute-entry? definition) "Expected an original attribute or derivation function")

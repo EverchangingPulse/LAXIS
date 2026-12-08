@@ -59,6 +59,12 @@
                 (arm64-independent-ir-plus (car source)
                     (arm64-independent-ir-constant (at source 1))
                     (arm64-independent-ir-constant (at source 2)))))
+        ((if (arm64-phase-form? source '+ 3)
+             (if (syntax-contextual? (car source)) false
+                 (if (boolean? (at source 1)) (arm64-phase-i64? (at source 2))
+                     (if (arm64-phase-i64? (at source 1)) (boolean? (at source 2)) false)))
+             false)
+            (error "native operand type mismatch"))
         ((arm64-independent-ir-unary-add? source)
             (let ((body (at source 4)))
                 (list 'native-ir-v1 (at source 1) (at source 2) (at source 3)

@@ -49,11 +49,9 @@ List prepared_ir_sources(const Sources& sources) {
 
 Value emit_prepared_ir(Runtime& compiler,Environment& env,const List& sources) {
     List artifacts;
-    const auto build_ir=env.get("arm64-independent-native-ir");
-    const auto assembly=env.get("arm64-independent-native-emit-ir");
     for (const auto& source:sources) {
-        const auto ir=compiler.invoke(build_ir,{source},env);
-        const auto text=compiler.invoke(assembly,{ir},env);
+        const auto ir=invoke_compiled_entry(compiler,env,"arm64-independent-native-ir",{source});
+        const auto text=invoke_compiled_entry(compiler,env,"arm64-independent-native-emit-ir",{ir});
         const auto encoded=repr(List{source,ir,text});
         if (encoded.size()>65536) throw Error("prepared IR record size limit");
         List bytes;

@@ -1,0 +1,567 @@
+; Keep the original calls, including the returning recursion beneath cons.
+(defn arm64-assistant-list-kernel? (definition)
+    (arm64-source-form-member? definition
+        '((defn ag-take (n xs)
+            (if (if (= n 0) true (null? xs)) nil (cons (car xs) (ag-take (- n 1) (cdr xs)))))
+          (defn ag-member? (v xs)
+            (if (null? xs) false (if (eq? v (car xs)) true (ag-member? v (cdr xs)))))
+          (defn agent-archive-prefix-count (left right count)
+    (if (if (null? left) true (null? right)) count
+        (if (eq? (car left) (car right))
+            (agent-archive-prefix-count (cdr left) (cdr right) (+ count 1)) count)))
+          (defn agent-list-drop (items count)
+    (if (if (= count 0) true (null? items)) items
+        (agent-list-drop (cdr items) (- count 1))))
+          (defn agent-member? (value items) (if (null? items) false (if (eq? value (car items)) true (agent-member? value (cdr items))))))))
+
+(defn arm64-assistant-schema-helper? (definition)
+    (arm64-source-form-member? definition
+        '((defn ag-id? (id)
+    (if (string? id) (if (if (> (text-length id) 0) (not (> (text-length id) 32)) false)
+        (ag-all? (fn (i) (text-contains? "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" (text-slice id i (+ i 1)))) (range (text-length id))) false) false))
+          (defn ag-command-name? (name)
+    (if (ag-id? name) (not (ag-member? name '("define" "remove" "commands"))) false))
+          (defn ag-command? (c)
+    (if (list? c) (if (= (length c) 2)
+        (if (ag-command-name? (car c)) (if (string? (at c 1)) (if (> (text-length (at c 1)) 0) (not (> (text-length (at c 1)) 4000)) false) false) false) false) false))
+          (defn ag-commands (p) (if (= (length p) 7) (at p 6) nil))
+          (defn ag-commands? (cs)
+    (if (list? cs) (if (not (> (length cs) 24)) (if (ag-all? ag-command? cs) (ag-unique? (map car cs)) false) false) false))
+          (defn ag-profile? (p)
+    (if (list? p) (if (ag-member? (length p) '(6 7))
+        (if (ag-id? (car p)) (if (string? (at p 1)) (if (if (> (text-length (at p 1)) 0) (not (> (text-length (at p 1)) 3000)) false)
+          (if (string? (at p 2)) (if (if (> (text-length (at p 2)) 0) (not (> (text-length (at p 2)) 128)) false)
+            (if (ag-member? (at p 3) '("read" "inherit")) (if (ag-coordinate? (at p 4)) (if (ag-coordinate? (at p 5)) (ag-commands? (ag-commands p)) false) false) false) false) false) false) false) false) false) false))
+          (defn ag-ids (g) (map car (ag-profiles g)))
+          (defn ag-profile (g id)
+    (let ((matches (filter (fn (p) (eq? id (car p))) (ag-profiles g)))) (if (null? matches) nil (car matches))))
+          (defn ag-edge? (g edge)
+    (if (list? edge) (if (= (length edge) 2)
+        (if (ag-member? (car edge) (ag-ids g)) (if (ag-member? (at edge 1) (ag-ids g)) (not (eq? (car edge) (at edge 1))) false) false) false) false))
+          (defn ag-reachable? (g source target visited)
+    (if (eq? source target) true (if (ag-member? source visited) false
+        (not (ag-all? (fn (next) (not (ag-reachable? g next target (cons source visited)))) (ag-targets g source))))))
+          (defn ag-valid? (g)
+    (if (list? g) (if (= (length g) 3) (if (eq? (car g) 1)
+        (if (if (list? (ag-profiles g)) (list? (ag-edges g)) false)
+            (if (if (> (length (ag-profiles g)) 0) (not (> (length (ag-profiles g)) 12)) false)
+                (if (ag-all? ag-profile? (ag-profiles g))
+                    (if (if (ag-unique? (ag-ids g)) (ag-member? "assistant" (ag-ids g)) false)
+                        (if (not (> (length (ag-edges g)) 48))
+                            (if (ag-all? (fn (e) (ag-edge? g e)) (ag-edges g))
+                                (if (ag-unique? (map (fn (e) (text+ e)) (ag-edges g)))
+                                    (ag-all? (fn (e) (not (ag-reachable? g (at e 1) (car e) nil))) (ag-edges g)) false) false) false) false) false) false) false) false) false) false))
+          (defn ag-with-edge (g source target)
+    (list 1 (ag-profiles g) (append (ag-edges g) (list (list source target)))))
+          (defn ag-effective-shell (profile shell) (if shell (eq? (at profile 3) "inherit") false))
+          (defn ag-model (profile selected) (if (eq? (at profile 2) "inherit") selected (at profile 2)))
+          (defn ag-whitespace? (text i) (text-contains? " \t\r\n" (text-slice text i (+ i 1))))
+          (defn ag-command (p name)
+    (let ((matches (filter (fn (c) (eq? (car c) name)) (ag-commands p)))) (if (null? matches) nil (car matches))))
+          (defn ag-with-commands (p commands) (append (ag-take 6 p) (list commands)))
+          (defn ag-address (g selected text)
+    (let ((found (ag-find-mentions g text 0 "" nil 0)))
+        (if (car found) (list true (if (eq? (at found 1) "") selected (at found 1)) (at found 2)) found)))
+          (defn ag-with-command (g id name instructions)
+    (let ((p (ag-profile g id)) (command (list name instructions)))
+        (if (if (null? p) false (ag-command? command))
+            (ag-with-profile g (ag-with-commands p (append (filter (fn (c) (not (eq? (car c) name))) (ag-commands p)) (list command)))) g)))
+          (defn ag-without-command (g id name)
+    (let ((p (ag-profile g id))) (if (null? p) g (ag-with-profile g (ag-with-commands p (filter (fn (c) (not (eq? (car c) name))) (ag-commands p)))))))
+          (defn ag-trim-start (text) (ag-tail text (ag-skip-space text 0)))
+          (defn ag-split-first (text)
+    (let ((clean (ag-trim-start text))) (let ((end (ag-next-token clean 0))) (list (text-slice clean 0 end) (ag-trim-start (ag-tail clean end))))))
+          (defn ag-chat-route (g selected text)
+    (let ((address (ag-address g selected (ag-trim-start text))))
+        (if (not (car address)) (list "error" selected (at address 1) "")
+            (let ((id (at address 1)) (body (ag-trim-start (at address 2))))
+                (if (not (text-prefix? body "#")) (list "send" id body "")
+                    (let ((parts (ag-split-first (ag-tail body 1))))
+                        (let ((name (car parts)) (rest (at parts 1)))
+                            (if (ag-member? name '("define" "remove" "commands"))
+                                (let ((args (ag-split-first rest))) (list name id (car args) (at args 1)))
+                                (let ((command (ag-command (ag-profile g id) name)))
+                                    (if (null? command) (list "error" id (text+ "Unknown command #" name " for @" id ". Use #commands.") "")
+                                        (list "send" id (text+ "Invoke saved agent command #" name ":\n" (at command 1) (if (eq? rest "") "" (text+ "\nUser arguments: " rest))) name)))))))))))
+          (defn ag-move (g id x y)
+    (let ((p (ag-profile g id))) (if (null? p) g (ag-with-profile g (append (ag-take 4 p) (list x y (ag-commands p)))))))
+          (defn assistant-join (items separator)
+    (if (null? items) "" (reduce (fn (a b) (text+ a separator b)) items)))
+          (defn assistant-array (items)
+    (text+ "[" (assistant-join items ",") "]"))
+          (defn assistant-json-string (gateway value)
+    (gateway "json-string" value))
+          (defn assistant-message (gateway role content)
+    (assistant-object gateway (list (list "role" (assistant-json-string gateway role)) (list "content" (assistant-json-string gateway content)))))
+          (defn assistant-tool-output (gateway id output)
+    (assistant-object gateway (list '("type" "\"function_call_output\"") (list "call_id" (assistant-json-string gateway id)) (list "output" (assistant-json-string gateway output)))))
+          (defn assistant-request (gateway model input tools)
+    (assistant-object gateway (list (list "model" (assistant-json-string gateway model)) '("store" "false") '("stream" "true") '("include" "[\"reasoning.encrypted_content\"]") (list "input" (assistant-array input)) (list "tools" tools) '("parallel_tool_calls" "false"))))
+          (defn assistant-emit (gateway event message)
+    (gateway "event" (list event message)))
+          (defn assistant-prefix (text maximum suffix)
+    (if (> (text-length text) maximum) (text+ (text-utf8-slice text 0 maximum) suffix) text))
+          (defn assistant-report-tool (gateway name result)
+    (if (assistant-edit? name)
+        (let ((offset (text-find result "\nEDIT DIFF ")))
+            (if (< offset 0) (assistant-emit gateway "chat-progress" result)
+                (do (assistant-emit gateway "chat-progress" (text-slice result 0 offset)) (assistant-emit gateway "chat-diff" (text-slice result (+ offset 1) (text-length result))))))
+        (if (if (assistant-executor? name) true (eq? name "reload_ide")) (assistant-emit gateway "chat-progress" (assistant-prefix result 4096 "\n[display capped; tool received bounded output]")) unit)))
+          (defn assistant-result-status (name result)
+    (if (if (text-prefix? result "Tool error:") true (text-prefix? result "FAIL ")) " (error)"
+        (if (assistant-executor? name)
+            (if (if (< (text-length result) 8) false (eq? (text-slice result (- (text-length result) 8) (text-length result)) "[exit 0]")) " (exit 0)" " (nonzero or interrupted; inspect output)") "")))
+          (defn ag-tail (text start) (text-slice text start (text-length text)))
+          (defn ag-next-token (text start)
+    (let ((tail (text-slice text start (text-length text))))
+        (+ start (reduce (fn (best separator)
+            (let ((pos (text-find tail separator))) (if (if (< pos 0) false (< pos best)) pos best)))
+            (list (text-length tail) " " "\t" "\r" "\n"))))))))
+
+(defn arm64-assistant-specs? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn assistant-specs (shell storage)
+    (append
+        '(("list_project_files" "List project directory entries, paginated; use . for root." (("path" "string") ("offset" "integer")))
+          ("read_project_file" "Read numbered UTF-8 lines and SHA256. Follow NEXT_LINE. Use SHA256 for edits." (("path" "string") ("start_line" "integer") ("line_count" "integer")))
+          ("get_development_context" "Get actual project and IDE source roots, access mode, development guide and documentation catalog." ())
+          ("list_ide_files" "List editable IDE implementation files, independent of active project; path . is IDE root." (("path" "string") ("offset" "integer")))
+          ("read_ide_file" "Read IDE source by Unicode code point offset, including long generated lines; follow NEXT_OFFSET. Returns SHA256." (("path" "string") ("offset" "integer") ("count" "integer")))
+          ("read_documentation" "Read bundled documentation or standard library source; follow NEXT_LINE." (("name" "string") ("start_line" "integer") ("line_count" "integer"))))
+        (if shell
+            '(("git_task" "Run authenticated semantic Git in the default Git target or an exact authorized repository, even when the editor uses Workspace (legacy). repository empty means configured Git target or selected project; dot means selected project; projects/NAME is workspace-relative; absolute shared-storage paths require permission. Use (repositories) to discover immediate repository candidates at the requested directory, (version), (auth-status), (status), (remote), (fetch 'origin). Read git-guide.txt. No git prefix or raw flags. Only change branches, commit, push or change remotes when requested or explicitly authorized by the current conversation's Git tracking configuration; never ask for a token in chat." (("repository" "string") ("form" "string")))
+              ("write_ide_file" "Create or replace editable IDE file only when user requests IDE changes; use SHA256 or NEW." (("path" "string") ("expected_sha256" "string") ("content" "string")))
+              ("replace_ide_text" "Replace unique exact text in editable IDE file with SHA256. Save candidate source; call reload_ide to activate validated Lisp changes." (("path" "string") ("expected_sha256" "string") ("old_text" "string") ("new_text" "string")))
+              ("reload_ide" "Apply saved IDE Lisp changes or explicitly roll back to the previous working source, without closing this chat. Returns actual activation result. Use only after authorized IDE edits. Edit studio-live.lisp and optional live-modules.lisp; never edit active/previous checkpoints." (("operation" "string" ("apply" "rollback"))))
+              ("write_project_file" "Create UTF-8 project file with expected_sha256 NEW or replace using SHA256 returned by read_project_file. Rejects stale edits." (("path" "string") ("expected_sha256" "string") ("content" "string")))
+              ("replace_project_text" "Replace a unique exact text fragment using SHA256 from read_project_file. Use actual text without line numbers." (("path" "string") ("expected_sha256" "string") ("old_text" "string") ("new_text" "string")))
+              ("ide_task" "Run actual headless Lisp build toolkit tasks: build, rebuild, clean, build-file, test, test-file, run, run-mixed, log. Target empty for current project; module manifest relative path for module build/test/clean; relative source path for build-file/test-file/run/run-mixed. Profile Debug or Release. log returns the last saved task report. Use run_terminal and lbuild apk for Android package export." (("action" "string" ("build" "rebuild" "clean" "build-file" "test" "test-file" "run" "run-mixed" "log")) ("target" "string") ("profile" "string" ("Debug" "Release"))))
+              ("run_terminal" "Run command in shared persistent shell. cwd, variables and functions persist. Verify pwd; use lisp run FILE or lisp eval EXPR. No interactive stdin or root. Timeout or exit resets shell." (("command" "string")))) ())
+        (if (if shell storage false)
+            '(("list_shared_directory" "List actual visible entries under Android shared storage; reports errors and nested directories. Start offset 0." (("path" "string") ("offset" "integer")))) ())))))
+
+; Policy text is source data. Match the join and the two selectors, not a
+; duplicate copy of the bundled instruction strings.
+(defn arm64-assistant-policy-branch? (form name)
+    (if (arm64-phase-form? form 'if 4)
+        (if (eq? (at form 1) name)
+            (if (string? (at form 2)) (string? (at form 3)) false) false) false))
+
+(defn arm64-assistant-policy? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (if (eq? (at definition 1) 'assistant-policy)
+            (if (arm64-iterator-source-matches? (at definition 2) '(context shell storage))
+                (let ((body (at definition 3)))
+                    (if (arm64-phase-form? body 'text+ 8)
+                        (cond
+                            ((not (string? (at body 1))) false)
+                            ((not (arm64-assistant-policy-branch? (at body 2) 'shell)) false)
+                            ((not (string? (at body 3))) false)
+                            ((not (arm64-assistant-policy-branch? (at body 4) 'storage)) false)
+                            ((not (string? (at body 5))) false)
+                            ((not (eq? (at body 6) 'context)) false)
+                            (true (string? (at body 7))))
+                        false)) false) false) false))
+
+(defn arm64-assistant-git-tracking? (definition)
+    (arm64-source-form-member? definition
+        '((defn agent-git-track-first-line (question)
+    (let ((end (text-find question "\n")))
+        (if (< end 0) question (text-slice question 0 end))))
+(defn agent-git-track-fields (body)
+    (let ((first (text-find body "|")))
+        (if (< first 0) nil
+            (let ((tail (ag-tail body (+ first 1))))
+                (let ((second (text-find tail "|")))
+                    (if (< second 0) nil
+                        (list (text-slice body 0 first) (text-slice tail 0 second) (ag-tail tail (+ second 1)))))))))
+(defn agent-git-track-valid? (config)
+    (if (list? config)
+        (if (= (length config) 3)
+            (if (ag-all? string? config)
+                (let ((repository (car config)) (origin (at config 1)) (branch (at config 2)))
+                    (if (eq? repository "") false
+                        (if (text-contains? repository "|") false
+                            (if (text-prefix? origin "https://github.com/")
+                                (if (if (text-contains? origin " ") true (if (text-contains? origin "@") true (if (text-contains? origin "?") true (text-contains? origin "#")))) false
+                                    (if (text-prefix? branch "chatgpt/")
+                                        (if (> (text-length branch) 8)
+                                            (not (if (text-contains? branch " ") true (if (text-contains? branch "|") true (if (text-contains? branch "..") true (text-contains? branch "@{"))))) false) false)) false)))) false) false) false))
+(defn agent-git-track-command (question shell)
+    (let ((line (agent-git-track-first-line question)))
+        (if (eq? line "/git-track status")
+            (if (null? agent-git-tracking) "Git tracking is off." (text+ "Git tracking configuration: " agent-git-tracking ". Local repository and remote access have not been verified by this command."))
+            (if (eq? line "/git-track off")
+                (do (set agent-git-tracking nil) "Git tracking is off. Existing commits and branches are unchanged.")
+                (if (if (eq? line "/git-track") true (text-prefix? line "/git-track "))
+                    (if (not shell) "Git tracking requires development access. No configuration changed."
+                        (let ((config (if (eq? line "/git-track") nil (agent-git-track-fields (ag-tail line 11)))))
+                            (if (agent-git-track-valid? config)
+                                (do (set agent-git-tracking config)
+                                    (text+ "Git tracking saved for this conversation: " config ". No Git commands have run. Before edits, the assistant must verify the exact checkout, origin, branch and working-tree state."))
+                                "Usage: /git-track repository-path|https://github.com/OWNER/REPO.git|chatgpt/task (no spaces around |). Use /git-track status or /git-track off.")))
+                    ""))))))))
+
+(defn arm64-assistant-git-policy? (definition)
+    (if (arm64-phase-form? definition 'defn 4)
+        (let ((body (at definition 3)))
+            (cond
+                ((not (eq? (at definition 1) 'agent-git-track-policy)) false)
+                ((not (arm64-iterator-source-matches? (at definition 2) '(shell))) false)
+                ((not (arm64-phase-form? body 'if 4)) false)
+                ((not (arm64-iterator-source-matches? (at body 1)
+                         '(if shell (agent-git-track-valid? agent-git-tracking) false))) false)
+                ((not (eq? (at body 3) "")) false)
+                (true
+                    (let ((join (at body 2)))
+                        (if (arm64-phase-form? join 'text+ 6)
+                            (cond
+                                ((not (string? (at join 1))) false)
+                                ((not (eq? (at join 2) 'agent-git-tracking)) false)
+                                ((not (string? (at join 3))) false)
+                                ((not (string? (at join 4))) false)
+                                (true (string? (at join 5))))
+                            false)))))
+        false))
+
+(defn arm64-assistant-budget-predicate? (definition)
+    (arm64-source-form-member? definition
+        '((defn agent-budget-unlimited? () (= agent-budget 0))
+(defn agent-budget-exhausted? ()
+    (if (agent-budget-unlimited?) false (not (< agent-spent agent-budget))))
+(defn agent-budget-unmetered? ()
+    (if (agent-budget-unlimited?) false agent-task-unmetered)))))
+
+(defn arm64-assistant-estimate? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-estimate (body)
+    (+ (+ 512 (text-length body)) (if (if (eq? agent-attachment-marker "") false (text-contains? body agent-attachment-marker)) agent-attachment-reserve 0)))))
+
+(defn arm64-assistant-budget-allow? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-budget-allows? (body maximum)
+    (if (agent-budget-unlimited?) true (not (> (+ (agent-estimate body) maximum) (- agent-budget agent-spent)))))))
+
+(defn arm64-assistant-response-maximum? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-response-maximum ()
+    (if (agent-budget-unlimited?) 8192 (agent-min 8192 (agent-max 1024 (/ (- agent-budget agent-spent) 4)))))))
+
+(defn arm64-assistant-brief? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-brief (gateway value limit)
+    (let ((size (text-length value)))
+        (if (> size limit)
+            (let ((half (/ limit 2)))
+                (text+ (text-utf8-slice value 0 half) "… [omitted] …" (text-utf8-slice value (- size half) size)))
+            value)))))
+
+(defn arm64-assistant-agent-trim? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-trim (items limit bytes)
+    (if (if (> (length items) limit) true (if (> (length items) 2) (> (text-length (text+ items)) bytes) false))
+        (agent-trim (cdr (cdr items)) limit bytes) items))))
+
+(defn arm64-assistant-context-state? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-context-state ()
+    (list agent-context-model agent-context-objective agent-context-items))))
+
+(defn arm64-assistant-context-restore? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-context-restore (data)
+    (if (if (list? data) (= (length data) 3) false)
+        (if (if (string? (car data)) (if (string? (at data 1)) (list? (at data 2)) false) false)
+            (if (= (length (filter (fn (item) (not (string? item))) (at data 2))) 0)
+                (do (set agent-context-model (car data)) (set agent-context-objective (at data 1))
+                    (set agent-context-items (at data 2)))
+                (error "Invalid structured context items"))
+            (error "Invalid structured context fields"))
+        (error "Invalid structured context checkpoint")))))
+
+(defn arm64-assistant-goal-state? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-goal-state ()
+    (list agent-goal-objective agent-goal-steering agent-goal-criteria agent-goal-evidence agent-goal-status))))
+
+(defn arm64-assistant-open-goals? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-goal-open ()
+    (filter (fn (item) (not (eq? (at item 1) "evidence-linked"))) agent-goal-criteria))))
+
+(defn arm64-assistant-record-evidence? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-goal-record-evidence (id name result)
+    (if (if (eq? name "goal_update") false
+            (if (eq? name "propose_agent_command") false
+                (if (eq? name "call_agent") false
+                    (if (assistant-executor? name)
+                        (eq? (assistant-result-status name result) " (exit 0)")
+                        (if (assistant-edit? name) (eq? (assistant-result-status name result) "") false)))))
+        (set agent-goal-evidence (ag-take 128 (cons (list id name) agent-goal-evidence))) unit))))
+
+(defn arm64-assistant-update-goal-fields? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-goal-update-fields (action criterion evidence)
+    (if (eq? action "status") (agent-goal-summary)
+        (if (if (eq? criterion "") true (> (text-length criterion) 500)) "Tool error: invalid criterion"
+            (if (eq? action "add")
+                (if (not (null? (agent-goal-find criterion))) "Criterion already recorded"
+                    (if (> (length agent-goal-criteria) 31) "Tool error: criteria limit reached"
+                        (do (set agent-goal-criteria (append agent-goal-criteria (list (list criterion "open" "")))) (agent-goal-summary))))
+                (if (null? (agent-goal-find criterion)) "Tool error: add the criterion first"
+                    (if (eq? action "reopen")
+                        (do (set agent-goal-criteria (map (fn (item) (if (eq? (car item) criterion) (list criterion "open" "") item)) agent-goal-criteria)) (agent-goal-summary))
+                        (if (eq? action "verify")
+                            (let ((matches (filter (fn (item) (eq? (car item) evidence)) agent-goal-evidence)))
+                                (if (null? matches) "Tool error: successful edit or executor evidence not recorded for this call ID"
+                                    (do (set agent-goal-criteria (map (fn (item) (if (eq? (car item) criterion) (list criterion "evidence-linked" (text+ (at (car matches) 1) " " evidence)) item)) agent-goal-criteria))
+                                        (agent-goal-summary))))
+                            "Tool error: unknown goal action")))))))))
+
+(defn arm64-assistant-archive-record? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-archive-record (gateway kind fields)
+    (if agent-archive-enabled
+        (gateway "archive-append" (text+ (list 1 kind fields))) unit))))
+
+(defn arm64-assistant-meter-state? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-meter-state () (list 1 agent-account-total agent-account-input agent-account-output agent-account-unknown))))
+
+(defn arm64-assistant-journal-state? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-state ()
+    (list 5 agent-history agent-input-total agent-output-total agent-total agent-unknown agent-pending agent-receipts agent-inflight agent-steering-seen (agent-context-state) (agent-goal-state) agent-git-tracking))))
+
+(defn arm64-assistant-diagnostic-summary? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-diagnostic-summary (checkpoint)
+    (text+ "LAXIS assistant diagnostics (content excluded)\n"
+        "State: " agent-phase "\n"
+        "Operation: " (if (text-prefix? agent-inflight "tool:") "tool" (if (text-prefix? agent-inflight "response:") "response" "none")) "\n"
+        "Requests: " agent-task-requests "\n"
+        "Tool calls: " agent-global-tools "\n"
+        "Reported tokens: " agent-task-reported "\n"
+        "Cached input tokens: " (if (= agent-task-cache-samples 0) "unknown" agent-task-cached) "\n"
+        "Last reported context tokens: " agent-last-context "\n"
+        "Checkpoint text length: " (text-length checkpoint) "\n"
+        "Structured items: " (length agent-context-items) "\n"
+        "Task pending: " (not (eq? agent-pending "")) "\n"
+        "Uncertain operation: " (not (eq? agent-inflight "")) "\n"
+        "Stalled retries: " agent-stall-retries "\n"
+        "Repeated operation detected: " (not (eq? agent-progress-blocked "")) "\n"
+        "Provider failure: " (not (eq? agent-provider-blocked "")) "\n"))))
+
+(defn arm64-assistant-journal-restore? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-restore (persisted)
+    (agent-context-clear) (agent-goal-start "") (set agent-git-tracking nil)
+    (if (eq? persisted "") unit
+        (let ((data (read persisted)))
+            (if (agent-journal-supported? data)
+                (do (set agent-history (at data 1)) (set agent-input-total (at data 2))
+                    (set agent-output-total (at data 3)) (set agent-total (at data 4))
+                    (set agent-unknown (at data 5)) (set agent-pending (at data 6))
+                    (set agent-receipts (at data 7)) (set agent-inflight (at data 8))
+                    (set agent-steering-seen (if (> (length data) 9) (at data 9) nil))
+                    (if (> (length data) 10) (if (if (= (car data) 3) (null? (at data 10)) false) unit (if (if (= (car data) 3) (agent-git-track-valid? (at data 10)) false) (set agent-git-tracking (at data 10)) (agent-context-restore (at data 10)))) unit)
+                    (if (> (length data) 11) (agent-goal-restore (at data 11)) (agent-goal-start agent-pending))
+                    (if (= (length data) 13) (if (agent-git-track-valid? (at data 12)) (set agent-git-tracking (at data 12)) unit) unit))
+                (error "Unsupported local agent journal version")))))))
+
+(defn arm64-assistant-journal-supported? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-journal-supported? (data)
+    (if (list? data)
+        (if (= (length data) 9) (= (car data) 1)
+            (if (= (length data) 10) (= (car data) 2)
+                (if (= (length data) 11) (= (car data) 3) (if (= (length data) 12) (= (car data) 4) (if (= (length data) 13) (= (car data) 5) false))))) false))))
+
+(defn arm64-named-assistant-state-dispatch (definition)
+    (cond
+        ((arm64-assistant-context-restore? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-open-goals? definition)
+            (arm64-matrix-inline-program (at definition 3) nil))
+        ((arm64-assistant-record-evidence? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-update-goal-fields? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-archive-record? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-meter-state? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) nil))
+        ((arm64-assistant-diagnostic-summary? definition)
+            (arm64-compile-scoped-body-mode (list (at definition 3)) (at definition 2) 'assistant-diagnostic-summary))
+        ((arm64-assistant-journal-supported? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-journal-restore? definition)
+            (arm64-compile-scoped-body (cdr (cdr (cdr definition))) (at definition 2)))
+        ((arm64-assistant-journal-state? definition)
+            (arm64-compile-scoped-body-mode (list (at definition 3)) nil 'assistant-journal-state))
+        ((arm64-assistant-goal-state? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) nil))
+        ((arm64-assistant-context-state? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) nil))
+        (true (arm64-named-assistant-detail-dispatch definition))))
+
+(defn arm64-assistant-journal-save? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-save (gateway)
+    (let ((checkpoint (text+ (agent-state))))
+        (gateway "journal-save" (list checkpoint (text+ (agent-meter-state))))
+        (if agent-archive-enabled (gateway "diagnostic-save" (agent-diagnostic-summary checkpoint)) unit)))))
+
+(defn arm64-assistant-goal-update? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-goal-update (gateway args)
+    (let ((fields (gateway "json-string-fields" (list args '("action" "criterion" "evidence")))))
+        (if (= (length fields) 3)
+            (let ((result (agent-goal-update-fields (car fields) (at fields 1) (at fields 2))))
+                (agent-archive-record gateway "goal" (agent-goal-state))
+                (agent-save gateway) result)
+            "Tool error: invalid goal arguments")))))
+
+(defn arm64-assistant-restore-meter? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-restore-meter (persisted)
+    (if (eq? persisted "") unit
+        (let ((meter (read persisted)))
+            (if (if (list? meter) (if (= (length meter) 5) (= (car meter) 1) false) false)
+                (do (set agent-account-total (at meter 1)) (set agent-account-input (at meter 2))
+                    (set agent-account-output (at meter 3)) (set agent-account-unknown (at meter 4)))
+                (error "Unsupported local account meter version")))))))
+
+(defn arm64-assistant-model-leaf? (definition)
+    (arm64-source-form-member? definition
+        '((defn agent-context-window (model)
+    (if (agent-member? model '("gpt-6-luna" "gpt-6-sol" "gpt-6-astra" "gpt-6.1-sol" "gpt-6.1-terra" "gpt-6.2-sol" "gpt-6.2-astra")) 1050000 -1))
+          (defn agent-tier (model)
+    (if (text-contains? model "astra") 4
+        (if (text-contains? model "sol") 3
+            (if (text-contains? model "terra") 2
+                (if (text-contains? model "luna") 1 0))))))))
+
+(defn arm64-assistant-model-policy? (definition)
+    (arm64-source-form-member? definition
+        '((defn agent-reasoning-effort (model quiet)
+    (if (> (agent-context-window model) 0)
+        (if (if quiet (not agent-in-child) false) "low"
+            (if (= (agent-tier model) 4) "high"
+                (if (= (agent-tier model) 1) "low"
+                    (if (eq? agent-optimization-profile "quality") "high"
+                        (if (if (eq? agent-optimization-profile "economy") (< (agent-tier model) 3) false) "low" "medium"))))) ""))
+          (defn agent-compaction-threshold (model quiet)
+    (let ((window (agent-context-window model)))
+        (if (if quiet false
+                (if agent-in-child false
+                    (if (eq? agent-attachment-marker "")
+                        (if (> window 0) (not (agent-member? model agent-compaction-disabled-models)) false) false)))
+            (agent-min agent-compaction-token-target (/ (* window 3) 4))
+            0))))))
+
+(defn arm64-assistant-archive-request? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn agent-archive-request (gateway model input tools quiet)
+    (if agent-archive-enabled
+        (let ((common (agent-archive-prefix-count agent-archive-prior-input input 0)))
+            (agent-archive-record gateway "request"
+                (list agent-task-requests model quiet (agent-reasoning-effort model quiet)
+                    common (agent-list-drop input common) (if (eq? tools agent-archive-prior-tools) nil tools)
+                    (agent-compaction-threshold model quiet)))
+            (set agent-archive-prior-input input) (set agent-archive-prior-tools tools)) unit))))
+
+(defn arm64-assistant-usage-detail? (definition)
+    (arm64-source-form-member? definition
+        '((defn agent-usage-field (response index fallback)
+    (if (< index (length response)) (at response index) fallback))
+          (defn agent-record-usage-details (result)
+    (let ((input-count (at result 1)) (output-count (at result 2)) (total (at result 3))
+          (cached (agent-usage-field result 5 -1)) (reasoning (agent-usage-field result 6 -1))
+          (writes (agent-usage-field result 7 -1)))
+        (if (< total 0) unit (set agent-task-reported (+ agent-task-reported total)))
+        (if (agent-count-valid? cached input-count)
+            (do (set agent-task-cached (+ agent-task-cached cached))
+                (set agent-task-cache-input (+ agent-task-cache-input input-count))
+                (set agent-task-cache-samples (+ agent-task-cache-samples 1))) unit)
+        (if (agent-count-valid? writes input-count)
+            (do (set agent-task-cache-writes (+ agent-task-cache-writes writes))
+                (set agent-task-write-samples (+ agent-task-write-samples 1))) unit)
+        (if (agent-count-valid? reasoning output-count)
+            (do (set agent-task-reasoning (+ agent-task-reasoning reasoning))
+                (set agent-task-reasoning-samples (+ agent-task-reasoning-samples 1))) unit))))))
+
+(defn arm64-assistant-usage-label? (definition)
+    (arm64-source-form-member? definition
+        '((defn agent-usage-details-label ()
+    (text+ "\nOptimization: " agent-optimization-profile " | Local routing decisions: " agent-local-route-count
+        "\nThis execution: " agent-task-requests " model requests | " agent-task-reported " reported tokens | " agent-global-tools " tool calls"
+        "\nImmutable reads reused: " agent-observation-cache-hits " | Repeated observation text omitted: " agent-observation-omitted-length
+        "\nRepository index hits: " agent-source-index-hits
+        "\nProvider compactions: " agent-compaction-count " | Local context handoffs: " agent-context-handoffs
+        "\nCached input: " (if (= agent-task-cache-samples 0) "not reported"
+            (text+ agent-task-cached "/" agent-task-cache-input " tokens with cache breakdown (" agent-task-cache-samples " responses)"))
+        " | Cache writes: " (if (= agent-task-write-samples 0) "not reported" (text+ agent-task-cache-writes " tokens (" agent-task-write-samples " responses)"))
+        "\nReasoning: " (if (= agent-task-reasoning-samples 0) "not reported" (text+ agent-task-reasoning " output tokens (" agent-task-reasoning-samples " responses)"))))
+          (defn agent-usage-label (model)
+    (let ((left (agent-max 0 (- agent-budget agent-spent))) (window (agent-context-window model)))
+        (text+ (if (agent-budget-unlimited?)
+            (text+ "Task " agent-spent " accounted tokens | local limit disabled" (if agent-task-unmetered " | some usage unknown" ""))
+            (text+ "Task " agent-spent "/" agent-budget " tokens | " (if agent-task-unmetered "remaining unknown" (text+ left " remaining (" (/ (* left 100) agent-budget) "%)")))) "\n"
+            "Chat total " agent-total " | input " agent-input-total " | output " agent-output-total
+            (if (> agent-unknown 0) (text+ " | " agent-unknown " unreported response(s)") "")
+            " | IDE recorded total " agent-account-total
+            (if (> agent-account-unknown 0) (text+ " (" agent-account-unknown " unreported)") "")
+            "\n" model " | context "
+            (if (if (> window 0) (not (< agent-last-context 0)) false)
+                (let ((remaining (agent-max 0 (- window agent-last-context))))
+                    (text+ remaining "/" window " remaining (~" (/ (* remaining 100) window) "%, last response)"))
+                "unknown")
+            (if (> agent-stall-reserve 0) (text+ "\nStalled requests: " agent-stall-reserve " estimated tokens; provider usage unknown") "")
+            (agent-usage-details-label)
+            "\nChatGPT subscription remaining: not reported by this connection")))
+          (defn agent-usage (gateway model)
+    (assistant-emit gateway "chat-usage" (agent-usage-label model))))))
+
+(defn arm64-named-assistant-detail-dispatch (definition)
+    (cond
+        ((arm64-assistant-goal-update? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-usage-label? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-usage-detail? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-archive-request? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-model-policy? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-model-leaf? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-restore-meter? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-journal-save? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        (true (arm64-named-assistant-runtime-dispatch definition))))
+
+(defn arm64-named-assistant-runtime-dispatch (definition)
+    (cond
+        ((arm64-assistant-agent-trim? definition)
+            (arm64-compile-scoped-body-mode (list (at definition 3)) (at definition 2) 'agent-trim))
+        ((arm64-assistant-brief? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-response-maximum? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) nil))
+        ((arm64-assistant-budget-allow? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-estimate? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-budget-predicate? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) nil))
+        ((arm64-assistant-git-policy? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-policy? definition)
+            (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))
+        ((arm64-assistant-schema-helper? definition)
+            (arm64-compile-scoped-body (cdr (cdr (cdr definition))) (at definition 2)))
+        (true (arm64-named-library-git-dispatch definition))))

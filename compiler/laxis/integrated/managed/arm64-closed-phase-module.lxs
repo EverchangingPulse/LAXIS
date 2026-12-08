@@ -48,7 +48,7 @@
                                             (arm64-compile-named-program child) true))
                   (prefix (array-list)))
                 (let ((size (length origin)))
-                    (arm64-require (<= (+ 2 (+ size (length artifact))) 4096)
+                    (arm64-require (not (> (+ 2 (+ size (length artifact))) 4096))
                         "Saved native phase child payload limit")
                     (arm64-origin-number! prefix size 2)
                     (let ((payload (append (append (array-list->list prefix) origin) artifact)))

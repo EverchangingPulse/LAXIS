@@ -239,17 +239,12 @@ mkdir -p "$STAGING/assets"
 cmp "$PROJECT/ide/layout.lxd" "$SRC/assets/layout.lxd" || fail "Packaged layout source is out of sync."
 cp "$SRC/assets/studio.lxs" "$STAGING/assets/studio.lxs"
 cp "$SRC/assets/layout.lxd" "$STAGING/assets/"
-mkdir -p "$STAGING/assets/wiki"
-for catalogue in wiki-entries wiki-terms wiki-learning; do
-    cmp "$PROJECT/lib/$catalogue.lxd" "$SRC/assets/wiki/$catalogue.lxd" || fail "Bundled Wiki $catalogue is out of sync."
-    cp "$SRC/assets/wiki/$catalogue.lxd" "$STAGING/assets/wiki/"
-done
 rm -rf "$STAGING/assets/docs"
 cp -r "$SRC/assets/docs" "$STAGING/assets/docs"
 rm -rf "$STAGING/assets/compiled"
 mkdir -p "$STAGING/assets/compiled"
 build_step 'Compile bundled Lisp libraries' bash "$PROJECT/scripts/compile-libraries.sh" "$CLI" "$STAGING/assets/compiled"
-(cd "$STAGING" && zip -q -9 "$OUT/unsigned.apk" classes*.dex lib/arm64-v8a/*.so assets/studio.lxs assets/layout.lxd assets/docs/* assets/compiled/* assets/wiki/*.lxd && if [[ -f assets/git-ca.pem ]]; then zip -q -9 "$OUT/unsigned.apk" assets/git-ca.pem; fi)
+(cd "$STAGING" && zip -q -9 "$OUT/unsigned.apk" classes*.dex lib/arm64-v8a/*.so assets/studio.lxs assets/layout.lxd assets/docs/* assets/compiled/* && if [[ -f assets/git-ca.pem ]]; then zip -q -9 "$OUT/unsigned.apk" assets/git-ca.pem; fi)
 APK_TO_SIGN="$OUT/unsigned.apk"
 if command -v zipalign >/dev/null; then
     zipalign -f 4 "$APK_TO_SIGN" "$OUT/aligned.apk"
@@ -272,9 +267,6 @@ grep -Eq '^res/drawable[^/]*/laxis_launcher\.png$' "$OUT/apk-files.txt" || fail 
 grep -Eq '^res/drawable[^/]*/laxis_artwork\.png$' "$OUT/apk-files.txt" || fail "APK original LAXIS artwork is missing."
 unzip -p "$APK" assets/studio.lxs | cmp - "$SRC/assets/studio.lxs" || fail "Packaged IDE source differs from the current source."
 unzip -p "$APK" assets/layout.lxd | cmp - "$PROJECT/ide/layout.lxd" || fail "Packaged layout differs from the current layout."
-for catalogue in wiki-entries wiki-terms wiki-learning; do
-    unzip -p "$APK" "assets/wiki/$catalogue.lxd" | cmp - "$PROJECT/lib/$catalogue.lxd" || fail "Packaged Wiki $catalogue differs from source."
-done
 unzip -p "$APK" assets/docs/alien-git.lxs | cmp - "$PROJECT/lib/alien-git.lxs" || fail "Packaged Alien Git source differs from the current source."
 grep -Fxq 'assets/compiled/alien-git.nlir' "$OUT/apk-files.txt" || fail "Compiled Alien Git library missing."
 if badging=$(aapt2 dump badging "$APK"); then

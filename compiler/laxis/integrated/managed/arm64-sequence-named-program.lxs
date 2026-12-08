@@ -6,6 +6,17 @@
             (if (arm64-compact-signature? params)
                 (cond
                     ((eq? owner 'enumerate) (= (length params) 1))
+                    ((eq? owner '%g-wiki-field)
+                        (arm64-iterator-source-matches? definition
+                            '(defn %g-wiki-field (result key)
+    (if (null? result) nil
+        (if (eq? (car (car result)) key) (cdr (car result))
+            (%g-wiki-field (cdr result) key))))))
+                    ((eq? owner 'alien-all?)
+                        (arm64-iterator-source-matches? definition
+                            '(defn alien-all? (predicate items)
+                                (if (null? items) true
+                                    (if (predicate (car items)) (alien-all? predicate (cdr items)) false)))))
                     ((eq? owner 'enumerate-step) (= (length params) 3))
                     ((arm64-control-name-member? owner '(drop zip)) (= (length params) 2))
                     (true false))
@@ -60,4 +71,9 @@
         (cond
             ((eq? owner 'zip) (arm64-sequence-zip-program params body))
             ((eq? owner 'enumerate) (arm64-sequence-enumerate-program params body))
+            ((arm64-iterator-source-matches? definition
+                 '(defn enumerate-step (xs n acc)
+                     (if (null? xs) (reverse acc)
+                         (enumerate-step (cdr xs) (+ n 1) (cons (list n (car xs)) acc)))))
+                (arm64-meta-structure-recursive-program owner body params))
             (true (arm64-sequence-tail-program owner params body)))))

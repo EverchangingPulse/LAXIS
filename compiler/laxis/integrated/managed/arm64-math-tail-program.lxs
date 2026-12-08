@@ -1,9 +1,22 @@
 ; The numeric recursion bridge uses the managed owner-frame ABI. The guard
 ; resolves the original operator before arguments, and rebind commits the
 ; complete argument vector before the backward jump.
+(defn arm64-managed-tail-condition! (test owner ops state)
+    (if (if (eq? owner 'alien-all?) (arm64-phase-form? test 'predicate 2) false)
+        (let ((operand (at test 1)))
+            (let ((site (+ (array-list-ref state 0) (arm64-expression-width operand))))
+                (arm64-target! ops site)
+                (arm64-op! ops '(arg 2 0))
+                (arm64-op! ops '(call 40))
+                (let ((input (arm64-operand! operand ops state)) (out (arm64-next-slot! state)))
+                    (arm64-require (= site out) "Native predicate source-site mismatch")
+                    (arm64-unary! ops out 38 input)
+                    out)))
+        (arm64-operand! test ops state)))
+
 (defn arm64-math-tail-if! (form owner arity ops state)
     (arm64-require (= (length form) 4) "Expected a native tail conditional")
-    (let ((test (arm64-operand! (at form 1) ops state))
+    (let ((test (arm64-managed-tail-condition! (at form 1) owner ops state))
           (yes (at form 2)) (no (at form 3)))
         (let ((join (+ (array-list-ref state 0)
                        (+ (arm64-expression-width yes) (arm64-expression-width no)))))
@@ -59,6 +72,11 @@
             (if (cond
                     ((eq? owner 'gcd) (= (length params) 2))
                     ((eq? owner 'power-step) (= (length params) 3))
+                    ((eq? owner 'member?)
+                     (arm64-iterator-source-matches? definition
+                         '(defn member? (x xs)
+                             (if (null? xs) false
+                                 (if (eq? x (car xs)) true (member? x (cdr xs)))))))
                     (true false))
                 (if (arm64-compact-signature? params)
                     (= 1 (arm64-math-tail-branch-count body owner))

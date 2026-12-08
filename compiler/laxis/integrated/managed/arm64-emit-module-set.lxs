@@ -1,38 +1,211 @@
-; Raw source spans arrive as immutable data padded to their original positions.
+; Legacy fragments carry padded text; compact fragments carry physical offsets, coordinates, and text.
 (defn arm64-emit-module-set (entry sources fragment-rows)
     (let ((units (arm64-plan-module-set entry sources)) (image (array-list))
           (source-fragments (sorted-dictionary-from-pairs fragment-rows)))
         (loop (cons? units)
-            (let ((unit-record (car units)))
-                (let ((key (car unit-record)) (actions (at unit-record 3)))
-                    (let ((fragments (sorted-dictionary-get source-fragments key)) (emitted (array-list))
-                          (templates (array-list (sorted-dictionary))))
-                        (loop (cons? actions)
-                            (arm64-require (cons? fragments) "Missing AOT source fragment")
-                            (let ((action (car actions)))
-                                (let ((layout? (arm64-aot-layout-container-group? actions)))
-                                    (if (if layout? true
-                                            (if (eq? (car action) 'load) false (arm64-aot-ui-group-head? (at action 2))))
-                                        (do
-                                            (array-list-add! emitted
-                                                (list 'artifact
-                                                    (if layout?
-                                                        (arm64-compile-file-port
-                                                            (arm64-aot-join-fragments (car fragments) (cdr fragments) 5))
-                                                        (arm64-aot-ui-declaration-group fragments))))
-                                            (let ((parts 5))
-                                                (loop (> parts 0)
-                                                    (array-list-add! emitted '(artifact nil))
-                                                    (set parts (- parts 1))))
-                                            (set fragments (arm64-aot-after-fragments fragments 6))
-                                            (set actions (arm64-aot-after-fragments actions 6)))
-                                        (do
-                                            (array-list-add! emitted
-                                                (if (eq? (car action) 'load) (list 'load (at action 2))
-                                                    (list 'artifact (arm64-aot-meta-record (car fragments) (at action 2) templates))))
-                                            (set fragments (cdr fragments))
-                                            (set actions (cdr actions)))))))
-                        (arm64-require (null? fragments) "Excess AOT source fragments")
-                        (array-list-add! image (list key (array-list->list emitted))))))
+            (array-list-add! image (arm64-aot-emit-unit (car units) source-fragments))
             (set units (cdr units)))
         (array-list->list image)))
+
+; Each unit gets fresh generated lexical cells, including its action cursors.
+(defn arm64-aot-emit-unit (unit-record source-fragments)
+    (let ((key (car unit-record)) (actions (at unit-record 3)))
+        (let ((fragments (sorted-dictionary-get source-fragments key)) (emitted (array-list))
+              (templates (array-list (sorted-dictionary))) (parts 0))
+            (loop (cons? actions)
+                (arm64-require (cons? fragments) "Missing AOT source fragment")
+                (let ((action (car actions)) (fragment (car fragments))
+                      (layout? (arm64-aot-layout-container-group? actions)))
+                    (let ((edit-group? (arm64-aot-layout-edit-group? fragment)))
+                        (if (if edit-group? true (if layout? true
+                                (if (eq? (car action) 'load) false (arm64-aot-ui-group-head? (at action 2)))))
+                            (do
+                                (array-list-add! emitted
+                                    (if edit-group?
+                                        (arm64-aot-layout-edit-group fragment)
+                                        (list 'artifact
+                                            (if layout?
+                                                (arm64-compile-file-port
+                                                    (arm64-aot-join-fragments fragment (cdr fragments) 5))
+                                                (arm64-aot-ui-declaration-group fragments)))))
+                                (let ((count (if edit-group? (at fragment 6) 6)))
+                                    (set parts (- count 1))
+                                    (loop (> parts 0)
+                                        (array-list-add! emitted '(artifact nil))
+                                        (set parts (- parts 1)))
+                                    (set fragments (arm64-aot-after-fragments fragments count))
+                                    (set actions (arm64-aot-after-fragments actions count))))
+                            (do
+                                (array-list-add! emitted
+                                    (if (eq? (car action) 'load) (list 'load (at action 2))
+                                        (arm64-aot-form-action fragment (at action 2) templates)))
+                                (set fragments (cdr fragments))
+                                (set actions (cdr actions)))))))
+            (arm64-require (null? fragments) "Excess AOT source fragments")
+            (list key (array-list->list emitted)))))
+
+(defn arm64-aot-layout-edit-group? (fragment)
+    (if (cons? fragment)
+        (if (= (length fragment) 7) (eq? (at fragment 5) 'layout-edit-group) false)
+        false))
+
+(defn arm64-aot-layout-edit-group (fragment)
+    (list 'compact-declaration
+        (list (at fragment 0) (at fragment 1) (at fragment 2) (at fragment 3)
+            (arm64-compile-file-port (at fragment 4)))))
+
+(defn arm64-aot-menu-template? (form)
+    (if (arm64-phase-form? form 'defmacro 4)
+        (if (eq? (at form 1) 'define-menu) (arm64-surface-phase-declaration-entry? form) false)
+        false))
+
+(defn arm64-aot-form-action (fragment form templates)
+    (let ((reference (arm64-aot-binding-reference form)))
+        (cond
+            ((if (cons? fragment) (> (length fragment) 4) false) (arm64-aot-compact-action fragment form))
+            ((not (null? reference)) (list 'binding-reference reference))
+            ((list? fragment) (list 'artifact (arm64-aot-inline-declaration-do fragment form)))
+            ((arm64-original-managed-class? form)
+                (list 'artifact (arm64-aot-declaration-record fragment '(literal-class))))
+            ((arm64-wiki-table-definition? form)
+                (list 'artifact (arm64-aot-declaration-record fragment '(empty-wiki-tables))))
+            ((arm64-aot-menu-template? form)
+                (list 'artifact (arm64-aot-declaration-record fragment '(template-macro))))
+            ((if (arm64-meta-pass-template-entry? form) (arm64-control-name-member? (at form 1) '(defrewrite with-derivations defnative-pass)) false)
+                (list 'artifact (arm64-aot-declaration-record fragment (arm64-meta-pass-template-record form))))
+            ((if (arm64-surface-phase-declaration-entry? form)
+                 (arm64-control-name-member? (at form 1) '(code compile-if)) false)
+                (list 'artifact (arm64-aot-declaration-record fragment (arm64-surface-phase-declaration-record form))))
+            ((if (arm64-wiki-surface-declaration-entry? form)
+                 (arm64-control-name-member? (at form 1) '(with-contract with-resource let-macro)) false)
+                (list 'artifact (arm64-aot-declaration-record fragment (arm64-wiki-surface-declaration-record form))))
+            ((if (arm64-meta-phase-declaration-entry? form)
+                 (arm64-control-name-member? (at form 1) '(defstatic defsyntax defspecialization with-attributes)) false)
+                (list 'artifact (arm64-aot-declaration-record fragment (arm64-meta-phase-declaration-record form))))
+            (true (arm64-aot-template-or-literal-action fragment form templates)))))
+
+(defn arm64-aot-template-or-literal-action (fragment form templates)
+    (cond
+            ((if (arm64-meta-generator-entry? form)
+                 (arm64-control-name-member? (at form 1) '(defcompiler-pass defelaborator deflanguage defaspect)) false)
+                (list 'artifact (arm64-aot-declaration-record fragment (arm64-meta-generator-record form))))
+            ((if (arm64-meta-generator-stock-record? form) (eq? (at form 1) 'defschema) false)
+                (list 'artifact (arm64-aot-declaration-record fragment (arm64-meta-generator-stock-record form))))
+            ((arm64-iterator-source-matches? form
+                 '(defsetter slot (object key value) (quasiquote (set-slot (unquote object) (unquote key) (unquote value)))))
+                (list 'artifact (arm64-aot-declaration-record fragment (arm64-file-declaration-record form 'defsetter))))
+            ((arm64-delay-expansion-entry? form)
+                (list 'artifact (arm64-aot-declaration-record fragment (arm64-delay-expansion-record form))))
+            ((if (arm64-phase-form? form 'defclass 4)
+                 (if (null? (at form 2)) (not (null? (bootstrap-prepare-literal-class form))) false)
+                 false)
+                (list 'artifact (arm64-aot-declaration-record fragment '(literal-class))))
+            ((not (null? (bootstrap-prepare-literal-def form)))
+                (list 'artifact (arm64-aot-declaration-record fragment '(literal-binding))))
+            (true (list 'artifact (arm64-aot-meta-record fragment form templates)))))
+
+(defn arm64-aot-compact-action (fragment form)
+    (let ((size (length fragment)) (source (at fragment 4)))
+        (cond
+            ((if (= size 6) (eq? (at fragment 5) 'seed) false)
+                (list 'compact-seed
+                    (list (at fragment 0) (at fragment 1) (at fragment 2) (at fragment 3)
+                        source (arm64-aot-compact-code (arm64-compile-scoped-entry (arm64-aot-seed-expression source form))))))
+            ((= size 6)
+                (list 'compact-declaration
+                    (list (at fragment 0) (at fragment 1) (at fragment 2) (at fragment 3)
+                        (if (if (eq? (at fragment 5) 'declaration) (eq? (car form) 'def) false)
+                            (arm64-aot-declaration-record source
+                                (if (arm64-wiki-table-definition? form) '(empty-wiki-tables) '(literal-binding)))
+                            (arm64-compile-file-port source)))))
+            (true
+                (list 'compact-artifact
+                    (list (at fragment 0) (at fragment 1) (at fragment 2) (at fragment 3)
+                        (arm64-compile-file-port source)))))))
+
+(defn arm64-aot-seed-expression (source form)
+    (if (if (cons? form) (eq? (car form) 'define-menu) false)
+        (list 'choose-action (at form 2) (at form 3)
+            (list 'quote (cdr (cdr (cdr (cdr form))))))
+        (read source)))
+
+(defn arm64-aot-compact-code (program)
+    (let ((words (car program)) (code (array-list)))
+        (arm64-put-u32! code (length words))
+        (arm64-put-u32! code (at program 2))
+        (arm64-put-u32! code (at program 3))
+        (arm64-put-u32! code (at program 4))
+        (loop (cons? words)
+            (arm64-put-u32! code (car words))
+            (set words (cdr words)))
+        (array-list->list code)))
+
+(defn arm64-aot-declaration-record (source record)
+    (let ((size (text-length source)) (output (array-list)))
+        (arm64-require (if (> size 0) (not (> size 65536)) false) "Native declaration source size limit")
+        (arm64-put-utf8! output "LAXCI1\r\n")
+        (arm64-put-u32! output size)
+        (arm64-put-u32! output 1)
+        (arm64-put-utf8! output source)
+        (arm64-put-mixed-record! output record)
+        (array-list->list output)))
+
+(defn arm64-aot-binding-reference (form)
+    (if (arm64-iterator-source-matches? form '(def layout-embedded-source layout-default-source))
+        "layout-default-source"
+        (if (arm64-iterator-source-matches? form '(def vector-length vector-size)) "vector-size"
+            (if (arm64-phase-form? form 'def 3)
+                (let ((destination (at form 1)) (target (at form 2)))
+                    (if (if (symbol? destination) (symbol? target) false)
+                        (let ((name (text+ destination)) (reference (text+ target)))
+                            (if (text-prefix? name "red-black-tree")
+                                (let ((suffix (text-slice name 14 (text-length name))))
+                                    (if (arm64-binding-reference-suffix? suffix)
+                                        (if (eq? reference (text+ "sorted-dictionary" suffix)) reference nil)
+                                        nil))
+                                nil))
+                        nil))
+                nil))))
+
+(defn arm64-binding-reference-suffix? (suffix)
+    (arm64-control-name-member? suffix
+        '("" "?" "-size" "-empty?" "-from-pairs" "-get" "-contains?" "-set"
+          "-remove" "-keys" "-values" "-items" "-min" "-max" "-valid?")))
+
+
+; The boundary supplies exact original spans. An inert declaration gets a
+; typed record; a named function and its tail are independently compiled.
+(defn arm64-aot-inline-declaration-do (fragments form)
+    (let ((declaration-source (car fragments)) (tail-source (at fragments 1))
+          (kind (car (at form 1))))
+        (if (eq? kind 'defn)
+            (arm64-aot-pack-inline-declaration
+                (arm64-compile-file-port declaration-source)
+                (arm64-artifact tail-source (arm64-aot-inline-named-tail form) false))
+            (arm64-aot-pack-inline-declaration
+                (arm64-aot-inline-inert-record declaration-source kind)
+                (arm64-compile-file-port tail-source)))))
+
+(defn arm64-aot-inline-inert-record (source kind)
+    (let ((declaration (array-list)))
+        (arm64-put-utf8! declaration "LAXCI1\r\n")
+        (arm64-put-u32! declaration (text-length source))
+        (arm64-put-u32! declaration 1)
+        (arm64-put-utf8! declaration source)
+        (arm64-put-mixed-record! declaration
+            (if (eq? kind 'defclass) '(literal-class) '(literal-binding)))
+        (array-list->list declaration)))
+
+(defn arm64-aot-pack-inline-declaration (declaration tail)
+    (let ((output (array-list)))
+        (arm64-put-utf8! output "LAXAOTD\n")
+        (arm64-put-u32! output (length declaration))
+        (append (array-list->list output) declaration tail)))
+
+(defn arm64-aot-inline-named-tail (form)
+    (let ((ops (array-list)) (sites (array-list)) (call-form (at form 2)))
+        (arm64-control-guard! ops sites 2 0 'do (list form))
+        (let ((context (list ops sites (array-list) (array-list))))
+            (let ((out (arm64-scoped-authenticated-call! call-form (list call-form) context nil 1 1)))
+                (arm64-op! ops '(arg 0 0))
+                (arm64-managed-code (array-list->list ops) (array-list-size sites) out 0 0)))))

@@ -1,7 +1,7 @@
 ; Candidate7's existing closed-phase thunk accepts a one-slot program and
 ; immutable PC-relative payload. The artefact verifier derives the phase kind.
 (defn arm64-saved-phase-program (kind payload)
-    (arm64-require (<= (text-length payload) 4096) "Saved native phase payload limit")
+    (arm64-require (not (> (text-length payload) 4096)) "Saved native phase payload limit")
     (arm64-managed-code
         (list '(frame) '(arg 1 0) (list 'data payload) (list 'arg 3 (text-length payload))
               (list 'arg 4 kind) '(call 37))
@@ -32,7 +32,7 @@
     (if (symbol? name)
         (let ((points (text->codepoints (text+ "" name))))
             (if (= (length points) 1)
-                (if (>= (car points) 97) (<= (car points) 122) false)
+                (if (not (< (car points) 97)) (not (> (car points) 122)) false)
                 false))
         false))
 

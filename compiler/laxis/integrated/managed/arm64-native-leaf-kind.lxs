@@ -12,3 +12,16 @@
                         (if (= n 3) op nil))
                     (true nil))) nil)
         nil))
+
+; A constant index carries a source site but does not allocate a value slot.
+(defn arm64-named-index-leaf? (definition body params)
+    (if (arm64-phase-form? body 'at 3)
+        (let ((target (at body 1)) (index (at body 2)))
+            (cond
+                ((eq? (at definition 1) 'at) false)
+                ((arm64-control-name-member? 'at params) false)
+                ((not (symbol? target)) false)
+                ((not (arm64-control-name-member? target params)) false)
+                ((not (integer? index)) false)
+                (true (not (bigint? index)))))
+        false))

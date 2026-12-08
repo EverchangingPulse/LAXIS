@@ -63,6 +63,16 @@
               (body (at form 2)))
             (arm64-editor-tail-body! body (cons body (cdr path)) context scope owner arity (+ depth 1)))))
 
+(defn arm64-editor-tail-body-do! (form path context locals owner arity depth)
+    (arm64-require (null? (arm64-resolve-name 'do locals nil)) "Shadowed native tail sequence")
+    (arm64-control-guard! (at context 0) (at context 1) 2 0 'do (reverse path))
+    (let ((forms (cdr form)))
+        (loop (cons? (cdr forms))
+            (arm64-scoped-value! (car forms) (cons (car forms) path) context locals (+ depth 1))
+            (set forms (cdr forms)))
+        (arm64-editor-tail-body! (car forms) (cons (car forms) (cdr path))
+            context locals owner arity (+ depth 1))))
+
 (defn arm64-editor-tail-body! (form path context locals owner arity depth)
     (arm64-require (< depth 24) "Native editor source nesting limit")
     (cond
@@ -72,6 +82,8 @@
             (arm64-editor-tail-body-let! form path context locals owner arity depth))
         ((arm64-phase-form? form owner (+ arity 1))
             (arm64-editor-self-tail! form path context locals owner arity depth))
+        ((if (cons? form) (if (eq? (car form) 'do) (cons? (cdr form)) false) false)
+            (arm64-editor-tail-body-do! form path context locals owner arity depth))
         (true (arm64-scoped-value! form path context locals depth))))
 
 (defn arm64-editor-recursive-program (owner parameters body)

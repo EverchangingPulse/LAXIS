@@ -230,7 +230,7 @@
             (set profile selected) unit))
         unit)) unit))
 (defn ps-mode (doc) (let ((p (filter (fn (x) (eq? (car x) profile)) (ps-field doc 'profiles nil)))) (if (null? p) 'mixed (at (car p) 1))))
-(defn ps-cache-path (source) (text+ "build-cache/" source "/stamp.lisp"))
+(defn ps-cache-path (source) (text+ "build-cache/" source "/stamp.lxd"))
 (defn ps-fingerprint (record previous)
   (host-content-id (append (list "native-lisp-v20" (text+ profile) (host-read (car record))) (map host-read (at record 2)) previous)))
 (defn ps-parse-source (p)

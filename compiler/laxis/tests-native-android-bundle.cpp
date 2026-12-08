@@ -1,0 +1,96 @@
+#include "ide_host.hpp"
+#include "native-pair-bindings.hpp"
+#include "native-pair-trace.hpp"
+#include "port-files.hpp"
+
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+
+namespace {
+namespace fs=std::filesystem;
+constexpr std::size_t limit=1024*1024;
+
+void require(bool condition,const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+std::string read(const fs::path& path,std::size_t bound=limit) {
+    if (!fs::is_regular_file(path) || fs::file_size(path)>bound)
+        throw std::runtime_error("Missing or oversized candidate input: "+path.string());
+    std::ifstream input(path,std::ios::binary);
+    if (!input) throw std::runtime_error("Cannot read candidate input: "+path.string());
+    return {std::istreambuf_iterator<char>{input},{}};
+}
+
+void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs::path& scratch) {
+    const auto source=read(source_assets/"studio.lxs");
+    const auto startup=read(bundle/"native-startup/studio.lxc");
+    lisp::IdeHost::StartupCompanions companions;
+    std::size_t remaining=limit;
+    for (const auto& entry:fs::directory_iterator(bundle/"native-startup/src/lib")) {
+        const auto location=entry.path();
+        require(location.extension()==".lxs" && !entry.is_symlink(),"Invalid Studio startup companion");
+        const auto name="src/lib/"+location.filename().generic_string();
+        auto bytes=read(location,remaining);
+        remaining-=bytes.size();
+        companions.emplace(name,std::move(bytes));
+    }
+    require(!companions.empty() && companions.size()<=128,"Invalid Studio companion count");
+
+    lisp::IdeHost original(scratch/"reference",source);
+    lisp::IdeHost candidate(scratch/"candidate",source,{},{},{},std::string_view(startup),companions);
+    constexpr auto dimensions="(360 780 \"LAXIS native build check\")";
+    const auto expected=lisp::IdeHost::json(original.dispatch("init",dimensions,""));
+    const auto actual=lisp::IdeHost::json(candidate.dispatch("init",dimensions,""));
+    require(actual==expected,"Candidate Studio startup model differs from the original");
+    const auto layout="ide/layout-active.lxd";
+    require(read(scratch/"candidate"/layout)==read(scratch/"reference"/layout),
+            "Candidate Studio wrote a different active layout");
+    std::cout << "PASS: exact packaged Studio startup and cold active layout\n";
+}
+
+void check_assistant(const fs::path& source_assets,const fs::path& bundle) {
+    using namespace lisp;
+    const auto source=read(source_assets/"docs/assistant.lxs");
+    const auto image=read(bundle/"compiled/assistant.lxc");
+    std::istringstream input;
+    std::ostringstream output;
+    Runtime runtime(input,output);
+    runtime.bind_host("platform-call",native_pair::CheckedHostPrimitive{"platform-call",
+        [](Runtime&,Environment&,const List&) -> Value { throw Error("Unexpected Assistant gateway call"); }});
+    const auto no_deps=[](const std::string&) -> HostLoadSource {
+        throw Error("Unpackaged Assistant service dependency");
+    };
+    (void)laxis::aot::load_file(runtime,"<entry>",{source,"assistant.lxs"},no_deps,image);
+    auto& root=NativePairTraceAccess::top_level(runtime);
+    for (const auto* name:{"agent-goal-view","agent-memory-view","agent-conversations","assistant-develop-optimized"}) {
+        const auto target=root.get(name);
+        const auto* function=std::get_if<std::shared_ptr<Function>>(&target.data);
+        require(function && *function && is_verified_pair_callable(**function,root),
+                "A packaged Assistant entry is not authenticated native code");
+    }
+    const auto target=root.get("agent-goal-view");
+    const auto function=std::get<std::shared_ptr<Function>>(target.data);
+    const auto site=read_one("(agent-goal-view platform-call \"\")");
+    const auto result=NativePairTraceAccess::invoke_native_multicall(runtime,root,{&site,1},
+        *function,{root.get("platform-call"),Value(std::string{})});
+    require(result==Value(List{Value(std::string("No saved goal for this conversation."))}),
+            "Candidate Assistant returned the wrong empty-goal state");
+    std::cout << "PASS: packaged Assistant native service bindings and empty-goal result\n";
+}
+}
+
+int main(int argc,char** argv) try {
+    require(argc==4,"pass the original Android asset directory, staged native assets and a new scratch path");
+    const fs::path scratch=argv[3];
+    require(fs::create_directory(scratch),"Native Android scratch already exists");
+    check_startup(argv[1],argv[2],scratch);
+    check_assistant(argv[1],argv[2]);
+    return 0;
+} catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+}

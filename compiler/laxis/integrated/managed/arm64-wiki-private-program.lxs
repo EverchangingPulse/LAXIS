@@ -51,6 +51,10 @@
                     (arm64-iterator-source-matches? definition (arm64-wiki-private-root-source)))
                 ((eq? name '%wiki-bounded-keys)
                     (arm64-iterator-source-matches? definition (arm64-wiki-private-bounded-source)))
+                ((eq? name '%wiki-require)
+                    (arm64-iterator-source-matches? definition
+                        '(defn %wiki-require (condition message)
+                            (if condition unit (error message)))))
                 (true false)))
         false))
 
@@ -251,11 +255,27 @@
         (let ((out (arm64-math-tail-body! body '%wiki-bounded-keys 3 ops state)))
             (arm64-managed-code (array-list->list ops) (array-list-ref state 0) out (array-list-ref state 1) 3))))
 
+; The guarded require's first argument selects a Unit or the original
+; condition message. The failure uses the existing checked error thunk.
+(defn arm64-wiki-private-require-program ()
+    (let ((ops (array-list)) (state (array-list 2 0 nil 0)))
+        (arm64-op! ops '(false-branch 0 0))
+        (arm64-unary! ops 4 21 (arm64-atom! ops state unit))
+        (arm64-op! ops '(jump 1))
+        (arm64-op! ops '(label 0))
+        (arm64-unary! ops 3 39 1)
+        (arm64-unary! ops 4 21 3)
+        (arm64-op! ops '(label 1))
+        (arm64-managed-code (array-list->list ops) 5 4 0 2)))
+
 (defn arm64-wiki-private-program (definition)
     (arm64-require (arm64-wiki-private-entry? definition) "Expected an original private Wiki declaration")
     (bootstrap-signature-require-named definition)
     (let ((params (at definition 2)) (body (at definition 3)))
         (bootstrap-signature-managed-parameters params)
-        (if (eq? (at definition 1) '%wiki-bounded-keys)
-            (arm64-wiki-private-bounded-program params body)
-            (arm64-wiki-private-loader-program params body (cdr (cdr (cdr (cdr definition))))))))
+        (cond
+            ((eq? (at definition 1) '%wiki-bounded-keys)
+                (arm64-wiki-private-bounded-program params body))
+            ((eq? (at definition 1) '%wiki-require)
+                (arm64-wiki-private-require-program))
+            (true (arm64-wiki-private-loader-program params body (cdr (cdr (cdr (cdr definition)))))))))

@@ -3,6 +3,10 @@ bool original_pure_initializer(const Value& source) {
         (defclass EGraph () (nodes parents revision limit))
         (defclass ControlProcedure () (implementation))
         (def %lazy-list-class (class '%lazy-list nil '(promise)))
+        (def %promise-class (class '%promise nil '(thunk state value)))
+        (def %lazy-builder-class (class '%lazy-builder nil '(size count sealed)))
+        (def %lazy-vector-class (class '%lazy-vector nil '(size force)))
+        (def %lazy-tuple-class (class '%lazy-tuple nil '(size force)))
         (def %lazy-array-class (class '%lazy-array nil '(elements force)))
         (def %wiki-tables nil)
         (def %lazy-matrix-class (class '%lazy-matrix nil '(left right rows cols entries)))
@@ -18,8 +22,8 @@ std::vector<Verified> authenticate_pure_initializer(const Form& form,const Value
     if (!native::artifact::has_magic(bytes,magic)) throw Error("expected pure declaration record");
     auto header=std::span<const std::uint8_t>(bytes).subspan(magic.size());
     const auto size=native::artifact::take_u32(header);
-    if (native::artifact::take_u32(header)!=1 || size!=form.text.size() || size>header.size() ||
-        std::string_view(reinterpret_cast<const char*>(header.data()),size)!=form.text)
+    if (native::artifact::take_u32(header)!=1 || size!=form.end || size>header.size() ||
+        !form.matches_legacy_padded({reinterpret_cast<const char*>(header.data()),size}))
         throw Error("pure declaration source differs from the original");
     header=header.subspan(size);
     auto init=native::artifact::module_initializer(form.ast);
@@ -63,32 +67,4 @@ bool original_lazy_sequence(const Value& source,std::set<std::string>& members) 
     if (index==2) members={"lazy-list?","lazy-take-step","take-step"};
     if (index==4) members={"lazy-list?","take-step"};
     return true;
-}
-
-// A small checked expression surface for the already installed Promise library.
-bool bounded_promise_expression(const Value& source) {
-    unsigned nodes=0;
-    bool seen=false;
-    const auto visit=[&](auto&& self,const Value& value,unsigned depth)->bool {
-        if (depth>=24 || ++nodes>160) return false;
-        if (std::holds_alternative<Nil>(value.data) || std::holds_alternative<Unit>(value.data) ||
-            std::holds_alternative<bool>(value.data) || std::holds_alternative<std::int64_t>(value.data) ||
-            std::holds_alternative<Text>(value.data)) return true;
-        if (!std::holds_alternative<Pair>(value.data) || !is_list(value)) return false;
-        const auto form=list(value);
-        if (!sequence_name(form.front())) return false;
-        const auto name=symbol(form.front());
-        if (name=="fn")
-            return form.size()==3 && std::holds_alternative<Nil>(form[1].data) && self(self,form[2],depth+1);
-        if (name=="force" || name=="make-promise" || name=="%make-forward-promise" || name=="force-with-budget") {
-            if (form.size()!=(name=="force-with-budget" ? 3u : 2u)) return false;
-            seen=true;
-        } else if (name=="semaphore") {
-            if (form.size()!=2) return false;
-        } else if (name=="do") {
-            if (form.size()<2 || form.size()>5) return false;
-        } else return false;
-        return std::all_of(form.begin()+1,form.end(),[&](const auto& item) { return self(self,item,depth+1); });
-    };
-    return headed(source,"do") && visit(visit,source,0) && seen;
 }

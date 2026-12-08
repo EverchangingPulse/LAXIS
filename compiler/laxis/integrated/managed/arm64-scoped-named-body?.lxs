@@ -5,6 +5,131 @@
                 ((cons? (car body)) true)
                 ((arm64-control-name-member? (car body) '(error quasiquote fn funcall set cond loop let-values map filter)) true)
                 ((eq? (car body) 'apply) true)
-                (true (arm64-control-name-member? (car body) params)))
+                ((arm64-collection-size-test? body params) true)
+                ((arm64-linked-reverse-body? body params) true)
+                ((arm64-ordered-set-collection-body? body params) true)
+                ((arm64-set-subset-body? body params) true)
+                ((arm64-original-runtime-checks? body params) true)
+                ((arm64-original-alien-id-list? body params) true)
+                ((arm64-original-alien-validator? body params) true)
+                (true (if (arm64-wide-text-expression? body 0) true
+                          (arm64-control-name-member? (car body) params))))
             false)
         false))
+
+(defn arm64-collection-size-test? (body params)
+    (if (arm64-phase-form? body '= 3)
+        (let ((size-call (at body 1)))
+            (cond
+                ((not (= (length params) 1)) false)
+                ((not (eq? (at body 2) 0)) false)
+                ((not (list? size-call)) false)
+                ((not (= (length size-call) 2)) false)
+                ((not (eq? (at size-call 1) (car params))) false)
+                (true (arm64-control-name-member? (car size-call)
+                    '(vector-size tuple-size array-size deque-size queue-size stack-size doubly-linked-list-size
+                      circular-list-size set-size sorted-dictionary-size sorted-set-size priority-queue-size)))))
+        false))
+
+(defn arm64-original-runtime-checks? (body params)
+    (if (null? params)
+        (arm64-iterator-source-matches? body
+            '(list
+                (list 'arithmetic (= (+ 20 22) 42))
+                (list 'dictionary (= (dictionary-get (dictionary 'answer 42) 'answer) 42))
+                (list 'balanced-tree (red-black-tree-valid? (red-black-tree 3 "three" 1 "one" 2 "two")))
+                (list 'set-algebra (= (set-size (set-intersection (make-set 1 2) (make-set 2 3))) 1))
+                (list 'unicode (= (text-grapheme-length "👩🏽‍💻") 1))))
+        false))
+
+(defn arm64-linked-reverse-body? (body params)
+    (if (not (= (length params) 1)) false
+        (if (if (arm64-phase-form? body 'list->doubly-linked-list 2)
+                 (arm64-phase-form? (at body 1) 'reverse 2) false)
+            (arm64-iterator-source-matches? (at (at body 1) 1) (list 'doubly-linked-list->list (car params)))
+            (if (if (arm64-phase-form? body 'list->circular-list 2)
+                     (arm64-phase-form? (at body 1) 'reverse 2) false)
+                (arm64-iterator-source-matches? (at (at body 1) 1) (list 'circular-list->list (car params)))
+                false))))
+
+(defn arm64-ordered-set-collection-body? (body params)
+    (if (arm64-iterator-source-matches? params '(a b))
+        (let ((forms '((let ((left (set->list a)) (right (set->list b)))
+                            (list->set (append left (filter (fn (value) (not (set-contains? a value))) right))))
+                        (let ((left (set->list a)))
+                            (set-size b)
+                            (list->set (filter (fn (value) (set-contains? b value)) left)))
+                        (let ((left (set->list a)))
+                            (set-size b)
+                            (list->set (filter (fn (value) (not (set-contains? b value))) left)))
+                        (let ((left (set->list a)) (right (set->list b)))
+                            (list->set (append (filter (fn (value) (not (set-contains? b value))) left)
+                                              (filter (fn (value) (not (set-contains? a value))) right)))))))
+            (arm64-source-form-member? body forms))
+        false))
+
+(defn arm64-source-form-member? (body forms)
+    (if (null? forms) false
+        (if (arm64-iterator-source-matches? body (car forms)) true
+            (arm64-source-form-member? body (cdr forms)))))
+
+(defn arm64-set-subset-body? (body params)
+    (if (arm64-iterator-source-matches? params '(items other))
+        (arm64-iterator-source-matches? body
+            '(if (null? items) true
+                 (if (set-contains? other (car items)) (set-subset-step? (cdr items) other) false)))
+        (if (arm64-iterator-source-matches? params '(a b))
+            (arm64-iterator-source-matches? body
+                '(let ((items (set->list a)))
+                    (set-size b)
+                    (set-subset-step? items b)))
+            false)))
+
+(defn arm64-original-alien-id-list? (body params)
+    (if (arm64-iterator-source-matches? params '(value))
+        (arm64-iterator-source-matches? body '(if (list? value)
+            (if (alien-all? alien-id? value) (alien-unique? value) false) false))
+        false))
+
+(defn arm64-original-alien-validator? (body params)
+    (arm64-source-form-member? (list params body)
+        '(((value)
+           (if (list? value)
+               (if (= (length value) 1) (eq? (car value) 'absent)
+                   (if (= (length value) 2) (eq? (car value) 'present) false)) false))
+          ((edit)
+           (if (list? edit)
+               (if (= (length edit) 6)
+                   (if (alien-id? (car edit))
+                       (if (alien-id? (at edit 1))
+                           (if (alien-id-list? (at edit 2))
+                               (if (alien-id-list? (at edit 3))
+                                   (if (alien-value? (at edit 4)) (alien-value? (at edit 5)) false)
+                                   false) false) false) false) false) false))
+          ((entry)
+           (if (list? entry)
+               (if (= (length entry) 2)
+                   (if (alien-id? (car entry)) (alien-value? (at entry 1)) false)
+                   false) false))
+          ((records predicate)
+           (if (list? records)
+               (if (alien-all? predicate records) (alien-unique? (map car records)) false) false))
+          ((edit)
+           (append (at edit 2) (at edit 3))))))
+
+
+; Pick ordinary checked lexical lowering for the wide join, not the
+; small-expression backend. Ignore quoted data and preserve old narrow paths.
+(defn arm64-wide-text-expression? (expression depth)
+    (if (if (< depth 24) (if (cons? expression) (list? expression) false) false)
+        (let ((op (car expression)))
+            (cond
+                ((eq? op 'quote) false)
+                ((if (eq? op 'text+) (> (length expression) 9) false) true)
+                (true (arm64-wide-text-inputs? expression (+ depth 1)))))
+        false))
+
+(defn arm64-wide-text-inputs? (expressions depth)
+    (if (null? expressions) false
+        (if (arm64-wide-text-expression? (car expressions) depth) true
+            (arm64-wide-text-inputs? (cdr expressions) depth))))

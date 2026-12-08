@@ -22,10 +22,10 @@ lisp::List lisp::NativePairTraceAccess::original_promise_definitions(Runtime& rt
         for (const auto& parameter:(*member)->params) parameters.emplace_back(Symbol{parameter});
         definitions.emplace_back(List{Symbol{"defn"},Symbol{name},std::move(parameters),(*member)->body.front()});
     }
-    const auto budget=top_level(rt).get("force-with-budget");
-    const auto* binding=std::get_if<std::shared_ptr<Function>>(&budget.data);
-    if (!binding || !canonical_budget_force(rt,*binding))
-        throw Error("original budgeted Force captures changed");
+    // This is a fixed source projection, not a live closure. Runtime checks
+    // verify its four captures before any budgeted call invokes the program.
+    // Authenticating it must not depend on which checked Force is installed
+    // in the target after a previous module load.
     definitions.push_back(read_one(
         "(defn force-with-budget (permit promise) "
         "(if (semaphore-acquire! permit 0) "

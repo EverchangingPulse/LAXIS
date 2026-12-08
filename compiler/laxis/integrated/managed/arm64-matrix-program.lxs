@@ -1,7 +1,7 @@
 ; The matrix routes that the stock verifier classifies as scoped recursion
 ; have an outlined inline map ABI. Carry the mode into each child buffer.
 (defn arm64-matrix-inline-mode? (context)
-    (if (> (length context) 4) (eq? (at context 4) 'matrix-inline) false))
+    (if (> (length context) 4) (arm64-control-name-member? (at context 4) '(matrix-inline assistant-round)) false))
 
 (defn arm64-matrix-inline-map? (form context)
     (if (arm64-matrix-inline-mode? context)

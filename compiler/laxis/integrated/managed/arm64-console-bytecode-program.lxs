@@ -1,0 +1,85 @@
+; Keep the exact console validators as ordinary verified native functions.
+(defn arm64-console-bytecode-lookup? (definition)
+    (arm64-source-form-member? definition
+        '(
+(defn bc-find (name params index)
+    (if (null? params) nil
+        (if (eq? name (car (car params))) (list (at (car params) 1) index) (bc-find name (cdr params) (+ index 1)))))
+(defn bc-parameter-list? (params seen)
+    (if (null? params) true
+        (let ((p (car params)))
+            (cond
+                ((not (list? p)) false)
+                ((not (= (length p) 2)) false)
+                ((not (symbol? (car p))) false)
+                ((bc-op? (car p)) false)
+                ((not (bc-type? (at p 1))) false)
+                ((not (null? (bc-find (car p) seen 0))) false)
+                (else (bc-parameter-list? (cdr params) (cons p seen)))))))
+(defn bc-op? (op)
+    (sequence-any? (fn (x) (eq? x op)) '(+ - * / % < > =)))
+(defn bc-ir-code (node)
+    (let ((op (car node)) (type (at node 1)) (payload (at node 2)) (children (at node 3)))
+        (cond
+            ((eq? op 'constant) (list (list 'push (if (eq? type ':bool) (not (= payload 0)) payload))))
+            ((eq? op 'argument) (list (list 'argument payload)))
+            ((eq? op 'if) (append (bc-ir-code (car children))
+                (list (list 'branch (bc-ir-code (at children 1)) (bc-ir-code (at children 2))))))
+            ((bc-op? op) (append (bc-ir-code (car children)) (bc-ir-code (at children 1)) (list (list 'binary op))))
+            (else (error "Typed IR operation is not supported by bytecode")))))
+
+)))
+
+(defn arm64-console-bytecode-protected? (definition)
+    (arm64-source-form-member? definition
+        '(
+(defn hybrid-form (form)
+    (try
+        (let ((ir (native-ir form)))
+            (if (null? (at ir 1)) form
+                (if (bc-parameter-list? (at ir 2) nil)
+                    (let ((program (list true (at ir 2) (at ir 3) (bc-ir-code (at ir 4)))))
+                        (list 'def (at form 1) (list 'quote (bytecode-vm-link program))))
+                    form)))
+        (catch error condition form)))
+
+(defn bytecode-compile-via-ir (definition)
+    (try
+        (let ((ir (native-ir definition)))
+            (if (null? (at ir 1)) (error "typed defn required")
+                (if (bc-parameter-list? (at ir 2) nil)
+                    (list true (at ir 2) (at ir 3) (bc-ir-code (at ir 4)))
+                    (bc-fail "invalid parameters"))))
+        (catch error condition (bc-fail (text+ "Compact VM unsupported: " (ex-message condition))))))
+)))
+
+(defn arm64-console-bytecode-call-arity (name)
+    (cond
+        ((eq? name 'bc-find) 3)
+        ((arm64-control-name-member? name '(bc-parameter-list? sequence-any?)) 2)
+        ((arm64-control-name-member? name '(bc-fail bc-type? bc-op? bc-ir-code bytecode-vm-link bytecode-vm-compile)) 1)
+        (true 0)))
+
+
+(defn arm64-console-bytecode-link? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn bytecode-vm-link (program)
+    (if (not (car program)) (error (at program 1))
+        (let ((compiled (bytecode-vm-compile program)))
+            (eval (list 'fn (at program 1) (at program 2)
+                (list bytecode-vm-run (list 'quote compiled) (cons list (map car (at program 1)))))))))))
+
+(defn arm64-console-bytecode-link-context? (context)
+    (if (= (length context) 5) (eq? (at context 4) 'console-bytecode-link) false))
+
+(defn arm64-console-bytecode-entry? (definition)
+    (if (arm64-console-bytecode-protected? definition) true
+        (if (arm64-console-bytecode-link? definition) true (arm64-console-bytecode-lookup? definition))))
+
+(defn arm64-console-bytecode-program (definition)
+    (cond
+        ((arm64-console-bytecode-protected? definition)
+            (arm64-protected-catch-program (at definition 3) (at definition 2) 'console-bytecode-catch))
+        ((arm64-console-bytecode-link? definition)
+            (arm64-compile-scoped-body-mode (list (at definition 3)) (at definition 2) 'console-bytecode-link))
+        (true (arm64-compile-scoped-body (list (at definition 3)) (at definition 2)))))

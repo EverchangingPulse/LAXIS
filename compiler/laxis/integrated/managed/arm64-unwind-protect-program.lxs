@@ -1,7 +1,7 @@
 ; The protected body and cleanup share slots, but have separate machine
 ; entries. The protected site name selects unwind-protect's exception rule.
 (defn arm64-unwind-protect-program (form)
-    (arm64-require (if (>= (length form) 3) (<= (length form) 9) false)
+    (arm64-require (if (not (< (length form) 3)) (not (> (length form) 9)) false)
         "Expected an unwind-protect body and one to seven cleanup forms")
     (let ((ops (array-list)) (sites (array-list)) (literals (array-list))
           (children (array-list)) (body-code (array-list)) (cleanup-code (array-list)))

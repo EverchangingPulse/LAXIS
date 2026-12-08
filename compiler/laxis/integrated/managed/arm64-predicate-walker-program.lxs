@@ -12,7 +12,7 @@
 
 (defn arm64-predicate-walker-body? (body owner predicate xs)
     (if (arm64-phase-form? body 'if 4)
-        (let ((stop (eq? owner 'sequence-all?)) (step (at body 3)))
+        (let ((stop (not (eq? owner 'sequence-any?))) (step (at body 3)))
             (cond
                 ((not (arm64-predicate-walker-unary-local? (at body 1) 'null? xs)) false)
                 ((not (eq? (at body 2) stop)) false)
@@ -32,7 +32,7 @@
     (if (arm64-phase-form? definition 'defn 4)
         (let ((owner (at definition 1)) (params (at definition 2)))
             (cond
-                ((not (arm64-control-name-member? owner '(sequence-all? sequence-any?))) false)
+                ((not (arm64-control-name-member? owner '(sequence-all? sequence-any? ag-all?))) false)
                 ((not (arm64-compact-signature? params)) false)
                 ((not (= (length params) 2)) false)
                 (true

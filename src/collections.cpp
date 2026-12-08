@@ -349,7 +349,9 @@ bool native_pair::is_canonical_collection_callback(const Function& fn,unsigned a
     if (arity==1)
         return fn.native.target<std::decay_t<decltype(car_entry)>>() ||
                fn.native.target<std::decay_t<decltype(cdr_entry)>>() ||
-               fn.native.target<std::decay_t<decltype(is_null_entry)>>() || fn.native.target<NumberEntry>();
+               fn.native.target<std::decay_t<decltype(is_null_entry)>>() ||
+               fn.native.target<NumberEntry>() || fn.native.target<StringEntry>() ||
+               fn.native.target<SymbolEntry>();
     if (arity==2)
         return fn.native.target<std::decay_t<decltype(append_entry)>>() ||
                fn.native.target<TextPlusEntry>() || fn.native.target<AddEntry>() ||

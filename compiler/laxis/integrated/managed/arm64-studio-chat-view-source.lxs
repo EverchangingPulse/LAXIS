@@ -1,0 +1,43 @@
+; Keep the exact Studio presentation scope separate from native compile dispatch.
+(defn arm64-original-studio-chat-body? (definition)
+    (arm64-source-form-member? definition
+      '(
+(defn chat-message-node (entry) (node "message" 1 (car entry) (at entry 1) "" "" nil))
+(defn chat-budget-digits (s i value)
+    (if (= i (text-length s)) (if (> value 100) -1 value)
+        (let ((digit (text-find "0123456789" (text-slice s i (+ i 1)))))
+            (if (< digit 0) -1 (chat-budget-digits s (+ i 1) (+ (* value 10) digit))))))
+(defn chat-budget-percent (usage)
+    (let ((newline (text-find usage "\n")))
+        (let ((line (if (< newline 0) usage (text-slice usage 0 newline))))
+            (if (text-prefix? line "Task ")
+                (let ((start (text-find line " remaining (")) (end (- (text-length line) 2)))
+                    (if (< start 0) -1
+                        (let ((from (+ start (text-length " remaining ("))))
+                            (if (if (< from end) (not (> (- end from) 3)) false)
+                                (if (eq? (text-slice line end (text-length line)) "%)")
+                                    (chat-budget-digits (text-slice line from end) 0 0) -1) -1)))) -1))))
+(defn chat-budget-bar (percent)
+    (node "row" -8 "toolbar" "" "" ""
+        (append (if (> percent 0) (list (node "col" percent "selected" "" "" "" nil)) nil)
+            (if (< percent 100)
+                (list (node "col" (if (< percent 0) 100 (- 100 percent)) "toolbar" "" "" "" nil)) nil))))
+(defn chat-budget-summary ()
+    (let ((percent (chat-budget-percent chat-usage)))
+        (row -38 (list
+            (label -90 "muted" (if (< percent 0) (if (text-contains? chat-usage "local limit disabled") "No local cap" "—% left") (text+ percent "% left")))
+            (col 1 (list (label -15 "muted" "") (chat-budget-bar percent)))
+            (button -90 "panel" (if chat-budget-expanded "▲Collapse" "▼expand") "chat-budget-toggle" "")))))
+(defn chat-navigation ()
+    (row -34 (list (button 1 "panel" "↑ Previous" "chat-scroll" "previous")
+        (button 1 "panel" "↓ Next" "chat-scroll" "next")
+        (button 1 "panel" "Bottom" "chat-scroll" "bottom")
+        (button 1 "panel" "History" "chat-history" ""))))
+(defn chat-composer-row ()
+    (row -60
+        (if chat-working
+            (list (button -48 "panel" "Stop" "chat-stop" "")
+                (node "composer" 1 "panel" "Steer active task" "chat-steer" "" nil))
+            (list (button -48 "panel" "📎" "chat-attach" "")
+                (node "composer" 1 "panel" "Message ChatGPT" "chat-prompt" "" nil)))))
+      )))

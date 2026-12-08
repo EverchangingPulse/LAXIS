@@ -41,7 +41,7 @@
 
 (defn arm64-reader-integer-byte? (byte)
     (cond
-        ((if (>= byte 48) (<= byte 57) false) true)
+        ((if (not (< byte 48)) (not (> byte 57)) false) true)
         (true (arm64-control-name-member? byte '(43 45 32 9 13 10)))))
 
 (defn arm64-reader-integer-list? (items)

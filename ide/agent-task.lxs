@@ -34,7 +34,7 @@
                     (list false "Unknown IDE task"))))))
 
 (defn kit-report-path ()
-  (if (host-project-name? project) (text+ "build-cache/projects/" project "/last-build.lisp")
+  (if (host-project-name? project) (text+ "build-cache/projects/" project "/last-build.lxd")
     (error "Select a named project")))
 (defn kit-clean-task (target)
   (let ((root (if (eq? target "") (ps-root) (project-path target))))
@@ -42,7 +42,7 @@
       (if (car plan) (do (ps-clean root) (list true (kit-line "PASS" status))) (list false (kit-line "FAIL" (at plan 1)))))))
 (defn kit-file-task (target)
   (let ((path (project-path target)))
-    (if (member? path (project-files))
+    (if (if (text-suffix? path ".lxs") (member? path (project-files)) false)
       (let ((record (assembly-file path))) (list (at record 1) (text+ (kit-line "PHASE" "Compile source file") (build-report-file record) (kit-progress 1 1) (kit-line (if (at record 1) "PASS" "FAIL") "BUILD FILE"))))
       (list false "FAIL Source file not found"))))
 (defn agent-task (name action target selected-profile)

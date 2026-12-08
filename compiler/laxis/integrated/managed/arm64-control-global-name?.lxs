@@ -6,7 +6,8 @@
                 ((= (text-length text) 0) false)
                 ((text-prefix? text ":") false)
                 ((text-prefix? text "&") false)
-                ((text-prefix? text "%") (eq? name '%))
+                ((text-prefix? text "%")
+                    (arm64-control-name-member? name '(% %g-wiki-current %g-wiki-history %g-wiki-show-markup)))
                 (true (not (arm64-control-syntax-name? name)))))
         false))
 

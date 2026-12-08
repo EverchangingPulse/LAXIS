@@ -1,7 +1,24 @@
+; Exact wide plans reserve eight low sites after their parameters. The
+; build-records compiler marker chooses slot 6; existing layout keeps slot 3.
+(defn arm64-pack-indexed-operands! (ops arguments position)
+    (if (null? arguments) nil
+        (let ((source (car arguments)))
+            (let ((packed (if (> source 255)
+                (do (arm64-require (< position 8) "Wide indexed operand limit")
+                    (let ((scratch (+ (if (if (> (array-list-size ops) 0)
+                                               (let ((marker (array-list-ref ops 0)))
+                                                 (if (eq? (car marker) 'label) (= (at marker 1) -6) false)) false)
+                                           6 3) position)))
+                        (arm64-unary! ops scratch 21 source)
+                        scratch))
+                source)))
+                (cons packed (arm64-pack-indexed-operands! ops (cdr arguments) (+ position 1)))))))
+
 (defn arm64-indexed! (ops slot thunk arguments)
+    (let ((packed (arm64-pack-indexed-operands! ops arguments 0)))
     (arm64-target! ops slot)
-    (arm64-op! ops (list 'data-octets arguments))
+    (arm64-op! ops (list 'data-octets packed))
     (arm64-op! ops (list 'arg 3 (length arguments)))
     (arm64-op! ops (list 'call thunk))
-    slot)
+    slot))
 

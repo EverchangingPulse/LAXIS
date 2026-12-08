@@ -25,6 +25,9 @@ struct NativePairTraceAccess {
     static Function::Native link_bundled_force(Runtime&);
 #ifdef LAXIS_PORT_AOT
     static List original_promise_definitions(Runtime&);
+    static std::optional<Value> budget_force_projection(const Value& source);
+    static Value install_budget_force(Runtime&,const Value&,const laxis::native::PairProgram&);
+    static bool is_prepared_promise_member(const Runtime&,const Environment&,std::string_view,const Value&);
     static void set_prepared_stage_lookup(Runtime& rt,
         std::function<std::optional<Value>(std::string_view,const Value&)> lookup) {
         rt.prepared_stage_lookup_=std::move(lookup);
@@ -395,6 +398,13 @@ struct NativePairTraceAccess {
             try { return invoke_native_terminal(rt,env,path.back(),fn,arguments); }
             catch (...) { raise_native_terminal(rt,env,std::current_exception()); }
         });
+    }
+    static Value invoke_native_body_item(Runtime& rt,Environment& env,const Value& source,
+                                         const Function& fn,const List& arguments) {
+        Runtime::TraceScope nested(rt);
+        nested.expression(source);
+        try { return invoke_native_terminal(rt,env,source,fn,arguments); }
+        catch (...) { raise_native_terminal(rt,env,std::current_exception()); }
     }
     [[noreturn]] static void raise_native_callback_arity(Runtime& rt,Environment& env,std::span<const Value> path,
                                                          const Function& fn,unsigned actual) {

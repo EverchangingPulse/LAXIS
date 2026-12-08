@@ -1,5 +1,6 @@
 #ifdef LAXIS_PORT_AOT
 #include "port-files.hpp"
+#include "studio-template-preview.hpp"
 #endif
 #include "ide_host.hpp"
 #include "native-activation.hpp"
@@ -19,9 +20,43 @@ std::string json_string(const std::string& s) {
     for(unsigned char c:s) { if(c=='"'||c=='\\') {out+='\\';out+=char(c);} else if(c<32) {out+="\\u00";out+=hex[c>>4];out+=hex[c&15];} else out+=char(c); } return out+'"';
 }
 }
-IdeHost::IdeHost(const fs::path& root,const std::string& program,Function::Native network,std::function<void(const std::string&)> progress,Function::Native device):root_(fs::absolute(root)),program_(program),network_(std::move(network)),device_(std::move(device)),progress_(std::move(progress)) {
-    fs::create_directories(root_); root_=fs::canonical(root_); ide_=std::make_unique<Runtime>(input_,output_); install(*ide_); install_project(*ide_); execute_source(*ide_,program,false,"ide/studio.lxs");
+IdeHost::IdeHost(const fs::path& root,const std::string& program,Function::Native network,
+                 std::function<void(const std::string&)> progress,Function::Native device)
+    :IdeHost(root,program,std::move(network),std::move(progress),std::move(device),std::nullopt) {}
+
+IdeHost::IdeHost(const fs::path& root,const std::string& program,Function::Native network,
+                 std::function<void(const std::string&)> progress,Function::Native device,
+                 std::optional<std::string_view> startup_image,const StartupCompanions& startup_companions)
+    :root_(fs::absolute(root)),program_(program),network_(std::move(network)),
+     device_(std::move(device)),progress_(std::move(progress)),native_preview_(startup_image.has_value()) {
+    if (!startup_image && !startup_companions.empty())
+        throw Error("packaged Studio companions require a native startup image");
+#ifndef LAXIS_PORT_AOT
+    if (startup_image) throw Error("this Studio build does not support native startup images");
+#endif
+    constexpr auto origin="ide/studio.lxs";
+    fs::create_directories(root_);
+    root_=fs::canonical(root_);
+    ide_=std::make_unique<Runtime>(input_,output_);
+    install(*ide_);
+    install_project(*ide_);
+#ifdef LAXIS_PORT_AOT
+    if (startup_image) {
+        laxis::aot::load_file(*ide_,"<entry>",{program_,origin},
+            [this,&startup_companions](const std::string& name) -> HostLoadSource {
+                const auto packaged=startup_companions.find(name);
+                if (packaged==startup_companions.end()) return project_source(name);
+                // Validate the same workspace path even if the seed does
+                // not exist yet. Preserve its live resolver's origin.
+                const auto origin=path(name).lexically_relative(root_).generic_string();
+                return {packaged->second,origin};
+            },*startup_image);
+        return;
+    }
+#endif
+    execute_source(*ide_,program_,false,origin);
 }
+
 fs::path IdeHost::path(const std::string& name) const {
     fs::path p(name); if(name.empty()||name.size()>240||p.is_absolute()||(p.extension()!=".lisp" && p.extension()!=".lxs" && p.extension()!=".lxp" && p.extension()!=".lxw" && p.extension()!=".lxd")) throw Error("use a relative LAXIS file path");
     auto result=root_; for(const auto& part:p) {auto s=part.string();if(s.empty()||s=="."||s==".."||!std::all_of(s.begin(),s.end(),[](unsigned char c){return std::isalnum(c)||c=='_'||c=='-'||c=='.';}))throw Error("invalid project path");result/=part;if(fs::is_symlink(result))throw Error("symlink not permitted");} return result;
@@ -42,6 +77,12 @@ std::string IdeHost::read(const std::string& name) const {
     if(in.bad()||!in.eof())throw Error("cannot read "+name);
     return result;
 }
+HostLoadSource IdeHost::project_source(const std::string& name) const {
+    auto scoped=(staging_?std::string{}:project_)+name;
+    if(!fs::is_regular_file(path(scoped))&&name.starts_with("src/lib/"))scoped=name;
+    return {read(scoped),std::move(scoped)};
+}
+
 Value IdeHost::write(const std::string& name,const std::string& source) {auto p=path(name);if(source.size()>1024*1024)throw Error("file exceeds 1 MiB");if(fs::is_regular_file(p)&&fs::file_size(p)==source.size()&&read(name)==source)return true;require_live();fs::create_directories(p.parent_path());auto temp=p;temp+=".tmp";if(fs::is_symlink(temp))throw Error("symlink not permitted");{std::ofstream out(temp,std::ios::binary|std::ios::trunc);out<<source;if(!out)throw Error("cannot save "+name);}fs::rename(temp,p);return true;}
 Value IdeHost::files() const {std::vector<std::string> names;for(auto it=fs::recursive_directory_iterator(root_),end=fs::recursive_directory_iterator();it!=end;++it){const auto& item=*it;if(item.path().filename()==".git"){if(item.is_directory()&&!item.is_symlink())it.disable_recursion_pending();continue;}if(!item.is_symlink()&&item.is_regular_file()&&(item.path().extension()==".lisp" || item.path().extension()==".lxs" || item.path().extension()==".lxp" || item.path().extension()==".lxw" || item.path().extension()==".lxd"))names.push_back(item.path().lexically_relative(root_).generic_string());}std::sort(names.begin(),names.end());List out;for(auto& n:names)out.emplace_back(n);return out;}
 fs::path IdeHost::artifact_path(const std::string& kind,const std::string& source,std::int64_t index) const {
@@ -205,12 +246,7 @@ void IdeHost::install_project(Runtime& runtime,bool mixed){
             throw Error("use a project-relative .lxs native source path");
         return path((staging_?std::string{}:project_)+source_name);
     };
-    const auto source_reader=[this](const std::string& name) -> HostLoadSource {
-        auto scoped=(staging_?std::string{}:project_)+name;
-        auto p=path(scoped);
-        if(!fs::is_regular_file(p)&&name.starts_with("src/lib/"))scoped=name;
-        return {read(scoped),std::move(scoped)};
-    };
+    const auto source_reader=[this](const std::string& name) { return project_source(name); };
     runtime.bind_host("compile-file",[this,native_project_path,source_reader](Runtime& rt,Environment&,const List& a)->Value {
         count(a,1);
         require_pair_compiler_context(rt);
@@ -278,15 +314,21 @@ void IdeHost::install_project(Runtime& runtime,bool mixed){
     }
 }
 void IdeHost::install(Runtime& runtime){
-    runtime.bind_host("host-staging?",[this](Runtime&,Environment&,const List& a)->Value{count(a,0);return staging_;});
+    runtime.bind_host("host-staging?",native_pair::CheckedHostPrimitive{"host-staging?",
+        [this](Runtime&,Environment&,const List& a)->Value{count(a,0);return staging_;}});
     runtime.bind_host("host-stage-ide",[this](Runtime&,Environment&,const List& a)->Value{count(a,2);require_live();return stage_program(txt(a[0]),txt(a[1]));});
-    runtime.bind_host("host-progress",[this](Runtime&,Environment&,const List& a)->Value{count(a,1);if(progress_)progress_(txt(a[0]));return true;});
-    runtime.bind_host("host-path-parts",[](Runtime&,Environment&,const List& a)->Value{count(a,1);List out;for(const auto& part:fs::path(txt(a[0])))out.emplace_back(part.string());return out;});
-    runtime.bind_host("host-safe-path?",[this](Runtime&,Environment&,const List& a)->Value{count(a,1);try{path(txt(a[0]));return true;}catch(...){return false;}});
-    runtime.bind_host("host-version?",[](Runtime&,Environment&,const List& a)->Value{count(a,1);auto p=std::get_if<Text>(&a[0].data);if(!p)return false;const auto& v=*p->storage;if(v.empty()||v.size()>40)return false;unsigned dots=0,digits=0;for(char c:v){if(c=='.'){if(!digits)return false;++dots;digits=0;}else if(c>='0'&&c<='9')++digits;else return false;}return dots==2&&digits>0;});
-    runtime.bind_host("host-content-id",[](Runtime&,Environment&,const List& a)->Value{count(a,1);std::uint64_t h=14695981039346656037ULL;for(const auto& v:list(a[0])){for(unsigned char c:repr(v)){h^=c;h*=1099511628211ULL;}h^=255;h*=1099511628211ULL;}return std::to_string(h);});
+    runtime.bind_host("host-progress",native_pair::CheckedHostPrimitive{"host-progress",
+        [this](Runtime&,Environment&,const List& a)->Value {
+            count(a,1);
+            if(progress_)progress_(txt(a[0]));
+            return true;
+        }});
+    runtime.bind_host("host-path-parts",native_pair::CheckedHostPrimitive{"host-path-parts",[](Runtime&,Environment&,const List& a)->Value{count(a,1);List out;for(const auto& part:fs::path(txt(a[0])))out.emplace_back(part.string());return out;}});
+    runtime.bind_host("host-safe-path?",native_pair::CheckedHostPrimitive{"host-safe-path?",[this](Runtime&,Environment&,const List& a)->Value{count(a,1);try{path(txt(a[0]));return true;}catch(...){return false;}}});
+    runtime.bind_host("host-version?",native_pair::CheckedHostPrimitive{"host-version?",[](Runtime&,Environment&,const List& a)->Value{count(a,1);auto p=std::get_if<Text>(&a[0].data);if(!p)return false;const auto& v=*p->storage;if(v.empty()||v.size()>40)return false;unsigned dots=0,digits=0;for(char c:v){if(c=='.'){if(!digits)return false;++dots;digits=0;}else if(c>='0'&&c<='9')++digits;else return false;}return dots==2&&digits>0;}});
+    runtime.bind_host("host-content-id",native_pair::CheckedHostPrimitive{"host-content-id",[](Runtime&,Environment&,const List& a)->Value{count(a,1);std::uint64_t h=14695981039346656037ULL;for(const auto& v:list(a[0])){for(unsigned char c:repr(v)){h^=c;h*=1099511628211ULL;}h^=255;h*=1099511628211ULL;}return std::to_string(h);}});
     runtime.bind_host("host-artifact-state",[this](Runtime&,Environment&,const List& a)->Value{count(a,1);List state;for(auto kind:{"asm"}){auto dir=artifact_path(kind,txt(a[0]),1).parent_path();std::vector<fs::path> paths;if(fs::is_directory(dir))for(auto& x:fs::directory_iterator(dir))if(x.is_regular_file()&&!x.is_symlink())paths.push_back(x.path());std::sort(paths.begin(),paths.end());for(auto& p:paths){std::ifstream in(p,std::ios::binary);std::uint64_t h=14695981039346656037ULL;char c;while(in.get(c)){h^=static_cast<unsigned char>(c);h*=1099511628211ULL;}state.emplace_back(std::string(kind)+":"+p.filename().string()+":"+std::to_string(h));}}return state;});
-    runtime.bind_host("host-project-from-manifest",[](Runtime&,Environment&,const List& a)->Value{
+    runtime.bind_host("host-project-from-manifest",native_pair::CheckedHostPrimitive{"host-project-from-manifest",[](Runtime&,Environment&,const List& a)->Value{
         count(a,1);
         auto path = fs::path(txt(a[0]));
         auto name = path.parent_path().filename().string();
@@ -295,20 +337,25 @@ void IdeHost::install(Runtime& runtime){
             path != fs::path("projects") / name / (name + ".lxp"))
             throw Error("invalid manifest path");
         return name;
-    });
-    runtime.bind_host("host-relative",[](Runtime&,Environment&,const List& a)->Value{count(a,2);auto name=txt(a[0]),prefix=txt(a[1]);if(!name.starts_with(prefix))throw Error("path outside project");return name.substr(prefix.size());});
-    runtime.bind_host("host-project-name?",[](Runtime&,Environment&,const List& a)->Value{count(a,1);auto n=txt(a[0]);return !n.empty()&&n.size()<=40&&std::all_of(n.begin(),n.end(),[](unsigned char c){return std::isalnum(c)||c=='_'||c=='-';});});
-    runtime.bind_host("host-set-project",[this](Runtime&,Environment&,const List& a)->Value{count(a,1);require_live();auto name=txt(a[0]);if(!name.empty()&&(name.size()>40||!std::all_of(name.begin(),name.end(),[](unsigned char c){return std::isalnum(c)||c=='_'||c=='-';})))throw Error("invalid project name");auto prefix=name.empty()?std::string{}:"projects/"+name+"/";if(!name.empty()&&!fs::is_regular_file(path(prefix+name+".lxp")))throw Error("project does not exist");project_=prefix;console_candidates_.clear();user_.reset();console_compiler_=nullptr;debug_.reset();return true;});
-    runtime.bind_host("host-clear-assembly",[this](Runtime&,Environment&,const List& a)->Value{count(a,1);return clear_artifact("asm",txt(a[0]));});
-    runtime.bind_host("host-write-assembly",[this](Runtime&,Environment&,const List& a)->Value{count(a,3);return write_artifact("asm",txt(a[0]),integer(a[1]),txt(a[2]));});
+    }});
+    runtime.bind_host("host-relative",native_pair::CheckedHostPrimitive{"host-relative",[](Runtime&,Environment&,const List& a)->Value{count(a,2);auto name=txt(a[0]),prefix=txt(a[1]);if(!name.starts_with(prefix))throw Error("path outside project");return name.substr(prefix.size());}});
+    runtime.bind_host("host-project-name?",native_pair::CheckedHostPrimitive{"host-project-name?",[](Runtime&,Environment&,const List& a)->Value{count(a,1);auto n=txt(a[0]);return !n.empty()&&n.size()<=40&&std::all_of(n.begin(),n.end(),[](unsigned char c){return std::isalnum(c)||c=='_'||c=='-';});}});
+    runtime.bind_host("host-set-project",native_pair::CheckedHostPrimitive{"host-set-project",[this](Runtime&,Environment&,const List& a)->Value{count(a,1);require_live();auto name=txt(a[0]);if(!name.empty()&&(name.size()>40||!std::all_of(name.begin(),name.end(),[](unsigned char c){return std::isalnum(c)||c=='_'||c=='-';})))throw Error("invalid project name");auto prefix=name.empty()?std::string{}:"projects/"+name+"/";if(!name.empty()&&!fs::is_regular_file(path(prefix+name+".lxp")))throw Error("project does not exist");project_=prefix;console_candidates_.clear();user_.reset();console_compiler_=nullptr;debug_.reset();return true;}});
+    runtime.bind_host("host-clear-assembly",native_pair::CheckedHostPrimitive{"host-clear-assembly",
+        [this](Runtime&,Environment&,const List& a)->Value{count(a,1);return clear_artifact("asm",txt(a[0]));}});
+    runtime.bind_host("host-write-assembly",native_pair::CheckedHostPrimitive{"host-write-assembly",
+        [this](Runtime&,Environment&,const List& a)->Value{count(a,3);return write_artifact("asm",txt(a[0]),integer(a[1]),txt(a[2]));}});
 
-    runtime.bind_host("host-text?",[](Runtime&,Environment&,const List& a)->Value{count(a,1);return std::holds_alternative<Text>(a[0].data);});
-    runtime.bind_host("host-layout-read",[](Runtime&,Environment&,const List& a)->Value{
-        count(a,1);try{const auto& source=txt(a[0]);if(source.size()>32768)throw Error("layout exceeds 32 KiB");return List{true,read_one(source)};}catch(const std::exception& e){return List{false,std::string(e.what())};}
-    });
-    runtime.bind_host("host-forms",[](Runtime&,Environment&,const List& a)->Value{
-        count(a,1);try{std::istringstream input(txt(a[0]));Reader reader(input);List forms;while(auto form=reader.next())forms.emplace_back(repr(*form));return List{true,forms};}catch(const std::exception& e){return List{false,std::string(e.what())};}
-    });
+    runtime.bind_host("host-text?",native_pair::CheckedHostPrimitive{"host-text?",
+        [](Runtime&,Environment&,const List& a)->Value{count(a,1);return std::holds_alternative<Text>(a[0].data);}});
+    runtime.bind_host("host-layout-read",native_pair::CheckedHostPrimitive{"host-layout-read",
+        [](Runtime&,Environment&,const List& a)->Value{
+            count(a,1);try{const auto& source=txt(a[0]);if(source.size()>32768)throw Error("layout exceeds 32 KiB");return List{true,read_one(source)};}catch(const std::exception& e){return List{false,std::string(e.what())};}
+        }});
+    runtime.bind_host("host-forms",native_pair::CheckedHostPrimitive{"host-forms",
+        [](Runtime&,Environment&,const List& a)->Value{
+            count(a,1);try{std::istringstream input(txt(a[0]));Reader reader(input);List forms;while(auto form=reader.next())forms.emplace_back(repr(*form));return List{true,forms};}catch(const std::exception& e){return List{false,std::string(e.what())};}
+        }});
     runtime.bind_host("host-debug-reset",[this](Runtime&,Environment&,const List& a)->Value{
         count(a,0);require_live();debug_=std::make_unique<Runtime>(debug_input_,debug_output_);install_project(*debug_);return true;
     });
@@ -326,12 +373,16 @@ void IdeHost::install(Runtime& runtime){
     runtime.bind_host("host-debug-index",[](Runtime&,Environment&,const List& a)->Value{
         count(a,1);try{auto form=read_one(txt(a[0]));auto n=std::get_if<int64_t>(&form.data);return n&&*n>0?Value(*n):Value(false);}catch(const std::exception&){return false;}
     });
-    runtime.bind_host("host-ide-source",[this](Runtime&,Environment&,const List& a)->Value{count(a,0);return staging_?pending_source_:program_;});
+    runtime.bind_host("host-ide-source",native_pair::CheckedHostPrimitive{"host-ide-source",
+        [this](Runtime&,Environment&,const List& a)->Value{count(a,0);return staging_?pending_source_:program_;}});
     runtime.bind_host("host-check-source",[](Runtime&,Environment&,const List& a)->Value{count(a,1);try{std::istringstream input(txt(a[0]));Reader reader(input);bool dispatch=false;std::int64_t n=0;while(auto form=reader.next()){++n;if(is_list(*form)){auto xs=list(*form);if(xs.size()>1&&std::holds_alternative<Symbol>(xs[0].data)&&symbol(xs[0])=="defn"&&std::holds_alternative<Symbol>(xs[1].data)&&symbol(xs[1])=="dispatch")dispatch=true;}}return List{dispatch,dispatch?std::string("Parsed ")+std::to_string(n)+" forms":std::string("Entry must define dispatch(event argument edited)")};}catch(const std::exception& e){return List{false,std::string(e.what())};}});
     runtime.bind_host("host-package-id?",[](Runtime&,Environment&,const List& a)->Value{count(a,1);auto s=txt(a[0]);return s.size()==6&&s[0]>='a'&&s[0]<='z'&&std::all_of(s.begin(),s.end(),[](char c){return (c>='a'&&c<='z')||(c>='0'&&c<='9');})&&s!="studio";});
-    runtime.bind_host("host-files",[this](Runtime&,Environment&,const List& a){count(a,0);return files();});
-    runtime.bind_host("host-read",[this](Runtime&,Environment&,const List& a)->Value{count(a,1);return read(txt(a[0]));});
-    runtime.bind_host("host-write",[this](Runtime&,Environment&,const List& a){count(a,2);return write(txt(a[0]),txt(a[1]));});
+    runtime.bind_host("host-files",native_pair::CheckedHostPrimitive{"host-files",
+        [this](Runtime&,Environment&,const List& a){count(a,0);return files();}});
+    runtime.bind_host("host-read",native_pair::CheckedHostPrimitive{"host-read",
+        [this](Runtime&,Environment&,const List& a)->Value{count(a,1);return read(txt(a[0]));}});
+    runtime.bind_host("host-write",native_pair::CheckedHostPrimitive{"host-write",
+        [this](Runtime&,Environment&,const List& a){count(a,2);return write(txt(a[0]),txt(a[1]));}});
     runtime.bind_host("host-take-wiki-request",[this](Runtime&,Environment&,const List& a)->Value {
         count(a,0); auto request=std::move(wiki_request_); wiki_request_.reset();
         if (!request) return Nil{};
@@ -345,7 +396,7 @@ void IdeHost::install(Runtime& runtime){
     });
     runtime.bind_host("host-run",[this](Runtime&,Environment&,const List& a){count(a,2);return run(txt(a[0]),std::get<bool>(a[1].data));});
     runtime.bind_host("host-run-mixed",[this](Runtime&,Environment&,const List& a)->Value{count(a,1);return run(txt(a[0]),true,true);});
-    runtime.bind_host("host-test",[this](Runtime&,Environment&,const List& a)->Value{
+    runtime.bind_host("host-test",native_pair::CheckedHostPrimitive{"host-test",[this](Runtime&,Environment&,const List& a)->Value{
         require_live();if(a.size()!=1&&a.size()!=2)throw Error("incorrect host argument count");if(a.size()==2)(void)std::get<bool>(a[1].data);const bool mixed=false;std::istringstream empty;std::ostringstream output;Runtime rt(empty,output);bool ok=true;std::string value;auto start=std::chrono::steady_clock::now();
         try {
             install_project(rt,mixed);
@@ -359,11 +410,21 @@ void IdeHost::install(Runtime& runtime){
             value=repr(result);
         } catch(const std::exception& e) {ok=false;value=std::string("Error: ")+e.what();}
         auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count();return List{ok,output.str()+value,static_cast<int64_t>(ms)};
-    });
-    runtime.bind_host("host-symbols",[](Runtime&,Environment&,const List& a)->Value{
+    }});
+    runtime.bind_host("host-symbols",native_pair::CheckedHostPrimitive{"host-symbols",
+        [](Runtime&,Environment&,const List& a)->Value{
         count(a,1);std::istringstream input(txt(a[0]));Reader reader(input);List names;
         try{while(auto form=reader.next()){if(!is_list(*form))continue;auto xs=list(*form);if(xs.size()<2)continue;auto op=std::get_if<Symbol>(&xs[0].data);auto name=std::get_if<Symbol>(&xs[1].data);if(op&&name&&(op->name()=="def"||op->name()=="defn"||op->name()=="defclass"||op->name()=="defgeneric"))names.emplace_back(name->name());}}catch(const Error&){}return names;
-    });
+    }});
+#ifdef LAXIS_PORT_AOT
+    if (native_preview_) {
+        runtime.bind_host("host-compile-forms",native_pair::CheckedHostPrimitive{"host-compile-forms",
+            [](Runtime&,Environment&,const List& a)->Value {
+                count(a,1);
+                return laxis::aot::detail::preview_studio_templates(a[0]).tuple;
+            }});
+    } else
+#endif
     runtime.bind_host("host-compile-forms",[](Runtime&,Environment&,const List& a)->Value{
         count(a,1);
         try{
@@ -424,9 +485,9 @@ void IdeHost::install(Runtime& runtime){
     runtime.bind_host("host-compile",[](Runtime&,Environment&,const List& a)->Value{count(a,1);try{std::ostringstream out;emit_arm64(read_one(txt(a[0])),out);return List{true,out.str()};}catch(const std::exception& e){return List{false,std::string(e.what())};}});
     runtime.bind_host("text-contains?",native_pair::TextSearchEntry<native_pair::TextSearch::Contains,true>{});
     runtime.bind_host("text-prefix?",native_pair::TextSearchEntry<native_pair::TextSearch::Prefix,true>{});
-    runtime.bind_host("text-suffix?",[](Runtime&,Environment&,const List& a)->Value{count(a,2);return txt(a[0]).ends_with(txt(a[1]));});
+    runtime.bind_host("text-suffix?",native_pair::CheckedHostPrimitive{"text-suffix?",[](Runtime&,Environment&,const List& a)->Value{count(a,2);return txt(a[0]).ends_with(txt(a[1]));}});
     runtime.bind_host("text-lines",[](Runtime&,Environment&,const List& a)->Value{count(a,1);List out;std::istringstream in(txt(a[0]));std::string line;while(std::getline(in,line))out.emplace_back(line);return out;});
-    runtime.bind_host("file-name",[](Runtime&,Environment&,const List& a)->Value{count(a,1);return fs::path(txt(a[0])).filename().string();});
+    runtime.bind_host("file-name",native_pair::CheckedHostPrimitive{"file-name",[](Runtime&,Environment&,const List& a)->Value{count(a,1);return fs::path(txt(a[0])).filename().string();}});
 }
 void IdeHost::require_live() const {if(staging_)throw Error("side effect not allowed during IDE reload validation");}
 Value IdeHost::stage_program(const std::string& source,const std::string& state) {

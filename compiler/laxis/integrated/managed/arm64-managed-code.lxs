@@ -1,5 +1,5 @@
-(defn arm64-managed-code (instructions slots result dependencies arity)
-    (arm64-require (if (> slots 0) (< slots 257) false) "Invalid managed ARM64 slot count")
+(defn arm64-managed-code-with-limit (instructions slots result dependencies arity limit)
+    (arm64-require (if (> slots 0) (< slots (+ limit 1)) false) "Invalid managed ARM64 slot count")
     (arm64-require (if (< result 0) false (< result slots)) "Invalid managed ARM64 result slot")
     (let ((code (array-list #xd503245f #xa9be53f3 #xf9000bfe #xaa0003f3 #xaa0103f4))
           (fixes (array-list)) (symbols (array-list)))
@@ -11,3 +11,6 @@
             (arm64-resolve-sites! code fixes labels failure)
             (arm64-finish-data! code symbols)
             (list (array-list->list code) arity slots result dependencies))))
+
+(defn arm64-managed-code (instructions slots result dependencies arity)
+    (arm64-managed-code-with-limit instructions slots result dependencies arity 256))

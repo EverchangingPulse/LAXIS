@@ -42,7 +42,7 @@
                     (list 'meta-rule (list 'quote (at form 2)) (list 'quote (at form 3))
                         '(fn (bindings) true))))
             ((eq? op 'defnative-pass)
-                (arm64-require (if (>= (length form) 4) (<= (length form) 35) false)
+                (arm64-require (if (not (< (length form) 4)) (not (> (length form) 35)) false)
                     "Incorrect native pass declaration arity")
                 (let ((parameters (at form 2)) (body (cdr (cdr (cdr form)))))
                     (arm64-require (arm64-compact-signature? parameters) "Expected native pass parameters")
@@ -65,8 +65,8 @@
                         (if (arm64-phase-form? name 'quote 2)
                             (if (eq? (at definition 1) (at name 1))
                                 (if (list? callback)
-                                    (if (>= (length callback) 3)
-                                        (if (<= (length callback) 34) (eq? (car callback) 'fn) false)
+                                    (if (not (< (length callback) 3))
+                                        (if (not (> (length callback) 34)) (eq? (car callback) 'fn) false)
                                         false)
                                     false)
                                 false)
@@ -82,9 +82,9 @@
 
 (defn arm64-meta-derived-name-point? (point)
     (cond
-        ((if (>= point 65) (<= point 90) false) true)
-        ((if (>= point 97) (<= point 122) false) true)
-        ((if (>= point 48) (<= point 57) false) true)
+        ((if (not (< point 65)) (not (> point 90)) false) true)
+        ((if (not (< point 97)) (not (> point 122)) false) true)
+        ((if (not (< point 48)) (not (> point 57)) false) true)
         ((arm64-control-name-member? point '(45 63 95)) true)
         (true false)))
 

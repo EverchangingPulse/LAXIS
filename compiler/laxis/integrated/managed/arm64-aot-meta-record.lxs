@@ -6,7 +6,9 @@
         (do
             (array-list-set! templates 0
                 (sorted-dictionary-set (array-list-ref templates 0) (text+ (at form 1)) fragment))
-            (arm64-compile-file-port fragment))
+            (if (arm64-control-name-member? (at form 1) '(defattribute defderive deftyped-macro))
+                (arm64-aot-declaration-record fragment (arm64-meta-declaration-macro-record form))
+                (arm64-compile-file-port fragment)))
         (let ((projection (if (arm64-meta-attribute-traced-call? form)
                               true (not (null? (arm64-meta-derive-expand-declaration form))))))
             (if projection

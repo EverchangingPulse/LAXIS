@@ -1,6 +1,70 @@
 # Independent LAXIS compiler source checkpoint
 
-This cumulative source includes the base compiler port, the eight earlier overlays and the continuation batches named in BATCHES.json. aot-host/README.md records the authentication boundary, supported source forms and activation order. The optional CLI and Studio host integration is supplied in aot-host/host-entrypoints.patch. Set selection, file format and admission limits are documented in aot-host/README.md. No compilation, test or execution has been performed.
+The LAXIS implementation is built alongside (not in place of) the original compiler. The Git ref `candidate7-reference` preserves the original Candidate 7 source snapshot. Earlier source-only batches below are historical; their counts describe compiler routes, not parity.
+
+## Native bootstrap and ARM64 build
+
+1. Build the unchanged reference without `LAXIS_PORT_SOURCE_DIR`. Build the bootstrap driver against its headers and `liblisp_core.a`:
+
+   ```sh
+   c++ -std=c++20 -O1 -I"$REFERENCE_SOURCE/src" \
+     compiler/laxis/bootstrap-emit.cpp "$REFERENCE_BUILD/liblisp_core.a" \
+     -pthread -o "$BUILD_WORK/laxis-bootstrap-emit"
+   python3 compiler/laxis/bootstrap-native.py --direct \
+     --output "$BUILD_WORK/laxis-port-compiler.hpp" \
+     --report "$BUILD_WORK/bootstrap.txt" --jobs 4 \
+     --legacy "$BUILD_WORK/laxis-bootstrap-emit"
+   ```
+
+2. Configure a separate ARM64 candidate build directory with the regular ARM64 toolchain options and both definitions below:
+
+   ```sh
+   cmake -S . -B "$CANDIDATE_BUILD" \
+     -DLAXIS_PORT_SOURCE_DIR="$PWD/compiler/laxis" \
+     -DLAXIS_PORT_BOOTSTRAP_HEADER="$BUILD_WORK/laxis-port-compiler.hpp"
+   cmake --build "$CANDIDATE_BUILD"
+   ```
+
+   Use the host and guest toolchain flags your environment needs. The original CLI is not used as a fallback by the candidate. The existing verifier independently rebuilds reference words to authenticate images; these words are not the candidate's output. Compiler source files are never evaluated to initialize the candidate.
+
+3. In a separate scratch directory, create `smoke.lxs` containing `(+ 40 2)`. Use the candidate CLI on ARM64 (or an ARM64 emulator) to run `eval '(compile-file "smoke.lxs")'`, followed by `eval '(load "smoke.lxc")'`. The latter must return `42`. To compile a C++ Studio verifier externally, use the candidate target's public compile definitions (especially `LAXIS_PORT_AOT`); linking the reference class layout against the candidate library is invalid.
+
+The compiler bootstrap and focused ARM64 CLI and Studio checks pass. The full language and project build are not yet qualified. Keep the preserved compiler as the default until the original corpus and project build pass.
+
+### Candidate Android assets
+
+Use the candidate executable to stage the exact Studio startup and every bundled library:
+
+```sh
+python3 compiler/laxis/stage-native-android.py --jobs 3 \
+  "$BUILD_WORK/native-apk-assets" -- "$QEMU_AARCH64" "$CANDIDATE_CLI"
+```
+
+Omit the emulator when already on ARM64. The destination must be new. A rejected Studio dependency or library leaves no staging directory. A successful stage supplies `native-startup/studio.lxc`, its exact source companions, and the `compiled/*.lxc` files, including the Assistant service image. Do not copy parser images (`.nlir`) from a reference APK into this candidate. Staging alone does not establish runtime parity, verify the Android package, or change the default compiler.
+
+Before linking the final APK, run the packaged startup sanity check against that exact staging directory:
+
+```sh
+cmake --build "$CANDIDATE_BUILD" --target lisp_native_android_bundle_tests
+"$QEMU_AARCH64" "$CANDIDATE_BUILD/lisp_native_android_bundle_tests" \
+  "$PWD/android/app/src/main/assets" "$BUILD_WORK/native-apk-assets" \
+  "$BUILD_WORK/native-apk-runtime-check"
+```
+
+The check compares the native and interpreted cold-start model, verifies the active layout, and enters the authenticated Assistant service without a network call. The runtime-check directory must be new. It is not a substitute for installing and testing on an Android device.
+
+For the cloud build, the unsigned packaging step consumes the exact staging output, fresh DEX and resources, and the API-30 ARM64 JNI and CLI binaries. Use the existing verified Git payload when building the full Studio app:
+
+```sh
+python3 compiler/laxis/package-native-android.py \
+  --resources "$APK_INPUTS/resources.ap_" --dex "$APK_INPUTS/dex" \
+  --native-libs "$ANDROID_NATIVE_BUILD" --native-assets "$BUILD_WORK/native-apk-assets" \
+  --build-tools "$ANDROID_BUILD_TOOLS" --readelf "$LLVM_READELF" \
+  --git-payload "$VERIFIED_GIT_PAYLOAD" --output "$BUILD_WORK/LAXIS-Studio-native-unsigned.apk" \
+  --runtime-check "$QEMU_AARCH64" "$CANDIDATE_BUILD/lisp_native_android_bundle_tests"
+```
+
+Packaging reruns the runtime gate, checks the ARM64 binaries and archive, and only then exposes the unsigned file. It never uses the reference APK's compiler binaries or parser images.
 
 ## Wiki dependency batch 01
 

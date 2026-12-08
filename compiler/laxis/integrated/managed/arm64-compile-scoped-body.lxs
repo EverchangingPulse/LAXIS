@@ -1,12 +1,55 @@
 (defn arm64-compile-scoped-body (body params)
+    (arm64-compile-scoped-body-mode body params nil))
+
+(defn arm64-compile-scoped-body-mode (body params mode)
     (let ((ops (array-list)) (sites (array-list)) (children (array-list)))
         (let ((env (arm64-scoped-parameters! params sites nil nil)))
-            (let ((out (arm64-scoped-body! body (list ops sites (array-list) children) env 0)))
+            (cond
+                ((eq? mode 'studio-wide-layout) (arm64-reserve-wide-layout! sites 8))
+                ((eq? mode 'studio-legacy-renderer)
+                    (arm64-control-site! sites 0 0 'studio-legacy-renderer 0 nil)
+                    (arm64-reserve-wide-layout! sites 8))
+                ((eq? mode 'studio-project-fields)
+                    (arm64-control-site! sites 0 0 'studio-project-fields 0 nil))
+                ((eq? mode 'studio-tree-renderer)
+                    (array-list-set! sites 0 '(0 0 studio-tree-renderer 0 nil)))
+                ((eq? mode 'studio-manifest-read)
+                    ; A parser-only plan mark. Parameter slot 0 is unchanged
+                    ; in generated code and in the independent verifier.
+                    (array-list-set! sites 0 '(0 0 studio-manifest-read 0 nil)))
+                ((arm64-control-name-member? mode '(studio-layout-backup assistant-skip-space assistant-find-mentions assistant-tools-run assistant-trim-history assistant-round ps-order-deps-in agent-test-items ps-build-records agent-trim)) (do (if (eq? mode 'ps-build-records)
+                            (do
+                                (array-list-set! sites 0 '(0 0 ps-build-records 0 nil))
+                                (arm64-reserve-wide-layout! sites 8)
+                                ; Compiler-only label selects the scratch bank after six parameters.
+                                (arm64-op! ops '(label -6))) unit)
+                        (arm64-op! ops '(label 0))))
+                (true unit))
+            (let ((out (arm64-scoped-body! body
+                    (if (null? mode) (list ops sites (array-list) children)
+                        (list ops sites (array-list) children mode)) env 0)))
                 (arm64-op! ops '(arg 0 0))
-                (let ((program (arm64-managed-code (array-list->list ops) (array-list-size sites)
-                                     out 0 (length params))))
+                (let ((program (arm64-managed-code-with-limit (array-list->list ops) (array-list-size sites)
+                                     out 0 (length params) (if (eq? mode 'studio-legacy-renderer) 512 (if (arm64-control-name-member? mode '(studio-wide-layout ps-build-records)) 384 256)))))
                     (let ((words (car program)) (remaining (array-list->list children)))
                         (loop (cons? remaining)
                             (set words (append words (car remaining)))
                             (set remaining (cdr remaining)))
                         (cons words (cdr program))))))))
+
+(defn arm64-reserve-wide-layout! (sites count)
+    (if (= count 0) unit
+        (do (arm64-control-site! sites 0 0 'studio-wide-layout 0 nil)
+            (arm64-reserve-wide-layout! sites (- count 1)))))
+
+(defn arm64-original-exact-tail-arity (operator context)
+    (if (if (> (length context) 4) (eq? operator (at context 4)) false)
+        (cond
+            ((eq? operator 'assistant-tools-run) 4)
+            ((eq? operator 'assistant-round) 8)
+            ((eq? operator 'assistant-trim-history) 1)
+            ((eq? operator 'agent-trim) 3)
+            ((eq? operator 'ps-order-deps-in) 4)
+            ((eq? operator 'ps-build-records) 6) ((eq? operator 'agent-test-items) 5)
+            (true 0))
+        0))

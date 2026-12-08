@@ -515,7 +515,13 @@ extern "C" unsigned laxis_rt_invoke_verified_local_predicate_v1(void* opaque,uns
         if (!binding || !*binding) throw lisp::TypedError(":type-error","expected function");
         const auto& fn=**binding;
         const auto& root=NativePairTraceAccess::top_level(rt);
-        const bool canonical=lisp::native_pair::is_canonical_collection_callback(fn,1);
+        // Studio passes this exact pure platform predicate to sequence-all?.
+        // Neither another checked host operation nor a Lisp replacement
+        // inherits its authority, even when it uses the same symbol name.
+        const bool studio_text=fn.debug_name=="host-text?" &&
+            root.get("host-text?")==input(slots,target) &&
+            lisp::native_pair::canonical_checked_host(root,"host-text?");
+        const bool canonical=studio_text || lisp::native_pair::is_canonical_collection_callback(fn,1);
         if (!canonical && fn.params.size()!=1 && lisp::is_verified_pair_callable(fn,root)) {
             restore_tail();
             entered=true;

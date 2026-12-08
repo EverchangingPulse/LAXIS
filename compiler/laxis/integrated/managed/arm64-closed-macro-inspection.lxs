@@ -71,8 +71,8 @@
 
 (defn arm64-syntax-quote-datum? (datum depth count)
     (cond
-        ((>= depth 64) false)
-        ((>= (array-list-ref count 0) 127) false)
+        ((not (< depth 64)) false)
+        ((not (< (array-list-ref count 0) 127)) false)
         (true
             (array-list-set! count 0 (+ (array-list-ref count 0) 1))
             (cond

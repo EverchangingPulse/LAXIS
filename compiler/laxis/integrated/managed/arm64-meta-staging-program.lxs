@@ -23,7 +23,8 @@
 
 (defn arm64-meta-staging-operation? (form context)
     (if (= (length context) 5)
-        (if (eq? (at context 4) 'meta-staging-catch)
+        (if (arm64-control-name-member? (at context 4)
+                '(meta-staging-catch console-bytecode-catch studio-bootstrap-catch))
             (if (eq? (car form) 'text+)
                 (= (length form) 3)
                 (if (arm64-control-name-member? (car form)
@@ -45,22 +46,22 @@
                 (let ((out (arm64-control-site! sites 51 0 op second (reverse path))))
                     (arm64-unary! ops out 37 input))))))
 
-(defn arm64-meta-staging-section (body sites locals)
+(defn arm64-meta-staging-section (body sites locals mode)
     (let ((code (array-list)))
         (let ((out (arm64-scoped-value! body (list body)
-                        (list code sites (array-list) (array-list) 'meta-staging-catch) locals 0)))
+                        (list code sites (array-list) (array-list) mode) locals 0)))
             (arm64-op! code '(arg 0 0))
             (car (arm64-managed-code (array-list->list code) (array-list-size sites) out 0 0)))))
 
-(defn arm64-meta-staging-catch-program (body params)
+(defn arm64-protected-catch-program (body params mode)
     (let ((code (array-list)) (sites (array-list)) (clause (at body 2)))
         (let ((locals (arm64-scoped-parameters! params sites nil nil)))
             (arm64-control-guard! code sites 2 0 'try (list body))
-            (let ((protected (arm64-meta-staging-section (at body 1) sites locals)))
+            (let ((protected (arm64-meta-staging-section (at body 1) sites locals mode)))
                 ; Stock reserves the condition slot after the protected body.
                 (let ((condition (arm64-control-site! sites 0 0 nil 0 nil)))
                     (let ((handler (arm64-meta-staging-section (at clause 3) sites
-                                        (cons (cons (at clause 2) condition) locals))))
+                                        (cons (cons (at clause 2) condition) locals) mode)))
                         (let ((out (arm64-control-site! sites 52 0 (at clause 1) 0 (list body))))
                             (arm64-unary! code out 37 0)
                             (arm64-op! code '(arg 0 0))
@@ -68,6 +69,9 @@
                                                (array-list-size sites) out 0 (length params))))
                                 (cons (append (append (car program) protected) handler)
                                     (cdr program))))))))))
+
+(defn arm64-meta-staging-catch-program (body params)
+    (arm64-protected-catch-program body params 'meta-staging-catch))
 
 (defn arm64-meta-staging-run-program (body params)
     (let ((code (array-list)) (sites (array-list)) (expression (at body 1)))

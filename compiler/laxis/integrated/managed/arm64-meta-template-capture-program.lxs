@@ -88,6 +88,13 @@
             (arm64-binary! ops (arm64-control-site! sites 4 0 'at 0 (reverse path))
                 42 input (at form 2)))))
 
+(defn arm64-meta-template-append! (form path context locals owner depth)
+    (let ((ops (at context 0)) (sites (at context 1)))
+        (let ((target (arm64-control-guard! ops sites 55 0 'append (reverse (cons 'append path)))))
+            (let ((inputs (arm64-meta-template-capture-inputs! (cdr form) path context locals owner depth)))
+                (let ((call (arm64-control-site! sites 56 0 'append target (reverse path))))
+                    (arm64-scoped-invoke! ops target inputs call))))))
+
 (defn arm64-meta-template-capture-primitive! (form path context locals owner depth)
     (let ((op (car form)) (ops (at context 0)) (sites (at context 1)))
         (let ((descriptor (arm64-core-primitive op)))
@@ -107,6 +114,8 @@
                 ((eq? op 'if) (arm64-meta-template-capture-if! form path context locals owner depth))
                 ((eq? op 'map) (arm64-meta-template-capture-map! form path context locals owner depth))
                 ((eq? op 'at) (arm64-meta-template-capture-index! form path context locals owner depth))
+                ((if (eq? owner 'meta-syntax-template-variables) (arm64-phase-form? form 'append 3) false)
+                    (arm64-meta-template-append! form path context locals owner depth))
                 ((arm64-control-name-member? op '(list append +))
                     (arm64-meta-template-capture-primitive! form path context locals owner depth))
                 ((if (eq? op owner) true

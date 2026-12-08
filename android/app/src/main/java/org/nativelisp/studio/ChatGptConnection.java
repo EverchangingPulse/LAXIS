@@ -371,10 +371,22 @@ final class ChatGptConnection implements AutoCloseable {
             byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(out.size()+n>1024*1024)throw new IOException("Documentation too large");out.write(buf,0,n);}return new String(out.toByteArray(),StandardCharsets.UTF_8);
         }
     }
-    private byte[] assistantImage() {
-        try(InputStream in=activity.getAssets().open("compiled/assistant.nlir");ByteArrayOutputStream out=new ByteArrayOutputStream()){
-            byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(out.size()+n>16*1024*1024)return null;out.write(buf,0,n);}return out.toByteArray();
-        }catch(IOException unavailable){return null;}
+    private byte[] assistantImage() throws IOException {
+        final boolean nativeOnly=StudioActivity.requiresNativeStartup();
+        final String path=nativeOnly?"compiled/assistant.lxc":"compiled/assistant.nlir";
+        final int limit=nativeOnly?1024*1024:16*1024*1024;
+        try(InputStream in=activity.getAssets().open(path);ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[4096];
+            int n;
+            while((n=in.read(buf))!=-1){
+                if(n>limit-out.size())throw new IOException("Oversized assistant module");
+                out.write(buf,0,n);
+            }
+            return out.toByteArray();
+        }catch(IOException unavailable){
+            if(nativeOnly)throw unavailable;
+            return null;
+        }
     }
     private ProjectTools ideSource()throws IOException {return ProjectTools.ide(new File(activity.getFilesDir(),"workspace"));}
     private String context(ProjectTools project,String name,boolean shell,String gitTarget)throws Exception {

@@ -7,15 +7,17 @@
         false))
 
 (defn arm64-aot-join-fragments (source rest remaining)
-    (if (= remaining 0) source
-        (do
-            (arm64-require (cons? rest) "Incomplete UI declaration group")
-            (let ((fragment (car rest)))
-                (arm64-require (<= (text-length source) (text-length fragment))
-                    "Invalid UI declaration fragment extent")
-                (arm64-aot-join-fragments
-                    (text+ source (text-slice fragment (text-length source) (text-length fragment)))
-                    (cdr rest) (- remaining 1))))))
+    (let ((joined source) (pending rest) (count remaining))
+        (loop (not (= count 0))
+            (arm64-require (cons? pending) "Incomplete UI declaration group")
+            (let ((fragment (car pending)) (joined-size (text-length joined)))
+                (let ((fragment-size (text-length fragment)))
+                    (arm64-require (not (> joined-size fragment-size))
+                        "Invalid UI declaration fragment extent")
+                    (set joined (text+ joined (text-slice fragment joined-size fragment-size)))))
+            (set pending (cdr pending))
+            (set count (- count 1)))
+        joined))
 
 (defn arm64-aot-after-fragments (forms count)
     (if (= count 0) forms

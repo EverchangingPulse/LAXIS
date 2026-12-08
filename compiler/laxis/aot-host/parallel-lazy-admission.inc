@@ -1,3 +1,9 @@
+const Value& original_wiki_require() {
+    static const Value source=read_one("(defn %wiki-require (condition message) "
+        "(if condition unit (error message)))");
+    return source;
+}
+
 bool original_parallel_or_lazy(const Value& source,std::set<std::string>& members) {
     static const auto definitions=list(read_one(R"LAXIS((
 (defn parallel-map-part (f xs count workers)
@@ -50,6 +56,13 @@ bool original_parallel_or_lazy(const Value& source,std::set<std::string>& member
             (sorted-set) nil))
           (cons 'markup (map (fn (record) (cons (car record) (at (cdr record) 1)))
             (filter (fn (record) (not (null? (at (cdr record) 1)))) records))))))))
+(defn %wiki-intersect (keys words postings)
+  (if (null? keys) nil
+    (if (null? words) keys
+      (let ((wanted (%wiki-key-set (dictionary-get postings (car words) nil))))
+        (%wiki-intersect
+          (filter (fn (key) (dictionary-contains? wanted key)) keys)
+          (cdr words) postings)))))
 (defn %wiki-root-keys (query entries names postings)
   (if (symbol? query)
     (if (dictionary-contains? entries query) (list query) nil)
@@ -83,6 +96,8 @@ bool original_parallel_or_lazy(const Value& source,std::set<std::string>& member
     (let ((key (car keys)))
       (if (sorted-set-contains? seen key) (%wiki-unique (cdr keys) seen result)
         (%wiki-unique (cdr keys) (sorted-set-add seen key) (cons key result))))))
+(defn %wiki-key-set (keys)
+  (dictionary-from-pairs (map (fn (key) (cons key true)) keys)))
 (defn %wiki-join (items separator)
   (if (null? items) ""
     (text+ (car items) (apply text+ (map (fn (item) (text+ separator item)) (cdr items))))))
@@ -96,6 +111,16 @@ bool original_parallel_or_lazy(const Value& source,std::set<std::string>& member
     ((if (not (< code 48)) (not (> code 57)) false) true)
     ((if (not (< code 97)) (not (> code 122)) false) true)
     (true (text-contains? "-_?!+*/<>=:%" (codepoints->text (list code))))))
+(defn %wiki-finish-word (reversed-word words)
+  (if (null? reversed-word) words
+    (cons (codepoints->text (reverse reversed-word)) words)))
+
+(defn %wiki-scan-words (codes word words)
+  (if (null? codes) (reverse (%wiki-finish-word word words))
+    (let ((code (%wiki-lower-code (car codes))))
+      (if (%wiki-word-code? code)
+        (%wiki-scan-words (cdr codes) (cons code word) words)
+        (%wiki-scan-words (cdr codes) nil (%wiki-finish-word word words))))))
 (defn %wiki-words (text)
   (%wiki-scan-words (text->codepoints text) nil nil))
 (defn %wiki-load! (entry-source term-source)
@@ -110,6 +135,31 @@ bool original_parallel_or_lazy(const Value& source,std::set<std::string>& member
         ; Publish a complete snapshot only after both files and all references validate.
         (set %wiki-tables (list entries names postings))
         unit))))
+(defn %wiki-field? (field key)
+  (if (list? field)
+    (if (= (length field) 2) (eq? (car field) key) false)
+    false))
+(defn %wiki-payload (source kind name)
+  (let ((doc (%wiki-read-data source)))
+    (%wiki-require (if (list? doc) (= (length doc) 4) false) "Invalid Wiki .lxd envelope")
+    (%wiki-require (eq? (car doc) 'lxd) "Invalid Wiki .lxd envelope")
+    (let ((kind-field (at doc 1)) (name-field (at doc 2)) (payload (at doc 3)))
+      (%wiki-require (if (%wiki-field? kind-field 'kind) (eq? (at kind-field 1) kind) false)
+        "Invalid Wiki .lxd kind")
+      (%wiki-require (if (%wiki-field? name-field 'name) (eq? (at name-field 1) name) false)
+        "Invalid Wiki .lxd name")
+      (%wiki-require (%wiki-field? payload 'payload) "Invalid Wiki .lxd payload")
+      (let ((records (at payload 1)))
+        (%wiki-require (if (list? records) (not (> (length records) 4096)) false) "Invalid Wiki records")
+        records))))
+(defn %wiki-check-keys (keys entries limit message)
+  (%wiki-require (if (list? keys) (not (> (length keys) limit)) false) message)
+  (map (fn (key)
+    (%wiki-require (if (symbol? key) (dictionary-contains? entries key) false) message))
+    keys)
+  ; Construction also rejects repeated keys instead of changing posting order silently.
+  (%wiki-key-set keys)
+  unit)
 (defn %wiki-check-entry (record)
   (%wiki-require (if (cons? record) (symbol? (car record)) false) "Invalid Wiki entry key")
   (let ((entry (cdr record)))
@@ -142,28 +192,17 @@ bool original_parallel_or_lazy(const Value& source,std::set<std::string>& member
     if (name=="parallel-filter") members={"parallel-map"};
     if (name=="lazy-array") members={"%lazy-array-class","%lazy-array-promises?"};
     if (name=="wiki") members={"%wiki-result"};
+    if (name=="%wiki-intersect") members={"%wiki-key-set"};
     if (name=="%wiki-root-keys") members={"%wiki-require","%wiki-lower","%wiki-words","%wiki-join","%wiki-intersect"};
     if (name=="%wiki-result") members={"%wiki-tables","%wiki-load!","%wiki-root-keys",
         "%wiki-bounded-keys","%wiki-visit","%wiki-join","%wiki-unique"};
     if (name=="%wiki-lower") members={"%wiki-lower-code"};
+    if (name=="%wiki-scan-words") members={"%wiki-lower-code","%wiki-word-code?","%wiki-finish-word"};
     if (name=="%wiki-words") members={"%wiki-scan-words"};
+    if (name=="%wiki-payload") members={"%wiki-require","%wiki-field?"};
+    if (name=="%wiki-check-keys") members={"%wiki-require","%wiki-key-set"};
     if (name=="%wiki-check-entry") members={"%wiki-require"};
     if (name=="%wiki-check-term") members={"%wiki-require","%wiki-words","%wiki-word-code?","%wiki-join","%wiki-check-keys"};
     if (name=="%wiki-load!") members={"%wiki-tables","%wiki-check-entry","%wiki-payload","%wiki-lower","%wiki-check-keys","%wiki-check-term"};
     return true;
-}
-bool bounded_parallel_body(const Value& value,unsigned depth=0) {
-    if (depth>20) return false;
-    if (std::holds_alternative<Nil>(value.data) || std::holds_alternative<Unit>(value.data) ||
-        std::holds_alternative<std::int64_t>(value.data) || std::holds_alternative<double>(value.data) ||
-        std::holds_alternative<bool>(value.data) || std::holds_alternative<Text>(value.data)) return true;
-    if (!is_list(value) || !std::holds_alternative<Pair>(value.data)) return false;
-    const auto f=list(value);
-    return f.size()==3 && (headed(value,"+") || headed(value,"-") || headed(value,"*") || headed(value,"/")) &&
-        bounded_parallel_body(f[1],depth+1) && bounded_parallel_body(f[2],depth+1);
-}
-bool bounded_parallel(const Value& value) {
-    if (!headed(value,"parallel") || !is_list(value)) return false;
-    const auto f=list(value);
-    return f.size()==3 && bounded_parallel_body(f[1]) && bounded_parallel_body(f[2]);
 }

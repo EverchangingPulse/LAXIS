@@ -7,4 +7,32 @@ Sources collect_sources(const std::string& entry,lisp::HostLoadSource source,con
 std::string compile_file(const std::string& entry,lisp::HostLoadSource source,const ResolveSource& resolve);
 lisp::Value load_file(lisp::Runtime& target,const std::string& entry,lisp::HostLoadSource source,
                       const ResolveSource& resolve,std::string_view bytes);
+namespace detail {
+enum class StudioPreviewQuery { Template, Definition, Call, Lexical };
+class StudioPreviewPolicy {
+    struct Compiler;
+    std::unique_ptr<Compiler> compiler_;
+public:
+    StudioPreviewPolicy();
+    ~StudioPreviewPolicy();
+    lisp::Value decide(StudioPreviewQuery,const lisp::Value& data);
+};
+
+// One private compiler per authenticated Studio bootstrap-compile activation.
+// No language-level binding or mutable module lookup is exposed.
+class StudioStageScope {
+    struct Compiler;
+    std::unique_ptr<Compiler> compiler_;
+    lisp::Runtime& caller_;
+    StudioStageScope* previous_;
+    static thread_local StudioStageScope* active_;
+public:
+    explicit StudioStageScope(lisp::Runtime& caller);
+    ~StudioStageScope();
+    StudioStageScope(const StudioStageScope&)=delete;
+    StudioStageScope& operator=(const StudioStageScope&)=delete;
+    static lisp::Value call(lisp::Runtime& caller,bool emit_assembly,const lisp::Value& operand);
+};
+}
+
 }

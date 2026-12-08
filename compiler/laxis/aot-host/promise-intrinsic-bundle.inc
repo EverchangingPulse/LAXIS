@@ -11,7 +11,7 @@ bool needs_prepared_promise(const Value& source,unsigned depth=0) {
              id=="delay" || id=="delay-force");
     }
     if (const auto* pair=std::get_if<Pair>(&source.data))
-        return *pair && (needs_prepared_promise((*pair)->head,depth+1) ||
+        return *pair && !headed(source,"quote") && (needs_prepared_promise((*pair)->head,depth+1) ||
             needs_prepared_promise((*pair)->tail,depth+1));
     return false;
 }
@@ -27,9 +27,8 @@ bool uses_prepared_promises(const Sources& sources) {
 
 Value emit_promise_bundle(Runtime& compiler,Environment& env) {
     List artifacts;
-    const auto emit=env.get("arm64-compile-file-port");
     for (const auto& source:NativePairTraceAccess::original_promise_definitions(compiler))
-        artifacts.emplace_back(List{Symbol{"artifact"},compiler.invoke(emit,{repr(source)},env)});
+        artifacts.emplace_back(List{Symbol{"artifact"},invoke_compiled_entry(compiler,env,"arm64-compile-file-port",{repr(source)})});
     return List{std::string(promise_bundle_key),std::move(artifacts)};
 }
 

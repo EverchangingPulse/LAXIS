@@ -1,7 +1,9 @@
+#include "native-studio-layout-renderer.hpp"
 #include "lisp.hpp"
 #include "native-activation.hpp"
 #include "native-pair-bindings.hpp"
 #include "managed-sink.hpp"
+#include "managed-frame.hpp"
 #include "native-local-assignment.hpp"
 #include "native-iterator-plan.hpp"
 #include "native-iterator.hpp"
@@ -8962,18 +8964,66 @@ bool generated_lexical_name(std::string_view name) {
     });
 }
 bool scoped_native_private_name(std::string_view name) {
+#ifdef LAXIS_PORT_AOT
+    if (name=="%g-wiki-open?" || name=="%g-wiki-close" || name=="%g-wiki-back" ||
+        name=="%adaptive-set-dimensions" || name=="%g-wiki-topic" || name=="%g-wiki-dispatch" ||
+        name=="%g-wiki-topic-strip" || name=="%g-wiki-view") return true;
+#endif
     if (name=="%lazy-array-promises?") return true;
     constexpr std::string_view helpers[]{"%matrix-cache-ref","%matrix-cache-store","%matrix-list-entry",
         "%matrix-check-index","%matrix-calculate-entry"};
     return std::find(std::begin(helpers),std::end(helpers),name)!=std::end(helpers);
 }
+// Calling a verified private helper must not change its defining ABI.
+bool scoped_private_call_name(std::string_view name) {
+#ifdef LAXIS_PORT_AOT
+    if (name=="%g-wiki-field" || name=="%wiki-result" || name=="%g-wiki-markup-text") return true;
+#endif
+    return scoped_native_private_name(name);
+}
 bool ordinary_lexical_value_name(const Value& value) {
     const auto* name=std::get_if<Symbol>(&value.data);
     return name && !name->lexical_context && !name->name().starts_with('&') &&
-        (standalone_callable_name(value) || pair_operation(value) || generated_lexical_name(name->name()));
+        (standalone_callable_name(value) || pair_operation(value) || generated_lexical_name(name->name())
+#ifdef LAXIS_PORT_AOT
+         || name->name()=="%g-wiki-current" || name->name()=="%g-wiki-history" || name->name()=="%g-wiki-show-markup"
+#endif
+        );
 }
 enum class ForwardShape { Fixed, Owned, Mapped, SyntaxMap, CheckedPredicates };
 
+#ifdef LAXIS_PORT_AOT
+const List& original_assistant_journal_state_definition() {
+    static const auto declaration=list(read_one(R"LAXIS((defn agent-state ()
+    (list 5 agent-history agent-input-total agent-output-total agent-total agent-unknown agent-pending agent-receipts agent-inflight agent-steering-seen (agent-context-state) (agent-goal-state) agent-git-tracking)))LAXIS"));
+    return declaration;
+}
+const List& studio_outer_view_definition() {
+    static const auto original=list(read_one(R"LAXIS((defn view () (list dark (col 1 (list (ide-version-row) (if (%g-wiki-open?) (%g-wiki-view) (if git-conflict-active (col 1 (list (row -38 (list (button -72 "panel" "Back" "git-conflict-close" "") (label 1 "heading" "Conflict resolver"))) (git-conflict-view 1))) (if git-diff-focused (git-diff-workspace) (if chat-focused (col 1 (list (row -40 (list (button -72 "panel" "Back" "chat-focus" "") (label 1 "heading" "ChatGPT"))) (layout-render-section 'chat -80) (chat-body 1))) (if (adaptive-enabled?) (layout-render-section (adaptive-variant) 1) (layout-render-section 'root 1)))))))) build-action buffer chat-working active (if (adaptive-enabled?) (text+ (adaptive-variant)) "legacy") layout-message (layout-style-model layout-current) (layout-palette layout-current dark) layout-accessory-enabled)))LAXIS"));
+    return original;
+}
+const List& studio_project_fields_definition() {
+    static const auto original=list(read_one(R"LAXIS((defn ps-valid-fields? (doc)
+  (let ((name (ps-field doc 'name nil)) (entry (ps-field doc 'entry nil)) (sources (ps-field doc 'sources nil)) (deps (ps-field doc 'dependencies nil)) (modules (ps-field doc 'modules nil)) (profiles (ps-field doc 'profiles nil)) (tests (ps-field doc 'tests nil)) (exports (ps-field doc 'exports nil)))
+    (sequence-all? (fn (x) x)
+      (list (if (host-text? name) (host-project-name? name) false)
+        (ps-valid-version? (ps-field doc 'version nil))
+        (if (host-text? entry) (if (eq? entry "") true (ps-source-name? entry)) false)
+        (if (eq? sources 'auto) (eq? (car doc) 'project)
+          (if (ps-all? ps-source-name? sources) (if (eq? entry "") true (member? entry sources)) false))
+        (if (eq? (car doc) 'project)
+          (if (ps-all? (fn (name) (if (host-text? name) (host-project-name? name) false)) modules) (= (length modules) (length (ps-unique modules))) false) true)
+        (if (ps-all? ps-valid-dep? deps)
+          (if (eq? (car doc) 'project)
+            (sequence-all? (fn (dep)
+              (let ((path (car dep)))
+                (if (text-prefix? path "modules/") false
+                  (not (text-prefix? path (text+ "projects/" name "/modules/")))))) deps) true) false)
+        (if (ps-all? ps-profile? profiles) (if (= (length profiles) 2) (if (member? 'Debug (map car profiles)) (member? 'Release (map car profiles)) false) false) false)
+        (ps-all? host-text? tests) (ps-all? symbol? exports))))))LAXIS"));
+    return original;
+}
+#endif
 class LexicalControl {
     laxis::native::PairMachineSink* sink_;
     ControlPlan plan_;
@@ -8990,11 +9040,14 @@ class LexicalControl {
     bool exact_partial_residual_=false;
     bool exact_control_perform_=false;
     bool exact_control_compile_=false;
+    bool exact_studio_sync_project_=false;
     bool exact_effect_error(const List& form) const {
         static const auto effect_error=list(read_one("(error (text+ \"Unhandled control effect: \" name))"));
         static const auto syntax_error=list(read_one("(error (text+ \"Unsupported control syntax: \" head))"));
+        static const auto project_error=list(read_one("(error (at r 1))"));
         return (exact_control_perform_ && form==effect_error) ||
-            (exact_control_compile_ && form==syntax_error);
+            (exact_control_compile_ && form==syntax_error) ||
+            (exact_studio_sync_project_ && form==project_error);
     }
     void enable_residual_selector(const Value& signature,const Value& source) {
         static const auto original=list(read_one(R"LAXIS((defn partial-residual (expression constants depth)
@@ -9058,6 +9111,18 @@ class LexicalControl {
                 (control-application expression continuation handlers)))))))))))))
         `(funcall ,continuation ,expression))))LAXIS"));
         exact_control_compile_=signature==control[2] && source==control[3];
+        static const auto sync_project=list(read_one(R"LAXIS((defn ps-sync-project-list (name)
+  (let ((r (ps-workspace-read)))
+    (if (car r)
+      (let ((doc (at r 1)) (path (text+ "projects/" name "/" name ".lxp")))
+        (let ((members (ps-field doc 'projects nil)))
+          (if (member? path members) unit
+            (let ((descriptor (at r 2)))
+              (host-write descriptor
+                (text+ (cons 'workspace
+                  (map (fn (field) (if (eq? (car field) 'projects) (list 'projects (append members (list path))) field)) (cdr doc)))))))))
+      (if (eq? (at r 1) "Workspace descriptor missing") unit (error (at r 1)))))))LAXIS"));
+        exact_studio_sync_project_=signature==sync_project[2] && source==sync_project[3];
     }
 #endif
     bool text_expression_=false;
@@ -9068,9 +9133,70 @@ class LexicalControl {
     bool reader_expression_=false;
     std::optional<unsigned> self_loop_;
     unsigned self_returns_=0, self_backedges_=0, named_calls_=0;
+    bool studio_test_items_=false;
+#ifdef LAXIS_PORT_AOT
+    bool assistant_gateway_tail_=false;
+    bool assistant_trim_tail_=false;
+#endif
     std::vector<std::string> locals_;
     std::vector<unsigned> local_slots_;
-    std::bitset<256> cell_slots_;
+    static constexpr unsigned wide_operand_base=3, wide_operand_count=8, wide_site_limit=384;
+    static constexpr unsigned renderer_site_limit=512;
+    std::bitset<renderer_site_limit> cell_slots_;
+    bool original_legacy_renderer_=false;
+    bool wide_layout_frame_=false;
+    unsigned wide_operand_base_=wide_operand_base;
+    bool studio_project_fields_=false;
+    bool studio_outer_view_=false;
+    bool assistant_journal_state_=false;
+
+    void reserve_studio_project_fields(const Value& signature,const Value& source) {
+#ifdef LAXIS_PORT_AOT
+
+        const auto& state=original_assistant_journal_state_definition();
+        assistant_journal_state_=signature==state[2] && source==state[3];
+        const auto& view=studio_outer_view_definition();
+        studio_outer_view_=signature==view[2] && source==view[3];
+        const auto& original=studio_project_fields_definition();
+        if (signature==original[2] && source==original[3]) {
+            studio_project_fields_=true;
+            (void)slot(); // Keep the native compiler's exact-plan marker site.
+        }
+#endif
+    }
+
+    void reserve_wide_layout_operands(const Value& signature,const Value& source) {
+#ifdef LAXIS_PORT_AOT
+        static const auto original=list(read_one(R"LAXIS((defn layout-node? (n scope depth)
+  (if (> depth 20) false (if (not (list? n)) false (if (< (length n) 2) false
+  (let ((kind (car n)) (size (at n 1)) (args (cdr (cdr n))))
+    (if (eq? kind 'when)
+      (if (eq? scope 'root) (if (= (length n) 3) (if (member? size '(sidebar bottom dock-sidebar dock-right dock-bottom dock-chat)) (layout-node? (at n 2) 'conditional (+ depth 1)) false) false) false)
+      (if (layout-size? size) (if (member? kind '(row col scroll hscroll))
+    (if (null? args) false (sequence-all? (fn (x) (layout-node? x scope (+ depth 1))) args))
+    (if (eq? kind 'file-tabs)
+    (if (= (length args) 2) (if (member? (car args) '(horizontal vertical)) (if (layout-size? (at args 1)) (< (at args 1) 0) false) false) false)
+    (if (eq? kind 'part)
+    (if (= (length args) 1) (layout-part? (car args) scope) false)
+    (if (member? kind '(nav tab destination))
+    (if (= (length args) 1) (if (eq? kind 'destination) (if (member? scope '(navigation rail)) (member? (car args) '("Files" "Editor" "Console" "ChatGPT" "Tools")) false) (member? (car args) (if (eq? kind 'nav) layout-navs layout-panels))) false)
+    (if (eq? kind 'label)
+    (if (= (length args) 2) (if (member? (car args) layout-roles) (host-text? (at args 1)) false) false)
+    (if (eq? kind 'field)
+    (if (= (length args) 2) (if (host-text? (car args)) (member? (at args 1) '("eval" "debug-break" "debug-watch" "search")) false) false)
+    (if (eq? kind 'button)
+    (if (= (length args) 4) (if (sequence-all? host-text? args) (if (member? (car args) layout-roles) (member? (at args 2) layout-events) false) false) false)
+    false))))))) false))))))))LAXIS"));
+        const auto& renderer=native_pair::studio_legacy_renderer_definition();
+        original_legacy_renderer_=signature==renderer[2] && source==renderer[3];
+        if ((signature==original[2] && source==original[3]) || original_legacy_renderer_) {
+            wide_layout_frame_=true;
+            // Keep the existing eight scratch registers at slots 3..10.
+            if (original_legacy_renderer_) (void)slot();
+            for (unsigned n=0;n<wide_operand_count;++n) (void)slot();
+        }
+#endif
+    }
     // Search only code positions. A nested parameter or let binder shadows
     // this name, but nested let initializers still run in the outer scope.
     static bool assigns_local(const Value& expression,const Value& name,unsigned depth=0) {
@@ -9111,7 +9237,9 @@ class LexicalControl {
         // operands or BigInt bit masks. Keep a distinct bounded plan budget.
         // Indexed operands use one byte. Recursive bodies and owned closure
         // groups can use the full space; the other plans keep their bound.
-        const auto limit=(plan_.scoped_recursion || plan_.owned_closures) ? 256u : 192u;
+        const auto limit=original_legacy_renderer_ ? renderer_site_limit :
+            wide_layout_frame_ ? wide_site_limit :
+            (plan_.scoped_recursion || plan_.owned_closures) ? 256u : 192u;
         if (plan_.sites.size()>=limit)
             throw Error("managed lexical loop source has too many sites");
         const auto result=static_cast<unsigned>(plan_.sites.size());
@@ -9139,11 +9267,46 @@ class LexicalControl {
         local_slots_.push_back(index);
         return index;
     }
-    unsigned wiki_indexed(Thunk thunk,unsigned out,const std::string& inputs,unsigned site=0) {
+    struct IndexedOperands {
+#ifdef LAXIS_PORT_AOT
+        // Text joins may use every byte-indexed operand. Layout spill
+        // scratch still has its own smaller, unchanged prologue budget.
+        std::array<unsigned,native_pair::assistant_diagnostic_text_operands> values{};
+#else
+        std::array<unsigned,wide_operand_count+1> values{};
+#endif
+        std::size_t count=0;
+        IndexedOperands()=default;
+        IndexedOperands(std::initializer_list<unsigned> initial) {
+            for (const auto slot:initial) push_back(slot);
+        }
+        void push_back(unsigned slot) {
+            if (count==values.size()) throw Error("managed indexed operand arity limit");
+            values[count++]=slot;
+        }
+        std::size_t size() const { return count; }
+        unsigned operator[](std::size_t n) const { return values[n]; }
+    };
+    unsigned wiki_indexed(Thunk thunk,unsigned out,const IndexedOperands& inputs,unsigned site=0) {
         if (sink_) {
+            std::string packed;
+            packed.reserve(inputs.size());
+            for (std::size_t n=0;n<inputs.size();++n) {
+                auto source=inputs[n];
+                if (source>255) {
+                    if (!wide_layout_frame_ || n>=wide_operand_count)
+                        throw Error("native indexed argument exceeds the compact operand range");
+                    // Byte-indexed thunks keep the old ABI. A wide function
+                    // snapshots a large site into its reserved low scratch.
+                    const auto scratch=wide_operand_base_+static_cast<unsigned>(n);
+                    emit(Thunk::Copy,scratch,{source});
+                    source=scratch;
+                }
+                packed.push_back(static_cast<char>(source));
+            }
             sink_->frame();
             sink_->argument(1,out);
-            sink_->data(inputs);
+            sink_->data(packed);
             sink_->argument(3,inputs.size());
             if (thunk==Thunk::InvokeVerifiedArgs) sink_->argument(4,site);
             sink_->call(thunk);
@@ -9317,7 +9480,7 @@ class LexicalControl {
              (name=="text->codepoints" && items.size()==2) ||
              (name=="text+" && items.size()>=2 && items.size()<=4))) {
             guard({Kind::WikiBuiltinGuard,{},name,0,append_path(path,items.front())});
-            std::string args;
+            IndexedOperands args;
             unsigned callback=~0u;
             std::size_t next=1;
             if (name=="apply") {
@@ -9326,22 +9489,22 @@ class LexicalControl {
                 guard({Kind::Primitive,ControlPrimitive::Append,"append",0,append_path(path,items[1])});
                 const auto fn=slot({Kind::GlobalRead,{},"append",0,append_path(path,items[1])});
                 emit(Thunk::TailRebind,fn,{0});
-                args.push_back(static_cast<char>(fn));
+                args.push_back(fn);
                 next=2;
             } else if (name=="map" || name=="reduce" || name=="filter") {
                 if (std::holds_alternative<Pair>(items[1].data)) {
                     callback=wiki_inline_callback(items[1],append_path(path,items[1]),depth);
-                    args.push_back(static_cast<char>(slot())); // filled by the scoped invocation
+                    args.push_back(slot()); // filled by the scoped invocation
                 } else {
                     if (name!="map" || items[1]!=Value(Symbol{"%wiki-check-entry"}))
                         throw Error("unsupported native Wiki named callback");
                     const auto member=slot({Kind::PrivateCapture,{},"%wiki-check-entry",1,append_path(path,items[1])});
                     emit(Thunk::CaptureVerifiedArgs,member,{1});
-                    args.push_back(static_cast<char>(member));
+                    args.push_back(member);
                 }
                 next=2;
             }
-            for (;next<items.size();++next) args.push_back(static_cast<char>(child(next)));
+            for (;next<items.size();++next) args.push_back(child(next));
             const auto out=slot({Kind::WikiBuiltinInvoke,{},name,callback,std::move(path)});
             return wiki_indexed(Thunk::InvokeVerifiedArgs,out,args,out);
         }
@@ -9349,9 +9512,8 @@ class LexicalControl {
             if (name==member && items.size()==count+1) {
                 const auto target=slot({Kind::PrivateCapture,{},name,count,append_path(path,items.front())});
                 emit(Thunk::CaptureVerifiedArgs,target,{count});
-                std::string args;
-                args.reserve(count);
-                for (std::size_t i=1;i<items.size();++i) args.push_back(static_cast<char>(child(i)));
+                IndexedOperands args;
+                for (std::size_t i=1;i<items.size();++i) args.push_back(child(i));
                 const auto site=slot({Kind::PrivateInvoke,{},name,target,std::move(path)});
                 return wiki_indexed(Thunk::InvokeVerifiedArgs,target,args,site);
             }
@@ -9375,8 +9537,8 @@ class LexicalControl {
         }
         if (name=="list" && (items.size()==2 || (plan_.wiki_loader && items.size()<=8))) {
             guard({Kind::Primitive,ControlPrimitive::List,name,0,append_path(path,items.front())});
-            std::string inputs;
-            for (std::size_t i=1;i<items.size();++i) inputs.push_back(static_cast<char>(child(i)));
+            IndexedOperands inputs;
+            for (std::size_t i=1;i<items.size();++i) inputs.push_back(child(i));
             const auto out=slot({Kind::Invoke,ControlPrimitive::List,name,0,std::move(path)});
             return wiki_indexed(Thunk::List,out,inputs);
         }
@@ -9474,17 +9636,17 @@ class LexicalControl {
             const auto operation=value(selector[1],append_path(operator_path,selector[1]),depth+2);
             const auto callable=slot({Kind::ScopedNumericLookup,{},"eval",0,operator_path});
             emit(Thunk::TailRebind,callable,{operation});
-            std::string args;
+            IndexedOperands args;
             for (std::size_t n=2;n<form.size();++n)
-                args.push_back(static_cast<char>(value(form[n],append_path(path,form[n]),depth+1)));
+                args.push_back(value(form[n],append_path(path,form[n]),depth+1));
             const auto site=slot({Kind::ScopedNumericForwardInvoke,{},"funcall",callable,std::move(path)});
             return wiki_indexed(Thunk::InvokeVerifiedArgs,site,args,site);
         }
 #endif
         const auto callable=forwarded_callable(form[1],append_path(path,form[1]),depth+1);
-        std::string args;
+        IndexedOperands args;
         for (std::size_t n=2;n<form.size();++n)
-            args.push_back(static_cast<char>(value(form[n],append_path(path,form[n]),depth+1)));
+            args.push_back(value(form[n],append_path(path,form[n]),depth+1));
         const auto out=slot({name=="apply" ? Kind::ScopedApplyInvoke : Kind::ScopedForwardInvoke,
                              {},name,callable,std::move(path)});
         return wiki_indexed(Thunk::InvokeVerifiedArgs,out,args,out);
@@ -9496,9 +9658,9 @@ class LexicalControl {
             throw Error("shadowing managed builtin operation");
         const auto binding=slot({Kind::ScopedBuiltinCapture,{},name,0,append_path(path,items.front())});
         emit(Thunk::TailGuard,binding);
-        std::string args;
+        IndexedOperands args;
         for (std::size_t n=1;n<items.size();++n)
-            args.push_back(static_cast<char>(value(items[n],append_path(path,items[n]),depth+1)));
+            args.push_back(value(items[n],append_path(path,items[n]),depth+1));
         auto scope=~0u;
         if (needs_scope) {
             scope=static_cast<unsigned>(plan_.syntax_scopes.size());
@@ -9571,7 +9733,7 @@ class LexicalControl {
         using Kind=ControlSite::Kind;
         const bool recursive=!plan_.recursive_name.empty();
         const bool rich_body=plan_.wiki_root || plan_.ordered_body || recursive;
-        if (depth>=(rich_body ? 24u : 12u)) throw Error("managed lexical source nesting exceeds limit");
+        if (depth>=(original_legacy_renderer_ ? 40u : rich_body ? 24u : 12u)) throw Error("managed lexical source nesting exceeds limit");
         if (rich_body && (std::holds_alternative<std::int64_t>(source.data) || std::holds_alternative<double>(source.data) ||
                           std::holds_alternative<Text>(source.data) || std::holds_alternative<BigInt>(source.data))) {
             const auto out=slot();
@@ -9647,12 +9809,16 @@ class LexicalControl {
             plan_.scoped_forward=true;
             return scoped_builtin(items,std::move(path),depth,false);
         }
-        if (plan_.owned_closures) {
+        if (plan_.owned_closures
+#ifdef LAXIS_PORT_AOT
+            || (assistant_gateway_tail_ && items.size()==3 && items.front()==Value(Symbol{"gateway"}))
+#endif
+            ) {
             if (std::holds_alternative<Pair>(items.front().data) && items.size()<=9) {
                 const auto callable=value(items.front(),append_path(path,items.front()),depth+1);
-                std::string args;
+                IndexedOperands args;
                 for (std::size_t n=1;n<items.size();++n)
-                    args.push_back(static_cast<char>(value(items[n],append_path(path,items[n]),depth+1)));
+                    args.push_back(value(items[n],append_path(path,items[n]),depth+1));
                 const auto out=slot({Kind::ScopedForwardInvoke,{},"call",callable,std::move(path)});
                 return wiki_indexed(Thunk::InvokeVerifiedArgs,out,args,out);
             }
@@ -9784,9 +9950,9 @@ class LexicalControl {
                 std::find(locals_.begin(),locals_.end(),name)!=locals_.end()) {
                 if (items.size()>9) throw Error("compiled lexical call arity limit");
                 const auto callable=value(items.front(),append_path(path,items.front()),depth+1);
-                std::string args;
+                IndexedOperands args;
                 for (std::size_t n=1;n<items.size();++n)
-                    args.push_back(static_cast<char>(value(items[n],append_path(path,items[n]),depth+1)));
+                    args.push_back(value(items[n],append_path(path,items[n]),depth+1));
                 const auto out=slot({Kind::ScopedForwardInvoke,{},name,callable,std::move(path)});
                 return wiki_indexed(Thunk::InvokeVerifiedArgs,out,args,out);
             }
@@ -9797,34 +9963,46 @@ class LexicalControl {
                 name=="number?" || name=="string?" || name=="list?" || name=="reverse" ||
                 name=="sqrt" || name=="vector?" || name=="vector->list" || name=="vector-ref" ||
                 name=="sorted-dictionary" || name=="sorted-dictionary-get" || name=="sorted-dictionary-set" ||
-                scoped_native_private_name(name) || name=="%make-forward-promise" ||
+                scoped_private_call_name(name) || name=="%make-forward-promise" ||
                 (name=="quote" && items.size()==2) ||
                 native_pair::checked_host_call(name,items.size()-1) ||
                 native_pair::checked_closed_core(name,items.size()-1) ||
 #ifdef LAXIS_PORT_AOT
                 exact_effect_error(items) ||
+                (depth==0 && name=="text+" &&
+                 native_pair::checked_assistant_diagnostic_text(source,items.size()-1)) ||
 #endif
                 literal_error_branch(items) ||
                 ((name=="syntax-context" || name=="gensym") && items.size()==1);
-            if (!intrinsic && (items.size()>9 || !standalone_callable_name(items.front())))
-                throw Error("unsupported native closure expression");
+            if (!intrinsic && (items.size()>9 || !standalone_callable_name(items.front()))
+#ifdef LAXIS_PORT_AOT
+                && (depth || !native_pair::literal_wiki_startup_call(source))
+#endif
+            ) throw Error("unsupported native closure expression");
         }
         if (plan_.scoped_forward && !plan_.owned_closures &&
             (items.front()==Value(Symbol{"apply"}) || items.front()==Value(Symbol{"funcall"})))
             return forwarded_call(items,std::move(path),depth);
         const bool read=(reader_expression_ || plan_.owned_closures) &&
             items.front()==Value(Symbol{"read"}) && items.size()==2;
-        const bool text=(reader_expression_ || plan_.owned_closures) &&
-            items.front()==Value(Symbol{"text+"}) && items.size()<=9;
+        const bool text=(reader_expression_ || plan_.owned_closures || plan_.indirect_collection || studio_test_items_ ||
+            (plan_.scoped_recursion && plan_.recursive_name=="layout-backup-slot")
+#ifdef LAXIS_PORT_AOT
+            || (plan_.scoped_recursion && (plan_.recursive_name=="%g-wiki-topic" ||
+                                           assistant_trim_tail_ ||
+                                           plan_.segmented_tail_trace || assistant_gateway_tail_))
+#endif
+            ) && items.front()==Value(Symbol{"text+"}) && items.size()<=9;
         const bool eval=plan_.owned_closures && items.size()==2 && items.front()==Value(Symbol{"eval"});
         const bool prefix=plan_.owned_closures && items.size()==3 &&
             items.front()==Value(Symbol{"text-prefix?"});
         const bool text_access=(plan_.owned_closures || plan_.scoped_recursion) &&
             ((items.size()==2 && items.front()==Value(Symbol{"text-length"})) ||
-             (items.size()==3 && items.front()==Value(Symbol{"text-find"})) ||
+             (items.size()==3 && (items.front()==Value(Symbol{"text-find"}) ||
+                                  items.front()==Value(Symbol{"text-contains?"}))) ||
              (items.size()==4 && items.front()==Value(Symbol{"text-slice"})));
         const bool at=items.size()==3 && items.front()==Value(Symbol{"at"}) &&
-            (plan_.owned_closures || predicate_expression_ || (plan_.scoped_recursion &&
+            (plan_.owned_closures || plan_.scoped_catch || predicate_expression_ || (plan_.scoped_recursion &&
                 !std::holds_alternative<std::int64_t>(items[2].data)));
         const bool scoped_data=plan_.owned_closures || plan_.scoped_recursion;
         const bool with_at=scoped_data && items.front()==Value(Symbol{"with-at"}) && items.size()==4;
@@ -9842,7 +10020,11 @@ class LexicalControl {
                                   items.front()==Value(Symbol{"%"}))) ||
              (items.size()==4 && items.front()==Value(Symbol{"sorted-dictionary-set"})));
         const bool compiled_fold=(plan_.owned_closures || plan_.scoped_recursion) &&
-            items.size()==4 && items.front()==Value(Symbol{"reduce"});
+            items.front()==Value(Symbol{"reduce"}) && (items.size()==4
+#ifdef LAXIS_PORT_AOT
+                || items.size()==3
+#endif
+            );
         const bool instance=scoped_data && items.size()==3 &&
             items.front()==Value(Symbol{"instance?"});
         const bool object_new=scoped_data && items.size()>=2 && items.size()<=9 &&
@@ -9893,6 +10075,10 @@ class LexicalControl {
             (native_pair::checked_host_call(head->name(),items.size()-1) ||
              native_pair::checked_closed_bundle(head->name()) ||
              native_pair::checked_closed_core(head->name(),items.size()-1) ||
+#ifdef LAXIS_PORT_AOT
+             (depth==0 && head->name()=="text+" &&
+              native_pair::checked_assistant_diagnostic_text(source,items.size()-1)) ||
+#endif
              ((head->name()=="semaphore" || head->name()=="semaphore-release!") && items.size()==2) ||
              ((head->name()=="semaphore-acquire!" || head->name()=="force-with-budget" ||
                head->name()=="values") && items.size()==3) ||
@@ -9929,9 +10115,9 @@ class LexicalControl {
             const auto target=slot({Kind::SequencePartitionCapture,{},operation,0,
                 append_path(path,items.front())});
             emit(Thunk::TailGuard,target);
-            std::string args;
+            IndexedOperands args;
             for (std::size_t n=1;n<items.size();++n)
-                args.push_back(static_cast<char>(value(items[n],append_path(path,items[n]),depth+1)));
+                args.push_back(value(items[n],append_path(path,items[n]),depth+1));
             const auto site=slot({Kind::SequencePartitionInvoke,{},operation,target,std::move(path)});
             return wiki_indexed(Thunk::InvokeVerifiedArgs,target,args,site);
         }
@@ -9940,9 +10126,9 @@ class LexicalControl {
             const auto target=slot({Kind::SequenceSelfCapture,{},"parallel-map-part",0,
                 append_path(path,items.front())});
             emit(Thunk::TailGuard,target);
-            std::string args;
+            IndexedOperands args;
             for (std::size_t n=1;n<items.size();++n)
-                args.push_back(static_cast<char>(value(items[n],append_path(path,items[n]),depth+1)));
+                args.push_back(value(items[n],append_path(path,items[n]),depth+1));
             const auto site=slot({Kind::SequenceSelfInvoke,{},"parallel-map-part",target,std::move(path)});
             return wiki_indexed(Thunk::InvokeVerifiedArgs,target,args,site);
         }
@@ -9950,7 +10136,7 @@ class LexicalControl {
             const auto callable=value(items.front(),append_path(path,items.front()),depth+1);
             const auto operand=value(items[1],append_path(path,items[1]),depth+1);
             const auto out=slot({Kind::SequenceCallbackInvoke,{},"predicate",callable,std::move(path)});
-            return wiki_indexed(Thunk::InvokeVerifiedArgs,out,std::string(1,static_cast<char>(operand)),out);
+            return wiki_indexed(Thunk::InvokeVerifiedArgs,out,IndexedOperands{operand},out);
         }
         const bool recursive_append=plan_.scoped_recursion && items.front()==Value(Symbol{"append"});
         const bool owned_append=plan_.owned_closures && items.front()==Value(Symbol{"append"}) &&
@@ -9965,9 +10151,9 @@ class LexicalControl {
                 throw Error("shadowing managed append");
             guard({recursive_append || owned_append ? Kind::ScopedPrimitive : Kind::Primitive,
                 operation,name,0,append_path(path,items.front())});
-            std::string inputs;
+            IndexedOperands inputs;
             for (std::size_t n=1;n<items.size();++n)
-                inputs.push_back(static_cast<char>(value(items[n],append_path(path,items[n]),depth+1)));
+                inputs.push_back(value(items[n],append_path(path,items[n]),depth+1));
             const auto out=slot({Kind::Invoke,operation,name,0,std::move(path)});
             return wiki_indexed(append ? Thunk::Append : Thunk::List,out,inputs);
         }
@@ -9976,9 +10162,9 @@ class LexicalControl {
             const auto target=slot({Kind::SequenceEntryCapture,{},"parallel-map-part",4,
                 append_path(path,items.front())});
             emit(Thunk::TailGuard,target);
-            std::string args;
+            IndexedOperands args;
             for (std::size_t n=1;n<items.size();++n)
-                args.push_back(static_cast<char>(value(items[n],append_path(path,items[n]),depth+1)));
+                args.push_back(value(items[n],append_path(path,items[n]),depth+1));
             const auto site=slot({Kind::SequenceEntryInvoke,{},"parallel-map-part",target,std::move(path)});
             return wiki_indexed(Thunk::InvokeVerifiedArgs,target,args,site);
         }
@@ -9995,8 +10181,7 @@ class LexicalControl {
             emit(Thunk::TailRebind,closure,{predicate});
             const auto input=value(items[2],append_path(path,items[2]),depth+1);
             const auto site=slot({Kind::SequenceEntryInvoke,{},"parallel-map",target,std::move(path)});
-            return wiki_indexed(Thunk::InvokeVerifiedArgs,target,std::string{
-                static_cast<char>(closure),static_cast<char>(input)},site);
+            return wiki_indexed(Thunk::InvokeVerifiedArgs,target,IndexedOperands{closure,input},site);
         }
         if (plan_.sequence_entry && items.size()==1 && items.front()==Value(Symbol{"parallel-limit"})) {
             guard({Kind::WikiBuiltinGuard,{},"parallel-limit",0,append_path(path,items.front())});
@@ -10046,16 +10231,17 @@ class LexicalControl {
             const bool cons=items.front()==Value(Symbol{"cons"});
             const auto operation=cons ? ControlPrimitive::Cons : ControlPrimitive::List;
             const auto& name=symbol(items.front());
-            if ((cons && items.size()!=3) || (!cons && items.size()>9) ||
+            const auto list_limit=assistant_journal_state_ && depth==0 ? 14u :
+                studio_outer_view_ && depth==0 ? 12u : studio_project_fields_ ? 10u : 9u;
+            if ((cons && items.size()!=3) || (!cons && items.size()>list_limit) ||
                 std::find(locals_.begin(),locals_.end(),name)!=locals_.end())
                 throw Error("invalid or shadowed native collection constructor");
             guard({Kind::ScopedPrimitive,operation,name,0,append_path(path,items.front())});
-            std::string arguments;
+            IndexedOperands arguments;
             for (std::size_t n=1;n<items.size();++n)
-                arguments.push_back(static_cast<char>(value(items[n],append_path(path,items[n]),depth+1)));
+                arguments.push_back(value(items[n],append_path(path,items[n]),depth+1));
             const auto out=slot({Kind::Invoke,operation,name,0,std::move(path)});
-            if (cons) emit(Thunk::Cons,out,{static_cast<unsigned char>(arguments[0]),
-                                           static_cast<unsigned char>(arguments[1])});
+            if (cons) emit(Thunk::Cons,out,{arguments[0],arguments[1]});
             else wiki_indexed(Thunk::List,out,arguments);
             return out;
         }
@@ -10067,17 +10253,17 @@ class LexicalControl {
                 throw Error("compiled collection operator is lexically shadowed");
             plan_.indirect_collection=true;
             guard({Kind::WikiBuiltinGuard,{},operation,0,append_path(path,items.front())});
-            std::string args;
+            IndexedOperands args;
             unsigned callback=~0u;
             if ((items.front()==Value(Symbol{"filter"}) || plan_.scoped_recursion ||
                  (plan_.scoped_forward && !plan_.owned_closures)) &&
                 std::holds_alternative<Pair>(items[1].data) &&
                 car(items[1])==Value(Symbol{"fn"})) {
                 callback=wiki_inline_callback(items[1],append_path(path,items[1]),depth);
-                args.push_back(static_cast<char>(slot())); // filled by the scoped invocation
-            } else args.push_back(static_cast<char>(value(items[1],append_path(path,items[1]),depth+1)));
+                args.push_back(slot()); // filled by the scoped invocation
+            } else args.push_back(value(items[1],append_path(path,items[1]),depth+1));
             for (std::size_t n=2;n<items.size();++n)
-                args.push_back(static_cast<char>(value(items[n],append_path(path,items[n]),depth+1)));
+                args.push_back(value(items[n],append_path(path,items[n]),depth+1));
             const auto out=slot({Kind::WikiBuiltinInvoke,{},operation,callback,std::move(path)});
             return wiki_indexed(Thunk::InvokeVerifiedArgs,out,args,out);
         }
@@ -10131,9 +10317,9 @@ class LexicalControl {
             }
             if (recursive && items.front()==Value(Symbol{"list"}) && items.size()<=8) {
                 guard({Kind::Primitive,ControlPrimitive::List,"list",0,append_path(path,items.front())});
-                std::string args;
+                IndexedOperands args;
                 for (std::size_t n=1;n<items.size();++n)
-                    args.push_back(static_cast<char>(value(items[n],append_path(path,items[n]),depth+1)));
+                    args.push_back(value(items[n],append_path(path,items[n]),depth+1));
                 const auto out=slot({Kind::Invoke,ControlPrimitive::List,"list",0,std::move(path)});
                 return wiki_indexed(Thunk::List,out,args);
             }
@@ -10143,9 +10329,9 @@ class LexicalControl {
                     throw Error("invalid or shadowed scoped recursion");
                 const auto target=slot({Kind::SelfCapture,{},plan_.recursive_name,plan_.arity,append_path(path,items.front())});
                 emit(Thunk::CaptureVerifiedArgs,target,{plan_.arity});
-                std::string args;
+                IndexedOperands args;
                 for (std::size_t n=1;n<items.size();++n)
-                    args.push_back(static_cast<char>(value(items[n],append_path(path,items[n]),depth+1)));
+                    args.push_back(value(items[n],append_path(path,items[n]),depth+1));
                 const auto call=slot({tail ? Kind::ScopedTailInvoke : Kind::ScopedSelfInvoke,
                     {},plan_.recursive_name,target,std::move(path)});
                 wiki_indexed(Thunk::InvokeVerifiedArgs,target,args,call);
@@ -10308,7 +10494,7 @@ class LexicalControl {
         }
         if (const auto* head=std::get_if<Symbol>(&items.front().data);
             head && !head->lexical_context && head->name().starts_with('%') &&
-            !scoped_native_private_name(head->name()) &&
+            !scoped_private_call_name(head->name()) &&
             ((items.size()==2 && head->name()!="%forward-cycle?" &&
               (head->name()!="%force-promise" || plan_.public_force)) ||
              (items.size()==3 && head->name()=="%forward-cycle?" && pending_local_)) &&
@@ -10391,9 +10577,9 @@ class LexicalControl {
                 emit(Thunk::TailRebind,out,{operation});
                 return out;
             }();
-            std::string args;
+            IndexedOperands args;
             for (std::size_t n=2;n<items.size();++n)
-                args.push_back(static_cast<char>(value(items[n],append_path(path,items[n]),depth+1)));
+                args.push_back(value(items[n],append_path(path,items[n]),depth+1));
             const auto out=slot({integer_dispatch ? Kind::ScopedNumericForwardInvoke : Kind::ScopedForwardInvoke,
                 {},"funcall",callable,std::move(path)});
             ++named_calls_; // A checked forwarded target is also a native dependency.
@@ -10404,17 +10590,29 @@ class LexicalControl {
               items.front()==Value(Symbol{"meta-headed?"}) || items.front()==Value(Symbol{"meta-schema-accessors"}) ||
               items.front()==Value(Symbol{"meta-equal?"}) || items.front()==Value(Symbol{"meta-get"}) ||
               items.front()==Value(Symbol{"meta-control-marker?"})))) &&
-            (plan_.owned_closures || items.size()>=2) && items.size()<=9 && std::holds_alternative<Symbol>(items.front().data) &&
-            (standalone_callable_name(items.front()) || scoped_native_private_name(symbol(items.front())))) {
+            (plan_.owned_closures || items.size()>=2 ||
+             (studio_test_items_ && items.front()==Value(Symbol{"project-files"}))) &&
+            items.size()<=9 && std::holds_alternative<Symbol>(items.front().data) &&
+            (standalone_callable_name(items.front()) || scoped_private_call_name(symbol(items.front()))
+#ifdef LAXIS_PORT_AOT
+             || (plan_.owned_closures && !depth && native_pair::literal_wiki_startup_call(source))
+             || (plan_.owned_closures && items.size()==3 &&
+                 items[0]==Value(Symbol{"member?"}) &&
+                 std::holds_alternative<Text>(items[1].data) &&
+                 std::get<Text>(items[1].data).storage->starts_with("src/lib/") &&
+                 checked_native_module_path(*std::get<Text>(items[1].data).storage) &&
+                 items[2]==Value(List{Symbol{"host-files"}}))
+#endif
+            )) {
             const auto& name=symbol(items.front());
             if (std::find(locals_.begin(),locals_.end(),name)!=locals_.end())
                 throw Error("scoped native named call cannot use a local operator");
             const auto count=static_cast<unsigned>(items.size()-1);
             const auto target=slot({Kind::ScopedNamedCapture,{},name,count,append_path(path,items.front())});
             emit(Thunk::TailGuard,target);
-            std::string args;
+            IndexedOperands args;
             for (std::size_t n=1;n<items.size();++n)
-                args.push_back(static_cast<char>(value(items[n],append_path(path,items[n]),depth+1)));
+                args.push_back(value(items[n],append_path(path,items[n]),depth+1));
             const auto call=slot({Kind::ScopedNamedInvoke,{},name,target,std::move(path)});
             ++named_calls_;
             return wiki_indexed(Thunk::InvokeVerifiedArgs,target,args,call);
@@ -10575,7 +10773,7 @@ public:
         if (sink_) sink_->argument(0,0);
         return std::move(plan_);
     }
-    ControlPlan scoped_recursion(std::string_view name,const Value& signature,const Value& body) {
+    ControlPlan scoped_recursion(std::string_view name,const Value& signature,std::span<const Value> body) {
         plan_.scoped_recursion=true;
         plan_.ordered_body=true;
         collection_expression_=true;
@@ -10583,8 +10781,29 @@ public:
         plan_.arity=static_cast<unsigned>(locals_.size());
         plan_.recursive_name=name;
         self_loop_=sink_ ? sink_->tail_entry() : 0;
-        plan_.result=value(body,{body},0,true);
-        if ((!self_returns_ && !self_backedges_ && plan_.callbacks.empty()) || self_backedges_>2 ||
+        unsigned max_backedges=2;
+#ifdef LAXIS_PORT_AOT
+        const auto expected=native_pair::assistant_tail_sites(name,signature,body);
+        studio_test_items_=name=="agent-test-items" && expected==1;
+        if (name=="ps-build-records" && expected==1) {
+            plan_.owned_closures=true;
+            wide_layout_frame_=true;
+            wide_operand_base_=plan_.arity;
+            for (unsigned n=0;n<wide_operand_count;++n) (void)slot();
+        }
+        plan_.segmented_tail_trace=expected==4;
+        assistant_gateway_tail_=expected==1 && (name=="assistant-tools-run" || name=="assistant-round");
+        assistant_trim_tail_=expected==1 && name=="agent-trim";
+        if (plan_.segmented_tail_trace) max_backedges=expected;
+#endif
+        for (const auto& prelude:body.first(body.size()-1))
+            (void)value(prelude,{prelude});
+        plan_.result=value(body.back(),{body.back()},0,true);
+#ifdef LAXIS_PORT_AOT
+        if (expected && self_backedges_!=expected)
+            throw Error("unexpected scoped tail edge count in original declaration");
+#endif
+        if ((!self_returns_ && !self_backedges_ && plan_.callbacks.empty()) || self_backedges_>max_backedges ||
             (!named_calls_ && !branching_number_test_ && !scoped_native_private_name(name) &&
              !(plan_.arity==2 && (scoped_order_test_ || scoped_identity_test_) &&
                self_returns_==1 && !self_backedges_ && plan_.callbacks.empty())) ||
@@ -10629,6 +10848,10 @@ public:
 #endif
         for (const auto& parameter:list(signature)) (void)reserve_local(parameter);
         plan_.arity=static_cast<unsigned>(locals_.size());
+        if (plan_.owned_closures) {
+            reserve_wide_layout_operands(signature,source);
+            reserve_studio_project_fields(signature,source);
+        }
         plan_.result=shape==ForwardShape::Fixed ? forwarded_call(list(source),{source},0) : value(source,{source});
         if (sink_) sink_->argument(0,0);
         return std::move(plan_);
@@ -10643,6 +10866,10 @@ public:
         collection_expression_=true;
         for (const auto& parameter:list(signature)) (void)reserve_local(parameter);
         plan_.arity=static_cast<unsigned>(locals_.size());
+        if (body.size()==1) {
+            reserve_wide_layout_operands(signature,body.front());
+            reserve_studio_project_fields(signature,body.front());
+        }
         for (const auto& expression:body) plan_.result=value(expression,{expression});
         if (sink_) sink_->argument(0,0);
         return std::move(plan_);
@@ -10810,10 +11037,134 @@ std::optional<native_pair::LexicalControlPlan> native_pair::cond_expander_contro
     try { return LexicalControl(sink,nullptr).cond_expander(signature,body.front()); }
     catch (const Error&) { return {}; }
 }
+#ifdef LAXIS_PORT_AOT
+bool native_pair::original_meta_equal_frame(std::string_view name,const Value& signature,
+                                           std::span<const Value> body) {
+    if (name!="meta-equal?" || body.size()!=1) return false;
+    static const auto declaration=list(read_one(R"LAXIS((defn meta-equal? (a b)
+    (if (cons? a)
+        (if (cons? b) (if (meta-equal? (car a) (car b)) (meta-equal? (cdr a) (cdr b)) false) false)
+        (if (cons? b) false (eq? a b)))))LAXIS"));
+    return signature==declaration[2] && body.front()==declaration[3];
+}
+unsigned native_pair::assistant_tail_sites(std::string_view name,const Value& signature,std::span<const Value> body) {
+    if (name=="agent-test-items") {
+        static const auto declaration=list(read_one(R"LAXIS((defn agent-test-items (paths prelude done total results)
+    (if (null? paths) (reverse results)
+        (let ((path (car paths)))
+            (host-progress (kit-line "LIVE PHASE" (text+ "TEST " path)))
+            (let ((result (if (member? path (project-files)) (host-test (append prelude (ps-named-sources (list path)))) (list false "Missing test file" 0))))
+                (host-progress (text+ (kit-line (if (car result) "PASS" "FAIL") path) (kit-progress (+ done 1) total)))
+                (agent-test-items (cdr paths) prelude (+ done 1) total (cons result results)))))))LAXIS"));
+        return body.size()==1 && signature==declaration[2] && body.front()==declaration[3] ? 1 : 0;
+    }
+    if (name=="ps-build-records") {
+        static const auto declaration=list(read_one(R"LAXIS((defn ps-build-records (records stamps force log total count)
+  (if (null? records) (list true log total count)
+    (let ((r (car records)))
+      (host-progress (kit-line "LIVE PHASE" (text+ "MODULE " (car r))))
+      (let ((deps (map (fn (d) (at (car (filter (fn (s) (eq? (car s) (car d))) stamps)) 1)) (at r 3))))
+        (host-progress (kit-line "LIVE PHASE" (text+ "FINGERPRINT " (car r))))
+        (let ((key (ps-fingerprint r deps)))
+          (host-progress (kit-line "LIVE PHASE" (text+ "BUILD SOURCES " (car r))))
+          (let ((results (ps-build-sources (at r 2) key force (ps-mode (at r 1)) (ps-build-prelude r stamps))))
+            (host-progress (kit-line "LIVE PHASE" (text+ "REPORT " (car r))))
+            (let ((next-log (text+ log (kit-line "PHASE" (text+ "MODULE " (car r) " [" profile "/" (ps-mode (at r 1)) "]")) (reduce (fn (a x) (text+ a (at x 1))) results "") (kit-record-result r results) (kit-progress (+ 1 (length stamps)) (+ (length stamps) (length records))))))
+              (host-progress (text+ (kit-record-result r results) (kit-progress (+ 1 (length stamps)) (+ (length stamps) (length records)))))
+              (if (sequence-all? car results)
+                (ps-build-records (cdr records) (append stamps (list (list (car r) key (ps-unique (append (ps-build-prelude r stamps) (at r 2)))))) force next-log (+ total (length results)) (+ count (reduce + (map (fn (x) (at x 2)) results) 0)))
+                (list false next-log (+ total (length results)) (+ count (reduce + (map (fn (x) (at x 2)) results) 0))))))))))))LAXIS"));
+        return signature==declaration[2] && body.size()==1 && body.front()==declaration[3] ? 1 : 0;
+    }
+    if (name=="ps-order-deps-in") {
+        static const auto declaration=list(read_one(R"LAXIS((defn ps-order-deps-in (deps trail done files)
+  (if (null? deps) (list true done)
+    (let ((d (car deps)))
+      (let ((r (ps-visit-in (car d) (at d 1) trail done files)))
+        (if (car r) (ps-order-deps-in (cdr deps) trail (at r 1) files) r))))))LAXIS"));
+        return signature==declaration[2] && body.size()==1 && body.front()==declaration[3] ? 1 : 0;
+    }
+    if (name=="assistant-round") {
+        static const auto declaration=list(read_one(R"LAXIS((defn assistant-round (gateway model tools input history user round used)
+    (gateway "check" "")
+    (if (> round 60) (error "Tool round limit reached; narrow your request") unit)
+    (let ((rows (gateway "response" (assistant-request gateway model input tools))))
+        (let ((next (append input (map car rows))) (calls (filter (fn (row) (eq? (at row 1) "function_call")) rows)) (answer (reduce text+ (cons "" (map (fn (row) (at row 2)) rows)))))
+            (if (null? calls)
+                (do (gateway "check" "")
+                    (let ((text (if (eq? answer "") "Completed without text output." answer)))
+                        (assistant-emit gateway "chat-answer" text)
+                        (assistant-trim-history (append history (list user (assistant-message gateway "assistant" text))))))
+                (do (assistant-emit gateway "chat-segment" answer)
+                    (let ((out (assistant-tools-run gateway calls next used)))
+                        (if (> (text-length (assistant-array (car out))) 4194304) (error "Project context limit reached; narrow your request") unit)
+                        (assistant-round gateway model tools (car out) history user (+ round 1) (at out 1)))))))))LAXIS"));
+        return signature==declaration[2] && std::ranges::equal(body,std::span(declaration).subspan(3)) ? 1 : 0;
+    }
+    if (body.size()!=1) return 0;
+    if (name=="ag-find-mentions") {
+        static const auto declaration=list(read_one(R"LAXIS((defn ag-find-mentions (g text offset chosen pieces kept)
+    (if (= offset (text-length text))
+        (list true chosen (text+ (reduce text+ (cons "" pieces)) (text-slice text kept offset)))
+        (let ((tail (text-slice text offset (text-length text))) (size (text-length text)))
+            (let ((next (text-find tail "@")))
+                (if (< next 0) (ag-find-mentions g text size chosen pieces kept)
+                    (let ((at-sign (+ offset next)))
+                        (if (if (= at-sign 0) true (ag-whitespace? text (- at-sign 1)))
+                            (let ((end (ag-next-token text (+ at-sign 1))))
+                                (let ((id (text-slice text (+ at-sign 1) end)))
+                                    (if (not (ag-id? id)) (ag-find-mentions g text end chosen pieces kept)
+                                        (if (null? (ag-profile g id)) (list false (text+ "Unknown agent @" id) text)
+                                            (if (if (eq? chosen "") false (not (eq? chosen id)))
+                                                (list false "Specify only one agent per message." text)
+                                                (ag-find-mentions g text end id (append pieces (list (text-slice text kept at-sign))) end))))))
+                            (ag-find-mentions g text (+ at-sign 1) chosen pieces kept)))))))))LAXIS"));
+        return signature==declaration[2] && body.front()==declaration[3] ? 4 : 0;
+    }
+    if (name=="assistant-tools-run") {
+        static const auto declaration=list(read_one(R"LAXIS((defn assistant-tools-run (gateway calls input used)
+    (if (null? calls) (list input used)
+        (do
+            (gateway "check" "")
+            (if (> used 59) (error "Tool call limit reached") unit)
+            (let ((call (car calls)) (number (+ used 1)))
+                (let ((name (at call 3)) (args (at call 4)) (id (at call 5)))
+                    (assistant-emit gateway "chat-progress" (text+ "Tool " number " started: " name "\n" (assistant-prefix args 1000 "…")))
+                    (let ((result (gateway "tool" (list name args))))
+                        (gateway "check" "")
+                        (assistant-emit gateway "chat-progress" (text+ "Tool " number " finished: " name (assistant-result-status name result)))
+                        (assistant-report-tool gateway name result)
+                        (assistant-tools-run gateway (cdr calls) (append input (list (assistant-tool-output gateway id result))) number))))))))LAXIS"));
+        return signature==declaration[2] && body.front()==declaration[3] ? 1 : 0;
+    }
+    if (name=="agent-trim") {
+        static const auto declaration=list(read_one(R"LAXIS((defn agent-trim (items limit bytes)
+    (if (if (> (length items) limit) true (if (> (length items) 2) (> (text-length (text+ items)) bytes) false))
+        (agent-trim (cdr (cdr items)) limit bytes) items)))LAXIS"));
+        return signature==declaration[2] && body.front()==declaration[3] ? 1 : 0;
+    }
+    if (name=="assistant-trim-history") {
+        static const auto declaration=list(read_one(R"LAXIS((defn assistant-trim-history (history)
+    (if (if (> (length history) 20) true (if (> (length history) 2) (> (text-length (assistant-array history)) 131072) false))
+        (assistant-trim-history (cdr (cdr history))) history)))LAXIS"));
+        return signature==declaration[2] && body.front()==declaration[3] ? 1 : 0;
+    }
+    if (name!="ag-skip-space") return 0;
+    static const auto declaration=list(read_one(R"LAXIS((defn ag-skip-space (text i)
+    (if (< i (text-length text)) (if (text-contains? " \t\r\n" (text-slice text i (+ i 1))) (ag-skip-space text (+ i 1)) i) i)))LAXIS"));
+    return signature==declaration[2] && body.front()==declaration[3] ? 1 : 0;
+}
+#endif
 std::optional<native_pair::LexicalControlPlan> native_pair::scoped_recursive_control_plan(
         std::string_view name,const Value& signature,std::span<const Value> body,
         laxis::native::PairMachineSink* sink,LexicalControlSections* sections) {
-    if ((sink && !sections) || body.size()!=1 || !is_list(signature) || has_lexical_context(signature) ||
+    bool exact_round=false,exact_records=false,exact_test_items=false;
+#ifdef LAXIS_PORT_AOT
+    exact_round=name=="assistant-round" && assistant_tail_sites(name,signature,body)==1;
+    exact_records=name=="ps-build-records" && assistant_tail_sites(name,signature,body)==1;
+    exact_test_items=name=="agent-test-items" && assistant_tail_sites(name,signature,body)==1;
+#endif
+    if ((sink && !sections) || (!exact_round && body.size()!=1) || !is_list(signature) || has_lexical_context(signature) ||
         has_lexical_context(body.front()) ||
         (!standalone_callable_name(Symbol{std::string(name)}) && !scoped_native_private_name(name))) return {};
     const auto params=list(signature);
@@ -10848,14 +11199,14 @@ std::optional<native_pair::LexicalControlPlan> native_pair::scoped_recursive_con
             !pair_operation(call.front()) && !literal_at_call(call) &&
             !standalone_callable_name(call.front()) &&
             !(std::holds_alternative<Symbol>(call.front().data) &&
-              scoped_native_private_name(symbol(call.front())))) return false;
+              scoped_private_call_name(symbol(call.front())))) return false;
         return std::all_of(call.begin()+1,call.end(),[&](const auto& arg) {
             return visit(visit,arg,depth+1);
         });
     };
-    if (!supported(supported,body.front(),0)) return {};
-    try { return LexicalControl(sink,sections).scoped_recursion(name,signature,body.front()); }
-    catch (const Error&) { return {}; }
+    if (!exact_records && !exact_test_items && !std::all_of(body.begin(),body.end(),[&](const auto& expr) {return supported(supported,expr,0);})) return {};
+    try { return LexicalControl(sink,sections).scoped_recursion(name,signature,body); }
+    catch (const Error&) { if (exact_test_items) throw; return {}; }
 }
 std::optional<native_pair::LexicalControlPlan> native_pair::mixed_self_control_plan(
         std::string_view name,const Value& signature,std::span<const Value> body,
@@ -10984,7 +11335,7 @@ std::optional<native_pair::LexicalControlPlan> native_pair::ordinary_lexical_con
         std::any_of(body.begin(),body.end(),[](const auto& expression){return has_lexical_context(expression);}))
         return {};
     const auto params=list(signature);
-    if (params.size()>8 || !std::all_of(params.begin(),params.end(),ordinary_lexical_value_name))
+    if (params.size()>ordinary_entry_parameter_limit || !std::all_of(params.begin(),params.end(),ordinary_lexical_value_name))
         return {};
     try { return LexicalControl(sink,sections).ordinary_lexical(signature,body); }
     catch (const Error&) { return {}; }
@@ -11598,7 +11949,13 @@ laxis::native::PairProgram compile_specialized_managed_pair_program(const Value&
         if (const auto capture=native_pair::literal_named_captured_call_factory(forms[2],forms[3]))
             return HostedPairs<laxis::native::PairMachineSink>().emit_owned_captured_call_factory(*capture);
     if (forms.size()>=4 && forms[0]==Value(Symbol{"defn"}) && std::holds_alternative<Symbol>(forms[1].data) &&
-        !managed_scalar_type(forms[3])) {
+        !managed_scalar_type(forms[3])
+#ifdef LAXIS_PORT_AOT
+        && !native_pair::assistant_tail_sites(symbol(forms[1]),forms[2],std::span(forms).subspan(3))
+        // Preserve the original structural comparison's CDR tail loop.
+        && !native_pair::original_meta_equal_frame(symbol(forms[1]),forms[2],std::span(forms).subspan(3))
+#endif
+        ) {
         laxis::native::PairMachineSink sink;
         native_pair::LexicalControlSections sections;
         if (const auto plan=native_pair::ordered_body_control_plan(forms[2],std::span(forms).subspan(3),&sink,&sections))
@@ -11714,7 +12071,7 @@ laxis::native::PairProgram compile_specialized_managed_pair_program(const Value&
                                                                 std::span(forms).subspan(3),&sink))
             return sink.finish(static_cast<unsigned>(plan->sites.size()),plan->result,0,plan->arity);
     }
-    if (forms.size()==4 && forms[0]==Value(Symbol{"defn"}) && std::holds_alternative<Symbol>(forms[1].data)) {
+    if (forms.size()>=4 && forms[0]==Value(Symbol{"defn"}) && std::holds_alternative<Symbol>(forms[1].data)) {
         laxis::native::PairMachineSink sink;
         native_pair::LexicalControlSections sections;
         if (const auto plan=native_pair::scoped_recursive_control_plan(symbol(forms[1]),forms[2],
@@ -11824,6 +12181,9 @@ laxis::native::PairProgram compile_managed_pair_program(const Value& source) {
         // operations still fail verification; there is no evaluator fallback.
         if (forms.size()>=4 && forms[0]==Value(Symbol{"defn"}) &&
             (standalone_callable_name(forms[1]) || forms[1]==Value(Symbol{"%native-source-load"}) ||
+#ifdef LAXIS_PORT_AOT
+             forms[1]==Value(Symbol{"%wiki-load!"}) ||
+#endif
              (std::holds_alternative<Symbol>(forms[1].data) && scoped_native_private_name(symbol(forms[1]))))) {
             laxis::native::PairMachineSink sink;
             native_pair::LexicalControlSections sections;
@@ -13074,7 +13434,74 @@ PairProgram compile_owned_native_predicate(const lisp::Value& source) {
     return lisp::compile_managed_pair_program(lisp::List{
         lisp::Symbol{"defn"},lisp::Symbol{"%owned-predicate"},lambda[1],lambda[2]});
 }
-PairProgram compile_pair_program(const lisp::Value& source) { return lisp::compile_managed_pair_program(source); }
+PairProgram compile_pair_program(const lisp::Value& source) {
+#ifdef LAXIS_PORT_AOT
+    using namespace lisp;
+    // Keep the higher-order Studio predicate wrapper on the same guarded
+    // owned lexical ABI as its verified sequence-all? dependency.
+    static const Value project_all=read_one("(defn ps-all? (pred xs) (if (list? xs) (sequence-all? pred xs) false))");
+    static const Value assembly_file=read_one("(defn assembly-file (path) (assembly-file-with-prelude path nil))");
+    static const Value module_dependencies=read_one(R"LAXIS((defn ps-deps-in (path doc files)
+  (let ((dependencies (ps-field doc 'dependencies nil)) (prefix (ps-owner-prefix path)))
+    (append dependencies
+      (if (eq? (car doc) 'project)
+        (map (fn (name)
+          (let ((path (text+ prefix (ps-module-relative-path name))))
+            (let ((r (ps-read-in path files)))
+              (list path (if (car r) (ps-field (at r 1) 'version "") "")))))
+          (filter (fn (name) (not (member? (text+ prefix (ps-module-relative-path name)) (map car dependencies)))) (ps-field doc 'modules nil))) nil)))))LAXIS");
+    static const Value project_plan=read_one(R"LAXIS((defn ps-plan (path)
+  (let ((r (ps-visit-in path "" nil nil (host-files))))
+    (if (car r)
+      (let ((records (at r 1)))
+        (let ((names (map (fn (x) (ps-field (at x 1) 'name "")) records)))
+          (if (= (length names) (length (ps-unique names))) r (list false "Conflicting module/project names; choose one installed version per name")))) r))))LAXIS");
+    static const Value build_prelude=read_one(R"LAXIS((defn ps-build-prelude (record stamps)
+  (ps-unique (reduce append (map (fn (d) (at (car (filter (fn (s) (eq? (car s) (car d))) stamps)) 2)) (at record 3)) nil))))LAXIS");
+    static const Value project_mode=read_one(R"LAXIS((defn ps-mode (doc) (let ((p (filter (fn (x) (eq? (car x) profile)) (ps-field doc 'profiles nil)))) (if (null? p) 'mixed (at (car p) 1)))))LAXIS");
+    static const Value build_total=read_one("(defn kit-total (records) (length records))");
+    static const Value named_sources=read_one("(defn ps-named-sources (paths) (map (fn (path) (list path (host-read path))) paths))");
+    static const Value runtime_sources=read_one("(defn ps-runtime-sources (record) (filter (fn (p) (not (eq? p (ps-entry-path (car record) (at record 1))))) (at record 2)))");
+    static const Value all_sources=read_one("(defn ps-all-sources (plan entry) (filter (fn (p) (not (eq? p entry))) (ps-unique (reduce append (map ps-runtime-sources plan) nil))))");
+    static const Value test_prelude=read_one("(defn ps-test-prelude (plan) (ps-named-sources (ps-all-sources plan \"\")))");
+    static const Value test_paths=read_one(R"LAXIS((defn ps-test-paths (manifest doc)
+  (map (fn (p) (ps-test-path manifest p)) (ps-field doc 'tests nil))))LAXIS");
+    static const Value test_result_lines=read_one(R"LAXIS((defn ps-test-result-lines (paths results)
+  (apply text+ (map (fn (path result) (text+ (if (car result) "PASS " "FAIL ") path "\n" (at result 1) "\n")) paths results))))LAXIS");
+    if (source==project_all || source==assembly_file || source==module_dependencies || source==project_plan ||
+        source==build_prelude || source==project_mode || source==build_total || source==named_sources || source==runtime_sources || source==all_sources || source==test_prelude || source==test_paths || source==test_result_lines)
+        return compile_ordinary_lexical_function(source);
+    const auto forms=list(source);
+    if (forms==studio_project_fields_definition() || forms==studio_outer_view_definition() ||
+        forms==original_assistant_journal_state_definition() || source==native_pair::original_assistant_diagnostics())
+        return compile_ordinary_lexical_function(source);
+    if (forms.size()>=4 && forms[0]==Value(Symbol{"defn"}) && is_list(forms[2])) {
+        const auto wide_text=[](auto&& self,const Value& expression,unsigned depth) -> bool {
+            if (depth>=24 || !std::holds_alternative<Pair>(expression.data) || !is_list(expression)) return false;
+            const auto part=list(expression);
+            if (part.empty() || part.front()==Value(Symbol{"quote"})) return false;
+            if (part.front()==Value(Symbol{"text+"}) &&
+                native_pair::checked_wide_text_arity("text+",part.size()-1)) return true;
+            return std::any_of(part.begin(),part.end(),[&](const auto& child) {
+                return self(self,child,depth+1);
+            });
+        };
+        if (forms[1]==Value(Symbol{"agent-test-items"}) &&
+            native_pair::assistant_tail_sites("agent-test-items",forms[2],std::span(forms).subspan(3))) {
+            PairMachineSink emit;
+            native_pair::LexicalControlSections sections;
+            const auto checked=native_pair::scoped_recursive_control_plan("agent-test-items",forms[2],
+                std::span(forms).subspan(3),&emit,&sections);
+            if (!checked) throw Error("cannot verify exact Studio test runner tail frame");
+            return finish_outlined_control(emit,*checked,sections);
+        }
+        if (list(forms[2]).size()>self_tail_max_arguments ||
+            std::any_of(forms.begin()+3,forms.end(),[&](const auto& body) {return wide_text(wide_text,body,0);}))
+            return compile_ordinary_lexical_function(source);
+    }
+#endif
+    return lisp::compile_managed_pair_program(source);
+}
 PairProgram compile_isolated_self_tail(const lisp::Value& source) {
     // The isolated worker uses the managed self-tail frame, not the
     // ordinary lexical frame (whose slot and thunk layout differs).

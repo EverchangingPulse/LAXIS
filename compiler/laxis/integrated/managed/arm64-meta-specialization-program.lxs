@@ -58,6 +58,8 @@
 (defn arm64-meta-specialization-partial-program (body params)
     (let ((ops (array-list)) (sites (array-list)) (children (array-list)))
         (let ((env (arm64-scoped-parameters! params sites nil nil)))
+            ; The exact partial evaluator has 210 sites in the owned lexical ABI.
+            (array-list-set! sites 0 '(0 0 meta-partial-owned 0 nil))
             (let ((out (arm64-scoped-value! body (list body)
                             (list ops sites (array-list) children 'meta-partial) env 0)))
                 (arm64-op! ops '(arg 0 0))
@@ -77,5 +79,5 @@
         (bootstrap-signature-managed-parameters params)
         (cond
             ((eq? owner 'meta-partial) (arm64-meta-specialization-partial-program body params))
-            ((eq? owner 'meta-specialize) (arm64-compile-scoped-body (list body) params))
+            ((eq? owner 'meta-specialize) (arm64-compile-scoped-body-mode (list body) params 'meta-specialize))
             (true (arm64-meta-specialization-elaborate-program body params)))))

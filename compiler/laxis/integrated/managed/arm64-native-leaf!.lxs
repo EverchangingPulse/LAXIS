@@ -5,6 +5,8 @@
                 (arm64-target! ops (+ count 1))
                 (arm64-named-value! ops (arm64-constant-type-name first-arg) 4)
                 (+ count 1))
+            ((eq? op 'at)
+                (arm64-binary! ops (+ count 1) 35 (arm64-native-leaf-slot first-arg locals) (at body 2)))
             ((eq? op 'apply)
                 (arm64-binary! ops count 57 (arm64-native-leaf-slot (at body 2) locals) 4294967295))
             (true

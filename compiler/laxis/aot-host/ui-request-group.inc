@@ -9,7 +9,7 @@ const List& original_ui_request_group() {
         (defmethod ui-request-data ((request UiChoiceRequest))
             (list "choose" (slot request 'title) (slot request 'event) (slot request 'choices)))
         (defmethod ui-request-data ((request UiPromptRequest))
-            (list "prompt" (slot request 'title) (slot request 'event) (slot request 'hint) (slot request 'initial)))
+            (list "prompt" (slot request 'title) (slot request 'hint) (slot request 'event) (slot request 'initial)))
     ))LAXIS"));
     return definitions;
 }
@@ -18,14 +18,14 @@ std::vector<Verified> authenticate_ui_group(const std::vector<Form>& forms,const
     const auto& expected=original_ui_request_group();
     if (expected.size()>forms.size()-start || expected.size()>code.size()-start)
         throw Error("incomplete UI native declaration group");
-    std::string source=forms[start].text;
+    std::string source=forms[start].legacy_padded();
     for (std::size_t n=0;n<expected.size();++n) {
         const auto& fragment=forms[start+n];
         if (fragment.ast!=expected[n]) throw Error("UI declaration differs from the original group");
         if (!n) continue;
-        if (code[start+n]!=Value(List{Symbol{"artifact"},Nil{}}) || fragment.text.size()<source.size())
+        if (code[start+n]!=Value(List{Symbol{"artifact"},Nil{}}) || fragment.end<source.size())
             throw Error("invalid UI native continuation");
-        source.append(fragment.text,source.size());
+        fragment.append_legacy_tail(source);
     }
     const auto record=list(code[start]);
     if (record.size()!=2 || record[0]!=Value(Symbol{"artifact"})) throw Error("missing prepared UI group");

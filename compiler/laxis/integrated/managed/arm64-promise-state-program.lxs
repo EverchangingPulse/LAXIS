@@ -119,8 +119,8 @@
                     (arm64-op! ops '(arg 0 0))
                     (let ((program (arm64-managed-code
                                 (array-list->list ops) (array-list-size sites) out 0 1)))
-                        (cons (append (car program) (at sections 0) (at sections 1)
-                                    (at sections 2) (at sections 3))
+                        (cons (append (car program) (array-list-ref sections 0) (array-list-ref sections 1)
+                                    (array-list-ref sections 2) (array-list-ref sections 3))
                               (cdr program))))))))
 
 (defn arm64-promise-value-case-1 (form context locals ops sites name)

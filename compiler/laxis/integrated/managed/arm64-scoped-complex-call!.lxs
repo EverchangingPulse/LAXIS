@@ -21,3 +21,23 @@
 (defn arm64-scoped-complex-call! (form path context locals depth)
     (arm64-scoped-authenticated-call! form path context locals depth
         (arm64-complex-call-arity (car form))))
+
+(defn arm64-alien-visit-call-arity (name)
+    (cond
+        ((arm64-control-name-member? name '(alien-visit alien-visit-many alien-order-visit alien-order-many
+                alien-ancestor-step? alien-any-ancestor? alien-replay alien-three-way-step alien-lease-command)) 4)
+        ((eq? name 'alien-three-way-lists) 5)
+        ((eq? name 'alien-compose-command) 6)
+        ((arm64-control-name-member? name '(alien-find alien-records? alien-state-get alien-closure alien-order alien-line-edges alien-line-plan
+                alien-references-in alien-references-many alien-line-matches? alien-apply-lines alien-join alien-text-suffix? alien-workspace-setup alien-file-write-command)) 2)
+        ((arm64-control-name-member? name '(alien-ancestor? alien-state-put alien-three-way alien-three-way-shape? alien-merge-declaration
+                alien-parameter-gaps alien-merge-gaps alien-merge-parameters alien-structural-replay alien-plan alien-structural-plan alien-infer-edit alien-replace-line alien-materialize)) 3)
+        ((arm64-control-name-member? name '(alien-references alien-declaration? alien-declaration-key alien-parameter-list? alien-name? alien-path? alien-line? alien-anchor?
+                alien-distinct alien-line-key alien-line-after alien-line-graph alien-provider alien-source-text alien-workspace-name?
+                alien-shell-quote alien-workspace-prefix alien-branch-lease alien-branch-verify
+                alien-transaction-command alien-compose-step)) 1)
+        (true 0)))
+
+(defn arm64-scoped-alien-visit-call! (form path context locals depth)
+    (arm64-scoped-authenticated-call! form path context locals depth
+        (arm64-alien-visit-call-arity (car form))))

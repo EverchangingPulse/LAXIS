@@ -619,6 +619,11 @@ inline constexpr std::pair<std::string_view,unsigned> checked_host_operations[]{
     {"window-wait",1},{"window-size",1},{"window-close",1},
     {"reload-functions",1},{"rollback-functions",1},
     {"register-dispatch-policy",2},{"register-slot-policy",3},{"net-request",1},
+#ifdef LAXIS_PORT_AOT
+    {"host-files",0},{"host-write",2},{"host-read",1},{"host-progress",1},{"host-test",1},{"host-clear-assembly",1},{"host-compile-forms",1},{"host-content-id",1},{"host-forms",1},{"host-write-assembly",3},{"host-layout-read",1},{"host-symbols",1},{"host-text?",1},{"host-ide-source",0},{"host-staging?",0},
+    {"host-path-parts",1},{"host-project-from-manifest",1},{"host-project-name?",1},{"host-set-project",1},
+    {"host-relative",2},{"text-suffix?",2},{"file-name",1},{"host-version?",1},{"host-safe-path?",1},
+#endif
     {"after-ms",2},{"every-ms",2},{"run-for-ms",1},
     {"on-event",2},{"off-event",1},{"emit-event",2},
 };
@@ -700,8 +705,45 @@ inline bool checked_closed_bundle(std::string_view name) {
     return std::find(std::begin(closed_bundle_members),std::end(closed_bundle_members),name)!=
         std::end(closed_bundle_members);
 }
+// A scoped text join uses a byte-indexed operand table, not a C argument
+// register per operand. Keep the extension bounded and text-specific.
+inline constexpr unsigned scoped_text_operand_limit=32;
+#ifdef LAXIS_PORT_AOT
+inline const Value& original_assistant_diagnostics() {
+    static const Value declaration=read_one(R"LAXIS((defn agent-diagnostic-summary (checkpoint)
+    (text+ "LAXIS assistant diagnostics (content excluded)\n"
+        "State: " agent-phase "\n"
+        "Operation: " (if (text-prefix? agent-inflight "tool:") "tool" (if (text-prefix? agent-inflight "response:") "response" "none")) "\n"
+        "Requests: " agent-task-requests "\n"
+        "Tool calls: " agent-global-tools "\n"
+        "Reported tokens: " agent-task-reported "\n"
+        "Cached input tokens: " (if (= agent-task-cache-samples 0) "unknown" agent-task-cached) "\n"
+        "Last reported context tokens: " agent-last-context "\n"
+        "Checkpoint text length: " (text-length checkpoint) "\n"
+        "Structured items: " (length agent-context-items) "\n"
+        "Task pending: " (not (eq? agent-pending "")) "\n"
+        "Uncertain operation: " (not (eq? agent-inflight "")) "\n"
+        "Stalled retries: " agent-stall-retries "\n"
+        "Repeated operation detected: " (not (eq? agent-progress-blocked "")) "\n"
+        "Provider failure: " (not (eq? agent-provider-blocked "")) "\n")))LAXIS");
+    return declaration;
+}
+inline constexpr unsigned assistant_diagnostic_text_operands=43;
+inline bool checked_assistant_diagnostic_text(const Value& expression,std::size_t arity) {
+    if (arity!=assistant_diagnostic_text_operands) return false;
+    static const Value original=list(original_assistant_diagnostics())[3];
+    return expression==original;
+}
+#endif
+inline bool checked_wide_text_arity(std::string_view name, std::size_t arity) {
+#ifdef LAXIS_PORT_AOT
+    return name=="text+" && arity>8 && arity<=scoped_text_operand_limit;
+#else
+    return false;
+#endif
+}
 inline bool checked_closed_core(std::string_view name,std::size_t arity) {
-    return (arity<=8 && closed_collection_primitive(name)) ||
+    return checked_wide_text_arity(name,arity) || (arity<=8 && closed_collection_primitive(name)) ||
         std::any_of(std::begin(closed_core_operations),std::end(closed_core_operations),
             [&](const auto& operation){ return operation.first==name && operation.second==arity; });
 }

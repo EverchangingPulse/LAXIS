@@ -68,7 +68,7 @@
 (defn arm64-origin-node! (output node depth count symbol-tag symbol-names text-tag)
     (arm64-require (< depth 64) "Saved source origin depth limit")
     (arm64-require (< (array-list-ref count 0) 127) "Saved source origin node limit")
-    (arm64-require (<= (+ (array-list-size output) 10) 4096) "Saved origin size limit")
+    (arm64-require (not (> (+ (array-list-size output) 10) 4096)) "Saved origin size limit")
     (array-list-set! count 0 (+ (array-list-ref count 0) 1))
     (cond
         ((null? node)
@@ -95,7 +95,7 @@
         ((string? node)
             (arm64-require (not (null? text-tag)) "Text is not supported in this saved origin")
             (arm64-require (text-valid-utf8? node) "Invalid UTF-8 in saved origin literal")
-            (arm64-require (<= (text-length node) 4096) "Saved origin literal byte limit")
+            (arm64-require (not (> (text-length node) 4096)) "Saved origin literal byte limit")
             (array-list-add! output text-tag)
             (arm64-origin-number! output (text-length node) 2)
             (arm64-put-utf8! output node)
@@ -107,7 +107,7 @@
         (arm64-put-utf8! output "LXo1")
         (arm64-origin-node! output form 0 count symbol-tag symbol-names text-tag)
         (let ((size (array-list-size output)))
-            (arm64-require (<= size 4096) "Saved origin size limit")
+            (arm64-require (not (> size 4096)) "Saved origin size limit")
             (arm64-managed-code
                 (list '(frame) '(arg 1 0) (list 'data-octets (array-list->list output))
                       (list 'arg 3 size) (list 'arg 4 kind) '(call 37))
