@@ -135,3 +135,47 @@
         ((arm64-iterator-source-matches? definition '(defn github-positive-id? (value)
   (if (integer? value) (> value 0) false))) true)
         (true false)))
+
+(defn arm64-original-studio-github-entries? (definition)
+    (cond
+        ((arm64-iterator-source-matches? definition '(defn github-object-id (object)
+  (github-json-field object (if (eq? github-mode "runs") "id" "number") 0))) true)
+        ((arm64-iterator-source-matches? definition '(defn github-text (object key)
+  (let ((value (github-json-field object key ""))) (if (string? value) value "")))) true)
+        ((arm64-iterator-source-matches? definition '(defn github-limit (value maximum)
+  (if (> (text-codepoint-length value) maximum) (text+ (text-codepoint-slice value 0 maximum) "…") value))) true)
+        ((arm64-iterator-source-matches? definition '(defn github-entry (object)
+  (let ((id (github-object-id object)))
+    (if (if (github-positive-id? id) (if (eq? github-mode "issues") (eq? (github-json-field object "pull_request" 'missing) 'missing) true) false)
+      (list (text+ "#" id " · " (github-limit (github-text object (if (eq? github-mode "runs") "name" "title")) 160)
+        (if (eq? github-mode "runs") (text+ " · " (github-text object "status") " " (github-text object "conclusion")) "")) (text+ id)) nil)))) true)
+        ((arm64-iterator-source-matches? definition '(defn github-list-result (object)
+  (let ((items (github-json-items (if (eq? github-mode "runs") (github-json-field object "workflow_runs" nil) object))))
+    (set github-entries (filter (fn (entry) (not (null? entry))) (map github-entry items)))
+    (choose-action (text+ github-repository " · " github-mode " · page " github-page) "github-selected"
+      (append github-entries (append (if (> github-page 1) '(("Previous page" "!previous")) nil)
+        (append (if (= (length items) 20) '(("Next page" "!next")) nil) '(("Back" "!menu"))))))))) true)
+        ((arm64-iterator-source-matches? definition '(defn github-select-entry (arg)
+  (if (github-current?)
+    (if (eq? arg "!menu") (github-menu)
+      (if (eq? arg "!previous") (if (> github-page 1) (do (set github-page (- github-page 1)) (github-list)) unit)
+        (if (eq? arg "!next") (do (set github-page (+ github-page 1)) (github-list))
+          (if (member? arg (map (fn (entry) (at entry 1)) github-entries))
+            (do (set github-selected arg) (set github-head "") (github-api "detail" "GET" (text+ (github-endpoint) "/" arg) "")) unit)))) unit))) true)
+        ((arm64-iterator-source-matches? definition '(defn github-detail-result (object)
+  (let ((title (github-text object (if (eq? github-mode "runs") "name" "title"))))
+    (set git-output (text+ github-repository " · #" github-selected "\n" title "\n"
+      (github-text object "state") " " (github-text object "status") " " (github-text object "conclusion") "\n"
+      (github-text object "html_url") "\n" (github-limit (github-text object "body") 6000)))
+    (if (eq? github-mode "pulls")
+      (let ((head (github-json-field object "head" nil)) (base (github-json-field object "base" nil)))
+        (set github-head (github-text head "sha"))
+        (set git-output (text+ git-output "\n" (github-text head "ref") " → " (github-text base "ref") "\nHEAD " github-head))
+        (choose-action (text+ "Pull request #" github-selected " · " (github-limit title 100)) "github-detail-action"
+          '(("Approve…" "approve") ("Request changes…" "request-changes") ("Review comment…" "review-comment") ("Merge…" "merge") ("Changed files" "files") ("Checks" "checks") ("Back to list" "back"))))
+      (if (eq? github-mode "issues")
+        (choose-action (text+ "Issue #" github-selected " · " (github-limit title 100)) "github-detail-action"
+          '(("Comment…" "issue-comment") ("Comments" "comments") ("Back to list" "back")))
+        (choose-action (text+ "Workflow run #" github-selected " · " (github-limit title 100)) "github-detail-action"
+          '(("Jobs" "jobs") ("Rerun failed jobs…" "rerun") ("Cancel run…" "cancel-run") ("Back to list" "back")))))))) true)
+        (true false)))
