@@ -18,13 +18,17 @@ int main(int argc,char** argv) try {
     // module discovery uses the original scanner and real disposable files.
     auto source=R"LAXIS(
     (def workspace-ok false)
+    (defn choose-action (title event choices)
+      (let ((selected (list title event choices)))
+        (if (null? choices) unit unit)
+        selected))
     (defn ps-workspace-read ()
       (let ((ok workspace-ok))
         (if ok unit unit)
         (if ok (list true '(workspace (projects ("projects/demo/demo.lxp"))))
             (list false "invalid workspace"))))
     )LAXIS"s;
-    for (const auto* name:{"ps-field","ps-module-name","ps-solution-projects","ps-modules-in","ps-modules"}) {
+    for (const auto* name:{"ps-field","ps-module-name","ps-project-paths-in","ps-project-paths","ps-solution-projects","ps-modules-in","ps-modules","ps-all-manifests","ps-choose-dependency"}) {
         const auto start=studio.find("(defn "+std::string(name)+" ");
         if (start==std::string::npos) throw Error("missing original Studio definition");
         const auto end=studio.find("\n(def",start+1);
@@ -34,7 +38,10 @@ int main(int argc,char** argv) try {
     (defn dispatch (event argument edited)
       (let ((prefix argument))
         (set workspace-ok (eq? edited "valid"))
-        (if (eq? event "projects") (ps-solution-projects) (ps-modules prefix))))
+        (if (eq? event "projects") (ps-solution-projects)
+          (if (eq? event "manifests") (ps-all-manifests)
+            (if (eq? event "dependencies") (ps-choose-dependency prefix edited)
+              (ps-modules prefix))))))
     )LAXIS";
     const auto deps=[](const std::string& path)->HostLoadSource {throw Error("unexpected dependency "+path);};
     const auto artifact=laxis::aot::compile_file("<entry>",{source,"ide/studio.lxs"},deps);
@@ -44,7 +51,8 @@ int main(int argc,char** argv) try {
         const auto workspace=root/variant;
         for (const auto* path:{"modules/alpha/alpha.lxd","modules/beta/not-beta.lxd",
                               "modules/legacy/legacy.lisp","projects/demo/modules/other/other.lxd",
-                              "projects/second/modules/share/share.lxd"}) {
+                              "projects/second/modules/share/share.lxd","projects/demo/demo.lxp",
+                              "projects/second/second.lxp","projects/third/not-third.lxp"}) {
             const auto file=workspace/path;
             fs::create_directories(file.parent_path());
             std::ofstream(file)<<"fixture";
@@ -58,13 +66,16 @@ int main(int argc,char** argv) try {
             Case{"modules","projects/demo/","","(\"projects/demo/modules/other/other.lxd\")"},
             Case{"modules","projects/missing/","","()"},
             Case{"projects","","valid","(\"projects/demo/demo.lxp\")"},
-            Case{"projects","","invalid","()"}}) {
+            Case{"projects","","invalid","()"},
+            Case{"manifests","","",R"(("projects/demo/demo.lxp" "projects/second/second.lxp" "modules/alpha/alpha.lxd" "projects/demo/modules/other/other.lxd" "projects/second/modules/share/share.lxd"))"},
+            Case{"dependencies","projects/demo/demo.lxp","choose-dependency",
+                  R"LAXIS(("Choose dependency (exact installed version)" "choose-dependency" (("projects/second/second.lxp" "projects/second/second.lxp") ("modules/alpha/alpha.lxd" "modules/alpha/alpha.lxd") ("projects/demo/modules/other/other.lxd" "projects/demo/modules/other/other.lxd") ("projects/second/modules/share/share.lxd" "projects/second/modules/share/share.lxd"))))LAXIS"}}) {
         const auto old=original.dispatch(test.event,test.prefix,test.edited);
         const auto now=native.dispatch(test.event,test.prefix,test.edited);
         if (old!=now || now!=read_one(test.expected))
             throw Error("inventory differs: "+repr(old)+" vs "+repr(now)+", expected "+test.expected);
     }
-    std::cout << "PASS: native original inventory preserves module scope, path filtering and invalid workspace results\n";
+    std::cout << "PASS: native original inventory and dependency chooser exclude invalid paths and self-selection\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;
