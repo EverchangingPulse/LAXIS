@@ -398,7 +398,8 @@
         ((arm64-original-studio-git-path-parser? definition) true)
         ((arm64-original-studio-git-history-menu? definition) true)
         ((arm64-original-studio-git-diff-command? definition) true)
-        (true (arm64-original-studio-git-diff-alignment? definition))))
+        ((arm64-original-studio-git-diff-alignment? definition) true)
+        (true (arm64-original-studio-git-diff-render? definition))))
 
 (defn arm64-original-studio-git-diff-command? (definition)
     (cond
@@ -451,4 +452,34 @@
             (git-align-lines (cdr lines) removed added result)
             (git-align-lines (cdr lines) nil nil
               (cons (list line line) (git-pair-lines (reverse removed) (reverse added) result)))))))))) true)
+        (true false)))
+
+(defn arm64-original-studio-git-diff-render? (definition)
+    (cond
+        ((arm64-iterator-source-matches? definition '(defn git-join-lines (lines)
+  (apply text+ (cons "" (map (fn (line) (text+ line "\n")) lines))))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-diff-palette (dark?)
+  (if dark?
+    "#86EFAC,#143322,#FCA5A5,#402025"
+    "#166534,#DCFCE7,#991B1B,#FEE2E2"))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-console (size role value)
+  (node "console" size role value "" (git-diff-palette dark) nil))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-diff-console (size value)
+  (git-console size "diff-content" value))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-split-view (lines)
+  (let ((aligned (git-align-lines lines nil nil nil)))
+    (node "row" 1 "paired-code" "" "" "" (list
+      (col 1 (list (label -28 "heading" (if (eq? git-compare-kind "") (if (eq? git-diff-mode "unstaged") "Before · index" "Before · HEAD") (text+ "Before · " git-compare-left)))
+        (git-diff-console 1 (git-join-lines (map car aligned)))))
+      (col 1 (list (label -28 "heading" (if (eq? git-compare-kind "") (if (eq? git-diff-mode "staged") "After · index" "After · working tree") (text+ "After · " git-compare-right)))
+        (git-diff-console 1 (git-join-lines (map (fn (pair) (at pair 1)) aligned)))))))))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-diff-view ()
+  (let ((lines (git-patch-lines git-patch)))
+    (if (null? lines) (git-console 1 "diff" git-output)
+      (if (eq? git-diff-style "split") (git-split-view lines)
+        (git-diff-console 1 (git-join-lines lines))))))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-file-diff-title ()
+  (if (eq? git-patch "") git-file
+    (let ((lines (git-patch-lines git-patch)))
+      (text+ git-file "  +" (length (filter (fn (line) (text-prefix? line "+")) lines)) "  -" (length (filter (fn (line) (text-prefix? line "-")) lines))))))) true)
         (true false)))

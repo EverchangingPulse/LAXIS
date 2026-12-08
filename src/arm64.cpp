@@ -13960,6 +13960,32 @@ PairProgram compile_pair_program(const lisp::Value& source) {
       (set layout-message "Appearance rejected: expected integer")))))LAXIS"),
     };
     static const auto studio_project_inventory=std::array{
+        read_one(R"LAXIS((defn git-join-lines (lines)
+  (apply text+ (cons "" (map (fn (line) (text+ line "\n")) lines)))))LAXIS"),
+        read_one(R"LAXIS((defn git-diff-palette (dark?)
+  (if dark?
+    "#86EFAC,#143322,#FCA5A5,#402025"
+    "#166534,#DCFCE7,#991B1B,#FEE2E2")))LAXIS"),
+        read_one(R"LAXIS((defn git-console (size role value)
+  (node "console" size role value "" (git-diff-palette dark) nil)))LAXIS"),
+        read_one(R"LAXIS((defn git-diff-console (size value)
+  (git-console size "diff-content" value)))LAXIS"),
+        read_one(R"LAXIS((defn git-split-view (lines)
+  (let ((aligned (git-align-lines lines nil nil nil)))
+    (node "row" 1 "paired-code" "" "" "" (list
+      (col 1 (list (label -28 "heading" (if (eq? git-compare-kind "") (if (eq? git-diff-mode "unstaged") "Before · index" "Before · HEAD") (text+ "Before · " git-compare-left)))
+        (git-diff-console 1 (git-join-lines (map car aligned)))))
+      (col 1 (list (label -28 "heading" (if (eq? git-compare-kind "") (if (eq? git-diff-mode "staged") "After · index" "After · working tree") (text+ "After · " git-compare-right)))
+        (git-diff-console 1 (git-join-lines (map (fn (pair) (at pair 1)) aligned))))))))))LAXIS"),
+        read_one(R"LAXIS((defn git-diff-view ()
+  (let ((lines (git-patch-lines git-patch)))
+    (if (null? lines) (git-console 1 "diff" git-output)
+      (if (eq? git-diff-style "split") (git-split-view lines)
+        (git-diff-console 1 (git-join-lines lines)))))))LAXIS"),
+        read_one(R"LAXIS((defn git-file-diff-title ()
+  (if (eq? git-patch "") git-file
+    (let ((lines (git-patch-lines git-patch)))
+      (text+ git-file "  +" (length (filter (fn (line) (text-prefix? line "+")) lines)) "  -" (length (filter (fn (line) (text-prefix? line "-")) lines)))))))LAXIS"),
         read_one(R"LAXIS((defn git-patch-lines-step (lines inside result)
   (if (null? lines) (reverse result)
     (let ((line (car lines)))
