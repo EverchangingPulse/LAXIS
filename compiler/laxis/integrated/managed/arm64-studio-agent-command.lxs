@@ -250,3 +250,8 @@
   (if (eq? event "terminal-replace")
       (let ((sep (text-find arg "\n")))
           (if (< sep 0) unit (if (eq? (text-slice arg 0 sep) project) (set terminal-output (text-slice arg (+ sep 1) (text-length arg))) unit))) unit))))
+
+(defn arm64-original-studio-git-shell-quote? (definition)
+    (arm64-iterator-source-matches? definition
+        '(defn git-shell-quote (value)
+  (text+ "'" (reduce (fn (acc i) (let ((c (text-slice value i (+ i 1)))) (text+ acc (if (eq? c "'") "'\\''" c)))) (range (text-length value)) "") "'"))))
