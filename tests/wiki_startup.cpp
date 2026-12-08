@@ -53,14 +53,18 @@ int main(int argc,char** argv) {
     need(read(root/"upgrade/ide/studio-active-v239.lxs")==fixed,"Exact previous source not upgraded");
     if (check_upgrade) need(read(root/"upgrade/ide/studio-before-startup-fix.lxs")==previous,"Previous source not backed up");
     need(loads==0,"Catalogue read before the editor opened");
-    const auto guide=run(upgraded,"wiki-search","quick-start");
-    need(guide.find("writing good programs with LAXIS")!=std::string::npos,"Deferred Quick Start did not open");
+    const auto guide=run(upgraded,"eval","(g-wiki 'quick-start)");
+    need(guide.find("Your First Steps with LAXIS")!=std::string::npos,"Deferred Quick Start did not open");
+
+    need(guide.find("Count three chores")!=std::string::npos,"Friendly first lesson not linked");
+    need(run(upgraded,"wiki-search","quick-start-expressions").find("laundry")!=std::string::npos,
+         "First Quick Start lesson did not open");
 
     need(loads==3,"Wiki should read each asset once on first use");
     run(upgraded,"wiki-search","cons");
     need(loads==3,"Wiki search reread the assets while the panel was open");
     run(upgraded,"wiki-close","");
-    run(upgraded,"wiki-search","quick-start");
+    run(upgraded,"eval","(g-wiki 'quick-start)");
     need(loads==6,"Closing the Wiki did not release its index");
     auto badProvider=[&](lisp::Runtime& rt,lisp::Environment& env,const lisp::List& args)->lisp::Value {
         auto body=provider(rt,env,args);
@@ -85,5 +89,5 @@ int main(int argc,char** argv) {
     lisp::IdeHost two(root/"custom",fixed);
     run(two,"init",dims);
     need(read(root/"custom/ide/studio-active-v239.lxs")==custom,"Unrecognized user source was overwritten");
-    std::cout<<"PASS Android-sized model, stock upgrade, deferred Wiki, corrupt Wiki recovery, and custom-source preservation\n";
+    std::cout<<"PASS Android-sized editor, deferred graphical Quick Start, corrupt Wiki recovery, and custom-source preservation\n";
 }
