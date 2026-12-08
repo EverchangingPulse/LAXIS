@@ -13960,6 +13960,28 @@ PairProgram compile_pair_program(const lisp::Value& source) {
       (set layout-message "Appearance rejected: expected integer")))))LAXIS"),
     };
     static const auto studio_project_inventory=std::array{
+        read_one(R"LAXIS((defn git-accept-root (root)
+  (if (if (eq? git-target "") false (not (eq? git-target root))) (do (git-editor-reset) (git-admin-reset)) unit)
+  (if (if (eq? git-target "") false (not (eq? git-target root)))
+    (if (if git-diff-focused (not (null? git-deferred)) false)
+      (set git-diff-tabs (filter (fn (tab) (eq? (car tab) git-diff-tab)) git-diff-tabs))
+      (git-tabs-clear)) unit)
+  (set git-target root) (set git-ready true) (set git-files nil) (set git-patch "")
+  (if (if (null? git-deferred) true (not (member? (car git-deferred) '("file-diff" "compare-diff")))) (set git-file "") unit)
+  (host-write git-target-path root)
+  (let ((next git-deferred))
+    (set git-deferred nil)
+    (if (null? next) (git-read "display" (git-status-command)) (git-read (car next) (at next 1))))))LAXIS"),
+        read_one(R"LAXIS((defn git-repository-choices (roots)
+  (append (map (fn (path) (list path path)) roots)
+    '(("Enter exact repository path…" "manual") ("Use terminal working directory" "terminal")))))LAXIS"),
+        read_one(R"LAXIS((defn git-repository-result (kind value)
+  (let ((roots (if (git-shell-ok? value) (git-roots value) nil)))
+    (if (if (member? kind '("auto-repository" "selected-repository")) (= (length roots) 1) false)
+      (git-accept-root (car roots))
+      (do
+        (if (null? roots) (set git-output (text+ value "\nNo repository resolved. Select an accessible checkout or grant shared-storage access. Android cannot read another app's private directory.")) unit)
+        (choose-action "Select Git repository" "git-repo-choice" (git-repository-choices roots)))))))LAXIS"),
         read_one(R"LAXIS((defn git-command-trim-end (command end)
   (if (= end 0) ""
     (if (text-contains? " \t\r\n" (text-slice command (- end 1) end))
