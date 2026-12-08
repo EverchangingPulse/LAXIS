@@ -13791,6 +13791,13 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ps-record (path doc) (ps-record-in path doc (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn ps-explorer (size)
+  (scroll size (append (list (button -36 "panel" "Workspace setup" "file-command" "solution-setup")
+    (button -36 "panel" (text+ "Project: " (if (eq? project "") "None" project)) "choose-project" "")
+    (button -36 "panel" "Project commands…" "project-menu" "")
+    (button -36 "panel" "Projects…" "choose-project" "")
+    (button -36 "panel" (text+ "Profile: " profile) "choose-profile" "") (git-editor-watch-label))
+    (ps-tree project-prefix (ps-visible-files) 0)))))LAXIS"),
         read_one(R"LAXIS((defn ps-indent (n) (if (= n 0) "" (text+ "  " (ps-indent (- n 1))))))LAXIS"),
         read_one(R"LAXIS((defn ps-children (prefix files)
   (ps-unique (map (fn (p) (car (host-path-parts (host-relative p prefix)))) files))))LAXIS"),
