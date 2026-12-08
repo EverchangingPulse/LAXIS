@@ -190,17 +190,11 @@
         ((if (arm64-original-studio-agent-command? definition) true (arm64-original-studio-chat-command? definition))
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2)
                 (if (eq? (at definition 1) 'chat-command) 'studio-chat-command 'studio-agent-command)))
-        ((arm64-original-studio-git-shell-quote? definition)
-            (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-git-shell-quote))
-        ((arm64-original-studio-git-result? definition)
-            (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-git-result))
-        ((arm64-original-studio-git-panel? definition)
-            (arm64-compile-scoped-body (cdr (cdr (cdr definition))) (at definition 2)))
         ((if (arm64-original-studio-chat-flush? definition) true
              (if (arm64-original-studio-chat-render? definition) true
                  (arm64-original-studio-chat-model-entry? definition)))
             (arm64-compile-scoped-body (cdr (cdr (cdr definition))) (at definition 2)))
-        (true (arm64-named-studio-workspace-standard-dispatch definition))))
+        (true (arm64-named-studio-git-dispatch definition))))
 
 (defn arm64-named-studio-workspace-standard-dispatch (definition)
     (if (cond ((arm64-original-studio-workspace-entry? definition) true)
@@ -215,4 +209,13 @@
             (if (arm64-original-studio-project-selection? definition)
                 (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2)
                     (cond ((eq? (at definition 1) 'ps-read-in) 'studio-manifest-read)
-                          ((eq? (at definition 1) 'ps
+                          ((eq? (at definition 1) 'ps-sync-project-list) 'studio-sync-project)
+                          (true nil)))
+                (arm64-named-studio-preferences-dispatch definition)))))
+
+(defn arm64-original-studio-legacy-renderer? (definition)
+    (arm64-iterator-source-matches? definition '(defn layout-legacy-part (size id)
+  (if (eq? id 'terminal-controls) (terminal-controls size)
+  (if (eq? id 'chat-model) (button size "panel" (if (eq? chat-model "") "Choose model…" chat-model) "chat-select-model" "")
+  (if (eq? id 'title)
+ 
