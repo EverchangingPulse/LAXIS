@@ -8998,6 +8998,39 @@ const List& original_assistant_journal_state_definition() {
     (list 5 agent-history agent-input-total agent-output-total agent-total agent-unknown agent-pending agent-receipts agent-inflight agent-steering-seen (agent-context-state) (agent-goal-state) agent-git-tracking)))LAXIS"));
     return declaration;
 }
+const List& original_studio_project_command() {
+    static const auto declaration=list(read_one(R"LAXIS((defn ps-command (event arg)
+  (if (eq? event "tree-toggle") (ps-toggle-folder arg) unit)
+  (if (eq? event "project-menu") (ps-menu) unit)
+  (if (eq? event "project-setup") (open-file (ps-root)) unit)
+  (if (eq? event "solution-setup")
+    (let ((r (ps-workspace-read)))
+      (if (car r) (open-file (at r 2)) (set status (at r 1)))) unit)
+  (if (eq? event "choose-profile") (choose-action "Build configuration" "set-profile" '(("Debug" "Debug") ("Release" "Release"))) unit)
+  (if (eq? event "set-profile")
+    (if (member? arg '("Debug" "Release"))
+      (do (set profile (if (eq? arg "Release") 'Release 'Debug))
+        (host-write ps-build-profile-path (text+ (list 'lxd '(kind build-profile) '(name "build-profile") (list 'payload profile))))
+        (set status (text+ "Profile: " profile))) unit) unit)
+  (if (eq? event "build-solution") (ps-build-solution) unit)
+  (if (eq? event "rebuild-project") (let ((result (agent-task project "rebuild" "" (text+ profile)))) (set output (at result 1))) unit)
+  (if (eq? event "clean-project") (let ((result (agent-task project "clean" "" (text+ profile)))) (set output (at result 1)) (set panel "Output")) unit)
+  (if (eq? event "module-menu") (choose-action "Choose module" "module-select" (map (fn (p) (list p p)) (ps-modules project-prefix))) unit)
+  (if (eq? event "module-select") (if (member? arg (ps-modules project-prefix)) (ps-module-menu arg) unit) unit)
+  (if (eq? event "module-setup") (if (member? selected-module (ps-modules project-prefix)) (open-file selected-module) unit) unit)
+  (if (eq? event "module-build") (ps-build selected-module false) unit)
+  (if (eq? event "module-rebuild") (ps-build selected-module true) unit)
+  (if (eq? event "module-clean") (ps-clean selected-module) unit)
+  (if (eq? event "project-dependency") (ps-choose-dependency (ps-root) "project-dependency-add") unit)
+  (if (eq? event "module-dependency") (ps-choose-dependency selected-module "module-dependency-add") unit)
+  (if (eq? event "project-dependency-add") (ps-add-dependency (ps-root) arg) unit)
+  (if (eq? event "module-dependency-add") (ps-add-dependency selected-module arg) unit)
+  (if (eq? event "run-project-plan") (ps-run-plan) unit)
+  (if (eq? event "project-tests") (ps-test-plan (ps-root)) unit)
+  (if (eq? event "module-tests") (ps-test-plan selected-module) unit)
+  (if (eq? event "project-apk") (ps-project-apk) unit)))LAXIS"));
+    return declaration;
+}
 const List& studio_outer_view_definition() {
     static const auto original=list(read_one(R"LAXIS((defn view () (list dark (col 1 (list (ide-version-row) (if (%g-wiki-open?) (%g-wiki-view) (if git-conflict-active (col 1 (list (row -38 (list (button -72 "panel" "Back" "git-conflict-close" "") (label 1 "heading" "Conflict resolver"))) (git-conflict-view 1))) (if git-diff-focused (git-diff-workspace) (if chat-focused (col 1 (list (row -40 (list (button -72 "panel" "Back" "chat-focus" "") (label 1 "heading" "ChatGPT"))) (layout-render-section 'chat -80) (chat-body 1))) (if (adaptive-enabled?) (layout-render-section (adaptive-variant) 1) (layout-render-section 'root 1)))))))) build-action buffer chat-working active (if (adaptive-enabled?) (text+ (adaptive-variant)) "legacy") layout-message (layout-style-model layout-current) (layout-palette layout-current dark) layout-accessory-enabled)))LAXIS"));
     return original;
@@ -10918,6 +10951,15 @@ public:
             reserve_wide_layout_operands(signature,body.front());
             reserve_studio_project_fields(signature,body.front());
         }
+#ifdef LAXIS_PORT_AOT
+        const auto& project_command=original_studio_project_command();
+        if (signature==project_command[2] &&
+            std::equal(body.begin(),body.end(),project_command.begin()+3,project_command.end())) {
+            wide_layout_frame_=true;
+            (void)slot(); // Align the operand scratch bank at slot 3.
+            for (unsigned n=0;n<wide_operand_count;++n) (void)slot();
+        }
+#endif
         for (const auto& expression:body) plan_.result=value(expression,{expression});
         if (sink_) sink_->argument(0,0);
         return std::move(plan_);
@@ -13791,6 +13833,7 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ps-record (path doc) (ps-record-in path doc (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))LAXIS"),
+        Value(original_studio_project_command()),
         read_one(R"LAXIS((defn ps-build-solution ()
   (let ((r (ps-workspace-read)))
     (if (car r)

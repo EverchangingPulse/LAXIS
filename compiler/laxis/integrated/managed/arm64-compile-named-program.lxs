@@ -182,6 +182,8 @@
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-dependency-edit))
         ((arm64-original-studio-test-plan? definition)
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'ps-test-plan))
+        ((arm64-original-studio-project-command? definition)
+            (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-project-command))
         (true (arm64-named-studio-workspace-standard-dispatch definition))))
 
 (defn arm64-named-studio-workspace-standard-dispatch (definition)
