@@ -3733,6 +3733,24 @@ bool original_studio_test_items(const Function& owner) {
     static const auto params=std::vector<std::string>{"paths","prelude","done","total","results"};
     return owner.params==params && owner.body.front()==declaration[3];
 }
+bool original_studio_task_core(const Function& owner) {
+    if (owner.debug_name!="agent-task-core" || owner.body.size()!=1) return false;
+    static const auto declaration=list(read_one(R"LAXIS((defn agent-task-core (name action target selected-profile)
+    (if (not (member? selected-profile '("Debug" "Release"))) (list false "Invalid profile")
+        (do (host-set-project name) (set project name) (set project-prefix (text+ "projects/" name "/"))
+            (set profile (if (eq? selected-profile "Debug") 'Debug 'Release))
+            (if (member? action '("build" "rebuild" "test" "test-file")) (agent-manifest-task action target)
+                (if (member? action '("run" "run-mixed"))
+                    (let ((path (project-path target)))
+                        (if (member? path (project-files)) (let ((result (host-test (ps-named-sources (list path))))) (list (car result) (at result 1))) (list false "Source file not found")))
+                    (list false "Unknown IDE task")))))))LAXIS"));
+    static const auto params=std::vector<std::string>{"name","action","target","selected-profile"};
+    return owner.params==params && owner.body.front()==declaration[3];
+}
+const Value& original_studio_task_host_call() {
+    static const auto expression=read_one("(host-test (ps-named-sources (list path)))");
+    return expression;
+}
 const Value& original_studio_test_render_apply() {
     static const auto expression=read_one(R"LAXIS((apply text+ (map (fn (path result) (text+ (if (car result) "PASS " "FAIL ") path "\n" (at result 1) "\n")) paths results)))LAXIS");
     return expression;
@@ -3972,10 +3990,15 @@ unsigned require_lexical_control_site(void* opaque,unsigned index) noexcept {
         }
         case Kind::ScopedBuiltinCapture: {
 #ifdef LAXIS_PORT_AOT
-            if (site.name=="host-test" && (!frame.checked_source_owner ||
-                !original_studio_test_items(*frame.checked_source_owner) || site.path.size()<2 ||
-                site.path[site.path.size()-2]!=original_studio_test_host_call()))
-                throw Error("compiled Studio user tests require their exact original checked call");
+            if (site.name=="host-test") {
+                if (!frame.checked_source_owner || site.path.size()<2)
+                    throw Error("compiled Studio user tests require their exact original checked call");
+                const auto& call=site.path[site.path.size()-2];
+                const auto& owner=*frame.checked_source_owner;
+                if (!(original_studio_test_items(owner) && call==original_studio_test_host_call()) &&
+                    !(original_studio_task_core(owner) && call==original_studio_task_host_call()))
+                    throw Error("compiled Studio user tests require their exact original checked call");
+            }
             if (site.name=="host-compile-forms") {
                 static const auto file=read_one("(host-compile-forms sources)");
                 static const auto editor=read_one("(host-compile-forms (if (eq? selection \"\") buffer selection))");
@@ -5964,7 +5987,7 @@ struct VerifiedLexicalControl {
 #ifdef LAXIS_PORT_AOT
         if (owner && (original_console_bytecode_link(*owner) || original_studio_save_body(*owner) || original_studio_assembly_form(*owner) ||
                       original_studio_parse_source(*owner) || original_studio_fingerprint(*owner) ||
-                      original_studio_test_items(*owner)))
+                      original_studio_test_items(*owner) || original_studio_task_core(*owner)))
             base.checked_source_owner=owner;
 #endif
         if (!plan.recursive_name.empty() || plan.sequence_part) {

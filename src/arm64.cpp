@@ -13468,7 +13468,38 @@ PairProgram compile_pair_program(const lisp::Value& source) {
   (map (fn (p) (ps-test-path manifest p)) (ps-field doc 'tests nil))))LAXIS");
     static const Value test_result_lines=read_one(R"LAXIS((defn ps-test-result-lines (paths results)
   (apply text+ (map (fn (path result) (text+ (if (car result) "PASS " "FAIL ") path "\n" (at result 1) "\n")) paths results))))LAXIS");
-    if (source==project_all || source==assembly_file || source==module_dependencies || source==project_plan ||
+    static const Value studio_build_project=read_one(R"LAXIS((defn build-project () (let ((result (agent-task project "build" "" (text+ profile)))) (set output (at result 1)) (car result))))LAXIS");
+    static const Value studio_agent_manifest_task=read_one(R"LAXIS((defn agent-manifest-task (action target)
+    (let ((root (if (eq? action "test-file") (ps-root) (if (eq? target "") (ps-root) (project-path target)))))
+        (if (not (member? root (project-files))) (list false "FAIL Manifest not found in selected project")
+            (if (member? action '("build" "rebuild"))
+                (let ((ok (ps-build root (eq? action "rebuild")))) (list ok (text+ status "\n" output)))
+                (let ((plan (ps-plan root)))
+                    (if (car plan) (agent-test-record root (at plan 1) (if (eq? action "test-file") target "")) (list false (at plan 1)))))))))LAXIS");
+    static const Value studio_agent_task_core=read_one(R"LAXIS((defn agent-task-core (name action target selected-profile)
+    (if (not (member? selected-profile '("Debug" "Release"))) (list false "Invalid profile")
+        (do (host-set-project name) (set project name) (set project-prefix (text+ "projects/" name "/"))
+            (set profile (if (eq? selected-profile "Debug") 'Debug 'Release))
+            (if (member? action '("build" "rebuild" "test" "test-file")) (agent-manifest-task action target)
+                (if (member? action '("run" "run-mixed"))
+                    (let ((path (project-path target)))
+                        (if (member? path (project-files)) (let ((result (host-test (ps-named-sources (list path))))) (list (car result) (at result 1))) (list false "Source file not found")))
+                    (list false "Unknown IDE task")))))))LAXIS");
+    static const Value studio_agent_task=read_one(R"LAXIS((defn agent-task (name action target selected-profile)
+  (if (not (host-project-name? name)) (list false "FAIL Select a named project")
+  (if (not (member? selected-profile '("Debug" "Release"))) (list false "FAIL Invalid profile")
+    (do (host-set-project name) (set project name) (set project-prefix (if (eq? name "") "" (text+ "projects/" name "/")))
+      (set profile (read selected-profile))
+      (if (eq? action "log")
+        (if (member? (kit-report-path) (host-files)) (read (host-read (kit-report-path))) (list false "FAIL No previous task report"))
+        (do (host-progress (kit-line "LIVE PHASE" (text+ action " [" selected-profile "]")))
+        (let ((result (if (eq? action "clean") (kit-clean-task target)
+                       (if (eq? action "build-file") (kit-file-task target)
+                         (agent-task-core name action target selected-profile)))))
+          (let ((report (list (car result) (text+ (kit-line "PHASE" (text+ action " [" selected-profile "]")) (at result 1) "\n" (kit-line (if (car result) "PASS" "FAIL") "TASK")))))
+            (host-write (kit-report-path) (text+ report)) report)))))))))LAXIS");
+    if (source==studio_build_project || source==studio_agent_manifest_task || source==studio_agent_task_core ||
+        source==studio_agent_task || source==project_all || source==assembly_file || source==module_dependencies || source==project_plan ||
         source==build_prelude || source==project_mode || source==build_total || source==named_sources || source==runtime_sources || source==all_sources || source==test_prelude || source==test_paths || source==test_result_lines)
         return compile_ordinary_lexical_function(source);
     const auto forms=list(source);

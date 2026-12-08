@@ -579,7 +579,13 @@ const Value& original_assistant_archive_request() {
     return definition;
 }
 
+const Value& original_studio_build_project() {
+    static const Value form=read_one(R"LAXIS((defn build-project () (let ((result (agent-task project "build" "" (text+ profile)))) (set output (at result 1)) (car result))))LAXIS");
+    return form;
+}
+
 bool checked_lexical_peer(const Value& owner,std::string_view target) {
+    if (target=="agent-task" && owner==original_studio_build_project()) return true;
     if (target=="agent-estimate" && owner==original_assistant_budget_allowance()) return true;
     if ((target=="agent-archive-record" || target=="agent-save") && owner==original_assistant_goal_update())
         return true;
@@ -2769,7 +2775,43 @@ Action authenticate_form(const Form& form,const Value& encoded,const std::string
     if (form.ast==studio_agent_test_record)
         required_members={"ps-test-paths","project-path","ps-test-prelude","kit-progress","agent-test-items",
                           "sequence-all?","kit-line","ps-test-result-lines"};
-    const bool admitted_named=form.ast==studio_agent_test_record || form.ast==studio_agent_test_items || form.ast==studio_test_result_lines || form.ast==studio_test_path || form.ast==studio_test_paths || form.ast==studio_test_prelude || form.ast==studio_all_sources || form.ast==studio_runtime_sources || form.ast==studio_named_sources || form.ast==studio_ps_clean || form.ast==studio_kit_clean_task || form.ast==studio_ps_cache_path || form.ast==studio_kit_file_task || form.ast==studio_kit_report_path || form.ast==original_studio_build_module() || form.ast==original_studio_build() || form.ast==original_studio_build_records() || form.ast==studio_kit_progress || form.ast==studio_kit_total || form.ast==studio_kit_record_result || form.ast==studio_mode || form.ast==original_studio_build_prelude() || form.ast==studio_fingerprint || form.ast==original_studio_build_sources() || form.ast==original_studio_build_source() || form.ast==studio_parse_source || form.ast==original_studio_plan() || form.ast==original_studio_order_deps() || form.ast==original_studio_visit() || form.ast==studio_source_record || form.ast==studio_source_dependencies || form.ast==original_studio_source_paths() || form.ast==studio_entry_path || form.ast==studio_listed_sources || form.ast==studio_build_files || form.ast==studio_build_report_file || form.ast==original_studio_assembly_file_with_prelude() || form.ast==studio_assembly_file || form.ast==original_studio_assembly_form() || member_definition || assistant_specs || form.ast==assistant_open_goals || form.ast==assistant_goal_evidence || form.ast==assistant_goal_fields || form.ast==original_assistant_goal_find_source() || form.ast==original_assistant_archive_record() || form.ast==assistant_meter_state || form.ast==original_assistant_journal_save() || form.ast==original_assistant_goal_update() || form.ast==assistant_restore_meter || form.ast==assistant_archive_prefix || form.ast==assistant_list_drop || form.ast==assistant_context_window || form.ast==original_assistant_model_tier() || form.ast==original_assistant_model_reasoning() || form.ast==original_assistant_model_compaction() || form.ast==original_assistant_archive_request() || form.ast==assistant_journal_restore || form.ast==assistant_journal_supported || form.ast==assistant_usage_field || form.ast==assistant_usage_details || form.ast==assistant_count_valid || form.ast==assistant_usage_details_label || form.ast==assistant_usage_label || form.ast==assistant_usage || form.ast==assistant_develop || form.ast==assistant_schema_list || form.ast==assistant_schema || form.ast==assistant_field || form.ast==assistant_run || form.ast==build_kit_safe_field || form.ast==build_kit_apk || assistant_tail_edges || original_console_bytecode_core(form.ast) ||
+    static const Value studio_agent_manifest_task=read_one(R"LAXIS((defn agent-manifest-task (action target)
+    (let ((root (if (eq? action "test-file") (ps-root) (if (eq? target "") (ps-root) (project-path target)))))
+        (if (not (member? root (project-files))) (list false "FAIL Manifest not found in selected project")
+            (if (member? action '("build" "rebuild"))
+                (let ((ok (ps-build root (eq? action "rebuild")))) (list ok (text+ status "\n" output)))
+                (let ((plan (ps-plan root)))
+                    (if (car plan) (agent-test-record root (at plan 1) (if (eq? action "test-file") target "")) (list false (at plan 1)))))))))LAXIS");
+    static const Value studio_agent_task_core=read_one(R"LAXIS((defn agent-task-core (name action target selected-profile)
+    (if (not (member? selected-profile '("Debug" "Release"))) (list false "Invalid profile")
+        (do (host-set-project name) (set project name) (set project-prefix (text+ "projects/" name "/"))
+            (set profile (if (eq? selected-profile "Debug") 'Debug 'Release))
+            (if (member? action '("build" "rebuild" "test" "test-file")) (agent-manifest-task action target)
+                (if (member? action '("run" "run-mixed"))
+                    (let ((path (project-path target)))
+                        (if (member? path (project-files)) (let ((result (host-test (ps-named-sources (list path))))) (list (car result) (at result 1))) (list false "Source file not found")))
+                    (list false "Unknown IDE task")))))))LAXIS");
+    static const Value studio_agent_task=read_one(R"LAXIS((defn agent-task (name action target selected-profile)
+  (if (not (host-project-name? name)) (list false "FAIL Select a named project")
+  (if (not (member? selected-profile '("Debug" "Release"))) (list false "FAIL Invalid profile")
+    (do (host-set-project name) (set project name) (set project-prefix (if (eq? name "") "" (text+ "projects/" name "/")))
+      (set profile (read selected-profile))
+      (if (eq? action "log")
+        (if (member? (kit-report-path) (host-files)) (read (host-read (kit-report-path))) (list false "FAIL No previous task report"))
+        (do (host-progress (kit-line "LIVE PHASE" (text+ action " [" selected-profile "]")))
+        (let ((result (if (eq? action "clean") (kit-clean-task target)
+                       (if (eq? action "build-file") (kit-file-task target)
+                         (agent-task-core name action target selected-profile)))))
+          (let ((report (list (car result) (text+ (kit-line "PHASE" (text+ action " [" selected-profile "]")) (at result 1) "\n" (kit-line (if (car result) "PASS" "FAIL") "TASK")))))
+            (host-write (kit-report-path) (text+ report)) report)))))))))LAXIS");
+    if (form.ast==original_studio_build_project()) required_members={"agent-task"};
+    if (form.ast==studio_agent_manifest_task)
+        required_members={"ps-root","project-path","member?","project-files","ps-build","ps-plan","agent-test-record"};
+    if (form.ast==studio_agent_task_core)
+        required_members={"member?","agent-manifest-task","project-path","project-files","ps-named-sources"};
+    if (form.ast==studio_agent_task)
+        required_members={"member?","kit-report-path","kit-line","kit-clean-task","kit-file-task","agent-task-core"};
+    const bool admitted_named=form.ast==original_studio_build_project() || form.ast==studio_agent_manifest_task || form.ast==studio_agent_task_core || form.ast==studio_agent_task || form.ast==studio_agent_test_record || form.ast==studio_agent_test_items || form.ast==studio_test_result_lines || form.ast==studio_test_path || form.ast==studio_test_paths || form.ast==studio_test_prelude || form.ast==studio_all_sources || form.ast==studio_runtime_sources || form.ast==studio_named_sources || form.ast==studio_ps_clean || form.ast==studio_kit_clean_task || form.ast==studio_ps_cache_path || form.ast==studio_kit_file_task || form.ast==studio_kit_report_path || form.ast==original_studio_build_module() || form.ast==original_studio_build() || form.ast==original_studio_build_records() || form.ast==studio_kit_progress || form.ast==studio_kit_total || form.ast==studio_kit_record_result || form.ast==studio_mode || form.ast==original_studio_build_prelude() || form.ast==studio_fingerprint || form.ast==original_studio_build_sources() || form.ast==original_studio_build_source() || form.ast==studio_parse_source || form.ast==original_studio_plan() || form.ast==original_studio_order_deps() || form.ast==original_studio_visit() || form.ast==studio_source_record || form.ast==studio_source_dependencies || form.ast==original_studio_source_paths() || form.ast==studio_entry_path || form.ast==studio_listed_sources || form.ast==studio_build_files || form.ast==studio_build_report_file || form.ast==original_studio_assembly_file_with_prelude() || form.ast==studio_assembly_file || form.ast==original_studio_assembly_form() || member_definition || assistant_specs || form.ast==assistant_open_goals || form.ast==assistant_goal_evidence || form.ast==assistant_goal_fields || form.ast==original_assistant_goal_find_source() || form.ast==original_assistant_archive_record() || form.ast==assistant_meter_state || form.ast==original_assistant_journal_save() || form.ast==original_assistant_goal_update() || form.ast==assistant_restore_meter || form.ast==assistant_archive_prefix || form.ast==assistant_list_drop || form.ast==assistant_context_window || form.ast==original_assistant_model_tier() || form.ast==original_assistant_model_reasoning() || form.ast==original_assistant_model_compaction() || form.ast==original_assistant_archive_request() || form.ast==assistant_journal_restore || form.ast==assistant_journal_supported || form.ast==assistant_usage_field || form.ast==assistant_usage_details || form.ast==assistant_count_valid || form.ast==assistant_usage_details_label || form.ast==assistant_usage_label || form.ast==assistant_usage || form.ast==assistant_develop || form.ast==assistant_schema_list || form.ast==assistant_schema || form.ast==assistant_field || form.ast==assistant_run || form.ast==build_kit_safe_field || form.ast==build_kit_apk || assistant_tail_edges || original_console_bytecode_core(form.ast) ||
         original_project_selection(form.ast) || form.ast==studio_project_create_file ||
         form.ast==studio_new_project || form.ast==studio_ps_sync_project_list ||
         form.ast==original_studio_bootstrap_compile() || form.ast==original_studio_kit_line() || form.ast==studio_save_buffer || form.ast==studio_save_all ||
