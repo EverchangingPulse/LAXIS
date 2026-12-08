@@ -109,6 +109,7 @@
 (load "managed/arm64-studio-git-ui-matchers.lxc")
 (load "managed/arm64-studio-git-admin-matchers.lxc")
 (load "managed/arm64-studio-alien-matchers.lxc")
+(load "managed/arm64-studio-dispatch-matchers.lxc")
 (load "managed/arm64-studio-github-matchers.lxc")
 (load "managed/arm64-studio-chat-view-source.lxc")
 (load "managed/arm64-assistant-source-matchers.lxc")

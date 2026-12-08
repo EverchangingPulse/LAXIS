@@ -3,8 +3,11 @@
         (let ((size (length source-form)))
             (if (< size 4) (error "native artifact requires a named definition")
                 (if (if (> size 35) (not (if (if (= size 41) (arm64-original-studio-chat-command? source-form) false) true
-                        (if (if (< size 65) (eq? (at source-form 1) 'git-admin-event) false)
-                            (arm64-original-studio-git-event? source-form) false))) false)
+                        (if (< size 65)
+                            (if (eq? (at source-form 1) 'git-admin-event)
+                                (arm64-original-studio-git-event? source-form)
+                                (if (eq? (at source-form 1) 'git-command)
+                                    (arm64-original-studio-git-command? source-form) false)) false))) false)
                     (error "native artifact requires a named definition")
                     (if (symbol? (car source-form))
                         (if (eq? (bootstrap-signature-name-text (car source-form)) "defn")
