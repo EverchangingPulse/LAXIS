@@ -33,7 +33,7 @@ int main(int argc,char** argv) try {
         "(defn ps-order-deps-in ","(defn ps-visit-in ","(defn ps-plan ","(def profile ","(defn ps-mode ",
         "(defn ps-fingerprint ","(defn ps-parse-source ","(defn ps-build-source ","(defn ps-build-sources ",
         "(defn ps-build-prelude ","(defn kit-line ","(defn kit-progress ","(defn kit-total ",
-        "(defn kit-record-result ","(defn ps-build-records ","(defn ps-build ","(defn ps-unique ","(defn kit-clean-task ","(defn ps-clean ","(defn ps-cache-path ","(defn ps-root "})
+        "(defn kit-record-result ","(defn ps-build-records ","(defn ps-build ","(defn ps-workspace-read ","(defn ps-build-solution ","(defn ps-unique ","(defn kit-clean-task ","(defn ps-clean ","(defn ps-cache-path ","(defn ps-root "})
         definitions.emplace_back(source.find(prefix),exact(source,prefix));
     std::sort(definitions.begin(),definitions.end());
     // Original independent globals; trimmed so unrelated following top-level data is not included.
@@ -48,10 +48,12 @@ int main(int argc,char** argv) try {
     program+=R"LAXIS(
 (defn dispatch (event argument edited)
     (if (eq? event "release") (set profile 'Release) unit)
+    (if (eq? event "workspace") (do (set profile 'Debug) (ps-build-solution)) unit)
     (if (eq? event "clean-default") (do (set project "demo") (set project-prefix "projects/demo/")) unit)
-    (if (if (eq? event "clean") true (eq? event "clean-default")) (kit-clean-task argument)
+    (if (eq? event "workspace") (list output status panel bottom-visible)
+      (if (if (eq? event "clean") true (eq? event "clean-default")) (kit-clean-task argument)
         (let ((built (if (eq? event "module") (build-module argument) (ps-build argument false))))
-            (list built output status panel bottom-visible))))
+            (list built output status panel bottom-visible)))))
 )LAXIS";
     const auto no_deps=[](const std::string&) -> HostLoadSource {throw Error("unexpected dependency");};
     const auto artifact=laxis::aot::compile_file("<entry>",{program,"ide/studio.lxs"},no_deps);
@@ -176,6 +178,38 @@ int main(int argc,char** argv) try {
                 throw Error("explicit clean missed an owned output or altered a legacy marker");
         if (read(branch/sibling)!="preserve") throw Error("explicit clean removed unrelated output");
     }
+    const auto workspace=[&](const std::string& expected) {
+        stock_progress.clear(); native_progress.clear();
+        const auto old=original.dispatch("workspace","",""),now=native.dispatch("workspace","","");
+        const auto fields=list(now);
+        if (old!=now || stock_progress!=native_progress || fields.at(1)!=Value(expected))
+            throw Error("workspace build state differs: "+repr(old)+" vs "+repr(now));
+        return fields;
+    };
+    workspace("Workspace descriptor missing");
+    if (!native_progress.empty()) throw Error("missing workspace entered builds");
+    for (const auto& branch:{stock_root,native_root})
+        write(branch/"team.lxw",R"((workspace (projects ())))");
+    workspace("Workspace has no projects");
+    if (!native_progress.empty()) throw Error("empty workspace entered builds");
+    const auto second="projects/second/second.lxp"s, second_entry="projects/second/src/start.lxs"s;
+    for (const auto& branch:{stock_root,native_root}) {
+        write(branch/"team.lxw",R"((workspace (projects ("projects/demo/demo.lxp" "projects/second/second.lxp"))))");
+        write(branch/second,R"((project (name "second") (version "1.0.0") (entry "src/start.lxs")
+            (sources ("src/start.lxs")) (dependencies (("projects/demo/modules/base/base.lxd" "1.0.0")))
+            (modules ()) (exports ()) (profiles ((Debug mixed) (Release interpreted))) (tests ())))");
+        write(branch/second_entry,"(plus-one 20)");
+    }
+    const auto workspace_fields=workspace("Workspace built; processed 3 sources; rebuilt 3");
+    if (workspace_fields.at(2)!=Value("Output"s) || workspace_fields.at(3)!=Value(true) ||
+        repr(workspace_fields.at(0)).find("PASS WORKSPACE BUILD")==std::string::npos ||
+        std::count(native_progress.begin(),native_progress.end(),"LIVE PHASE MODULE "+dep+"\n")!=1)
+        throw Error("workspace build report, panel or deduplication differs");
+    const auto second_artifact="build-asm/"+second_entry+"/form-1.lxc";
+    if (read(native_root/second_artifact)!=read(stock_root/second_artifact) ||
+        read(native_root/second_artifact).find("#21")==std::string::npos ||
+        read(native_root/sibling)!="preserve")
+        throw Error("workspace build did not emit the original consumer output");
     const auto report_definition=exact(source,"(defn kit-report-path ");
     if (report_definition!=exact(read(argv[4]),"(defn kit-report-path "))
         throw Error("bundled and standalone report path definitions diverged");
