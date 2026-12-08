@@ -63,7 +63,29 @@ int main(int argc,char** argv) try {
     if (!stale_rejected || stale_root.get("ps-project-paths")!=Value("unrelated older binding"s) ||
         stale_root.bindings.contains("project-manifests"))
         throw Error("loader reused a stale target or installed the forward caller before rejecting");
-    std::cout << "PASS: original early project menu links later declarations and rejects missing or stale peers\n";
+    const auto build_source=R"LAXIS(
+    (def project "fixture")
+    (def profile 'Debug)
+    (def output "")
+    )LAXIS"s+read(in/"build-project.lxs")+R"LAXIS(
+    (def fixture-build-marker "declaration order preserved")
+    (defn agent-task (name action target selected-profile)
+      (if (eq? name "fixture") unit unit)
+      (if (eq? action "build") unit unit)
+      (if (eq? target "") unit unit)
+      (if (eq? selected-profile "Debug") (list true "native synthetic build") (list false "wrong profile")))
+    (defn dispatch (event argument edited)
+      (if (eq? event "") unit unit)
+      (list (build-project) output fixture-build-marker))
+    )LAXIS";
+    const auto build_image=laxis::aot::compile_file("<entry>",{build_source,"ide/studio.lxs"},no_deps);
+    IdeHost original_build(root/"stock-build",build_source,{}, {},{});
+    IdeHost native_build(root/"native-build",build_source,{}, {},{},build_image);
+    const auto build_expected=Value(List{true,"native synthetic build"s,"declaration order preserved"s});
+    if (original_build.dispatch("fixture","","")!=build_expected ||
+        native_build.dispatch("fixture","","")!=build_expected)
+        throw Error("original Build Project did not link its later task across a top-level initializer");
+    std::cout << "PASS: original project menu and Build Project link later declarations in order; missing or stale peers rejected\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;
