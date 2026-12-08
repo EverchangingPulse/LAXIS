@@ -1,7 +1,8 @@
 (defn arm64-control-site! (sites kind primitive name slot path)
     (let ((id (array-list-size sites)))
         (arm64-require (if (< id 192) true
-            (if (eq? (at (array-list-ref sites 2) 2) 'studio-chat-command) (< id 1536)
+            (if (if (eq? (at (array-list-ref sites 2) 2) 'studio-chat-command) true
+                (eq? (at (array-list-ref sites 3) 2) 'studio-ui-dispatch)) (< id 1536)
             (if (eq? (at (array-list-ref sites 2) 2) 'studio-agent-command) (< id 1024)
             (if (arm64-control-name-member? (at (array-list-ref sites 2) 2)
                     '(studio-legacy-renderer studio-git-admin-event studio-alien-result)) (< id 512)

@@ -1,5 +1,7 @@
 (defn arm64-named-library-tail-dispatch (definition)
     (cond
+        ((arm64-original-studio-dispatch-ui? definition)
+            (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-ui-dispatch))
         ((arm64-original-studio-ui-command? definition)
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-agent-command))
         ((arm64-original-studio-editor-dispatch? definition)
@@ -218,5 +220,4 @@
             (if (not (sequence-all? layout-section? (cdr doc))) (list false "Invalid node, command, size or section; see layout schema")
               (if (not (member? (length (layout-variant-keys doc)) '(0 3))) (list false "Declare all three adaptive variants or none")
                 (let ((keys (layout-required-keys doc)))
-                  (if (not (= (length doc) (+ 1 (length keys)))) (list false "Duplicate or missing layout section")
-                    (if (not (sequence-all? (fn (k) (= (length (filter (fn
+                  (i
