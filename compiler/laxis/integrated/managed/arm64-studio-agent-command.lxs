@@ -61,7 +61,7 @@
     (cond
         ((eq? mode 'studio-chat-command) 1536)
         ((eq? mode 'studio-agent-command) 1024)
-        ((eq? mode 'studio-legacy-renderer) 512)
+        ((arm64-control-name-member? mode '(studio-legacy-renderer studio-git-admin-event)) 512)
         ((arm64-control-name-member? mode '(studio-wide-layout studio-project-command studio-git-result ps-build-records)) 384)
         (true 256)))
 
@@ -70,6 +70,7 @@
         (cond
             ((eq? (at context 4) 'studio-chat-command) 1536)
             ((eq? (at context 4) 'studio-agent-command) 1024)
+            ((eq? (at context 4) 'studio-git-admin-event) 512)
             ((if six-slot-bank true (arm64-control-name-member? (at context 4) '(studio-project-command studio-git-result))) 384)
             (true 256))
         (if six-slot-bank 384 256)))
@@ -82,6 +83,8 @@
             (arm64-op! ops '(label -16)))
         ((eq? mode 'studio-agent-command)
             (array-list-set! sites 2 '(0 0 studio-agent-command 0 nil)))
+        ((eq? mode 'studio-git-admin-event)
+            (array-list-set! sites 2 '(0 0 studio-git-admin-event 0 nil)))
         (true unit)))
 
 (defn arm64-original-studio-chat-flush? (definition)
@@ -182,7 +185,4 @@
     (if (eq? event "chat-connect") (if chat-working unit (set build-action (list "chat-connect"))) unit)
     (if (eq? event "chat-logout") (if chat-working (set chat-state "Wait for the current response.") (do (host-write chat-access-path (text+ (chat-access-document nil))) (set chat-shell false) (set chat-models nil) (set chat-model "") (set chat-answer "") (set chat-history nil) (set chat-draft "") (set chat-usage "Signed out.") (set build-action (list "chat-logout")))) unit)
     (if (eq? event "chat-stop") (if chat-working (set build-action (list "chat-stop")) unit) unit)
-    (if (eq? event "chat-clear") (if chat-working unit (do (set chat-history nil) (set chat-draft "") (set chat-usage "New chat.") (set build-action (list "chat-clear" project chat-shell)))) unit)
-    (if (eq? event "chat-status-result") (set chat-state arg) unit)
-    (if (eq? event "chat-models-result") (chat-accept-models arg) unit)
-   
+    (if (eq? event "chat-clear") (if chat-working unit (do (set chat-history nil) (set chat-draft "") (set cha
