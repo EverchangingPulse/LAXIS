@@ -8,15 +8,32 @@
 int main(int argc,char** argv) try {
     using namespace lisp;
     using namespace std::string_literals;
-    if (argc!=3 && argc!=4) throw Error("pass original snapshot and state keys, optionally original restore");
+    if (argc<3 || argc>5) throw Error("pass original snapshot and state keys, optionally original restore functions");
     const auto read=[](const char* path) {
         std::ifstream input(path);
         if (!input) throw Error(std::string("cannot read original source ")+path);
         return std::string(std::istreambuf_iterator<char>{input},{});
     };
     const auto snapshot=read(argv[1]);
-    const auto restore=argc==4 ? read(argv[3]) : std::string{};
-    const auto source=snapshot+"\n"+restore;
+    const auto restore=argc>=4 ? read(argv[3]) : std::string{};
+    const auto restore_entry=argc==5 ? read(argv[4]) : std::string{};
+    const auto local_fixture=restore_entry.empty() ? std::string{} : R"LAXIS(
+        (def fixture-invalid-view false)
+        (def build-action nil)
+        (def studio-entry "")
+        (def status "")
+        (def ide-live-entry "ide/studio-live.lxs")
+        (defn dispatch (event argument edited)
+            (if (eq? event "chat-delta") (set chat-draft (text+ chat-draft argument)) unit)
+            unit)
+        (defn view ()
+            (if fixture-invalid-view unit unit)
+            (list false (list "label" 1 "" "" "" "" nil) nil status false))
+        (defn ide-live-valid-node? (node depth)
+            (if fixture-invalid-view unit unit)
+            (if (list? node) (not fixture-invalid-view) false))
+    )LAXIS"s;
+    const auto source=snapshot+"\n"+restore+"\n"+local_fixture+"\n"+restore_entry;
     const auto declaration=list(read_one(read(argv[2])));
     const auto keys=list(list(declaration.at(2)).at(1));
     std::istringstream input;
@@ -47,6 +64,12 @@ int main(int argc,char** argv) try {
     const auto no_deps=[](const std::string& path)->HostLoadSource {throw Error("unexpected dependency "+path);};
     original.eval(read_one(snapshot));
     if (!restore.empty()) original.eval(read_one(restore));
+    if (!restore_entry.empty()) {
+        std::istringstream fixtures(local_fixture);
+        Reader reader(fixtures);
+        while (auto form=reader.next()) original.eval(*form);
+        original.eval(read_one(restore_entry));
+    }
     const auto image=laxis::aot::compile_file("<entry>",{source,"ide/studio.lxs"},no_deps);
     laxis::aot::load_file(compiled,"<entry>",{source,"ide/studio.lxs"},no_deps,image);
     const auto callable=std::get<std::shared_ptr<Function>>(native.get("ide-live-snapshot").data);
@@ -86,6 +109,31 @@ int main(int argc,char** argv) try {
         if (native.get("eval")!=eval_binding || call()!=with_layout)
             throw Error("unlisted restore key changed a live binding");
         std::cout << "PASS: original native state restoration round-trips all keys and layout and blocks an unlisted write\n";
+        if (!restore_entry.empty()) {
+            const auto entry=std::get<std::shared_ptr<Function>>(native.get("ide-live-restore").data);
+            if (!entry || !entry->native) throw Error("reload validation did not load as a native function");
+            const auto state=repr(with_layout);
+            const auto stock_entry=[&] {return original.eval(List{Symbol{"ide-live-restore"},state});};
+            const auto native_entry=[&] {return entry->native(compiled,native,{state});};
+            const auto restored=stock_entry();
+            if (native_entry()!=restored ||
+                list(restored).at(3)!=Value("Live IDE code activated"s) ||
+                native.get("chat-draft")!=stock.get("chat-draft") ||
+                native.get("studio-entry")!=Value("ide/studio-live.lxs"s))
+                throw Error("reload restoration probe or returned view differs");
+            const auto name="fixture-invalid-view";
+            stock.assign(name,true);
+            native.assign(name,true);
+            const auto rejected=[](const auto& action) {
+                try { action(); } catch (const Error& e) {
+                    return std::string(e.what()).find("Candidate returned an invalid Android view tree")!=std::string::npos;
+                }
+                return false;
+            };
+            if (!rejected(stock_entry) || !rejected(native_entry))
+                throw Error("invalid view was not rejected by reload validation");
+            std::cout << "PASS: native original reload entry restores state, runs the probe, clears it, and rejects an invalid view\n";
+        }
     }
     native.assign("ide-live-state-keys",List{Symbol{"eval"}});
     try {
