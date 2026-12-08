@@ -178,6 +178,8 @@
 
 (defn arm64-named-studio-workspace-dispatch (definition)
     (cond
+        ((arm64-original-studio-live-result? definition)
+            (arm64-compile-scoped-body (cdr (cdr (cdr definition))) (at definition 2)))
         ((arm64-original-studio-live-restore-state? definition)
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-live-restore-state))
         ((arm64-studio-dependency-edit? definition)
@@ -215,6 +217,4 @@
                           (true nil)))
                 (arm64-named-studio-preferences-dispatch definition)))))
 
-(defn arm64-original-studio-legacy-renderer? (definition)
-    (arm64-iterator-source-matches? definition '(defn layout-legacy-part (size id)
-  (if (eq? id 'terminal-
+(defn arm64-original
