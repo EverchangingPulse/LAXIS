@@ -7,8 +7,8 @@
             (cond
                 ((eq? mode 'studio-wide-layout) (arm64-reserve-wide-layout! sites 8))
                 ; Two parameters, then a padding site before the existing slot-3 scratch bank.
-                ((arm64-control-name-member? mode '(studio-project-command studio-agent-command))
-                    (arm64-reserve-studio-dispatch! sites mode))
+                ((arm64-control-name-member? mode '(studio-project-command studio-agent-command studio-chat-command))
+                    (arm64-reserve-studio-dispatch! sites ops mode))
                 ((eq? mode 'studio-legacy-renderer)
                     (arm64-control-site! sites 0 0 'studio-legacy-renderer 0 nil)
                     (arm64-reserve-wide-layout! sites 8))
@@ -30,6 +30,9 @@
                                 (arm64-op! ops '(label -6))) unit)
                         (arm64-op! ops '(label 0))))
                 (true unit))
+            (if (eq? mode 'studio-chat-command)
+                (set env (arm64-bind-cells! '((event) (arg)) body nil (list ops sites) env))
+                unit)
             (let ((out (arm64-scoped-body! body
                     (if (null? mode) (list ops sites (array-list) children)
                         (list ops sites (array-list) children mode)) env 0)))

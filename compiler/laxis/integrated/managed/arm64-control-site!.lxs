@@ -1,6 +1,7 @@
 (defn arm64-control-site! (sites kind primitive name slot path)
     (let ((id (array-list-size sites)))
         (arm64-require (if (< id 192) true
+            (if (eq? (at (array-list-ref sites 2) 2) 'studio-chat-command) (< id 1536)
             (if (eq? (at (array-list-ref sites 2) 2) 'studio-agent-command) (< id 1024)
             (if (eq? (at (array-list-ref sites 2) 2) 'studio-legacy-renderer) (< id 512)
             (if (< id 256)
@@ -10,7 +11,7 @@
                     (eq? (at (array-list-ref sites 3) 2) 'studio-wide-layout)))
                 (if (< id 384)
                     (if (eq? (at (array-list-ref sites 0) 2) 'ps-build-records) true
-                        (eq? (at (array-list-ref sites 3) 2) 'studio-wide-layout)) false))))) "Managed lexical source site limit")
+                        (eq? (at (array-list-ref sites 3) 2) 'studio-wide-layout)) false)))))) "Managed lexical source site limit")
         (array-list-add! sites (list kind primitive name slot path))
         id))
 

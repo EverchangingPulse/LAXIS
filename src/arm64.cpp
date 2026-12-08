@@ -9136,6 +9136,11 @@ const List& original_studio_project_command() {
   (if (eq? event "project-apk") (ps-project-apk) unit)))LAXIS"));
     return declaration;
 }
+bool original_studio_chat_body(const Value& signature,std::span<const Value> body) {
+    static const auto declaration=list(laxis::native::artifact::original_studio_chat_command());
+    return body.size()==declaration.size()-3 && signature==declaration[2] &&
+        std::equal(body.begin(),body.end(),declaration.begin()+3);
+}
 const List& studio_outer_view_definition() {
     static const auto original=list(read_one(R"LAXIS((defn view () (list dark (col 1 (list (ide-version-row) (if (%g-wiki-open?) (%g-wiki-view) (if git-conflict-active (col 1 (list (row -38 (list (button -72 "panel" "Back" "git-conflict-close" "") (label 1 "heading" "Conflict resolver"))) (git-conflict-view 1))) (if git-diff-focused (git-diff-workspace) (if chat-focused (col 1 (list (row -40 (list (button -72 "panel" "Back" "chat-focus" "") (label 1 "heading" "ChatGPT"))) (layout-render-section 'chat -80) (chat-body 1))) (if (adaptive-enabled?) (layout-render-section (adaptive-variant) 1) (layout-render-section 'root 1)))))))) build-action buffer chat-working active (if (adaptive-enabled?) (text+ (adaptive-variant)) "legacy") layout-message (layout-style-model layout-current) (layout-palette layout-current dark) layout-accessory-enabled)))LAXIS"));
     return original;
@@ -9281,7 +9286,10 @@ class LexicalControl {
     static constexpr unsigned wide_operand_base=3, wide_operand_count=8, wide_site_limit=384;
     static constexpr unsigned renderer_site_limit=512;
     static constexpr unsigned agent_menu_site_limit=1024;
-    std::bitset<agent_menu_site_limit> cell_slots_;
+    static constexpr unsigned chat_command_site_limit=1536;
+    std::bitset<chat_command_site_limit> cell_slots_;
+    bool original_chat_command_=false;
+    unsigned wide_operand_capacity_=wide_operand_count;
     bool original_agent_menu_=false;
     bool original_legacy_renderer_=false;
     bool wide_layout_frame_=false;
@@ -9377,7 +9385,8 @@ class LexicalControl {
         // operands or BigInt bit masks. Keep a distinct bounded plan budget.
         // Indexed operands use one byte. Recursive bodies and owned closure
         // groups can use the full space; the other plans keep their bound.
-        const auto limit=original_agent_menu_ ? agent_menu_site_limit :
+        const auto limit=original_chat_command_ ? chat_command_site_limit :
+            original_agent_menu_ ? agent_menu_site_limit :
             original_legacy_renderer_ ? renderer_site_limit :
             wide_layout_frame_ ? wide_site_limit :
             (plan_.scoped_recursion || plan_.owned_closures) ? 256u : 192u;
@@ -9435,7 +9444,7 @@ class LexicalControl {
             for (std::size_t n=0;n<inputs.size();++n) {
                 auto source=inputs[n];
                 if (source>255) {
-                    if (!wide_layout_frame_ || n>=wide_operand_count)
+                    if (!wide_layout_frame_ || n>=wide_operand_capacity_)
                         throw Error("native indexed argument exceeds the compact operand range");
                     // Byte-indexed thunks keep the old ABI. A wide function
                     // snapshots a large site into its reserved low scratch.
@@ -10416,7 +10425,8 @@ class LexicalControl {
             const bool cons=items.front()==Value(Symbol{"cons"});
             const auto operation=cons ? ControlPrimitive::Cons : ControlPrimitive::List;
             const auto& name=symbol(items.front());
-            const auto list_limit=assistant_journal_state_ && depth==0 ? 14u :
+            const auto list_limit=original_chat_command_ && items.size()==12 && items[1]==Value(std::string("chat-send")) ? 12u :
+                assistant_journal_state_ && depth==0 ? 14u :
                 studio_outer_view_ && depth==0 ? 12u : studio_project_fields_ ? 10u : 9u;
             if ((cons && items.size()!=3) || (!cons && items.size()>list_limit) ||
                 std::find(locals_.begin(),locals_.end(),name)!=locals_.end())
@@ -11065,12 +11075,23 @@ public:
                 std::equal(body.begin(),body.end(),declaration.begin()+3,declaration.end());
         };
         original_agent_menu_=exact_dispatch(original_studio_agent_command());
-        if (original_agent_menu_ || exact_dispatch(original_studio_project_command()) ||
+        original_chat_command_=original_studio_chat_body(signature,body);
+        if (original_chat_command_ || original_agent_menu_ || exact_dispatch(original_studio_project_command()) ||
             exact_dispatch(original_studio_properties_command()) ||
             exact_dispatch(original_studio_chat_observe())) {
             wide_layout_frame_=true;
             (void)slot(); // Align the operand scratch bank at slot 3.
-            for (unsigned n=0;n<wide_operand_count;++n) (void)slot();
+            if (original_chat_command_) wide_operand_capacity_=16;
+            for (unsigned n=0;n<wide_operand_capacity_;++n) (void)slot();
+            // The original dispatcher reassigns both parameters. Promote only
+            // this authenticated body's incoming values, in parameter order.
+            if (original_chat_command_)
+                for (std::size_t n=0;n<locals_.size();++n) {
+                    const auto cell=slot({ControlSite::Kind::BindLexicalCell,{},locals_[n],0,{}});
+                    cell_slots_.set(cell);
+                    emit(Thunk::TailRebind,cell,{local_slots_[n]});
+                    local_slots_[n]=cell;
+                }
         }
 #endif
         for (const auto& expression:body) plan_.result=value(expression,{expression});
@@ -11559,7 +11580,11 @@ std::optional<native_pair::LexicalControlPlan> native_pair::typed_observation_co
 std::optional<native_pair::LexicalControlPlan> native_pair::ordinary_lexical_control_plan(
         const Value& signature,std::span<const Value> body,laxis::native::PairMachineSink* sink,
         LexicalControlSections* sections) {
-    if ((sink && !sections) || body.empty() || body.size()>32 || !is_list(signature) ||
+    bool oversized=body.size()>32;
+#ifdef LAXIS_PORT_AOT
+    if (oversized && original_studio_chat_body(signature,body)) oversized=false;
+#endif
+    if ((sink && !sections) || body.empty() || oversized || !is_list(signature) ||
         has_lexical_context(signature) ||
         std::any_of(body.begin(),body.end(),[](const auto& expression){return has_lexical_context(expression);}))
         return {};
@@ -14031,6 +14056,7 @@ PairProgram compile_pair_program(const lisp::Value& source) {
               (if (car target) (ps-set-field property-owner 'dependencies (map (fn (d) (if (eq? (car d) path) (list path (ps-field (at target 1) 'version "")) d)) deps)) (set status (at target 1))))) unit)) unit))))LAXIS"),
         Value(original_studio_project_command()),
         Value(original_studio_agent_command()),
+        laxis::native::artifact::original_studio_chat_command(),
         Value(original_studio_properties_command()),
         read_one(R"LAXIS((defn ps-build-solution ()
   (let ((r (ps-workspace-read)))

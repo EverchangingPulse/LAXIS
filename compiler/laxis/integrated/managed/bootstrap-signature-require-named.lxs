@@ -2,7 +2,8 @@
     (if (list? source-form)
         (let ((size (length source-form)))
             (if (< size 4) (error "native artifact requires a named definition")
-                (if (> size 35) (error "native artifact requires a named definition")
+                (if (if (> size 35) (not (if (= size 41) (arm64-original-studio-chat-command? source-form) false)) false)
+                    (error "native artifact requires a named definition")
                     (if (symbol? (car source-form))
                         (if (eq? (bootstrap-signature-name-text (car source-form)) "defn")
                             (if (symbol? (car (cdr source-form))) unit

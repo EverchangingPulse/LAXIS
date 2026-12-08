@@ -186,8 +186,9 @@
              (if (arm64-original-studio-properties-command? definition) true
                  (arm64-original-studio-chat-observe? definition)))
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-project-command))
-        ((arm64-original-studio-agent-command? definition)
-            (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-agent-command))
+        ((if (arm64-original-studio-agent-command? definition) true (arm64-original-studio-chat-command? definition))
+            (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2)
+                (if (eq? (at definition 1) 'chat-command) 'studio-chat-command 'studio-agent-command)))
         ((if (arm64-original-studio-chat-flush? definition) true
              (if (arm64-original-studio-chat-render? definition) true
                  (arm64-original-studio-chat-model-entry? definition)))

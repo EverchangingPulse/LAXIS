@@ -8,11 +8,11 @@
         (let ((env (arm64-scoped-parameters! params sites locals nil)) (child (array-list)) (body (at callback-form 2)))
             (let ((child-context (if (if (arm64-alien-edit-index-mode? context) true
                             (if (> (length context) 4)
-                                (arm64-control-name-member? (at context 4) '(studio-constant-layout-index matrix-inline assistant-round ps-build-records meta-specialize studio-project-command studio-agent-command)) false))
+                                (arm64-control-name-member? (at context 4) '(studio-constant-layout-index matrix-inline assistant-round ps-build-records meta-specialize studio-project-command studio-agent-command studio-chat-command)) false))
                     (list child sites (at context 2) children (at context 4))
                     (list child sites (at context 2) children))))
                 (let ((wide (if (> (length context) 4) (eq? (at context 4) 'ps-build-records) false)))
-                  (if wide (arm64-op! child '(label -6)) unit)
+                  (arm64-scoped-scratch-marker! child context wide)
                   (let ((out (if (if (> (length context) 4) (eq? (at context 4) 'alien-history) false)
                                (arm64-alien-history-predicate! body child-context env depth)
                                (arm64-scoped-value! body (list body) child-context env depth))))

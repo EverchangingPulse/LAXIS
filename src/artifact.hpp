@@ -1,5 +1,8 @@
 #pragma once
 #include "managed-code.hpp"
+#ifdef LAXIS_PORT_AOT
+#include "native-studio-chat-command.hpp"
+#endif
 #include <algorithm>
 #include <array>
 #include <span>
@@ -467,7 +470,11 @@ inline std::optional<ModuleInitializer> module_initializer(const lisp::Value& so
 }
 inline void require_named(const lisp::Value& source) {
     const auto forms=lisp::list(source);
-    if((forms.size()<4 || forms.size()>35) || !std::holds_alternative<lisp::Symbol>(forms[0].data) ||
+    bool oversized=forms.size()>35;
+#ifdef LAXIS_PORT_AOT
+    if (oversized && forms.size()<=64 && source==original_studio_chat_command()) oversized=false;
+#endif
+    if((forms.size()<4 || oversized) || !std::holds_alternative<lisp::Symbol>(forms[0].data) ||
        lisp::symbol(forms[0])!="defn" || !std::holds_alternative<lisp::Symbol>(forms[1].data))
         throw lisp::Error("native artifact requires a named definition");
 }
