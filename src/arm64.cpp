@@ -10826,10 +10826,13 @@ public:
         plan_.recursive_name=name;
         self_loop_=sink_ ? sink_->tail_entry() : 0;
         unsigned max_backedges=2;
+        bool verified_layout_tail=false;
 #ifdef LAXIS_PORT_AOT
         const auto expected=native_pair::assistant_tail_sites(name,signature,body);
         studio_test_items_=name=="agent-test-items" && expected==1;
-        if (name=="debug-continue" && expected==1) plan_.owned_closures=true;
+        verified_layout_tail=expected==1 &&
+            (name=="ld-effective-size" || name=="ld-node-at" || name=="ld-prefix?");
+        if ((name=="debug-continue" && expected==1) || verified_layout_tail) plan_.owned_closures=true;
         if (name=="ps-build-records" && expected==1) {
             plan_.owned_closures=true;
             wide_layout_frame_=true;
@@ -10849,7 +10852,7 @@ public:
             throw Error("unexpected scoped tail edge count in original declaration");
 #endif
         if ((!self_returns_ && !self_backedges_ && plan_.callbacks.empty()) || self_backedges_>max_backedges ||
-            (!named_calls_ && !branching_number_test_ && !scoped_native_private_name(name) &&
+            (!named_calls_ && !verified_layout_tail && !branching_number_test_ && !scoped_native_private_name(name) &&
              !(plan_.arity==2 && (scoped_order_test_ || scoped_identity_test_) &&
                self_returns_==1 && !self_backedges_ && plan_.callbacks.empty())) ||
             !plan_.private_member.empty())
@@ -11093,6 +11096,17 @@ bool native_pair::original_meta_equal_frame(std::string_view name,const Value& s
     return signature==declaration[2] && body.front()==declaration[3];
 }
 unsigned native_pair::assistant_tail_sites(std::string_view name,const Value& signature,std::span<const Value> body) {
+    if (name=="ld-effective-size" || name=="ld-node-at" || name=="ld-prefix?") {
+        static const auto definitions=std::array{
+            list(read_one(R"LAXIS((defn ld-effective-size (n) (if (eq? (car n) 'when) (ld-effective-size (at n 2)) (at n 1))))LAXIS")),
+            list(read_one(R"LAXIS((defn ld-node-at (n path) (if (null? path) n (let ((i (- (car path) 2)) (kids (ld-children n))) (if (< i (length kids)) (ld-node-at (at kids i) (cdr path)) nil)))))LAXIS")),
+            list(read_one(R"LAXIS((defn ld-prefix? (a b) (if (null? a) true (if (null? b) false (if (eq? (car a) (car b)) (ld-prefix? (cdr a) (cdr b)) false)))))LAXIS")),
+        };
+        const auto it=std::find_if(definitions.begin(),definitions.end(),[&](const auto& form) {
+            return symbol(form[1])==name && body.size()==1 && signature==form[2] && body.front()==form[3];
+        });
+        return it!=definitions.end() ? 1 : 0;
+    }
     if (name=="debug-continue") {
         static const auto declaration=list(read_one(R"LAXIS((defn debug-continue (skip-current-break)
     (if debug-active
@@ -11211,12 +11225,14 @@ unsigned native_pair::assistant_tail_sites(std::string_view name,const Value& si
 std::optional<native_pair::LexicalControlPlan> native_pair::scoped_recursive_control_plan(
         std::string_view name,const Value& signature,std::span<const Value> body,
         laxis::native::PairMachineSink* sink,LexicalControlSections* sections) {
-    bool exact_round=false,exact_records=false,exact_test_items=false,exact_debug_continue=false;
+    bool exact_round=false,exact_records=false,exact_test_items=false,exact_debug_continue=false,exact_layout_tail=false;
 #ifdef LAXIS_PORT_AOT
     exact_round=name=="assistant-round" && assistant_tail_sites(name,signature,body)==1;
     exact_records=name=="ps-build-records" && assistant_tail_sites(name,signature,body)==1;
     exact_test_items=name=="agent-test-items" && assistant_tail_sites(name,signature,body)==1;
     exact_debug_continue=name=="debug-continue" && assistant_tail_sites(name,signature,body)==1;
+    exact_layout_tail=(name=="ld-effective-size" || name=="ld-node-at" || name=="ld-prefix?") &&
+        assistant_tail_sites(name,signature,body)==1;
 #endif
     if ((sink && !sections) || (!exact_round && body.size()!=1) || !is_list(signature) || has_lexical_context(signature) ||
         has_lexical_context(body.front()) ||
@@ -11258,9 +11274,9 @@ std::optional<native_pair::LexicalControlPlan> native_pair::scoped_recursive_con
             return visit(visit,arg,depth+1);
         });
     };
-    if (!exact_records && !exact_test_items && !exact_debug_continue && !std::all_of(body.begin(),body.end(),[&](const auto& expr) {return supported(supported,expr,0);})) return {};
+    if (!exact_records && !exact_test_items && !exact_debug_continue && !exact_layout_tail && !std::all_of(body.begin(),body.end(),[&](const auto& expr) {return supported(supported,expr,0);})) return {};
     try { return LexicalControl(sink,sections).scoped_recursion(name,signature,body); }
-    catch (const Error&) { if (exact_test_items || exact_debug_continue) throw; return {}; }
+    catch (const Error&) { if (exact_test_items || exact_debug_continue || exact_layout_tail) throw; return {}; }
 }
 std::optional<native_pair::LexicalControlPlan> native_pair::mixed_self_control_plan(
         std::string_view name,const Value& signature,std::span<const Value> body,
@@ -13647,6 +13663,17 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ld-visual-sections (doc) (filter (fn (section) (not (eq? (car section) 'styles))) (cdr doc))))LAXIS"),
         read_one(R"LAXIS((defn ld-container? (n) (member? (car n) '(row col scroll hscroll))))LAXIS"),
         read_one(R"LAXIS((defn ld-children (n) (if (if (ld-container? n) true (eq? (car n) 'when)) (cdr (cdr n)) nil)))LAXIS"),
+        read_one(R"LAXIS((defn ld-title (n path)
+  (if (null? (cdr path)) (text+ (car path) " / " (car n))
+    (if (eq? (car n) 'when) (text+ "when " (at n 1) " [" (ld-effective-size n) "]")
+    (text+ (car n) " " (if (ld-container? n) "" (if (eq? (car n) 'button) (at n 3) (if (> (length n) 2) (text+ (at n 2)) ""))) " [" (at n 1) "]")))))LAXIS"),
+        read_one(R"LAXIS((defn ld-find (doc p) (let ((matches (filter (fn (s) (eq? (car s) (car p))) (cdr doc)))) (if (null? matches) nil (ld-node-at (at (car matches) 1) (cdr p))))))LAXIS"),
+        read_one(R"LAXIS((defn ld-parent (doc p) (if (null? (cdr p)) nil (ld-find doc (take (- (length p) 1) p)))))LAXIS"),
+        read_one(R"LAXIS((defn ld-conditional-child? (doc p) (let ((parent (ld-parent doc p))) (if (null? parent) false (eq? (car parent) 'when)))))LAXIS"),
+        read_one(R"LAXIS((defn ld-path? (p) (if (list? p) (if (null? p) false (if (member? (car p) (append (cons 'chat layout-keys) (append adaptive-keys layout-fragment-keys))) (sequence-all? (fn (i) (if (integer? i) (not (< i 2)) false)) (cdr p)) false)) false)))LAXIS"),
+        read_one(R"LAXIS((defn ld-designer-controls (doc)
+  (append '(("Appearance…" "layout-style-menu"))
+    (if (null? (layout-variant-keys doc)) '(("Switch to adaptive default (back up both)" "layout-switch-adaptive")) nil))))LAXIS"),
     };
     static const Value studio_run_tests=read_one("(defn run-tests () (run-tests-mode false))");
     if (std::find(studio_layout_tree_queries.begin(),studio_layout_tree_queries.end(),source)!=studio_layout_tree_queries.end() ||
@@ -13675,7 +13702,9 @@ PairProgram compile_pair_program(const lisp::Value& source) {
                 return self(self,child,depth+1);
             });
         };
-        if ((forms[1]==Value(Symbol{"agent-test-items"}) || forms[1]==Value(Symbol{"debug-continue"})) &&
+        if ((forms[1]==Value(Symbol{"agent-test-items"}) || forms[1]==Value(Symbol{"debug-continue"}) ||
+             forms[1]==Value(Symbol{"ld-effective-size"}) || forms[1]==Value(Symbol{"ld-node-at"}) ||
+             forms[1]==Value(Symbol{"ld-prefix?"})) &&
             native_pair::assistant_tail_sites(symbol(forms[1]),forms[2],std::span(forms).subspan(3))) {
             PairMachineSink emit;
             native_pair::LexicalControlSections sections;

@@ -166,8 +166,8 @@
         (true (arm64-named-studio-build-dispatch definition))))
 
 (defn arm64-named-studio-build-dispatch (definition)
-    (if (arm64-studio-debug-continue? definition)
-        (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'debug-continue)
+    (if (if (arm64-studio-debug-continue? definition) true (arm64-studio-layout-tail? definition))
+        (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) (at definition 1))
         (if (arm64-original-studio-build-entry? definition)
         (let ((mode (if (eq? (at definition 1) 'build-report-file) 'studio-build-report 'studio-build-files)))
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) mode))

@@ -602,7 +602,18 @@
             (set editor-redo-list (filter (fn (r) (not (eq? (car r) path))) editor-redo-list))) unit))
 (defn ld-visual-sections (doc) (filter (fn (section) (not (eq? (car section) 'styles))) (cdr doc)))
 (defn ld-container? (n) (member? (car n) '(row col scroll hscroll)))
-(defn ld-children (n) (if (if (ld-container? n) true (eq? (car n) 'when)) (cdr (cdr n)) nil)))))
+(defn ld-children (n) (if (if (ld-container? n) true (eq? (car n) 'when)) (cdr (cdr n)) nil))
+(defn ld-title (n path)
+  (if (null? (cdr path)) (text+ (car path) " / " (car n))
+    (if (eq? (car n) 'when) (text+ "when " (at n 1) " [" (ld-effective-size n) "]")
+    (text+ (car n) " " (if (ld-container? n) "" (if (eq? (car n) 'button) (at n 3) (if (> (length n) 2) (text+ (at n 2)) ""))) " [" (at n 1) "]"))))
+(defn ld-find (doc p) (let ((matches (filter (fn (s) (eq? (car s) (car p))) (cdr doc)))) (if (null? matches) nil (ld-node-at (at (car matches) 1) (cdr p)))))
+(defn ld-parent (doc p) (if (null? (cdr p)) nil (ld-find doc (take (- (length p) 1) p))))
+(defn ld-conditional-child? (doc p) (let ((parent (ld-parent doc p))) (if (null? parent) false (eq? (car parent) 'when))))
+(defn ld-path? (p) (if (list? p) (if (null? p) false (if (member? (car p) (append (cons 'chat layout-keys) (append adaptive-keys layout-fragment-keys))) (sequence-all? (fn (i) (if (integer? i) (not (< i 2)) false)) (cdr p)) false)) false))
+(defn ld-designer-controls (doc)
+  (append '(("Appearance…" "layout-style-menu"))
+    (if (null? (layout-variant-keys doc)) '(("Switch to adaptive default (back up both)" "layout-switch-adaptive")) nil))))))
 
 (defn arm64-studio-debug-continue? (definition)
     (arm64-source-form-member? definition
@@ -611,3 +622,9 @@
         (if (if skip-current-break false (member? (+ debug-index 1) debug-breaks))
             (do (set debug-paused true) (set debug-log (text+ debug-log "\nPaused before form #" (+ debug-index 1))))
             (do (debug-step) (debug-continue false))) unit)))))
+
+(defn arm64-studio-layout-tail? (definition)
+    (arm64-source-form-member? definition
+        '((defn ld-effective-size (n) (if (eq? (car n) 'when) (ld-effective-size (at n 2)) (at n 1)))
+(defn ld-node-at (n path) (if (null? path) n (let ((i (- (car path) 2)) (kids (ld-children n))) (if (< i (length kids)) (ld-node-at (at kids i) (cdr path)) nil))))
+(defn ld-prefix? (a b) (if (null? a) true (if (null? b) false (if (eq? (car a) (car b)) (ld-prefix? (cdr a) (cdr b)) false)))))))
