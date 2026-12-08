@@ -9,3 +9,23 @@
                         ((= (at desc 1) -1) (arm64-indexed! ops out (car desc) inputs))
                         ((= (at desc 1) 1) (arm64-unary! ops out (car desc) (car inputs)))
                         (true (arm64-binary! ops out (car desc) (car inputs) (at inputs 1)))))))))
+
+(defn arm64-ftp-native-context? (context)
+    (if (> (length context) 4) (arm64-control-name-member? (at context 4) '(ftp-library ftp-reply-more)) false))
+
+(defn arm64-ftp-call-arity (name)
+    (cond
+        ((arm64-control-name-member? name '(ftp-reply ftp-safe-argument ftp-epsv-port)) 1)
+        ((eq? name 'ftp-command) 2)
+        ((arm64-control-name-member? name '(ftp-expect ftp-login ftp-transfer)) 3)
+        ((eq? name 'ftp-reply-more) 4)
+        (true 0)))
+
+(defn arm64-scoped-error! (form path context locals depth)
+            (cond
+                ((arm64-console-bytecode-link-context? context)
+                    (arm64-scoped-authenticated-call! form path context locals depth 1))
+                ((arm64-ftp-native-context? context)
+                    (arm64-require (= (length form) 2) "Expected one native FTP error operand")
+                    (arm64-scoped-builtin! form path context locals depth))
+                (true (arm64-error-value! form path context locals))))
