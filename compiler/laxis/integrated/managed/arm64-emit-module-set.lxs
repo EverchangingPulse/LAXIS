@@ -91,7 +91,7 @@
             ((if (arm64-meta-generator-entry? form)
                  (arm64-control-name-member? (at form 1) '(defcompiler-pass defelaborator deflanguage defaspect)) false)
                 (list 'artifact (arm64-aot-declaration-record fragment (arm64-meta-generator-record form))))
-            ((if (arm64-meta-generator-stock-record? form) (eq? (at form 1) 'defschema) false)
+            ((arm64-meta-generator-stock-record? form)
                 (list 'artifact (arm64-aot-declaration-record fragment (arm64-meta-generator-stock-record form))))
             ((arm64-iterator-source-matches? form
                  '(defsetter slot (object key value) (quasiquote (set-slot (unquote object) (unquote key) (unquote value)))))

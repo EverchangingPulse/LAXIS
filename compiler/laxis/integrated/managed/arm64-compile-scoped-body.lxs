@@ -14,14 +14,9 @@
                     (arm64-reserve-wide-layout! sites 8))
                 ((eq? mode 'studio-project-fields)
                     (arm64-control-site! sites 0 0 'studio-project-fields 0 nil))
-                ((eq? mode 'studio-tree-renderer)
-                    (array-list-set! sites 0 '(0 0 studio-tree-renderer 0 nil)))
-                ((eq? mode 'studio-dependency-edit)
-                    (array-list-set! sites 0 '(0 0 studio-dependency-edit 0 nil)))
-                ((eq? mode 'studio-manifest-read)
-                    ; A parser-only plan mark. Parameter slot 0 is unchanged
-                    ; in generated code and in the independent verifier.
-                    (array-list-set! sites 0 '(0 0 studio-manifest-read 0 nil)))
+                ; Slot 0's compiler-only marker does not change its machine slot.
+                ((arm64-control-name-member? mode '(studio-tree-renderer studio-dependency-edit studio-manifest-read meta-coroutine-expression))
+                    (array-list-set! sites 0 (list 0 0 mode 0 nil)))
                 ((arm64-control-name-member? mode '(studio-layout-backup ftp-reply-more assistant-skip-space assistant-find-mentions assistant-tools-run assistant-trim-history assistant-round ps-order-deps-in agent-test-items ps-build-records agent-trim debug-continue ld-effective-size ld-node-at ld-prefix? ld-collect-row-children)) (do (if (eq? mode 'ps-build-records)
                             (do
                                 (array-list-set! sites 0 '(0 0 ps-build-records 0 nil))

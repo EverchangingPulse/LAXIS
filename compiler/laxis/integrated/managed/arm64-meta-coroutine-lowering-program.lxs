@@ -118,6 +118,9 @@
 (defn arm64-meta-coroutine-lowering-program (definition)
     (arm64-require (arm64-meta-coroutine-lowering-entry? definition) "Expected an original coroutine or syntax driver")
     (let ((params (at definition 2)) (body (at definition 3)))
-        (if (eq? (at definition 1) 'meta-syntax-choose)
-            (arm64-meta-syntax-choose-program params body)
-            (arm64-compile-scoped-body (list body) params))))
+        (cond
+            ((eq? (at definition 1) 'meta-syntax-choose)
+                (arm64-meta-syntax-choose-program params body))
+            ((eq? (at definition 1) 'meta-coroutine-expression)
+                (arm64-compile-scoped-body-mode (list body) params 'meta-coroutine-expression))
+            (true (arm64-compile-scoped-body (list body) params)))))

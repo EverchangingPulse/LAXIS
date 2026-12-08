@@ -9,7 +9,7 @@
             (if (< id 256)
                 (if (arm64-control-name-member? (at (array-list-ref sites 0) 2) '(ps-build-records studio-agent-export-plan)) true
                   (if (if (eq? (at (array-list-ref sites 1) 2) 'studio-project-fields) true
-                        (arm64-control-name-member? (at (array-list-ref sites 0) 2) '(studio-manifest-read studio-tree-renderer studio-dependency-edit partial-residual-owned meta-partial-owned))) true
+                        (arm64-control-name-member? (at (array-list-ref sites 0) 2) '(studio-manifest-read studio-tree-renderer studio-dependency-edit partial-residual-owned meta-partial-owned meta-coroutine-expression))) true
                     (eq? (at (array-list-ref sites 3) 2) 'studio-wide-layout)))
                 (if (< id 384)
                     (if (arm64-control-name-member? (at (array-list-ref sites 0) 2) '(ps-build-records studio-agent-export-plan)) true
