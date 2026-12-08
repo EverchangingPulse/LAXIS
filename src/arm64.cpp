@@ -13521,7 +13521,9 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         (let ((r (host-test (list (list path (host-read path))))))
             (set test-output (text+ (if (car r) "PASS " "FAIL ") path "\n" (at r 1))) (set panel "Tests") (set status (if (car r) "Test passed" "Test failed")))
         (set status "Test file not found"))))LAXIS");
-    if (source==studio_wiki_entry || source==studio_wiki_resolved || source==studio_wiki_request ||
+    static const Value studio_run_tests=read_one("(defn run-tests () (run-tests-mode false))");
+    if (source==native_pair::original_studio_run_tests_definition() || source==studio_run_tests ||
+        source==studio_wiki_entry || source==studio_wiki_resolved || source==studio_wiki_request ||
         source==studio_run_one_test || source==studio_build_project || source==studio_agent_manifest_task || source==studio_agent_task_core ||
         source==studio_agent_task || source==project_all || source==assembly_file || source==module_dependencies || source==project_plan ||
         source==build_prelude || source==project_mode || source==build_total || source==named_sources || source==runtime_sources || source==all_sources || source==test_prelude || source==test_paths || source==test_result_lines)

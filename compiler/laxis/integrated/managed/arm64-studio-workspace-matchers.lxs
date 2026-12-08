@@ -500,7 +500,10 @@
         (set status "Invalid module name"))))))
 
 (defn arm64-studio-user-test-host? (form context)
-    (if (> (length context) 4)
+    (if (arm64-source-form-member? form
+          '((host-test (list (list p (host-read p))) mixed)))
+        true
+        (if (> (length context) 4)
         (cond
             ((eq? (at context 4) 'agent-test-items)
                 (arm64-source-form-member? form '((host-test (append prelude (ps-named-sources (list path)))))))
@@ -509,7 +512,21 @@
             ((eq? (at context 4) 'run-one-test)
                 (arm64-source-form-member? form '((host-test (list (list path (host-read path)))))))
             (true false))
-        false))
+        false)))
+
+(defn arm64-studio-run-tests-entry? (definition)
+    (arm64-source-form-member? definition
+        '((defn run-tests-mode (mixed)
+    (let ((files (filter (fn (p) (text-prefix? p (project-path "tests/"))) (project-files))))
+        (let ((results (map (fn (p) (list p (host-test (list (list p (host-read p))) mixed))) files)))
+            (set test-output (reduce (fn (acc r) (text+ acc (if (at (at r 1) 0) "PASS  " "FAIL  ") (at r 0) " (" (at (at r 1) 2) " ms)\n" (at (at r 1) 1) "\n")) results ""))
+            (set status (text+ (length (filter (fn (r) (at (at r 1) 0)) results)) "/" (length results) " test files passed"))
+            (set panel "Tests"))))
+(defn run-tests () (run-tests-mode false)))))
+
+(defn arm64-studio-run-tests-reduce? (form)
+    (arm64-source-form-member? form
+        '((reduce (fn (acc r) (text+ acc (if (at (at r 1) 0) "PASS  " "FAIL  ") (at r 0) " (" (at (at r 1) 2) " ms)\n" (at (at r 1) 1) "\n")) results ""))))
 
 (defn arm64-studio-agent-call-arity (name)
     (cond

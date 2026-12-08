@@ -3797,6 +3797,22 @@ bool original_studio_parse_source(const Function& owner) {
         (if (car r) (list p true (list (list false "Interpreter only (profile)"))) (list p false (at r 1))))))LAXIS"));
     return owner.body==body;
 }
+bool original_studio_test_mode(const Function& owner) {
+    return owner.debug_name=="run-tests-mode" && owner.params==std::vector<std::string>{"mixed"} &&
+        owner.body.size()==1 && owner.body.front()==list(native_pair::original_studio_run_tests_definition()).at(3);
+}
+const Value& original_studio_test_mode_host_call() {
+    static const auto expression=read_one("(host-test (list (list p (host-read p))) mixed)");
+    return expression;
+}
+const Value& original_studio_test_mode_lambda() {
+    static const auto expression=read_one("(fn (p) (list p (host-test (list (list p (host-read p))) mixed)))");
+    return expression;
+}
+bool original_studio_test_mode_callback(const Function& owner) {
+    static const auto forms=list(cdr(cdr(original_studio_test_mode_lambda())));
+    return owner.params==std::vector<std::string>{"p"} && owner.body==forms;
+}
 bool original_studio_clean(const Function& owner) {
     if (owner.debug_name!="ps-clean" || owner.params.size()!=1 ||
         owner.params.front()!="path" || owner.body.size()!=1) return false;
@@ -3874,6 +3890,7 @@ struct OwnedClosureProgram {
     std::vector<std::vector<std::pair<std::string,unsigned>>> syntax_scopes;
 #ifdef LAXIS_PORT_AOT
     bool studio_clean=false;
+    bool studio_test_mode=false;
 #endif
 };
 
@@ -4011,7 +4028,8 @@ unsigned require_lexical_control_site(void* opaque,unsigned index) noexcept {
                 const auto& owner=*frame.checked_source_owner;
                 if (!(original_studio_test_items(owner) && call==original_studio_test_host_call()) &&
                     !(original_studio_task_core(owner) && call==original_studio_task_host_call()) &&
-                    !(original_studio_run_one_test(owner) && call==original_studio_run_one_test_host_call()))
+                    !(original_studio_run_one_test(owner) && call==original_studio_run_one_test_host_call()) &&
+                    !(original_studio_test_mode_callback(owner) && call==original_studio_test_mode_host_call()))
                     throw Error("compiled Studio user tests require their exact original checked call");
             }
             if (site.name=="host-compile-forms") {
@@ -5521,7 +5539,8 @@ Value OwnedLexicalClosure::operator()(Runtime& rt,Environment& env,const List& a
     frame.definition_scope=function->closure;
     frame.owned_closures=&program;
 #ifdef LAXIS_PORT_AOT
-    if (program->studio_clean && closure.source==original_studio_clean_lambda())
+    if ((program->studio_clean && closure.source==original_studio_clean_lambda()) ||
+        (program->studio_test_mode && closure.source==original_studio_test_mode_lambda()))
         frame.checked_source_owner=function.get();
 #endif
     frame.syntax_scopes=program->syntax_scopes;
@@ -6257,7 +6276,7 @@ Function::Native prepare_lexical_control(const Function& fn,const PairProgram& p
         owned=std::make_shared<const OwnedClosureProgram>(OwnedClosureProgram{
             mapping,plan.sites,plan.callbacks,plan.literals,std::move(entries),plan.syntax_scopes
 #ifdef LAXIS_PORT_AOT
-            ,original_studio_clean(fn)
+            ,original_studio_clean(fn),original_studio_test_mode(fn)
 #endif
         });
     }

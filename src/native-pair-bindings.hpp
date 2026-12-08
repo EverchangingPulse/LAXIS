@@ -611,6 +611,17 @@ struct CheckedHostPrimitive {
         return execute(runtime,env,args);
     }
 };
+#ifdef LAXIS_PORT_AOT
+inline const Value& original_studio_run_tests_definition() {
+    static const auto definition=read_one(R"LAXIS((defn run-tests-mode (mixed)
+    (let ((files (filter (fn (p) (text-prefix? p (project-path "tests/"))) (project-files))))
+        (let ((results (map (fn (p) (list p (host-test (list (list p (host-read p))) mixed))) files)))
+            (set test-output (reduce (fn (acc r) (text+ acc (if (at (at r 1) 0) "PASS  " "FAIL  ") (at r 0) " (" (at (at r 1) 2) " ms)\n" (at (at r 1) 1) "\n")) results ""))
+            (set status (text+ (length (filter (fn (r) (at (at r 1) 0)) results)) "/" (length results) " test files passed"))
+            (set panel "Tests")))))LAXIS");
+    return definition;
+}
+#endif
 inline constexpr std::pair<std::string_view,unsigned> checked_host_operations[]{
     {"device-capabilities",0},{"device-call",1},
     {"tcp-connect",2},{"tcp-send",2},{"tcp-set-timeout",2},{"tcp-read-line",1},
@@ -620,7 +631,7 @@ inline constexpr std::pair<std::string_view,unsigned> checked_host_operations[]{
     {"reload-functions",1},{"rollback-functions",1},
     {"register-dispatch-policy",2},{"register-slot-policy",3},{"net-request",1},
 #ifdef LAXIS_PORT_AOT
-    {"host-files",0},{"host-write",2},{"host-read",1},{"host-progress",1},{"host-test",1},{"host-clear-assembly",1},{"host-compile-forms",1},{"host-content-id",1},{"host-forms",1},{"host-write-assembly",3},{"host-layout-read",1},{"host-symbols",1},{"host-text?",1},{"host-ide-source",0},{"host-staging?",0},
+    {"host-files",0},{"host-write",2},{"host-read",1},{"host-progress",1},{"host-test",1},{"host-test",2},{"host-clear-assembly",1},{"host-compile-forms",1},{"host-content-id",1},{"host-forms",1},{"host-write-assembly",3},{"host-layout-read",1},{"host-symbols",1},{"host-text?",1},{"host-ide-source",0},{"host-staging?",0},
     {"host-run",2},{"host-run-mixed",1},{"host-take-wiki-request",0},
     {"host-path-parts",1},{"host-project-from-manifest",1},{"host-project-name?",1},{"host-set-project",1},
     {"host-relative",2},{"text-suffix?",2},{"file-name",1},{"host-version?",1},{"host-safe-path?",1},
