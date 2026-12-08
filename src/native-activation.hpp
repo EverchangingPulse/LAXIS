@@ -13,6 +13,9 @@ struct HostLoadEntry {
     }
 };
 bool checked_native_module_path(std::string_view name);
+#ifdef LAXIS_PORT_AOT
+bool is_verified_studio_bootstrap(const Function&,const Environment&);
+#endif
 bool is_verified_wiki_loader(const Function&,const Environment&);
 std::optional<List> checked_native_module_request(const Value&);
 List bundle_checked_native_module(List,std::optional<std::string_view> source_override={});
