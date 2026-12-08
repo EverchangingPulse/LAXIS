@@ -2,6 +2,7 @@
     (if (arm64-control-name-member? op '(+ - * / = < > length cons list car cdr not null? cons? eq? symbol? list? string? number? append))
         (let ((arity (at (arm64-core-primitive op) 1)))
             (if (= arity -1)
-                (if (eq? op 'append) (if (> n 1) (< n 9) false) (< n 9))
+                (if (eq? op 'append) (if (> n 1) (< n 9) false)
+                    (if (eq? op 'list) (< n 17) (< n 9)))
                 (= arity n)))
         false))
