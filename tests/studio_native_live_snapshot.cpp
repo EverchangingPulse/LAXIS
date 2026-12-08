@@ -8,13 +8,15 @@
 int main(int argc,char** argv) try {
     using namespace lisp;
     using namespace std::string_literals;
-    if (argc!=3) throw Error("pass original snapshot and original state keys");
+    if (argc!=3 && argc!=4) throw Error("pass original snapshot and state keys, optionally original restore");
     const auto read=[](const char* path) {
         std::ifstream input(path);
         if (!input) throw Error(std::string("cannot read original source ")+path);
         return std::string(std::istreambuf_iterator<char>{input},{});
     };
-    const auto source=read(argv[1]);
+    const auto snapshot=read(argv[1]);
+    const auto restore=argc==4 ? read(argv[3]) : std::string{};
+    const auto source=snapshot+"\n"+restore;
     const auto declaration=list(read_one(read(argv[2])));
     const auto keys=list(list(declaration.at(2)).at(1));
     std::istringstream input;
@@ -43,7 +45,8 @@ int main(int argc,char** argv) try {
         env->define("layout-current",layout);
     }
     const auto no_deps=[](const std::string& path)->HostLoadSource {throw Error("unexpected dependency "+path);};
-    original.eval(read_one(source));
+    original.eval(read_one(snapshot));
+    if (!restore.empty()) original.eval(read_one(restore));
     const auto image=laxis::aot::compile_file("<entry>",{source,"ide/studio.lxs"},no_deps);
     laxis::aot::load_file(compiled,"<entry>",{source,"ide/studio.lxs"},no_deps,image);
     const auto callable=std::get<std::shared_ptr<Function>>(native.get("ide-live-snapshot").data);
@@ -61,6 +64,29 @@ int main(int argc,char** argv) try {
     const auto with_layout=Value(List{std::int64_t{1},expected,layout});
     if (call()!=with_layout || stock_call()!=with_layout)
         throw Error("snapshot changed layout-preview behavior");
+    if (!restore.empty()) {
+        const auto restore_fn=std::get<std::shared_ptr<Function>>(native.get("ide-live-restore-state").data);
+        if (!restore_fn || !restore_fn->native) throw Error("restore did not load as a native function");
+        for (auto* env:{&stock,&native}) {
+            env->assign("layout-current",List{"other"s});
+            env->assign("buffer","mutated fixture buffer"s);
+        }
+        const auto old=original.eval(List{Symbol{"ide-live-restore-state"},List{Symbol{"quote"},with_layout}});
+        const auto now=restore_fn->native(compiled,native,{with_layout});
+        if (now!=old || call()!=with_layout || stock_call()!=with_layout)
+            throw Error("round-trip restoration changed fields or layout");
+        const auto eval_binding=native.get("eval");
+        const auto invalid=Value(List{std::int64_t{1},List{Value(List{Symbol{"eval"},Nil{}})},Nil{}});
+        try {
+            restore_fn->native(compiled,native,{invalid});
+            throw Error("unexpected restore name was accepted");
+        } catch (const Error& e) {
+            if (std::string(e.what()).find("unsupported native Studio restoration key")==std::string::npos) throw;
+        }
+        if (native.get("eval")!=eval_binding || call()!=with_layout)
+            throw Error("unlisted restore key changed a live binding");
+        std::cout << "PASS: original native state restoration round-trips all keys and layout and blocks an unlisted write\n";
+    }
     native.assign("ide-live-state-keys",List{Symbol{"eval"}});
     try {
         call();

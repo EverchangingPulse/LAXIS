@@ -178,6 +178,8 @@
 
 (defn arm64-named-studio-workspace-dispatch (definition)
     (cond
+        ((arm64-original-studio-live-restore-state? definition)
+            (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-live-restore-state))
         ((arm64-studio-dependency-edit? definition)
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-dependency-edit))
         ((arm64-original-studio-test-plan? definition)
@@ -215,7 +217,4 @@
 
 (defn arm64-original-studio-legacy-renderer? (definition)
     (arm64-iterator-source-matches? definition '(defn layout-legacy-part (size id)
-  (if (eq? id 'terminal-controls) (terminal-controls size)
-  (if (eq? id 'chat-model) (button size "panel" (if (eq? chat-model "") "Choose model…" chat-model) "chat-select-model" "")
-  (if (eq? id 'title)
- 
+  (if (eq? id 'terminal-
