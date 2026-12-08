@@ -3,6 +3,7 @@
 # as a source-declared peer. All fixtures run from this disposable directory.
 set -euo pipefail
 test "$#" -gt 0 || { echo "Usage: $0 [runner] LAXIS-CLI" >&2; exit 2; }
+root=$(cd "$(dirname "$0")/../.." && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
@@ -38,4 +39,10 @@ done
 for pid in "${pids[@]}"; do wait "$pid"; done
 test -s caller.log && test -s duplicate.log && test -s imported.log
 test ! -e caller.lxc && test ! -e duplicate.lxc && test ! -e imported.lxc
+# The preferred scalar emitter cannot call this helper, but the normal
+# checked lexical emitter already has an authenticated route for ag-member?.
+printf "(defn same-file-profile (n) (if (ag-member? n '(ready)) 42 17))\n" > scope.lxs
+grep '^[(]defn ag-member?' "$root/lib/assistant.lxs" >> scope.lxs
+test "$("$@" eval '(compile-file "scope.lxs")')" = '"scope.lxc"'
+test "$("$@" eval '(do (load "scope.lxc") (list (car (function-info same-file-profile)) (same-file-profile (quote ready)) (same-file-profile (quote missing))))')" = '(native 42 17)'
 echo 'PASS: captured earlier and later verified native peers; missing, duplicate, and imported peers were rejected'
