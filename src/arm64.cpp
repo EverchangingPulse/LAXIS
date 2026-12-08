@@ -13577,8 +13577,24 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn choose-test () (choose-action "Select test file" "test-selected" (path-options (filter (fn (p) (text-prefix? p (project-path "tests/"))) (project-files))))))LAXIS"),
         read_one(R"LAXIS((defn choose-library () (choose-action "Select library to build" "build-selected" (path-options (filter (fn (p) (text-prefix? p (project-path "src/lib/"))) (project-files))))))LAXIS"),
     };
+    static const auto studio_editor_actions=std::array{
+        read_one(R"LAXIS((defn import-source (payload)
+    (let ((sep (text-find payload "\n")))
+        (if (< sep 1) (set status "Invalid import")
+            (let ((name (text-slice payload 0 sep)) (source (text-slice payload (+ sep 1) (text-length payload))))
+                (let ((path (project-path (text+ "src/" name))))
+                    (if (not (eq? name (file-name name))) (set status "Invalid imported filename")
+                        (if (member? path (host-files)) (set status (text+ "Import refused: file already exists: " path))
+                            (do (host-write path source) (open-file path) (set status (text+ "Imported " path)))))))))))LAXIS"),
+        read_one(R"LAXIS((defn run-selected-mode () (if (eq? execution-mode "Mixed") (run-mixed) (record-run buffer true))))LAXIS"),
+        read_one(R"LAXIS((defn close-tab ()
+    (if (> (length tabs) 1)
+        (do (set tabs (filter (fn (p) (not (eq? p active))) tabs)) (open-file (car tabs)))
+        (set status "Keep at least one editor tab open"))))LAXIS"),
+    };
     static const Value studio_run_tests=read_one("(defn run-tests () (run-tests-mode false))");
-    if (std::find(studio_menu_handlers.begin(),studio_menu_handlers.end(),source)!=studio_menu_handlers.end() ||
+    if (std::find(studio_editor_actions.begin(),studio_editor_actions.end(),source)!=studio_editor_actions.end() ||
+        std::find(studio_menu_handlers.begin(),studio_menu_handlers.end(),source)!=studio_menu_handlers.end() ||
         source==studio_compile_buffer || source==studio_debug_break || source==studio_debug_watch || source==studio_debug_report || source==studio_profile_report ||
         source==studio_export_files || source==studio_request_build ||
         source==native_pair::original_studio_run_tests_definition() || source==studio_run_tests ||
