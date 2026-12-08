@@ -33,7 +33,7 @@ int main(int argc,char** argv) try {
     append_definition(studio,"ps-keys","def");
     for (const auto* name:{"ps-source-name?","ps-valid-fields?","ps-valid-doc?","ps-read-in",
             "ps-listed-sources-in","ps-listed-sources","ps-entry-path","ps-source-paths-in",
-            "ps-deps-in","ps-record-in","ps-order-deps-in","ps-visit-in","ps-source-paths",
+            "ps-deps-in","ps-record-in","ps-order-deps-in","ps-visit-in","ps-plan","ps-import-plan","ps-source-paths",
             "ps-deps","ps-record","ps-order-deps","ps-visit","ps-unique"})
         append_definition(studio,name);
     source+=R"LAXIS(
@@ -45,7 +45,7 @@ int main(int argc,char** argv) try {
             (if (eq? event "deps") (ps-deps path selected)
               (if (eq? event "record") (ps-record path selected)
                 (if (eq? event "ordered") (ps-order-deps (list (list path edited)) nil nil)
-                  (ps-visit path edited nil nil))))))))
+                  (if (eq? event "import") (ps-import-plan path) (ps-visit path edited nil nil)))))))))
     )LAXIS"s;
     const auto deps=[](const std::string& path)->HostLoadSource {throw Error("unexpected dependency "+path);};
     const auto artifact=laxis::aot::compile_file("<entry>",{source,"ide/studio.lxs"},deps);
@@ -77,6 +77,8 @@ int main(int argc,char** argv) try {
             Case{"deps",project,"auto",R"((("projects/demo/modules/owned/owned.lxd" "1.0.0")))"},
             Case{"record",project,"auto",nullptr},
             Case{"ordered",project,"1.0.0",nullptr},
+            Case{"import",project,"",R"((true ("projects/demo/src/owned.lxs" "projects/demo/src/b.lxs" "projects/demo/src/main.lxs")))"},
+            Case{"import","projects/missing/missing.lxp","",R"((false "Missing manifest: projects/missing/missing.lxp"))"},
             Case{"visit",project,"1.0.0",nullptr},
             Case{"visit",project,"2.0.0",R"((false "Version mismatch: projects/demo/demo.lxp requires 2.0.0 but found 1.0.0"))"},
             Case{"visit","projects/missing/missing.lxp","",R"((false "Missing manifest: projects/missing/missing.lxp"))"}}) {

@@ -13777,6 +13777,9 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ps-record (path doc) (ps-record-in path doc (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn ps-import-plan (path)
+  (let ((plan (ps-plan path))) (if (car plan)
+    (list true (reduce append (map (fn (r) (at r 2)) (at plan 1)) nil)) plan))))LAXIS"),
     };
     static const Value studio_run_tests=read_one("(defn run-tests () (run-tests-mode false))");
     if (std::find(studio_project_inventory.begin(),studio_project_inventory.end(),source)!=studio_project_inventory.end() ||

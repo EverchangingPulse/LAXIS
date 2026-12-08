@@ -710,7 +710,10 @@
 (defn ps-deps (path doc) (ps-deps-in path doc (host-files)))
 (defn ps-record (path doc) (ps-record-in path doc (host-files)))
 (defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files)))
-(defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))))
+(defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files)))
+(defn ps-import-plan (path)
+  (let ((plan (ps-plan path))) (if (car plan)
+    (list true (reduce append (map (fn (r) (at r 2)) (at plan 1)) nil)) plan))))))
 
 (defn arm64-studio-debug-continue? (definition)
     (arm64-source-form-member? definition
