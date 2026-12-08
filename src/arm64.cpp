@@ -13643,8 +13643,14 @@ PairProgram compile_pair_program(const lisp::Value& source) {
     (if (not (eq? before after))
         (do (set editor-undo-list (editor-history-add editor-undo-list (list path before after)))
             (set editor-redo-list (filter (fn (r) (not (eq? (car r) path))) editor-redo-list))) unit)))LAXIS");
+    static const auto studio_layout_tree_queries=std::array{
+        read_one(R"LAXIS((defn ld-visual-sections (doc) (filter (fn (section) (not (eq? (car section) 'styles))) (cdr doc))))LAXIS"),
+        read_one(R"LAXIS((defn ld-container? (n) (member? (car n) '(row col scroll hscroll))))LAXIS"),
+        read_one(R"LAXIS((defn ld-children (n) (if (if (ld-container? n) true (eq? (car n) 'when)) (cdr (cdr n)) nil)))LAXIS"),
+    };
     static const Value studio_run_tests=read_one("(defn run-tests () (run-tests-mode false))");
-    if (source==studio_editor_record || source==studio_file_group || std::find(studio_editor_actions.begin(),studio_editor_actions.end(),source)!=studio_editor_actions.end() ||
+    if (std::find(studio_layout_tree_queries.begin(),studio_layout_tree_queries.end(),source)!=studio_layout_tree_queries.end() ||
+        source==studio_editor_record || source==studio_file_group || std::find(studio_editor_actions.begin(),studio_editor_actions.end(),source)!=studio_editor_actions.end() ||
         std::find(studio_menu_handlers.begin(),studio_menu_handlers.end(),source)!=studio_menu_handlers.end() ||
         source==studio_compile_buffer || source==studio_debug_break || source==studio_debug_watch || source==studio_debug_report || source==studio_profile_report ||
         source==studio_export_files || source==studio_request_build ||

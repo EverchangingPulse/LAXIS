@@ -599,7 +599,10 @@
 (defn editor-record (path before after)
     (if (not (eq? before after))
         (do (set editor-undo-list (editor-history-add editor-undo-list (list path before after)))
-            (set editor-redo-list (filter (fn (r) (not (eq? (car r) path))) editor-redo-list))) unit)))))
+            (set editor-redo-list (filter (fn (r) (not (eq? (car r) path))) editor-redo-list))) unit))
+(defn ld-visual-sections (doc) (filter (fn (section) (not (eq? (car section) 'styles))) (cdr doc)))
+(defn ld-container? (n) (member? (car n) '(row col scroll hscroll)))
+(defn ld-children (n) (if (if (ld-container? n) true (eq? (car n) 'when)) (cdr (cdr n)) nil)))))
 
 (defn arm64-studio-debug-continue? (definition)
     (arm64-source-form-member? definition
