@@ -13858,6 +13858,18 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ps-record (path doc) (ps-record-in path doc (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn chat-agent-local-command (route)
+    (let ((kind (car route)) (id (at route 1)) (name (at route 2)) (instructions (at route 3)))
+        (if (eq? kind "error") (chat-agent-config-result false name) unit)
+        (if (eq? kind "define")
+            (if (ag-command? (list name instructions))
+                (chat-agent-save-report (ag-with-command chat-agents id name instructions) (text+ "Saved @" id " #" name))
+                (chat-agent-config-result false "Use #define NAME instructions (name: ASCII letters/digits/_/-, instructions: up to 4000 bytes).")) unit)
+        (if (eq? kind "remove")
+            (if (null? (ag-command (ag-profile chat-agents id) name)) (chat-agent-config-result false "Command does not exist")
+                (chat-agent-save-report (ag-without-command chat-agents id name) (text+ "Removed @" id " #" name))) unit)
+        (if (eq? kind "commands")
+            (chat-add "activity" (text+ "Commands for @" id ":\n" (reduce (fn (a c) (text+ a "\n#" (car c) " — " (at c 1))) (ag-commands (ag-profile chat-agents id)) "#define NAME instructions · #remove NAME"))) unit))))LAXIS"),
         read_one(R"LAXIS((defn chat-agent-update-field (index value)
     (let ((p (ag-profile chat-agents chat-agent-edit)))
         (if (null? p) false (chat-agent-save (ag-with-profile chat-agents

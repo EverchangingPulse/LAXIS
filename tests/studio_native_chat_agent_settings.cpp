@@ -32,12 +32,13 @@ int main(int argc,char** argv) try {
     for (const auto* name:{"member?","lxd-read","chat-add","ag-take","ag-member?","ag-all?","ag-id?",
             "ag-coordinate?","ag-command-name?","ag-command?","ag-commands","ag-commands?","ag-profile?",
             "ag-default","ag-profiles","ag-edges","ag-ids","ag-profile","ag-unique?","ag-edge?",
-            "ag-targets","ag-reachable?","ag-valid?","ag-with-profile"})
+            "ag-targets","ag-reachable?","ag-valid?","ag-with-profile","ag-command","ag-with-commands",
+            "ag-with-command","ag-without-command"})
         append(studio,name);
     for (const auto* name:{"chat-agents-path","chat-agents","chat-agent-selection-path","chat-agent","chat-agent-edit"})
         append(studio,name,"def");
     for (const auto* name:{"chat-agent-select-id","chat-agent-save","chat-agent-update-field",
-                          "chat-agent-config-result","chat-agent-save-report"})
+                          "chat-agent-config-result","chat-agent-save-report","chat-agent-local-command"})
         append(studio,name);
     source+=R"LAXIS(
     (defn dispatch (event argument edited)
@@ -45,6 +46,8 @@ int main(int argc,char** argv) try {
       (if (eq? event "select") (chat-agent-select-id argument) unit)
       (if (eq? event "role") (chat-agent-update-field 1 argument) unit)
       (if (eq? event "reset") (chat-agent-save-report (ag-default) argument) unit)
+      (if (member? event '("define" "commands" "remove"))
+        (chat-agent-local-command (list event "assistant" argument edited)) unit)
       (list chat-agent chat-agents chat-state chat-history))
     )LAXIS";
     const auto deps=[](const std::string& path)->HostLoadSource {throw Error("unexpected dependency "+path);};
@@ -64,8 +67,8 @@ int main(int argc,char** argv) try {
     }
     IdeHost original(root/"stock",source,{}, {},{});
     IdeHost native(root/"native",source,{}, {},{},artifact);
-    const auto run=[&](const char* event,const char* arg="") {
-        const auto old=original.dispatch(event,arg,""),now=native.dispatch(event,arg,"");
+    const auto run=[&](const char* event,const char* arg="",const char* edited="") {
+        const auto old=original.dispatch(event,arg,edited),now=native.dispatch(event,arg,edited);
         if (old!=now || read(root/"stock"/registry)!=read(root/"native"/registry) ||
             read(root/"stock"/selection)!=read(root/"native"/selection))
             throw Error(std::string(event)+" graph state differs: "+repr(old)+" vs "+repr(now));
@@ -98,7 +101,25 @@ int main(int argc,char** argv) try {
     if (fallback!=bad_old.dispatch("check","","") || list(fallback).at(0)!=Value("assistant"s) ||
         list(fallback).at(1)!=reset.at(1))
         throw Error("malformed registry did not fall back without saving");
-    std::cout << "PASS: native original agent settings preserve cold defaults/selection, graph edits and rejection\n";
+    const auto default_bytes=read(root/"native"/registry);
+    if (repr(run("define","invalid name","Format local notes.").at(2)).find("Rejected:")==std::string::npos ||
+        read(root/"native"/registry)!=default_bytes)
+        throw Error("invalid saved command was persisted");
+    if (run("define","format","Format local notes.").at(2)!=Value("Saved @assistant #format"s) ||
+        read(root/"native"/registry).find("Format local notes.")==std::string::npos)
+        throw Error("saved command is missing from local registry");
+    const auto listed=run("commands");
+    const auto latest=list(list(listed.at(3)).back()).at(1);
+    if (repr(latest).find("#format — Format local notes.")==std::string::npos)
+        throw Error("saved command not listed in order");
+    if (run("remove","format").at(2)!=Value("Removed @assistant #format"s) ||
+        read(root/"native"/registry).find("Format local notes.")!=std::string::npos)
+        throw Error("saved command remained in registry");
+    const auto after_remove=read(root/"native"/registry);
+    if (run("remove","format").at(2)!=Value("Rejected: Command does not exist"s) ||
+        read(root/"native"/registry)!=after_remove)
+        throw Error("missing command removal mutated registry");
+    std::cout << "PASS: native original local command metadata matches validation, persistence, listing and removal\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;
