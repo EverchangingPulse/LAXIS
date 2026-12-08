@@ -12,7 +12,7 @@
                 ((arm64-original-runtime-checks? body params) true)
                 ((arm64-original-alien-id-list? body params) true)
                 ((arm64-original-alien-validator? body params) true)
-                (true (if (arm64-wide-text-expression? body 0) true
+                (true (if (arm64-needs-ordered-scope? body 0) true
                           (arm64-control-name-member? (car body) params))))
             false)
         false))
@@ -118,18 +118,20 @@
            (append (at edit 2) (at edit 3))))))
 
 
-; Pick ordinary checked lexical lowering for the wide join, not the
-; small-expression backend. Ignore quoted data and preserve old narrow paths.
-(defn arm64-wide-text-expression? (expression depth)
+; The compact backend handles one result expression per let. An ordered
+; body (or wide text join) uses the existing checked lexical lowering.
+; Quoted data is not executable; keep established compact encodings otherwise.
+(defn arm64-needs-ordered-scope? (expression depth)
     (if (if (< depth 24) (if (cons? expression) (list? expression) false) false)
         (let ((op (car expression)))
             (cond
                 ((eq? op 'quote) false)
+                ((if (eq? op 'let) (> (length expression) 3) false) true)
                 ((if (eq? op 'text+) (> (length expression) 9) false) true)
-                (true (arm64-wide-text-inputs? expression (+ depth 1)))))
+                (true (arm64-inputs-need-ordered-scope? expression (+ depth 1)))))
         false))
 
-(defn arm64-wide-text-inputs? (expressions depth)
+(defn arm64-inputs-need-ordered-scope? (expressions depth)
     (if (null? expressions) false
-        (if (arm64-wide-text-expression? (car expressions) depth) true
-            (arm64-wide-text-inputs? (cdr expressions) depth))))
+        (if (arm64-needs-ordered-scope? (car expressions) depth) true
+            (arm64-inputs-need-ordered-scope? (cdr expressions) depth))))

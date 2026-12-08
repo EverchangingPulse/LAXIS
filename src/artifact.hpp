@@ -494,9 +494,21 @@ inline artifact::Bytes make_pair_artifact(std::string_view source) {
     if(source.empty() || source.size()>artifact::source_limit)throw lisp::Error("native source size limit");
     return encode_single_pair_artifact(source,lisp::read_one(std::string(source)));
 }
+// The compact compiler and the checked lexical compiler have distinct
+// encodings. For sequential let only, also verify the latter in LAXAOT
+// module records. Keep bootstrap and other artifact readers unchanged.
+inline bool has_ordered_let(const lisp::Value& expression,unsigned depth=0) {
+    using namespace lisp;
+    if (depth>=24 || !std::holds_alternative<Pair>(expression.data) || !is_list(expression)) return false;
+    const auto parts=list(expression);
+    if (parts.empty() || parts.front()==Value(Symbol{"quote"})) return false;
+    if (parts.front()==Value(Symbol{"let"}) && parts.size()>3) return true;
+    return std::any_of(parts.begin(),parts.end(),[&](const auto& part) {return has_ordered_let(part,depth+1);});
+}
 inline VerifiedPairArtifact verify_pair_machine_program(std::span<const std::uint8_t> bytes,
                                                          std::string_view magic,bool expression,
-                                                         std::string_view source_name="<input>") {
+                                                         std::string_view source_name="<input>",
+                                                         bool allow_ordered_let=false) {
     if (bytes.size()<magic.size() || !std::equal(magic.begin(),magic.end(),bytes.begin()))
         throw lisp::Error("invalid native artifact format");
     bytes=bytes.subspan(magic.size());
@@ -515,7 +527,7 @@ inline VerifiedPairArtifact verify_pair_machine_program(std::span<const std::uin
     bytes=bytes.subspan(source_size);
     // Data read from outside the runtime never becomes executable. Re-emit
     // using the trusted compiler, verify the artifact, and activate fresh code.
-    auto program=[&] {
+    const auto compile_expected=[&] {
         if (expression) {
             auto compiled=compile_closed_pair_expression(source);
             if (!compiled) throw lisp::Error("unsupported closed native expression");
@@ -523,12 +535,36 @@ inline VerifiedPairArtifact verify_pair_machine_program(std::span<const std::uin
         }
         artifact::require_named(source);
         return compile_pair_program(source);
+    };
+    const auto metadata_matches=[&](const PairProgram& p) {
+        return p.words.size()==word_count && p.slots==slots && p.result_slot==result_slot && p.dependencies==deps;
+    };
+    const auto bytes_match=[&](const PairProgram& p) {
+        auto remaining=bytes;
+        return std::all_of(p.words.begin(),p.words.end(),[&](auto word) {
+            return artifact::take_u32(remaining)==word;
+        });
+    };
+    const auto verify=[&](const PairProgram& p) {
+        if (!metadata_matches(p)) throw lisp::Error("native artifact metadata does not match code");
+        if (!bytes_match(p)) throw lisp::Error("native artifact bytes do not match source");
+    };
+    auto program=[&]() {
+        try {
+            auto expected=compile_expected();
+            verify(expected);
+            return expected;
+        } catch (const lisp::Error&) {
+            if (!allow_ordered_let || expression) throw;
+            artifact::require_named(source);
+            const auto forms=lisp::list(source);
+            if (!std::any_of(forms.begin()+3,forms.end(),[](const auto& body){return has_ordered_let(body);}))
+                throw;
+            auto expected=compile_ordinary_lexical_function(source);
+            verify(expected);
+            return expected;
+        }
     }();
-    if(program.words.size()!=word_count || program.slots!=slots ||
-       program.result_slot!=result_slot || program.dependencies!=deps)
-        throw lisp::Error("native artifact metadata does not match code");
-    for(const auto word:program.words)
-        if(artifact::take_u32(bytes)!=word)throw lisp::Error("native artifact bytes do not match source");
     if (expression && source_name!="<input>" && !program.saved_phase_entry) {
         lisp::Reader diagnostic_reader(source_text,std::string(source_name));
         source=std::move(*diagnostic_reader.next()); // Validated above; only the span label changes.

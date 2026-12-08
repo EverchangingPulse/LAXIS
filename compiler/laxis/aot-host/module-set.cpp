@@ -2886,7 +2886,7 @@ Action authenticate_form(const Form& form,const Value& encoded,const std::string
         throw Error("AOT artifact source differs from trusted unit");
     // This is the stock verifier, run only in preparation. It checks every
     // word plus metadata and returns privately owned, source-derived code.
-    auto verified=native::verify_pair_machine_program(data,magic,!named,origin);
+    auto verified=native::verify_pair_machine_program(data,magic,!named,origin,true);
     if (verified.source!=form.ast || verified.program.saved_phase_entry!=phase)
         throw Error("unexpected AOT source or activation mode");
     // Named artifacts are parsed without a file label for byte verification;
