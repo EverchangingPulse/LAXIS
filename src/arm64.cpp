@@ -13858,6 +13858,12 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ps-record (path doc) (ps-record-in path doc (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn chat-agent-update-field (index value)
+    (let ((p (ag-profile chat-agents chat-agent-edit)))
+        (if (null? p) false (chat-agent-save (ag-with-profile chat-agents
+            (map (fn (i) (if (= i index) value (at p i))) (range (length p)))))))))LAXIS"),
+        read_one(R"LAXIS((defn chat-agent-save-report (candidate message)
+    (if (chat-agent-save candidate) (chat-agent-config-result true message) (chat-agent-config-result false chat-state))))LAXIS"),
         read_one(R"LAXIS((defn chat-add (role message)
     (if (eq? message "") unit
         (do (set chat-history (append chat-history (list (list role message))))
