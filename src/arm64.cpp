@@ -13960,6 +13960,38 @@ PairProgram compile_pair_program(const lisp::Value& source) {
       (set layout-message "Appearance rejected: expected integer")))))LAXIS"),
     };
     static const auto studio_project_inventory=std::array{
+        read_one(R"LAXIS((defn git-branch-ref? (value)
+  (if (text-prefix? value "refs/heads/") true (if (text-prefix? value "refs/remotes/") (not (text-suffix? value "/HEAD")) false))))LAXIS"),
+        read_one(R"LAXIS((defn git-history-choices (value)
+  (append '(("All branches — graph" "all") ("Current HEAD" "HEAD"))
+    (map (fn (ref) (list (if (text-prefix? ref "refs/heads/") (text+ (text-slice ref 11 (text-length ref)) " (local)") (text+ (text-slice ref 13 (text-length ref)) " (remote-tracking)")) ref))
+      (filter git-branch-ref? (git-result-lines value))))))LAXIS"),
+        read_one(R"LAXIS((defn git-valid-file? (path)
+  (if (eq? path "") false
+    (if (text-prefix? path "/") false
+      (if (if (text-contains? path "\n") true (text-contains? path "\r")) false
+        (not (member? ".." (host-path-parts path))))))))LAXIS"),
+        read_one(R"LAXIS((defn git-decode-quoted-path (value offset end result)
+  (if (= offset end) result
+    (let ((character (text-slice value offset (+ offset 1))))
+      (if (eq? character "\\")
+        (if (< (+ offset 1) end)
+          (let ((next (text-slice value (+ offset 1) (+ offset 2))))
+            (if (member? next '("\\" "\"")) (git-decode-quoted-path value (+ offset 2) end (text+ result next)) nil)) nil)
+        (git-decode-quoted-path value (+ offset 1) end (text+ result character)))))))LAXIS"),
+        read_one(R"LAXIS((defn git-decode-path (value)
+  (if (text-prefix? value "\"")
+    (if (if (> (text-length value) 1) (text-suffix? value "\"") false)
+      (git-decode-quoted-path value 1 (- (text-length value) 1) "") nil)
+    value)))LAXIS"),
+        read_one(R"LAXIS((defn git-change-entry (line)
+  (if (> (text-length line) 3)
+    (if (if (eq? (text-slice line 2 3) " ")
+          (if (text-contains? " MTADRCU?!" (text-slice line 0 1)) (text-contains? " MTADRCU?!" (text-slice line 1 2)) false) false)
+      (let ((path (git-decode-path (text-slice line 3 (text-length line)))))
+        (list line (if (host-text? path) (if (git-valid-file? path) path "") ""))) nil) nil)))LAXIS"),
+        read_one(R"LAXIS((defn git-change-choices (value)
+  (filter (fn (entry) (not (null? entry))) (map git-change-entry (git-result-lines value)))))LAXIS"),
         read_one(R"LAXIS((defn git-accept-root (root)
   (if (if (eq? git-target "") false (not (eq? git-target root))) (do (git-editor-reset) (git-admin-reset)) unit)
   (if (if (eq? git-target "") false (not (eq? git-target root)))
