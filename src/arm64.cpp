@@ -13768,6 +13768,20 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ps-modules-in (prefix files)
   (filter (fn (p) (if (text-prefix? p (text+ prefix "modules/")) (if (ps-module-name p) true false) false)) files)))LAXIS"),
         read_one(R"LAXIS((defn ps-modules (prefix) (ps-modules-in prefix (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn ps-add-dependency (owner target)
+  (let ((a (ps-read owner)) (b (ps-read target)))
+    (if (if (car a) (car b) false)
+      (let ((doc (at a 1)) (deps (ps-field (at a 1) 'dependencies nil)) (name (ps-module-name target)))
+        (let ((owned (if (eq? (car doc) 'project) (if name (text-prefix? target (text+ (ps-owner-prefix owner) "modules/")) false) false)))
+          (let ((key (if owned 'modules 'dependencies)) (items (if owned (ps-field doc 'modules nil) deps)) (item (if owned name (list target (ps-field (at b 1) 'version "")))))
+            (if (if owned (member? name items) (member? target (map car items))) (set status "Dependency already exists")
+              (let ((next (cons (car doc) (map (fn (field) (if (eq? (car field) key) (list key (append items (list item))) field)) (cdr doc)))))
+                (if (not (ps-valid-doc? next)) (set status "Invalid project manifest")
+                  (let ((old (host-read owner)))
+                    (host-write owner (ps-manifest-text next))
+                    (let ((check (ps-plan owner)))
+                      (if (car check) (do (if (eq? active owner) (set buffer (host-read owner)) unit) (set status "Dependency added")) (do (host-write owner old) (set status (at check 1))))))))))))
+      (set status "Invalid dependency manifest")))))LAXIS"),
         read_one(R"LAXIS((defn ps-listed-sources (path doc)
   (if (eq? (ps-field doc 'sources nil) 'auto)
     (ps-listed-sources-in path doc (host-files))

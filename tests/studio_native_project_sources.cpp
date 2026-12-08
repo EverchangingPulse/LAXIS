@@ -27,25 +27,29 @@ int main(int argc,char** argv) try {
     };
     append_definition(sequence,"sequence-all?");
     for (const auto* name:{"member?","lxd-read","ps-field","ps-module-relative-path",
-            "ps-module-name","ps-project-paths-in","ps-owner-prefix","ps-valid-version?",
+            "ps-module-name","ps-manifest-text","ps-project-paths-in","ps-owner-prefix","ps-valid-version?",
             "ps-valid-dep?","ps-all?","ps-profile?","ps-key"})
         append_definition(studio,name);
     append_definition(studio,"ps-keys","def");
-    for (const auto* name:{"ps-source-name?","ps-valid-fields?","ps-valid-doc?","ps-read-in",
+    for (const auto* name:{"ps-source-name?","ps-valid-fields?","ps-valid-doc?","ps-read-in","ps-read",
             "ps-listed-sources-in","ps-listed-sources","ps-entry-path","ps-source-paths-in",
             "ps-deps-in","ps-record-in","ps-order-deps-in","ps-visit-in","ps-plan","ps-import-plan","ps-source-paths",
-            "ps-deps","ps-record","ps-order-deps","ps-visit","ps-unique"})
+            "ps-deps","ps-record","ps-order-deps","ps-visit","ps-add-dependency","ps-unique"})
         append_definition(studio,name);
     source+=R"LAXIS(
+    (def status "")
+    (def active "")
+    (def buffer "")
     (defn dispatch (event path edited)
       (let ((selected (if (eq? edited "auto") (quote (project (entry "src/main.lxs") (sources auto) (modules ("owned")))) (quote (project (sources ("src/b.lxs" "src/main.lxs")))))))
-        (if (eq? event "listed") unit unit)
-        (if (eq? event "listed") (ps-listed-sources path selected)
+        (if (eq? event "edit") (do (set active path) (set buffer "") (ps-add-dependency path edited)) unit)
+        (if (eq? event "edit") (list status buffer)
+          (if (eq? event "listed") (ps-listed-sources path selected)
           (if (eq? event "sources") (ps-source-paths path selected)
             (if (eq? event "deps") (ps-deps path selected)
               (if (eq? event "record") (ps-record path selected)
                 (if (eq? event "ordered") (ps-order-deps (list (list path edited)) nil nil)
-                  (if (eq? event "import") (ps-import-plan path) (ps-visit path edited nil nil)))))))))
+                  (if (eq? event "import") (ps-import-plan path) (ps-visit path edited nil nil))))))))))
     )LAXIS"s;
     const auto deps=[](const std::string& path)->HostLoadSource {throw Error("unexpected dependency "+path);};
     const auto artifact=laxis::aot::compile_file("<entry>",{source,"ide/studio.lxs"},deps);
@@ -93,7 +97,42 @@ int main(int argc,char** argv) try {
              list(list(list(now).at(1)).at(0)).at(0)!=Value(std::string(module))))
             throw Error("owned module must precede project: "+repr(now));
     }
-    std::cout << "PASS: native original source discovery, owned-module ordering and missing/version mismatch results\n";
+    const auto read_bytes=[](const fs::path& path) {
+        std::ifstream in(path);
+        if (!in) throw Error("cannot read "+path.string());
+        return std::string(std::istreambuf_iterator<char>{in},{});
+    };
+    constexpr auto external="projects/external/external.lxp";
+    constexpr auto cycle="projects/cycle/cycle.lxp";
+    for (const auto* variant:{"stock","native"}) {
+        const auto write=[&](const char* path,const char* contents) {
+            const auto file=root/variant/path;
+            fs::create_directories(file.parent_path());
+            std::ofstream(file)<<contents;
+        };
+        write(external,R"((project (name "external") (version "2.0.0") (entry "") (sources ()) (dependencies ()) (modules ()) (exports ()) (profiles ((Debug mixed) (Release mixed))) (tests ())))");
+        write(cycle,R"((project (name "cycle") (version "1.0.0") (entry "") (sources ()) (dependencies (("projects/demo/demo.lxp" "1.0.0"))) (modules ()) (exports ()) (profiles ((Debug mixed) (Release mixed))) (tests ())))");
+    }
+    const auto edit=[&](const char* target,std::string_view expected,bool changed) {
+        const auto before=read_bytes(root/"native"/project);
+        const auto old=original.dispatch("edit",project,target),now=native.dispatch("edit",project,target);
+        const auto after=read_bytes(root/"native"/project);
+        const auto records=list(now);
+        const auto status=repr(records.at(0));
+        const auto buffer=records.at(1);
+        if (old!=now || status.find(expected)==std::string::npos ||
+            after!=read_bytes(root/"stock"/project) || (before!=after)!=changed ||
+            buffer!=Value(changed ? after : std::string{}))
+            throw Error("dependency mutation/rollback differs: "+repr(old)+" vs "+repr(now));
+    };
+    edit(module,"Dependency already exists",false);
+    edit(external,"Dependency added",true);
+    if (read_bytes(root/"native"/project).find("projects/external/external.lxp") == std::string::npos)
+        throw Error("accepted external dependency not persisted");
+    edit(external,"Dependency already exists",false);
+    edit(cycle,"Circular dependency",false);
+    edit("projects/missing/missing.lxp","Invalid dependency manifest",false);
+    std::cout << "PASS: native source discovery, ordering, import planning and dependency edit rollback\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;
