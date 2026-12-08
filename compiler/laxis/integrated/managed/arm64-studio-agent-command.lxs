@@ -373,3 +373,27 @@
         ((arm64-iterator-source-matches? definition '(defn git-change-choices (value)
   (filter (fn (entry) (not (null? entry))) (map git-change-entry (git-result-lines value))))) true)
         (true false)))
+
+(defn arm64-original-studio-git-history-menu? (definition)
+    (cond
+        ((arm64-iterator-source-matches? definition '(defn git-history (ref)
+  (if (if (member? ref '("all" "HEAD")) true (git-branch-ref? ref))
+    (git-read "display" (text+ "git -c color.ui=false log --graph --decorate --format='%h%d %ad %an | %s' --date=short -n 100 " (if (eq? ref "all") "--all" (git-shell-quote ref)) " --"))
+    (set git-output "Invalid Git branch selection.")))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-history-menu ()
+  (git-read "history-refs" "git -c color.ui=false for-each-ref --format='%(refname)' refs/heads refs/remotes"))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-changes-menu ()
+  (set git-compare-kind "")
+  (set git-change-view true)
+  (set git-files-visible true)
+  (git-read "changed-files" "git -c color.ui=false -c core.quotepath=false status --porcelain=v1 --untracked-files=all --no-renames"))) true)
+        (true false)))
+
+(defn arm64-original-studio-git-panel? (definition)
+    (cond
+        ((arm64-original-studio-git-output? definition) true)
+        ((arm64-original-studio-git-repository? definition) true)
+        ((arm64-original-studio-git-framing? definition) true)
+        ((arm64-original-studio-git-root-result? definition) true)
+        ((arm64-original-studio-git-path-parser? definition) true)
+        (true (arm64-original-studio-git-history-menu? definition))))

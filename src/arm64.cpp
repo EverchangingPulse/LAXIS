@@ -13960,6 +13960,17 @@ PairProgram compile_pair_program(const lisp::Value& source) {
       (set layout-message "Appearance rejected: expected integer")))))LAXIS"),
     };
     static const auto studio_project_inventory=std::array{
+        read_one(R"LAXIS((defn git-history (ref)
+  (if (if (member? ref '("all" "HEAD")) true (git-branch-ref? ref))
+    (git-read "display" (text+ "git -c color.ui=false log --graph --decorate --format='%h%d %ad %an | %s' --date=short -n 100 " (if (eq? ref "all") "--all" (git-shell-quote ref)) " --"))
+    (set git-output "Invalid Git branch selection."))))LAXIS"),
+        read_one(R"LAXIS((defn git-history-menu ()
+  (git-read "history-refs" "git -c color.ui=false for-each-ref --format='%(refname)' refs/heads refs/remotes")))LAXIS"),
+        read_one(R"LAXIS((defn git-changes-menu ()
+  (set git-compare-kind "")
+  (set git-change-view true)
+  (set git-files-visible true)
+  (git-read "changed-files" "git -c color.ui=false -c core.quotepath=false status --porcelain=v1 --untracked-files=all --no-renames")))LAXIS"),
         read_one(R"LAXIS((defn git-branch-ref? (value)
   (if (text-prefix? value "refs/heads/") true (if (text-prefix? value "refs/remotes/") (not (text-suffix? value "/HEAD")) false))))LAXIS"),
         read_one(R"LAXIS((defn git-history-choices (value)
