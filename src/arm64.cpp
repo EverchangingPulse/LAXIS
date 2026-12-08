@@ -13833,6 +13833,28 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ps-record (path doc) (ps-record-in path doc (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn ps-replace-field (doc key value)
+  (cons (car doc) (map (fn (field) (if (eq? (car field) key) (list key value) field)) (cdr doc)))))LAXIS"),
+        read_one(R"LAXIS((defn ps-set-field (owner key value)
+  (let ((r (ps-read owner)))
+    (if (car r)
+      (let ((next (ps-replace-field (at r 1) key value)))
+        (if (ps-valid-doc? next)
+          (do (host-write owner (ps-manifest-text next)) (if (eq? active owner) (set buffer (host-read owner)) unit) (set status (text+ "Updated " key " in " owner)))
+          (set status "Invalid property value"))) (set status (at r 1))))))LAXIS"),
+        read_one(R"LAXIS((defn ps-profile-set (mode)
+  (if (member? mode '("mixed" "interpreted"))
+    (let ((r (ps-read property-owner)))
+      (if (car r) (ps-set-field property-owner 'profiles
+        (map (fn (p) (if (eq? (car p) property-key) (list property-key (read mode)) p)) (ps-field (at r 1) 'profiles nil))) unit)) unit)))LAXIS"),
+        read_one(R"LAXIS((defn ps-update-pin (path remove)
+  (let ((r (ps-read property-owner)))
+    (if (car r)
+      (let ((deps (ps-field (at r 1) 'dependencies nil)))
+        (if (member? path (map car deps))
+          (if remove (ps-set-field property-owner 'dependencies (filter (fn (d) (not (eq? (car d) path))) deps))
+            (let ((target (ps-read path)))
+              (if (car target) (ps-set-field property-owner 'dependencies (map (fn (d) (if (eq? (car d) path) (list path (ps-field (at target 1) 'version "")) d)) deps)) (set status (at target 1))))) unit)) unit))))LAXIS"),
         Value(original_studio_project_command()),
         read_one(R"LAXIS((defn ps-build-solution ()
   (let ((r (ps-workspace-read)))

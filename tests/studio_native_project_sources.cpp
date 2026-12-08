@@ -34,16 +34,24 @@ int main(int argc,char** argv) try {
     for (const auto* name:{"ps-source-name?","ps-valid-fields?","ps-valid-doc?","ps-read-in","ps-read",
             "ps-listed-sources-in","ps-listed-sources","ps-entry-path","ps-source-paths-in",
             "ps-deps-in","ps-record-in","ps-order-deps-in","ps-visit-in","ps-plan","ps-import-plan","ps-source-paths",
-            "ps-deps","ps-record","ps-order-deps","ps-visit","ps-add-dependency","ps-unique"})
+            "ps-deps","ps-record","ps-order-deps","ps-visit","ps-add-dependency","ps-replace-field","ps-set-field","ps-profile-set","ps-update-pin","ps-unique"})
         append_definition(studio,name);
     source+=R"LAXIS(
     (def status "")
     (def active "")
     (def buffer "")
+    (def property-owner "projects/demo/demo.lxp")
+    (def property-key 'Release)
     (defn dispatch (event path edited)
       (let ((selected (if (eq? edited "auto") (quote (project (entry "src/main.lxs") (sources auto) (modules ("owned")))) (quote (project (sources ("src/b.lxs" "src/main.lxs")))))))
-        (if (eq? event "edit") (do (set active path) (set buffer "") (ps-add-dependency path edited)) unit)
-        (if (eq? event "edit") (list status buffer)
+        (if (member? event '("edit" "version" "profile" "pin" "remove"))
+          (do (set active path) (set buffer "") (set status "")
+            (if (eq? event "edit") (ps-add-dependency path edited) unit)
+            (if (eq? event "version") (ps-set-field path 'version edited) unit)
+            (if (eq? event "profile") (ps-profile-set edited) unit)
+            (if (eq? event "pin") (ps-update-pin edited false) unit)
+            (if (eq? event "remove") (ps-update-pin edited true) unit)) unit)
+        (if (member? event '("edit" "version" "profile" "pin" "remove")) (list status buffer)
           (if (eq? event "listed") (ps-listed-sources path selected)
           (if (eq? event "sources") (ps-source-paths path selected)
             (if (eq? event "deps") (ps-deps path selected)
@@ -132,7 +140,32 @@ int main(int argc,char** argv) try {
     edit(external,"Dependency already exists",false);
     edit(cycle,"Circular dependency",false);
     edit("projects/missing/missing.lxp","Invalid dependency manifest",false);
-    std::cout << "PASS: native source discovery, ordering, import planning and dependency edit rollback\n";
+    const auto property=[&](const char* event,const char* value,const char* expected,bool changed) {
+        const auto before=read_bytes(root/"native"/project);
+        const auto old=original.dispatch(event,project,value),now=native.dispatch(event,project,value);
+        const auto after=read_bytes(root/"native"/project);
+        if (old!=now || after!=read_bytes(root/"stock"/project) || (after!=before)!=changed ||
+            list(now).at(0)!=Value(std::string(expected)) ||
+            list(now).at(1)!=Value(changed ? after : std::string{}))
+            throw Error(std::string(event)+" property mutation differs: "+repr(old)+" vs "+repr(now));
+    };
+    property("version","invalid","Invalid property value",false);
+    property("version","3.2.1","Updated version in projects/demo/demo.lxp",true);
+    property("profile","invalid","",false);
+    property("profile","interpreted","Updated profiles in projects/demo/demo.lxp",true);
+    for (const auto* variant:{"stock","native"}) {
+        const auto file=root/variant/external;
+        auto bytes=read_bytes(file);
+        bytes.replace(bytes.find("2.0.0"),5,"2.1.0");
+        std::ofstream(file)<<bytes;
+    }
+    property("pin",external,"Updated dependencies in projects/demo/demo.lxp",true);
+    if (read_bytes(root/"native"/project).find("2.1.0")==std::string::npos)
+        throw Error("dependency pin was not refreshed from its manifest");
+    property("remove",external,"Updated dependencies in projects/demo/demo.lxp",true);
+    if (read_bytes(root/"native"/project).find(external)!=std::string::npos)
+        throw Error("dependency pin was not removed");
+    std::cout << "PASS: native manifest properties, guarded updates and exact persisted dependency pins\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;
