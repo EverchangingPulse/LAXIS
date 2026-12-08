@@ -9020,6 +9020,30 @@ const List& original_studio_properties_command() {
   (if (eq? event "set-startup") (ps-startup-set arg) unit)))LAXIS"));
     return declaration;
 }
+const List& original_studio_chat_observe() {
+    static const auto declaration=list(read_one(R"LAXIS((defn chat-observe (event arg)
+    (if (eq? event "chat-attachment-result") (set chat-attachment-label arg) unit)
+    (if (eq? event "chat-usage") (set chat-usage arg) unit)
+    (if (eq? event "chat-memory-result")
+        (let ((parsed (host-layout-read arg)))
+            (if (car parsed)
+                (let ((data (at parsed 1)))
+                    (if (if (eq? (car data) project) (eq? (at data 1) chat-shell) false)
+                        (do (set chat-history (at data 2)) (set chat-draft "") (set chat-usage (at data 3))) unit)) unit)) unit)
+    (if (eq? event "chat-restored")
+        (let ((parsed (host-layout-read arg)))
+            (if (car parsed) (do (set chat-history (at parsed 1)) (set chat-draft "")) unit)) unit)
+    (if (eq? event "chat-delta") (set chat-draft (text+ chat-draft arg)) unit)
+    (if (eq? event "chat-progress") (chat-add "activity" arg) unit)
+    (if (eq? event "chat-steer-accepted") (chat-add "user" (text+ "Steering: " arg)) unit)
+    (if (eq? event "chat-steer-rejected") (set chat-state arg) unit)
+    (if (eq? event "chat-retry") (do (chat-flush "") (chat-add "activity" arg)) unit)
+    (if (eq? event "chat-diff") (do (chat-add "diff" arg) (set changes-output (text+ changes-output "\n" arg)) (if (> (text-length changes-output) 64000) (set changes-output (text-slice changes-output (- (text-length changes-output) 64000) (text-length changes-output))) unit)) unit)
+    (if (eq? event "chat-segment") (chat-flush arg) unit)
+    (if (eq? event "chat-answer") (do (chat-flush arg) (set chat-answer arg) (set chat-working false) (set chat-state (if (text-prefix? arg "Task paused:") "Task paused. Review the saved checkpoint." "Response completed. Review any file changes."))) unit)
+    (if (eq? event "chat-error") (do (chat-flush "") (chat-add "error" arg) (set chat-working false) (set chat-state arg)) unit)))LAXIS"));
+    return declaration;
+}
 const List& original_studio_agent_command() {
     static const auto declaration=list(read_one(R"LAXIS((defn chat-agent-command (event arg)
     (if (eq? event "chat-command-proposal") (chat-agent-propose arg) unit)
@@ -11042,7 +11066,8 @@ public:
         };
         original_agent_menu_=exact_dispatch(original_studio_agent_command());
         if (original_agent_menu_ || exact_dispatch(original_studio_project_command()) ||
-            exact_dispatch(original_studio_properties_command())) {
+            exact_dispatch(original_studio_properties_command()) ||
+            exact_dispatch(original_studio_chat_observe())) {
             wide_layout_frame_=true;
             (void)slot(); // Align the operand scratch bank at slot 3.
             for (unsigned n=0;n<wide_operand_count;++n) (void)slot();
@@ -13921,6 +13946,9 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         read_one(R"LAXIS((defn ps-record (path doc) (ps-record-in path doc (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-order-deps (deps trail done) (ps-order-deps-in deps trail done (host-files))))LAXIS"),
         read_one(R"LAXIS((defn ps-visit (path expected trail done) (ps-visit-in path expected trail done (host-files))))LAXIS"),
+        read_one(R"LAXIS((defn chat-flush (message)
+    (chat-add "assistant" (if (eq? message "") chat-draft message)) (set chat-draft "")))LAXIS"),
+        Value(original_studio_chat_observe()),
         read_one(R"LAXIS((defn chat-agent-local-command (route)
     (let ((kind (car route)) (id (at route 1)) (name (at route 2)) (instructions (at route 3)))
         (if (eq? kind "error") (chat-agent-config-result false name) unit)
