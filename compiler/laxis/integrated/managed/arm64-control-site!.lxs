@@ -7,12 +7,12 @@
             (if (arm64-control-name-member? (at (array-list-ref sites 2) 2)
                     '(studio-legacy-renderer studio-git-admin-event studio-alien-result)) (< id 512)
             (if (< id 256)
-                (if (arm64-control-name-member? (at (array-list-ref sites 0) 2) '(ps-build-records studio-agent-export-plan)) true
+                (if (arm64-control-name-member? (at (array-list-ref sites 0) 2) '(ps-build-records studio-agent-export-plan agent-response-allowed checked-assistant-budget)) true
                   (if (if (eq? (at (array-list-ref sites 1) 2) 'studio-project-fields) true
-                        (arm64-control-name-member? (at (array-list-ref sites 0) 2) '(studio-manifest-read studio-tree-renderer studio-dependency-edit partial-residual-owned meta-partial-owned meta-coroutine-expression))) true
+                        (arm64-control-name-member? (at (array-list-ref sites 0) 2) '(studio-manifest-read studio-tree-renderer studio-dependency-edit partial-residual-owned meta-partial-owned meta-coroutine-expression agent-conversations checked-assistant-scoped))) true
                     (eq? (at (array-list-ref sites 3) 2) 'studio-wide-layout)))
                 (if (< id 384)
-                    (if (arm64-control-name-member? (at (array-list-ref sites 0) 2) '(ps-build-records studio-agent-export-plan)) true
+                    (if (arm64-control-name-member? (at (array-list-ref sites 0) 2) '(ps-build-records studio-agent-export-plan agent-response-allowed checked-assistant-budget)) true
                         (eq? (at (array-list-ref sites 3) 2) 'studio-wide-layout)) false)))))) "Managed lexical source site limit")
         (array-list-add! sites (list kind primitive name slot path))
         id))

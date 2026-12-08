@@ -29,3 +29,15 @@
                     (arm64-require (= (length form) 2) "Expected one native FTP error operand")
                     (arm64-scoped-builtin! form path context locals depth))
                 (true (arm64-error-value! form path context locals))))
+; These named operations are admitted only from the exact stock metered
+; response body, which retains the normal checked native capture ABI.
+(defn arm64-assistant-response-call-arity (op context)
+    (if (if (> (length context) 4) (eq? (at context 4) 'agent-response-allowed) false)
+        (cond
+            ((arm64-control-name-member? op '(agent-save agent-record-usage-details agent-provider-reason agent-estimate)) 1)
+            ((arm64-control-name-member? op '(agent-budget-allows? agent-usage)) 2)
+            ((arm64-control-name-member? op '(agent-context-capture agent-archive-record agent-compaction-rejected?)) 3)
+            ((eq? op 'agent-archive-request) 5)
+            ((eq? op 'agent-request) 6)
+            (true nil))
+        nil))

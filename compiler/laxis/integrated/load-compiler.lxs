@@ -326,3 +326,4 @@
 (load "managed/arm64-closed-macro-inspection.lxc")
 (load "managed/arm64-closed-restarts.lxc")
 (load "managed/arm64-studio-preview-policy.lxc")
+(load "managed/arm64-assistant-scalar-leaves.lxc")

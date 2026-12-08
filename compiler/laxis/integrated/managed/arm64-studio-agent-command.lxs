@@ -59,10 +59,11 @@
 
 (defn arm64-main-scoped-site-limit (mode)
     (cond
+        ((arm64-assistant-budget-frame-mode? mode) 384)
         ((arm64-control-name-member? mode '(studio-chat-command studio-ui-dispatch)) 1536)
         ((eq? mode 'studio-agent-command) 1024)
         ((arm64-control-name-member? mode '(studio-legacy-renderer studio-git-admin-event studio-alien-result)) 512)
-        ((arm64-control-name-member? mode '(studio-wide-layout studio-project-command studio-git-result ps-build-records studio-agent-export-plan studio-final-dispatch)) 384)
+        ((arm64-control-name-member? mode '(studio-wide-layout studio-project-command studio-git-result ps-build-records studio-agent-export-plan studio-final-dispatch agent-response-allowed)) 384)
         (true 256)))
 
 (defn arm64-callback-scoped-site-limit (context six-slot-bank)
@@ -188,5 +189,4 @@
     (if (if (eq? event "chat-prompt") (if (eq? arg "") (not (eq? chat-attachment-label "")) false) false) (set arg "Please examine the attached files.") unit)
     (if (eq? event "storage-result") (set storage-state arg) unit)
     (if (eq? event "storage-settings") (if chat-working unit (set build-action (list "storage-settings"))) unit)
-    (if (eq? event "storage-status") (set build-action (list "storage-status")) unit)
-    (if (if (
+    (if (eq? event "

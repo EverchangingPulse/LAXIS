@@ -5,6 +5,10 @@
     (let ((ops (array-list)) (sites (array-list)) (children (array-list)))
         (let ((env (arm64-scoped-parameters! params sites nil nil)))
             (cond
+                ((arm64-assistant-wide-peer-mode? mode)
+                    (array-list-set! sites 0 '(0 0 checked-assistant-scoped 0 nil)))
+                ((arm64-assistant-budget-frame-mode? mode)
+                    (arm64-reserve-assistant-budget-frame! ops sites))
                 ((eq? mode 'studio-wide-layout) (arm64-reserve-wide-layout! sites 8))
                 ; Pad parameters up to the existing slot-3 scratch bank.
                 ((arm64-control-name-member? mode '(studio-project-command studio-agent-command studio-chat-command studio-git-result studio-git-admin-event studio-alien-result studio-ui-dispatch studio-agent-export-plan studio-final-dispatch))
@@ -15,7 +19,7 @@
                 ((eq? mode 'studio-project-fields)
                     (arm64-control-site! sites 0 0 'studio-project-fields 0 nil))
                 ; Slot 0's compiler-only marker does not change its machine slot.
-                ((arm64-control-name-member? mode '(studio-tree-renderer studio-dependency-edit studio-manifest-read meta-coroutine-expression))
+                ((arm64-control-name-member? mode '(studio-tree-renderer studio-dependency-edit studio-manifest-read meta-coroutine-expression agent-conversations agent-response-allowed))
                     (array-list-set! sites 0 (list 0 0 mode 0 nil)))
                 ((arm64-control-name-member? mode '(studio-layout-backup ftp-reply-more assistant-skip-space assistant-find-mentions assistant-tools-run assistant-trim-history assistant-round ps-order-deps-in agent-test-items ps-build-records agent-trim debug-continue ld-effective-size ld-node-at ld-prefix? ld-collect-row-children)) (do (if (eq? mode 'ps-build-records)
                             (do
