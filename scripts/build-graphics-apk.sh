@@ -194,7 +194,7 @@ find "$OUT/dex" "$STAGING" -maxdepth 1 -type f -name 'classes*.dex' -delete
 java -cp "$R8" com.android.tools.r8.D8 --lib "$SDK_JAR" --min-api 30 --output "$OUT/dex" "$OUT/classes.jar"
 cp "$OUT/dex/"classes*.dex "$STAGING/"
 # The original activity and package are unchanged. Extract native libraries at install time.
-sed -e 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nativelisp.studio" android:versionCode="41" android:versionName="0.23.9-preview">|' \
+sed -e 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nativelisp.studio" android:versionCode="42" android:versionName="0.23.9-preview.1">|' \
     -e 's|<application |<application android:debuggable="true" android:extractNativeLibs="true" |' \
     "$SRC/AndroidManifest.xml" > "$OUT/AndroidManifest.xml"
 rm -f "$OUT/unsigned.apk" "$OUT/aligned.apk" "$OUT/native-lisp-studio-debug.apk"
@@ -271,7 +271,7 @@ unzip -p "$APK" assets/docs/alien-git.lxs | cmp - "$PROJECT/lib/alien-git.lxs" |
 grep -Fxq 'assets/compiled/alien-git.nlir' "$OUT/apk-files.txt" || fail "Compiled Alien Git library missing."
 if badging=$(aapt2 dump badging "$APK"); then
     printf '%s\n' "$badging"
-    grep -Fq "name='org.nativelisp.studio' versionCode='41' versionName='0.23.9-preview'" <<< "$badging" || fail "APK package or version differs from this release."
+    grep -Fq "name='org.nativelisp.studio' versionCode='42' versionName='0.23.9-preview.1'" <<< "$badging" || fail "APK package or version differs from this release."
     grep -Fq "application-label:'LAXIS Studio'" <<< "$badging" || fail "APK label is not LAXIS Studio."
 else
     echo "Warning: AAPT2 badging inspection failed; APK signature and embedded layout/source were verified."

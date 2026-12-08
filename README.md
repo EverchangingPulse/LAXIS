@@ -6,7 +6,7 @@
 
 LAXIS is a Lisp language, compiler and runtime. LAXIS Studio is its self-modifying development environment. Previously developed as Native Lisp Studio.
 
-**Current source baseline:** 0.23.9-preview (Android build 41). Experimental preview.
+**Current source baseline:** 0.23.9-preview.1 (Android build 42). Experimental preview.
 
 ## Features
 

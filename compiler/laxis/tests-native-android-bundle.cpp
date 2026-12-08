@@ -68,8 +68,23 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
                 wiki.find("No Wiki entries found")==std::string::npos,
                 "Packaged graphical Wiki has no Quick Start lesson");
     }
+    const auto upgraded=scratch/"upgraded";
+    fs::create_directories(upgraded/"ide");
+    const auto previous=source+"\n(def old-release-declaration 1)\n";
+    { std::ofstream out(upgraded/"ide/studio-active-v239.lxs"); out<<previous; }
+    { std::ofstream out(upgraded/"ide/project-user-data.lxd"); out<<"(user-notes \"keep\")\n"; }
+    lisp::IdeHost updated(upgraded,source,{},{},{},std::string_view(startup),companions);
+    const auto model=lisp::IdeHost::json(updated.dispatch("init",dimensions,""));
+    require(model.find("IDE error during init")==std::string::npos &&
+            model.find("native reload cannot add or remove declarations")==std::string::npos,
+            "Upgrade attempted to hot-load the previous Studio declaration set");
+    require(read(upgraded/"ide/studio-active-before-native-upgrade-0.lxs")==previous,
+            "Upgrade lost the saved previous IDE source");
+    require(read(upgraded/"ide/studio-active-v239.lxs")==source &&
+            read(upgraded/"ide/project-user-data.lxd")=="(user-notes \"keep\")\n",
+            "Upgrade did not retain the packaged override and unrelated data");
     std::cout << "PASS: exact packaged Studio startup and cold active layout\n";
-    std::cout << "PASS: bundled graphical Quick Start opens\n";
+    std::cout << "PASS: upgraded workspace retains prior source and bundled Quick Start opens\n";
 }
 
 void check_assistant(const fs::path& source_assets,const fs::path& bundle) {
