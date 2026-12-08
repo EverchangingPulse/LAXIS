@@ -13960,6 +13960,15 @@ PairProgram compile_pair_program(const lisp::Value& source) {
       (set layout-message "Appearance rejected: expected integer")))))LAXIS"),
     };
     static const auto studio_project_inventory=std::array{
+        read_one(R"LAXIS((defn git-lines (value)
+  (let ((index (text-line-index value)))
+    (map (fn (i) (text-line-at index (+ i 1))) (range (text-line-count index))))))LAXIS"),
+        read_one(R"LAXIS((defn git-result-lines (value)
+  (filter (fn (line) (if (eq? line "") false (not (text-prefix? line "[exit ")))) (cdr (git-lines value)))))LAXIS"),
+        read_one(R"LAXIS((defn git-capped? (value)
+  (text-contains? value "\n[output capped]\n[")))LAXIS"),
+        read_one(R"LAXIS((defn git-shell-ok? (value)
+  (if (text-suffix? value "[exit 0]") (not (git-capped? value)) false)))LAXIS"),
         read_one(R"LAXIS((defn git-shell-quote (value)
   (text+ "'" (reduce (fn (acc i) (let ((c (text-slice value i (+ i 1)))) (text+ acc (if (eq? c "'") "'\\''" c)))) (range (text-length value)) "") "'")))LAXIS"),
         read_one(R"LAXIS((defn ps-solution-projects ()

@@ -255,3 +255,16 @@
     (arm64-iterator-source-matches? definition
         '(defn git-shell-quote (value)
   (text+ "'" (reduce (fn (acc i) (let ((c (text-slice value i (+ i 1)))) (text+ acc (if (eq? c "'") "'\\''" c)))) (range (text-length value)) "") "'"))))
+
+(defn arm64-original-studio-git-output? (definition)
+    (cond
+        ((arm64-iterator-source-matches? definition '(defn git-lines (value)
+  (let ((index (text-line-index value)))
+    (map (fn (i) (text-line-at index (+ i 1))) (range (text-line-count index)))))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-result-lines (value)
+  (filter (fn (line) (if (eq? line "") false (not (text-prefix? line "[exit ")))) (cdr (git-lines value))))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-capped? (value)
+  (text-contains? value "\n[output capped]\n["))) true)
+        ((arm64-iterator-source-matches? definition '(defn git-shell-ok? (value)
+  (if (text-suffix? value "[exit 0]") (not (git-capped? value)) false))) true)
+        (true false)))
