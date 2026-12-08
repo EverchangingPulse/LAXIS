@@ -495,15 +495,16 @@ inline artifact::Bytes make_pair_artifact(std::string_view source) {
     return encode_single_pair_artifact(source,lisp::read_one(std::string(source)));
 }
 // The compact compiler and the checked lexical compiler have distinct
-// encodings. For sequential let only, also verify the latter in LAXAOT
+// encodings. For sequential let and comprehensions, verify the latter in LAXAOT
 // module records. Keep bootstrap and other artifact readers unchanged.
-inline bool has_ordered_let(const lisp::Value& expression,unsigned depth=0) {
+inline bool needs_ordered_scope(const lisp::Value& expression,unsigned depth=0) {
     using namespace lisp;
     if (depth>=24 || !std::holds_alternative<Pair>(expression.data) || !is_list(expression)) return false;
     const auto parts=list(expression);
     if (parts.empty() || parts.front()==Value(Symbol{"quote"})) return false;
+    if (parts.front()==Value(Symbol{"for/list"})) return true;
     if (parts.front()==Value(Symbol{"let"}) && parts.size()>3) return true;
-    return std::any_of(parts.begin(),parts.end(),[&](const auto& part) {return has_ordered_let(part,depth+1);});
+    return std::any_of(parts.begin(),parts.end(),[&](const auto& part) {return needs_ordered_scope(part,depth+1);});
 }
 inline VerifiedPairArtifact verify_pair_machine_program(std::span<const std::uint8_t> bytes,
                                                          std::string_view magic,bool expression,
@@ -558,7 +559,7 @@ inline VerifiedPairArtifact verify_pair_machine_program(std::span<const std::uin
             if (!allow_ordered_let || expression) throw;
             artifact::require_named(source);
             const auto forms=lisp::list(source);
-            if (!std::any_of(forms.begin()+3,forms.end(),[](const auto& body){return has_ordered_let(body);}))
+            if (!std::any_of(forms.begin()+3,forms.end(),[](const auto& body){return needs_ordered_scope(body);}))
                 throw;
             auto expected=compile_ordinary_lexical_function(source);
             verify(expected);

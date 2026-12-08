@@ -9452,6 +9452,48 @@ class LexicalControl {
         return index;
     }
 
+    unsigned scoped_comprehension(const List& items,Path path,unsigned depth) {
+        using Kind=ControlSite::Kind;
+        if (items.size()<3 || !is_list(items[1]) || plan_.callbacks.size()>=15 ||
+            std::find(locals_.begin(),locals_.end(),"for/list")!=locals_.end())
+            throw Error("invalid native comprehension");
+        const auto clauses=list(items[1]);
+        if (clauses.size()!=2 || !is_list(clauses[0]) || !is_list(clauses[1]))
+            throw Error("native comprehension needs a generator and where");
+        const auto binding=list(clauses[0]), predicate=list(clauses[1]);
+        if (binding.size()!=2 || !ordinary_lexical_value_name(binding[0]) ||
+            binding[0]==Value(Symbol{"where"}) || predicate.size()!=2 || predicate[0]!=Value(Symbol{"where"}))
+            throw Error("invalid native comprehension clauses");
+        guard({Kind::WikiBuiltinGuard,{},"for/list",0,append_path(path,items[0])});
+        const auto source=value(binding[1],append_path(path,binding[1]),depth+1);
+        const auto index=static_cast<unsigned>(plan_.callbacks.size());
+        const auto locals=locals_.size();
+        const auto parameter=slot();
+        locals_.push_back(symbol(binding[0]));
+        local_slots_.push_back(parameter);
+        plan_.callbacks.push_back({predicate[1],{parameter},0});
+        plan_.callbacks.push_back({items.back(),{parameter},0});
+        if (sink_) { sections_->callbacks.emplace_back(); sections_->callbacks.emplace_back(); }
+        const auto compile_section=[&](unsigned section,std::span<const Value> body) {
+            auto* outer=sink_;
+            laxis::native::PairMachineSink child;
+            if (outer) sink_=&child;
+            unsigned result=0;
+            for (const auto& form:body) result=value(form,{form},depth+1);
+            plan_.callbacks[section].result=result;
+            if (outer) {
+                sink_->argument(0,0);
+                sections_->callbacks[section]=sink_->finish(static_cast<unsigned>(plan_.sites.size()),result,0,0).words;
+                sink_=outer;
+            }
+        };
+        compile_section(index,std::span(predicate).subspan(1));
+        compile_section(index+1,std::span(items).subspan(2));
+        locals_.resize(locals); local_slots_.resize(locals);
+        const auto out=slot({Kind::WikiBuiltinInvoke,{},"for/list",index,std::move(path)});
+        return wiki_indexed(Thunk::InvokeVerifiedArgs,out,{source},out);
+    }
+
     std::optional<unsigned> wiki_value(const List& items,Path path,unsigned depth) {
         using Kind=ControlSite::Kind;
         const auto* op=std::get_if<Symbol>(&items.front().data);
@@ -9809,6 +9851,8 @@ class LexicalControl {
             plan_.scoped_forward=true;
             return scoped_builtin(items,std::move(path),depth,false);
         }
+        if (plan_.owned_closures && items.front()==Value(Symbol{"for/list"}))
+            return scoped_comprehension(items,std::move(path),depth);
         if (plan_.owned_closures
 #ifdef LAXIS_PORT_AOT
             || (assistant_gateway_tail_ && items.size()==3 && items.front()==Value(Symbol{"gateway"}))

@@ -126,6 +126,7 @@
         (let ((op (car expression)))
             (cond
                 ((eq? op 'quote) false)
+                ((eq? op 'for/list) true)
                 ((if (eq? op 'let) (> (length expression) 3) false) true)
                 ((if (eq? op 'text+) (> (length expression) 9) false) true)
                 (true (arm64-inputs-need-ordered-scope? expression (+ depth 1)))))

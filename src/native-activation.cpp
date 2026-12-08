@@ -3674,6 +3674,7 @@ bool is_scoped_wiki_lookup(const Function& function,const Environment& root,
 
 bool canonical_wiki_builtin(const Environment& root,std::string_view name) {
     using namespace native_pair;
+    if (name=="for/list") return canonical_literal_sequence(root,LiteralSequenceCall::ForList);
     if (name=="map" || name=="sequence-map") return canonical_map(root);
     if (name=="parallel-limit") {
         const auto value=root.get("parallel-limit");
@@ -4566,13 +4567,44 @@ unsigned invoke_wiki_builtin(LexicalControlFrame& frame,unsigned target,const un
     auto& rt=*frame.runtime;
     auto& root=NativePairTraceAccess::top_level(rt);
     const auto& info=frame.sites[site];
-    if ((!slots && count) || count>3 || !canonical_wiki_builtin(root,info.name))
+    // A comprehension has already checked its special-form binding before
+    // evaluating its generator. Rebinding during that evaluation affects
+    // subsequent forms, not this in-flight comprehension.
+    if ((!slots && count) || count>3 ||
+        (info.name!="for/list" && !canonical_wiki_builtin(root,info.name)))
         throw Error("compiled Wiki builtin lost its original binding");
     List arguments;
     arguments.reserve(count);
     for (unsigned i=0;i<count;++i) {
         if (slots[i]>=frame.slots.size()) throw Error("invalid generated Wiki builtin argument");
         arguments.push_back(frame.slots[slots[i]]);
+    }
+    if (info.name=="for/list") {
+        const auto& callbacks=frame.wiki_callback_plans;
+        const auto& entries=frame.outlined_entries;
+        const auto start=static_cast<std::size_t>(info.slot);
+        if (count!=1 || start>=callbacks.size() || callbacks.size()-start<2 ||
+            start>=entries.size() || entries.size()-start<2)
+            throw Error("invalid generated native comprehension");
+        const auto eval_section=[&](std::size_t index,const Value& item) -> Value {
+            const auto& child=callbacks[index];
+            if (child.parameters.size()!=1 || child.parameters.front()>=frame.slots.size() ||
+                child.result>=frame.slots.size())
+                throw Error("invalid generated comprehension slots");
+            frame.slots[child.parameters.front()]=item;
+            const auto status=entries[index](&frame,frame.thunks);
+            if (frame.failure) raise_lexical_control_failure(frame);
+            if (status) throw Error("native comprehension entry failed");
+            return frame.slots[child.result];
+        };
+        List out;
+        for (const auto& item:list(arguments.front())) {
+            if (!truth(eval_section(start,item))) continue;
+            if (out.size()>=1000000) throw Error("comprehension size limit exceeded");
+            out.push_back(eval_section(start+1,item));
+        }
+        frame.slots[target]=std::move(out);
+        return 0;
     }
     if (info.name=="apply") {
         // The lowering captures the canonical append function before the list
