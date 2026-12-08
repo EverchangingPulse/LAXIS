@@ -29,7 +29,28 @@ The LAXIS implementation is built alongside (not in place of) the original compi
 
 3. In a separate scratch directory, create `smoke.lxs` containing `(+ 40 2)`. Use the candidate CLI on ARM64 (or an ARM64 emulator) to run `eval '(compile-file "smoke.lxs")'`, followed by `eval '(load "smoke.lxc")'`. The latter must return `42`. To compile a C++ Studio verifier externally, use the candidate target's public compile definitions (especially `LAXIS_PORT_AOT`); linking the reference class layout against the candidate library is invalid.
 
-The compiler bootstrap and focused ARM64 CLI and Studio checks pass. The full language and project build are not yet qualified. Keep the preserved compiler as the default until the original corpus and project build pass.
+The unchanged Studio source has booted from the native image under ARM64 emulation, and Studio’s real Build Project action emitted ARM64 assembly returning `42` for a disposable project. This is not qualification of the full language, all IDE features, the packaged APK, or a physical Android device.
+
+### Native Studio live reload checks
+
+The Studio entry's existing live apply/rollback actions compile only changed,
+signature-compatible independent function definitions. A rejected update leaves
+the previous runtime active. A native companion can be reloaded separately
+through `IdeHost::reload_native_companion`: only already-loaded `src/lib/*.lxs`
+units are accepted. Save its draft under `ide/modules/` with the same filename.
+Module activation is in-memory and atomic; rollback does not edit the draft or
+the installed startup sources. The API does not add an Android menu action.
+
+The ARM64 fixtures are `tests/studio_native_hot_candidates.cpp` (preparation and
+replacement protocol), `tests/studio_native_hot_dispatch.cpp` (real Studio
+function reload and Build Project), and `tests/studio_native_hot_companion.cpp`
+(actual math companion reload with an unrelated editor binding kept intact).
+Compile them using the candidate ARM64 C++ toolchain with `-DLAXIS_PORT_AOT`,
+`-Isrc -Icompiler/laxis/aot-host`, and the candidate `liblisp_core.a`.
+The last two take unchanged `android/app/src/main/assets/studio.lxs`, its
+authenticated `studio.lxc`, the repository's `lib` directory, and a new scratch
+workspace, in that order. The fixtures do not access a live repository or
+shell, or validate an Android device.
 
 ### Candidate Android assets
 

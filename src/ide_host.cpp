@@ -46,11 +46,11 @@ IdeHost::IdeHost(const fs::path& root,const std::string& program,Function::Nativ
         laxis::aot::load_file(*ide_,"<entry>",{program_,origin},
             [this,&startup_companions](const std::string& name) -> HostLoadSource {
                 const auto packaged=startup_companions.find(name);
-                if (packaged==startup_companions.end()) return project_source(name);
-                // Validate the same workspace path even if the seed does
-                // not exist yet. Preserve its live resolver's origin.
-                const auto origin=path(name).lexically_relative(root_).generic_string();
-                return {packaged->second,origin};
+                auto source=packaged==startup_companions.end() ? project_source(name) :
+                    HostLoadSource{packaged->second,path(name).lexically_relative(root_).generic_string()};
+                if (name.starts_with("src/lib/") && name.ends_with(".lxs"))
+                    native_companions_.try_emplace(name,NativeCompanion{source.bytes,source.origin,{},std::nullopt});
+                return source;
             },*startup_image);
         return;
     }
@@ -234,4 +234,4 @@ void IdeHost::install_project(Runtime& runtime,bool mixed){
     runtime.set_text_reader([this](const std::string& name) {
         if ((std::filesystem::path(name).extension() == ".lxw" || std::filesystem::path(name).extension() == ".lxp")) throw Error("project or workspace descriptor is data");
         if (name.starts_with("ide/") || name.starts_with("projects/") || name.starts_with("build-cache/") ||
-            name.starts_with("build-asm/") || name.starts_with("build-bytecode/")) throw Error("file outside proje
+            name.starts_with("build-asm/") || name.starts_with

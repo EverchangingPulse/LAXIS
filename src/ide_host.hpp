@@ -16,6 +16,12 @@ class IdeHost {
     bool staging_ = false;
     const bool native_preview_;
 #ifdef LAXIS_PORT_AOT
+    friend struct NativeStudioModuleTestAccess;
+    struct NativeCompanion {
+        std::string source, origin, previous;
+        std::optional<Value> rollback;
+    };
+    std::unordered_map<std::string,NativeCompanion> native_companions_;
     std::optional<List> pending_native_functions_;
     bool native_live_user_request_=false;
     Value stage_native_functions(Runtime&,const std::string& source);
@@ -65,6 +71,11 @@ public:
             Function::Native device, std::optional<std::string_view> startup_image,
             const StartupCompanions& startup_companions = {});
     Value dispatch(const std::string& event, const std::string& argument, const std::string& buffer);
+#ifdef LAXIS_PORT_AOT
+    // Applies an ide/modules/ draft to an already authenticated Studio library.
+    // These edits are in-memory until a separately built startup image exists.
+    Value reload_native_companion(const std::string& path, bool rollback=false);
+#endif
     static std::string json(const Value& value);
 };
 }
