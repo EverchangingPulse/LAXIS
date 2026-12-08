@@ -184,7 +184,8 @@
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'ps-test-plan))
         ((if (arm64-original-studio-project-command? definition) true
              (if (arm64-original-studio-properties-command? definition) true
-                 (arm64-original-studio-chat-observe? definition)))
+                 (if (arm64-original-studio-chat-observe? definition) true
+                     (arm64-original-studio-terminal-command? definition))))
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-project-command))
         ((if (arm64-original-studio-agent-command? definition) true (arm64-original-studio-chat-command? definition))
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2)

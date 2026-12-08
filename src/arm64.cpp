@@ -9136,6 +9136,22 @@ const List& original_studio_project_command() {
   (if (eq? event "project-apk") (ps-project-apk) unit)))LAXIS"));
     return declaration;
 }
+const List& original_studio_terminal_command() {
+    static const auto declaration=list(read_one(R"LAXIS((defn terminal-command (event arg)
+  (if (eq? event "show-terminal") (do (set panel "Terminal") (set bottom-visible true) (set build-action (list "terminal-manage" project "display"))) unit)
+  (if (if (eq? event "panel") (eq? arg "Terminal") false) (set build-action (list "terminal-manage" project "display")) unit)
+  (if (eq? event "switch-project") (set terminal-output "Select Terminal to view this project's shell.") unit)
+  (if (eq? event "terminal-menu") (choose-action "Terminal session" "terminal-action" '(("Refresh" "display") ("Reset shell" "reset") ("Close session" "close") ("Clear output" "clear"))) unit)
+  (if (member? event '("terminal-new" "terminal-next" "terminal-history" "terminal-stop" "terminal-clear"))
+      (set build-action (list "terminal-manage" project (text-slice event 9 (text-length event)))) unit)
+  (if (eq? event "terminal-action") (if (member? arg '("display" "reset" "close" "clear")) (set build-action (list "terminal-manage" project arg)) unit) unit)
+  (if (eq? event "terminal-run") (if (eq? arg "") unit (do (set panel "Terminal") (set bottom-visible true) (set build-action (list "terminal-run" project arg)))) unit)
+  (if (eq? event "terminal-result") (set terminal-output (text+ terminal-output "\n" arg)) unit)
+  (if (eq? event "terminal-replace")
+      (let ((sep (text-find arg "\n")))
+          (if (< sep 0) unit (if (eq? (text-slice arg 0 sep) project) (set terminal-output (text-slice arg (+ sep 1) (text-length arg))) unit))) unit)))LAXIS"));
+    return declaration;
+}
 bool original_studio_chat_body(const Value& signature,std::span<const Value> body) {
     static const auto declaration=list(laxis::native::artifact::original_studio_chat_command());
     return body.size()==declaration.size()-3 && signature==declaration[2] &&
@@ -11078,7 +11094,8 @@ public:
         original_chat_command_=original_studio_chat_body(signature,body);
         if (original_chat_command_ || original_agent_menu_ || exact_dispatch(original_studio_project_command()) ||
             exact_dispatch(original_studio_properties_command()) ||
-            exact_dispatch(original_studio_chat_observe())) {
+            exact_dispatch(original_studio_chat_observe()) ||
+            exact_dispatch(original_studio_terminal_command())) {
             wide_layout_frame_=true;
             (void)slot(); // Align the operand scratch bank at slot 3.
             if (original_chat_command_) wide_operand_capacity_=16;
