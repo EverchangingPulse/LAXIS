@@ -1,5 +1,7 @@
 (defn arm64-named-library-tail-dispatch (definition)
     (cond
+        ((arm64-original-studio-live-valid-node? definition)
+            (arm64-compile-scoped-body (cdr (cdr (cdr definition))) (at definition 2)))
         ((arm64-original-studio-live-snapshot? definition)
             (arm64-compile-scoped-body-mode (cdr (cdr (cdr definition))) (at definition 2) 'studio-live-snapshot))
         ((arm64-original-studio-agent-export-plan? definition)
@@ -218,6 +220,4 @@
 (defn layout-validate (source)
   (let ((parsed (lxd-read source)))
     (if (not (car parsed)) parsed (if (not (eq? (at parsed 1) 'layout)) (list false "Expected layout data") (let ((doc (at parsed 3)))
-      (if (not (list? doc)) (list false "Expected (layout ...) object")
-        (if (null? doc) (list false "Expected layout object")
-          (if (not (eq? (car doc) 'layout)) (list false "Expected layout ob
+      (if (not (list? doc)) (list false "Expected (layout ..
