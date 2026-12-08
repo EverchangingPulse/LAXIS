@@ -8965,7 +8965,7 @@ bool generated_lexical_name(std::string_view name) {
 }
 bool scoped_native_private_name(std::string_view name) {
 #ifdef LAXIS_PORT_AOT
-    if (name=="%g-wiki-open?" || name=="%g-wiki-close" || name=="%g-wiki-back" ||
+    if (name=="%g-wiki-open?" || name=="%g-wiki-open-resolved" || name=="%g-wiki-close" || name=="%g-wiki-back" ||
         name=="%adaptive-set-dimensions" || name=="%g-wiki-topic" || name=="%g-wiki-dispatch" ||
         name=="%g-wiki-topic-strip" || name=="%g-wiki-view") return true;
 #endif
@@ -13498,12 +13498,31 @@ PairProgram compile_pair_program(const lisp::Value& source) {
                          (agent-task-core name action target selected-profile)))))
           (let ((report (list (car result) (text+ (kit-line "PHASE" (text+ action " [" selected-profile "]")) (at result 1) "\n" (kit-line (if (car result) "PASS" "FAIL") "TASK")))))
             (host-write (kit-report-path) (text+ report)) report)))))))))LAXIS");
+    static const Value studio_wiki_entry=read_one(R"LAXIS((defn g-wiki (query)
+    (%g-wiki-open-resolved query
+        (if (eq? query "") '((text . "Search for a LAXIS symbol or feature."))
+            (%wiki-result query)))))LAXIS");
+    static const Value studio_wiki_resolved=read_one(R"LAXIS((defn %g-wiki-open-resolved (query result)
+    (if (%g-wiki-open?)
+            (if (eq? (car %g-wiki-current) query) unit
+                (set %g-wiki-history (take 32 (cons %g-wiki-current %g-wiki-history))))
+            unit)
+        (set %g-wiki-current (list query result))
+        (set %g-wiki-show-markup false)
+    (%g-wiki-field result 'text)))LAXIS");
+    static const Value studio_wiki_request=read_one(R"LAXIS((defn open-requested-wiki ()
+    (let ((request (host-take-wiki-request)))
+        (if (null? request) unit
+            (if (= (length request) 3)
+                (%g-wiki-open-resolved (car request) (read (at request 2)))
+                (g-wiki (car request)))))))LAXIS");
     static const Value studio_run_one_test=read_one(R"LAXIS((defn run-one-test (path)
     (if (member? path (project-files))
         (let ((r (host-test (list (list path (host-read path))))))
             (set test-output (text+ (if (car r) "PASS " "FAIL ") path "\n" (at r 1))) (set panel "Tests") (set status (if (car r) "Test passed" "Test failed")))
         (set status "Test file not found"))))LAXIS");
-    if (source==studio_run_one_test || source==studio_build_project || source==studio_agent_manifest_task || source==studio_agent_task_core ||
+    if (source==studio_wiki_entry || source==studio_wiki_resolved || source==studio_wiki_request ||
+        source==studio_run_one_test || source==studio_build_project || source==studio_agent_manifest_task || source==studio_agent_task_core ||
         source==studio_agent_task || source==project_all || source==assembly_file || source==module_dependencies || source==project_plan ||
         source==build_prelude || source==project_mode || source==build_total || source==named_sources || source==runtime_sources || source==all_sources || source==test_prelude || source==test_paths || source==test_result_lines)
         return compile_ordinary_lexical_function(source);

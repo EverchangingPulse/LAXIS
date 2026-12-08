@@ -383,7 +383,7 @@ void IdeHost::install(Runtime& runtime){
         [this](Runtime&,Environment&,const List& a)->Value{count(a,1);return read(txt(a[0]));}});
     runtime.bind_host("host-write",native_pair::CheckedHostPrimitive{"host-write",
         [this](Runtime&,Environment&,const List& a){count(a,2);return write(txt(a[0]),txt(a[1]));}});
-    runtime.bind_host("host-take-wiki-request",[this](Runtime&,Environment&,const List& a)->Value {
+    runtime.bind_host("host-take-wiki-request",native_pair::CheckedHostPrimitive{"host-take-wiki-request",[this](Runtime&,Environment&,const List& a)->Value {
         count(a,0); auto request=std::move(wiki_request_); wiki_request_.reset();
         if (!request) return Nil{};
         List reply{request->second ? Value(Symbol{request->first}) : Value(request->first),request->second};
@@ -393,7 +393,7 @@ void IdeHost::install(Runtime& runtime){
         if (payload) reply.emplace_back(std::move(*payload));
 #endif
         return reply;
-    });
+    }});
     // Native Studio still runs user programs in the separate console runtime.
     runtime.bind_host("host-run",native_pair::CheckedHostPrimitive{"host-run",
         [this](Runtime&,Environment&,const List& a){count(a,2);return run(txt(a[0]),std::get<bool>(a[1].data));}});

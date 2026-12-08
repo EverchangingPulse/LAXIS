@@ -22,6 +22,25 @@
         (set %g-wiki-current (list query result))
         (set %g-wiki-show-markup false)
         (%g-wiki-field result 'text)))
+(defn g-wiki (query)
+    (%g-wiki-open-resolved query
+        (if (eq? query "") '((text . "Search for a LAXIS symbol or feature."))
+            (%wiki-result query))))
+
+(defn %g-wiki-open-resolved (query result)
+    (if (%g-wiki-open?)
+            (if (eq? (car %g-wiki-current) query) unit
+                (set %g-wiki-history (take 32 (cons %g-wiki-current %g-wiki-history))))
+            unit)
+        (set %g-wiki-current (list query result))
+        (set %g-wiki-show-markup false)
+    (%g-wiki-field result 'text))
+(defn open-requested-wiki ()
+    (let ((request (host-take-wiki-request)))
+        (if (null? request) unit
+            (if (= (length request) 3)
+                (%g-wiki-open-resolved (car request) (read (at request 2)))
+                (g-wiki (car request))))))
           (defn %g-wiki-markup-text (entries)
     (reduce (fn (body entry)
         (text+ body (car entry) "\n" (cdr entry) "\n\n"))

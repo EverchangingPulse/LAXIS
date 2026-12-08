@@ -238,16 +238,18 @@
     (not (null? %g-wiki-current)))
 
 (defn g-wiki (query)
-    (let ((result (if (eq? query "")
-                      '((text . "Search for a LAXIS symbol or feature."))
-                      (%wiki-result query))))
-        (if (%g-wiki-open?)
+    (%g-wiki-open-resolved query
+        (if (eq? query "") '((text . "Search for a LAXIS symbol or feature."))
+            (%wiki-result query))))
+
+(defn %g-wiki-open-resolved (query result)
+    (if (%g-wiki-open?)
             (if (eq? (car %g-wiki-current) query) unit
                 (set %g-wiki-history (take 32 (cons %g-wiki-current %g-wiki-history))))
             unit)
         (set %g-wiki-current (list query result))
         (set %g-wiki-show-markup false)
-        (%g-wiki-field result 'text)))
+    (%g-wiki-field result 'text))
 
 (defn %g-wiki-close ()
     (set %g-wiki-current nil)
