@@ -547,7 +547,18 @@
                 (let ((check (host-check-source source)))
                     (if (at check 0)
                         (do (set build-action (list "export-apk" package-suffix source (export-files))) (set build-report (text+ (at check 1) "; preparing signed APK")))
-                        (set build-report (at check 1)))))))))))
+                        (set build-report (at check 1))))))))
+(defn debug-break (argument)
+    (let ((n (host-debug-index argument)))
+        (if (eq? n false) (set debug-log (text+ debug-log "\nInvalid breakpoint; enter a positive form number."))
+            (if (member? n debug-breaks) (set debug-breaks (filter (fn (x) (not (= n x))) debug-breaks)) (set debug-breaks (append debug-breaks (list n)))))))
+(defn debug-watch (argument)
+    (if (member? argument debug-watches) (set debug-watches (filter (fn (x) (not (eq? x argument))) debug-watches)) (set debug-watches (append debug-watches (list argument)))))
+(defn debug-report ()
+    (text+ "Top-level expression debugger\nNext: " (if debug-active (+ debug-index 1) "stopped") " / " (length debug-forms) "\nBreakpoints: " debug-breaks
+        "\nWatches:\n" (reduce (fn (acc w) (text+ acc w " = " (at (host-debug-watch w) 1) "\n")) debug-watches "") "\n" debug-log))
+(defn profile-report ()
+    (text+ "Elapsed evaluation time per top-level form (microseconds)\n" (reduce (fn (acc t) (text+ acc "#" (at t 0) ": " (at t 1) " us\n")) debug-timings "") "Total: " (reduce + (map (fn (t) (at t 1)) debug-timings) 0) " us")))))
 
 (defn arm64-studio-debug-continue? (definition)
     (arm64-source-form-member? definition

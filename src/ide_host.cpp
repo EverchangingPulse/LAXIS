@@ -367,12 +367,12 @@ void IdeHost::install(Runtime& runtime){
     runtime.bind_host("host-debug-expand",[this](Runtime&,Environment&,const List& a)->Value{
         count(a,1);require_live();if(!debug_)return List{false,std::string("No debug session")};try{return List{true,repr(debug_->expand(read_one(txt(a[0])),true))};}catch(const std::exception& e){return List{false,std::string(e.what())};}
     });
-    runtime.bind_host("host-debug-watch",[this](Runtime&,Environment&,const List& a)->Value{
+    runtime.bind_host("host-debug-watch",native_pair::CheckedHostPrimitive{"host-debug-watch",[this](Runtime&,Environment&,const List& a)->Value{
         count(a,1);require_live();if(!debug_)return List{false,std::string("No debug session")};try{auto form=read_one(txt(a[0]));if(!std::holds_alternative<Symbol>(form.data))throw Error("Watch must be a variable name");return List{true,repr(debug_->eval(form))};}catch(const std::exception& e){return List{false,std::string(e.what())};}
-    });
-    runtime.bind_host("host-debug-index",[](Runtime&,Environment&,const List& a)->Value{
+    }});
+    runtime.bind_host("host-debug-index",native_pair::CheckedHostPrimitive{"host-debug-index",[](Runtime&,Environment&,const List& a)->Value{
         count(a,1);try{auto form=read_one(txt(a[0]));auto n=std::get_if<int64_t>(&form.data);return n&&*n>0?Value(*n):Value(false);}catch(const std::exception&){return false;}
-    });
+    }});
     runtime.bind_host("host-ide-source",native_pair::CheckedHostPrimitive{"host-ide-source",
         [this](Runtime&,Environment&,const List& a)->Value{count(a,0);return staging_?pending_source_:program_;}});
     runtime.bind_host("host-check-source",native_pair::CheckedHostPrimitive{"host-check-source",[](Runtime&,Environment&,const List& a)->Value{count(a,1);try{std::istringstream input(txt(a[0]));Reader reader(input);bool dispatch=false;std::int64_t n=0;while(auto form=reader.next()){++n;if(is_list(*form)){auto xs=list(*form);if(xs.size()>1&&std::holds_alternative<Symbol>(xs[0].data)&&symbol(xs[0])=="defn"&&std::holds_alternative<Symbol>(xs[1].data)&&symbol(xs[1])=="dispatch")dispatch=true;}}return List{dispatch,dispatch?std::string("Parsed ")+std::to_string(n)+" forms":std::string("Entry must define dispatch(event argument edited)")};}catch(const std::exception& e){return List{false,std::string(e.what())};}}});

@@ -13543,8 +13543,20 @@ PairProgram compile_pair_program(const lisp::Value& source) {
                     (if (at check 0)
                         (do (set build-action (list "export-apk" package-suffix source (export-files))) (set build-report (text+ (at check 1) "; preparing signed APK")))
                         (set build-report (at check 1)))))))))LAXIS");
+    static const Value studio_debug_break=read_one(R"LAXIS((defn debug-break (argument)
+    (let ((n (host-debug-index argument)))
+        (if (eq? n false) (set debug-log (text+ debug-log "\nInvalid breakpoint; enter a positive form number."))
+            (if (member? n debug-breaks) (set debug-breaks (filter (fn (x) (not (= n x))) debug-breaks)) (set debug-breaks (append debug-breaks (list n))))))))LAXIS");
+    static const Value studio_debug_watch=read_one(R"LAXIS((defn debug-watch (argument)
+    (if (member? argument debug-watches) (set debug-watches (filter (fn (x) (not (eq? x argument))) debug-watches)) (set debug-watches (append debug-watches (list argument))))))LAXIS");
+    static const Value studio_debug_report=read_one(R"LAXIS((defn debug-report ()
+    (text+ "Top-level expression debugger\nNext: " (if debug-active (+ debug-index 1) "stopped") " / " (length debug-forms) "\nBreakpoints: " debug-breaks
+        "\nWatches:\n" (reduce (fn (acc w) (text+ acc w " = " (at (host-debug-watch w) 1) "\n")) debug-watches "") "\n" debug-log)))LAXIS");
+    static const Value studio_profile_report=read_one(R"LAXIS((defn profile-report ()
+    (text+ "Elapsed evaluation time per top-level form (microseconds)\n" (reduce (fn (acc t) (text+ acc "#" (at t 0) ": " (at t 1) " us\n")) debug-timings "") "Total: " (reduce + (map (fn (t) (at t 1)) debug-timings) 0) " us")))LAXIS");
     static const Value studio_run_tests=read_one("(defn run-tests () (run-tests-mode false))");
-    if (source==studio_export_files || source==studio_request_build ||
+    if (source==studio_debug_break || source==studio_debug_watch || source==studio_debug_report || source==studio_profile_report ||
+        source==studio_export_files || source==studio_request_build ||
         source==native_pair::original_studio_run_tests_definition() || source==studio_run_tests ||
         source==studio_wiki_entry || source==studio_wiki_resolved || source==studio_wiki_request ||
         source==studio_run_one_test || source==studio_build_project || source==studio_agent_manifest_task || source==studio_agent_task_core ||
