@@ -127,7 +127,7 @@
         (let ((op (car expression)))
             (cond
                 ((eq? op 'quote) false)
-                ((eq? op 'for/list) true)
+                ((arm64-control-name-member? op '(for/list do set)) true)
                 ((arm64-control-name-member? op '(host-read host-write)) true)
                 ((if (eq? op 'let) (> (length expression) 3) false) true)
                 ((if (eq? op 'text+) (> (length expression) 9) false) true)
