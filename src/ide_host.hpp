@@ -32,9 +32,7 @@ class IdeHost {
     std::unique_ptr<Runtime> user_, debug_;
     bool user_mixed_ = false;
     std::optional<std::pair<std::string, bool>> wiki_request_;
-#ifdef LAXIS_PORT_AOT
-    std::optional<std::string> compiled_wiki_payload_;
-#endif
+    std::optional<std::string> wiki_render_payload_;
     Environment* console_compiler_ = nullptr;
     struct ConsoleCandidate {
         std::shared_ptr<Function> definition;

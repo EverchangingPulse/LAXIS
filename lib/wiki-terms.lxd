@@ -116,6 +116,7 @@
     ("quick start" . (quick-start))
     ("quick start guide" . (quick-start))
     ("getting started" . (quick-start))
+    ("getting-started" . (quick-start))
     ("laxis tutorial" . (quick-start))
     ("laxis expressions" . (quick-start-expressions))
     ("laxis closures" . (quick-start-bindings))

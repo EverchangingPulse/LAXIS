@@ -7,8 +7,8 @@ android {
         applicationId 'org.nativelisp.studio'
         minSdk 26
         targetSdk 35
-        versionCode 43
-        versionName '0.23.9-preview.2'
+        versionCode 44
+        versionName '0.23.9-preview.3'
         ndk { abiFilters 'arm64-v8a' }
         externalNativeBuild { cmake {
             targets 'lisp_studio'
@@ -28,3 +28,22 @@ def stageLaxisBranding = tasks.register('stageLaxisBranding', Copy) {
 }
 android.sourceSets.main.res.srcDir(laxisBrandingRes)
 tasks.named('preBuild').configure { dependsOn(stageLaxisBranding) }
+
+def wikiSourceFiles = ['lib/wiki.lxs', 'lib/wiki-entries.lxd', 'lib/wiki-terms.lxd',
+                      'lib/wiki-learning.lxd', 'ide/wiki-ui.lxs', 'scripts/export-wiki-display.lxs']
+def wikiDisplayAsset = file('src/main/assets/docs/wiki-display.json')
+def checkWikiDisplay = tasks.register('checkWikiDisplay') {
+    inputs.file(wikiDisplayAsset)
+    inputs.files(wikiSourceFiles.collect { rootProject.file("../${it}") })
+    doLast {
+        def display = new groovy.json.JsonSlurper().parse(wikiDisplayAsset)
+        if (display.sourceSha256.keySet() != wikiSourceFiles.toSet() || wikiSourceFiles.any { name ->
+            def source = rootProject.file("../${name}")
+            java.security.MessageDigest.getInstance('SHA-256').digest(source.bytes).encodeHex().toString() != display.sourceSha256[name]
+        }) throw new GradleException('Stale g-wiki display data; run scripts/build-wiki-display.sh')
+        if (!display.pages['quick-start'][2].any { it[1] == 'quick-start-expressions' } ||
+            !display.pages.delay[3].any { it[2] == 'code' })
+            throw new GradleException('Missing g-wiki readable lessons or rendered code')
+    }
+}
+tasks.named('preBuild').configure { dependsOn(checkWikiDisplay) }

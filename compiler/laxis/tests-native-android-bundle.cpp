@@ -63,15 +63,78 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
         require(actual==expected.first,"Candidate Studio startup model differs from the original");
         require(actual.find("IDE error during init")==std::string::npos,"Cold startup reported an IDE error");
         require(read(scratch/"candidate"/layout)==expected.second,"Candidate Studio wrote a different active layout");
-        const auto wiki=lisp::IdeHost::json(candidate.dispatch("wiki-search","quick-start",""));
-        require(wiki.find("a batch of jobs to finish")!=std::string::npos &&
-                wiki.find("No Wiki entries found")==std::string::npos,
-                "Packaged graphical Wiki has no Quick Start lesson");
+        for(const auto query:{"getting-started","quick-start","getting started"}){
+            const auto wiki=lisp::IdeHost::json(candidate.dispatch("wiki-search",query,""));
+            require(wiki.find("\"wiki-article\"")!=std::string::npos &&
+                    wiki.find("a batch of jobs to finish")!=std::string::npos &&
+                    wiki.find("No Wiki entries found")==std::string::npos,
+                    "Packaged graphical Wiki did not open Quick Start for a supported alias");
+        }
+        const auto ordinary=lisp::IdeHost::json(candidate.dispatch("wiki-search","car",""));
+        require(ordinary.find("Returns the first value of a pair")!=std::string::npos &&
+                ordinary.find("No Wiki entries found")==std::string::npos,
+                "Packaged Wiki catalogue lookup failed outside the Quick Start aliases");
+        const auto landscape=lisp::IdeHost::json(candidate.dispatch("window-layout","(780 360)",""));
+        require(landscape.find("\"wiki-article\"")!=std::string::npos &&
+                landscape.find("Returns the first value of a pair")!=std::string::npos,
+                "Changing window size lost the active g-wiki article");
+        candidate.dispatch("window-layout","(360 780)","");
+        const auto lesson=lisp::IdeHost::json(candidate.dispatch("wiki-search","quick-start-expressions",""));
+        require(lesson.find("\"wiki-article\"")!=std::string::npos &&
+                lesson.find("quick-start-expressions")!=std::string::npos,
+                "g-wiki link navigation did not keep the rich article renderer");
+        const auto back=lisp::IdeHost::json(candidate.dispatch("wiki-back","",""));
+        require(back.find("\"wiki-article\"")!=std::string::npos &&
+                back.find("Returns the first value of a pair")!=std::string::npos,
+                "g-wiki Back did not restore the previous rich article");
+        const auto missing=lisp::IdeHost::json(candidate.dispatch("wiki-search","no-such-wiki-topic-qa",""));
+        require(missing.find("No Wiki entries found.")!=std::string::npos,
+                "Unknown Wiki query did not show an honest empty result");
         candidate.dispatch("wiki-close","","");
+        candidate.dispatch("panel","Console","");
+        const auto eval=lisp::IdeHost::json(candidate.dispatch("eval","(+ 23 19)",""));
+        require(eval.find("> (+ 23 19)\\u000a42")!=std::string::npos &&
+                eval.find("> eval\\u000a")==std::string::npos,
+                "Packaged Console transcript did not echo the original expression and result");
+        candidate.dispatch("eval","(def console-release-fixture 40)","");
+        candidate.dispatch("eval","(error \"console-release-error\")","");
+        const auto problem=lisp::IdeHost::json(candidate.dispatch("panel","Problems",""));
+        require(problem.find("console-release-error")!=std::string::npos,
+                "Console errors did not reach the Problems panel");
+        candidate.dispatch("panel","Console","");
+        const auto retained=lisp::IdeHost::json(candidate.dispatch("eval","(+ console-release-fixture 3)",""));
+        require(retained.find("> (+ console-release-fixture 3)\\u000a43")!=std::string::npos &&
+                retained.find("> (+ 23 19)\\u000a42")!=std::string::npos &&
+                retained.find("console-release-error")!=std::string::npos,
+                "Console lost prior transcript or session state after an error");
+        const auto custom=lisp::IdeHost::json(candidate.dispatch("eval",
+            "(g-wiki \"car\" (fn (topic explanation) (list (list \"Forced Wiki renderer\" \"cdr\" \"heading\"))))",""));
+        require(custom.find("\"wiki-article\"")!=std::string::npos &&
+                custom.find("[\"Forced Wiki renderer\",\"cdr\",\"heading\"]")!=std::string::npos,
+                "g-wiki did not pass the explicitly supplied renderer's styled link");
+        const auto automatic=lisp::IdeHost::json(candidate.dispatch("eval","(g-wiki \"car\")",""));
+        require(automatic.find("\"wiki-article\"")!=std::string::npos &&
+                automatic.find("Returns the first value of a pair")!=std::string::npos &&
+                automatic.find("[\"Forced Wiki renderer\",\"cdr\",\"heading\"]")==std::string::npos,
+                "g-wiki did not restore the bundled default when no override was supplied");
+        const auto nil_renderer=lisp::IdeHost::json(candidate.dispatch("eval","(g-wiki \"car\" nil)",""));
+        require(nil_renderer.find("\"wiki-article\"")!=std::string::npos &&
+                nil_renderer.find("Returns the first value of a pair")!=std::string::npos,
+                "An explicit nil renderer did not use the bundled default");
+        candidate.dispatch("wiki-close","","");
+        candidate.dispatch("panel","Console","");
+        candidate.dispatch("eval","(g-wiki \"car\" 7)","");
+        const auto invalid=lisp::IdeHost::json(candidate.dispatch("panel","Problems",""));
+        require(invalid.find("g-wiki renderer must be a function")!=std::string::npos &&
+                invalid.find("\"wiki-article\"")==std::string::npos,
+                "Invalid g-wiki override did not fail cleanly");
         const auto git=lisp::IdeHost::json(candidate.dispatch("show-git","",""));
         require(git.find("\"git-target\"")!=std::string::npos &&
                 git.find("\"git-shell\"")!=std::string::npos,
                 "Git window has no repository toolbar or native Git shell action");
+        const auto no_repo=lisp::IdeHost::json(candidate.dispatch("git-result","$ discovery\n[exit 0]",""));
+        require(no_repo.find("No repository resolved.")!=std::string::npos,
+                "Empty Git discovery did not show a usable no-repository message");
     }
     const auto upgraded=scratch/"upgraded";
     fs::create_directories(upgraded/"ide");
@@ -91,6 +154,7 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
     std::cout << "PASS: exact packaged Studio startup and cold active layout\n";
     std::cout << "PASS: upgraded workspace retains prior source and bundled Quick Start opens\n";
     std::cout << "PASS: packaged Git window exposes the repository toolbar and shell action\n";
+    std::cout << "PASS: graphical Wiki entry aliases and actual Console input/output transcript\n";
 }
 
 void check_assistant(const fs::path& source_assets,const fs::path& bundle) {

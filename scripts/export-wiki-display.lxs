@@ -1,0 +1,52 @@
+; Run from the repository root after loading lib/sequence.lxs, lib/ui.lxs,
+; lib/wiki.lxs and ide/wiki-ui.lxs. Emits a JSON object as a printed string.
+(defn %wiki-read-data (source) (read source))
+(defn wiki-display-json-string (value)
+  (text+ "\"" (apply text+ (map (fn (ch)
+    (cond ((= ch 34) "\\\"") ((= ch 92) "\\\\") ((= ch 10) "\\n")
+          ((= ch 13) "\\r") ((= ch 9) "\\t")
+          ((< ch 32) (error "Unescaped Wiki display control character"))
+          (true (codepoints->text (list ch)))))
+    (text->codepoints value))) "\""))
+(defn wiki-display-array (items)
+  (text+ "[" (%wiki-join items ",") "]"))
+(defn wiki-display-run-json (run)
+  (let ((text (at run 3)))
+    (wiki-display-array (map wiki-display-json-string (list text
+      (if (eq? (car run) "wiki-link") (at run 5) "")
+      (if (if (text-prefix? text "\n\n") (text-contains? text ": ") false) "heading" ""))))))
+(defn wiki-display-markdown-flush (pending style runs)
+  (if (null? pending) runs
+      (cons (wiki-display-array (map wiki-display-json-string
+                (list (codepoints->text (reverse pending)) "" style))) runs)))
+(defn wiki-display-markdown (codes pending style runs)
+  (if (null? codes) (reverse (wiki-display-markdown-flush pending style runs))
+    (let ((code (car codes)) (rest (cdr codes)))
+      (cond
+        ((if (= code 96) (not (eq? style "bold")) false)
+         (wiki-display-markdown rest nil (if (eq? style "code") "" "code")
+           (wiki-display-markdown-flush pending style runs)))
+        ((if (= code 42) (if (null? rest) false (if (= (car rest) 42) (not (eq? style "code")) false)) false)
+         (wiki-display-markdown (cdr rest) nil (if (eq? style "bold") "" "bold")
+           (wiki-display-markdown-flush pending style runs)))
+        (true (wiki-display-markdown rest (cons code pending) style runs))))))
+(defn wiki-display-page-json (id)
+  (let ((page (%g-wiki-exact-page id)) (record (dictionary-get (car %wiki-tables) id)))
+    (let ((lesson (%g-wiki-learning-title id))
+          (body (%g-wiki-body-runs (list (cons 'text (car record)) (cons 'page id)) nil))
+          (extra (append (%g-wiki-learning-section id) (%g-wiki-link-section "Related" (%g-wiki-field page 'links)))))
+      (text+ (wiki-display-json-string (text+ id)) ":"
+        (wiki-display-array (list (wiki-display-json-string lesson)
+          (wiki-display-array (map wiki-display-run-json body))
+          (wiki-display-array (map wiki-display-run-json extra))
+          (if (null? (at record 1)) "null"
+              (wiki-display-array (wiki-display-markdown (text->codepoints (at record 1)) nil "" nil)))))))))
+(%wiki-load! (read-text-file "lib/wiki-entries.lxd") (read-text-file "lib/wiki-terms.lxd"))
+(%g-wiki-load-learning! (read-text-file "lib/wiki-learning.lxd"))
+(defn wiki-display-alias-json (record)
+  (if (= (length (cdr record)) 1)
+      (text+ (wiki-display-json-string (car record)) ":" (wiki-display-json-string (text+ (car (cdr record)))))
+      ""))
+(print (text+ "{\"pages\":{" (%wiki-join (map (fn (row) (wiki-display-page-json (car row)))
+    (dictionary-items (car %wiki-tables))) ",") "},\"aliases\":{"
+    (%wiki-join (filter (fn (item) (not (eq? item ""))) (map wiki-display-alias-json (dictionary-items (at %wiki-tables 2)))) ",") "}}"))

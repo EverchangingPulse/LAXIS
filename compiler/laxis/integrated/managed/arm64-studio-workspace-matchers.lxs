@@ -83,10 +83,10 @@
                         (list (button -38 "panel"
                                       (if %g-wiki-show-markup "Explanation" "Markup source")
                                       "wiki-markup" "")))
-                    (list (node "console" 1 "editor"
+                    (list (node (if %g-wiki-show-markup "console" "wiki-article") 1 "editor"
                                 (if %g-wiki-show-markup (%g-wiki-markup-text markup)
                                     (%g-wiki-field result 'text))
-                                "" "" nil))
+                                "wiki-search" (text+ query) (%g-wiki-field result 'renderer-runs)))
                     (%g-wiki-topic-strip "Topics" (%g-wiki-field result 'entries))
                     (%g-wiki-topic-strip "Related" (%g-wiki-field result 'links))))))))))
 
@@ -265,5 +265,4 @@
                   (if (not (ps-valid-doc? next)) (set status "Invalid project manifest")
                     (do (if (member? source (host-files)) unit (host-write source ""))
                         (host-write manifest (ps-manifest-text (ps-module-doc name)))
-                        (if (member? (project-path (text+ "modules/" name "/tests/core.lxs")) (host-files)) unit
-                          (host-write (project-path (text+ "modules
+                        (if (member? (project-path (text+ "modules/" name "/tests/co

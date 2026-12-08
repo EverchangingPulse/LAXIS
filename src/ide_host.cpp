@@ -53,16 +53,14 @@ IdeHost::IdeHost(const fs::path& root,const std::string& program,Function::Nativ
                     native_companions_.try_emplace(name,NativeCompanion{source.bytes,source.origin,{},std::nullopt});
                 return source;
             },*startup_image);
-        // Older verified startup images seed the legacy catalogue in an
-        // inline initializer. Drop that table so the first graphical lookup
-        // reads the current, immutable bundled catalogue through the host.
-        auto& root=NativePairTraceAccess::top_level(*ide_);
-        if (root.bindings.contains("%wiki-tables"))
-            root.assign("%wiki-tables",Value(Nil{}));
-        return;
-    }
+    } else
 #endif
-    execute_source(*ide_,program_,false,origin);
+        execute_source(*ide_,program_,false,origin);
+    // Both Studio startup paths can run the legacy inline initializer. The
+    // first graphical lookup must use the current immutable bundled data.
+    auto& bindings=*ide_->global_;
+    if (bindings.bindings.contains("%wiki-tables")&&bindings.bindings.contains("%g-wiki-view"))
+        bindings.assign("%wiki-tables",Value(Nil{}));
 }
 
 fs::path IdeHost::path(const std::string& name) const {
@@ -203,38 +201,30 @@ Value IdeHost::execute_source(Runtime& runtime,const std::string& source,bool mi
     return result;
 }
 Value IdeHost::run(const std::string& source,bool reset,bool mixed) {
-#ifdef LAXIS_PORT_AOT
-    compiled_wiki_payload_.reset();
-#endif
+    wiki_render_payload_.reset();
     require_live();wiki_request_.reset();if(reset||!user_) {console_candidates_.clear();user_mixed_=mixed;user_=std::make_unique<Runtime>(user_input_,user_output_);console_compiler_=nullptr;if(mixed){console_compiler_=&user_->scope(user_->global_);console_compiler_->bindings=user_->global_->bindings;user_->install_console_bytecode(*console_compiler_);}install_project(*user_,mixed);
-        user_->bind_host("g-wiki", native_pair::WikiWindowEntry{[this](Runtime& caller, Environment&, const List& a)->Value {
+        user_->bind_host("g-wiki", native_pair::WikiWindowEntry{[this](Runtime& caller, Environment& env, const List& a)->Value {
             if (&caller != user_.get()) throw Error("Wiki requests are console-only");
-            count(a,1);
-            if (auto text=std::get_if<Text>(&a[0].data)) wiki_request_=std::pair{*text->storage,false};
-            else if (auto symbol=std::get_if<Symbol>(&a[0].data)) wiki_request_=std::pair{symbol->name(),true};
+            if(a.size()!=1&&a.size()!=2)throw Error("g-wiki expects a query and an optional renderer function");
+            std::pair<std::string,bool> query;
+            if (auto text=std::get_if<Text>(&a[0].data)) query={*text->storage,false};
+            else if (auto symbol=std::get_if<Symbol>(&a[0].data)) query={symbol->name(),true};
             else throw Error("Wiki expects a symbol or a search string");
-#ifdef LAXIS_PORT_AOT
-            compiled_wiki_payload_.reset();
-#endif
-            return Unit{};
-        }
-#ifdef LAXIS_PORT_AOT
-        ,[this](Runtime& caller,Environment&,const List& a)->Value {
-            if (&caller!=user_.get()) throw Error("Wiki requests are console-only");
-            count(a,2);
-            if (const auto* text=std::get_if<Text>(&a[0].data)) wiki_request_=std::pair{*text->storage,false};
-            else if (const auto* sym=std::get_if<Symbol>(&a[0].data)) wiki_request_=std::pair{sym->name(),true};
-            else throw Error("Wiki expects a symbol or a search string");
-            compiled_wiki_payload_=repr(a[1]);
-            return Unit{};
-        }
-#endif
-        });
-    }
-    user_output_.str("");user_output_.clear();auto start=std::chrono::steady_clock::now();bool ok=true;std::string result;
-    try{result=repr(execute_source(*user_,source,user_mixed_));}catch(const std::exception& e){wiki_request_.reset();ok=false;result=std::string("Error: ")+e.what();}
-    auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count();
-    return List{ok,user_output_.str()+result,static_cast<int64_t>(ms)};
-}
-void IdeHost::install_project(Runtime& runtime,bool mixed){
-    if(device_) runtime.set_device_provider([this](Runtime& rt,Environment& env,const List& a){require_live();return device_
+            std::optional<std::string> payload;
+            if(a.size()==2&&!std::holds_alternative<Nil>(a[1].data)){
+                if(!std::holds_alternative<std::shared_ptr<Function>>(a[1].data))throw Error("g-wiki renderer must be a function");
+                const auto explanation=caller.invoke(env.get("wiki"),{a[0]},env);
+                auto result=caller.invoke(a[1],{a[0],explanation},env);
+                List checked;std::string plain;
+                while(!std::holds_alternative<Nil>(result.data)){
+                    if(!std::holds_alternative<Pair>(result.data)||checked.size()>=1024)
+                        throw Error("g-wiki renderer must return at most 1024 display runs");
+                    const auto value=car(result);
+                    if(!is_list(value))throw Error("g-wiki renderer run must be (text target style)");
+                    const auto fields=list(value);count(fields,3);
+                    const auto& text=txt(fields[0]);const auto& target=txt(fields[1]);const auto& style=txt(fields[2]);
+                    if((style!=""&&style!="heading"&&style!="bold"&&style!="code")||
+                       target.size()>128||text.size()>65536-plain.size())
+                        throw Error("Invalid g-wiki renderer target, style or output size");
+                    plain+=text;checked.emplace_back(fields);
+             

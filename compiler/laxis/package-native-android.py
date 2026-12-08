@@ -1,5 +1,7 @@
 """Package an unsigned LAXIS Studio APK after native runtime acceptance."""
 import argparse
+import hashlib
+import json
 from pathlib import Path
 import re
 import shutil
@@ -11,6 +13,31 @@ ROOT = Path(__file__).resolve().parents[2]
 CORE = {"liblisp_studio.so", "libnativelisp_cli.so"}
 ANDROID_LIBS = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libz.so"}
 MACHINE_IMAGES = (b"LAXAOT1\n", b"LAXAOT2\n")
+WIKI_DISPLAY_INPUTS = {"lib/wiki.lxs", "lib/wiki-entries.lxd", "lib/wiki-terms.lxd",
+                       "lib/wiki-learning.lxd", "ide/wiki-ui.lxs", "scripts/export-wiki-display.lxs"}
+
+
+def verify_wiki_display(path):
+    display = json.loads(path.read_text(encoding="utf-8"))
+    hashes = display["sourceSha256"]
+    if set(hashes) != WIKI_DISPLAY_INPUTS or any(
+        hashlib.sha256((ROOT / name).read_bytes()).hexdigest() != hashes[name]
+        for name in WIKI_DISPLAY_INPUTS
+    ):
+        raise ValueError("Stale g-wiki display data; run scripts/build-wiki-display.sh")
+    pages = display["pages"]
+    for _, body, lessons, example in pages.values():
+        for label, target, style in body + lessons + (example or []):
+            if not isinstance(label, str) or (target and target not in pages) or style not in ("", "heading", "bold", "code"):
+                raise ValueError("Invalid g-wiki style or navigation target")
+    if any(target not in pages for target in display["aliases"].values()):
+        raise ValueError("Invalid g-wiki alias target")
+    root = pages["quick-start"]
+    if (display["aliases"].get("getting-started") != "quick-start"
+        or not any(target == "quick-start-expressions" for _, target, _ in root[2])
+        or not any(target for _, target, _ in root[1])
+        or not any(style == "code" for _, _, style in pages["delay"][3])):
+        raise ValueError("g-wiki is missing Quick Start links or rendered code")
 
 
 def verify_elf(readelf, path, available):
@@ -54,6 +81,7 @@ def files_in(directory, prefix):
 def package(args):
     asset_source = ROOT / "android/app/src/main/assets"
     verified_native_assets(args.native_assets)
+    verify_wiki_display(asset_source / "docs/wiki-display.json")
 
     libs = {name: args.native_libs / name for name in sorted(CORE)}
     git = args.git_payload

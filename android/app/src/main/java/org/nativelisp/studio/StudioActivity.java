@@ -148,6 +148,75 @@ public final class StudioActivity extends Activity {
     private boolean assistantBusy=false;
     private GitRuntime git;
     private boolean gitBusy;
+    private JSONObject wikiDisplay;
+    private JSONObject wikiDisplay()throws IOException,JSONException {
+        if(wikiDisplay==null){
+            try(InputStream in=getAssets().open("docs/wiki-display.json");ByteArrayOutputStream data=new ByteArrayOutputStream()){
+                byte[] chunk=new byte[4096];int size;
+                while((size=in.read(chunk))!=-1){
+                    if(data.size()+size>786432)throw new IOException("Wiki display data is too large");
+                    data.write(chunk,0,size);
+                }
+                wikiDisplay=new JSONObject(new String(data.toByteArray(),StandardCharsets.UTF_8));
+            }
+        }
+        return wikiDisplay;
+    }
+    private void wikiSpan(SpannableStringBuilder text,Object span,int start){
+        if(start<text.length())text.setSpan(span,start,text.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+    private void wikiDisplayRuns(SpannableStringBuilder text,JSONArray runs,JSONObject pages)throws JSONException {
+        for(int i=0;i<runs.length();i++){
+            JSONArray run=runs.getJSONArray(i);int start=text.length();
+            text.append(run.getString(0));String target=run.getString(1);
+            switch(run.optString(2)){
+                case "heading":case "bold":wikiSpan(text,new android.text.style.StyleSpan(Typeface.BOLD),start);break;
+                case "code":wikiSpan(text,new android.text.style.TypefaceSpan("monospace"),start);break;
+                default:break;
+            }
+            if(!target.isEmpty()&&pages.has(target))
+                wikiSpan(text,new android.text.style.ClickableSpan(){
+                    @Override public void onClick(View view){request("wiki-search",target);}
+                },start);
+        }
+    }
+    // g-wiki chooses this node and the current query. The Android view paints
+    // the packaged LAXIS renderer's text/link/style runs and dispatches its links.
+    private View wikiArticle(String fallback,String query,JSONArray forced){
+        TextView article=text("","editor",14);article.setPadding(dp(12),dp(8),dp(12),dp(12));
+        article.setLinkTextColor(accent);
+        article.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+        try{
+            JSONObject catalogue=wikiDisplay(),pages=catalogue.getJSONObject("pages");
+            String key=query.toLowerCase(java.util.Locale.ROOT);
+            if(!pages.has(key))key=catalogue.getJSONObject("aliases").optString(key,key);
+            JSONArray page=pages.optJSONArray(key);
+            if(forced.length()>0){
+                SpannableStringBuilder styled=new SpannableStringBuilder();
+                wikiDisplayRuns(styled,forced,pages);article.setText(styled);
+            }else if(page==null)article.setText(fallback);
+            else{
+                SpannableStringBuilder styled=new SpannableStringBuilder(page.getString(0));
+                wikiSpan(styled,new android.text.style.StyleSpan(Typeface.BOLD),0);
+                wikiSpan(styled,new android.text.style.RelativeSizeSpan(1.35f),0);
+                styled.append("\n\n");
+                wikiDisplayRuns(styled,page.getJSONArray(1),pages);
+                JSONArray markup=page.optJSONArray(3);
+                if(markup!=null){
+                    styled.append("\n\n");int start=styled.length();styled.append("Example");
+                    wikiSpan(styled,new android.text.style.StyleSpan(Typeface.BOLD),start);
+                    styled.append("\n");wikiDisplayRuns(styled,markup,pages);
+                }
+                wikiDisplayRuns(styled,page.getJSONArray(2),pages);
+                article.setText(styled);
+            }
+        }catch(IOException|JSONException e){
+            android.util.Log.w("LAXIS","Packaged Wiki formatting is not available",e);
+            article.setText("Wiki formatting is not available.\n\n"+fallback);
+        }
+        ScrollView wrapper=new ScrollView(this);
+        wrapper.addView(article,new ScrollView.LayoutParams(-1,-2));return wrapper;
+    }
     private TextView gitProgressText;
     private TextView gitProgressHeadline;
     private ScrollView gitProgressScroll;
@@ -193,50 +262,8 @@ public final class StudioActivity extends Activity {
         }
         return false;
     }
-    private View gitProgressStrip(){
-        LinearLayout strip=new LinearLayout(this);strip.setOrientation(LinearLayout.VERTICAL);
-        gitProgressHeadline=text("","editor",11);gitProgressHeadline.setMaxLines(2);
-        strip.addView(gitProgressHeadline,new LinearLayout.LayoutParams(-1,-2));
-        ScrollView view=new ScrollView(this);TextView log=text("","muted",11);
-        log.setTypeface(Typeface.MONOSPACE);log.setTextIsSelectable(true);
-        view.addView(log,new ScrollView.LayoutParams(-1,-2));gitProgressText=log;gitProgressScroll=view;
-        strip.addView(view,new LinearLayout.LayoutParams(-1,0,1));
-        refreshGitProgress(true);return strip;
-    }
-    private GitRuntime gitRuntime() throws IOException {return gitRuntime(stage->{});}
-    private synchronized GitRuntime gitRuntime(java.util.function.Consumer<String> progress) throws IOException {
-        if(git!=null)return git;
-        progress.accept("Checking bundled Git and HTTPS executables");
-        Path nativeDir=Paths.get(getApplicationInfo().nativeLibraryDir),tools=getFilesDir().toPath().resolve("git-tools");
-        Files.createDirectories(tools);
-        Path exe=nativeDir.resolve("libnativelisp_git.so"),remote=nativeDir.resolve("libnativelisp_git_https.so");
-        if(!Files.isExecutable(exe)||!Files.isExecutable(remote))throw new IOException("Git binaries are missing. Rebuild the APK with Git enabled.");
-        progress.accept("Preparing local Git executable links");
-        linkTool(tools.resolve("git"),exe);linkTool(tools.resolve("git-remote-https"),remote);linkTool(tools.resolve("git-remote-http"),remote);
-        progress.accept("Copying the bundled Git library and certificate file");
-        Path cert=copyToolAsset("git-ca.pem",tools),library=copyToolAsset("docs/git.lxs",tools);
-        git=new GitRuntime(exe,tools,cert,nativeDir.resolve("libnativelisp_cli.so"),library);
-        return git;
-    }
-    private static void linkTool(Path link,Path target)throws IOException {
-        if(Files.isSymbolicLink(link)&&Files.readSymbolicLink(link).equals(target))return;
-        Files.deleteIfExists(link);Files.createSymbolicLink(link,target);
-    }
-    private Path copyToolAsset(String name,Path dir)throws IOException {
-        Path out=dir.resolve(Paths.get(name).getFileName());Path tmp=Files.createTempFile(dir,"asset-",".tmp");
-        try(InputStream in=getAssets().open(name)){Files.copy(in,tmp,StandardCopyOption.REPLACE_EXISTING);Files.move(tmp,out,StandardCopyOption.REPLACE_EXISTING);return out;}finally{Files.deleteIfExists(tmp);}
-    }
-    private TerminalSessions terminals(){return terminals(stage->{});}
-    private TerminalSessions terminals(java.util.function.Consumer<String> progress){
-        if(terminals==null){Map<String,String> gitEnv=new java.util.HashMap<>();try{gitEnv.putAll(gitRuntime(progress).shellEnvironment());}catch(IOException e){progress.accept("Bundled Git setup failed; falling back to shell PATH");}
-            progress.accept("Preparing the local terminal and build environment");
-            try{Path activeProgram=new File(getFilesDir(),"workspace/ide/studio-active-v239.lisp").toPath();Path program=Files.isRegularFile(activeProgram,LinkOption.NOFOLLOW_LINKS)?activeProgram:copyToolAsset("studio.lxs",getCacheDir().toPath());gitEnv.put("NATIVE_LISP_IDE_SOURCE",program.toString());
-                gitEnv.put("NATIVE_LISP_BUILD_LIBRARY",copyToolAsset("docs/build-kit.lxs",getCacheDir().toPath()).toString());
-                buildService=new LocalBuildService((project,suffix,entry,profile)->buildFromShell(program,project,suffix,entry,profile));
-                gitEnv.put("NATIVE_LISP_BUILD_PORT",Integer.toString(buildService.port()));gitEnv.put("NATIVE_LISP_BUILD_AUTH",buildService.credential());
-            }catch(IOException ignored){}
-            terminals=new TerminalSessions(new File(getFilesDir(),"workspace"),"/system/bin/sh",new File(getApplicationInfo().nativeLibraryDir,"libnativelisp_cli.so").toPath(),gitEnv);}
-        return terminals;
-    }
-    String gitTask(String project,String repository,String form)throws Exception {
-        Path shared=android.os.Environment.isExternalStorageManager()?android.os.Environment.getExternalStorageDirectory().toP
+    private static boolean gitToolbarContainer(JSONArray control){
+        if(!"col".equals(control.optString(0)))return false;
+        JSONArray children=control.optJSONArray(6);
+        if(children==null)return false;
+ 
