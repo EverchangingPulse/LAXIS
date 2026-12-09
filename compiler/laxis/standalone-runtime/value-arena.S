@@ -1,0 +1,158 @@
+// AAPCS64, single owner per arena. Handles are local to this arena and request.
+// Header: [slot count, slot limit, text used, text limit], each u64.
+// Slots are 32 bytes: [kind, field A, field B, reserved]. Text lives after slots.
+// Handle 0 is nil. Failure is -1. No operation changes the arena on failure.
+.text
+.p2align 2
+.global laxis_arena_init
+.type laxis_arena_init,%function
+// (base, backing byte count, slot limit, text byte limit) -> status
+laxis_arena_init:
+    cbz x0,.Lbad
+    tst x0,#7
+    b.ne .Lbad
+    cbz x2,.Lbad
+    cmp x2,#4096
+    b.hi .Lbad
+    mov x9,#0x100000
+    cmp x3,x9
+    b.hi .Lbad
+    add x9,x3,x2,lsl #5
+    add x9,x9,#32
+    cmp x1,x9
+    b.lo .Lbad
+    adds x9,x0,x9
+    b.cs .Lbad
+    stp xzr,x2,[x0]
+    stp xzr,x3,[x0,#16]
+    mov x0,#0
+    ret
+.size laxis_arena_init, .-laxis_arena_init
+
+.global laxis_arena_text
+.type laxis_arena_text,%function
+// (initialized arena, readable bytes, count) -> text handle
+laxis_arena_text:
+    cbz x0,.Lbad
+    cbnz x1,.Ltext_inputs
+    cbnz x2,.Lbad
+.Ltext_inputs:
+    ldp x8,x9,[x0]
+    cmp x8,x9
+    b.hs .Lbad
+    ldp x10,x11,[x0,#16]
+    subs x11,x11,x10
+    b.lo .Lbad
+    cmp x2,x11
+    b.hi .Lbad
+    adds x11,x1,x2
+    b.cs .Lbad
+    add x12,x0,#32
+    add x13,x12,x9,lsl #5
+    add x13,x13,x10       // destination address
+    add x12,x12,x8,lsl #5  // new slot
+    cbz x2,.Ltext_commit
+    // Host source can overlap the arena text slab. Copy with memmove.
+    stp x29,x30,[sp,#-64]!
+    mov x29,sp
+    stp x0,x2,[sp,#16]
+    stp x8,x10,[sp,#32]
+    str x12,[sp,#48]
+    mov x0,x13
+    bl memmove
+    ldr x12,[sp,#48]
+    ldp x8,x10,[sp,#32]
+    ldp x0,x2,[sp,#16]
+    ldp x29,x30,[sp],#64
+.Ltext_commit:
+    mov x9,#1
+    stp x9,x10,[x12]
+    stp x2,xzr,[x12,#16]
+    add x10,x10,x2
+    str x10,[x0,#16]
+    add x8,x8,#1
+    str x8,[x0]
+    mov x0,x8
+    ret
+.size laxis_arena_text, .-laxis_arena_text
+
+.global laxis_arena_text_view
+.type laxis_arena_text_view,%function
+// (arena, text handle) -> (borrowed pointer, byte count); (NULL,0) on error.
+laxis_arena_text_view:
+    cbz x0,.Lbad_view
+    cbz x1,.Lbad_view
+    ldp x8,x9,[x0]
+    cmp x1,x8
+    b.hi .Lbad_view
+    sub x1,x1,#1
+    add x10,x0,#32
+    add x11,x10,x1,lsl #5
+    ldp x12,x13,[x11]
+    cmp x12,#1
+    b.ne .Lbad_view
+    ldr x1,[x11,#16]
+    add x10,x10,x9,lsl #5
+    add x0,x10,x13
+    ret
+.Lbad_view:
+    mov x0,#0
+    mov x1,#0
+    ret
+.size laxis_arena_text_view, .-laxis_arena_text_view
+
+.global laxis_arena_cons
+.type laxis_arena_cons,%function
+// (arena, first handle, rest handle) -> cons handle. Nil is a valid child.
+laxis_arena_cons:
+    cbz x0,.Lbad
+    ldp x8,x9,[x0]
+    cmp x8,x9
+    b.hs .Lbad
+    cmp x1,x8
+    b.hi .Lbad
+    cmp x2,x8
+    b.hi .Lbad
+    add x10,x0,#32
+    add x10,x10,x8,lsl #5
+    mov x11,#2
+    stp x11,x1,[x10]
+    stp x2,xzr,[x10,#16]
+    add x8,x8,#1
+    str x8,[x0]
+    mov x0,x8
+    ret
+.size laxis_arena_cons, .-laxis_arena_cons
+
+.global laxis_arena_car
+.global laxis_arena_cdr
+.type laxis_arena_car,%function
+.type laxis_arena_cdr,%function
+laxis_arena_car:
+    mov x9,#8
+    b .Lcons_field
+.size laxis_arena_car, .-laxis_arena_car
+laxis_arena_cdr:
+    mov x9,#16
+.Lcons_field:
+    cbz x0,.Lbad
+    cbz x1,.Lnil
+    ldr x8,[x0]
+    cmp x1,x8
+    b.hi .Lbad
+    sub x1,x1,#1
+    add x10,x0,#32
+    add x10,x10,x1,lsl #5
+    ldr x11,[x10]
+    cmp x11,#2
+    b.ne .Lbad
+    ldr x0,[x10,x9]
+    ret
+.Lnil:
+    mov x0,#0
+    ret
+.Lbad:
+    mov x0,#-1
+    ret
+.size laxis_arena_cdr, .-laxis_arena_cdr
+.section .note.GNU-stack,"",%progbits
