@@ -33,6 +33,14 @@ def verify_wiki_display(path):
     if any(target not in pages for target in display["aliases"].values()):
         raise ValueError("Invalid g-wiki alias target")
     root = pages["quick-start"]
+    # Current Quick Start must be rendered from the approved lesson text,
+    # not from a valid but older catalogue with the same keys and links.
+    if (root[0] != "Quick Start: Your First Steps with LAXIS"
+        or not "".join(run[0] for run in root[1]).startswith(
+            "Programming is writing instructions for a computer.")
+        or not "".join(run[0] for run in pages["quick-start-expressions"][1]).startswith(
+            "Say you finished the laundry")):
+        raise ValueError("g-wiki is rendering stale Quick Start text")
     if (display["aliases"].get("getting-started") != "quick-start"
         or not any(target == "quick-start-expressions" for _, target, _ in root[2])
         or not any(target for _, target, _ in root[1])

@@ -66,7 +66,8 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
         for(const auto query:{"getting-started","quick-start","getting started"}){
             const auto wiki=lisp::IdeHost::json(candidate.dispatch("wiki-search",query,""));
             require(wiki.find("\"wiki-article\"")!=std::string::npos &&
-                    wiki.find("a batch of jobs to finish")!=std::string::npos &&
+                    wiki.find("Programming is writing instructions for a computer")!=std::string::npos &&
+                    wiki.find("a batch of jobs to finish")==std::string::npos &&
                     wiki.find("No Wiki entries found")==std::string::npos,
                     "Packaged graphical Wiki did not open Quick Start for a supported alias");
         }
@@ -81,7 +82,7 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
         candidate.dispatch("window-layout","(360 780)","");
         const auto lesson=lisp::IdeHost::json(candidate.dispatch("wiki-search","quick-start-expressions",""));
         require(lesson.find("\"wiki-article\"")!=std::string::npos &&
-                lesson.find("quick-start-expressions")!=std::string::npos,
+                lesson.find("Say you finished the laundry")!=std::string::npos,
                 "g-wiki link navigation did not keep the rich article renderer");
         const auto back=lisp::IdeHost::json(candidate.dispatch("wiki-back","",""));
         require(back.find("\"wiki-article\"")!=std::string::npos &&

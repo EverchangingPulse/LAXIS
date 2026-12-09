@@ -134,6 +134,10 @@ add_test(NAME lazy_object_slots COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib
 add_test(NAME lazy_list_values COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/sequence.lxs ${CMAKE_CURRENT_SOURCE_DIR}/tests/lazy_list.lxs)
 add_test(NAME wiki_values COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/wiki.lxs ${CMAKE_CURRENT_SOURCE_DIR}/tests/wiki.lxs)
 set_tests_properties(wiki_values PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME wiki_beginner_examples COMMAND lisp run
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/sequence.lxs
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/lazy.lxs
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/wiki_beginner_examples.lxs)
 add_test(NAME lazy_array_values COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/lazy.lxs ${CMAKE_CURRENT_SOURCE_DIR}/tests/lazy_array.lxs)
 add_test(NAME lazy_vector_values COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/lazy.lxs ${CMAKE_CURRENT_SOURCE_DIR}/tests/lazy_vector.lxs)
 add_test(NAME lazy_tuple_values COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/lazy.lxs ${CMAKE_CURRENT_SOURCE_DIR}/tests/lazy_tuple.lxs)
