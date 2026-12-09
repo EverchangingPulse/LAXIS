@@ -1,5 +1,6 @@
 #include "bytecode_vm.hpp"
 #include "lisp.hpp"
+#include "editor_debug_hook.hpp"
 #include "native-activation.hpp"
 #include "native-pair-trace.hpp"
 #include "native-pair-bindings.hpp"
@@ -342,4 +343,340 @@ std::string quoted(const std::string& value) {
     std::string result = "\"";
     for (char ch : value) {
         switch (ch) {
-       
+            case '\n': result += "\\n"; break;
+            case '\t': result += "\\t"; break;
+            case '\r': result += "\\r"; break;
+            case '\\': result += "\\\\"; break;
+            case '"': result += "\\\""; break;
+            default: result += ch;
+        }
+    }
+    return result + '"';
+}
+}
+std::int64_t integer(const Value& value) { return expect<std::int64_t>(value, "expected integer"); }
+const std::string& symbol(const Value& value) { return expect<Symbol>(value, "expected symbol").name(); }
+std::int64_t add(std::int64_t a, std::int64_t b) { return std::bit_cast<std::int64_t>(std::uint64_t(a) + std::uint64_t(b)); }
+std::int64_t sub(std::int64_t a, std::int64_t b) { return std::bit_cast<std::int64_t>(std::uint64_t(a) - std::uint64_t(b)); }
+std::int64_t mul(std::int64_t a, std::int64_t b) { return std::bit_cast<std::int64_t>(std::uint64_t(a) * std::uint64_t(b)); }
+std::string repr(const Value& v) {
+    if (std::holds_alternative<Unit>(v.data)) return "unit";
+    if (auto p = std::get_if<std::int64_t>(&v.data)) return std::to_string(*p);
+    if (auto p = std::get_if<double>(&v.data)) {
+        std::ostringstream out; out.imbue(std::locale::classic()); out << std::setprecision(std::numeric_limits<double>::max_digits10) << *p;
+        auto text = out.str(); if (text.find_first_of(".eE") == std::string::npos) text += ".0"; return text;
+    }
+    if (auto p = std::get_if<bool>(&v.data)) return *p ? "true" : "false";
+    if (auto p = std::get_if<Symbol>(&v.data)) return p->name();
+    if (auto p = std::get_if<Text>(&v.data)) return quoted(*p->sto) {
+        switch (ch) {
+            case '\n': result += "\\n"; break;
+            case '\t': result += "\\t"; break;
+            case '\r': result += "\\r"; break;
+            case '\\': result += "\\\\"; break;
+            case '"': result += "\\\""; break;
+            default: result += ch;
+        }
+    }
+    return result + '"';
+}
+}
+std::int64_t integer(const Value& value) { return expect<std::int64_t>(value, "expected integer"); }
+const std::string& symbol(const Value& value) { return expect<Symbol>(value, "expected symbol").name(); }
+std::int64_t add(std::int64_t a, std::int64_t b) { return std::bit_cast<std::int64_t>(std::uint64_t(a) + std::uint64_t(b)); }
+std::int64_t sub(std::int64_t a, std::int64_t b) { return std::bit_cast<std::int64_t>(std::uint64_t(a) - std::uint64_t(b)); }
+std::int64_t mul(std::int64_t a, std::int64_t b) { return std::bit_cast<std::int64_t>(std::uint64_t(a) * std::uint64_t(b)); }
+std::string repr(const Value& v) {
+    if (std::holds_alternative<Unit>(v.data)) return "unit";
+    if (auto p = std::get_if<std::int64_t>(&v.data)) return std::to_string(*p);
+    if (auto p = std::get_if<double>(&v.data)) {
+        std::ostringstream out; out.imbue(std::locale::classic()); out << std::setprecision(std::numeric_limits<double>::max_digits10) << *p;
+        auto text = out.str(); if (text.find_first_of(".eE") == std::string::npos) text += ".0"; return text;
+    }
+    if (auto p = std::get_if<bool>(&v.data)) return *p ? "true" : "false";
+    if (auto p = std::get_if<Symbol>(&v.data)) return p->name();
+    if (auto p = std::get_if<Text>(&v.data)) return quoted(*p->storage);
+    if (auto p = std::get_if<BigInt>(&v.data)) return repr_big(*p);
+    if (std::holds_alternative<Nil>(v.data)) return "()";
+    if (std::holds_alternative<Pair>(v.data)) {
+        std::string result = "(";
+        auto* next = &v;
+        bool first = true;
+        while (auto p = std::get_if<Pair>(&next->data)) {
+            if (!first) result += ' ';
+            first = false;
+            result += repr((*p)->head);
+            next = &(*p)->tail;
+        }
+        if (!std::holds_alternative<Nil>(next->data)) result += " . " + repr(*next);
+        return result + ')';
+    }
+    if (auto cls = std::get_if<ClassRef>(&v.data)) return "<class " + (*cls)->name + ">";
+    if (auto obj = std::get_if<ObjectRef>(&v.data)) return "<object " + (*obj)->type->name + ">";
+    if (std::holds_alternative<std::shared_ptr<Canvas>>(v.data)) return "<canvas>";
+    if (std::holds_alternative<std::shared_ptr<GraphicsWindow>>(v.data)) return "<window>";
+    if (std::holds_alternative<std::shared_ptr<NetworkSocket>>(v.data)) return "<socket>";
+    if (auto p = std::get_if<HashMapRef>(&v.data)) return "<dictionary " + std::to_string((*p)->entries.size()) + ">";
+    if (auto p = std::get_if<TextLineIndexRef>(&v.data)) return "<text-line-index " + std::to_string((*p)->starts.size()) + ">";
+    if (auto p = std::get_if<AdvancedCollectionRef>(&v.data)) return "<" + (*p)->kind + " " + std::to_string((*p)->size()) + ">";
+    return "<function>";
+}
+int Reader::peek() {
+    if (input_) return input_->peek();
+    return offset_ < text_.size() ? static_cast<unsigned char>(text_[offset_]) : EOF;
+}
+int Reader::take() {
+    auto ch = input_ ? input_->get() : peek();
+    if (!input_ && ch != EOF) ++offset_;
+    if(ch=='\n'){++line_;column_=1;}else if(ch!=EOF)++column_;return ch;
+}
+void Reader::skip() {
+    while (true) {
+        int ch = peek();
+        if (ch == EOF) return;
+        if (std::isspace(static_cast<unsigned char>(ch))) { take(); continue; }
+        if (ch != ';') return;
+        while ((ch = take()) != EOF && ch != '\n') {}
+    }
+}
+std::optional<Value> Reader::next() {
+    skip();
+    if (peek() == EOF) return std::nullopt;
+    start_line_=line_;
+    try { return form(0); }
+    catch (const ConditionError&) { throw; }
+    catch (const Error& failure) {
+        throw Error(source_ + ":" + std::to_string(line_) + ":" + std::to_string(column_) + ": " + failure.what());
+    }
+}
+Value Reader::form(unsigned depth) {
+    skip();auto line=line_, column=column_;
+    auto result=parse_form(depth);
+    if(!result.origin) result.origin=std::make_shared<SourceOrigin>(SourceOrigin{source_,line,column,line_,column_,{},nullptr,nullptr});
+    return result;
+}
+Value Reader::parse_form(unsigned depth) {
+    if (depth >= 128) throw Error("reader nesting limit exceeded");
+    skip();
+    int ch = take();
+    if (ch == EOF) throw Error("unexpected end of input");
+    if (list_closer(ch)) throw Error(std::string("unexpected ") + static_cast<char>(ch));
+    if (ch == '\'') return List{Symbol{"quote"}, form(depth + 1)};
+    if (ch == '`') return List{Symbol{"quasiquote"}, form(depth + 1)};
+    if (ch == ',') {
+        const bool splice = peek() == '@';
+        if (splice) take();
+        return List{Symbol{splice ? "unquote-splicing" : "unquote"}, form(depth + 1)};
+    }
+    if (list_opener(ch)) {
+        const int expected = ch == '(' ? ')' : ']';
+        List items;
+        while (true) {
+            skip();
+            const auto next = peek();
+            if (list_closer(next)) {
+                take();
+                if (next != expected) throw Error(mismatched_list_closer(next, expected));
+                return items;
+            }
+            if (next == EOF) throw Error("unclosed list");
+            auto item = form(depth + 1);
+            if (auto dot = std::get_if<Symbol>(&item.data); dot && dot->name() == ".") {
+                if (items.empty()) throw Error("dot requires a preceding item");
+                auto tail = form(depth + 1);
+                if (auto s = std::get_if<Symbol>(&tail.data); s && s->name() == ".") throw Error("invalid dotted tail");
+                skip();
+                const auto close = take();
+                if (close != expected) {
+                    if (list_closer(close)) throw Error(mismatched_list_closer(close, expected));
+                    throw Error(expected == ')' ? "expected closing parenthesis after dotted tail"
+                                                : "expected closing bracket after dotted tail");
+                }
+                for (auto it = items.rbegin(); it != items.rend(); ++it) tail = cons(*it, tail);
+                return tail;
+            }
+            items.push_back(std::move(item));
+        }
+    }
+    if (ch == '"') {
+        std::string text;
+        while ((ch = take()) != EOF) {
+            if (ch == '"') { if(!unicode::valid(text))throw Error("invalid UTF-8 string literal");return text; }
+            if (ch == '\\') {
+                ch = take();
+                switch (ch) {
+                    case 'n': ch = '\n'; break;
+                    case 'r': ch = '\r'; break;
+                    case 't': ch = '\t'; break;
+                    case 'b': ch = '\b'; break;
+                    case 'f': ch = '\f'; break;
+                    case 'u': case 'U': {
+                        auto read_hex=[&](unsigned count){uint32_t value=0;for(unsigned i=0;i<count;++i){int digit=take();int n=digit>='0'&&digit<='9'?digit-'0':digit>='a'&&digit<='f'?digit-'a'+10:digit>='A'&&digit<='F'?digit-'A'+10:-1;if(n<0)throw Error("invalid Unicode escape");value=(value<<4)|static_cast<unsigned>(n);}return value;};
+                        auto cp=read_hex(ch=='u'?4:8);
+                        if(ch=='u'&&cp>=0xd800&&cp<=0xdbff){if(take()!='\\'||take()!='u')throw Error("missing low surrogate");auto low=read_hex(4);if(low<0xdc00||low>0xdfff)throw Error("invalid low surrogate");cp=0x10000+((cp-0xd800)<<10)+(low-0xdc00);}
+                        if(!unicode::scalar(cp))throw Error("invalid Unicode scalar escape");unicode::append(text,cp);continue;
+                    }
+                    case '\\': case '"': break;
+                    default: throw Error("invalid string escape");
+                }
+            }
+            text += static_cast<char>(ch);
+        }
+        throw Error("unclosed string");
+    }
+    std::string token(1, static_cast<char>(ch));
+    while (!delimiter(peek())) token += static_cast<char>(take());
+    if(!unicode::valid(token))throw Error("invalid UTF-8 token");
+    if(token.starts_with("#@")) {
+        if(token.size()<3 || !dispatch_)throw Error("reader extension unavailable: "+token);
+        auto operand=form(depth+1);
+        return dispatch_(token.substr(2),operand);
+    }
+    if(token.starts_with("%hygiene-"))throw Error("reserved hygienic identifier");
+    if (token == "true") return true;
+    if (token == "false") return false;
+    if (token == "unit") return Unit{};
+    if (token == "nil") return List{};
+    if (token.size() > 1 && token.back() == 'n') {
+        auto first = token[0] == '-' || token[0] == '+' ? 1u : 0u;
+        if (first < token.size() - 1 && std::all_of(token.begin() + first, token.end() - 1, [](char c) { return c >= '0' && c <= '9'; }))
+            return parse_big(token.substr(0, token.size() - 1));
+    }
+    auto start = token[0] == '-' || token[0] == '+' ? 1u : 0u;
+    if (token.size() >= start + 2 && (token[start] == '0' || token[start] == '#')) {
+        const char prefix = static_cast<char>(std::tolower(static_cast<unsigned char>(token[start+1])));
+        const int base = prefix == 'x' ? 16 : prefix == 'o' ? 8 : prefix == 'b' ? 2 : 0;
+        if (base) {
+            auto digits = start + 2; bool negative = token[0] == '-';
+            if (start == 0 && token[0] == '#' && digits < token.size() && (token[digits] == '-' || token[digits] == '+')) { negative = token[digits] == '-'; ++digits; }
+            std::uint64_t magnitude = 0;
+            auto [last, error] = std::from_chars(token.data()+digits, token.data()+token.size(), magnitude, base);
+            auto limit = std::uint64_t(std::numeric_limits<std::int64_t>::max()) + (negative ? 1 : 0);
+            if (error != std::errc{} || last != token.data()+token.size() || magnitude > limit) throw Error("invalid or overflowing radix integer");
+            return std::bit_cast<std::int64_t>(negative ? std::uint64_t(0)-magnitude : magnitude);
+        }
+    }
+    std::int64_t number;
+    auto [end, ec] = std::from_chars(token.data() + (token[0] == '+' ? 1 : 0), token.data() + token.size(), number);
+    if (end == token.data() + token.size()) {
+        if (ec == std::errc{}) return number;
+        if (ec == std::errc::result_out_of_range) throw Error("integer out of range");
+    }
+    if (start < token.size() && (std::isdigit(static_cast<unsigned char>(token[start])) || (token[start] == '.' && start+1 < token.size() && std::isdigit(static_cast<unsigned char>(token[start+1])))) && token.find_first_of(".eE") != std::string::npos) {
+        char* last = nullptr; errno = 0; auto value = std::strtod(token.c_str(), &last);
+        if (last == token.c_str()+token.size()) { if (!std::isfinite(value) || errno == ERANGE) throw Error("floating literal out of range"); return value; }
+    }
+    return Symbol{token};
+}
+Value read_one(const std::string& source) {
+    Reader reader(source);
+    auto value = reader.next();
+    if (!value) throw Error("expected expression");
+    if (reader.next()) throw Error("expected exactly one expression");
+    return *value;
+}
+Value Environment::get(const std::string& name) const {
+    if (auto it = bindings.find(name); it != bindings.end()) return it->second;
+    if (parent) return parent->get(name);
+    throw TypedError(":unbound-symbol", "unbound symbol: " + name, Symbol{name});
+}
+Value Environment::define(const std::string& name, Value value) {
+    bindings.insert_or_assign(name, value);
+    return value;
+}
+Value Environment::assign(const std::string& name, Value value) {
+    if (auto it = bindings.find(name); it != bindings.end()) return it->second = value;
+    if (parent) return parent->assign(name, value);
+    throw TypedError(":unbound-symbol", "unbound symbol: " + name, Symbol{name});
+}
+Environment& Runtime::scope(Environment* parent) {
+    if (scopes_.size() >= scope_limit_) collect();
+    auto frame = std::make_unique<Environment>();
+    frame->parent = parent;
+    auto* address = frame.get();
+    scopes_.emplace(address, std::move(frame));
+    return *address;
+}
+void Runtime::release(Environment* env) {
+    env->active = false;
+    if (!env->captured) scopes_.erase(env);
+}
+Runtime::Runtime() : Runtime(nullptr, nullptr) {}
+Runtime::Runtime(std::istream& input, std::ostream& output) : Runtime(&input, &output) {}
+Runtime::Runtime(std::istream* input, std::ostream* output) : input_(input), output_(output), global_(&scope(nullptr)), parallel_(std::make_shared<ParallelState>()), isolated_(!input || !output) {
+    parallel_->limit = std::clamp(std::thread::hardware_concurrency(), 1u, 4u);
+    install();
+    auto& library = scope(nullptr);
+    library.bindings = global_->bindings;
+    Reader reader(stdlib_bootstrap, "lib/collections.lisp");
+    while (auto form = reader.next()) eval(*form, library);
+    global_->bindings = library.bindings;
+    promise_class_ = std::get<ClassRef>(library.get("%promise-class").data);
+    promise_force_ = library.get("force");
+    module_base_=&scope(nullptr);module_base_->bindings=global_->bindings;
+}
+void Runtime::consume_evaluation_step() {
+    if (validation_fuel_) {
+        if (*validation_fuel_ == 0) throw Error("candidate evaluation budget exhausted");
+        --*validation_fuel_;
+    }
+    if (expansion_fuel_) {
+        if (*expansion_fuel_ == 0) throw Error("compile-time evaluation budget exhausted");
+        --*expansion_fuel_;
+    }
+}
+void Runtime::begin_validation(std::size_t budget) {
+    if(validation_fuel_)throw Error("validation already active");
+    validation_previous_isolation_=isolated_;isolated_=true;validation_fuel_=budget;
+}
+void Runtime::end_validation() {
+    if(!validation_fuel_)throw Error("validation not active");
+    validation_fuel_.reset();isolated_=validation_previous_isolation_;
+}
+Value Runtime::sequence(const List& forms, std::size_t start, Environment& env) {
+    Value result;
+    for (std::size_t i = start; i < forms.size(); ++i) result = eval(forms[i], env);
+    return result;
+}
+Value Runtime::make_function(const Value& params, const List& forms, std::size_t start, Environment& env, bool transformer) {
+    if (functions_.size() >= function_limit_) collect();
+    auto function = std::make_shared<Function>();
+    std::unordered_set<std::string> names;
+    auto parameters = list(params);
+    function->macro = transformer;
+    function->definition_origin = params.origin;
+    for (std::size_t i = 0; i < parameters.size(); ++i) {
+        const auto& p = parameters[i];
+        if (auto marker = std::get_if<Symbol>(&p.data); marker && (marker->name() == "&rest" || marker->name() == "&body")) {
+            if (!transformer || i + 2 != parameters.size()) throw Error("invalid macro rest parameter");
+            function->rest_parameter = symbol(parameters[i+1]);
+            if (!names.insert(function->rest_parameter).second) throw Error("duplicate macro parameter");
+            break;
+        }
+        std::string name;
+        std::string type;
+        if (std::holds_alternative<Pair>(p.data)) {
+            if (transformer) throw Error("macro parameters must be symbols");
+            auto pair = list(p);
+            arity(pair, 2);
+            name = symbol(pair[0]);
+            type = symbol(pair[1]);
+            if (type != ":i64" && type != ":bool" && type != ":f64") throw Error("unsupported parameter type");
+        } else name = symbol(p);
+        function->types.push_back(type);
+        if (!names.insert(name).second) throw Error("duplicate parameter: " + name);
+        function->params.push_back(name);
+    }
+    if (!transformer && start < forms.size()) {
+        if (auto annotation = std::get_if<Symbol>(&forms[start].data); annotation && annotation->name().starts_with(":")) {
+            function->result_type = annotation->name();
+            if (function->result_type != ":i64" && function->result_type != ":bool" && function->result_type != ":f64") throw Error("unsupported return type");
+            ++start;
+        }
+    }
+    if (start == forms.size()) throw Error("function requires a body");
+    function->body.assign(forms.begin() + start, forms.end());
+    if (!transformer && function->body.size() == 1) {
+        const auto* result = std::get_if<Symbol>(&function->body.front().data);
+        if (result && !result->lexical_context) {
+            auto it = std::find(function->

@@ -354,6 +354,13 @@ public:
         (void)syntax_.text({begin,end}); // check both UTF-8 endpoints, including caret
         auto selected=EditorRefactorSpan{begin,end};
         if(begin!=end)selected=syntax_.selection(begin,end);
+        if(action=="identify-action-target"){
+            if(begin==end&&in_comment(bytes_,begin))throw Error("No code at this cursor");
+            const auto admitted=smallest(selected);
+            if(admitted==0||(begin!=end&&nodes_[admitted].span!=selected))
+                throw Error("Select one complete form or symbol");
+            return reply(nodes_[admitted].span);
+        }
         if(action=="select-enclosing"){
             auto found=smallest(selected);
             if(found!=0&&nodes_[found].span==selected)found=nodes_[found].parent;

@@ -34,6 +34,13 @@ final class EditorOptions {
         return preferences(context).getBoolean("autoIndent", true);
     }
 
+    static boolean liveDiagnostics(Context context) {
+        return preferences(context).getBoolean("liveDiagnostics", true);
+    }
+    static boolean inlineHints(Context context) {
+        return preferences(context).getBoolean("inlineHints", false);
+    }
+
     static String indentUnit(Context context) {
         String unit = preferences(context).getString("indentUnit", "spaces2");
         if ("tab".equals(unit)) return "\t";
@@ -66,6 +73,14 @@ final class EditorOptions {
         indentation.setText("Auto-indent when pressing Enter");
         indentation.setChecked(autoIndent(activity));
         form.addView(indentation);
+        CheckBox diagnostics = new CheckBox(activity);
+        diagnostics.setText("Live parser, type and call diagnostics");
+        diagnostics.setChecked(liveDiagnostics(activity));
+        form.addView(diagnostics);
+        CheckBox hints = new CheckBox(activity);
+        hints.setText("Inline code suggestions");
+        hints.setChecked(inlineHints(activity));
+        form.addView(hints);
         TextView indentLabel = heading(activity, form, "Indentation per nesting level");
         Spinner indent = spinner(activity, INDENT_NAMES);
         indentLabel.setLabelFor(indent.getId());
@@ -86,6 +101,8 @@ final class EditorOptions {
             SharedPreferences.Editor changes = prefs.edit();
             if (!light.stage(changes) || !dark.stage(changes)) return;
             changes.putBoolean("autoIndent", indentation.isChecked());
+            changes.putBoolean("liveDiagnostics", diagnostics.isChecked());
+            changes.putBoolean("inlineHints", hints.isChecked());
             changes.putString("indentUnit", INDENT_KEYS[indent.getSelectedItemPosition()]);
             changes.apply();
             dialog.dismiss();

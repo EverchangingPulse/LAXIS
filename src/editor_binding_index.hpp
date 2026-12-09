@@ -3,6 +3,7 @@
 // Checked lexical source locations for the editor. This reader does not run
 // project code, user macros, reader extensions, or arbitrary runtime hooks.
 #include "editor_refactor_syntax.hpp"
+#include <functional>
 #include <map>
 #include <set>
 #include <utility>
@@ -63,6 +64,14 @@ struct InspectionObserver {
     virtual void signature(Binding,std::size_t arity)=0;
     virtual void assignment(Binding)=0;
     virtual void invocation(const Source&,const Value& operation,Binding,std::size_t arguments)=0;
+    virtual bool observes_types() const { return false; }
+    virtual void bound_reference(const Source&,const Value&,Binding) {}
+    virtual void initializer(const Source&,Binding,const Value&) {}
+    virtual void function_shape(const Source&,const Value&,Binding,
+        const std::vector<std::pair<Binding,std::string_view>>&,
+        std::string_view,const Value& final_expression) {}
+    virtual void application(const Source&,const Value&,Binding) {}
+    virtual void pruned_type_branch(const Value&) {}
 };
 
 struct InspectionStop : Error {
@@ -105,8 +114,10 @@ class Index {
         return false;
     }
 
-    void observed_initializer(Binding binding,const Value& value) {
-        if(!observer_||!std::holds_alternative<Pair>(value.data)||!is_list(value))return;
+    void observed_initializer(const Source& source,Binding binding,const Value& value) {
+        if(!observer_)return;
+        if(observer_->observes_types())observer_->initializer(source,binding,value);
+        if(!std::holds_alternative<Pair>(value.data)||!is_list(value))return;
         const auto fields=list(value);
         const auto* key=std::get_if<Symbol>(&fields[0].data);
         if(key&&key->name()=="fn"&&fields.size()>=3&&is_list(fields[1]))
@@ -166,7 +177,10 @@ class Index {
         const auto name=name_of(token);
         if(const auto id=scope.lookup(name)) {
             occurrence(source,token,name,id,false);
-            if(observer_&&write)observer_->assignment(id);
+            if(observer_) {
+                if(write)observer_->assignment(id);
+                else if(observer_->observes_types())observer_->bound_reference(source,token,id);
+            }
         } else {
             if(observer_&&!has_stock_name(name)) {
                 if(studio_host_names.contains(name))reject("unsupported Studio host reference "+name);
@@ -177,6 +191,7 @@ class Index {
             }
             if(write)reject("assignment outside the checked project: "+name);
             check_stock(name);
+            if(observer_&&observer_->observes_types())observer_->bound_reference(source,token,0);
         }
     }
 
@@ -195,22 +210,30 @@ class Index {
         for(;from<fields.size();++from)expression(source,fields[from],scope,depth);
     }
 
-    void function(const Source& source,const List& fields,std::size_t params,
-                  const Frame& scope,unsigned depth) {
+    void function(const Source& source,const Value& form,const List& fields,std::size_t params,
+                  const Frame& scope,unsigned depth,Binding named=0) {
         if(fields.size()<=params+1||!is_list(fields[params]))reject("malformed function");
         Frame nested{&scope,{}};
+        const bool observed=observer_&&observer_->observes_types();
+        std::vector<std::pair<Binding,std::string_view>> typed;
         for(const auto& item:list(fields[params])) {
             // Fixed-arity parameters can carry a native scalar type.
             if(std::holds_alternative<Pair>(item.data)) {
                 if(!is_list(item))reject("malformed typed parameter");
                 const auto pair=list(item);
                 if(pair.size()!=2||!annotation(pair[1]))reject("malformed typed parameter");
-                declaration(source,pair[0],nested,false);
-            } else declaration(source,item,nested,false);
+                const auto parameter=declaration(source,pair[0],nested,false);
+                if(observed)typed.emplace_back(parameter,name_of(pair[1]));
+            } else {
+                const auto parameter=declaration(source,item,nested,false);
+                if(observed)typed.emplace_back(parameter,std::string_view{});
+            }
         }
         auto first=params+1;
-        if(annotation(fields[first]))++first;
+        std::string_view result_type;
+        if(annotation(fields[first]))result_type=name_of(fields[first++]);
         if(first==fields.size())reject("function body is missing");
+        if(observed)observer_->function_shape(source,form,named,typed,result_type,fields.back());
         body(source,fields,first,nested,depth);
     }
 
@@ -226,7 +249,7 @@ class Index {
             if(multiple) {
                 if(!is_list(pair[0]))reject("let-values requires a list of binding names");
                 for(const auto& name:list(pair[0]))declaration(source,name,nested,false);
-            } else observed_initializer(declaration(source,pair[0],nested,false),pair[1]);
+            } else observed_initializer(source,declaration(source,pair[0],nested,false),pair[1]);
         }
         body(source,fields,2,nested,depth);
     }
@@ -253,6 +276,12 @@ class Index {
             }
             if(op=="if") {
                 if(fields.size()!=4)reject("malformed if");
+                if(observer_&&observer_->observes_types()){
+                    if(const auto* chosen=std::get_if<bool>(&fields[1].data))
+                        observer_->pruned_type_branch(fields[*chosen?3:2]);
+                    else if(std::holds_alternative<Nil>(fields[1].data))
+                        observer_->pruned_type_branch(fields[2]);
+                }
                 body(source,fields,1,scope,depth+1);
                 return;
             }
@@ -261,7 +290,7 @@ class Index {
                 body(source,fields,1,scope,depth+1);
                 return;
             }
-            if(op=="fn") {function(source,fields,1,scope,depth+1);return;}
+            if(op=="fn") {function(source,form,fields,1,scope,depth+1);return;}
             if(op=="let"||op=="let-values") {
                 lexical_bindings(source,fields,scope,op=="let-values",depth+1);
                 return;
@@ -277,8 +306,11 @@ class Index {
         // Every callable value is constructed by these checked expressions
         // or taken from an admitted primitive; no reader/eval/foreign hooks.
         body(source,fields,0,scope,depth+1);
-        if(observer_&&(!head||scope.lookup(head->name())||has_stock_name(head->name())))
-            observer_->invocation(source,fields[0],head?scope.lookup(head->name()):0,fields.size()-1);
+        if(observer_&&(!head||scope.lookup(head->name())||has_stock_name(head->name()))) {
+            const auto binding=head?scope.lookup(head->name()):0;
+            observer_->invocation(source,fields[0],binding,fields.size()-1);
+            if(observer_->observes_types())observer_->application(source,form,binding);
+        }
     }
 
     static bool global_definition(const Value& value) {
@@ -297,7 +329,10 @@ public:
             for(const auto& [name,_]:frame->bindings)reserved_.insert(name);
     }
 
-    List project(const List& files) {
+    // Live diagnostics can retain the parsed syntax for type analysis and
+    // show Reader errors in more than one file without parsing twice.
+    static std::vector<Source> read_project(const List& files,
+        const std::function<void(const std::string&,std::string_view,const Error&)>& parse_error={}) {
         if(files.empty()||files.size()>8)reject("expected one to eight source snapshots");
         std::set<std::string> paths;
         bool saw_entry=false;
@@ -319,10 +354,26 @@ public:
                 else if(tag=="test")role=SourceRole::test;
                 else reject("invalid source role");
             }
-            sources.emplace_back(path,bytes,role);
-            if(path==active_)chosen_=sources.back().syntax.selection(chosen_.begin,chosen_.end);
+            try { sources.emplace_back(path,bytes,role); }
+            catch(const Error& error) {
+                if(!parse_error)throw;
+                parse_error(path,bytes,error);
+            }
         }
-        if(!observer_&&!paths.contains(std::string(active_)))reject("active source is not in the project");
+        return sources;
+    }
+
+    List project(const List& files) { return project_sources(read_project(files)); }
+
+    List project_sources(const std::vector<Source>& sources) {
+        bool active_found=false;
+        for(const auto& source:sources)
+            if(source.path==active_){
+                chosen_=source.syntax.selection(chosen_.begin,chosen_.end);
+                active_found=true;
+                break;
+            }
+        if(!observer_&&!active_found)reject("active source is not in the project");
 
         // Definitions share one root frame. An earlier closure can refer to
         // a definition later in source order without it being in scope earlier
@@ -338,7 +389,7 @@ public:
                         if(name_of(form[0])=="defn"&&is_list(form[2]))
                             observer_->signature(binding,list(form[2]).size());
                         else if(name_of(form[0])=="def"&&form.size()==3)
-                            observed_initializer(binding,form[2]);
+                            observed_initializer(source,binding,form[2]);
                     }
                     if(source.role==SourceRole::library) {
                         const auto& name=name_of(form[1]);
@@ -350,7 +401,8 @@ public:
             for(const auto& value:source.syntax.forms()) {
                 if(global_definition(value)) located(source,value,[&]{
                     const auto form=list(value);
-                    if(name_of(form[0])=="defn")function(source,form,2,globals_,1);
+                    if(name_of(form[0])=="defn")
+                        function(source,value,form,2,globals_,1,globals_.lookup(name_of(form[1])));
                     else {
                         if(form.size()!=3)reject("malformed def");
                         expression(source,form[2],globals_,1);

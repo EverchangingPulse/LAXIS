@@ -76,6 +76,10 @@ public:
         (void)laxis::aot::load_file(runtime_,"<entry>",{std::string(source),std::move(unit)},no_deps,image);
     }
 
+    Value voice_code_facts(List facts) {
+        return invoke("rf-native-voice-code",{Value(std::move(facts))});
+    }
+
     Value failed_test_ids(const List& rows,const List& reports) {
         return invoke("rf-native-test-failed-ids",{rows,reports});
     }

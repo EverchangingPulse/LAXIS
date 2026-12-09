@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
+    <queries><package android:name="com.termux"/></queries>
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
@@ -22,6 +24,7 @@
     <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
     <application android:name="org.nativelisp.studio.LaxisApplication" android:label="LAXIS Studio" android:icon="@drawable/laxis_launcher" android:roundIcon="@drawable/laxis_launcher" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="true">
+        <receiver android:name="org.nativelisp.studio.StudioRemoteResultReceiver" android:exported="false"/>
         <service android:name="org.nativelisp.studio.ScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
         <service android:name="org.nativelisp.studio.ChatBackgroundService" android:exported="false" android:foregroundServiceType="dataSync"/>
         <activity android:name="org.nativelisp.studio.StudioActivity" android:exported="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" android:windowSoftInputMode="adjustResize">

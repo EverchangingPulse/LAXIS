@@ -77,6 +77,12 @@ endif()
 target_compile_options(lisp_core PRIVATE -Wall -Wextra -Wpedantic)
 add_executable(lisp src/main.cpp)
 target_link_libraries(lisp PRIVATE lisp_core)
+# Desktop/Termux analyzer subprocess for the external stdio language server.
+# Do not link this into Android Studio or add it to the APK build.
+if(NOT ANDROID)
+    add_executable(laxis-lsp-analysis src/laxis_lsp_analysis.cpp)
+    target_link_libraries(laxis-lsp-analysis PRIVATE lisp_core)
+endif()
 if(LAXIS_PORT_SOURCE_DIR)
     add_executable(lisp_native_android_bundle_tests EXCLUDE_FROM_ALL
         "${LAXIS_PORT_SOURCE_DIR}/tests-native-android-bundle.cpp")
@@ -91,6 +97,14 @@ if(LAXIS_PORT_SOURCE_DIR)
     target_link_libraries(lisp_native_build_kit_tests PRIVATE lisp_core)
 endif()
 enable_testing()
+if(TARGET laxis-lsp-analysis)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME laxis_lsp_protocol COMMAND "${CMAKE_COMMAND}" -E env
+            "LAXIS_LSP_ANALYSIS_BINARY=$<TARGET_FILE:laxis-lsp-analysis>" "PYTHONDONTWRITEBYTECODE=1"
+            "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_laxis_lsp.py")
+    endif()
+endif()
 add_executable(lisp_tests tests/tests.cpp)
 target_link_libraries(lisp_tests PRIVATE lisp_core)
 target_compile_definitions(lisp_tests PRIVATE LISP_EXAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
@@ -152,11 +166,15 @@ target_link_libraries(lisp_editor_refactor_syntax_tests PRIVATE lisp_core)
 add_test(NAME editor_refactor_syntax COMMAND lisp_editor_refactor_syntax_tests)
 foreach(route IN ITEMS binding_index change_signature inline macro_preview
                        safe_delete inspections call_hierarchy structural_search implementations
-                       structural_edit test_explorer)
+                       structural_edit test_explorer inline_completion live_diagnostics debugger)
     add_executable(lisp_editor_${route}_tests tests/editor_${route}.cpp)
     target_link_libraries(lisp_editor_${route}_tests PRIVATE lisp_core)
     add_test(NAME editor_${route} COMMAND lisp_editor_${route}_tests)
 endforeach()
+add_executable(lisp_editor_voice_code_tests tests/editor_voice_code.cpp)
+target_link_libraries(lisp_editor_voice_code_tests PRIVATE lisp_core)
+add_test(NAME editor_voice_code COMMAND lisp_editor_voice_code_tests
+    ${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets/docs/editor-voice-code-native.lxs)
 add_test(NAME editor_extract_function_reference COMMAND lisp run
     ${CMAKE_CURRENT_SOURCE_DIR}/ide/editor-refactor.lxs
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/editor_refactor.lxs)

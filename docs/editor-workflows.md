@@ -63,3 +63,53 @@ one assertion.
 See [Android editor release checks](android-editor-release-checks.md) for
 real keyboard, selection, zoom, and bottom-inset verification. Host and QEMU
 checks are not Android UI validation.
+
+## Actions at the cursor and live feedback
+
+On a parsable LAXIS symbol or form, **Actions** on the keyboard accessory
+opens a short list for that context. **Actions for enclosing form** moves
+the target outward without changing Android's selection. The original
+floating selection menu remains available. A listed action still checks
+project scope and the exact code before it offers an edit.
+
+Live diagnostics underline proven errors and flag their line numbers.
+Hold the line-number gutter to see the findings; a tap toggles a source
+breakpoint. In an incomplete project, the editor falls back to local
+syntax checks rather than guessing what is undefined. **Layout → Editor
+options** can turn live diagnostics off.
+
+**Inline code suggestions** is opt-in in the same options. Suggestions
+are made locally, using only the current buffer, and are not edits until
+you press **Accept** or hardware **Tab**. They include a unique lexical
+name and several multi-line LAXIS forms. Moving the cursor, editing, or
+starting IME composition invalidates a suggestion.
+
+**Dictate** invokes the installed Android speech provider, then lets you
+edit the transcript and preview the produced code. Studio requests
+offline recognition, but the provider can process audio online. It does
+not automatically insert, save, or run the preview. See
+[spoken forms](editor-code-dictation.md).
+
+## Source debugger
+
+In a checked private project, tap an executable source line number to
+toggle its breakpoint. It can be added **before starting, while
+running, or while paused**. A breakpoint binds to the first executable
+expression on its exact line. Blank lines, comments, and quoted data
+are not silently moved to a different line. If you edit a source
+after setting a breakpoint, the saved marker is hollow until you
+verify it against the current text. A running debugger uses its
+original source snapshot; edits do not hot-swap running code.
+
+Open **Debug → Start** (or **File → Source debugger**). **Start paused**
+stops at the first executable expression. **Next line** runs remaining
+expressions on the current line and pauses at the next executed line
+in the same function or its caller; a breakpoint can stop it earlier
+on another line. **Into**, **Out**, **Continue**, and **Stop** are in
+the same control strip. Paused frames show locals and allow **Go to
+source**. Closing the controls is not Stop.
+
+The source debugger runs the project's checked interpreted source
+in a separate runtime. It does not step through native code, arbitrary
+reader extensions, module imports, device calls, or shell operations.
+The existing top-level debugger remains available as a separate fallback.

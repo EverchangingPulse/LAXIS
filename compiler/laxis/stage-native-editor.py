@@ -6,6 +6,7 @@ import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 routes=parser.add_mutually_exclusive_group()
+routes.add_argument("--voice-code", action="store_true", help="stage the dictation policy")
 routes.add_argument("--test-explorer", action="store_true", help="stage the Test Explorer policy")
 routes.add_argument("--refactor", action="store_true", help="stage the Extract Function service instead")
 for route in ("method","class","move","symbols"):
@@ -22,6 +23,8 @@ for route in ("method","class","move","symbols"):
         if route=="symbols": module="editor-symbol-native"
 if args.test_explorer:
     module="editor-test-explorer-native"
+if args.voice_code:
+    module="editor-voice-code-native"
 output = destination / f"{module}.lxc"
 if not command or not destination.is_dir() or output.exists():
     parser.error(f"provide the native candidate CLI and a staging directory without {module}.lxc")

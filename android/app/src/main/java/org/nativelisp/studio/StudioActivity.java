@@ -116,8 +116,10 @@ public final class StudioActivity extends Activity {
         if(!initialized||!adaptiveProtocol||isDestroyed()||shell.getWidth()==0||shell.getHeight()==0)return;
         android.graphics.Rect visible=new android.graphics.Rect();shell.getWindowVisibleDisplayFrame(visible);
         View decor=getWindow().getDecorView();WindowInsets insets=shell.getRootWindowInsets();
+        boolean wasKeyboardVisible=keyboardVisible;
         keyboardVisible=android.os.Build.VERSION.SDK_INT>=30&&insets!=null?insets.isVisible(WindowInsets.Type.ime()):dpFromPx(decor.getHeight()-visible.height())>150;
         updateKeyboardChrome();
+        if(wasKeyboardVisible!=keyboardVisible&&editor instanceof CodeEditor)updateCaretActions((CodeEditor)editor);
         String dimensions=stableLayoutDimensions();
         if(!dimensions.isEmpty()&&!dimensions.equals(lastWindow)){windowPending=true;dispatchWindow();}
     }
@@ -149,9 +151,38 @@ public final class StudioActivity extends Activity {
     private View keyboardKeys(){
         HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setHorizontalScrollBarEnabled(false);
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+        if(requiresNativeStartup()&&activeFile.endsWith(".lxs")){
+            TextView actions=text("Actions","editor",13);
+            actions.setGravity(Gravity.CENTER);
+            actions.setContentDescription("Actions for the symbol or form at the cursor");
+            actions.setBackground(controlSurface(panel,AppearanceStyle.Element.BUTTON,false,appearance));
+            actions.setEnabled(false);actions.setAlpha(.45f);
+            actions.setOnClickListener(v->{
+                if(editor instanceof CodeEditor&&caretCandidate!=null)
+                    showCaretActions(v,(CodeEditor)editor,activeFile,caretCandidate);
+            });
+            caretActionsButton=actions;
+            row.addView(actions,new LinearLayout.LayoutParams(dp(78),-1));
+        }
+        if(requiresNativeStartup()&&activeFile.endsWith(".lxs")){
+            TextView accept=text("Accept","editor",13);
+            accept.setGravity(Gravity.CENTER);accept.setContentDescription("Accept inline suggestion");
+            accept.setBackground(controlSurface(panel,AppearanceStyle.Element.BUTTON,false,appearance));
+            accept.setVisibility(View.GONE);
+            accept.setOnClickListener(v->{if(editor instanceof CodeEditor)((CodeEditor)editor).acceptInline();});
+            inlineAcceptButton=accept;
+            row.addView(accept,new LinearLayout.LayoutParams(dp(75),-1));
+        }
         for(String key:new String[]{"(",")","[","]","'","\"",";","Tab","←","→"}){
             TextView button=text(key,"editor",16);button.setGravity(Gravity.CENTER);button.setBackground(controlSurface(panel,AppearanceStyle.Element.BUTTON,false,appearance));button.setContentDescription(key.equals("Tab")?"Indent":key);
             row.addView(button,new LinearLayout.LayoutParams(dp(48),-1));button.setOnClickListener(v->insertKey(key));
+        }
+        if(requiresNativeStartup()&&activeFile.endsWith(".lxs")){
+            TextView speech=text("Dictate","editor",13);
+            speech.setGravity(Gravity.CENTER);speech.setContentDescription("Dictate LAXIS code");
+            speech.setBackground(controlSurface(panel,AppearanceStyle.Element.BUTTON,false,appearance));
+            speech.setOnClickListener(v->beginCodeDictation());
+            row.addView(speech,new LinearLayout.LayoutParams(dp(80),-1));
         }
         if(requiresNativeStartup()&&activeFile.endsWith(".lxs"))for(String[] tool:new String[][]{
             {"Select form","select-enclosing"}, {"Wrap ()","wrap-round"}, {"Wrap []","wrap-square"},
@@ -170,93 +201,52 @@ public final class StudioActivity extends Activity {
         if(key.equals("←")||key.equals("→")){editor.setSelection(Math.max(0,Math.min(editor.length(),end+(key.equals("←")?-1:1))));return;}
         editor.getText().replace(Math.min(start,end),Math.max(start,end),key.equals("Tab")?"  ":key);
     }
-    private void structuralEdit(String action){
-        if(!(editor instanceof CodeEditor)||!editor.isEnabled()||!activeFile.endsWith(".lxs"))return;
-        CodeEditor edit=(CodeEditor)editor;
-        final String path=activeFile;
-        final int a=edit.getSelectionStart(),b=edit.getSelectionEnd();
-        if(a<0||b<0)return;
-        if(android.view.inputmethod.BaseInputConnection.getComposingSpanStart(edit.getText())>=0){
-            refactorNotice("Finish typing the current word before changing the form.");return;
-        }
-        final String source=edit.getText().toString();
+    private EditorSourceDebugger sourceDebugger;
+    private Runnable debugPoll;
+    private boolean debugCommandPending;
+
+    private void toggleSourceBreakpoint(CodeEditor edit,int line){
+        if(!requiresNativeStartup()||editor!=edit||!edit.isEnabled()||!activeFile.endsWith(".lxs")||line<1)return;
+        final String path=activeFile,source=edit.getText().toString();
+        if(sourceDebugger==null)sourceDebugger=new EditorSourceDebugger(this);
+        EditorSourceDebugger debugger=sourceDebugger;
         worker.execute(()->{
             try{
-                EditorStructuralEdit plan=EditorStructuralEdit.plan(source,Math.min(a,b),Math.max(a,b),action);
+                EditorSourceDebugger.Marker marker=debugger.toggle(path,source,line);
                 runOnUiThread(()->{
-                    if(!refactorSourceCurrent(edit,path,source)||edit.getSelectionStart()!=a||edit.getSelectionEnd()!=b||
-                       android.view.inputmethod.BaseInputConnection.getComposingSpanStart(edit.getText())>=0)return;
-                    edit.beginBatchEdit();
-                    try{
-                        for(RefactorTextEdits.Edit change:plan.edits){
-                            int start=RefactorTextEdits.utf16Offset(source,change.start);
-                            int end=RefactorTextEdits.utf16Offset(source,change.end);
-                            edit.getText().replace(start,end,change.replacement);
-                        }
-                        edit.setSelection(plan.start,plan.end);
-                    }finally{edit.endBatchEdit();}
-                    edit.post(()->{if(editor==edit)edit.bringPointIntoView(plan.start);});
+                    if(!refactorSourceCurrent(edit,path,source))return;
+                    edit.refresh();
+                    refactorNotice(marker.enabled?"Breakpoint on line "+marker.boundLine:marker.detail);
                 });
-            }catch(Exception|LinkageError failure){
-                runOnUiThread(()->refactorNotice(refactorFailure(failure)));
-            }
+            }catch(Exception|LinkageError failure){runOnUiThread(()->refactorNotice(refactorFailure(failure)));}
         });
     }
-    @Override public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);shell.post(this::updateWindow);}
 
-    private static final int EXPORT_DOCUMENT=903, IMPORT_SOURCE=904, SAVE_SOURCE=905, SHARED_STORAGE_SETTINGS=906, CHAT_ATTACH_DOCUMENT=907;
-    private static final int SOURCE_LIMIT=1024*1024;
-    private String pendingSource;
-    private ChatGptConnection chat;
-    private final ExecutorService terminalWorker=Executors.newSingleThreadExecutor();
-    private TerminalSessions terminals;
-    private LocalBuildService buildService;
-    private EditText terminalInput;
-    private View terminalLog, terminalArea;
-    private LinearLayout.LayoutParams terminalParams;
-    private float terminalNormalWeight;
-    private boolean terminalExpanded;
-    private String terminalDraft="";
-    private boolean terminalBusy=false;
-    private boolean assistantBusy=false;
-    private GitRuntime git;
-    private boolean gitBusy;
-    private JSONObject wikiDisplay;
-    private float wikiArticleSizeSp=14f;
-    private float codeEditorSizeSp=13f;
-    private JSONObject wikiDisplay()throws IOException,JSONException {
-        if(wikiDisplay==null){
-            try(InputStream in=getAssets().open("docs/wiki-display.json");ByteArrayOutputStream data=new ByteArrayOutputStream()){
-                byte[] chunk=new byte[4096];int size;
-                while((size=in.read(chunk))!=-1){
-                    if(data.size()+size>786432)throw new IOException("Wiki display data is too large");
-                    data.write(chunk,0,size);
-                }
-                wikiDisplay=new JSONObject(new String(data.toByteArray(),StandardCharsets.UTF_8));
-            }
-        }
-        return wikiDisplay;
-    }
-    private void wikiSpan(SpannableStringBuilder text,Object span,int start){
-        if(start<text.length())text.setSpan(span,start,text.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-    }
-    private void wikiDisplayRuns(SpannableStringBuilder text,JSONArray runs,JSONObject pages)throws JSONException {
-        for(int i=0;i<runs.length();i++){
-            JSONArray run=runs.getJSONArray(i);int start=text.length();
-            text.append(run.getString(0));String target=run.getString(1);
-            switch(run.optString(2)){
-                case "heading":case "bold":wikiSpan(text,new android.text.style.StyleSpan(Typeface.BOLD),start);break;
-                case "code":wikiSpan(text,new android.text.style.TypefaceSpan("monospace"),start);break;
-                default:break;
-            }
-            if(!target.isEmpty()&&pages.has(target))
-                wikiSpan(text,new android.text.style.ClickableSpan(){
-                    @Override public void onClick(View view){request("wiki-search",target);}
-                },start);
-        }
-    }
-    // g-wiki chooses this node and the current query. The Android view paints
-    // the packaged LAXIS renderer's text/link/style runs and dispatches its links.
-    private View wikiArticle(String fallback,String query,JSONArray forced){
-        TextView article=text("","editor",14);article.setPadding(dp(12),dp(8),dp(12),dp(12));
-        article.se
+    private void openSourceDebugger(){
+        if(sourceDebugger==null)sourceDebugger=new EditorSourceDebugger(this);
+        final EditorSourceDebugger debugger=sourceDebugger;
+        final CodeEditor edit=editor instanceof CodeEditor?(CodeEditor)editor:null;
+        final String path=activeFile,source=edit==null?"":edit.getText().toString();
+        LinearLayout view=new LinearLayout(this);
+        view.setOrientation(LinearLayout.VERTICAL);view.setPadding(dp(10),0,dp(10),0);
+        TextView state=text("Checking debugger…","editor",13);
+        view.addView(state,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout row=new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        HorizontalScrollView bar=new HorizontalScrollView(this);
+        bar.addView(row,new HorizontalScrollView.LayoutParams(-2,-2));
+        view.addView(bar,new LinearLayout.LayoutParams(-1,-2));
+        ScrollView detailsScroll=new ScrollView(this);
+        TextView details=text("","editor",12);details.setTypeface(Typeface.MONOSPACE);details.setTextIsSelectable(true);
+        detailsScroll.addView(details,new ScrollView.LayoutParams(-1,-2));
+        view.addView(detailsScroll,new LinearLayout.LayoutParams(-1,dp(280)));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Source debugger").setView(view)
+            .setNegativeButton("Close controls",null)
+            .setNeutralButton("Top-level debugger",(d,w)->request("debug-start","")).create();
+        class Controls {
+            final java.util.LinkedHashMap<String,TextView> buttons=new java.util.LinkedHashMap<>();
+            EditorSourceDebugger.State latest;
+            void button(String label,String command){
+                TextView button=text(label,"panel",13);
+                button.setGravity(Gravity.CENTER);button.setBackground(controlSurface(panel,AppearanceStyle.Element.BUTTON,false,appearance));
+                button.setP

@@ -8,6 +8,11 @@
 #include "editor_call_hierarchy.hpp"
 #include "editor_structural_search.hpp"
 #include "editor_structural_edit.hpp"
+#include "editor_live_diagnostics.hpp"
+#include "editor_inline_completion.hpp"
+#include "editor_voice_code.hpp"
+#include "editor_debugger.hpp"
+#include <thread>
 #include "editor_test_explorer.hpp"
 #include "editor_implementations.hpp"
 #include "editor_macro_preview.hpp"
@@ -242,6 +247,4 @@ void check_editor(const fs::path& source_assets,const fs::path& bundle) {
     Runtime runtime(input,output);
     runtime.bind_host("platform-call",native_pair::CheckedHostPrimitive{"platform-call",
         [](Runtime&,Environment&,const List& args) -> Value {
-            require(args.size()==3 && *std::get<Text>(args[0].data).storage=="editor-delimiter-context",
-                    "Unexpected editor lexical operation");
-            return editor_delimi
+            require(args.size()==3 &
