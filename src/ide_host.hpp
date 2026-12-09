@@ -58,7 +58,7 @@ class IdeHost {
     Value run(const std::string& source, bool reset, bool mixed = false);
     Value execute_source(Runtime& runtime, const std::string& source, bool mixed, const std::string& name = "<editor>");
     void install(Runtime& runtime);
-    void install_project(Runtime& runtime, bool mixed = false);
+    void install_project(Runtime& runtime, bool mixed = false, bool prefer_native_loads = false);
 public:
     using StartupCompanions = std::unordered_map<std::string,std::string>;
 

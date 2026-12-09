@@ -23,6 +23,11 @@ public:
     Result build(std::string_view context,const std::string& entry,
                  lisp::HostLoadSource source,const ResolveSource& resolve,bool force=false);
 };
+// Verify against the current source graph without running any user form.
+// Callers may select interpretation after a verification refusal, but must
+// never retry through the interpreter after activation has begun.
+PreparedSet prepare_file(lisp::Runtime& target,const std::string& entry,
+                         lisp::HostLoadSource source,const ResolveSource& resolve,std::string_view bytes);
 lisp::Value load_file(lisp::Runtime& target,const std::string& entry,lisp::HostLoadSource source,
                       const ResolveSource& resolve,std::string_view bytes);
 // Authenticated replacements, ready for the runtime's atomic reload protocol.

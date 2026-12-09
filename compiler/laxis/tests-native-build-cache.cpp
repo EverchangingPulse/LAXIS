@@ -30,7 +30,12 @@ int main(int argc,char** argv) try {
     try{(void)load_file(runtime,"<entry>",changed,no_deps,first.artifact);}
     catch(const Error&){rejected=true;}
     require(rejected,"loader accepted old code for changed source");
-    (void)load_file(runtime,"<entry>",changed,no_deps,edited.artifact);
+    auto prepared=prepare_file(runtime,"<entry>",changed,no_deps,edited.artifact);
+    rejected=false;
+    try{(void)runtime.eval(read_one("(answer)"));}
+    catch(const Error&){rejected=true;}
+    require(rejected,"verification prematurely installed a function");
+    (void)prepared.activate(runtime);
     require(runtime.eval(read_one("(answer)"))==Value(std::int64_t(43)),"new artifact returned old answer");
 
     rejected=false;
@@ -65,10 +70,22 @@ int main(int argc,char** argv) try {
             return std::string(std::istreambuf_iterator<char>{in},{});
         };
         put(root/"answer.lxs",original.bytes);
+        std::vector<std::string> progress;
         IdeHost studio(root,R"LAXIS(
         (defn dispatch (event argument edited)
-            (if (eq? event "compile") (compile-file argument) (do (load argument) (answer))))
-        )LAXIS");
+            (cond ((eq? event "compile") (compile-file argument))
+                  ((eq? event "mixed") (host-run-mixed argument))
+                  ((eq? event "test") (host-test argument true))
+                  ((eq? event "interpreted") (host-run argument true))
+                  ((eq? event "declarations") (host-build-declarations argument))
+                  (true (do (load argument) (answer)))))
+        )LAXIS",{},[&](const std::string& line){progress.push_back(line);});
+        const auto declarations=list(studio.dispatch("declarations","answer.lxs",""));
+        require(declarations[0]==Value(true)&&list(declarations[1]).size()==1&&
+                list(list(declarations[1])[0])[1]==Value(std::string("answer")),
+                "Studio Reader inventory missed the real declaration");
+        require(list(studio.dispatch("declarations","../answer.lxs",""))[0]==Value(false),
+                "Studio inventory accepted a path outside the project");
         const auto artifact=root/"answer.lxc";
         require(studio.dispatch("compile","answer.lxs","")==Value(std::string("answer.lxc")),"Studio failed to compile");
         const auto exact=get(artifact);
@@ -86,6 +103,24 @@ int main(int argc,char** argv) try {
         require(studio.dispatch("load","answer.lxc","")==Value(std::int64_t(43)),
                 "Studio loaded stale or non-executable code after an edit");
         std::cout<<"PASS: Studio compile-file kept unchanged output, repaired altered disk bytes, and loaded newly compiled code\n";
+        fs::create_directories(root/"src/lib");
+        put(root/"src/lib/sequence.lxs","; fixture for Mixed Console bootstrap\n");
+        put(root/"src/lib/bytecode.lxs","; fixture for Mixed Console bootstrap\n");
+        const auto call="(do (load \"answer.lxs\") (answer))";
+        for(const auto* mode:{"mixed","test","interpreted"}) {
+            progress.clear();
+            const auto response=list(studio.dispatch(mode,call,""));
+            require(response[0]==Value(true)&&response[1]==Value(std::string("43")),"Run/Test output differs");
+            const auto chose_native=progress==std::vector<std::string>{"Native artifact: answer.lxs"};
+            require(chose_native==(std::string_view(mode)!="interpreted"),"wrong execution tier selected");
+        }
+        put(root/"answer.lxs","(defn answer () :i64 44)\n");
+        progress.clear();
+        const auto stale_response=list(studio.dispatch("mixed",call,""));
+        require(stale_response[0]==Value(true)&&repr(stale_response[1]).find("Interpreted answer.lxs")!=std::string::npos
+                &&repr(stale_response[1]).ends_with("44\"")&&progress.empty(),
+                "Mixed Run used stale code or did not report falling back");
+        std::cout<<"PASS: mixed Run and tests prefer verified explicit loads; interpreted mode and stale fallback stay correct\n";
     }
     std::cout<<"PASS: native executable cache, forced build, profile isolation, closure invalidation, stale rejection, and execution\n";
 } catch(const std::exception& e) {

@@ -289,10 +289,14 @@ lisp::List prepare_live_functions(lisp::Runtime& target,lisp::HostLoadSource sou
     return PreparedSet::authenticate(compiler.runtime,entry,catalog,image).live_function_candidates(target);
 }
 
-lisp::Value load_file(lisp::Runtime& target,const std::string& entry,lisp::HostLoadSource source,
-                      const ResolveSource& resolve,std::string_view bytes) {
+PreparedSet prepare_file(lisp::Runtime& target,const std::string& entry,lisp::HostLoadSource source,
+                         const ResolveSource& resolve,std::string_view bytes) {
     auto image=decode(bytes);
     auto catalog=collect_sources(entry,std::move(source),resolve);
-    return PreparedSet::authenticate(target,entry,catalog,image).activate(target);
+    return PreparedSet::authenticate(target,entry,catalog,image);
+}
+lisp::Value load_file(lisp::Runtime& target,const std::string& entry,lisp::HostLoadSource source,
+                      const ResolveSource& resolve,std::string_view bytes) {
+    return prepare_file(target,entry,std::move(source),resolve,bytes).activate(target);
 }
 }

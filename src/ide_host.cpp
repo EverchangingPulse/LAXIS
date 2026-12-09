@@ -5,6 +5,7 @@
 #include "editor_test_explorer.hpp"
 #endif
 #include "ide_host.hpp"
+#include "editor_build_declarations.hpp"
 #include "wiki_bootstrap.hpp"
 #include "studio_alien_scoped.hpp"
 #include "native-activation.hpp"
@@ -205,7 +206,7 @@ Value IdeHost::execute_source(Runtime& runtime,const std::string& source,bool mi
 }
 Value IdeHost::run(const std::string& source,bool reset,bool mixed) {
     wiki_render_payload_.reset();
-    require_live();wiki_request_.reset();if(reset||!user_) {console_candidates_.clear();user_mixed_=mixed;user_=std::make_unique<Runtime>(user_input_,user_output_);console_compiler_=nullptr;if(mixed){console_compiler_=&user_->scope(user_->global_);console_compiler_->bindings=user_->global_->bindings;user_->install_console_bytecode(*console_compiler_);}install_project(*user_,mixed);
+    require_live();wiki_request_.reset();if(reset||!user_) {console_candidates_.clear();user_mixed_=mixed;user_=std::make_unique<Runtime>(user_input_,user_output_);console_compiler_=nullptr;if(mixed){console_compiler_=&user_->scope(user_->global_);console_compiler_->bindings=user_->global_->bindings;user_->install_console_bytecode(*console_compiler_);}install_project(*user_,mixed,mixed);
         user_->bind_host("g-wiki", native_pair::WikiWindowEntry{[this](Runtime& caller, Environment& env, const List& a)->Value {
             if (&caller != user_.get()) throw Error("Wiki requests are console-only");
             if(a.size()!=1&&a.size()!=2)throw Error("g-wiki expects a query and an optional renderer function");
@@ -256,7 +257,7 @@ Value IdeHost::run(const std::string& source,bool reset,bool mixed) {
     auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count();
     return List{ok,user_output_.str()+result,static_cast<int64_t>(ms)};
 }
-void IdeHost::install_project(Runtime& runtime,bool mixed){
+void IdeHost::install_project(Runtime& runtime,bool mixed,[[maybe_unused]] bool prefer_native_loads){
     if(device_) runtime.set_device_provider([this](Runtime& rt,Environment& env,const List& a){require_live();return device_(rt,env,a);});
     const bool studio_runtime=&runtime==ide_.get() || staging_;
     runtime.set_text_reader([this,studio_runtime](const std::string& name) {
@@ -327,16 +328,11 @@ void IdeHost::install_project(Runtime& runtime,bool mixed){
         fs::rename(temporary,target);
         return result.generic_string();
     });
-    runtime.bind_host("load",HostLoadEntry{[this,native_project_path,source_reader](Runtime& rt,Environment&,const List& a)->Value {
+    runtime.bind_host("load",HostLoadEntry{[this,native_project_path,source_reader,prefer_native_loads](Runtime& rt,Environment&,const List& a)->Value {
         count(a,1);
         auto name=txt(a[0]);
         const auto ext=fs::path(name).extension();
-        if(ext==".lxc") {
-            require_pair_compiler_context(rt);
-            auto source=fs::path(name);
-            source.replace_extension(".lxs");
-            auto target=native_project_path(source.generic_string());
-            target.replace_extension(".lxc");
+        const auto read_native=[](const fs::path& target) {
 #ifdef LAXIS_PORT_AOT
             constexpr auto limit=laxis::aot::saved_image_size_limit;
 #else
@@ -351,6 +347,15 @@ void IdeHost::install_project(Runtime& runtime,bool mixed){
             if(input.bad()||!input.eof()||static_cast<std::size_t>(input.gcount())>limit)
                 throw Error("invalid native artifact size");
             bytes.resize(input.gcount());
+            return bytes;
+        };
+        if(ext==".lxc") {
+            require_pair_compiler_context(rt);
+            auto source=fs::path(name);
+            source.replace_extension(".lxs");
+            auto target=native_project_path(source.generic_string());
+            target.replace_extension(".lxc");
+            const auto bytes=read_native(target);
 #ifdef LAXIS_PORT_AOT
             const auto origin=native_project_path(source.generic_string()).lexically_relative(root_).generic_string();
             return laxis::aot::load_file(rt,"<entry>",{read(origin),origin},source_reader,bytes);
@@ -360,6 +365,27 @@ void IdeHost::install_project(Runtime& runtime,bool mixed){
         }
         if(ext==".lxw" || ext==".lxp" || ext==".lxd") throw Error("data file cannot be loaded as source");
         auto source=source_reader(name);
+#ifdef LAXIS_PORT_AOT
+        if(prefer_native_loads && ext==".lxs") {
+            auto target=native_project_path(name);
+            target.replace_extension(".lxc");
+            if(fs::is_regular_file(target) && !fs::is_symlink(target)) {
+                std::optional<laxis::aot::PreparedSet> verified;
+                try {
+                    const auto bytes=read_native(target);
+                    verified=laxis::aot::prepare_file(rt,"<entry>",source,source_reader,bytes);
+                } catch(const Error& e) {
+                    if(rt.output_)*rt.output_<<"[Interpreted "<<name<<": "<<e.what()<<"]\n";
+                }
+                // A failed native initializer may have had effects. Do not
+                // interpret on activation errors or execute the unit twice.
+                if(verified){
+                    if(progress_)progress_("Native artifact: "+name);
+                    return verified->activate(rt);
+                }
+            }
+        }
+#endif
         return execute_source(rt,source.bytes,false,source.origin);
     },source_reader});
     if(network_) runtime.bind_host("net-request",native_pair::CheckedHostPrimitive{"net-request",
@@ -466,9 +492,9 @@ void IdeHost::install(Runtime& runtime){
     runtime.bind_host("host-run-mixed",native_pair::CheckedHostPrimitive{"host-run-mixed",
         [this](Runtime&,Environment&,const List& a)->Value{count(a,1);return run(txt(a[0]),true,true);}});
     runtime.bind_host("host-test",native_pair::CheckedHostPrimitive{"host-test",[this](Runtime&,Environment&,const List& a)->Value{
-        require_live();if(a.size()!=1&&a.size()!=2)throw Error("incorrect host argument count");if(a.size()==2)(void)std::get<bool>(a[1].data);const bool mixed=false;std::istringstream empty;std::ostringstream output;Runtime rt(empty,output);bool ok=true;std::string value;auto start=std::chrono::steady_clock::now();
+        require_live();if(a.size()!=1&&a.size()!=2)throw Error("incorrect host argument count");const bool prefer_native=a.size()==2&&std::get<bool>(a[1].data);const bool mixed=false;std::istringstream empty;std::ostringstream output;Runtime rt(empty,output);bool ok=true;std::string value;auto start=std::chrono::steady_clock::now();
         try {
-            install_project(rt,mixed);
+            install_project(rt,mixed,prefer_native);
             Value result;
             if (std::holds_alternative<Text>(a[0].data)) result=execute_source(rt,txt(a[0]),mixed,"<test>");
             else for (const auto& source : list(a[0])) {
@@ -480,6 +506,22 @@ void IdeHost::install(Runtime& runtime){
         } catch(const std::exception& e) {ok=false;value=std::string("Error: ")+e.what();}
         auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count();return List{ok,output.str()+value,static_cast<int64_t>(ms)};
     }});
+    runtime.bind_host("host-build-declarations",native_pair::CheckedHostPrimitive{"host-build-declarations",
+        [this](Runtime&,Environment&,const List& args)->Value {
+            count(args,1);
+            const auto& name=txt(args[0]);
+            try {
+                if(!name.ends_with(".lxs"))throw Error("Build symbols require a project-relative .lxs file");
+                const auto source=project_source(name);
+                List rows;
+                for(auto& declaration:editor_build_declarations(source.bytes,source.origin))
+                    rows.emplace_back(List{Symbol{declaration.kind},std::move(declaration.name),
+                        std::move(declaration.signature),int64_t(declaration.line),int64_t(declaration.column),
+                        int64_t(declaration.definition_line),int64_t(declaration.definition_column),
+                        int64_t(declaration.definition_end_line),int64_t(declaration.definition_end_column)});
+                return List{true,std::move(rows)};
+            } catch(const Error& e){return List{false,std::string(e.what())};}
+        }});
     runtime.bind_host("host-symbols",native_pair::CheckedHostPrimitive{"host-symbols",
         [](Runtime&,Environment&,const List& a)->Value{
         count(a,1);std::istringstream input(txt(a[0]));Reader reader(input);List names;
