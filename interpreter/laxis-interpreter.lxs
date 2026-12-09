@@ -14,7 +14,7 @@
 (def %li-eval-entry (new %li-eval-entry-class))
 (def %li-macro-entry (class '%li-macro-entry nil '(kind)))
 (def %li-object-entry (class '%li-object-entry nil '(kind)))
-(def %li-generic (class '%li-generic nil '(arity methods)))
+(def %li-generic (class '%li-generic nil '(arity methods policy)))
 
 
 
@@ -41,11 +41,11 @@
         (if (eq? (car binding) name) (cdr binding)
             (%li-find-cell (cdr bindings) name)))))
 
-(def %li-frame-class (class '%li-frame nil '(parent bindings classes)))
+(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
 ; primitive accepts only immutable data, so it cannot store these values.
-(defn %li-frame (parent) (new %li-frame-class parent nil nil))
+(defn %li-frame (parent) (new %li-frame-class parent nil nil nil))
 
 (defn %li-frame-access (frame operation name value)
   (let ((bindings (raw-slot frame 'bindings)))
@@ -102,9 +102,57 @@
 (defn %li-guest-slot-write (value key replacement)
   (raw-set-slot (%li-require-guest-object value) key replacement))
 
+(defn %li-require-policy (policy)
+  (if (if (null? policy) true
+          (if (%li-object-of? policy %li-transformer) false (%li-function? policy)))
+      unit (error "expected policy function or nil")))
+
+(defn %li-register-slot-policy (kind reader writer caller)
+  (%li-require-guest-class kind)
+  (%li-require-policy reader)
+  (%li-require-policy writer)
+  (let ((session (%li-session-frame caller)) (retained nil))
+    (for/list ((row (raw-slot session 'slot-policies)))
+      (if (eq? kind (car row)) unit (set retained (cons row retained))))
+    (let ((rows (reverse retained)))
+      (raw-set-slot session 'slot-policies
+        (if (if (null? reader) (null? writer) false) rows (append rows (list (list kind reader writer))))))
+    true))
+
+(defn %li-slot-policy-at (kind index rows)
+  (if (null? rows) nil
+      (if (eq? kind (car (car rows))) (at (car rows) index)
+          (%li-slot-policy-at kind index (cdr rows)))))
+
+(defn %li-inherited-slot-policy (kind index classes rows)
+  (if (null? kind) nil
+      (let ((hook (%li-slot-policy-at kind index rows)))
+        (if (null? hook)
+            (%li-inherited-slot-policy (%li-class-parent kind classes) index classes rows)
+            hook))))
+
+(defn %li-guest-slot (value key caller)
+  (let ((raw (%li-guest-slot-read value key)) (session (%li-session-frame caller)))
+    (let ((hook (%li-inherited-slot-policy (class-of value) 1
+                   (raw-slot session 'classes) (raw-slot session 'slot-policies))))
+      (if (null? hook) raw (%li-call hook (list value key raw) caller)))))
+
+(defn %li-guest-set-slot (value key replacement caller)
+  (let ((raw (%li-guest-slot-read value key)) (session (%li-session-frame caller)))
+    (let ((hook (%li-inherited-slot-policy (class-of value) 2
+                   (raw-slot session 'classes) (raw-slot session 'slot-policies))))
+      (%li-guest-slot-write value key
+        (if (null? hook) replacement (%li-call hook (list value key raw replacement) caller))))))
+
+(defn %li-register-dispatch-policy (generic-value policy)
+  (if (%li-object-of? generic-value %li-generic) unit (error "expected generic"))
+  (%li-require-policy policy)
+  (raw-set-slot generic-value 'policy policy)
+  true)
+
 (defn %li-make-generic (arity)
   (if (if (integer? arity) (if (< arity 0) false (not (> arity 32))) false)
-      (new %li-generic arity nil)
+      (new %li-generic arity nil nil)
       (error "invalid generic arity")))
 
 (defn %li-same-specializers? (left right)
@@ -128,7 +176,7 @@
       (let ((updated
               (for/list ((row rows))
                 (if (%li-same-specializers? classes (car row)) (do (set found true) replacement) row))))
-        (raw-set-slot generic-value 'methods (if found updated (cons replacement updated)))
+        (raw-set-slot generic-value 'methods (if found updated (append updated (list replacement))))
         generic-value))))
 
 (defn %li-class-parent (candidate registration)
@@ -145,7 +193,7 @@
   (if (null? classes) (cons true (reverse ranks))
       (let ((expected (car classes)) (argument (car arguments)))
         (if (null? expected)
-            (%li-method-ranks (cdr arguments) (cdr classes) registration (cons nil ranks))
+            (%li-method-ranks (cdr arguments) (cdr classes) registration (cons 2147483647 ranks))
             (if (%li-guest-object? argument)
                 (let ((rank (%li-class-distance (class-of argument) expected registration 0)))
                   (if (< rank 0) nil
@@ -155,22 +203,39 @@
 (defn %li-ranks-before? (left right)
   (if (null? left) false
       (let ((a (car left)) (b (car right)))
-        (cond ((eq? a b) (%li-ranks-before? (cdr left) (cdr right)))
-              ((null? a) false)
-              ((null? b) true)
-              (else (< a b))))))
+        (if (= a b) (%li-ranks-before? (cdr left) (cdr right)) (< a b)))))
+
+(defn %li-applicable-methods (methods arguments registration)
+  (let ((candidates nil))
+    (for/list ((method methods))
+      (let ((match (%li-method-ranks arguments (car method) registration nil)))
+        (if (null? match) unit
+            (set candidates (cons (list (at method 1) (cdr match)) candidates)))))
+    (reverse candidates)))
+
+(defn %li-choose-ranked-method (candidates)
+  (let ((best nil) (best-ranks nil))
+    (for/list ((candidate candidates))
+      (let ((rank (at candidate 1)))
+        (if (if (null? best) true (%li-ranks-before? rank best-ranks))
+            (do (set best (car candidate)) (set best-ranks rank)) unit)))
+    (if (null? best) (error "no applicable method") best)))
+
+(defn %li-selection-applicable? (choice candidates)
+  (if (null? candidates) false
+      (if (eq? choice (car (car candidates))) true
+          (%li-selection-applicable? choice (cdr candidates)))))
 
 (defn %li-select-method (generic-value arguments caller)
   (%li-arity arguments (raw-slot generic-value 'arity))
-  (let ((registration (raw-slot (%li-session-frame caller) 'classes))
-        (best nil) (best-ranks nil))
-    (for/list ((method (raw-slot generic-value 'methods)))
-      (let ((match (%li-method-ranks arguments (car method) registration nil)))
-        (if (if (null? match) false
-                (if (null? best) true (%li-ranks-before? (cdr match) best-ranks)))
-            (do (set best (at method 1)) (set best-ranks (cdr match)))
-            unit)))
-    (if (null? best) (error "no applicable method") best)))
+  (let ((candidates (%li-applicable-methods (raw-slot generic-value 'methods) arguments
+                       (raw-slot (%li-session-frame caller) 'classes)))
+        (policy (raw-slot generic-value 'policy)))
+    (if (null? policy) (%li-choose-ranked-method candidates)
+        (let ((choice (%li-call policy (list arguments candidates) caller)))
+          (if (not (%li-function? choice)) (error "dispatch policy must select an applicable method") unit)
+          (if (%li-selection-applicable? choice candidates) choice
+              (error "dispatch policy selected an inapplicable method"))))))
 
 (defn %li-defgeneric (args frame)
   (%li-arity args 2)
@@ -350,7 +415,6 @@
     (list 'set-intersection set-intersection)
     (list 'set-remove set-remove)
     (list 'set-size set-size)
-    (list 'set-slot set-slot)
     (list 'set-subset? set-subset?)
     (list 'set-symmetric-difference set-symmetric-difference)
     (list 'set-union set-union)
@@ -459,8 +523,10 @@
         (list 'class-of (fn (value) (class-of (%li-require-guest-object value))))
         (list 'class-info (fn (value) (class-info (%li-require-guest-class value))))
         (list 'object? %li-guest-object?) (list 'instance? %li-guest-instance?)
-        (list 'slot %li-guest-slot-read) (list 'raw-slot %li-guest-slot-read)
-        (list 'set-slot %li-guest-slot-write) (list 'raw-set-slot %li-guest-slot-write)
+        (list 'slot (new %li-object-entry 'slot)) (list 'raw-slot %li-guest-slot-read)
+        (list 'set-slot (new %li-object-entry 'set-slot)) (list 'raw-set-slot %li-guest-slot-write)
+        (list 'register-slot-policy (new %li-object-entry 'register-slot-policy))
+        (list 'register-dispatch-policy %li-register-dispatch-policy)
         (list 'gensym gensym)
         (list 'macro? (new %li-macro-entry 'macro?))
         (list 'macro-function (new %li-macro-entry 'macro-function))
@@ -559,12 +625,24 @@
     ((%li-object-of? function %li-macro-entry)
       (%li-macro-query (raw-slot function 'kind) arguments caller))
     ((%li-object-of? function %li-object-entry)
-      (if (eq? (raw-slot function 'kind) 'class)
-          (do (%li-arity arguments 3)
-              (%li-guest-class (car arguments) (at arguments 1) (at arguments 2) caller))
-          (do (%li-minimum arguments 1)
-              (%li-require-guest-class (car arguments))
-              (apply new arguments))))
+      (let ((kind (raw-slot function 'kind)))
+        (cond
+          ((eq? kind 'class)
+            (%li-arity arguments 3)
+            (%li-guest-class (car arguments) (at arguments 1) (at arguments 2) caller))
+          ((eq? kind 'slot)
+            (%li-arity arguments 2)
+            (%li-guest-slot (car arguments) (at arguments 1) caller))
+          ((eq? kind 'set-slot)
+            (%li-arity arguments 3)
+            (%li-guest-set-slot (car arguments) (at arguments 1) (at arguments 2) caller))
+          ((eq? kind 'register-slot-policy)
+            (%li-arity arguments 3)
+            (%li-register-slot-policy (car arguments) (at arguments 1) (at arguments 2) caller))
+          (else
+            (%li-minimum arguments 1)
+            (%li-require-guest-class (car arguments))
+            (apply new arguments)))))
     ((%li-object-of? function %li-generic)
       (%li-call (%li-select-method function arguments caller) arguments caller))
     ((%li-object-of? function %li-forwarder)
