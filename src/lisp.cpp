@@ -327,22 +327,19 @@ namespace {
 void minimum(const List& xs, std::size_t n) {
     if (xs.size() < n) throw Error("too few arguments");
 }
+bool list_opener(int ch) { return ch == '(' || ch == '['; }
+bool list_closer(int ch) { return ch == ')' || ch == ']'; }
+std::string mismatched_list_closer(int actual, int expected) {
+    return std::string("mismatched list delimiter: expected ") + static_cast<char>(expected)
+        + ", got " + static_cast<char>(actual);
+}
 bool delimiter(int ch) {
-    return ch == EOF || std::isspace(static_cast<unsigned char>(ch)) || ch == '(' || ch == ')' || ch == '\'' || ch == '`' || ch == ',' || ch == '"' || ch == ';';
+    return ch == EOF || std::isspace(static_cast<unsigned char>(ch))
+        || list_opener(ch) || list_closer(ch) || ch == '\'' || ch == '`'
+        || ch == ',' || ch == '"' || ch == ';';
 }
 std::string quoted(const std::string& value) {
     std::string result = "\"";
     for (char ch : value) {
         switch (ch) {
-            case '\n': result += "\\n"; break;
-            case '\t': result += "\\t"; break;
-            case '\r': result += "\\r"; break;
-            case '\\': result += "\\\\"; break;
-            case '"': result += "\\\""; break;
-            default: result += ch;
-        }
-    }
-    return result + '"';
-}
-}
-std::int64_t integer(const Value& value) { re
+       

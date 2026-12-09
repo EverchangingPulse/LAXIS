@@ -160,8 +160,10 @@ std::optional<InlineDeclarationDo> split_inline_declaration_do(const Form& form)
     const auto& origin=*body[1].origin;
     const auto begin=offset(origin.line,origin.column);
     const auto end=offset(origin.end_line,origin.end_column);
-    if (begin<form.begin || begin>=end || end>=form.end ||
-        form.source[begin]!='(' || form.source[end-1]!=')')
+    if (begin<form.begin || begin>=end || end>=form.end)
+        throw Error("invalid inline declaration extent");
+    const auto opener=form.source[begin], closer=form.source[end-1];
+    if (!((opener=='(' && closer==')') || (opener=='[' && closer==']')))
         throw Error("invalid inline declaration extent");
     auto tail=form.legacy_padded();
     for (auto index=begin;index<end;++index)
@@ -339,8 +341,4 @@ const Value& original_assistant_commands_validator() {
 
 const Value& original_assistant_budget_allowance() {
     static const Value declaration=read_one(R"LAXIS((defn agent-budget-allows? (body maximum)
-    (if (agent-budget-unlimited?) true (not (> (+ (agent-estimate body) maximum) (- agent-budget agent-spent))))))LAXIS");
-    return declaration;
-}
-
-const Value& original_assistant_at
+    (if (agent-budget-unlimited?) true (not (>

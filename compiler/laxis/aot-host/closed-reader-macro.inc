@@ -52,7 +52,7 @@ bool closed_reader_macro_phase(const Value& source) {
         !content.starts_with("#@v(") || !content.ends_with(')')) return false;
     const auto interior=content.substr(4,content.size()-5);
     if (!native_pair::safe_literal_read_source(interior) ||
-        interior.find_first_of("()")!=std::string_view::npos) return false;
+        interior.find_first_of("()[]")!=std::string_view::npos) return false;
     try {
         const auto values=list(native_pair::read_literal_syntax(content.substr(3)));
         return values.size()<=32 && std::all_of(values.begin(),values.end(),i64);
