@@ -91,6 +91,9 @@
                 (list 'artifact (arm64-aot-declaration-record fragment (arm64-control-declaration-record form))))
             ((arm64-original-managed-class? form)
                 (list 'artifact (arm64-aot-declaration-record fragment '(literal-class))))
+            ((if (cons? form) (eq? (car form) 'defgeneric) false)
+                (list 'artifact
+                    (arm64-aot-declaration-record fragment (arm64-file-declaration-record form 'defgeneric))))
             ((arm64-wiki-table-definition? form)
                 (list 'artifact (arm64-aot-declaration-record fragment '(empty-wiki-tables))))
             ((arm64-aot-menu-template? form)

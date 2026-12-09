@@ -1305,6 +1305,32 @@ Action authenticate_form(const Form& form,const Value& encoded,const std::string
     if (inert_literal_definition(form.ast) || original_pure_initializer(form.ast) || original_meta_template(form.ast) ||
         form.ast==original_layout_container_group()[1])
         return {form.ast,{},{},false,{},{},authenticate_pure_initializer(form,fields[1])};
+    // Generic definitions are inert declarations. Method bodies are still
+    // independently verified machine code, installed against live class and
+    // generic identities by checked activation.
+    if (headed(form.ast,"defgeneric")) {
+        const auto declaration=native::artifact::module_initializer(form.ast);
+        if (!declaration || !declaration->generic_arity)
+            throw Error("invalid authenticated generic declaration");
+        return {form.ast,{},{},false,{},{},authenticate_pure_initializer(form,fields[1])};
+    }
+    if (headed(form.ast,"defmethod")) {
+        const auto bytes=octets(fields[1]);
+        const auto magic=native::artifact::mixed_module_magic;
+        if (!native::artifact::has_magic(bytes,magic)) throw Error("expected native method record");
+        auto header=std::span<const std::uint8_t>(bytes).subspan(magic.size());
+        const auto size=native::artifact::take_u32(header);
+        if (native::artifact::take_u32(header)!=1 || size!=form.end || size>header.size() ||
+            !form.matches_legacy_padded({reinterpret_cast<const char*>(header.data()),size}))
+            throw Error("native method source differs from the original");
+        auto staged=native::verify_pair_file_artifact(bytes);
+        if (staged.size()!=1 || staged.front().source!=form.ast ||
+            !staged.front().initializer || !staged.front().initializer->method)
+            throw Error("invalid authenticated method declaration");
+        // Preserve the actual file's independently parsed declaration origin.
+        staged.front().source=form.ast;
+        return {form.ast,{},{},false,{},{},std::move(staged)};
+    }
     std::set<std::string> required_members;
     const auto admit_member=[&](auto predicate) {
         required_members.clear();
@@ -3631,6 +3657,37 @@ PreparedSet PreparedSet::authenticate(Runtime& reference,const std::string& entr
                 }
                 unit.actions.push_back({forms[i].ast,{},{},false,{},{},std::move(group)});
                 i+=wiki_payload_members.size();
+            } else if (headed(forms[i].ast,"defgeneric") && i+1<forms.size() &&
+                       headed(forms[i+1].ast,"defmethod")) {
+                // Methods may only attach to a generic in the same checked
+                // activation. Group adjacent methods for the same declaration
+                // without hoisting anything across another source action.
+                const auto declaration=native::artifact::module_initializer(forms[i].ast);
+                if (!declaration || !declaration->generic_arity)
+                    throw Error("invalid native generic declaration");
+                auto first=authenticate_form(forms[i],code[i],unit.source.origin,
+                    canonical_promises,layout.compact_declarations);
+                if (first.declaration_group.size()!=1 ||
+                    !first.declaration_group.front().initializer ||
+                    !first.declaration_group.front().initializer->generic_arity)
+                    throw Error("invalid native generic activation group");
+                auto group=std::move(first.declaration_group);
+                while (i+1<forms.size() && headed(forms[i+1].ast,"defmethod")) {
+                    const auto method=native::artifact::module_initializer(forms[i+1].ast);
+                    if (!method || !method->method)
+                        throw Error("invalid native generic method");
+                    if (method->binding!=declaration->binding) break;
+                    auto checked=authenticate_form(forms[i+1],code[i+1],unit.source.origin,
+                        canonical_promises,layout.compact_declarations);
+                    if (checked.declaration_group.size()!=1 ||
+                        !checked.declaration_group.front().initializer ||
+                        !checked.declaration_group.front().initializer->method)
+                        throw Error("invalid native generic method group");
+                    group.push_back(std::move(checked.declaration_group.front()));
+                    ++i;
+                }
+                const auto group_head=group.front().source;
+                unit.actions.push_back({group_head,{},{},false,{},{},std::move(group)});
             } else if (forms[i].ast==original_ui_request_group().front()) {
                 auto group=authenticate_ui_group(forms,code,i);
                 i+=group.size()-1;
@@ -3651,6 +3708,8 @@ PreparedSet PreparedSet::authenticate(Runtime& reference,const std::string& entr
                 if (declaration==templates.end()) throw Error("missing preceding original meta declaration");
                 unit.actions.push_back(authenticate_meta_projection(forms[i],*declaration->second,code[i]));
             } else {
+                if (headed(forms[i].ast,"defmethod"))
+                    throw Error("native method must follow its same-unit generic declaration");
                 if (original_meta_template(forms[i].ast))
                     templates.insert_or_assign(symbol(list(forms[i].ast)[1]),&forms[i]);
                 if (layout_source_reference(forms[i].ast) &&

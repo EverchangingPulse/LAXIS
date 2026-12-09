@@ -1,0 +1,5 @@
+(defclass Parcel () (x))
+(defgeneric value-of (p))
+17
+(defmethod value-of ((p Parcel)) (slot p 'x))
+42
