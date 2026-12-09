@@ -21,9 +21,10 @@
         ((not (eq? (at form 1) 'local-plus)) false)
         (true (arm64-macro-plus-template? (at form 2) (at form 3)))))
 
-(defn arm64-macroexpand-once-query? (form)
+(defn arm64-local-macroexpand-query? (form)
     (cond
-        ((not (arm64-phase-form? form 'macroexpand-1 2)) false)
+        ((not (if (arm64-phase-form? form 'macroexpand-1 2) true
+                  (arm64-phase-form? form 'macroexpand 2))) false)
         ((not (arm64-phase-form? (at form 1) 'quote 2)) false)
         (true
             (let ((call (at (at form 1) 1)))
@@ -63,7 +64,7 @@
                     ((if (arm64-phase-form? query 'macro? 2)
                          (arm64-macro-quoted-name? (at query 1) 'local-plus)
                          false) 9)
-                    ((arm64-macroexpand-once-query? query) 10)
+                    ((arm64-local-macroexpand-query? query) 10)
                     ((arm64-macro-raw-lookup? query) 11)
                     (true nil)))
             nil)

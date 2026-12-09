@@ -55,7 +55,7 @@ bool closed_macro_inspection_phase(const Value& source) {
     if (!local_definition(form[1])) return false;
     const auto& query=form[2];
     if (exact(query,"macro?",2)) return quoted_name(list(query)[1],"local-plus");
-    if (exact(query,"macroexpand-1",2)) {
+    if (exact(query,"macroexpand-1",2) || exact(query,"macroexpand",2)) {
         const auto quote=list(query)[1];
         if (!exact(quote,"quote",2)) return false;
         const auto call=list(quote)[1];
