@@ -1,0 +1,1747 @@
+{
+  "#@": {
+    "expected": "(4 2)",
+    "source": "(do (defreader v (items) `(list ,@items)) (eval (read \"#@v(4 2)\")))"
+  },
+  "#b": {
+    "expected": "42",
+    "source": "#b101010"
+  },
+  "#o": {
+    "expected": "42",
+    "source": "#o52"
+  },
+  "#x": {
+    "expected": "42",
+    "source": "#x2a"
+  },
+  "%": {
+    "expected": "1",
+    "source": "(% 44 43)"
+  },
+  "&body": {
+    "expected": "42",
+    "source": "(do (defmacro last-body (&body body) (at body 1)) (last-body 99 42))"
+  },
+  "&rest": {
+    "expected": "(4 2)",
+    "source": "(do (defmacro collect-remaining (x &rest rest) (cons 'list rest)) (collect-remaining 0 4 2))"
+  },
+  "*": {
+    "expected": "42",
+    "source": "(* 6 7)"
+  },
+  "+": {
+    "expected": "42",
+    "source": "(+ 19 23)"
+  },
+  "-": {
+    "expected": "42",
+    "source": "(- 44 2)"
+  },
+  ".": {
+    "expected": "(4 . 2)",
+    "source": "'(4 . 2)"
+  },
+  "/": {
+    "expected": "42",
+    "source": "(/ 84 2)"
+  },
+  ":bool": {
+    "expected": "true",
+    "source": "(do (defn parity-boolean ((x :bool)) :bool x) (parity-boolean true))"
+  },
+  ":f64": {
+    "expected": "1.5",
+    "source": "(do (defn parity-float ((x :f64)) :f64 x) (parity-float 1.5))"
+  },
+  ":i64": {
+    "expected": "42",
+    "source": "(do (defn parity-integer ((x :i64)) :i64 (+ x 2)) (parity-integer 40))"
+  },
+  "<": {
+    "expected": "true",
+    "source": "(< 1 2)"
+  },
+  "<=": {
+    "expected": "(true true false true)",
+    "source": "(list (<= 41 42) (<= 42.0 42) (<= 42 41) (<= 9223372036854775807 9223372036854775808n))"
+  },
+  "=": {
+    "expected": "true",
+    "source": "(= 42 42)"
+  },
+  ">": {
+    "expected": "true",
+    "source": "(> 2 1)"
+  },
+  ">=": {
+    "expected": "(true true false true)",
+    "source": "(list (>= 42 41) (>= 42 42.0) (>= 41 42) (>= 9223372036854775808n 9223372036854775807))"
+  },
+  "add-method": {
+    "expected": "42",
+    "source": "(do (defclass Parcel () (x)) (def q (generic 1)) (add-method q (list Parcel) (fn (p) (slot p 'x))) (q (new Parcel 42)))"
+  },
+  "advance-time-ms": {
+    "expected": "2",
+    "source": "(do (advance-time-ms 2) (clock-ms))"
+  },
+  "after-ms": {
+    "expected": "42",
+    "source": "(do (def x 40) (after-ms 1 (fn (due) (set x (+ x 2)))) (advance-time-ms 1) x)"
+  },
+  "anchor": {
+    "expected": "42",
+    "source": "(anchor 80 1 2 2)"
+  },
+  "append": {
+    "expected": "(4 2)",
+    "source": "(append '(4) '(2))"
+  },
+  "apply": {
+    "expected": "42",
+    "source": "(apply + '(40 2))"
+  },
+  "array": {
+    "expected": "(4 2)",
+    "source": "(array->list (array 4 2))"
+  },
+  "array->list": {
+    "expected": "(4 2)",
+    "source": "(array->list (array 4 2))"
+  },
+  "array-append": {
+    "expected": "(4 2)",
+    "source": "(array->list (array-append (array 4) 2))"
+  },
+  "array-empty?": {
+    "expected": "true",
+    "source": "(array-empty? (array))"
+  },
+  "array-insert": {
+    "expected": "(4 2)",
+    "source": "(array->list (array-insert (array 4) 1 2))"
+  },
+  "array-list": {
+    "expected": "(4 2)",
+    "source": "(array-list->list (array-list 4 2))"
+  },
+  "array-list->list": {
+    "expected": "(4 2)",
+    "source": "(array-list->list (array-list 4 2))"
+  },
+  "array-list-add!": {
+    "expected": "(4 2)",
+    "source": "(let ((a (array-list 4))) (array-list-add! a 2) (array-list->list a))"
+  },
+  "array-list-pop!": {
+    "expected": "42",
+    "source": "(let ((a (array-list 0 42))) (array-list-pop! a))"
+  },
+  "array-list-ref": {
+    "expected": "42",
+    "source": "(array-list-ref (array-list 0 42) 1)"
+  },
+  "array-list-reserve!": {
+    "expected": "42",
+    "source": "(let ((a (array-list 42))) (array-list-reserve! a 16) (array-list-ref a 0))"
+  },
+  "array-list-set!": {
+    "expected": "42",
+    "source": "(let ((a (array-list 0))) (array-list-set! a 0 42) (array-list-ref a 0))"
+  },
+  "array-list-size": {
+    "expected": "1",
+    "source": "(array-list-size (array-list 42))"
+  },
+  "array-list?": {
+    "expected": "true",
+    "source": "(array-list? (array-list 42))"
+  },
+  "array-pop": {
+    "expected": "(4)",
+    "source": "(array->list (array-pop (array 4 2) ))"
+  },
+  "array-ref": {
+    "expected": "42",
+    "source": "(array-ref (array 0 42) 1)"
+  },
+  "array-remove": {
+    "expected": "(4 2)",
+    "source": "(array->list (array-remove (array 4 0 2) 1))"
+  },
+  "array-set": {
+    "expected": "(4 2)",
+    "source": "(array->list (array-set (array 4 9) 1 2))"
+  },
+  "array-size": {
+    "expected": "2",
+    "source": "(array-size (array 4 2))"
+  },
+  "array?": {
+    "expected": "true",
+    "source": "(array? (array 4 2))"
+  },
+  "assert-equal": {
+    "expected": "42",
+    "source": "(do (assert-equal 42 (+ 40 2)) 42)"
+  },
+  "at": {
+    "expected": "42",
+    "source": "(at '(0 42) 1)"
+  },
+  "bigint": {
+    "expected": "true",
+    "source": "(= (bigint \"9223372036854775808\") (+ 1 (bigint \"9223372036854775807\")))"
+  },
+  "bigint?": {
+    "expected": "true",
+    "source": "(bigint? (bigint \"9223372036854775808\"))"
+  },
+  "bit-and": {
+    "expected": "42",
+    "source": "(bit-and 63 42)"
+  },
+  "bit-not": {
+    "expected": "42",
+    "source": "(bit-not -43)"
+  },
+  "bit-or": {
+    "expected": "42",
+    "source": "(bit-or 40 2)"
+  },
+  "bit-xor": {
+    "expected": "42",
+    "source": "(bit-xor 43 1)"
+  },
+  "bool?": {
+    "expected": "(true false)",
+    "source": "(list (bool? true) (bool? 1))"
+  },
+  "boolean?": {
+    "expected": "true",
+    "source": "(boolean? true)"
+  },
+  "bounded-queue": {
+    "expected": "true",
+    "source": "(collection? (bounded-queue 2))"
+  },
+  "bounded-queue-dequeue!": {
+    "expected": "42",
+    "source": "(let ((q (bounded-queue 2))) (bounded-queue-enqueue! q 42) (bounded-queue-dequeue! q))"
+  },
+  "bounded-queue-enqueue!": {
+    "expected": "true",
+    "source": "(let ((q (bounded-queue 2))) (bounded-queue-enqueue! q 42))"
+  },
+  "cancel-timer": {
+    "expected": "42",
+    "source": "(do (def x 42) (let ((id (after-ms 1 (fn () (set x 0))))) (cancel-timer id)) (advance-time-ms 1) x)"
+  },
+  "canvas": {
+    "expected": "true",
+    "source": "(canvas? (canvas 2 3 42))"
+  },
+  "canvas-size": {
+    "expected": "(2 3)",
+    "source": "(canvas-size (canvas 2 3))"
+  },
+  "canvas?": {
+    "expected": "false",
+    "source": "(canvas? 42)"
+  },
+  "car": {
+    "expected": "42",
+    "source": "(car '(42 9))"
+  },
+  "catch": {
+    "expected": "42",
+    "source": "(try (throw (ex-info \"parity probe\" 42)) (catch error c (ex-data c)))"
+  },
+  "cdr": {
+    "expected": "(42)",
+    "source": "(cdr '(0 42))"
+  },
+  "center": {
+    "expected": "42",
+    "source": "(center 100 16)"
+  },
+  "checkpoint": {
+    "expected": "true",
+    "source": "(collection? (checkpoint 1))"
+  },
+  "checkpoint-arrive!": {
+    "expected": "42",
+    "source": "(let ((c (checkpoint 1))) (checkpoint-arrive! c) 42)"
+  },
+  "checkpoint-await": {
+    "expected": "42",
+    "source": "(let ((c (checkpoint 1))) (checkpoint-arrive! c) (checkpoint-await c 0) 42)"
+  },
+  "circular-list": {
+    "expected": "(4 2)",
+    "source": "(circular-list->list (circular-list 4 2))"
+  },
+  "circular-list->list": {
+    "expected": "(4 2)",
+    "source": "(circular-list->list (circular-list 4 2))"
+  },
+  "circular-list-append": {
+    "expected": "(4 2)",
+    "source": "(circular-list->list (circular-list-append (circular-list 4) 2))"
+  },
+  "circular-list-back": {
+    "expected": "2",
+    "source": "(circular-list-back (circular-list 4 2))"
+  },
+  "circular-list-empty?": {
+    "expected": "true",
+    "source": "(circular-list-empty? (circular-list))"
+  },
+  "circular-list-front": {
+    "expected": "4",
+    "source": "(circular-list-front (circular-list 4 2))"
+  },
+  "circular-list-insert": {
+    "expected": "(4 2)",
+    "source": "(circular-list->list (circular-list-insert (circular-list 4) 1 2))"
+  },
+  "circular-list-pop-back": {
+    "expected": "(4)",
+    "source": "(circular-list->list (circular-list-pop-back (circular-list 4 2) ))"
+  },
+  "circular-list-pop-front": {
+    "expected": "(2)",
+    "source": "(circular-list->list (circular-list-pop-front (circular-list 4 2) ))"
+  },
+  "circular-list-prepend": {
+    "expected": "(4 2)",
+    "source": "(circular-list->list (circular-list-prepend (circular-list 2) 4))"
+  },
+  "circular-list-ref": {
+    "expected": "42",
+    "source": "(circular-list-ref (circular-list 0 42) 1)"
+  },
+  "circular-list-remove": {
+    "expected": "(4 2)",
+    "source": "(circular-list->list (circular-list-remove (circular-list 4 0 2) 1))"
+  },
+  "circular-list-reverse": {
+    "expected": "(4 2)",
+    "source": "(circular-list->list (circular-list-reverse (circular-list 2 4) ))"
+  },
+  "circular-list-rotate": {
+    "expected": "(2 4)",
+    "source": "(circular-list->list (circular-list-rotate (circular-list 4 2) 1))"
+  },
+  "circular-list-set": {
+    "expected": "(4 2)",
+    "source": "(circular-list->list (circular-list-set (circular-list 4 9) 1 2))"
+  },
+  "circular-list-size": {
+    "expected": "2",
+    "source": "(circular-list-size (circular-list 4 2))"
+  },
+  "circular-list?": {
+    "expected": "true",
+    "source": "(circular-list? (circular-list 4 2))"
+  },
+  "class": {
+    "expected": "true",
+    "source": "(class? (class 'Parcel nil '(x)))"
+  },
+  "class-info": {
+    "expected": "(Parcel () (x))",
+    "source": "(class-info (class 'Parcel nil '(x)))"
+  },
+  "class-of": {
+    "expected": "true",
+    "source": "(do (defclass Parcel () (x)) (eq? Parcel (class-of (new Parcel 42))))"
+  },
+  "class?": {
+    "expected": "true",
+    "source": "(do (defclass Parcel () (x)) (class? Parcel))"
+  },
+  "clear": {
+    "expected": "42",
+    "source": "(pixel (clear (canvas 3 3 7) 42) 1 1)"
+  },
+  "clock-ms": {
+    "expected": "true",
+    "source": "(= (clock-ms) 0)"
+  },
+  "codepoints->text": {
+    "expected": "\"A📎\"",
+    "source": "(codepoints->text '(65 128206))"
+  },
+  "collect": {
+    "expected": "42",
+    "source": "(do (collect) 42)"
+  },
+  "collection?": {
+    "expected": "true",
+    "source": "(collection? (array 42))"
+  },
+  "compile-time": {
+    "expected": "42",
+    "source": "(compile-time (+ 40 2))"
+  },
+  "compute-restarts": {
+    "expected": "(use-value)",
+    "source": "(restart-case (compute-restarts) (use-value (x) x))"
+  },
+  "cond": {
+    "expected": "42",
+    "source": "(cond ((< 1 0) 0) (else 42))"
+  },
+  "condition": {
+    "expected": "true",
+    "source": "(condition? (condition ':warning \"note\"))"
+  },
+  "condition-trace": {
+    "expected": "true",
+    "source": "(list? (condition-trace (condition ':warning \"notice\")))"
+  },
+  "condition-type": {
+    "expected": ":warning",
+    "source": "(condition-type (condition ':warning \"note\"))"
+  },
+  "condition?": {
+    "expected": "true",
+    "source": "(condition? (condition ':warning \"note\"))"
+  },
+  "cons": {
+    "expected": "(a . b)",
+    "source": "(cons 'a 'b)"
+  },
+  "cons?": {
+    "expected": "true",
+    "source": "(cons? '(a . b))"
+  },
+  "consp": {
+    "expected": "(true false)",
+    "source": "(list (consp '(1 . 2)) (consp nil))"
+  },
+  "def": {
+    "expected": "42",
+    "source": "(do (def score 42) score)"
+  },
+  "defclass": {
+    "expected": "42",
+    "source": "(do (defclass Parcel () (x)) (slot (new Parcel 42) 'x))"
+  },
+  "defcompiler-macro": {
+    "expected": "42",
+    "source": "(do (defcompiler-macro local-plus (x) `(+ ,x 2)) 42)"
+  },
+  "defgeneric": {
+    "expected": "42",
+    "source": "(do (defclass Parcel () (x)) (defgeneric rv (p)) (defmethod rv ((p Parcel)) (slot p 'x)) (rv (new Parcel 42)))"
+  },
+  "defmacro": {
+    "expected": "42",
+    "source": "(do (defmacro local-plus (x) `(+ ,x 2)) (local-plus 40))"
+  },
+  "defmethod": {
+    "expected": "42",
+    "source": "(do (defclass Parcel () (x)) (defgeneric rv (p)) (defmethod rv ((p Parcel)) (slot p 'x)) (rv (new Parcel 42)))"
+  },
+  "defn": {
+    "expected": "42",
+    "source": "(do (defn parity-plus-one (n) (+ n 1)) (parity-plus-one 41))"
+  },
+  "defoperative": {
+    "expected": "42",
+    "source": "(do (defoperative select-one (yes no) caller (funcall caller yes)) (select-one 42 0))"
+  },
+  "defphase-module": {
+    "expected": "42",
+    "source": "(do (defphase-module PS (syntax ()) (runtime (f) (defn f () 42))) (import-phase PS runtime f) (f))"
+  },
+  "defreader": {
+    "expected": "(4 2)",
+    "source": "(do (defreader v (items) `(list ,@items)) (eval (read \"#@v(4 2)\")))"
+  },
+  "defsetter": {
+    "expected": "42",
+    "source": "(do (defclass Parcel () (x)) (def obj (new Parcel 0)) (defsetter parcel-x (p val) `(set-slot ,p 'x ,val)) (set (parcel-x obj) 42) (slot obj 'x))"
+  },
+  "defsymbol": {
+    "expected": "42",
+    "source": "(do (def base 42) (defsymbol alias base) alias)"
+  },
+  "deque": {
+    "expected": "(4 2)",
+    "source": "(deque->list (deque 4 2))"
+  },
+  "deque->list": {
+    "expected": "(4 2)",
+    "source": "(deque->list (deque 4 2))"
+  },
+  "deque-append": {
+    "expected": "(4 2)",
+    "source": "(deque->list (deque-append (deque 4) 2))"
+  },
+  "deque-appendleft": {
+    "expected": "(4 2)",
+    "source": "(deque->list (deque-appendleft (deque 2) 4))"
+  },
+  "deque-back": {
+    "expected": "2",
+    "source": "(deque-back (deque 4 2))"
+  },
+  "deque-empty?": {
+    "expected": "true",
+    "source": "(deque-empty? (deque))"
+  },
+  "deque-front": {
+    "expected": "4",
+    "source": "(deque-front (deque 4 2))"
+  },
+  "deque-pop": {
+    "expected": "(4)",
+    "source": "(deque->list (deque-pop (deque 4 2) ))"
+  },
+  "deque-popleft": {
+    "expected": "(2)",
+    "source": "(deque->list (deque-popleft (deque 4 2) ))"
+  },
+  "deque-ref": {
+    "expected": "42",
+    "source": "(deque-ref (deque 0 42) 1)"
+  },
+  "deque-rotate": {
+    "expected": "(2 4)",
+    "source": "(deque->list (deque-rotate (deque 4 2) 1))"
+  },
+  "deque-set": {
+    "expected": "(4 2)",
+    "source": "(deque->list (deque-set (deque 4 9) 1 2))"
+  },
+  "deque-size": {
+    "expected": "2",
+    "source": "(deque-size (deque 4 2))"
+  },
+  "deque?": {
+    "expected": "true",
+    "source": "(deque? (deque 4 2))"
+  },
+  "dictionary": {
+    "expected": "true",
+    "source": "(dictionary? (dictionary 'a 42))"
+  },
+  "dictionary-contains?": {
+    "expected": "true",
+    "source": "(dictionary-contains? (dictionary 'a 42) 'a)"
+  },
+  "dictionary-from-pairs": {
+    "expected": "42",
+    "source": "(dictionary-get (dictionary-from-pairs '((a . 42))) 'a)"
+  },
+  "dictionary-get": {
+    "expected": "42",
+    "source": "(dictionary-get (dictionary 'a 42) 'a)"
+  },
+  "dictionary-items": {
+    "expected": "((a . 42))",
+    "source": "(dictionary-items (dictionary 'a 42))"
+  },
+  "dictionary-keys": {
+    "expected": "(a)",
+    "source": "(dictionary-keys (dictionary 'a 42))"
+  },
+  "dictionary-remove": {
+    "expected": "false",
+    "source": "(dictionary-contains? (dictionary-remove (dictionary 'a 42) 'a) 'a)"
+  },
+  "dictionary-set": {
+    "expected": "42",
+    "source": "(dictionary-get (dictionary-set (dictionary 'a 0) 'a 42) 'a)"
+  },
+  "dictionary-size": {
+    "expected": "1",
+    "source": "(dictionary-size (dictionary 'a 42))"
+  },
+  "dictionary-values": {
+    "expected": "(42)",
+    "source": "(dictionary-values (dictionary 'a 42))"
+  },
+  "dictionary?": {
+    "expected": "true",
+    "source": "(dictionary? (dictionary 'a 42))"
+  },
+  "do": {
+    "expected": "42",
+    "source": "(do 20 42)"
+  },
+  "doubly-linked-list": {
+    "expected": "(4 2)",
+    "source": "(doubly-linked-list->list (doubly-linked-list 4 2))"
+  },
+  "doubly-linked-list->list": {
+    "expected": "(4 2)",
+    "source": "(doubly-linked-list->list (doubly-linked-list 4 2))"
+  },
+  "doubly-linked-list-append": {
+    "expected": "(4 2)",
+    "source": "(doubly-linked-list->list (doubly-linked-list-append (doubly-linked-list 4) 2))"
+  },
+  "doubly-linked-list-back": {
+    "expected": "2",
+    "source": "(doubly-linked-list-back (doubly-linked-list 4 2))"
+  },
+  "doubly-linked-list-empty?": {
+    "expected": "true",
+    "source": "(doubly-linked-list-empty? (doubly-linked-list))"
+  },
+  "doubly-linked-list-front": {
+    "expected": "4",
+    "source": "(doubly-linked-list-front (doubly-linked-list 4 2))"
+  },
+  "doubly-linked-list-insert": {
+    "expected": "(4 2)",
+    "source": "(doubly-linked-list->list (doubly-linked-list-insert (doubly-linked-list 4) 1 2))"
+  },
+  "doubly-linked-list-pop-back": {
+    "expected": "(4)",
+    "source": "(doubly-linked-list->list (doubly-linked-list-pop-back (doubly-linked-list 4 2) ))"
+  },
+  "doubly-linked-list-pop-front": {
+    "expected": "(2)",
+    "source": "(doubly-linked-list->list (doubly-linked-list-pop-front (doubly-linked-list 4 2) ))"
+  },
+  "doubly-linked-list-prepend": {
+    "expected": "(4 2)",
+    "source": "(doubly-linked-list->list (doubly-linked-list-prepend (doubly-linked-list 2) 4))"
+  },
+  "doubly-linked-list-ref": {
+    "expected": "42",
+    "source": "(doubly-linked-list-ref (doubly-linked-list 0 42) 1)"
+  },
+  "doubly-linked-list-remove": {
+    "expected": "(4 2)",
+    "source": "(doubly-linked-list->list (doubly-linked-list-remove (doubly-linked-list 4 0 2) 1))"
+  },
+  "doubly-linked-list-reverse": {
+    "expected": "(4 2)",
+    "source": "(doubly-linked-list->list (doubly-linked-list-reverse (doubly-linked-list 2 4) ))"
+  },
+  "doubly-linked-list-set": {
+    "expected": "(4 2)",
+    "source": "(doubly-linked-list->list (doubly-linked-list-set (doubly-linked-list 4 9) 1 2))"
+  },
+  "doubly-linked-list-size": {
+    "expected": "2",
+    "source": "(doubly-linked-list-size (doubly-linked-list 4 2))"
+  },
+  "doubly-linked-list?": {
+    "expected": "true",
+    "source": "(doubly-linked-list? (doubly-linked-list 4 2))"
+  },
+  "draw-circle": {
+    "expected": "(42 0)",
+    "source": "(let ((c (draw-circle (canvas 7 7) 3 3 2 42))) (list (pixel c 3 3) (pixel c 0 0)))"
+  },
+  "draw-image": {
+    "expected": "(42 0)",
+    "source": "(let ((c (draw-image (canvas 4 4) (canvas 2 2 42) 1 1))) (list (pixel c 1 1) (pixel c 0 0)))"
+  },
+  "draw-line": {
+    "expected": "(42 0)",
+    "source": "(let ((c (draw-line (canvas 4 4) 0 0 3 3 42))) (list (pixel c 2 2) (pixel c 0 1)))"
+  },
+  "draw-pixel": {
+    "expected": "(42 0)",
+    "source": "(let ((c (draw-pixel (canvas 2 2) 1 1 42))) (list (pixel c 1 1) (pixel c 0 0)))"
+  },
+  "draw-rect": {
+    "expected": "(42 0)",
+    "source": "(let ((c (draw-rect (canvas 4 4) 1 1 2 2 42))) (list (pixel c 2 2) (pixel c 0 0)))"
+  },
+  "else": {
+    "expected": "42",
+    "source": "(cond (false 0) (else 42))"
+  },
+  "emit-event": {
+    "expected": "(42)",
+    "source": "(do (on-event 'rise (fn (x) (+ x 2))) (emit-event 'rise 40))"
+  },
+  "eq?": {
+    "expected": "true",
+    "source": "(eq? 'a 'a)"
+  },
+  "error": {
+    "expected": "42",
+    "source": "(handler-case (error \"parity probe\") (error () 42))"
+  },
+  "eval": {
+    "expected": "42",
+    "source": "(eval '(+ 40 2))"
+  },
+  "every-ms": {
+    "expected": "42",
+    "source": "(do (def x 40) (every-ms 1 (fn (due) (set x (+ x 1)))) (advance-time-ms 2) x)"
+  },
+  "ex-cause": {
+    "expected": "\"inner\"",
+    "source": "(ex-message (ex-cause (ex-info \"wrapper\" nil (ex-info \"inner\" nil))))"
+  },
+  "ex-data": {
+    "expected": "42",
+    "source": "(ex-data (ex-info \"message\" 42))"
+  },
+  "ex-info": {
+    "expected": "\"message\"",
+    "source": "(ex-message (ex-info \"message\" 42))"
+  },
+  "ex-message": {
+    "expected": "\"note\"",
+    "source": "(ex-message (condition ':warning \"note\"))"
+  },
+  "f64?": {
+    "expected": "(true false)",
+    "source": "(list (f64? 1.5) (f64? 1))"
+  },
+  "false": {
+    "expected": "false",
+    "source": "false"
+  },
+  "filter": {
+    "expected": "(4 2)",
+    "source": "(filter (fn (x) (> x 0)) '(-1 4 0 2))"
+  },
+  "finally": {
+    "expected": "42",
+    "source": "(try 42 (finally 0))"
+  },
+  "find-restart": {
+    "expected": "use-value",
+    "source": "(restart-case (find-restart 'use-value) (use-value (x) x))"
+  },
+  "first": {
+    "expected": "42",
+    "source": "(first '(42 9))"
+  },
+  "float?": {
+    "expected": "true",
+    "source": "(float? 1.5)"
+  },
+  "fn": {
+    "expected": "42",
+    "source": "((fn (n) (+ 1 n)) 41)"
+  },
+  "for/list": {
+    "expected": "(4 2)",
+    "source": "(for/list ((x '(4 2))) x)"
+  },
+  "force": {
+    "expected": "42",
+    "source": "(force (make-promise (fn () 42)))"
+  },
+  "force-with-budget": {
+    "expected": "42",
+    "source": "(let-values (((ok v) (force-with-budget (semaphore 1) (make-promise (fn () 42))))) (if ok v 0))"
+  },
+  "funcall": {
+    "expected": "42",
+    "source": "(funcall + 40 2)"
+  },
+  "function-info": {
+    "expected": "function",
+    "source": "(car (function-info (fn (x) x)))"
+  },
+  "function?": {
+    "expected": "true",
+    "source": "(function? (fn () 42))"
+  },
+  "generic": {
+    "expected": "true",
+    "source": "(function? (generic 1))"
+  },
+  "gensym": {
+    "expected": "true",
+    "source": "(symbol? (gensym))"
+  },
+  "graph": {
+    "expected": "true",
+    "source": "(collection? (graph))"
+  },
+  "graph-add-edge": {
+    "expected": "(b)",
+    "source": "(graph-neighbors (graph-add-edge (graph) 'a 'b) 'a)"
+  },
+  "graph-add-vertex": {
+    "expected": "()",
+    "source": "(graph-neighbors (graph-add-vertex (graph) 'a) 'a)"
+  },
+  "graph-neighbors": {
+    "expected": "(b)",
+    "source": "(graph-neighbors (graph-add-edge (graph) 'a 'b) 'a)"
+  },
+  "graphics-capabilities": {
+    "expected": "(true true)",
+    "source": "(let ((caps (graphics-capabilities))) (list (eq? (car caps) 'software) (eq? (at caps 1) 'ppm)))"
+  },
+  "handler-bind": {
+    "expected": "42",
+    "source": "(handler-bind ((error (fn (c) (invoke-restart 'use-value 42)))) (restart-case (error \"parity probe\") (use-value (value) value)))"
+  },
+  "handler-case": {
+    "expected": "42",
+    "source": "(handler-case (error \"parity probe\") (error () 42))"
+  },
+  "heap-objects": {
+    "expected": "true",
+    "source": "(integer? (heap-objects))"
+  },
+  "heap-scopes": {
+    "expected": "true",
+    "source": "(integer? (heap-scopes))"
+  },
+  "hygienic-quote": {
+    "expected": "42",
+    "source": "(do (defmacro local-plus (x) (hygienic-quote (+ ,x 2))) (local-plus 40))"
+  },
+  "i64?": {
+    "expected": "(true false)",
+    "source": "(list (i64? 42) (i64? 42.0))"
+  },
+  "if": {
+    "expected": "42",
+    "source": "(if true 42 0)"
+  },
+  "import-phase": {
+    "expected": "42",
+    "source": "(do (defphase-module PS (syntax ()) (runtime (f) (defn f () 42))) (import-phase PS runtime f) (f))"
+  },
+  "instance?": {
+    "expected": "true",
+    "source": "(do (defclass Parcel () (x)) (instance? (new Parcel 42) Parcel))"
+  },
+  "integer?": {
+    "expected": "true",
+    "source": "(integer? 42)"
+  },
+  "invoke-restart": {
+    "expected": "42",
+    "source": "(restart-case (invoke-restart 'use-value 42) (use-value (v) v))"
+  },
+  "keep-original": {
+    "expected": ":keep-original",
+    "source": "(keep-original)"
+  },
+  "laxis-cond-expand": {
+    "expected": "(if true 42 ())",
+    "source": "(laxis-cond-expand '((true 42)))"
+  },
+  "lazy-builder": {
+    "expected": "42",
+    "source": "(let ((a (lazy-builder 1 (fn (v) (+ v 2))))) (lazy-contribute! a 0 40) (lazy-seal! a) (array-ref a 0))"
+  },
+  "lazy-contribute!": {
+    "expected": "42",
+    "source": "(let ((a (lazy-builder 1 (fn (v) (+ v 2))))) (lazy-contribute! a 0 40) (lazy-seal! a) (array-ref a 0))"
+  },
+  "lazy-seal!": {
+    "expected": "42",
+    "source": "(let ((a (lazy-builder 1 (fn (v) (+ v 2))))) (lazy-contribute! a 0 40) (lazy-seal! a) (array-ref a 0))"
+  },
+  "lazy-tuple": {
+    "expected": "42",
+    "source": "(tuple-ref (lazy-tuple (list (make-promise (fn () 42)))) 0)"
+  },
+  "lazy-vector": {
+    "expected": "42",
+    "source": "(vector-ref (lazy-vector (list (make-promise (fn () 42)))) 0)"
+  },
+  "length": {
+    "expected": "2",
+    "source": "(length '(6 7))"
+  },
+  "let": {
+    "expected": "42",
+    "source": "(let ((x 40) (y 2)) (+ x y))"
+  },
+  "let-values": {
+    "expected": "42",
+    "source": "(let-values (((x y) (values 40 2))) (+ x y))"
+  },
+  "list": {
+    "expected": "(4 2)",
+    "source": "(list 4 2)"
+  },
+  "list->array": {
+    "expected": "(4 2)",
+    "source": "(array->list (list->array '(4 2)))"
+  },
+  "list->array-list": {
+    "expected": "(4 2)",
+    "source": "(array-list->list (list->array-list '(4 2)))"
+  },
+  "list->circular-list": {
+    "expected": "(4 2)",
+    "source": "(circular-list->list (list->circular-list '(4 2)))"
+  },
+  "list->deque": {
+    "expected": "(4 2)",
+    "source": "(deque->list (list->deque '(4 2)))"
+  },
+  "list->doubly-linked-list": {
+    "expected": "(4 2)",
+    "source": "(doubly-linked-list->list (list->doubly-linked-list '(4 2)))"
+  },
+  "list->queue": {
+    "expected": "(4 2)",
+    "source": "(queue->list (list->queue '(4 2)))"
+  },
+  "list->set": {
+    "expected": "true",
+    "source": "(set-contains? (list->set '(42)) 42)"
+  },
+  "list->sorted-set": {
+    "expected": "(2 4)",
+    "source": "(sorted-set->list (list->sorted-set '(4 2)))"
+  },
+  "list->stack": {
+    "expected": "(4 2)",
+    "source": "(stack->list (list->stack '(4 2)))"
+  },
+  "list->tuple": {
+    "expected": "(4 2)",
+    "source": "(tuple->list (list->tuple '(4 2)))"
+  },
+  "list->vector": {
+    "expected": "(4 2)",
+    "source": "(vector->list (list->vector '(4 2)))"
+  },
+  "list?": {
+    "expected": "true",
+    "source": "(list? '(a b))"
+  },
+  "listp": {
+    "expected": "(true false)",
+    "source": "(list (listp '(1 2)) (listp '(1 . 2)))"
+  },
+  "load-image": {
+    "expected": "42",
+    "source": "(pixel (load-image \"fixture.ppm\") 0 0)"
+  },
+  "loop": {
+    "expected": "42",
+    "source": "(let ((x 40)) (loop (< x 42) (set x (+ x 1))) x)"
+  },
+  "macro": {
+    "expected": "42",
+    "source": "(let ((m (macro (a) `(+ ,a 2)))) (m 40))"
+  },
+  "macro-function": {
+    "expected": "(+ 40 2)",
+    "source": "(do (defmacro local-plus (x) `(+ ,x 2)) (macro-transform (macro-function 'local-plus) '(40)))"
+  },
+  "macro-transform": {
+    "expected": "(+ 40 2)",
+    "source": "(macro-transform (macro (x) `(+ ,x 2)) '(40))"
+  },
+  "macro?": {
+    "expected": "true",
+    "source": "(do (defmacro local-plus (x) `(+ ,x 2)) (macro? 'local-plus))"
+  },
+  "macroexpand": {
+    "expected": "(+ 40 2)",
+    "source": "(do (defmacro local-plus (x) `(+ ,x 2)) (macroexpand '(local-plus 40)))"
+  },
+  "macroexpand-1": {
+    "expected": "(+ 40 2)",
+    "source": "(do (defmacro local-plus (x) `(+ ,x 2)) (macroexpand-1 '(local-plus 40)))"
+  },
+  "macroexpand-all": {
+    "expected": "(+ 40 2)",
+    "source": "(macroexpand-all '(+ 40 2))"
+  },
+  "make-promise": {
+    "expected": "42",
+    "source": "(force (make-promise (fn () 42)))"
+  },
+  "make-set": {
+    "expected": "true",
+    "source": "(set-contains? (make-set 42) 42)"
+  },
+  "make-vector": {
+    "expected": "42",
+    "source": "(vector-ref (make-vector 2 42) 1)"
+  },
+  "map": {
+    "expected": "(4 2)",
+    "source": "(map (fn (x) (* x 2)) '(2 1))"
+  },
+  "mapcar": {
+    "expected": "(6 42)",
+    "source": "(mapcar (fn (x) (+ x 2)) '(4 40))"
+  },
+  "native-emit-ir": {
+    "expected": "true",
+    "source": "(string? (native-emit-ir (native-ir '(+ 40 2))))"
+  },
+  "native-ir": {
+    "expected": "native-ir-v1",
+    "source": "(car (native-ir '(+ 40 2)))"
+  },
+  "new": {
+    "expected": "42",
+    "source": "(do (defclass Parcel () (x)) (slot (new Parcel 42) 'x))"
+  },
+  "nil": {
+    "expected": "()",
+    "source": "nil"
+  },
+  "nil?": {
+    "expected": "(true false)",
+    "source": "(list (nil? nil) (nil? '(42)))"
+  },
+  "not": {
+    "expected": "true",
+    "source": "(not false)"
+  },
+  "null": {
+    "expected": "(true false)",
+    "source": "(list (null nil) (null '(42)))"
+  },
+  "null?": {
+    "expected": "true",
+    "source": "(null? nil)"
+  },
+  "number?": {
+    "expected": "true",
+    "source": "(number? 42)"
+  },
+  "object?": {
+    "expected": "true",
+    "source": "(do (defclass Parcel () (x)) (object? (new Parcel 42)))"
+  },
+  "off-event": {
+    "expected": "()",
+    "source": "(let ((id (on-event 'rise (fn (x) x)))) (off-event id) (emit-event 'rise 42))"
+  },
+  "on-event": {
+    "expected": "(42)",
+    "source": "(do (on-event 'rise (fn (x) (+ x 2))) (emit-event 'rise 40))"
+  },
+  "pair?": {
+    "expected": "(true false)",
+    "source": "(list (pair? '(2 . 4)) (pair? nil))"
+  },
+  "parallel": {
+    "expected": "(42 42)",
+    "source": "(parallel (+ 20 22) (* 6 7))"
+  },
+  "parallel-limit": {
+    "expected": "2",
+    "source": "(do (parallel-limit 2) (parallel-limit))"
+  },
+  "parallel-stats": {
+    "expected": "3",
+    "source": "(length (parallel-stats))"
+  },
+  "pixel": {
+    "expected": "42",
+    "source": "(pixel (canvas 4 4 42) 3 3)"
+  },
+  "pool-stats": {
+    "expected": "2",
+    "source": "(length (pool-stats))"
+  },
+  "print": {
+    "expected": "42",
+    "expected_stdout": "42",
+    "source": "(print 42)"
+  },
+  "priority-queue": {
+    "expected": "(2 . 42)",
+    "source": "(priority-queue-peek (priority-queue 2 42))"
+  },
+  "priority-queue->list": {
+    "expected": "((2 . 42))",
+    "source": "(priority-queue->list (priority-queue 2 42))"
+  },
+  "priority-queue-empty?": {
+    "expected": "true",
+    "source": "(priority-queue-empty? (priority-queue))"
+  },
+  "priority-queue-peek": {
+    "expected": "(2 . 42)",
+    "source": "(priority-queue-peek (priority-queue 2 42))"
+  },
+  "priority-queue-pop": {
+    "expected": "()",
+    "source": "(priority-queue->list (priority-queue-pop (priority-queue 2 42)))"
+  },
+  "priority-queue-push": {
+    "expected": "(2 . 42)",
+    "source": "(priority-queue-peek (priority-queue-push (priority-queue) 2 42))"
+  },
+  "priority-queue-size": {
+    "expected": "1",
+    "source": "(priority-queue-size (priority-queue 2 42))"
+  },
+  "priority-queue?": {
+    "expected": "true",
+    "source": "(priority-queue? (priority-queue 2 42))"
+  },
+  "quasiquote": {
+    "expected": "(6 7)",
+    "source": "`(6 7)"
+  },
+  "queue": {
+    "expected": "(4 2)",
+    "source": "(queue->list (queue 4 2))"
+  },
+  "queue->list": {
+    "expected": "(4 2)",
+    "source": "(queue->list (queue 4 2))"
+  },
+  "queue-dequeue": {
+    "expected": "(2)",
+    "source": "(queue->list (queue-dequeue (queue 4 2) ))"
+  },
+  "queue-empty?": {
+    "expected": "true",
+    "source": "(queue-empty? (queue))"
+  },
+  "queue-enqueue": {
+    "expected": "(4 2)",
+    "source": "(queue->list (queue-enqueue (queue 4) 2))"
+  },
+  "queue-peek": {
+    "expected": "42",
+    "source": "(queue-peek (queue 42 0))"
+  },
+  "queue-size": {
+    "expected": "2",
+    "source": "(queue-size (queue 4 2))"
+  },
+  "queue?": {
+    "expected": "true",
+    "source": "(queue? (queue 4 2))"
+  },
+  "quote": {
+    "expected": "answer",
+    "source": "'answer"
+  },
+  "random": {
+    "expected": "true",
+    "source": "(let ((r (random 1))) (= 0 r))"
+  },
+  "range": {
+    "expected": "(0 1 2)",
+    "source": "(range 3)"
+  },
+  "raw-set-slot": {
+    "expected": "42",
+    "source": "(do (defclass Parcel () (x)) (let ((p (new Parcel 0))) (raw-set-slot p 'x 42) (slot p 'x)))"
+  },
+  "raw-slot": {
+    "expected": "42",
+    "source": "(do (defclass Parcel () (x)) (raw-slot (new Parcel 42) 'x))"
+  },
+  "read": {
+    "expected": "(4 2)",
+    "source": "(read \"(4 2)\")"
+  },
+  "read-text-file": {
+    "expected": "true",
+    "source": "(eq? (read-text-file \"fixture.txt\") \"LAXIS fixture\\n\")"
+  },
+  "real-pow": {
+    "expected": "true",
+    "source": "(= 42 (real-pow 42 1))"
+  },
+  "red-black-tree": {
+    "expected": "42",
+    "source": "(red-black-tree-get (red-black-tree 'a 42) 'a)"
+  },
+  "red-black-tree-contains?": {
+    "expected": "true",
+    "source": "(red-black-tree-contains? (red-black-tree 'a 42) 'a)"
+  },
+  "red-black-tree-empty?": {
+    "expected": "true",
+    "source": "(red-black-tree-empty? (red-black-tree))"
+  },
+  "red-black-tree-from-pairs": {
+    "expected": "42",
+    "source": "(red-black-tree-get (red-black-tree-from-pairs '((a . 42))) 'a)"
+  },
+  "red-black-tree-get": {
+    "expected": "42",
+    "source": "(red-black-tree-get (red-black-tree 'a 42) 'a)"
+  },
+  "red-black-tree-items": {
+    "expected": "((a . 42))",
+    "source": "(red-black-tree-items (red-black-tree 'a 42))"
+  },
+  "red-black-tree-keys": {
+    "expected": "(a)",
+    "source": "(red-black-tree-keys (red-black-tree 'a 42))"
+  },
+  "red-black-tree-max": {
+    "expected": "(a . 42)",
+    "source": "(red-black-tree-max (red-black-tree 'a 42))"
+  },
+  "red-black-tree-min": {
+    "expected": "(a . 42)",
+    "source": "(red-black-tree-min (red-black-tree 'a 42))"
+  },
+  "red-black-tree-remove": {
+    "expected": "false",
+    "source": "(red-black-tree-contains? (red-black-tree-remove (red-black-tree 'a 42) 'a) 'a)"
+  },
+  "red-black-tree-set": {
+    "expected": "42",
+    "source": "(red-black-tree-get (red-black-tree-set (red-black-tree 'a 0) 'a 42) 'a)"
+  },
+  "red-black-tree-size": {
+    "expected": "1",
+    "source": "(red-black-tree-size (red-black-tree 'a 42))"
+  },
+  "red-black-tree-valid?": {
+    "expected": "true",
+    "source": "(red-black-tree-valid? (red-black-tree 'a 42))"
+  },
+  "red-black-tree-values": {
+    "expected": "(42)",
+    "source": "(red-black-tree-values (red-black-tree 'a 42))"
+  },
+  "red-black-tree?": {
+    "expected": "true",
+    "source": "(red-black-tree? (red-black-tree 'a 42))"
+  },
+  "reduce": {
+    "expected": "42",
+    "source": "(reduce + '(20 20) 2)"
+  },
+  "register-dispatch-policy": {
+    "expected": "42",
+    "source": "(do (defclass Parcel () (x)) (defgeneric rv (p)) (defmethod rv ((p Parcel)) (slot p 'x)) (register-dispatch-policy rv (fn (args choices) (car (car choices)))) (rv (new Parcel 42)))"
+  },
+  "register-slot-policy": {
+    "expected": "42",
+    "source": "(do (defclass Parcel () (x)) (register-slot-policy Parcel (fn (o key v) (+ v 2)) nil) (slot (new Parcel 40) 'x))"
+  },
+  "reload-functions": {
+    "expected": "42",
+    "source": "(do (defn f (x) (+ x 1)) (defn g (x) (+ x 2)) (reload-functions (list (list f g))) (f 40))"
+  },
+  "remove-if-not": {
+    "expected": "(41 42)",
+    "source": "(remove-if-not (fn (x) (> x 40)) '(5 41 2 42))"
+  },
+  "rest": {
+    "expected": "(42)",
+    "source": "(rest '(6 42))"
+  },
+  "restart-case": {
+    "expected": "42",
+    "source": "(restart-case (invoke-restart 'use-value 42) (use-value (v) v))"
+  },
+  "reverse": {
+    "expected": "(4 2)",
+    "source": "(reverse '(2 4))"
+  },
+  "rgb": {
+    "expected": "1193046",
+    "source": "(rgb 18 52 86)"
+  },
+  "rollback-functions": {
+    "expected": "42",
+    "source": "(do (defn f (x) (+ x 2)) (defn g (x) (+ x 1)) (let ((receipt (reload-functions (list (list f g))))) (rollback-functions receipt) (f 40)))"
+  },
+  "run-for-ms": {
+    "expected": "1",
+    "source": "(do (run-for-ms 1) (clock-ms))"
+  },
+  "save-image": {
+    "expected": "42",
+    "source": "(do (save-image (canvas 1 1 42) \"saved.ppm\") (pixel (load-image \"saved.ppm\") 0 0))"
+  },
+  "semaphore": {
+    "expected": "true",
+    "source": "(collection? (semaphore 1))"
+  },
+  "semaphore-acquire!": {
+    "expected": "true",
+    "source": "(semaphore-acquire! (semaphore 1) 0)"
+  },
+  "semaphore-release!": {
+    "expected": "true",
+    "source": "(let ((s (semaphore 1))) (semaphore-acquire! s 0) (semaphore-release! s) (semaphore-acquire! s 0))"
+  },
+  "set": {
+    "expected": "42",
+    "source": "(do (def score 0) (set score 42) score)"
+  },
+  "set->list": {
+    "expected": "(42)",
+    "source": "(set->list (make-set 42))"
+  },
+  "set-add": {
+    "expected": "true",
+    "source": "(set-contains? (set-add (make-set) 42) 42)"
+  },
+  "set-contains?": {
+    "expected": "true",
+    "source": "(set-contains? (make-set 42) 42)"
+  },
+  "set-difference": {
+    "expected": "true",
+    "source": "(set-contains? (set-difference (make-set 4 2) (make-set 2)) 4)"
+  },
+  "set-empty?": {
+    "expected": "true",
+    "source": "(set-empty? (make-set))"
+  },
+  "set-intersection": {
+    "expected": "1",
+    "source": "(set-size (set-intersection (make-set 4 2) (make-set 2)))"
+  },
+  "set-remove": {
+    "expected": "false",
+    "source": "(set-contains? (set-remove (make-set 42) 42) 42)"
+  },
+  "set-size": {
+    "expected": "1",
+    "source": "(set-size (make-set 42))"
+  },
+  "set-slot": {
+    "expected": "42",
+    "source": "(do (defclass Parcel () (x)) (let ((p (new Parcel 0))) (set-slot p 'x 42) (slot p 'x)))"
+  },
+  "set-subset-step?": {
+    "expected": "true",
+    "source": "(set-subset-step? '(2) (make-set 4 2))"
+  },
+  "set-subset?": {
+    "expected": "true",
+    "source": "(set-subset? (make-set 2) (make-set 4 2))"
+  },
+  "set-symmetric-difference": {
+    "expected": "2",
+    "source": "(set-size (set-symmetric-difference (make-set 4 2) (make-set 2 0)))"
+  },
+  "set-union": {
+    "expected": "2",
+    "source": "(set-size (set-union (make-set 4) (make-set 2)))"
+  },
+  "set?": {
+    "expected": "true",
+    "source": "(set? (make-set 42))"
+  },
+  "shared-lazy-array": {
+    "expected": "42",
+    "source": "(array-ref (shared-lazy-array '((literal 42))) 0)"
+  },
+  "signal": {
+    "expected": "42",
+    "source": "(do (signal (condition ':warning \"note\")) 42)"
+  },
+  "slot": {
+    "expected": "42",
+    "source": "(do (defclass Parcel () (x)) (slot (new Parcel 42) 'x))"
+  },
+  "socket?": {
+    "expected": "false",
+    "source": "(socket? 42)"
+  },
+  "sorted-dictionary": {
+    "expected": "42",
+    "source": "(sorted-dictionary-get (sorted-dictionary 'a 42) 'a)"
+  },
+  "sorted-dictionary-contains?": {
+    "expected": "true",
+    "source": "(sorted-dictionary-contains? (sorted-dictionary 'a 42) 'a)"
+  },
+  "sorted-dictionary-empty?": {
+    "expected": "true",
+    "source": "(sorted-dictionary-empty? (sorted-dictionary))"
+  },
+  "sorted-dictionary-from-pairs": {
+    "expected": "42",
+    "source": "(sorted-dictionary-get (sorted-dictionary-from-pairs '((a . 42))) 'a)"
+  },
+  "sorted-dictionary-get": {
+    "expected": "42",
+    "source": "(sorted-dictionary-get (sorted-dictionary 'a 42) 'a)"
+  },
+  "sorted-dictionary-items": {
+    "expected": "((a . 42))",
+    "source": "(sorted-dictionary-items (sorted-dictionary 'a 42))"
+  },
+  "sorted-dictionary-keys": {
+    "expected": "(a)",
+    "source": "(sorted-dictionary-keys (sorted-dictionary 'a 42))"
+  },
+  "sorted-dictionary-max": {
+    "expected": "(a . 42)",
+    "source": "(sorted-dictionary-max (sorted-dictionary 'a 42))"
+  },
+  "sorted-dictionary-min": {
+    "expected": "(a . 42)",
+    "source": "(sorted-dictionary-min (sorted-dictionary 'a 42))"
+  },
+  "sorted-dictionary-remove": {
+    "expected": "false",
+    "source": "(sorted-dictionary-contains? (sorted-dictionary-remove (sorted-dictionary 'a 42) 'a) 'a)"
+  },
+  "sorted-dictionary-set": {
+    "expected": "42",
+    "source": "(sorted-dictionary-get (sorted-dictionary-set (sorted-dictionary 'a 0) 'a 42) 'a)"
+  },
+  "sorted-dictionary-size": {
+    "expected": "1",
+    "source": "(sorted-dictionary-size (sorted-dictionary 'a 42))"
+  },
+  "sorted-dictionary-valid?": {
+    "expected": "true",
+    "source": "(sorted-dictionary-valid? (sorted-dictionary 'a 42))"
+  },
+  "sorted-dictionary-values": {
+    "expected": "(42)",
+    "source": "(sorted-dictionary-values (sorted-dictionary 'a 42))"
+  },
+  "sorted-dictionary?": {
+    "expected": "true",
+    "source": "(sorted-dictionary? (sorted-dictionary 'a 42))"
+  },
+  "sorted-set": {
+    "expected": "(2 4)",
+    "source": "(sorted-set->list (sorted-set 4 2 4))"
+  },
+  "sorted-set->list": {
+    "expected": "(2 4)",
+    "source": "(sorted-set->list (sorted-set 4 2))"
+  },
+  "sorted-set-add": {
+    "expected": "(2 4)",
+    "source": "(sorted-set->list (sorted-set-add (sorted-set 2) 4))"
+  },
+  "sorted-set-contains?": {
+    "expected": "true",
+    "source": "(sorted-set-contains? (sorted-set 2 4) 4)"
+  },
+  "sorted-set-empty?": {
+    "expected": "true",
+    "source": "(sorted-set-empty? (sorted-set))"
+  },
+  "sorted-set-max": {
+    "expected": "4",
+    "source": "(sorted-set-max (sorted-set 2 4))"
+  },
+  "sorted-set-min": {
+    "expected": "2",
+    "source": "(sorted-set-min (sorted-set 2 4))"
+  },
+  "sorted-set-remove": {
+    "expected": "(2)",
+    "source": "(sorted-set->list (sorted-set-remove (sorted-set 2 4) 4))"
+  },
+  "sorted-set-size": {
+    "expected": "1",
+    "source": "(sorted-set-size (sorted-set 42))"
+  },
+  "sorted-set-valid?": {
+    "expected": "true",
+    "source": "(sorted-set-valid? (sorted-set 2 4))"
+  },
+  "sorted-set?": {
+    "expected": "true",
+    "source": "(sorted-set? (sorted-set 42))"
+  },
+  "sqrt": {
+    "expected": "true",
+    "source": "(= 7 (sqrt 49))"
+  },
+  "stack": {
+    "expected": "(4 2)",
+    "source": "(stack->list (stack 4 2))"
+  },
+  "stack->list": {
+    "expected": "(4 2)",
+    "source": "(stack->list (stack 4 2))"
+  },
+  "stack-empty?": {
+    "expected": "true",
+    "source": "(stack-empty? (stack))"
+  },
+  "stack-peek": {
+    "expected": "42",
+    "source": "(stack-peek (stack 0 42))"
+  },
+  "stack-pop": {
+    "expected": "(4)",
+    "source": "(stack->list (stack-pop (stack 4 2) ))"
+  },
+  "stack-push": {
+    "expected": "(4 2)",
+    "source": "(stack->list (stack-push (stack 4) 2))"
+  },
+  "stack-size": {
+    "expected": "2",
+    "source": "(stack-size (stack 4 2))"
+  },
+  "stack-trace": {
+    "expected": "true",
+    "source": "(list? (stack-trace))"
+  },
+  "stack?": {
+    "expected": "true",
+    "source": "(stack? (stack 4 2))"
+  },
+  "string?": {
+    "expected": "true",
+    "source": "(string? \"laxis\")"
+  },
+  "symbol?": {
+    "expected": "true",
+    "source": "(symbol? 'laxis)"
+  },
+  "syntax->datum": {
+    "expected": "(+ 40 2)",
+    "source": "(syntax->datum (read \"(+ 40 2)\"))"
+  },
+  "syntax-context": {
+    "expected": "()",
+    "source": "(syntax-context)"
+  },
+  "syntax-contextual?": {
+    "expected": "true",
+    "source": "(not (syntax-contextual? (read \"42\")))"
+  },
+  "syntax-location": {
+    "expected": "true",
+    "source": "(list? (syntax-location (read \"42\")))"
+  },
+  "syntax-map": {
+    "expected": "true",
+    "source": "(list? (syntax-map (read \"(+ 40 2)\")))"
+  },
+  "syntax-quote": {
+    "expected": "(4 2)",
+    "source": "(syntax-quote (4 2))"
+  },
+  "syntax?": {
+    "expected": "true",
+    "source": "(syntax? (read \"(+ 40 2)\"))"
+  },
+  "text+": {
+    "expected": "\"LAXIS\"",
+    "source": "(text+ \"LA\" \"XIS\")"
+  },
+  "text->codepoints": {
+    "expected": "(65 128206)",
+    "source": "(text->codepoints \"A📎\")"
+  },
+  "text-codepoint-length": {
+    "expected": "2",
+    "source": "(text-codepoint-length \"A📎\")"
+  },
+  "text-codepoint-ref": {
+    "expected": "128206",
+    "source": "(text-codepoint-ref \"A📎\" 1)"
+  },
+  "text-codepoint-slice": {
+    "expected": "\"📎\"",
+    "source": "(text-codepoint-slice \"a📎b\" 1 2)"
+  },
+  "text-contains?": {
+    "expected": "(true false)",
+    "source": "(list (text-contains? \"A📎\" \"📎\") (text-contains? \"A📎\" \"Z\"))"
+  },
+  "text-find": {
+    "expected": "(5 -1)",
+    "source": "(list (text-find \"A📎b\" \"b\") (text-find \"A📎b\" \"z\"))"
+  },
+  "text-grapheme-length": {
+    "expected": "3",
+    "source": "(text-grapheme-length \"A👩🏽‍💻🇮🇹\")"
+  },
+  "text-grapheme-slice": {
+    "expected": "\"👩🏽‍💻\"",
+    "source": "(text-grapheme-slice \"A👩🏽‍💻🇮🇹\" 1 2)"
+  },
+  "text-length": {
+    "expected": "5",
+    "source": "(text-length \"A📎\")"
+  },
+  "text-line-at": {
+    "expected": "\"b\"",
+    "source": "(text-line-at (text-line-index \"a\\nb\") 2)"
+  },
+  "text-line-count": {
+    "expected": "2",
+    "source": "(text-line-count (text-line-index \"a\\nb\"))"
+  },
+  "text-line-index": {
+    "expected": "true",
+    "source": "(text-line-index? (text-line-index \"a\"))"
+  },
+  "text-line-index?": {
+    "expected": "true",
+    "source": "(text-line-index? (text-line-index \"a\"))"
+  },
+  "text-prefix?": {
+    "expected": "(true false)",
+    "source": "(list (text-prefix? \"A📎\" \"A\") (text-prefix? \"A📎\" \"📎\"))"
+  },
+  "text-slice": {
+    "expected": "\"📎\"",
+    "source": "(text-slice \"A📎b\" 1 5)"
+  },
+  "text-utf8-slice": {
+    "expected": "\"📎\"",
+    "source": "(text-utf8-slice \"A📎b\" 1 5)"
+  },
+  "text-valid-utf8?": {
+    "expected": "(true false)",
+    "source": "(list (text-valid-utf8? \"日本語\") (text-valid-utf8? (text-slice \"📎\" 0 1)))"
+  },
+  "text?": {
+    "expected": "(true false)",
+    "source": "(list (text? \"LAXIS\") (text? 'laxis))"
+  },
+  "throw": {
+    "expected": "42",
+    "source": "(try (throw (ex-info \"parity probe\" 42)) (catch error c (ex-data c)))"
+  },
+  "trie": {
+    "expected": "true",
+    "source": "(collection? (trie))"
+  },
+  "trie-insert": {
+    "expected": "42",
+    "source": "(trie-lookup (trie-insert (trie) \"foo\" 42) \"foo\")"
+  },
+  "trie-lookup": {
+    "expected": "42",
+    "source": "(trie-lookup (trie-insert (trie) \"foo\" 42) \"foo\")"
+  },
+  "trie-prefix": {
+    "expected": "(\"foo\")",
+    "source": "(trie-prefix (trie-insert (trie) \"foo\" 42) \"f\")"
+  },
+  "true": {
+    "expected": "true",
+    "source": "true"
+  },
+  "try": {
+    "expected": "42",
+    "source": "(try 42 (finally 0))"
+  },
+  "tuple": {
+    "expected": "(4 2)",
+    "source": "(tuple->list (tuple 4 2))"
+  },
+  "tuple->list": {
+    "expected": "(4 2)",
+    "source": "(tuple->list (tuple 4 2))"
+  },
+  "tuple-empty?": {
+    "expected": "true",
+    "source": "(tuple-empty? (tuple))"
+  },
+  "tuple-ref": {
+    "expected": "42",
+    "source": "(tuple-ref (tuple 0 42) 1)"
+  },
+  "tuple-size": {
+    "expected": "2",
+    "source": "(tuple-size (tuple 4 2))"
+  },
+  "tuple?": {
+    "expected": "true",
+    "source": "(tuple? (tuple 4 2))"
+  },
+  "type-of": {
+    "expected": ":i64",
+    "source": "(type-of 42)"
+  },
+  "unit": {
+    "expected": "unit",
+    "source": "unit"
+  },
+  "unit?": {
+    "expected": "true",
+    "source": "(unit? unit)"
+  },
+  "unquote": {
+    "expected": "(a 42)",
+    "source": "`(a ,(+ 20 22))"
+  },
+  "unquote-splicing": {
+    "expected": "(a 4 2)",
+    "source": "`(a ,@(list 4 2))"
+  },
+  "unwind-protect": {
+    "expected": "42",
+    "source": "(let ((x 0)) (unwind-protect 42 (set x 42)) x)"
+  },
+  "value-size": {
+    "expected": "true",
+    "source": "(integer? (value-size))"
+  },
+  "values": {
+    "expected": "42",
+    "source": "(let-values (((x y) (values 40 2))) (+ x y))"
+  },
+  "vector": {
+    "expected": "(4 2)",
+    "source": "(vector->list (vector 4 2))"
+  },
+  "vector->list": {
+    "expected": "(4 2)",
+    "source": "(vector->list (vector 4 2))"
+  },
+  "vector-empty?": {
+    "expected": "true",
+    "source": "(vector-empty? (vector))"
+  },
+  "vector-length": {
+    "expected": "1",
+    "source": "(vector-length (vector 42))"
+  },
+  "vector-ref": {
+    "expected": "42",
+    "source": "(vector-ref (vector 0 42) 1)"
+  },
+  "vector-set": {
+    "expected": "(4 2)",
+    "source": "(vector->list (vector-set (vector 4 9) 1 2))"
+  },
+  "vector-size": {
+    "expected": "2",
+    "source": "(vector-size (vector 4 2))"
+  },
+  "vector?": {
+    "expected": "true",
+    "source": "(vector? (vector 4 2))"
+  },
+  "wiki": {
+    "expected": "true",
+    "source": "(string? (wiki 'cons))"
+  },
+  "window?": {
+    "expected": "false",
+    "source": "(window? 42)"
+  },
+  "with-at": {
+    "expected": "(4 2)",
+    "source": "(with-at '(4 0) 1 2)"
+  },
+  "with-syntax-context": {
+    "expected": "42",
+    "source": "(with-syntax-context '((precision :i64)) 42)"
+  },
+  "worker-id": {
+    "expected": "true",
+    "source": "(integer? (worker-id))"
+  }
+}
