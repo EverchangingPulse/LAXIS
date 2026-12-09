@@ -1,0 +1,38 @@
+(load "interpreter/laxis-interpreter.lxs")
+(def guest (laxis-interpreter-environment))
+(defn run-guest (source) (laxis-interpreter-read-eval source guest))
+
+(assert-equal '(left specific left default updated)
+  (run-guest "(do
+    (defclass Base () (x)) (defclass Derived (Base) ())
+    (def lower (new Base 1)) (def upper (new Derived 2))
+    (defgeneric answer (a b))
+    (defmethod answer (a b) 'default)
+    (defmethod answer ((a Base) (b Derived)) 'right)
+    (defmethod answer ((a Derived) (b Base)) 'left)
+    (def earlier (answer upper upper))
+    (defmethod answer ((a Derived) (b Derived)) 'specific)
+    (list earlier (answer upper upper) (answer upper lower) (answer 3 lower)
+      (do (defmethod answer ((a Derived) (b Derived)) 'updated)
+          (answer upper upper))))"))
+(assert-equal 42
+  (run-guest "(let ((offset 40) (invoke (generic 1)))
+     (add-method invoke (list Base) (fn (p) (+ offset (slot p 'x))))
+     (funcall invoke upper))"))
+(assert-equal "no applicable method"
+  (run-guest "(let ((none (generic 1)))
+     (handler-case (none 1) (error (c) (ex-message c))))"))
+(assert-equal "duplicate generic parameter"
+  (run-guest "(handler-case (defgeneric invalid (x x))
+                  (error (c) (ex-message c)))"))
+(assert-equal "method must be a lambda with matching arity"
+  (run-guest "(let ((one (generic 1)))
+    (handler-case (add-method one '(nil) (fn (x y) x))
+      (error (c) (ex-message c))))"))
+(assert-equal '(false true "expected object")
+  (run-guest "(list (object? answer) (function? answer)
+    (handler-case (raw-slot answer 'methods) (error (c) (ex-message c))))"))
+(assert-equal '(defmethod answer ((wrap Base) b) (wrap b))
+  (run-guest "(do (defmacro wrap (x) `(list ,x))
+                   (macroexpand-all '(defmethod answer ((wrap Base) b) (wrap b))))"))
+(print "PASS: guest method precedence, replacement, captured closures, validation and privacy")

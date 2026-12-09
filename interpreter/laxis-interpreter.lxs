@@ -14,6 +14,7 @@
 (def %li-eval-entry (new %li-eval-entry-class))
 (def %li-macro-entry (class '%li-macro-entry nil '(kind)))
 (def %li-object-entry (class '%li-object-entry nil '(kind)))
+(def %li-generic (class '%li-generic nil '(arity methods)))
 
 
 
@@ -40,11 +41,11 @@
         (if (eq? (car binding) name) (cdr binding)
             (%li-find-cell (cdr bindings) name)))))
 
-(def %li-frame-class (class '%li-frame nil '(parent bindings)))
+(def %li-frame-class (class '%li-frame nil '(parent bindings classes)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
 ; primitive accepts only immutable data, so it cannot store these values.
-(defn %li-frame (parent) (new %li-frame-class parent nil))
+(defn %li-frame (parent) (new %li-frame-class parent nil nil))
 
 (defn %li-frame-access (frame operation name value)
   (let ((bindings (raw-slot frame 'bindings)))
@@ -63,7 +64,7 @@
   (if (class? candidate)
       (let ((hidden
               (list %li-procedure %li-transformer %li-forwarder %li-sequence-entry
-                %li-eval-entry-class %li-macro-entry %li-object-entry %li-cell %li-frame-class)))
+                %li-eval-entry-class %li-macro-entry %li-object-entry %li-generic %li-cell %li-frame-class)))
         (loop (if (null? hidden) false (not (eq? candidate (car hidden))))
           (set hidden (cdr hidden)))
         (not (null? hidden)))
@@ -81,8 +82,15 @@
 (defn %li-require-guest-class (value)
   (if (%li-guest-class? value) value (error "expected class")))
 
-(defn %li-guest-class (name parent slots)
-  (class name (if (null? parent) nil (%li-require-guest-class parent)) slots))
+(defn %li-session-frame (frame)
+  (let ((parent (raw-slot frame 'parent)))
+    (if (null? parent) frame (%li-session-frame parent))))
+
+(defn %li-guest-class (name parent slots frame)
+  (let ((value (class name (if (null? parent) nil (%li-require-guest-class parent)) slots))
+        (session (%li-session-frame frame)))
+    (raw-set-slot session 'classes (cons (cons value parent) (raw-slot session 'classes)))
+    value))
 
 (defn %li-guest-instance? (value kind)
   (%li-require-guest-class kind)
@@ -94,6 +102,101 @@
 (defn %li-guest-slot-write (value key replacement)
   (raw-set-slot (%li-require-guest-object value) key replacement))
 
+(defn %li-make-generic (arity)
+  (if (if (integer? arity) (if (< arity 0) false (not (> arity 32))) false)
+      (new %li-generic arity nil)
+      (error "invalid generic arity")))
+
+(defn %li-same-specializers? (left right)
+  (if (null? left) (null? right)
+      (if (cons? right)
+          (if (eq? (car left) (car right))
+              (%li-same-specializers? (cdr left) (cdr right))
+              false)
+          false)))
+
+(defn %li-add-method (generic-value classes procedure)
+  (if (%li-object-of? generic-value %li-generic) unit (error "expected generic function"))
+  (let ((arity (raw-slot generic-value 'arity)))
+    (%li-arity (%li-list classes) arity)
+    (for/list ((specializer classes))
+      (if (null? specializer) unit (%li-require-guest-class specializer)))
+    (if (if (%li-object-of? procedure %li-procedure)
+            (= (length (raw-slot procedure 'parameters)) arity) false)
+        unit (error "method must be a lambda with matching arity"))
+    (let ((rows (raw-slot generic-value 'methods)) (replacement (list classes procedure)) (found false))
+      (let ((updated
+              (for/list ((row rows))
+                (if (%li-same-specializers? classes (car row)) (do (set found true) replacement) row))))
+        (raw-set-slot generic-value 'methods (if found updated (cons replacement updated)))
+        generic-value))))
+
+(defn %li-class-parent (candidate registration)
+  (if (null? registration) nil
+      (if (eq? candidate (car (car registration))) (cdr (car registration))
+          (%li-class-parent candidate (cdr registration)))))
+
+(defn %li-class-distance (actual expected registration depth)
+  (cond ((null? actual) -1)
+        ((eq? actual expected) depth)
+        (else (%li-class-distance (%li-class-parent actual registration) expected registration (+ depth 1)))))
+
+(defn %li-method-ranks (arguments classes registration ranks)
+  (if (null? classes) (cons true (reverse ranks))
+      (let ((expected (car classes)) (argument (car arguments)))
+        (if (null? expected)
+            (%li-method-ranks (cdr arguments) (cdr classes) registration (cons nil ranks))
+            (if (%li-guest-object? argument)
+                (let ((rank (%li-class-distance (class-of argument) expected registration 0)))
+                  (if (< rank 0) nil
+                      (%li-method-ranks (cdr arguments) (cdr classes) registration (cons rank ranks))))
+                nil)))))
+
+(defn %li-ranks-before? (left right)
+  (if (null? left) false
+      (let ((a (car left)) (b (car right)))
+        (cond ((eq? a b) (%li-ranks-before? (cdr left) (cdr right)))
+              ((null? a) false)
+              ((null? b) true)
+              (else (< a b))))))
+
+(defn %li-select-method (generic-value arguments caller)
+  (%li-arity arguments (raw-slot generic-value 'arity))
+  (let ((registration (raw-slot (%li-session-frame caller) 'classes))
+        (best nil) (best-ranks nil))
+    (for/list ((method (raw-slot generic-value 'methods)))
+      (let ((match (%li-method-ranks arguments (car method) registration nil)))
+        (if (if (null? match) false
+                (if (null? best) true (%li-ranks-before? (cdr match) best-ranks)))
+            (do (set best (at method 1)) (set best-ranks (cdr match)))
+            unit)))
+    (if (null? best) (error "no applicable method") best)))
+
+(defn %li-defgeneric (args frame)
+  (%li-arity args 2)
+  (let ((name (%li-name (car args))) (params (%li-list (at args 1))) (seen nil))
+    (for/list ((param params))
+      (%li-name param)
+      (if (%li-expansion-name? param seen) (error "duplicate generic parameter") unit)
+      (set seen (cons param seen)))
+    (%li-frame-access frame 'define name
+      (%li-call (%li-frame-access frame 'get 'generic nil) (list (length params)) frame))))
+
+(defn %li-defmethod (args frame)
+  (%li-minimum args 3)
+  (let ((target (%li-frame-access frame 'get (%li-name (car args)) nil))
+        (params nil) (classes nil))
+    (for/list ((spec (%li-list (at args 1))))
+      (if (symbol? spec)
+          (do (set params (cons spec params)) (set classes (cons nil classes)))
+          (do
+            (%li-arity (%li-list spec) 2)
+            (set params (cons (%li-name (car spec)) params))
+            (set classes (cons (laxis-interpreter-eval (at spec 1) frame) classes)))))
+    (%li-call (%li-frame-access frame 'get 'add-method nil)
+      (list target (reverse classes) (%li-make-procedure (reverse params) (cdr (cdr args)) frame))
+      frame)))
+
 (defn %li-function? (value)
   (cond ((function? value) true)
         ((%li-object-of? value %li-procedure) true)
@@ -102,6 +205,7 @@
         ((%li-object-of? value %li-eval-entry-class) true)
         ((%li-object-of? value %li-macro-entry) true)
         ((%li-object-of? value %li-object-entry) true)
+        ((%li-object-of? value %li-generic) true)
         (else (%li-object-of? value %li-sequence-entry))))
 
 (defn laxis-interpreter-bind! (frame name value)
@@ -349,8 +453,9 @@
         (list 'map %li-map-entry) (list 'mapcar %li-map-entry)
         (list 'filter %li-filter-entry) (list 'remove-if-not %li-filter-entry)
         (list 'reduce %li-reduce-entry) (list 'read read) (list 'eval %li-eval-entry) (list 'assert-equal assert-equal)
-        (list 'class %li-guest-class) (list 'class? %li-guest-class?)
+        (list 'class (new %li-object-entry 'class)) (list 'class? %li-guest-class?)
         (list 'new (new %li-object-entry 'new))
+        (list 'generic %li-make-generic) (list 'add-method %li-add-method)
         (list 'class-of (fn (value) (class-of (%li-require-guest-object value))))
         (list 'class-info (fn (value) (class-info (%li-require-guest-class value))))
         (list 'object? %li-guest-object?) (list 'instance? %li-guest-instance?)
@@ -454,9 +559,14 @@
     ((%li-object-of? function %li-macro-entry)
       (%li-macro-query (raw-slot function 'kind) arguments caller))
     ((%li-object-of? function %li-object-entry)
-      (%li-minimum arguments 1)
-      (%li-require-guest-class (car arguments))
-      (apply new arguments))
+      (if (eq? (raw-slot function 'kind) 'class)
+          (do (%li-arity arguments 3)
+              (%li-guest-class (car arguments) (at arguments 1) (at arguments 2) caller))
+          (do (%li-minimum arguments 1)
+              (%li-require-guest-class (car arguments))
+              (apply new arguments))))
+    ((%li-object-of? function %li-generic)
+      (%li-call (%li-select-method function arguments caller) arguments caller))
     ((%li-object-of? function %li-forwarder)
       (if (raw-slot function 'spread)
           (do (%li-minimum arguments 2)
@@ -670,7 +780,7 @@
         (let ((form (%li-list expanded)) (head (car expanded)) (next (+ depth 1)))
           (cond
             ((%li-inert-expansion-head? head) form)
-            ((if (eq? head 'fn) true (eq? head 'defn))
+            ((%li-expansion-name? head '(fn defn defmethod))
               (%li-expand-function-tree form frame next))
             ((if (eq? head 'let) true (eq? head 'let-values))
               (%li-expand-let-tree form frame next))
@@ -857,6 +967,8 @@
             (%li-frame-access frame 'define name
               (%li-call (%li-frame-access frame 'get 'class nil)
                 (list name parent (at args 2)) frame)))))
+      ((eq? operator 'defgeneric) (%li-defgeneric args frame))
+      ((eq? operator 'defmethod) (%li-defmethod args frame))
       ((eq? operator 'defn)
         (%li-minimum args 3)
         (%li-frame-access frame 'define (%li-name (car args))
