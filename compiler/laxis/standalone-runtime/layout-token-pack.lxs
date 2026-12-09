@@ -1,0 +1,34 @@
+; The scanner may end an atom and emit a delimiter on the same byte.
+; All rules for turning these events into tokens live in LAXIS.
+(defn pack_closed_atom ((context :i64) (event :i64) (atom :i64) (index :i64)) :i64
+    (if (bit-and event 128) (token_span context atom index) 0))
+
+(defn pack_delimiter ((context :i64) (event :i64)) :i64
+    (if (bit-and event 8) (token_push context 65534)
+        (if (bit-and event 16) (token_push context 65535) 0)))
+
+(defn pack_closed_string ((context :i64) (event :i64) (quoted :i64) (index :i64)) :i64
+    (if (bit-and event 256) (token_span context quoted (+ index 1)) 0))
+
+(defn pack_atom_start ((event :i64) (previous :i64) (index :i64)) :i64
+    (if (bit-and event 32) index (if (bit-and event 128) -1 previous)))
+
+(defn pack_quote_start ((event :i64) (previous :i64) (index :i64)) :i64
+    (if (bit-and event 64) index (if (bit-and event 256) -1 previous)))
+
+(defn pack_finish ((context :i64) (atom :i64) (quoted :i64) (size :i64)) :i64
+    (if (< quoted 0)
+        (if (< atom 0) 0 (token_span context atom size))
+        -1))
+
+(defn pack_scan ((context :i64) (index :i64) (atom :i64) (quoted :i64)) :i64
+    (let ((event (token_event context index)))
+        (if (= event -2) (pack_finish context atom quoted index)
+            (if (< event 0) -1
+                (if (< (pack_closed_atom context event atom index) 0) -1
+                    (if (< (pack_delimiter context event) 0) -1
+                        (if (< (pack_closed_string context event quoted index) 0) -1
+                            (pack_scan context (+ index 1) (pack_atom_start event atom index)
+                                (pack_quote_start event quoted index)))))))))
+
+(defn pack_layout ((context :i64)) :i64 (pack_scan context 0 -1 -1))

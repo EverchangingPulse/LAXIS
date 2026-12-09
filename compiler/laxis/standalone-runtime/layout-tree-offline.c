@@ -1,53 +1,31 @@
-/* Offline fixture: packs compiled scanner events into arena-backed tokens.
- * The app-side token packer is not yet implemented. This C file is not shipped. */
+/* Offline fixture supplies buffers and observes the compiled runtime path. */
 #include <fcntl.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <unistd.h>
 struct Cursor { const uint16_t *tokens; size_t count,position; };
+struct Pack {
+    const unsigned char *source;
+    const uint16_t *events;
+    size_t bytes;
+    uint16_t *tokens;
+    size_t capacity,count;
+    void *arena;
+};
 struct View { const unsigned char *data; size_t size; };
 long laxis_arena_init(void *,size_t,size_t,size_t);
-long laxis_arena_text(void *,const void *,size_t);
 struct View laxis_arena_text_view(void *,size_t);
 long laxis_arena_car(void *,size_t);
 long laxis_arena_cdr(void *,size_t);
 long laxis_reader_layout_tree(void *,struct Cursor *);
+long laxis_reader_pack_layout(struct Pack *);
 long laxis_layout_lex(const unsigned char *,size_t,uint16_t *,size_t);
 long laxis_startup_layout_read(int,unsigned char *,size_t);
 static _Alignas(8) unsigned char arena[32+4096*32+32768];
 static unsigned char source[32768];
 static uint16_t events[32768],tokens[32768];
-static size_t token_count;
 #define CHECK(test) do { if (!(test)) { fprintf(stderr,"case at line %d failed\n",__LINE__);return 1; } } while (0)
-static int push(uint16_t token) {
-    if(token_count>=32768) return 0;
-    tokens[token_count++]=token;
-    return 1;
-}
-static int push_span(size_t lo,size_t hi) {
-    long v=laxis_arena_text(arena,source+lo,hi-lo);
-    return v>0 && v<65534 && push((uint16_t)v);
-}
-static int pack(size_t n) {
-    size_t atom=SIZE_MAX,quoted=SIZE_MAX;
-    for(size_t i=0;i<n;++i) {
-        uint16_t e=events[i];
-        if(e&128) {
-            if(atom==SIZE_MAX || !push_span(atom,i)) return 0;
-            atom=SIZE_MAX;
-        }
-        if((e&8) && !push(65534)) return 0;
-        if((e&16) && !push(65535)) return 0;
-        if(e&32) atom=i;
-        if(e&64) quoted=i;
-        if(e&256) {
-            if(quoted==SIZE_MAX || !push_span(quoted,i+1)) return 0;
-            quoted=SIZE_MAX;
-        }
-    }
-    return quoted==SIZE_MAX && (atom==SIZE_MAX || push_span(atom,n));
-}
 static int output(long node) {
     if(node<0) return 0;
     struct View text=laxis_arena_text_view(arena,(size_t)node);
@@ -74,11 +52,13 @@ int main(void) {
     long n=laxis_startup_layout_read(fd,source,sizeof source);
     CHECK(close(fd)==0 && n>0);
     CHECK(laxis_layout_lex(source,(size_t)n,events,32768)==n);
-    CHECK(laxis_arena_init(arena,sizeof arena,4096,32768)==0 && pack((size_t)n));
-    long root=parse(tokens,token_count);
+    CHECK(laxis_arena_init(arena,sizeof arena,4096,32768)==0);
+    struct Pack pack={source,events,(size_t)n,tokens,32768,0,arena};
+    CHECK(laxis_reader_pack_layout(&pack)==0 && pack.count>0);
+    long root=parse(tokens,pack.count);
     CHECK(root>0 && output(root));
     putchar('\n');
-    CHECK(parse(tokens,token_count-1)==-1);
+    CHECK(parse(tokens,pack.count-1)==-1);
     const uint16_t empty[]={65534,65535}, two_roots[]={65534,65535,65534,65535};
     const uint16_t bogus_handle[]={65534,32767,65535};
     CHECK(parse(empty,2)==0);
@@ -90,5 +70,15 @@ int main(void) {
     wide[0]=65534;wide[299]=65535;
     for(size_t i=1;i<299;++i) wide[i]=1;
     CHECK(parse(wide,300)==-1);
+    // A cold reader must traverse a maximal whitespace input on a small
+    // stack and reject token capacity or malformed event spans.
+    for(size_t i=0;i<32768;++i) source[i]=' ';
+    CHECK(laxis_layout_lex(source,32768,events,32768)==32768);
+    pack.bytes=32768;pack.count=0;
+    CHECK(laxis_reader_pack_layout(&pack)==0 && pack.count==0);
+    pack.bytes=1;pack.capacity=0;events[0]=8;
+    CHECK(laxis_reader_pack_layout(&pack)==-1 && pack.count==0);
+    pack.capacity=32768;events[0]=128;
+    CHECK(laxis_reader_pack_layout(&pack)==-1 && pack.count==0);
     return 0;
 }
