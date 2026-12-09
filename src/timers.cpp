@@ -8,6 +8,17 @@
 namespace lisp {
 namespace {
 using Clock = std::chrono::steady_clock;
+// Share one monotonic origin, not the Runtime's virtual clock or timer queue.
+// The LAXIS evaluator owns scheduling and calls only these platform kernels.
+Clock::time_point interpreter_timer_origin() {
+    static const auto origin = Clock::now();
+    return origin;
+}
+std::int64_t interpreter_timer_elapsed() {
+    const auto origin = interpreter_timer_origin();
+    return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-origin).count();
+}
+
 void arity(const List& a, std::size_t n) { if (a.size() != n) throw Error("incorrect argument count"); }
 std::int64_t checked_time(std::int64_t a, std::int64_t b) {
     if (b < 0 || a > std::numeric_limits<std::int64_t>::max() - b) throw Error("clock overflow");
@@ -313,5 +324,21 @@ void Runtime::install_timers(const std::function<std::shared_ptr<Function>(const
     bind("clock-ms",native_pair::ClockEntry{});
     bind("advance-time-ms",native_pair::AdvanceTimeEntry{});
     bind("run-for-ms",native_pair::RunForTimeEntry{});
+    bind("%timer-monotonic-ms",[](Runtime& rt,Environment&,const List& args)->Value {
+        arity(args,0);
+        if (rt.isolated_) throw Error("clock unavailable inside parallel branch");
+        return interpreter_timer_elapsed();
+    });
+    bind("%timer-wait-until-ms",[](Runtime& rt,Environment&,const List& args)->Value {
+        arity(args,1);
+        if (rt.isolated_) throw Error("timers are not allowed in parallel branches");
+        const auto deadline=integer(args[0]);
+        const auto now=interpreter_timer_elapsed();
+        if (deadline<0 || (deadline>now && deadline-now>3600000))
+            throw Error("wall-clock wait exceeds its permitted interval");
+        if (deadline>now)
+            std::this_thread::sleep_until(interpreter_timer_origin()+std::chrono::milliseconds(deadline));
+        return Unit{};
+    });
 }
 }
