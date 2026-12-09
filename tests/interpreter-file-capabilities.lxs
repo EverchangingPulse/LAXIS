@@ -1,0 +1,38 @@
+(load "interpreter/laxis-interpreter.lxs")
+(def default-guest (laxis-interpreter-environment))
+(defn run-default (source) (laxis-interpreter-read-eval source default-guest))
+(def read-count 0)
+(defn checked-read (path)
+  (if (= path "one.txt")
+      (do (set read-count (+ read-count 1)) "42")
+      (error "that path was not granted")))
+(def authorized (laxis-interpreter-environment-with-files checked-read nil nil))
+(defn run-authorized (source) (laxis-interpreter-read-eval source authorized))
+
+(assert-equal "file capability not granted: read-text-file"
+  (run-default "(handler-case (read-text-file \"one.txt\") (error (c) (ex-message c)))"))
+(assert-equal "42" (run-authorized "(funcall read-text-file \"one.txt\")"))
+(assert-equal "file capability not granted: load-image"
+  (run-authorized "(handler-case (load-image \"one.ppm\") (error (c) (ex-message c)))"))
+(assert-equal "file capability not granted: save-image"
+  (run-authorized "(handler-case (save-image (canvas 1 1 42) \"one.ppm\") (error (c) (ex-message c)))"))
+(assert-equal "that path was not granted"
+  (run-authorized "(handler-case (read-text-file \"../one.txt\") (error (c) (ex-message c)))"))
+(assert-equal "file I/O unavailable in module syntax execution"
+  (run-authorized "(handler-case
+    (defphase-module Reader (syntax () (read-text-file \"one.txt\")) (runtime ()))
+    (error (c) (ex-message c)))"))
+(assert-equal 1 read-count)
+(assert-equal "42"
+  (run-authorized "(do
+    (defphase-module Reader (syntax ()) (runtime (contents) (def contents (read-text-file \"one.txt\"))))
+    (import-phase Reader runtime contents)
+    contents)"))
+(assert-equal 2 read-count)
+(assert-equal "file capability not granted: read-text-file"
+  (run-default "(handler-case (read-text-file \"one.txt\") (error (c) (ex-message c)))"))
+(assert-equal "expected file provider function or nil"
+  (handler-case (laxis-interpreter-environment-with-files 42 nil nil) (error (c) (ex-message c))))
+(assert-equal '(true true true)
+  (run-authorized "(list (function? read-text-file) (function? load-image) (function? save-image))"))
+(print "PASS: guest file access is explicit, scoped, and blocked during syntax phases")

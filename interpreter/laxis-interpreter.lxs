@@ -57,8 +57,9 @@
         (if (eq? (car binding) name) (cdr binding)
             (%li-find-cell (cdr bindings) name)))))
 
-(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts)))
+(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files)))
 (def %li-restart-entry (class '%li-restart-entry nil '(kind)))
+(def %li-file-entry (class '%li-file-entry nil '(kind)))
 (def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
@@ -67,7 +68,7 @@
   (new %li-frame-class parent nil nil nil nil nil
     (if (null? parent) (new %li-event-bus 1 0 nil) nil)
     (if (null? parent) (new %li-timer-state 0 1 nil false) nil) nil
-    (if (null? parent) (new %li-phase-state nil false nil) nil)))
+    (if (null? parent) (new %li-phase-state nil false nil nil) nil)))
 
 (defn %li-frame-access (frame operation name value)
   (let ((bindings (raw-slot frame 'bindings)))
@@ -86,7 +87,7 @@
   (if (class? candidate)
       (let ((hidden
               (list %li-procedure %li-transformer %li-symbol-macro %li-operative %li-caller-evaluator %li-forwarder %li-sequence-entry
-                %li-eval-entry-class %li-read-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-phase-state %li-restart-entry %li-frame-class)))
+                %li-eval-entry-class %li-read-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-phase-state %li-restart-entry %li-file-entry %li-frame-class)))
         (loop (if (null? hidden) false (not (eq? candidate (car hidden))))
           (set hidden (cdr hidden)))
         (not (null? hidden)))
@@ -296,6 +297,7 @@
         ((%li-object-of? value %li-read-entry-class) true)
         ((%li-object-of? value %li-macro-entry) true)
         ((%li-object-of? value %li-restart-entry) true)
+        ((%li-object-of? value %li-file-entry) true)
         ((%li-object-of? value %li-object-entry) true)
         ((%li-object-of? value %li-promise-entry) true)
         ((%li-object-of? value %li-lazy-builder-entry) true)
@@ -563,6 +565,9 @@
         (list 'draw-pixel draw-pixel) (list 'draw-line draw-line)
         (list 'draw-rect draw-rect) (list 'draw-circle draw-circle)
         (list 'draw-image draw-image)
+        (list 'read-text-file (new %li-file-entry 'read-text-file))
+        (list 'load-image (new %li-file-entry 'load-image))
+        (list 'save-image (new %li-file-entry 'save-image))
         (list 'anchor anchor) (list 'center center) (list 'graphics-capabilities graphics-capabilities)
         (list 'on-event (new %li-event-entry 'on))
         (list 'off-event (new %li-event-entry 'off))
@@ -618,6 +623,25 @@
     (for/list ((entry (%li-data-primitives)))
       (%li-frame-access root 'define (car entry) (at entry 1)))
     root))
+
+; Trusted callers may provide individual file operations scoped to their
+; workspace. The ordinary guest environment never acquires ambient file I/O.
+(defn laxis-interpreter-environment-with-files (read-text-provider load-image-provider save-image-provider)
+  (for/list ((provider (list read-text-provider load-image-provider save-image-provider)))
+    (if (if (null? provider) false (not (function? provider))) (error "expected file provider function or nil") unit))
+  (let ((root (laxis-interpreter-environment)))
+    (raw-set-slot (%li-phase-space root) 'files (list read-text-provider load-image-provider save-image-provider))
+    root))
+
+(defn %li-file-call (kind args frame)
+  (%li-arity args (if (eq? kind 'save-image) 2 1))
+  (let ((state (%li-phase-space frame)))
+    (if (raw-slot state 'syntax-phase) (error "file I/O unavailable in module syntax execution") unit)
+    (let ((providers (raw-slot state 'files)))
+      (let ((provider (if (null? providers) nil
+          (at providers (if (eq? kind 'read-text-file) 0 (if (eq? kind 'load-image) 1 2))))))
+        (if (null? provider) (error (text+ "file capability not granted: " kind))
+            (apply provider args))))))
 
 (defn %li-type? (tag)
   (cond ((eq? tag ':i64) true)
@@ -970,6 +994,8 @@
               (%li-check tag (%li-sequence body frame))))))
     ((%li-object-of? function %li-restart-entry)
       (%li-restart-query (raw-slot function 'kind) arguments caller))
+    ((%li-object-of? function %li-file-entry)
+      (%li-file-call (raw-slot function 'kind) arguments caller))
     ((%li-object-of? function %li-read-entry-class)
       (%li-read arguments caller))
     ((%li-object-of? function %li-eval-entry-class)

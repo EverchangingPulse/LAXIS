@@ -924,6 +924,7 @@
     "source": "(list (listp '(1 2)) (listp '(1 . 2)))"
   },
   "load-image": {
+    "guest_files": ["load-image"],
     "expected": "42",
     "source": "(pixel (load-image \"fixture.ppm\") 0 0)"
   },
@@ -1149,6 +1150,7 @@
     "source": "(read \"(4 2)\")"
   },
   "read-text-file": {
+    "guest_files": ["read-text-file"],
     "expected": "true",
     "source": "(eq? (read-text-file \"fixture.txt\") \"LAXIS fixture\\n\")"
   },
@@ -1261,6 +1263,7 @@
     "source": "(do (run-for-ms 1) (clock-ms))"
   },
   "save-image": {
+    "guest_files": ["load-image", "save-image"],
     "expected": "42",
     "source": "(do (save-image (canvas 1 1 42) \"saved.ppm\") (pixel (load-image \"saved.ppm\") 0 0))"
   },

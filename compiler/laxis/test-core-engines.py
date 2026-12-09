@@ -52,6 +52,23 @@ def check_output(code: int, stdout: str, stderr: str, fixture: dict, phase: str)
     return fail("pass", phase)
 
 
+def guest_environment(fixture: dict) -> str:
+    allowed = fixture.get("guest_files", [])
+    if not allowed:
+        return "(laxis-interpreter-environment)"
+    # The fixtures run in temporary directories, but restrict every grant to
+    # exact fixture paths. Never give these cases ambient filesystem access.
+    providers = {
+        "read-text-file": '(fn (p) (if (= p "fixture.txt") (read-text-file p) (error "fixture path not allowed")))',
+        "load-image": '(fn (p) (if (if (= p "fixture.ppm") true (= p "saved.ppm")) (load-image p) (error "fixture path not allowed")))',
+        "save-image": '(fn (c p) (if (= p "saved.ppm") (save-image c p) (error "fixture path not allowed")))',
+    }
+    if not isinstance(allowed, list) or not all(isinstance(name, str) and name in providers for name in allowed):
+        raise ValueError("Invalid fixture file capability")
+    grants = " ".join(providers[name] if name in allowed else "nil" for name in providers)
+    return f"(laxis-interpreter-environment-with-files {grants})"
+
+
 def run_case(backend: str, fixture: dict, guest: Path, cli: list[str], timeout: int) -> dict:
     phase = "guest-eval" if backend == "interpreter" else "compile"
     try:
@@ -66,7 +83,7 @@ def run_case(backend: str, fixture: dict, guest: Path, cli: list[str], timeout: 
                 # Stock eval only launches the evaluator; fixture source is passed
                 # as text into the separately loaded LAXIS-written evaluator.
                 expression = f'''(do (load "laxis-guest.lxs")
-                    (let ((answer (laxis-interpreter-read-eval {quoted} (laxis-interpreter-environment))))
+                    (let ((answer (laxis-interpreter-read-eval {quoted} {guest_environment(fixture)})))
                         (print {MARKER}) answer))'''
             else:
                 (cwd / "case.lxs").write_text(fixture["source"] + "\n", encoding="utf-8")
@@ -87,7 +104,7 @@ def run_case(backend: str, fixture: dict, guest: Path, cli: list[str], timeout: 
             return check_output(*execute(cli, cwd, timeout, expression), fixture, phase)
     except subprocess.TimeoutExpired:
         return fail("timeout", phase, f"Exceeded {timeout}s in this phase.")
-    except OSError as e:
+    except (OSError, ValueError) as e:
         return fail("harness-error", phase, str(e))
 
 
