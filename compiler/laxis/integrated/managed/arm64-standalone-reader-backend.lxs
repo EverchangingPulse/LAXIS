@@ -67,16 +67,17 @@
             (text+ ".byte " byte "\n" (arm64-reader-lexeme-bytes (cdr bytes))))))
 
 (defn arm64-reader-emit-lexeme (expr bindings entries stack depth label)
-    (arm64-require (null? (arm64-reader-lookup 'lexeme_eq bindings)) "Standalone reader call name is shadowed")
+    (arm64-require (null? (arm64-reader-lookup (car expr) bindings)) "Standalone reader call name is shadowed")
     (arm64-require (= (length expr) 4) "Expected standalone lexeme comparison")
     (let ((literal (at expr 3)))
         (arm64-require (if (string? literal) (if (> (text-length literal) 0) (< (text-length literal) 129) false) false)
             "Expected bounded standalone lexeme literal")
-        (let ((bytes (text->codepoints literal)) (data (text+ label "data")))
+        (let ((bytes (text->codepoints literal)) (data (text+ label "data"))
+              (target (if (eq? (car expr) 'quoted_eq) "laxis_reader_layout_text_equal" "laxis_arena_lexeme_eq")))
             (text+ (arm64-reader-call-args (list (at expr 1) (at expr 2)) bindings entries stack depth (text+ label "c"))
                 (arm64-reader-load-args 0 2) "    add sp, sp, #32\n"
                 "    adrp x2, " data "\n    add x2, x2, :lo12:" data "\n"
-                "    mov x3, #" (length bytes) "\n    bl laxis_arena_lexeme_eq\n"
+                "    mov x3, #" (length bytes) "\n    bl " target "\n"
                 ".pushsection .rodata\n" data ":\n" (arm64-reader-lexeme-bytes bytes) ".popsection\n"))))
 
 (defn arm64-reader-expr (expr bindings entries stack depth label)
@@ -94,7 +95,19 @@
                 (arm64-require (if (symbol? op) (not (syntax-contextual? op)) false)
                     "Invalid standalone reader operation")
                 (cond
-                    ((eq? op 'lexeme_eq) (arm64-reader-emit-lexeme expr bindings entries stack d label))
+                    ((if (eq? op 'lexeme_eq) true (eq? op 'quoted_eq))
+                        (arm64-reader-emit-lexeme expr bindings entries stack d label))
+                    ((eq? op 'text_scalar_offset)
+                        (arm64-require (if (= n 2) (null? (arm64-reader-lookup op bindings)) false)
+                            "Invalid text scalar offset")
+                        (text+ (arm64-reader-expr (at expr 1) bindings entries stack d (text+ label "shift"))
+                            "    lsr x0, x0, #21\n"))
+                    ((eq? op 'literal_byte)
+                        (arm64-require (if (= n 3) (null? (arm64-reader-lookup op bindings)) false)
+                            "Invalid literal byte")
+                        (text+ (arm64-reader-call-args (cdr expr) bindings entries stack d (text+ label "ptr"))
+                            (arm64-reader-load-args 0 2)
+                            "    add sp, sp, #32\n    ldrb w0, [x0, x1]\n"))
                     ((eq? op 'if)
                         (arm64-require (= n 4) "Expected standalone reader if")
                         (text+ (arm64-reader-expr (at expr 1) bindings entries stack d (text+ label "q"))
@@ -233,6 +246,7 @@
           (arena_quoted_name 2 "laxis_arena_quoted_name")
           (arena_quoted_text 2 "laxis_arena_quoted_text")
           (arena_lexeme_length 2 "laxis_arena_lexeme_length") (arena_lexeme_byte 3 "laxis_arena_lexeme_byte")
-          (lexeme_eq 0 "laxis_arena_lexeme_eq")))))
+          (lexeme_eq 0 "laxis_arena_lexeme_eq") (quoted_eq 0 "laxis_reader_layout_text_equal")
+          (text_scalar_offset 0 "") (literal_byte 0 "")))))
         (text+ ".text\n" (arm64-reader-emit-functions forms entries)
             ".section .note.GNU-stack,\"\",%progbits\n")))

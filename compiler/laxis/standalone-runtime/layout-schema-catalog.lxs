@@ -8,8 +8,10 @@
         (text-slice printed 1 (- (text-length printed) 1))))
 (defn catalog_emit_cases (values)
     (if (null? values) "0"
-        (text+ "(if (lexeme_eq arena key " (catalog_spelling (catalog_spelling (car values))) ") 1 "
-            (catalog_emit_cases (cdr values)) ")")))
+        (let ((key (car values)))
+            (text+ "(if (" (if (string? key) "quoted_eq" "lexeme_eq") " arena key "
+                (if (string? key) (catalog_spelling key) (catalog_spelling (catalog_spelling key))) ") 1 "
+                (catalog_emit_cases (cdr values)) ")"))))
 (defn catalog_emit_groups (name values index)
     (if (null? values) ""
         (text+ "(defn " name "_" index " ((arena :i64) (key :i64)) :i64 "

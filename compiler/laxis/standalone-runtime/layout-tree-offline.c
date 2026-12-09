@@ -24,6 +24,8 @@ long laxis_reader_layout_tree(void *,struct Cursor *);
 long laxis_reader_layout_manifest(void *,long);
 long laxis_reader_layout_schema(void *,long);
 long laxis_reader_layout_size(void *,long);
+long laxis_reader_layout_text_valid(void *,long);
+long laxis_reader_layout_text_next(void *,long,long);
 long laxis_reader_pack_layout(struct Pack *);
 long laxis_layout_lex(const unsigned char *,size_t,uint16_t *,size_t);
 long laxis_startup_layout_read(int,unsigned char *,size_t);
@@ -59,6 +61,7 @@ static int manifest_case(const char *text,int expect) {
     struct Pack pack={source,events,n,tokens,32768,0,arena};
     if(laxis_reader_pack_layout(&pack)!=0) return 0;
     long tree=parse(tokens,pack.count);
+    if(expect==-2) return tree==-1;
     if(tree<=0) return 0;
     if(expect==2 || expect==-1) return (laxis_reader_layout_schema(arena,tree)>0)==(expect==2);
     return (laxis_reader_layout_manifest(arena,tree)>0)==expect;
@@ -138,6 +141,22 @@ int main(void) {
     CHECK(manifest_case(NODES("(row 1 (part 1 editor) (column 1 (label 1 \"panel\" \"X\")))",""),-1));
     CHECK(manifest_case(NODES("(row 1 (part 1 editor) (row 1))",""),-1));
     CHECK(manifest_case(NODES("(part 0 editor)",""),-1));
+    CHECK(manifest_case(NODES("(row 1 (part 1 editor) (button 1 \"p\\u0061nel\" \"R\\n\\r\\t\\b\\f\\\"\\\\un\" \"t\\U00000065st\" \"\\u0000\"))",
+                              "(navigation (destination 1 \"\\u0047it\"))"),2));
+    CHECK(manifest_case(NODES("(row 1 (part 1 editor) (label 1 \"panel\" \"caf\303\251 \\ud83d\\ude00 \\U0001f600\"))",""),2));
+    CHECK(manifest_case("(\"\\q\")",-2));
+    CHECK(manifest_case("(\"\\u00q0\")",-2));
+    CHECK(manifest_case("(\"\\u000\")",-2));
+    CHECK(manifest_case("(\"\\ud800x\")",-2));
+    CHECK(manifest_case("(\"\\ud800\\u0000\")",-2));
+    CHECK(manifest_case("(\"\\udc00\")",-2));
+    CHECK(manifest_case("(\"\\U0000d800\")",-2));
+    CHECK(manifest_case("(\"\\U00110000\")",-2));
+    CHECK(manifest_case("(\"\\Uffffffff\")",-2));
+    CHECK(manifest_case("(\"\300\257\")",-2));
+    CHECK(manifest_case("(\"\355\240\200\")",-2));
+    CHECK(manifest_case("(\"\364\220\200\200\")",-2));
+    CHECK(manifest_case("(\"\342\202\")",-2));
 #undef NODES
 #undef REST
     const struct { const char *spelling; int valid; } sizes[]={
@@ -151,5 +170,21 @@ int main(void) {
         long handle=laxis_arena_text(arena,sizes[i].spelling,strlen(sizes[i].spelling));
         CHECK(handle>0 && laxis_reader_layout_size(arena,handle)==sizes[i].valid);
     }
+    const struct { const char *spelling; long codepoint, after; } text[] = {
+        {"\"\\u0000\"",0,7}, {"\"\\n\"",10,3}, {"\"\\\\\"",92,3},
+        {"\"\\\"\"",34,3}, {"\"\302\251\"",169,3}, {"\"\342\202\254\"",8364,4},
+        {"\"\360\237\230\200\"",128512,5}, {"\"\\ud83d\\ude00\"",128512,13},
+        {"\"\\U0001f600\"",128512,11}, {"\"\\U0010ffff\"",1114111,11}
+    };
+    for(size_t i=0;i<sizeof text/sizeof text[0];++i) {
+        long handle=laxis_arena_text(arena,text[i].spelling,strlen(text[i].spelling));
+        CHECK(handle>0 && laxis_reader_layout_text_valid(arena,handle)==1);
+        CHECK(laxis_reader_layout_text_next(arena,handle,1)==text[i].after*2097152+text[i].codepoint);
+    }
+    CHECK(laxis_arena_init(arena,sizeof arena,4096,32768)==0);
+    memset(source,'a',sizeof source);
+    source[0]=source[sizeof source-1]='"';
+    long largest=laxis_arena_text(arena,source,sizeof source);
+    CHECK(largest>0 && laxis_reader_layout_text_valid(arena,largest)==1);
     return 0;
 }

@@ -28,7 +28,7 @@ awk '/^[(]def layout-(events|parts|roles|panels|navs) /' \
     "$repo/android/app/src/main/assets/studio.lxs" > catalog-input.lxs
 test "$(wc -l < catalog-input.lxs)" = 5
 "$qemu" "$bootstrap" call-task "$runtime/layout-schema-catalog.lxs" emit_layout_catalog "$work/catalog-input.lxs" > catalog.lxs
-emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs" "$runtime/layout-schema.lxs" "$work/catalog.lxs")
+emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-text.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs" "$runtime/layout-schema.lxs" "$work/catalog.lxs")
 )" > tree.S
 reject() {
     if emit emit-tree "$1" > bad.S 2> bad.log; then echo 'Unsafe standalone source accepted' >&2; exit 1; fi
@@ -73,3 +73,4 @@ printf 'PASS: compiled LAXIS layout tree matches %s bytes of the old reader outp
 echo 'PASS: compiled layout envelope and section cardinality checks'
 echo 'PASS: compiled integer size boundaries and style validation'
 echo 'PASS: native node schema and unconditional editor checks'
+echo 'PASS: compiled string escapes, UTF-8 scalar decoding and bounded long-string traversal'
