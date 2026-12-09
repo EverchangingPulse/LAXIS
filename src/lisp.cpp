@@ -1,3 +1,6 @@
+#ifdef LAXIS_PORT_AOT
+#include "port-files.hpp"
+#endif
 #include "bytecode_vm.hpp"
 #include "lisp.hpp"
 #include "editor_debug_hook.hpp"
@@ -1451,6 +1454,18 @@ void Runtime::install() {
         if (rt.validation_fuel_ || rt.expansion_fuel_)
             throw Error("parallel execution unavailable during compile-time or candidate validation");
         return rt.guest_parallel(args[0],list(args[1]),env);
+    });
+    bind("%guest-native-ir",[](Runtime& rt,Environment&,const List& args)->Value {
+        arity(args,2);
+        const auto emit=expect<bool>(args[0],"expected native IR operation flag");
+        if (rt.isolated_ || rt.validation_fuel_ || rt.expansion_fuel_)
+            throw Error("independent native IR unavailable in isolated or compile-time execution");
+#ifdef LAXIS_PORT_AOT
+        return laxis::aot::compiler_ir_value(emit,args[1]);
+#else
+        (void)emit;
+        throw Error("independent native IR unavailable on this host");
+#endif
     });
     bind("%wiki-read-data",native_pair::WikiReadDataEntry{});
     bind("syntax->datum",native_pair::SyntaxEntry<native_pair::LiteralMeta::Datum>{});

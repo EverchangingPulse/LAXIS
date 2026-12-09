@@ -3273,6 +3273,12 @@ void install_native_bootstrap(Runtime& compiler,std::span<const std::string_view
     install_verified_bootstrap(compiler,units,required);
 }
 
+void detail::install_independent_ir_compiler(Runtime& compiler,std::span<const std::string_view> units) {
+    static constexpr std::string_view required[]{"arm64-independent-native-ir","arm64-independent-native-emit-ir"};
+    if (units.size()!=23) throw Error("invalid independent IR compiler bundle");
+    install_verified_bootstrap(compiler,units,required);
+}
+
 void detail::install_studio_preview_policy(Runtime& compiler,std::span<const std::string_view> units) {
     static constexpr std::string_view required[]{
         "arm64-studio-preview-policy","arm64-control-name-member?","arm64-phase-form?","arm64-phase-i64?"};

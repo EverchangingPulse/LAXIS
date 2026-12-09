@@ -199,6 +199,36 @@ lisp::Value detail::StudioPreviewPolicy::decide(StudioPreviewQuery query,const l
     return invoke_studio_preview_policy(compiler_->runtime,names.at(static_cast<unsigned>(query)),data);
 }
 
+lisp::Value compiler_ir_value(bool emit_assembly,const lisp::Value& operand) {
+    if (!plain_studio_stage_data(operand))
+        throw lisp::Error("Unsupported independent native IR input");
+    // Run only the authenticated LAXIS compiler entries. The requesting
+    // evaluator's bindings and the legacy compiler never supply a fallback.
+    std::istringstream input;
+    std::ostringstream output;
+    lisp::Runtime compiler(input,output);
+    // Include the complete verified lexical closure of the selected units.
+    static constexpr std::string_view modules[]{
+        "arm64-append-octets!.lxs", "arm64-append-text!.lxs",
+        "arm64-argument!.lxs", "arm64-bits.lxs",
+        "arm64-closed-phase.lxs", "arm64-codepoint-octets.lxs",
+        "arm64-control-global-name?.lxs", "arm64-control-name-member?.lxs",
+        "arm64-control-syntax-name?.lxs", "arm64-finish-data!.lxs",
+        "arm64-independent-ir-assembly.lxs", "arm64-independent-ir-program.lxs",
+        "arm64-instructions!.lxs", "arm64-lane.lxs",
+        "arm64-managed-code.lxs", "arm64-record-site!.lxs",
+        "arm64-relative.lxs", "arm64-require.lxs",
+        "arm64-resolve-sites!.lxs", "arm64-step!.lxs",
+        "arm64-thunk!.lxs", "arm64-u32.lxs",
+        "arm64-word!.lxs"};
+    std::vector<std::string_view> units;
+    for (const auto& unit:laxis_port_compiled_units)
+        for (auto name:modules)
+            if (unit.origin.ends_with(name)) units.push_back(unit.bytes);
+    detail::install_independent_ir_compiler(compiler,units);
+    return detail::invoke_studio_stage_entry(compiler,emit_assembly,operand);
+}
+
 struct detail::StudioStageScope::Compiler {
     BootstrapCompiler bootstrap;
     std::optional<lisp::Value> ir;

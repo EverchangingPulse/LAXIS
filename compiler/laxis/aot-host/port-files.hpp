@@ -7,6 +7,8 @@ inline constexpr std::size_t saved_image_size_limit=4*1024*1024;
 using ResolveSource = std::function<lisp::HostLoadSource(const std::string&)>;
 Sources collect_sources(const std::string& entry,lisp::HostLoadSource source,const ResolveSource& resolve);
 std::string compile_file(const std::string& entry,lisp::HostLoadSource source,const ResolveSource& resolve);
+// Checked pure IR construction or assembly emission through the independent compiler.
+lisp::Value compiler_ir_value(bool emit_assembly,const lisp::Value& operand);
 // A workspace-owned, process-local cache of verified executable artifacts.
 // The key includes the ordered source closure (exact bytes and origins), the
 // entry name and the caller's build context. It never trusts a disk stamp.

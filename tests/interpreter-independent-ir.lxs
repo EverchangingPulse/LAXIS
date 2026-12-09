@@ -1,0 +1,20 @@
+(load "interpreter/laxis-interpreter.lxs")
+(def guest (laxis-interpreter-environment))
+(defn run-guest (source) (laxis-interpreter-read-eval source guest))
+(assert-equal (native-ir 42) (run-guest "(funcall native-ir 42)"))
+(assert-equal (native-ir '(+ 40 2)) (run-guest "(native-ir '(+ 40 2))"))
+(assert-equal (native-ir '(defn inc-by-two ((x :i64)) :i64 (+ x 2)))
+  (run-guest "(native-ir '(defn inc-by-two ((x :i64)) :i64 (+ x 2)))"))
+(assert-equal (native-emit-ir (native-ir '(+ 40 2)))
+  (run-guest "(native-emit-ir (native-ir '(+ 40 2)))"))
+(assert-equal (native-emit-ir (native-ir '(defn inc-by-two ((x :i64)) :i64 (+ x 2))))
+  (run-guest "(native-emit-ir (native-ir '(defn inc-by-two ((x :i64)) :i64 (+ x 2))))"))
+(assert-equal "Unsupported independent native IR input"
+  (run-guest "(handler-case (native-ir '(do (error \"must not evaluate\") 42)) (error (c) (ex-message c)))"))
+(assert-equal "Unsupported independent native IR source"
+  (run-guest "(handler-case (native-ir '(* 6 7)) (error (c) (ex-message c)))"))
+(assert-equal true
+  (run-guest "(handler-case
+    (native-emit-ir '(native-ir-v1 nil nil :i64 (arbitrary-op :i64 0 nil)))
+    (error (c) (string? (ex-message c))))"))
+(print "PASS: independent compiler IR and assembly match the reference over checked scalar shapes")

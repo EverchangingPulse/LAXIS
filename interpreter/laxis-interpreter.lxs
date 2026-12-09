@@ -516,6 +516,9 @@
 
 (defn %li-keep-original () ':keep-original)
 
+(defn %li-native-ir (source) (%guest-native-ir false source))
+(defn %li-native-emit-ir (ir) (%guest-native-ir true ir))
+
 (defn laxis-interpreter-environment ()
   (let ((root (%li-frame nil)))
     (for/list ((entry (list
@@ -615,6 +618,7 @@
         (list 'syntax-location syntax-location) (list 'syntax-map syntax-map)
         (list 'gensym gensym)
         (list 'keep-original %li-keep-original)
+        (list 'native-ir %li-native-ir) (list 'native-emit-ir %li-native-emit-ir)
         (list 'macro? (new %li-macro-entry 'macro?))
         (list 'macro-function (new %li-macro-entry 'macro-function))
         (list 'macro-transform (new %li-macro-entry 'macro-transform))
