@@ -2,7 +2,7 @@
 ; explicitly registered value primitives, never evaluation of a guest form.
 
 (def %li-procedure (class '%li-procedure nil '(frame parameters result body replacement)))
-(def %li-transformer (class '%li-transformer nil '(frame fixed rest body)))
+(def %li-transformer (class '%li-transformer nil '(frame fixed rest body syntax-scope)))
 (def %li-symbol-macro (class '%li-symbol-macro nil '(expansion)))
 (def %li-operative (class '%li-operative nil '(transformer caller-name)))
 (def %li-caller-evaluator (class '%li-caller-evaluator nil '(frame)))
@@ -57,7 +57,7 @@
         (if (eq? (car binding) name) (cdr binding)
             (%li-find-cell (cdr bindings) name)))))
 
-(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch)))
+(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch hygiene)))
 (def %li-restart-entry (class '%li-restart-entry nil '(kind)))
 (def %li-file-entry (class '%li-file-entry nil '(kind)))
 (def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases compiler-macros compiler-expansion)))
@@ -68,7 +68,7 @@
   (new %li-frame-class parent nil nil nil nil nil
     (if (null? parent) (new %li-event-bus 1 0 nil) nil)
     (if (null? parent) (new %li-timer-state 0 1 nil false) nil) nil
-    (if (null? parent) (new %li-phase-state nil false nil nil false) nil) nil
+    (if (null? parent) (new %li-phase-state nil false nil nil false nil) nil) nil
     (if parent (raw-slot parent 'compiler-expansion) false)))
 
 (defn %li-frame-access (frame operation name value)
@@ -1170,20 +1170,23 @@
     (%li-sequence body child)))
 
 ; Build the expansion as data. Never evaluate a test or a body here.
+(defn %li-cond-else? (head)
+  (if (symbol? head) (eq? (%li-identifier-key head) 'else) false))
+
 (defn %li-cond-expand (clauses)
   (if (null? clauses) nil
     (let ((clause (car clauses)))
       (if (if (list? clause) (< (length clause) 2) true)
           (error "cond requires clauses with a test and body")
           (let ((body (if (= (length clause) 2) (at clause 1) (cons 'do (cdr clause)))))
-            (if (eq? (car clause) 'else)
+            (if (%li-cond-else? (car clause))
                 (if (null? (cdr clauses)) body (error "cond else must be the final clause"))
                 (list 'if (car clause) body (%li-cond-expand (cdr clauses)))))))))
 
 (defn %li-cond (clauses frame)
   (if (null? clauses) nil
     (let ((clause (car clauses)))
-      (if (if (eq? 'else (car clause)) true (laxis-interpreter-eval (car clause) frame))
+      (if (if (%li-cond-else? (car clause)) true (laxis-interpreter-eval (car clause) frame))
           (%li-sequence (cdr clause) frame)
           (%li-cond (cdr clauses) frame)))))
 
@@ -1213,14 +1216,14 @@
                         (%li-comprehension clauses body child results)))))
 
 (defn %li-make-transformer (parameters body frame fixed seen)
-  (if (null? parameters) (new %li-transformer frame (reverse fixed) nil body)
+  (if (null? parameters) (new %li-transformer frame (reverse fixed) nil body nil)
     (let ((name (%li-name (car parameters))))
       (if (if (eq? name '&rest) true (eq? name '&body))
           (do
             (%li-arity parameters 2)
             (let ((rest (%li-name (at parameters 1))))
               (if (dictionary-contains? seen rest) (error "duplicate macro parameter")
-                  (new %li-transformer frame (reverse fixed) rest body))))
+                  (new %li-transformer frame (reverse fixed) rest body nil))))
           (if (dictionary-contains? seen name) (error (text+ "duplicate parameter: " name))
               (%li-make-transformer (cdr parameters) body frame (cons name fixed)
                 (dictionary-set seen name true)))))))
@@ -1242,15 +1245,32 @@
     (%li-bind-transformer (raw-slot transformer 'fixed) operands (raw-slot transformer 'rest) child)
     (if evaluator-name
         (%li-frame-access child 'define evaluator-name (new %li-caller-evaluator caller)) unit)
-    (let ((contexts (raw-slot session 'expansion-contexts)))
-      (raw-set-slot session 'expansion-contexts
-        (cons (%li-resolve-syntax-override caller (if (null? contexts) nil (car contexts))) contexts))
-      (unwind-protect (%li-sequence (raw-slot transformer 'body) child)
-        (raw-set-slot session 'expansion-contexts contexts)))))
+    (let ((contexts (raw-slot session 'expansion-contexts)) (state (%li-phase-space caller)))
+      (let ((hygiene (raw-slot state 'hygiene)))
+        (raw-set-slot session 'expansion-contexts
+          (cons (%li-resolve-syntax-override caller (if (null? contexts) nil (car contexts))) contexts))
+        (raw-set-slot state 'hygiene (cons transformer hygiene))
+        (unwind-protect (%li-sequence (raw-slot transformer 'body) child)
+          (raw-set-slot state 'hygiene hygiene)
+          (raw-set-slot session 'expansion-contexts contexts))))))
+
+(defn %li-identifier-frame (name frame)
+  (if (syntax-contextual? name)
+      (let ((owner (%guest-syntax-owner name)))
+        (if (if (%li-object-of? owner %li-frame-class)
+                (eq? (%li-phase-space owner) (%li-phase-space frame)) false)
+            owner (error "contextual syntax belongs to a different evaluator")))
+      frame))
+
+(defn %li-identifier-key (name)
+  (if (syntax-contextual? name) (syntax->datum name) name))
+
+(defn %li-lookup-identifier (name frame operation value)
+  (%li-frame-access (%li-identifier-frame name frame) operation (%li-identifier-key name) value))
 
 (defn %li-operative-at (name frame)
   (if (symbol? name)
-      (let ((value (%li-frame-access frame 'probe name nil)))
+      (let ((value (%li-lookup-identifier name frame 'probe nil)))
         (if (%li-object-of? value %li-operative) value nil))
       nil))
 
@@ -1280,7 +1300,7 @@
 
 (defn %li-transformer-at (name frame)
   (if (symbol? name)
-      (let ((value (%li-frame-access frame 'probe name nil)))
+      (let ((value (%li-lookup-identifier name frame 'probe nil)))
         (if (%li-object-of? value %li-transformer) value nil))
       nil))
 
@@ -1305,7 +1325,7 @@
 
 (defn %li-symbol-macro-at (target frame)
   (if (symbol? target)
-      (let ((value (%li-frame-access frame 'probe target nil)))
+      (let ((value (%li-lookup-identifier target frame 'probe nil)))
         (if (%li-object-of? value %li-symbol-macro) value nil))
       nil))
 
@@ -1340,7 +1360,8 @@
 
 (defn %li-compiler-macro-expand (form frame)
   (if (if (raw-slot frame 'compiler-expansion) (symbol? (car form)) false)
-      (let ((transformer (%li-compiler-macro-at (car form) frame)))
+      (let ((transformer (%li-compiler-macro-at (%li-identifier-key (car form))
+                             (%li-identifier-frame (car form) frame))))
         (if transformer
             (let ((candidate (%li-expand transformer (cdr form) frame)))
               (if (if (eq? candidate ':keep-original) true
@@ -1361,7 +1382,8 @@
 
 (defn %li-place-expander (target frame)
   (if (cons? target)
-      (if (symbol? (car target)) (%li-transformer-at (%li-setter-name (car target)) frame) nil)
+      (if (symbol? (car target)) (%li-transformer-at (%li-setter-name (%li-identifier-key (car target)))
+          (%li-identifier-frame (car target) frame)) nil)
       nil))
 
 (defn %li-expansion-task (form frame)
@@ -1523,6 +1545,94 @@
                 (raw-set-slot fresh 'value (dictionary-set names form generated))
                 generated)))
         form))))
+
+(defn %li-hygiene-owner (transformer)
+  (let ((scope (raw-slot transformer 'syntax-scope)))
+    (if scope scope
+        (let ((created (%guest-syntax-scope (raw-slot transformer 'frame))))
+          (raw-set-slot transformer 'syntax-scope created)
+          created))))
+
+(defn %li-hygienic-body (forms frame owner names depth)
+  (for/list ((form forms)) (%li-hygienic-template form frame owner names depth)))
+
+(defn %li-hygienic-binder (name bindings)
+  (let ((fresh (gensym)))
+    (raw-set-slot bindings 'value
+      (dictionary-set (raw-slot bindings 'value) (%li-name name) fresh))
+    fresh))
+
+(defn %li-hygienic-let (form frame owner names depth)
+  (%li-minimum form 3)
+  (let ((multiple? (eq? (car form) 'let-values)) (bindings (new %li-cell names)))
+    (let ((declarations
+            (for/list ((declaration (%li-list (at form 1))))
+              (%li-arity (%li-list declaration) 2)
+              (let ((source (%li-hygienic-template (at declaration 1) frame owner names depth))
+                    (key (car declaration)))
+                (list (if multiple?
+                          (for/list ((name (%li-list key))) (%li-hygienic-binder name bindings))
+                          (%li-hygienic-binder key bindings))
+                      source)))))
+      (cons (car form) (cons declarations
+        (%li-hygienic-body (cdr (cdr form)) frame owner (raw-slot bindings 'value) depth))))))
+
+(defn %li-hygienic-fn (form frame owner names depth)
+  (%li-minimum form 3)
+  (let ((bindings (new %li-cell names)))
+    (let ((params
+            (for/list ((param (%li-list (at form 1))))
+              (if (cons? param)
+                  (do (%li-arity (%li-list param) 2)
+                      (list (%li-hygienic-binder (car param) bindings) (at param 1)))
+                  (%li-hygienic-binder param bindings)))))
+      (cons 'fn (cons params
+        (%li-hygienic-body (cdr (cdr form)) frame owner (raw-slot bindings 'value) depth))))))
+
+(defn %li-hygienic-items (forms frame owner names depth position)
+  (if (null? forms) nil
+      (let ((item (car forms)))
+        (if (%li-headed? item 'unquote-splicing)
+            (do (%li-arity (%li-list item) 2)
+                (let ((splice (%li-list (laxis-interpreter-eval (at item 1) frame))))
+                  (append splice (%li-hygienic-items (cdr forms) frame owner names depth (+ position 1)))))
+            (let ((first
+                    (if (if (= position 0)
+                            (%li-expansion-name? item '(if cond do set loop unwind-protect parallel))
+                            false)
+                        item (%li-hygienic-template item frame owner names depth))))
+              (cons first (%li-hygienic-items (cdr forms) frame owner names depth (+ position 1))))))))
+
+(defn %li-hygienic-template (form frame owner names depth)
+  (if (> depth 128) (error "hygienic template nesting limit") unit)
+  (cond
+    ((symbol? form)
+      (if (dictionary-contains? names form) (dictionary-get names form)
+          (if (text-prefix? (text+ form) ":") form (%guest-syntax-tag form owner))))
+    ((not (cons? form)) form)
+    ((%li-headed? form 'unquote)
+      (%li-arity (%li-list form) 2)
+      (laxis-interpreter-eval (at form 1) frame))
+    ((%li-headed? form 'quote) form)
+    (else
+      (let ((form (%li-list form)) (head (car form)) (next (+ depth 1)))
+        (%guest-syntax-origin
+          (cond
+          ((%li-expansion-name? head '(quasiquote syntax-quote hygienic-quote))
+            (error "nested quotation in hygienic template is not yet supported"))
+          ((%li-expansion-name? head '(let let-values)) (%li-hygienic-let form frame owner names next))
+          ((eq? head 'fn) (%li-hygienic-fn form frame owner names next))
+          ((%li-expansion-name? head '(def defn defmacro defclass defgeneric defmethod for/list
+              defsymbol defreader macro defoperative))
+            (error "declaration or unsupported binder in hygienic template"))
+          (else (%li-hygienic-items form frame owner names next 0)))
+          form)))))
+
+(defn %li-hygienic-quote (args frame)
+  (%li-arity args 1)
+  (let ((active (raw-slot (%li-phase-space frame) 'hygiene)))
+    (if (null? active) (error "hygienic-quote requires a macro transformer")
+        (%li-hygienic-template (car args) frame (%li-hygiene-owner (car active)) (dictionary) 0))))
 
 (defn %li-condition-name (name)
   (let ((text (text+ (%li-name name))))
@@ -1786,6 +1896,7 @@
     (cond
       ((eq? operator 'quote)
         (%li-arity args 1) (car args))
+      ((eq? operator 'hygienic-quote) (%li-hygienic-quote args frame))
       ((eq? operator 'quasiquote)
         (%li-arity args 1) (%li-quasiquote (car args) frame 1 0 nil))
       ((eq? operator 'syntax-quote)
@@ -1841,6 +1952,7 @@
       ((eq? operator 'do) (%li-sequence args frame))
       ((eq? operator 'def)
         (%li-arity args 2)
+        (if (syntax-contextual? (car args)) (error "contextual definition requires an explicit name") unit)
         (%li-frame-access frame 'define (%li-name (car args)) (laxis-interpreter-eval (at args 1) frame)))
       ((eq? operator 'set)
         (%li-arity args 2)
@@ -1848,7 +1960,7 @@
           (if task
               (if (= expansions 128) (error "macro expansion limit exceeded")
                   (%li-eval (%li-expand-task task frame) frame (+ expansions 1)))
-              (%li-frame-access frame 'assign (%li-name (car args)) (laxis-interpreter-eval (at args 1) frame)))))
+              (%li-lookup-identifier (%li-name (car args)) frame 'assign (laxis-interpreter-eval (at args 1) frame)))))
       ((eq? operator 'fn)
         (%li-minimum args 2) (%li-make-procedure (car args) (cdr args) frame))
       ((eq? operator 'defclass)
@@ -1896,12 +2008,11 @@
 
 (defn %li-eval (form frame expansions)
   (cond ((symbol? form)
-         (if (syntax-contextual? form) (error "contextual syntax is not supported")
-             (let ((alias (%li-symbol-macro-at form frame)))
-               (if alias
-                   (if (= expansions 128) (error "macro expansion limit exceeded")
-                       (%li-eval (raw-slot alias 'expansion) frame (+ expansions 1)))
-                   (%li-frame-access frame 'get form nil)))))
+         (let ((alias (%li-symbol-macro-at form frame)))
+           (if alias
+               (if (= expansions 128) (error "macro expansion limit exceeded")
+                   (%li-eval (raw-slot alias 'expansion) frame (+ expansions 1)))
+               (%li-lookup-identifier form frame 'get nil))))
         ((cons? form) (%li-eval-list (%li-list form) frame expansions))
         (else form)))
 

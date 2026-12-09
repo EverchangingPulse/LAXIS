@@ -1,0 +1,68 @@
+(load "interpreter/laxis-interpreter.lxs")
+(def g (laxis-interpreter-environment))
+(defn run-guest (code) (laxis-interpreter-read-eval code g))
+(assert-equal 42
+  (run-guest "(do (defmacro local-plus (x) (hygienic-quote (+ ,x 2))) (local-plus 40))"))
+(assert-equal 44
+  (run-guest "(let ((tmp 42))
+    (let () (defmacro add-temp (operand) (hygienic-quote (let ((tmp 2)) (+ ,operand tmp))))
+      (add-temp tmp)))"))
+(assert-equal 42
+  (run-guest "(do
+    (defn helper (x) (+ x 2))
+    (defmacro safe-use (x) (hygienic-quote (helper ,x)))
+    (let ((helper (fn (x) 0))) (safe-use 40)))"))
+(assert-equal 43
+  (run-guest "(do
+    (defn helper (x) (+ x 3))
+    (let ((helper (fn (x) 0))) (safe-use 40)))"))
+(assert-equal 42
+  (run-guest "(do
+    (defmacro base (x) `(+ ,x 2))
+    (defmacro wrapped (x) (hygienic-quote (base ,x)))
+    (let ((base (fn (x) 0))) (wrapped 40)))"))
+(assert-equal 42
+  (run-guest "(do
+    (defmacro wrap-fn (expr) (hygienic-quote (funcall (fn ((n :i64)) :i64 (+ ,expr n)) 2)))
+    (let ((n 40)) (wrap-fn n)))"))
+(assert-equal 42
+  (run-guest "(do
+    (defmacro wrap-values (expr)
+      (hygienic-quote (let-values (((n m) (values 1 1))) (+ ,expr (+ n m)))))
+    (let ((n 40)) (wrap-values n)))"))
+(assert-equal '(3 4 5)
+  (run-guest "(do (defmacro splice (&rest items) (hygienic-quote (list 3 ,@items))) (splice 4 5))"))
+(assert-equal '(free bound)
+  (run-guest "(do (defmacro quote-them () (hygienic-quote '(free bound))) (quote-them))"))
+(assert-equal '(42 9)
+  (run-guest "(do
+    (def counter 40)
+    (defmacro increment () (hygienic-quote (set counter (+ counter 2))))
+    (let ((counter 9)) (list (increment) counter)))"))
+(assert-equal "hygienic-quote requires a macro transformer"
+  (run-guest "(handler-case (hygienic-quote (+ 1 2)) (error (c) (ex-message c)))"))
+(assert-equal "nested quotation in hygienic template is not yet supported"
+  (run-guest "(do (defmacro incompatible () (hygienic-quote `(+ 1 2)))
+    (handler-case (incompatible) (error (c) (ex-message c))))"))
+(assert-equal "declaration or unsupported binder in hygienic template"
+  (run-guest "(do (defmacro incompatible () (hygienic-quote (def n 1)))
+    (handler-case (incompatible) (error (c) (ex-message c))))"))
+(assert-equal '(43 44)
+  (run-guest "(parallel (safe-use 40) (safe-use 41))"))
+(def expansion (run-guest "(macroexpand '(safe-use 40))"))
+(assert-equal true (syntax-contextual? expansion))
+(assert-equal '(helper 40) (syntax->datum expansion))
+(collect)
+(assert-equal 43 (laxis-interpreter-eval expansion g))
+(assert-equal "contextual syntax belongs to a different evaluator"
+  (handler-case (laxis-interpreter-eval expansion (laxis-interpreter-environment))
+    (error (c) (ex-message c))))
+(assert-equal "unbound symbol: helper"
+  (handler-case (eval expansion) (error (c) (ex-message c))))
+(assert-equal 9
+  (run-guest "(do (defmacro choice (x) (hygienic-quote (cond (,x 42) (else 9))))
+    (choice false))"))
+(assert-equal true (list? (syntax-location expansion)))
+(assert-equal "contextual syntax cannot cross parallel branches"
+  (run-guest "(handler-case (parallel 1) (error (c) (ex-message c)))"))
+(print "PASS: hygienic lexical capture, rebinding, renaming, splicing, isolation, and collection")

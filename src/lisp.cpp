@@ -38,6 +38,11 @@ template<class T> const T& expect(const Value& v, const char* message) {
 void arity(const List& xs, std::size_t n) {
     if (xs.size() != n) throw TypedError(":arity-error", "incorrect argument count", List{Symbol{"expected"}, std::int64_t(n), Symbol{"actual"}, std::int64_t(xs.size())});
 }
+struct GuestSyntaxScopeMarker {
+    Value operator()(Runtime&,Environment&,const List&) const {
+        throw Error("guest syntax scope is not callable");
+    }
+};
 template<class T> Value type_predicate(Runtime&, Environment&, const List& args) {
     arity(args, 1);
     return std::holds_alternative<T>(args[0].data);
@@ -1454,6 +1459,42 @@ void Runtime::install() {
         if (rt.validation_fuel_ || rt.expansion_fuel_)
             throw Error("parallel execution unavailable during compile-time or candidate validation");
         return rt.guest_parallel(args[0],list(args[1]),env);
+    });
+    // Host values carry stable annotation and participate in the existing
+    // tracing heap. Only the LAXIS evaluator owns lexical resolution.
+    bind("%guest-syntax-scope",[](Runtime& rt,Environment&,const List& args)->Value {
+        arity(args,1);
+        (void)expect<ObjectRef>(args[0],"expected guest syntax owner");
+        auto scope=std::make_shared<Function>();
+        scope->native=GuestSyntaxScopeMarker{};
+        scope->closure=&rt.scope(nullptr); // Never grants a host binding.
+        scope->closure->active=false;
+        scope->body={args[0]}; // Traced owner, not an opaque native capture.
+        rt.functions_.push_back(scope);
+        return scope;
+    });
+    bind("%guest-syntax-tag",[](Runtime&,Environment&,const List& args)->Value {
+        arity(args,2);
+        auto result=args[0];
+        (void)expect<Symbol>(result,"expected syntax identifier");
+        const auto& tag=expect<std::shared_ptr<Function>>(args[1],"expected guest syntax scope");
+        if (!tag || !tag->native.target<GuestSyntaxScopeMarker>())
+            throw Error("expected guest syntax scope");
+        std::get<Symbol>(result.data).lexical_context=tag;
+        return result;
+    });
+    bind("%guest-syntax-owner",[](Runtime&,Environment&,const List& args)->Value {
+        arity(args,1);
+        const auto& id=expect<Symbol>(args[0],"expected syntax identifier");
+        const auto& tag=id.lexical_context;
+        if (!tag || !tag->native.target<GuestSyntaxScopeMarker>() || tag->body.size()!=1) return Nil{};
+        return tag->body[0];
+    });
+    bind("%guest-syntax-origin",[](Runtime&,Environment&,const List& args)->Value {
+        arity(args,2);
+        auto result=args[0];
+        result.origin=args[1].origin;
+        return result;
     });
     bind("%guest-native-ir",[](Runtime& rt,Environment&,const List& args)->Value {
         arity(args,2);
