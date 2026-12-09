@@ -62,9 +62,10 @@
         true))
 
 (defn arm64-reader-dispatch-read? (text size)
-    ; Length, prefix and checked interior exclude nested reader dispatch.
-    (try (arm64-reader-integer-list? (read (text-slice text 3 size)))
-        (catch error invalid-input false)))
+    ; Caller supplies matched parentheses and admits only ASCII digits,
+    ; signs, and whitespace inside them. Read cannot encounter nested
+    ; syntax. Non-integer tokens and integers outside i64 fail below.
+    (arm64-reader-integer-list? (read (text-slice text 3 size))))
 
 (defn arm64-reader-dispatch-input? (text)
     (if (string? text)
