@@ -201,6 +201,33 @@ public final class StudioActivity extends Activity {
         if(key.equals("←")||key.equals("→")){editor.setSelection(Math.max(0,Math.min(editor.length(),end+(key.equals("←")?-1:1))));return;}
         editor.getText().replace(Math.min(start,end),Math.max(start,end),key.equals("Tab")?"  ":key);
     }
+    private StudioLspPanel languagePanel;
+    private void showLanguageServer(){
+        if(languagePanel==null)languagePanel=new StudioLspPanel(this,new StudioLspPanel.Host(){
+            @Override public StudioLspPanel.Snapshot snapshot(){
+                if(editor==null||!editor.isEnabled()||!activeFile.endsWith(".lxs"))return null;
+                return new StudioLspPanel.Snapshot(activeFile,editor.getText().toString(),
+                    editor.getSelectionStart(),editor.getSelectionEnd());
+            }
+            @Override public void replace(StudioLspPanel.Snapshot expected,int start,int end,String text){
+                EditText edit=editor;
+                if(edit==null||!expected.same(snapshot())||start<0||end<start||end>edit.length()||
+                   android.view.inputmethod.BaseInputConnection.getComposingSpanStart(edit.getText())>=0)return;
+                edit.beginBatchEdit();
+                try{edit.getText().replace(start,end,text);edit.setSelection(start+text.length());}
+                finally{edit.endBatchEdit();}
+            }
+            @Override public void select(StudioLspPanel.Snapshot expected,int start,int end){
+                EditText edit=editor;
+                if(edit==null||!expected.same(snapshot())||start<0||end<start||end>edit.length())return;
+                edit.requestFocus();edit.setSelection(start,end);
+                edit.post(()->{if(editor==edit)edit.bringPointIntoView(start);});
+            }
+            @Override public void message(String text){refactorNotice(text);}
+        });
+        languagePanel.show();
+    }
+
     private EditorSourceDebugger sourceDebugger;
     private Runnable debugPoll;
     private boolean debugCommandPending;
@@ -227,26 +254,4 @@ public final class StudioActivity extends Activity {
         final EditorSourceDebugger debugger=sourceDebugger;
         final CodeEditor edit=editor instanceof CodeEditor?(CodeEditor)editor:null;
         final String path=activeFile,source=edit==null?"":edit.getText().toString();
-        LinearLayout view=new LinearLayout(this);
-        view.setOrientation(LinearLayout.VERTICAL);view.setPadding(dp(10),0,dp(10),0);
-        TextView state=text("Checking debugger…","editor",13);
-        view.addView(state,new LinearLayout.LayoutParams(-1,-2));
-        LinearLayout row=new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        HorizontalScrollView bar=new HorizontalScrollView(this);
-        bar.addView(row,new HorizontalScrollView.LayoutParams(-2,-2));
-        view.addView(bar,new LinearLayout.LayoutParams(-1,-2));
-        ScrollView detailsScroll=new ScrollView(this);
-        TextView details=text("","editor",12);details.setTypeface(Typeface.MONOSPACE);details.setTextIsSelectable(true);
-        detailsScroll.addView(details,new ScrollView.LayoutParams(-1,-2));
-        view.addView(detailsScroll,new LinearLayout.LayoutParams(-1,dp(280)));
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Source debugger").setView(view)
-            .setNegativeButton("Close controls",null)
-            .setNeutralButton("Top-level debugger",(d,w)->request("debug-start","")).create();
-        class Controls {
-            final java.util.LinkedHashMap<String,TextView> buttons=new java.util.LinkedHashMap<>();
-            EditorSourceDebugger.State latest;
-            void button(String label,String command){
-                TextView button=text(label,"panel",13);
-                button.setGravity(Gravity.CENTER);button.setBackground(controlSurface(panel,AppearanceStyle.Element.BUTTON,false,appearance));
-                button.setP
+ 

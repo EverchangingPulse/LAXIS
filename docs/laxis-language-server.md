@@ -66,3 +66,25 @@ LAXIS_LSP_ANALYSIS_BINARY="$PWD/build-lsp/laxis-lsp-analysis" python3 tests/test
 
 The tests send real framed JSON-RPC messages, verify cross-file navigation and
 diagnostic revisions, and exercise edits after supplementary Unicode characters.
+
+## Connect from Android Studio
+
+Studio's own live LAXIS diagnostics work without a server. To try the
+optional Android LSP client, expose your trusted server through a
+**loopback-only TCP bridge** to its standard input/output, then open
+**File → Language server**. Use the local port and the document URI as
+the server knows it. For example, in Termux with `socat` and an already
+configured `laxis-lsp` launcher, expose only loopback:
+
+```sh
+socat TCP-LISTEN:43861,bind=127.0.0.1,reuseaddr,fork EXEC:/absolute/path/to/laxis-lsp-launcher
+```
+
+Selecting **Connect & share this file** sends the current file and later
+edits to that server. Studio does not send other workspace files. It
+closes the connection when you switch files. Use the same menu to get
+server diagnostics, select a plain-text completion, jump to a
+definition, find references, or disconnect. Navigation is limited to
+that approved document; snippets, server commands and additional edits
+are not executed. Loopback restricts the address but does not authenticate
+other apps on the phone: only connect to a server you started and trust.
