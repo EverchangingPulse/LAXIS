@@ -1,0 +1,107 @@
+; Run under the stock Lisp interpreter, loading lib/lazy.lxs and both planners.
+; The editor gateway, not this fixture, maps selections via reader origin data.
+
+(def class-fixture-stable '(+ - * = < > <= >= class generic add-method new raw-slot))
+(def class-fixture-reserved '(+ - * = < > <= >= class generic add-method new raw-slot defn let quote))
+(defn class-fixture-forms (text) (read (text+ "(" text "\n)")))
+(defn class-fixture-preview (source selected end-of-definition class-name operation-name reserve stable closed?)
+  (let ((forms (class-fixture-forms source))
+        (extent (text-find source selected)))
+    (let ((def-start (let ((bracket (text-find source "[defn")))
+                        (if (< bracket 0) (text-find source "(defn") bracket))))
+      (rf-extract-class-preview source forms (car forms) (read selected)
+        (list def-start end-of-definition extent (+ extent (text-length selected)) 3 0)
+        class-name operation-name reserve stable closed?))))
+
+(defn class-fixture-apply (source edits)
+  (if (null? edits) source
+      (let ((edit (car edits)))
+        (let ((start (at edit 0)) (end (at edit 1)) (bytes (text-length source)))
+          (do
+            (assert-equal (at edit 2) (text-utf8-slice source start end))
+            (class-fixture-apply
+              (text+ (text-utf8-slice source 0 start) (at edit 3)
+                     (text-utf8-slice source end bytes))
+              (cdr edits)))))))
+
+(def body "[+ [* unit-price quantity] tax ; preserve comment 😀\r\n     ]")
+(def origin-definition (text+ "[defn cost [quantity unit-price tax ignored]\r\n  " body "]"))
+(def origin-text (text+ "; Original documentation stays with cost 😀\r\n" origin-definition
+                       "\r\n(defn checkout (units price) (cost units price 7 0))\r\n"))
+(def origin-end (text-find origin-text "\r\n(defn checkout"))
+(def plan (class-fixture-preview origin-text body origin-end
+                                  "CostInputs" "cost-amount"
+                                  class-fixture-reserved class-fixture-stable true))
+(assert-equal 'ok (car plan))
+; Field/init order follows first use, not the original position of each argument.
+(assert-equal '(unit-price quantity tax) (at plan 1))
+(assert-equal "[cost-amount [new CostInputs unit-price quantity tax]]" (at (car (at plan 2)) 3))
+(def planned-text (class-fixture-apply origin-text (at plan 2)))
+(assert-equal true (text-contains? planned-text body))
+(assert-equal true (text-contains? planned-text "; Original documentation stays with cost 😀\r\n[defn cost"))
+(assert-equal true (text-contains? planned-text "\r\n(defn checkout (units price) (cost units price 7 0))\r\n"))
+(assert-equal true (text-contains? planned-text "(defclass CostInputs () (unit-price quantity tax))\r\n"))
+(assert-equal true (text-contains? planned-text "(raw-slot extract-class-receiver 'unit-price)"))
+(def expected (eval (cons 'do (append (class-fixture-forms origin-text)
+    '((list (checkout 3 20) (cost -1 8 6 nil) (cost 0 0 0 "don't capture me")))))))
+(def actual (eval (cons 'do (append (class-fixture-forms planned-text)
+    '((list (checkout 3 20) (cost -1 8 6 nil) (cost 0 0 0 "don't capture me")))))))
+(assert-equal '(67 -2 0) expected)
+(assert-equal expected actual)
+(assert-equal '(true 20 3 67)
+    (eval (cons 'do (append (class-fixture-forms planned-text)
+      '((let ((inputs (new CostInputs 20 3 7)))
+         (list (instance? inputs CostInputs) (raw-slot inputs 'unit-price)
+               (raw-slot inputs 'quantity) (cost-amount inputs))))))))
+; Ordinary SLOT forces the stored promise. The generated RAW-SLOT does not,
+; including when the original arithmetic reports a nonnumber error.
+(def promise-forces 0)
+(def deferred-number (delay (do (set promise-forces (+ promise-forces 1)) 40)))
+(defn class-fixture-condition (source)
+  (try (eval (cons 'do (append (class-fixture-forms source)
+                        '((cost 2 deferred-number 7 0)))))
+       (catch error c (ex-message c))))
+(assert-equal (class-fixture-condition origin-text) (class-fixture-condition planned-text))
+(assert-equal 0 promise-forces)
+; Additional dispatch rejection: the new operation is not attached to any
+; existing generic; an unrelated class remains inapplicable.
+(assert-equal "no applicable method"
+    (try (eval (cons 'do (append (class-fixture-forms planned-text)
+              '((defclass OtherInputs () ()) (cost-amount (new OtherInputs))))))
+      (catch error c (ex-message c))))
+(assert-equal 'error (car (class-fixture-preview origin-text body origin-end
+                           "CostInputs" "cost-amount" class-fixture-reserved class-fixture-stable false)))
+(assert-equal 'error (car (class-fixture-preview origin-text body origin-end
+                           "CostInputs" "cost-amount" class-fixture-reserved '(+ *) true)))
+(assert-equal 'error (car (class-fixture-preview origin-text body origin-end
+                           "CostInputs" "checkout" class-fixture-reserved class-fixture-stable true)))
+(assert-equal 'error (car (class-fixture-preview origin-text body origin-end
+                           "CostInputs" "cost-amount" '(CostInputs + *) class-fixture-stable true)))
+(assert-equal 'error (car (class-fixture-preview origin-text body origin-end
+                           "cost-amount" "cost-amount" class-fixture-reserved class-fixture-stable true)))
+(assert-equal 'error (car (class-fixture-preview origin-text body origin-end
+                           "Cost]" "cost-amount" class-fixture-reserved class-fixture-stable true)))
+(assert-equal 'error (car (class-fixture-preview origin-text body origin-end
+                           "CostInputs" "2bad" class-fixture-reserved class-fixture-stable true)))
+(defn class-fixture-rejected? (source selected definition-end)
+  (eq? 'error (car (class-fixture-preview source selected definition-end "Inputs" "run-inputs"
+                    class-fixture-reserved class-fixture-stable true))))
+(assert-equal true (class-fixture-rejected? "(defn f (x y) (+ x 1))" "(+ x 1)" 22))
+(assert-equal true (class-fixture-rejected? "(defn f (x y) 0 (+ x y))" "(+ x y)" 24))
+(assert-equal true (class-fixture-rejected? "(defn f (x y) (+ x y)) (defclass Base () (a))" "(+ x y)" 22))
+(assert-equal true (class-fixture-rejected? "(defn f (x y) (+ x y)) (defn g (x) (outside x))" "(+ x y)" 22))
+(assert-equal true (class-fixture-rejected? "(defn f (x y) (+ x y)) (defn g (x) (set x 0))" "(+ x y)" 22))
+(assert-equal true (class-fixture-rejected? "(defn f (x y) (+ x y)) (defn raw-slot (x) x)" "(+ x y)" 22))
+(assert-equal true (class-fixture-rejected? "(defn f (x y) (+ x y)) (defn f (x y) (- x y))" "(+ x y)" 22))
+(assert-equal 'error (car (class-fixture-preview origin-text body origin-end
+                           "nil" "cost-amount" class-fixture-reserved class-fixture-stable true)))
+(assert-equal 'error (car (class-fixture-preview origin-text body origin-end
+                           "CostInputs" "if" class-fixture-reserved class-fixture-stable true)))
+(assert-equal 'error (car (class-fixture-preview origin-text body origin-end
+                           "CostInputs" "new" '(only-external) class-fixture-stable true)))
+(assert-equal '(error "Selection does not match the source delimiter boundaries.")
+  (let ((forms (class-fixture-forms origin-text)) (start (text-find origin-text body)))
+    (rf-extract-class-preview origin-text forms (car forms) (read body)
+      (list (text-find origin-text "[defn") origin-end (+ start 1) (+ start (text-length body)) 3 0)
+      "CostInputs" "cost-amount" class-fixture-reserved class-fixture-stable true)))
+(print "PASS: Extract Class exact edit spans, real classes, before/after callers and strict refusals")

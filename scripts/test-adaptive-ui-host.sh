@@ -15,3 +15,6 @@ java -cp "$out" org.nativelisp.studio.SelectionRefreshGateTest
 
 javac -d "$out" "$src/RefactorTextEdits.java" tests/adaptive-ui/RefactorTextEditsTest.java
 java -cp "$out" org.nativelisp.studio.RefactorTextEditsTest
+
+javac -d "$out" "$src/RefactorFileTransaction.java" tests/adaptive-ui/RefactorFileTransactionTest.java
+java -cp "$out" org.nativelisp.studio.RefactorFileTransactionTest

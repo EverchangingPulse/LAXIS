@@ -1,0 +1,293 @@
+; Preview only. Caller supplies a trusted, stock-reader snapshot (no reader
+; extensions), every file in the exact project Sources order, byte spans into
+; those same UTF-8 bytes, and the complete canonical binding inventory.
+; Never invoke any form under inspection, or access the filesystem here.
+
+(defn rf-move-fields (fields key found)
+  (if (null? fields) found
+      (let ((field (car fields)))
+        (if (if (list? field) (= (length field) 2) false)
+            (if (eq? (car field) key)
+                (if (null? found) (rf-move-fields (cdr fields) key field) nil)
+                (rf-move-fields (cdr fields) key found))
+            nil))))
+
+(defn rf-move-field (doc key)
+  (let ((field (rf-move-fields (cdr doc) key nil)))
+    (if (null? field) unit (at field 1))))
+
+(defn rf-move-src? (path)
+  (if (string? path)
+      (let ((size (text-length path)))
+        (if (if (> size 8) (not (> size 72)) false)
+            (if (if (text-prefix? path "src/") (eq? (text-utf8-slice path (- size 4) size) ".lxs") false)
+                (rf-identifier? (text-utf8-slice path 4 (- size 4))) false)
+            false))
+      false))
+
+(defn rf-move-paths? (paths seen)
+  (if (null? paths) true
+      (if (rf-move-src? (car paths))
+          (if (rf-member? (car paths) seen) false
+              (rf-move-paths? (cdr paths) (cons (car paths) seen)))
+          false)))
+
+(defn rf-move-text? (source)
+  (if (string? source)
+      (if (not (> (text-length source) 65536)) (text-valid-utf8? source) false)
+      false))
+
+(defn rf-move-span? (source start end)
+  (if (if (integer? start) (integer? end) false)
+      (if (if (not (< start 0)) (if (< start end) (not (> end (text-length source))) false) false)
+          (if (rf-byte-boundary? source start) (rf-byte-boundary? source end) false)
+          false)
+      false))
+
+(defn rf-move-form-spans? (forms source previous)
+  (if (null? forms) true
+      (let ((form (car forms)))
+        (if (if (list? form) (= (length form) 3) false)
+            (let ((start (car form)) (end (at form 1)))
+              (if (rf-move-span? source start end)
+                  (if (not (< start previous))
+                      (rf-move-form-spans? (cdr forms) source end) false)
+                  false))
+            false))))
+
+(defn rf-move-file-list? (paths files)
+  (if (null? paths) (null? files)
+      (if (null? files) false
+          (let ((row (car files)))
+            (if (if (list? row) (= (length row) 3) false)
+                (let ((text (at row 1)) (forms (at row 2)))
+                  (if (if (eq? (car paths) (car row)) (rf-move-text? text) false)
+                      (if (if (list? forms) (not (> (length forms) 32)) false)
+                          (if (rf-move-form-spans? forms text 0)
+                              (rf-move-file-list? (cdr paths) (cdr files)) false)
+                          false)
+                      false))
+                false)))))
+
+; Restrict executable code to direct calls with known arities, conventional
+; literal values and parameters. This excludes source/file introspection,
+; side effects, arbitrary object setup, eval, function values and macros.
+(defn rf-move-signature (name definitions)
+  (if (null? definitions) nil
+      (if (eq? name (car (car definitions))) (car definitions)
+          (rf-move-signature name (cdr definitions)))))
+
+(defn rf-move-defn-name? (name reserved)
+  (if (if (symbol? name) (rf-identifier? (text+ name)) false)
+      (if (rf-member? name '(defn if quote unit true false nil)) false
+          (rf-unreserved? (text+ name) reserved))
+      false))
+
+(defn rf-move-signatures (file-forms reserved result)
+  (if (null? file-forms) (list 'ok result)
+      (let ((form (at (car file-forms) 2)))
+        (if (rf-plain-defn? form)
+            (let ((name (at form 1)))
+              (cond
+                ((not (rf-move-defn-name? name reserved)) (rf-fail "A definition shadows an existing or reserved binding."))
+                ((not (null? (rf-move-signature name result))) (rf-fail "Duplicate definitions are not supported."))
+                ((if (symbol? (at form 3)) (text-prefix? (text+ (at form 3)) ":") false)
+                  (rf-fail "Typed definitions are not supported."))
+                (true
+                  (rf-move-signatures (cdr file-forms) reserved
+                      (cons (list name (length (at form 2))) result)))))
+            (rf-fail "Non-entry sources must contain only plain function definitions.")))))
+
+(defn rf-move-source-signatures (files entry reserved result)
+  (if (null? files) (list 'ok result)
+      (let ((file (car files)))
+        (if (eq? (car file) entry)
+            (rf-move-source-signatures (cdr files) entry reserved result)
+            (let ((added (rf-move-signatures (at file 2) reserved result)))
+              (if (eq? (car added) 'ok)
+                  (rf-move-source-signatures (cdr files) entry reserved (at added 1))
+                  added))))))
+
+(defn rf-move-values? (forms parameters names stable)
+  (if (null? forms) true
+      (if (rf-move-value? (car forms) parameters names stable)
+          (rf-move-values? (cdr forms) parameters names stable) false)))
+
+(defn rf-move-call? (form parameters names stable)
+  (let ((op (car form)) (args (cdr form)))
+    (if (symbol? op)
+        (if (rf-member? op parameters) false
+            (if (eq? op 'if)
+                (if (= (length args) 3) (rf-move-values? args parameters names stable) false)
+                (let ((signature (rf-move-signature op names)))
+                  (if (if (null? signature)
+                          (if (rf-stable-operator? op stable parameters) (= (length args) 2) false)
+                          (= (length args) (at signature 1)))
+                      (rf-move-values? args parameters names stable) false))))
+        false)))
+
+(defn rf-move-value? (form parameters names stable)
+  (cond
+    ((symbol? form) (rf-member? form parameters))
+    ((cons? form) (if (list? form) (rf-move-call? form parameters names stable) false))
+    (true (if (number? form) true (if (boolean? form) true (if (string? form) true (null? form)))))))
+
+(defn rf-move-defn-bodies? (forms names stable)
+  (if (null? forms) true
+      (let ((form (at (car forms) 2)))
+        (if (rf-move-values? (cdr (cdr (cdr form))) (at form 2) names stable)
+            (rf-move-defn-bodies? (cdr forms) names stable) false))))
+
+(defn rf-move-entry-forms? (forms names stable)
+  (if (null? forms) false
+      (if (null? (cdr forms)) (rf-move-value? (at (car forms) 2) nil names stable) false)))
+
+(defn rf-move-project-bodies? (files entry names stable)
+  (if (null? files) true
+      (let ((file (car files)))
+        (if (if (eq? (car file) entry)
+                (rf-move-entry-forms? (at file 2) names stable)
+                (rf-move-defn-bodies? (at file 2) names stable))
+            (rf-move-project-bodies? (cdr files) entry names stable) false))))
+
+(defn rf-move-file (path files)
+  (if (eq? path (car (car files))) (car files)
+      (rf-move-file path (cdr files))))
+
+(defn rf-move-whitespace? (codes)
+  (if (null? codes) true
+      (if (rf-member? (car codes) '(9 10 11 12 13 32))
+          (rf-move-whitespace? (cdr codes)) false)))
+
+(defn rf-move-close-trivia? (source from to)
+  ; If a comment lies outside the parser's extent, its ownership is ambiguous.
+  ; Refuse instead of deleting it, moving a neighbour's comment, or leaving a
+  ; selected definition's documentation behind.
+  (rf-move-whitespace? (text->codepoints (text-utf8-slice source from to))))
+
+(defn rf-move-separating-lf (source at-byte floor)
+  (if (< at-byte floor) nil
+      (if (eq? (text-utf8-slice source at-byte (+ at-byte 1)) "\n") at-byte
+          (rf-move-separating-lf source (- at-byte 1) floor))))
+
+(defn rf-move-have-paths? (files prefix occupied)
+  (if (null? files) true
+      (if (rf-member? (text+ prefix (car (car files))) occupied)
+          (rf-move-have-paths? (cdr files) prefix occupied) false)))
+
+(defn rf-move-target-occupied? (path occupied)
+  (if (null? occupied) false
+      (let ((other (car occupied)))
+        (if (if (string? other)
+                (if (eq? path other) true (text-prefix? other (text+ path "/"))) false)
+            true (rf-move-target-occupied? path (cdr occupied))))))
+
+(defn rf-move-profiles? (profiles)
+  (if (list? profiles)
+      (if (= (length profiles) 2)
+          (if (rf-ast=? profiles '((Debug interpreted) (Release interpreted))) true
+              (rf-ast=? profiles '((Release interpreted) (Debug interpreted))))
+          false)
+      false))
+
+(defn rf-move-edit-plan (prefix source target file selection manifest manifest-anchor files)
+  (let ((forms (reverse (at file 2))) (source-text (at file 1)))
+    (if (< (length forms) 2)
+        (rf-fail "The source must retain at least one definition.")
+        (let ((selected (car forms)) (previous (at forms 1)))
+          (let ((start (car selected)) (end (at selected 1)))
+            (cond
+              ((not (rf-ast=? selection (list start end)))
+                (rf-fail "Select the exact final top-level function in the source file."))
+              ((not (if (rf-move-close-trivia? source-text (at previous 1) start)
+                        (rf-move-close-trivia? source-text end (text-length source-text)) false))
+                (rf-fail "Leading or trailing comment ownership is ambiguous."))
+              (true
+                (let ((position (at manifest-anchor 1)) (manifest-text (at manifest 1))
+                      (split (rf-move-separating-lf source-text (- start 1) (at previous 1))))
+                  (if (null? split)
+                      (rf-fail "The final definition must start on a separate line.")
+                      ; The Run Project loader appends LF after each non-entry
+                      ; file. Splitting at one existing LF, and inserting the
+                      ; target immediately after, reproduces its exact input.
+                      (list 'ok
+                            (list
+                              (list 'replace (text+ prefix source) source-text
+                                    (text-utf8-slice source-text 0 split))
+                              (list 'replace (car manifest) manifest-text
+                                    (text+ (text-utf8-slice manifest-text 0 position) " \"" target "\""
+                                           (text-utf8-slice manifest-text position (text-length manifest-text))))
+                              (list 'create (text+ prefix target)
+                                    (text-utf8-slice source-text (+ split 1) (text-length source-text))))
+                            ; All code in the proof is a lease, even unchanged files.
+                            (map (fn (row) (list (text+ prefix (car row)) (at row 1))) files)))))))))))
+
+; Input:
+;   manifest = (workspace-relative-manifest-path exact-bytes project-ast)
+;   manifest-anchor = (byte-start byte-end) of the quoted origin path string
+;                    strictly within the unique Sources slot (NOT Entry).
+;   source/target = project-relative src/<name>.lxs
+;   selection = (byte-start byte-end) of the complete selected definition
+;   files = ((project-relative-path bytes ((byte-start byte-end ast) ...)) ...)
+;   occupied = complete workspace path snapshot (including dirty buffers)
+;   reserved/stable = gateway's verified canonical binding facts
+; Output:
+;   (ok ((replace path expected-bytes replacement-bytes) ... (create path bytes))
+;       ((unchanged-proof-path expected-bytes) ...))
+;   or (error reason). An Apply must confirm the complete path/code lease,
+;   check file type, containment and source manifests again, and use an atomic
+;   multi-file write with no-clobber creation. This planner cannot write.
+(defn rf-move-preview (manifest manifest-anchor source target selection files occupied reserved stable)
+  (if (not (if (list? manifest) (= (length manifest) 3) false))
+      (rf-fail "A complete validated project manifest snapshot is required.")
+      (let ((doc (at manifest 2)) (bytes (at manifest 1)))
+        (if (not (if (list? doc) (if (null? doc) false (eq? (car doc) 'project)) false))
+            (rf-fail "Only flat projects are supported; module moves are not.")
+            (let ((name (rf-move-field doc 'name)) (paths (rf-move-field doc 'sources))
+                  (entry (rf-move-field doc 'entry)) (profiles (rf-move-field doc 'profiles)))
+              (cond
+                ((not (if (rf-identifier? name) (rf-move-text? bytes) false))
+                  (rf-fail "The active project snapshot could not be verified."))
+                ((not (if (null? (rf-move-field doc 'modules))
+                          (if (null? (rf-move-field doc 'dependencies))
+                              (if (null? (rf-move-field doc 'tests)) (null? (rf-move-field doc 'exports)) false)
+                              false) false))
+                  (rf-fail "Projects with dependencies, modules, tests, or exports require a broader proof."))
+                ((not (rf-move-profiles? profiles))
+                  (rf-fail "Move preview currently requires interpreted Debug and Release profiles."))
+                ((not (if (list? paths) (if (not (> (length paths) 8)) (rf-move-paths? paths nil) false) false))
+                  (rf-fail "An explicit, duplicate-free Sources order is required."))
+                ((not (if (rf-member? entry paths)
+                          (if (rf-member? source paths) (not (eq? source entry)) false) false))
+                  (rf-fail "Select a listed non-entry source."))
+                ((not (if (rf-move-src? target) (not (rf-member? target paths)) false))
+                  (rf-fail "Choose a new src/<name>.lxs path outside the existing source list."))
+                ((not (if (list? files) (if (list? reserved)
+                          (if (list? stable) (not (null? reserved)) false) false) false))
+                  (rf-fail "Complete source and canonical binding snapshots are required."))
+                ((not (rf-move-file-list? paths files))
+                  (rf-fail "Source extents, source bytes, or Sources order are incomplete."))
+                (true
+                  (let ((prefix (text+ "projects/" name "/")))
+                    (cond
+                      ((not (eq? (car manifest) (text+ prefix name ".lxp")))
+                        (rf-fail "The manifest is not the active project's own manifest."))
+                      ((not (if (list? occupied)
+                                (if (rf-member? (car manifest) occupied)
+                                    (rf-move-have-paths? files prefix occupied) false) false))
+                        (rf-fail "The target path snapshot is incomplete."))
+                      ((rf-move-target-occupied? (text+ prefix target) occupied)
+                        (rf-fail "The target already exists or has an open buffer."))
+                      ((not (if (list? manifest-anchor)
+                                (if (= (length manifest-anchor) 2)
+                                    (if (rf-move-span? bytes (car manifest-anchor) (at manifest-anchor 1))
+                                        (eq? (text-utf8-slice bytes (car manifest-anchor) (at manifest-anchor 1))
+                                             (text+ "\"" source "\"")) false) false) false))
+                        (rf-fail "The origin's exact Sources string span could not be verified."))
+                      (true
+                        (let ((names (rf-move-source-signatures files entry reserved nil)))
+                          (if (eq? (car names) 'error) names
+                              (if (rf-move-project-bodies? files entry (at names 1) stable)
+                                  (rf-move-edit-plan prefix source target (rf-move-file source files)
+                                      selection manifest manifest-anchor files)
+                                  (rf-fail "The project contains an unknown, dynamic, or unsupported expression."))))))))))))))

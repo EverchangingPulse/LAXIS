@@ -1,0 +1,53 @@
+; Run after the portable planners and tests/editor_refactor_move.lxs,
+; then after loading this planner's independently verified native .lxc.
+(assert-equal 'native (car (function-info rf-native-move-preview)))
+(assert-equal 'native (car (function-info rvm-safe?)))
+(assert-equal 'native (car (function-info rvm-trivia)))
+(assert-equal 'native (car (function-info rvm-checked-plan)))
+(assert-equal 'native (car (function-info rvm-rewrite)))
+(assert-equal 'native (car (function-info rvm-manifest-edit)))
+
+(def move-native-facts
+  (list true "" move-prefix move-origin move-new move-manifest-path move-text move-manifest-bytes
+        move-tail-start move-tail-end move-first-end (car move-manifest-offset) (at move-manifest-offset 1)))
+(def move-native-names '((base 1) (offset 1) (next-step 1)))
+(def move-native-checks '(((+ x 1) (x)) ((+ (base x) 1) (x)) ((offset x) (x)) ((next-step 40) ())))
+(def move-native-leases (at result 2))
+(def move-native-result
+  (rf-native-move-preview move-native-facts move-native-names move-native-checks move-stable move-native-leases))
+(assert-equal result move-native-result)
+(def move-native-edits (at move-native-result 1))
+(assert-equal before-run
+   (text+ (at (car move-native-edits) 3) "\n" (at (at move-native-edits 2) 2) "\n" move-after "\n" move-main))
+(assert-equal 42
+   (eval (read (text+ "(do " (at (car move-native-edits) 3) "\n" (at (at move-native-edits 2) 2)
+                       "\n" move-after "\n" move-main ")"))))
+(assert-equal (list move-origin move-new move-other move-entry)
+              (rf-move-field (read (at (at move-native-edits 1) 3)) 'sources))
+(assert-equal '(error "A target already exists.")
+  (rf-native-move-preview '(false "A target already exists.") nil nil nil nil))
+(assert-equal '(error "The project contains an unknown, dynamic, or unsupported expression.")
+  (rf-native-move-preview move-native-facts move-native-names '(((eval x) (x))) move-stable move-native-leases))
+(assert-equal '(error "The project contains an unknown, dynamic, or unsupported expression.")
+  (rf-native-move-preview move-native-facts move-native-names '(((offset x) (offset x))) move-stable move-native-leases))
+(assert-equal '(error "The project contains an unknown, dynamic, or unsupported expression.")
+  (rf-native-move-preview move-native-facts move-native-names '(((offset x x) (x))) move-stable move-native-leases))
+(assert-equal '(error "The project contains an unknown, dynamic, or unsupported expression.")
+  (rf-native-move-preview move-native-facts move-native-names '(((+ x 1) (x))) nil move-native-leases))
+(assert-equal '(error "The project contains an unknown, dynamic, or unsupported expression.")
+  (rf-native-move-preview move-native-facts move-native-names '(((+ x . 1) (x))) move-stable move-native-leases))
+(assert-equal 'ok
+  (car (rf-native-move-preview move-native-facts move-native-names '(((if (> x 0) (+ x 1) (base x)) (x)))
+                               move-stable move-native-leases)))
+(assert-equal '(error "The origin's exact Sources string span could not be verified.")
+  (rf-native-move-preview (with-at (with-at move-native-facts 11 0) 12 3)
+    move-native-names move-native-checks move-stable move-native-leases))
+(assert-equal '(error "Leading or trailing comment ownership is ambiguous.")
+  (rf-native-move-preview (with-at move-native-facts 6 (text+ move-text "; possible documentation"))
+    move-native-names move-native-checks move-stable move-native-leases))
+(assert-equal '(error "The final definition must start on a separate line.")
+  (rf-native-move-preview
+    (with-at (with-at (with-at (with-at move-native-facts 6 move-same-line) 8 move-same-start)
+              9 (text-length move-same-line)) 10 (text-length move-first))
+    move-native-names move-native-checks move-stable move-native-leases))
+(print "PASS: authenticated native Move matches the portable planner and proves the precise Sources insertion")

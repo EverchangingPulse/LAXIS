@@ -1,0 +1,106 @@
+; Native Extract Method kernel. A stock-reader gateway supplies exact
+; defmethod / body / parameter-pattern byte spans, a complete source + scope
+; lease, eligible declarations, and independently checked canonical bindings.
+; facts = (eligible reason name unused selected-text bracket-style newline
+;          start end insertion exact-parameter-pattern-text).
+; insertion is strictly the original defmethod's exclusive end. The gateway
+; rejects trailing inline forms/comments and all nonstructural declarations
+; before admitting this kernel. No source text is evaluated by this policy.
+
+(defn rmn-error (reason)
+  (let ((out nil))
+    (set out (list 'error reason))
+    out))
+
+(defn rmn-member? (value values)
+  (let ((found false))
+    (loop (if found false (not (null? values)))
+      (if (eq? value (car values)) (set found true)
+          (set values (cdr values))))
+    found))
+
+(defn rmn-literal? (form)
+  (let ((literal false))
+    (set literal (if (number? form) true (if (string? form) true (if (boolean? form) true (null? form)))))
+    literal))
+
+(defn rmn-binary? (operator parameters stable)
+  (if (rmn-member? operator '(+ - * = < >))
+      (if (rmn-member? operator parameters) false (rmn-member? operator stable))
+      false))
+
+(defn rmn-quoted-slot? (form)
+  (if (list? form)
+      (if (= (length form) 2)
+          (if (eq? (car form) 'quote) (symbol? (at form 1)) false)
+          false)
+      false))
+
+(defn rmn-raw-read? (form parameters stable)
+  (if (rmn-member? 'raw-slot stable)
+      (if (rmn-member? 'raw-slot parameters) false
+          (if (rmn-member? (at form 1) parameters) (rmn-quoted-slot? (at form 2)) false))
+      false))
+
+; Raw slot inspection does not run hooks or force promises. Moving ordinary
+; slot access needs an independent effect proof and is not accepted here.
+(defn rmn-form-kind (form parameters stable)
+  (if (list? form)
+      (if (= (length form) 3)
+          (let ((operator (car form)))
+            (if (eq? operator 'raw-slot)
+                (if (rmn-raw-read? form parameters stable) 1 0)
+                (if (rmn-binary? operator parameters stable) 2 0)))
+          0)
+      0))
+
+(defn rmn-safe? (form parameters stable)
+  (let ((pending (list form)) (safe true))
+    (loop (if safe (not (null? pending)) false)
+      (let ((item (car pending)))
+        (set pending (cdr pending))
+        (if (symbol? item)
+            (set safe (rmn-member? item parameters))
+            (if (cons? item)
+                (let ((kind (rmn-form-kind item parameters stable)))
+                  (if (= kind 2)
+                      (set pending (cons (at item 1) (cons (at item 2) pending)))
+                      (if (= kind 0) (set safe false) nil)))
+                (set safe (rmn-literal? item))))))
+    safe))
+
+(defn rmn-argument-text (names)
+  (let ((out ""))
+    (loop (not (null? names))
+      (set out (text+ out (if (eq? out "") "" " ") (car names)))
+      (set names (cdr names)))
+    out))
+
+(defn rmn-definition (facts arguments)
+  (let ((name (at facts 2)) (selected (at facts 4)) (newline (at facts 6))
+        (pattern (at facts 10)) (out ""))
+    (set out (text+ newline newline "(defgeneric " name " (" arguments "))" newline))
+    (set out (text+ out "(defmethod " name " " pattern newline "  " selected ")"))
+    out))
+
+(defn rmn-call (name arguments bracket)
+  (let ((open "(") (close ")") (out ""))
+    (if bracket (do (set open "[") (set close "]")) nil)
+    (set out (text+ open name (if (eq? arguments "") "" " ") arguments close))
+    out))
+
+(defn rmn-selection (facts parameters)
+  (let ((name (at facts 2)) (selected (at facts 4)) (bracket (at facts 5))
+        (begin (at facts 7)) (through (at facts 8)) (insertion (at facts 9)))
+    (let ((arguments (rmn-argument-text parameters)) (out nil))
+      (set out (list 'ok parameters
+        (list (list insertion insertion "" (rmn-definition facts arguments))
+              (list begin through selected (rmn-call name arguments bracket)))))
+      out)))
+
+(defn rf-native-extract-method-preview (facts selection parameters stable)
+  (if (car facts)
+      (if (rmn-safe? selection parameters stable)
+          (rmn-selection facts parameters)
+          (rmn-error "Selection may use only parameter values, pure operators and verified raw-slot reads; mutation, dynamic calls and next-method are not supported."))
+      (rmn-error (at facts 1))))

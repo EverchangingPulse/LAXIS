@@ -138,6 +138,38 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
         const auto no_repo=lisp::IdeHost::json(candidate.dispatch("git-result","$ discovery\n[exit 0]",""));
         require(no_repo.find("No repository resolved.")!=std::string::npos,
                 "Empty Git discovery did not show a usable no-repository message");
+        // The actual authenticated Studio project resolver must provide the
+        // full ordered scope and reject an open competing source buffer.
+        const std::string proof_entry="projects/moveproof/src/project-entry.lxs";
+        const std::string proof_origin="projects/moveproof/src/helpers.lxs";
+        const std::string proof_manifest="projects/moveproof/moveproof.lxp";
+        candidate.dispatch("new-project","moveproof","(score 20)\n");
+        const auto place=[&](const std::string& path,std::string_view bytes){
+            std::ofstream out(scratch/"candidate"/path,std::ios::binary|std::ios::trunc);
+            out.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+            require(static_cast<bool>(out),"Cannot create the disposable project fixture");
+        };
+        place(proof_manifest,"(project (name \"moveproof\") (version \"0.1.0\") "
+              "(entry \"src/project-entry.lxs\") (sources (\"src/helpers.lxs\" \"src/project-entry.lxs\")) "
+              "(profiles ((Debug interpreted) (Release interpreted))) (dependencies ()) "
+              "(modules ()) (exports ()) (tests ()))");
+        place(proof_origin,"(defn increment (x) (+ x 1))\n(defn score (x) (* (increment x) 2))\n");
+        candidate.dispatch("open",proof_origin,"(score 20)\n");
+        candidate.dispatch("open",proof_entry,"(defn increment (x) (+ x 1))\n(defn score (x) (* (increment x) 2))\n");
+        candidate.dispatch("close","","(score 20)\n");
+        const auto opened=lisp::list(candidate.dispatch("open",proof_origin,""));
+        require(opened.size()>5&&opened[5]==lisp::Value(proof_origin),
+                "Fixture could not select the origin after closing the entry tab");
+        const auto lease=lisp::list(candidate.editor_move_scope(proof_origin));
+        require(lease.size()==6&&lisp::list(lease[4]).size()==2&&
+                lisp::list(lisp::list(lease[4])[0])[0]==lisp::Value(proof_origin),
+                "Studio move lease lost the explicit source ordering");
+        candidate.dispatch("open",proof_entry,"");
+        candidate.dispatch("open",proof_origin,"");
+        bool other_tab_refused=false;
+        try{(void)candidate.editor_move_scope(proof_origin);}catch(const lisp::Error&){other_tab_refused=true;}
+        require(other_tab_refused,"Move accepted a competing open source tab");
+
     }
     const auto upgraded=scratch/"upgraded";
     fs::create_directories(upgraded/"ide");
@@ -220,6 +252,60 @@ void check_editor_refactor(const fs::path& source_assets,const fs::path& bundle)
     std::cout << "PASS: authenticated Extract Function and exact UTF-8 preview\n";
 }
 
+void check_other_refactors(const fs::path& source_assets,const fs::path& bundle) {
+    using namespace lisp;
+    const auto run=[&](const std::string& kind,auto&& check){
+        const auto module="editor-refactor-"+kind+"-native";
+        const auto source=read(source_assets/"docs"/(module+".lxs"),64*1024);
+        const auto image=read_machine_image(bundle/"compiled"/(module+".lxc"));
+        EditorRefactorService service(source,image,module+".lxs");
+        check(service);
+    };
+    run("method",[](EditorRefactorService& service){
+        const std::string selected="[- (raw-slot a 'n) (raw-slot b 'n)]";
+        const std::string methods="(defclass NumberBox () (n))\n"
+            "(defclass SmallBox (NumberBox) ())\n(defgeneric delta-code (x y))\n"
+            "(defmethod delta-code ((x NumberBox) y) y)\n"
+            "[defmethod delta-code [[a NumberBox] [b SmallBox]] "+selected+"]\n";
+        const auto begin=methods.find(selected);
+        const auto plan=list(service.preview_method(methods,begin,begin+selected.size(),"delta-inner"));
+        require(plan.size()==3&&symbol(plan[0])=="ok"&&plan[1]==Value(List{Symbol{"a"},Symbol{"b"}}),
+                "Native Extract Method lost dispatch parameters");
+    });
+    run("class",[](EditorRefactorService& service){
+        const std::string selected="[+ x y]";
+        const std::string functions="; UTF-8 café\r\n(defn combine (x y) "+selected+")\r\n";
+        const auto begin=functions.find(selected);
+        const auto plan=list(service.preview_class(functions,begin,begin+selected.size(),"parcel","compute-total"));
+        require(plan.size()==3&&symbol(plan[0])=="ok"&&list(plan[2]).size()==2,
+                "Native Extract Class did not return a complete preview");
+    });
+    run("move",[](EditorRefactorService& service){
+        const std::string manifest_path="projects/proof/proof.lxp";
+        const std::string origin="projects/proof/src/helpers.lxs", entry="projects/proof/src/main.lxs";
+        const std::string manifest="(project (name \"proof\") (entry \"src/main.lxs\") "
+            "(sources (\"src/helpers.lxs\" \"src/main.lxs\")) (profiles ((Debug interpreted) (Release interpreted))) "
+            "(dependencies ()) (modules ()) (exports ()) (tests ()))";
+        const std::string selected="(defn score (x) (* (increment x) 2))";
+        const std::string content="(defn increment (x) (+ x 1))\n"+selected+"\n";
+        const std::string main="(score 20)";
+        const Value scope(List{manifest_path,manifest,entry,origin,
+            Value(List{Value(List{origin,content}),Value(List{entry,main})}),
+            Value(List{manifest_path,origin,entry})});
+        const auto begin=content.find(selected);
+        const auto plan=list(service.preview_move(scope,content,begin,begin+selected.size(),"scores"));
+        require(plan.size()==3&&symbol(plan[0])=="ok"&&list(plan[2]).size()==2,
+                "Native Move must retain both source leases");
+        const auto edits=list(plan[1]);
+        require(edits.size()==3&&list(edits[2])[1]==Value(std::string("projects/proof/src/scores.lxs")),
+                "Native Move did not plan all three files");
+        const auto first=std::get<Text>(list(edits[0])[3].data).storage;
+        const auto moved=std::get<Text>(list(edits[2])[2].data).storage;
+        require(*first+"\n"+*moved==content,"Native Move changed the ordered Run Project bytes");
+    });
+    std::cout << "PASS: authenticated Extract Method, Extract Class, and Move previews\n";
+}
+
 void check_assistant(const fs::path& source_assets,const fs::path& bundle) {
     using namespace lisp;
     const auto source=read(source_assets/"docs/assistant.lxs");
@@ -259,6 +345,7 @@ int main(int argc,char** argv) try {
     check_assistant(argv[1],argv[2]);
     check_editor(argv[1],argv[2]);
     check_editor_refactor(argv[1],argv[2]);
+    check_other_refactors(argv[1],argv[2]);
     return 0;
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

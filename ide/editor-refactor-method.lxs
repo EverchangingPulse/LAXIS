@@ -1,0 +1,231 @@
+; Preview-only Extract Method. Load editor-refactor.lxs first for the shared
+; byte-region, identifier and AST helpers. The caller must attest the closed
+; source/binding snapshot, using the stock Reader without user dispatch, and
+; recheck all those facts atomically before applying either edit.
+
+(defn rm-method-shape? (form)
+  (if (list? form)
+      (if (not (< (length form) 4))
+          (if (eq? (car form) 'defmethod)
+              (if (if (symbol? (at form 1)) (list? (at form 2)) false)
+                  (let ((first (at form 3)))
+                    (if (symbol? first) (not (text-prefix? (text+ first) ":")) true))
+                  false)
+              false)
+          false)
+      false))
+
+; A method has an ordered vector of names and a sparse list of named class
+; specializers. The original source pattern, not a reconstruction, is copied
+; into the new method. Hence it keeps every position and separator.
+(defn rm-method-parameters (pattern names classes)
+  (if (null? pattern)
+      (list 'ok (reverse names) classes)
+      (let ((p (car pattern)))
+        (if (symbol? p)
+            (if (if (rf-identifier? (text+ p)) (not (rf-member? p names)) false)
+                (rm-method-parameters (cdr pattern) (cons p names) classes)
+                (rf-fail "Method parameters must have distinct ordinary names."))
+            (if (if (list? p) (= (length p) 2) false)
+                (let ((name (car p)) (class-name (at p 1)))
+                  (if (if (symbol? name) (if (symbol? class-name)
+                          (if (rf-identifier? (text+ name)) (not (rf-member? name names)) false)
+                          false) false)
+                      (rm-method-parameters (cdr pattern) (cons name names) (cons class-name classes))
+                      (rf-fail "Only plain named class specializers can be moved.")))
+                (rf-fail "Only plain named class specializers can be moved."))))))
+
+(defn rm-known-classes? (used available)
+  (if (null? used) true
+      (if (rf-member? (car used) available) (rm-known-classes? (cdr used) available) false)))
+
+(defn rm-class-shape? (form classes)
+  (if (= (length form) 4)
+      (if (symbol? (at form 1))
+          (let ((parents (at form 2)) (slots (at form 3)))
+            (if (if (list? parents) (list? slots) false)
+                (if (rf-parameters? slots nil)
+                    (if (null? parents) true
+                        (if (= (length parents) 1) (rf-member? (car parents) classes) false))
+                    false)
+                false))
+          false)
+      false))
+
+(defn rm-generic-shape? (form)
+  (if (= (length form) 3)
+      (if (symbol? (at form 1))
+          (let ((params (at form 2))) (if (list? params) (rf-parameters? params nil) false))
+          false)
+      false))
+
+(defn rm-generic-arity (name generics)
+  (if (null? generics) -1
+      (if (eq? name (car (car generics))) (at (car generics) 1)
+          (rm-generic-arity name (cdr generics)))))
+
+; Restrict the initial load to structural declarations. In this subset class
+; lookup and registration cannot execute a user form, and generic/class
+; rebindings within the same load are rejected. The all-forms list must come
+; from the same verified snapshot as the byte offsets, not from stale editor
+; metadata or a module loaded with arbitrary side effects.
+(defn rm-scan-declarations (forms definition stable declared classes generics matches)
+  (if (null? forms)
+      (if (= matches 1) (list 'ok)
+          (rf-fail "Source does not uniquely identify the selected method."))
+      (let ((form (car forms)))
+        (if (if (list? form) (not (< (length form) 2)) false)
+            (let ((head (car form)) (name (at form 1)))
+              (cond
+                ((eq? head 'defmethod)
+                  (if (rm-method-shape? form)
+                      (let ((signature (rm-method-parameters (at form 2) nil nil)))
+                        (if (eq? (car signature) 'ok)
+                            (if (if (= (length (at signature 1)) (rm-generic-arity name generics))
+                                   (rm-known-classes? (at signature 2) classes) false)
+                                (rm-scan-declarations (cdr forms) definition stable declared classes generics
+                                    (if (rf-ast=? form definition) (+ matches 1) matches))
+                                (rf-fail "Methods need a prior generic and prior named classes in this file."))
+                            signature))
+                      (rf-fail "Unsupported method declaration.")))
+                ((if (symbol? name)
+                    (if (rf-member? name declared) true (rf-member? name stable))
+                    true)
+                  (rf-fail "A declaration rebinds a name needed by this refactor."))
+                ((eq? head 'defclass)
+                  (if (rm-class-shape? form classes)
+                      (rm-scan-declarations (cdr forms) definition stable (cons name declared)
+                        (cons name classes) generics matches)
+                      (rf-fail "Unsupported class declaration.")))
+                ((eq? head 'defgeneric)
+                  (if (rm-generic-shape? form)
+                      (rm-scan-declarations (cdr forms) definition stable (cons name declared)
+                        classes (cons (list name (length (at form 2))) generics) matches)
+                      (rf-fail "Unsupported generic declaration.")))
+                ((rf-plain-defn? form)
+                  (rm-scan-declarations (cdr forms) definition stable (cons name declared)
+                    classes generics matches))
+                (true (rf-fail "Only closed class, generic, method and plain function declarations are supported."))))
+            (rf-fail "Only structural declarations may occur at the top level.")))))
+
+(defn rm-bound? (wanted stable)
+  (if (null? wanted) true
+      (if (rf-member? (car wanted) stable) (rm-bound? (cdr wanted) stable) false)))
+
+(defn rm-supported-operands (items names stable)
+  (if (null? items) true
+      (if (rm-supported-value? (car items) names stable)
+          (rm-supported-operands (cdr items) names stable) false)))
+
+(defn rm-slot-read? (form parameters stable)
+  ; Ordinary slot may call a registered hook/force a promise. A canonical
+  ; binding alone is insufficient; an independent caller must prove this
+  ; selected read is effect-free, or only canonical raw-slot is eligible.
+  (if (if (= (length form) 3)
+          (if (eq? (car form) 'raw-slot) (rm-bound? '(raw-slot) stable)
+              (rm-bound? '(slot slot-read-effect-free) stable))
+          false)
+      (let ((receiver (at form 1)) (key (at form 2)))
+        (if (if (symbol? receiver) (rf-member? receiver parameters) false)
+            (if (if (list? key) (= (length key) 2) false)
+                (if (eq? (car key) 'quote) (symbol? (at key 1)) false)
+                false)
+            false))
+      false))
+
+(defn rm-supported-value? (form parameters stable)
+  (cond
+    ((symbol? form) (rf-member? form parameters))
+    ((cons? form)
+      (if (list? form)
+          (if (rf-member? (car form) '(slot raw-slot))
+              (if (rf-member? (car form) parameters) false (rm-slot-read? form parameters stable))
+              (if (rf-stable-operator? (car form) stable parameters)
+                  (rm-supported-operands (cdr form) parameters stable) false))
+          false))
+    ((if (number? form) true (if (string? form) true (if (boolean? form) true (null? form))))
+      true)
+    (true false)))
+
+(defn rm-end-of-line? (codes)
+  (if (null? codes) true
+      (let ((code (car codes)))
+        (if (= code 10) true
+            (if (if (= code 32) true (if (= code 9) true (= code 13)))
+                (rm-end-of-line? (cdr codes)) false)))))
+
+(defn rm-region? (source region)
+  (if (list? region)
+      (if (if (= (length region) 8) (rf-region-integers? region) false)
+          (let ((decl (at region 0)) (selection (at region 2))
+                (start (at region 6)) (end (at region 7)))
+            (if (if (= (at region 5) (at region 1))
+                    (if (< decl start) (if (< start end) (not (> end selection)) false) false)
+                    false)
+                (if (rf-region? source (list decl (at region 1) selection (at region 3)
+                                           (at region 4) decl))
+                    (if (rf-byte-boundary? source start)
+                        (if (rf-byte-boundary? source end)
+                            (rm-end-of-line? (text->codepoints (text-utf8-slice source
+                                (at region 1) (text-length source))))
+                            false)
+                        false)
+                    false)
+                false))
+          false)
+      false))
+
+(defn rm-edits (source region name names)
+  (let ((start (at region 2)) (end (at region 3)) (insertion (at region 5))
+        (format (if (text-contains? source "\r\n") "\r\n" "\n"))
+        (parameters (text-utf8-slice source (at region 6) (at region 7)))
+        (arguments (rf-argument-text names "")))
+    (let ((selected (text-utf8-slice source start end))
+          (forward (if (null? names) name (text+ name " " arguments))))
+      (let ((open (if (text-prefix? selected "[") "[" "("))
+            (close (if (text-prefix? selected "[") "]" ")")))
+        (list 'ok names
+          (list
+            (list insertion insertion ""
+                (text+ format format "(defgeneric " name " (" arguments "))" format
+                       "(defmethod " name " " parameters format "  "
+                       selected ")"))
+            (list start end selected (text+ open forward close))))))))
+
+; region = (definition-start definition-end selection-start selection-end
+;           AST-body-index insertion-start pattern-start pattern-end).
+; All byte ranges are half-open. Put new declarations immediately after the
+; enclosing method. The supported load contains no top-level call that could
+; observe the helper before its declaration. A trailing same-line comment or
+; form is currently refused, to keep it attached to its original method.
+; Return two expected-byte edits in descending order.
+(defn rf-extract-method-preview (source all-forms definition selection region name reserved stable)
+  (cond
+    ((not (if (string? source) (if (not (> (text-length source) 65536)) (text-valid-utf8? source) false) false))
+      (rf-fail "Extract Method needs a bounded UTF-8 snapshot."))
+    ((not (rm-region? source region))
+      (rf-fail "Select exactly one complete expression in a method body."))
+    ((not (if (rm-method-shape? definition) (list? all-forms) false))
+      (rf-fail "Select a top-level defmethod with ordinary parameters."))
+    ((not (if (< (at region 4) (length definition)) (rf-ast=? selection (at definition (at region 4))) false))
+      (rf-fail "Selection is not the indicated complete method-body expression."))
+    ((not (if (rf-identifier? name)
+              (not (rf-member? name '("nil" "true" "false" "unit"))) false))
+      (rf-fail "Use a fresh lowercase method name with letters, digits or hyphens."))
+    ((not (if (list? reserved) (if (list? stable) (not (null? reserved)) false) false))
+      (rf-fail "Visible bindings and selected operators could not be verified."))
+    ((not (rm-bound? '(class generic add-method) stable))
+      (rf-fail "Class and generic registration bindings could not be verified."))
+    ((if (rf-mentioned? name all-forms) true (not (rf-unreserved? name reserved)))
+      (rf-fail "That name is already in scope or appears in the source."))
+    (true
+      (let ((file (rm-scan-declarations all-forms definition stable nil nil nil 0)))
+        (if (eq? (car file) 'error) file
+            (let ((parameters (rm-method-parameters (at definition 2) nil nil)))
+              (cond
+                ((eq? (car parameters) 'error) parameters)
+                ((null? (at parameters 2))
+                  (rf-fail "Select a method with at least one named class specializer."))
+                ((not (rm-supported-value? selection (at parameters 1) stable))
+                  (rf-fail "Selection may use only parameter values, pure operators and verified slot reads; mutation, dynamic calls and next-method are not supported."))
+                (true (rm-edits source region name (at parameters 1))))))))))

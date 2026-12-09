@@ -1,0 +1,129 @@
+; Native Extract Class rewrite for independently checked source/AST facts.
+; facts = (eligible reason class-name operation-name selected-text brackets?
+;          newline begin end insertion). The gateway verifies fresh names,
+; closed project scope, stock-reader spans, and the same snapshot at Apply.
+; This module never evaluates selection/source.
+
+(defn rfc-native-error (reason)
+  (let ((out nil))
+    (set out (list 'error reason))
+    out))
+
+(defn rfc-native-arguments (names)
+  (let ((out ""))
+    (loop (not (null? names))
+      (set out (text+ out (if (eq? out "") "" " ") (car names)))
+      (set names (cdr names)))
+    out))
+
+(defn rfc-native-slot-bindings (names)
+  (let ((out ""))
+    (loop (not (null? names))
+      (let ((slot-name (car names)))
+        ; Raw slot reads preserve promise identity and do not force values.
+        (set out (text+ out (if (eq? out "") "" " ") "(" slot-name
+                           " (raw-slot extract-class-receiver '" slot-name "))")))
+      (set names (cdr names)))
+    out))
+
+(defn rfc-native-class (class-name arguments newline)
+  (let ((out ""))
+    (set out (text+ "(defclass " class-name " () (" arguments "))" newline))
+    out))
+
+(defn rfc-native-generic (operation newline)
+  (let ((out ""))
+    (set out (text+ "(defgeneric " operation " (extract-class-receiver))" newline))
+    out))
+
+(defn rfc-native-method (class-name operation bindings newline selected)
+  (let ((out ""))
+    (set out (text+ "(defmethod " operation " ((extract-class-receiver " class-name "))" newline))
+    (set out (text+ out "  (let (" bindings ")" newline "    " selected "))" newline newline))
+    out))
+
+(defn rfc-native-definition (names class-name operation newline selected)
+  (let ((fields (rfc-native-arguments names))
+        (bindings (rfc-native-slot-bindings names)) (out ""))
+    (set out (text+ (rfc-native-class class-name fields newline)
+                    (rfc-native-generic operation newline)
+                    (rfc-native-method class-name operation bindings newline selected)))
+    out))
+
+(defn rfc-native-call (class-name operation arguments bracket)
+  (let ((open "(") (new-open " (new ") (close "))") (out ""))
+    (if bracket (do (set open "[") (set new-open " [new ") (set close "]]")) nil)
+    (set out (text+ open operation new-open class-name " " arguments close))
+    out))
+
+(defn rfc-native-rewrite (facts names)
+  (let ((class-name (at facts 2)) (operation (at facts 3)) (selected (at facts 4))
+        (bracket (at facts 5)) (newline (at facts 6))
+        (begin (at facts 7)) (through (at facts 8)) (insertion (at facts 9)))
+    (let ((arguments (rfc-native-arguments names)) (out nil))
+      (set out (list 'ok names
+        (list (list begin through selected (rfc-native-call class-name operation arguments bracket))
+              (list insertion insertion "" (rfc-native-definition names class-name operation newline selected)))))
+      out)))
+
+(defn rfc-native-member? (value values)
+  (let ((found false))
+    (loop (if found false (not (null? values)))
+      (if (eq? value (car values)) (set found true)
+          (set values (cdr values))))
+    found))
+
+(defn rfc-native-literal? (form)
+  (let ((literal false))
+    (set literal (if (number? form) true (if (string? form) true (if (boolean? form) true (null? form)))))
+    literal))
+
+(defn rfc-native-binary? (form parameters stable)
+  (if (list? form)
+      (if (= (length form) 3)
+          (let ((op (car form)))
+            (if (rfc-native-member? op '(+ - * = < >))
+                (if (rfc-native-member? op parameters) false (rfc-native-member? op stable))
+                false))
+          false)
+      false))
+
+(defn rfc-native-captures (form parameters stable)
+  (let ((pending (list form)) (names nil) (problem nil))
+    (loop (if (null? problem) (not (null? pending)) false)
+      (let ((item (car pending)))
+        (set pending (cdr pending))
+        (if (symbol? item)
+            (if (rfc-native-member? item parameters)
+                (if (rfc-native-member? item names) nil (set names (cons item names)))
+                (set problem "Selection refers to a value outside the enclosing parameters."))
+            (if (cons? item)
+                (if (rfc-native-binary? item parameters stable)
+                    (set pending (cons (at item 1) (cons (at item 2) pending)))
+                    (set problem "Selection calls an unsupported or unverified operator."))
+                (if (rfc-native-literal? item) nil
+                    (set problem "Selection is not a supported value expression."))))))
+    (if (null? problem) (list true (reverse names)) (list false problem))))
+
+(defn rfc-native-object-bindings? (stable)
+  (let ((pending '(class new generic add-method raw-slot)) (ok true))
+    (loop (if ok (not (null? pending)) false)
+      (set ok (rfc-native-member? (car pending) stable))
+      (set pending (cdr pending)))
+    ok))
+
+(defn rfc-native-qualified-rewrite (facts names)
+  (if (< (length names) 2)
+      (rfc-native-error "Extract Class needs two or more captured parameters.")
+      (rfc-native-rewrite facts names)))
+
+(defn rfc-native-proven-preview (facts selection parameters stable)
+  (if (rfc-native-object-bindings? stable)
+      (let ((result (rfc-native-captures selection parameters stable)))
+        (if (car result) (rfc-native-qualified-rewrite facts (at result 1))
+            (rfc-native-error (at result 1))))
+      (rfc-native-error "The canonical constructor, raw slot and dispatch bindings could not be verified.")))
+
+(defn rf-native-extract-class-preview (facts selection parameters stable)
+  (if (car facts) (rfc-native-proven-preview facts selection parameters stable)
+      (rfc-native-error (at facts 1))))

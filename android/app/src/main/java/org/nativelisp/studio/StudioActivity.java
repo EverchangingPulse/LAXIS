@@ -55,6 +55,9 @@ public final class StudioActivity extends Activity {
     private EditText editor;
     private EditorAnalysis editorAnalysis;
     private EditorRefactorRun editorRefactors;
+    private RefactorFileTransaction refactorFiles;
+    private static final java.util.concurrent.locks.ReentrantLock refactorWorkspaceGate=new java.util.concurrent.locks.ReentrantLock();
+    private static final java.util.concurrent.atomic.AtomicInteger activeStudioInstances=new java.util.concurrent.atomic.AtomicInteger();
     private int[] previewFrame;
     private String[] previewButtons;
     private String previousBuffer="", program="";
@@ -257,10 +260,4 @@ public final class StudioActivity extends Activity {
         if(isDestroyed())return;
         long now=android.os.SystemClock.elapsedRealtime();
         if(!gitProgressStage.isEmpty()){
-            gitProgressHistory.addLast((now-gitProgressStarted)+" ms  "+gitProgressStage);
-            while(gitProgressHistory.size()>24)gitProgressHistory.removeFirst();
-        }
-        gitProgressStage=stage;gitProgressStarted=now;refreshGitProgress(true);
-    }
-    private void refreshGitProgress(boolean follow){
-     
+ 

@@ -1,0 +1,88 @@
+; Native smoke/negative tests for the method asset, after loading its image.
+; Real editor source/AST/parameter ranges are proved by the gateway. This
+; test uses an inert fixture packet with the same shape and expected output.
+(assert-equal 'native (car (function-info rf-native-extract-method-preview)))
+(def native-method-parameters '(first other amount))
+(def native-method-pattern "[(first Dog) [other Dog] amount]")
+(def native-method-form '(+ (+ (raw-slot first 'age) (raw-slot other 'age)) amount))
+(def native-method-text "[+ (+ (raw-slot first 'age) ; évalué
+                     (raw-slot other 'age)) amount]")
+(def native-method-start 139)
+(def native-method-end (+ native-method-start (text-length native-method-text)))
+(def native-method-insertion (+ native-method-end 1))
+(def native-method-facts
+  (list true "" "pair-age-native" nil native-method-text true "\r\n"
+        native-method-start native-method-end native-method-insertion native-method-pattern))
+(def native-method-stable '(+ raw-slot))
+(def native-method-result
+  (rf-native-extract-method-preview native-method-facts native-method-form
+    native-method-parameters native-method-stable))
+(assert-equal
+  (list 'ok native-method-parameters
+    (list
+      (list native-method-insertion native-method-insertion "" (text+ "\r\n\r\n(defgeneric pair-age-native (first other amount))\r\n"
+          "(defmethod pair-age-native " native-method-pattern "\r\n  " native-method-text ")"))
+      (list native-method-start native-method-end native-method-text "[pair-age-native first other amount]")))
+  native-method-result)
+(assert-equal '(error "stale method source")
+  (rf-native-extract-method-preview '(false "stale method source") native-method-form nil nil))
+
+(defn native-method-refuses? (expression parameters stable)
+  (eq? (car (rf-native-extract-method-preview native-method-facts expression parameters stable)) 'error))
+(assert-equal true (native-method-refuses? '(+ first unknown) native-method-parameters native-method-stable))
+(assert-equal true (native-method-refuses? '(set amount 999) native-method-parameters native-method-stable))
+(assert-equal true (native-method-refuses? '(set-slot first 'age 1) native-method-parameters native-method-stable))
+(assert-equal true (native-method-refuses? '(call-next-method) native-method-parameters native-method-stable))
+(assert-equal true (native-method-refuses? '(slot first 'age) native-method-parameters '(slot slot-read-effect-free)))
+(assert-equal true (native-method-refuses? '(raw-slot first amount) native-method-parameters native-method-stable))
+(assert-equal true (native-method-refuses? '(raw-slot unknown 'age) native-method-parameters native-method-stable))
+(assert-equal true (native-method-refuses? '(raw-slot (new Dog) 'age) native-method-parameters native-method-stable))
+(assert-equal true (native-method-refuses? '(raw-slot first 'age) '(first other amount raw-slot) native-method-stable))
+(assert-equal true (native-method-refuses? '(raw-slot first 'age) native-method-parameters '(+)))
+(assert-equal true (native-method-refuses? '(+ first amount other) native-method-parameters native-method-stable))
+(assert-equal true (native-method-refuses? '(+ first . amount) native-method-parameters native-method-stable))
+(assert-equal true (native-method-refuses? '(+ first amount) '(first amount +) native-method-stable))
+(assert-equal true (native-method-refuses? '(+ first amount) native-method-parameters '(raw-slot)))
+(assert-equal true (native-method-refuses? '(+ first) native-method-parameters native-method-stable))
+(assert-equal false (native-method-refuses? 27 native-method-parameters native-method-stable))
+(assert-equal false (native-method-refuses? "literal" native-method-parameters native-method-stable))
+(assert-equal false (native-method-refuses? false native-method-parameters native-method-stable))
+(assert-equal false (native-method-refuses? nil native-method-parameters native-method-stable))
+; Apply native-generated edits to an executable multi-dispatch fixture.
+; Evaluation is deliberately test-only and uses immutable sandbox fixtures.
+(def parity-method-pattern "[(a NumberBox) [b SmallBox]]")
+(def parity-method-text "[- (raw-slot a 'n) (raw-slot b 'n)]")
+(def parity-method-definition
+  (text+ "(defmethod delta-code " parity-method-pattern " " parity-method-text ")"))
+(def parity-method-source
+  (text+ "; UTF-8 préface\n"
+    "(defclass NumberBox () (n))\n"
+    "(defclass SmallBox (NumberBox) ())\n"
+    "(defgeneric delta-code (x y))\n"
+    "(defmethod delta-code ((x NumberBox) y) y)\n"
+    parity-method-definition "\n"))
+(def parity-method-start (text-find parity-method-source parity-method-text))
+(def parity-method-end (+ parity-method-start (text-length parity-method-text)))
+(def parity-method-insertion (+ parity-method-end 1))
+(def parity-method-plan
+  (rf-native-extract-method-preview
+    (list true "" "delta-inner" nil parity-method-text true "\n"
+          parity-method-start parity-method-end parity-method-insertion parity-method-pattern)
+    (read parity-method-text) '(a b) '(- raw-slot)))
+(defn apply-parity-method-edit (source edit)
+  (assert-equal (at edit 2) (text-utf8-slice source (car edit) (at edit 1)))
+  (text+ (text-utf8-slice source 0 (car edit)) (at edit 3)
+         (text-utf8-slice source (at edit 1) (text-length source))))
+(def rewritten-parity-method-source
+  (apply-parity-method-edit
+    (apply-parity-method-edit parity-method-source (car (at parity-method-plan 2)))
+    (at (at parity-method-plan 2) 1)))
+(defn execute-parity-method (source)
+  (eval (cons 'do (read (text+ "(" source "\n)"))))
+  (eval (read "(list (delta-code (new NumberBox 9) (new SmallBox 4))
+                    (delta-code (new NumberBox 9) 12)
+                    (let ((same (new SmallBox 2))) (delta-code same same)))")))
+(assert-equal '(5 12 0) (execute-parity-method parity-method-source))
+(assert-equal (execute-parity-method parity-method-source)
+              (execute-parity-method rewritten-parity-method-source))
+(print "PASS authenticated native Extract Method policy, exact byte edits and method dispatch pattern")

@@ -1,0 +1,123 @@
+; Run with the shared refactor helpers and Extract Method planner loaded.
+; Test-only read/eval execute original and rewritten fixture code; previews
+; in production get trusted ASTs from the stock Reader, never from eval.
+(def method-pattern "((first Dog) (other Dog) amount)")
+(def method-expression "[+ (+ (slot first 'age) ; keep é and the reader's bracket style
+    (slot other 'age)) amount]")
+(def method-target (text+ "(defmethod speaking " method-pattern "\n  "
+                         "(+ amount 0)\n  " method-expression ")"))
+(def method-fixture
+  (text+ "; UTF-8 préface\n"
+    "(defclass Animal () (name))\n"
+    "(defclass Dog (Animal) (age))\n"
+    "(defclass Guide (Dog) (badge))\n"
+    "(defgeneric speaking (a b c))\n"
+    "(defmethod speaking ((first Animal) second amount) (slot first 'name))\n"
+    "; specialized pair\n" method-target "\n"
+    "(defmethod speaking (a (b Dog) amount) (* amount 2))\n"))
+(def method-stable '(class generic add-method slot raw-slot slot-read-effect-free + - * = < >))
+(def method-reserved '(read eval slot speaking Animal Dog Guide))
+(defn method-forms (text) (read (text+ "(" text "\n)")))
+(defn method-fixture-region (source target pattern expression)
+  (let ((decl (text-find source target)))
+    (let ((end (+ decl (text-length target)))
+          (selected (+ decl (text-find target expression)))
+          (params (+ decl (text-find target pattern))))
+      (list decl end selected (+ selected (text-length expression)) 4 end
+            params (+ params (text-length pattern))))))
+(def method-region (method-fixture-region method-fixture method-target method-pattern method-expression))
+(defn method-plan (text target selection region fresh stable reserved)
+  (rf-extract-method-preview text (method-forms text) (read target) (read selection)
+    region fresh reserved stable))
+(def method-preview (method-plan method-fixture method-target method-expression method-region
+  "pair-age" method-stable method-reserved))
+(assert-equal 'ok (car method-preview))
+(assert-equal '(first other amount) (at method-preview 1))
+(def method-edits (at method-preview 2))
+(assert-equal (at method-region 1) (car (car method-edits)))
+(assert-equal (text+ "\n\n(defgeneric pair-age (first other amount))\n"
+                    "(defmethod pair-age " method-pattern "\n  " method-expression ")")
+              (at (car method-edits) 3))
+(assert-equal (list (at method-region 2) (at method-region 3) method-expression "[pair-age first other amount]")
+              (at method-edits 1))
+(defn method-apply-edits (source edits)
+  (if (null? edits) source
+      (let ((change (car edits)))
+        (assert-equal (at change 2) (text-utf8-slice source (car change) (at change 1)))
+        (method-apply-edits (text+ (text-utf8-slice source 0 (car change)) (at change 3)
+                                  (text-utf8-slice source (at change 1) (text-length source)))
+                            (cdr edits)))))
+(def method-rewritten (method-apply-edits method-fixture method-edits))
+(assert-equal true (text-contains? method-rewritten "; specialized pair\n(defmethod speaking"))
+(assert-equal true (text-contains? method-rewritten "; keep é and the reader's bracket style"))
+(defn method-run-fixture (source)
+  (eval (cons 'do (method-forms source)))
+  (eval (read "(list (speaking (new Dog \"Rex\" 4) (new Dog \"Max\" 6) 10)
+                    (speaking (new Guide \"Dot\" 2 'gold) (new Dog \"Max\" 6) 10)
+                    (speaking (new Dog \"Rex\" 4) 1 10)
+                    (speaking 0 (new Dog \"Max\" 6) 10)
+                    (let ((alias (new Dog \"Max\" 6))) (speaking alias alias 1)))")))
+(assert-equal '(20 18 "Rex" 20 13) (method-run-fixture method-fixture))
+(assert-equal (method-run-fixture method-fixture) (method-run-fixture method-rewritten))
+(assert-equal 'error (car (method-plan method-fixture method-target method-expression method-region
+  "speaking" method-stable method-reserved)))
+(assert-equal 'error (car (method-plan method-fixture method-target method-expression method-region
+  "slot" method-stable method-reserved)))
+(assert-equal 'error (car (method-plan method-fixture method-target method-expression method-region
+  "true" method-stable method-reserved)))
+(assert-equal 'error (car (method-plan method-fixture method-target method-expression method-region
+  "pair-age" '(class generic add-method +) method-reserved)))
+(assert-equal 'error (car (method-plan method-fixture method-target method-expression method-region
+  "pair-age" '(class generic slot +) method-reserved)))
+(assert-equal 'error (car (method-plan method-fixture method-target method-expression method-region
+  "pair-age" '(class generic add-method slot +) method-reserved)))
+(assert-equal 'error (car (method-plan (text+ method-fixture "; stop") method-target method-expression
+  (list (at method-region 0) (at method-region 1) (at method-region 2) (at method-region 3)
+        (at method-region 4) (at method-region 3) (at method-region 6) (at method-region 7))
+  "pair-age" method-stable method-reserved)))
+(def method-trailing-comment
+  (text+ (text-utf8-slice method-fixture 0 (at method-region 1)) " ; this belongs to the method"
+         (text-utf8-slice method-fixture (at method-region 1) (text-length method-fixture))))
+(assert-equal 'error (car (method-plan method-trailing-comment method-target method-expression method-region
+  "pair-age" method-stable method-reserved)))
+(assert-equal true (rm-supported-value? '(raw-slot first 'age) '(first) '(raw-slot)))
+(assert-equal false (rm-supported-value? '(slot first 'age) '(first) '(slot)))
+(assert-equal false (rm-supported-value? '(raw-slot first 'age) '(first raw-slot) '(raw-slot)))
+(def method-raw-expression "[+ (+ (raw-slot first 'age) (raw-slot other 'age)) amount]")
+(def method-raw-target (text+ "(defmethod speaking " method-pattern "\n (+ amount 0) "
+                              method-raw-expression ")"))
+(def method-raw-source
+  (text+ (text-utf8-slice method-fixture 0 (at method-region 0)) method-raw-target
+    (text-utf8-slice method-fixture (at method-region 1) (text-length method-fixture))))
+(def method-raw-preview
+  (method-plan method-raw-source method-raw-target method-raw-expression
+    (method-fixture-region method-raw-source method-raw-target method-pattern method-raw-expression)
+    "pair-age-raw" '(class generic add-method raw-slot +) method-reserved))
+(assert-equal 'ok (car method-raw-preview))
+(assert-equal (method-run-fixture method-raw-source)
+  (method-run-fixture (method-apply-edits method-raw-source (at method-raw-preview 2))))
+(assert-equal 'error (car (method-plan method-fixture method-target "(+ amount 0)" method-region
+  "pair-age" method-stable method-reserved)))
+(assert-equal 'error (car (method-plan method-fixture method-target method-expression
+  (list (at method-region 0) (at method-region 1) (at method-region 2) (at method-region 3)
+        (at method-region 4) 0 (at method-region 6) (at method-region 7))
+  "pair-age" method-stable method-reserved)))
+(assert-equal 'error (car (method-plan (text+ method-fixture method-target) method-target method-expression
+  method-region "pair-age" method-stable method-reserved)))
+(assert-equal 'error (car (method-plan (text+ method-fixture "(speaking 1 2 3)") method-target method-expression
+  method-region "pair-age" method-stable method-reserved)))
+(defn method-bad-expression (expression pattern)
+  (let ((target (text+ "(defmethod speaking " pattern "\n (+ amount 0) " expression ")")))
+    (let ((text (text+ method-fixture "\n" target)))
+      (method-plan text target expression (method-fixture-region text target pattern expression)
+        "pair-age" method-stable method-reserved))))
+(assert-equal 'error (car (method-bad-expression "(set amount 999)" method-pattern)))
+(assert-equal 'error (car (method-bad-expression "(set-slot first 'age 1)" method-pattern)))
+(assert-equal 'error (car (method-bad-expression "(call-next-method)" method-pattern)))
+(assert-equal 'error (car (method-bad-expression "(slot first amount)" method-pattern)))
+(assert-equal 'error (car (method-bad-expression "(+ amount unknown)" method-pattern)))
+(assert-equal 'error (car (method-bad-expression "(+ amount 0)" "((first (pick-class)) (other Dog) amount)")))
+(assert-equal 'error (car (method-bad-expression "(+ amount 0)" "((first Nonexistent) (other Dog) amount)")))
+(assert-equal 'error (car (method-bad-expression "(+ amount 0)" "(first other amount)")))
+(assert-equal 'error (car (method-bad-expression "(+ amount 0)" "((first Dog) (first Dog) amount)")))
+(print "PASS Extract Method preserves dispatch, source bytes, parameter order, and slot semantics")

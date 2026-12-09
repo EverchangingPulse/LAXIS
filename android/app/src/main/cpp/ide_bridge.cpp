@@ -11,6 +11,7 @@
 #endif
 #include <memory>
 #include <sstream>
+#include <array>
 #include <charconv>
 namespace {
 thread_local std::unique_ptr<lisp::IdeHost> host;
@@ -257,18 +258,23 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorAnalysi
 
 #ifdef LAXIS_PORT_AOT
 namespace {
-thread_local std::unique_ptr<lisp::EditorRefactorService> refactor_service;
+constexpr const char* refactor_unit_names[]{
+    "editor-refactor-native.lxs","editor-refactor-method-native.lxs","editor-refactor-class-native.lxs",
+    "editor-refactor-move-native.lxs"};
+thread_local std::array<std::unique_ptr<lisp::EditorRefactorService>,4> refactor_services;
 }
 #endif
 
 extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorRefactorRun_nativeLease(
-        JNIEnv* e,jclass,jbyteArray path) {
+        JNIEnv* e,jclass,jbyteArray path,jint kind) {
     try {
 #ifdef LAXIS_PORT_AOT
-        if(!host||!path||e->GetArrayLength(path)>2048)throw lisp::Error("Invalid editor refactor path");
-        return result(e,lisp::IdeHost::json(lisp::List{true,host->editor_refactor_scope(bytes(e,path))}));
+        if(!host||!path||e->GetArrayLength(path)>2048||kind<0||kind>3)
+            throw lisp::Error("Invalid editor refactor path");
+        auto scope=kind==3?host->editor_move_scope(bytes(e,path)):host->editor_refactor_scope(bytes(e,path));
+        return result(e,lisp::IdeHost::json(lisp::List{true,std::move(scope)}));
 #else
-        (void)path;
+        (void)path;(void)kind;
         throw lisp::Error("Extract Function requires native Studio");
 #endif
     } catch (const std::exception& ex) {
@@ -278,25 +284,32 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorRefacto
 
 extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorRefactorRun_nativePreview(
         JNIEnv* e,jclass,jbyteArray program,jbyteArray image,jbyteArray path,jbyteArray source,
-        jint start,jint end,jbyteArray name) {
+        jint start,jint end,jint kind,jbyteArray name,jbyteArray additional_name) {
     try {
 #ifdef LAXIS_PORT_AOT
         if(!host||!path||e->GetArrayLength(path)>2048||!source||e->GetArrayLength(source)>64*1024||
-           start<0||end<=start||!name||e->GetArrayLength(name)>64)
+           start<0||end<=start||kind<0||static_cast<std::size_t>(kind)>=refactor_services.size()||
+           !name||e->GetArrayLength(name)>64||!additional_name||e->GetArrayLength(additional_name)>64)
             throw lisp::Error("Invalid editor refactor selection or source");
-        const auto lease=host->editor_refactor_scope(bytes(e,path));
-        if(!refactor_service){
+        const auto lease=kind==3?host->editor_move_scope(bytes(e,path)):host->editor_refactor_scope(bytes(e,path));
+        auto& service=refactor_services[static_cast<std::size_t>(kind)];
+        if(!service){
             if(!program||e->GetArrayLength(program)>64*1024||!image||
                 e->GetArrayLength(image)<=0||
                 static_cast<std::size_t>(e->GetArrayLength(image))>laxis::aot::saved_image_size_limit)
                 throw lisp::Error("Missing or oversized native refactoring service");
-            refactor_service=std::make_unique<lisp::EditorRefactorService>(bytes(e,program),bytes(e,image));
+            service=std::make_unique<lisp::EditorRefactorService>(
+                bytes(e,program),bytes(e,image),refactor_unit_names[kind]);
         }
-        auto plan=refactor_service->preview(bytes(e,source),static_cast<std::size_t>(start),
-                                           static_cast<std::size_t>(end),bytes(e,name));
+        const auto snapshot=bytes(e,source), requested=bytes(e,name);
+        const auto begin=static_cast<std::size_t>(start), through=static_cast<std::size_t>(end);
+        auto plan=kind==1?service->preview_method(snapshot,begin,through,requested):
+                   kind==2?service->preview_class(snapshot,begin,through,requested,bytes(e,additional_name)):
+                   kind==3?service->preview_move(lease,snapshot,begin,through,requested):
+                           service->preview(snapshot,begin,through,requested);
         return result(e,lisp::IdeHost::json(lisp::List{true,lisp::List{lease,std::move(plan)}}));
 #else
-        (void)program;(void)image;(void)path;(void)source;(void)start;(void)end;(void)name;
+        (void)program;(void)image;(void)path;(void)source;(void)start;(void)end;(void)name;(void)kind;(void)additional_name;
         throw lisp::Error("Extract Function requires native Studio");
 #endif
     } catch (const std::exception& ex) {

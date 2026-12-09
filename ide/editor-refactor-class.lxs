@@ -1,0 +1,143 @@
+; Preview-only subset of Extract Class. Load ide/editor-refactor.lxs first.
+; The gateway owns the stock-reader AST/spans, exact source and closed binding
+; snapshot; it must recheck all three before Apply. No program is evaluated here.
+
+(def rfc-object-bindings '(class new generic add-method raw-slot))
+; These are syntax, not necessarily visible value bindings.
+(def rfc-reader-and-syntax-names
+  '("nil" "true" "false" "unit" "compile-time" "cond" "def" "defclass"
+    "defcompiler-macro" "defgeneric" "defmacro" "defmethod" "defn"
+    "defoperative" "defphase-module" "defreader" "defsetter" "defsymbol"
+    "do" "fn" "handler-bind" "handler-case" "hygienic-quote" "if"
+    "import-phase" "let" "let-values" "loop" "macro" "parallel"
+    "quasiquote" "quote" "restart-case" "set" "syntax-quote" "try" "unquote"
+    "unquote-splicing" "unwind-protect" "with-syntax-context"))
+
+(defn rfc-ascii-letter? (c)
+  (if (rf-letter? c) true (if (not (< c 65)) (not (> c 90)) false)))
+
+(defn rfc-name-character? (c)
+  (if (rfc-ascii-letter? c) true
+      (if (= c 45) true (if (not (< c 48)) (not (> c 57)) false))))
+
+(defn rfc-class-name-tail? (codes)
+  (if (null? codes) true
+      (if (rfc-name-character? (car codes)) (rfc-class-name-tail? (cdr codes)) false)))
+
+(defn rfc-class-name? (name)
+  (if (string? name)
+      (if (if (> (text-length name) 0) (not (> (text-length name) 64)) false)
+          (let ((codes (text->codepoints name)))
+            (if (rfc-ascii-letter? (car codes)) (rfc-class-name-tail? (cdr codes)) false)) false)
+      false))
+
+(defn rfc-all-stable? (names stable)
+  (if (null? names) true
+      (if (rf-member? (car names) stable) (rfc-all-stable? (cdr names) stable) false)))
+
+(defn rfc-definition-names (forms names stable)
+  (if (null? forms) (list 'ok names)
+      (let ((name (at (car forms) 1)))
+        (if (if (rf-member? name names) true (rf-member? name stable))
+            (rf-fail "A source declaration shadows a verified binding or repeats a definition.")
+            (rfc-definition-names (cdr forms) (cons name names) stable)))))
+
+(defn rfc-expressions-closed? (forms parameters names stable)
+  (if (null? forms) true
+      (if (rfc-expression-closed? (car forms) parameters names stable)
+          (rfc-expressions-closed? (cdr forms) parameters names stable) false)))
+
+(defn rfc-expression-closed? (form parameters names stable)
+  (cond
+    ((symbol? form) (rf-member? form parameters))
+    ((cons? form)
+      (if (list? form)
+          (if (if (rf-stable-operator? (car form) stable parameters) true
+                  (if (rf-member? (car form) parameters) false (rf-member? (car form) names)))
+              (rfc-expressions-closed? (cdr form) parameters names stable) false)
+          false))
+    ((number? form) true)
+    ((string? form) true)
+    ((boolean? form) true)
+    ((null? form) true)
+    (true false)))
+
+(defn rfc-file-closed? (forms names stable)
+  (if (null? forms) true
+      (let ((d (car forms)))
+        (if (rfc-expressions-closed? (cdr (cdr (cdr d))) (at d 2) names stable)
+            (rfc-file-closed? (cdr forms) names stable) false))))
+
+(defn rfc-fresh? (name forms reserved)
+  (if (rf-member? name rfc-reader-and-syntax-names) false
+      (if (rf-mentioned? name forms) false (rf-unreserved? name reserved))))
+
+(defn rfc-slot-bindings (names receiver out)
+  (if (null? names) out
+      (rfc-slot-bindings (cdr names) receiver
+          (text+ out (if (eq? out "") "" " ")
+                 "(" (car names) " (raw-slot " receiver " '" (car names) "))"))))
+
+(defn rfc-plan (source region names class-name operation-name receiver)
+  (let ((start (at region 2)) (end (at region 3)) (insertion (at region 5))
+        (newline (if (text-contains? source "\r\n") "\r\n" "\n"))
+        (fields (rf-argument-text names "")))
+    (let ((selected-text (text-utf8-slice source start end)))
+      (let ((square (text-prefix? selected-text "[")))
+        (list 'ok names
+          (list
+            (list start end selected-text
+              (text+ (if square "[" "(") operation-name
+                (if square " [new " " (new ") class-name " " fields (if square "]]" "))")))
+            (list insertion insertion ""
+              (text+ "(defclass " class-name " () (" fields "))" newline
+                     "(defgeneric " operation-name " (" receiver "))" newline
+                     "(defmethod " operation-name " ((" receiver " " class-name "))" newline
+                     "  (let (" (rfc-slot-bindings names receiver "") ")" newline
+                     "    " selected-text "))" newline newline))))))))
+
+; class-name and operation-name are user-confirmed. New object(s) deliberately
+; do not extend a superclass or add methods to an existing generic. Slots use
+; raw reads: ordinary slot may force a promise, changing error/effect order.
+; Preserve caller signatures and the original source bytes inside the method.
+; Apply the (start end expected replacement) edits highest offset first.
+(defn rf-extract-class-preview (source all-forms definition selection region class-name operation-name reserved stable closed-scope?)
+  (cond
+    ((not (if (string? source) (if (not (> (text-length source) 65536)) (text-valid-utf8? source) false) false))
+      (rf-fail "Extract Class requires a bounded UTF-8 source snapshot."))
+    ((not (if (rf-region? source region) (= 3 (at region 4)) false))
+      (rf-fail "Select the sole expression of a plain top-level function."))
+    ((not (rf-surface? source selection region))
+      (rf-fail "Selection does not match the source delimiter boundaries."))
+    ((not (if (list? all-forms) (if (rf-file-defns? all-forms) (rf-definition-present? all-forms definition) false) false))
+      (rf-fail "Extract Class requires a file of plain top-level functions."))
+    ((not (if (= 4 (length definition)) (rf-ast=? selection (at definition 3)) false))
+      (rf-fail "Select the sole expression of a plain top-level function."))
+    ((not (if (list? reserved) (if (list? stable) (if (null? reserved) false (eq? closed-scope? true)) false) false))
+      (rf-fail "The file's closed binding scope could not be verified."))
+    ((not (rfc-all-stable? rfc-object-bindings stable))
+      (rf-fail "The canonical constructor, raw slot and dispatch bindings could not be verified."))
+    ((not (rfc-class-name? class-name))
+      (rf-fail "Use an ASCII class name starting with a letter."))
+    ((not (rf-identifier? operation-name))
+      (rf-fail "Use a lowercase operation name with letters, digits or hyphens."))
+    (true
+      (let ((receiver "extract-class-receiver")
+            (taken (append reserved stable)))
+        (if (if (eq? class-name operation-name) true
+                (if (eq? receiver class-name) true
+                    (if (eq? receiver operation-name) true
+                        (if (not (rfc-fresh? class-name all-forms taken)) true
+                            (if (not (rfc-fresh? operation-name all-forms taken)) true
+                                (not (rfc-fresh? receiver all-forms taken)))))))
+            (rf-fail "Class and operation names must be distinct and fresh, with no receiver collision.")
+            (let ((names (rfc-definition-names all-forms nil stable)))
+              (if (eq? (car names) 'error) names
+                  (if (not (rfc-file-closed? all-forms (at names 1) stable))
+                      (rf-fail "The file is not limited to closed value expressions and direct calls.")
+                      (let ((capture (rf-capture-work (list selection) (at definition 2) stable nil)))
+                        (if (eq? (car capture) 'error) capture
+                            (let ((fields (reverse (at capture 1))))
+                              (if (< (length fields) 2)
+                                  (rf-fail "Extract Class needs two or more captured parameters.")
+                                  (rfc-plan source region fields class-name operation-name receiver)))))))))))))

@@ -1,0 +1,144 @@
+; Native, read-only Move Entity planner. The authority supplies prevalidated
+; complete explicit Sources order, bounded UTF-8 bytes and stock Reader
+; source extents. It proves flat project shape, interpreted profile scope,
+; unique/unreserved signatures, selection is the final plain top-level defn
+; in its non-entry source (with another defn before it), target absence, and
+; identifies the exact text of the origin path in the unique Sources slot.
+; It enumerates ALL program expressions with their parameter symbols. This
+; kernel rejects unknown/dynamic calls, checks exact intervening trivia and
+; writes only an in-memory plan with ordinary immutable byte snapshots.
+;
+; facts = (eligible reason prefix origin target manifest-path origin-bytes
+;          manifest-bytes selected-start selected-end previous-end
+;          sources-string-start sources-string-end)
+; signatures = ((symbol arity) ...)
+; checks = ((original-expression parameter-symbols) ...)
+; stable = canonical approved numeric operators
+; leases = ((workspace-relative-source-path expected-text) ...)
+; Result matches rf-move-preview: (ok edits leases), or (error reason).
+
+(defn rvm-error (reason)
+  (let ((out nil))
+    (set out (list 'error reason))
+    out))
+
+(defn rvm-member? (value values)
+  (let ((found false))
+    (loop (if found false (not (null? values)))
+      (if (eq? value (car values)) (set found true)
+          (set values (cdr values))))
+    found))
+
+(defn rvm-literal? (form)
+  (let ((literal false))
+    (set literal (if (number? form) true (if (string? form) true (if (boolean? form) true (null? form)))))
+    literal))
+
+(defn rvm-arity? (name arity signatures)
+  (let ((found false))
+    (loop (if found false (not (null? signatures)))
+      (let ((row (car signatures)))
+        (if (eq? name (car row)) (set found (= arity (at row 1))) nil)
+        (set signatures (cdr signatures))))
+    found))
+
+(defn rvm-call? (form parameters signatures stable)
+  (if (list? form)
+      (let ((op (car form)) (n (length (cdr form))))
+        (if (symbol? op)
+            (if (rvm-member? op parameters) false
+                (if (eq? op 'if) (= n 3)
+                    (if (rvm-member? op '(+ - * = < >))
+                        (if (= n 2) (rvm-member? op stable) false)
+                        (rvm-arity? op n signatures))))
+            false))
+      false))
+
+(defn rvm-prepend (items pending)
+  (let ((reversed (reverse items)))
+    (loop (not (null? reversed))
+      (set pending (cons (car reversed) pending))
+      (set reversed (cdr reversed)))
+    pending))
+
+(defn rvm-expression? (expression parameters signatures stable)
+  (let ((pending (list expression)) (safe true))
+    (loop (if safe (not (null? pending)) false)
+      (let ((form (car pending)))
+        (set pending (cdr pending))
+        (if (symbol? form)
+            (set safe (rvm-member? form parameters))
+            (if (cons? form)
+                (if (rvm-call? form parameters signatures stable)
+                    (set pending (rvm-prepend (cdr form) pending))
+                    (set safe false))
+                (set safe (rvm-literal? form))))))
+    safe))
+
+(defn rvm-safe? (checks signatures stable)
+  (let ((safe true))
+    (loop (if safe (not (null? checks)) false)
+      (let ((row (car checks)))
+        (set safe (rvm-expression? (car row) (at row 1) signatures stable))
+        (set checks (cdr checks))))
+    safe))
+
+(defn rvm-trivia (source first through)
+  (let ((codes (text->codepoints (text-utf8-slice source first through)))
+        (position first) (lf nil) (valid true) (out nil))
+    (loop (if valid (not (null? codes)) false)
+      (let ((code (car codes)))
+        (if (rvm-member? code '(9 10 11 12 13 32))
+            (if (= code 10) (set lf position) nil)
+            (set valid false))
+        (set position (+ position 1))
+        (set codes (cdr codes))))
+    (set out (list valid lf))
+    out))
+
+(defn rvm-origin-edit (facts split)
+  (let ((source (at facts 6)) (out nil))
+    (set out (list 'replace (text+ (at facts 2) (at facts 3)) source
+                         (text-utf8-slice source 0 split)))
+    out))
+
+(defn rvm-manifest-edit (facts)
+  (let ((bytes (at facts 7)) (through (at facts 12)) (out nil))
+    (set out (list 'replace (at facts 5) bytes
+        (text+ (text-utf8-slice bytes 0 through) " \"" (at facts 4) "\""
+               (text-utf8-slice bytes through (text-length bytes)))))
+    out))
+
+(defn rvm-target-edit (facts split)
+  (let ((source (at facts 6)) (out nil))
+    (set out (list 'create (text+ (at facts 2) (at facts 4))
+                           (text-utf8-slice source (+ split 1) (text-length source))))
+    out))
+
+(defn rvm-rewrite (facts split leases)
+  (let ((out nil))
+    (set out (list 'ok (list (rvm-origin-edit facts split)
+                   (rvm-manifest-edit facts) (rvm-target-edit facts split)) leases))
+    out))
+
+(defn rvm-selected-split (facts leases)
+  (let ((source (at facts 6)) (selected-end (at facts 9)))
+    (let ((ahead (rvm-trivia source (at facts 10) (at facts 8)))
+          (after (rvm-trivia source selected-end (text-length source))))
+      (if (if (car ahead) (car after) false)
+          (if (null? (at ahead 1)) (rvm-error "The final definition must start on a separate line.")
+              (rvm-rewrite facts (at ahead 1) leases))
+          (rvm-error "Leading or trailing comment ownership is ambiguous.")))))
+
+(defn rvm-checked-plan (facts leases)
+  (let ((bytes (at facts 7)))
+    (if (eq? (text-utf8-slice bytes (at facts 11) (at facts 12))
+             (text+ "\"" (at facts 3) "\""))
+        (rvm-selected-split facts leases)
+        (rvm-error "The origin's exact Sources string span could not be verified."))))
+
+(defn rf-native-move-preview (facts signatures checks stable leases)
+  (if (car facts)
+      (if (rvm-safe? checks signatures stable) (rvm-checked-plan facts leases)
+          (rvm-error "The project contains an unknown, dynamic, or unsupported expression."))
+      (rvm-error (at facts 1))))

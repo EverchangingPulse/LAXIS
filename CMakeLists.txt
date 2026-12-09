@@ -153,6 +153,12 @@ add_test(NAME editor_refactor_syntax COMMAND lisp_editor_refactor_syntax_tests)
 add_test(NAME editor_extract_function_reference COMMAND lisp run
     ${CMAKE_CURRENT_SOURCE_DIR}/ide/editor-refactor.lxs
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/editor_refactor.lxs)
+foreach(route IN ITEMS method class move)
+    add_test(NAME editor_refactor_${route}_reference COMMAND lisp run
+        ${CMAKE_CURRENT_SOURCE_DIR}/ide/editor-refactor.lxs
+        ${CMAKE_CURRENT_SOURCE_DIR}/ide/editor-refactor-${route}.lxs
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/editor_refactor_${route}.lxs)
+endforeach()
 add_test(NAME lazy_array_values COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/lazy.lxs ${CMAKE_CURRENT_SOURCE_DIR}/tests/lazy_array.lxs)
 add_test(NAME lazy_vector_values COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/lazy.lxs ${CMAKE_CURRENT_SOURCE_DIR}/tests/lazy_vector.lxs)
 add_test(NAME lazy_tuple_values COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/lazy.lxs ${CMAKE_CURRENT_SOURCE_DIR}/tests/lazy_tuple.lxs)

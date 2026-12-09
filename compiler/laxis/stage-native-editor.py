@@ -5,13 +5,19 @@ import subprocess
 import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--refactor", action="store_true", help="stage the Extract Function service instead")
+routes=parser.add_mutually_exclusive_group()
+routes.add_argument("--refactor", action="store_true", help="stage the Extract Function service instead")
+for route in ("method","class","move"):
+    routes.add_argument("--refactor-"+route, action="store_true", help=f"stage the {route} refactoring service")
 parser.add_argument("destination", type=Path, help="existing APK compiled asset directory")
 parser.add_argument("command", nargs=argparse.REMAINDER, help="candidate CLI, optionally prefixed by an emulator")
 args = parser.parse_args()
 command = args.command[1:] if args.command[:1] == ["--"] else args.command
 destination = args.destination.resolve()
 module = "editor-refactor-native" if args.refactor else "editor-delimiters"
+for route in ("method","class","move"):
+    if getattr(args,"refactor_"+route):
+        module=f"editor-refactor-{route}-native"
 output = destination / f"{module}.lxc"
 if not command or not destination.is_dir() or output.exists():
     parser.error(f"provide the native candidate CLI and a staging directory without {module}.lxc")
