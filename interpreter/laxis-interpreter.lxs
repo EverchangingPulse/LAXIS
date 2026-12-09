@@ -4,6 +4,8 @@
 (def %li-procedure (class '%li-procedure nil '(frame parameters result body)))
 (def %li-transformer (class '%li-transformer nil '(frame fixed rest body)))
 (def %li-symbol-macro (class '%li-symbol-macro nil '(expansion)))
+(def %li-operative (class '%li-operative nil '(transformer caller-name)))
+(def %li-caller-evaluator (class '%li-caller-evaluator nil '(frame)))
 (def %li-forwarder (class '%li-forwarder nil '(spread)))
 (def %li-apply (new %li-forwarder true))
 (def %li-funcall (new %li-forwarder false))
@@ -64,7 +66,7 @@
 (defn %li-private-class? (candidate)
   (if (class? candidate)
       (let ((hidden
-              (list %li-procedure %li-transformer %li-symbol-macro %li-forwarder %li-sequence-entry
+              (list %li-procedure %li-transformer %li-symbol-macro %li-operative %li-caller-evaluator %li-forwarder %li-sequence-entry
                 %li-eval-entry-class %li-macro-entry %li-object-entry %li-generic %li-cell %li-frame-class)))
         (loop (if (null? hidden) false (not (eq? candidate (car hidden))))
           (set hidden (cdr hidden)))
@@ -268,6 +270,8 @@
         ((%li-object-of? value %li-procedure) true)
         ((%li-object-of? value %li-transformer) true)
         ((%li-object-of? value %li-symbol-macro) true)
+        ((%li-object-of? value %li-operative) true)
+        ((%li-object-of? value %li-caller-evaluator) true)
         ((%li-object-of? value %li-forwarder) true)
         ((%li-object-of? value %li-eval-entry-class) true)
         ((%li-object-of? value %li-macro-entry) true)
@@ -628,6 +632,9 @@
     ((%li-object-of? function %li-eval-entry-class)
       (%li-arity arguments 1)
       (laxis-interpreter-eval (car arguments) caller))
+    ((%li-object-of? function %li-caller-evaluator)
+      (%li-arity arguments 1)
+      (laxis-interpreter-eval (car arguments) (raw-slot function 'frame)))
     ((%li-object-of? function %li-macro-entry)
       (%li-macro-query (raw-slot function 'kind) arguments caller))
     ((%li-object-of? function %li-object-entry)
@@ -670,7 +677,8 @@
             (if (if (< (length arguments) 2) true (> (length arguments) 3))
                 (error "reduce expects function, list and optional initial value") unit)
             (%li-reduce (car arguments) (at arguments 1) (cdr (cdr arguments)) caller)))))
-    ((if (%li-object-of? function %li-transformer) true (%li-object-of? function %li-symbol-macro))
+    ((if (%li-object-of? function %li-operative) true
+         (if (%li-object-of? function %li-transformer) true (%li-object-of? function %li-symbol-macro)))
       (error "transformer cannot be invoked as an ordinary function"))
     ((function? function) (apply function arguments))
     (else (error "expected function"))))
@@ -791,14 +799,34 @@
         (%li-bind-transformer (cdr fixed) (cdr operands) rest frame))))
 
 (defn %li-expand (transformer operands caller)
+  (%li-run-transformer transformer operands caller nil))
+
+(defn %li-run-transformer (transformer operands caller evaluator-name)
   (let ((child (%li-frame (raw-slot transformer 'frame)))
         (session (%li-session-frame caller)))
     (%li-bind-transformer (raw-slot transformer 'fixed) operands (raw-slot transformer 'rest) child)
+    (if evaluator-name
+        (%li-frame-access child 'define evaluator-name (new %li-caller-evaluator caller)) unit)
     (let ((contexts (raw-slot session 'expansion-contexts)))
       (raw-set-slot session 'expansion-contexts
         (cons (%li-resolve-syntax-override caller (if (null? contexts) nil (car contexts))) contexts))
       (unwind-protect (%li-sequence (raw-slot transformer 'body) child)
         (raw-set-slot session 'expansion-contexts contexts)))))
+
+(defn %li-operative-at (name frame)
+  (if (symbol? name)
+      (let ((value (%li-frame-access frame 'probe name nil)))
+        (if (%li-object-of? value %li-operative) value nil))
+      nil))
+
+(defn %li-define-operative (args frame)
+  (%li-minimum args 4)
+  (let ((name (%li-name (car args))) (caller-name (%li-name (at args 2)))
+        (transformer (%li-make-transformer (%li-list (at args 1)) (cdr (cdr (cdr args))) frame nil (dictionary))))
+    (if (if (eq? caller-name (raw-slot transformer 'rest)) true
+            (%li-expansion-name? caller-name (raw-slot transformer 'fixed)))
+        (error "duplicate operative evaluator parameter") unit)
+    (%li-frame-access frame 'define name (new %li-operative transformer caller-name))))
 
 (defn %li-resolve-syntax-override (frame fallback)
   (let ((setting (raw-slot frame 'syntax-override)) (parent (raw-slot frame 'parent)))
@@ -921,6 +949,7 @@
         (let ((form (%li-list expanded)) (head (car expanded)) (next (+ depth 1)))
           (cond
             ((%li-inert-expansion-head? head) form)
+            ((%li-operative-at head frame) form)
             ((eq? head 'with-syntax-context)
               (%li-minimum form 3)
               (let ((context (at form 1)))
@@ -1107,6 +1136,8 @@
         (%li-minimum args 3)
         (%li-frame-access frame 'define (%li-name (car args))
           (%li-make-transformer (%li-list (at args 1)) (cdr (cdr args)) frame nil (dictionary))))
+      ((eq? operator 'defoperative) (%li-define-operative args frame))
+      ((eq? operator 'compile-time) (%li-sequence args frame))
       ((eq? operator 'defsymbol)
         (%li-arity args 2)
         (%li-frame-access frame 'define (%li-name (car args)) (new %li-symbol-macro (at args 1))))
@@ -1175,12 +1206,18 @@
           (if (> (length clauses) 64) (error "too many comprehension clauses") unit)
           (reverse (%li-comprehension clauses (cdr args) frame nil))))
       (else
-        (let ((transformer (if (symbol? operator) (%li-frame-access frame 'probe operator nil) nil)))
-          (if (%li-object-of? transformer %li-transformer)
+        (let ((operative (%li-operative-at operator frame))
+              (transformer (%li-transformer-at operator frame)))
+          (cond
+            (operative
+              (%li-run-transformer (raw-slot operative 'transformer) args frame
+                (raw-slot operative 'caller-name)))
+            (transformer
               (if (= expansions 128) (error "macro expansion limit exceeded")
-                  (%li-eval (%li-expand transformer args frame) frame (+ expansions 1)))
+                  (%li-eval (%li-expand transformer args frame) frame (+ expansions 1))))
+            (else
               (let ((function (laxis-interpreter-eval operator frame)))
-                (%li-call function (%li-operands args frame nil) frame))))))))
+                (%li-call function (%li-operands args frame nil) frame)))))))))
 
 (defn %li-eval (form frame expansions)
   (cond ((symbol? form)
