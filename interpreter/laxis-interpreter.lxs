@@ -660,10 +660,12 @@
           (do (laxis-interpreter-eval (car forms) frame)
               (%li-sequence (cdr forms) frame)))))
 
-(defn %li-operands (forms frame evaluated)
+(defn %li-operands (forms frame evaluated map-placeholders?)
   (if (null? forms) (reverse evaluated)
-      (let ((value (laxis-interpreter-eval (car forms) frame)))
-        (%li-operands (cdr forms) frame (cons value evaluated)))))
+      (let ((form (car forms)))
+        (let ((value (if (if map-placeholders? (eq? form '_) false)
+                         '_ (laxis-interpreter-eval form frame))))
+          (%li-operands (cdr forms) frame (cons value evaluated) map-placeholders?)))))
 
 (defn %li-bind-parameters (parameters arguments frame)
   (if (null? parameters) unit
@@ -885,9 +887,43 @@
 
 ; Sequence operations must call guest closures through the guest evaluator.
 ; Validate the full input lists before the first callback can have effects.
+(defn %li-map-placeholder-plan (arguments)
+  (let ((before nil) (after nil) (marker false) (pending arguments))
+    (loop (not (null? (cdr pending)))
+      (let ((value (car pending)))
+        (if (eq? value '_)
+            (if marker (error "map requires exactly one placeholder") (set marker true))
+            (if marker (set after (cons value after)) (set before (cons value before)))))
+      (set pending (cdr pending)))
+    (let ((source (car pending)))
+      (if (eq? source '_) (error "map placeholder must precede the final sequence") unit)
+      (if marker (list (reverse before) (reverse after) source) nil))))
+
+(defn %li-map-placeholder (callback plan caller)
+  (let ((before (car plan)) (after (at plan 1)) (source (at plan 2))
+        (results nil))
+    (cond
+      ((array? source)
+        (let ((index 0) (size (array-size source)))
+          (loop (< index size)
+            (set results (cons (%li-call callback
+              (append before (cons (array-ref source index) after)) caller) results))
+            (set index (+ index 1))))
+        (list->array (reverse results)))
+      ((list? source)
+        (for/list ((item source))
+          (set results (cons (%li-call callback (append before (cons item after)) caller) results)))
+        (reverse results))
+      (else (error "map placeholder expects a final list or array")))))
+
 (defn %li-map (callback sources caller)
   (%li-minimum sources 1)
   (if (%li-function? callback) unit (error "expected function"))
+  (let ((plan (%li-map-placeholder-plan sources)))
+    (if plan (%li-map-placeholder callback plan caller)
+        (%li-map-lists callback sources caller))))
+
+(defn %li-map-lists (callback sources caller)
   (let ((limit (length (%li-list (car sources)))))
     (for/list ((source (cdr sources)))
       (let ((size (length (%li-list source))))
@@ -1428,7 +1464,7 @@
                   (%li-eval (%li-expand transformer args frame) frame (+ expansions 1))))
             (else
               (let ((function (laxis-interpreter-eval operator frame)))
-                (%li-call function (%li-operands args frame nil) frame)))))))))
+                (%li-call function (%li-operands args frame nil (eq? function %li-map-entry)) frame)))))))))
 
 (defn %li-eval (form frame expansions)
   (cond ((symbol? form)
