@@ -1,0 +1,81 @@
+; Independent Lisp reference for the editor delimiter scanner; test only.
+; Editor snapshots can contain unfinished forms. This scanner does not parse or
+; modify them. It follows the stock reader's escaped strings and ; comments.
+; Positions count UTF-16 code units, as Android's selection and span APIs do.
+;
+; State holds expected closing characters, not their source positions. A wrong
+; closer is marked invalid without consuming a different opener, so coloring
+; recovers at the next correctly matched closer.
+(defn %editor-lex-next (mode ch)
+  (cond
+    ((= mode 1) (if (= ch 10) 0 1))
+    ((= mode 2) (cond ((= ch 92) 3) ((= ch 34) 0) (true 2)))
+    ((= mode 3) 2)
+    ((= ch 59) 1)
+    ((= ch 34) 2)
+    (true 0)))
+
+(defn %editor-close-for (ch)
+  (cond ((= ch 40) 41) ((= ch 91) 93) (true 0)))
+
+(defn %editor-delimiter-scan (source caret collect-spans)
+  (let ((codes (text->codepoints source))
+        (offset 0) (depth 0) (expected nil) (spans nil) (mode 0))
+    (loop (if (null? codes) false (if (null? caret) true (< offset caret)))
+      (let ((ch (car codes)))
+        (if (= mode 0)
+          (let ((close (%editor-close-for ch)))
+            (cond
+              ((> close 0)
+                (if collect-spans (set spans (cons (list offset depth) spans)) nil)
+                (set expected (cons close expected))
+                (set depth (+ depth 1)))
+              ((if (= ch 41) true (= ch 93))
+                (if (if (null? expected) false (= ch (car expected)))
+                    (do
+                      (set depth (- depth 1))
+                      (set expected (cdr expected))
+                      (if collect-spans (set spans (cons (list offset depth) spans)) nil))
+                    (if collect-spans (set spans (cons (list offset -1) spans)) nil)))))
+          nil)
+        (set mode (%editor-lex-next mode ch))
+        (set offset (+ offset (if (> ch 65535) 2 1)))
+        (set codes (cdr codes))))
+    (list spans codes depth expected (> mode 1) (= mode 1) offset)))
+
+; Every (offset depth) color span addresses a single ASCII delimiter. Zero is
+; outermost and -1 denotes a stray/mismatched closing delimiter.
+(defn editor-delimiter-spans (source)
+  (reverse (car (%editor-delimiter-scan source nil true))))
+
+(defn %editor-first-after-indent (codes)
+  (if (null? codes) nil
+      (if (if (= (car codes) 32) true (= (car codes) 9))
+          (%editor-first-after-indent (cdr codes))
+          (car codes))))
+
+; caret is the selection start before Enter. indent-unit is editor-configured
+; whitespace (e.g. two spaces or one tab). Align a matching suffix closer at
+; the opener's depth, otherwise indent one level inside every unfinished form.
+; Never insert indentation into string content. Cap extreme unfinished depth
+; at the reader's own nesting limit to avoid manufacturing enormous indents.
+(defn editor-newline-indent (source caret indent-unit)
+  (let ((state (%editor-delimiter-scan source caret false)))
+    (if (if (at state 4) true (not (= (at state 6) caret))) ""
+        (let ((level (at state 2)) (out ""))
+          (if (if (at state 5) false (not (null? (at state 3))))
+              (let ((following (%editor-first-after-indent (at state 1))))
+                (if (if (null? following) false (= following (car (at state 3))))
+                    (set level (- level 1)) nil))
+              nil)
+          (if (> level 128) (set level 128) nil)
+          (loop (> level 0)
+            (set out (text+ out indent-unit))
+            (set level (- level 1)))
+          out))))
+
+; One editor-service entry point: use -1 for colors only. A nonnegative
+; caret includes the matching indentation suggestion in the same response.
+(defn editor-intelligence (source caret indent-unit)
+  (list (editor-delimiter-spans source)
+        (if (< caret 0) "" (editor-newline-indent source caret indent-unit))))

@@ -66,6 +66,7 @@ def verify_elf(readelf, path, available):
 
 def verified_native_assets(directory):
     expected = {p.with_suffix(".lxc").name for p in (ROOT / "lib").glob("*.lxs")}
+    expected.add("editor-delimiters.lxc")
     compiled = directory / "compiled"
     if not compiled.is_dir() or {p.name for p in compiled.iterdir()} != expected:
         raise ValueError("No complete native library stage")

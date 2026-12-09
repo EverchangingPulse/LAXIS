@@ -53,6 +53,7 @@ public final class StudioActivity extends Activity {
     
     private String apkIdentity="APK version unavailable";
     private EditText editor;
+    private EditorAnalysis editorAnalysis;
     private int[] previewFrame;
     private String[] previewButtons;
     private String previousBuffer="", program="";
@@ -60,6 +61,7 @@ public final class StudioActivity extends Activity {
     private int bg,panel,ink,muted,edge,accent,selected,toolbar,success;
     private AppearanceStyle appearance=AppearanceStyle.classic();
     private int[] renderPalette;
+    private int[] delimiterPalette;
     private boolean lispAppearance;
     private AppearanceStyle legacyAppearance=AppearanceStyle.modern();
     private void readRenderStyle(JSONArray model){
@@ -149,6 +151,8 @@ public final class StudioActivity extends Activity {
     private GitRuntime git;
     private boolean gitBusy;
     private JSONObject wikiDisplay;
+    private float wikiArticleSizeSp=14f;
+    private float codeEditorSizeSp=13f;
     private JSONObject wikiDisplay()throws IOException,JSONException {
         if(wikiDisplay==null){
             try(InputStream in=getAssets().open("docs/wiki-display.json");ByteArrayOutputStream data=new ByteArrayOutputStream()){
@@ -214,8 +218,7 @@ public final class StudioActivity extends Activity {
             android.util.Log.w("LAXIS","Packaged Wiki formatting is not available",e);
             article.setText("Wiki formatting is not available.\n\n"+fallback);
         }
-        ScrollView wrapper=new ScrollView(this);
-        wrapper.addView(article,new ScrollView.LayoutParams(-1,-2));return wrapper;
+        return new WikiArticleViewport(this,article,wikiArticleSizeSp,size->wikiArticleSizeSp=size);
     }
     private TextView gitProgressText;
     private TextView gitProgressHeadline;
@@ -263,7 +266,4 @@ public final class StudioActivity extends Activity {
         return false;
     }
     private static boolean gitToolbarContainer(JSONArray control){
-        if(!"col".equals(control.optString(0)))return false;
-        JSONArray children=control.optJSONArray(6);
-        if(children==null)return false;
- 
+        if(!"col".equals(c

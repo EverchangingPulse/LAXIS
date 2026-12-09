@@ -1,4 +1,5 @@
 #include "ide_host.hpp"
+#include "editor_delimiters.hpp"
 #include "native-pair-bindings.hpp"
 #include "native-pair-trace.hpp"
 #include "port-files.hpp"
@@ -158,6 +159,44 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
     std::cout << "PASS: graphical Wiki entry aliases and actual Console input/output transcript\n";
 }
 
+void check_editor(const fs::path& source_assets,const fs::path& bundle) {
+    using namespace lisp;
+    const auto source=read(source_assets/"docs/editor-delimiters.lxs",64*1024);
+    const auto image=read_machine_image(bundle/"compiled/editor-delimiters.lxc");
+    std::istringstream input;
+    std::ostringstream output;
+    Runtime runtime(input,output);
+    runtime.bind_host("platform-call",native_pair::CheckedHostPrimitive{"platform-call",
+        [](Runtime&,Environment&,const List& args) -> Value {
+            require(args.size()==3 && *std::get<Text>(args[0].data).storage=="editor-delimiter-context",
+                    "Unexpected editor lexical operation");
+            return editor_delimiter_context(*std::get<Text>(args[1].data).storage,integer(args[2]));
+        }});
+    const auto no_deps=[](const std::string&) -> HostLoadSource {
+        throw Error("Unpackaged editor analysis dependency");
+    };
+    (void)laxis::aot::load_file(runtime,"<entry>",{source,"editor-delimiters.lxs"},no_deps,image);
+    auto& root=NativePairTraceAccess::top_level(runtime);
+    const auto function=std::get<std::shared_ptr<Function>>(root.get("editor-intelligence").data);
+    require(is_verified_pair_callable(*function,root),"Editor analysis is not authenticated native code");
+    const auto site=read_one("(editor-intelligence platform-call \"test\" 0 \"  \")");
+    const auto run=[&](std::string text,std::int64_t caret,std::string unit) {
+        return IdeHost::json(NativePairTraceAccess::invoke_native_multicall(runtime,root,{&site,1},
+            *function,{root.get("platform-call"),std::move(text),caret,std::move(unit)}));
+    };
+    require(run("[(x)]",-1,"  ")=="[[[0,0],[1,1],[3,1],[4,0]],\"\"]",
+            "Editor depth colors did not use matching round/square pairs");
+    require(run("[(x]",4,"  ")=="[[[0,0],[1,1],[3,-1]],\"    \"]",
+            "Unexpected editor response for mismatched brackets");
+    require(run("(a ()",4,"  ")=="[[[0,0],[3,1],[4,1]],\"  \"]",
+            "Enter did not align a following closing delimiter");
+    require(run("[draw",5,"\t")=="[[[0,0]],\"\\u0009\"]",
+            "Tab indentation did not follow one open bracket");
+    require(run("\"[😀]\" ; )\n(x)",-1,"  ")=="[[[11,0],[13,0]],\"\"]",
+            "Editor used byte offsets or colored brackets in comments/strings");
+    std::cout << "PASS: authenticated editor lexical context, UTF-16 spans, and Enter indentation\n";
+}
+
 void check_assistant(const fs::path& source_assets,const fs::path& bundle) {
     using namespace lisp;
     const auto source=read(source_assets/"docs/assistant.lxs");
@@ -195,6 +234,7 @@ int main(int argc,char** argv) try {
     require(fs::create_directory(scratch),"Native Android scratch already exists");
     check_startup(argv[1],argv[2],scratch);
     check_assistant(argv[1],argv[2]);
+    check_editor(argv[1],argv[2]);
     return 0;
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

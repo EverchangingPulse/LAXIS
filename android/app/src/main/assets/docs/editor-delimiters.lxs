@@ -1,0 +1,16 @@
+; Native Studio editor service. The bridge provides only lexical facts;
+; indentation, closer alignment, and whitespace are editor policy here.
+(defn editor-intelligence (platform-call source caret indent-unit)
+  (let ((context (platform-call "editor-delimiter-context" source caret)))
+    (let ((depth (at context 2)) (indentation ""))
+      (if (if (at context 1) (not (at context 3)) false)
+        (do
+          (if (if (at context 4) false
+                  (if (> (at context 5) 0) (= (at context 5) (at context 6)) false))
+              (set depth (- depth 1)) nil)
+          (if (> depth 128) (set depth 128) nil)
+          (loop (> depth 0)
+            (set indentation (text+ indentation indent-unit))
+            (set depth (- depth 1))))
+        nil)
+      (list (car context) indentation))))

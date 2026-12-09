@@ -1,0 +1,22 @@
+; Invoke this after loading the editor service source or its native image.
+; The checked Android gateway supplies this same fixed positional shape.
+(defn editor-fixture-gateway (operation context caret)
+  (if (eq? operation "editor-delimiter-context") context
+      (error "unexpected editor gateway call")))
+(assert-equal '(((2 0) (3 0)) "") (editor-intelligence editor-fixture-gateway
+    '(((2 0) (3 0)) false 0 false false 0 0) -1 "  "))
+(assert-equal '(((0 0) (1 1)) "    ") (editor-intelligence editor-fixture-gateway
+    '(((0 0) (1 1)) true 2 false false 93 0) 3 "  "))
+(assert-equal '(((0 0) (1 1)) "\t") (editor-intelligence editor-fixture-gateway
+    '(((0 0) (1 1)) true 2 false false 93 93) 3 "\t"))
+(assert-equal '(nil "    ") (editor-intelligence editor-fixture-gateway
+    '(nil true 2 false true 93 93) 3 "  "))
+(assert-equal '(nil "    ") (editor-intelligence editor-fixture-gateway
+    '(nil true 2 false false 93 41) 3 "  "))
+(assert-equal '(nil "") (editor-intelligence editor-fixture-gateway
+    '(nil true 4 true false 93 93) 3 "  "))
+(assert-equal '(nil "") (editor-intelligence editor-fixture-gateway
+    '(nil false 4 false false 93 93) 3 "  "))
+(assert-equal 128 (text-length (at (editor-intelligence editor-fixture-gateway
+    '(nil true 65540 false false 41 0) 65540 "\t") 1)))
+(print "PASS editor delimiter service policy")

@@ -6,3 +6,6 @@ trap 'rm -rf "$out"' EXIT
 src=android/app/src/main/java/org/nativelisp/studio
 javac -d "$out" "$src/ApkIdentity.java" "$src/AppearanceStyle.java" "$src/LayoutDrop.java" "$src/WorkspaceViewports.java" tests/adaptive-ui/AdaptiveUiTest.java
 java -cp "$out" org.nativelisp.studio.AdaptiveUiTest
+
+javac -d "$out" "$src/DelimiterPalette.java" tests/adaptive-ui/DelimiterPaletteTest.java
+java -cp "$out" org.nativelisp.studio.DelimiterPaletteTest
