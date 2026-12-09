@@ -20,6 +20,10 @@
 (def %li-promise-entry (class '%li-promise-entry nil nil))
 (def %li-make-promise-entry (new %li-promise-entry))
 (def %li-generic (class '%li-generic nil '(arity methods policy)))
+(def %li-event-entry (class '%li-event-entry nil '(kind)))
+(def %li-subscription (class '%li-subscription nil '(id name callback active)))
+(def %li-event-bus (class '%li-event-bus nil '(next count subscriptions)))
+
 
 
 
@@ -46,11 +50,13 @@
         (if (eq? (car binding) name) (cdr binding)
             (%li-find-cell (cdr bindings) name)))))
 
-(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts)))
+(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
 ; primitive accepts only immutable data, so it cannot store these values.
-(defn %li-frame (parent) (new %li-frame-class parent nil nil nil nil nil))
+(defn %li-frame (parent)
+  (new %li-frame-class parent nil nil nil nil nil
+    (if (null? parent) (new %li-event-bus 1 0 nil) nil)))
 
 (defn %li-frame-access (frame operation name value)
   (let ((bindings (raw-slot frame 'bindings)))
@@ -69,7 +75,7 @@
   (if (class? candidate)
       (let ((hidden
               (list %li-procedure %li-transformer %li-symbol-macro %li-operative %li-caller-evaluator %li-forwarder %li-sequence-entry
-                %li-eval-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-generic %li-cell %li-frame-class)))
+                %li-eval-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-cell %li-frame-class)))
         (loop (if (null? hidden) false (not (eq? candidate (car hidden))))
           (set hidden (cdr hidden)))
         (not (null? hidden)))
@@ -279,6 +285,7 @@
         ((%li-object-of? value %li-macro-entry) true)
         ((%li-object-of? value %li-object-entry) true)
         ((%li-object-of? value %li-promise-entry) true)
+        ((%li-object-of? value %li-event-entry) true)
         ((%li-object-of? value %li-generic) true)
         (else (%li-object-of? value %li-sequence-entry))))
 
@@ -517,6 +524,11 @@
         (list 'lazy-vector lazy-vector) (list 'lazy-tuple lazy-tuple)
         (list 'semaphore semaphore) (list 'semaphore-acquire! semaphore-acquire!)
         (list 'semaphore-release! semaphore-release!)
+        (list 'checkpoint checkpoint) (list 'checkpoint-arrive! checkpoint-arrive!)
+        (list 'checkpoint-await checkpoint-await)
+        (list 'on-event (new %li-event-entry 'on))
+        (list 'off-event (new %li-event-entry 'off))
+        (list 'emit-event (new %li-event-entry 'emit))
         (list 'sqrt sqrt) (list 'real-pow real-pow)
         (list 'bit-and bit-and) (list 'bit-or bit-or)
         (list 'bit-xor bit-xor) (list 'bit-not bit-not)
@@ -649,6 +661,52 @@
       (append (reverse prefix) (%li-list (car arguments)))
       (%li-spread (cdr arguments) (cons (car arguments) prefix))))
 
+(defn %li-event-name (value)
+  (if (symbol? value) (text+ value) (error "expected symbol")))
+
+(defn %li-event-register (arguments bus)
+  (%li-arity arguments 2)
+  (let ((name (%li-event-name (car arguments))) (callback (at arguments 1))
+        (rows (raw-slot bus 'subscriptions)) (id (raw-slot bus 'next)))
+    (if (not (%li-function? callback)) (error "expected event callback") unit)
+    (if (if (>= (raw-slot bus 'count) 10000) true (= id 9223372036854775807))
+        (error "event subscription limit exceeded") unit)
+    (raw-set-slot bus 'subscriptions (cons (new %li-subscription id name callback true) rows))
+    (raw-set-slot bus 'next (+ id 1))
+    (raw-set-slot bus 'count (+ (raw-slot bus 'count) 1))
+    id))
+
+(defn %li-event-remove (arguments bus)
+  (%li-arity arguments 1)
+  (let ((id (car arguments)) (remaining nil) (found false))
+    (if (if (integer? id) (not (bigint? id)) false) unit (error "expected integer"))
+    (for/list ((subscription (raw-slot bus 'subscriptions)))
+      (if (= id (raw-slot subscription 'id))
+          (do (raw-set-slot subscription 'active false) (set found true))
+          (set remaining (cons subscription remaining))))
+    (if found (do (raw-set-slot bus 'subscriptions (reverse remaining))
+                 (raw-set-slot bus 'count (- (raw-slot bus 'count) 1))) unit)
+    found))
+
+(defn %li-event-emit (arguments bus caller)
+  (%li-arity arguments 2)
+  (let ((name (%li-event-name (car arguments))) (value (at arguments 1))
+        (snapshot (reverse (raw-slot bus 'subscriptions))) (results nil))
+    ; New subscriptions wait for the next emission. An earlier callback can
+    ; cancel a later entry in this snapshot without changing callback order.
+    (for/list ((subscription snapshot))
+      (if (if (raw-slot subscription 'active) (eq? name (raw-slot subscription 'name)) false)
+          (set results (cons (%li-call (raw-slot subscription 'callback) (list value) caller) results))
+          unit))
+    (reverse results)))
+
+(defn %li-event-dispatch (kind arguments caller)
+  (let ((bus (raw-slot (%li-session-frame caller) 'events)))
+    (cond
+      ((eq? kind 'on) (%li-event-register arguments bus))
+      ((eq? kind 'off) (%li-event-remove arguments bus))
+      (else (%li-event-emit arguments bus caller)))))
+
 (defn %li-call (function arguments caller)
   (cond
     ((%li-object-of? function %li-procedure)
@@ -666,6 +724,8 @@
     ((%li-object-of? function %li-caller-evaluator)
       (%li-arity arguments 1)
       (laxis-interpreter-eval (car arguments) (raw-slot function 'frame)))
+    ((%li-object-of? function %li-event-entry)
+      (%li-event-dispatch (raw-slot function 'kind) arguments caller))
     ((%li-object-of? function %li-macro-entry)
       (%li-macro-query (raw-slot function 'kind) arguments caller))
     ((%li-object-of? function %li-promise-entry)
