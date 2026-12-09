@@ -107,6 +107,7 @@
 (load "managed/arm64-studio-workspace-matchers.lxc")
 (load "managed/arm64-studio-agent-command.lxc")
 (load "managed/arm64-studio-git-ui-matchers.lxc")
+(load "managed/arm64-studio-git-history-matchers.lxc")
 (load "managed/arm64-studio-git-admin-matchers.lxc")
 (load "managed/arm64-studio-alien-matchers.lxc")
 (load "managed/arm64-studio-dispatch-matchers.lxc")

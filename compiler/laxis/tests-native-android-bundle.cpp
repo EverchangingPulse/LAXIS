@@ -155,6 +155,33 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
         const auto no_repo=lisp::IdeHost::json(candidate.dispatch("git-result","$ discovery\n[exit 0]",""));
         require(no_repo.find("No repository resolved.")!=std::string::npos,
                 "Empty Git discovery did not show a usable no-repository message");
+        // Route the actual Git History events without invoking an external
+        // shell. Git output is the only substituted input to this UI gate.
+        const std::string first(40,'a'),second(40,'b'),third(40,'c');
+        candidate.dispatch("git-target-selected","/tmp/history-fixture","");
+        candidate.dispatch("git-result","$ rev-parse\nLAXIS-REPO:/tmp/history-fixture\n[exit 0]","");
+        candidate.dispatch("git-history","","");
+        const auto history_line=[](const std::string& id,const std::string& title) {
+            return "* LAXIS-COMMIT:"+id+" "+char(31)+"2026-12-09 · Fixture (HEAD)"+char(31)+title+"\n";
+        };
+        const auto git_history=lisp::IdeHost::json(candidate.dispatch("git-result","$ history\n"
+            +history_line(first,"Newest")+history_line(second,"Middle | commit")+history_line(third,"Oldest")+"[exit 0]",""));
+        require(git_history.find("\"history-link\",\"bbbbbbbb\",\"git-history-copy\",\""+second+"\"")!=std::string::npos
+            &&git_history.find("Middle | commit")!=std::string::npos,"Studio did not split the subject and copyable SHA");
+        const auto one=lisp::IdeHost::json(candidate.dispatch("git-history-select",second,""));
+        require(one.find("history-picked")!=std::string::npos&&one.find("Compare with previous")!=std::string::npos
+            &&one.find("Compare to following")!=std::string::npos&&one.find("Compare with latest")!=std::string::npos,
+            "Single selection did not surface the available read-only comparisons");
+        const auto two=lisp::IdeHost::json(candidate.dispatch("git-history-select",first,""));
+        require(two.find("2 / 2 selected")!=std::string::npos&&two.find("Compare with previous")==std::string::npos,
+            "Two selections did not lock controls or hide single-commit actions");
+        const auto blocked=lisp::IdeHost::json(candidate.dispatch("git-history-select",third,""));
+        require(blocked.find("2 / 2 selected")!=std::string::npos,"Third selection escaped the strict two-commit bound");
+        const auto comparison=lisp::IdeHost::json(candidate.dispatch("git-history-compare","pair",""));
+        require(comparison.find(second+"^{commit}")!=std::string::npos&&comparison.find(first+"^{commit}")!=std::string::npos
+            &&comparison.find("diff --name-status")!=std::string::npos,"History did not open the selected read-only diff");
+        candidate.dispatch("git-result","$ diff\nM\tREADME.md\n[exit 0]","");
+        candidate.dispatch("git-diff-back","","");
         // The actual authenticated Studio project resolver must provide the
         // full ordered scope and reject an open competing source buffer.
         const std::string proof_entry="projects/moveproof/src/project-entry.lxs";
@@ -209,32 +236,4 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
                 "Studio Test Explorer did not expose both configured cases or prelude");
         const auto pass=lisp::list(candidate.editor_test_run(test_scope,proof_test+":test-score"));
         const auto fail=lisp::list(candidate.editor_test_run(test_scope,proof_test+":test-fail"));
-        require(std::get<bool>(pass.at(0).data)&&!std::get<bool>(fail.at(0).data)&&
-                !lisp::list(fail.at(2)).empty(),"A Studio test case did not give its exact result/location");
-        fs::remove(scratch/"candidate"/proof_origin);
-        const auto undo_view=lisp::list(candidate.editor_refresh_refactor(proof_entry,proof_origin));
-        require(undo_view.at(5)==lisp::Value(proof_entry)&&!fs::exists(scratch/"candidate"/proof_origin),
-                "Undo refresh recreated the moved file or failed to focus the restored project");
-        const auto example=source_assets.parent_path().parent_path().parent_path().parent_path().parent_path()/
-            "examples/standalone-counter/src/counter.lxs";
-        const std::string app_source=read(example,65536);
-        const std::string app_doc=R"((lxd (kind app) (name "counter-proof")
-            (payload (standalone-app (id "org.example.counterproof") (name "Counter proof")
-                (version "1.0.0") (version-code 1) (assets ()) (permissions ())))))";
-        const auto project_app=lisp::list(candidate.standalone_new_project("counter-proof",app_doc,app_source,
-            "(assert-equal 3 (+ 1 2))\n","(score 20)\n"));
-        require(project_app.at(5)==lisp::Value(std::string("projects/counter-proof/src/project-entry.lxs")),
-                "New Android app did not create an editable Counter project in authenticated Studio");
-        const auto scope=lisp::list(candidate.standalone_export_scope());
-        require(scope.at(0)==lisp::Value(std::string("counter-proof"))&&scope.at(5)==lisp::Value(app_doc),
-                "Standalone export did not read the app target owned by the active project");
-        auto data=*std::get<lisp::Text>(scope.at(6).data).storage;
-        const auto initial=lisp::standalone_app_render(data,"init","","");
-        const auto increment=lisp::standalone_app_render(data,"increment","",initial.state);
-        const auto restarted=lisp::standalone_app_render(data,"init","",increment.state);
-        require(initial.state=="0"&&increment.state=="1"&&restarted.state=="1",
-                "The exact exported app source did not cold-start, respond, and restore its durable Counter state");
-        const auto image=lisp::standalone_app_compile_native(data);
-        const auto upgrade=lisp::standalone_app_render_native(data,image,"init","",increment.state);
-        const auto pressed=lisp::standalone_app_render_native(data,image,"increment","",upgrade.state);
-        require(upgrade.state=="1"&&pressed.state=="2"&&pressed.node.find("Count: 2")!=std::str
+        require(std::get<bool>(pass.at(0).data)&&!

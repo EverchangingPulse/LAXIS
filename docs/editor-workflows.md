@@ -113,3 +113,17 @@ The source debugger runs the project's checked interpreted source
 in a separate runtime. It does not step through native code, arbitrary
 reader extensions, module imports, device calls, or shell operations.
 The existing top-level debugger remains available as a separate fallback.
+
+## Compare commits from Git History
+
+Git → History shows the commit subject separately from its abbreviated ID.
+Tap the ID to copy the full SHA. **Go to commit** opens a read-only inspection;
+it does not check out the commit. **More…** keeps the existing commit actions.
+
+Choose **Select** on one or two commits. With one selected, available shortcuts
+compare with its older or newer neighbor in the displayed History (including
+across a page boundary), or with the newest commit matching that view. With two
+selected, choose **Compare selected**. The first selection is the before side
+and the second is the after side. The read-only Diff tab lists changed files.
+Selected controls cannot be pressed again; once both spots are filled, the
+other selection controls are disabled. **Clear selection** starts over.
