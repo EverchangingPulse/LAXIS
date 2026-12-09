@@ -1,0 +1,70 @@
+(load "interpreter/laxis-interpreter.lxs")
+(def guest (laxis-interpreter-environment))
+(defn run-guest (source) (laxis-interpreter-read-eval source guest))
+
+(assert-equal '((inner outer) inner outer ())
+  (run-guest "(restart-case
+    (restart-case (list (compute-restarts) (find-restart ':inner)
+      (find-restart 'outer) (find-restart 'missing))
+      (inner () 0))
+    (outer () 0))"))
+(assert-equal '(42 (cleanup))
+  (run-guest "(do
+    (def log nil)
+    (let ((answer (restart-case
+      (restart-case
+        (try (invoke-restart 'outer 40 2)
+          (catch condition err (set log (cons 'caught log)) 0)
+          (finally (set log (cons 'cleanup log))))
+        (inner () 0))
+      (outer (a b) (+ a b)))))
+      (list answer log)))"))
+(assert-equal '(42 ())
+  (run-guest "(do
+    (def inside nil)
+    (let ((result (restart-case (invoke-restart 'use-it 42)
+      (use-it (x) (set inside (compute-restarts)) x))))
+      (list result inside)))"))
+(assert-equal '(error "bad input")
+  (run-guest "(handler-case
+    (handler-bind ((warning (fn (w) 0))) (error \"bad input\"))
+    (error (c) (list (quote error) (ex-message c))))"))
+(assert-equal '("initial" "nested" "inner")
+  (run-guest "(do
+    (def seen nil)
+    (handler-bind ((warning (fn (w) (set seen (cons (ex-message w) seen)))))
+      (handler-bind ((warning (fn (w)
+        (set seen (cons \"inner\" seen))
+        (signal (condition ':warning \"nested\")))))
+        (signal (condition ':warning \"initial\"))))
+    seen)"))
+(assert-equal "incorrect restart argument count"
+  (run-guest "(restart-case
+    (handler-case (invoke-restart 'use-it) (error (c) (ex-message c)))
+    (use-it (x) x))"))
+(assert-equal 42
+  (run-guest "(handler-bind ((arithmetic-error (fn (c) (invoke-restart 'recover 42))))
+    (restart-case (/ 1 0) (recover (x) x)))"))
+(assert-equal "duplicate restart"
+  (run-guest "(handler-case
+    (restart-case (error \"must not run\") (repeat () 1) (:repeat () 2))
+    (error (c) (ex-message c)))"))
+(assert-equal nil (run-guest "(compute-restarts)"))
+(assert-equal "duplicate restart parameter"
+  (run-guest "(handler-case
+    (restart-case (error \"must not run\") (repeat (x x) x))
+    (error (c) (ex-message c)))"))
+(assert-equal '("ordinary error" ())
+  (run-guest "(list
+    (handler-case (restart-case (error \"ordinary error\") (recover () 42))
+      (error (c) (ex-message c)))
+    (compute-restarts))"))
+(assert-equal "expected handler function"
+  (run-guest "(handler-case
+    (handler-bind ((warning 1)) (error \"should not execute\"))
+    (error (c) (ex-message c)))"))
+(laxis-interpreter-read-eval "(do
+  (assert-equal '(true true true true) (list (function? compute-restarts) (function? find-restart) (function? invoke-restart) (function? signal)))
+  (assert-equal 42 (restart-case (funcall invoke-restart 'resume 42) (resume (x) x)))
+  (assert-equal '(native () \"\" ()) (function-info find-restart)))" guest)
+(print "PASS: guest handlers, signaling, restarts, cleanup, and nonlocal transfer")

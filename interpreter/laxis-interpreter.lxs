@@ -57,7 +57,8 @@
         (if (eq? (car binding) name) (cdr binding)
             (%li-find-cell (cdr bindings) name)))))
 
-(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase)))
+(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts)))
+(def %li-restart-entry (class '%li-restart-entry nil '(kind)))
 (def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
@@ -66,7 +67,7 @@
   (new %li-frame-class parent nil nil nil nil nil
     (if (null? parent) (new %li-event-bus 1 0 nil) nil)
     (if (null? parent) (new %li-timer-state 0 1 nil false) nil) nil
-    (if (null? parent) (new %li-phase-state nil false) nil)))
+    (if (null? parent) (new %li-phase-state nil false nil) nil)))
 
 (defn %li-frame-access (frame operation name value)
   (let ((bindings (raw-slot frame 'bindings)))
@@ -85,7 +86,7 @@
   (if (class? candidate)
       (let ((hidden
               (list %li-procedure %li-transformer %li-symbol-macro %li-operative %li-caller-evaluator %li-forwarder %li-sequence-entry
-                %li-eval-entry-class %li-read-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-phase-state %li-frame-class)))
+                %li-eval-entry-class %li-read-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-phase-state %li-restart-entry %li-frame-class)))
         (loop (if (null? hidden) false (not (eq? candidate (car hidden))))
           (set hidden (cdr hidden)))
         (not (null? hidden)))
@@ -294,6 +295,7 @@
         ((%li-object-of? value %li-eval-entry-class) true)
         ((%li-object-of? value %li-read-entry-class) true)
         ((%li-object-of? value %li-macro-entry) true)
+        ((%li-object-of? value %li-restart-entry) true)
         ((%li-object-of? value %li-object-entry) true)
         ((%li-object-of? value %li-promise-entry) true)
         ((%li-object-of? value %li-lazy-builder-entry) true)
@@ -530,6 +532,10 @@
         (list 'ex-message ex-message) (list 'ex-data ex-data)
         (list 'ex-cause ex-cause) (list 'condition-trace condition-trace)
         (list 'throw throw)
+        (list 'signal signal)
+        (list 'compute-restarts (new %li-restart-entry 'compute))
+        (list 'find-restart (new %li-restart-entry 'find))
+        (list 'invoke-restart (new %li-restart-entry 'invoke))
         (list 'values values) (list 'function? %li-function?)
         (list 'laxis-cond-expand %li-cond-expand) (list 'wiki wiki)
         (list 'random random) (list 'socket? socket?) (list 'window? window?)
@@ -962,6 +968,8 @@
           (%li-bind-parameters parameters arguments frame)
           (if (null? tag) (%li-sequence body frame)
               (%li-check tag (%li-sequence body frame))))))
+    ((%li-object-of? function %li-restart-entry)
+      (%li-restart-query (raw-slot function 'kind) arguments caller))
     ((%li-object-of? function %li-read-entry-class)
       (%li-read arguments caller))
     ((%li-object-of? function %li-eval-entry-class)
@@ -1510,6 +1518,96 @@
     (try (%li-protected-guest-body (car plan) (at plan 1) frame)
       (finally (%li-sequence (at plan 2) frame)))))
 
+(defn %li-notify (handlers payload frame)
+  (for/list ((handler handlers))
+    (if (%li-condition-matches? (car handler) payload)
+        (%li-call (cdr handler) (list payload) frame) unit))
+  nil)
+
+(defn %li-handler-bind (args frame)
+  (%li-minimum args 2)
+  (let ((handlers
+          (for/list ((binding (%li-list (car args))))
+            (%li-arity (%li-list binding) 2)
+            (let ((kind (%li-condition-name (car binding)))
+                  (callback (laxis-interpreter-eval (at binding 1) frame)))
+              (if (not (%li-function? callback)) (error "expected handler function") unit)
+              (cons kind callback)))))
+    ; The stock runtime supplies condition notification at primitive failure
+    ; sites. Type selection and every handler call stay in the guest.
+    (handler-bind ((condition (fn (payload) (%li-notify handlers payload frame))))
+      (%li-sequence (cdr args) frame))))
+
+(defn %li-restart-plan (clauses)
+  (let ((names (dictionary)))
+    (for/list ((clause clauses))
+      (%li-minimum (%li-list clause) 3)
+      (let ((key (%li-condition-name (car clause))) (params nil))
+        (if (dictionary-contains? names key) (error "duplicate restart") unit)
+        (set names (dictionary-set names key true))
+        (for/list ((param (%li-list (at clause 1))))
+          (%li-name param)
+          (if (%li-expansion-name? param params) (error "duplicate restart parameter") unit)
+          (set params (cons param params)))
+        clause))))
+
+(defn %li-restart-transfer (target clause values)
+  ; A private host restart provides only nonlocal unwinding. The guest has
+  ; already selected the target and checked all arguments.
+  (invoke-restart '%li-restart-transport target clause values))
+
+(defn %li-restart-bind-parameters (params values frame)
+  (if (null? params) frame
+      (do
+        (%li-frame-access frame 'define (car params) (car values))
+        (%li-restart-bind-parameters (cdr params) (cdr values) frame))))
+
+(defn %li-restart-case (args frame)
+  (%li-minimum args 2)
+  (let ((plan (%li-restart-plan (cdr args)))
+        (identity (gensym))
+        (state (%li-phase-space frame)))
+    (let ((previous (raw-slot state 'restarts)))
+      (restart-case
+        (unwind-protect
+          (do
+            (raw-set-slot state 'restarts (cons (cons identity plan) previous))
+            (laxis-interpreter-eval (car args) frame))
+          (raw-set-slot state 'restarts previous))
+        (%li-restart-transport (target clause supplied)
+          (if (eq? target identity)
+              (%li-sequence (cdr (cdr clause))
+                (%li-restart-bind-parameters (at clause 1) supplied (%li-frame frame)))
+              (%li-restart-transfer target clause supplied)))))))
+
+(defn %li-restart-select (groups name)
+  (if (null? groups) nil
+      (let ((group (car groups)) (selected nil))
+        (for/list ((clause (cdr group)))
+          (if (= (%li-condition-name (car clause)) name) (set selected clause) unit))
+        (if selected (cons (car group) selected) (%li-restart-select (cdr groups) name)))))
+
+(defn %li-restart-names (groups)
+  (if (null? groups) nil
+      (append (for/list ((clause (cdr (car groups)))) (car clause))
+              (%li-restart-names (cdr groups)))))
+
+(defn %li-restart-query (kind args frame)
+  (let ((groups (raw-slot (%li-phase-space frame) 'restarts)))
+    (if (eq? kind 'compute)
+        (do (%li-arity args 0) (%li-restart-names groups))
+        (do
+          (if (eq? kind 'find) (%li-arity args 1) (%li-minimum args 1))
+          (let ((name (%li-condition-name (car args))))
+            (let ((selected (%li-restart-select groups name)))
+              (if (eq? kind 'find)
+                  (if selected (car (cdr selected)) nil)
+                  (if (null? selected) (error (text+ "no active restart: " name))
+                      (let ((clause (cdr selected)))
+                        (if (not (= (length (at clause 1)) (length (cdr args))))
+                            (error "incorrect restart argument count") unit)
+                        (%li-restart-transfer (car selected) clause (cdr args)))))))))))
+
 ; Phase modules never inherit the caller's lexical values or reader extensions.
 ; Share only module metadata across the isolated syntax/runtime scopes.
 (defn %li-phase-space (frame)
@@ -1609,6 +1707,8 @@
           (%li-make-transformer (%li-list (at args 1)) (cdr (cdr args)) frame nil (dictionary))))
       ((eq? operator 'defoperative) (%li-define-operative args frame))
       ((eq? operator 'compile-time) (%li-sequence args frame))
+      ((eq? operator 'handler-bind) (%li-handler-bind args frame))
+      ((eq? operator 'restart-case) (%li-restart-case args frame))
       ((eq? operator 'defphase-module) (%li-define-phase-module args frame))
       ((eq? operator 'import-phase) (%li-import-phase args frame))
       ((eq? operator 'defsymbol)
