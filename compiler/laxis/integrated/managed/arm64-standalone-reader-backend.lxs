@@ -46,6 +46,7 @@
         ((eq? op '<) "    cmp x9, x0\n    cset x0, lt\n")
         ((eq? op '=) "    cmp x9, x0\n    cset x0, eq\n")
         ((eq? op 'bit-and) "    and x0, x9, x0\n")
+        ((eq? op '*) "    mul x0, x9, x0\n")
         (true nil)))
 
 (defn arm64-reader-call-args (args bindings entries stack depth label)
@@ -230,6 +231,7 @@
           (token_event 2 "laxis_token_event") (token_push 2 "laxis_token_push")
           (token_span 3 "laxis_token_span")
           (arena_quoted_name 2 "laxis_arena_quoted_name")
+          (arena_lexeme_length 2 "laxis_arena_lexeme_length") (arena_lexeme_byte 3 "laxis_arena_lexeme_byte")
           (lexeme_eq 0 "laxis_arena_lexeme_eq")))))
         (text+ ".text\n" (arm64-reader-emit-functions forms entries)
             ".section .note.GNU-stack,\"\",%progbits\n")))

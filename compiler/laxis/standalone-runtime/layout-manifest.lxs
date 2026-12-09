@@ -58,7 +58,8 @@
                     (let ((bit (layout_section_bit arena (arena_car arena section))))
                         (if (= bit 0) -1
                             (if (bit-and seen bit) -1
-                                (layout_sections arena (arena_cdr arena items) (+ seen bit)))))
+                                (if (if (= bit 8192) (layout_styles arena (layout_second arena section) 0) 1)
+                                    (layout_sections arena (arena_cdr arena items) (+ seen bit)) -1))))
                     -1)))))
 
 (defn layout_manifest ((arena :i64) (tree :i64)) :i64

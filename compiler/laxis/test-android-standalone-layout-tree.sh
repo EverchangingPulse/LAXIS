@@ -24,7 +24,7 @@ LXS
 emit() { "$qemu" "$bootstrap" call-task "$work/compiler.lxs" "$1" "$2"; }
 emit emit-lex "$(cat "$runtime/layout-lex-step.lxs")" > lex.S
 emit emit-read "$(cat "$proof/startup-layout.lxs")" > read.S
-emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs")
+emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs")
 )" > tree.S
 reject() {
     if emit emit-tree "$1" > bad.S 2> bad.log; then echo 'Unsafe standalone source accepted' >&2; exit 1; fi
@@ -58,3 +58,4 @@ awk '$1=="LOAD" {found=1; if ($NF!="0x4000") bad=1} END {exit (!found || bad)}' 
 cmp expected actual
 printf 'PASS: compiled LAXIS layout tree matches %s bytes of the old reader output (compiled token packing)\n' "$(wc -c < actual)"
 echo 'PASS: compiled layout envelope and section cardinality checks'
+echo 'PASS: compiled integer size boundaries and style validation'

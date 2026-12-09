@@ -16,11 +16,13 @@ struct Pack {
 };
 struct View { const unsigned char *data; size_t size; };
 long laxis_arena_init(void *,size_t,size_t,size_t);
+long laxis_arena_text(void *,const void *,size_t);
 struct View laxis_arena_text_view(void *,size_t);
 long laxis_arena_car(void *,size_t);
 long laxis_arena_cdr(void *,size_t);
 long laxis_reader_layout_tree(void *,struct Cursor *);
 long laxis_reader_layout_manifest(void *,long);
+long laxis_reader_layout_size(void *,long);
 long laxis_reader_pack_layout(struct Pack *);
 long laxis_layout_lex(const unsigned char *,size_t,uint16_t *,size_t);
 long laxis_startup_layout_read(int,unsigned char *,size_t);
@@ -109,5 +111,24 @@ int main(void) {
     CHECK(manifest_case("(lxd (kind layout) (name 4) (payload (layout " BODY ")))",0));
     CHECK(manifest_case("(lxd (kind layout) (name \"studio\") (payload (layout (root ()))))",0));
     CHECK(manifest_case("(lxd (kind layout) (name \"studio\") (payload (\"layout\" " BODY ")))",0));
+    CHECK(manifest_case(DOC("(styles ((gap 6) (border 2) (window-radius 24)))"),1));
+    CHECK(manifest_case(DOC("(styles ((gap #x6) (border 0b10) (window-radius +0o30)))"),1));
+    CHECK(manifest_case(DOC("(styles ((gap 7)))"),0));
+    CHECK(manifest_case(DOC("(styles ((gap 3) (gap 4)))"),0));
+    CHECK(manifest_case(DOC("(styles ((gap 3.0)))"),0));
+    CHECK(manifest_case(DOC("(styles ((gap -1)))"),0));
+    CHECK(manifest_case(DOC("(styles ((gap 1n)))"),0));
+    CHECK(manifest_case(DOC("(styles ((unknown 0)))"),0));
+    const struct { const char *spelling; int valid; } sizes[]={
+        {"-2048",1},{"-2049",0},{"100",1},{"101",0},{"0",0},{"-0",0},{"-1",1},
+        {"+001",1},{"000000000000000000000000001",1},{"-0X800",1},{"#x-800",1},
+        {"#x+64",1},{"0B0101",1},{"0o144",1},{"0o145",0},{"#o8",0},
+        {"0b",0},{"922337203685477580799999",0},{"100.0",0},{"100n",0},{"\"13\"",0}
+    };
+    CHECK(laxis_arena_init(arena,sizeof arena,4096,32768)==0);
+    for(size_t i=0;i<sizeof sizes/sizeof sizes[0];++i) {
+        long handle=laxis_arena_text(arena,sizes[i].spelling,strlen(sizes[i].spelling));
+        CHECK(handle>0 && laxis_reader_layout_size(arena,handle)==sizes[i].valid);
+    }
     return 0;
 }
