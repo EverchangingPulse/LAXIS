@@ -1,0 +1,10 @@
+; Offline differential only. Host calls are supplied as a small reading adapter.
+(defn host-layout-read (source) (list true (read source)))
+(defn host-text? (value) (string? value))
+(defn sequence-all? (predicate xs)
+    (if (null? xs) true (if (predicate (car xs)) (sequence-all? predicate (cdr xs)) false)))
+(defn stock_layout_schema (definitions path)
+    (let ((forms (read (text+ "(" (read-text-file definitions) "\n)"))))
+        (let ((result (eval (cons 'do (append forms (list (list 'layout-validate (read-text-file path))))))))
+            (if (car result) (list true "Stock validator accepted the same shipped layout")
+                (list false (text+ "Stock validator rejected shipped layout: " result))))))

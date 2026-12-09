@@ -1,0 +1,113 @@
+; Port of Studio's section/node rules. Scope: root=1, conditional=2,
+; editor-workspace=3, navigation=4, rail=5, other=0.
+(defn node_container ((arena :i64) (kind :i64)) :i64
+    (if (lexeme_eq arena kind "row") 1
+        (if (lexeme_eq arena kind "col") 1
+            (if (lexeme_eq arena kind "scroll") 1 (lexeme_eq arena kind "hscroll")))))
+
+(defn node_part ((arena :i64) (part :i64) (scope :i64)) :i64
+    (if (layout_parts_allowed arena part)
+        (if (lexeme_eq arena part "editor") (if (= scope 1) 1 (= scope 3))
+            (if (lexeme_eq arena part "adaptive-workspace") (= scope 1)
+                (if (layout_scoped_parts_allowed arena part) (if (= scope 1) 1 (= scope 2)) 1)))
+        0))
+
+(defn node_children ((arena :i64) (nodes :i64) (scope :i64) (depth :i64)) :i64
+    (if (= nodes 0) 1
+        (if (< nodes 0) 0
+            (if (node_valid arena (arena_car arena nodes) scope depth)
+                (node_children arena (arena_cdr arena nodes) scope depth) 0))))
+
+(defn node_file_tabs ((arena :i64) (args :i64)) :i64
+    (if (= (layout_length arena args 0) 2)
+        (let ((orientation (arena_car arena args)))
+            (if (if (lexeme_eq arena orientation "horizontal") 1 (lexeme_eq arena orientation "vertical"))
+                (let ((number (layout_number arena (layout_second arena args))))
+                    (if (< number -2048) 0 (< number 0)))
+                0))
+        0))
+
+(defn node_button ((arena :i64) (args :i64)) :i64
+    (if (= (layout_length arena args 0) 4)
+        (let ((rest (arena_cdr arena args)))
+            (if (layout_roles_allowed arena (arena_car arena args))
+                (if (arena_quoted_text arena (arena_car arena rest))
+                    (if (layout_events_allowed arena (layout_second arena rest))
+                        (arena_quoted_text arena (layout_second arena (arena_cdr arena rest))) 0) 0) 0))
+        0))
+
+(defn node_action ((arena :i64) (kind :i64) (args :i64) (scope :i64)) :i64
+    (if (lexeme_eq arena kind "nav")
+        (if (= (layout_length arena args 0) 1) (layout_navs_allowed arena (arena_car arena args)) 0)
+    (if (lexeme_eq arena kind "tab")
+        (if (= (layout_length arena args 0) 1) (layout_panels_allowed arena (arena_car arena args)) 0)
+    (if (lexeme_eq arena kind "destination")
+        (if (if (= scope 4) 1 (= scope 5))
+            (if (= (layout_length arena args 0) 1) (layout_destinations_allowed arena (arena_car arena args)) 0)
+            0)
+    (if (lexeme_eq arena kind "label")
+        (if (= (layout_length arena args 0) 2)
+            (if (layout_roles_allowed arena (arena_car arena args))
+                (arena_quoted_text arena (layout_second arena args)) 0) 0)
+    (if (lexeme_eq arena kind "field")
+        (if (= (layout_length arena args 0) 2)
+            (if (arena_quoted_text arena (arena_car arena args))
+                (layout_fields_allowed arena (layout_second arena args)) 0) 0)
+    (if (lexeme_eq arena kind "button") (node_button arena args) 0)))))))
+
+(defn node_valid ((arena :i64) (node :i64) (scope :i64) (depth :i64)) :i64
+    (if (< 20 depth) 0
+        (let ((kind (arena_car arena node)))
+            (let ((size (layout_second arena node)))
+                (let ((args (arena_cdr arena (arena_cdr arena node))))
+                    (if (lexeme_eq arena kind "when")
+                        (if (= scope 1)
+                            (if (= (layout_length arena args 0) 1)
+                                (if (layout_conditions_allowed arena size)
+                                    (node_valid arena (arena_car arena args) 2 (+ depth 1)) 0) 0) 0)
+                        (if (layout_size arena size)
+                            (if (node_container arena kind)
+                                (if (< 0 args) (node_children arena args scope (+ depth 1)) 0)
+                                (if (lexeme_eq arena kind "file-tabs") (node_file_tabs arena args)
+                                    (if (lexeme_eq arena kind "part")
+                                        (if (= (layout_length arena args 0) 1)
+                                            (node_part arena (arena_car arena args) scope) 0)
+                                        (node_action arena kind args scope))))
+                            0)))))))
+
+(defn node_editor_children ((arena :i64) (nodes :i64) (count :i64)) :i64
+    (if (= nodes 0) count
+        (if (< 1 count) 2
+            (node_editor_children arena (arena_cdr arena nodes)
+                (+ count (node_editor_count arena (arena_car arena nodes)))))))
+
+(defn node_editor_count ((arena :i64) (node :i64)) :i64
+    (let ((kind (arena_car arena node)))
+        (if (lexeme_eq arena kind "part")
+            (let ((part (arena_car arena (arena_cdr arena (arena_cdr arena node)))))
+                (if (lexeme_eq arena part "editor") 1 (lexeme_eq arena part "adaptive-workspace")))
+            (if (node_container arena kind)
+                (node_editor_children arena (arena_cdr arena (arena_cdr arena node)) 0) 0))))
+
+(defn layout_section_scope ((bit :i64)) :i64
+    (if (bit-and bit 3585) 1
+        (if (= bit 131072) 3 (if (= bit 32768) 4 (if (= bit 65536) 5 0)))))
+
+(defn layout_section_node ((arena :i64) (node :i64) (bit :i64)) :i64
+    (let ((scope (layout_section_scope bit)))
+        (if (node_valid arena node scope 0)
+            (if (if (= scope 1) 1 (= scope 3)) (= (node_editor_count arena node) 1) 1)
+            0)))
+
+(defn layout_nodes ((arena :i64) (items :i64)) :i64
+    (if (= items 0) 1
+        (if (< items 0) 0
+            (let ((section (arena_car arena items)))
+                (let ((bit (layout_section_bit arena (arena_car arena section))))
+                    (if (if (= bit 8192) 1 (layout_section_node arena (layout_second arena section) bit))
+                        (layout_nodes arena (arena_cdr arena items)) 0))))))
+
+(defn layout_schema ((arena :i64) (tree :i64)) :i64
+    (let ((doc (layout_manifest arena tree)))
+        (if (< doc 0) -1
+            (if (layout_nodes arena (arena_cdr arena doc)) doc -1))))

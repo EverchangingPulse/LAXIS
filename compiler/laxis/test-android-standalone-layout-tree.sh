@@ -24,7 +24,11 @@ LXS
 emit() { "$qemu" "$bootstrap" call-task "$work/compiler.lxs" "$1" "$2"; }
 emit emit-lex "$(cat "$runtime/layout-lex-step.lxs")" > lex.S
 emit emit-read "$(cat "$proof/startup-layout.lxs")" > read.S
-emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs")
+awk '/^[(]def layout-(events|parts|roles|panels|navs) /' \
+    "$repo/android/app/src/main/assets/studio.lxs" > catalog-input.lxs
+test "$(wc -l < catalog-input.lxs)" = 5
+"$qemu" "$bootstrap" call-task "$runtime/layout-schema-catalog.lxs" emit_layout_catalog "$work/catalog-input.lxs" > catalog.lxs
+emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs" "$runtime/layout-schema.lxs" "$work/catalog.lxs")
 )" > tree.S
 reject() {
     if emit emit-tree "$1" > bad.S 2> bad.log; then echo 'Unsafe standalone source accepted' >&2; exit 1; fi
@@ -41,6 +45,15 @@ reject '((defn lexeme_eq ((x :i64)) :i64 x))' 'Duplicate standalone reader funct
 mkdir -p workspace/ide
 layout="$work/workspace/ide/layout-active.lxd"
 cp "$repo/android/app/src/main/assets/layout.lxd" "$layout"
+awk '
+    /^[(]defn member[?] / {print}
+    /^[(]def layout-keys / {layout=1}
+    /^[(]def layout-current / {layout=0}
+    /^[(]defn lxd-read / {envelope=1}
+    /^[(]defn ps-field / {envelope=0}
+    layout || envelope {print}
+' "$repo/android/app/src/main/assets/studio.lxs" > stock-layout.lxs
+"$qemu" "$bootstrap" call-task "$runtime/layout-schema-oracle.lxs" stock_layout_schema "$work/stock-layout.lxs" "$layout"
 "$qemu" "$bootstrap" call-task "$runtime/layout-tree-oracle.lxs" layout-repr "$layout" > expected
 cc="$llvm/aarch64-linux-android26-clang"
 objects=(lex.S read.S tree.S "$runtime/layout-lex-driver.S" "$runtime/layout-token-cursor.S" \
@@ -59,3 +72,4 @@ cmp expected actual
 printf 'PASS: compiled LAXIS layout tree matches %s bytes of the old reader output (compiled token packing)\n' "$(wc -c < actual)"
 echo 'PASS: compiled layout envelope and section cardinality checks'
 echo 'PASS: compiled integer size boundaries and style validation'
+echo 'PASS: native node schema and unconditional editor checks'

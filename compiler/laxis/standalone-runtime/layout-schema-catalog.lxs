@@ -1,0 +1,41 @@
+; Offline compiler input: specialize the validator from the real Studio lists.
+(defn catalog_take (xs n)
+    (if (= n 0) nil (if (null? xs) nil (cons (car xs) (catalog_take (cdr xs) (- n 1))))))
+(defn catalog_drop (xs n)
+    (if (= n 0) xs (if (null? xs) nil (catalog_drop (cdr xs) (- n 1)))))
+(defn catalog_spelling (value)
+    (let ((printed (text+ (list value))))
+        (text-slice printed 1 (- (text-length printed) 1))))
+(defn catalog_emit_cases (values)
+    (if (null? values) "0"
+        (text+ "(if (lexeme_eq arena key " (catalog_spelling (catalog_spelling (car values))) ") 1 "
+            (catalog_emit_cases (cdr values)) ")")))
+(defn catalog_emit_groups (name values index)
+    (if (null? values) ""
+        (text+ "(defn " name "_" index " ((arena :i64) (key :i64)) :i64 "
+            (catalog_emit_cases (catalog_take values 16)) ")\n"
+            (catalog_emit_groups name (catalog_drop values 16) (+ index 1)))))
+(defn catalog_emit_calls (name count index)
+    (if (= count 0) "0"
+        (text+ "(if (" name "_" index " arena key) 1 "
+            (catalog_emit_calls name (- count 1) (+ index 1)) ")")))
+(defn catalog_emit (name values)
+    (text+ (catalog_emit_groups name values 0)
+        "(defn " name " ((arena :i64) (key :i64)) :i64 "
+        (catalog_emit_calls name (/ (+ (length values) 15) 16) 0) ")\n"))
+(defn catalog_value (forms key)
+    (if (null? forms) (error "Studio layout catalog is missing")
+        (let ((form (car forms)))
+            (if (eq? (at form 1) key) (at (at form 2) 1) (catalog_value (cdr forms) key)))))
+(defn emit_layout_catalog (path)
+    (let ((forms (read (text+ "(" (read-text-file path) "\n)"))))
+        (list true (text+
+            (catalog_emit "layout_events_allowed" (catalog_value forms 'layout-events))
+            (catalog_emit "layout_parts_allowed" (catalog_value forms 'layout-parts))
+            (catalog_emit "layout_roles_allowed" (catalog_value forms 'layout-roles))
+            (catalog_emit "layout_panels_allowed" (catalog_value forms 'layout-panels))
+            (catalog_emit "layout_navs_allowed" (catalog_value forms 'layout-navs))
+            (catalog_emit "layout_scoped_parts_allowed" '(sidebar panel-controls adaptive-toolbar adaptive-navigation adaptive-rail adaptive-sidebar adaptive-tool adaptive-chat lisp-keys))
+            (catalog_emit "layout_conditions_allowed" '(sidebar bottom dock-sidebar dock-right dock-bottom dock-chat))
+            (catalog_emit "layout_destinations_allowed" '("Files" "Editor" "Console" "ChatGPT" "Tools" "LLM" "Git"))
+            (catalog_emit "layout_fields_allowed" '("eval" "debug-break" "debug-watch" "search"))))))

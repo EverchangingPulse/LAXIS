@@ -222,7 +222,7 @@
             (arm64-reader-emit-functions (cdr forms) entries))))
 
 (defn arm64-standalone-reader-assembly (forms)
-    (arm64-require (if (list? forms) (if (> (length forms) 0) (< (length forms) 33) false) false)
+    (arm64-require (if (list? forms) (if (> (length forms) 0) (< (length forms) 129) false) false)
         "Invalid standalone reader unit size")
     (let ((entries (arm64-reader-entry-catalog forms
         '((arena_cons 3 "laxis_arena_cons") (arena_car 2 "laxis_arena_car")
@@ -231,6 +231,7 @@
           (token_event 2 "laxis_token_event") (token_push 2 "laxis_token_push")
           (token_span 3 "laxis_token_span")
           (arena_quoted_name 2 "laxis_arena_quoted_name")
+          (arena_quoted_text 2 "laxis_arena_quoted_text")
           (arena_lexeme_length 2 "laxis_arena_lexeme_length") (arena_lexeme_byte 3 "laxis_arena_lexeme_byte")
           (lexeme_eq 0 "laxis_arena_lexeme_eq")))))
         (text+ ".text\n" (arm64-reader-emit-functions forms entries)

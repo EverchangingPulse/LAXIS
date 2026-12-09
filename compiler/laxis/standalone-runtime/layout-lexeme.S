@@ -27,14 +27,24 @@ laxis_arena_lexeme_eq:
 .size laxis_arena_lexeme_eq, .-laxis_arena_lexeme_eq
 
 .global laxis_arena_quoted_name
+.global laxis_arena_quoted_text
 .type laxis_arena_quoted_name,%function
+.type laxis_arena_quoted_text,%function
 laxis_arena_quoted_name:
-    stp x29,x30,[sp,#-16]!
+    mov x2,#3
+    b .Lquote_check
+.size laxis_arena_quoted_name, .-laxis_arena_quoted_name
+laxis_arena_quoted_text:
+    mov x2,#2
+.Lquote_check:
+    stp x29,x30,[sp,#-32]!
     mov x29,sp
+    str x2,[sp,#16]
     bl laxis_arena_text_view
     cbz x0,.Lname_bad
-    cmp x1,#2
-    b.ls .Lname_bad
+    ldr x2,[sp,#16]
+    cmp x1,x2
+    b.lo .Lname_bad
     ldrb w9,[x0]
     cmp w9,#34
     b.ne .Lname_bad
@@ -46,9 +56,9 @@ laxis_arena_quoted_name:
 .Lname_bad:
     mov x0,#0
 .Lname_done:
-    ldp x29,x30,[sp],#16
+    ldp x29,x30,[sp],#32
     ret
-.size laxis_arena_quoted_name, .-laxis_arena_quoted_name
+.size laxis_arena_quoted_text, .-laxis_arena_quoted_text
 
 .global laxis_arena_lexeme_length
 .type laxis_arena_lexeme_length,%function

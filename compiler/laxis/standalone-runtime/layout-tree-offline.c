@@ -22,6 +22,7 @@ long laxis_arena_car(void *,size_t);
 long laxis_arena_cdr(void *,size_t);
 long laxis_reader_layout_tree(void *,struct Cursor *);
 long laxis_reader_layout_manifest(void *,long);
+long laxis_reader_layout_schema(void *,long);
 long laxis_reader_layout_size(void *,long);
 long laxis_reader_pack_layout(struct Pack *);
 long laxis_layout_lex(const unsigned char *,size_t,uint16_t *,size_t);
@@ -59,6 +60,7 @@ static int manifest_case(const char *text,int expect) {
     if(laxis_reader_pack_layout(&pack)!=0) return 0;
     long tree=parse(tokens,pack.count);
     if(tree<=0) return 0;
+    if(expect==2 || expect==-1) return (laxis_reader_layout_schema(arena,tree)>0)==(expect==2);
     return (laxis_reader_layout_manifest(arena,tree)>0)==expect;
 }
 int main(void) {
@@ -73,6 +75,7 @@ int main(void) {
     long root=parse(tokens,pack.count);
     CHECK(root>0 && output(root));
     CHECK(laxis_reader_layout_manifest(arena,root)>0);
+    CHECK(laxis_reader_layout_schema(arena,root)>0);
     putchar('\n');
     CHECK(parse(tokens,pack.count-1)==-1);
     const uint16_t empty[]={65534,65535}, two_roots[]={65534,65535,65534,65535};
@@ -119,6 +122,24 @@ int main(void) {
     CHECK(manifest_case(DOC("(styles ((gap -1)))"),0));
     CHECK(manifest_case(DOC("(styles ((gap 1n)))"),0));
     CHECK(manifest_case(DOC("(styles ((unknown 0)))"),0));
+#define REST "(files (label 1 \"panel\" \"\")) (search (field 1 \"Search\" \"search\")) " \
+  "(settings (nav 1 \"Files\")) (build (tab 1 \"Build\")) (debug (file-tabs 1 horizontal -99)) " \
+  "(tests (button 1 \"panel\" \"Run\" \"test\" \"\")) (console (field 1 \"\" \"eval\")) (other (label 1 \"muted\" \"Other\")) "
+#define NODES(root,extra) "(lxd (kind layout) (name \"test\") (payload (layout (root " root ") " REST extra ")))"
+    CHECK(manifest_case(NODES("(row -2048 (part 1 editor) (when sidebar (part 1 sidebar)))",""),2));
+    CHECK(manifest_case(NODES("(row 1 (part 1 editor))","(navigation (destination 1 \"Git\"))"),2));
+    CHECK(manifest_case(NODES("(row 1 (part 1 editor))","(toolbar (destination 1 \"Git\"))"),-1));
+    CHECK(manifest_case(NODES("(row 1 (part 1 editor) (part 1 editor))",""),-1));
+    CHECK(manifest_case(NODES("(row 1 (when sidebar (part 1 sidebar)))",""),-1));
+    CHECK(manifest_case(NODES("(row 1 (part 1 editor) (when sidebar (part 1 editor)))",""),-1));
+    CHECK(manifest_case(NODES("(row 1 (part 1 editor) (button 1 \"panel\" \"Run\" \"unknown-action\" \"\"))",""),-1));
+    CHECK(manifest_case(NODES("(row 1 (part 1 editor) (button 1 panel \"Run\" \"test\" \"\"))",""),-1));
+    CHECK(manifest_case(NODES("(row 1 (part 1 editor) (file-tabs 1 horizontal 99))",""),-1));
+    CHECK(manifest_case(NODES("(row 1 (part 1 editor) (column 1 (label 1 \"panel\" \"X\")))",""),-1));
+    CHECK(manifest_case(NODES("(row 1 (part 1 editor) (row 1))",""),-1));
+    CHECK(manifest_case(NODES("(part 0 editor)",""),-1));
+#undef NODES
+#undef REST
     const struct { const char *spelling; int valid; } sizes[]={
         {"-2048",1},{"-2049",0},{"100",1},{"101",0},{"0",0},{"-0",0},{"-1",1},
         {"+001",1},{"000000000000000000000000001",1},{"-0X800",1},{"#x-800",1},
