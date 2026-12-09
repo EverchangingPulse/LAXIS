@@ -17,6 +17,8 @@
 (def %li-eval-entry (new %li-eval-entry-class))
 (def %li-macro-entry (class '%li-macro-entry nil '(kind)))
 (def %li-object-entry (class '%li-object-entry nil '(kind)))
+(def %li-promise-entry (class '%li-promise-entry nil nil))
+(def %li-make-promise-entry (new %li-promise-entry))
 (def %li-generic (class '%li-generic nil '(arity methods policy)))
 
 
@@ -67,7 +69,7 @@
   (if (class? candidate)
       (let ((hidden
               (list %li-procedure %li-transformer %li-symbol-macro %li-operative %li-caller-evaluator %li-forwarder %li-sequence-entry
-                %li-eval-entry-class %li-macro-entry %li-object-entry %li-generic %li-cell %li-frame-class)))
+                %li-eval-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-generic %li-cell %li-frame-class)))
         (loop (if (null? hidden) false (not (eq? candidate (car hidden))))
           (set hidden (cdr hidden)))
         (not (null? hidden)))
@@ -276,6 +278,7 @@
         ((%li-object-of? value %li-eval-entry-class) true)
         ((%li-object-of? value %li-macro-entry) true)
         ((%li-object-of? value %li-object-entry) true)
+        ((%li-object-of? value %li-promise-entry) true)
         ((%li-object-of? value %li-generic) true)
         (else (%li-object-of? value %li-sequence-entry))))
 
@@ -505,6 +508,12 @@
         (list 'ex-cause ex-cause) (list 'condition-trace condition-trace)
         (list 'throw throw)
         (list 'values values) (list 'function? %li-function?)
+        (list 'function-info %li-function-info)
+        (list 'make-promise %li-make-promise-entry) (list 'force force)
+        (list 'force-with-budget force-with-budget)
+        (list 'lazy-vector lazy-vector) (list 'lazy-tuple lazy-tuple)
+        (list 'semaphore semaphore) (list 'semaphore-acquire! semaphore-acquire!)
+        (list 'semaphore-release! semaphore-release!)
         (list 'sqrt sqrt) (list 'real-pow real-pow)
         (list 'bit-and bit-and) (list 'bit-or bit-or)
         (list 'bit-xor bit-xor) (list 'bit-not bit-not)
@@ -595,6 +604,25 @@
             (new %li-procedure frame required nil body)))
       (new %li-procedure frame required nil body))))
 
+; Inspect guest descriptors directly; a guest function is not a host closure.
+(defn %li-function-info (candidate)
+  (cond
+    ((%li-object-of? candidate %li-procedure)
+      (let ((parameters (for/list ((parameter (raw-slot candidate 'parameters)))
+                          (if (cdr parameter) (list (car parameter) (cdr parameter))
+                              (car parameter))))
+            (tag (raw-slot candidate 'result)))
+        (list 'function parameters (if tag (text+ tag) "") (raw-slot candidate 'body))))
+    ((%li-object-of? candidate %li-generic) (list 'generic nil "" nil))
+    ((function? candidate) (function-info candidate))
+    ((%li-object-of? candidate %li-transformer)
+      (list 'macro (raw-slot candidate 'fixed) "" (raw-slot candidate 'body)))
+    ((%li-object-of? candidate %li-operative)
+      (let ((transformer (raw-slot candidate 'transformer)))
+        (list 'operative (raw-slot transformer 'fixed) "" (raw-slot transformer 'body))))
+    ((%li-function? candidate) (list 'native nil "" nil))
+    (else (error "expected function"))))
+
 (defn %li-sequence (forms frame)
   (if (null? forms) unit
       (if (null? (cdr forms))
@@ -637,6 +665,13 @@
       (laxis-interpreter-eval (car arguments) (raw-slot function 'frame)))
     ((%li-object-of? function %li-macro-entry)
       (%li-macro-query (raw-slot function 'kind) arguments caller))
+    ((%li-object-of? function %li-promise-entry)
+      (%li-arity arguments 1)
+      (let ((thunk (car arguments)))
+        (if (not (%li-function? thunk)) (error "make-promise expects a function") unit)
+        ; Reuse the bundled LAXIS promise state machine. Its sole thunk is
+        ; this trusted bridge; all user code still goes through guest dispatch.
+        (make-promise (fn () (%li-call thunk nil caller)))))
     ((%li-object-of? function %li-object-entry)
       (let ((kind (raw-slot function 'kind)))
         (cond
