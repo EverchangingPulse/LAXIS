@@ -1,0 +1,18 @@
+{
+  "defmacro-negative-literal": {
+    "expected": "42",
+    "source": "(do (defmacro local-plus (x) `(+ ,x -7)) (local-plus 49))"
+  },
+  "rest-skips-first": {
+    "expected": "(-2 9)",
+    "source": "(do (defmacro collect-remaining (x &rest rest) (cons 'list rest)) (collect-remaining 99 -2 9))"
+  },
+  "body-index-zero": {
+    "expected": "13",
+    "source": "(do (defmacro last-body (&body body) (at body 0)) (last-body 13 42))"
+  },
+  "setter-negative": {
+    "expected": "-42",
+    "source": "(do (defclass Parcel () (x)) (def obj (new Parcel 99)) (defsetter parcel-x (p val) `(set-slot ,p 'x ,val)) (set (parcel-x obj) -42) (slot obj 'x))"
+  }
+}

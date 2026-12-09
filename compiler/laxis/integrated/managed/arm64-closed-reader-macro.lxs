@@ -12,7 +12,7 @@
                     ((not (eq? (at (at sum 1) 1) parameter)) false)
                     (true (arm64-phase-i64? (at sum 2))))))))
 
-(defn arm64-closed-hygienic-add? (form)
+(defn arm64-closed-named-macro-add? (form)
     (if (arm64-phase-form? form 'do 3)
         (let ((definition (at form 1)) (call (at form 2)))
             (cond
@@ -20,7 +20,9 @@
                 ((not (eq? (at definition 1) 'local-plus)) false)
                 ((not (arm64-phase-form? call 'local-plus 2)) false)
                 ((not (arm64-phase-i64? (at call 1))) false)
-                (true (arm64-phase-template-add? (at definition 2) (at definition 3) 'x 'hygienic-quote))))
+                ((not (cons? (at definition 3))) false)
+                ((not (arm64-control-name-member? (car (at definition 3)) '(quasiquote hygienic-quote))) false)
+                (true (arm64-phase-template-add? (at definition 2) (at definition 3) 'x (car (at definition 3))))))
         false))
 
 (defn arm64-closed-first-class-macro-add? (form)
@@ -106,10 +108,56 @@
                 (true (arm64-reader-dispatch-input? (at (at call 1) 1)))))
         false))
 
+(defn arm64-variadic-macro-i64-list? (args)
+    (if (null? args) true
+        (if (arm64-phase-i64? (car args))
+            (arm64-variadic-macro-i64-list? (cdr args)) false)))
+
+(defn arm64-closed-macro-rest? (definition invocation)
+    (if (arm64-phase-form? invocation 'collect-remaining 4)
+        (let ((parameters (at definition 2)) (body (at definition 3)))
+            (cond
+                ((not (arm64-phase-form? parameters 'x 3)) false)
+                ((not (eq? (at parameters 1) '&rest)) false)
+                ((not (eq? (at parameters 2) 'rest)) false)
+                ((not (arm64-phase-form? body 'cons 3)) false)
+                ((not (eq? (at body 2) 'rest)) false)
+                ((not (arm64-phase-form? (at body 1) 'quote 2)) false)
+                ((not (eq? (at (at body 1) 1) 'list)) false)
+                (true (arm64-variadic-macro-i64-list? (cdr invocation)))))
+        false))
+
+(defn arm64-closed-macro-body? (definition invocation)
+    (if (arm64-phase-form? invocation 'last-body 3)
+        (let ((parameters (at definition 2)) (body (at definition 3)))
+            (cond
+                ((not (arm64-phase-form? parameters '&body 2)) false)
+                ((not (eq? (at parameters 1) 'body)) false)
+                ((not (arm64-phase-form? body 'at 3)) false)
+                ((not (eq? (at body 1) 'body)) false)
+                ((not (arm64-phase-i64? (at body 2))) false)
+                ((not (arm64-control-name-member? (at body 2) '(0 1))) false)
+                (true (arm64-variadic-macro-i64-list? (cdr invocation)))))
+        false))
+
+(defn arm64-closed-variadic-macro? (form)
+    (if (arm64-phase-form? form 'do 3)
+        (let ((definition (at form 1)) (invocation (at form 2)))
+            (if (arm64-phase-form? definition 'defmacro 4)
+                (cond
+                    ((eq? (at definition 1) 'collect-remaining)
+                        (arm64-closed-macro-rest? definition invocation))
+                    ((eq? (at definition 1) 'last-body)
+                        (arm64-closed-macro-body? definition invocation))
+                    (true false))
+                false))
+        false))
+
 (defn arm64-closed-reader-macro-kind (form)
     (cond
         ((arm64-closed-reader-dispatch? form) 4)
-        ((arm64-closed-hygienic-add? form) 12)
+        ((arm64-closed-named-macro-add? form) 12)
+        ((arm64-closed-variadic-macro? form) 13)
         ((arm64-closed-first-class-macro-add? form) 12)
         (true nil)))
 

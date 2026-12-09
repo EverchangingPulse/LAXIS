@@ -21,6 +21,9 @@ bool closed_saved_phase(const Value& source) {
     if (closed_definition_phase(source)) return true;
     if (closed_syntax_scope_phase(source)) return true;
     if (closed_reader_macro_phase(source)) return true;
+    if (native_pair::literal_macro_add_ir(source) ||
+        native_pair::literal_variadic_macro_ir(source) ||
+        native_pair::literal_setter_ir(source)) return true;
     if (closed_phase_module(source)) return true;
     const auto exact = [](const Value& form, std::string_view name, std::size_t n) {
         return headed(form,name) && is_list(form) && list(form).size()==n;
