@@ -17,6 +17,7 @@ bool closed_saved_phase(const Value& source) {
     if (closed_throw_catch_phase(source)) return true;
     if (closed_restart_phase(source)) return true;
     if (closed_macro_inspection_phase(source)) return true;
+    if (native_pair::literal_macroexpand_ir(source)) return true;
     if (closed_definition_phase(source)) return true;
     if (closed_syntax_scope_phase(source)) return true;
     if (closed_reader_macro_phase(source)) return true;

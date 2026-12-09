@@ -84,10 +84,23 @@
                         false))
                 (true false)))))
 
+(defn arm64-inert-macroexpand-entry? (form)
+    (if (arm64-phase-form? form 'macroexpand-all 2)
+        (let ((quoted (at form 1)))
+            (if (arm64-phase-form? quoted 'quote 2)
+                (let ((input (at quoted 1)))
+                    (if (arm64-phase-form? input '+ 3)
+                        (if (arm64-phase-i64? (at input 1))
+                            (arm64-phase-i64? (at input 2)) false)
+                        false))
+                false))
+        false))
+
 (defn arm64-closed-macro-kind (form)
     (cond
         ((arm64-phase-form? form 'syntax-quote 2)
             (if (arm64-syntax-quote-datum? (at form 1) 0 (array-list 0)) 6 nil))
+        ((arm64-inert-macroexpand-entry? form) 7)
         ((arm64-macro-raw-literal? form) 11)
         (true (arm64-macro-named-phase form))))
 
@@ -95,10 +108,12 @@
     (let ((form (read source)))
         (let ((kind (arm64-closed-macro-kind form)))
             (arm64-require (not (null? kind)) "Unsupported closed macro inspection or syntax quote")
-            (if (= kind 6)
-                (arm64-origin-phase-program (at form 1) kind nil nil nil)
-                (arm64-origin-phase-program form kind 4
-                    '(do defmacro local-plus x quasiquote unquote macro? quote macroexpand macroexpand-1
-                      macro macro-function macro-transform let m a hygienic-quote collect-remaining
-                      &rest rest cons list last-body &body body at)
-                    nil)))))
+            (cond
+                ((= kind 6) (arm64-origin-phase-program (at form 1) kind nil nil nil))
+                ((= kind 7) (arm64-origin-phase-program (at (at form 1) 1) kind 4 nil nil))
+                (true
+                    (arm64-origin-phase-program form kind 4
+                        '(do defmacro local-plus x quasiquote unquote macro? quote macroexpand macroexpand-1
+                          macro macro-function macro-transform let m a hygienic-quote collect-remaining
+                          &rest rest cons list last-body &body body at)
+                        nil))))))
