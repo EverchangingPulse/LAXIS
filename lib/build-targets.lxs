@@ -16,10 +16,11 @@
     (build-target-member? kind '(app project module library file function class method macro generic record interface)))
 
 (defn build-target-text? (value limit nonempty?)
-    (if (string? value)
-        (let ((size (text-length value)))
-            (if (> size limit) false (if nonempty? (> size 0) true)))
-        false))
+    (cond
+        ((not (string? value)) false)
+        ((> (text-length value) limit) false)
+        ((eq? nonempty? false) true)
+        (true (> (text-length value) 0))))
 
 (defn build-target-path? (path)
     (if (build-target-text? path 768 true)
@@ -147,3 +148,35 @@
                     (if (if force? (not (build-target-force-allowed? (car row))) false)
                         (list false "Rebuild all is only available for a whole module or app")
                         (list true (build-target-verb (car row)) (build-target-id row) force?)))))))
+
+; Plan rows store only stable identities and explicit force choices. Paths,
+; labels and preflight statuses are resolved again just before execution.
+(defn build-target-plan-index (plan id)
+    (let ((remaining plan) (index 0) (found -1))
+        (loop (if (= found -1) (not (null? remaining)) false)
+            (if (build-target-id=? id (car (car remaining)))
+                (set found index) unit)
+            (set index (+ index 1))
+            (set remaining (cdr remaining)))
+        found))
+
+(defn build-target-plan-put (plan rows id force?)
+    (let ((selection (build-target-selection rows id force?)))
+        (if (not (car selection)) selection
+            (let ((entry (list (at selection 2) (at selection 3)))
+                  (index (build-target-plan-index plan id)))
+                (cond
+                    ((not (= index -1)) (list true (with-at plan index entry)))
+                    ((not (< (length plan) 256)) (list false "Build plan exceeds 256 targets"))
+                    (true (list true (append plan (list entry)))))))))
+
+(defn build-target-plan-validate (plan rows)
+    (let ((remaining plan) (resolved nil) (failure nil))
+        (loop (if (null? remaining) false (null? failure))
+            (let ((entry (car remaining)))
+                (let ((selection (build-target-selection rows (car entry) (at entry 1))))
+                    (if (car selection)
+                        (set resolved (cons selection resolved))
+                        (set failure selection))))
+            (set remaining (cdr remaining)))
+        (if (null? failure) (list true (reverse resolved)) failure)))
