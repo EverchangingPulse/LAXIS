@@ -1,0 +1,114 @@
+; Run with: lisp run ide/editor-refactor.lxs tests/editor_refactor.lxs
+(def rf-fixture (text+ "; café\n" "(defn combine (first second)\n  [+ second (+ (* first 2) second)])\n"))
+(def rf-def-start (text-length "; café\n"))
+(def rf-selection-start (+ rf-def-start (text-length "(defn combine (first second)\n  ")))
+(def rf-selection-text "[+ second (+ (* first 2) second)]")
+(def rf-selection-end (+ rf-selection-start (text-length rf-selection-text)))
+(def rf-def-end (- (text-length rf-fixture) 1))
+(def rf-region-data (list rf-def-start rf-def-end rf-selection-start rf-selection-end 3 0))
+(def rf-definition (read (text-utf8-slice rf-fixture rf-def-start rf-def-end)))
+(def rf-expression (at rf-definition 3))
+(def rf-reserved '(defn fn if let + - * blocked))
+(def rf-stable '(+ - * = < >))
+(def rf-plan (rf-extract-function-preview rf-fixture (list rf-definition) rf-definition rf-expression
+              rf-region-data "calculate" rf-reserved rf-stable))
+
+(assert-equal 'ok (car rf-plan))
+(assert-equal '(second first) (at rf-plan 1))
+(def rf-edit-list (at rf-plan 2))
+(assert-equal
+  (list
+    (list rf-selection-start rf-selection-end rf-selection-text "[calculate second first]")
+    (list 0 0 "" "(defn calculate (second first)\n  [+ second (+ (* first 2) second)])\n\n"))
+  rf-edit-list)
+
+(defn rf-fixture-apply (source edits)
+  (if (null? edits) source
+      (let ((edit (car edits)))
+        (assert-equal (at edit 2) (text-utf8-slice source (at edit 0) (at edit 1)))
+        (rf-fixture-apply
+          (text+ (text-utf8-slice source 0 (at edit 0)) (at edit 3)
+                 (text-utf8-slice source (at edit 1) (text-length source)))
+          (cdr edits)))))
+
+(def rf-rewritten (rf-fixture-apply rf-fixture rf-edit-list))
+(assert-equal
+  "(defn calculate (second first)\n  [+ second (+ (* first 2) second)])\n\n; café\n(defn combine (first second)\n  [calculate second first])\n"
+  rf-rewritten)
+
+(eval rf-definition)
+(def rf-before (list (combine 3 7) (combine -2 5) (combine 0 0) (combine 999 3)))
+(eval (read (at (at rf-edit-list 1) 3)))
+(eval (read (text-utf8-slice rf-rewritten
+  (text-length (text+ (at (at rf-edit-list 1) 3) "; café\n")) (text-length rf-rewritten))))
+(assert-equal rf-before (list (combine 3 7) (combine -2 5) (combine 0 0) (combine 999 3)))
+
+(defn rf-case (name chosen region reserved stable)
+  (rf-extract-function-preview rf-fixture (list rf-definition) rf-definition
+    chosen region name reserved stable))
+
+(assert-equal 'error (car (rf-case "combine" rf-expression rf-region-data rf-reserved rf-stable)))
+(assert-equal 'error (car (rf-case "second" rf-expression rf-region-data rf-reserved rf-stable)))
+(assert-equal 'error (car (rf-case "blocked" rf-expression rf-region-data rf-reserved rf-stable)))
+(assert-equal 'error (car (rf-case "Foo[bar" rf-expression rf-region-data rf-reserved rf-stable)))
+(assert-equal 'error (car (rf-case "calculate" rf-expression rf-region-data nil rf-stable)))
+(assert-equal 'error (car (rf-case "calculate" rf-expression rf-region-data rf-reserved '(+))))
+(assert-equal 'error (car (rf-case "calculate" '(* first 2) rf-region-data rf-reserved rf-stable)))
+(assert-equal 'error (car (rf-case "calculate" rf-expression '(0 2 4 3 3 0) rf-reserved rf-stable)))
+(assert-equal 'error (car (rf-case "calculate" rf-expression '(0 20 6 7 3 0) rf-reserved rf-stable)))
+(assert-equal 'error (car (rf-case "calculate" rf-expression
+  (list rf-def-start rf-def-end rf-selection-start rf-selection-end 415 0) rf-reserved rf-stable)))
+(assert-equal 'error (car (rf-case "calculate" rf-expression
+  (list rf-def-start rf-def-end rf-selection-start rf-selection-end 3 -1) rf-reserved rf-stable)))
+(assert-equal 'error (car (rf-case "calculate" rf-expression
+  (list rf-def-start rf-def-end rf-selection-start rf-selection-end 3 6) rf-reserved rf-stable)))
+
+; Unsupported syntax is rejected even if the gateway found a whole expression.
+(defn rf-body-case (surface)
+  (let ((snapshot (text+ "(defn eligible (x) " surface ")")))
+    (let ((definition (read snapshot)))
+      (rf-extract-function-preview snapshot (list definition) definition
+        (at definition 3) (list 0 (text-length snapshot) 19 (- (text-length snapshot) 1) 3 0)
+        "calculate" rf-reserved rf-stable))))
+(assert-equal 'error (car (rf-body-case "(set x 4)")))
+(assert-equal 'error (car (rf-body-case "(if true x 0)")))
+(assert-equal 'error (car (rf-body-case "(macro-call x)")))
+(assert-equal 'error (car (rf-body-case "(+ external x)")))
+(assert-equal 'error (car (rf-body-case "(+ x . 2)")))
+(assert-equal 'error (car (rf-body-case "'x")))
+(assert-equal 'error (car (rf-body-case "(return x)")))
+(assert-equal 'ok (car (rf-body-case "42")))
+(assert-equal 'ok (car (rf-body-case "x")))
+(assert-equal 'ok (car (rf-body-case "\"α😀\"")))
+
+(assert-equal 'error (car
+  (rf-extract-function-preview rf-fixture (list '(defmacro plus () 42) rf-definition)
+    rf-definition rf-expression rf-region-data "calculate" rf-reserved rf-stable)))
+(assert-equal 'error (car
+  (rf-extract-function-preview rf-fixture (list '(defn typed ((x :i64)) :i64 x) rf-definition)
+    rf-definition rf-expression rf-region-data "calculate" rf-reserved rf-stable)))
+(assert-equal 'error (car
+  (rf-extract-function-preview rf-fixture (list '(defn + (x y) x) rf-definition)
+    rf-definition rf-expression rf-region-data "calculate" rf-reserved rf-stable)))
+(assert-equal 'error (car
+  (rf-extract-function-preview rf-fixture (list '(defn typed (x) :i64 x) rf-definition)
+    rf-definition rf-expression rf-region-data "calculate" rf-reserved rf-stable)))
+
+(assert-equal 'error (car (rf-case "calculate" rf-expression
+  (list rf-def-start rf-def-end (+ rf-selection-start 1) rf-selection-end 3 0) rf-reserved rf-stable)))
+(assert-equal 'error (car (rf-case "calculate" rf-expression
+  (list rf-def-start rf-def-end rf-selection-start (- rf-selection-end 1) 3 0) rf-reserved rf-stable)))
+
+; Identical adjacent expressions must not disambiguate by printed text.
+; The parser chooses the second source extent and retains the first.
+(def rf-crlf "(defn test-siblings (x)\r\n  x\r\n  x)\r\n")
+(def rf-crlf-definition (read rf-crlf))
+(def rf-crlf-selected (+ (text-length "(defn test-siblings (x)\r\n  x\r\n  ") 0))
+(def rf-crlf-plan (rf-extract-function-preview rf-crlf
+  (list rf-crlf-definition) rf-crlf-definition 'x
+  (list 0 (- (text-length rf-crlf) 2) rf-crlf-selected (+ rf-crlf-selected 1) 4 0)
+  "result" rf-reserved rf-stable))
+(assert-equal 'ok (car rf-crlf-plan))
+(assert-equal "(defn result (x)\r\n  x)\r\n\r\n(defn test-siblings (x)\r\n  x\r\n  (result x))\r\n"
+  (rf-fixture-apply rf-crlf (at rf-crlf-plan 2)))
+(print "PASS: exact Extract Function preview, byte ranges, refused cases, and interpreter equivalence")

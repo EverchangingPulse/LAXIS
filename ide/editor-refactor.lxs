@@ -1,0 +1,277 @@
+; Selection refactors are preview-only here. The gateway must supply one
+; stock-reader snapshot and exact UTF-8 byte spans; no code is evaluated.
+; An Apply caller must still check the complete source snapshot and its scope
+; facts, not just the two edited slices, before committing either change.
+
+(defn rf-fail (reason)
+  (let ((result nil))
+    (set result (list 'error reason))
+    result))
+(defn rf-at-most? (a b) (not (> a b)))
+(defn rf-at-least? (a b) (not (< a b)))
+
+(defn rf-ast=? (a b)
+  (if (cons? a)
+      (if (cons? b) (if (rf-ast=? (car a) (car b)) (rf-ast=? (cdr a) (cdr b)) false) false)
+      (if (cons? b) false (eq? a b))))
+
+(defn rf-member? (value values)
+  (if (null? values) false
+      (if (eq? value (car values)) true (rf-member? value (cdr values)))))
+
+(defn rf-mentioned? (name ast)
+  (if (cons? ast)
+      (if (rf-mentioned? name (car ast)) true (rf-mentioned? name (cdr ast)))
+      (if (symbol? ast) (eq? name (text+ ast)) false)))
+
+(defn rf-unreserved? (name reserved)
+  (if (null? reserved) true
+      (if (eq? name (text+ (car reserved))) false (rf-unreserved? name (cdr reserved)))))
+
+(defn rf-letter? (code)
+  (if (rf-at-least? code 97) (rf-at-most? code 122) false))
+
+(defn rf-name-tail? (codes)
+  (if (null? codes) true
+      (let ((code (car codes)))
+        (if (if (rf-letter? code) true (if (= code 45) true (if (rf-at-least? code 48) (rf-at-most? code 57) false)))
+            (rf-name-tail? (cdr codes)) false))))
+
+(defn rf-identifier? (name)
+  (if (string? name)
+      (if (if (> (text-length name) 0) (rf-at-most? (text-length name) 64) false)
+          (let ((codes (text->codepoints name)))
+            (if (rf-letter? (car codes)) (rf-name-tail? (cdr codes)) false))
+          false)
+      false))
+
+(defn rf-parameters? (parameters seen)
+  (if (null? parameters) true
+      (let ((p (car parameters)))
+        (if (if (symbol? p) (rf-identifier? (text+ p)) false)
+            (if (rf-member? p seen) false (rf-parameters? (cdr parameters) (cons p seen)))
+            false))))
+
+(defn rf-declaration-marker? (body)
+  (if (symbol? body) (text-prefix? (text+ body) ":") false))
+
+(defn rf-plain-defn? (form)
+  (if (list? form)
+      (if (rf-at-least? (length form) 4)
+          (if (eq? (car form) 'defn)
+              (if (symbol? (at form 1))
+                  (if (list? (at form 2))
+                      (if (rf-declaration-marker? (at form 3)) false (rf-parameters? (at form 2) nil))
+                      false)
+                  false)
+              false)
+          false)
+      false))
+
+; Reject files which execute arbitrary top-level forms in load order. Typed
+; functions and unfamiliar parameter syntax require a verified type planner.
+(defn rf-file-defns? (forms)
+  (if (null? forms) true
+      (if (rf-plain-defn? (car forms)) (rf-file-defns? (cdr forms)) false)))
+
+(defn rf-definition-present? (forms enclosing)
+  (if (null? forms) false
+      (if (rf-ast=? (car forms) enclosing) true (rf-definition-present? (cdr forms) enclosing))))
+
+(defn rf-file-binds? (name forms)
+  (if (null? forms) false
+      (if (eq? name (at (car forms) 1)) true (rf-file-binds? name (cdr forms)))))
+
+(defn rf-external-operators (operators forms)
+  (if (null? operators) nil
+      (if (rf-file-binds? (car operators) forms)
+          (rf-external-operators (cdr operators) forms)
+          (cons (car operators) (rf-external-operators (cdr operators) forms)))))
+
+(defn rf-stable-operator? (name stable parameters)
+  ; Merely naming an operator in this list is not proof: stable comes from
+  ; the gateway's closed binding snapshot. Reject lexical shadowing as well.
+  (if (rf-member? name '(+ - * = < >))
+      (if (rf-member? name parameters) false (rf-member? name stable))
+      false))
+
+(defn rf-literal? (form)
+  (if (number? form) true (if (string? form) true (if (boolean? form) true (null? form)))))
+
+(defn rf-binary-application? (form stable parameters)
+  (if (list? form)
+      (if (= (length form) 3) (rf-stable-operator? (car form) stable parameters) false)
+      false))
+
+; A worklist performs left-to-right traversal without mutual recursion over
+; full source ASTs. Captures are accumulated backwards and reversed once.
+(defn rf-capture-symbol (form remaining parameters stable captures)
+  (if (rf-member? form parameters)
+      (rf-capture-work remaining parameters stable
+          (if (rf-member? form captures) captures (cons form captures)))
+      (rf-fail "Selection refers to a value outside the enclosing parameters.")))
+
+(defn rf-capture-work (pending parameters stable captures)
+  (if (null? pending) (list 'ok captures)
+      (let ((form (car pending)) (remaining (cdr pending)))
+        (if (symbol? form)
+            (rf-capture-symbol form remaining parameters stable captures)
+            (if (cons? form)
+                (if (rf-binary-application? form stable parameters)
+                    (rf-capture-work (cons (at form 1) (cons (at form 2) remaining))
+                                     parameters stable captures)
+                    (rf-fail "Selection calls an unsupported or unverified operator."))
+                (if (rf-literal? form) (rf-capture-work remaining parameters stable captures)
+                    (rf-fail "Selection is not a supported value expression.")))))))
+
+(defn rf-byte-boundary? (source offset)
+  ; UTF-8 slicing advances to a code point when it starts mid-character.
+  ; A prefix of the expected byte length proves that the boundary is real.
+  (= offset (text-length (text-utf8-slice source 0 offset))))
+
+(defn rf-region-integers? (region)
+  (if (null? region) true
+      (if (integer? (car region)) (rf-region-integers? (cdr region)) false)))
+
+(defn rf-utf8-positions? (source region)
+  (if (rf-byte-boundary? source (car region))
+      (if (rf-byte-boundary? source (at region 1))
+          (if (rf-byte-boundary? source (at region 2))
+              (if (rf-byte-boundary? source (at region 3))
+                  (rf-byte-boundary? source (at region 5)) false)
+              false)
+          false)
+      false))
+
+(defn rf-order-valid? (source-size def-start def-end start end body-index insertion)
+  (if (< insertion 0) false
+      (if (> insertion def-start) false
+          (if (< def-start start)
+              (if (< start end)
+                  (if (< end def-end)
+                      (if (> def-end source-size) false (not (< body-index 3)))
+                      false)
+                  false)
+              false))))
+
+(defn rf-valid-offsets? (source region)
+  (if (rf-order-valid? (text-length source) (car region) (at region 1) (at region 2)
+                       (at region 3) (at region 4) (at region 5))
+      (rf-utf8-positions? source region) false))
+
+(defn rf-region? (source region)
+  (if (list? region)
+      (if (= (length region) 6)
+          (if (rf-region-integers? region) (rf-valid-offsets? source region) false)
+          false)
+      false))
+
+(defn rf-paired-surface? (source start end)
+  (let ((open (text-utf8-slice source start (+ start 1)))
+        (close (text-utf8-slice source (- end 1) end)))
+    (if (eq? open "(") (eq? close ")")
+        (if (eq? open "[") (eq? close "]") false))))
+
+; Guards against accidental delimiter/offset mix-ups at the gateway boundary.
+; These are redundant sanity checks, not a substitute for matching reader
+; spans and AST from the same immutable snapshot.
+(defn rf-surface? (source selection region)
+  (if (rf-paired-surface? source (at region 0) (at region 1))
+      (if (cons? selection)
+          (rf-paired-surface? source (at region 2) (at region 3))
+          true)
+      false))
+
+; Fixed-arity concatenation uses the checked lexical entry.
+(defn rf-append-scoped (left right)
+  (let ((out ""))
+    (set out (text+ left right))
+    out))
+
+(defn rf-argument-text (names out)
+  (if (null? names) out
+      (rf-argument-text (cdr names)
+          (rf-append-scoped out
+              (rf-append-scoped (if (eq? out "") "" " ") (car names))))))
+
+(defn rf-new-call (selected-text name arguments)
+  (let ((separator (if (eq? arguments "") "" " ")))
+    (if (text-prefix? selected-text "[") (text+ "[" name separator arguments "]")
+        (text+ "(" name separator arguments ")"))))
+
+(defn rf-new-definition (selected-text name arguments newline)
+  (text+ "(defn " name " (" arguments ")" newline "  " selected-text ")" newline newline))
+
+(defn rf-preview-edits (source region name names)
+  (let ((start (at region 2)) (end (at region 3)) (insertion (at region 5)))
+    (let ((arguments (rf-argument-text names ""))
+          (selected-text (text-utf8-slice source start end))
+          (newline (if (text-contains? source "\r\n") "\r\n" "\n")))
+      (list (list start end selected-text (rf-new-call selected-text name arguments))
+            (list insertion insertion "" (rf-new-definition selected-text name arguments newline))))))
+
+(defn rf-valid-source? (source)
+  (if (string? source)
+      (if (rf-at-most? (text-length source) 65536) (text-valid-utf8? source) false)
+      false))
+
+(defn rf-source-definition? (forms definition)
+  (if (list? forms)
+      (if (rf-file-defns? forms) (rf-definition-present? forms definition) false)
+      false))
+
+(defn rf-body-expression? (definition selection region)
+  (let ((i (at region 4)))
+    (if (< i (length definition)) (rf-ast=? selection (at definition i)) false)))
+
+(defn rf-binding-facts? (reserved stable)
+  (if (list? reserved) (if (list? stable) (not (null? reserved)) false) false))
+
+(defn rf-available-name? (name forms reserved)
+  (if (rf-mentioned? name forms) false (rf-unreserved? name reserved)))
+
+(defn rf-validate-location (source all-forms definition selection region)
+  (if (not (rf-valid-source? source))
+      "Extract Function requires a bounded UTF-8 source snapshot."
+      (if (not (rf-region? source region))
+          "Select exactly one complete expression in a function body."
+          (if (not (rf-surface? source selection region))
+              "Selection does not match the source delimiter boundaries."
+              (if (not (rf-source-definition? all-forms definition))
+                  "Only files with plain, untyped function definitions are supported."
+                  (if (not (rf-body-expression? definition selection region))
+                      "Selection is not the indicated complete function-body expression."
+                      nil))))))
+
+(defn rf-validate-binding (name all-forms reserved stable)
+  (if (not (rf-identifier? name))
+      "Use a lowercase function name with letters, digits or hyphens."
+      (if (not (rf-binding-facts? reserved stable))
+          "The visible bindings could not be verified."
+          (if (not (rf-available-name? name all-forms reserved))
+              "That name is already in scope or appears in the source."
+              nil))))
+
+(defn rf-preview-with-captures (source region name analysis)
+  (if (eq? (car analysis) 'error) analysis
+      (let ((names (reverse (at analysis 1))))
+        (list 'ok names (rf-preview-edits source region name names)))))
+
+; region = (definition-start definition-end selection-start selection-end
+;           AST-body-index insertion-start), with exclusive ends, all offsets
+; in bytes. AST-body-index is the zero-based index in the complete defn AST.
+; The gateway chooses insertion-start before any attached leading comments.
+; reserved contains every visible binding, stable only canonical eager,
+; side-effect-free numeric operators whose bindings have been verified.
+; Result: (ok captured-parameters ((start end expected replacement) ...))
+; applied from highest byte offset to lowest, or (error reason).
+(defn rf-extract-function-preview (source all-forms definition selection region name reserved stable)
+  (let ((problem (rf-validate-location source all-forms definition selection region)))
+    (if (null? problem)
+        (let ((binding-problem (rf-validate-binding name all-forms reserved stable)))
+          (if (null? binding-problem)
+              (let ((operators (rf-external-operators stable all-forms)))
+                (rf-preview-with-captures source region name
+                    (rf-capture-work (list selection) (at definition 2) operators nil)))
+              (rf-fail binding-problem)))
+        (rf-fail problem))))

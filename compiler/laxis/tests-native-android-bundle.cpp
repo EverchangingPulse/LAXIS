@@ -1,5 +1,6 @@
 #include "ide_host.hpp"
 #include "editor_delimiters.hpp"
+#include "editor_refactor_service.hpp"
 #include "native-pair-bindings.hpp"
 #include "native-pair-trace.hpp"
 #include "port-files.hpp"
@@ -197,6 +198,28 @@ void check_editor(const fs::path& source_assets,const fs::path& bundle) {
     std::cout << "PASS: authenticated editor lexical context, UTF-16 spans, and Enter indentation\n";
 }
 
+void check_editor_refactor(const fs::path& source_assets,const fs::path& bundle) {
+    using namespace lisp;
+    const auto source=read(source_assets/"docs/editor-refactor-native.lxs",64*1024);
+    const auto image=read_machine_image(bundle/"compiled/editor-refactor-native.lxc");
+    EditorRefactorService service(source,image);
+    const std::string fixture="; café 😀\r\n(defn step (a b) [+ b [* a 2]])";
+    const std::string selected="[+ b [* a 2]]";
+    const auto begin=fixture.find(selected);
+    const auto end=begin+selected.size();
+    const auto plan=list(service.preview(fixture,begin,end,"mix-values"));
+    require(plan.size()==3&&symbol(plan[0])=="ok"&&plan[1]==Value(List{Symbol{"b"},Symbol{"a"}}),
+            "Native Extract Function selection or captured parameters changed");
+    const auto edits=list(plan[2]);
+    require(edits.size()==2&&list(edits[0])[3]==Value(std::string("[mix-values b a]"))&&
+            integer(list(edits[1])[0])==0,
+            "Native Extract Function did not preserve the source style and attached comments");
+    bool refused=false;
+    try{(void)service.preview(fixture,begin,end,"a");}catch(const Error&){refused=true;}
+    require(refused,"Native Extract Function accepted a shadowed name");
+    std::cout << "PASS: authenticated Extract Function and exact UTF-8 preview\n";
+}
+
 void check_assistant(const fs::path& source_assets,const fs::path& bundle) {
     using namespace lisp;
     const auto source=read(source_assets/"docs/assistant.lxs");
@@ -235,6 +258,7 @@ int main(int argc,char** argv) try {
     check_startup(argv[1],argv[2],scratch);
     check_assistant(argv[1],argv[2]);
     check_editor(argv[1],argv[2]);
+    check_editor_refactor(argv[1],argv[2]);
     return 0;
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

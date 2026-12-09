@@ -73,6 +73,9 @@ public:
     // Applies an ide/modules/ draft to an already authenticated Studio library.
     // These edits are in-memory until a separately built startup image exists.
     Value reload_native_companion(const std::string& path, bool rollback=false);
+    // Read-only lease for conservative refactors of one closed editor file.
+    Value editor_refactor_scope(const std::string& active_file);
+
 #endif
     static std::string json(const Value& value);
 };

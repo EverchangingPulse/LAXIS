@@ -1,0 +1,41 @@
+; Load the portable reference and authenticated editor-refactor-native.lxc
+; before running this fixture. function-info proves the native route ran.
+(assert-equal 'native (car (function-info rf-native-extract-preview)))
+(def rf-fixture-source "(defn probe (a b)\n  [+ b (+ a b)])\n")
+(def rf-fixture-definition (read rf-fixture-source))
+(def rf-fixture-expression (at rf-fixture-definition 3))
+(def rf-fixture-selected (text-length "(defn probe (a b)\n  "))
+(def rf-fixture-end (+ rf-fixture-selected (text-length "[+ b (+ a b)]")))
+(def rf-fixture-region (list 0 (- (text-length rf-fixture-source) 1) rf-fixture-selected rf-fixture-end 3 0))
+(def rf-fixture-expected (rf-extract-function-preview rf-fixture-source
+    (list rf-fixture-definition) rf-fixture-definition rf-fixture-expression rf-fixture-region
+    "compose" '(defn fn + - * =) '(+ - * = < >)))
+(def rf-fixture-facts (list true "" "compose" nil "[+ b (+ a b)]" true "\n"
+    rf-fixture-selected rf-fixture-end 0))
+(assert-equal rf-fixture-expected
+    (rf-native-extract-preview rf-fixture-facts rf-fixture-expression '(a b) '(+ - * = < >)))
+(defn rf-kernel-check (shape message)
+  (assert-equal (list 'error message)
+    (rf-native-extract-preview rf-fixture-facts shape '(a b) '(+ - * = < >))))
+(rf-kernel-check '(set a 42) "Selection calls an unsupported or unverified operator.")
+(rf-kernel-check '(if true a b) "Selection calls an unsupported or unverified operator.")
+(rf-kernel-check '(+ a . b) "Selection calls an unsupported or unverified operator.")
+(rf-kernel-check '(+ a outside) "Selection refers to a value outside the enclosing parameters.")
+(assert-equal '(error "Selection calls an unsupported or unverified operator.")
+    (rf-native-extract-preview rf-fixture-facts rf-fixture-expression '(a b) '(= - *)))
+(assert-equal '(error "Selection calls an unsupported or unverified operator.")
+    (rf-native-extract-preview rf-fixture-facts rf-fixture-expression '(+ a b) '(+ - * = < >)))
+(assert-equal '(error "lexical source facts rejected")
+    (rf-native-extract-preview '(false "lexical source facts rejected") rf-fixture-expression '(a b) '(+)))
+(assert-equal
+  '(ok nil ((28 36 "\"α😀\"" "(answer)")
+            (5 5 "" "(defn answer ()\r\n  \"α😀\")\r\n\r\n")))
+  (rf-native-extract-preview
+    '(true "" "answer" nil "\"α😀\"" false "\r\n" 28 36 5)
+    "α😀" '(a b) '(+ - *)))
+(assert-equal
+  '(ok (b) ((3 4 "b" "(value b)")
+            (0 0 "" "(defn value (b)\n  b)\n\n")))
+  (rf-native-extract-preview '(true "" "value" nil "b" false "\n" 3 4 0)
+     'b '(a b) '(+ - *)))
+(print "PASS: native LAXIS capture and edit planning match conservative reference")

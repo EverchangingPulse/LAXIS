@@ -1,0 +1,88 @@
+; Native formatter consuming independently checked AST/source facts.
+; Entrypoint result agrees with rf-extract-function-preview.
+; facts = (eligible reason name ordered-capture-symbols selected-text
+;          bracket-style newline begin end insertion).
+(defn rf-rewrite-error (reason)
+  (let ((out nil))
+    (set out (list 'error reason))
+    out))
+
+(defn rf-rewrite-argument-text (names)
+  (let ((out ""))
+    (loop (not (null? names))
+      (set out (text+ out (if (eq? out "") "" " ") (car names)))
+      (set names (cdr names)))
+    out))
+
+(defn rf-rewrite-definition (name arguments newline selected)
+  (let ((out ""))
+    (set out (text+ "(defn " name " (" arguments ")"))
+    (set out (text+ out newline "  " selected ")" newline newline))
+    out))
+
+(defn rf-rewrite-call (name arguments bracket)
+  (let ((open "(") (close ")") (out ""))
+    (if bracket (do (set open "[") (set close "]")) nil)
+    (set out (text+ open name (if (eq? arguments "") "" " ") arguments close))
+    out))
+
+(defn rf-rewrite-selection (facts names)
+  (let ((name (at facts 2)) (selected (at facts 4))
+        (bracket (at facts 5)) (newline (at facts 6))
+        (begin (at facts 7)) (through (at facts 8)) (insertion (at facts 9)))
+    (let ((arguments (rf-rewrite-argument-text names)) (out nil))
+      (set out (list 'ok names
+        (list (list begin through selected (rf-rewrite-call name arguments bracket))
+              (list insertion insertion "" (rf-rewrite-definition name arguments newline selected)))))
+      out)))
+
+(defn rf-rewrite-preview (facts)
+  (if (car facts) (rf-rewrite-selection facts (at facts 3)) (rf-rewrite-error (at facts 1))))
+
+; Closed lexical scope capture kernel. Bindings supplied by a trusted
+; analysis bridge must be the canonical installed primitive bindings.
+(defn rf-kernel-member? (value values)
+  (let ((found false))
+    (loop (if found false (not (null? values)))
+      (if (eq? value (car values)) (set found true)
+          (set values (cdr values))))
+    found))
+
+(defn rf-kernel-literal? (form)
+  (let ((literal false))
+    (set literal (if (number? form) true (if (string? form) true (if (boolean? form) true (null? form)))))
+    literal))
+
+(defn rf-kernel-binary? (form parameters stable)
+  (if (list? form)
+      (if (= (length form) 3)
+          (let ((op (car form)))
+            (if (rf-kernel-member? op '(+ - * = < >))
+                (if (rf-kernel-member? op parameters) false (rf-kernel-member? op stable))
+                false))
+          false)
+      false))
+
+(defn rf-kernel-captures (form parameters stable)
+  (let ((pending (list form)) (names nil) (problem nil))
+    (loop (if (null? problem) (not (null? pending)) false)
+      (let ((item (car pending)))
+        (set pending (cdr pending))
+        (if (symbol? item)
+            (if (rf-kernel-member? item parameters)
+                (if (rf-kernel-member? item names) nil (set names (cons item names)))
+                (set problem "Selection refers to a value outside the enclosing parameters."))
+            (if (cons? item)
+                (if (rf-kernel-binary? item parameters stable)
+                    (set pending (cons (at item 1) (cons (at item 2) pending)))
+                    (set problem "Selection calls an unsupported or unverified operator."))
+                (if (rf-kernel-literal? item) nil
+                    (set problem "Selection is not a supported value expression."))))))
+    (if (null? problem) (list true (reverse names)) (list false problem))))
+
+(defn rf-native-extract-preview (facts selection parameters stable)
+  (if (car facts)
+      (let ((result (rf-kernel-captures selection parameters stable)))
+        (if (car result) (rf-rewrite-selection facts (at result 1))
+            (rf-rewrite-error (at result 1))))
+      (rf-rewrite-error (at facts 1))))

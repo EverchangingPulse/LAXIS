@@ -7,6 +7,7 @@
 #include "native-pair-bindings.hpp"
 #include "native-pair-trace.hpp"
 #include "port-files.hpp"
+#include "editor_refactor_service.hpp"
 #endif
 #include <memory>
 #include <sstream>
@@ -249,6 +250,55 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorAnalysi
         }
         const auto value=editor_analysis(editor_service->runtime,{bytes(e,text),std::int64_t(caret),unit});
         return result(e,lisp::IdeHost::json(lisp::List{true,value}));
+    } catch (const std::exception& ex) {
+        return result(e,lisp::IdeHost::json(lisp::List{false,std::string(ex.what())}));
+    }
+}
+
+#ifdef LAXIS_PORT_AOT
+namespace {
+thread_local std::unique_ptr<lisp::EditorRefactorService> refactor_service;
+}
+#endif
+
+extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorRefactorRun_nativeLease(
+        JNIEnv* e,jclass,jbyteArray path) {
+    try {
+#ifdef LAXIS_PORT_AOT
+        if(!host||!path||e->GetArrayLength(path)>2048)throw lisp::Error("Invalid editor refactor path");
+        return result(e,lisp::IdeHost::json(lisp::List{true,host->editor_refactor_scope(bytes(e,path))}));
+#else
+        (void)path;
+        throw lisp::Error("Extract Function requires native Studio");
+#endif
+    } catch (const std::exception& ex) {
+        return result(e,lisp::IdeHost::json(lisp::List{false,std::string(ex.what())}));
+    }
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorRefactorRun_nativePreview(
+        JNIEnv* e,jclass,jbyteArray program,jbyteArray image,jbyteArray path,jbyteArray source,
+        jint start,jint end,jbyteArray name) {
+    try {
+#ifdef LAXIS_PORT_AOT
+        if(!host||!path||e->GetArrayLength(path)>2048||!source||e->GetArrayLength(source)>64*1024||
+           start<0||end<=start||!name||e->GetArrayLength(name)>64)
+            throw lisp::Error("Invalid editor refactor selection or source");
+        const auto lease=host->editor_refactor_scope(bytes(e,path));
+        if(!refactor_service){
+            if(!program||e->GetArrayLength(program)>64*1024||!image||
+                e->GetArrayLength(image)<=0||
+                static_cast<std::size_t>(e->GetArrayLength(image))>laxis::aot::saved_image_size_limit)
+                throw lisp::Error("Missing or oversized native refactoring service");
+            refactor_service=std::make_unique<lisp::EditorRefactorService>(bytes(e,program),bytes(e,image));
+        }
+        auto plan=refactor_service->preview(bytes(e,source),static_cast<std::size_t>(start),
+                                           static_cast<std::size_t>(end),bytes(e,name));
+        return result(e,lisp::IdeHost::json(lisp::List{true,lisp::List{lease,std::move(plan)}}));
+#else
+        (void)program;(void)image;(void)path;(void)source;(void)start;(void)end;(void)name;
+        throw lisp::Error("Extract Function requires native Studio");
+#endif
     } catch (const std::exception& ex) {
         return result(e,lisp::IdeHost::json(lisp::List{false,std::string(ex.what())}));
     }

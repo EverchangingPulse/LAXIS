@@ -54,6 +54,7 @@ public final class StudioActivity extends Activity {
     private String apkIdentity="APK version unavailable";
     private EditText editor;
     private EditorAnalysis editorAnalysis;
+    private EditorRefactorRun editorRefactors;
     private int[] previewFrame;
     private String[] previewButtons;
     private String previousBuffer="", program="";
@@ -262,4 +263,4 @@ public final class StudioActivity extends Activity {
         gitProgressStage=stage;gitProgressStarted=now;refreshGitProgress(true);
     }
     private void refreshGitProgress(boolean follow){
-        if(gitProgressText==null||gitProgressHeadlin
+     

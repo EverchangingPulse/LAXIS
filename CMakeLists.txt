@@ -147,6 +147,12 @@ add_test(NAME editor_delimiter_reference COMMAND lisp run
 add_test(NAME editor_delimiter_policy COMMAND lisp run
     ${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets/docs/editor-delimiters.lxs
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/editor_delimiter_policy.lxs)
+add_executable(lisp_editor_refactor_syntax_tests tests/editor_refactor_syntax.cpp)
+target_link_libraries(lisp_editor_refactor_syntax_tests PRIVATE lisp_core)
+add_test(NAME editor_refactor_syntax COMMAND lisp_editor_refactor_syntax_tests)
+add_test(NAME editor_extract_function_reference COMMAND lisp run
+    ${CMAKE_CURRENT_SOURCE_DIR}/ide/editor-refactor.lxs
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/editor_refactor.lxs)
 add_test(NAME lazy_array_values COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/lazy.lxs ${CMAKE_CURRENT_SOURCE_DIR}/tests/lazy_array.lxs)
 add_test(NAME lazy_vector_values COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/lazy.lxs ${CMAKE_CURRENT_SOURCE_DIR}/tests/lazy_vector.lxs)
 add_test(NAME lazy_tuple_values COMMAND lisp run ${CMAKE_CURRENT_SOURCE_DIR}/lib/lazy.lxs ${CMAKE_CURRENT_SOURCE_DIR}/tests/lazy_tuple.lxs)
