@@ -3116,6 +3116,7 @@ Action authenticate_form(const Form& form,const Value& encoded,const std::string
     const bool named=admitted_named || headed(form.ast,"defn");
     const bool phase=closed_saved_phase(form.ast);
     const bool standard=!named && standard_library_expression(form.ast).has_value();
+    const bool promise=!named && native_pair::bundled_force_expression(form.ast);
     const bool graphical=standard && headed(form.ast,"g-wiki");
     const bool member_expression=!named && complex_expression(form.ast,required_members);
     if (!named && !member_expression) required_members.clear();
@@ -3149,7 +3150,7 @@ Action authenticate_form(const Form& form,const Value& encoded,const std::string
     // Ordinary expressions already have a source-derived native entry and
     // are linked with the runtime's canonical binding checks during activation.
     // Saved phases and special module entries still require explicit admission.
-    if (((named && !admitted_named) || (!named && !phase && !standard && !numeric_import(form.ast))) &&
+    if (((named && !admitted_named) || (!named && !phase && !standard && !promise && !numeric_import(form.ast))) &&
         !verified.program.ordinary_lexical_entry)
         throw Error("expected verified ordinary lexical activation in "+origin+
                     (named && list(form.ast).size()>1 ? " for "+repr(list(form.ast)[1]) : ""));
@@ -4096,6 +4097,8 @@ Value PreparedSet::activate(Runtime& target) const {
                             throw Error("AOT arithmetic contains an active transformer");
                 if (const auto call=standard_library_expression(action.source))
                     return activate_standard_expression(target,verified,*call);
+                if (native_pair::bundled_force_expression(action.source))
+                    return activate_bundled_force_expression(target,verified);
                 if (action.phase_child)
                     return activate_phase_child(target,root,verified.source,*action.phase_child);
                 if (verified.program.saved_phase_entry)

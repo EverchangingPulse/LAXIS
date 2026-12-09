@@ -4,12 +4,44 @@
         (let ((form (car forms)) (single? (null? (cdr forms))))
             (arm64-file-dispatch-1 source forms form single?))))
 
+; The child thunk owns one literal and no caller capture. The independent
+; verifier reconstructs its attached code section and both live call sites.
+(defn arm64-bundled-force-literal-entry? (form)
+    (if (arm64-phase-form? form 'force 2)
+        (let ((constructor (at form 1)))
+            (if (arm64-phase-form? constructor 'make-promise 2)
+                (let ((thunk (at constructor 1)))
+                    (if (arm64-phase-form? thunk 'fn 3)
+                        (if (null? (at thunk 1)) (arm64-phase-i64? (at thunk 2)) false)
+                        false))
+                false))
+        false))
+
+(defn arm64-bundled-force-literal-program (form)
+    (arm64-require (arm64-bundled-force-literal-entry? form) "Expected a verified literal promise")
+    (let ((entry (array-list)) (child (array-list)))
+        ; Call capture is outer first. Construction and force invocation use
+        ; their own lexical slots and never evaluate the source thunk.
+        (arm64-unary! entry 2 40 1)
+        (arm64-unary! entry 1 40 1)
+        (arm64-target! entry 0)
+        (arm64-op! entry '(call 44))
+        (arm64-indexed! entry 1 41 '(0))
+        (arm64-indexed! entry 2 41 '(1))
+        (arm64-target! child 0)
+        (arm64-scalar! child 1 (at (at (at form 1) 1) 2))
+        (let ((parent-code (arm64-managed-code (array-list->list entry) 3 2 0 0))
+              (child-code (arm64-managed-code (array-list->list child) 1 0 0 0)))
+            (cons (append (car parent-code) (car child-code)) (cdr parent-code)))))
+
 (defn arm64-file-dispatch-1 (source forms form single?)
     (cond
         ((arm64-closed-atom? form)
                     (arm64-require single? "Closed native entry requires exactly one expression")
                     (arm64-artifact source (arm64-compile-closed-atom form) false))
         ((not single?) (arm64-compile-module-forms source forms))
+        ((arm64-bundled-force-literal-entry? form)
+                    (arm64-artifact source (arm64-bundled-force-literal-program form) false))
         ((arm64-standard-expression-entry? form)
                     (arm64-artifact source (arm64-standard-expression-program form) false))
         ((arm64-lazy-builder-origin-entry? form)
