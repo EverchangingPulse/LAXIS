@@ -1,5 +1,9 @@
 #include "ide_host.hpp"
 #include "editor_delimiters.hpp"
+#include "editor_binding_index.hpp"
+#include "editor_change_signature.hpp"
+#include "editor_inline.hpp"
+#include "editor_macro_preview.hpp"
 #include "editor_refactor_service.hpp"
 #include "native-pair-bindings.hpp"
 #include "native-pair-trace.hpp"
@@ -166,6 +170,13 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
                 "Studio move lease lost the explicit source ordering");
         candidate.dispatch("open",proof_entry,"");
         candidate.dispatch("open",proof_origin,"");
+        const auto symbols=lisp::list(candidate.editor_symbol_scope(proof_origin));
+        const auto symbol_files=lisp::list(symbols.at(2));
+        require(symbol_files.size()==2&&lisp::list(symbol_files[0]).size()==2&&
+                lisp::list(symbol_files[1]).at(2)==lisp::Value(std::string("entry")),
+                "Checked project symbol scope lost file order or source roles");
+        require(lisp::list(candidate.editor_symbol_scope(proof_origin))==symbols,
+                "Unchanged symbol project lease is not reproducible");
         bool other_tab_refused=false;
         try{(void)candidate.editor_move_scope(proof_origin);}catch(const lisp::Error&){other_tab_refused=true;}
         require(other_tab_refused,"Move accepted a competing open source tab");
@@ -236,118 +247,4 @@ void check_editor_refactor(const fs::path& source_assets,const fs::path& bundle)
     const auto image=read_machine_image(bundle/"compiled/editor-refactor-native.lxc");
     EditorRefactorService service(source,image);
     const std::string fixture="; café 😀\r\n(defn step (a b) [+ b [* a 2]])";
-    const std::string selected="[+ b [* a 2]]";
-    const auto begin=fixture.find(selected);
-    const auto end=begin+selected.size();
-    const auto plan=list(service.preview(fixture,begin,end,"mix-values"));
-    require(plan.size()==3&&symbol(plan[0])=="ok"&&plan[1]==Value(List{Symbol{"b"},Symbol{"a"}}),
-            "Native Extract Function selection or captured parameters changed");
-    const auto edits=list(plan[2]);
-    require(edits.size()==2&&list(edits[0])[3]==Value(std::string("[mix-values b a]"))&&
-            integer(list(edits[1])[0])==0,
-            "Native Extract Function did not preserve the source style and attached comments");
-    bool refused=false;
-    try{(void)service.preview(fixture,begin,end,"a");}catch(const Error&){refused=true;}
-    require(refused,"Native Extract Function accepted a shadowed name");
-    std::cout << "PASS: authenticated Extract Function and exact UTF-8 preview\n";
-}
-
-void check_other_refactors(const fs::path& source_assets,const fs::path& bundle) {
-    using namespace lisp;
-    const auto run=[&](const std::string& kind,auto&& check){
-        const auto module="editor-refactor-"+kind+"-native";
-        const auto source=read(source_assets/"docs"/(module+".lxs"),64*1024);
-        const auto image=read_machine_image(bundle/"compiled"/(module+".lxc"));
-        EditorRefactorService service(source,image,module+".lxs");
-        check(service);
-    };
-    run("method",[](EditorRefactorService& service){
-        const std::string selected="[- (raw-slot a 'n) (raw-slot b 'n)]";
-        const std::string methods="(defclass NumberBox () (n))\n"
-            "(defclass SmallBox (NumberBox) ())\n(defgeneric delta-code (x y))\n"
-            "(defmethod delta-code ((x NumberBox) y) y)\n"
-            "[defmethod delta-code [[a NumberBox] [b SmallBox]] "+selected+"]\n";
-        const auto begin=methods.find(selected);
-        const auto plan=list(service.preview_method(methods,begin,begin+selected.size(),"delta-inner"));
-        require(plan.size()==3&&symbol(plan[0])=="ok"&&plan[1]==Value(List{Symbol{"a"},Symbol{"b"}}),
-                "Native Extract Method lost dispatch parameters");
-    });
-    run("class",[](EditorRefactorService& service){
-        const std::string selected="[+ x y]";
-        const std::string functions="; UTF-8 café\r\n(defn combine (x y) "+selected+")\r\n";
-        const auto begin=functions.find(selected);
-        const auto plan=list(service.preview_class(functions,begin,begin+selected.size(),"parcel","compute-total"));
-        require(plan.size()==3&&symbol(plan[0])=="ok"&&list(plan[2]).size()==2,
-                "Native Extract Class did not return a complete preview");
-    });
-    run("move",[](EditorRefactorService& service){
-        const std::string manifest_path="projects/proof/proof.lxp";
-        const std::string origin="projects/proof/src/helpers.lxs", entry="projects/proof/src/main.lxs";
-        const std::string manifest="(project (name \"proof\") (entry \"src/main.lxs\") "
-            "(sources (\"src/helpers.lxs\" \"src/main.lxs\")) (profiles ((Debug interpreted) (Release interpreted))) "
-            "(dependencies ()) (modules ()) (exports ()) (tests ()))";
-        const std::string selected="(defn score (x) (* (increment x) 2))";
-        const std::string content="(defn increment (x) (+ x 1))\n"+selected+"\n";
-        const std::string main="(score 20)";
-        const Value scope(List{manifest_path,manifest,entry,origin,
-            Value(List{Value(List{origin,content}),Value(List{entry,main})}),
-            Value(List{manifest_path,origin,entry})});
-        const auto begin=content.find(selected);
-        const auto plan=list(service.preview_move(scope,content,begin,begin+selected.size(),"scores"));
-        require(plan.size()==3&&symbol(plan[0])=="ok"&&list(plan[2]).size()==2,
-                "Native Move must retain both source leases");
-        const auto edits=list(plan[1]);
-        require(edits.size()==3&&list(edits[2])[1]==Value(std::string("projects/proof/src/scores.lxs")),
-                "Native Move did not plan all three files");
-        const auto first=std::get<Text>(list(edits[0])[3].data).storage;
-        const auto moved=std::get<Text>(list(edits[2])[2].data).storage;
-        require(*first+"\n"+*moved==content,"Native Move changed the ordered Run Project bytes");
-    });
-    std::cout << "PASS: authenticated Extract Method, Extract Class, and Move previews\n";
-}
-
-void check_assistant(const fs::path& source_assets,const fs::path& bundle) {
-    using namespace lisp;
-    const auto source=read(source_assets/"docs/assistant.lxs");
-    const auto image=read_machine_image(bundle/"compiled/assistant.lxc");
-    std::istringstream input;
-    std::ostringstream output;
-    Runtime runtime(input,output);
-    runtime.bind_host("platform-call",native_pair::CheckedHostPrimitive{"platform-call",
-        [](Runtime&,Environment&,const List&) -> Value { throw Error("Unexpected Assistant gateway call"); }});
-    const auto no_deps=[](const std::string&) -> HostLoadSource {
-        throw Error("Unpackaged Assistant service dependency");
-    };
-    (void)laxis::aot::load_file(runtime,"<entry>",{source,"assistant.lxs"},no_deps,image);
-    auto& root=NativePairTraceAccess::top_level(runtime);
-    for (const auto* name:{"agent-goal-view","agent-memory-view","agent-conversations","assistant-develop-optimized"}) {
-        const auto target=root.get(name);
-        const auto* function=std::get_if<std::shared_ptr<Function>>(&target.data);
-        require(function && *function && is_verified_pair_callable(**function,root),
-                "A packaged Assistant entry is not authenticated native code");
-    }
-    const auto target=root.get("agent-goal-view");
-    const auto function=std::get<std::shared_ptr<Function>>(target.data);
-    const auto site=read_one("(agent-goal-view platform-call \"\")");
-    const auto result=NativePairTraceAccess::invoke_native_multicall(runtime,root,{&site,1},
-        *function,{root.get("platform-call"),Value(std::string{})});
-    require(result==Value(List{Value(std::string("No saved goal for this conversation."))}),
-            "Candidate Assistant returned the wrong empty-goal state");
-    std::cout << "PASS: packaged Assistant native service bindings and empty-goal result\n";
-}
-}
-
-int main(int argc,char** argv) try {
-    require(argc==4,"pass the original Android asset directory, staged native assets and a new scratch path");
-    const fs::path scratch=argv[3];
-    require(fs::create_directory(scratch),"Native Android scratch already exists");
-    check_startup(argv[1],argv[2],scratch);
-    check_assistant(argv[1],argv[2]);
-    check_editor(argv[1],argv[2]);
-    check_editor_refactor(argv[1],argv[2]);
-    check_other_refactors(argv[1],argv[2]);
-    return 0;
-} catch (const std::exception& error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-}
+  

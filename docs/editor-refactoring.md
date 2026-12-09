@@ -81,3 +81,54 @@ python3 compiler/laxis/stage-native-editor.py --refactor-method /path/to/assets/
 python3 compiler/laxis/stage-native-editor.py --refactor-class /path/to/assets/compiled -- /path/to/lisp
 python3 compiler/laxis/stage-native-editor.py --refactor-move /path/to/assets/compiled -- /path/to/lisp
 ```
+
+## Symbol actions
+
+Select a name or form in a project `.lxs` file, then open the Android
+selection toolbar's **More** menu if the action is not visible.
+
+- **Rename symbol**: select a whole name at its declaration or at a use.
+  Preview a fresh lowercase name. References are linked by lexical binding,
+  so another variable of the same name, a comment, a string, and quoted
+  data are not renamed.
+- **Find usages**: select the same name to get clickable project locations.
+  The definition is labeled separately.
+- **Go to definition**: select a name at a use to jump to the declaration.
+- **Change signature**: select a plain top-level function name at its
+  declaration or a direct call. Enter the existing parameters in the new
+  order, optionally renaming with `old=new`. With
+  `(defn difference (left right) (- left right))`,
+  `right=rhs, left` updates the declaration, body and provable direct calls.
+  It refuses a permutation that could change the order of effects, an
+  indirectly used function whose call sites cannot be updated, or comments
+  whose attachment cannot be kept.
+- **Inline binding or function**: select a read of a never-assigned
+  literal-valued `let` binding or a complete direct call to a supported
+  function (selecting that call's function name also works). The action
+  changes only that use, not the declaration. Checked function inlining
+  evaluates every original argument exactly once, left to right.
+- **Expand macro here**: select the entire invocation. For example, after
+  ``(defmacro twice (x) `(+ ,x ,x))``, select `(twice 21)` to see
+  `(+ 21 21)`. It previews one real expansion step without editing files
+  or executing arguments or arbitrary macro code. The preview accepts
+  checked quote/quasiquote templates; procedural and scope-changing
+  transformers are not eligible.
+
+These tools analyze a private named project with at most eight flat
+`.lxs` files in `src/` and configured `tests/`, with its entry listed last.
+The project may not export bindings or depend on other projects/modules.
+Tests use the same project library bindings and do not see the runnable
+entry or each other's definitions. Unknown, dynamic or unsupported
+constructs cause checked tools to decline instead of guessing.
+
+When only the active file changes, **Apply** edits its buffer and leaves
+saving to you. If another file changes, save the active file before
+previewing. **Apply** then saves the exact reviewed project changes through
+a recoverable journal. Open a fresh Studio session without Git, Terminal,
+or Assistant using the workspace before applying multi-file changes.
+
+Native staging for the shared selection-based symbol service:
+
+```sh
+python3 compiler/laxis/stage-native-editor.py --refactor-symbols /path/to/assets/compiled -- /path/to/lisp
+```

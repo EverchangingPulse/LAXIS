@@ -1,0 +1,28 @@
+; Native Studio symbol commands. The stock-reader host supplies a checked ID
+; for the selected binding and exact original byte spans; spelling alone
+; cannot associate a use with a declaration.
+(defn es-membership? (name names)
+  (let ((found false))
+    (loop (if found false (not (null? names)))
+      (if (eq? name (car names)) (set found true) (set names (cdr names))))
+    found))
+
+(defn es-result-row (row route new-name)
+  (if (= route 4)
+      (list (at row 1) (at row 2) (at row 3) (at row 4) new-name)
+      (list (at row 1) (at row 2) (at row 3) (at row 4) (at row 5))))
+
+(defn es-matches (route selected rows new-name)
+  (let ((out nil))
+    (loop (not (null? rows))
+      (let ((row (car rows)))
+        (if (if (= selected (car row)) (if (= route 6) (at row 5) true) false)
+            (set out (cons (es-result-row row route new-name) out))
+            nil)
+        (set rows (cdr rows))))
+    (reverse out)))
+
+(defn es-native-preview (route index new-name)
+  (if (if (= route 4) (es-membership? new-name (at index 2)) false)
+      (list 'error "That name already occurs in source or is reserved. Choose a fresh name.")
+      (list 'ok (es-matches route (car index) (at index 1) new-name))))

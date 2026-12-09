@@ -41,9 +41,11 @@ import java.util.regex.Pattern;
 final class RefactorFileTransaction {
     private static final String PENDING = ".laxis-refactor-transaction";
     private static final String FINISHED = ".laxis-refactor-finished";
-    private static final int MAGIC = 0x4c585246, VERSION = 1;
+    private static final int MAGIC = 0x4c585246, MOVE_VERSION = 1, REPLACE_VERSION = 2;
     private static final int MAX_FILE = 65536, MAX_LEASES = 8, MAX_JOURNAL = 2 * 1024 * 1024;
     private static final Pattern SOURCE = Pattern.compile("projects/([a-z][a-z0-9-]{0,39})/src/[a-z][a-z0-9-]{0,63}\\.lxs");
+    private static final Pattern REFACTORABLE = Pattern.compile(
+            "projects/([a-z][a-z0-9-]{0,39})/(?:src|tests)/[a-z][a-z0-9-]{0,63}\\.lxs");
     private static final Pattern UUID_TEXT = Pattern.compile("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}");
     private static final LinkOption NOFOLLOW = LinkOption.NOFOLLOW_LINKS;
 
@@ -69,10 +71,10 @@ final class RefactorFileTransaction {
     }
 
     static final class Plan {
-        final Replacement origin, manifest;
-        final String destination;
+        private final List<Replacement> edits;
+        private final String destination;
         private final byte[] created;
-        private final List<Lease> otherSources;
+        private final List<Lease> leases;
 
         Plan(Replacement origin, Replacement manifest, String destination, String content,
              List<Lease> otherSources) throws IOException {
@@ -94,9 +96,41 @@ final class RefactorFileTransaction {
                 if (lease == null || !project.equals(projectOf(lease.path)) || !seen.add(lease.path))
                     throw new IOException("Invalid or duplicate refactor lease");
             }
-            this.origin = origin; this.manifest = manifest;
+            edits = Arrays.asList(origin, manifest);
             this.destination = destination; created = content.clone();
-            this.otherSources = new ArrayList<>(otherSources);
+            this.leases = new ArrayList<>(otherSources);
+        }
+
+        static Plan forReplacements(List<Replacement> edits, List<Lease> leases) throws IOException {
+            return new Plan(edits, leases);
+        }
+
+        private Plan(List<Replacement> replacements, List<Lease> proof) throws IOException {
+            if (replacements == null || replacements.isEmpty() || replacements.size() > MAX_LEASES
+                    || proof == null || proof.isEmpty() || proof.size() > MAX_LEASES)
+                throw new IOException("Invalid project replacement plan");
+            edits = new ArrayList<>(replacements);
+            leases = new ArrayList<>(proof);
+            destination = null;
+            created = null;
+            String project = null;
+            Set<String> seen = new HashSet<>();
+            for (Replacement edit : edits) {
+                if (edit == null || !seen.add(edit.path))
+                    throw new IOException("Invalid or duplicate project replacement");
+                String owner = projectOf(edit.path, REFACTORABLE);
+                if (project == null) project = owner;
+                else if (!project.equals(owner))
+                    throw new IOException("Refactor paths must belong to one private project");
+            }
+            String manifest = "projects/" + project + "/" + project + ".lxp";
+            for (Lease lease : leases) {
+                if (lease == null || !seen.add(lease.path)
+                        || (!manifest.equals(lease.path) && !project.equals(projectOf(lease.path, REFACTORABLE))))
+                    throw new IOException("Invalid or duplicate project replacement lease");
+            }
+            if (!seen.contains(manifest) || seen.size() > MAX_LEASES + 1)
+                throw new IOException("Project replacement requires the manifest and at most eight sources");
         }
     }
 
@@ -135,25 +169,31 @@ final class RefactorFileTransaction {
             syncDirectory(journal); syncDirectory(workspace);
             step.after("prepared");
 
-            Path origin = resolve(plan.origin.path), manifest = resolve(plan.manifest.path);
-            Path destination = resolve(plan.destination);
-            stageReplace(plan.origin, origin, id);
-            stageReplace(plan.manifest, manifest, id);
-            writeNew(stage(destination, id, "new"), plan.created);
-            syncDirectory(origin.getParent()); syncDirectory(manifest.getParent());
+            for (Replacement edit : plan.edits) {
+                Path target = resolve(edit.path);
+                stageReplace(edit, target, id);
+                syncDirectory(target.getParent());
+            }
+            Path destination = plan.destination == null ? null : resolve(plan.destination);
+            if (destination != null) {
+                writeNew(stage(destination, id, "new"), plan.created);
+                syncDirectory(destination.getParent());
+            }
             assertLeases(plan); // immediately before any actual user file is changed
 
-            // Java's ATOMIC_MOVE need not honour no-clobber on Unix. A hard
-            // link atomically requires a new name and retains recovery identity.
-            Files.createLink(destination, stage(destination, id, "new"));
-            syncDirectory(destination.getParent());
-            step.after("created");
-            atomicReplace(stage(origin, id, "new"), origin);
-            syncDirectory(origin.getParent());
-            step.after("origin");
-            atomicReplace(stage(manifest, id, "new"), manifest);
-            syncDirectory(manifest.getParent());
-            step.after("manifest");
+            if (destination != null) {
+                // Java's ATOMIC_MOVE need not honour no-clobber on Unix. A hard
+                // link atomically requires a new name and retains recovery identity.
+                Files.createLink(destination, stage(destination, id, "new"));
+                syncDirectory(destination.getParent());
+                step.after("created");
+            }
+            for (int i = 0; i < plan.edits.size(); ++i) {
+                Path target = resolve(plan.edits.get(i).path);
+                atomicReplace(stage(target, id, "new"), target);
+                syncDirectory(target.getParent());
+                step.after(destination == null ? "replacement-" + i : (i == 0 ? "origin" : "manifest"));
+            }
 
             writeNew(journal.resolve("committed"), new byte[0]);
             syncDirectory(journal);
@@ -196,32 +236,35 @@ final class RefactorFileTransaction {
         if (committed && read(committedPath, 0).length != 0)
             throw new IOException("Invalid refactor commit marker");
 
-        Path origin = resolve(plan.origin.path), manifest = resolve(plan.manifest.path);
-        Path destination = resolve(plan.destination);
-        boolean originBefore = beforeOrAfter(origin, plan.origin, committed);
-        boolean manifestBefore = beforeOrAfter(manifest, plan.manifest, committed);
-        boolean haveDestination = present(destination);
-        Path createdStage = stage(destination, id, "new");
+        boolean[] before = new boolean[plan.edits.size()];
+        for (int i = 0; i < before.length; ++i) {
+            Replacement edit = plan.edits.get(i);
+            before[i] = beforeOrAfter(resolve(edit.path), edit, committed);
+        }
+        Path destination = plan.destination == null ? null : resolve(plan.destination);
+        boolean haveDestination = destination != null && present(destination);
         if (haveDestination) {
             assertBytes(destination, plan.created, "Refactor destination changed");
+            Path createdStage = stage(destination, id, "new");
             if (!committed && (!present(createdStage) || !regular(createdStage)
                     || !Files.isSameFile(destination, createdStage)))
                 throw new IOException("Refactor destination belongs to another writer; recovery stopped");
-        } else if (committed) {
+        } else if (committed && destination != null) {
             throw new IOException("A committed refactor destination is missing; recovery stopped");
         }
 
         if (!committed) {
             // Validate all backups before restoring any user file.
-            if (!originBefore) assertBytes(stage(origin, id, "old"), plan.origin.oldBytes, "Origin rollback backup changed");
-            if (!manifestBefore) assertBytes(stage(manifest, id, "old"), plan.manifest.oldBytes, "Manifest rollback backup changed");
-            if (!manifestBefore) {
-                atomicReplace(stage(manifest, id, "old"), manifest);
-                syncDirectory(manifest.getParent());
+            for (int i = 0; i < before.length; ++i) {
+                if (before[i]) continue;
+                Replacement edit = plan.edits.get(i);
+                assertBytes(stage(resolve(edit.path), id, "old"), edit.oldBytes, "Refactor rollback backup changed");
             }
-            if (!originBefore) {
-                atomicReplace(stage(origin, id, "old"), origin);
-                syncDirectory(origin.getParent());
+            for (int i = before.length - 1; i >= 0; --i) {
+                if (before[i]) continue;
+                Path target = resolve(plan.edits.get(i).path);
+                atomicReplace(stage(target, id, "old"), target);
+                syncDirectory(target.getParent());
             }
             if (haveDestination) {
                 Files.delete(destination);
@@ -239,11 +282,12 @@ final class RefactorFileTransaction {
     }
 
     private void assertLeases(Plan plan) throws IOException {
-        assertBytes(resolve(plan.origin.path), plan.origin.oldBytes, "Source changed after refactor preview");
-        assertBytes(resolve(plan.manifest.path), plan.manifest.oldBytes, "Manifest changed after refactor preview");
-        for (Lease lease : plan.otherSources)
-            assertBytes(resolve(lease.path), lease.bytes, "A source used in the move proof has changed");
-        if (present(resolve(plan.destination))) throw new IOException("Refactor destination already exists");
+        for (Replacement edit : plan.edits)
+            assertBytes(resolve(edit.path), edit.oldBytes, "A file changed after refactor preview");
+        for (Lease lease : plan.leases)
+            assertBytes(resolve(lease.path), lease.bytes, "A file used in the refactor proof has changed");
+        if (plan.destination != null && present(resolve(plan.destination)))
+            throw new IOException("Refactor destination already exists");
     }
 
     private static boolean beforeOrAfter(Path path, Replacement replacement, boolean committed) throws IOException {
@@ -264,12 +308,17 @@ final class RefactorFileTransaction {
     }
 
     private void finish(String id, Plan plan) throws IOException {
-        Path origin = resolve(plan.origin.path), manifest = resolve(plan.manifest.path);
-        Path destination = resolve(plan.destination);
-        deleteKnownFile(stage(origin, id, "new")); deleteKnownFile(stage(origin, id, "old"));
-        deleteKnownFile(stage(manifest, id, "new")); deleteKnownFile(stage(manifest, id, "old"));
-        deleteKnownFile(stage(destination, id, "new"));
-        syncDirectory(origin.getParent()); syncDirectory(manifest.getParent());
+        for (Replacement edit : plan.edits) {
+            Path target = resolve(edit.path);
+            deleteKnownFile(stage(target, id, "new"));
+            deleteKnownFile(stage(target, id, "old"));
+            syncDirectory(target.getParent());
+        }
+        if (plan.destination != null) {
+            Path destination = resolve(plan.destination);
+            deleteKnownFile(stage(destination, id, "new"));
+            syncDirectory(destination.getParent());
+        }
         retireJournal();
     }
 
@@ -317,8 +366,12 @@ final class RefactorFileTransaction {
     }
 
     private static String projectOf(String source) throws IOException {
+        return projectOf(source, SOURCE);
+    }
+
+    private static String projectOf(String source, Pattern allowed) throws IOException {
         if (source == null || source.length() > 160) throw new IOException("Invalid refactor source path");
-        Matcher match = SOURCE.matcher(source);
+        Matcher match = allowed.matcher(source);
         if (!match.matches()) throw new IOException("Refactor requires a safe project source path");
         return match.group(1);
     }
@@ -404,11 +457,15 @@ final class RefactorFileTransaction {
     private static byte[] serialize(String id, Plan plan) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
-            out.writeInt(MAGIC); out.writeInt(VERSION); out.writeUTF(id);
-            writeReplacement(out, plan.origin); writeReplacement(out, plan.manifest);
-            out.writeUTF(plan.destination); writeValue(out, plan.created);
-            out.writeInt(plan.otherSources.size());
-            for (Lease lease : plan.otherSources) { out.writeUTF(lease.path); writeValue(out, lease.bytes); }
+            out.writeInt(MAGIC);
+            boolean move = plan.destination != null;
+            out.writeInt(move ? MOVE_VERSION : REPLACE_VERSION);
+            out.writeUTF(id);
+            if (!move) out.writeInt(plan.edits.size());
+            for (Replacement edit : plan.edits) writeReplacement(out, edit);
+            if (move) { out.writeUTF(plan.destination); writeValue(out, plan.created); }
+            out.writeInt(plan.leases.size());
+            for (Lease lease : plan.leases) { out.writeUTF(lease.path); writeValue(out, lease.bytes); }
         }
         if (bytes.size() > MAX_JOURNAL) throw new IOException("Refactor journal exceeds its byte bound");
         return bytes.toByteArray();
@@ -435,19 +492,28 @@ final class RefactorFileTransaction {
 
     private static Journal deserialize(byte[] bytes) throws IOException {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes))) {
-            if (in.readInt() != MAGIC || in.readInt() != VERSION) throw new IOException("Invalid refactor journal header");
+            if (in.readInt() != MAGIC) throw new IOException("Invalid refactor journal header");
+            int version = in.readInt();
+            if (version != MOVE_VERSION && version != REPLACE_VERSION)
+                throw new IOException("Invalid refactor journal version");
+            boolean move = version == MOVE_VERSION;
             String id = in.readUTF();
             if (!UUID_TEXT.matcher(id).matches()) throw new IOException("Invalid refactor journal ID");
-            Replacement origin = new Replacement(in.readUTF(), readValue(in), readValue(in));
-            Replacement manifest = new Replacement(in.readUTF(), readValue(in), readValue(in));
-            String target = in.readUTF();
-            byte[] created = readValue(in);
+            int editCount = move ? 2 : in.readInt();
+            if (editCount < 1 || editCount > MAX_LEASES)
+                throw new IOException("Invalid refactor journal edit count");
+            List<Replacement> edits = new ArrayList<>(editCount);
+            for (int i = 0; i < editCount; ++i)
+                edits.add(new Replacement(in.readUTF(), readValue(in), readValue(in)));
+            String target = move ? in.readUTF() : null;
+            byte[] created = move ? readValue(in) : null;
             int count = in.readInt();
             if (count < 0 || count > MAX_LEASES) throw new IOException("Invalid refactor journal lease count");
             List<Lease> leases = new ArrayList<>(count);
             for (int i = 0; i < count; ++i) leases.add(new Lease(in.readUTF(), readValue(in)));
             if (in.read() != -1) throw new IOException("Unexpected data in refactor journal");
-            return new Journal(id, new Plan(origin, manifest, target, created, leases));
+            return new Journal(id, move ? new Plan(edits.get(0), edits.get(1), target, created, leases)
+                                        : Plan.forReplacements(edits, leases));
         }
     }
 }

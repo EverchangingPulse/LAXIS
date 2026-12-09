@@ -76,6 +76,10 @@ public:
         (void)laxis::aot::load_file(runtime_,"<entry>",{std::string(source),std::move(unit)},no_deps,image);
     }
 
+    Value preview_symbol(std::int64_t route,List index,const std::string& new_name) {
+        return invoke("es-native-preview",{route,std::move(index),new_name});
+    }
+
     Value preview(std::string_view source,std::size_t begin,std::size_t end,const std::string& name){
         auto facts=editor_refactor_function_facts(source,begin,end,stock_);
         fresh_name(facts,name);

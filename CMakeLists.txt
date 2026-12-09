@@ -150,6 +150,11 @@ add_test(NAME editor_delimiter_policy COMMAND lisp run
 add_executable(lisp_editor_refactor_syntax_tests tests/editor_refactor_syntax.cpp)
 target_link_libraries(lisp_editor_refactor_syntax_tests PRIVATE lisp_core)
 add_test(NAME editor_refactor_syntax COMMAND lisp_editor_refactor_syntax_tests)
+foreach(route IN ITEMS binding_index change_signature inline macro_preview)
+    add_executable(lisp_editor_${route}_tests tests/editor_${route}.cpp)
+    target_link_libraries(lisp_editor_${route}_tests PRIVATE lisp_core)
+    add_test(NAME editor_${route} COMMAND lisp_editor_${route}_tests)
+endforeach()
 add_test(NAME editor_extract_function_reference COMMAND lisp run
     ${CMAKE_CURRENT_SOURCE_DIR}/ide/editor-refactor.lxs
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/editor_refactor.lxs)

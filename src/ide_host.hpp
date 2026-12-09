@@ -24,7 +24,7 @@ class IdeHost {
     std::unordered_map<std::string,NativeCompanion> native_companions_;
     std::optional<List> pending_native_functions_;
     bool native_live_user_request_=false;
-    List editor_refactor_project(const std::string& active_file);
+    List editor_refactor_project(const std::string& active_file, bool symbols=false);
     Value stage_native_functions(Runtime&,const std::string& source);
     void publish_native_functions();
 #endif
@@ -77,6 +77,7 @@ public:
     // Read-only lease for conservative refactors of one closed editor file.
     Value editor_refactor_scope(const std::string& active_file);
     Value editor_move_scope(const std::string& active_file);
+    Value editor_symbol_scope(const std::string& active_file);
 
 #endif
     static std::string json(const Value& value);

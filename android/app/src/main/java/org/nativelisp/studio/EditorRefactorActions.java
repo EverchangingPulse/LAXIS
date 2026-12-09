@@ -10,7 +10,9 @@ import java.util.function.Predicate;
 final class EditorRefactorActions implements ActionMode.Callback {
     enum Kind {
         FUNCTION("Extract function…"), METHOD("Extract method…"),
-        CLASS("Extract class…"), MOVE("Move entity to new file…");
+        CLASS("Extract class…"), MOVE("Move entity to new file…"),
+        RENAME("Rename symbol…"), USAGES("Find usages"), DEFINITION("Go to definition"),
+        SIGNATURE("Change signature…"), INLINE("Inline binding or function…"), MACRO("Expand macro here");
 
         final String label;
         Kind(String label){this.label=label;}

@@ -34,6 +34,12 @@ final class RefactorTextEdits {
         return utf8(value.substring(0,utf16Offset)).length;
     }
 
+    static int utf16Offset(String value,int offset){
+        byte[] source=utf8(value);
+        if(!boundary(source,offset))throw new IllegalArgumentException("Invalid symbol source position");
+        return new String(source,0,offset,StandardCharsets.UTF_8).length();
+    }
+
     private static boolean boundary(byte[] data,int offset){
         return offset>=0&&offset<=data.length&&(offset==data.length||(data[offset]&0xc0)!=0x80);
     }

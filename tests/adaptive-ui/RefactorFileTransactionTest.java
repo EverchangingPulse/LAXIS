@@ -102,6 +102,119 @@ final class RefactorFileTransactionTest {
                 DEST, NEW_FILE, Collections.singletonList(new RefactorFileTransaction.Lease(OTHER, ENTRY)));
     }
 
+    private static final String RENAMED_ORIGIN = OLD.replace("moved", "renamed");
+    private static final String RENAMED_ENTRY = "(renamed)\n";
+    private static final String OBSERVER = "projects/demo/src/unrelated.lxs";
+
+    private static RefactorFileTransaction.Plan renamePlan() throws IOException {
+        return RefactorFileTransaction.Plan.forReplacements(
+                Arrays.asList(new RefactorFileTransaction.Replacement(ORIGIN, OLD, RENAMED_ORIGIN),
+                              new RefactorFileTransaction.Replacement(OTHER, ENTRY, RENAMED_ENTRY)),
+                Arrays.asList(new RefactorFileTransaction.Lease(MANIFEST, OLD_MANIFEST),
+                              new RefactorFileTransaction.Lease(OBSERVER, "unchanged")));
+    }
+
+    private static void renamed(Fixture f) throws IOException {
+        same(RENAMED_ORIGIN, f.text(ORIGIN)); same(RENAMED_ENTRY, f.text(OTHER));
+        same(OLD_MANIFEST, f.text(MANIFEST)); same("unchanged", f.text(OBSERVER));
+        same(false, Files.exists(f.path(DEST)));
+        same("rw-r-----", PosixFilePermissions.toString(Files.getPosixFilePermissions(f.path(ORIGIN))));
+    }
+
+    private static void testReplacements() throws IOException {
+        try (Fixture f = new Fixture()) {
+            f.put(OBSERVER, "unchanged");
+            f.gated(() -> f.txn.apply(renamePlan()));
+            renamed(f); f.clean();
+        }
+        for (String stale : Arrays.asList(ORIGIN, OTHER, MANIFEST, OBSERVER)) {
+            try (Fixture f = new Fixture()) {
+                f.put(OBSERVER, "unchanged");
+                f.put(stale, "unsent edit");
+                f.gated(() -> rejected("changed", () -> f.txn.apply(renamePlan())));
+                same("unsent edit", f.text(stale));
+                if (!stale.equals(ORIGIN)) same(OLD, f.text(ORIGIN));
+                if (!stale.equals(OTHER)) same(ENTRY, f.text(OTHER));
+                f.clean();
+            }
+        }
+        for (String failAt : Arrays.asList("prepared", "replacement-0", "replacement-1", "committed")) {
+            try (Fixture f = new Fixture(point -> {
+                if (failAt.equals(point)) throw new IOException("injected replacement failure");
+            })) {
+                f.put(OBSERVER, "unchanged");
+                if (failAt.equals("committed")) {
+                    f.gated(() -> f.txn.apply(renamePlan()));
+                    renamed(f);
+                } else {
+                    f.gated(() -> rejected("recovery restored", () -> f.txn.apply(renamePlan())));
+                    f.v1(); same("unchanged", f.text(OBSERVER));
+                }
+                f.clean();
+            }
+            try (Fixture f = new Fixture(point -> {
+                if (failAt.equals(point)) throw new Interrupted();
+            })) {
+                f.put(OBSERVER, "unchanged");
+                try { f.gated(() -> f.txn.apply(renamePlan())); throw new AssertionError("Crash not injected"); }
+                catch (Interrupted expected) { ++assertions; }
+                RefactorFileTransaction reopened = new RefactorFileTransaction(f.root, f.gate);
+                f.gated(() -> rejected("previous refactor", () -> reopened.apply(renamePlan())));
+                f.gated(reopened::recover);
+                if (failAt.equals("committed")) renamed(f); else f.v1();
+                f.clean(); f.gated(reopened::recover); f.clean();
+            }
+        }
+        try (Fixture f = new Fixture(point -> {
+            if ("replacement-1".equals(point)) throw new Interrupted();
+        })) {
+            f.put(OBSERVER, "unchanged");
+            try { f.gated(() -> f.txn.apply(renamePlan())); throw new AssertionError("Crash not injected"); }
+            catch (Interrupted expected) { ++assertions; }
+            f.put(ORIGIN, "external change");
+            f.gated(() -> rejected("no longer matches", f.txn::recover));
+            same("external change", f.text(ORIGIN));
+            same(RENAMED_ENTRY, f.text(OTHER)); // Stop before touching *any* divergent group.
+            same(OLD_MANIFEST, f.text(MANIFEST));
+        }
+        RefactorFileTransaction.Replacement origin =
+                new RefactorFileTransaction.Replacement(ORIGIN, OLD, RENAMED_ORIGIN);
+        RefactorFileTransaction.Lease manifest = new RefactorFileTransaction.Lease(MANIFEST, OLD_MANIFEST);
+        rejected("Invalid or duplicate", () -> RefactorFileTransaction.Plan.forReplacements(
+                Arrays.asList(origin, origin), Collections.singletonList(manifest)));
+        rejected("Invalid or duplicate", () -> RefactorFileTransaction.Plan.forReplacements(
+                Collections.singletonList(origin), Arrays.asList(manifest, new RefactorFileTransaction.Lease(ORIGIN, OLD))));
+        rejected("requires the manifest", () -> RefactorFileTransaction.Plan.forReplacements(
+                Collections.singletonList(origin), Collections.singletonList(new RefactorFileTransaction.Lease(OTHER, ENTRY))));
+        rejected("safe project source path", () -> RefactorFileTransaction.Plan.forReplacements(
+                Collections.singletonList(new RefactorFileTransaction.Replacement(MANIFEST, OLD_MANIFEST, NEW_MANIFEST)),
+                Collections.singletonList(manifest)));
+        rejected("one private project", () -> RefactorFileTransaction.Plan.forReplacements(
+                Arrays.asList(origin, new RefactorFileTransaction.Replacement("projects/other/src/core.lxs", OLD, NEW)),
+                Collections.singletonList(manifest)));
+        try (Fixture f = new Fixture()) {
+            String projectTest = "projects/demo/tests/core-test.lxs";
+            Files.createDirectory(f.path(projectTest).getParent());
+            f.put(projectTest, ENTRY);
+            RefactorFileTransaction.Replacement test =
+                    new RefactorFileTransaction.Replacement(projectTest, ENTRY, RENAMED_ENTRY);
+            RefactorFileTransaction.Plan withTest = RefactorFileTransaction.Plan.forReplacements(
+                    Arrays.asList(origin, test), Collections.singletonList(manifest));
+            f.gated(() -> f.txn.apply(withTest));
+            same(RENAMED_ORIGIN, f.text(ORIGIN)); same(RENAMED_ENTRY, f.text(projectTest));
+            same(OLD_MANIFEST, f.text(MANIFEST)); same(ENTRY, f.text(OTHER));
+            f.clean();
+            rejected("safe project source path", () -> new RefactorFileTransaction.Plan(test,
+                    new RefactorFileTransaction.Replacement(MANIFEST, OLD_MANIFEST, NEW_MANIFEST),
+                    DEST, NEW_FILE, Collections.emptyList()));
+        }
+        List<RefactorFileTransaction.Replacement> tooMany = new ArrayList<>();
+        for (int i = 0; i < 9; i++) tooMany.add(new RefactorFileTransaction.Replacement(
+                "projects/demo/src/m" + i + ".lxs", OLD, NEW));
+        rejected("Invalid project replacement", () -> RefactorFileTransaction.Plan.forReplacements(
+                tooMany, Collections.singletonList(manifest)));
+    }
+
     public static void main(String[] args) throws IOException {
         try (Fixture f = new Fixture()) {
             rejected("exclusive workspace gate", () -> f.txn.apply(plan()));
@@ -212,6 +325,7 @@ final class RefactorFileTransactionTest {
         rejected("Input length", () -> new RefactorFileTransaction.Replacement(ORIGIN, OLD, "\ud800"));
         char[] big = new char[33000]; Arrays.fill(big, 'π');
         rejected("UTF-8 exceeds", () -> new RefactorFileTransaction.Lease(OTHER, new String(big)));
+        testReplacements();
         System.out.println("Refactor transaction: " + assertions + " assertions passed");
     }
 }
