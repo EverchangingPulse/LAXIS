@@ -14,6 +14,17 @@ struct Pack {
     size_t capacity,count;
     void *arena;
 };
+struct Selection {
+    int fd;
+    unsigned char *source;
+    uint16_t *events,*tokens;
+    void *arena;
+    const unsigned char *fallback;
+    size_t fallback_size;
+    struct Cursor cursor;
+};
+_Static_assert(offsetof(struct Selection,cursor)==56 && sizeof(struct Selection)==80,"native selection ABI");
+long laxis_reader_layout_select(struct Selection *);
 struct View { const unsigned char *data; size_t size; };
 long laxis_arena_init(void *,size_t,size_t,size_t);
 long laxis_arena_text(void *,const void *,size_t);
@@ -30,7 +41,7 @@ long laxis_reader_pack_layout(struct Pack *);
 long laxis_layout_lex(const unsigned char *,size_t,uint16_t *,size_t);
 long laxis_startup_layout_read(int,unsigned char *,size_t);
 static _Alignas(8) unsigned char arena[32+4096*32+32768];
-static unsigned char source[32768];
+static unsigned char source[32768],fallback[32768];
 static uint16_t events[32768],tokens[32768];
 #define CHECK(test) do { if (!(test)) { fprintf(stderr,"case at line %d failed\n",__LINE__);return 1; } } while (0)
 static int output(long node) {
@@ -65,6 +76,25 @@ static int manifest_case(const char *text,int expect) {
     if(tree<=0) return 0;
     if(expect==2 || expect==-1) return (laxis_reader_layout_schema(arena,tree)>0)==(expect==2);
     return (laxis_reader_layout_manifest(arena,tree)>0)==expect;
+}
+static int fixture_write(int fd,const char *path,const char *bytes) {
+    int file=openat(fd,path,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600);
+    if(file<0) return 0;
+    size_t n=strlen(bytes);
+    ssize_t written=write(file,bytes,n);
+    return close(file)==0 && written==(ssize_t)n;
+}
+static int selection_case(struct Selection *ctx,long expected,const char *section) {
+    long result=laxis_reader_layout_select(ctx);
+    if(expected<0) return result==expected;
+    if(result/65536!=expected) return 0;
+    long doc=result%65536;
+    struct View tag=laxis_arena_text_view(arena,laxis_arena_car(arena,doc));
+    if(!tag.data || tag.size!=6 || memcmp(tag.data,"layout",6)) return 0;
+    if(!section) return 1;
+    long first=laxis_arena_car(arena,laxis_arena_cdr(arena,doc));
+    struct View key=laxis_arena_text_view(arena,laxis_arena_car(arena,first));
+    return key.data && key.size==strlen(section) && !memcmp(key.data,section,key.size);
 }
 int main(void) {
     int fd=open("workspace",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
@@ -157,6 +187,36 @@ int main(void) {
     CHECK(manifest_case("(\"\355\240\200\")",-2));
     CHECK(manifest_case("(\"\364\220\200\200\")",-2));
     CHECK(manifest_case("(\"\342\202\")",-2));
+    // Actual disk selection, with separate immutable embedded fallback bytes.
+    FILE *asset=fopen("embedded-layout","rb");
+    CHECK(asset);
+    size_t fallback_size=fread(fallback,1,sizeof fallback,asset);
+    CHECK(feof(asset) && !ferror(asset) && fclose(asset)==0 && fallback_size>0);
+    int cold=open("cold",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+    int custom=open("custom",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+    CHECK(cold>=0 && custom>=0);
+    struct Selection selection={cold,source,events,tokens,arena,fallback,fallback_size,{0}};
+    CHECK(selection_case(&selection,3,"styles"));
+    CHECK(faccessat(cold,"ide",F_OK,0)!=0);
+    selection.fd=custom;
+    CHECK(fixture_write(custom,"ide/layout.lxd",NODES("(part 1 editor)","")));
+    CHECK(selection_case(&selection,2,"root"));
+    CHECK(fixture_write(custom,"ide/layout-active.lxd",NODES("(part 1 editor)","")));
+    CHECK(selection_case(&selection,1,"root"));
+    CHECK(unlinkat(custom,"ide/layout-active.lxd",0)==0);
+    CHECK(fixture_write(custom,"ide/layout-active.lxd","(broken"));
+    CHECK(selection_case(&selection,4,"styles"));
+    CHECK(laxis_startup_layout_read(custom,source,sizeof source)==7 && !memcmp(source,"(broken",7));
+    CHECK(unlinkat(custom,"ide/layout-active.lxd",0)==0);
+    CHECK(symlinkat("layout.lxd",custom,"ide/layout-active.lxd")==0);
+    CHECK(selection_case(&selection,4,"styles"));
+    CHECK(unlinkat(custom,"ide/layout-active.lxd",0)==0);
+    CHECK(unlinkat(custom,"ide/layout.lxd",0)==0);
+    CHECK(fixture_write(custom,"ide/layout.lxd","(broken"));
+    CHECK(selection_case(&selection,3,"styles"));
+    selection.fallback_size=1;
+    CHECK(selection_case(&selection,-1,NULL));
+    CHECK(close(custom)==0 && close(cold)==0);
 #undef NODES
 #undef REST
     const struct { const char *spelling; int valid; } sizes[]={

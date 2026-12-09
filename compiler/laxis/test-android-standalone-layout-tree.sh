@@ -24,11 +24,12 @@ LXS
 emit() { "$qemu" "$bootstrap" call-task "$work/compiler.lxs" "$1" "$2"; }
 emit emit-lex "$(cat "$runtime/layout-lex-step.lxs")" > lex.S
 emit emit-read "$(cat "$proof/startup-layout.lxs")" > read.S
+emit emit-read "$(cat "$proof/startup-layout-draft.lxs")" > draft.S
 awk '/^[(]def layout-(events|parts|roles|panels|navs) /' \
     "$repo/android/app/src/main/assets/studio.lxs" > catalog-input.lxs
 test "$(wc -l < catalog-input.lxs)" = 5
 "$qemu" "$bootstrap" call-task "$runtime/layout-schema-catalog.lxs" emit_layout_catalog "$work/catalog-input.lxs" > catalog.lxs
-emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-text.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs" "$runtime/layout-schema.lxs" "$work/catalog.lxs")
+emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-text.lxs" "$runtime/layout-select.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs" "$runtime/layout-schema.lxs" "$work/catalog.lxs")
 )" > tree.S
 reject() {
     if emit emit-tree "$1" > bad.S 2> bad.log; then echo 'Unsafe standalone source accepted' >&2; exit 1; fi
@@ -42,7 +43,15 @@ reject '((defn a ((x :i64) (x :i64)) :i64 x))' 'Duplicate reader parameter'
 reject '((defn a ((x :i64)) :i64 y))' 'Unbound standalone reader operand'
 reject '((defn a ((x :i64)) :i64 (lexeme_eq x x x)))' 'Expected bounded standalone lexeme literal'
 reject '((defn lexeme_eq ((x :i64)) :i64 x))' 'Duplicate standalone reader function'
-mkdir -p workspace/ide
+mkdir -p workspace/ide cold custom/ide
+awk '/^[(]def layout-default-source / {print}' "$repo/android/app/src/main/assets/studio.lxs" > embedded-definition
+cat > embedded-extract.lxs <<'LXS'
+(defn embedded (path)
+    (let ((form (read (read-text-file path))))
+        (if (eq? (at form 1) 'layout-default-source)
+            (list true (at form 2)) (error "Missing Studio embedded default layout"))))
+LXS
+"$qemu" "$bootstrap" call-task "$work/embedded-extract.lxs" embedded "$work/embedded-definition" > embedded-layout
 layout="$work/workspace/ide/layout-active.lxd"
 cp "$repo/android/app/src/main/assets/layout.lxd" "$layout"
 awk '
@@ -56,12 +65,13 @@ awk '
 "$qemu" "$bootstrap" call-task "$runtime/layout-schema-oracle.lxs" stock_layout_schema "$work/stock-layout.lxs" "$layout"
 "$qemu" "$bootstrap" call-task "$runtime/layout-tree-oracle.lxs" layout-repr "$layout" > expected
 cc="$llvm/aarch64-linux-android26-clang"
-objects=(lex.S read.S tree.S "$runtime/layout-lex-driver.S" "$runtime/layout-token-cursor.S" \
+objects=(lex.S read.S draft.S tree.S "$runtime/layout-prepare.S" "$runtime/layout-lex-driver.S" "$runtime/layout-token-cursor.S" \
     "$runtime/value-arena.S" "$runtime/layout-token-buffer.S" "$runtime/layout-lexeme.S" "$proof/workspace-read.S")
 "$cc" -shared -nostdlib -Wl,--no-undefined,-z,max-page-size=16384 "${objects[@]}" -lc -o tree.so
 "$llvm/llvm-readelf" -h -lW -d --dyn-syms -W tree.so > elf.txt
 grep -q AArch64 elf.txt
 grep -qw laxis_reader_layout_tree elf.txt
+grep -qw laxis_reader_layout_select elf.txt
 mapfile -t libs < <(sed -n 's/.*(NEEDED).*\[\([^]]*\)\].*/\1/p' elf.txt)
 test "${#libs[@]}" = 1 && test "${libs[0]}" = libc.so
 awk '$1=="LOAD" {found=1; if ($NF!="0x4000") bad=1} END {exit (!found || bad)}' elf.txt
@@ -74,3 +84,4 @@ echo 'PASS: compiled layout envelope and section cardinality checks'
 echo 'PASS: compiled integer size boundaries and style validation'
 echo 'PASS: native node schema and unconditional editor checks'
 echo 'PASS: compiled string escapes, UTF-8 scalar decoding and bounded long-string traversal'
+echo 'PASS: native active/draft/embedded layout selection with no writes'

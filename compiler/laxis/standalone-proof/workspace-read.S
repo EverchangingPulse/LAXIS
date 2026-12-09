@@ -134,8 +134,13 @@ laxis_workspace_read:
     ldr w9,[x0]
     cmp w9,#4
     b.eq .Lopen
+    cmp w9,#2                 // ENOENT is distinct from other I/O failures.
+    b.eq .Lmissing
 .Lio:
     mov x22,#-2
+    b .Ldone
+.Lmissing:
+    mov x22,#-5
     b .Ldone
 .Lnot_file:
     mov x22,#-3

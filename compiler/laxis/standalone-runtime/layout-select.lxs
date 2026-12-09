@@ -1,0 +1,25 @@
+; Select an already-validated document, leaving it in the request arena.
+; Positive result: source/reason * 65536 + document handle.
+; 1 = saved active, 2 = initial draft, 3 = default (no valid draft),
+; 4 = default (saved active rejected). -1 = no valid default.
+; This read-only selection does not persist defaults or migrate old stock files.
+(defn layout_select_document ((context :i64) (source :i64)) :i64
+    (let ((status (layout_prepare context source)))
+        (if (< status 0) status
+            (let ((arena (layout_prepared_arena context)))
+                (let ((tree (layout_tree arena (layout_prepared_cursor context))))
+                    (if (< 0 tree) (layout_schema arena tree) -1))))))
+
+(defn layout_select_default ((context :i64) (reason :i64)) :i64
+    (let ((doc (layout_select_document context 2)))
+        (if (< 0 doc) (+ (* reason 65536) doc) -1)))
+
+(defn layout_select_initial ((context :i64)) :i64
+    (let ((draft (layout_select_document context 1)))
+        (if (< 0 draft) (+ 131072 draft) (layout_select_default context 3))))
+
+(defn layout_select ((context :i64)) :i64
+    (let ((active (layout_select_document context 0)))
+        (if (< 0 active) (+ 65536 active)
+            (if (= active -5) (layout_select_initial context)
+                (layout_select_default context 4)))))

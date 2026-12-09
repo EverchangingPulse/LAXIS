@@ -26,7 +26,7 @@ int main(int argc,char **argv) {
     CHECK(READ("project/source.lxs",7)==-4 && out[8]==81);
     CHECK(READ("empty.lxs",0)==0);
     CHECK(READ("project/source.lxs",0)==-4);
-    CHECK(READ("missing.lxs",8)==-2);
+    CHECK(READ("missing.lxs",8)==-5);
     CHECK(READ("link.lxs",8)==-2 && READ("linkdir/source.lxs",8)==-2);
     CHECK(READ("/empty.lxs",8)==-1 && READ("project//source.lxs",8)==-1);
     CHECK(READ("project/../empty.lxs",8)==-1 && READ("project/./source.lxs",8)==-1);
@@ -37,7 +37,7 @@ int main(int argc,char **argv) {
     CHECK(laxis_workspace_read(-1,"empty.lxs",9,out,8)==-1);
     for(int i=0;i<32;++i) {
         CHECK(READ("project/deep/source.lxs",8)==8);
-        CHECK(READ("project/deep/missing.lxs",8)==-2);
+        CHECK(READ("project/deep/missing.lxs",8)==-5);
     }
     int next=openat(root,"empty.lxs",O_RDONLY|O_CLOEXEC);
     CHECK(next==root+1);

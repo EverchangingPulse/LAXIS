@@ -1,0 +1,5 @@
+; Read-only initial candidate if Studio has not saved an active layout yet.
+(defn startup-layout-draft-read
+    ((workspace :workspace-directory) (output :writable-buffer) (capacity :i64))
+    :i64
+    (workspace-read workspace "ide/layout.lxd" output capacity))

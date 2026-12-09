@@ -18,7 +18,7 @@ int main(int argc,char **argv) {
     actual[32768]=0x5a;
     /* The normal app supplies a bundled default if the workspace is cold.
        The capability must report missing, never fabricate a successful file. */
-    CHECK(laxis_startup_layout_read(cold,actual,32768)==-2);
+    CHECK(laxis_startup_layout_read(cold,actual,32768)==-5);
     CHECK(laxis_startup_layout_read(symbolic,actual,32768)==-2);
     FILE *source=fopen("shipped-layout","rb");
     CHECK(source!=NULL);
