@@ -59,7 +59,7 @@ std::string encode(const Value& image) {
                 const bool compact=seed || declaration || compact_peer || fields[0]==Value(Symbol{"compact-artifact"});
                 if (!(compact || peer) && fields[0]!=Value(Symbol{"artifact"})) throw Error("unknown AOT action");
                 std::string payload;
-                List octets;
+                Value octets;
                 if (compact) {
                     const auto parts=list(fields[1]);
                     if (parts.size()!=(seed ? 6u : 5u)) throw Error("invalid compact AOT action");
@@ -68,17 +68,16 @@ std::string encode(const Value& image) {
                     append_number(out,compact_peer ? 7 : (declaration ? 5 : (seed ? 4 : 3)));
                     for (std::size_t n=0;n<4;++n) append_number(payload,integer(parts[n]));
                     if (seed) append_field(payload,field_text(parts[4]));
-                    octets=list(parts[seed ? 5 : 4]);
+                    octets=parts[seed ? 5 : 4];
                 } else {
                     if (peer) out.replace(0,magic.size(),compact_magic);
                     append_number(out,peer ? 6 : 1);
-                    octets=list(fields[1]);
+                    octets=fields[1];
                 }
-                for (const auto& v:octets) {
-                    const auto n=integer(v);
-                    if (n<0 || n>255 || payload.size()>=field_limit) throw Error("invalid AOT byte");
-                    payload.push_back(static_cast<char>(n));
-                }
+                if (payload.size()>field_limit) throw Error("oversized AOT field");
+                const auto bytes=detail::artifact_octets(octets,field_limit-payload.size());
+                if (!bytes.empty())
+                    payload.append(reinterpret_cast<const char*>(bytes.data()),bytes.size());
                 append_field(out,payload);
             }
         }

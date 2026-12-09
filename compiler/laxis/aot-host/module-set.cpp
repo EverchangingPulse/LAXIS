@@ -10,6 +10,32 @@
 #include "promise-intrinsic-sources.inc"
 
 namespace laxis::aot {
+std::vector<std::uint8_t> detail::artifact_octets(const lisp::Value& payload,std::size_t limit) {
+    using namespace lisp;
+    std::vector<std::uint8_t> bytes;
+    const auto append=[&](std::int64_t n) {
+        if (n<0 || n>255 || bytes.size()>=limit) throw Error("invalid AOT artifact octets");
+        bytes.push_back(static_cast<std::uint8_t>(n));
+    };
+    if (const auto* packed=std::get_if<Text>(&payload.data)) {
+        // The private emitter uses one Latin-1 codepoint per octet. Reject
+        // every other encoding instead of normalizing a potentially bad image.
+        const std::string_view text=*packed->storage;
+        bytes.reserve(std::min(text.size(),limit));
+        for (std::size_t i=0;i<text.size();++i) {
+            const auto first=static_cast<unsigned char>(text[i]);
+            if (first<0x80) { append(first); continue; }
+            if ((first!=0xc2 && first!=0xc3) || ++i==text.size())
+                throw Error("invalid packed AOT artifact octets");
+            const auto second=static_cast<unsigned char>(text[i]);
+            if (second<0x80 || second>0xbf) throw Error("invalid packed AOT artifact octets");
+            append(((first&0x1f)<<6)|(second&0x3f));
+        }
+    } else {
+        for (const auto& item:list(payload)) append(integer(item));
+    }
+    return bytes;
+}
 namespace {
 using Bytes = laxis::native::artifact::Bytes;
 using Verified = laxis::native::VerifiedPairArtifact;
@@ -90,14 +116,7 @@ std::vector<Form> split_forms(const HostLoadSource& unit) {
     return forms;
 }
 Bytes octets(const Value& value) {
-    Bytes bytes;
-    for (const auto& item:list(value)) {
-        const auto n=integer(item);
-        if (n<0 || n>255 || bytes.size()>=native::artifact::module_byte_limit)
-            throw Error("invalid AOT artifact octets");
-        bytes.push_back(static_cast<std::uint8_t>(n));
-    }
-    return bytes;
+    return detail::artifact_octets(value,native::artifact::module_byte_limit);
 }
 bool headed(const Value& v,std::string_view name) {
     if (!std::holds_alternative<Pair>(v.data)) return false;

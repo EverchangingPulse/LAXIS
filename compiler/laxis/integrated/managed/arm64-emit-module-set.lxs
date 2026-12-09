@@ -59,7 +59,26 @@
         (if (eq? (at form 1) 'define-menu) (arm64-surface-phase-declaration-entry? form) false)
         false))
 
+; Keep one contiguous buffer per completed artifact in the emission journal.
+; Each octet is one U+0000..U+00FF codepoint in immutable text.
+; The saved image and source verifier still consume identical raw octets.
+(defn arm64-aot-buffer-action (action)
+    (let ((kind (car action)) (data (at action 1)))
+        (cond
+            ((arm64-control-name-member? kind '(artifact peer-artifact))
+                (list kind (codepoints->text data)))
+            ((eq? kind 'compact-seed)
+                (list kind (list (at data 0) (at data 1) (at data 2) (at data 3)
+                                 (at data 4) (codepoints->text (at data 5)))))
+            ((arm64-control-name-member? kind '(compact-artifact compact-declaration compact-peer-declaration))
+                (list kind (list (at data 0) (at data 1) (at data 2) (at data 3)
+                                 (codepoints->text (at data 4)))))
+            (true action))))
+
 (defn arm64-aot-form-action (fragment form templates)
+    (arm64-aot-buffer-action (arm64-aot-unbuffered-action fragment form templates)))
+
+(defn arm64-aot-unbuffered-action (fragment form templates)
     (let ((reference (arm64-aot-binding-reference form)))
         (cond
             ((if (cons? fragment) (> (length fragment) 4) false) (arm64-aot-compact-action fragment form))
@@ -249,8 +268,8 @@
         (let ((mode (list 'aot-module-peers peers
                               (arm64-assistant-peer-frame form)))
               (source (if compact (at fragment 4) fragment)))
-            (let ((payload (arm64-artifact source
-                    (arm64-compile-scoped-body-mode (cdr (cdr (cdr form))) (at form 2) mode) true)))
+            (let ((payload (codepoints->text (arm64-artifact source
+                    (arm64-compile-scoped-body-mode (cdr (cdr (cdr form))) (at form 2) mode) true))))
                 ; Even an existing checked lexical lowering can differ from
                 ; the original module emitter. The trusted verifier checks
                 ; every captured name against the current unit's signatures.
