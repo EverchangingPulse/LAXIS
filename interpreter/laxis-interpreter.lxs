@@ -19,6 +19,8 @@
 (def %li-object-entry (class '%li-object-entry nil '(kind)))
 (def %li-promise-entry (class '%li-promise-entry nil nil))
 (def %li-make-promise-entry (new %li-promise-entry))
+(def %li-lazy-builder-entry (class '%li-lazy-builder-entry nil nil))
+(def %li-make-lazy-builder-entry (new %li-lazy-builder-entry))
 (def %li-generic (class '%li-generic nil '(arity methods policy)))
 (def %li-event-entry (class '%li-event-entry nil '(kind)))
 (def %li-subscription (class '%li-subscription nil '(id name callback active)))
@@ -79,7 +81,7 @@
   (if (class? candidate)
       (let ((hidden
               (list %li-procedure %li-transformer %li-symbol-macro %li-operative %li-caller-evaluator %li-forwarder %li-sequence-entry
-                %li-eval-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-frame-class)))
+                %li-eval-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-frame-class)))
         (loop (if (null? hidden) false (not (eq? candidate (car hidden))))
           (set hidden (cdr hidden)))
         (not (null? hidden)))
@@ -289,6 +291,7 @@
         ((%li-object-of? value %li-macro-entry) true)
         ((%li-object-of? value %li-object-entry) true)
         ((%li-object-of? value %li-promise-entry) true)
+        ((%li-object-of? value %li-lazy-builder-entry) true)
         ((%li-object-of? value %li-event-entry) true)
         ((%li-object-of? value %li-timer-entry) true)
         ((%li-object-of? value %li-generic) true)
@@ -527,6 +530,9 @@
         (list 'make-promise %li-make-promise-entry) (list 'force force)
         (list 'force-with-budget force-with-budget)
         (list 'lazy-vector lazy-vector) (list 'lazy-tuple lazy-tuple)
+        (list 'lazy-builder %li-make-lazy-builder-entry)
+        (list 'lazy-contribute! lazy-contribute!) (list 'lazy-seal! lazy-seal!)
+        (list 'shared-lazy-array shared-lazy-array)
         (list 'semaphore semaphore) (list 'semaphore-acquire! semaphore-acquire!)
         (list 'semaphore-release! semaphore-release!)
         (list 'checkpoint checkpoint) (list 'checkpoint-arrive! checkpoint-arrive!)
@@ -535,6 +541,14 @@
         ; primitives observe/collect that heap without evaluating guest forms.
         (list 'collect collect) (list 'heap-objects heap-objects)
         (list 'heap-scopes heap-scopes) (list 'pool-stats pool-stats)
+        ; The software canvas is a value; these operations do not open a
+        ; window, read files, or run the platform display/event loop.
+        (list 'canvas canvas) (list 'canvas? canvas?) (list 'canvas-size canvas-size)
+        (list 'rgb rgb) (list 'pixel pixel) (list 'clear clear)
+        (list 'draw-pixel draw-pixel) (list 'draw-line draw-line)
+        (list 'draw-rect draw-rect) (list 'draw-circle draw-circle)
+        (list 'draw-image draw-image)
+        (list 'anchor anchor) (list 'center center) (list 'graphics-capabilities graphics-capabilities)
         (list 'on-event (new %li-event-entry 'on))
         (list 'off-event (new %li-event-entry 'off))
         (list 'emit-event (new %li-event-entry 'emit))
@@ -809,6 +823,23 @@
       ((eq? kind 'cancel) (%li-timer-cancel arguments state))
       (else (%li-timer-schedule arguments state (eq? kind 'every))))))
 
+(defn %li-lazy-transform (callback caller)
+  (if (not (%li-function? callback)) (error "expected function") unit)
+  (fn (value) (%li-call callback (list value) caller)))
+
+(defn %li-build-lazy-array (arguments caller)
+  (%li-arity arguments 2)
+  (let ((size (car arguments)) (transform (at arguments 1)))
+    (if (not (integer? size)) (error "expected integer") unit)
+    (if (if (< size 0) true (> size 1000000)) (error "invalid lazy-builder size") unit)
+    (if (%li-function? transform)
+        (lazy-builder size (%li-lazy-transform transform caller))
+        (let ((transforms (%li-list transform)))
+          (if (not (= (length transforms) size))
+              (error "lazy-builder transform count mismatch") unit)
+          (lazy-builder size
+            (for/list ((callback transforms)) (%li-lazy-transform callback caller)))))))
+
 (defn %li-call (function arguments caller)
   (cond
     ((%li-object-of? function %li-procedure)
@@ -832,6 +863,8 @@
       (%li-event-dispatch (raw-slot function 'kind) arguments caller))
     ((%li-object-of? function %li-macro-entry)
       (%li-macro-query (raw-slot function 'kind) arguments caller))
+    ((%li-object-of? function %li-lazy-builder-entry)
+      (%li-build-lazy-array arguments caller))
     ((%li-object-of? function %li-promise-entry)
       (%li-arity arguments 1)
       (let ((thunk (car arguments)))
