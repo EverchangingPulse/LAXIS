@@ -31,11 +31,10 @@
     (arm64-require (arm64-wiki-surface-declaration-entry? definition) "Expected an original guarded phase declaration")
     (list 'template-macro))
 
-; Prepared bytes for the stock two-slot verified expression. This emitter
-; must only be routed alongside an activator that supplies the resolved
-; native Wiki result to the UI. The original host thunk queues a raw query.
-(defn arm64-g-wiki-standard-entry? (form)
-    (if (arm64-phase-form? form 'g-wiki 2)
+; These checked calls root literal data from the authenticated source. They
+; capture the original library binding before reading the operand.
+(defn arm64-wiki-query-form? (form name)
+    (if (arm64-phase-form? form name 2)
         (let ((query (at form 1)))
             (if (string? query) true
                 (if (arm64-phase-form? query 'quote 2)
@@ -44,10 +43,44 @@
                     false)))
         false))
 
-(defn arm64-g-wiki-standard-program (form)
-    (arm64-require (arm64-g-wiki-standard-entry? form) "Expected a verified literal graphical Wiki query")
+(defn arm64-standard-expression-datum? (data depth budget)
+    (let ((remaining (array-list-ref budget 0)))
+        (if (if (= remaining 0) true (> depth 8)) false
+            (do (array-list-set! budget 0 (- remaining 1))
+                (cond
+                    ((cons? data)
+                        (if (arm64-standard-expression-datum? (car data) (+ depth 1) budget)
+                            (arm64-standard-expression-datum? (cdr data) depth budget) false))
+                    ((symbol? data) (not (syntax-contextual? data)))
+                    (true (if (null? data) true
+                              (if (boolean? data) true (arm64-phase-i64? data)))))))))
+
+(defn arm64-cond-standard-entry? (form)
+    (if (arm64-phase-form? form 'laxis-cond-expand 2)
+        (let ((query (at form 1)))
+            (if (arm64-phase-form? query 'quote 2)
+                (let ((data (at query 1)))
+                    (if (cons? data) (arm64-standard-expression-datum? data 0 (array-list 64)) false))
+                false))
+        false))
+
+(defn arm64-text-wiki-probe? (form)
+    (if (arm64-phase-form? form 'string? 2)
+        (arm64-wiki-query-form? (at form 1) 'wiki) false))
+
+(defn arm64-standard-expression-entry? (form)
+    (cond
+        ((arm64-wiki-query-form? form 'g-wiki) true)
+        ((arm64-wiki-query-form? form 'wiki) true)
+        ((arm64-text-wiki-probe? form) true)
+        (true (arm64-cond-standard-entry? form))))
+
+(defn arm64-standard-expression-program (form)
+    (arm64-require (arm64-standard-expression-entry? form) "Expected a verified literal library query")
     (let ((ops (array-list)))
-        ; The verifier roots the exact Text/quoted symbol from source in slot 0.
         (arm64-unary! ops 1 40 1)
         (arm64-indexed! ops 1 41 '(0))
-        (arm64-managed-code (array-list->list ops) 2 1 0 0)))
+        (if (arm64-text-wiki-probe? form)
+            (do (arm64-unary! ops 2 13 1)
+                (arm64-managed-code (array-list->list ops) 3 2 8192 0))
+            (arm64-managed-code (array-list->list ops) 2 1 0 0))))

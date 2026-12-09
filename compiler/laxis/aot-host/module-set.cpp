@@ -232,6 +232,13 @@ bool numeric_leaf(const Value& source,const List& params,unsigned depth=0) {
             headed(source,"*") || headed(source,"<") || headed(source,">") || headed(source,"="))) return false;
     return std::all_of(f.begin()+1,f.end(),[&](const Value& x){return numeric_leaf(x,params,depth+1);});
 }
+// Only source-derived operands may enter the specialized library frame.
+std::optional<native_pair::StandardExpressionCall> standard_library_expression(const Value& source) {
+    if (auto wiki=native_pair::bundled_wiki_call(source)) return wiki;
+    if (headed(source,"laxis-cond-expand") && native_pair::closed_literal_quote_call(source))
+        return native_pair::StandardExpressionCall{source,list(list(source)[1])[1],false};
+    return std::nullopt;
+}
 bool numeric_import(const Value& v) {
     const auto extra=(headed(v,"complex") || headed(v,"rational")) ? 2u : extended_math_import_arity(v);
     if (!extra && !(headed(v,"min") || headed(v,"max") || headed(v,"math-abs"))) return false;
@@ -3108,7 +3115,8 @@ Action authenticate_form(const Form& form,const Value& encoded,const std::string
         std::find(native_set_operations.begin(),native_set_operations.end(),form.ast)!=native_set_operations.end();
     const bool named=admitted_named || headed(form.ast,"defn");
     const bool phase=closed_saved_phase(form.ast);
-    const bool graphical=!named && headed(form.ast,"g-wiki") && native_pair::bundled_wiki_call(form.ast).has_value();
+    const bool standard=!named && standard_library_expression(form.ast).has_value();
+    const bool graphical=standard && headed(form.ast,"g-wiki");
     const bool member_expression=!named && complex_expression(form.ast,required_members);
     if (!named && !member_expression) required_members.clear();
     if (graphical) required_members={"%wiki-result"};
@@ -3141,7 +3149,7 @@ Action authenticate_form(const Form& form,const Value& encoded,const std::string
     // Ordinary expressions already have a source-derived native entry and
     // are linked with the runtime's canonical binding checks during activation.
     // Saved phases and special module entries still require explicit admission.
-    if (((named && !admitted_named) || (!named && !phase && !graphical && !numeric_import(form.ast))) &&
+    if (((named && !admitted_named) || (!named && !phase && !standard && !numeric_import(form.ast))) &&
         !verified.program.ordinary_lexical_entry)
         throw Error("expected verified ordinary lexical activation in "+origin+
                     (named && list(form.ast).size()>1 ? " for "+repr(list(form.ast)[1]) : ""));
@@ -4086,9 +4094,8 @@ Value PreparedSet::activate(Runtime& target) const {
                     for (const auto& call:*calls)
                         if (NativePairTraceAccess::has_call_transformer(target,root,call))
                             throw Error("AOT arithmetic contains an active transformer");
-                if (headed(action.source,"g-wiki"))
-                    if (const auto call=native_pair::bundled_wiki_call(action.source))
-                        return activate_standard_expression(target,verified,*call);
+                if (const auto call=standard_library_expression(action.source))
+                    return activate_standard_expression(target,verified,*call);
                 if (action.phase_child)
                     return activate_phase_child(target,root,verified.source,*action.phase_child);
                 if (verified.program.saved_phase_entry)
