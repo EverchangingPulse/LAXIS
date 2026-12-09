@@ -1,0 +1,13 @@
+(load "interpreter/laxis-interpreter.lxs")
+(def extension-session (laxis-interpreter-environment))
+(assert-equal 42
+  (laxis-interpreter-read-eval "(let ((x 40)) (funcall eval '(+ x 2)))" extension-session))
+(assert-equal '(3 5)
+  (laxis-interpreter-read-eval "(map (fn (x y) (+ x y)) '(1 2 3) '(2 3))" extension-session))
+(assert-equal '(41 42)
+  (laxis-interpreter-read-eval "(filter (fn (x) (> x 40)) '(41 0 42))" extension-session))
+(assert-equal 42
+  (laxis-interpreter-read-eval "(reduce (fn (x y) (+ x y)) '(19 20) 3)" extension-session))
+(assert-equal '(true false true)
+  (laxis-interpreter-read-eval "(list (<= 41 42) (<= 43 42) (>= 42 42))" extension-session))
+(print "PASS: guest eval uses caller scope and guest sequence operations invoke guest closures")

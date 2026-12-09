@@ -64,6 +64,9 @@
         (cond
             ((if (cons? fragment) (> (length fragment) 4) false) (arm64-aot-compact-action fragment form))
             ((not (null? reference)) (list 'binding-reference reference))
+            ; Route literal scalars before declaration recognizers which
+            ; expect a list. The original source is still verified on load.
+            ((arm64-closed-atom? form) (list 'artifact (arm64-compile-file-port fragment)))
             ((list? fragment) (list 'artifact (arm64-aot-inline-declaration-do fragment form)))
             ((arm64-control-declaration-entry? form)
                 (list 'artifact (arm64-aot-declaration-record fragment (arm64-control-declaration-record form))))
