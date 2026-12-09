@@ -13,6 +13,7 @@
 (def %li-eval-entry-class (class '%li-eval-entry nil nil))
 (def %li-eval-entry (new %li-eval-entry-class))
 (def %li-macro-entry (class '%li-macro-entry nil '(kind)))
+(def %li-object-entry (class '%li-object-entry nil '(kind)))
 
 
 
@@ -58,6 +59,41 @@
         ((eq? operation 'probe) nil)
         (else (error (text+ "unbound symbol: " name)))))))
 
+(defn %li-private-class? (candidate)
+  (if (class? candidate)
+      (let ((hidden
+              (list %li-procedure %li-transformer %li-forwarder %li-sequence-entry
+                %li-eval-entry-class %li-macro-entry %li-object-entry %li-cell %li-frame-class)))
+        (loop (if (null? hidden) false (not (eq? candidate (car hidden))))
+          (set hidden (cdr hidden)))
+        (not (null? hidden)))
+      false))
+
+(defn %li-guest-object? (value)
+  (if (object? value) (not (%li-private-class? (class-of value))) false))
+
+(defn %li-guest-class? (value)
+  (if (class? value) (not (%li-private-class? value)) false))
+
+(defn %li-require-guest-object (value)
+  (if (%li-guest-object? value) value (error "expected object")))
+
+(defn %li-require-guest-class (value)
+  (if (%li-guest-class? value) value (error "expected class")))
+
+(defn %li-guest-class (name parent slots)
+  (class name (if (null? parent) nil (%li-require-guest-class parent)) slots))
+
+(defn %li-guest-instance? (value kind)
+  (%li-require-guest-class kind)
+  (if (%li-guest-object? value) (instance? value kind) false))
+
+(defn %li-guest-slot-read (value key)
+  (raw-slot (%li-require-guest-object value) key))
+
+(defn %li-guest-slot-write (value key replacement)
+  (raw-set-slot (%li-require-guest-object value) key replacement))
+
 (defn %li-function? (value)
   (cond ((function? value) true)
         ((%li-object-of? value %li-procedure) true)
@@ -65,6 +101,7 @@
         ((%li-object-of? value %li-forwarder) true)
         ((%li-object-of? value %li-eval-entry-class) true)
         ((%li-object-of? value %li-macro-entry) true)
+        ((%li-object-of? value %li-object-entry) true)
         (else (%li-object-of? value %li-sequence-entry))))
 
 (defn laxis-interpreter-bind! (frame name value)
@@ -312,6 +349,13 @@
         (list 'map %li-map-entry) (list 'mapcar %li-map-entry)
         (list 'filter %li-filter-entry) (list 'remove-if-not %li-filter-entry)
         (list 'reduce %li-reduce-entry) (list 'read read) (list 'eval %li-eval-entry) (list 'assert-equal assert-equal)
+        (list 'class %li-guest-class) (list 'class? %li-guest-class?)
+        (list 'new (new %li-object-entry 'new))
+        (list 'class-of (fn (value) (class-of (%li-require-guest-object value))))
+        (list 'class-info (fn (value) (class-info (%li-require-guest-class value))))
+        (list 'object? %li-guest-object?) (list 'instance? %li-guest-instance?)
+        (list 'slot %li-guest-slot-read) (list 'raw-slot %li-guest-slot-read)
+        (list 'set-slot %li-guest-slot-write) (list 'raw-set-slot %li-guest-slot-write)
         (list 'gensym gensym)
         (list 'macro? (new %li-macro-entry 'macro?))
         (list 'macro-function (new %li-macro-entry 'macro-function))
@@ -409,6 +453,10 @@
       (laxis-interpreter-eval (car arguments) caller))
     ((%li-object-of? function %li-macro-entry)
       (%li-macro-query (raw-slot function 'kind) arguments caller))
+    ((%li-object-of? function %li-object-entry)
+      (%li-minimum arguments 1)
+      (%li-require-guest-class (car arguments))
+      (apply new arguments))
     ((%li-object-of? function %li-forwarder)
       (if (raw-slot function 'spread)
           (do (%li-minimum arguments 2)
@@ -801,6 +849,14 @@
         (%li-frame-access frame 'assign (%li-name (car args)) (laxis-interpreter-eval (at args 1) frame)))
       ((eq? operator 'fn)
         (%li-minimum args 2) (%li-make-procedure (car args) (cdr args) frame))
+      ((eq? operator 'defclass)
+        (%li-arity args 3)
+        (let ((name (%li-name (car args))) (parents (%li-list (at args 1))))
+          (if (> (length parents) 1) (error "only single class inheritance is supported") unit)
+          (let ((parent (if (null? parents) nil (laxis-interpreter-eval (car parents) frame))))
+            (%li-frame-access frame 'define name
+              (%li-call (%li-frame-access frame 'get 'class nil)
+                (list name parent (at args 2)) frame)))))
       ((eq? operator 'defn)
         (%li-minimum args 3)
         (%li-frame-access frame 'define (%li-name (car args))
