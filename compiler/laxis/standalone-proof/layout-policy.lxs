@@ -1,0 +1,6 @@
+; Standalone lowering of Studio's automatic viewport policy. Overrides are
+; intentionally outside this proof. 0 = compact, 1 = wide, 2 = expanded.
+(defn classify ((width :i64) (height :i64)) :i64
+    (if (< width 840)
+        (if (< width 600) 0 1)
+        (if (< height 480) 1 2)))

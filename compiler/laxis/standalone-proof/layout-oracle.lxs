@@ -1,0 +1,15 @@
+(def layout-mode-override 'auto)
+(def adaptive-keys '(compact wide expanded))
+(def window-width 0)
+(def window-height 0)
+(load "adaptive-original.lxs")
+(defn expected (width height)
+  (set window-width width)
+  (set window-height height)
+  (if (eq? (adaptive-variant) 'compact) 0 (if (eq? (adaptive-variant) 'wide) 1 2)))
+(defn oracle ()
+  (list true (text+ "static const unsigned char expected[] = {"
+     (expected -9223372036854775807 480) "," (expected 0 0) "," (expected 599 480) ","
+     (expected 600 479) "," (expected 600 480) "," (expected 839 480) "," (expected 840 479) ","
+     (expected 840 480) "," (expected 841 481) "," (expected 9223372036854775807 -1) ","
+     (expected 9223372036854775807 9223372036854775807) "};")))

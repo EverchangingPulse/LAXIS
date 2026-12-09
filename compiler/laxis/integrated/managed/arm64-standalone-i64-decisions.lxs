@@ -1,0 +1,51 @@
+; AAPCS64 subset for independent scalar decisions with no runtime imports.
+; Only the numeric ABI is admitted here, not general Studio source.
+(defn arm64-decision-register (name first-name second-name)
+    (if (syntax-contextual? name) (error "Contextual standalone decision operand")
+        (cond
+            ((eq? name first-name) "x0")
+            ((eq? name second-name) "x1")
+            (true (error "Unbound standalone decision operand")))))
+
+(defn arm64-decision-immediate (value maximum)
+    (if (arm64-phase-i64? value) (if (< value 0) false (not (> value maximum))) false))
+
+(defn arm64-decision-block (form first-name second-name label depth)
+    (arm64-require (< depth 12) "Standalone decision nesting limit")
+    (cond
+        ((arm64-decision-immediate form 65535) (text+ "    movz x0, #" form "\n    ret\n"))
+        ((arm64-phase-form? form 'if 4)
+            (let ((test (at form 1)) (otherwise (text+ label "f")))
+                (arm64-require (not (syntax-contextual? (car form))) "Contextual standalone decision")
+                (arm64-require (arm64-phase-form? test '< 3) "Expected standalone i64 comparison")
+                (arm64-require (not (syntax-contextual? (car test))) "Contextual standalone comparison")
+                (arm64-require (symbol? (at test 1)) "Expected standalone parameter")
+                (arm64-require (arm64-decision-immediate (at test 2) 4095) "Standalone comparison immediate out of range")
+                (text+ "    cmp " (arm64-decision-register (at test 1) first-name second-name)
+                    ", #" (at test 2) "\n    b.ge " otherwise "\n"
+                    (arm64-decision-block (at form 2) first-name second-name (text+ label "t") (+ depth 1))
+                    otherwise ":\n"
+                    (arm64-decision-block (at form 3) first-name second-name otherwise (+ depth 1)))))
+        (true (error "Unsupported standalone decision form"))))
+
+(defn arm64-decision-formal (formal)
+    (arm64-require (if (list? formal) (= (length formal) 2) false) "Expected typed standalone formal")
+    (arm64-require (arm64-independent-ir-typed-name? (car formal)) "Invalid standalone parameter name")
+    (arm64-require (if (eq? (at formal 1) ':i64) (not (syntax-contextual? (at formal 1))) false)
+        "Expected standalone i64 formal")
+    (car formal))
+
+(defn arm64-standalone-i64-decision-assembly (source)
+    (arm64-require (arm64-phase-form? source 'defn 5) "Expected one standalone defn")
+    (arm64-require (not (syntax-contextual? (car source))) "Contextual standalone defn")
+    (arm64-require (arm64-independent-ir-typed-name? (at source 1)) "Invalid standalone function name")
+    (arm64-require (if (eq? (at source 3) ':i64) (not (syntax-contextual? (at source 3))) false)
+        "Expected standalone i64 result")
+    (let ((formals (at source 2)))
+        (arm64-require (if (list? formals) (= (length formals) 2) false) "Expected two standalone parameters")
+        (let ((first-name (arm64-decision-formal (car formals)))
+              (second-name (arm64-decision-formal (at formals 1))))
+            (arm64-require (not (eq? first-name second-name)) "Duplicate standalone parameter")
+            (text+ ".text\n.p2align 2\n.global lisp_entry\n.hidden lisp_entry\n.type lisp_entry,%function\nlisp_entry:\n"
+                (arm64-decision-block (at source 4) first-name second-name ".Ldecision" 0)
+                ".size lisp_entry, .-lisp_entry\n.section .note.GNU-stack,\"\",%progbits\n"))))
