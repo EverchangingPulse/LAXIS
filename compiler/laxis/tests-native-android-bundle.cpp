@@ -120,6 +120,29 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
                 all_commands.find("ide-live-apply")!=std::string::npos &&
                 all_commands.find("chat-access")!=std::string::npos,
                 "Preserved All IDE commands lost a legacy route");
+        const auto execution=lisp::IdeHost::json(candidate.dispatch("panel","Console",""));
+        require(execution.find(R"("Execution")")!=std::string::npos &&
+                execution.find(R"("selected","Console","panel","Console")")!=std::string::npos &&
+                execution.find(R"("panel","Terminal","panel","Terminal")")!=std::string::npos &&
+                execution.find(R"("console-clear")")!=std::string::npos,
+                "Execution does not open with independent Console controls");
+        const auto evaluated=lisp::IdeHost::json(candidate.dispatch("eval","(+ 34 9)",""));
+        require(evaluated.find("(+ 34 9)")!=std::string::npos && evaluated.find(R"(\u000a43)")!=std::string::npos,
+                "Execution Console lost the actual expression or its result");
+        const auto shell_tab=lisp::IdeHost::json(candidate.dispatch("panel","Terminal",""));
+        require(shell_tab.find(R"("selected","Terminal","panel","Terminal")")!=std::string::npos &&
+                shell_tab.find(R"("selected","λ›\u000aConsole","panel","Console")")!=std::string::npos &&
+                shell_tab.find(R"("terminal-run")")!=std::string::npos &&
+                shell_tab.find("(+ 34 9)")==std::string::npos,
+                "Terminal did not remain under Console or leaked REPL output");
+        const auto sessions=lisp::IdeHost::json(candidate.dispatch("terminal-menu","",""));
+        require(sessions.find("New session")!=std::string::npos && sessions.find("Command history…")!=std::string::npos &&
+                sessions.find("Stop command")!=std::string::npos && sessions.find("Clear output")!=std::string::npos,
+                "Execution Terminal lost shell management actions");
+        const auto returned=lisp::IdeHost::json(candidate.dispatch("panel","Console",""));
+        require(returned.find("(+ 34 9)")!=std::string::npos,"Switching tabs lost REPL output");
+        const auto cleared=lisp::IdeHost::json(candidate.dispatch("console-clear","",""));
+        require(cleared.find("(+ 34 9)")==std::string::npos,"Console Clear did not clear the REPL transcript");
         candidate.dispatch("adaptive-editor","","");
         for(const auto query:{"getting-started","quick-start","getting started"}){
             const auto wiki=lisp::IdeHost::json(candidate.dispatch("wiki-search",query,""));

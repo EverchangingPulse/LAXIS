@@ -74,7 +74,12 @@ public final class PersistentShellTest {
             FilesystemDiagnostic local=new FilesystemDiagnostic(downloads);result=sessions.execute("Demo",local.command(),10);local.verify(result);check(Files.notExists(local.directory),"persistent terminal lifecycle 11/11");
             FilesystemDiagnostic remote=new FilesystemDiagnostic(downloads);FilesystemDiagnostic.validateCall(remote.command(),"run_terminal",remote.command(),1);result=sessions.execute("Demo",remote.command(),10);remote.verify(result);check(Files.notExists(remote.directory),"persistent assistant executor lifecycle 11/11 (offline)");
             check(sessions.execute("Demo","test_function",3).contains("\nα β\n"),"diagnostics do not change state");
-            Future<String> running=worker.submit(()->sessions.execute("Demo","sleep 4",10));Thread.sleep(150);
+            CountDownLatch commandVisible=new CountDownLatch(1);
+            Future<String> running=worker.submit(()->sessions.execute("Demo","printf 'tab-switch-active\n'; sleep 4",10,
+                partial->{if(partial.contains("tab-switch-active"))commandVisible.countDown();}));
+            check(commandVisible.await(3,TimeUnit.SECONDS),"terminal command is still streaming");
+            check(sessions.manage("Demo","display").contains("tab-switch-active")&&!running.isDone(),
+                "reopening the Terminal reads the live transcript without interrupting the shell");
             try{sessions.execute("Demo","pwd",1);throw new AssertionError("concurrent call allowed");}catch(IOException expected){check(expected.getMessage().contains("busy"),"simultaneous calls rejected");}
             sessions.manage("Demo","stop");check(running.get(2,TimeUnit.SECONDS).contains("interrupted"),"stop interrupts waiting command");
             check(sessions.execute("Demo","pwd",3).contains("\n"+root+"\n"),"stop resets directory");

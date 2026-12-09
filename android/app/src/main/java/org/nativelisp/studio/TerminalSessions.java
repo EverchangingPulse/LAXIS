@@ -67,6 +67,8 @@ final class TerminalSessions implements AutoCloseable {
     synchronized String manage(String project,String action)throws IOException {
         List<Session> list=sessions(project);Session s=current(project);int index=selected.get(project);
         if(action.equals("stop")){s.shell.reset();return "Stop requested; shell state reset. Child processes may survive.";}
+        // Reading the current transcript must not interrupt an active shell.
+        if(action.equals("display"))return displaySession(project,s);
         if(s.running)throw new IOException("Session busy; stop or wait before changing sessions");
         switch(action){
             case "new":int n=1;while(hasName(list,"Shell "+n))n++;list.add(create(project,n));selected.put(project,list.size()-1);break;
@@ -74,7 +76,6 @@ final class TerminalSessions implements AutoCloseable {
             case "close":s.shell.close();list.remove(index);if(list.isEmpty())list.add(create(project,1));selected.put(project,Math.min(index,list.size()-1));break;
             case "reset":s.shell.reset();s.append("[shell reset; directory and environment restored]");break;
             case "clear":s.transcript="";break;
-            case "display":break;
             default:throw new IOException("Unknown terminal action");
         }return display(project);
     }
