@@ -647,7 +647,7 @@ inline constexpr std::pair<std::string_view,unsigned> closed_core_operations[]{
     {"bool?",1},{"i64?",1},{"f64?",1},{"text?",1},{"boolean?",1},{"integer?",1},
     {"float?",1},{"bigint?",1},{"bigint",1},{"class?",1},{"object?",1},{"function?",1},
     {"anchor",4},{"center",2},{"graphics-capabilities",0},{"range",1},{"range",2},
-    {"reverse",1},{"append",2},{"unit?",1},{">=",2},
+    {"reverse",1},{"append",2},{"unit?",1},{">=",2},{"<=",2},
 };
 inline bool closed_collection_primitive(std::string_view name) {
     constexpr std::string_view direct[]{

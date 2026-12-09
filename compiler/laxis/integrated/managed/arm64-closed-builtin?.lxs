@@ -83,7 +83,7 @@
               sqrt tcp-read-all tcp-read-line text? unit? window-close window-poll
               window-render window-size window-wait)))
         ((= arity 2) (arm64-control-name-member? name
-            '(% >= after-ms append array-ref at center emit-event every-ms host-write host-run host-relative text-suffix? instance? on-event
+            '(% <= >= after-ms append array-ref at center emit-event every-ms host-write host-run host-relative text-suffix? instance? on-event
               range register-dispatch-policy slot tcp-connect tcp-send tcp-set-timeout
               tuple-ref vector-ref window)))
         ((= arity 3) (arm64-control-name-member? name

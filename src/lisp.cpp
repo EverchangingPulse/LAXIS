@@ -1350,6 +1350,10 @@ void Runtime::install() {
         return fn;
     };
     bind("<", native_pair::LessEntry{});
+    bind("<=", [](Runtime&,Environment&,const List& args)->Value {
+        arity(args,2);
+        return numeric_less_equal(args[0],args[1]);
+    });
     bind(">", native_pair::GreaterEntry{});
     bind(">=", [](Runtime&,Environment&,const List& args)->Value {
         arity(args,2);

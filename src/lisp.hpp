@@ -135,6 +135,7 @@ Value numeric_binary(char op, const Value& a, const Value& b);
 Value random_below(const Value& limit);
 bool numeric_equal(const Value& a, const Value& b);
 bool numeric_greater_equal(const Value& a, const Value& b);
+bool numeric_less_equal(const Value& a, const Value& b);
 bool numeric(const Value& value);
 Value cons(const Value& head, const Value& tail);
 Value car(const Value& value);
