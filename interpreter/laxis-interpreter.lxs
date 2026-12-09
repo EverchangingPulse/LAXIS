@@ -41,11 +41,11 @@
         (if (eq? (car binding) name) (cdr binding)
             (%li-find-cell (cdr bindings) name)))))
 
-(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies)))
+(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
 ; primitive accepts only immutable data, so it cannot store these values.
-(defn %li-frame (parent) (new %li-frame-class parent nil nil nil))
+(defn %li-frame (parent) (new %li-frame-class parent nil nil nil nil nil))
 
 (defn %li-frame-access (frame operation name value)
   (let ((bindings (raw-slot frame 'bindings)))
@@ -527,6 +527,7 @@
         (list 'set-slot (new %li-object-entry 'set-slot)) (list 'raw-set-slot %li-guest-slot-write)
         (list 'register-slot-policy (new %li-object-entry 'register-slot-policy))
         (list 'register-dispatch-policy %li-register-dispatch-policy)
+        (list 'syntax-context (new %li-macro-entry 'syntax-context))
         (list 'syntax? syntax?) (list 'syntax->datum syntax->datum)
         (list 'syntax-contextual? syntax-contextual?)
         (list 'syntax-location syntax-location) (list 'syntax-map syntax-map)
@@ -787,10 +788,30 @@
         (%li-frame-access frame 'define (car fixed) (car operands))
         (%li-bind-transformer (cdr fixed) (cdr operands) rest frame))))
 
-(defn %li-expand (transformer operands)
-  (let ((child (%li-frame (raw-slot transformer 'frame))))
+(defn %li-expand (transformer operands caller)
+  (let ((child (%li-frame (raw-slot transformer 'frame)))
+        (session (%li-session-frame caller)))
     (%li-bind-transformer (raw-slot transformer 'fixed) operands (raw-slot transformer 'rest) child)
-    (%li-sequence (raw-slot transformer 'body) child)))
+    (let ((contexts (raw-slot session 'expansion-contexts)))
+      (raw-set-slot session 'expansion-contexts
+        (cons (%li-resolve-syntax-override caller (if (null? contexts) nil (car contexts))) contexts))
+      (unwind-protect (%li-sequence (raw-slot transformer 'body) child)
+        (raw-set-slot session 'expansion-contexts contexts)))))
+
+(defn %li-resolve-syntax-override (frame fallback)
+  (let ((setting (raw-slot frame 'syntax-override)) (parent (raw-slot frame 'parent)))
+    (if setting (car setting)
+        (if (null? parent) fallback (%li-resolve-syntax-override parent fallback)))))
+
+(defn %li-with-syntax-override (frame context)
+  (let ((child (%li-frame frame)))
+    ; A one-element list distinguishes explicit nil from no override.
+    (raw-set-slot child 'syntax-override (list context))
+    child))
+
+(defn %li-expansion-context (frame)
+  (let ((contexts (raw-slot (%li-session-frame frame) 'expansion-contexts)))
+    (if (null? contexts) nil (car contexts))))
 
 (defn %li-transformer-at (name frame)
   (if (symbol? name)
@@ -822,7 +843,7 @@
     (if (null? transformer) form
         (do
           (if (= limit 0) (error "macro expansion limit exceeded") unit)
-          (let ((expanded (%li-expand transformer (%li-list (cdr form)))))
+          (let ((expanded (%li-expand transformer (%li-list (cdr form)) frame)))
             (if once? expanded (%li-expand-head expanded frame (- limit 1) false)))))))
 
 (defn %li-expand-forms (forms frame depth)
@@ -861,6 +882,14 @@
         (let ((form (%li-list expanded)) (head (car expanded)) (next (+ depth 1)))
           (cond
             ((%li-inert-expansion-head? head) form)
+            ((eq? head 'with-syntax-context)
+              (%li-minimum form 3)
+              (let ((context (at form 1)))
+                (if (%li-headed? context 'quote) (%li-arity (%li-list context) 2)
+                    (error "compiler syntax context must be literal quoted data"))
+                (let ((body (%li-expand-forms (cdr (cdr form))
+                               (%li-with-syntax-override frame (at context 1)) next)))
+                  (if (null? (cdr body)) (car body) (cons 'do body)))))
             ((%li-expansion-name? head '(fn defn defmethod))
               (%li-expand-function-tree form frame next))
             ((if (eq? head 'let) true (eq? head 'let-values))
@@ -871,11 +900,16 @@
         expanded)))
 
 (defn %li-macro-query (kind args frame)
+  (if (eq? kind 'syntax-context)
+      (do (%li-arity args 0) (%li-expansion-context frame))
+      (%li-macro-expand-query kind args frame)))
+
+(defn %li-macro-expand-query (kind args frame)
   (if (eq? kind 'macro-transform)
       (do
         (%li-arity args 2)
         (if (%li-object-of? (car args) %li-transformer)
-            (%li-expand (car args) (%li-list (at args 1)))
+            (%li-expand (car args) (%li-list (at args 1)) frame)
             (error "expected macro")))
       (do
         (%li-arity args 1)
@@ -1018,6 +1052,10 @@
         (%li-arity args 1) (%li-quasiquote (car args) frame 1 0 nil))
       ((eq? operator 'syntax-quote)
         (%li-arity args 1) (%li-quasiquote (car args) frame 1 0 (new %li-cell (dictionary))))
+      ((eq? operator 'with-syntax-context)
+        (%li-minimum args 2)
+        (let ((context (laxis-interpreter-eval (car args) frame)))
+          (%li-sequence (cdr args) (%li-with-syntax-override frame context))))
       ((if (eq? operator 'unquote) true (eq? operator 'unquote-splicing))
         (error "unquote outside quasiquote"))
       ((eq? operator 'defmacro)
@@ -1084,7 +1122,7 @@
         (let ((transformer (if (symbol? operator) (%li-frame-access frame 'probe operator nil) nil)))
           (if (%li-object-of? transformer %li-transformer)
               (if (= expansions 128) (error "macro expansion limit exceeded")
-                  (%li-eval (%li-expand transformer args) frame (+ expansions 1)))
+                  (%li-eval (%li-expand transformer args frame) frame (+ expansions 1)))
               (let ((function (laxis-interpreter-eval operator frame)))
                 (%li-call function (%li-operands args frame nil) frame))))))))
 
