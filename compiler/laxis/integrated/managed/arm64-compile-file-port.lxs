@@ -50,6 +50,8 @@
                     (arm64-artifact source (arm64-finally-program form) false))
         ((if (cons? form) (eq? (car form) 'unwind-protect) false)
                     (arm64-artifact source (arm64-unwind-protect-program form) false))
+        ((arm64-lexical-unwind-entry? form)
+                    (arm64-artifact source (arm64-scoped-unwind-program (list form) nil nil) false))
         ((arm64-original-assistant-optimized-try? form)
                     (arm64-artifact source (arm64-assistant-optimized-try-program form) true))
         ((arm64-scoped-entry? form)

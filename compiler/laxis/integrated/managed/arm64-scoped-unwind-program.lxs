@@ -1,5 +1,24 @@
 ; Internal emitter for a single protected region in an ordinary lexical body.
-; Source admission stays with callers; this is not a new public syntax route.
+; File expressions may use the same checked frame when a direct let-body
+; form is unwind-protect. The emitter still enforces a single region.
+(defn arm64-lexical-unwind-entry? (form)
+    (if (cons? form)
+        (if (eq? (car form) 'let)
+            (if (list? form)
+                (if (> (length form) 2)
+                    (let ((body (cdr (cdr form))) (found false))
+                        (loop (if found false (cons? body))
+                            (let ((part (car body)))
+                                (if (cons? part)
+                                    (set found (eq? (car part) 'unwind-protect))
+                                    unit)
+                                (set body (cdr body))))
+                        found)
+                    false)
+                false)
+            false)
+        false))
+
 (defn arm64-scoped-unwind-program (body params mode)
     (let ((ops (array-list)) (sites (array-list)) (literals (array-list))
           (callbacks (array-list)) (regions (array-list)))
