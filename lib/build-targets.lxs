@@ -106,7 +106,12 @@
         (let ((hits nil) (remaining rows))
             (loop (not (null? remaining))
                 (let ((row (car remaining)))
-                    (if (if (eq? kind 'all) true (eq? kind (car row)))
+                    (if (if (eq? kind 'all) true
+                          (if (eq? kind 'projects)
+                              (build-target-member? (car row) '(app project))
+                              (if (eq? kind 'symbols)
+                                  (build-target-member? (car row) '(function class method macro generic record interface))
+                                  (eq? kind (car row)))))
                         (if (build-target-search-match? row query)
                             (set hits (cons row hits)) unit)
                         unit))
@@ -180,3 +185,80 @@
                         (set failure selection))))
             (set remaining (cdr remaining)))
         (if (null? failure) (list true (reverse resolved)) failure)))
+
+; Render the approved picker with ordinary Studio model nodes; all payloads are
+; data and must be revalidated by an event handler before any build action.
+(defn build-target-picker-row (row selected)
+    (let ((display (build-target-display row)))
+        (let ((id (car display)) (kind (at display 2)) (status (at display 7)))
+            (let ((title (text+ (at display 1) " · " kind "\n"
+                    (at display 4) "  " (at display 5) "  " (at display 6) "\n" (at display 8))))
+                (if (eq? status 'blocked)
+                    (list "label" -66 "muted" title "" "" nil)
+                    (list "button" -66 (if (build-target-id=? selected id) "selected" "panel")
+                        title "build-picker-select" (text+ id) nil))))))
+
+(defn build-target-picker-rows (rows selected)
+    (let ((remaining rows) (rendered nil) (count 0))
+        (loop (if (< count 120) (not (null? remaining)) false)
+            (set rendered (cons (build-target-picker-row (car remaining) selected) rendered))
+            (set remaining (cdr remaining))
+            (set count (+ count 1)))
+        (if (null? remaining) (reverse rendered)
+            (reverse (cons (list "label" -40 "muted" "More targets match. Narrow your search." "" "" nil) rendered)))))
+
+(defn build-target-picker-filter (name key active)
+    (list "button" 1 (if (eq? key active) "selected" "panel") name "build-picker-filter" (text+ key) nil "tab"))
+
+(defn build-target-picker-tools (match force? queued)
+    (let ((queue (list "label" -30 "muted" (text+ "Current build plan · " queued " targets") "" "" nil)))
+        (if (if (null? match) true (eq? (at match 7) 'blocked)) (list queue)
+            (let ((name (at match 1)) (kind (car match)))
+                (let ((run (text+ (if (eq? (build-target-verb kind) 'build) "Build " "Compile ") name)))
+                    (let ((buttons (list "row" -48 "panel" "" "" "" (list
+                        (list "button" 1 "panel" "Add to build plan" "build-picker-add" "" nil)
+                        (list "button" 1 "selected" run "build-picker-run" "" nil)))))
+                        (if (build-target-force-allowed? kind)
+                            (list
+                                (list "button" -46 "panel" (text+ (if force? "☑" "☐") " Rebuild all in " name)
+                                    "build-picker-force" "" nil)
+                                queue buttons)
+                            (list queue buttons))))))))
+
+(defn build-target-picker-view (rows query filter selected force? queued)
+    (let ((matches (build-target-search rows query filter))
+          (match (build-target-find-unique rows selected)))
+        (list "col" 1 "panel" "" "" "" (append
+            (list
+                (list "label" -44 "heading" "Build or compile" "" "" nil)
+                (list "field" -48 "panel" "Search by name…" "build-picker-search" query nil)
+                (list "row" -44 "panel" "" "" "" (list
+                    (build-target-picker-filter "All" 'all filter)
+                    (build-target-picker-filter "Projects" 'projects filter)
+                    (build-target-picker-filter "Modules" 'module filter)
+                    (build-target-picker-filter "Files" 'file filter)
+                    (build-target-picker-filter "Symbols" 'symbols filter)))
+                (list "scroll" 1 "panel" "" "" "" (build-target-picker-rows matches selected)))
+            (build-target-picker-tools match force? queued)))))
+
+; Stitch trusted project ownership and Reader-derived declarations into
+; picker rows. Invalid source stays discoverable as a blocked file target,
+; rather than silently showing guesses for definitions that could not parse.
+(defn build-target-source-row (kind name project owner path state detail)
+    (list kind name project owner path "" 0 state detail))
+
+(defn build-target-source-symbols (path project owner declarations)
+    (let ((rest declarations) (out nil))
+        (loop (not (null? rest))
+            (let ((declaration (car rest)))
+                (set out (cons (list (car declaration) (at declaration 1) project owner
+                    path (at declaration 2) (at declaration 3) 'candidate "") out)))
+            (set rest (cdr rest)))
+        (reverse out)))
+
+(defn build-target-source-inventory (path name project owner library? result)
+    (let ((kind (if library? 'library 'file)))
+        (if (car result)
+            (cons (build-target-source-row kind name project owner path 'candidate "")
+                (build-target-source-symbols path project owner (at result 1)))
+            (list (build-target-source-row kind name project owner path 'blocked (at result 1))))))

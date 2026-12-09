@@ -27,6 +27,6 @@ with tempfile.TemporaryDirectory(prefix="laxis-build-targets-") as work:
     native_load = '(load "lib/build-targets.lxc")'
     (cwd / "check.lxs").write_text(native_load + checks[len(source_load):], encoding="utf-8")
     native = call("run", "check.lxs")
-    if native != interpreted or "47 build-target assertions passed" not in native:
+    if native != interpreted or "63 build-target assertions passed" not in native:
         raise SystemExit(f"Build-target parity failed: {interpreted!r} != {native!r}")
-    print("PASS: 47 build-target checks match in the interpreter and verified native code.")
+    print("PASS: 63 build-target checks match in the interpreter and verified native code.")

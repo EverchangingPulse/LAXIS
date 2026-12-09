@@ -247,6 +247,7 @@ struct Action {
     bool projected_menu=false;
     bool intra_unit_peer_fallback=false;
     std::set<std::string> required_lexical_data;
+    std::map<std::string,std::string,std::less<>> required_literal_imports;
 };
 struct Unit { HostLoadSource source; std::vector<Action> actions; };
 #include "meta-declaration-admission.inc"
@@ -989,6 +990,66 @@ PeerSignatures intra_unit_peer_signatures(std::span<const Form> forms) {
         })) at->second=static_cast<int>(params.size());
     }
     return result;
+}
+
+struct OrdinaryPeersAt {
+    PeerSignatures signatures;
+    std::map<std::string,std::string,std::less<>> imports;
+};
+// Deliberately narrow direct imports. An importing source may contain only
+// declarations and literal loads; every directly loaded unit must be a
+// bounded declaration-only numeric leaf file. Do not admit transitive
+// imports, forward loads, or ambiguous names into an ordinary peer plan.
+OrdinaryPeersAt ordinary_peers_at(const CatalogLayout& layout,const std::string& unit,
+                                 std::size_t index) {
+    const auto& forms=layout.units.at(unit);
+    OrdinaryPeersAt local{intra_unit_peer_signatures(forms),{}};
+    if (forms.size()>legacy_action_limit) return local;
+    std::set<std::string,std::less<>> loads;
+    struct Import { std::string unit; int arity; std::size_t load_index; };
+    std::map<std::string,Import,std::less<>> names;
+    for (std::size_t i=0;i<forms.size();++i) {
+        const auto& form=forms[i].ast;
+        if (headed(form,"defn")) continue;
+        if (!headed(form,"load") || !is_list(form)) return local;
+        const auto call=list(form);
+        if (call.size()!=2) return local;
+        const auto* path=std::get_if<Text>(&call[1].data);
+        if (!path) return local;
+        const auto& key=*path->storage;
+        const auto dep=layout.units.find(key);
+        if (dep==layout.units.end() || dep->second.empty() || dep->second.size()>32 ||
+            !loads.insert(key).second || loads.size()>8) return local;
+        const auto signatures=intra_unit_peer_signatures(dep->second);
+        if (signatures.size()!=dep->second.size()) return local;
+        for (const auto& imported:dep->second) {
+            if (!numeric_definition(imported.ast)) return local;
+            const auto parts=list(imported.ast);
+            if (parts.size()!=4 || !numeric_leaf(parts[3],list(parts[2]))) return local;
+            const auto& name=symbol(parts[1]);
+            const auto signature=signatures.find(name);
+            if (signature==signatures.end() || signature->second<0 ||
+                local.signatures.contains(name) || !names.try_emplace(name,Import{key,signature->second,i}).second)
+                return local;
+        }
+    }
+    const auto& caller=forms[index].ast;
+    if (!is_list(caller)) return local;
+    const auto definition=list(caller);
+    if (definition.size()!=4 || !is_list(definition[2]) || !is_list(definition[3])) return local;
+    const auto call=list(definition[3]);
+    if (call.empty()) return local;
+    const auto* op=std::get_if<Symbol>(&call.front().data);
+    if (!op || op->lexical_context) return local;
+    const auto found=names.find(op->name());
+    if (found==names.end() || found->second.load_index>=index ||
+        call.size()-1!=static_cast<std::size_t>(found->second.arity)) return local;
+    const auto params=list(definition[2]);
+    if (!std::all_of(call.begin()+1,call.end(),[&](const Value& arg){return numeric_leaf(arg,params);}))
+        return local;
+    local.signatures.emplace(op->name(),found->second.arity);
+    local.imports.emplace(op->name(),found->second.unit);
+    return local;
 }
 
 struct OrdinaryUnitPlan {
@@ -3376,7 +3437,8 @@ lisp::Value emit(Runtime& compiler,const std::string& entry,const Sources& sourc
                 if (!retryable(selected_failure)) throw;
                 if (index>=forms.size() || index>=fragments.size() || !headed(forms[index].ast,"defn") ||
                     !attempted.emplace(key,index).second) throw;
-                const auto signatures=intra_unit_peer_signatures(forms);
+                const auto peers=ordinary_peers_at(layout,key,index);
+                const auto& signatures=peers.signatures;
                 try {
                     (void)checked_ordinary_unit_plan(forms[index].ast,signatures,operator_name);
                 } catch (const Error&) {
@@ -3451,7 +3513,6 @@ PreparedSet PreparedSet::authenticate(Runtime& reference,const std::string& entr
         const bool uses_peer_records=std::any_of(code.begin(),code.end(),[](const auto& action) {
             return headed(action,"peer-artifact") || headed(action,"compact-peer-declaration");
         });
-        const auto peer_signatures=uses_peer_records ? intra_unit_peer_signatures(forms) : PeerSignatures{};
         std::map<std::string,const Form*,std::less<>> templates;
         constexpr std::size_t promise_kernel_size=6;
         for (std::size_t i=0;i<forms.size();++i) {
@@ -3564,8 +3625,15 @@ PreparedSet PreparedSet::authenticate(Runtime& reference,const std::string& entr
                     }))
                     throw Error("compiled layout source alias requires a preceding layout text in the same unit");
                 try {
-                    unit.actions.push_back(authenticate_form(forms[i],code[i],unit.source.origin,canonical_promises,
-                                                             layout.compact_declarations,uses_peer_records ? &peer_signatures : nullptr));
+                    const bool peer=uses_peer_records &&
+                        (headed(code[i],"peer-artifact") || headed(code[i],"compact-peer-declaration"));
+                    const auto peers=peer ? ordinary_peers_at(layout,key,i) : OrdinaryPeersAt{};
+                    auto action=authenticate_form(forms[i],code[i],unit.source.origin,canonical_promises,
+                                                  layout.compact_declarations,peer ? &peers.signatures : nullptr);
+                    for (const auto& member:action.required_members)
+                        if (const auto import=peers.imports.find(member);import!=peers.imports.end())
+                            action.required_literal_imports.emplace(member,import->second);
+                    unit.actions.push_back(std::move(action));
                 } catch (const Error&) {
                     if (std::getenv("LAXIS_AOT_DIAGNOSE_EMIT")) {
                         std::clog << "AOT authentication failed: " << key << "[" << i << "]";
@@ -3721,7 +3789,11 @@ Value PreparedSet::activate(Runtime& target) const {
         const bool uses_local_peers=std::any_of(unit.actions.begin(),unit.actions.end(),[](const auto& action) {
             return action.intra_unit_peer_fallback;
         });
-        std::map<std::string,Value> local_native_peers, local_lexical_data;
+        std::map<std::string,Value> local_native_peers, local_lexical_data, local_literal_imports;
+        std::map<std::string,std::set<std::string>,std::less<>> imports_by_unit;
+        for (const auto& action:unit.actions)
+            for (const auto& [member,dep]:action.required_literal_imports)
+                imports_by_unit[dep].insert(member);
         std::optional<Value> local_wiki_loader,local_layout_default;
         std::map<std::string,Value,std::less<>> local_studio_startups;
         const auto require_prepared_peers=[&] {
@@ -3752,7 +3824,22 @@ Value PreparedSet::activate(Runtime& target) const {
                     const auto actual=checked_source_host(root).resolve_source(*action.load);
                     if (actual.bytes!=expected.bytes || actual.origin!=expected.origin)
                         throw Error("AOT dependency no longer matches its authenticated source");
-                    return self(self,*action.load);
+                    const auto requested=imports_by_unit.find(*action.load);
+                    if (requested!=imports_by_unit.end())
+                        for (const auto& name:requested->second)
+                            if (root.bindings.contains(name))
+                                throw Error("existing binding would hide direct AOT import: "+name);
+                    const auto result=self(self,*action.load);
+                    if (requested!=imports_by_unit.end())
+                        for (const auto& name:requested->second) {
+                            const auto binding=root.get(name);
+                            const auto* fn=std::get_if<std::shared_ptr<Function>>(&binding.data);
+                            if (!fn || !*fn || (*fn)->debug_name!=name ||
+                                !is_verified_pair_callable(**fn,root) ||
+                                !local_literal_imports.try_emplace(name,binding).second)
+                                throw Error("direct AOT import did not produce its verified binding: "+name);
+                        }
+                    return result;
                 }
                 if (action.inline_definition) {
                     native_pair::require_unshadowed_managed_syntax(root,"do",
@@ -3850,6 +3937,12 @@ Value PreparedSet::activate(Runtime& target) const {
                         throw Error("ordinary lexical leaf requires earlier checked unit data: "+data);
                 }
                 for (const auto& member:action.required_members) {
+                    if (action.required_literal_imports.contains(member)) {
+                        const auto found=local_literal_imports.find(member);
+                        if (found==local_literal_imports.end() || found->second!=root.get(member))
+                            throw Error("direct AOT import binding changed: "+member);
+                        continue;
+                    }
                     const auto& eligible=action.intra_unit_peer_fallback ? local_native_peers : installed;
                     const auto previous=eligible.find(member);
                     if (previous==eligible.end() && !action.intra_unit_peer_fallback && action.definition && checked_lexical_peer(action.source,member)) {
