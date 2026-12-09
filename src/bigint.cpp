@@ -110,6 +110,18 @@ long double real(const Value& value) {
 bool numeric_equal(const Value& a, const Value& b) {
     if (numeric(a) && numeric(b) && (std::holds_alternative<double>(a.data) || std::holds_alternative<double>(b.data))) return real(a) == real(b);
     return (std::holds_alternative<BigInt>(a.data) || std::holds_alternative<BigInt>(b.data)) && numeric(a) && numeric(b) ? number(a) == number(b) : a == b; }
+bool numeric_greater_equal(const Value& a, const Value& b) {
+    if (std::holds_alternative<double>(a.data) || std::holds_alternative<double>(b.data)) {
+        const auto x=real(a),y=real(b);
+        return x>=y;
+    }
+    if (!std::holds_alternative<BigInt>(a.data) && !std::holds_alternative<BigInt>(b.data)) {
+        const auto x=integer(a),y=integer(b);
+        return x>=y;
+    }
+    const auto x=number(a),y=number(b);
+    return x>=y;
+}
 Value numeric_binary(char op, const Value& a, const Value& b) {
     if (std::holds_alternative<double>(a.data) || std::holds_alternative<double>(b.data)) {
         auto x = real(a), y = real(b); double result;

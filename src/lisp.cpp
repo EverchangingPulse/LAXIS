@@ -1351,6 +1351,10 @@ void Runtime::install() {
     };
     bind("<", native_pair::LessEntry{});
     bind(">", native_pair::GreaterEntry{});
+    bind(">=", [](Runtime&,Environment&,const List& args)->Value {
+        arity(args,2);
+        return numeric_greater_equal(args[0],args[1]);
+    });
     bind("/", native_pair::DivideEntry{});
     bind("%", native_pair::RemainderEntry{});
     bind("+", native_pair::AddEntry{});
