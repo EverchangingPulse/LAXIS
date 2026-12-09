@@ -23,6 +23,9 @@
 (def %li-event-entry (class '%li-event-entry nil '(kind)))
 (def %li-subscription (class '%li-subscription nil '(id name callback active)))
 (def %li-event-bus (class '%li-event-bus nil '(next count subscriptions)))
+(def %li-timer-entry (class '%li-timer-entry nil '(kind)))
+(def %li-timer-state (class '%li-timer-state nil '(clock next queue ticking)))
+
 
 
 
@@ -50,13 +53,14 @@
         (if (eq? (car binding) name) (cdr binding)
             (%li-find-cell (cdr bindings) name)))))
 
-(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events)))
+(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
 ; primitive accepts only immutable data, so it cannot store these values.
 (defn %li-frame (parent)
   (new %li-frame-class parent nil nil nil nil nil
-    (if (null? parent) (new %li-event-bus 1 0 nil) nil)))
+    (if (null? parent) (new %li-event-bus 1 0 nil) nil)
+    (if (null? parent) (new %li-timer-state 0 1 nil false) nil)))
 
 (defn %li-frame-access (frame operation name value)
   (let ((bindings (raw-slot frame 'bindings)))
@@ -75,7 +79,7 @@
   (if (class? candidate)
       (let ((hidden
               (list %li-procedure %li-transformer %li-symbol-macro %li-operative %li-caller-evaluator %li-forwarder %li-sequence-entry
-                %li-eval-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-cell %li-frame-class)))
+                %li-eval-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-frame-class)))
         (loop (if (null? hidden) false (not (eq? candidate (car hidden))))
           (set hidden (cdr hidden)))
         (not (null? hidden)))
@@ -286,6 +290,7 @@
         ((%li-object-of? value %li-object-entry) true)
         ((%li-object-of? value %li-promise-entry) true)
         ((%li-object-of? value %li-event-entry) true)
+        ((%li-object-of? value %li-timer-entry) true)
         ((%li-object-of? value %li-generic) true)
         (else (%li-object-of? value %li-sequence-entry))))
 
@@ -529,6 +534,11 @@
         (list 'on-event (new %li-event-entry 'on))
         (list 'off-event (new %li-event-entry 'off))
         (list 'emit-event (new %li-event-entry 'emit))
+        (list 'clock-ms (new %li-timer-entry 'clock))
+        (list 'advance-time-ms (new %li-timer-entry 'advance))
+        (list 'after-ms (new %li-timer-entry 'after))
+        (list 'every-ms (new %li-timer-entry 'every))
+        (list 'cancel-timer (new %li-timer-entry 'cancel))
         (list 'sqrt sqrt) (list 'real-pow real-pow)
         (list 'bit-and bit-and) (list 'bit-or bit-or)
         (list 'bit-xor bit-xor) (list 'bit-not bit-not)
@@ -707,6 +717,86 @@
       ((eq? kind 'off) (%li-event-remove arguments bus))
       (else (%li-event-emit arguments bus caller)))))
 
+(defn %li-timer-number (value)
+  (if (integer? value) value (error "expected integer")))
+
+(defn %li-timer-add-time (clock delta)
+  (if (> clock (- 9223372036854775807 delta)) (error "clock overflow") (+ clock delta)))
+
+(defn %li-timer-before? (left right)
+  (if (= (car left) (car right)) (< (at left 1) (at right 1))
+      (< (car left) (car right))))
+
+; Insert by due time, then by ID; equal-due callbacks run in the same order
+; as the original runtime. Keep callbacks as guest values, never host code.
+(defn %li-timer-insert (timer queue)
+  (let ((pending queue) (prefix nil))
+    (loop (if (null? pending) false (%li-timer-before? (car pending) timer))
+      (set prefix (cons (car pending) prefix))
+      (set pending (cdr pending)))
+    (%li-prepend prefix (cons timer pending))))
+
+(defn %li-timer-schedule (arguments state periodic)
+  (%li-arity arguments 2)
+  (let ((delay (%li-timer-number (car arguments))) (callback (at arguments 1))
+        (id (raw-slot state 'next)) (queue (raw-slot state 'queue)))
+    (if (if (< delay 1) true (> delay 3600000))
+        (error "timer interval must be 1..3600000 milliseconds") unit)
+    (if (not (%li-function? callback)) (error "expected timer callback") unit)
+    (if (>= (length queue) 10000) (error "timer limit exceeded") unit)
+    (if (= id 9223372036854775807) (error "timer identifier exhausted") unit)
+    (let ((due (%li-timer-add-time (raw-slot state 'clock) delay)))
+      (raw-set-slot state 'queue (%li-timer-insert (list due id (if periodic delay 0) callback) queue))
+      (raw-set-slot state 'next (+ id 1))
+      id)))
+
+(defn %li-timer-cancel (arguments state)
+  (%li-arity arguments 1)
+  (let ((id (%li-timer-number (car arguments))) (queue (raw-slot state 'queue))
+        (kept nil) (found false))
+    (for/list ((timer queue))
+      (if (= (at timer 1) id) (set found true) (set kept (cons timer kept))))
+    (if found (raw-set-slot state 'queue (reverse kept)) unit)
+    found))
+
+(defn %li-timer-due? (state target)
+  (let ((queue (raw-slot state 'queue)))
+    (if (null? queue) false (not (> (car (car queue)) target)))))
+
+(defn %li-timer-advance (arguments state caller)
+  (%li-arity arguments 1)
+  (let ((duration (%li-timer-number (car arguments))))
+    (if (raw-slot state 'ticking) (error "nested clock advancement") unit)
+    (if (if (< duration 0) true (> duration 3600000))
+        (error "duration must be 0..3600000 milliseconds") unit)
+    (let ((target (%li-timer-add-time (raw-slot state 'clock) duration)) (called 0))
+      (raw-set-slot state 'ticking true)
+      (try
+        (do
+          (loop (%li-timer-due? state target)
+            (if (>= called 100000) (error "timer callback budget exceeded") unit)
+            (let ((queue (raw-slot state 'queue)))
+              (let ((timer (car queue)))
+                (let ((due (car timer)) (period (at timer 2)) (callback (at timer 3)))
+                  (raw-set-slot state 'queue
+                    (if (= period 0) (cdr queue)
+                        (%li-timer-insert (list (%li-timer-add-time due period)
+                            (at timer 1) period callback) (cdr queue))))
+                  (raw-set-slot state 'clock due)
+                  (%li-call callback (list due) caller))))
+            (set called (+ called 1)))
+          (raw-set-slot state 'clock target)
+          called)
+        (finally (raw-set-slot state 'ticking false))))))
+
+(defn %li-timer-dispatch (kind arguments caller)
+  (let ((state (raw-slot (%li-session-frame caller) 'timers)))
+    (cond
+      ((eq? kind 'clock) (%li-arity arguments 0) (raw-slot state 'clock))
+      ((eq? kind 'advance) (%li-timer-advance arguments state caller))
+      ((eq? kind 'cancel) (%li-timer-cancel arguments state))
+      (else (%li-timer-schedule arguments state (eq? kind 'every))))))
+
 (defn %li-call (function arguments caller)
   (cond
     ((%li-object-of? function %li-procedure)
@@ -724,6 +814,8 @@
     ((%li-object-of? function %li-caller-evaluator)
       (%li-arity arguments 1)
       (laxis-interpreter-eval (car arguments) (raw-slot function 'frame)))
+    ((%li-object-of? function %li-timer-entry)
+      (%li-timer-dispatch (raw-slot function 'kind) arguments caller))
     ((%li-object-of? function %li-event-entry)
       (%li-event-dispatch (raw-slot function 'kind) arguments caller))
     ((%li-object-of? function %li-macro-entry)

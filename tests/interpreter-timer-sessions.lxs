@@ -1,0 +1,23 @@
+(load "interpreter/laxis-interpreter.lxs")
+(def guest (laxis-interpreter-environment))
+(def another (laxis-interpreter-environment))
+(defn run-guest (source) (laxis-interpreter-read-eval source guest))
+
+(assert-equal '(3 4 ((periodic 2) (once 4) (periodic 4)))
+  (run-guest "(let ((calls nil))
+    (after-ms 4 (fn (due) (set calls (cons (list 'once due) calls))))
+    (let ((periodic (every-ms 2 (fn (due) (set calls (cons (list 'periodic due) calls))))))
+      (let ((count (advance-time-ms 4))) (cancel-timer periodic)
+        (list count (clock-ms) (reverse calls)))))"))
+(assert-equal 0 (laxis-interpreter-read-eval "(clock-ms)" another))
+(assert-equal '(true false 0)
+  (run-guest "(let ((id (after-ms 1 (fn (due) (error \"cancelled timer ran\")))))
+    (list (cancel-timer id) (cancel-timer id) (advance-time-ms 1)))"))
+(assert-equal '("nested clock advancement" 6 0 7)
+  (run-guest "(do
+    (after-ms 1 (fn (due) (advance-time-ms 1)))
+    (let ((message (handler-case (advance-time-ms 10) (error (c) (ex-message c)))))
+      (list message (clock-ms) (advance-time-ms 1) (clock-ms))))"))
+(assert-equal "timer interval must be 1..3600000 milliseconds"
+  (run-guest "(handler-case (every-ms 0 (fn (due) due)) (error (c) (ex-message c)))"))
+(print "PASS: guest timer order, cancellation, failure recovery and independent virtual clocks")
