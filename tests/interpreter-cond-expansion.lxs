@@ -1,0 +1,17 @@
+(load "interpreter/laxis-interpreter.lxs")
+(def guest (laxis-interpreter-environment))
+(defn run-guest (source) (laxis-interpreter-read-eval source guest))
+
+(assert-equal '(if (error "inert") (do (+ 40 2) 99) 12)
+  (run-guest "(funcall laxis-cond-expand '(((error \"inert\") (+ 40 2) 99) (else 12)))"))
+(assert-equal nil (run-guest "(laxis-cond-expand '())"))
+(assert-equal '(if false 0 (if true 42 ())) (run-guest "(laxis-cond-expand '((false 0) (true 42)))"))
+(assert-equal "cond else must be the final clause"
+  (run-guest "(handler-case (laxis-cond-expand '((else 1) (true 2)))
+    (error (c) (ex-message c)))"))
+(assert-equal "cond requires clauses with a test and body"
+  (run-guest "(handler-case (laxis-cond-expand '((true)))
+    (error (c) (ex-message c)))"))
+(assert-equal '(false false true)
+  (run-guest "(list (window? 42) (socket? 42) (set-subset-step? '(2) (make-set 4 2)))"))
+(print "PASS: guest cond expansion preserves inert source and validates clauses")

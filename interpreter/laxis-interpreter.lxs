@@ -425,6 +425,7 @@
     (list 'set-remove set-remove)
     (list 'set-size set-size)
     (list 'set-subset? set-subset?)
+    (list 'set-subset-step? set-subset-step?)
     (list 'set-symmetric-difference set-symmetric-difference)
     (list 'set-union set-union)
     (list 'set? set?)
@@ -508,6 +509,8 @@
         (list 'ex-cause ex-cause) (list 'condition-trace condition-trace)
         (list 'throw throw)
         (list 'values values) (list 'function? %li-function?)
+        (list 'laxis-cond-expand %li-cond-expand) (list 'wiki wiki)
+        (list 'random random) (list 'socket? socket?) (list 'window? window?)
         (list 'function-info %li-function-info)
         (list 'make-promise %li-make-promise-entry) (list 'force force)
         (list 'force-with-budget force-with-budget)
@@ -779,6 +782,17 @@
           (%li-frame-access child 'define name (car results))
           (set results (cdr results)))))
     (%li-sequence body child)))
+
+; Build the expansion as data. Never evaluate a test or a body here.
+(defn %li-cond-expand (clauses)
+  (if (null? clauses) nil
+    (let ((clause (car clauses)))
+      (if (if (list? clause) (< (length clause) 2) true)
+          (error "cond requires clauses with a test and body")
+          (let ((body (if (= (length clause) 2) (at clause 1) (cons 'do (cdr clause)))))
+            (if (eq? (car clause) 'else)
+                (if (null? (cdr clauses)) body (error "cond else must be the final clause"))
+                (list 'if (car clause) body (%li-cond-expand (cdr clauses)))))))))
 
 (defn %li-cond (clauses frame)
   (if (null? clauses) nil
