@@ -1,0 +1,52 @@
+// Exact raw-spelling predicate for layout symbols. Literal memory is read-only
+// compiler output; arena views can only refer to complete allocated values.
+.text
+.p2align 2
+.global laxis_arena_lexeme_eq
+.type laxis_arena_lexeme_eq,%function
+laxis_arena_lexeme_eq:
+    stp x29,x30,[sp,#-32]!
+    mov x29,sp
+    stp x2,x3,[sp,#16]
+    bl laxis_arena_text_view
+    cbz x0,.Lne
+    ldp x2,x3,[sp,#16]
+    cmp x1,x3
+    b.ne .Lne
+    mov x1,x2
+    mov x2,x3
+    bl memcmp
+    cmp w0,#0
+    cset x0,eq
+    b .Leq_done
+.Lne:
+    mov x0,#0
+.Leq_done:
+    ldp x29,x30,[sp],#32
+    ret
+.size laxis_arena_lexeme_eq, .-laxis_arena_lexeme_eq
+
+.global laxis_arena_quoted_name
+.type laxis_arena_quoted_name,%function
+laxis_arena_quoted_name:
+    stp x29,x30,[sp,#-16]!
+    mov x29,sp
+    bl laxis_arena_text_view
+    cbz x0,.Lname_bad
+    cmp x1,#2
+    b.ls .Lname_bad
+    ldrb w9,[x0]
+    cmp w9,#34
+    b.ne .Lname_bad
+    sub x1,x1,#1
+    ldrb w9,[x0,x1]
+    cmp w9,#34
+    cset x0,eq
+    b .Lname_done
+.Lname_bad:
+    mov x0,#0
+.Lname_done:
+    ldp x29,x30,[sp],#16
+    ret
+.size laxis_arena_quoted_name, .-laxis_arena_quoted_name
+.section .note.GNU-stack,"",%progbits

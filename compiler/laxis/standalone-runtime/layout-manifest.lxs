@@ -1,0 +1,74 @@
+; Port of the lxd-read envelope and layout-validate section accounting.
+; This does not yet validate the schema inside each section.
+(defn layout_second ((arena :i64) (node :i64)) :i64
+    (arena_car arena (arena_cdr arena node)))
+
+(defn layout_length ((arena :i64) (node :i64) (size :i64)) :i64
+    (if (= node 0) size
+        (if (< node 0) -1
+            (if (< size 64) (layout_length arena (arena_cdr arena node) (+ size 1)) -1))))
+
+(defn layout_envelope ((arena :i64) (tree :i64)) :i64
+    (if (= (layout_length arena tree 0) 4)
+        (if (lexeme_eq arena (arena_car arena tree) "lxd")
+            (let ((fields (arena_cdr arena tree)))
+                (let ((kind (arena_car arena fields)))
+                    (let ((name (layout_second arena fields)))
+                        (let ((payload (layout_second arena (arena_cdr arena fields))))
+                            (if (= (layout_length arena kind 0) 2)
+                                (if (= (layout_length arena name 0) 2)
+                                    (if (= (layout_length arena payload 0) 2)
+                                        (if (lexeme_eq arena (arena_car arena kind) "kind")
+                                            (if (lexeme_eq arena (layout_second arena kind) "layout")
+                                                (if (lexeme_eq arena (arena_car arena name) "name")
+                                                    (if (arena_quoted_name arena (layout_second arena name))
+                                                        (if (lexeme_eq arena (arena_car arena payload) "payload")
+                                                            (layout_second arena payload) -1) -1) -1) -1) -1) -1) -1) -1)))))
+            -1)
+        -1))
+
+(defn layout_section_bit ((arena :i64) (key :i64)) :i64
+    (if (lexeme_eq arena key "root") 1
+    (if (lexeme_eq arena key "files") 2
+    (if (lexeme_eq arena key "search") 4
+    (if (lexeme_eq arena key "settings") 8
+    (if (lexeme_eq arena key "build") 16
+    (if (lexeme_eq arena key "debug") 32
+    (if (lexeme_eq arena key "tests") 64
+    (if (lexeme_eq arena key "console") 128
+    (if (lexeme_eq arena key "other") 256
+    (if (lexeme_eq arena key "compact") 512
+    (if (lexeme_eq arena key "wide") 1024
+    (if (lexeme_eq arena key "expanded") 2048
+    (if (lexeme_eq arena key "chat") 4096
+    (if (lexeme_eq arena key "styles") 8192
+    (if (lexeme_eq arena key "toolbar") 16384
+    (if (lexeme_eq arena key "navigation") 32768
+    (if (lexeme_eq arena key "rail") 65536
+    (if (lexeme_eq arena key "editor-workspace") 131072
+    (if (lexeme_eq arena key "tool-launcher") 262144
+    (if (lexeme_eq arena key "tool-launcher-wide") 524288
+        0)))))))))))))))))))))
+
+(defn layout_sections ((arena :i64) (items :i64) (seen :i64)) :i64
+    (if (= items 0) seen
+        (if (< items 0) -1
+            (let ((section (arena_car arena items)))
+                (if (= (layout_length arena section 0) 2)
+                    (let ((bit (layout_section_bit arena (arena_car arena section))))
+                        (if (= bit 0) -1
+                            (if (bit-and seen bit) -1
+                                (layout_sections arena (arena_cdr arena items) (+ seen bit)))))
+                    -1)))))
+
+(defn layout_manifest ((arena :i64) (tree :i64)) :i64
+    (let ((doc (layout_envelope arena tree)))
+        (if (< doc 0) -1
+            (if (lexeme_eq arena (arena_car arena doc) "layout")
+                (let ((seen (layout_sections arena (arena_cdr arena doc) 0)))
+                    (if (< seen 0) -1
+                        (if (= (bit-and seen 511) 511)
+                            (let ((variants (bit-and seen 3584)))
+                                (if (= variants 0) doc (if (= variants 3584) doc -1)))
+                            -1)))
+                -1))))

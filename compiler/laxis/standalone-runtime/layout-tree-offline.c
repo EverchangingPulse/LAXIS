@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 struct Cursor { const uint16_t *tokens; size_t count,position; };
 struct Pack {
@@ -19,6 +20,7 @@ struct View laxis_arena_text_view(void *,size_t);
 long laxis_arena_car(void *,size_t);
 long laxis_arena_cdr(void *,size_t);
 long laxis_reader_layout_tree(void *,struct Cursor *);
+long laxis_reader_layout_manifest(void *,long);
 long laxis_reader_pack_layout(struct Pack *);
 long laxis_layout_lex(const unsigned char *,size_t,uint16_t *,size_t);
 long laxis_startup_layout_read(int,unsigned char *,size_t);
@@ -46,6 +48,17 @@ static long parse(const uint16_t *input,size_t count) {
     struct Cursor cursor={input,count,0};
     return laxis_reader_layout_tree(arena,&cursor);
 }
+static int manifest_case(const char *text,int expect) {
+    size_t n=strlen(text);
+    memcpy(source,text,n);
+    if(laxis_layout_lex(source,n,events,32768)!=(long)n) return 0;
+    if(laxis_arena_init(arena,sizeof arena,4096,32768)!=0) return 0;
+    struct Pack pack={source,events,n,tokens,32768,0,arena};
+    if(laxis_reader_pack_layout(&pack)!=0) return 0;
+    long tree=parse(tokens,pack.count);
+    if(tree<=0) return 0;
+    return (laxis_reader_layout_manifest(arena,tree)>0)==expect;
+}
 int main(void) {
     int fd=open("workspace",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
     CHECK(fd>=0);
@@ -57,6 +70,7 @@ int main(void) {
     CHECK(laxis_reader_pack_layout(&pack)==0 && pack.count>0);
     long root=parse(tokens,pack.count);
     CHECK(root>0 && output(root));
+    CHECK(laxis_reader_layout_manifest(arena,root)>0);
     putchar('\n');
     CHECK(parse(tokens,pack.count-1)==-1);
     const uint16_t empty[]={65534,65535}, two_roots[]={65534,65535,65534,65535};
@@ -80,5 +94,20 @@ int main(void) {
     CHECK(laxis_reader_pack_layout(&pack)==-1 && pack.count==0);
     pack.capacity=32768;events[0]=128;
     CHECK(laxis_reader_pack_layout(&pack)==-1 && pack.count==0);
+    // This phase validates the envelope, section names and cardinality only.
+    // These intentionally empty node payloads are not renderable layouts.
+#define BODY "(root ()) (files ()) (search ()) (settings ()) (build ()) (debug ()) (tests ()) (console ()) (other ()) "
+#define DOC(extra) "(lxd (kind layout) (name \"studio\") (payload (layout " BODY extra ")))"
+    CHECK(manifest_case(DOC(""),1));
+    CHECK(manifest_case(DOC("(compact ()) (wide ()) (expanded ())"),1));
+    CHECK(manifest_case(DOC("(compact ())"),0));
+    CHECK(manifest_case(DOC("(root ())"),0));
+    CHECK(manifest_case(DOC("(unknown ())"),0));
+    CHECK(manifest_case(DOC("(styles () extra)"),0));
+    CHECK(manifest_case("(lxd (kind layout) (name \"\") (payload (layout " BODY ")))",0));
+    CHECK(manifest_case("(lxd (kind palette) (name \"studio\") (payload (layout " BODY ")))",0));
+    CHECK(manifest_case("(lxd (kind layout) (name 4) (payload (layout " BODY ")))",0));
+    CHECK(manifest_case("(lxd (kind layout) (name \"studio\") (payload (layout (root ()))))",0));
+    CHECK(manifest_case("(lxd (kind layout) (name \"studio\") (payload (\"layout\" " BODY ")))",0));
     return 0;
 }
