@@ -38,3 +38,26 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_app_LaxisAppActivity
         return response(env,error_json(failure.what()));
     }
 }
+
+extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_app_LaxisAppActivity_nativeRenderCompiled(
+    JNIEnv* env,jclass,jbyteArray source,jbyteArray image,jbyteArray event,jbyteArray argument,jbyteArray state) {
+    using namespace lisp::standalone_app;
+    try {
+#ifdef LAXIS_PORT_AOT
+        const auto code=bytes(env,source,source_limit,"Invalid standalone source asset");
+        const auto native=bytes(env,image,native_image_limit,"Invalid standalone native image");
+        const auto name=bytes(env,event,event_limit,"Invalid standalone event");
+        const auto arg=bytes(env,argument,argument_limit,"Invalid standalone event argument");
+        const auto previous=bytes(env,state,state_limit,"Invalid standalone stored state");
+        static thread_local std::unique_ptr<NativeProgram> compiled;
+        if(!compiled||!compiled->matches(code,native))compiled=std::make_unique<NativeProgram>(code,native);
+        return response(env,compiled->render(name,arg,previous).json());
+#else
+        (void)source;(void)image;(void)event;(void)argument;(void)state;
+        throw lisp::Error("Standalone Native Release is not supported by this runtime");
+#endif
+    } catch (const std::exception& failure) {
+        if(env->ExceptionCheck())return nullptr;
+        return response(env,error_json(failure.what()));
+    }
+}

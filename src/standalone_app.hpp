@@ -6,6 +6,9 @@
 #include "editor_binding_index.hpp"
 #include "native-pair-trace.hpp"
 #include "unicode.hpp"
+#ifdef LAXIS_PORT_AOT
+#include "port-files.hpp"
+#endif
 #include <sstream>
 
 namespace lisp::standalone_app {
@@ -200,6 +203,24 @@ struct Result {
     }
 };
 
+inline void validate_event(std::string_view event,std::string_view argument) {
+    if(!valid_event(event,true)||argument.size()>argument_limit||!unicode::valid(argument)||
+       argument.find('\0')!=std::string_view::npos)
+        throw Error("Invalid standalone app event or argument");
+    if(event=="init"&&!argument.empty())throw Error("Standalone init does not take an argument");
+}
+
+inline Result render_result(const Value& answer) {
+    const auto failure="Standalone dispatch must return (list next-state node), not a Studio editor model";
+    const auto result=fields(answer,2,failure);
+    if(result.size()!=2)throw Error(failure);
+    std::size_t nodes=0;
+    Result rendered;
+    write_node(*result[1],rendered.node,nodes,0);
+    rendered.state=encode_state(*result[0]);
+    return rendered;
+}
+
 inline void reduce_environment(Environment& global) {
     // All callable values originate in this pure stock set or the checked
     // app source. No native loader/compiler, file writes/reads, device API,
@@ -282,12 +303,10 @@ public:
     }
 
     bool matches(std::string_view source) const { return bytes_==source; }
+    const List& declarations() const { return forms_; }
 
     Result render(std::string_view event,std::string_view argument,std::string_view previous) const {
-        if(!valid_event(event,true)||argument.size()>argument_limit||!unicode::valid(argument)||
-           argument.find('\0')!=std::string_view::npos)
-            throw Error("Invalid standalone app event or argument");
-        if(event=="init"&&!argument.empty())throw Error("Standalone init does not take an argument");
+        validate_event(event,argument);
         const auto state=read_state(previous);
         std::istringstream input;
         std::ostringstream output;
@@ -301,28 +320,35 @@ public:
         if(!fn||!*fn||(*fn)->params.size()!=3||(*fn)->native||(*fn)->macro||(*fn)->body.empty())
             throw Error("Standalone dispatch is no longer the required interpreted function");
         const auto answer=runtime.invoke(target,List{std::string(event),std::string(argument),state},environment);
-        const auto failure="Standalone dispatch must return (list next-state node), not a Studio editor model";
-        const auto result=fields(answer,2,failure);
-        if(result.size()!=2)throw Error(failure);
-        std::size_t nodes=0;
-        Result rendered;
-        write_node(*result[1],rendered.node,nodes,0);
-        rendered.state=encode_state(*result[0]);
+        auto rendered=render_result(answer);
         runtime.end_validation();
         return rendered;
     }
 };
-} // namespace lisp::standalone_app
+#ifdef LAXIS_PORT_AOT
+inline constexpr std::string_view native_seal_tag="LAXAPP-SOURCE-1\n";
+inline constexpr auto native_source_name="assets/app.lxs";
+inline constexpr auto native_image_limit=laxis::aot::saved_image_size_limit;
 
-
-namespace lisp {
-// Export preflight and the installed APK use the exact same interpreter,
-// persisted-state grammar, model validation and initial event path.
-inline standalone_app::Result standalone_app_render(std::string_view source,std::string_view event,
-                                                      std::string_view argument,std::string_view previous) {
-    auto result=standalone_app::Program(source).render(event,argument,previous);
-    // Verify complete transport size as well as model and state limits.
-    (void)result.json();
-    return result;
+inline bool raw_laxaot(std::string_view image) {
+    return image.starts_with("LAXAOT1\n")||image.starts_with("LAXAOT2\n");
 }
-} // namespace lisp
+
+// The standard compiler independently authenticates exact generated words
+// against the app's LAXIS forms. The signed APK also pins the ENTIRE asset,
+// including trailing comments that are deliberately irrelevant to LAXAOT.
+// Pin by exact bytes instead of adding a crypto dependency or changing LAXAOT.
+inline std::string seal_native(std::string_view source,std::string_view image) {
+    if(source.empty()||source.size()>source_limit||image.size()>native_image_limit||
+       !raw_laxaot(image)||image.size()+source.size()+4+native_seal_tag.size()>native_image_limit)
+        throw Error("Missing or oversized standalone native source/image");
+    std::string sealed(image);
+    sealed+=source;
+    for(unsigned shift=0;shift<32;shift+=8)sealed.push_back(static_cast<char>((source.size()>>shift)&0xff));
+    sealed+=native_seal_tag;
+    return sealed;
+}
+
+inline std::string_view checked_laxaot(std::string_view source,std::string_view sealed) {
+    if(source.empty()||source.size()>source_limit||sealed.size()>native_image_limit||
+       sealed.size()<native_seal

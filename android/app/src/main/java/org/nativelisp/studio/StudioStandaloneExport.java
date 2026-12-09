@@ -45,6 +45,7 @@ final class StudioStandaloneExport {
     private static final String COUNTER_TEST="apk-template/counter-tests.lxs";
     private static final java.util.concurrent.locks.ReentrantLock FILES_GATE=new java.util.concurrent.locks.ReentrantLock();
 
+    private static native byte[] nativeCompile(byte[] source);
     private static native byte[] nativePrepare(byte[] policy);
     private static native byte[] nativeNewProject(byte[] policy,byte[] name,byte[] descriptor,byte[] source,byte[] tests,byte[] previous);
 
@@ -59,6 +60,7 @@ final class StudioStandaloneExport {
     private final Host host;
     private boolean running;
     private Plan pendingExternal;
+    private boolean pendingExternalNative;
     private File pendingFile;
     private String pendingLabel;
 
@@ -174,19 +176,30 @@ final class StudioStandaloneExport {
     }
 
     private void chooseSigning(Plan plan){
+        android.widget.CheckBox nativeMode=new android.widget.CheckBox(activity);
+        nativeMode.setText("Native Release: compile and verify; never fall back to source");
+        nativeMode.setChecked(false);
         new AlertDialog.Builder(activity).setTitle("Build standalone APK")
             .setMessage(plan.spec.label+"\n"+plan.spec.applicationId+"\nVersion "+plan.spec.versionName+
                 " ("+plan.spec.versionCode+")\n\nTest signing keeps a key for this app in Studio on this device. To keep updates portable, use the same developer-controlled PKCS#12 key for every release.")
-            .setNegativeButton("Cancel",null)
+            .setView(nativeMode).setNegativeButton("Cancel",null)
             .setNeutralButton("Use my key…",(d,w)->{
-                pendingExternal=plan;
+                pendingExternal=plan;pendingExternalNative=nativeMode.isChecked();
                 Intent file=new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 file.addCategory(Intent.CATEGORY_OPENABLE);
                 file.setType("*/*");
                 try{activity.startActivityForResult(file,CHOOSE_KEY);}
                 catch(android.content.ActivityNotFoundException failure){pendingExternal=null;host.report("No Android document picker is installed.");}
             })
-            .setPositiveButton("Test sign and build",(d,w)->build(plan,null,null)).show();
+            .setPositiveButton("Test sign and build",(d,w)->build(plan,nativeMode.isChecked(),null,null)).show();
+    }
+
+    private static byte[] compileNative(byte[] source)throws IOException{
+        byte[] response=nativeCompile(source);
+        if(response==null||response.length<2)throw new IOException("No verified Native Release output");
+        if(response[0]!=1)throw new IOException(new String(response,1,response.length-1,StandardCharsets.UTF_8));
+        if(response.length>4*1024*1024+1)throw new IOException("Native Release image is too large");
+        return Arrays.copyOfRange(response,1,response.length);
     }
 
     private KeyStore.PrivateKeyEntry testKey(String applicationId)throws Exception{
@@ -260,10 +273,10 @@ final class StudioStandaloneExport {
             Arrays.equals(expected.program,now.program);
     }
 
-    private void build(Plan plan,Uri external,char[] password){
+    private void build(Plan plan,boolean nativeMode,Uri external,char[] password){
         if(running){if(password!=null)Arrays.fill(password,'\0');host.report("An APK is already being built.");return;}
         running=true;
-        host.report("Building standalone "+plan.spec.label+"…");
+        host.report((nativeMode?"Compiling Native Release: ":"Building standalone ")+plan.spec.label+"…");
         worker.execute(()->{
             FILES_GATE.lock();
             File template=null,out=null;
@@ -282,6 +295,7 @@ final class StudioStandaloneExport {
                     assets.put(path,content);
                 }
                 byte[] icon=plan.icon.isEmpty()?null:readSmaller(safeAsset(workspace,plan.prefix,plan.icon),1024*1024);
+                byte[] nativeArtifact=nativeMode?compileNative(plan.program):null;
                 KeyStore.PrivateKeyEntry identity=external==null?testKey(plan.spec.applicationId):externalKey(external,password);
                 File directory=new File(activity.getCacheDir(),"standalone-exports");
                 if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("Cannot create the APK output cache");
@@ -290,7 +304,7 @@ final class StudioStandaloneExport {
                 try(InputStream src=activity.getAssets().open(TEMPLATE);OutputStream dst=Files.newOutputStream(template.toPath())){
                     copy(src,dst,48*1024*1024);
                 }
-                StandaloneApkPackager.export(template,out,plan.spec,plan.program,assets,icon,
+                StandaloneApkPackager.export(template,out,plan.spec,plan.program,nativeArtifact,assets,icon,
                     identity.getPrivateKey(),identity.getCertificate());
                 File done=out;out=null;
                 activity.runOnUiThread(()->{
@@ -319,7 +333,7 @@ final class StudioStandaloneExport {
 
     boolean result(int request,int status,Intent data){
         if(request==CHOOSE_KEY){
-            Plan pending=pendingExternal;pendingExternal=null;
+            Plan pending=pendingExternal;boolean nativeMode=pendingExternalNative;pendingExternal=null;pendingExternalNative=false;
             if(pending==null||status!=Activity.RESULT_OK||data==null||data.getData()==null)return true;
             Uri uri=data.getData();
             EditText password=new EditText(activity);
@@ -331,7 +345,7 @@ final class StudioStandaloneExport {
                     android.text.Editable editable=password.getText();
                     char[] saved=new char[editable.length()];
                     android.text.TextUtils.getChars(editable,0,editable.length(),saved,0);
-                    editable.clear();build(pending,uri,saved);
+                    editable.clear();build(pending,nativeMode,uri,saved);
                 }).show();
             return true;
         }

@@ -234,13 +234,7 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
         const auto restarted=lisp::standalone_app_render(data,"init","",increment.state);
         require(initial.state=="0"&&increment.state=="1"&&restarted.state=="1",
                 "The exact exported app source did not cold-start, respond, and restore its durable Counter state");
-
-
-
-    }
-    const auto upgraded=scratch/"upgraded";
-    fs::create_directories(upgraded/"ide");
-    const auto previous=source+"\n(def old-release-declaration 1)\n";
-    { std::ofstream out(upgraded/"ide/studio-active-v239.lxs"); out<<previous; }
-    { std::ofstream out(upgraded/"ide/project-user-data.lxd"); out<<"(user-notes \"keep\")\n"; }
-    lisp::IdeHost updat
+        const auto image=lisp::standalone_app_compile_native(data);
+        const auto upgrade=lisp::standalone_app_render_native(data,image,"init","",increment.state);
+        const auto pressed=lisp::standalone_app_render_native(data,image,"increment","",upgrade.state);
+        require(upgrade.state=="1"&&pressed.state=="2"&&pressed.node.find("Count: 2")!=std::str

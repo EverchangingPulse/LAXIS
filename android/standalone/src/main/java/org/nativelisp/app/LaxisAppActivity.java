@@ -20,10 +20,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.FileDescriptor;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -33,7 +32,6 @@ import java.util.concurrent.Executors;
 
 /** Small Android presentation host for an exported LAXIS application. */
 public final class LaxisAppActivity extends Activity {
-    private static final String APP_ASSET = "app.lxs";
     private static final String BOOT = "init";
     private static final String DURABILITY_WARNING =
         "The new state is visible, but Android could not confirm the final disk sync.";
@@ -47,6 +45,17 @@ public final class LaxisAppActivity extends Activity {
 
     private static volatile boolean nativeLoaded;
     private static native byte[] nativeRender(byte[] source, byte[] event, byte[] argument, byte[] previousState);
+    private static native byte[] nativeRenderCompiled(byte[] source, byte[] image, byte[] event, byte[] argument,
+                                                       byte[] previousState);
+
+    private static final StandaloneProgramAssets.Renderer RUNTIME = new StandaloneProgramAssets.Renderer() {
+        public byte[] source(byte[] code, byte[] event, byte[] argument, byte[] state) {
+            return nativeRender(code,event,argument,state);
+        }
+        public byte[] compiled(byte[] code, byte[] image, byte[] event, byte[] argument, byte[] state) {
+            return nativeRenderCompiled(code,image,event,argument,state);
+        }
+    };
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private FrameLayout stage;
@@ -56,7 +65,8 @@ public final class LaxisAppActivity extends Activity {
     private boolean destroyed, busy, ready;
     private long request;
     // Main-thread state only. The worker receives immutable snapshots.
-    private byte[] program, diskState;
+    private StandaloneProgramAssets program;
+    private byte[] diskState;
 
     @Override public void onCreate(Bundle previous) {
         super.onCreate(previous);
@@ -126,7 +136,8 @@ public final class LaxisAppActivity extends Activity {
         busy = true;
         final long ticket = ++request;
         final Context context = getApplicationContext();
-        final byte[] programSnapshot = program, stateSnapshot = diskState;
+        final StandaloneProgramAssets programSnapshot = program;
+        final byte[] stateSnapshot = diskState;
         if (pressed == null) showStatus("Starting app…", false);
         else {
             // Keep the focused physical button in place while one action
@@ -141,14 +152,15 @@ public final class LaxisAppActivity extends Activity {
                     System.loadLibrary("laxis_app");
                     nativeLoaded = true;
                 }
-                byte[] source = programSnapshot != null ? programSnapshot : readSource(context);
+                StandaloneProgramAssets source = programSnapshot != null ? programSnapshot :
+                    StandaloneProgramAssets.load(new File(context.getApplicationInfo().sourceDir));
                 Path files = context.getFilesDir().toPath();
                 StandaloneStateStore store = new StandaloneStateStore(files,LaxisAppActivity::syncDirectory);
                 byte[] saved = store.read();
                 boolean stale = pressed != null && !Arrays.equals(saved, stateSnapshot);
                 String event = pressed == null || stale ? BOOT : pressed.event;
                 String argument = pressed == null || stale ? "" : pressed.argument;
-                StandaloneModel next = StandaloneModel.decode(nativeRender(source,
+                StandaloneModel next = StandaloneModel.decode(source.render(RUNTIME,
                     StandaloneModel.bytes(event, 64), StandaloneModel.bytes(argument, 4096),
                     saved == null ? new byte[0] : saved));
                 StandaloneStateStore.Save outcome = store.save(saved, next.state);
@@ -188,22 +200,7 @@ public final class LaxisAppActivity extends Activity {
         }
     }
 
-    private static byte[] readSource(Context context) throws IOException {
-        try (InputStream input = context.getAssets().open(APP_ASSET);
-             ByteArrayOutputStream source = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[8192];
-            int count;
-            while ((count = input.read(buffer)) != -1) {
-                if (count > StandaloneModel.MAX_SOURCE_BYTES - source.size())
-                    throw new IOException("This app’s LAXIS source is too large.");
-                source.write(buffer,0,count);
-            }
-            if (source.size() == 0) throw new IOException("This app has no LAXIS source.");
-            return source.toByteArray();
-        }
-    }
-
-    private void publish(long ticket, byte[] source, StandaloneModel update, String notice) {
+    private void publish(long ticket, StandaloneProgramAssets source, StandaloneModel update, String notice) {
         if (destroyed || request != ticket) return;
         busy = false;
         program = source;

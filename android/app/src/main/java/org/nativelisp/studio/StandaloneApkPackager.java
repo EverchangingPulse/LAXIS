@@ -45,6 +45,7 @@ final class StandaloneApkPackager {
     static final String TEMPLATE_VERSION = "LAXIS_EXPORT_VERSION";
     static final String LAUNCHER = "org.nativelisp.app.LaxisAppActivity";
     static final String APP_SOURCE = "assets/app.lxs";
+    static final String APP_NATIVE = "assets/app.lxc";
     static final String NATIVE_LIB = "lib/arm64-v8a/liblaxis_app.so";
     static final int MAX_SOURCE_BYTES = 256 * 1024;
     private static final String MANIFEST = "AndroidManifest.xml", DEX = "classes.dex", RESOURCES = "resources.arsc";
@@ -53,6 +54,9 @@ final class StandaloneApkPackager {
     private static final String PROJECT_ASSETS = "assets/project/";
     private static final int MAX_ICON = 1024 * 1024, MAX_ASSET = 1024 * 1024, MAX_ASSETS = 128;
     private static final int MAX_PROJECT_BYTES = 8 * 1024 * 1024, MAX_NATIVE = 40 * 1024 * 1024;
+    private static final int MAX_APP_IMAGE = 4 * 1024 * 1024;
+    private static final byte[] AOT1 = "LAXAOT1\n".getBytes(StandardCharsets.US_ASCII),
+            AOT2 = "LAXAOT2\n".getBytes(StandardCharsets.US_ASCII);
     private static final int MAX_DEX = 8 * 1024 * 1024, MAX_TEMPLATE = 56 * 1024 * 1024;
     private static final int MAX_METADATA = 128 * 1024, ELF_ALIGNMENT = 16 * 1024;
     private static final int XML = 3, POOL = 1, TABLE = 2, PACKAGE = 0x0200;
@@ -110,6 +114,12 @@ final class StandaloneApkPackager {
     /** A null key/certificate pair writes an unsigned APK; the caller owns the signing identity. */
     static void export(File template,File output,Spec spec,byte[] source,Map<String,byte[]> assets,byte[] iconPng,
                        PrivateKey key,Certificate certificate) throws Exception {
+        export(template,output,spec,source,null,assets,iconPng,key,certificate);
+    }
+
+    /** Package an already-verified image alongside the exact companion source; the runtime revalidates the pair. */
+    static void export(File template,File output,Spec spec,byte[] source,byte[] compiledApp,
+                       Map<String,byte[]> assets,byte[] iconPng,PrivateKey key,Certificate certificate) throws Exception {
         require(template!=null&&output!=null&&spec!=null,"Missing standalone APK inputs");
         require((key==null)==(certificate==null),"Supply both the APK signing key and certificate, or neither");
         require(source!=null&&source.length>0&&source.length<=MAX_SOURCE_BYTES,
@@ -117,6 +127,7 @@ final class StandaloneApkPackager {
         byte[] sourceSnapshot=source.clone();
         decode(sourceSnapshot,0,sourceSnapshot.length,true);
         for(byte b:sourceSnapshot)require(b!=0,"Standalone LAXIS source cannot contain NUL bytes");
+        byte[] image=compiledApp==null?null:checkedImage(compiledApp);
         Map<String,byte[]> snapshots=assetSnapshots(assets);
         byte[] replacementIcon=iconPng==null?null:checkedPng(iconPng.clone());
         if(key!=null)checkSigner(key,certificate);
@@ -130,7 +141,7 @@ final class StandaloneApkPackager {
         Path unsigned=Files.createTempFile(directory,".laxis-unsigned-",".tmp");
         Path signed=null;
         try {
-            build(template,unsigned,spec,sourceSnapshot,snapshots,replacementIcon);
+            build(template,unsigned,spec,sourceSnapshot,image,snapshots,replacementIcon);
             Path completed=unsigned;
             if(key!=null){
                 signed=Files.createTempFile(directory,".laxis-signed-",".tmp");
@@ -188,7 +199,20 @@ final class StandaloneApkPackager {
         return files;
     }
 
-    private static void build(File template,Path output,Spec spec,byte[] source,Map<String,byte[]> assets,byte[] icon) throws Exception {
+    private static byte[] checkedImage(byte[] compiledApp) throws IOException {
+        require(compiledApp.length>=20&&compiledApp.length<=MAX_APP_IMAGE,"Native app image is outside its size bounds");
+        byte[] image=compiledApp.clone();
+        // The native runner validates the directory and exact-source trailer,
+        // then enforces the raw LAXAOT version's own bound after stripping it.
+        require(startsWith(image,AOT1)||startsWith(image,AOT2),
+                "Native app image is not a bounded LAXAOT1/LAXAOT2 artifact");
+        int units=u32(image,8);
+        require(units>=1&&units<=128&&units<=(image.length-12)/8,"Native app image has an invalid unit directory");
+        return image;
+    }
+
+    private static void build(File template,Path output,Spec spec,byte[] source,byte[] image,
+                              Map<String,byte[]> assets,byte[] icon) throws Exception {
         try(ZipFile apk=new ZipFile(template)){
             Map<String,ZipEntry> entries=new LinkedHashMap<>();
             Enumeration<? extends ZipEntry> files=apk.entries();
@@ -218,6 +242,7 @@ final class StandaloneApkPackager {
                 put(out,bytes,iconPath,icon==null?templateIcon:icon,0);
                 put(out,bytes,NATIVE_LIB,nativeCode,ELF_ALIGNMENT);
                 put(out,bytes,APP_SOURCE,source,0);
+                if(image!=null)put(out,bytes,APP_NATIVE,image,0);
                 for(Map.Entry<String,byte[]> entry:assets.entrySet())
                     put(out,bytes,PROJECT_ASSETS+entry.getKey(),entry.getValue(),0);
             }
@@ -258,39 +283,4 @@ final class StandaloneApkPackager {
         entry.setTime(946684800000L);
         if(alignment!=0){
             CRC32 crc=new CRC32();crc.update(content);
-            entry.setMethod(ZipEntry.STORED); entry.setSize(content.length); entry.setCompressedSize(content.length);
-            entry.setCrc(crc.getValue());
-            int pad=(int)((-(bytes.size+30+name.length()))&(alignment-1));
-            if(pad!=0){
-                if(pad<4)pad+=alignment;
-                byte[] extra=new byte[pad];
-                set16(extra,0,0xcafe); set16(extra,2,pad-4);
-                entry.setExtra(extra);
-            }
-        }
-        out.putNextEntry(entry); out.write(content); out.closeEntry();
-    }
-
-    private static void publish(Path completed,Path target) throws IOException {
-        // CREATE_NEW is no-clobber on emulated Android storage as well as on
-        // ext4. The UI only offers the file once this copy and fsync finish.
-        boolean created=false;
-        try(InputStream in=Files.newInputStream(completed)){
-            try(FileChannel out=FileChannel.open(target,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE,
-                    LinkOption.NOFOLLOW_LINKS)){
-                created=true;
-                byte[] buffer=new byte[65536];
-                for(int n;(n=in.read(buffer))!=-1;){
-                    ByteBuffer chunk=ByteBuffer.wrap(buffer,0,n);
-                    while(chunk.hasRemaining())out.write(chunk);
-                }
-                out.force(true);
-            }
-        } catch(IOException failure) {
-            if(created)try{Files.deleteIfExists(target);}catch(IOException cleanup){failure.addSuppressed(cleanup);}
-            throw failure;
-        }
-    }
-
-    private static void checkDex(byte[] bytes) throws Exception {
-        require(bytes.length>=112&&bytes[0]=='d'&&bytes[1]=='e'&&bytes[2]=='x'&&bytes[3]=
+            entry.setMethod(ZipEntry.STORED); entry.setSize(content.length); entry.setCompressedSize(content.leng

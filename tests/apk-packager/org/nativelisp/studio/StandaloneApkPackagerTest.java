@@ -170,6 +170,7 @@ public final class StandaloneApkPackagerTest {
         same(8,produced.size());
         same(false,produced.containsKey("assets/studio.lxs"));
         same(false,produced.containsKey("lib/arm64-v8a/liblisp_studio.so"));
+        same(false,produced.containsKey("assets/app.lxc"));
         zipalign(signed);
 
         char[] repeated=new char[62];
@@ -229,6 +230,39 @@ public final class StandaloneApkPackagerTest {
             Path badManifest=alter(dir,initial,"permission-template",MANIFEST,Files.readAllBytes(extraPermission));
             rejects("permission-free",()->StandaloneApkPackager.export(badManifest.toFile(),reject.toFile(),spec,PROGRAM,null,null,null));
         }
+        Path namedNative=dir.resolve("native-app-export.apk");
+        byte[] trailer="disposable exact-source trailer placeholder".getBytes(StandardCharsets.US_ASCII);
+        byte[] envelope=ByteBuffer.allocate(20+trailer.length).order(ByteOrder.LITTLE_ENDIAN)
+                .put("LAXAOT1\n".getBytes(StandardCharsets.US_ASCII)).putInt(1).putInt(0).putInt(0)
+                .put(trailer).array();
+        // Packaging preserves the suffix verbatim; companion integrity is checked by the runtime.
+        StandaloneApkPackager.export(template.toFile(),namedNative.toFile(),spec,PROGRAM,envelope,
+                assets,icon,key.getPrivateKey(),key.getCertificate());
+        Map<String,byte[]> nativeContents=readZip(namedNative);
+        equalBytes(PROGRAM,nativeContents.get(APP));
+        equalBytes(envelope,nativeContents.get("assets/app.lxc"));
+        same(produced.size()+1,nativeContents.size());
+        same(false,nativeContents.containsKey("assets/project/assets/app.lxc"));
+        zipalign(namedNative);
+        rejects("size bounds",()->StandaloneApkPackager.export(template.toFile(),reject.toFile(),spec,PROGRAM,
+                new byte[1],assets,null,null,null));
+        rejects("not a bounded",()->StandaloneApkPackager.export(template.toFile(),reject.toFile(),spec,PROGRAM,
+                new byte[20],assets,null,null,null));
+        byte[] badUnits=envelope.clone();
+        badUnits[8]=0;
+        rejects("unit directory",()->StandaloneApkPackager.export(template.toFile(),reject.toFile(),spec,PROGRAM,
+                badUnits,assets,null,null,null));
+        byte[] oversized=Arrays.copyOf(envelope,4*1024*1024+1);
+        rejects("size bounds",()->StandaloneApkPackager.export(template.toFile(),reject.toFile(),spec,PROGRAM,
+                oversized,assets,null,null,null));
+        byte[] v2=envelope.clone();
+        v2[6]='2';
+        Path v2Export=dir.resolve("native-app-v2-export.apk");
+        StandaloneApkPackager.export(template.toFile(),v2Export.toFile(),spec,PROGRAM,v2,assets,null,null,null);
+        equalBytes(v2,readZip(v2Export).get("assets/app.lxc"));
+        Path poisoned=alter(dir,initial,"precompiled-template","assets/app.lxc",envelope);
+        rejects("Unexpected",()->StandaloneApkPackager.export(poisoned.toFile(),reject.toFile(),spec,PROGRAM,
+                envelope,assets,null,null,null));
         same(false,Files.exists(reject));
         try(java.util.stream.Stream<Path> children=Files.list(dir)){
             same(0L,children.filter(p->p.getFileName().toString().startsWith(".laxis-")).count());

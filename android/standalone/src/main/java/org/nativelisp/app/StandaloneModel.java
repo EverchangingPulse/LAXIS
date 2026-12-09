@@ -16,7 +16,6 @@ import java.util.regex.Pattern;
 
 /** Data-only snapshot from the small standalone LAXIS renderer. */
 final class StandaloneModel {
-    static final int MAX_SOURCE_BYTES = 256 * 1024;
     private static final int MAX_REPLY_BYTES = 512 * 1024;
     private static final int MAX_NODES = 512, MAX_DEPTH = 16, MAX_TEXT = 4096;
     private static final Pattern EVENT = Pattern.compile("[a-z][a-z0-9-]{0,63}");

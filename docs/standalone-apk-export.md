@@ -67,3 +67,21 @@ device APIs to a standalone app.
 See [the Counter example](../examples/standalone-counter/) and its explicit
 disposable Android installation test. Host signature, manifest and ARM64
 execution checks are not a physical Android install test.
+
+## Native Release
+
+Choose **Native Release** in the build dialog to compile the exact app
+source and package a verified native image. This profile requires every
+app function to use supported compiler lowering. The starter's explicit
+`do` bodies work with the current compiler. The first release is limited
+to plain definitions with a bounded, acyclic, direct call graph; loops,
+recursive or dynamic calls, user macros, device APIs and unsupported
+operations refuse the build. Studio reports the compiler error rather
+than quietly shipping an interpreted APK.
+
+The native launcher authenticates the image against the exact bundled
+source and invokes the native dispatch. If the image is present but
+invalid, it stops with an error. It never falls back to interpretation.
+An upgrade can switch from the interpreter to Native Release while
+preserving state as long as the application ID, signing certificate
+and app-state format remain compatible.
