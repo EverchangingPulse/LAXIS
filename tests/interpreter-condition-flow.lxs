@@ -1,0 +1,46 @@
+(load "interpreter/laxis-interpreter.lxs")
+(def condition-session (laxis-interpreter-environment))
+(defn guest-condition-case (source)
+  (laxis-interpreter-read-eval source condition-session))
+
+(assert-equal '(42 1)
+  (guest-condition-case "(let ((n 0)) (list (try 42 (finally (set n (+ n 1)))) n))"))
+(assert-equal '(42 3 100)
+  (guest-condition-case
+    "(let ((n 0) (c 100))
+       (list (try (throw (ex-info \"payload\" 42))
+               (catch :warning skipped 0)
+               (catch :error c (set n (+ n 1)) (ex-data c))
+               (catch default skipped 0)
+               (finally (set n (+ n 2)))) n c))"))
+(assert-equal '(42 1)
+  (guest-condition-case
+    "(let ((n 0))
+       (list (handler-case
+                 (unwind-protect (error \"original\") (set n (+ n 1)))
+               (error () 42))
+             n))"))
+(assert-equal '("cleanup" "original")
+  (guest-condition-case
+    "(handler-case
+       (try (error \"original\") (finally (error \"cleanup\")))
+       (error (c) (list (ex-message c) (ex-message (ex-cause c)))))"))
+(assert-equal '("handler" 1)
+  (guest-condition-case
+    "(let ((n 0))
+       (list (handler-case
+                 (try (error \"original\")
+                   (catch error c (error \"handler\"))
+                   (catch default c \"wrong\")
+                   (finally (set n (+ n 1))))
+               (error (c) (ex-message c))) n))"))
+(assert-equal 0
+  (guest-condition-case
+    "(let ((n 0))
+       (handler-case (try (set n 1) (finally 0) (catch error c 42))
+         (error () n)))"))
+(assert-equal "uncaught:"
+  (guest-condition-case
+    "(handler-case (try (error \"uncaught:\") (catch warning c \"wrong\"))
+       (error (c) (ex-message c)))"))
+(print "PASS: guest handlers, lexical bindings, cleanup precedence and original causes")
