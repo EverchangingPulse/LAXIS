@@ -97,6 +97,29 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
                 actual.find(R"("⎇\u000aGit","panel","Git")")!=std::string::npos,"LLM or Git did not retain its command");
         const auto global_search=lisp::IdeHost::json(candidate.dispatch("adaptive-search","",""));
         require(global_search.find("Workspace Search")!=std::string::npos,"Global Search didn't open its workspace panel");
+        const auto files_menu=lisp::IdeHost::json(candidate.dispatch("file-menu","",""));
+        require(files_menu.find("Project & Files")!=std::string::npos &&
+                files_menu.find("CREATE & OPEN")!=std::string::npos &&
+                files_menu.find("@history-drafts")!=std::string::npos &&
+                files_menu.find("ide-live-rollback")!=std::string::npos,"Grouped Files menu lost an existing command");
+        const auto editor_menu=lisp::IdeHost::json(candidate.dispatch("editor-menu","",""));
+        require(editor_menu.find("Editor Actions")!=std::string::npos &&
+                editor_menu.find("@editor-rename")!=std::string::npos &&
+                editor_menu.find("@editor-extract")!=std::string::npos &&
+                editor_menu.find("@editor-compile")!=std::string::npos,"Grouped Editor menu lost a command");
+        const auto chat=lisp::IdeHost::json(candidate.dispatch("panel","ChatGPT",""));
+        require(chat.find("Project Chat")!=std::string::npos && chat.find("chat-options")!=std::string::npos &&
+                chat.find("chat-prompt")!=std::string::npos,"LLM did not preserve the provider and composer");
+        const auto chat_options=lisp::IdeHost::json(candidate.dispatch("chat-options","",""));
+        require(chat_options.find("Chat options")!=std::string::npos &&
+                chat_options.find("chat-history")!=std::string::npos &&
+                chat_options.find("show-diffs")!=std::string::npos &&
+                chat_options.find("chat-access")!=std::string::npos,"Chat Options lost a named route");
+        const auto all_commands=lisp::IdeHost::json(candidate.dispatch("more-menu","",""));
+        require(all_commands.find("kit-terminal-check")!=std::string::npos &&
+                all_commands.find("ide-live-apply")!=std::string::npos &&
+                all_commands.find("chat-access")!=std::string::npos,
+                "Preserved All IDE commands lost a legacy route");
         candidate.dispatch("adaptive-editor","","");
         for(const auto query:{"getting-started","quick-start","getting started"}){
             const auto wiki=lisp::IdeHost::json(candidate.dispatch("wiki-search",query,""));

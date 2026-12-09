@@ -9031,6 +9031,21 @@ const List& original_studio_properties_command() {
 }
 const List& original_studio_chat_observe() {
     static const auto declaration=list(read_one(R"LAXIS((defn chat-observe (event arg)
+    (if (eq? event "chat-options")
+        (choose-action "Chat options" "file-command" '(
+            ("CONVERSATIONS" "@section")
+            ("New chat" "chat-clear")
+            ("Chat history…" "chat-history")
+            ("PROVIDER & MODEL" "@section")
+            ("Choose ChatGPT model…" "chat-select-model")
+            ("PROJECT ACCESS" "@section")
+            ("Workspace access…" "chat-access")
+            ("Review proposed changes…" "show-diffs")
+            ("Agents / flow…" "chat-agent-flow")
+            ("ACCOUNT" "@section")
+            ("Connect to ChatGPT…" "chat-connect")
+            ("Sign out" "chat-logout")
+            ("Usage and limits…" "chat-manage-usage"))) unit)
     (if (eq? event "chat-attachment-result") (set chat-attachment-label arg) unit)
     (if (eq? event "chat-usage") (set chat-usage arg) unit)
     (if (eq? event "chat-memory-result")
@@ -14621,7 +14636,29 @@ PairProgram compile_pair_program(const lisp::Value& source) {
                 (set editor-last-find needle) (set editor-find-path active)
                 (if (null? hit) (set status "No match") (do (set editor-find-offset (at hit 1)) (editor-select hit) (set status "Match selected"))))))))LAXIS"),
         read_one(R"LAXIS((defn editor-menu ()
-    (choose-action "Edit / Navigate" "file-command" '(("Undo change" "editor-undo") ("Redo change" "editor-redo") ("Find in current file…" "editor-find-prompt") ("Find next" "editor-find-next") ("Replace all in current file…" "editor-replace-prompt") ("Go to line…" "editor-line-prompt") ("Go to symbol…" "editor-symbol-prompt") ("Git decorations / blame…" "git-editor-menu") ("Close other tabs" "editor-close-others")))))LAXIS"),
+    (choose-action "Editor Actions" "file-command" '(
+        ("FIND & NAVIGATE" "@section")
+        ("Find in current file…" "editor-find-prompt")
+        ("Find next" "editor-find-next")
+        ("Go to line…" "editor-line-prompt")
+        ("Go to symbol…" "editor-symbol-prompt")
+        ("EDIT" "@section")
+        ("Undo change" "editor-undo")
+        ("Redo change" "editor-redo")
+        ("Replace all in current file…" "editor-replace-prompt")
+        ("Select enclosing form" "@editor-enclosing")
+        ("Editor options…" "@editor-options")
+        ("REFACTOR" "@section")
+        ("Rename symbol…" "@editor-rename")
+        ("Extract function…" "@editor-extract")
+        ("More refactor actions…" "@editor-refactor-menu")
+        ("Undo last project refactor…" "@history-refactor")
+        ("TABS & TOOLS" "@section")
+        ("Close other tabs" "editor-close-others")
+        ("Close current tab" "close")
+        ("Git decorations / blame…" "git-editor-menu")
+        ("Compile selection…" "@editor-compile")
+        ("Language server…" "@language-server")))))LAXIS"),
         read_one(R"LAXIS((defn editor-commands (event arg)
     (if (eq? event "editor-menu") (editor-menu) unit)
     (if (eq? event "editor-undo") (editor-undo-redo false) unit)
@@ -16816,7 +16853,11 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         (scroll 1 (chat-budget-detail-lines chat-usage))))))LAXIS"),
         read_one(R"LAXIS((defn chat-body (size)
     (col size (append
-        (list (label -40 "muted" (chat-text)) (chat-budget-summary))
+        (list
+            (row -42 (list (label 1 "heading" "Project Chat") (button -84 "panel" "Options" "chat-options" "")))
+            (row -36 (list (label -88 "status" "ChatGPT")
+                (button 1 "panel" (if (eq? chat-model "") "Choose model…" chat-model) "chat-select-model" "")))
+            (label -40 "muted" (chat-text)) (chat-budget-summary))
         (if chat-budget-expanded (list (chat-budget-details)) nil)
         (list
             (chat-navigation)

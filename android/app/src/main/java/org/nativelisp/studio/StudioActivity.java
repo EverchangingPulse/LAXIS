@@ -1461,19 +1461,12 @@ public final class StudioActivity extends Activity {
                     labels.add(0,"Build standalone APK…");values.add(0,"@standalone-build");
                     labels.add(0,"New Android app…");values.add(0,"@standalone-new");
                 }
+                if(values.contains("@section")){showGroupedCommands(action.getString(1),event,labels,values);return;}
                 android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this).setTitle(action.getString(1)).setNegativeButton("Cancel",null);
                 if(labels.isEmpty())dialog.setMessage("No matching items.");
                 else dialog.setItems(labels.toArray(new String[0]),(d,w)->{
                     String choice=values.get(w);
-                    if(choice.equals("@standalone-new"))standalone().newCounter();
-                    else if(choice.equals("@standalone-build")||(choice.equals("project-apk")&&hasStandaloneProject()))standalone().showBuild();
-                    else if(choice.equals("@source-debugger"))openSourceDebugger();
-                    else if(choice.equals("@remote-compute"))StudioRemoteJobsDialog.show(this);
-                    else if(choice.equals("@language-server"))showLanguageServer();
-                    else if(choice.equals("@history-local"))showLocalHistory();
-                    else if(choice.equals("@history-drafts"))showRecoveryDrafts();
-                    else if(choice.equals("@history-refactor"))showUndoRefactor();
-                    else if(layoutChoices&&w==0)showEditorOptions();else request(event,choice);
+                    if(layoutChoices&&w==0)showEditorOptions();else dispatchChoice(event,choice);
                 });
                 dialog.show();return;
             }
@@ -2280,6 +2273,110 @@ public final class StudioActivity extends Activity {
         button.setCompoundDrawables(null,new StudioActionIcon(label,
             role.equals("run")?success:role.equals("selected")?accent:ink,dp(17)),null,null);
     }
+    private void dispatchChoice(String event,String choice){
+        switch(choice){
+            case "@standalone-new":standalone().newCounter();return;
+            case "@standalone-build":standalone().showBuild();return;
+            case "@source-debugger":openSourceDebugger();return;
+            case "@remote-compute":StudioRemoteJobsDialog.show(this);return;
+            case "@language-server":showLanguageServer();return;
+            case "@history-local":showLocalHistory();return;
+            case "@history-drafts":showRecoveryDrafts();return;
+            case "@history-refactor":showUndoRefactor();return;
+            case "@editor-options":showEditorOptions();return;
+            case "@editor-enclosing":structuralEdit("select-enclosing");return;
+            case "@editor-compile":request("compile-menu","$selection");return;
+            case "project-apk":if(hasStandaloneProject()){standalone().showBuild();return;}break;
+            default:break;
+        }
+        request(event,choice);
+    }
+
+    private void showGroupedCommands(String title,String event,List<String> labels,List<String> choices){
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout rows=new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setPadding(dp(16),dp(4),dp(16),dp(12));
+        scroll.addView(rows,new ScrollView.LayoutParams(-1,-2));
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
+        int height=Math.max(dp(120),Math.min(dp(470),shell.getHeight()-dp(200)));
+        body.addView(scroll,new LinearLayout.LayoutParams(-1,height));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setView(body)
+            .setNegativeButton("Close",null).create();
+
+        CodeEditor edit=editor instanceof CodeEditor?(CodeEditor)editor:null;
+        final boolean sourceEditor=edit!=null&&edit.isEnabled()&&activeFile.endsWith(".lxs");
+        final String path=sourceEditor?activeFile:"", source=sourceEditor?edit.getText().toString():"";
+        final int first=sourceEditor?Math.min(edit.getSelectionStart(),edit.getSelectionEnd()):-1;
+        final int after=sourceEditor?Math.max(edit.getSelectionStart(),edit.getSelectionEnd()):-1;
+        final boolean selected=first>=0&&after>first&&after<=source.length();
+        TextView rename=null;
+        for(int i=0;i<choices.size();i++){
+            final String choice=choices.get(i), caption=labels.get(i);
+            boolean section=choice.equals("@section"),symbol=choice.equals("@editor-rename");
+            boolean extract=choice.equals("@editor-extract"),all=choice.equals("@editor-refactor-menu");
+            TextView row=text(caption,section?"status":"panel",section?11:14);
+            row.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+            row.setMinHeight(dp(section?34:48));
+            if(section){if(android.os.Build.VERSION.SDK_INT>=28)row.setAccessibilityHeading(true);}
+            else if(symbol){
+                rename=row;
+                unavailable(row,caption,sourceEditor?"Place the caret on a symbol":"Open a LAXIS source file");
+            }else if((extract&&!selected)||(all&&!sourceEditor)||(choice.equals("@editor-enclosing")&&!sourceEditor)){
+                unavailable(row,caption,sourceEditor?"Select an expression first":"Open a LAXIS source file");
+            }else{
+                row.setFocusable(true);
+                row.setOnClickListener(v->{
+                    dialog.dismiss();
+                    if(extract)promptRefactor(EditorRefactorActions.Kind.FUNCTION,edit,path,source,first,after);
+                    else if(all)showGroupedRefactors(edit,path,source,first,after);
+                    else dispatchChoice(event,choice);
+                });
+            }
+            rows.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        }
+        dialog.show();
+        final TextView symbolRow=rename;
+        if(symbolRow!=null&&sourceEditor&&first>=0&&after<=source.length()){
+            final String caption=symbolRow.getText().toString().split("\n",2)[0];
+            worker.execute(()->{
+                try{
+                    EditorStructuralEdit target=EditorStructuralEdit.plan(source,first,after,"identify-action-target");
+                    String token=source.substring(target.start,target.end).trim();
+                    if(!actionableCaret(target)||token.startsWith("(")||token.startsWith("["))return;
+                    runOnUiThread(()->{
+                        if(!dialog.isShowing()||!refactorSourceCurrent(edit,path,source))return;
+                        symbolRow.setText(caption);symbolRow.setAlpha(1f);symbolRow.setEnabled(true);
+                        symbolRow.setFocusable(true);
+                        symbolRow.setOnClickListener(view->{
+                            dialog.dismiss();
+                            promptRefactor(EditorRefactorActions.Kind.RENAME,edit,path,source,target.start,target.end);
+                        });
+                    });
+                }catch(Exception|LinkageError ignored){/* Keep the explanatory disabled action. */}
+            });
+        }
+    }
+
+    private void unavailable(TextView row,String label,String reason){
+        row.setText(label+"\n"+reason);
+        row.setEnabled(false);
+        row.setAlpha(.60f);
+    }
+
+    private void showGroupedRefactors(CodeEditor edit,String path,String source,int first,int after){
+        if(!refactorSourceCurrent(edit,path,source))return;
+        if(first<0||after<=first||after>source.length()){
+            refactorNotice("Select a symbol or expression to see the available refactors.");return;
+        }
+        EditorRefactorActions.Kind[] actions=EditorRefactorActions.Kind.values();
+        String[] names=new String[actions.length];
+        for(int i=0;i<actions.length;i++)names[i]=actions[i].label;
+        new AlertDialog.Builder(this).setTitle("Refactor selection")
+            .setItems(names,(dialog,which)->promptRefactor(actions[which],edit,path,source,first,after))
+            .setNegativeButton("Close",null).show();
+    }
+
     private String accessibleButton(String value,String event,String arg){
         switch(event){case "chat-attach":return "Attach images or files";case "chat-attachments-clear":return "Clear attached files";case "adaptive-files":return "Files";case "adaptive-editor":return "Editor";case "adaptive-tools":return "Tools";case "adaptive-search":return "Search";case "adaptive-close-sidebar":return "Close sidebar";case "adaptive-close-tool":return "Close tool panel";case "adaptive-unpin-chat":return "Close ChatGPT panel";case "file-menu":if(value.equals("☰"))return "Project and files";break;case "run-mode":if(value.equals("▶")||value.equals("▶\nRun"))return "Run";break;case "more-menu":return "More commands";case "panel":return arg.equals("ChatGPT")&&value.endsWith("\nLLM")?"LLM":arg;default:break;}return value;
     }

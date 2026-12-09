@@ -767,7 +767,9 @@ std::optional<Value> project_menu_definition(const Value& source) {
     const auto parts=list(source);
     if (parts.size()<5 || parts.size()>36 || parts[3]!=Value(std::string("file-command")))
         return {};
-    if (!((parts[1]==Value(Symbol{"file-menu"}) && parts[2]==Value(std::string("File"))) ||
+    const bool project_file_menu=parts[1]==Value(Symbol{"file-menu"}) &&
+        (parts[2]==Value(std::string("File")) || parts[2]==Value(std::string("Project & Files")));
+    if (!(project_file_menu ||
           (parts[1]==Value(Symbol{"compile-menu"}) && parts[2]==Value(std::string("Compile")))))
         return {};
     for (auto item=parts.begin()+4;item!=parts.end();++item) {
