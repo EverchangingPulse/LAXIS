@@ -3,6 +3,7 @@
 
 (def %li-procedure (class '%li-procedure nil '(frame parameters result body)))
 (def %li-transformer (class '%li-transformer nil '(frame fixed rest body)))
+(def %li-symbol-macro (class '%li-symbol-macro nil '(expansion)))
 (def %li-forwarder (class '%li-forwarder nil '(spread)))
 (def %li-apply (new %li-forwarder true))
 (def %li-funcall (new %li-forwarder false))
@@ -63,7 +64,7 @@
 (defn %li-private-class? (candidate)
   (if (class? candidate)
       (let ((hidden
-              (list %li-procedure %li-transformer %li-forwarder %li-sequence-entry
+              (list %li-procedure %li-transformer %li-symbol-macro %li-forwarder %li-sequence-entry
                 %li-eval-entry-class %li-macro-entry %li-object-entry %li-generic %li-cell %li-frame-class)))
         (loop (if (null? hidden) false (not (eq? candidate (car hidden))))
           (set hidden (cdr hidden)))
@@ -266,6 +267,7 @@
   (cond ((function? value) true)
         ((%li-object-of? value %li-procedure) true)
         ((%li-object-of? value %li-transformer) true)
+        ((%li-object-of? value %li-symbol-macro) true)
         ((%li-object-of? value %li-forwarder) true)
         ((%li-object-of? value %li-eval-entry-class) true)
         ((%li-object-of? value %li-macro-entry) true)
@@ -668,7 +670,7 @@
             (if (if (< (length arguments) 2) true (> (length arguments) 3))
                 (error "reduce expects function, list and optional initial value") unit)
             (%li-reduce (car arguments) (at arguments 1) (cdr (cdr arguments)) caller)))))
-    ((%li-object-of? function %li-transformer)
+    ((if (%li-object-of? function %li-transformer) true (%li-object-of? function %li-symbol-macro))
       (error "transformer cannot be invoked as an ordinary function"))
     ((function? function) (apply function arguments))
     (else (error "expected function"))))
@@ -838,12 +840,49 @@
             nil (%li-transformer-at head frame)))
       nil))
 
+(defn %li-symbol-macro-at (target frame)
+  (if (symbol? target)
+      (let ((value (%li-frame-access frame 'probe target nil)))
+        (if (%li-object-of? value %li-symbol-macro) value nil))
+      nil))
+
+(defn %li-setter-name (name)
+  (read (text+ "%setter:" (%li-name name))))
+
+(defn %li-place-expander (target frame)
+  (if (cons? target)
+      (if (symbol? (car target)) (%li-transformer-at (%li-setter-name (car target)) frame) nil)
+      nil))
+
+(defn %li-expansion-task (form frame)
+  (if (symbol? form)
+      (let ((symbol-macro (%li-symbol-macro-at form frame)))
+        (if symbol-macro (list 'symbol symbol-macro nil) nil))
+      (if (%li-headed? form 'set)
+          (if (if (list? form) (= (length form) 3) false)
+              (let ((target (at form 1)) (replacement (at form 2)))
+                (let ((alias (%li-symbol-macro-at target frame))
+                      (setter (%li-place-expander target frame)))
+                  (cond (alias (list 'alias alias replacement))
+                        (setter (list 'call setter (append (%li-list (cdr target)) (list replacement))))
+                        (else nil))))
+              nil)
+          (let ((transformer (%li-call-transformer form frame)))
+            (if transformer (list 'call transformer (%li-list (cdr form))) nil)))))
+
+(defn %li-expand-task (task frame)
+  (let ((kind (car task)) (transformer (at task 1)) (operands (at task 2)))
+    (cond
+      ((eq? kind 'symbol) (raw-slot transformer 'expansion))
+      ((eq? kind 'alias) (list 'set (raw-slot transformer 'expansion) operands))
+      (else (%li-expand transformer operands frame)))))
+
 (defn %li-expand-head (form frame limit once?)
-  (let ((transformer (%li-call-transformer form frame)))
-    (if (null? transformer) form
+  (let ((task (%li-expansion-task form frame)))
+    (if (null? task) form
         (do
           (if (= limit 0) (error "macro expansion limit exceeded") unit)
-          (let ((expanded (%li-expand transformer (%li-list (cdr form)) frame)))
+          (let ((expanded (%li-expand-task task frame)))
             (if once? expanded (%li-expand-head expanded frame (- limit 1) false)))))))
 
 (defn %li-expand-forms (forms frame depth)
@@ -904,20 +943,26 @@
       (do (%li-arity args 0) (%li-expansion-context frame))
       (%li-macro-expand-query kind args frame)))
 
+(defn %li-macro-value (name frame)
+  (let ((symbol (%li-symbol-macro-at name frame)))
+    (if symbol symbol (%li-transformer-at name frame))))
+
 (defn %li-macro-expand-query (kind args frame)
   (if (eq? kind 'macro-transform)
       (do
         (%li-arity args 2)
         (if (%li-object-of? (car args) %li-transformer)
             (%li-expand (car args) (%li-list (at args 1)) frame)
-            (error "expected macro")))
+            (if (%li-object-of? (car args) %li-symbol-macro)
+                (do (%li-arity (%li-list (at args 1)) 0) (raw-slot (car args) 'expansion))
+                (error "expected macro"))))
       (do
         (%li-arity args 1)
         (let ((value (car args)))
           (cond
-            ((eq? kind 'macro?) (not (null? (%li-transformer-at (%li-name value) frame))))
+            ((eq? kind 'macro?) (not (null? (%li-macro-value (%li-name value) frame))))
             ((eq? kind 'macro-function)
-              (let ((macro-value (%li-transformer-at (%li-name value) frame)))
+              (let ((macro-value (%li-macro-value (%li-name value) frame)))
                 (if (null? macro-value) (error "expected macro name") macro-value)))
             ((eq? kind 'macroexpand-all) (%li-expand-tree value frame 0))
             (else (%li-expand-head value frame 128 (eq? kind 'macroexpand-1))))))))
@@ -1062,6 +1107,13 @@
         (%li-minimum args 3)
         (%li-frame-access frame 'define (%li-name (car args))
           (%li-make-transformer (%li-list (at args 1)) (cdr (cdr args)) frame nil (dictionary))))
+      ((eq? operator 'defsymbol)
+        (%li-arity args 2)
+        (%li-frame-access frame 'define (%li-name (car args)) (new %li-symbol-macro (at args 1))))
+      ((eq? operator 'defsetter)
+        (%li-minimum args 3)
+        (%li-frame-access frame 'define (%li-setter-name (car args))
+          (%li-make-transformer (%li-list (at args 1)) (cdr (cdr args)) frame nil (dictionary))))
       ((eq? operator 'macro)
         (%li-minimum args 2)
         (%li-make-transformer (%li-list (car args)) (cdr args) frame nil (dictionary)))
@@ -1090,7 +1142,11 @@
         (%li-frame-access frame 'define (%li-name (car args)) (laxis-interpreter-eval (at args 1) frame)))
       ((eq? operator 'set)
         (%li-arity args 2)
-        (%li-frame-access frame 'assign (%li-name (car args)) (laxis-interpreter-eval (at args 1) frame)))
+        (let ((task (%li-expansion-task form frame)))
+          (if task
+              (if (= expansions 128) (error "macro expansion limit exceeded")
+                  (%li-eval (%li-expand-task task frame) frame (+ expansions 1)))
+              (%li-frame-access frame 'assign (%li-name (car args)) (laxis-interpreter-eval (at args 1) frame)))))
       ((eq? operator 'fn)
         (%li-minimum args 2) (%li-make-procedure (car args) (cdr args) frame))
       ((eq? operator 'defclass)
@@ -1129,7 +1185,11 @@
 (defn %li-eval (form frame expansions)
   (cond ((symbol? form)
          (if (syntax-contextual? form) (error "contextual syntax is not supported")
-             (%li-frame-access frame 'get form nil)))
+             (let ((alias (%li-symbol-macro-at form frame)))
+               (if alias
+                   (if (= expansions 128) (error "macro expansion limit exceeded")
+                       (%li-eval (raw-slot alias 'expansion) frame (+ expansions 1)))
+                   (%li-frame-access frame 'get form nil)))))
         ((cons? form) (%li-eval-list (%li-list form) frame expansions))
         (else form)))
 
