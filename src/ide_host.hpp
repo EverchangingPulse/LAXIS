@@ -2,6 +2,9 @@
 #include "lisp.hpp"
 #include <filesystem>
 #include <sstream>
+#ifdef LAXIS_PORT_AOT
+namespace laxis::aot { class VerifiedCompileCache; }
+#endif
 namespace lisp {
 struct HostLoadSource;
 class IdeHost {
@@ -17,6 +20,7 @@ class IdeHost {
     const bool native_preview_;
 #ifdef LAXIS_PORT_AOT
     friend struct NativeStudioModuleTestAccess;
+    std::shared_ptr<laxis::aot::VerifiedCompileCache> project_compile_cache_;
     struct NativeCompanion {
         std::string source, origin, previous;
         std::optional<Value> rollback;

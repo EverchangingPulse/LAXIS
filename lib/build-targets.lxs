@@ -1,0 +1,149 @@
+; Pure model for Studio's build picker. Inventory providers supply canonical
+; workspace-relative paths, a qualified owner (module/class as applicable),
+; and an overload identity when needed. Lines and preflight status are display
+; data: neither is part of an identity, and neither proves native compilation.
+; Row: (kind name workspace-project owner path signature line state detail)
+; State: 'candidate (not checked), 'ready (plan valid), or 'blocked (reason).
+(defn build-target-member? (value values)
+    (if (null? values) false
+        (if (eq? value (car values)) true (build-target-member? value (cdr values)))))
+
+(defn build-target-suffix? (source suffix)
+    (let ((size (text-length source)) (ending (text-length suffix)))
+        (if (< size ending) false (eq? (text-slice source (- size ending) size) suffix))))
+
+(defn build-target-kind? (kind)
+    (build-target-member? kind '(app project module library file function class method macro generic record interface)))
+
+(defn build-target-text? (value limit nonempty?)
+    (if (string? value)
+        (let ((size (text-length value)))
+            (if (> size limit) false (if nonempty? (> size 0) true)))
+        false))
+
+(defn build-target-path? (path)
+    (if (build-target-text? path 768 true)
+        (not (if (text-prefix? path "/") true
+            (if (text-contains? path "\\") true
+                (if (text-contains? path "\n") true
+                    (if (text-contains? path "\r") true
+                        (if (text-contains? path "//") true
+                            (let ((segments (text+ "/" path "/")))
+                                (if (text-contains? segments "/./") true
+                                    (text-contains? segments "/../")))))))))
+        false))
+
+(defn build-target-path-kind? (kind path)
+    (cond
+        ((build-target-member? kind '(app project)) (build-target-suffix? path ".lxp"))
+        ((eq? kind 'module) (build-target-suffix? path ".lxd"))
+        ((eq? kind 'library) (if (build-target-suffix? path ".lxs") true (build-target-suffix? path ".lxd")))
+        (true (build-target-suffix? path ".lxs"))))
+
+(defn build-target-row? (row)
+    (if (list? row)
+        (if (= (length row) 9)
+            (let ((kind (car row)) (path (at row 4)) (line (at row 6)) (state (at row 7)))
+                (cond
+                    ((not (build-target-kind? kind)) false)
+                    ((not (build-target-text? (at row 1) 256 true)) false)
+                    ((not (build-target-text? (at row 2) 256 true)) false)
+                    ((not (build-target-text? (at row 3) 512 false)) false)
+                    ((not (build-target-path? path)) false)
+                    ((not (build-target-path-kind? kind path)) false)
+                    ((not (integer? line)) false)
+                    ((< line 0) false)
+                    ((> line 2147483647) false)
+                    ((not (build-target-member? state '(candidate ready blocked))) false)
+                    (true (build-target-text? (at row 8) 1024 (eq? state 'blocked)))))
+            false)
+        false))
+
+(defn build-target-id (row)
+    (list (car row) (at row 2) (at row 3) (at row 4) (at row 1) (at row 5)))
+
+(defn build-target-id-fields=? (left right)
+    (if (null? left) true
+        (if (eq? (car left) (car right))
+            (build-target-id-fields=? (cdr left) (cdr right)) false)))
+
+(defn build-target-id=? (left right)
+    (if (list? left)
+        (if (list? right)
+            (if (= (length left) 6)
+                (if (= (length right) 6) (build-target-id-fields=? left right) false)
+                false)
+            false)
+        false))
+
+(defn build-target-catalog (rows)
+    (if (not (list? rows)) (list false "Build inventory is not a list")
+        (if (> (length rows) 4096) (list false "Build inventory exceeds 4096 targets")
+            (let ((seen (dictionary)) (rest rows) (issue nil))
+                (loop (if (null? rest) false (null? issue))
+                    (let ((row (car rest)))
+                        (if (build-target-row? row)
+                            (let ((id (text+ (build-target-id row))))
+                                (if (dictionary-contains? seen id)
+                                    (set issue (text+ "Ambiguous build identity: " (at row 1) " · " (at row 4)))
+                                    (set seen (dictionary-set seen id true))))
+                            (set issue "Malformed build inventory row")))
+                    (set rest (cdr rest)))
+                (if (null? issue) (list true rows) (list false issue))))))
+
+(defn build-target-search-match? (row query)
+    (if (eq? query "") true
+        (if (text-contains? (at row 1) query) true
+            (if (text-contains? (at row 3) query) true
+                (if (text-contains? (at row 4) query) true
+                    (text-contains? (at row 5) query))))))
+
+; Pass only the rows of a successful build-target-catalog result.
+; Query text is literal (no evaluation or command construction).
+(defn build-target-search (rows query kind)
+    (if (not (build-target-text? query 256 false)) nil
+        (let ((hits nil) (remaining rows))
+            (loop (not (null? remaining))
+                (let ((row (car remaining)))
+                    (if (if (eq? kind 'all) true (eq? kind (car row)))
+                        (if (build-target-search-match? row query)
+                            (set hits (cons row hits)) unit)
+                        unit))
+                (set remaining (cdr remaining)))
+            (reverse hits))))
+
+(defn build-target-force-allowed? (kind)
+    (build-target-member? kind '(app module)))
+
+(defn build-target-verb (kind)
+    (if (build-target-member? kind '(app project module library)) 'build 'compile))
+
+; Display: (id name kind project owner location signature state detail verb force-allowed?).
+(defn build-target-display (row)
+    (let ((kind (car row)) (line (at row 6)) (path (at row 4)))
+        (list (build-target-id row) (at row 1) kind (at row 2) (at row 3)
+            (if (> line 0) (text+ path ":" line) path) (at row 5)
+            (at row 7) (at row 8) (build-target-verb kind) (build-target-force-allowed? kind))))
+
+; Resolve against the supplied current catalog (not the older visible rows)
+; before placing an item on the build plan or executing it. The caller still
+; owns source/dependency preflight and safe artifact routing.
+; Success: (true verb canonical-id force?); failure: (false diagnostic).
+(defn build-target-find-unique (rows id)
+    (let ((hit nil) (remaining rows) (ambiguous false))
+        (loop (if ambiguous false (not (null? remaining)))
+            (let ((row (car remaining)))
+                (if (build-target-id=? (build-target-id row) id)
+                    (if (null? hit) (set hit row) (set ambiguous true))
+                    unit))
+            (set remaining (cdr remaining)))
+        (if ambiguous nil hit)))
+
+(defn build-target-selection (rows id force?)
+    (if (not (boolean? force?)) (list false "Rebuild all requires a checkbox value")
+        (let ((row (build-target-find-unique rows id)))
+            (if (null? row) (list false "Build target is missing or ambiguous; refresh the picker")
+                (if (eq? (at row 7) 'blocked) (list false (at row 8))
+                    (if (if force? (not (build-target-force-allowed? (car row))) false)
+                        (list false "Rebuild all is only available for a whole module or app")
+                        (list true (build-target-verb (car row)) (build-target-id row) force?)))))))

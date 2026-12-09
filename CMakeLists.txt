@@ -92,6 +92,9 @@ if(LAXIS_PORT_SOURCE_DIR)
     target_include_directories(lisp_native_lexical_unwind_tests PRIVATE
         "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_link_libraries(lisp_native_lexical_unwind_tests PRIVATE lisp_core)
+    add_executable(lisp_native_build_cache_tests EXCLUDE_FROM_ALL
+        "${LAXIS_PORT_SOURCE_DIR}/tests-native-build-cache.cpp")
+    target_link_libraries(lisp_native_build_cache_tests PRIVATE lisp_core)
     add_executable(lisp_native_build_kit_tests EXCLUDE_FROM_ALL
         "${LAXIS_PORT_SOURCE_DIR}/tests-native-build-kit-apk.cpp")
     target_link_libraries(lisp_native_build_kit_tests PRIVATE lisp_core)

@@ -7,6 +7,22 @@ inline constexpr std::size_t saved_image_size_limit=4*1024*1024;
 using ResolveSource = std::function<lisp::HostLoadSource(const std::string&)>;
 Sources collect_sources(const std::string& entry,lisp::HostLoadSource source,const ResolveSource& resolve);
 std::string compile_file(const std::string& entry,lisp::HostLoadSource source,const ResolveSource& resolve);
+// A workspace-owned, process-local cache of verified executable artifacts.
+// The key includes the ordered source closure (exact bytes and origins), the
+// entry name and the caller's build context. It never trusts a disk stamp.
+class VerifiedCompileCache {
+    struct Record {
+        std::string context,entry,artifact;
+        Sources sources;
+        std::size_t retained_bytes;
+    };
+    std::vector<Record> records_;
+    std::size_t retained_bytes_=0;
+public:
+    struct Result { std::string artifact; bool reused; };
+    Result build(std::string_view context,const std::string& entry,
+                 lisp::HostLoadSource source,const ResolveSource& resolve,bool force=false);
+};
 lisp::Value load_file(lisp::Runtime& target,const std::string& entry,lisp::HostLoadSource source,
                       const ResolveSource& resolve,std::string_view bytes);
 // Authenticated replacements, ready for the runtime's atomic reload protocol.

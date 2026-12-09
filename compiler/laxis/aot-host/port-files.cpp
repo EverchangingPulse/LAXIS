@@ -1,5 +1,6 @@
 #include "port-files.hpp"
 #include "laxis-port-compiler.hpp"
+#include <algorithm>
 #include <sstream>
 
 namespace laxis::aot {
@@ -227,12 +228,54 @@ lisp::Value detail::StudioStageScope::call(lisp::Runtime& caller,bool emit_assem
     return invoke_studio_stage_entry(compiler->bootstrap.runtime,true,original);
 }
 
-std::string compile_file(const std::string& entry,lisp::HostLoadSource source,const ResolveSource& resolve) {
-    auto catalog=collect_sources(entry,std::move(source),resolve);
+namespace {
+std::string compile_catalog(const std::string& entry,const Sources& catalog) {
     BootstrapCompiler compiler;
     const auto image=emit(compiler.runtime,entry,catalog);
     PreparedSet::authenticate(compiler.runtime,entry,catalog,image);
     return encode(image);
+}
+bool equal_catalogs(const Sources& a,const Sources& b) {
+    return a.size()==b.size() && std::equal(a.begin(),a.end(),b.begin(),[](const auto& x,const auto& y) {
+        return x.first==y.first && x.second.origin==y.second.origin && x.second.bytes==y.second.bytes;
+    });
+}
+}
+std::string compile_file(const std::string& entry,lisp::HostLoadSource source,const ResolveSource& resolve) {
+    return compile_catalog(entry,collect_sources(entry,std::move(source),resolve));
+}
+
+VerifiedCompileCache::Result VerifiedCompileCache::build(std::string_view context,const std::string& entry,
+        lisp::HostLoadSource source,const ResolveSource& resolve,bool force) {
+    constexpr std::size_t max_records=16, max_retained_bytes=16*1024*1024;
+    if (context.empty() || context.size()>1024) throw lisp::Error("invalid native build context");
+    auto catalog=collect_sources(entry,std::move(source),resolve);
+    const auto same_slot=[&](const Record& item){return item.context==context && item.entry==entry;};
+    const auto found=std::find_if(records_.begin(),records_.end(),same_slot);
+    if (!force && found!=records_.end() && equal_catalogs(found->sources,catalog)) {
+        auto result=Result{found->artifact,true};
+        std::rotate(found,found+1,records_.end());
+        return result;
+    }
+    // Never mark an artifact current before successful compilation and verification.
+    // A prior image, if retained after a failure, only matches its old source bytes.
+    auto artifact=compile_catalog(entry,catalog);
+    std::size_t bytes=context.size()+entry.size()+artifact.size();
+    for (const auto& [key,unit]:catalog) bytes+=key.size()+unit.origin.size()+unit.bytes.size();
+    if (bytes<=max_retained_bytes) {
+        Record replacement{std::string(context),entry,artifact,std::move(catalog),bytes};
+        if (found!=records_.end()) {
+            retained_bytes_-=found->retained_bytes;
+            records_.erase(found);
+        }
+        while (records_.size()>=max_records || retained_bytes_>max_retained_bytes-bytes) {
+            retained_bytes_-=records_.front().retained_bytes;
+            records_.erase(records_.begin());
+        }
+        records_.push_back(std::move(replacement));
+        retained_bytes_+=bytes;
+    }
+    return {std::move(artifact),false};
 }
 
 lisp::List prepare_live_functions(lisp::Runtime& target,lisp::HostLoadSource source) {

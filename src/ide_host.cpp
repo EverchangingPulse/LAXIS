@@ -287,28 +287,44 @@ void IdeHost::install_project(Runtime& runtime,bool mixed){
         }
         return source;
     };
-    runtime.bind_host("compile-file",[this,native_project_path,source_reader](Runtime& rt,Environment&,const List& a)->Value {
+    runtime.bind_host("compile-file",[this,native_project_path,source_reader,studio_runtime](Runtime& rt,Environment&,const List& a)->Value {
         count(a,1);
         require_pair_compiler_context(rt);
+        require_live();
         auto source_path=native_project_path(txt(a[0]));
         auto target=source_path;
         target.replace_extension(".lxc");
         if(fs::is_symlink(target)) throw Error("symlink not permitted");
 #ifdef LAXIS_PORT_AOT
         const auto origin=source_path.lexically_relative(root_).generic_string();
-        const auto artifact=laxis::aot::compile_file("<entry>",{read(origin),origin},source_reader);
+        if(!project_compile_cache_)project_compile_cache_=std::make_shared<laxis::aot::VerifiedCompileCache>();
+        const auto context=(studio_runtime ? "studio:" : "project:")+origin;
+        const auto compiled=project_compile_cache_->build(context,"<entry>",{read(origin),origin},source_reader);
+        const auto& artifact=compiled.artifact;
 #else
         const auto artifact=compile_pair_file_source(rt,read(source_path.lexically_relative(root_).generic_string()));
 #endif
-        require_live();
+        auto result=fs::path(txt(a[0]));
+        result.replace_extension(".lxc");
+#ifdef LAXIS_PORT_AOT
+        // No cache metadata can substitute for the artifact bytes. Repair a
+        // missing or altered file from the verified in-memory result.
+        if(compiled.reused && fs::is_regular_file(target) && fs::file_size(target)==artifact.size()) {
+            std::ifstream existing(target,std::ios::binary);
+            if(existing) {
+                std::string bytes(artifact.size(),'\0');
+                if(existing.read(bytes.data(),static_cast<std::streamsize>(bytes.size())) &&
+                   existing.peek()==std::char_traits<char>::eof() && bytes==artifact)
+                    return result.generic_string();
+            }
+        }
+#endif
         auto temporary=target;
         temporary+=".tmp";
         if(fs::is_symlink(temporary)) throw Error("symlink not permitted");
         { std::ofstream out(temporary,std::ios::binary|std::ios::trunc);
           if(!out.write(artifact.data(),artifact.size()))throw Error("cannot save native artifact"); }
         fs::rename(temporary,target);
-        auto result=fs::path(txt(a[0]));
-        result.replace_extension(".lxc");
         return result.generic_string();
     });
     runtime.bind_host("load",HostLoadEntry{[this,native_project_path,source_reader](Runtime& rt,Environment&,const List& a)->Value {
