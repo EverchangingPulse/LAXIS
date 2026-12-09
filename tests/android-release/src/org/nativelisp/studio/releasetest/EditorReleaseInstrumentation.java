@@ -24,6 +24,7 @@ import android.view.WindowMetrics;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.EditText;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.lang.reflect.Field;
@@ -33,6 +34,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.stream.Stream;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -72,7 +75,7 @@ public final class EditorReleaseInstrumentation extends Instrumentation {
     @Override public void onStart() {
         Bundle report = new Bundle();
         int result = Activity.RESULT_CANCELED;
-        Path fixture = null;
+        Path fixture = null, folders = null;
         try {
             require("gesture".equals(expectedNav) || "three-button".equals(expectedNav),
                 "Run in explicit gesture or three-button navigation mode.");
@@ -93,6 +96,12 @@ public final class EditorReleaseInstrumentation extends Instrumentation {
             fixture = workspace.resolve(path);
             Files.write(fixture, fixtureText.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE_NEW,
                 StandardOpenOption.WRITE);
+
+            String folderName = "release-tree-" + UUID.randomUUID().toString().substring(0,8);
+            folders = workspace.resolve(folderName);
+            Path nested = Files.createDirectories(folders.resolve("target"));
+            Files.createFile(nested.resolve("sample.lxs"));
+            for(int i=0;i<30;i++)Files.createFile(folders.resolve(String.format(java.util.Locale.ROOT,"z%02d.lxs",i)));
 
             Intent intent = new Intent(Intent.ACTION_MAIN)
                 .setComponent(new ComponentName(TARGET, TARGET + ".StudioActivity"))
@@ -128,6 +137,7 @@ public final class EditorReleaseInstrumentation extends Instrumentation {
             hideKeyboard(typed);
             checkPinch(typed);
             checkBottomNavigation(path, typed);
+            checkFilesViewport(folderName);
             log.append(PASS).append('\n');
             result = Activity.RESULT_OK;
         } catch (Throwable failure) {
@@ -146,6 +156,15 @@ public final class EditorReleaseInstrumentation extends Instrumentation {
                 catch (Exception problem) {
                     result = Activity.RESULT_CANCELED;
                     log.append("Unable to remove the disposable source: ").append(problem.getMessage()).append('\n');
+                }
+            }
+            if(folders!=null && Files.exists(folders)){
+                try(Stream<Path> entries=Files.walk(folders)){
+                    for(Path path : (Iterable<Path>) entries.sorted(Comparator.reverseOrder())::iterator)
+                        Files.delete(path);
+                }catch(Exception problem){
+                    result=Activity.RESULT_CANCELED;
+                    log.append("Unable to remove the disposable folder tree: ").append(problem.getMessage()).append('\n');
                 }
             }
             report.putString("stream", "\n" + log);
@@ -330,6 +349,67 @@ public final class EditorReleaseInstrumentation extends Instrumentation {
             path.equals(activeField.get(activity)) && current() != null && current().isShown() &&
             typed.contentEquals(current().getText())));
         log.append("PASS: bottom controls stayed inside usable system-bar bounds; Tools and Editor taps worked.\n");
+    }
+
+    private void checkFilesViewport(String folderName) throws Exception {
+        tap(main(() -> navPoint("Files")),60);
+        PointF folder=main(() -> {
+            View row=visibleLabel(activity.getWindow().getDecorView(),"▸ "+folderName);
+            if(row==null)return null;
+            return reveal(row);
+        });
+        if(folder==null){
+            await("Files workspace tree",7_000,() -> main(() ->
+                visibleLabel(activity.getWindow().getDecorView(),"▸ "+folderName)!=null));
+            folder=main(() -> reveal(visibleLabel(activity.getWindow().getDecorView(),"▸ "+folderName)));
+        }
+        tap(folder,60);
+        await("parent folder children",7_000,() -> main(() ->
+            visibleLabel(activity.getWindow().getDecorView(),"  ▸ target")!=null));
+        waitForIdleSync();
+        Rect navigation=main(() -> screenBounds(bottom()));
+        Rect parent=main(() -> {
+            View row=visibleLabel(activity.getWindow().getDecorView(),"  ▸ target");
+            reveal(row);
+            ScrollView scroll=ancestorScroll(row);
+            require(scroll.getScrollY()>0,"Fixture did not exercise a scrolled file tree.");
+            return screenBounds(row);
+        });
+        for(boolean expand : new boolean[]{true,false}){
+            tap(new PointF(parent.exactCenterX(),parent.exactCenterY()),60);
+            String label=expand?"  ▾ target":"  ▸ target";
+            await(expand?"expanded nested folder":"collapsed nested folder",7_000,() -> main(() ->
+                visibleLabel(activity.getWindow().getDecorView(),label)!=null && !busyField.getBoolean(activity)));
+            waitForIdleSync();
+            main(() -> {
+                View root=activity.getWindow().getDecorView();
+                View row=visibleLabel(root,label);
+                require(parent.equals(screenBounds(row)),"Folder row moved after a real tap: "+label);
+                View child=visibleLabel(root,"    sample.lxs");
+                require(expand?child!=null&&screenBounds(child).top>=parent.bottom:child==null,
+                    "Child should appear immediately below its parent only when expanded.");
+                require(navigation.equals(screenBounds(bottom())),"Bottom navigation moved on folder toggle.");
+                return null;
+            });
+        }
+        log.append("PASS: nested folder expansion and collapse preserve the scrolled row and bottom navigation.\n");
+    }
+
+    private static ScrollView ancestorScroll(View row){
+        View ancestor=row;
+        while(ancestor!=null && !(ancestor instanceof ScrollView))
+            ancestor=ancestor.getParent() instanceof View?(View)ancestor.getParent():null;
+        require(ancestor!=null,"Folder row is not in a scrollable file tree.");
+        return (ScrollView)ancestor;
+    }
+
+    private static PointF reveal(View row){
+        ScrollView scroll=ancestorScroll(row);
+        scroll.scrollTo(0,row.getTop()-scroll.getHeight()/3);
+        Rect visible=new Rect();
+        require(row.getGlobalVisibleRect(visible),"Cannot place the folder row in the viewport.");
+        Rect rect=screenBounds(row);
+        return new PointF(rect.exactCenterX(),rect.exactCenterY());
     }
 
     private PointF navPoint(String label) throws Exception {
