@@ -1,0 +1,52 @@
+(load "interpreter/laxis-interpreter.lxs")
+(def guest (laxis-interpreter-environment))
+(def another (laxis-interpreter-environment))
+(defn run-guest (source) (laxis-interpreter-read-eval source guest))
+
+(assert-equal '(42 9)
+  (run-guest "(do
+    (def outside 9)
+    (defphase-module Measurements
+      (syntax (boost) (def private-step 2) (defmacro boost (n) `(+ ,n ,private-step)))
+      (runtime (answer) (defn answer (n) (boost n))))
+    (import-phase Measurements runtime (answer final-answer))
+    (list (final-answer 40) outside))"))
+(assert-equal 42
+  (run-guest "(do (import-phase Measurements syntax (boost more)) (more 40))"))
+(assert-equal "unbound symbol: outside"
+  (run-guest "(handler-case
+    (defphase-module Leak (syntax ()) (runtime (bad) (def bad outside)))
+    (error (c) (ex-message c)))"))
+(assert-equal "runtime imports unavailable in syntax phase"
+  (run-guest "(handler-case
+    (defphase-module Leak (syntax () (import-phase Measurements runtime answer)) (runtime ()))
+    (error (c) (ex-message c)))"))
+(assert-equal "unknown phase module: Leak"
+  (run-guest "(handler-case (import-phase Leak runtime bad) (error (c) (ex-message c)))"))
+(assert-equal "not exported by module: private-step"
+  (run-guest "(handler-case
+    (import-phase Measurements syntax (boost atomically) private-step)
+    (error (c) (ex-message c)))"))
+(assert-equal "unbound symbol: atomically"
+  (run-guest "(handler-case atomically (error (c) (ex-message c)))"))
+(assert-equal "unknown phase module: Measurements"
+  (laxis-interpreter-read-eval
+    "(handler-case (import-phase Measurements runtime answer) (error (c) (ex-message c)))" another))
+(assert-equal "undefined module export: missing"
+  (run-guest "(handler-case
+    (defphase-module Measurements (syntax (missing)) (runtime ()))
+    (error (c) (ex-message c)))"))
+(assert-equal 42
+  (run-guest "(do (import-phase Measurements runtime answer) (answer 40))"))
+(assert-equal ':keep-original (run-guest "(funcall keep-original)"))
+(assert-equal "duplicate module export: repeat"
+  (run-guest "(handler-case
+    (defphase-module Repeated (syntax () ) (runtime (repeat repeat) (def repeat 1)))
+    (error (c) (ex-message c)))"))
+(assert-equal "duplicate import alias"
+  (run-guest "(handler-case
+    (import-phase Measurements runtime (answer duplicated) (answer duplicated))
+    (error (c) (ex-message c)))"))
+(assert-equal "unbound symbol: duplicated"
+  (run-guest "(handler-case duplicated (error (c) (ex-message c)))"))
+(print "PASS: guest phase isolation, lexical macro exports, atomic imports, and session separation")

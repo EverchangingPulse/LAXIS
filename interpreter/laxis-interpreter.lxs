@@ -57,14 +57,16 @@
         (if (eq? (car binding) name) (cdr binding)
             (%li-find-cell (cdr bindings) name)))))
 
-(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers)))
+(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase)))
+(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
 ; primitive accepts only immutable data, so it cannot store these values.
 (defn %li-frame (parent)
   (new %li-frame-class parent nil nil nil nil nil
     (if (null? parent) (new %li-event-bus 1 0 nil) nil)
-    (if (null? parent) (new %li-timer-state 0 1 nil false) nil) nil))
+    (if (null? parent) (new %li-timer-state 0 1 nil false) nil) nil
+    (if (null? parent) (new %li-phase-state nil false) nil)))
 
 (defn %li-frame-access (frame operation name value)
   (let ((bindings (raw-slot frame 'bindings)))
@@ -83,7 +85,7 @@
   (if (class? candidate)
       (let ((hidden
               (list %li-procedure %li-transformer %li-symbol-macro %li-operative %li-caller-evaluator %li-forwarder %li-sequence-entry
-                %li-eval-entry-class %li-read-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-frame-class)))
+                %li-eval-entry-class %li-read-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-phase-state %li-frame-class)))
         (loop (if (null? hidden) false (not (eq? candidate (car hidden))))
           (set hidden (cdr hidden)))
         (not (null? hidden)))
@@ -507,6 +509,8 @@
     (list 'vector-size vector-size)
     (list 'vector? vector?)))
 
+(defn %li-keep-original () ':keep-original)
+
 (defn laxis-interpreter-environment ()
   (let ((root (%li-frame nil)))
     (for/list ((entry (list
@@ -596,6 +600,7 @@
         (list 'syntax-contextual? syntax-contextual?)
         (list 'syntax-location syntax-location) (list 'syntax-map syntax-map)
         (list 'gensym gensym)
+        (list 'keep-original %li-keep-original)
         (list 'macro? (new %li-macro-entry 'macro?))
         (list 'macro-function (new %li-macro-entry 'macro-function))
         (list 'macro-transform (new %li-macro-entry 'macro-transform))
@@ -1505,6 +1510,83 @@
     (try (%li-protected-guest-body (car plan) (at plan 1) frame)
       (finally (%li-sequence (at plan 2) frame)))))
 
+; Phase modules never inherit the caller's lexical values or reader extensions.
+; Share only module metadata across the isolated syntax/runtime scopes.
+(defn %li-phase-space (frame)
+  (raw-slot (%li-session-frame frame) 'phases))
+
+(defn %li-phase-run (forms frame state syntax?)
+  (let ((previous (raw-slot state 'syntax-phase)))
+    (raw-set-slot state 'syntax-phase syntax?)
+    (unwind-protect (%li-sequence forms frame)
+      (raw-set-slot state 'syntax-phase previous))))
+
+(defn %li-phase-exports (names frame)
+  (let ((seen nil))
+    (for/list ((name (%li-list names)))
+      (%li-name name)
+      (if (%li-expansion-name? name seen) (error (text+ "duplicate module export: " name)) unit)
+      (set seen (cons name seen))
+      (let ((binding (%li-find-cell (raw-slot frame 'bindings) name)))
+        (if (null? binding) (error (text+ "undefined module export: " name))
+            (cons name (raw-slot binding 'value)))))))
+
+(defn %li-phase-scope (state)
+  (let ((base (laxis-interpreter-environment)))
+    (raw-set-slot base 'phases state)
+    (%li-frame base)))
+
+(defn %li-define-phase-module (args frame)
+  (%li-arity args 3)
+  (let ((name (%li-name (car args)))
+        (syntax (%li-list (at args 1)))
+        (runtime (%li-list (at args 2)))
+        (state (%li-phase-space frame)))
+    (%li-minimum syntax 2)
+    (%li-minimum runtime 2)
+    (if (not (if (eq? (car syntax) 'syntax) (eq? (car runtime) 'runtime) false))
+        (error "expected syntax then runtime sections") unit)
+    (let ((syntax-frame (%li-phase-scope state)))
+      (%li-phase-run (cdr (cdr syntax)) syntax-frame state true)
+      (let ((syntax-values (%li-phase-exports (at syntax 1) syntax-frame))
+            (runtime-frame (%li-phase-scope state)))
+        (for/list ((entry syntax-values))
+          (%li-frame-access runtime-frame 'define (car entry) (cdr entry)))
+        (%li-phase-run (cdr (cdr runtime)) runtime-frame state false)
+        (let ((descriptor (list syntax-values (%li-phase-exports (at runtime 1) runtime-frame)))
+              (modules (raw-slot state 'modules)))
+          (let ((previous (%li-find-cell modules name)))
+            (if previous (raw-set-slot previous 'value descriptor)
+                (raw-set-slot state 'modules (cons (cons name (new %li-cell descriptor)) modules))))))
+      true)))
+
+(defn %li-find-export (entries name)
+  (if (null? entries) (error (text+ "not exported by module: " name))
+      (if (eq? (car (car entries)) name) (cdr (car entries))
+          (%li-find-export (cdr entries) name))))
+
+(defn %li-import-phase (args frame)
+  (%li-minimum args 3)
+  (let ((state (%li-phase-space frame)) (name (%li-name (car args))) (phase (%li-name (at args 1))))
+    (let ((module (%li-find-cell (raw-slot state 'modules) name)))
+      (if (null? module) (error (text+ "unknown phase module: " name)) unit)
+      (if (not (if (eq? phase 'syntax) true (eq? phase 'runtime))) (error "invalid module phase") unit)
+      (if (if (eq? phase 'runtime) (raw-slot state 'syntax-phase) false)
+          (error "runtime imports unavailable in syntax phase") unit)
+      (let ((exports (at (raw-slot module 'value) (if (eq? phase 'syntax) 0 1)))
+            (seen nil))
+        (let ((selected
+                (for/list ((item (cdr (cdr args))))
+                  (let ((names (if (cons? item) (%li-list item) (list item item))))
+                    (%li-arity names 2)
+                    (let ((member (%li-name (car names))) (alias (%li-name (at names 1))))
+                      (if (%li-expansion-name? alias seen) (error "duplicate import alias") unit)
+                      (set seen (cons alias seen))
+                      (cons alias (%li-find-export exports member)))))))
+          (for/list ((binding selected))
+            (%li-frame-access frame 'define (car binding) (cdr binding)))
+          true)))))
+
 (defn %li-eval-list (form frame expansions)
   (let ((operator (car form)) (args (cdr form)))
     (cond
@@ -1527,6 +1609,8 @@
           (%li-make-transformer (%li-list (at args 1)) (cdr (cdr args)) frame nil (dictionary))))
       ((eq? operator 'defoperative) (%li-define-operative args frame))
       ((eq? operator 'compile-time) (%li-sequence args frame))
+      ((eq? operator 'defphase-module) (%li-define-phase-module args frame))
+      ((eq? operator 'import-phase) (%li-import-phase args frame))
       ((eq? operator 'defsymbol)
         (%li-arity args 2)
         (%li-frame-access frame 'define (%li-name (car args)) (new %li-symbol-macro (at args 1))))
