@@ -27,6 +27,19 @@ bool closed_saved_phase(const Value& source) {
     const auto i64 = [](const Value& value) {
         return std::holds_alternative<std::int64_t>(value.data);
     };
+    if (exact(source,"car",2)) {
+        const auto info=list(source)[1];
+        if (!exact(info,"function-info",2)) return false;
+        const auto lambda=list(info)[1];
+        if (!exact(lambda,"fn",3) || has_lexical_context(source)) return false;
+        const auto fn=list(lambda);
+        if (!is_list(fn[1])) return false;
+        const auto parameters=list(fn[1]);
+        if (parameters.size()!=1 || parameters[0]!=fn[2]) return false;
+        const auto* name=std::get_if<Symbol>(&parameters[0].data);
+        return name && !name->name().empty() && name->name().size()<=native::managed_payload_limit &&
+            name->name()!="&rest" && name->name()!="&body";
+    }
     if (exact(source,"compile-time",2)) {
         const auto body=list(source)[1];
         if (!exact(body,"+",3)) return false;

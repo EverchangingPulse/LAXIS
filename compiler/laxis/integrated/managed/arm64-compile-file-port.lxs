@@ -22,6 +22,30 @@
                     (arm64-artifact source (arm64-compile-time-phase! form) false))
         (true (arm64-file-dispatch-2 source forms form single?))))
 
+; Match the verifier's checked identity-closure inspection. This describes
+; the callable without evaluating its body or changing its lexical binding.
+(defn arm64-identity-info-parameter (procedure)
+    (if (arm64-phase-form? procedure 'fn 3)
+        (let ((parameters (at procedure 1)) (body (at procedure 2)))
+            (if (if (cons? parameters) (null? (cdr parameters)) false)
+                (let ((name (car parameters)))
+                    (cond
+                        ((not (symbol? name)) nil)
+                        ((syntax-contextual? name) nil)
+                        ((not (eq? name body)) nil)
+                        ((eq? name '&rest) nil)
+                        ((eq? name '&body) nil)
+                        (true name)))
+                nil))
+        nil))
+
+(defn arm64-identity-info-binder (form)
+    (if (arm64-phase-form? form 'car 2)
+        (let ((info (at form 1)))
+            (if (arm64-phase-form? info 'function-info 2)
+                (arm64-identity-info-parameter (at info 1)) nil))
+        nil))
+
 (defn arm64-file-dispatch-2 (source forms form single?)
     (cond
         ((arm64-phase-form? form 'for/list 3)
@@ -32,6 +56,10 @@
                     (arm64-artifact source (arm64-closed-reader-macro-program source) false))
         ((arm64-closed-phase-module? form)
                     (arm64-artifact source (arm64-closed-phase-module-program source) false))
+        ((not (null? (arm64-identity-info-binder form)))
+                    (arm64-artifact source
+                        (arm64-saved-phase-program 17 (text+ "" (arm64-identity-info-binder form)))
+                        false))
         ((arm64-closed-syntax-scope? form)
                     (arm64-artifact source (arm64-closed-syntax-scope-program form) false))
         ((not (null? (arm64-closed-definition-kind form)))
