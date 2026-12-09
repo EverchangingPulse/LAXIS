@@ -12,6 +12,7 @@
 (def %li-reduce-entry (new %li-sequence-entry 'reduce))
 (def %li-eval-entry-class (class '%li-eval-entry nil nil))
 (def %li-eval-entry (new %li-eval-entry-class))
+(def %li-macro-entry (class '%li-macro-entry nil '(kind)))
 
 
 
@@ -63,6 +64,7 @@
         ((%li-object-of? value %li-transformer) true)
         ((%li-object-of? value %li-forwarder) true)
         ((%li-object-of? value %li-eval-entry-class) true)
+        ((%li-object-of? value %li-macro-entry) true)
         (else (%li-object-of? value %li-sequence-entry))))
 
 (defn laxis-interpreter-bind! (frame name value)
@@ -310,6 +312,13 @@
         (list 'map %li-map-entry) (list 'mapcar %li-map-entry)
         (list 'filter %li-filter-entry) (list 'remove-if-not %li-filter-entry)
         (list 'reduce %li-reduce-entry) (list 'read read) (list 'eval %li-eval-entry) (list 'assert-equal assert-equal)
+        (list 'gensym gensym)
+        (list 'macro? (new %li-macro-entry 'macro?))
+        (list 'macro-function (new %li-macro-entry 'macro-function))
+        (list 'macro-transform (new %li-macro-entry 'macro-transform))
+        (list 'macroexpand-1 (new %li-macro-entry 'macroexpand-1))
+        (list 'macroexpand (new %li-macro-entry 'macroexpand))
+        (list 'macroexpand-all (new %li-macro-entry 'macroexpand-all))
         (list 'apply %li-apply) (list 'funcall %li-funcall))))
       (%li-frame-access root 'define (car entry) (at entry 1)))
     (for/list ((entry (%li-data-primitives)))
@@ -398,6 +407,8 @@
     ((%li-object-of? function %li-eval-entry-class)
       (%li-arity arguments 1)
       (laxis-interpreter-eval (car arguments) caller))
+    ((%li-object-of? function %li-macro-entry)
+      (%li-macro-query (raw-slot function 'kind) arguments caller))
     ((%li-object-of? function %li-forwarder)
       (if (raw-slot function 'spread)
           (do (%li-minimum arguments 2)
@@ -541,6 +552,102 @@
   (let ((child (%li-frame (raw-slot transformer 'frame))))
     (%li-bind-transformer (raw-slot transformer 'fixed) operands (raw-slot transformer 'rest) child)
     (%li-sequence (raw-slot transformer 'body) child)))
+
+(defn %li-transformer-at (name frame)
+  (if (symbol? name)
+      (let ((value (%li-frame-access frame 'probe name nil)))
+        (if (%li-object-of? value %li-transformer) value nil))
+      nil))
+
+(defn %li-expansion-name? (name choices)
+  (if (null? choices) false
+      (if (eq? name (car choices)) true (%li-expansion-name? name (cdr choices)))))
+
+(defn %li-inert-expansion-head? (name)
+  (if (symbol? name)
+      (if (%li-expansion-name? name '(quote quasiquote hygienic-quote syntax-quote defphase-module
+          import-phase defreader defmacro defoperative compile-time defclass defgeneric
+          defsymbol macro defsetter defcompiler-macro for/list unquote unquote-splicing))
+          true false)
+      false))
+
+(defn %li-call-transformer (form frame)
+  (if (cons? form)
+      (let ((head (car form)))
+        (if (if (eq? head 'set) true (%li-inert-expansion-head? head))
+            nil (%li-transformer-at head frame)))
+      nil))
+
+(defn %li-expand-head (form frame limit once?)
+  (let ((transformer (%li-call-transformer form frame)))
+    (if (null? transformer) form
+        (do
+          (if (= limit 0) (error "macro expansion limit exceeded") unit)
+          (let ((expanded (%li-expand transformer (%li-list (cdr form)))))
+            (if once? expanded (%li-expand-head expanded frame (- limit 1) false)))))))
+
+(defn %li-expand-forms (forms frame depth)
+  (for/list ((form forms)) (%li-expand-tree form frame depth)))
+
+(defn %li-expand-function-tree (form frame depth)
+  (let ((head (car form)) (child (%li-frame frame)))
+    (let ((params (if (eq? head 'fn) (at form 1) (at form 2)))
+          (prefix (if (eq? head 'fn) 2 3)))
+      (if (eq? head 'defn) (%li-frame-access child 'define (%li-name (at form 1)) unit) unit)
+      (for/list ((parameter (%li-list params)))
+        (%li-frame-access child 'define (%li-name (if (cons? parameter) (car parameter) parameter)) unit))
+      (if (= prefix 2)
+          (cons head (cons params (%li-expand-forms (cdr (cdr form)) child depth)))
+          (cons head (cons (at form 1) (cons params
+              (%li-expand-forms (cdr (cdr (cdr form))) child depth))))))))
+
+(defn %li-expand-let-tree (form frame depth)
+  (let ((child (%li-frame frame)) (multiple? (eq? (car form) 'let-values)))
+    (let ((bindings
+            (for/list ((binding (%li-list (at form 1))))
+              (%li-arity (%li-list binding) 2)
+              (list (car binding) (%li-expand-tree (at binding 1) frame depth)))))
+      (for/list ((binding bindings))
+        (let ((key (car binding)) (value (at binding 1)))
+          (if multiple?
+              (for/list ((name (%li-list key))) (%li-frame-access child 'define (%li-name name) unit))
+              (%li-frame-access child 'define (%li-name key)
+                (if (%li-headed? value 'macro) (laxis-interpreter-eval value frame) unit)))))
+      (cons (car form) (cons bindings (%li-expand-forms (cdr (cdr form)) child depth))))))
+
+(defn %li-expand-tree (form frame depth)
+  (if (> depth 128) (error "recursive macro expansion limit exceeded") unit)
+  (let ((expanded (%li-expand-head form frame 128 false)))
+    (if (cons? expanded)
+        (let ((form (%li-list expanded)) (head (car expanded)) (next (+ depth 1)))
+          (cond
+            ((%li-inert-expansion-head? head) form)
+            ((if (eq? head 'fn) true (eq? head 'defn))
+              (%li-expand-function-tree form frame next))
+            ((if (eq? head 'let) true (eq? head 'let-values))
+              (%li-expand-let-tree form frame next))
+            ((if (eq? head 'def) true (eq? head 'set))
+              (cons head (cons (at form 1) (%li-expand-forms (cdr (cdr form)) frame next))))
+            (else (%li-expand-forms form frame next))))
+        expanded)))
+
+(defn %li-macro-query (kind args frame)
+  (if (eq? kind 'macro-transform)
+      (do
+        (%li-arity args 2)
+        (if (%li-object-of? (car args) %li-transformer)
+            (%li-expand (car args) (%li-list (at args 1)))
+            (error "expected macro")))
+      (do
+        (%li-arity args 1)
+        (let ((value (car args)))
+          (cond
+            ((eq? kind 'macro?) (not (null? (%li-transformer-at (%li-name value) frame))))
+            ((eq? kind 'macro-function)
+              (let ((macro-value (%li-transformer-at (%li-name value) frame)))
+                (if (null? macro-value) (error "expected macro name") macro-value)))
+            ((eq? kind 'macroexpand-all) (%li-expand-tree value frame 0))
+            (else (%li-expand-head value frame 128 (eq? kind 'macroexpand-1))))))))
 
 (defn %li-headed? (form name)
   (if (cons? form) (eq? (car form) name) false))
