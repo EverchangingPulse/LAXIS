@@ -1,0 +1,19 @@
+(load "interpreter/laxis-interpreter.lxs")
+(def guest (laxis-interpreter-environment))
+(def another (laxis-interpreter-environment))
+(defn run-guest (source) (laxis-interpreter-read-eval source guest))
+
+(assert-equal '(true true 2)
+  (run-guest "(list (integer? (heap-objects)) (integer? (heap-scopes)) (length (pool-stats)))"))
+(assert-equal '(42 43)
+  (run-guest "(do
+    (def next (let ((n 41)) (fn () (set n (+ n 1)) n)))
+    (collect)
+    (let ((a (next))) (collect) (list a (next))))"))
+(assert-equal 17
+  (run-guest "(do (defclass Parcel () (contents)) (def holder (new Parcel 17))
+    (collect) (slot holder 'contents))"))
+(assert-equal 44
+  (do (laxis-interpreter-read-eval "(collect)" another)
+      (run-guest "(next)")))
+(print "PASS: managed heap collection preserves live guest captures, objects and independent sessions")

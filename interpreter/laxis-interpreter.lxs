@@ -531,6 +531,10 @@
         (list 'semaphore-release! semaphore-release!)
         (list 'checkpoint checkpoint) (list 'checkpoint-arrive! checkpoint-arrive!)
         (list 'checkpoint-await checkpoint-await)
+        ; Guest closures and objects live in the managed runtime heap. These
+        ; primitives observe/collect that heap without evaluating guest forms.
+        (list 'collect collect) (list 'heap-objects heap-objects)
+        (list 'heap-scopes heap-scopes) (list 'pool-stats pool-stats)
         (list 'on-event (new %li-event-entry 'on))
         (list 'off-event (new %li-event-entry 'off))
         (list 'emit-event (new %li-event-entry 'emit))
