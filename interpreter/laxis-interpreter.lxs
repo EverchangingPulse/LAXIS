@@ -60,7 +60,7 @@
 (def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch)))
 (def %li-restart-entry (class '%li-restart-entry nil '(kind)))
 (def %li-file-entry (class '%li-file-entry nil '(kind)))
-(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases)))
+(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases compiler-macros compiler-expansion)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
 ; primitive accepts only immutable data, so it cannot store these values.
@@ -68,7 +68,8 @@
   (new %li-frame-class parent nil nil nil nil nil
     (if (null? parent) (new %li-event-bus 1 0 nil) nil)
     (if (null? parent) (new %li-timer-state 0 1 nil false) nil) nil
-    (if (null? parent) (new %li-phase-state nil false nil nil false) nil)))
+    (if (null? parent) (new %li-phase-state nil false nil nil false) nil) nil
+    (if parent (raw-slot parent 'compiler-expansion) false)))
 
 (defn %li-frame-access (frame operation name value)
   (let ((bindings (raw-slot frame 'bindings)))
@@ -1307,6 +1308,53 @@
 (defn %li-setter-name (name)
   (read (text+ "%setter:" (%li-name name))))
 
+(defn %li-define-compiler-macro (args frame)
+  (%li-minimum args 3)
+  (let ((name (%li-name (car args)))
+        (transformer (%li-make-transformer (%li-list (at args 1)) (cdr (cdr args)) frame nil (dictionary))))
+    (let ((previous (%li-find-cell (raw-slot frame 'compiler-macros) name)))
+      (if previous (raw-set-slot previous 'value transformer)
+          (raw-set-slot frame 'compiler-macros
+            (cons (cons name (new %li-cell transformer)) (raw-slot frame 'compiler-macros)))))
+    transformer))
+
+(defn %li-compiler-macro-at (name frame)
+  (if (null? frame) nil
+      (let ((cell (%li-find-cell (raw-slot frame 'compiler-macros) name)))
+        (if cell (raw-slot cell 'value)
+            (if (%li-find-cell (raw-slot frame 'bindings) name) nil
+                (%li-compiler-macro-at name (raw-slot frame 'parent)))))))
+
+(defn %li-compiler-syntax=? (left right depth)
+  (if (> depth 128) false
+      (if (cons? left)
+          (if (cons? right)
+              (if (%li-compiler-syntax=? (car left) (car right) (+ depth 1))
+                  (%li-compiler-syntax=? (cdr left) (cdr right) (+ depth 1)) false)
+              false)
+          (eq? left right))))
+
+(defn %li-compiler-macro-expand (form frame)
+  (if (if (raw-slot frame 'compiler-expansion) (symbol? (car form)) false)
+      (let ((transformer (%li-compiler-macro-at (car form) frame)))
+        (if transformer
+            (let ((candidate (%li-expand transformer (cdr form) frame)))
+              (if (if (eq? candidate ':keep-original) true
+                      (%li-compiler-syntax=? candidate form 0))
+                  form candidate))
+            form))
+      form))
+
+; Called only by the compiler's expansion phase. Ordinary evaluation and
+; macroexpand never apply compiler-only substitutions.
+(defn laxis-interpreter-compiler-expand (form frame)
+  (let ((scope (%li-frame frame)) (state (%li-phase-space frame)))
+    (let ((previous (raw-slot state 'syntax-phase)))
+      (raw-set-slot scope 'compiler-expansion true)
+      (raw-set-slot state 'syntax-phase true)
+      (unwind-protect (%li-expand-tree form scope 0)
+          (raw-set-slot state 'syntax-phase previous)))))
+
 (defn %li-place-expander (target frame)
   (if (cons? target)
       (if (symbol? (car target)) (%li-transformer-at (%li-setter-name (car target)) frame) nil)
@@ -1394,7 +1442,10 @@
               (%li-expand-let-tree form frame next))
             ((if (eq? head 'def) true (eq? head 'set))
               (cons head (cons (at form 1) (%li-expand-forms (cdr (cdr form)) frame next))))
-            (else (%li-expand-forms form frame next))))
+            (else
+              (let ((optimized (%li-compiler-macro-expand form frame)))
+                (if (eq? optimized form) (%li-expand-forms form frame next)
+                    (%li-expand-tree optimized frame next))))))
         expanded)))
 
 (defn %li-macro-query (kind args frame)
@@ -1756,6 +1807,7 @@
       ((eq? operator 'defsymbol)
         (%li-arity args 2)
         (%li-frame-access frame 'define (%li-name (car args)) (new %li-symbol-macro (at args 1))))
+      ((eq? operator 'defcompiler-macro) (%li-define-compiler-macro args frame))
       ((eq? operator 'defsetter)
         (%li-minimum args 3)
         (%li-frame-access frame 'define (%li-setter-name (car args))
