@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.Bundle;
 import android.content.Intent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import java.security.KeyStore;
@@ -22,6 +24,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.Map;
+import java.util.List;
 import java.util.Collections;
 import android.text.style.BackgroundColorSpan;
 import java.util.concurrent.*;
@@ -150,12 +153,54 @@ public final class StudioActivity extends Activity {
             TextView button=text(key,"editor",16);button.setGravity(Gravity.CENTER);button.setBackground(controlSurface(panel,AppearanceStyle.Element.BUTTON,false,appearance));button.setContentDescription(key.equals("Tab")?"Indent":key);
             row.addView(button,new LinearLayout.LayoutParams(dp(48),-1));button.setOnClickListener(v->insertKey(key));
         }
+        if(requiresNativeStartup()&&activeFile.endsWith(".lxs"))for(String[] tool:new String[][]{
+            {"Select form","select-enclosing"}, {"Wrap ()","wrap-round"}, {"Wrap []","wrap-square"},
+            {"Form ↑","move-up"}, {"Form ↓","move-down"}}){
+            TextView button=text(tool[0],"editor",13);
+            button.setGravity(Gravity.CENTER);
+            button.setContentDescription(tool[0]);
+            button.setBackground(controlSurface(panel,AppearanceStyle.Element.BUTTON,false,appearance));
+            button.setOnClickListener(v->structuralEdit(tool[1]));
+            row.addView(button,new LinearLayout.LayoutParams(dp(96),-1));
+        }
         scroll.addView(row,new HorizontalScrollView.LayoutParams(-2,-1));scroll.setVisibility(View.GONE);lispKeys=scroll;return scroll;
     }
     private void insertKey(String key){
         if(editor==null||!editor.isEnabled())return;int start=Math.max(0,editor.getSelectionStart()),end=Math.max(0,editor.getSelectionEnd());
         if(key.equals("←")||key.equals("→")){editor.setSelection(Math.max(0,Math.min(editor.length(),end+(key.equals("←")?-1:1))));return;}
         editor.getText().replace(Math.min(start,end),Math.max(start,end),key.equals("Tab")?"  ":key);
+    }
+    private void structuralEdit(String action){
+        if(!(editor instanceof CodeEditor)||!editor.isEnabled()||!activeFile.endsWith(".lxs"))return;
+        CodeEditor edit=(CodeEditor)editor;
+        final String path=activeFile;
+        final int a=edit.getSelectionStart(),b=edit.getSelectionEnd();
+        if(a<0||b<0)return;
+        if(android.view.inputmethod.BaseInputConnection.getComposingSpanStart(edit.getText())>=0){
+            refactorNotice("Finish typing the current word before changing the form.");return;
+        }
+        final String source=edit.getText().toString();
+        worker.execute(()->{
+            try{
+                EditorStructuralEdit plan=EditorStructuralEdit.plan(source,Math.min(a,b),Math.max(a,b),action);
+                runOnUiThread(()->{
+                    if(!refactorSourceCurrent(edit,path,source)||edit.getSelectionStart()!=a||edit.getSelectionEnd()!=b||
+                       android.view.inputmethod.BaseInputConnection.getComposingSpanStart(edit.getText())>=0)return;
+                    edit.beginBatchEdit();
+                    try{
+                        for(RefactorTextEdits.Edit change:plan.edits){
+                            int start=RefactorTextEdits.utf16Offset(source,change.start);
+                            int end=RefactorTextEdits.utf16Offset(source,change.end);
+                            edit.getText().replace(start,end,change.replacement);
+                        }
+                        edit.setSelection(plan.start,plan.end);
+                    }finally{edit.endBatchEdit();}
+                    edit.post(()->{if(editor==edit)edit.bringPointIntoView(plan.start);});
+                });
+            }catch(Exception|LinkageError failure){
+                runOnUiThread(()->refactorNotice(refactorFailure(failure)));
+            }
+        });
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);shell.post(this::updateWindow);}
 
@@ -214,50 +259,4 @@ public final class StudioActivity extends Activity {
     // the packaged LAXIS renderer's text/link/style runs and dispatches its links.
     private View wikiArticle(String fallback,String query,JSONArray forced){
         TextView article=text("","editor",14);article.setPadding(dp(12),dp(8),dp(12),dp(12));
-        article.setLinkTextColor(accent);
-        article.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
-        try{
-            JSONObject catalogue=wikiDisplay(),pages=catalogue.getJSONObject("pages");
-            String key=query.toLowerCase(java.util.Locale.ROOT);
-            if(!pages.has(key))key=catalogue.getJSONObject("aliases").optString(key,key);
-            JSONArray page=pages.optJSONArray(key);
-            if(forced.length()>0){
-                SpannableStringBuilder styled=new SpannableStringBuilder();
-                wikiDisplayRuns(styled,forced,pages);article.setText(styled);
-            }else if(page==null)article.setText(fallback);
-            else{
-                SpannableStringBuilder styled=new SpannableStringBuilder(page.getString(0));
-                wikiSpan(styled,new android.text.style.StyleSpan(Typeface.BOLD),0);
-                wikiSpan(styled,new android.text.style.RelativeSizeSpan(1.35f),0);
-                styled.append("\n\n");
-                wikiDisplayRuns(styled,page.getJSONArray(1),pages);
-                JSONArray markup=page.optJSONArray(3);
-                if(markup!=null){
-                    styled.append("\n\n");int start=styled.length();styled.append("Example");
-                    wikiSpan(styled,new android.text.style.StyleSpan(Typeface.BOLD),start);
-                    styled.append("\n");wikiDisplayRuns(styled,markup,pages);
-                }
-                wikiDisplayRuns(styled,page.getJSONArray(2),pages);
-                article.setText(styled);
-            }
-        }catch(IOException|JSONException e){
-            android.util.Log.w("LAXIS","Packaged Wiki formatting is not available",e);
-            article.setText("Wiki formatting is not available.\n\n"+fallback);
-        }
-        return new WikiArticleViewport(this,article,wikiArticleSizeSp,size->wikiArticleSizeSp=size);
-    }
-    private TextView gitProgressText;
-    private TextView gitProgressHeadline;
-    private ScrollView gitProgressScroll;
-    private final java.util.ArrayDeque<String> gitProgressHistory=new java.util.ArrayDeque<>();
-    private String gitProgressStage="";
-    private long gitProgressStarted;
-    private long gitProgressRun;
-    private final Runnable gitProgressTick=new Runnable(){
-        @Override public void run(){if(!gitProgressStage.isEmpty()&&!isDestroyed()){refreshGitProgress(false);eventHandler.postDelayed(this,1000);}}
-    };
-    private void updateGitProgress(String stage){
-        if(isDestroyed())return;
-        long now=android.os.SystemClock.elapsedRealtime();
-        if(!gitProgressStage.isEmpty()){
- 
+        article.se

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.nativelisp.studio.releasetest">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35"/>
+    <application android:label="LAXIS release test only" android:allowBackup="false">
+        <service android:name=".ReleaseIme" android:process=":ime"
+            android:label="LAXIS disposable test keyboard" android:exported="true"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod"/>
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/release_ime"/>
+        </service>
+    </application>
+    <instrumentation android:name=".EditorReleaseInstrumentation"
+        android:targetPackage="org.nativelisp.studio"
+        android:functionalTest="true"
+        android:label="LAXIS editor Android release smoke test"/>
+</manifest>

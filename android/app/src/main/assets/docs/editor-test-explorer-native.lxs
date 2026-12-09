@@ -1,0 +1,20 @@
+; Read-only Test Explorer policy. Rows are native Reader facts; reports are
+; newest first, carrying (stable-test-id passed? ...). Only run IDs that are
+; still configured, exactly once, in the newly discovered order.
+(defn tre-failed? (id reports)
+  (let ((found false) (failed false))
+    (loop (if found false (not (null? reports)))
+      (let ((report (car reports)))
+        (if (eq? id (car report))
+            (do (set found true) (set failed (eq? false (at report 1))))
+            unit))
+      (set reports (cdr reports)))
+    failed))
+
+(defn rf-native-test-failed-ids (rows reports)
+  (let ((failed nil))
+    (loop (not (null? rows))
+      (let ((id (car (car rows))))
+        (if (tre-failed? id reports) (set failed (cons id failed)) unit))
+      (set rows (cdr rows)))
+    (reverse failed)))

@@ -78,6 +78,9 @@ public:
     Value editor_refactor_scope(const std::string& active_file);
     Value editor_move_scope(const std::string& active_file);
     Value editor_symbol_scope(const std::string& active_file);
+    Value editor_test_scope();
+    Value editor_test_run(const Value& scope,const std::string& id);
+    Value editor_refresh_refactor(const std::string& focus,const std::string& removed);
 
 #endif
     static std::string json(const Value& value);

@@ -76,6 +76,10 @@ public:
         (void)laxis::aot::load_file(runtime_,"<entry>",{std::string(source),std::move(unit)},no_deps,image);
     }
 
+    Value failed_test_ids(const List& rows,const List& reports) {
+        return invoke("rf-native-test-failed-ids",{rows,reports});
+    }
+
     Value preview_symbol(std::int64_t route,List index,const std::string& new_name) {
         return invoke("es-native-preview",{route,std::move(index),new_name});
     }

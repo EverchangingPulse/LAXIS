@@ -7,6 +7,8 @@
 #include "editor_inspections.hpp"
 #include "editor_call_hierarchy.hpp"
 #include "editor_structural_search.hpp"
+#include "editor_structural_edit.hpp"
+#include "editor_test_explorer.hpp"
 #include "editor_implementations.hpp"
 #include "editor_macro_preview.hpp"
 #include "editor_refactor_service.hpp"
@@ -185,6 +187,29 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
         bool other_tab_refused=false;
         try{(void)candidate.editor_move_scope(proof_origin);}catch(const lisp::Error&){other_tab_refused=true;}
         require(other_tab_refused,"Move accepted a competing open source tab");
+        const std::string proof_test="projects/moveproof/tests/check-project.lxs";
+        place(proof_manifest,"(project (name \"moveproof\") (version \"0.1.0\") "
+              "(entry \"src/project-entry.lxs\") (sources (\"src/helpers.lxs\" \"src/project-entry.lxs\")) "
+              "(profiles ((Debug interpreted) (Release interpreted))) (dependencies ()) "
+              "(modules ()) (exports ()) (tests (\"tests/check-project.lxs\")))");
+        place(proof_origin,"(defn increment (x) (+ x 1))\n(defn score (x) (* (increment x) 2))\n");
+        place(proof_entry,"(score 20)\n");
+        place(proof_test,"(defn test-score () (assert-equal 42 (score 20)))\n"
+                         "(defn test-fail () (assert-equal 43 (score 20)))\n");
+        const auto test_scope=candidate.editor_test_scope();
+        const auto scope_fields=lisp::list(test_scope);
+        const auto cases=lisp::editor_test_explorer_discover(lisp::list(scope_fields.at(3)));
+        require(lisp::list(cases.at(0)).size()==2&&lisp::list(scope_fields[2]).size()==1,
+                "Studio Test Explorer did not expose both configured cases or prelude");
+        const auto pass=lisp::list(candidate.editor_test_run(test_scope,proof_test+":test-score"));
+        const auto fail=lisp::list(candidate.editor_test_run(test_scope,proof_test+":test-fail"));
+        require(std::get<bool>(pass.at(0).data)&&!std::get<bool>(fail.at(0).data)&&
+                !lisp::list(fail.at(2)).empty(),"A Studio test case did not give its exact result/location");
+        fs::remove(scratch/"candidate"/proof_origin);
+        const auto undo_view=lisp::list(candidate.editor_refresh_refactor(proof_entry,proof_origin));
+        require(undo_view.at(5)==lisp::Value(proof_entry)&&!fs::exists(scratch/"candidate"/proof_origin),
+                "Undo refresh recreated the moved file or failed to focus the restored project");
+
 
     }
     const auto upgraded=scratch/"upgraded";
@@ -219,34 +244,4 @@ void check_editor(const fs::path& source_assets,const fs::path& bundle) {
         [](Runtime&,Environment&,const List& args) -> Value {
             require(args.size()==3 && *std::get<Text>(args[0].data).storage=="editor-delimiter-context",
                     "Unexpected editor lexical operation");
-            return editor_delimiter_context(*std::get<Text>(args[1].data).storage,integer(args[2]));
-        }});
-    const auto no_deps=[](const std::string&) -> HostLoadSource {
-        throw Error("Unpackaged editor analysis dependency");
-    };
-    (void)laxis::aot::load_file(runtime,"<entry>",{source,"editor-delimiters.lxs"},no_deps,image);
-    auto& root=NativePairTraceAccess::top_level(runtime);
-    const auto function=std::get<std::shared_ptr<Function>>(root.get("editor-intelligence").data);
-    require(is_verified_pair_callable(*function,root),"Editor analysis is not authenticated native code");
-    const auto site=read_one("(editor-intelligence platform-call \"test\" 0 \"  \")");
-    const auto run=[&](std::string text,std::int64_t caret,std::string unit) {
-        return IdeHost::json(NativePairTraceAccess::invoke_native_multicall(runtime,root,{&site,1},
-            *function,{root.get("platform-call"),std::move(text),caret,std::move(unit)}));
-    };
-    require(run("[(x)]",-1,"  ")=="[[[0,0],[1,1],[3,1],[4,0]],\"\"]",
-            "Editor depth colors did not use matching round/square pairs");
-    require(run("[(x]",4,"  ")=="[[[0,0],[1,1],[3,-1]],\"    \"]",
-            "Unexpected editor response for mismatched brackets");
-    require(run("(a ()",4,"  ")=="[[[0,0],[3,1],[4,1]],\"  \"]",
-            "Enter did not align a following closing delimiter");
-    require(run("[draw",5,"\t")=="[[[0,0]],\"\\u0009\"]",
-            "Tab indentation did not follow one open bracket");
-    require(run("\"[😀]\" ; )\n(x)",-1,"  ")=="[[[11,0],[13,0]],\"\"]",
-            "Editor used byte offsets or colored brackets in comments/strings");
-    std::cout << "PASS: authenticated editor lexical context, UTF-16 spans, and Enter indentation\n";
-}
-
-void check_editor_refactor(const fs::path& source_assets,const fs::path& bundle) {
-    using namespace lisp;
-    const auto source=read(source_assets/"docs/editor-refactor-native.lxs",64*1024);
-    const auto image=read_machine_im
+            return editor_delimi

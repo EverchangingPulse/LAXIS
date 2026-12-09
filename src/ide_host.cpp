@@ -2,6 +2,7 @@
 #include "port-files.hpp"
 #include "studio-template-preview.hpp"
 #include "native-pair-trace.hpp"
+#include "editor_test_explorer.hpp"
 #endif
 #include "ide_host.hpp"
 #include "wiki_bootstrap.hpp"
@@ -227,5 +228,4 @@ Value IdeHost::run(const std::string& source,bool reset,bool mixed) {
                     const auto& text=txt(fields[0]);const auto& target=txt(fields[1]);const auto& style=txt(fields[2]);
                     if((style!=""&&style!="heading"&&style!="bold"&&style!="code")||
                        target.size()>128||text.size()>65536-plain.size())
-                        throw Error("Invalid g-wiki renderer target, style or output size");
-                    plain
+                        throw Error("Invalid g-wiki renderer target, style or outp
