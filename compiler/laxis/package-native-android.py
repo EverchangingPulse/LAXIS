@@ -90,6 +90,12 @@ def files_in(directory, prefix):
 
 
 def package(args):
+    # This package still boots and dispatches through the old C++ JNI/runtime.
+    # ARM64 code in studio.lxc is not evidence that the execution path is independent.
+    legacy_runtime = CORE & {"liblisp_studio.so", "libnativelisp_cli.so"}
+    if legacy_runtime:
+        raise ValueError("Studio release blocked: active legacy C++ runtime (" +
+                         ", ".join(sorted(legacy_runtime)) + ")")
     asset_source = ROOT / "android/app/src/main/assets"
     verified_native_assets(args.native_assets)
     verify_wiki_display(asset_source / "docs/wiki-display.json")
