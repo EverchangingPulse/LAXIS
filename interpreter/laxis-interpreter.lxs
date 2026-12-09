@@ -15,6 +15,8 @@
 (def %li-reduce-entry (new %li-sequence-entry 'reduce))
 (def %li-eval-entry-class (class '%li-eval-entry nil nil))
 (def %li-eval-entry (new %li-eval-entry-class))
+(def %li-read-entry-class (class '%li-read-entry nil nil))
+(def %li-read-entry (new %li-read-entry-class))
 (def %li-macro-entry (class '%li-macro-entry nil '(kind)))
 (def %li-object-entry (class '%li-object-entry nil '(kind)))
 (def %li-promise-entry (class '%li-promise-entry nil nil))
@@ -55,14 +57,14 @@
         (if (eq? (car binding) name) (cdr binding)
             (%li-find-cell (cdr bindings) name)))))
 
-(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers)))
+(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
 ; primitive accepts only immutable data, so it cannot store these values.
 (defn %li-frame (parent)
   (new %li-frame-class parent nil nil nil nil nil
     (if (null? parent) (new %li-event-bus 1 0 nil) nil)
-    (if (null? parent) (new %li-timer-state 0 1 nil false) nil)))
+    (if (null? parent) (new %li-timer-state 0 1 nil false) nil) nil))
 
 (defn %li-frame-access (frame operation name value)
   (let ((bindings (raw-slot frame 'bindings)))
@@ -81,7 +83,7 @@
   (if (class? candidate)
       (let ((hidden
               (list %li-procedure %li-transformer %li-symbol-macro %li-operative %li-caller-evaluator %li-forwarder %li-sequence-entry
-                %li-eval-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-frame-class)))
+                %li-eval-entry-class %li-read-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-frame-class)))
         (loop (if (null? hidden) false (not (eq? candidate (car hidden))))
           (set hidden (cdr hidden)))
         (not (null? hidden)))
@@ -288,6 +290,7 @@
         ((%li-object-of? value %li-caller-evaluator) true)
         ((%li-object-of? value %li-forwarder) true)
         ((%li-object-of? value %li-eval-entry-class) true)
+        ((%li-object-of? value %li-read-entry-class) true)
         ((%li-object-of? value %li-macro-entry) true)
         ((%li-object-of? value %li-object-entry) true)
         ((%li-object-of? value %li-promise-entry) true)
@@ -575,7 +578,7 @@
         (list 'text-grapheme-slice text-grapheme-slice)
         (list 'map %li-map-entry) (list 'mapcar %li-map-entry)
         (list 'filter %li-filter-entry) (list 'remove-if-not %li-filter-entry)
-        (list 'reduce %li-reduce-entry) (list 'read read) (list 'eval %li-eval-entry) (list 'assert-equal assert-equal)
+        (list 'reduce %li-reduce-entry) (list 'read %li-read-entry) (list 'eval %li-eval-entry) (list 'assert-equal assert-equal)
         (list 'class (new %li-object-entry 'class)) (list 'class? %li-guest-class?)
         (list 'new (new %li-object-entry 'new))
         (list 'generic %li-make-generic) (list 'add-method %li-add-method)
@@ -840,6 +843,31 @@
           (lazy-builder size
             (for/list ((callback transforms)) (%li-lazy-transform callback caller)))))))
 
+(defn %li-reader-transformer (tag frame)
+  (if (null? frame) (error (text+ "unknown reader extension: " tag))
+      (let ((cell (%li-find-cell (raw-slot frame 'readers) tag)))
+        (if cell (raw-slot cell 'value)
+            (%li-reader-transformer tag (raw-slot frame 'parent))))))
+
+(defn %li-define-reader (arguments frame)
+  (%li-minimum arguments 3)
+  (let ((name (text+ (%li-name (car arguments))))
+        (transformer (%li-make-transformer (%li-list (at arguments 1))
+            (cdr (cdr arguments)) frame nil (dictionary))))
+    (let ((readers (raw-slot frame 'readers)))
+      (let ((cell (%li-find-cell readers name)))
+        (if cell (raw-set-slot cell 'value transformer)
+          (raw-set-slot frame 'readers (cons (cons name (new %li-cell transformer)) readers)))))
+    transformer))
+
+(defn %li-read (arguments frame)
+  (if (> (length arguments) 1) (error "incorrect argument count") unit)
+  ; The physical scanner only transports a tag and its syntax operand. The
+  ; decoder is selected in guest lexical scope and runs through guest dispatch.
+  (let ((dispatch (fn (tag operand)
+          (%li-expand (%li-reader-transformer tag frame) (list operand) frame))))
+    (apply %guest-read (cons dispatch arguments))))
+
 (defn %li-call (function arguments caller)
   (cond
     ((%li-object-of? function %li-procedure)
@@ -851,6 +879,8 @@
         (%li-bind-parameters parameters arguments frame)
         (if (null? tag) (%li-sequence body frame)
             (%li-check tag (%li-sequence body frame)))))
+    ((%li-object-of? function %li-read-entry-class)
+      (%li-read arguments caller))
     ((%li-object-of? function %li-eval-entry-class)
       (%li-arity arguments 1)
       (laxis-interpreter-eval (car arguments) caller))
@@ -1412,6 +1442,7 @@
           (%li-sequence (cdr args) (%li-with-syntax-override frame context))))
       ((if (eq? operator 'unquote) true (eq? operator 'unquote-splicing))
         (error "unquote outside quasiquote"))
+      ((eq? operator 'defreader) (%li-define-reader args frame))
       ((eq? operator 'defmacro)
         (%li-minimum args 3)
         (%li-frame-access frame 'define (%li-name (car args))
@@ -1519,4 +1550,4 @@
 ; A text convenience entry for a single expression. For persistent sessions
 ; pass the same frame on each call.
 (defn laxis-interpreter-read-eval (source frame)
-  (laxis-interpreter-eval (read source) frame))
+  (laxis-interpreter-eval (%li-read (list source) frame) frame))

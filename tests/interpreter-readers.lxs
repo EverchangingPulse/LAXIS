@@ -1,0 +1,22 @@
+(load "interpreter/laxis-interpreter.lxs")
+(def guest (laxis-interpreter-environment))
+(def another (laxis-interpreter-environment))
+(defn run-guest (source) (laxis-interpreter-read-eval source guest))
+
+(assert-equal 42
+  (run-guest "(do (defreader v (items) `(+ ,@items))
+    (eval (funcall read \"#@v(40 2)\")))"))
+(assert-equal '((list 4 2) (+ 4 2))
+  (run-guest "(let ((inside (let () (defreader v (items) `(list ,@items))
+                     (read \"#@v(4 2)\"))))
+    (list inside (read \"#@v(4 2)\")))"))
+(assert-equal '(true true)
+  (run-guest "(let ((form (read \"#@v(4 2)\"))) (list (syntax? form) (list? (syntax-location form))))"))
+(defreader host-only (items) `(list ,@items))
+(assert-equal "unknown reader extension: host-only"
+  (run-guest "(handler-case (read \"#@host-only(4 2)\") (error (c) (ex-message c)))"))
+(assert-equal "unknown reader extension: v"
+  (laxis-interpreter-read-eval "(handler-case (read \"#@v(4 2)\") (error (c) (ex-message c)))" another))
+(assert-equal "expected exactly one expression"
+  (run-guest "(handler-case (read \"1 2\") (error (c) (ex-message c)))"))
+(print "PASS: guest readers use lexical decoders and never inherit host or another guest readers")

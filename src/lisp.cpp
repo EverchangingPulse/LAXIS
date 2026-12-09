@@ -1418,6 +1418,31 @@ void Runtime::install() {
     bind("collect",native_pair::CollectEntry{});
     bind("heap-scopes",native_pair::HeapScopesEntry{});
     bind("read",native_pair::ReadEntry{});
+    // Give the LAXIS evaluator its own dispatch while reusing the physical
+    // reader and source spans. Never consult this Runtime's reader registry.
+    bind("%guest-read",[](Runtime& rt,Environment& env,const List& args)->Value {
+        if (args.empty() || args.size()>2) throw Error("incorrect argument count");
+        (void)expect<std::shared_ptr<Function>>(args[0],"expected reader callback");
+        const auto dispatch=[&](const std::string& tag,const Value& operand) {
+            auto result=rt.invoke(args[0],List{Text{tag},operand},env);
+            if (operand.origin) {
+                auto origin=*operand.origin;
+                origin.transformer="#@"+tag;
+                origin.previous=operand.origin;
+                result.origin=std::make_shared<SourceOrigin>(std::move(origin));
+            }
+            return result;
+        };
+        if (args.size()==2)
+            return read_single_text(*expect<Text>(args[1],"expected string").storage,
+                [&](Reader& reader){reader.set_dispatch(dispatch);});
+        if (rt.isolated_) throw Error("interactive read is not allowed inside parallel branches");
+        Reader reader(*rt.input_);
+        reader.set_dispatch(dispatch);
+        auto result=reader.next();
+        if (!result) throw Error("end of input");
+        return std::move(*result);
+    });
     bind("%wiki-read-data",native_pair::WikiReadDataEntry{});
     bind("syntax->datum",native_pair::SyntaxEntry<native_pair::LiteralMeta::Datum>{});
     bind("syntax-contextual?",native_pair::SyntaxEntry<native_pair::LiteralMeta::Contextual>{});
