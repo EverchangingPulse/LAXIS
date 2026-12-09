@@ -4,7 +4,43 @@
             (arm64-control-name-member? (at context 4) '(alien-line-graph alien-infer-lines alien-apply-lines alien-plan-paths ps-build-records meta-specialize))
             false)))
 
+(defn arm64-partial-map-hole (form)
+    (let ((pending (cdr (cdr form))) (index 0) (hole nil))
+        (loop (cons? pending)
+            (if (eq? (car pending) '_)
+                (do
+                    (arm64-require (not (null? (cdr pending))) "map placeholder must precede the final sequence")
+                    (arm64-require (null? hole) "map requires exactly one placeholder")
+                    (set hole index))
+                unit)
+            (set index (+ index 1))
+            (set pending (cdr pending)))
+        hole))
+
+(defn arm64-scoped-partial-map! (form path context locals depth hole)
+    (arm64-require (< (length form) 12) "Native partial map callback arity limit")
+    (arm64-require (null? (arm64-resolve-name 'map locals nil)) "compiled collection operator is lexically shadowed")
+    (let ((ops (at context 0)) (sites (at context 1)) (name 'sequence-partial-map))
+        (arm64-control-guard! ops sites 26 0 name (reverse (cons 'map path)))
+        ; The verified hole is a site index, never a runtime operand. All
+        ; actual operands therefore evaluate exactly once in source order.
+        (let ((remaining (cdr form)) (args nil) (index -1))
+            (loop (cons? remaining)
+                (let ((argument (car remaining)))
+                    (if (= index hole) unit
+                        (set args (cons (arm64-scoped-value! argument (cons argument path)
+                                             context locals (+ depth 1)) args))))
+                (set index (+ index 1))
+                (set remaining (cdr remaining)))
+            (let ((out (arm64-control-site! sites 27 0 name hole (reverse path))))
+                (arm64-scoped-invoke! ops out (reverse args) out)))))
+
 (defn arm64-scoped-iterator! (form path context locals depth)
+    (let ((hole (if (eq? (car form) 'map) (arm64-partial-map-hole form) nil)))
+        (if (null? hole) (arm64-scoped-zip-or-filter! form path context locals depth)
+            (arm64-scoped-partial-map! form path context locals depth hole))))
+
+(defn arm64-scoped-zip-or-filter! (form path context locals depth)
     (let ((op (car form)) (ops (at context 0)) (sites (at context 1)) (callback 4294967295))
         (arm64-require (if (= (length form) 3) true (if (eq? op 'map) (= (length form) 4) false))
             "Unsupported native sequence arity")

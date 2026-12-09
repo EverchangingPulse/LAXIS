@@ -14,6 +14,8 @@
 (assert-equal '(9 8) (run-guest "(funcall map - 10 '_ '(1 2))"))
 (assert-equal '((1 4) (2 5)) (run-guest "(map list '(1 2 3) '(4 5))"))
 (assert-equal 42 (run-guest "(let ((map (fn (x) x)) (_ 42)) (map _))"))
+(assert-equal '(9 8)
+  (run-guest "(let ((_ -)) (map _ 10 _ '(1 2)))"))
 (assert-equal "map requires exactly one placeholder"
   (run-guest "(handler-case (map + _ _ '(1)) (error (c) (ex-message c)))"))
 (assert-equal "map placeholder must precede the final sequence"

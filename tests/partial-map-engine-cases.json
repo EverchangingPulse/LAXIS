@@ -1,0 +1,34 @@
+{
+  "map-placeholder-left": {
+    "source": "(map - 10 _ '(1 2 3))",
+    "expected": "(9 8 7)"
+  },
+  "map-placeholder-right": {
+    "source": "(map - _ 10 '(1 2 3))",
+    "expected": "(-9 -8 -7)"
+  },
+  "map-placeholder-array": {
+    "source": "(let ((result (map - 10 _ (array 1 2 3)))) (list (array? result) (array->list result)))",
+    "expected": "(true (9 8 7))"
+  },
+  "map-placeholder-fixed-once": {
+    "source": "(let ((count 0)) (let ((result (map - (do (set count (+ count 1)) 10) _ '(1 2 3)))) (list result count)))",
+    "expected": "((9 8 7) 1)"
+  },
+  "map-placeholder-lexical-callback": {
+    "source": "(let ((_ -)) (map _ 10 _ '(1 2)))",
+    "expected": "(9 8)"
+  },
+  "map-placeholder-native-closure": {
+    "source": "(let ((combine (fn (a b c) (+ (+ a b) c)))) (map combine 10 _ 5 '(1 2 3)))",
+    "expected": "(16 17 18)"
+  },
+  "map-placeholder-unary": {
+    "source": "(map car _ '((1 2) (3 4)))",
+    "expected": "(1 3)"
+  },
+  "map-placeholder-empty-array": {
+    "source": "(let ((result (map - _ 10 (array)))) (list (array? result) (array-size result)))",
+    "expected": "(true 0)"
+  }
+}

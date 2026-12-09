@@ -3680,7 +3680,7 @@ bool is_scoped_wiki_lookup(const Function& function,const Environment& root,
 bool canonical_wiki_builtin(const Environment& root,std::string_view name) {
     using namespace native_pair;
     if (name=="for/list") return canonical_literal_sequence(root,LiteralSequenceCall::ForList);
-    if (name=="map" || name=="sequence-map") return canonical_map(root);
+    if (name=="map" || name=="sequence-map" || name=="sequence-partial-map") return canonical_map(root);
     if (name=="parallel-limit") {
         const auto value=root.get("parallel-limit");
         const auto* fn=std::get_if<std::shared_ptr<Function>>(&value.data);
@@ -4762,7 +4762,8 @@ unsigned invoke_wiki_builtin(LexicalControlFrame& frame,unsigned target,const un
     // A comprehension has already checked its special-form binding before
     // evaluating its generator. Rebinding during that evaluation affects
     // subsequent forms, not this in-flight comprehension.
-    if ((!slots && count) || count>3 ||
+    const auto operand_limit=info.name=="sequence-partial-map" ? 9u : 3u;
+    if ((!slots && count) || count>operand_limit ||
         (info.name!="for/list" && !canonical_wiki_builtin(root,info.name)))
         throw Error("compiled Wiki builtin lost its original binding");
     List arguments;
@@ -4813,6 +4814,51 @@ unsigned invoke_wiki_builtin(LexicalControlFrame& frame,unsigned target,const un
         frame.slots[target]=NativePairTraceAccess::invoke_native_multicall(rt,*frame.env,info.path,*limit,{});
         return 0;
     }
+#ifdef LAXIS_PORT_AOT
+    if (info.name=="sequence-partial-map") {
+        if (count<2 || count>9 || info.slot>=count-1)
+            throw Error("invalid generated native partial map operands");
+        const auto* callback=std::get_if<std::shared_ptr<Function>>(&arguments.front().data);
+        if (!callback || !*callback) throw TypedError(":type-error","expected function");
+        const auto arity=count-1;
+        if (!native_pair::is_canonical_collection_callback(**callback,arity) &&
+            !is_verified_untyped_pair_callable(**callback,root,arity))
+            throw Error("compiled partial map requires a verified native callback");
+
+        const auto& source=arguments.back();
+        if (source==Value(Symbol{"_"})) throw Error("map placeholder must precede the final sequence");
+        List values(arguments.begin()+1,arguments.end()-1);
+        if (std::find(values.begin(),values.end(),Value(Symbol{"_"}))!=values.end())
+            throw Error("map requires exactly one placeholder");
+        values.insert(values.begin()+info.slot,Nil{});
+        using P=native_pair::ProjectedSequence;
+        using S=native_pair::SequenceBinding;
+        auto& lexical=lexical_control_environment(frame);
+        const auto array=truth(native_pair::ProjectedSequenceEntry<P::Array,S::Predicate>{}(rt,lexical,{source}));
+        if (!array && !is_list(source)) throw Error("map placeholder expects a final list or array");
+        const auto items=array
+            ? native_pair::ProjectedSequenceEntry<P::Array,S::ToList>{}(rt,lexical,{source}) : source;
+        const auto map=std::get<std::shared_ptr<Function>>(root.get("map").data);
+        NativePairTraceAccess::enter_native_call(rt,*map,info.path.back());
+        List output;
+        const Value* next=&items;
+        while (const auto* pair=std::get_if<Pair>(&next->data)) {
+            values[info.slot]=(*pair)->head;
+            List expression{arguments.front()};
+            for (const auto& value:values)
+                expression.emplace_back(List{Symbol{"quote"},value});
+            Value invocation(std::move(expression));
+            invocation.origin=info.path.back().origin;
+            output.push_back(NativePairTraceAccess::invoke_native_multicall(rt,lexical,
+                std::array{info.path.back(),invocation},**callback,values));
+            next=&(*pair)->tail;
+        }
+        Value result(std::move(output));
+        frame.slots[target]=array
+            ? native_pair::ProjectedSequenceEntry<P::Array,S::FromList>{}(rt,lexical,{result}) : result;
+        return 0;
+    }
+#endif
     if (info.name=="sequence-map" && count==3 && info.slot==~0u) {
         const auto* callback=std::get_if<std::shared_ptr<Function>>(&arguments[0].data);
         if (!callback || !*callback) throw TypedError(":type-error","expected function");

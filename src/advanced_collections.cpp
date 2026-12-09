@@ -568,6 +568,11 @@ Value native_pair::ProjectedSequenceEntry<Kind,Operation>::operator()(Runtime&, 
     else if constexpr (Operation==SequenceBinding::Predicate) return collection_predicate(args,kind);
     else return collection_size(args,kind);
 }
+// These three Array operations are also called directly by authenticated
+// sequence code, so retain their definitions outside this translation unit.
+template struct native_pair::ProjectedSequenceEntry<ProjectedSequence::Array,SequenceBinding::Predicate>;
+template struct native_pair::ProjectedSequenceEntry<ProjectedSequence::Array,SequenceBinding::ToList>;
+template struct native_pair::ProjectedSequenceEntry<ProjectedSequence::Array,SequenceBinding::FromList>;
 template<native_pair::TupleBinding Binding>
 Value native_pair::TupleEntry<Binding>::operator()(Runtime&, Environment&, const List& args) const {
     if constexpr (Binding==TupleBinding::Constructor) {

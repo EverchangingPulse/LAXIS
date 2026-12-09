@@ -10692,6 +10692,30 @@ class LexicalControl {
             else wiki_indexed(Thunk::List,out,arguments);
             return out;
         }
+#ifdef LAXIS_PORT_AOT
+        if (plan_.ordered_body && !inside_parallel_branch_ && items.front()==Value(Symbol{"map"})) {
+            std::optional<unsigned> hole;
+            for (std::size_t n=2;n<items.size();++n) {
+                if (items[n]!=Value(Symbol{"_"})) continue;
+                if (n+1==items.size()) throw Error("map placeholder must precede the final sequence");
+                if (hole) throw Error("map requires exactly one placeholder");
+                hole=static_cast<unsigned>(n-2);
+            }
+            if (hole) {
+                if (items.size()>11) throw Error("Native partial map callback arity limit");
+                if (std::find(locals_.begin(),locals_.end(),"map")!=locals_.end())
+                    throw Error("compiled collection operator is lexically shadowed");
+                constexpr auto operation="sequence-partial-map";
+                plan_.indirect_collection=true;
+                guard({Kind::WikiBuiltinGuard,{},operation,0,append_path(path,items.front())});
+                IndexedOperands args;
+                for (std::size_t n=1;n<items.size();++n)
+                    if (n!=*hole+2) args.push_back(value(items[n],append_path(path,items[n]),depth+1));
+                const auto out=slot({Kind::WikiBuiltinInvoke,{},operation,*hole,std::move(path)});
+                return wiki_indexed(Thunk::InvokeVerifiedArgs,out,args,out);
+            }
+        }
+#endif
         if (plan_.ordered_body && !inside_parallel_branch_ &&
             ((items.size()==3 && (items.front()==Value(Symbol{"map"}) || items.front()==Value(Symbol{"filter"}))) ||
              (plan_.owned_closures && items.size()==4 && items.front()==Value(Symbol{"map"})))) {

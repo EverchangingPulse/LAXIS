@@ -1464,7 +1464,11 @@
                   (%li-eval (%li-expand transformer args frame) frame (+ expansions 1))))
             (else
               (let ((function (laxis-interpreter-eval operator frame)))
-                (%li-call function (%li-operands args frame nil (eq? function %li-map-entry)) frame)))))))))
+                (let ((values (if (if (eq? function %li-map-entry) (cons? args) false)
+                                  (cons (laxis-interpreter-eval (car args) frame)
+                                    (%li-operands (cdr args) frame nil true))
+                                  (%li-operands args frame nil false))))
+                  (%li-call function values frame))))))))))
 
 (defn %li-eval (form frame expansions)
   (cond ((symbol? form)
