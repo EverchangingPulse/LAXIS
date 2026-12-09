@@ -312,4 +312,154 @@ public final class EditorReleaseInstrumentation extends Instrumentation {
             "Pinch changed text or opened the keyboard.");
         log.append("PASS: two-pointer gestures enlarged and reduced actual editor glyph size.\n");
         tap(main(() -> pointForOffset(first, typed.indexOf("afterword") + 2)), 50);
-        await("a normal tap reopening the IME
+        await("a normal tap reopening the IME after pinch", 6_000, () -> main(() ->
+            imeVisible() && current() == first && first.getSelectionStart() >= 0 &&
+            first.getSelectionStart() == first.getSelectionEnd()));
+        hideKeyboard(typed);
+        log.append("PASS: a normal tap still opens the IME after both gestures.\n");
+    }
+
+    private void checkBottomNavigation(String path, String typed) throws Exception {
+        await("visible compact bottom navigation", 6_000, () -> main(() -> bottom() != null && bottom().isShown()));
+        PointF tools = main(() -> navPoint("Tools"));
+        tap(tools, 60);
+        await("Tools destination after a real tap above the system navigation bar", 7_000,
+            () -> main(() -> visibleLabel(activity.getWindow().getDecorView(),"Development tools") != null));
+        tap(main(() -> navPoint("Editor")), 60);
+        await("Editor destination after a real bottom-row tap", 7_000, () -> main(() ->
+            path.equals(activeField.get(activity)) && current() != null && current().isShown() &&
+            typed.contentEquals(current().getText())));
+        log.append("PASS: bottom controls stayed inside usable system-bar bounds; Tools and Editor taps worked.\n");
+    }
+
+    private PointF navPoint(String label) throws Exception {
+        require(!imeVisible(), "Insets test requires the IME hidden.");
+        View navigation = bottom();
+        require(navigation != null && navigation.isShown(), "Expected the compact bottom row.");
+        WindowMetrics metrics = activity.getWindowManager().getCurrentWindowMetrics();
+        Insets bars = metrics.getWindowInsets().getInsetsIgnoringVisibility(
+            WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
+        require(bars.bottom > 0, "No bottom navigation inset exists in this device/orientation.");
+        Rect safe = new Rect(metrics.getBounds());
+        safe.set(safe.left + bars.left, safe.top + bars.top, safe.right - bars.right, safe.bottom - bars.bottom);
+        require(safe.contains(screenBounds(navigation)), "Studio's bottom row overlaps the system navigation bar.");
+        List<View> buttons = new ArrayList<>();
+        clickableChildren(navigation,buttons);
+        require(buttons.size() >= 3, "Expected several visible bottom menu buttons.");
+        for (View button : buttons)
+            require(safe.contains(screenBounds(button)),
+                "Bottom button overlaps a system-bar or display-cutout inset: " + button.getContentDescription());
+        View target = visibleLabel(navigation,label);
+        require(target != null && target.isClickable(), "Cannot find enabled bottom control: " + label);
+        Rect bounds = screenBounds(target);
+        return new PointF(bounds.exactCenterX(), bounds.exactCenterY());
+    }
+
+    private static void clickableChildren(View root,List<View> out) {
+        if (!root.isShown()) return;
+        if (root.isClickable() && root.isEnabled() && root.getWidth()>0 && root.getHeight()>0) out.add(root);
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i=0;i<group.getChildCount();i++) clickableChildren(group.getChildAt(i),out);
+        }
+    }
+
+    private static View visibleLabel(View root,String label) {
+        if (root == null || !root.isShown() || root.getWidth() == 0 || root.getHeight() == 0) return null;
+        if (label.contentEquals(root.getContentDescription() == null ? "" : root.getContentDescription()) ||
+            (root instanceof TextView && label.contentEquals(((TextView) root).getText()))) return root;
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i=0;i<group.getChildCount();i++) {
+                View found=visibleLabel(group.getChildAt(i),label);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private Rect imeKey() { return accessible(ReleaseIme.KEY, true); }
+
+    private Rect accessible(String label, boolean ime) {
+        List<AccessibilityWindowInfo> windows = automation.getWindows();
+        for (AccessibilityWindowInfo window : windows) {
+            if ((window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) != ime) continue;
+            AccessibilityNodeInfo root = window.getRoot();
+            if (root == null) continue;
+            List<AccessibilityNodeInfo> matches = root.findAccessibilityNodeInfosByText(label);
+            for (AccessibilityNodeInfo node : matches) {
+                CharSequence raw = node.getText(), description = node.getContentDescription();
+                if (node.isVisibleToUser() &&
+                    (label.contentEquals(raw == null ? "" : raw) || label.contentEquals(description == null ? "" : description))) {
+                    Rect bounds = new Rect();
+                    node.getBoundsInScreen(bounds);
+                    if (!bounds.isEmpty()) return bounds;
+                }
+            }
+        }
+        if (!ime) {
+            AccessibilityNodeInfo root = automation.getRootInActiveWindow();
+            if (root != null) {
+                for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText(label)) {
+                    if (node.isVisibleToUser() && node.getText() != null && label.contentEquals(node.getText())) {
+                        Rect bounds = new Rect(); node.getBoundsInScreen(bounds);
+                        if (!bounds.isEmpty()) return bounds;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private void pressBack() {
+        long down=SystemClock.uptimeMillis();
+        require(automation.injectInputEvent(new KeyEvent(down,down,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_BACK,0),true),
+            "Android refused the Back key down event.");
+        require(automation.injectInputEvent(new KeyEvent(down,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,KeyEvent.KEYCODE_BACK,0),true),
+            "Android refused the Back key up event.");
+    }
+
+    private void tap(PointF point, long hold) {
+        long down=SystemClock.uptimeMillis();
+        motion(down,MotionEvent.ACTION_DOWN,new float[]{point.x}, point.y);
+        SystemClock.sleep(hold);
+        motion(down,MotionEvent.ACTION_UP,new float[]{point.x}, point.y);
+    }
+
+    private void pinch(Rect bounds, boolean spread) {
+        require(bounds.width() > 100 && bounds.height() > 80, "Editor is too small for a meaningful two-pointer gesture.");
+        float x = bounds.exactCenterX(), y = bounds.exactCenterY();
+        float near = bounds.width()*0.10f, far = bounds.width()*0.26f;
+        float from = spread ? near : far, to = spread ? far : near;
+        long down=SystemClock.uptimeMillis();
+        motion(down,MotionEvent.ACTION_DOWN,new float[]{x-from},y);
+        SystemClock.sleep(35);
+        motion(down,MotionEvent.ACTION_POINTER_DOWN | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+            new float[]{x-from,x+from},y);
+        for (int i=1;i<=8;i++) {
+            SystemClock.sleep(28);
+            float radius=from+(to-from)*i/8;
+            motion(down,MotionEvent.ACTION_MOVE,new float[]{x-radius,x+radius},y);
+        }
+        motion(down,MotionEvent.ACTION_POINTER_UP | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+            new float[]{x-to,x+to},y);
+        motion(down,MotionEvent.ACTION_UP,new float[]{x-to},y);
+    }
+
+    private void motion(long down,int action,float[] xs,float y) {
+        MotionEvent.PointerProperties[] properties = new MotionEvent.PointerProperties[xs.length];
+        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[xs.length];
+        for (int i=0;i<xs.length;i++) {
+            properties[i]=new MotionEvent.PointerProperties();
+            properties[i].id=i;
+            properties[i].toolType=MotionEvent.TOOL_TYPE_FINGER;
+            coords[i]=new MotionEvent.PointerCoords();
+            coords[i].x=xs[i]; coords[i].y=y; coords[i].pressure=1; coords[i].size=0.1f;
+        }
+        MotionEvent event = MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,xs.length,properties,coords,
+            0,0,1,1,0,0,InputDevice.SOURCE_TOUCHSCREEN,0);
+        try {
+            require(automation.injectInputEvent(event,true), "Android refused touchscreen event " + action + ".");
+        } finally { event.recycle(); }
+    }
+}

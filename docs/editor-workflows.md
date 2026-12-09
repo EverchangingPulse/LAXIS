@@ -127,3 +127,44 @@ selected, choose **Compare selected**. The first selection is the before side
 and the second is the after side. The read-only Diff tab lists changed files.
 Selected controls cannot be pressed again; once both spots are filled, the
 other selection controls are disabled. **Clear selection** starts over.
+
+## Build a Studio upgrade in its internal terminal
+
+**Tools → Settings → Studio updates…** uses the bundled `.lxs` scripts and internal
+terminal. It fetches `EverchangingPulse/LAXIS` on
+`feature/studio-native-full-compiler` into a temporary app-private checkout,
+then compiles the exact Studio source and cold-starts it in a disposable
+workspace. It never writes to the open repository, uses Termux, invokes
+Python on the phone, installs an APK, or writes over the running app. Its
+bundled Git executable and public HTTPS settings are private to the upgrade;
+the Git panel's working directory, credentials and branches are not used.
+
+Leave the implementation branch field blank to build the development branch
+alone. You can also enter up to eight branch names from the same repo, one
+per line. Alien Git pins them and their `.gitdep` prerequisites, orders
+otherwise independent branches oldest first, and presents the exact plan for
+approval. The composition uses only private temporary Git refs. An actual
+conflict, invalid manifest or scoped override requiring the dedicated
+line-by-line preview stops the upgrade; it never silently chooses a winner.
+The APK's compatibility ancestry stays tied to the development branch, not
+to an unpublished temporary composition commit.
+
+This first route can rebuild the Studio entry and its synced layout files.
+The installed build records its Git tree and a fingerprint of all other tracked inputs. The branch must still contain that tree; Studio refuses unrelated or older snapshots.
+If protected inputs differ (for example the compiler, Java/C++, resources,
+bundled libraries, or the upgrade script itself), a full SDK build is needed.
+A compiler or candidate startup failure is also a hard stop, not an
+interpreted fallback.
+
+After verification, save unsigned or choose a password-protected PKCS#12
+containing the **same signing key as the installed Studio**. Android grants
+access only to the selected document. Studio checks the certificate before
+signing and again on the resulting APK. It neither keeps the key or password
+nor installs automatically. If your original key is only in another app's
+private storage, first make a private PKCS#12 copy available to the Android
+picker. Do not send the key or password in chat.
+
+To package the first upgrade-capable release, commit the exact inputs, run
+`python3 compiler/laxis/studio-upgrade-baseline.py . <new-output-path>`, and
+pass that file as `--upgrade-baseline` to the SDK packaging tool. Subsequent
+compatible updates do not need that SDK preparation.

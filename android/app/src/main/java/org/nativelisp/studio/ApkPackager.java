@@ -45,6 +45,31 @@ final class ApkPackager {
             require(manifest&&source,"Template lacks required manifest or Lisp entry");sign(unsigned,output,key,certificate);
         }finally{unsigned.delete();}
     }
+    /** Rebuild an installed Studio package without changing its code, manifest or identity. */
+    static void upgradeStudio(File installed,File output,Map<String,byte[]> replacements)throws IOException{
+        Set<String> allowed=new HashSet<>(Arrays.asList("assets/studio.lxs","assets/layout.lxd","assets/native-startup/studio.lxc","assets/studio-upgrade-baseline"));
+        require(replacements.keySet().equals(allowed),"Unexpected Studio upgrade payload");
+        require(new String(replacements.get("assets/studio-upgrade-baseline"),StandardCharsets.US_ASCII)
+            .matches("LAXIS-UPGRADE-1\\n[0-9a-f]{64}\\n(?:[0-9a-f]{40}|[0-9a-f]{64})\\n"),"Invalid update provenance");
+        require(!installed.getCanonicalFile().equals(output.getCanonicalFile())&&!output.exists(),"Cannot overwrite an APK");
+        Set<String> seen=new HashSet<>();
+        long total=0;
+        try(ZipFile zip=new ZipFile(installed);CountingOutputStream bytes=new CountingOutputStream(new FileOutputStream(output));ZipOutputStream out=new ZipOutputStream(bytes)){
+            Enumeration<? extends ZipEntry> entries=zip.entries();
+            while(entries.hasMoreElements()){
+                ZipEntry entry=entries.nextElement();String name=entry.getName();
+                if(entry.isDirectory()||name.equals("stamp-cert-sha256")||name.startsWith("META-INF/"))continue;
+                require(seen.size()<2048&&seen.add(name),"Duplicate or excessive APK entries");
+                byte[] contents=replacements.containsKey(name)?replacements.get(name):read(zip.getInputStream(entry),48*1024*1024);
+                total+=contents.length;
+                require(total<=160L*1024*1024,"Upgrade APK exceeds its content limit");
+                int alignment=name.startsWith("lib/")&&name.endsWith(".so")?16384:name.equals("resources.arsc")?4:0;
+                writeEntry(out,bytes,name,contents,alignment);
+            }
+            require(seen.containsAll(allowed)&&seen.contains("AndroidManifest.xml")&&seen.contains("resources.arsc")&&seen.contains("classes.dex"),
+                "Installed Studio does not contain a complete native upgrade template");
+        }
+    }
     private static final class CountingOutputStream extends FilterOutputStream {
         long size;
         CountingOutputStream(OutputStream out){super(out);}
@@ -52,10 +77,13 @@ final class ApkPackager {
         @Override public void write(byte[] b,int off,int len)throws IOException{out.write(b,off,len);size+=len;}
     }
     private static void writeEntry(ZipOutputStream out,CountingOutputStream counter,String name,byte[] content)throws IOException{
+        writeEntry(out,counter,name,content,name.equals("resources.arsc")?4:0);
+    }
+    private static void writeEntry(ZipOutputStream out,CountingOutputStream counter,String name,byte[] content,int alignment)throws IOException{
         ZipEntry entry=new ZipEntry(name);entry.setTime(946684800000L);
-        if(name.equals("resources.arsc")){
+        if(alignment>0){
             CRC32 crc=new CRC32();crc.update(content);entry.setMethod(ZipEntry.STORED);entry.setSize(content.length);entry.setCompressedSize(content.length);entry.setCrc(crc.getValue());
-            int padding=(int)((4-(counter.size+30+name.getBytes(StandardCharsets.UTF_8).length)%4)%4);if(padding!=0){byte[] extra=new byte[4+padding];extra[0]=(byte)0xfe;extra[1]=(byte)0xca;extra[2]=(byte)padding;entry.setExtra(extra);}
+            int padding=(int)((alignment-(counter.size+34+name.getBytes(StandardCharsets.UTF_8).length)%alignment)%alignment);byte[] extra=new byte[4+padding];extra[0]=(byte)0xfe;extra[1]=(byte)0xca;extra[2]=(byte)padding;extra[3]=(byte)(padding>>>8);entry.setExtra(extra);
         }
         out.putNextEntry(entry);out.write(content);out.closeEntry();
     }

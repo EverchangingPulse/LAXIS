@@ -368,33 +368,6 @@ std::string repr(const Value& v) {
     }
     if (auto p = std::get_if<bool>(&v.data)) return *p ? "true" : "false";
     if (auto p = std::get_if<Symbol>(&v.data)) return p->name();
-    if (auto p = std::get_if<Text>(&v.data)) return quoted(*p->sto) {
-        switch (ch) {
-            case '\n': result += "\\n"; break;
-            case '\t': result += "\\t"; break;
-            case '\r': result += "\\r"; break;
-            case '\\': result += "\\\\"; break;
-            case '"': result += "\\\""; break;
-            default: result += ch;
-        }
-    }
-    return result + '"';
-}
-}
-std::int64_t integer(const Value& value) { return expect<std::int64_t>(value, "expected integer"); }
-const std::string& symbol(const Value& value) { return expect<Symbol>(value, "expected symbol").name(); }
-std::int64_t add(std::int64_t a, std::int64_t b) { return std::bit_cast<std::int64_t>(std::uint64_t(a) + std::uint64_t(b)); }
-std::int64_t sub(std::int64_t a, std::int64_t b) { return std::bit_cast<std::int64_t>(std::uint64_t(a) - std::uint64_t(b)); }
-std::int64_t mul(std::int64_t a, std::int64_t b) { return std::bit_cast<std::int64_t>(std::uint64_t(a) * std::uint64_t(b)); }
-std::string repr(const Value& v) {
-    if (std::holds_alternative<Unit>(v.data)) return "unit";
-    if (auto p = std::get_if<std::int64_t>(&v.data)) return std::to_string(*p);
-    if (auto p = std::get_if<double>(&v.data)) {
-        std::ostringstream out; out.imbue(std::locale::classic()); out << std::setprecision(std::numeric_limits<double>::max_digits10) << *p;
-        auto text = out.str(); if (text.find_first_of(".eE") == std::string::npos) text += ".0"; return text;
-    }
-    if (auto p = std::get_if<bool>(&v.data)) return *p ? "true" : "false";
-    if (auto p = std::get_if<Symbol>(&v.data)) return p->name();
     if (auto p = std::get_if<Text>(&v.data)) return quoted(*p->storage);
     if (auto p = std::get_if<BigInt>(&v.data)) return repr_big(*p);
     if (std::holds_alternative<Nil>(v.data)) return "()";
@@ -679,4 +652,842 @@ Value Runtime::make_function(const Value& params, const List& forms, std::size_t
     if (!transformer && function->body.size() == 1) {
         const auto* result = std::get_if<Symbol>(&function->body.front().data);
         if (result && !result->lexical_context) {
-            auto it = std::find(function->
+            auto it = std::find(function->params.begin(), function->params.end(), result->name());
+            if (it != function->params.end()) function->returned_parameter = it - function->params.begin();
+        }
+    }
+    for (auto* frame = &env; frame; frame = frame->parent) frame->captured = true;
+    function->closure = &env;
+    functions_.push_back(function);
+    return function;
+}
+Value Runtime::define_transformer(const Value& source,const List& forms,Environment& env,bool reader) {
+    minimum(forms,4);
+    auto key=symbol(forms[1]);
+    if (reader) key="%reader:"+key;
+    has_transformers_=true;
+    auto value=make_function(forms[2],forms,3,env,true);
+    auto fn=expect<std::shared_ptr<Function>>(value,"expected transformer");
+    fn->definition_origin=source.origin;
+    fn->debug_name=key;
+    return env.define(key,value);
+}
+Environment& Runtime::ScopeChain::push(Environment* parent) {
+    auto& frame = runtime_.scope(parent);
+    try { frames_.push_back(&frame); }
+    catch (...) { runtime_.release(&frame); throw; }
+    return frame;
+}
+void Runtime::ScopeChain::clear() {
+    while (!frames_.empty()) {
+        runtime_.release(frames_.back());
+        frames_.pop_back();
+    }
+}
+Value Runtime::define_symbol_transformer(const Value& name,const Value& expansion,Environment& env) {
+    has_transformers_=true;
+    const List body{Value(List{Symbol{"quote"},expansion})};
+    auto value=make_function(Nil{},body,0,env,true);
+    expect<std::shared_ptr<Function>>(value,"expected transformer")->symbol_macro=true;
+    return env.define(symbol(name),value);
+}
+Value NativePairTraceAccess::run_literal_defsymbol(Runtime& rt,Environment& env,const Value& form) {
+    require_native_context(rt);
+    const auto sequence=list(form);
+    const auto definition=list(sequence[1]);
+    const auto transformer=list(sequence[2]);
+    if (has_call_transformer(rt,env,form) || has_call_transformer(rt,env,sequence[1]))
+        throw Error("compiled defsymbol refuses active do or def transformers");
+
+    env.define(symbol(definition[1]),definition[2]);
+    // The real symbol transformer remains bound after the native entry.
+    // Its exact quoted expansion is a single non-contextual symbol, freshly
+    // bound above to a non-transformer. Resolve through the live environment
+    // instead of running the generic macro evaluator or folding the result.
+    rt.define_symbol_transformer(transformer[1],transformer[2],env);
+    return env.get(symbol(transformer[2]));
+}
+Value Runtime::define_auxiliary_transformer(const List& forms,Environment& env,bool setter) {
+    minimum(forms,4);
+    has_transformers_=true;
+    auto key=std::string(setter?"%setter:":"%compiler-macro:")+symbol(forms[1]);
+    return env.define(key,make_function(forms[2],forms,3,env,true));
+}
+Value NativePairTraceAccess::run_literal_compiler_macro(Runtime& rt,Environment& env,const Value& form) {
+    require_native_context(rt);
+    const auto sequence=list(form);
+    if (has_call_transformer(rt,env,form))
+        throw Error("compiled defcompiler-macro refuses active do transformer");
+    rt.define_auxiliary_transformer(list(sequence[1]),env,false);
+    return sequence[2];
+}
+Value Runtime::define_operative(const Value& source,const List& forms,Environment& env) {
+    minimum(forms, 5);
+    auto value=make_function(forms[2], forms, 4, env, true);
+    auto fn=expect<std::shared_ptr<Function>>(value,"expected transformer");
+    fn->macro=false; fn->operative=true; fn->caller_parameter=symbol(forms[3]);
+    fn->debug_name=symbol(forms[1]); fn->definition_origin=source.origin;
+    if (std::find(fn->params.begin(),fn->params.end(),fn->caller_parameter)!=fn->params.end() || fn->rest_parameter==fn->caller_parameter) throw Error("duplicate operative evaluator parameter");
+    has_transformers_=true;
+    return env.define(symbol(forms[1]),value);
+}
+Value Runtime::eval(const Value& form, Environment& env) {
+    return eval_impl(form, env, nullptr);
+}
+Value Runtime::eval_impl(const Value& form, Environment& env, const ConsoleCallSelector* selector) {
+    TraceScope trace(*this);
+    trace.expression(form);
+    DepthGuard guard(depth_);
+    editor_debug_hook::EvalScope debug(*this,&trace);
+    auto result=eval_loop(form,env,selector,trace);
+    debug.returned();
+    return result;
+}
+Value Runtime::eval_loop(const Value& form, Environment& env,const ConsoleCallSelector* selector,
+                         TraceScope& trace,EvaluatedCall* initial_call) {
+    ScopeChain scopes(*this);
+    Environment* current_env = &env;
+    Value current = form;
+    std::shared_ptr<Function> code_owner;
+    auto* const debugger=editor_debug_hook::for_runtime(*this);
+    bool check_integer = false;
+    bool check_boolean = false;
+    bool check_float = false;
+    bool last_boolean = false;
+    auto finish = [&](Value result) {
+        if (last_boolean && check_boolean) expect<bool>(result, "expected Boolean return value");
+        if (check_integer) integer(result);
+        if (check_float) expect<double>(result, "expected f64 return value");
+        if (!last_boolean && check_boolean) expect<bool>(result, "expected Boolean return value");
+        return result;
+    };
+    auto last = [&](const List& forms, std::size_t start, Environment& local) {
+        for (auto i = start; i + 1 < forms.size(); ++i) eval(forms[i], local);
+        return forms.back();
+    };
+    unsigned macro_steps = 0;
+    try {
+    for (;;) {
+        trace.expression(current);
+        auto& local = *current_env;
+        if(debugger)debugger->before(&trace,current,local);
+        Value function;
+        List args;
+        if (initial_call) {
+            function=std::move(initial_call->target);
+            args=std::move(initial_call->arguments);
+            initial_call=nullptr;
+        } else {
+        consume_evaluation_step();
+        if (auto s = std::get_if<Symbol>(&current.data)) {
+            auto value = (s->lexical_context ? *s->lexical_context->closure : local).get(s->name());
+            if (has_transformers_) {
+                auto fn = std::get_if<std::shared_ptr<Function>>(&value.data);
+                if (fn && (*fn)->symbol_macro && ((*fn)->macro || (*fn)->operative)) {
+                    if (++macro_steps > 128) throw Error("macro expansion limit exceeded");
+                    current = expand_once(current, local);
+                    continue;
+                }
+            }
+            return finish(std::move(value));
+        }
+        if (!std::holds_alternative<Pair>(current.data)) return finish(current);
+        const auto& head = *std::get<Pair>(current.data);
+        if (const auto* special = std::get_if<Symbol>(&head.head.data)) {
+            if (const auto* first = std::get_if<Pair>(&head.tail.data)) {
+                if (special->name() == "quote" && std::holds_alternative<Nil>((*first)->tail.data))
+                    return finish((*first)->head);
+                if (special->name() == "if") {
+                    if (const auto* second = std::get_if<Pair>(&(*first)->tail.data)) {
+                        if (const auto* third = std::get_if<Pair>(&(*second)->tail.data)) {
+                            if (std::holds_alternative<Nil>((*third)->tail.data)) {
+                                const bool selected = truth(eval((*first)->head, local));
+                                Value next = selected ? (*second)->head : (*third)->head;
+                                current = std::move(next);
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        auto forms = list(current);
+        auto* xs = &forms;
+        auto op = std::get_if<Symbol>(&(*xs)[0].data);
+        if (op) {
+            const auto& name = op->name();
+            if (name == "quote") { arity(*xs, 2); return finish((*xs)[1]); }
+            if (name == "hygienic-quote") {
+                arity(*xs,2);
+                if(transformer_contexts_.empty())throw Error("hygienic-quote requires a macro transformer");
+                return finish(hygienic_template((*xs)[1],local,transformer_contexts_.back(),{},0));
+            }
+            if (name == "syntax-quote") {
+                arity(*xs,2);std::unordered_map<std::string,Value> fresh;
+                return finish(quasiquote((*xs)[1],local,1,0,&fresh));
+            }
+            if (name == "quasiquote") { arity(*xs, 2); return finish(quasiquote((*xs)[1], local, 1, 0)); }
+            if (name == "unquote" || name == "unquote-splicing") throw Error("unquote outside quasiquote");
+            if (name == "defmacro" || name == "defreader")
+                return finish(define_transformer(current,*xs,local,name=="defreader"));
+            if (name == "macro") {
+                minimum(*xs,3);has_transformers_=true;
+                return finish(make_function((*xs)[1],*xs,2,local,true));
+            }
+            if (name == "defsymbol") {
+                arity(*xs,3);
+                return finish(define_symbol_transformer((*xs)[1],(*xs)[2],local));
+            }
+            if (name == "defsetter" || name == "defcompiler-macro")
+                return finish(define_auxiliary_transformer(*xs,local,name=="defsetter"));
+            if (name == "defphase-module") return finish(define_phase_module(*xs,local));
+            if (name == "import-phase") return finish(import_phase(*xs,local));
+            if (name == "compile-time") return finish(sequence(*xs,1,local));
+            if (name == "with-syntax-context") {
+                minimum(*xs, 3);
+                auto context=eval((*xs)[1],local);
+                auto& nested=NativePairTraceAccess::push_syntax_context(scopes,local,context);
+                current=last(*xs,2,nested);current_env=&nested;continue;
+            }
+            if (name == "defoperative") return finish(define_operative(current,*xs,local));
+            if (has_transformers_) if (auto transformer = macro_binding(current, local)) {
+                if (++macro_steps > 128) throw Error("macro expansion limit exceeded");
+                auto expanded=expand_once(current, local);
+                if(transformer->operative) return finish(expanded);
+                current = std::move(expanded);
+                continue;
+            }
+            macro_steps = 0;
+            if (name == "cond") {
+                for (std::size_t i = 1; i < xs->size(); ++i) {
+                    auto clause = list((*xs)[i]);
+                    if (clause.size() < 2) throw Error("cond requires clauses with a test and body");
+                    if (auto key = std::get_if<Symbol>(&clause[0].data); key && key->name() == "else" && i + 1 != xs->size())
+                        throw Error("cond else must be the final clause");
+                }
+                bool selected = false;
+                for (std::size_t i = 1; i < xs->size(); ++i) {
+                    auto clause = list((*xs)[i]);
+                    auto key = std::get_if<Symbol>(&clause[0].data);
+                    if ((key && key->name() == "else") || truth(eval(clause[0], local))) {
+                        current = last(clause, 1, local);
+                        selected = true;
+                        break;
+                    }
+                }
+                if (!selected) return finish(Nil{});
+                continue;
+            }
+            if (name == "if") {
+                arity(*xs, 4);
+                current = (*xs)[truth(eval((*xs)[1], local)) ? 2 : 3];
+                continue;
+            }
+            if (name == "try" || name == "handler-case") return finish(eval_try(*xs, local, name == "handler-case"));
+            if (name == "handler-bind") return finish(eval_handler_bind(*xs, local));
+            if (name == "restart-case") return finish(eval_restart_case(*xs, local));
+            if (name == "unwind-protect") {
+                minimum(*xs, 3);Value result;
+                try {result=eval((*xs)[1],local);} catch (...) {auto failure=std::current_exception();sequence(*xs,2,local);std::rethrow_exception(failure);}
+                sequence(*xs,2,local);return finish(std::move(result));
+            }
+            if (name == "do") {
+                if (xs->size() == 1) return finish(Unit{});
+                current = last(*xs, 1, local);
+                continue;
+            }
+            if (name == "def" || name == "set") {
+                arity(*xs, 3);
+                auto key = symbol((*xs)[1]);
+                auto value = eval((*xs)[2], local);
+                if (name == "def") {
+                    if (auto fn = std::get_if<std::shared_ptr<Function>>(&value.data); fn && (*fn)->debug_name.empty()) {
+                        (*fn)->debug_name = key;
+                        if (!(*fn)->definition_origin) (*fn)->definition_origin = current.origin;
+                    }
+                }
+                auto& target=expect<Symbol>((*xs)[1],"expected binding name");
+                if(name=="def" && target.lexical_context)throw Error("contextual definition requires an explicit name");
+                auto& destination=target.lexical_context?*target.lexical_context->closure:local;
+                return finish(name == "def" ? destination.define(key, value) : destination.assign(key, value));
+            }
+            if (name == "fn") { minimum(*xs, 3); return finish(make_function((*xs)[1], *xs, 2, local)); }
+            if (name == "defn") {
+                minimum(*xs, 4);
+                auto key = symbol((*xs)[1]);
+                auto value = make_function((*xs)[2], *xs, 3, local);
+                auto fn = expect<std::shared_ptr<Function>>(value, "expected function");
+                fn->debug_name = key;
+                fn->definition_origin = current.origin;
+                return finish(local.define(key, value));
+            }
+            if (name == "defclass") {
+                arity(*xs, 4);
+                auto key = symbol((*xs)[1]);
+                auto parents = list((*xs)[2]);
+                if (parents.size() > 1) throw Error("only single class inheritance is supported");
+                auto parent = parents.empty() ? Value(Nil{}) : eval(parents[0], local);
+                return finish(local.define(key, invoke(local.get("class"), List{Symbol{key}, parent, (*xs)[3]}, local)));
+            }
+            if (name == "defgeneric") {
+                arity(*xs, 3);
+                auto key = symbol((*xs)[1]);
+                auto params = list((*xs)[2]);
+                std::unordered_set<std::string> names;
+                for (const auto& param : params) if (!names.insert(symbol(param)).second) throw Error("duplicate generic parameter");
+                return finish(local.define(key, invoke(local.get("generic"), List{static_cast<std::int64_t>(params.size())}, local)));
+            }
+            if (name == "defmethod") {
+                minimum(*xs, 4);
+                auto generic = local.get(symbol((*xs)[1]));
+                List params, specializers;
+                for (const auto& item : list((*xs)[2])) {
+                    if (std::holds_alternative<Symbol>(item.data)) { params.push_back(item); specializers.emplace_back(Nil{}); }
+                    else { auto spec = list(item); arity(spec, 2); symbol(spec[0]); params.push_back(spec[0]); specializers.push_back(eval(spec[1], local)); }
+                }
+                auto method = make_function(Value(std::move(params)), *xs, 3, local);
+                auto fn = expect<std::shared_ptr<Function>>(method, "expected method");
+                fn->debug_name = symbol((*xs)[1]); fn->definition_origin = current.origin;
+                return finish(invoke(local.get("add-method"), List{generic, Value(std::move(specializers)), method}, local));
+            }
+            if (name == "parallel") {if(validation_fuel_)throw Error("parallel execution unavailable during candidate validation");if(expansion_fuel_)throw Error("parallel execution unavailable during compile-time expansion");return finish(parallel_eval(*xs, local));}
+            if (name == "for/list") {
+                minimum(*xs, 3);
+                const auto& clauses = list((*xs)[1]);
+                if (clauses.size() > 64) throw Error("too many comprehension clauses");
+                List result;
+                std::function<void(std::size_t, Environment&)> visit = [&](std::size_t i, Environment& context) {
+                    if (i == clauses.size()) {
+                        if (result.size() >= 1000000) throw Error("comprehension size limit exceeded");
+                        result.push_back(sequence(*xs, 2, context));
+                        return;
+                    }
+                    const auto& clause = list(clauses[i]);
+                    arity(clause, 2);
+                    auto key = symbol(clause[0]);
+                    if (key == "where") {
+                        if (truth(eval(clause[1], context))) visit(i + 1, context);
+                        return;
+                    }
+                    auto source = eval(clause[1], context);
+                    for (const auto& item : list(source)) {
+                        ScopeChain iteration(*this);
+                        auto& frame = iteration.push(&context);
+                        frame.define(key, item);
+                        visit(i + 1, frame);
+                    }
+                };
+                visit(0, local);
+                return finish(std::move(result));
+            }
+            if (name == "let-values") {
+                minimum(*xs, 3);
+                auto& nested = scopes.push(&local);
+                std::unordered_set<std::string> names;
+                for (const auto& binding : list((*xs)[1])) {
+                    const auto& pair = list(binding);
+                    arity(pair, 2);
+                    auto result = eval(pair[1], local);
+                    const auto& keys = list(pair[0]);
+                    const auto& values = list(result);
+                    if (keys.size() != values.size()) throw Error("multiple value count mismatch");
+                    for (std::size_t i = 0; i < keys.size(); ++i) {
+                        auto key = symbol(keys[i]);
+                        if (!names.insert(key).second) throw Error("duplicate multiple-value binding");
+                        nested.define(key, values[i]);
+                    }
+                }
+                current_env = &nested;
+                current = last(*xs, 2, nested);
+                continue;
+            }
+            if (name == "let") {
+                minimum(*xs, 3);
+                auto& nested = scopes.push(&local);
+                for (const auto& binding : list((*xs)[1])) {
+                    const auto& pair = list(binding);
+                    arity(pair, 2);
+                    auto key = symbol(pair[0]);
+                    nested.define(key, eval(pair[1], local));
+                }
+                current_env = &nested;
+                current = last(*xs, 2, nested);
+                continue;
+            }
+            if (name == "loop") {
+                minimum(*xs, 3);
+                Value result;
+                while (truth(eval((*xs)[1], local))) result = sequence(*xs, 2, local);
+                return finish(std::move(result));
+            }
+        }
+        macro_steps = 0;
+        function = eval((*xs)[0], local);
+        args.reserve(xs->size() - 1);
+        for (std::size_t i = 1; i < xs->size(); ++i) args.push_back(eval((*xs)[i], local));
+        }
+        auto fn = resolve_replacement(expect<std::shared_ptr<Function>>(function, "expected function"));
+        if (selector) {
+            fn = (*selector)(fn, args);
+            selector = nullptr;
+        }
+        while (fn->applies_function || fn->calls_function) {
+            minimum(args, fn->applies_function ? 2 : 1);
+            auto target = args[0];
+            List forwarded;
+            if (fn->applies_function) {
+                forwarded.assign(args.begin() + 1, args.end() - 1);
+                const auto& tail = list(args.back());
+                forwarded.insert(forwarded.end(), tail.begin(), tail.end());
+            } else forwarded.assign(args.begin() + 1, args.end());
+            fn = resolve_replacement(expect<std::shared_ptr<Function>>(target, "expected function"));
+            args = std::move(forwarded);
+        }
+        if (fn->macro || fn->operative) throw Error("transformer cannot be invoked as an ordinary function");
+        if (fn->evaluates_in_closure) { arity(args,1); return finish(eval(args[0],*fn->closure)); }
+        if (fn->generic) fn = resolve_replacement(dispatch_generic(fn, args, local));
+        trace.enter(*fn, current);
+        if (fn->evaluates_code) {
+            arity(args, 1);
+            current = std::move(args[0]);
+            code_owner.reset();
+            continue;
+        }
+        if (fn->native && fn->body.empty()) return finish(fn->native(*this, local, args));
+        arity(args, fn->params.size());
+        for (std::size_t i = 0; i < args.size(); ++i)
+            NativePairTraceAccess::validate_declared_argument(args[i],fn->types[i]);
+        if (fn->result_type == ":i64") { check_integer = true; last_boolean = false; }
+        if (fn->result_type == ":bool") { check_boolean = true; last_boolean = true; }
+        if (fn->result_type == ":f64") check_float = true;
+        if (fn->native) {
+            auto result = fn->native(*this, local, args);
+            try {
+                return finish(std::move(result));
+            } catch (const TypedError&) {
+                // A managed body ends in a primitive tail call. Rebuild that
+                // frame only if the shared return checks reject the result.
+                const auto& body = fn->body.front();
+                if (std::holds_alternative<Symbol>(body.data)) {
+                    trace.expression(body);
+                    throw;
+                }
+                const auto primitive = fn->closure->get(symbol(car(body)));
+                trace.expression(body);
+                trace.enter(*std::get<std::shared_ptr<Function>>(primitive.data), body);
+                throw;
+            }
+        }
+        if (fn->returned_parameter && !debugger && !validation_fuel_ && !expansion_fuel_) {
+            auto& result = args[*fn->returned_parameter];
+            const auto* bound_function = std::get_if<std::shared_ptr<Function>>(&result.data);
+            if (!has_transformers_ || !bound_function || !(*bound_function)->symbol_macro) {
+                trace.expression(fn->body.front());
+                return finish(std::move(result));
+            }
+        }
+        scopes.clear();
+        auto& next = scopes.push(fn->closure);
+        for (std::size_t i = 0; i < args.size(); ++i) next.define(fn->params[i], std::move(args[i]));
+        code_owner = std::move(fn);
+        current_env = &next;
+        if(debugger)debugger->enter(&trace,*code_owner,current,next);
+        current = last(code_owner->body, 0, next);
+    }
+    } catch (const ConditionError& failure) {
+        if (failure.owner() == this) throw;
+        raise_condition(trace_condition(failure.condition(), true), env);
+    } catch (const std::bad_alloc&) {
+        throw;
+    } catch (const std::exception& failure) {
+        raise_runtime_error(failure, env);
+    }
+}
+Value Runtime::invoke(const Value& function, const List& args, Environment& env,
+                      const std::shared_ptr<const SourceOrigin>& call_origin) {
+    List call;
+    call.reserve(args.size() + 1);
+    call.push_back(function);
+    const bool ordinary_call = std::holds_alternative<std::shared_ptr<Function>>(function.data)
+                               && !validation_fuel_ && !expansion_fuel_;
+    for (const auto& arg : args) {
+        if (ordinary_call && (std::holds_alternative<std::int64_t>(arg.data) || std::holds_alternative<bool>(arg.data)))
+            call.push_back(arg);
+        else
+            call.emplace_back(List{Symbol{"quote"}, arg});
+    }
+    Value expression(std::move(call));
+    if (call_origin) expression.origin = call_origin;
+    else if (trace_) expression.origin = trace_->expression_.origin;
+    return eval(expression, env);
+}
+void Runtime::bind_host(const std::string& name, Function::Native native) {
+    auto fn = std::make_shared<Function>();
+    fn->native = std::move(native);
+    fn->debug_name = name;
+    functions_.push_back(fn);
+    global_->define(name, fn);
+}
+void Runtime::install_console_bytecode(Environment& destination) {
+    install_bytecode_vm(*this,destination,[this, &destination](const std::string& name, Function::Native native) {
+        auto fn = std::make_shared<Function>();
+        fn->native = std::move(native);
+        fn->debug_name = name;
+        functions_.push_back(fn);
+        destination.define(name, fn);
+        return fn;
+    });
+}
+namespace {
+void append_text_value(std::string& result,const Value& value) {
+    if (const auto* text=std::get_if<Text>(&value.data)) result += *text->storage;
+    else result += repr(value);
+}
+}
+Value native_pair::text_plus_values(std::span<const Value> args) {
+    // The existing printed form of a symbol is its immutable interned name.
+    // Text and Symbol remain separate Value types; only the bytes are shared.
+    if (args.size()==1) {
+        if (const auto* text=std::get_if<Text>(&args[0].data)) return *text;
+        if (const auto* name=std::get_if<Symbol>(&args[0].data)) return Text{*name};
+    }
+    std::string result;
+    for (const auto& value:args) append_text_value(result,value);
+    return result;
+}
+Value native_pair::TextPlusEntry::operator()(Runtime&, Environment&, const List& args) const {
+    return text_plus_values(args);
+}
+Value native_pair::text_plus_pair(const Value& left,const Value& right) {
+    std::string result;
+    append_text_value(result,left);
+    append_text_value(result,right);
+    return result;
+}
+Value native_pair::CollectionEntry::operator()(Runtime& runtime, Environment& env, const List& args) const {
+    return type_predicate<AdvancedCollectionRef>(runtime,env,args);
+}
+bool native_pair::resource_type(LayoutScalar operation,const Value& value) {
+    switch (operation) {
+    case LayoutScalar::CanvasPredicate: return std::holds_alternative<std::shared_ptr<Canvas>>(value.data);
+    case LayoutScalar::WindowPredicate: return std::holds_alternative<std::shared_ptr<GraphicsWindow>>(value.data);
+    case LayoutScalar::SocketPredicate: return std::holds_alternative<std::shared_ptr<NetworkSocket>>(value.data);
+    default: throw Error("invalid resource type predicate");
+    }
+}
+template<native_pair::LayoutScalar Operation>
+Value native_pair::ResourceTypeEntry<Operation>::operator()(Runtime&,Environment&,const List& args) const {
+    arity(args,1);
+    return resource_type(Operation,args[0]);
+}
+List native_pair::with_at_values(const List& args) {
+    arity(args,3);
+    auto values=list(args[0]);
+    const auto index=integer(args[1]);
+    if (index<0 || static_cast<std::uint64_t>(index)>=values.size()) throw Error("index out of range");
+    values[static_cast<std::size_t>(index)]=args[2];
+    return values;
+}
+Value native_pair::WithAtEntry::operator()(Runtime&,Environment&,const List& args) const {
+    return with_at_values(args);
+}
+namespace {
+template<class Configure>
+Value read_single_text(std::string_view source,Configure configure) {
+    Reader reader(source,"<read>");
+    configure(reader);
+    auto value=reader.next();
+    if (!value || reader.next()) throw Error("expected exactly one expression");
+    return std::move(*value);
+}
+}
+bool native_pair::safe_literal_read_source(std::string_view source) {
+    return std::all_of(source.begin(),source.end(),[](char c) {
+        // Numeric atoms and literal list punctuation only. In particular #@ reader
+        // dispatch, comments, quote sugar and arbitrary strings cannot appear.
+        return (c>='0' && c<='9') || c=='+' || c=='-' || list_opener(c) || list_closer(c)
+            || c==' ' || c=='\t' || c=='\r' || c=='\n';
+    });
+}
+Value native_pair::read_literal_syntax(std::string_view source) {
+    if (!safe_literal_read_source(source)) throw Error("unsupported native literal read source");
+    return read_single_text(source,[](Reader&){});
+}
+Value NativePairTraceAccess::interpreter_read(Runtime& rt,Environment& env,const List& args) {
+    const auto dispatch=[&](const std::string& tag,const Value& value){return rt.read_dispatch(tag,value,env);};
+    if (args.empty()) {
+        if (rt.isolated_) throw Error("interactive read is not allowed inside parallel branches");
+        Reader reader(*rt.input_);
+        reader.set_dispatch(dispatch);
+        auto value=reader.next();
+        if (!value) throw Error("end of input");
+        return std::move(*value);
+    }
+    arity(args,1);
+    return read_single_text(*expect<Text>(args[0],"expected string").storage,
+                            [&](Reader& reader){reader.set_dispatch(dispatch);});
+}
+Value native_pair::ReadEntry::operator()(Runtime& rt,Environment& env,const List& args) const {
+    return NativePairTraceAccess::interpreter_read(rt,env,args);
+}
+bool native_pair::function_value(const Value& value) {
+    return std::holds_alternative<std::shared_ptr<Function>>(value.data);
+}
+Value native_pair::syntax_metadata(LiteralMeta operation,const Value& syntax) {
+    switch (operation) {
+    case LiteralMeta::Location:
+    case LiteralMeta::ListLocation: return source_origin(syntax.origin);
+    case LiteralMeta::SourceMap:
+    case LiteralMeta::ListSourceMap: return syntax_source_map(syntax);
+    default: throw Error("invalid syntax metadata accessor");
+    }
+}
+Value native_pair::SyntaxContextEntry::operator()(Runtime& rt,Environment&,const List& args) const {
+    arity(args,0);
+    return NativePairTraceAccess::current_syntax_context(rt);
+}
+template<native_pair::LiteralMeta Operation>
+Value native_pair::SyntaxEntry<Operation>::operator()(Runtime&,Environment&,const List& args) const {
+    using Op=LiteralMeta;
+    arity(args,1);
+    if constexpr (Operation==Op::SyntaxPredicate) return bool(args[0].origin);
+    else if constexpr (Operation==Op::Datum) return syntax_datum(args[0]);
+    else if constexpr (Operation==Op::Contextual) return has_lexical_context(args[0]);
+    else if constexpr (Operation==Op::Location || Operation==Op::SourceMap)
+        return syntax_metadata(Operation,args[0]);
+    else {
+        static_assert(Operation==Op::FunctionPredicate);
+        return function_value(args[0]);
+    }
+}
+template Value native_pair::ResourceTypeEntry<native_pair::LayoutScalar::CanvasPredicate>::operator()(
+    Runtime&,Environment&,const List&) const;
+Value native_pair::KeepOriginalEntry::operator()(Runtime&,Environment&,const List& args) const {
+    arity(args,0);
+    return keep_original();
+}
+Value native_pair::NativeIrEntry::operator()(Runtime&,Environment&,const List& args) const {
+    arity(args,1);
+    return native_ir(args.front());
+}
+std::string native_pair::native_ir_assembly(const Value& ir) {
+    std::ostringstream output;
+    emit_arm64_ir(ir,output);
+    return output.str();
+}
+Value native_pair::NativeEmitIrEntry::operator()(Runtime&,Environment&,const List& args) const {
+    arity(args,1);
+    return native_ir_assembly(args.front());
+}
+Value native_pair::FunctionInfoEntry::operator()(Runtime&,Environment&,const List& a) const {
+        arity(a,1); auto fn=resolve_replacement(expect<std::shared_ptr<Function>>(a[0],"expected function"));
+        List params; for(std::size_t i=0;i<fn->params.size();++i) params.push_back(fn->types[i].empty()?Value(Symbol{fn->params[i]}):Value(List{Symbol{fn->params[i]},Symbol{fn->types[i]}}));
+        return List{Symbol{fn->macro?"macro":fn->operative?"operative":fn->generic?"generic":fn->native?"native":"function"},params,fn->result_type,fn->body};
+}
+Value native_pair::MacroexpandAllEntry::operator()(Runtime& runtime,Environment& env,const List& args) const {
+    arity(args,1);
+    return runtime.expand(args[0],env,true);
+}
+Value native_pair::MacroPredicateEntry::operator()(Runtime& runtime,Environment& env,const List& args) const {
+    arity(args,1);
+    return NativePairTraceAccess::is_macro(runtime,env,symbol(args[0]));
+}
+Value native_pair::MacroexpandOnceEntry::operator()(Runtime& rt,Environment& env,const List& args) const {
+    arity(args,1);
+    return NativePairTraceAccess::macroexpand_once(rt,env,args[0]);
+}
+Value native_pair::MacroexpandEntry::operator()(Runtime& rt,Environment& env,const List& args) const {
+    arity(args,1);
+    return rt.expand(args[0],env);
+}
+Value native_pair::MacroFunctionEntry::operator()(Runtime& rt,Environment& env,const List& args) const {
+    arity(args,1);
+    return NativePairTraceAccess::macro_function(rt,env,args[0]);
+}
+Value native_pair::MacroTransformEntry::operator()(Runtime& rt,Environment& env,const List& args) const {
+    arity(args,2);
+    return NativePairTraceAccess::macro_transform(rt,env,args[0],args[1]);
+}
+Value NativePairTraceAccess::macro_function(Runtime& rt,Environment& env,const Value& name) {
+    auto fn=rt.lookup_transformer(symbol(name),env);
+    if (!fn || !fn->macro) throw Error("expected macro name");
+    return fn;
+}
+Value NativePairTraceAccess::macro_transform(Runtime& rt,Environment& env,const Value& function,const Value& args) {
+    auto fn=expect<std::shared_ptr<Function>>(function,"expected macro");
+    if (!fn->macro) throw Error("expected macro");
+    return rt.apply_transformer(fn,list(args),env);
+}
+Value native_pair::WikiTextEntry::operator()(Runtime&,Environment&,const List& args) const {
+    arity(args, 1);
+    const auto& query = args.front();
+    if (!std::holds_alternative<Text>(query.data) && !std::holds_alternative<Symbol>(query.data))
+        throw Error("Wiki expects a symbol or a search string");
+    // Each calling thread owns a lazy, read-only snapshot of the shipped index.
+    thread_local std::unique_ptr<Runtime> wiki;
+    if (!wiki) {
+        auto engine = std::make_unique<Runtime>();
+        std::istringstream library{std::string(wiki_source)};
+        engine->execute(library, "lib/wiki.lxs");
+        engine->eval(List{Symbol{"%wiki-load!"}, std::string(wiki_entries), std::string(wiki_terms)});
+        wiki = std::move(engine);
+    }
+    auto result = wiki->eval(List{Symbol{"wiki"}, List{Symbol{"quote"}, query}});
+    return *std::get<Text>(result.data).storage;
+}
+Value native_pair::WikiWindowEntry::operator()(Runtime& rt,Environment& env,const List& args) const {
+    if (open) return open(rt,env,args);
+    arity(args,1);
+    throw Error("Graphical Wiki needs a Studio window; use wiki for text");
+}
+void Runtime::install() {
+    auto bind = [this](const std::string& name, Function::Native native) {
+        auto fn = std::make_shared<Function>();
+        fn->native = std::move(native);
+        fn->debug_name = name;
+        functions_.push_back(fn);
+        global_->define(name, fn);
+        return fn;
+    };
+    bind("<", native_pair::LessEntry{});
+    bind(">", native_pair::GreaterEntry{});
+    bind("/", native_pair::DivideEntry{});
+    bind("%", native_pair::RemainderEntry{});
+    bind("+", native_pair::AddEntry{});
+    bind("-", native_pair::SubtractEntry{});
+    bind("*", native_pair::MultiplyEntry{});
+    bind("wiki", native_pair::WikiTextEntry{});
+    bind("g-wiki", native_pair::WikiWindowEntry{});
+    bind("random",native_pair::RandomEntry{});
+    bind("=", native_pair::NumericEqualEntry{});
+    bind("bigint", native_pair::to_bigint_entry);
+    bind("bit-and", [](Runtime&, Environment&, const List& a) -> Value { arity(a,2); return integer(a[0]) & integer(a[1]); });
+    bind("bit-or", [](Runtime&, Environment&, const List& a) -> Value { arity(a,2); return integer(a[0]) | integer(a[1]); });
+    bind("bit-xor", [](Runtime&, Environment&, const List& a) -> Value { arity(a,2); return integer(a[0]) ^ integer(a[1]); });
+    bind("bit-not", [](Runtime&, Environment&, const List& a) -> Value { arity(a,1); return ~integer(a[0]); });
+    bind("sqrt", native_pair::SqrtEntry{});
+    bind("real-pow", native_pair::RealPowEntry{});
+    bind("float?", native_pair::FloatEntry{});
+    bind("number?", native_pair::NumberEntry{});
+    install_conditions(bind);
+    bind("integer?", native_pair::IntegerEntry{});
+    bind("string?", native_pair::StringEntry{});
+    bind("symbol?", native_pair::SymbolEntry{});
+    bind("text+", native_pair::TextPlusEntry{});
+    bind("bigint?", native_pair::BigIntEntry{});
+    bind("boolean?", native_pair::BooleanEntry{});
+    bind("unit?", native_pair::UnitEntry{});
+    bind("function?",native_pair::SyntaxEntry<native_pair::LiteralMeta::FunctionPredicate>{});
+    bind("class?",native_pair::ClassPredicateEntry{});
+    bind("object?",native_pair::ObjectPredicateEntry{});
+    bind("canvas?", native_pair::ResourceTypeEntry<native_pair::LayoutScalar::CanvasPredicate>{});
+    bind("window?", native_pair::ResourceTypeEntry<native_pair::LayoutScalar::WindowPredicate>{});
+    bind("socket?", native_pair::ResourceTypeEntry<native_pair::LayoutScalar::SocketPredicate>{});
+    bind("collection?", native_pair::CollectionEntry{});
+    bind("type-of", native_pair::TypeOfEntry{});
+    bind("apply", native_pair::ForwardingEntry<native_pair::ForwardingCall::Apply>{})->applies_function = true;
+    bind("funcall", native_pair::ForwardingEntry<native_pair::ForwardingCall::Funcall>{})->calls_function = true;
+    install_collections(bind);
+    install_pair_compiler(*this);
+    bind("read-text-file", native_pair::RuntimeObservationEntry<native_pair::RuntimeObservation::ReadTextFile>{});
+    install_device(bind);
+    install_network(bind);
+    install_objects(bind);
+    install_timers(bind);
+    for (const auto& alias : std::vector<std::pair<std::string,std::string>>{{"mapcar","map"},{"first","car"},{"rest","cdr"},{"consp","cons?"},{"null","null?"},{"listp","list?"},{"remove-if-not","filter"},{"bool?","boolean?"},{"nil?","null?"},{"pair?","cons?"},{"i64?","integer?"},{"f64?","float?"},{"text?","string?"}})
+        global_->define(alias.first, global_->get(alias.second));
+    install_graphics(bind);
+    bind("not", native_pair::LogicalNotEntry{});
+    bind("list", native_pair::list_entry);
+    bind("values", native_pair::ValuesEntry{});
+    bind("parallel-limit",native_pair::ParallelLimitEntry{});
+    bind("value-size", native_pair::RuntimeObservationEntry<native_pair::RuntimeObservation::ValueSize>{});
+    bind("worker-id",native_pair::WorkerIdEntry{});
+    bind("parallel-stats",native_pair::ParallelStatsEntry{});
+    bind("pool-stats",native_pair::PoolStatsEntry{});
+    bind("at", native_pair::AtEntry{});
+    bind("with-at", native_pair::WithAtEntry{});
+    bind("collect",native_pair::CollectEntry{});
+    bind("heap-scopes",native_pair::HeapScopesEntry{});
+    bind("read",native_pair::ReadEntry{});
+    bind("%wiki-read-data",native_pair::WikiReadDataEntry{});
+    bind("syntax->datum",native_pair::SyntaxEntry<native_pair::LiteralMeta::Datum>{});
+    bind("syntax-contextual?",native_pair::SyntaxEntry<native_pair::LiteralMeta::Contextual>{});
+    bind("syntax-map",native_pair::SyntaxEntry<native_pair::LiteralMeta::SourceMap>{});
+    bind("syntax-location",native_pair::SyntaxEntry<native_pair::LiteralMeta::Location>{});
+    bind("syntax?",native_pair::SyntaxEntry<native_pair::LiteralMeta::SyntaxPredicate>{});
+    bind("native-ir", native_pair::NativeIrEntry{});
+    bind("native-emit-ir", native_pair::NativeEmitIrEntry{});
+    bind("macroexpand-1", native_pair::MacroexpandOnceEntry{});
+    bind("macroexpand", native_pair::MacroexpandEntry{});
+    bind("macroexpand-all",native_pair::MacroexpandAllEntry{});
+    bind("macro?", native_pair::MacroPredicateEntry{});
+    bind("macro-function", native_pair::MacroFunctionEntry{});
+    bind("macro-transform", native_pair::MacroTransformEntry{});
+    bind("keep-original",native_pair::KeepOriginalEntry{});
+    bind("syntax-context",native_pair::SyntaxContextEntry{});
+    bind("function-info",native_pair::FunctionInfoEntry{});
+    bind("reload-functions",native_pair::CheckedHostPrimitive{"reload-functions", [](Runtime& rt, Environment&, const List& a) -> Value {
+        arity(a,1);if(rt.isolated_)throw Error("reload unavailable in isolated execution");
+        auto entries=list(a[0]);
+        std::unordered_set<Function*> targets;
+        List receipt;
+        auto ordinary=[&](const std::shared_ptr<Function>& fn){return (!fn->native ||
+            is_verified_pair_callable(*resolve_replacement(fn),*rt.global_)) && !fn->generic && !fn->macro && !fn->operative && !fn->evaluates_in_closure;};
+        for(const auto& entry:entries) {
+            auto pair=list(entry);arity(pair,2);
+            auto target=expect<std::shared_ptr<Function>>(pair[0],"expected reload target");
+            auto candidate=expect<std::shared_ptr<Function>>(pair[1],"expected reload candidate");
+            if(!ordinary(target)||!ordinary(candidate)||candidate->replacement||target==candidate||!targets.insert(target.get()).second)throw Error("invalid reload target or candidate");
+            if(target->params.size()!=candidate->params.size()||target->types!=candidate->types||target->result_type!=candidate->result_type)throw Error("reload signature mismatch");
+            receipt.push_back(List{target,target->replacement?Value(target->replacement):Value(Nil{}),candidate});
+        }
+        for(const auto& entry:receipt)if(targets.contains(std::get<std::shared_ptr<Function>>(list(entry)[2].data).get()))throw Error("reload candidates cannot also be targets");
+        for(const auto& entry:receipt){auto values=list(entry);std::get<std::shared_ptr<Function>>(values[0].data)->replacement=std::get<std::shared_ptr<Function>>(values[2].data);}
+        return receipt;
+    }});
+    bind("rollback-functions",native_pair::CheckedHostPrimitive{"rollback-functions", [](Runtime& rt, Environment&, const List& a) -> Value {
+        arity(a,1);if(rt.isolated_)throw Error("rollback unavailable in isolated execution");
+        auto receipt=list(a[0]);std::unordered_set<Function*> targets;
+        for(const auto& entry:receipt) {
+            auto xs=list(entry);arity(xs,3);
+            auto target=expect<std::shared_ptr<Function>>(xs[0],"expected rollback target");
+            auto candidate=expect<std::shared_ptr<Function>>(xs[2],"expected rollback candidate");
+            if(target->replacement!=candidate||!targets.insert(target.get()).second)throw Error("stale rollback receipt");
+            if(!std::holds_alternative<Nil>(xs[1].data)) {
+                auto previous=expect<std::shared_ptr<Function>>(xs[1],"expected previous function");
+                if(previous==target||previous->replacement||(previous->native && !is_verified_pair_callable(*previous,*rt.global_))||previous->generic||previous->macro||previous->operative||previous->evaluates_in_closure||previous->params.size()!=target->params.size()||previous->types!=target->types||previous->result_type!=target->result_type)throw Error("invalid previous function");
+            }
+        }
+        for(const auto& entry:receipt) {
+            auto xs=list(entry);if(auto previous=std::get_if<std::shared_ptr<Function>>(&xs[1].data);previous&&targets.contains(previous->get()))throw Error("invalid rollback dependency");
+        }
+        for(const auto& entry:receipt){auto xs=list(entry);auto target=std::get<std::shared_ptr<Function>>(xs[0].data);target->replacement=std::holds_alternative<Nil>(xs[1].data)?nullptr:std::get<std::shared_ptr<Function>>(xs[1].data);}
+        return true;
+    }});
+    bind("class-info",native_pair::ObjectInfoEntry{});
+    bind("gensym",native_pair::GensymEntry{});
+    bind("eval",native_pair::EvalEntry{})->evaluates_code = true;
+    bind("print", native_pair::RuntimeObservationEntry<native_pair::RuntimeObservation::Print>{});
+    bind("assert-equal", native_pair::RuntimeObservationEntry<native_pair::RuntimeObservation::AssertEqual>{});
+}
+Value Runtime::execute(std::istream& source,const std::string& name) {
+    Reader reader(source,name);configure_reader(reader);
+    Value result;
+    while (auto form = reader.next()) result = eval(*form);
+    return result;
+}
+void Runtime::repl() {
+    if (!input_ || !output_) throw Error("interactive I/O unavailable on this runtime");
+    Reader reader(*input_);configure_reader(reader);
+    while (true) {
+        *output_ << "lisp> " << std::flush;
+        std::optional<Value> form;
+        try { form = reader.next(); }
+        catch (const Error& e) { *output_ << "error: " << e.what() << '\n'; if (!*input_) return; input_->ignore(std::numeric_limits<std::streamsize>::max(), '\n'); continue; }
+        if (!form) return;
+        try { auto result = eval(*form); *output_ << repr(result) << '\n'; }
+        catch (const Error& e) { *output_ << "error: " << e.what() << '\n'; }
+    }
+}
+}

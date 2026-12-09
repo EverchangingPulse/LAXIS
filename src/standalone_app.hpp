@@ -351,4 +351,227 @@ inline std::string seal_native(std::string_view source,std::string_view image) {
 
 inline std::string_view checked_laxaot(std::string_view source,std::string_view sealed) {
     if(source.empty()||source.size()>source_limit||sealed.size()>native_image_limit||
-       sealed.size()<native_seal
+       sealed.size()<native_seal_tag.size()+12||!raw_laxaot(sealed)||!sealed.ends_with(native_seal_tag))
+        throw Error("Missing, oversized, or unsealed standalone native image");
+    const auto field=sealed.size()-native_seal_tag.size()-4;
+    std::uint32_t count=0;
+    for(unsigned i=0;i<4;++i)
+        count|=std::uint32_t(static_cast<unsigned char>(sealed[field+i]))<<(i*8);
+    if(count!=source.size()||count>field||sealed.substr(field-count,count)!=source)
+        throw Error("Standalone native image does not match the exact bundled app.lxs bytes");
+    return sealed.substr(0,field-count);
+}
+
+struct NativeDecl {
+    std::string name;
+    std::size_t arity=0,cost=0,depth=0;
+};
+
+class NativePolicy {
+    using Names=std::set<std::string,std::less<>>;
+    // These are direct verified stock primitives only. No function values,
+    // interpreted callbacks, recursion, loops or dynamic/special host calls.
+    static inline const Names leaf{
+        "%","*","+","-","/","<","=",">","append","at","bit-and","bit-not","bit-or","bit-xor",
+        "boolean?","car","cdr","cons","cons?","eq?","first","float?","integer?","length",
+        "list","list?","not","null?","number?","rest","reverse","sqrt","string?","symbol?",
+        "text+","text-length","unit?","values","with-at"
+    };
+    std::map<std::string,NativeDecl,std::less<>> earlier_;
+
+    static void charge(std::size_t& total,std::size_t count) {
+        if(count>evaluation_limit-total)throw Error("Standalone Native Release exceeds its static work bound");
+        total+=count;
+    }
+
+    static bool scalar_type(const Value& value) {
+        const auto* name=std::get_if<Symbol>(&value.data);
+        return name&&(name->name()==":i64"||name->name()==":f64"||name->name()==":bool");
+    }
+
+    void body(const List& forms,std::size_t first,const Names& locals,
+              std::size_t& cost,std::size_t& call_depth,unsigned syntax_depth) const {
+        for(;first<forms.size();++first)expression(forms[first],locals,cost,call_depth,syntax_depth+1);
+    }
+
+    void expression(const Value& form,const Names& locals,std::size_t& cost,
+                    std::size_t& call_depth,unsigned syntax_depth) const {
+        if(syntax_depth>96)throw Error("Standalone Native Release syntax depth limit");
+        charge(cost,1);
+        if(const auto* name=std::get_if<Symbol>(&form.data)) {
+            if(!locals.contains(name->name()))
+                throw Error("Standalone Native Release requires lexical data rather than function values");
+            return;
+        }
+        if(!std::holds_alternative<Pair>(form.data)) {
+            if(std::holds_alternative<BigInt>(form.data))
+                throw Error("Standalone Native Release needs scalar literals without big integers");
+            return;
+        }
+        const auto fields=list(form);
+        const auto* callable=std::get_if<Symbol>(&fields.at(0).data);
+        if(!callable||callable->lexical_context)
+            throw Error("Standalone Native Release requires named direct function calls");
+        const auto& op=callable->name();
+        if(op=="quote") {
+            (void)encode_state(fields.at(1)); // bounded inert literal, not a second language route
+            return;
+        }
+        if(op=="do"||op=="if") {
+            body(fields,1,locals,cost,call_depth,syntax_depth);
+            return;
+        }
+        if(op=="let"||op=="let-values") {
+            auto nested=locals;
+            for(const auto& item:list(fields.at(1))) {
+                const auto binding=list(item);
+                expression(binding.at(1),locals,cost,call_depth,syntax_depth+1);
+                if(op=="let-values")
+                    for(const auto& name:list(binding.at(0)))nested.insert(word(name));
+                else nested.insert(word(binding.at(0)));
+            }
+            body(fields,2,nested,cost,call_depth,syntax_depth);
+            return;
+        }
+        if(locals.contains(op))
+            throw Error("Standalone Native Release cannot invoke a local function value");
+        if(const auto target=earlier_.find(op);target!=earlier_.end()) {
+            if(fields.size()-1!=target->second.arity)
+                throw Error("Standalone Native Release has an incorrect call arity: "+op);
+            charge(cost,target->second.cost);
+            call_depth=std::max(call_depth,target->second.depth+1);
+            if(call_depth>32)throw Error("Standalone Native Release call graph is too deep");
+        } else if(!leaf.contains(op)) {
+            throw Error("Standalone Native Release needs bounded direct calls to earlier functions: "+op);
+        }
+        body(fields,1,locals,cost,call_depth,syntax_depth);
+    }
+
+public:
+    std::vector<NativeDecl> check(const Program& app) {
+        std::vector<NativeDecl> declarations;
+        for(const auto& declaration:app.declarations()) {
+            const auto form=list(declaration);
+            if(word(form.at(0))!="defn")
+                throw Error("Standalone Native Release currently requires top-level defn declarations only");
+            const auto& name=word(form.at(1));
+            const auto parameters=list(form.at(2));
+            Names locals;
+            for(const auto& value:parameters) {
+                if(std::holds_alternative<Symbol>(value.data))locals.insert(word(value));
+                else {
+                    const auto typed=list(value);
+                    if(typed.size()!=2||!scalar_type(typed[1]))
+                        throw Error("Standalone Native Release parameter has an unsupported type");
+                    locals.insert(word(typed[0]));
+                }
+            }
+            const auto first=scalar_type(form.at(3))?4:3;
+            auto checked=NativeDecl{name,parameters.size(),0,1};
+            body(form,first,locals,checked.cost,checked.depth,0);
+            earlier_.emplace(name,checked);
+            declarations.push_back(std::move(checked));
+        }
+        return declarations;
+    }
+};
+
+inline HostLoadSource no_native_dependencies(const std::string&) {
+    throw Error("Standalone Native Release cannot load additional sources");
+}
+
+class NativeProgram {
+    Program authority_;
+    std::string image_;
+    std::istringstream input_;
+    std::ostringstream output_;
+    Runtime runtime_{input_,output_};
+    std::vector<NativeDecl> declarations_;
+    std::shared_ptr<Function> dispatch_;
+
+    static std::string owned_checked_image(std::string_view source,std::string_view image) {
+        (void)checked_laxaot(source,image);
+        return std::string(image);
+    }
+
+    std::shared_ptr<Function> checked(const NativeDecl& declaration,Environment& root) {
+        const auto target=root.get(declaration.name);
+        const auto* function=std::get_if<std::shared_ptr<Function>>(&target.data);
+        if(!function||!*function||(*function)->debug_name!=declaration.name||
+           (*function)->params.size()!=declaration.arity||!is_verified_pair_callable(**function,root))
+            throw Error("Standalone app declaration is not verified native code: "+declaration.name);
+        return *function;
+    }
+
+public:
+    NativeProgram(std::string_view source,std::string_view sealed)
+        :authority_(source),image_(owned_checked_image(source,sealed)),declarations_(NativePolicy().check(authority_)) {
+        const auto native_code=checked_laxaot(source,image_);
+        auto& root=NativePairTraceAccess::top_level(runtime_);
+        reduce_environment(root);
+        (void)laxis::aot::load_file(runtime_,"<entry>",{std::string(source),native_source_name},
+                                   no_native_dependencies,native_code);
+        for(const auto& declaration:declarations_) {
+            auto function=checked(declaration,root);
+            if(declaration.name=="dispatch")dispatch_=std::move(function);
+        }
+        if(!dispatch_||dispatch_->params.size()!=3)
+            throw Error("Standalone dispatch did not activate as a verified native function");
+    }
+
+    bool matches(std::string_view source,std::string_view image) const {
+        return authority_.matches(source)&&image_==image;
+    }
+    Result render(std::string_view event,std::string_view argument,std::string_view previous) {
+        validate_event(event,argument);
+        const auto state=read_state(previous);
+        auto& root=NativePairTraceAccess::top_level(runtime_);
+        for(const auto& declaration:declarations_)(void)checked(declaration,root);
+        if(root.get("dispatch")!=Value(dispatch_))
+            throw Error("Standalone native dispatch changed after activation");
+        // No Runtime::eval, Runtime::invoke, or fallback on this route.
+        const Value call(List{Symbol{"dispatch"}});
+        const auto answer=NativePairTraceAccess::invoke_native_multicall(runtime_,root,{&call,1},
+            *dispatch_,List{std::string(event),std::string(argument),state});
+        return render_result(answer);
+    }
+};
+#endif
+} // namespace lisp::standalone_app
+
+
+namespace lisp {
+// Export preflight and the installed APK use the exact same interpreter,
+// persisted-state grammar, model validation and initial event path.
+inline standalone_app::Result standalone_app_render(std::string_view source,std::string_view event,
+                                                      std::string_view argument,std::string_view previous) {
+    auto result=standalone_app::Program(source).render(event,argument,previous);
+    // Verify complete transport size as well as model and state limits.
+    (void)result.json();
+    return result;
+}
+} // namespace lisp
+
+
+#ifdef LAXIS_PORT_AOT
+namespace lisp {
+inline std::string standalone_app_seal_native(std::string_view source,std::string_view raw_image) {
+    return standalone_app::seal_native(source,raw_image);
+}
+inline standalone_app::Result standalone_app_render_native(std::string_view source,std::string_view image,
+        std::string_view event,std::string_view argument,std::string_view previous) {
+    auto result=standalone_app::NativeProgram(source,image).render(event,argument,previous);
+    (void)result.json();
+    return result;
+}
+inline std::string standalone_app_compile_native(std::string_view source) {
+    const auto authority=standalone_app::Program(source);
+    (void)standalone_app::NativePolicy().check(authority);
+    const auto raw=laxis::aot::compile_file("<entry>",{std::string(source),standalone_app::native_source_name},
+        standalone_app::no_native_dependencies);
+    auto sealed=standalone_app_seal_native(source,raw);
+    (void)standalone_app_render_native(source,sealed,"init","","");
+    return sealed;
+}
+} // namespace lisp
+#endif

@@ -304,4 +304,309 @@
                 (list false 'incomplete-conflict-stage)))
             (list false 'invalid-conflict-stage))
           (list false 'invalid-conflict-paths))
-        (list false 'i
+        (list false 'invalid-conflict-stage))
+      (list false 'identical-stage-tips))
+    (list false 'invalid-stage-tips)))
+
+; Command generation only: read a bounded, pinned branch blob. Count its
+; original bytes before framing its lines; losing a newline or recoding
+; invalid text must never create a file proposal.
+(defn alien-scoped-stage-file-command (commit path)
+  (if (if (alien-scoped-blob-id? commit) (alien-path? path) false)
+    (list true
+      (text+ "set -eu; rev=" (alien-shell-quote commit) "; path=" (alien-shell-quote path) "; "
+        "entry=$(git ls-tree \"$rev\" -- \"$path\"); "
+        "case \"$entry\" in '100644 blob '*|'100755 blob '*) ;; *) exit 1;; esac; "
+        "mode=${entry%% *}; oid=$(git rev-parse --verify \"$rev:$path\"); "
+        "bytes=$(git cat-file -s \"$oid\"); test \"$bytes\" -le 65536; "
+        "printf 'T:%s\\nP:%s\\nM:%s\\nB:%s\\nN:%s\\n' \"$rev\" \"$path\" \"$mode\" \"$oid\" \"$bytes\"; "
+        "git cat-file blob \"$oid\" | sed 's/^/L:/'"))
+    (list false 'invalid-scoped-snapshot-query commit path)))
+
+(defn alien-scoped-snapshot-value (header)
+  (text-slice header 2 (text-length header)))
+
+(defn alien-scoped-snapshot-count? (value)
+  (if (if (> (text-length value) 0) (< (text-length value) 6) false)
+    (alien-all? (fn (i) (text-contains? "0123456789" (text-slice value i (+ i 1))))
+      (range (text-length value)))
+    false))
+
+(defn alien-scoped-snapshot-headers? (rows)
+  (if (> (length rows) 4)
+    (if (text-prefix? (car rows) "T:")
+      (if (text-prefix? (at rows 1) "P:")
+        (if (text-prefix? (at rows 2) "M:")
+          (if (text-prefix? (at rows 3) "B:")
+            (text-prefix? (at rows 4) "N:") false) false) false) false)
+    false))
+
+(defn alien-scoped-utf8-lines? (lines)
+  (if (null? lines) true
+    (if (text-valid-utf8? (car lines)) (alien-scoped-utf8-lines? (cdr lines)) false)))
+
+(defn alien-scoped-checked-snapshot (path mode oid lines size)
+  (let ((snapshot (list oid (list path mode lines) (not (null? lines)))))
+    (if (if (alien-scoped-stage-snapshot? snapshot) (alien-scoped-utf8-lines? lines) false)
+      (let ((bytes (read size)))
+        (if (if (not (> bytes 65536)) (= bytes (text-length (alien-source-text lines))) false)
+          (list true snapshot)
+          (list false 'nonlossless-scoped-text path)))
+      (list false 'invalid-scoped-snapshot path))))
+
+(defn alien-scoped-frame-payload (path rows)
+  (let ((size (alien-scoped-snapshot-value (at rows 4)))
+        (payload (cdr (cdr (cdr (cdr (cdr rows)))))))
+    (if (if (alien-scoped-snapshot-count? size) (< (length payload) 513) false)
+      (if (alien-all? (fn (line) (text-prefix? line "L:")) payload)
+        (alien-scoped-checked-snapshot path (alien-scoped-snapshot-value (at rows 2))
+          (alien-scoped-snapshot-value (at rows 3)) (map alien-scoped-snapshot-value payload) size)
+        (list false 'invalid-scoped-line-frame path))
+      (list false 'invalid-scoped-snapshot-size path))))
+
+(defn alien-scoped-parse-stage-file (commit path rows)
+  (if (if (alien-scoped-blob-id? commit) (alien-path? path) false)
+    (if (if (list? rows) (alien-all? string? rows) false)
+      (if (alien-scoped-snapshot-headers? rows)
+        (if (if (eq? commit (alien-scoped-snapshot-value (car rows)))
+              (eq? path (alien-scoped-snapshot-value (at rows 1))) false)
+          (alien-scoped-frame-payload path rows)
+          (list false 'stale-scoped-snapshot path))
+        (list false 'invalid-scoped-snapshot path))
+      (list false 'invalid-scoped-snapshot path))
+    (list false 'invalid-scoped-snapshot-query commit path)))
+
+; The same lease/path may occur in multiple line contracts. Read it once.
+(defn alien-scoped-side-queries (verified-bases)
+  (alien-distinct (reduce append
+    (map (fn (record)
+           (let ((query (car record)))
+             (let ((path (at (at query 4) 2)))
+               (list (list (at query 1) path) (list (at query 3) path)))))
+         verified-bases) nil)))
+
+; For a two-commit preview, make Git create objects only in a private bare
+; repository. The original objects are read through an alternate; local
+; merge drivers and hooks from the original repository are never consulted.
+(defn alien-scoped-stage-prepare (left right)
+        (text+ "set -eu; left=" (alien-shell-quote left) "; right=" (alien-shell-quote right) "; "
+          "objects=$(git rev-parse --path-format=absolute --git-path objects); test -d \"$objects\"; "
+          "case \"$objects\" in *:*) exit 1;; esac; "
+          "format=$(git rev-parse --show-object-format); case \"$format\" in sha1|sha256) ;; *) exit 1;; esac; "
+          (alien-temp-index)
+          "unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS; "
+          "export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 GIT_NO_REPLACE_OBJECTS=1; "
+          "git init --quiet --bare --template= --object-format=\"$format\" \"$tmp/repo\"; "
+          "stage_git() { GIT_ALTERNATE_OBJECT_DIRECTORIES=\"$objects\" git --git-dir=\"$tmp/repo\" \"$@\"; }; "
+          "status=0; stage_git -c core.quotePath=true merge-tree --write-tree --name-only --no-messages \"$left\" \"$right\" >\"$tmp/result\" || status=$?; "
+          "case \"$status\" in 0|1) ;; *) exit 1;; esac; "
+          "test \"$(wc -c <\"$tmp/result\")\" -le 16384; "
+          "tree=$(head -n 1 \"$tmp/result\"); stage_git cat-file -e \"$tree^{tree}\"; "))
+
+(defn alien-scoped-conflict-command (left right)
+  (if (if (alien-scoped-blob-id? left) (alien-scoped-blob-id? right) false)
+    (if (eq? left right) (list false 'identical-stage-tips)
+      (list true
+        (text+ (alien-scoped-stage-prepare left right)
+          "printf 'C:%s\\nO:%s\\nT:%s\\nS:%s\\n' \"$left\" \"$right\" \"$tree\" \"$status\"; "
+          "sed '1d;s/^/P:/' \"$tmp/result\"")))
+    (list false 'invalid-stage-tips)))
+
+(defn alien-scoped-conflict-path? (path)
+  (if (eq? path ".gitdep") true (alien-path? path)))
+
+(defn alien-scoped-conflict-paths? (paths)
+  (if (null? paths) true
+    (if (alien-scoped-conflict-path? (car paths))
+      (alien-scoped-conflict-paths? (cdr paths)) false)))
+
+(defn alien-scoped-conflict-path-result (tree status tail)
+  (if (if (< (length tail) 65) (alien-all? (fn (row) (text-prefix? row "P:")) tail) false)
+    (let ((paths (map alien-scoped-snapshot-value tail)))
+      (if (if (alien-scoped-conflict-paths? paths) (alien-unique? paths) false)
+        (list true (filter (fn (path) (not (eq? path ".gitdep"))) paths) tree status paths)
+        (list false 'invalid-conflict-paths)))
+    (list false 'invalid-conflict-frame)))
+
+(defn alien-scoped-conflict-tree-result (rows)
+  (let ((tail (cdr (cdr (cdr (cdr rows))))) (tree (alien-scoped-snapshot-value (at rows 2)))
+        (status (at rows 3)))
+    (if (if (text-prefix? (at rows 2) "T:") (alien-scoped-blob-id? tree) false)
+      (if (if (null? tail) (eq? status "S:0") (eq? status "S:1"))
+        (alien-scoped-conflict-path-result tree (alien-scoped-snapshot-value status) tail)
+        (list false 'invalid-conflict-status))
+      (list false 'invalid-conflict-tree))))
+
+(defn alien-scoped-parse-conflicts (left right rows)
+  (if (if (list? rows) (if (> (length rows) 3) (alien-all? string? rows) false) false)
+    (if (if (eq? (car rows) (text+ "C:" left)) (eq? (at rows 1) (text+ "O:" right)) false)
+      (alien-scoped-conflict-tree-result rows)
+      (list false 'stale-conflict-comparison))
+    (list false 'invalid-conflict-frame)))
+
+(defn alien-scoped-find-side (commit path sides)
+  (if (null? sides) nil
+    (let ((row (car sides)))
+      (if (alien-equal? (car row) (list commit path))
+        (at row 1)
+        (alien-scoped-find-side commit path (cdr sides))))))
+
+(defn alien-scoped-compose-stage-rows (left right paths contracts sides)
+  (if (null? paths) (list true nil)
+    (let ((path (car paths)))
+      (let ((bases (filter (fn (record) (alien-scoped-stage-contract? record left right path)) contracts)))
+        (if (null? bases) (list false 'unscoped-conflict path)
+          (let ((base (at (car bases) 1))
+                (ours (alien-scoped-find-side left path sides))
+                (theirs (alien-scoped-find-side right path sides)))
+            (if (if (null? ours) true (null? theirs))
+              (list false 'missing-scoped-stage path)
+              (let ((rest (alien-scoped-compose-stage-rows left right (cdr paths) contracts sides)))
+                (if (car rest)
+                  (let ((stage-base (list (car base) (at base 1) (not (null? (at (at base 1) 2))))))
+                    (list true (cons (list path stage-base ours theirs) (at rest 1))))
+                  rest)))))))))
+
+(defn alien-scoped-compose-preview (left right conflict-paths contracts sides)
+  ; Check every declared path, even if a Git attribute silently picks a side.
+  (let ((paths (alien-distinct (append conflict-paths
+           (map (fn (record) (at (at (car record) 4) 2)) contracts)))))
+    (let ((stages (alien-scoped-compose-stage-rows left right paths contracts sides)))
+      (if (car stages) (alien-scoped-preview-plan left right paths contracts (at stages 1))
+        stages))))
+
+(defn alien-scoped-preview-pair (base entries contracts)
+  (if (if (= (length entries) 2) (if (cons? contracts) (< (length contracts) 65) false) false)
+    (let ((query (car (car contracts))))
+      (let ((left (at query 1)) (right (at query 3)))
+        (if (if (eq? base left) true (eq? base right))
+          (if (alien-all? (fn (record)
+                 (let ((other (car record)))
+                   (alien-equal? (list (car query) left (at query 2) right)
+                     (list (car other) (at other 1) (at other 2) (at other 3)))))
+                contracts)
+            (list true left right)
+            (list false 'multiple-scoped-comparisons))
+          (list false 'scoped-base-outside-comparison))))
+    (list false 'scoped-preview-needs-two-branches)))
+
+(defn alien-scoped-lease-id? (id base)
+  (if (eq? id "") true
+    (if (alien-scoped-blob-id? id) (= (text-length id) (text-length base)) false)))
+
+(defn alien-scoped-lease-entry? (entry base)
+  (if (if (list? entry) (> (length entry) 2) false)
+    (if (alien-name? (car entry))
+      (if (eq? (at entry 2) "") false (alien-scoped-lease-id? (at entry 2) base))
+      false) false))
+
+(defn alien-scoped-project-row? (row)
+  (if (if (list? row) (= (length row) 5) false)
+    (if (alien-file-entry? (at row 2))
+      (if (eq? (car row) (car (at row 2)))
+        (if (if (list? (at row 1)) (= (length (at row 1)) 3) false)
+          (if (alien-all? alien-scoped-blob-id? (at row 1))
+            (if (eq? (at row 3) (not (null? (at (at row 2) 2))))
+              (alien-scoped-utf8-lines? (at (at row 2) 2)) false)
+            false) false) false) false)
+    false))
+
+(defn alien-scoped-project-command (row)
+  (let ((file (at row 2)))
+    (let ((path (alien-shell-quote (car file))) (mode (alien-shell-quote (at file 1)))
+          (after (alien-shell-quote (alien-source-text (at file 2)))))
+      (text+ "path=" path "; mode=" mode "; "
+        "newblob=$(printf '%s' " after " | stage_git hash-object -w --stdin); "
+        "stage_git update-index --cacheinfo \"$mode\" \"$newblob\" \"$path\"; "
+        "test \"$(stage_git ls-files -s -- \"$path\")\" = "
+        "\"$(printf '%s %s 0\\t%s' \"$mode\" \"$newblob\" \"$path\")\"; "))))
+
+(defn alien-scoped-compare-replay (frame)
+  (text+ "test \"$status\" = " (alien-shell-quote (at frame 3)) "; "
+    "printf '%s\\n' " (alien-shell-quote (at frame 2)) " "
+    (alien-join (map alien-shell-quote (at frame 4)) " ") " >\"$tmp/expected\"; "
+    "cmp -s \"$tmp/expected\" \"$tmp/result\"; "))
+
+(defn alien-scoped-write-candidate (projected)
+  (text+ "export GIT_AUTHOR_NAME='LAXIS Studio' GIT_AUTHOR_EMAIL='laxis-studio@localhost' "
+    "GIT_COMMITTER_NAME='LAXIS Studio' GIT_COMMITTER_EMAIL='laxis-studio@localhost'; "
+    "stage_git read-tree \"$tree\"; "
+    (alien-join (map alien-scoped-project-command projected) "")
+    "stage_git --work-tree=\"$tmp\" update-index --force-remove -- .gitdep; "
+    "tree=$(stage_git write-tree); "
+    "candidate=$(stage_git -c commit.gpgSign=false commit-tree \"$tree\" -p \"$left\" -p \"$right\" -m 'Alien scoped line composition'); "
+    "printf '%s\\n' \"$candidate\" \"^$left\" \"^$right\" >\"$tmp/revs\"; "
+    "stage_git pack-objects --stdout --revs <\"$tmp/revs\" >\"$tmp/candidate.pack\"; "
+    "test \"$(wc -c <\"$tmp/candidate.pack\")\" -le 67108864; "
+    "git unpack-objects <\"$tmp/candidate.pack\"; git cat-file -e \"$candidate^{commit}\"; "))
+
+(defn alien-scoped-valid-projection? (rows)
+  (if (null? rows) true
+    (if (alien-scoped-project-row? (car rows))
+      (alien-scoped-valid-projection? (cdr rows)) false)))
+
+(defn alien-scoped-transaction-script (name base expected pos tip entries preview replay)
+  (let ((script (text+ (alien-workspace-setup name base)
+                  (alien-lease-command name expected pos tip)
+                  (alien-join (map alien-branch-lease entries) "")
+                  (alien-scoped-stage-prepare (car preview) (at preview 1))
+                  (alien-scoped-compare-replay replay)
+                  (alien-scoped-write-candidate (at preview 2))
+                  "export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null GIT_CONFIG_KEY_1=commit.gpgSign GIT_CONFIG_VALUE_1=false; "
+                  (alien-transaction-command entries))))
+    (if (< (text-length script) 125000) (list true script) (list false 'scoped-apply-too-large))))
+
+(defn alien-scoped-authorize-projection (name base expected pos tip entries preview comparison)
+  (let ((rows (at preview 2)))
+    (if (if (cons? rows) (if (alien-scoped-valid-projection? rows) (alien-unique? (map car rows)) false) false)
+      (let ((replay (alien-scoped-parse-conflicts (car preview) (at preview 1) comparison)))
+        (if (car replay)
+          (if (alien-all? (fn (path) (alien-member? path (map car rows))) (at replay 1))
+            (alien-scoped-transaction-script name base expected pos tip entries preview replay)
+            (list false 'unresolved-scoped-conflict))
+          replay))
+      (list false 'invalid-scoped-projection))))
+
+(defn alien-scoped-apply-payload (name base expected pos tip entries preview comparison)
+  (let ((left (car preview)) (right (at preview 1)))
+    (if (if (eq? base left) true (eq? base right))
+      (if (if (= (length entries) 2) (alien-all? (fn (entry) (alien-scoped-lease-entry? entry base)) entries) false)
+        (let ((oids (map (fn (entry) (at entry 2)) entries)))
+          (if (if (alien-member? left oids) (alien-member? right oids) false)
+            (alien-scoped-authorize-projection name base expected pos tip entries preview comparison)
+            (list false 'stale-scoped-branches)))
+        (list false 'invalid-scoped-branches))
+      (list false 'scoped-base-outside-comparison))))
+
+(defn alien-scoped-apply-command (name base expected pos tip entries preview comparison)
+  (if (if (alien-workspace-name? name) (alien-scoped-blob-id? base) false)
+    (if (alien-all? (fn (id) (alien-scoped-lease-id? id base)) (list expected pos tip))
+      (if (if (list? preview) (= (length preview) 3) false)
+        (alien-scoped-apply-payload name base expected pos tip entries preview comparison)
+        (list false 'invalid-scoped-preview))
+      (list false 'invalid-workspace-lease))
+    (list false 'invalid-workspace-base)))
+
+
+; Presentation stays alongside the verified line records rather than
+; requiring an unauthenticated callback across the Studio companion boundary.
+(defn alien-scoped-review-change (change)
+  (text+ "  " (car change) " | " (at change 1) " => " (at change 2)))
+
+(defn alien-scoped-review-changes (changes)
+  (if (null? changes) nil
+    (cons (alien-scoped-review-change (car changes))
+      (alien-scoped-review-changes (cdr changes)))))
+
+(defn alien-scoped-review-file (row)
+  (let ((changes (at row 4)))
+    (text+ (car row) ": lines " (map car changes) "\n"
+      (alien-join (alien-scoped-review-changes changes) "\n"))))
+
+(defn alien-scoped-review-files (rows)
+  (if (null? rows) nil
+    (cons (alien-scoped-review-file (car rows))
+      (alien-scoped-review-files (cdr rows)))))
+
+(defn alien-scoped-preview-review (preview)
+  (alien-join (alien-scoped-review-files (at preview 2)) "\n"))

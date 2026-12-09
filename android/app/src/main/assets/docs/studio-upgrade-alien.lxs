@@ -1,0 +1,32 @@
+; The installed Alien Git library and scoped reader are loaded as trusted
+; companions by the isolated upgrade script runner.
+(load "alien.lxs")
+
+(defn upgrade-alien-deps (manifest)
+  (let ((parsed (alien-scoped-gitdep (read manifest))))
+    (if (car parsed)
+      (if (null? (at parsed 2))
+        (list true (if (null? (at parsed 1)) "none" (alien-join (at parsed 1) "\n")))
+        (list false "This upgrade requires a scoped Alien Git review; use the scoped preview before building."))
+      (list false (text+ "Invalid .gitdep: " parsed)))))
+
+(defn upgrade-alien-order (selected graph)
+  (let ((required (reduce append (map (fn (entry) (at entry 1)) graph) nil)))
+    (let ((roots (filter (fn (name) (not (alien-member? name required))) (cdr selected))))
+      (let ((chronological (reduce
+            (fn (ordered name)
+              (let ((time (at (alien-find name graph) 3)))
+                (append (filter (fn (other) (not (> (at (alien-find other graph) 3) time))) ordered)
+                  (cons name (filter (fn (other) (> (at (alien-find other graph) 3) time)) ordered)))))
+            roots nil)))
+        (alien-order (cons (car selected) (append chronological selected)) graph)))))
+
+(defn upgrade-alien-preview (selected records)
+  (let ((order (upgrade-alien-order (read selected) (read records))))
+    (if (car order) (list true (alien-join (at order 1) "\n"))
+      (list false (text+ "Alien Git dependencies could not be resolved: " order)))))
+
+(defn upgrade-alien-compose (base order records)
+  (let ((graph (read records)))
+    (let ((entries (map (fn (name) (alien-find name graph)) (read order))))
+      (list true (alien-compose-command "studio-upgrade" base "" "" "" entries)))))

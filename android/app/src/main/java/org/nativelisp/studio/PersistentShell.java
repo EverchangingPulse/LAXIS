@@ -14,6 +14,7 @@ final class PersistentShell implements AutoCloseable {
     private final Path root;
     private final Path nativeCli;
     private final Map<String,String> gitEnvironment;
+    private final int timeoutLimit;
     private final ReentrantLock commandLock=new ReentrantLock();
     private final Object lifecycle=new Object();
     private Process process;
@@ -23,7 +24,11 @@ final class PersistentShell implements AutoCloseable {
     private long generation;
     PersistentShell(String executable,Path root){this(executable,root,null);}
     PersistentShell(String executable,Path root,Path nativeCli){this(executable,root,nativeCli,Collections.emptyMap());}
-    PersistentShell(String executable,Path root,Path nativeCli,Map<String,String> gitEnvironment){this.executable=executable;this.root=root;this.nativeCli=nativeCli;this.gitEnvironment=new HashMap<>(gitEnvironment);}
+    PersistentShell(String executable,Path root,Path nativeCli,Map<String,String> gitEnvironment){this(executable,root,nativeCli,gitEnvironment,120);}
+    static PersistentShell studioUpgrade(String executable,Path root,Path nativeCli,Map<String,String> gitEnvironment){
+        return new PersistentShell(executable,root,nativeCli,gitEnvironment,1800);
+    }
+    private PersistentShell(String executable,Path root,Path nativeCli,Map<String,String> gitEnvironment,int timeoutLimit){this.executable=executable;this.root=root;this.nativeCli=nativeCli;this.gitEnvironment=new HashMap<>(gitEnvironment);this.timeoutLimit=timeoutLimit;}
     boolean busy(){return commandLock.isLocked();}
     private void start()throws IOException {
         if(closed)throw new IOException("Session closed");
@@ -108,7 +113,7 @@ final class PersistentShell implements AutoCloseable {
     String execute(String command,int seconds,int captureLimit,java.util.function.Consumer<String> observer,
                    java.util.function.BooleanSupplier cancelled,java.util.function.Consumer<String> progress)throws Exception {
         if(captureLimit<1||captureLimit>MAX_CAPTURE_LIMIT)throw new IOException("Invalid shell capture limit");
-        if(command.trim().isEmpty()||command.length()>(captureLimit>DEFAULT_CAPTURE_LIMIT?262144:8192)||command.indexOf('\0')>=0||seconds<1||seconds>120)throw new IOException("Invalid command or timeout");
+        if(command.trim().isEmpty()||command.length()>(captureLimit>DEFAULT_CAPTURE_LIMIT?262144:8192)||command.indexOf('\0')>=0||seconds<1||seconds>timeoutLimit)throw new IOException("Invalid command or timeout");
         if(!commandLock.tryLock())throw new IOException("Session busy; wait for its current command");
         Capture capture=new Capture(captureLimit,observer);Process current=null;long id=0;FutureTask<Integer> task=null;
         try {

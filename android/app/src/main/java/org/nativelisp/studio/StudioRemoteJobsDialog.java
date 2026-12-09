@@ -347,4 +347,141 @@ final class StudioRemoteJobsDialog {
         if(readJob()!=null)throw new IOException("A job is already saved. Nothing was sent.");
         SharedPreferences.Editor edit=preferences.edit().putString(SAVED_JOB,job.id);
         writeEndpoint(edit,CONNECTION,job.endpoint);
-        writeEndpoint(edit,JOB_CONNECTION,job.endpo
+        writeEndpoint(edit,JOB_CONNECTION,job.endpoint);
+        if(!edit.commit())throw new IOException("Could not save the job ID before sending. Nothing was sent.");
+    }
+
+    private SavedJob readJob() {
+        String id=preferences.getString(SAVED_JOB,null);
+        if(id==null)return null;
+        return new SavedJob(id,new StudioRemoteSession.Endpoint(
+                preferences.getString(JOB_CONNECTION+"host",""),
+                parsePort(preferences.getString(JOB_CONNECTION+"port","")),
+                preferences.getString(JOB_CONNECTION+"user",""),
+                preferences.getString(JOB_CONNECTION+"key",""),
+                preferences.getString(JOB_CONNECTION+"agent",""),
+                preferences.getString(JOB_CONNECTION+"workspace","")));
+    }
+
+    private static void writeEndpoint(SharedPreferences.Editor edit,String prefix,StudioRemoteSession.Endpoint endpoint) {
+        edit.putString(prefix+"host",endpoint.host).putString(prefix+"port",Integer.toString(endpoint.port))
+                .putString(prefix+"user",endpoint.user).putString(prefix+"key",endpoint.keyFile)
+                .putString(prefix+"agent",endpoint.agentsocket==null?"":endpoint.agentsocket)
+                .putString(prefix+"workspace",endpoint.workspace);
+    }
+
+    private static SharedPreferences.Editor removeJob(SharedPreferences.Editor edit) {
+        edit.remove(SAVED_JOB);
+        for(String suffix:new String[]{"host","port","user","key","agent","workspace"})
+            edit.remove(JOB_CONNECTION+suffix);
+        return edit;
+    }
+
+    private StudioRemoteSession.Endpoint formEndpoint() {
+        return new StudioRemoteSession.Endpoint(value(host).trim(),parsePort(value(port).trim()),
+                value(user).trim(),value(key).trim(),value(agent).trim(),value(workspace));
+    }
+
+    private static int parsePort(String text) {
+        try { return Integer.parseInt(text); }
+        catch(NumberFormatException e) { throw new IllegalArgumentException("Enter a valid SSH port"); }
+    }
+
+    private static String value(EditText input) { return input.getText().toString(); }
+
+    private static String target(SavedJob job) {
+        return job.endpoint.display()+"\nWorkspace: "+job.endpoint.workspace+"\nJob: "+job.id;
+    }
+
+    private void confirm(String title,String details,String positive,Runnable agreed) {
+        if(!visible()||busy)return;
+        ScrollView preview=new ScrollView(activity);
+        TextView message=new TextView(activity);
+        message.setPadding(dp(20),dp(12),dp(20),dp(16));
+        message.setTypeface(Typeface.MONOSPACE);
+        message.setText(details);
+        message.setTextIsSelectable(true);
+        preview.addView(message);
+        new AlertDialog.Builder(activity).setTitle(title).setView(preview).setNegativeButton("Back",null)
+                .setPositiveButton(positive,(nested,button)->{ if(visible()&&!busy)agreed.run(); }).show();
+    }
+
+    private void updateActions() {
+        for(Button action:actions)action.setEnabled(!busy);
+    }
+
+    private boolean visible() {
+        return !closed&&!activity.isFinishing()&&!activity.isDestroyed()&&dialog!=null&&dialog.isShowing();
+    }
+
+    private void showNotice(String message) {
+        if(notice==null)return;
+        notice.setText(message);
+        notice.setVisibility(View.VISIBLE);
+        notice.announceForAccessibility(message.length()>180?message.substring(0,180):message);
+    }
+
+    private void explain(Exception problem) {
+        String message=problem.getMessage();
+        showNotice(message==null?"Could not complete the remote action.":StudioRemoteSession.plainOutput(message,1024));
+    }
+
+    private TextView paragraph(String string) {
+        TextView view=new TextView(activity);
+        view.setText(string);
+        view.setPadding(0,dp(6),0,dp(6));
+        body.addView(view,new LinearLayout.LayoutParams(-1,-2));
+        return view;
+    }
+
+    private EditText field(String label,String current,int max,int inputType,boolean multiline) {
+        TextView title=paragraph(label);
+        EditText value=new EditText(activity);
+        value.setId(View.generateViewId());
+        value.setSingleLine(!multiline);
+        value.setInputType(inputType);
+        value.setImeOptions(value.getImeOptions()|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        value.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
+        value.setText(current);
+        if(multiline) {
+            value.setMinLines(3);
+            value.setMaxLines(6);
+            value.setGravity(Gravity.TOP|Gravity.START);
+            value.setTypeface(Typeface.MONOSPACE);
+        }
+        title.setLabelFor(value.getId());
+        body.addView(value,new LinearLayout.LayoutParams(-1,-2));
+        return value;
+    }
+
+    private void action(String label,Runnable work) {
+        Button button=new Button(activity);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setOnClickListener(v->{ if(visible()&&!busy)work.run(); });
+        body.addView(button,new LinearLayout.LayoutParams(-1,-2));
+        actions.add(button);
+    }
+
+    private int dp(int value) {
+        return Math.round(activity.getResources().getDisplayMetrics().density*value);
+    }
+
+    private static final class SavedJob {
+        final String id;
+        final StudioRemoteSession.Endpoint endpoint;
+
+        SavedJob(String id,StudioRemoteSession.Endpoint endpoint) {
+            if(!StudioRemoteSession.validJobId(id))throw new IllegalArgumentException("Enter the complete LAXIS remote job ID");
+            this.id=id;
+            this.endpoint=endpoint;
+        }
+
+        boolean same(SavedJob other) {
+            return id.equals(other.id)&&endpoint.host.equals(other.endpoint.host)&&endpoint.port==other.endpoint.port&&
+                    endpoint.user.equals(other.endpoint.user)&&endpoint.keyFile.equals(other.endpoint.keyFile)&&
+                    Objects.equals(endpoint.agentsocket,other.endpoint.agentsocket)&&
+                    endpoint.workspace.equals(other.endpoint.workspace);
+        }
+    }
+}

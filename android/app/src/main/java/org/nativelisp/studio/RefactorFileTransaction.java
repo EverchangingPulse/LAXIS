@@ -334,4 +334,387 @@ final class RefactorFileTransaction {
         if (present(finished)) deleteKnownJournal(finished);
         if (!present(journal)) return false;
         requireDirectory(journal);
-        Path planPath = journal.resol
+        Path planPath = journal.resolve("plan.bin"), committedPath = journal.resolve("committed");
+        validateJournalNames(journal);
+        if (!present(planPath)) {
+            if (present(committedPath)) throw new IOException("Refactor commit marker lacks its plan");
+            // Staging files and user mutations cannot precede a published plan.
+            retireJournal();
+            return false;
+        }
+        Journal record = deserialize(read(planPath, MAX_JOURNAL));
+        Plan plan = record.plan;
+        String id = record.id;
+        boolean committed = present(committedPath);
+        if (committed && read(committedPath, 0).length != 0)
+            throw new IOException("Invalid refactor commit marker");
+
+        boolean[] before = new boolean[plan.edits.size()];
+        for (int i = 0; i < before.length; ++i) {
+            Replacement edit = plan.edits.get(i);
+            before[i] = beforeOrAfter(resolve(edit.path), edit, committed);
+        }
+        Path destination = plan.destination == null ? null : resolve(plan.destination);
+        boolean haveDestination = destination != null && present(destination);
+        Path removed=plan.removesDestination()?stage(destination,id,"removed"):null;
+        boolean haveRemoved=removed!=null && present(removed);
+        if (plan.removesDestination()) {
+            if(haveDestination) {
+                if(committed)throw new IOException("An undone Move destination was recreated; recovery stopped");
+                assertBytes(destination,plan.created,"Moved file changed during Undo");
+                if(haveRemoved&&(!regular(removed)||!Files.isSameFile(destination,removed)))
+                    throw new IOException("Undo destination belongs to another writer; recovery stopped");
+            } else if(!committed&&!haveRemoved) {
+                throw new IOException("Undo rollback is missing the moved file; recovery stopped");
+            }
+            if(haveRemoved)assertBytes(removed,plan.created,"Undo rollback staged file changed");
+        } else if (haveDestination) {
+            assertBytes(destination, plan.created, "Refactor destination changed");
+            Path createdStage = stage(destination, id, "new");
+            if (!committed && (!present(createdStage) || !regular(createdStage)
+                    || !Files.isSameFile(destination, createdStage)))
+                throw new IOException("Refactor destination belongs to another writer; recovery stopped");
+        } else if (committed && destination != null) {
+            throw new IOException("A committed refactor destination is missing; recovery stopped");
+        }
+
+        if (!committed) {
+            // Validate all backups before restoring any user file.
+            for (int i = 0; i < before.length; ++i) {
+                if (before[i]) continue;
+                Replacement edit = plan.edits.get(i);
+                assertBytes(stage(resolve(edit.path), id, "old"), edit.oldBytes, "Refactor rollback backup changed");
+            }
+            for (int i = before.length - 1; i >= 0; --i) {
+                if (before[i]) continue;
+                Path target = resolve(plan.edits.get(i).path);
+                atomicReplace(stage(target, id, "old"), target);
+                syncDirectory(target.getParent());
+            }
+            if (plan.removesDestination() && !haveDestination) {
+                Files.createLink(destination,removed);
+                syncDirectory(destination.getParent());
+            } else if (!plan.removesDestination() && haveDestination) {
+                Files.delete(destination);
+                syncDirectory(destination.getParent());
+            }
+        }
+        finish(id, plan, committed);
+        return committed;
+    }
+
+    private void requireGate() throws IOException {
+        if (!workspaceGate.isHeldByCurrentThread())
+            throw new IOException("The application must hold the exclusive workspace gate");
+        requireDirectory(workspace);
+    }
+
+    private void assertLeases(Plan plan) throws IOException {
+        for (Replacement edit : plan.edits)
+            assertBytes(resolve(edit.path), edit.oldBytes, "A file changed after refactor preview");
+        for (Lease lease : plan.leases)
+            assertBytes(resolve(lease.path), lease.bytes, "A file used in the refactor proof has changed");
+        if (plan.removesDestination())
+            assertBytes(resolve(plan.destination),plan.created,"Moved file changed after Undo preview");
+        else if (plan.destination != null && present(resolve(plan.destination)))
+            throw new IOException("Refactor destination already exists");
+    }
+
+    private static boolean beforeOrAfter(Path path, Replacement replacement, boolean committed) throws IOException {
+        byte[] current = read(path, MAX_FILE);
+        if (!committed && Arrays.equals(current, replacement.oldBytes)) return true;
+        if (Arrays.equals(current, replacement.newBytes)) return false;
+        throw new IOException("Refactor file no longer matches journal; recovery stopped");
+    }
+
+    private static void stageReplace(Replacement replacement, Path original, String id) throws IOException {
+        Path newer = stage(original, id, "new"), older = stage(original, id, "old");
+        writeNew(newer, replacement.newBytes);
+        writeNew(older, replacement.oldBytes);
+        java.util.Set<java.nio.file.attribute.PosixFilePermission> permissions = Files.getPosixFilePermissions(original, NOFOLLOW);
+        Files.setPosixFilePermissions(newer, permissions);
+        Files.setPosixFilePermissions(older, permissions);
+        forceFile(newer); forceFile(older);
+    }
+
+    private void finish(String id, Plan plan, boolean committed) throws IOException {
+        if(committed) updateCheckpoint(id,plan);
+        for (Replacement edit : plan.edits) {
+            Path target = resolve(edit.path);
+            deleteKnownFile(stage(target, id, "new"));
+            deleteKnownFile(stage(target, id, "old"));
+            syncDirectory(target.getParent());
+        }
+        if (plan.destination != null) {
+            Path destination = resolve(plan.destination);
+            deleteKnownFile(stage(destination, id, plan.removesDestination()?"removed":"new"));
+            syncDirectory(destination.getParent());
+        }
+        retireJournal();
+    }
+
+    private void updateCheckpoint(String id,Plan plan) throws IOException {
+        if(history==null) {
+            if(plan.undoOf!=null)throw new IOException("Undo history storage must be available to recover");
+            return;
+        }
+        requireDirectory(history);
+        if(plan.undoOf!=null) {
+            if(present(last)) {
+                Journal stored=readCheckpoint(read(last,MAX_JOURNAL+DIGEST_BYTES+4));
+                if(!Arrays.equals(serialize(stored.id,stored.plan),serialize(plan.undoOf.id,plan.undoOf.plan)))
+                    throw new IOException("A newer refactor checkpoint exists; recovery stopped");
+                deleteKnownFile(last);
+            }
+            syncDirectory(history);
+            return;
+        }
+        if(present(last)&&!regular(last))throw new IOException("Refactor history is not a regular file");
+        byte[] journalBytes=serialize(id,plan);
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        try(DataOutputStream out=new DataOutputStream(bytes)) {
+            out.writeInt(CHECKPOINT_MAGIC);
+            out.write(journalBytes);
+            out.write(digest(journalBytes));
+        }
+        deleteKnownFile(lastStage);
+        writeNew(lastStage,bytes.toByteArray());
+        atomicReplace(lastStage,last);
+        syncDirectory(history);
+    }
+
+    private byte[] digest(byte[] bytes) {
+        try {
+            MessageDigest state=MessageDigest.getInstance("SHA-256");
+            state.update(workspace.toString().getBytes(StandardCharsets.UTF_8));
+            state.update((byte)0);
+            return state.digest(bytes);
+        }
+        catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+    }
+
+    private Journal readCheckpoint(byte[] bytes) throws IOException {
+        if(bytes.length<4+DIGEST_BYTES||ByteBuffer.wrap(bytes).getInt()!=CHECKPOINT_MAGIC)
+            throw new IOException("Invalid last-refactor history record");
+        int end=bytes.length-DIGEST_BYTES;
+        byte[] payload=Arrays.copyOfRange(bytes,4,end);
+        if(!MessageDigest.isEqual(Arrays.copyOfRange(bytes,end,bytes.length),digest(payload)))
+            throw new IOException("Last-refactor history checksum failed");
+        return deserialize(payload,false);
+    }
+
+    private void retireJournal() throws IOException {
+        if (present(finished)) throw new IOException("Unfinished refactor cleanup found");
+        atomicReplace(journal, finished);
+        syncDirectory(workspace);
+        deleteKnownJournal(finished);
+    }
+
+    private void deleteKnownJournal(Path dir) throws IOException {
+        validateJournalNames(dir);
+        deleteKnownFile(dir.resolve("plan.tmp")); deleteKnownFile(dir.resolve("committed"));
+        deleteKnownFile(dir.resolve("plan.bin"));
+        Files.delete(dir);
+        syncDirectory(workspace);
+    }
+
+    private static void validateJournalNames(Path dir) throws IOException {
+        requireDirectory(dir);
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(dir)) {
+            for (Path entry : entries) {
+                String name = entry.getFileName().toString();
+                if ((!name.equals("plan.tmp") && !name.equals("plan.bin") && !name.equals("committed"))
+                        || !regular(entry))
+                    throw new IOException("Unexpected file in refactor journal; recovery stopped");
+            }
+        }
+    }
+
+    private Path resolve(String relative) throws IOException {
+        Path path = workspace.resolve(relative);
+        if (!path.normalize().equals(path) || !path.startsWith(workspace))
+            throw new IOException("Refactor path escapes the workspace");
+        Path cursor = workspace;
+        for (Path part : workspace.relativize(path.getParent())) {
+            cursor = cursor.resolve(part);
+            requireDirectory(cursor);
+        }
+        return path;
+    }
+
+    private static Path stage(Path target, String id, String kind) {
+        return target.resolveSibling(".laxis-refactor-" + id + "-" + target.getFileName() + "." + kind);
+    }
+
+    private static String projectOf(String source) throws IOException {
+        return projectOf(source, SOURCE);
+    }
+
+    private static String projectOf(String source, Pattern allowed) throws IOException {
+        if (source == null || source.length() > 160) throw new IOException("Invalid refactor source path");
+        Matcher match = allowed.matcher(source);
+        if (!match.matches()) throw new IOException("Refactor requires a safe project source path");
+        return match.group(1);
+    }
+
+    private static BasicFileAttributes attributes(Path path) throws IOException {
+        return Files.readAttributes(path, BasicFileAttributes.class, NOFOLLOW);
+    }
+
+    private static boolean present(Path path) throws IOException {
+        try { attributes(path); return true; }
+        catch (NoSuchFileException absent) { return false; }
+    }
+
+    private static boolean regular(Path path) throws IOException { return attributes(path).isRegularFile(); }
+
+    private static void requireDirectory(Path path) throws IOException {
+        if (!attributes(path).isDirectory()) throw new IOException("Refactor directory is missing or symbolic");
+    }
+
+    private static void deleteKnownFile(Path path) throws IOException {
+        if (present(path)) {
+            if (!regular(path)) throw new IOException("Refactor staging entry is not a regular file");
+            Files.delete(path);
+        }
+    }
+
+    private static byte[] encode(String text) throws IOException {
+        if (text == null || text.length() > MAX_FILE) throw new IOException("Refactor text exceeds its size bound");
+        ByteBuffer encoded = StandardCharsets.UTF_8.newEncoder()
+                .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+                .encode(CharBuffer.wrap(text));
+        if (encoded.remaining() > MAX_FILE) throw new IOException("Refactor UTF-8 exceeds its byte bound");
+        byte[] bytes = new byte[encoded.remaining()];
+        encoded.get(bytes);
+        return bytes;
+    }
+
+    private static byte[] read(Path path, int limit) throws IOException {
+        if (!regular(path)) throw new IOException("Refactor path is not a regular file");
+        try (FileChannel file = FileChannel.open(path, StandardOpenOption.READ, NOFOLLOW)) {
+            if (file.size() > limit) throw new IOException("Refactor file exceeds its byte bound");
+            ByteBuffer bytes = ByteBuffer.allocate(limit + 1);
+            while (bytes.hasRemaining() && file.read(bytes) != -1) {}
+            if (bytes.position() > limit) throw new IOException("Refactor file exceeds its byte bound");
+            return Arrays.copyOf(bytes.array(), bytes.position());
+        }
+    }
+
+    private static void assertBytes(Path path, byte[] expected, String message) throws IOException {
+        if (!Arrays.equals(expected, read(path, MAX_FILE))) throw new IOException(message);
+    }
+
+    private static void writeNew(Path path, byte[] bytes) throws IOException {
+        Set<OpenOption> options = new HashSet<>(
+                Arrays.asList(StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW, NOFOLLOW));
+        try (FileChannel file = FileChannel.open(path, options,
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))) {
+            ByteBuffer data = ByteBuffer.wrap(bytes);
+            while (data.hasRemaining()) file.write(data);
+            file.force(true);
+        }
+    }
+
+    private static void forceFile(Path path) throws IOException {
+        try (FileChannel file = FileChannel.open(path, StandardOpenOption.WRITE, NOFOLLOW)) { file.force(true); }
+    }
+
+    private static void syncDirectory(Path path) throws IOException {
+        requireDirectory(path);
+        try (FileChannel file = FileChannel.open(path, StandardOpenOption.READ, NOFOLLOW)) { file.force(true); }
+    }
+
+    private static void atomicReplace(Path from, Path to) throws IOException {
+        Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static final class Journal {
+        final String id;
+        final Plan plan;
+        Journal(String id, Plan plan) { this.id = id; this.plan = plan; }
+    }
+
+    private static byte[] serialize(String id, Plan plan) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            out.writeInt(MAGIC);
+            if(plan.undoOf!=null) {
+                out.writeInt(UNDO_VERSION);
+                out.writeUTF(id);
+                byte[] forward=serialize(plan.undoOf.id,plan.undoOf.plan);
+                out.writeInt(forward.length);
+                out.write(forward);
+            } else {
+                boolean move = plan.destination != null;
+                out.writeInt(move ? MOVE_VERSION : REPLACE_VERSION);
+                out.writeUTF(id);
+                if (!move) out.writeInt(plan.edits.size());
+                for (Replacement edit : plan.edits) writeReplacement(out, edit);
+                if (move) { out.writeUTF(plan.destination); writeValue(out, plan.created); }
+                out.writeInt(plan.leases.size());
+                for (Lease lease : plan.leases) { out.writeUTF(lease.path); writeValue(out, lease.bytes); }
+            }
+        }
+        if (bytes.size() > MAX_JOURNAL) throw new IOException("Refactor journal exceeds its byte bound");
+        return bytes.toByteArray();
+    }
+
+    private static void writeReplacement(DataOutputStream out, Replacement replacement) throws IOException {
+        out.writeUTF(replacement.path);
+        writeValue(out, replacement.oldBytes); writeValue(out, replacement.newBytes);
+    }
+
+    private static void writeValue(DataOutputStream out, byte[] bytes) throws IOException {
+        out.writeInt(bytes.length); out.write(bytes);
+    }
+
+    private static byte[] readValue(DataInputStream in) throws IOException {
+        int length = in.readInt();
+        if (length < 0 || length > MAX_FILE) throw new IOException("Invalid refactor journal text length");
+        byte[] bytes = new byte[length];
+        in.readFully(bytes);
+        StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes));
+        return bytes;
+    }
+
+    private static Journal deserialize(byte[] bytes) throws IOException {
+        return deserialize(bytes,true);
+    }
+
+    private static Journal deserialize(byte[] bytes,boolean allowUndo) throws IOException {
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes))) {
+            if (in.readInt() != MAGIC) throw new IOException("Invalid refactor journal header");
+            int version = in.readInt();
+            if (version != MOVE_VERSION && version != REPLACE_VERSION && !(allowUndo && version==UNDO_VERSION))
+                throw new IOException("Invalid refactor journal version");
+            boolean move = version == MOVE_VERSION;
+            String id = in.readUTF();
+            if (!UUID_TEXT.matcher(id).matches()) throw new IOException("Invalid refactor journal ID");
+            if(version==UNDO_VERSION) {
+                int length=in.readInt();
+                if(length<1||length>MAX_JOURNAL)throw new IOException("Invalid Undo journal length");
+                byte[] forward=new byte[length];
+                in.readFully(forward);
+                if(in.read()!=-1)throw new IOException("Unexpected data in Undo journal");
+                return new Journal(id,new Plan(deserialize(forward,false)));
+            }
+            int editCount = move ? 2 : in.readInt();
+            if (editCount < 1 || editCount > MAX_LEASES)
+                throw new IOException("Invalid refactor journal edit count");
+            List<Replacement> edits = new ArrayList<>(editCount);
+            for (int i = 0; i < editCount; ++i)
+                edits.add(new Replacement(in.readUTF(), readValue(in), readValue(in)));
+            String target = move ? in.readUTF() : null;
+            byte[] created = move ? readValue(in) : null;
+            int count = in.readInt();
+            if (count < 0 || count > MAX_LEASES) throw new IOException("Invalid refactor journal lease count");
+            List<Lease> leases = new ArrayList<>(count);
+            for (int i = 0; i < count; ++i) leases.add(new Lease(in.readUTF(), readValue(in)));
+            if (in.read() != -1) throw new IOException("Unexpected data in refactor journal");
+            return new Journal(id, move ? new Plan(edits.get(0), edits.get(1), target, created, leases)
+                                        : Plan.forReplacements(edits, leases));
+        }
+    }
+}

@@ -290,4 +290,181 @@ final class RefactorFileTransactionTest {
                     });
                     f.gated(()->{
                         RefactorFileTransaction.Undo preview=interrupted.previewUndo();
-                        if(cra
+                        if(crash) {
+                            try { interrupted.undoLast(preview); throw new AssertionError("Crash not injected"); }
+                            catch(Interrupted expected) {++assertions;}
+                            rejected("previous refactor",normal::previewUndo);
+                            normal.recover();
+                            normal.recover();
+                        } else if(stop.equals("committed")) interrupted.undoLast(preview);
+                        else rejected("recovery restored",()->interrupted.undoLast(preview));
+                        if(stop.equals("committed")) {f.v1(); same(false,normal.hasUndo());}
+                        else {f.v2(); same(true,normal.hasUndo());}
+                        f.clean();
+                    });
+                }
+            }
+        }
+        try(Fixture f=new Fixture()) {
+            Path history=Files.createDirectory(f.sandbox.resolve("history"));
+            RefactorFileTransaction interrupted=new RefactorFileTransaction(f.root,history,f.gate,at->{
+                if("committed".equals(at))throw new Interrupted();
+            });
+            f.gated(()->{
+                try {interrupted.apply(plan()); throw new AssertionError("Crash not injected");}
+                catch(Interrupted expected) {++assertions;}
+                RefactorFileTransaction normal=new RefactorFileTransaction(f.root,history,f.gate);
+                same(false,normal.hasUndo());
+                normal.recover(); f.v2();
+                same(true,normal.hasUndo()); // Recovering a committed forward move publishes undo.
+                normal.undoLast(normal.previewUndo());
+                f.v1(); f.clean();
+            });
+        }
+        try(Fixture f=new Fixture()) {
+            f.put(OBSERVER,"unchanged");
+            Path history=Files.createDirectory(f.sandbox.resolve("history"));
+            RefactorFileTransaction transaction=new RefactorFileTransaction(f.root,history,f.gate);
+            f.gated(()->{
+                transaction.apply(renamePlan());
+                RefactorFileTransaction.Undo old=transaction.previewUndo();
+                RefactorFileTransaction.Plan editAgain=RefactorFileTransaction.Plan.forReplacements(
+                    Collections.singletonList(new RefactorFileTransaction.Replacement(ORIGIN,RENAMED_ORIGIN,"again")),
+                    Collections.singletonList(new RefactorFileTransaction.Lease(MANIFEST,OLD_MANIFEST)));
+                transaction.apply(editAgain);
+                rejected("preview Undo again",()->transaction.undoLast(old));
+                same("again",f.text(ORIGIN));
+                transaction.undoLast(transaction.previewUndo());
+                renamed(f); f.clean();
+                same(false,transaction.hasUndo()); // One exact operation, not an unreviewed older write.
+            });
+        }
+        try(Fixture f=new Fixture()) {
+            Path history=Files.createDirectory(f.sandbox.resolve("history"));
+            RefactorFileTransaction transaction=new RefactorFileTransaction(f.root,history,f.gate);
+            f.gated(()->{
+                transaction.apply(plan());
+                Path state=history.resolve("laxis-last-refactor.bin");
+                byte[] damaged=Files.readAllBytes(state);
+                damaged[damaged.length-1]^=1; Files.write(state,damaged);
+                rejected("checksum failed",transaction::previewUndo);
+                f.v2(); f.clean();
+            });
+        }
+    }
+
+    public static void main(String[] args) throws IOException {
+        try (Fixture f = new Fixture()) {
+            rejected("exclusive workspace gate", () -> f.txn.apply(plan()));
+            rejected("exclusive workspace gate", f.txn::recover);
+            f.v1(); f.clean();
+            f.gated(() -> f.txn.apply(plan()));
+            f.v2(); f.clean();
+            f.gated(f.txn::recover); // empty recovery is read-only
+            f.v2(); f.clean();
+        }
+        try (Fixture f = new Fixture()) {
+            f.put(DEST, "not part of this transaction");
+            f.gated(() -> rejected("already exists", () -> f.txn.apply(plan())));
+            same("not part of this transaction", f.text(DEST));
+            same(OLD, f.text(ORIGIN)); same(OLD_MANIFEST, f.text(MANIFEST)); f.clean();
+        }
+        for (String path : Arrays.asList(ORIGIN, MANIFEST, OTHER)) {
+            try (Fixture f = new Fixture()) {
+                f.put(path, "unsent edit");
+                f.gated(() -> rejected("changed", () -> f.txn.apply(plan())));
+                same("unsent edit", f.text(path));
+                same(false, Files.exists(f.path(DEST)));
+                f.clean();
+            }
+        }
+        for (String failAt : Arrays.asList("prepared", "created", "origin", "manifest")) {
+            try (Fixture f = new Fixture(point -> {
+                if (failAt.equals(point)) throw new IOException("injected I/O failure: " + point);
+            })) {
+                f.gated(() -> rejected("recovery restored", () -> f.txn.apply(plan())));
+                f.v1(); f.clean();
+            }
+        }
+        try (Fixture f = new Fixture(point -> {
+            if ("committed".equals(point)) throw new IOException("injected post-commit cleanup failure");
+        })) {
+            // Recovering a durable commit is success, not a misleading rollback notice.
+            f.gated(() -> f.txn.apply(plan()));
+            f.v2(); f.clean();
+        }
+        for (String cutAt : Arrays.asList("prepared", "created", "origin", "manifest", "committed")) {
+            try (Fixture f = new Fixture(point -> {
+                if (cutAt.equals(point)) throw new Interrupted();
+            })) {
+                try { f.gated(() -> f.txn.apply(plan())); throw new AssertionError("Crash not injected"); }
+                catch (Interrupted expected) { ++assertions; }
+                RefactorFileTransaction reopened = new RefactorFileTransaction(f.root, f.gate);
+                f.gated(() -> rejected("previous refactor", () -> reopened.apply(plan())));
+                f.gated(reopened::recover);
+                if (cutAt.equals("committed")) f.v2(); else f.v1();
+                f.clean();
+                f.gated(reopened::recover);
+                if (cutAt.equals("committed")) f.v2(); else f.v1();
+            }
+        }
+        try (Fixture f = new Fixture(point -> {
+            if ("origin".equals(point)) throw new Interrupted();
+        })) {
+            try { f.gated(() -> f.txn.apply(plan())); throw new AssertionError("Crash not injected"); }
+            catch (Interrupted expected) { ++assertions; }
+            f.put(ORIGIN, "external change after interrupted operation");
+            f.gated(() -> rejected("no longer matches", f.txn::recover));
+            same("external change after interrupted operation", f.text(ORIGIN));
+            same(OLD_MANIFEST, f.text(MANIFEST));
+            same(NEW_FILE, f.text(DEST));
+            same(true, Files.isDirectory(f.root.resolve(".laxis-refactor-transaction")));
+        }
+        try (Fixture f = new Fixture()) {
+            Path victim = Files.write(f.sandbox.resolve("victim"), "keep".getBytes(StandardCharsets.UTF_8));
+            Files.delete(f.path(ORIGIN));
+            Files.createSymbolicLink(f.path(ORIGIN), victim);
+            f.gated(() -> rejected("not a regular file", () -> f.txn.apply(plan())));
+            same(true, Files.isSymbolicLink(f.path(ORIGIN)));
+            same("keep", new String(Files.readAllBytes(victim), StandardCharsets.UTF_8));
+            f.clean();
+        }
+        try (Fixture f = new Fixture()) {
+            Files.createSymbolicLink(f.path(DEST), f.sandbox.resolve("missing-target"));
+            f.gated(() -> rejected("already exists", () -> f.txn.apply(plan())));
+            same(true, Files.isSymbolicLink(f.path(DEST)));
+            f.clean();
+        }
+        try (Fixture f = new Fixture()) {
+            Path parent = f.path(ORIGIN).getParent();
+            Path unrelated = f.sandbox.resolve("unrelated");
+            Files.move(parent, unrelated);
+            Files.createSymbolicLink(parent, unrelated);
+            f.gated(() -> rejected("directory is missing or symbolic", () -> f.txn.apply(plan())));
+            same(false, Files.exists(unrelated.resolve("moved.lxs")));
+            same(true, Files.isSymbolicLink(parent));
+            f.clean();
+        }
+        try (Fixture f = new Fixture()) {
+            Path pretendJournal = Files.createDirectory(f.sandbox.resolve("external"));
+            Files.createSymbolicLink(f.root.resolve(".laxis-refactor-transaction"), pretendJournal);
+            f.gated(() -> rejected("directory is missing or symbolic", f.txn::recover));
+            same(true, Files.isSymbolicLink(f.root.resolve(".laxis-refactor-transaction")));
+            same(true, Files.isDirectory(pretendJournal));
+        }
+        rejected("safe project source path", () -> new RefactorFileTransaction.Plan(
+                new RefactorFileTransaction.Replacement(ORIGIN, OLD, NEW),
+                new RefactorFileTransaction.Replacement(MANIFEST, OLD_MANIFEST, NEW_MANIFEST),
+                "projects/demo/src/../escaped.lxs", NEW_FILE, Collections.emptyList()));
+        rejected("Invalid or duplicate", () -> new RefactorFileTransaction.Plan(
+                new RefactorFileTransaction.Replacement(ORIGIN, OLD, NEW),
+                new RefactorFileTransaction.Replacement(MANIFEST, OLD_MANIFEST, NEW_MANIFEST),
+                DEST, NEW_FILE, Collections.singletonList(new RefactorFileTransaction.Lease(DEST, ENTRY))));
+        rejected("Input length", () -> new RefactorFileTransaction.Replacement(ORIGIN, OLD, "\ud800"));
+        char[] big = new char[33000]; Arrays.fill(big, 'π');
+        rejected("UTF-8 exceeds", () -> new RefactorFileTransaction.Lease(OTHER, new String(big)));
+        testReplacements();
+        testUndo();
+        System.out.println("Refactor transaction: " + assertions + " assertions passed");
+    }
+}

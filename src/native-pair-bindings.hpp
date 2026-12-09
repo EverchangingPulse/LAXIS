@@ -338,29 +338,6 @@ struct CollectionEntry {
 };
 enum class LinearOperation : unsigned { DequeBack, QueueEnqueue, QueueDequeue, QueuePeek,
     StackPush, StackPop, StackPeek, StackEmpty, CollectionPredicate, VectorLength };
-bool canonical_linear(const EnndexedKind,const LazyIndexedCallback&);
-enum class EmptySequence : unsigned { Vector, Tuple };
-const Environment* canonical_empty_predicate(const Environment&, const char* predicate, const char* size);
-bool canonical_empty_sequence(const Environment&, EmptySequence);
-enum class LiteralIndexed : unsigned { VectorRef, TupleRef, DequeRef, DequeFront, VectorSet, ArraySet, DequeSet, ArrayInsert, ArrayRemove, ArrayAppend, ArrayPop, DequeAppend, DequePrepend, DequePop, DequePopFront, DequeRotate, MakeVector };
-template<LiteralIndexed Operation> struct LiteralIndexedEntry {
-    Value operator()(Runtime&, Environment&, const List&) const;
-};
-const char* literal_indexed_name(LiteralIndexed);
-bool canonical_literal_indexed(const Environment&, LiteralIndexed);
-bool canonical_literal_indexed_constructor(const Environment&, LiteralIndexed, bool filled);
-bool canonical_literal_indexed_observer(const Environment&, LiteralIndexed);
-std::optional<LiteralIndexed> literal_indexed_operation(std::string_view);
-const char* literal_indexed_kind(LiteralIndexed);
-unsigned literal_indexed_arity(LiteralIndexed);
-bool literal_indexed_is_scalar(LiteralIndexed);
-List fold_literal_indexed(LiteralIndexed, List values, const List& operands);
-std::int64_t fold_filled_vector_ref(const Value& size,const Value& fill,const Value& at);
-struct CollectionEntry {
-    Value operator()(Runtime&, Environment&, const List&) const;
-};
-enum class LinearOperation : unsigned { DequeBack, QueueEnqueue, QueueDequeue, QueuePeek,
-    StackPush, StackPop, StackPeek, StackEmpty, CollectionPredicate, VectorLength };
 bool canonical_linear(const Environment&, LinearOperation);
 enum class DictionaryCall : unsigned { Make = 1, FromPairs, Predicate, Get, Contains, Size, Items, Set, Remove, Keys, Values };
 Value literal_dictionary_call(DictionaryCall, const List&);
@@ -584,4 +561,448 @@ Value native_context_observation(Runtime&,Environment&,ContextCall);
 std::optional<std::pair<std::string,unsigned>> literal_named_native_initializer(std::string_view self,const Value& body);
 bool managed_lexical_let_form(const Value&);
 bool managed_lexical_write_form(const Value&);
-inline void requi
+inline void require_unshadowed_managed_syntax(const Environment& root,const char* name,const char* message) {
+    for (auto scope=&root; scope; scope=scope->parent) {
+        const auto found=scope->bindings.find(name);
+        if (found==scope->bindings.end()) continue;
+        const auto* fn=std::get_if<std::shared_ptr<Function>>(&found->second.data);
+        if (fn && *fn && ((*fn)->macro || (*fn)->operative) && !(*fn)->symbol_macro)
+            throw Error(message);
+        break;
+    }
+}
+inline void require_managed_let_syntax(const Environment& root) {
+    require_unshadowed_managed_syntax(root,"let","compiled let requires unshadowed lexical syntax");
+}
+inline void require_managed_cond_syntax(const Environment& root) {
+    require_unshadowed_managed_syntax(root,"cond","compiled cond requires unshadowed lexical syntax");
+}
+inline void require_managed_do_syntax(const Environment& root) {
+    require_unshadowed_managed_syntax(root,"do","compiled do requires unshadowed lexical syntax");
+}
+enum class RuntimeMetadata : unsigned { CollectThen, ParallelLimit, ParallelStatsLength, PoolStatsLength };
+struct CollectEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct ParallelLimitEntry {
+    Value operator()(Runtime&,Environment&,const List&) const;
+    static bool idle(const Runtime&);
+};
+struct ParallelStatsEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct PoolStatsEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+const char* runtime_metadata_name(RuntimeMetadata);
+bool canonical_runtime_metadata(const Environment&,RuntimeMetadata);
+Value run_runtime_metadata(Runtime&,Environment&,RuntimeMetadata,std::int64_t);
+struct FunctionInfoEntry {
+    Value operator()(Runtime&,Environment&,const List&) const;
+};
+struct GenericEntry {
+    Value operator()(Runtime&,Environment&,const List&) const;
+};
+struct AddMethodEntry {
+    Value operator()(Runtime&,Environment&,const List&) const;
+};
+bool canonical_generic_binding(const Environment&);
+bool canonical_add_method_binding(const Environment&);
+// Host primitives keep their original implementation and runtime guard.
+// The name in this descriptor authenticates the binding captured before
+// operand evaluation; it is not a second primitive implementation.
+struct CheckedHostPrimitive {
+    std::string_view name;
+    Function::Native execute;
+    Value operator()(Runtime& runtime,Environment& env,const List& args) const {
+        return execute(runtime,env,args);
+    }
+};
+#ifdef LAXIS_PORT_AOT
+inline const Value& original_studio_run_tests_definition() {
+    static const auto definition=read_one(R"LAXIS((defn run-tests-mode (mixed)
+    (let ((files (filter (fn (p) (text-prefix? p (project-path "tests/"))) (project-files))))
+        (let ((results (map (fn (p) (list p (host-test (list (list p (host-read p))) mixed))) files)))
+            (set test-output (reduce (fn (acc r) (text+ acc (if (at (at r 1) 0) "PASS  " "FAIL  ") (at r 0) " (" (at (at r 1) 2) " ms)\n" (at (at r 1) 1) "\n")) results ""))
+            (set status (text+ (length (filter (fn (r) (at (at r 1) 0)) results)) "/" (length results) " test files passed"))
+            (set panel "Tests")))))LAXIS");
+    return definition;
+}
+#endif
+inline constexpr std::pair<std::string_view,unsigned> checked_host_operations[]{
+    {"device-capabilities",0},{"device-call",1},{"device-call",2},{"device-call",3},{"device-call",4},{"device-call",6},{"device-call",7},
+    {"tcp-connect",2},{"tcp-send",2},{"tcp-set-timeout",2},{"tcp-read-line",1},
+    {"tcp-read-all",1},{"socket-close",1},{"udp-exchange",3},
+    {"window",2},{"window-render",1},{"window-button",7},{"window-poll",1},
+    {"window-wait",1},{"window-size",1},{"window-close",1},
+    {"reload-functions",1},{"rollback-functions",1},
+    {"register-dispatch-policy",2},{"register-slot-policy",3},{"net-request",4},
+#ifdef LAXIS_PORT_AOT
+    {"host-files",0},{"host-write",2},{"host-read",1},{"host-progress",1},{"host-test",1},{"host-test",2},{"host-clear-assembly",1},{"host-compile-forms",1},{"host-content-id",1},{"host-forms",1},{"host-write-assembly",3},{"host-layout-read",1},{"host-symbols",1},{"host-text?",1},{"host-ide-source",0},{"host-staging?",0},
+    {"host-debug-reset",0},{"host-debug-eval",1},{"host-debug-index",1},{"host-debug-watch",1},{"host-check-source",1},{"host-package-id?",1},{"host-run",2},{"host-run-mixed",1},{"host-take-wiki-request",0},
+    {"host-path-parts",1},{"host-project-from-manifest",1},{"host-project-name?",1},{"host-set-project",1},
+    {"host-relative",2},{"text-suffix?",2},{"file-name",1},{"host-version?",1},{"host-safe-path?",1},
+#endif
+    {"after-ms",2},{"every-ms",2},{"run-for-ms",1},
+    {"on-event",2},{"off-event",1},{"emit-event",2},
+};
+// These are direct entries installed by Runtime, not callbacks or
+// operations that run a user expression inside their implementation.
+inline constexpr std::pair<std::string_view,unsigned> closed_core_operations[]{
+    {"first",1},{"rest",1},{"consp",1},{"pair?",1},{"listp",1},{"null",1},{"nil?",1},
+    {"bool?",1},{"i64?",1},{"f64?",1},{"text?",1},{"boolean?",1},{"integer?",1},
+    {"float?",1},{"bigint?",1},{"bigint",1},{"class?",1},{"object?",1},{"function?",1},
+    {"anchor",4},{"center",2},{"graphics-capabilities",0},{"range",1},{"range",2},
+    {"reverse",1},{"append",2},{"unit?",1},
+};
+inline bool closed_collection_primitive(std::string_view name) {
+    constexpr std::string_view direct[]{
+        "bit-and","bit-or","bit-xor","bit-not","type-of","value-size","real-pow","collection?",
+        "text-line-index","text-line-index?","text-line-count","text-line-at",
+        "dictionary","dictionary?","dictionary-get","dictionary-from-pairs","dictionary-contains?",
+        "dictionary-size","dictionary-items","dictionary-set","dictionary-remove","set-size","sorted-set-size",
+        "make-set","list->set","set->list","set-add","set-contains?","set-remove",
+        "sorted-set","list->sorted-set","sorted-set->list","sorted-set-contains?","sorted-set-add",
+        "sorted-set-remove","sorted-set-min","sorted-set-max","sorted-set-valid?",
+        "sorted-dictionary","sorted-dictionary-get","sorted-dictionary-from-pairs",
+        "sorted-dictionary-contains?","sorted-dictionary-set","sorted-dictionary-remove",
+        "sorted-dictionary-items","sorted-dictionary-min","sorted-dictionary-max","sorted-dictionary-valid?",
+        "make-vector","array-insert","array-remove","array-list","list->array-list","array-list->list",
+        "array-list-ref","array-list-set!","array-list-add!","array-list-pop!","array-list-reserve!",
+        "bounded-queue","bounded-queue-enqueue!","bounded-queue-dequeue!",
+        "trie","trie-insert","trie-lookup","trie-prefix","graph","graph-add-vertex","graph-add-edge",
+        "graph-neighbors","priority-queue","priority-queue-push","priority-queue-peek",
+        "priority-queue-pop","priority-queue->list","checkpoint","checkpoint-arrive!","checkpoint-await",
+        "semaphore","semaphore-acquire!","semaphore-release!","assert-equal","random","collect",
+        "heap-objects","heap-scopes","clock-ms","advance-time-ms","cancel-timer",
+        "raw-slot","raw-set-slot","class-of","object?","class?",
+        "deque-ref","doubly-linked-list-ref","circular-list-ref",
+        "vector-set","array-set","deque-set","doubly-linked-list-set","circular-list-set",
+        "array-append","array-pop","deque-append","deque-appendleft","deque-pop","deque-popleft",
+        "deque-rotate","queue-enqueue","queue-dequeue","stack-push","stack-pop",
+        "doubly-linked-list-append","doubly-linked-list-prepend","doubly-linked-list-pop-back",
+        "doubly-linked-list-pop-front","doubly-linked-list-insert","doubly-linked-list-remove",
+        "doubly-linked-list-reverse","circular-list-append","circular-list-prepend",
+        "circular-list-pop-back","circular-list-pop-front","circular-list-insert","circular-list-remove",
+        "circular-list-rotate","deque-front","deque-back","doubly-linked-list-front","doubly-linked-list-back",
+        "circular-list-front","circular-list-back","queue-peek","stack-peek","vector-length","set?",
+        "sorted-dictionary?","sorted-dictionary-size","sorted-set?","priority-queue?","priority-queue-size",
+        "array-list?","array-list-size","red-black-tree","red-black-tree?","red-black-tree-size",
+        "red-black-tree-from-pairs","red-black-tree-get","red-black-tree-contains?","red-black-tree-set",
+        "red-black-tree-remove","red-black-tree-items","red-black-tree-min","red-black-tree-max",
+        "red-black-tree-valid?","canvas?","worker-id","keep-original","function-info","class-info",
+        "parallel-stats","pool-stats","condition?","condition-type","ex-info","ex-data","ex-cause",
+        "condition-trace","condition","ex-message","stack-trace","shared-lazy-array","window?","socket?","vector-length","print","generic",
+        "class","class-info","parallel-limit","syntax?","syntax-location","syntax-map","syntax-contextual?",
+        "rgb","canvas-size","clear","draw-pixel","pixel","draw-rect","draw-line","draw-circle",
+        "draw-image","load-image","save-image","read-text-file","text-length","text-slice",
+        "text-utf8-slice","text-valid-utf8?","text-codepoint-length","text-codepoint-ref",
+        "text-codepoint-slice","text-grapheme-length","text-grapheme-slice","text->codepoints",
+        "codepoints->text","text-find","text-contains?","text-prefix?"
+    };
+    if (std::find(std::begin(direct),std::end(direct),name)!=std::end(direct)) return true;
+    constexpr std::string_view sequences[]{"vector","tuple","array","deque","queue","stack","doubly-linked-list","circular-list"};
+    return std::any_of(std::begin(sequences),std::end(sequences),[&](auto kind) {
+        if (name==kind) return true;
+        constexpr std::string_view operations[]{"?","-size","->list"};
+        for (auto op:operations)
+            if (name.starts_with(kind) && name.substr(kind.size())==op) return true;
+        constexpr std::string_view prefix="list->";
+        return name.starts_with(prefix) && name.substr(prefix.size())==kind;
+    });
+}
+inline constexpr std::string_view closed_bundle_members[]{
+    "vector-empty?","tuple-empty?","array-empty?","deque-empty?","queue-empty?","stack-empty?",
+    "doubly-linked-list-empty?","circular-list-empty?","set-empty?","sorted-set-empty?",
+    "sorted-dictionary-empty?","priority-queue-empty?","red-black-tree-empty?",
+    "dictionary-keys","dictionary-values","sorted-dictionary-keys","sorted-dictionary-values",
+    "red-black-tree-keys","red-black-tree-values",
+    "doubly-linked-list-reverse","circular-list-reverse",
+    "set-union","set-intersection","set-difference","set-symmetric-difference","set-subset?","set-subset-step?"
+};
+inline bool checked_closed_bundle(std::string_view name) {
+    return std::find(std::begin(closed_bundle_members),std::end(closed_bundle_members),name)!=
+        std::end(closed_bundle_members);
+}
+// A scoped text join uses a byte-indexed operand table, not a C argument
+// register per operand. Keep the extension bounded and text-specific.
+inline constexpr unsigned scoped_text_operand_limit=32;
+#ifdef LAXIS_PORT_AOT
+inline const Value& original_assistant_diagnostics() {
+    static const Value declaration=read_one(R"LAXIS((defn agent-diagnostic-summary (checkpoint)
+    (text+ "LAXIS assistant diagnostics (content excluded)\n"
+        "State: " agent-phase "\n"
+        "Operation: " (if (text-prefix? agent-inflight "tool:") "tool" (if (text-prefix? agent-inflight "response:") "response" "none")) "\n"
+        "Requests: " agent-task-requests "\n"
+        "Tool calls: " agent-global-tools "\n"
+        "Reported tokens: " agent-task-reported "\n"
+        "Cached input tokens: " (if (= agent-task-cache-samples 0) "unknown" agent-task-cached) "\n"
+        "Last reported context tokens: " agent-last-context "\n"
+        "Checkpoint text length: " (text-length checkpoint) "\n"
+        "Structured items: " (length agent-context-items) "\n"
+        "Task pending: " (not (eq? agent-pending "")) "\n"
+        "Uncertain operation: " (not (eq? agent-inflight "")) "\n"
+        "Stalled retries: " agent-stall-retries "\n"
+        "Repeated operation detected: " (not (eq? agent-progress-blocked "")) "\n"
+        "Provider failure: " (not (eq? agent-provider-blocked "")) "\n")))LAXIS");
+    return declaration;
+}
+inline constexpr unsigned assistant_diagnostic_text_operands=43;
+inline bool checked_assistant_diagnostic_text(const Value& expression,std::size_t arity) {
+    if (arity!=assistant_diagnostic_text_operands) return false;
+    static const Value original=list(original_assistant_diagnostics())[3];
+    return expression==original;
+}
+#endif
+inline bool checked_wide_text_arity(std::string_view name, std::size_t arity) {
+#ifdef LAXIS_PORT_AOT
+    return name=="text+" && arity>8 && arity<=scoped_text_operand_limit;
+#else
+    return false;
+#endif
+}
+inline bool checked_closed_core(std::string_view name,std::size_t arity) {
+    return checked_wide_text_arity(name,arity) || (arity<=8 && closed_collection_primitive(name)) ||
+        std::any_of(std::begin(closed_core_operations),std::end(closed_core_operations),
+            [&](const auto& operation){ return operation.first==name && operation.second==arity; });
+}
+#ifdef LAXIS_PORT_AOT
+inline bool checked_studio_ui_inspection(std::string_view name,std::size_t arity) {
+    return (arity==3 && name=="host-meta-inspect") ||
+        (arity==1 && (name=="host-expand-macros" || name=="host-debug-expand"));
+}
+#endif
+inline bool checked_host_call(std::string_view name,std::size_t arity) {
+    return std::any_of(std::begin(checked_host_operations),std::end(checked_host_operations),
+        [&](const auto& operation){ return operation.first==name && operation.second==arity; });
+}
+inline bool canonical_checked_host(const Environment& env,std::string_view name) {
+    const auto value=env.get(std::string(name));
+    const auto* binding=std::get_if<std::shared_ptr<Function>>(&value.data);
+    if (!binding || !*binding || (*binding)->replacement || !(*binding)->body.empty()) return false;
+    const auto* operation=(*binding)->native.target<CheckedHostPrimitive>();
+    return operation && operation->name==name;
+}
+enum class LiteralFunctionInspection : unsigned { IdentityKind, GenericPredicate };
+bool canonical_function_inspection(const Environment&,LiteralFunctionInspection);
+struct EvalEntry {
+    Value operator()(Runtime&,Environment&,const List&) const;
+};
+bool canonical_eval(const Environment&);
+enum class LocalEventCall : unsigned { On, Off, Emit };
+struct EventOnEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct EventOffEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct EventEmitEntry {
+    Value operator()(Runtime&,Environment&,const List&) const;
+    static Value dispatch(Runtime&,Environment&,const std::string&,const Value&,bool);
+};
+struct NativeEventEntry {
+    Value operator()(Runtime&,Environment&,const Symbol&,const Symbol&,const std::string&,
+                     std::optional<std::int64_t>,std::int64_t) const;
+    static void validate(const Runtime&,const std::string&);
+    static Value invoke(Runtime&,Environment&,const std::shared_ptr<Function>&,const Value&,std::optional<std::int64_t>);
+};
+const char* local_event_name(LocalEventCall);
+bool canonical_local_event(const Environment&,LocalEventCall);
+enum class LocalTimerCall : unsigned { After, Every, Cancel, Advance };
+enum class NativeTimerKind : unsigned { Once, Periodic, Cancelled };
+template<bool Periodic> struct TimerScheduleEntry {
+    Value operator()(Runtime&,Environment&,const List&) const;
+};
+struct TimerCancelEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct NativeTimerEntry {
+    Value operator()(Runtime&,Environment&,NativeTimerKind,const Symbol&,const std::string&,const std::string&,
+                     std::int64_t,std::int64_t,std::int64_t,std::int64_t) const;
+    static void validate(Runtime&,std::int64_t);
+    static void invoke(Runtime&,const std::shared_ptr<Function>&,std::int64_t,const std::string&,std::int64_t);
+};
+bool canonical_local_timer(const Environment&,LocalTimerCall);
+const char* local_timer_name(LocalTimerCall);
+inline constexpr const char* literal_lazy_builder_ir_tag="native-literal-lazy-builder-origin-ir-v1";
+std::optional<Value> literal_lazy_builder_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_lazy_builder_ir(const Value&);
+std::string literal_lazy_builder_ir_bytes(const Value&);
+Value materialize_literal_lazy_builder_form(std::string_view);
+inline constexpr const char* literal_phase_module_ir_tag="native-literal-phase-module-origin-ir-v1";
+std::optional<Value> literal_phase_module_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_phase_module_ir(const Value&);
+std::string literal_phase_module_ir_bytes(const Value&);
+Value materialize_literal_phase_module_form(std::string_view);
+inline constexpr const char* literal_defsymbol_ir_tag="native-defsymbol-origin-ir-v1";
+std::optional<Value> literal_defsymbol_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_defsymbol_ir(const Value&);
+std::string literal_defsymbol_ir_bytes(const Value&);
+Value materialize_defsymbol_form(std::string_view);
+inline constexpr const char* literal_compiler_macro_ir_tag="native-compiler-macro-origin-ir-v1";
+std::optional<Value> literal_compiler_macro_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_compiler_macro_ir(const Value&);
+std::string literal_compiler_macro_ir_bytes(const Value&);
+Value materialize_compiler_macro_form(std::string_view);
+inline constexpr const char* literal_setter_ir_tag="native-setter-origin-ir-v1";
+std::optional<Value> literal_setter_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_setter_ir(const Value&);
+std::string literal_setter_ir_bytes(const Value&);
+Value materialize_setter_form(std::string_view);
+inline constexpr const char* literal_operative_ir_tag="native-operative-origin-ir-v1";
+std::optional<Value> literal_operative_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_operative_ir(const Value&);
+std::string literal_operative_ir_bytes(const Value&);
+Value materialize_operative_form(std::string_view);
+inline constexpr const char* literal_reader_dispatch_ir_tag="native-reader-dispatch-origin-ir-v1";
+std::optional<Value> literal_reader_dispatch_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_reader_dispatch_ir(const Value&);
+std::string literal_reader_dispatch_ir_bytes(const Value&);
+Value materialize_reader_dispatch_form(std::string_view);
+inline constexpr const char* literal_handler_restart_ir_tag="native-handler-restart-origin-ir-v1";
+std::optional<Value> literal_handler_restart_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_handler_restart_ir(const Value&);
+std::string literal_handler_restart_ir_bytes(const Value&);
+Value materialize_handler_restart_form(std::string_view);
+inline constexpr const char* literal_syntax_quote_ir_tag="native-syntax-quote-origin-ir-v1";
+std::optional<Value> literal_syntax_quote_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_syntax_quote_ir(const Value&);
+std::string literal_syntax_quote_ir_bytes(const Value&);
+Value materialize_literal_syntax_quote(std::string_view);
+inline constexpr const char* literal_macroexpand_ir_tag="native-inert-macroexpand-origin-ir-v1";
+struct MacroexpandAllEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+bool canonical_macroexpand_all(const Environment&);
+std::optional<Value> literal_macroexpand_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_macroexpand_ir(const Value&);
+std::string literal_macroexpand_ir_bytes(const Value&);
+Value materialize_literal_macroexpand(std::string_view);
+inline constexpr const char* literal_macro_inspect_ir_tag="native-macro-inspect-origin-ir-v1";
+struct MacroPredicateEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+bool canonical_macro_predicate(const Environment&);
+std::optional<Value> literal_macro_inspect_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_macro_inspect_ir(const Value&);
+std::string literal_macro_inspect_ir_bytes(const Value&);
+Value materialize_macro_inspect_form(std::string_view);
+inline constexpr const char* literal_throw_catch_ir_tag="native-throw-catch-origin-ir-v1";
+std::optional<Value> literal_throw_catch_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_throw_catch_ir(const Value&);
+std::string literal_throw_catch_ir_bytes(const Value&);
+Value materialize_throw_catch_form(std::string_view);
+inline constexpr const char* literal_active_macro_ir_tag="native-active-macro-origin-ir-v1";
+struct MacroexpandOnceEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct MacroexpandEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+bool canonical_active_macroexpand(const Environment&,bool once);
+std::optional<Value> literal_active_macro_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_active_macro_ir(const Value&);
+std::string literal_active_macro_ir_bytes(const Value&);
+Value materialize_active_macro_form(std::string_view);
+inline constexpr const char* literal_raw_macro_ir_tag="native-raw-macro-origin-ir-v1";
+struct MacroFunctionEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+struct MacroTransformEntry { Value operator()(Runtime&,Environment&,const List&) const; };
+bool canonical_raw_macro(const Environment&,bool named);
+std::optional<Value> literal_raw_macro_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_raw_macro_ir(const Value&);
+std::string literal_raw_macro_ir_bytes(const Value&);
+Value materialize_raw_macro_form(std::string_view);
+inline constexpr const char* literal_macro_add_ir_tag="native-macro-add-origin-ir-v1";
+std::optional<Value> literal_macro_add_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_macro_add_ir(const Value&);
+std::string literal_macro_add_ir_bytes(const Value&);
+Value materialize_macro_add_form(std::string_view);
+inline constexpr const char* literal_variadic_macro_ir_tag="native-variadic-macro-origin-ir-v1";
+struct VariadicMacroPayload { std::string bytes; bool as_list; };
+inline constexpr unsigned variadic_scalar_result_slot=~0u;
+std::optional<Value> literal_variadic_macro_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_variadic_macro_ir(const Value&);
+VariadicMacroPayload literal_variadic_macro_payload(const Value&);
+Value materialize_variadic_macro_form(std::string_view);
+inline constexpr const char* literal_restart_inspect_ir_tag="native-restart-inspect-origin-ir-v1";
+std::optional<Value> literal_restart_inspect_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_restart_inspect_ir(const Value&);
+std::string literal_restart_inspect_ir_bytes(const Value&);
+Value materialize_restart_inspect_form(std::string_view);
+inline constexpr const char* literal_restart_transfer_ir_tag="native-restart-transfer-origin-ir-v1";
+std::optional<Value> literal_restart_transfer_ir(const Value&,std::optional<std::string_view> source_override={});
+bool is_literal_restart_transfer_ir(const Value&);
+std::string literal_restart_transfer_ir_bytes(const Value&);
+Value materialize_restart_transfer_form(std::string_view);
+struct VerifiedImportSite {
+    unsigned slot;
+    std::string name;
+    unsigned arity;
+    Value source;
+};
+enum class CapturedCallShape { ReverseBinary, ComposeUnary, CurryBinary, CurryLiveAdd, UncurryBinary };
+struct CapturedCallFactorySource {
+    Value lambda;
+    std::array<std::string,2> bindings;
+    CapturedCallShape shape;
+    unsigned capture_count() const {
+        return shape==CapturedCallShape::CurryLiveAdd ? 0 : shape==CapturedCallShape::ComposeUnary ? 2 : 1;
+    }
+    bool curry() const { return shape==CapturedCallShape::CurryBinary || shape==CapturedCallShape::CurryLiveAdd; }
+    unsigned callback_arity() const { return shape==CapturedCallShape::ReverseBinary || shape==CapturedCallShape::UncurryBinary ? 2 : 1; }
+};
+std::optional<CapturedCallFactorySource> literal_named_captured_call_factory(const Value& signature,const Value& source);
+bool literal_owned_native_predicate(const Value&);
+std::optional<Value> literal_owned_predicate_quote(const Value&);
+bool closed_literal_quote_call(const Value&);
+std::vector<VerifiedImportSite> literal_named_native_import_tree(
+    std::string_view self,const Value& signature,const Value& body);
+std::optional<std::pair<std::string,unsigned>> literal_named_native_arguments(std::string_view self,const Value& body);
+std::optional<Value> literal_named_local_predicate_tail(
+    std::string_view self,const Value& signature,const Value& body);
+std::optional<std::string> literal_named_native_terminal(std::string_view self,const Value& body);
+struct SignalEntry {
+    Value operator()(Runtime&,Environment&,const List&) const;
+    static Value warning_then(Runtime&,Environment&,const Value&,std::int64_t);
+};
+bool canonical_signal(const Environment&);
+std::optional<Value> literal_named_nested_class_constructor(
+    std::string_view self,std::string_view parameter,const Value& body);
+bool literal_named_live_class_constructor(std::string_view parameter,const Value& body);
+// Two protected machine sections share the same activation-local slot.
+enum SharedFinallySlot : unsigned { FinallyLocal, FinallyAction, FinallyCleanup, FinallyResult,
+                                     FinallyIgnored, FinallySlots };
+enum SharedRawFinallySlot : unsigned { FinallyRawKey=FinallySlots, FinallyRawMatch, FinallyRawReplacement,
+                                        FinallyRawRead, FinallyRawEqual, FinallyRawWrite, FinallyRawSlots };
+struct SharedRawFinally {
+    Value branch, equality, read, write;
+    Value key, match, replacement;
+};
+std::optional<SharedRawFinally> shared_raw_finally(const Value& form,const Value& local);
+bool literal_shared_callback_finally(const Value& signature,const Value& body);
+enum SemaphoreScopeSlot : unsigned { SemaphoreInput, SemaphoreTimeout, SemaphoreAction, SemaphoreResult, SemaphoreSlots };
+bool guarded_semaphore_region(const Value& signature,const Value& body);
+bool literal_owned_nullary_action(const Value& source);
+bool bundled_force_expression(const Value& source);
+struct StandardExpressionCall {
+    Value expression;
+    Value operand;
+    bool text_predicate=false;
+};
+std::optional<StandardExpressionCall> bundled_wiki_call(const Value& source);
+struct WikiTextEntry {
+    Value operator()(Runtime&,Environment&,const List&) const;
+};
+struct WikiWindowEntry {
+    Function::Native open;
+#ifdef LAXIS_PORT_AOT
+    Function::Native open_resolved;
+#endif
+    Value operator()(Runtime&,Environment&,const List&) const;
+};
+std::optional<std::int64_t> literal_scoped_semaphore_capacity(const Value& source);
+bool literal_scoped_callback_finally(const Value& signature,const Value& body);
+bool literal_named_live_class_test(std::string_view parameter,const Value& body);
+bool literal_type_of_form(const Value&);
+std::optional<Primitive> literal_quoted_tail(const Value& body);
+bool literal_named_raw_slot_form(const Value&);
+std::optional<Value> literal_named_raw_thunk_call(const Value&,std::string_view parameter);
+bool literal_named_raw_set_slot_form(const Value&);
+bool literal_named_at_form(const Value& body);
+bool literal_named_local_nullary_body(const Value&,std::string_view local);
+bool literal_named_force_slot(std::string_view parameter, const Value& body);
+bool literal_named_lexical_car(std::string_view parameter, const Value& body);
+bool literal_named_map_dynamic(const List& parameters, const Value& body);
+bool literal_named_map_car(std::string_view parameter, const Value& body);
+bool literal_named_map_list_pair(const Value& body);
+bool canonical_map_list_pair(const Environment&);
+Value map_list_pair(const Value&,const Value&);
+bool literal_named_self_tail(std::string_view name, const Value& body);
+bool literal_named_two_site_tail(std::string_view name,const Value& body);
+std::vector<VerifiedImportSite> literal_named_lazy_take_imports(const Value& signature,std::string_view self,const Value& body);
+bool literal_named_nested_tail(const Value& signature,std::string_view self,const Value& body);
+bool literal_named_lexical_tail(std::string_view name,const Value& body);
+bool literal_named_single_lexical_tail(std::string_view name,const Value& body);
+std::vector<VerifiedImportSite> private_lexical_tail_sites(const Value& signature,std::string_view name,const Value& body);
+bool bindings_match(const Environment& definition_environment, unsigned dependencies);
+}

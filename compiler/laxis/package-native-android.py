@@ -114,6 +114,11 @@ def package(args):
         payload[f"assets/{filename}"] = asset_source / filename
     payload.update(files_in(asset_source / "docs", "assets/docs"))
     payload.update(files_in(args.native_assets, "assets"))
+    if args.upgrade_baseline:
+        data = args.upgrade_baseline.read_bytes()
+        if not re.fullmatch(rb"LAXIS-UPGRADE-1\n[0-9a-f]{64}\n(?:[0-9a-f]{40}|[0-9a-f]{64})\n", data):
+            raise ValueError("Invalid Studio upgrade baseline")
+        payload["assets/studio-upgrade-baseline"] = args.upgrade_baseline
     if args.app_template:
         if not args.app_template.is_file() or args.app_template.is_symlink() or args.app_template.stat().st_size>48*1024*1024:
             raise ValueError("Invalid standalone app template file")
@@ -169,6 +174,7 @@ def main():
     for name in ("resources", "dex", "native-libs", "native-assets", "build-tools", "readelf", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--git-payload", type=Path)
+    parser.add_argument("--upgrade-baseline", type=Path)
     parser.add_argument("--app-template", type=Path, help="verified independent LAXIS app runtime template")
     parser.add_argument("--runtime-check", nargs=argparse.REMAINDER, required=True)
     args = parser.parse_args()

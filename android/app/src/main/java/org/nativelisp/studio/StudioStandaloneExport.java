@@ -216,7 +216,7 @@ final class StudioStandaloneExport {
         if(!(value instanceof KeyStore.PrivateKeyEntry))throw new IOException("The project's testing identity is unavailable");
         return (KeyStore.PrivateKeyEntry)value;
     }
-    private KeyStore.PrivateKeyEntry externalKey(Uri uri,char[] password)throws Exception{
+    static KeyStore.PrivateKeyEntry externalKey(Activity activity,Uri uri,char[] password)throws Exception{
         byte[] encoded=null;
         try{
             try(InputStream in=activity.getContentResolver().openInputStream(uri);ByteArrayOutputStream out=new ByteArrayOutputStream()){
@@ -296,7 +296,7 @@ final class StudioStandaloneExport {
                 }
                 byte[] icon=plan.icon.isEmpty()?null:readSmaller(safeAsset(workspace,plan.prefix,plan.icon),1024*1024);
                 byte[] nativeArtifact=nativeMode?compileNative(plan.program):null;
-                KeyStore.PrivateKeyEntry identity=external==null?testKey(plan.spec.applicationId):externalKey(external,password);
+                KeyStore.PrivateKeyEntry identity=external==null?testKey(plan.spec.applicationId):externalKey(activity,external,password);
                 File directory=new File(activity.getCacheDir(),"standalone-exports");
                 if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("Cannot create the APK output cache");
                 template=File.createTempFile("runtime-", ".apk",directory);

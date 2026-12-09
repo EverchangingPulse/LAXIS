@@ -236,4 +236,359 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
                 "Studio Test Explorer did not expose both configured cases or prelude");
         const auto pass=lisp::list(candidate.editor_test_run(test_scope,proof_test+":test-score"));
         const auto fail=lisp::list(candidate.editor_test_run(test_scope,proof_test+":test-fail"));
-        require(std::get<bool>(pass.at(0).data)&&!
+        require(std::get<bool>(pass.at(0).data)&&!std::get<bool>(fail.at(0).data)&&
+                !lisp::list(fail.at(2)).empty(),"A Studio test case did not give its exact result/location");
+        fs::remove(scratch/"candidate"/proof_origin);
+        const auto undo_view=lisp::list(candidate.editor_refresh_refactor(proof_entry,proof_origin));
+        require(undo_view.at(5)==lisp::Value(proof_entry)&&!fs::exists(scratch/"candidate"/proof_origin),
+                "Undo refresh recreated the moved file or failed to focus the restored project");
+        const auto example=source_assets.parent_path().parent_path().parent_path().parent_path().parent_path()/
+            "examples/standalone-counter/src/counter.lxs";
+        const std::string app_source=read(example,65536);
+        const std::string app_doc=R"((lxd (kind app) (name "counter-proof")
+            (payload (standalone-app (id "org.example.counterproof") (name "Counter proof")
+                (version "1.0.0") (version-code 1) (assets ()) (permissions ())))))";
+        const auto project_app=lisp::list(candidate.standalone_new_project("counter-proof",app_doc,app_source,
+            "(assert-equal 3 (+ 1 2))\n","(score 20)\n"));
+        require(project_app.at(5)==lisp::Value(std::string("projects/counter-proof/src/project-entry.lxs")),
+                "New Android app did not create an editable Counter project in authenticated Studio");
+        const auto scope=lisp::list(candidate.standalone_export_scope());
+        require(scope.at(0)==lisp::Value(std::string("counter-proof"))&&scope.at(5)==lisp::Value(app_doc),
+                "Standalone export did not read the app target owned by the active project");
+        auto data=*std::get<lisp::Text>(scope.at(6).data).storage;
+        const auto initial=lisp::standalone_app_render(data,"init","","");
+        const auto increment=lisp::standalone_app_render(data,"increment","",initial.state);
+        const auto restarted=lisp::standalone_app_render(data,"init","",increment.state);
+        require(initial.state=="0"&&increment.state=="1"&&restarted.state=="1",
+                "The exact exported app source did not cold-start, respond, and restore its durable Counter state");
+        const auto image=lisp::standalone_app_compile_native(data);
+        const auto upgrade=lisp::standalone_app_render_native(data,image,"init","",increment.state);
+        const auto pressed=lisp::standalone_app_render_native(data,image,"increment","",upgrade.state);
+        require(upgrade.state=="1"&&pressed.state=="2"&&pressed.node.find("Count: 2")!=std::string::npos,
+                "The app's native release did not restore interpreted state and execute the next tap");
+        bool stale=false;
+        try{(void)lisp::standalone_app_render_native(data+"; changed\n",image,"init","","1");}
+        catch(const lisp::Error&){stale=true;}
+        require(stale,"A mismatched native app bundle silently ran");
+
+
+
+
+    }
+    const auto upgraded=scratch/"upgraded";
+    fs::create_directories(upgraded/"ide");
+    const auto previous=source+"\n(def old-release-declaration 1)\n";
+    { std::ofstream out(upgraded/"ide/studio-active-v239.lxs"); out<<previous; }
+    { std::ofstream out(upgraded/"ide/project-user-data.lxd"); out<<"(user-notes \"keep\")\n"; }
+    lisp::IdeHost updated(upgraded,source,{},{},{},std::string_view(startup),companions);
+    const auto model=lisp::IdeHost::json(updated.dispatch("init",dimensions,""));
+    require(model.find("IDE error during init")==std::string::npos &&
+            model.find("native reload cannot add or remove declarations")==std::string::npos,
+            "Upgrade attempted to hot-load the previous Studio declaration set");
+    require(read(upgraded/"ide/studio-active-before-native-upgrade-0.lxs")==previous,
+            "Upgrade lost the saved previous IDE source");
+    require(read(upgraded/"ide/studio-active-v239.lxs")==source &&
+            read(upgraded/"ide/project-user-data.lxd")=="(user-notes \"keep\")\n",
+            "Upgrade did not retain the packaged override and unrelated data");
+    std::cout << "PASS: exact packaged Studio startup and cold active layout\n";
+    std::cout << "PASS: upgraded workspace retains prior source and bundled Quick Start opens\n";
+    std::cout << "PASS: packaged Git window exposes the repository toolbar and shell action\n";
+    std::cout << "PASS: graphical Wiki entry aliases and actual Console input/output transcript\n";
+}
+
+void check_editor(const fs::path& source_assets,const fs::path& bundle) {
+    using namespace lisp;
+    const auto source=read(source_assets/"docs/editor-delimiters.lxs",64*1024);
+    const auto image=read_machine_image(bundle/"compiled/editor-delimiters.lxc");
+    std::istringstream input;
+    std::ostringstream output;
+    Runtime runtime(input,output);
+    runtime.bind_host("platform-call",native_pair::CheckedHostPrimitive{"platform-call",
+        [](Runtime&,Environment&,const List& args) -> Value {
+            require(args.size()==3 && *std::get<Text>(args[0].data).storage=="editor-delimiter-context",
+                    "Unexpected editor lexical operation");
+            return editor_delimiter_context(*std::get<Text>(args[1].data).storage,integer(args[2]));
+        }});
+    const auto no_deps=[](const std::string&) -> HostLoadSource {
+        throw Error("Unpackaged editor analysis dependency");
+    };
+    (void)laxis::aot::load_file(runtime,"<entry>",{source,"editor-delimiters.lxs"},no_deps,image);
+    auto& root=NativePairTraceAccess::top_level(runtime);
+    const auto function=std::get<std::shared_ptr<Function>>(root.get("editor-intelligence").data);
+    require(is_verified_pair_callable(*function,root),"Editor analysis is not authenticated native code");
+    const auto site=read_one("(editor-intelligence platform-call \"test\" 0 \"  \")");
+    const auto run=[&](std::string text,std::int64_t caret,std::string unit) {
+        return IdeHost::json(NativePairTraceAccess::invoke_native_multicall(runtime,root,{&site,1},
+            *function,{root.get("platform-call"),std::move(text),caret,std::move(unit)}));
+    };
+    require(run("[(x)]",-1,"  ")=="[[[0,0],[1,1],[3,1],[4,0]],\"\"]",
+            "Editor depth colors did not use matching round/square pairs");
+    require(run("[(x]",4,"  ")=="[[[0,0],[1,1],[3,-1]],\"    \"]",
+            "Unexpected editor response for mismatched brackets");
+    require(run("(a ()",4,"  ")=="[[[0,0],[3,1],[4,1]],\"  \"]",
+            "Enter did not align a following closing delimiter");
+    require(run("[draw",5,"\t")=="[[[0,0]],\"\\u0009\"]",
+            "Tab indentation did not follow one open bracket");
+    require(run("\"[😀]\" ; )\n(x)",-1,"  ")=="[[[11,0],[13,0]],\"\"]",
+            "Editor used byte offsets or colored brackets in comments/strings");
+    std::cout << "PASS: authenticated editor lexical context, UTF-16 spans, and Enter indentation\n";
+}
+
+void check_editor_refactor(const fs::path& source_assets,const fs::path& bundle) {
+    using namespace lisp;
+    const auto source=read(source_assets/"docs/editor-refactor-native.lxs",64*1024);
+    const auto image=read_machine_image(bundle/"compiled/editor-refactor-native.lxc");
+    EditorRefactorService service(source,image);
+    const std::string fixture="; café 😀\r\n(defn step (a b) [+ b [* a 2]])";
+    const std::string selected="[+ b [* a 2]]";
+    const auto begin=fixture.find(selected);
+    const auto end=begin+selected.size();
+    const auto plan=list(service.preview(fixture,begin,end,"mix-values"));
+    require(plan.size()==3&&symbol(plan[0])=="ok"&&plan[1]==Value(List{Symbol{"b"},Symbol{"a"}}),
+            "Native Extract Function selection or captured parameters changed");
+    const auto edits=list(plan[2]);
+    require(edits.size()==2&&list(edits[0])[3]==Value(std::string("[mix-values b a]"))&&
+            integer(list(edits[1])[0])==0,
+            "Native Extract Function did not preserve the source style and attached comments");
+    bool refused=false;
+    try{(void)service.preview(fixture,begin,end,"a");}catch(const Error&){refused=true;}
+    require(refused,"Native Extract Function accepted a shadowed name");
+    std::cout << "PASS: authenticated Extract Function and exact UTF-8 preview\n";
+}
+
+void check_other_refactors(const fs::path& source_assets,const fs::path& bundle) {
+    using namespace lisp;
+    const auto run=[&](const std::string& kind,auto&& check){
+        const auto module="editor-refactor-"+kind+"-native";
+        const auto source=read(source_assets/"docs"/(module+".lxs"),64*1024);
+        const auto image=read_machine_image(bundle/"compiled"/(module+".lxc"));
+        EditorRefactorService service(source,image,module+".lxs");
+        check(service);
+    };
+    run("method",[](EditorRefactorService& service){
+        const std::string selected="[- (raw-slot a 'n) (raw-slot b 'n)]";
+        const std::string methods="(defclass NumberBox () (n))\n"
+            "(defclass SmallBox (NumberBox) ())\n(defgeneric delta-code (x y))\n"
+            "(defmethod delta-code ((x NumberBox) y) y)\n"
+            "[defmethod delta-code [[a NumberBox] [b SmallBox]] "+selected+"]\n";
+        const auto begin=methods.find(selected);
+        const auto plan=list(service.preview_method(methods,begin,begin+selected.size(),"delta-inner"));
+        require(plan.size()==3&&symbol(plan[0])=="ok"&&plan[1]==Value(List{Symbol{"a"},Symbol{"b"}}),
+                "Native Extract Method lost dispatch parameters");
+    });
+    run("class",[](EditorRefactorService& service){
+        const std::string selected="[+ x y]";
+        const std::string functions="; UTF-8 café\r\n(defn combine (x y) "+selected+")\r\n";
+        const auto begin=functions.find(selected);
+        const auto plan=list(service.preview_class(functions,begin,begin+selected.size(),"parcel","compute-total"));
+        require(plan.size()==3&&symbol(plan[0])=="ok"&&list(plan[2]).size()==2,
+                "Native Extract Class did not return a complete preview");
+    });
+    run("move",[](EditorRefactorService& service){
+        const std::string manifest_path="projects/proof/proof.lxp";
+        const std::string origin="projects/proof/src/helpers.lxs", entry="projects/proof/src/main.lxs";
+        const std::string manifest="(project (name \"proof\") (entry \"src/main.lxs\") "
+            "(sources (\"src/helpers.lxs\" \"src/main.lxs\")) (profiles ((Debug interpreted) (Release interpreted))) "
+            "(dependencies ()) (modules ()) (exports ()) (tests ()))";
+        const std::string selected="(defn score (x) (* (increment x) 2))";
+        const std::string content="(defn increment (x) (+ x 1))\n"+selected+"\n";
+        const std::string main="(score 20)";
+        const Value scope(List{manifest_path,manifest,entry,origin,
+            Value(List{Value(List{origin,content}),Value(List{entry,main})}),
+            Value(List{manifest_path,origin,entry})});
+        const auto begin=content.find(selected);
+        const auto plan=list(service.preview_move(scope,content,begin,begin+selected.size(),"scores"));
+        require(plan.size()==3&&symbol(plan[0])=="ok"&&list(plan[2]).size()==2,
+                "Native Move must retain both source leases");
+        const auto edits=list(plan[1]);
+        require(edits.size()==3&&list(edits[2])[1]==Value(std::string("projects/proof/src/scores.lxs")),
+                "Native Move did not plan all three files");
+        const auto first=std::get<Text>(list(edits[0])[3].data).storage;
+        const auto moved=std::get<Text>(list(edits[2])[2].data).storage;
+        require(*first+"\n"+*moved==content,"Native Move changed the ordered Run Project bytes");
+    });
+    std::cout << "PASS: authenticated Extract Method, Extract Class, and Move previews\n";
+}
+
+void check_symbol_refactors(const fs::path& source_assets,const fs::path& bundle) {
+    using namespace lisp;
+    const auto source=read(source_assets/"docs/editor-symbol-native.lxs",64*1024);
+    const auto image=read_machine_image(bundle/"compiled/editor-symbol-native.lxc");
+    EditorRefactorService service(source,image,"editor-symbol-native.lxs");
+    std::istringstream input;
+    std::ostringstream output;
+    Runtime runtime(input,output);
+    const auto& stock=NativePairTraceAccess::top_level(runtime);
+    const std::string defs="projects/demo/src/helpers.lxs", entry="projects/demo/src/main.lxs",
+                      test="projects/demo/tests/core.lxs";
+    const std::string before="; café total stays\r\n(defn total (x y) (- x y))\r\n"
+                             "(defn shadow (total) (list 'total total))\r\n";
+    const std::string body="(total 50 8)";
+    const List files{List{defs,before},List{entry,body,std::string("entry")},
+        List{test,std::string("(assert-equal 42 (total 50 8))"),std::string("test")}};
+    const auto index=editor_binding_index(files,entry,1,6,stock);
+    const auto rename=list(service.preview_symbol(4,index,"difference"));
+    require(symbol(rename.at(0))=="ok"&&list(rename.at(1)).size()==3,
+            "Authenticated rename did not include project and configured test refs");
+    const auto collision=list(service.preview_symbol(4,index,"x"));
+    require(symbol(collision.at(0))=="error","Rename captured an already used name");
+    const auto usages=list(service.preview_symbol(5,index,""));
+    require(symbol(usages.at(0))=="ok"&&list(usages.at(1)).size()==3,
+            "Find usages lost a checked location");
+    const auto definition=list(service.preview_symbol(6,index,""));
+    require(list(definition.at(1)).size()==1&&list(list(definition.at(1)).front()).at(0)==Value(defs),
+            "Go to definition did not resolve the declaration");
+    require(editor_change_signature(files,entry,1,6,"y, x",stock).size()>=3,
+            "Change Signature did not see the declaration and both direct calls");
+    require(editor_inline(files,entry,0,body.size(),stock).size()==1,
+            "Inline did not produce one checked call-site edit");
+    const std::string macro="(defmacro twice (x) `(+ ,x ,x))\n(twice 21)";
+    require(editor_macro_preview(List{Value(List{entry,macro})},entry,macro.find("(twice 21)"),macro.size(),stock)
+            =="(+ 21 21)","Macro preview diverged from the compiler");
+    std::cout << "PASS: six packaged symbol actions, cross-file binding and configured tests\n";
+}
+
+void check_navigation_tools() {
+    using namespace lisp;
+    std::istringstream input;
+    std::ostringstream output;
+    Runtime runtime(input,output);
+    const auto& stock=NativePairTraceAccess::top_level(runtime);
+    const std::string defs="projects/demo/src/helpers.lxs", entry="projects/demo/src/main.lxs";
+    const std::string before="(defn unused (x) x)\n(defn add-one (x) [+ x 1])";
+    const std::string body="(add-one 41)";
+    const List files{List{defs,before},List{entry,body,std::string("entry")}};
+    const auto deletion=editor_safe_delete(files,defs,6,12,stock);
+    const auto blocked=editor_safe_delete(files,entry,1,8,stock);
+    require(IdeHost::json(deletion).starts_with("[\"ok\",")&&
+            IdeHost::json(blocked).starts_with("[\"blocked\","),
+            "Safe Delete did not distinguish an edit from live references");
+    const auto hierarchy=editor_call_hierarchy(files,entry,1,8,stock);
+    require(list(hierarchy.at(1)).size()==1&&list(hierarchy.at(2)).size()==1&&
+            IdeHost::json(hierarchy).find("add-one")!=std::string::npos,
+            "Call Hierarchy lost callers, callees or the Android payload");
+    const List broken{Value(List{entry,std::string("(defn do-thing (x) x) (do-thing missing 2)")})};
+    require(editor_inspect(files,stock).empty()&&editor_inspect(broken,stock).size()==2,
+            "Inspect Code did not separate healthy source from an unresolved name and wrong arity");
+    const List snapshots{List{defs,before},List{entry,body}};
+    require(editor_structural_search(snapshots,"(+ _ 1)").size()==1,
+            "Structural Search did not match a square-bracket form");
+    const std::string classes="(defclass meter () ())\n(defgeneric rate (x))\n"
+        "(defmethod rate ((x meter)) 7)\n(defmethod rate (x) 3)";
+    const auto start=classes.find("rate");
+    const auto methods=editor_implementations(List{Value(List{defs,classes})},defs,start,start+4,stock);
+    require(methods.size()==2&&IdeHost::json(methods).find("meter")!=std::string::npos,
+            "Go to Implementations lost a declared specialization");
+    std::cout << "PASS: five packaged diagnostics, navigation and Safe Delete actions\n";
+}
+
+void check_editor_workflows(const fs::path& source_assets,const fs::path& bundle) {
+    using namespace lisp;
+    const auto source=read(source_assets/"docs/editor-test-explorer-native.lxs",64*1024);
+    const auto image=read_machine_image(bundle/"compiled/editor-test-explorer-native.lxc");
+    EditorRefactorService policy(source,image,"editor-test-explorer-native.lxs");
+    const std::string path="projects/example/tests/check-project.lxs", id=path+":#assert-equal";
+    const auto test=editor_test_explorer_discover(List{Value(List{path,std::string("(assert-equal 42 (+ 20 22))")})});
+    require(list(test.at(0)).size()==1&&policy.failed_test_ids(list(test.at(0)),List{Value(List{id,false})})==
+            Value(List{id}),"Packaged Test Explorer did not select only the failed case");
+    const std::string buffer="; é\n(do (+ 1 2) 7)";
+    const auto begin=buffer.find("(+");
+    const auto selected=list(editor_structural_edit(buffer,begin,begin,"select-enclosing"));
+    const auto wrapped=list(editor_structural_edit(buffer,begin,begin+7,"wrap-square"));
+    require(symbol(selected.at(0))=="ok"&&integer(selected.at(1))==static_cast<std::int64_t>(begin)&&
+            !list(wrapped.at(3)).empty(),"Structural editing changed parser extent or lost the wrap edit");
+    std::cout << "PASS: native structural-edit and Test Explorer policy workflows\n";
+}
+
+void check_audit_tools(const fs::path& source_assets,const fs::path& bundle) {
+    using namespace lisp;
+    const auto voice=read(source_assets/"docs/editor-voice-code-native.lxs",64*1024);
+    const auto image=read_machine_image(bundle/"compiled/editor-voice-code-native.lxc");
+    EditorRefactorService voice_policy(voice,image,"editor-voice-code-native.lxs");
+    require(editor_voice_code_result(voice_policy.voice_code_facts(
+        editor_voice_code_input("open paren plus number two number three close paren")))=="(+ 2 3)",
+        "Packaged code dictation did not use the bounded native policy");
+    std::istringstream input;
+    std::ostringstream output;
+    Runtime runtime(input,output);
+    const auto& stock=NativePairTraceAccess::top_level(runtime);
+    const std::string file="projects/smoke/src/project-entry.lxs";
+    const std::string errors="(defn twice ((x :i64)) :i64 (+ x x))\n(twice true)";
+    require(!editor_live_diagnostics(List{Value(List{file,errors})},file,stock).empty(),
+        "Typed live diagnostics missed a provable Boolean/i64 mismatch");
+    const auto hint=editor_inline_suggestion("(defn",5,{true,"  "});
+    require(hint.has_value()&&!hint->insertion.empty()&&hint->caret_byte==5,
+        "An eligible local inline scaffold did not emit an exact insertion");
+    const std::string code="(defn step-me (n)\n  (+ n 1) (+ n 2)\n  ; skip comment\n  (+ n 3))\n(step-me 4)";
+    const List files{Value(List{file,code,std::string("entry")})};
+    const auto bound=EditorDebugger::verify_breakpoint(files,file,2);
+    require(bound.at(0)==Value(std::string("verified"))&&integer(bound.at(3))==2,
+            "The debugger did not bind the exact executable source line");
+    require(EditorDebugger::verify_breakpoint(files,file,3).at(0)==Value(std::string("unverified")),
+            "The debugger shifted a comment breakpoint to another line");
+    EditorDebugger debugger(files,List{Value(List{file,std::int64_t(2)})},false);
+    auto wait_pause=[&](std::int64_t line){
+        for(int i=0;i<1000;++i){
+            const auto state=debugger.snapshot();
+            if(state.at(0)==Value(std::string("paused"))&&integer(state.at(3))==line)return;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        throw std::runtime_error("Debugger did not pause at expected source line "+std::to_string(line));
+    };
+    wait_pause(2);
+    (void)debugger.resume("step-line");
+    wait_pause(4);
+    (void)debugger.resume("stop");
+    std::cout << "PASS: exact-line debugger, local inline hints, live types and checked code dictation\n";
+}
+
+void check_assistant(const fs::path& source_assets,const fs::path& bundle) {
+    using namespace lisp;
+    const auto source=read(source_assets/"docs/assistant.lxs");
+    const auto image=read_machine_image(bundle/"compiled/assistant.lxc");
+    std::istringstream input;
+    std::ostringstream output;
+    Runtime runtime(input,output);
+    runtime.bind_host("platform-call",native_pair::CheckedHostPrimitive{"platform-call",
+        [](Runtime&,Environment&,const List&) -> Value { throw Error("Unexpected Assistant gateway call"); }});
+    const auto no_deps=[](const std::string&) -> HostLoadSource {
+        throw Error("Unpackaged Assistant service dependency");
+    };
+    (void)laxis::aot::load_file(runtime,"<entry>",{source,"assistant.lxs"},no_deps,image);
+    auto& root=NativePairTraceAccess::top_level(runtime);
+    for (const auto* name:{"agent-goal-view","agent-memory-view","agent-conversations","assistant-develop-optimized"}) {
+        const auto target=root.get(name);
+        const auto* function=std::get_if<std::shared_ptr<Function>>(&target.data);
+        require(function && *function && is_verified_pair_callable(**function,root),
+                "A packaged Assistant entry is not authenticated native code");
+    }
+    const auto target=root.get("agent-goal-view");
+    const auto function=std::get<std::shared_ptr<Function>>(target.data);
+    const auto site=read_one("(agent-goal-view platform-call \"\")");
+    const auto result=NativePairTraceAccess::invoke_native_multicall(runtime,root,{&site,1},
+        *function,{root.get("platform-call"),Value(std::string{})});
+    require(result==Value(List{Value(std::string("No saved goal for this conversation."))}),
+            "Candidate Assistant returned the wrong empty-goal state");
+    std::cout << "PASS: packaged Assistant native service bindings and empty-goal result\n";
+}
+}
+
+int main(int argc,char** argv) try {
+    if(argc==4&&std::string_view(argv[3])=="--symbols-only"){check_symbol_refactors(argv[1],argv[2]);check_navigation_tools();check_editor_workflows(argv[1],argv[2]);check_audit_tools(argv[1],argv[2]);return 0;}
+    require(argc==4,"pass the original Android asset directory, staged native assets and a new scratch path");
+    const fs::path scratch=argv[3];
+    require(fs::create_directory(scratch),"Native Android scratch already exists");
+    check_startup(argv[1],argv[2],scratch);
+    check_assistant(argv[1],argv[2]);
+    check_editor(argv[1],argv[2]);
+    check_editor_refactor(argv[1],argv[2]);
+    check_other_refactors(argv[1],argv[2]);
+    check_symbol_refactors(argv[1],argv[2]);
+    check_navigation_tools();
+    check_editor_workflows(argv[1],argv[2]);
+    check_audit_tools(argv[1],argv[2]);
+    return 0;
+} catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+}

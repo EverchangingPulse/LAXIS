@@ -302,4 +302,204 @@ final class EditorLspClient implements AutoCloseable {
         else throw new IOException("Invalid LSP location result");
         JSONArray result=new JSONArray();
         for(int i=0;i<rows.length()&&result.length()<MAX_ITEMS;i++){
-            JSONObject row=rows.optJSONObject(i)
+            JSONObject row=rows.optJSONObject(i);
+            if(row==null)continue;
+            Object target=row.has("uri")?row.opt("uri"):row.opt("targetUri");
+            if(!uri.equals(target))continue; // do not follow a filesystem or remote location
+            JSONObject range=safeRange(row.optJSONObject(row.has("uri")?"range":"targetSelectionRange"),snapshot);
+            if(range!=null)result.put(object("uri",uri,"range",range));
+        }
+        return result;
+    }
+
+    private JSONObject safeRange(JSONObject input,Snapshot snapshot) {
+        if(input==null)return null;
+        try{
+            int start=offset(input.optJSONObject("start"),snapshot.source);
+            int end=offset(input.optJSONObject("end"),snapshot.source);
+            if(start>end)return null;
+            return object("start",position(EditorLspWire.position(snapshot.source,start)),
+                          "end",position(EditorLspWire.position(snapshot.source,end)));
+        }catch(IOException invalid){return null;}
+    }
+
+    private void diagnostics(JSONObject params) throws IOException {
+        Snapshot snapshot=current;
+        if(snapshot==null||closed.get()||closing.get()||params==null||!uri.equals(params.opt("uri")))return;
+        final Integer version=integer(params.opt("version"));
+        if(version==null?(params.has("version")||snapshot.version!=1):version!=snapshot.version)return;
+        JSONArray array=params.optJSONArray("diagnostics");
+        if(array==null)return;
+        JSONArray result=new JSONArray();
+        for(int i=0;i<array.length()&&result.length()<MAX_ITEMS;i++){
+            JSONObject row=array.optJSONObject(i);
+            if(row==null)continue;
+            String message=text(row.opt("message"),MAX_ITEM);
+            JSONObject range=safeRange(row.optJSONObject("range"),snapshot);
+            Integer severity=integer(row.opt("severity"));
+            if(message!=null&&!message.isEmpty()&&range!=null)
+                result.put(object("range",range,"message",message,"severity",
+                    severity!=null&&severity>=1&&severity<=4?severity:3));
+        }
+        if(current==snapshot&&!closing.get()&&!closed.get()){
+            try{listener.diagnostics(uri,snapshot.version,result);}
+            catch(RuntimeException ignored){} // callback is not the transport
+        }
+    }
+
+    private static int offset(JSONObject pos,String source) throws IOException {
+        if(pos==null)throw new IOException("Missing LSP range position");
+        Integer line=integer(pos.opt("line")),character=integer(pos.opt("character"));
+        if(line==null||character==null)throw new IOException("Invalid LSP range position");
+        return EditorLspWire.offset(source,line,character);
+    }
+
+    private static JSONObject position(EditorLspWire.Position pos) throws IOException {
+        return object("line",pos.line,"character",pos.character);
+    }
+
+    private void readMessages() {
+        try{
+            while(!closed.get()){
+                String frame=EditorLspWire.receive(input);
+                if(frame==null)throw new IOException("The local LSP service disconnected");
+                JSONObject message=new JSONObject(frame);
+                if(!"2.0".equals(message.opt("jsonrpc")))throw new IOException("Invalid local LSP message");
+                Object method=message.opt("method");
+                if(method instanceof String){
+                    if(message.has("id")) {
+                        // Never accept server requests for files, edits, commands or settings.
+                        Object id=message.opt("id");
+                        if(integer(id)!=null||text(id,128)!=null)
+                            write(object("jsonrpc","2.0","id",id,
+                                "error",object("code",-32601,"message","Method not supported by this client")),IO_MS);
+                    }else if("textDocument/publishDiagnostics".equals(method))
+                        diagnostics(message.optJSONObject("params"));
+                    continue;
+                }
+                Integer id=integer(message.opt("id"));
+                if(id==null)continue;
+                CompletableFuture<Object> future=waiting.remove(id);
+                if(future==null)continue;
+                if(message.has("error"))future.completeExceptionally(new IOException("The LSP server rejected the request"));
+                else if(message.has("result"))future.complete(message.opt("result"));
+                else future.completeExceptionally(new IOException("The LSP reply has no result"));
+            }
+        }catch(IOException|JSONException|RuntimeException failure){
+            if(!closed.get())terminate(new IOException("Local LSP connection ended or returned malformed data"));
+        }
+    }
+
+    private Object request(String method,JSONObject params,int timeout) throws IOException {
+        requireWorker();
+        if(closed.get()||waiting.size()>=MAX_PENDING)
+            throw new IOException("The local LSP request cannot be queued");
+        int id=nextId.getAndIncrement();
+        if(id<=0)throw new IOException("Too many LSP requests; reconnect");
+        CompletableFuture<Object> future=new CompletableFuture<>();
+        waiting.put(id,future);
+        try{
+            JSONObject request=params==null?object("jsonrpc","2.0","id",id,"method",method):
+                object("jsonrpc","2.0","id",id,"method",method,"params",params);
+            write(request,timeout);
+            return future.get(timeout,TimeUnit.MILLISECONDS);
+        }catch(TimeoutException failure){
+            IOException error=new IOException("The local LSP server did not answer in time");
+            terminate(error);throw error;
+        }catch(InterruptedException failure){
+            Thread.currentThread().interrupt();
+            IOException error=new IOException("The local LSP request was interrupted");
+            terminate(error);throw error;
+        }catch(ExecutionException failure){
+            Throwable cause=failure.getCause();
+            if(cause instanceof IOException)throw (IOException)cause;
+            throw new IOException("The local LSP request failed",cause);
+        }finally{waiting.remove(id);}
+    }
+
+    private void notification(String method,JSONObject params,int timeout) throws IOException {
+        JSONObject message=params==null?object("jsonrpc","2.0","method",method):
+            object("jsonrpc","2.0","method",method,"params",params);
+        write(message,timeout);
+    }
+
+    private void write(JSONObject message,int timeout) throws IOException {
+        if(closed.get())throw new IOException("The local LSP connection is closed");
+        Future<?> sent;
+        final String body=message.toString();
+        try{sent=writer.submit(()->{EditorLspWire.send(output,body);return null;});}
+        catch(RejectedExecutionException ended){throw new IOException("The local LSP connection is unavailable");}
+        try{sent.get(timeout,TimeUnit.MILLISECONDS);}
+        catch(InterruptedException failure){
+            Thread.currentThread().interrupt();
+            IOException error=new IOException("Local LSP write was interrupted");
+            terminate(error);throw error;
+        }catch(TimeoutException|ExecutionException|CancellationException failure){
+            IOException error=new IOException("Local LSP message could not be sent");
+            terminate(error);throw error;
+        }
+    }
+
+    private void requireWorker() throws IOException {
+        if(Thread.currentThread()==reader)throw new IOException("LSP callbacks cannot run blocking requests");
+    }
+
+    private void requireOpen() throws IOException {
+        if(closed.get()||closing.get())throw new IOException("The local LSP connection is closed");
+    }
+
+    /** Graceful close on a worker. For synchronous UI teardown use disconnect(). */
+    @Override public void close() {
+        if(!closing.compareAndSet(false,true))return;
+        if(Thread.currentThread()==reader){terminate(null);return;}
+        synchronized(operations){
+            try{
+                if(closed.get())return;
+                if(current!=null&&closeNotifications)
+                    notification("textDocument/didClose",object("textDocument",object("uri",uri)),CLOSE_MS);
+                if(!closed.get())request("shutdown",null,CLOSE_MS);
+                if(!closed.get())notification("exit",null,CLOSE_MS);
+            }catch(IOException ignored){}
+            finally{terminate(null);}
+        }
+    }
+
+    /** Immediately cancel I/O, forget the working snapshot, and never retry automatically. */
+    void disconnect(){closing.set(true);terminate(null);}
+
+    private void terminate(IOException failure) {
+        if(!closed.compareAndSet(false,true))return;
+        current=null;
+        try{socket.close();}catch(IOException ignored){}
+        for(Runnable queued:writer.shutdownNow())
+            if(queued instanceof Future<?>)((Future<?>)queued).cancel(false);
+        IOException signal=failure==null?new IOException("The local LSP connection is closed"):failure;
+        for(CompletableFuture<Object> future:waiting.values())future.completeExceptionally(signal);
+        waiting.clear();
+        if(failure!=null&&!closing.get()){
+            try{listener.disconnected(failure);}catch(RuntimeException ignored){}
+        }
+    }
+
+    private static Integer integer(Object value) {
+        if(value instanceof Integer)return (Integer)value;
+        if(value instanceof Long&&((Long)value)>=Integer.MIN_VALUE&&((Long)value)<=Integer.MAX_VALUE)
+            return ((Long)value).intValue();
+        return null;
+    }
+
+    private static String text(Object value,int limit) {
+        if(!(value instanceof String)||((String)value).length()>limit)return null;
+        String text=(String)value;
+        try{return EditorLspWire.utf8(text).length<=limit?text:null;}
+        catch(IOException invalid){return null;}
+    }
+
+    private static JSONObject object(Object... fields) throws IOException {
+        JSONObject result=new JSONObject();
+        try{
+            for(int i=0;i<fields.length;i+=2)result.put((String)fields[i],fields[i+1]);
+        }catch(JSONException invalid){throw new IOException("Invalid local LSP JSON value",invalid);}
+        return result;
+    }
+}

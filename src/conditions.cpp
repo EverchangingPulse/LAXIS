@@ -330,4 +330,403 @@ struct ThrowEntry {
 void NativePairTraceAccess::raise_from_throw(Runtime& rt,Environment& env,const Value& value) {
     rt.raise_condition(value,env);
 }
-[[noreturn]] void native_pair::rethrow_cleanup_condition(Runtime& ru
+[[noreturn]] void native_pair::rethrow_cleanup_condition(Runtime& runtime,const ConditionError& cleanup_failure,
+                                                        const std::exception_ptr& pending) {
+    if (pending) {
+        try { std::rethrow_exception(pending); }
+        catch (const ConditionError& original) {
+            auto fields=condition_fields(cleanup_failure.condition());
+            if (nil(fields[4])) {
+                fields[4]=original.condition();
+                throw ConditionError(std::move(fields),&runtime);
+            }
+        } catch (...) {}
+    }
+    throw;
+}
+bool NativePairTraceAccess::matches_compiled_condition(const std::string& type,const Value& condition) {
+    return matches(type,condition);
+}
+
+Value Runtime::eval_try(const List& forms, Environment& env, bool handler_case) {
+    if (forms.size() < 2) throw Error("try requires a body");
+    List body, cleanup;
+    std::vector<CatchClause> catches;
+    bool clauses_started = false, finally_seen = false;
+    for (std::size_t i = 1; i < forms.size(); ++i) {
+        bool clause = handler_case && i > 1;
+        if (!handler_case && std::holds_alternative<Pair>(forms[i].data)) {
+            auto head = car(forms[i]);
+            clause = tagged(head, "catch") || tagged(head, "finally");
+        }
+        if (!clause) {
+            if (clauses_started) throw Error("try body must precede catch and finally");
+            body.push_back(forms[i]);
+            continue;
+        }
+        if (finally_seen) throw Error("finally must be last");
+        clauses_started = true;
+        auto parts = list(forms[i]);
+        if (!handler_case && !parts.empty() && tagged(parts[0], "finally")) {
+            if (parts.size() < 2) throw Error("finally requires a body");
+            cleanup.assign(parts.begin() + 1, parts.end());
+            finally_seen = true;
+            continue;
+        }
+        auto offset = handler_case ? 0u : 1u;
+        if (parts.size() < offset + 3) throw Error("invalid catch clause");
+        auto type = symbol(parts[offset]);
+        std::string binding;
+        if (handler_case) {
+            auto params = list(parts[offset + 1]);
+            if (params.size() > 1) throw Error("handler-case accepts zero or one condition parameter");
+            if (!params.empty()) binding = symbol(params[0]);
+        } else binding = symbol(parts[offset + 1]);
+        catches.push_back({type, binding, List(parts.begin() + offset + 2, parts.end())});
+    }
+    if (body.empty()) throw Error("try requires a body");
+    Value result;
+    std::exception_ptr pending;
+    try {
+        try {
+            result = sequence(body, 0, env);
+        } catch (const ConditionError& failure) {
+            bool handled = false;
+            for (const auto& clause : catches) {
+                if (!matches(clause.type, failure.condition())) continue;
+                ScopeChain scopes(*this);
+                auto& local = scopes.push(&env);
+                if (!clause.binding.empty()) local.define(clause.binding, failure.condition());
+                result = sequence(clause.body, 0, local);
+                handled = true;
+                break;
+            }
+            if (!handled) throw;
+        }
+    } catch (...) { pending = std::current_exception(); }
+    try { sequence(cleanup, 0, env); }
+    catch (const ConditionError& cleanup_failure) {
+        native_pair::rethrow_cleanup_condition(*this,cleanup_failure,pending);
+    }
+    if (pending) std::rethrow_exception(pending);
+    return result;
+}
+Value Runtime::eval_handler_bind(const List& forms, Environment& env) {
+    if (forms.size() < 3) throw Error("handler-bind requires bindings and body");
+    HandlerGroup group{handlers_, {}};
+    for (const auto& binding : list(forms[1])) {
+        auto parts = list(binding);
+        count(parts, 2);
+        auto name = symbol(parts[0]);
+        auto handler = eval(parts[1], env);
+        if (!std::holds_alternative<std::shared_ptr<Function>>(handler.data)) throw Error("expected handler function");
+        group.bindings.emplace_back(name, std::move(handler));
+    }
+    DynamicBinding<HandlerGroup> active(handlers_, &group);
+    return sequence(forms, 2, env);
+}
+namespace {
+void validate_restart_clauses(const List& clauses) {
+    std::unordered_set<std::string> names;
+    for (const auto& clause : clauses) {
+        auto parts = list(clause);
+        if (parts.size() < 3) throw Error("invalid restart clause");
+        if (!names.insert(type_name(symbol(parts[0]))).second) throw Error("duplicate restart");
+        std::unordered_set<std::string> params;
+        for (const auto& parameter : list(parts[1]))
+            if (!params.insert(symbol(parameter)).second) throw Error("duplicate restart parameter");
+    }
+}
+template<class Transfer,class Group,class Frames,class Body,class Clause>
+Value run_restart_case(Group*& current,Group group,Frames& frames,Environment& env,
+                       Body body,Clause clause) {
+    validate_restart_clauses(group.clauses);
+    std::optional<Transfer> selected;
+    {
+        DynamicBinding<Group> active(current,&group);
+        try { return body(); }
+        catch (const Transfer& transfer) {
+            if (transfer.target!=&group) throw;
+            selected=transfer;
+        }
+    }
+    const auto parts=list(group.clauses[selected->index]);
+    const auto params=list(parts[1]);
+    auto& local=frames.push(&env);
+    for (std::size_t i=0;i<params.size();++i)
+        local.define(symbol(params[i]),selected->args[i]);
+    return clause(parts,local);
+}
+struct InvokeRestartEntry {
+    Value operator()(Runtime& rt,Environment&,const List& args) const {
+        NativePairTraceAccess::invoke_restart(rt,args);
+    }
+};
+struct ComputeRestartsEntry {
+    Value operator()(Runtime& rt,Environment&,const List& args) const {
+        count(args,0);
+        return NativePairTraceAccess::compute_restarts(rt);
+    }
+};
+struct FindRestartEntry {
+    Value operator()(Runtime& rt,Environment&,const List& args) const {
+        count(args,1);
+        return NativePairTraceAccess::find_restart(rt,args[0]);
+    }
+};
+template<class Entry>
+const Function* canonical_condition_entry(const Environment& root,const char* name) {
+    const auto at=root.bindings.find(name);
+    if (at==root.bindings.end()) return nullptr;
+    const auto* binding=std::get_if<std::shared_ptr<Function>>(&at->second.data);
+    if (!binding || !*binding) return nullptr;
+    const auto& fn=**binding;
+    if (fn.debug_name!=name || !fn.native.target<Entry>() ||
+        !fn.body.empty() || fn.replacement || fn.macro || fn.operative || fn.symbol_macro || fn.generic ||
+        fn.evaluates_code || fn.evaluates_in_closure || fn.applies_function || fn.calls_function)
+        return nullptr;
+    return &fn;
+}
+}
+bool native_pair::canonical_throw(const Environment& env) {
+    return canonical_condition_entry<ThrowEntry>(env,"throw")!=nullptr;
+}
+Value NativePairTraceAccess::compute_restarts(const Runtime& rt) {
+    List result;
+    for (auto group=rt.restarts_;group;group=group->previous)
+        for (const auto& clause:group->clauses) result.push_back(car(clause));
+    return result;
+}
+Value NativePairTraceAccess::find_restart(const Runtime& rt,const Value& target) {
+    const auto name=type_name(symbol(target));
+    for (auto group=rt.restarts_;group;group=group->previous)
+        for (const auto& clause:group->clauses)
+            if (type_name(symbol(car(clause)))==name) return car(clause);
+    return Nil{};
+}
+Value NativePairTraceAccess::inspect_restart(Runtime& rt,Environment& env,const Value& form) {
+    // The origin decoder has checked that this is a single literal clause and
+    // either a parameterless query or a find query with a quoted name.
+    const auto fields=list(form);
+    const auto query=list(fields[1]);
+    const bool find=query.size()==2;
+    const bool canonical=find ? canonical_condition_entry<FindRestartEntry>(env,"find-restart")!=nullptr
+                              : canonical_condition_entry<ComputeRestartsEntry>(env,"compute-restarts")!=nullptr;
+    if (!canonical || has_call_transformer(rt,env,form))
+        throw Error("compiled restart inspection requires canonical scope and query");
+    Runtime::RestartGroup group{rt.restarts_,List{fields[2]}};
+    validate_restart_clauses(group.clauses);
+    DynamicBinding<Runtime::RestartGroup> active(rt.restarts_,&group);
+    return find ? find_restart(rt,list(query[1])[1]) : compute_restarts(rt);
+}
+void NativePairTraceAccess::invoke_restart(Runtime& rt,const List& a) {
+    if (a.empty()) throw Error("invoke-restart requires a name");
+    auto name = type_name(symbol(a[0]));
+    for (auto group = rt.restarts_; group; group = group->previous) {
+        for (std::size_t i = 0; i < group->clauses.size(); ++i) {
+            auto parts = list(group->clauses[i]);
+            if (type_name(symbol(parts[0])) != name) continue;
+            auto params = list(parts[1]);
+            if (params.size() != a.size() - 1) throw Error("incorrect restart argument count");
+            throw Runtime::RestartTransfer{group, i, List(a.begin() + 1, a.end())};
+        }
+    }
+    throw Error("no active restart: " + name);
+}
+Value NativePairTraceAccess::transfer_restart(Runtime& rt,Environment& env,const Value& form) {
+    if (rt.handlers_ || !canonical_condition_entry<InvokeRestartEntry>(env,"invoke-restart")
+        || has_call_transformer(rt,env,form)) {
+        // Already owned by this runtime: propagating a native refusal must not
+        // dispatch a Lisp handler indirectly.
+        throw ConditionError(rt.trace_condition(make_condition(
+            Symbol{":runtime-error"},std::string("compiled restart transfer requires canonical scope and no active handlers"),
+            Nil{},Nil{})),&rt);
+    }
+    const auto fields=list(form);
+    const auto invocation=list(fields[1]);
+    const auto name=list(invocation[1])[1];
+    Runtime::ScopeChain frames(rt);
+    return run_restart_case<Runtime::RestartTransfer>(rt.restarts_,Runtime::RestartGroup{rt.restarts_,List{fields[2]}},
+        frames,env,[&]() -> Value { return InvokeRestartEntry{}(rt,env,List{name,invocation[2]}); },
+        [](const List& parts, Environment& local) { return local.get(symbol(parts[2])); });
+}
+Value NativePairTraceAccess::run_literal_handler_restart(Runtime& rt,Environment& env,const Value& form) {
+    require_native_context(rt);
+    const auto seq=list(form);
+    const auto entry=list(car(seq[1]));
+    const auto closure=list(entry[1]);
+    const auto scope=list(seq[2]);
+    const auto error=list(scope[1]);
+    const auto call=list(closure[2]);
+    const auto* raise=canonical_literal_error(env);
+    const auto* transfer=canonical_condition_entry<InvokeRestartEntry>(env,"invoke-restart");
+    const bool project_trace=std::holds_alternative<Pair>(call[2].data);
+    if (project_trace && (!native_pair::canonical_condition_call(env,native_pair::ConditionCall::Trace)
+                          || has_call_transformer(rt,env,call[2])))
+        throw_native_macro_refusal(rt);
+    if (rt.handlers_ || !raise || !transfer)
+        throw_native_macro_refusal(rt);
+    for (const auto* invocation:{&form,&entry[1],&seq[2],&scope[1],&closure[2]})
+        if (has_call_transformer(rt,env,*invocation)) throw_native_macro_refusal(rt);
+
+    Runtime::TraceScope enclosing(rt);
+    enclosing.expression(form);
+    const auto handler=rt.make_function(closure[1],closure,2,env);
+    const auto fn=std::get<std::shared_ptr<Function>>(handler.data);
+    Runtime::HandlerGroup group{rt.handlers_,{{symbol(entry[0]),handler}}};
+    DynamicBinding<Runtime::HandlerGroup> installed(rt.handlers_,&group);
+    Runtime::TraceScope restart(rt);
+    restart.expression(seq[2]);
+    Runtime::ScopeChain frames(rt);
+    return run_restart_case<Runtime::RestartTransfer>(rt.restarts_,Runtime::RestartGroup{rt.restarts_,List{scope[2]}},
+        frames,env,[&]() -> Value {
+            Runtime::TraceScope raised(rt);
+            raised.expression(scope[1]);
+            raised.enter(*raise,scope[1]);
+            auto condition=rt.trace_condition(error_condition(error[1]));
+            // The real notification walker selects the handler, hides the
+            // active group and restores it while the restart transfer unwinds.
+            notify_condition_walk(rt.handlers_,condition,[&](const Value& active,const Value& payload) {
+                if (active!=handler || rt.handlers_) throw_native_macro_refusal(rt);
+                Runtime::TraceScope callback(rt);
+                callback.expression(closure[2]);
+                callback.enter(*fn,entry[1]);
+                Runtime::ScopeChain scope_chain(rt);
+                auto& local=scope_chain.push(fn->closure);
+                local.define(fn->params[0],payload);
+                callback.enter(*transfer,closure[2]);
+                const auto argument=project_trace
+                    ? native_pair::ConditionEntry<native_pair::ConditionCall::Trace>{}(
+                        rt,local,List{local.get(symbol(list(call[2])[1]))})
+                    : call[2];
+                InvokeRestartEntry{}(rt,local,List{list(call[1])[1],argument});
+            });
+            throw ConditionError(std::move(condition),&rt);
+        },[](const List& parts,Environment& local) { return local.get(symbol(parts[2])); });
+}
+Value Runtime::eval_restart_case(const List& forms, Environment& env) {
+    if (forms.size() < 3) throw Error("restart-case requires an expression and clauses");
+    ScopeChain frames(*this);
+    return run_restart_case<RestartTransfer>(restarts_,RestartGroup{restarts_,List(forms.begin()+2,forms.end())},
+        frames,env,[&]() { return eval(forms[1],env); },
+        [&](const List& parts, Environment& local) { return sequence(parts,2,local); });
+}
+Value ErrorEntry::operator()(Runtime& rt,Environment& env,const List& a) const {
+    count(a,1);
+    // Keep the normal primitive on the shared condition routine, including
+    // normal handler and restart behavior.
+    NativePairTraceAccess::raise_error_value(rt,env,a[0]);
+}
+
+const Function* canonical_literal_error(const Environment& root) {
+    for (auto* lexical=&root;lexical;lexical=lexical->parent)
+        if (lexical->bindings.contains("error"))
+            return canonical_condition_entry<ErrorEntry>(*lexical,"error");
+    return nullptr;
+}
+
+void NativePairTraceAccess::throw_native_macro_refusal(Runtime& rt) {
+    throw ConditionError(rt.trace_condition(make_condition(Symbol{":runtime-error"},
+        std::string("compiled macro expansion requires canonical bindings and no unsupported transformer or handlers"),
+        Nil{},Nil{})),&rt);
+}
+void NativePairTraceAccess::raise_error_value(Runtime& rt,Environment& env,const Value& value) {
+    rt.raise_condition(error_condition(value),env);
+}
+
+void NativePairTraceAccess::finish_literal_error(Runtime& rt,Environment& env,const Function* primitive,
+                                                  const std::exception_ptr& failure) {
+    try { std::rethrow_exception(failure); }
+    catch (const DeferredLiteralError& deferred) {
+        const auto deny = [&](const char* message) {
+            // Already owned by this runtime: do not notify interpreted
+            // callbacks indirectly while propagating this native refusal.
+            throw ConditionError(rt.trace_condition(make_condition(
+                Symbol{":runtime-error"},std::string(message),Nil{},Nil{})),&rt);
+        };
+        if (!primitive) deny("compiled literal error requires canonical error binding");
+        if (rt.handlers_ || rt.restarts_)
+            deny("compiled literal error does not support active handlers or restarts");
+        raise_error_value(rt,env,deferred.message);
+    }
+    std::terminate();
+}
+
+Value NativePairTraceAccess::run_literal_throw_catch(Runtime& rt,Environment& env,const Value& form) {
+    using namespace native_pair;
+    require_native_context(rt);
+    const auto all=list(form);
+    const bool handler_case=symbol(all[0])=="handler-case";
+    const auto raised=list(all[1]);
+    const auto clause=list(all[2]);
+    const auto& body=clause[handler_case?2:3];
+    const auto& params=clause[handler_case?1:2];
+    const auto type=symbol(clause[handler_case?0:1]);
+    const bool literal_result=std::holds_alternative<std::int64_t>(body.data);
+    const auto observe=!literal_result && symbol(car(body))=="ex-data" ? ConditionCall::Data : ConditionCall::Trace;
+
+    // Clauses are parsed, not invoked. Guard only the calls that will run,
+    // before constructing or notifying any condition.
+    const auto* raise_fn=handler_case ? canonical_literal_error(env)
+                                      : canonical_condition_entry<ThrowEntry>(env,"throw");
+    if (rt.handlers_ || !raise_fn || (!handler_case && !canonical_condition_call(env,ConditionCall::ExInfo))
+        || (!literal_result && !canonical_condition_call(env,observe)))
+        throw Error(handler_case ? "compiled handler-case requires canonical bindings and no active condition handlers"
+                                 : "compiled throw/catch requires canonical bindings and no active condition handlers");
+    const auto reject_transformer=[&](const Value& call) {
+        if (has_call_transformer(rt,env,call))
+            throw Error(handler_case ? "compiled handler-case refuses active call transformers"
+                                     : "compiled throw/catch refuses active call transformers");
+    };
+    reject_transformer(form);
+    reject_transformer(all[1]);
+    if (!handler_case) reject_transformer(raised[1]);
+    if (!literal_result) reject_transformer(body);
+
+    Runtime::TraceScope attempt(rt);
+    attempt.expression(form);
+    try {
+        Runtime::TraceScope call(rt);
+        call.expression(all[1]);
+        if (handler_case) {
+            call.enter(*raise_fn,all[1]);
+            ErrorEntry{}(rt,env,List{raised[1]});
+        } else {
+            const auto info=list(raised[1]);
+            auto condition=ConditionEntry<ConditionCall::ExInfo>{}(rt,env,List{info[1],info[2]});
+            call.enter(*raise_fn,all[1]);
+            ThrowEntry{}(rt,env,List{std::move(condition)});
+        }
+    } catch (const ConditionError& failure) {
+        if (!matches(type,failure.condition())) throw;
+        Runtime::ScopeChain scopes(rt);
+        auto& local=scopes.push(&env);
+        if (literal_result) return body;
+        const auto name=symbol(handler_case ? car(params) : params);
+        local.define(name,failure.condition());
+        const List args{local.get(name)};
+        if (observe==ConditionCall::Data)
+            return ConditionEntry<ConditionCall::Data>{}(rt,local,args);
+        return ConditionEntry<ConditionCall::Trace>{}(rt,local,args);
+    }
+    std::terminate();
+}
+void Runtime::install_conditions(const std::function<std::shared_ptr<Function>(const std::string&, Function::Native)>& bind) {
+    using native_pair::ConditionEntry;
+    bind("condition",ConditionEntry<ConditionCall::Make>{});
+    bind("ex-info",ConditionEntry<ConditionCall::ExInfo>{});
+    bind("condition?",ConditionEntry<ConditionCall::Predicate>{});
+    bind("condition-type",ConditionEntry<ConditionCall::Type>{});
+    bind("ex-message",ConditionEntry<ConditionCall::Message>{});
+    bind("ex-data",ConditionEntry<ConditionCall::Data>{});
+    bind("ex-cause",ConditionEntry<ConditionCall::Cause>{});
+    bind("condition-trace",ConditionEntry<ConditionCall::Trace>{});
+    bind("stack-trace",native_pair::RuntimeObservationEntry<native_pair::RuntimeObservation::StackTrace>{});
+    bind("throw",ThrowEntry{});
+    bind("signal",native_pair::SignalEntry{});
+    bind("error", ErrorEntry{});
+    bind("compute-restarts", ComputeRestartsEntry{});
+    bind("find-restart", FindRestartEntry{});
+    bind("invoke-restart", InvokeRestartEntry{});
+}
+}

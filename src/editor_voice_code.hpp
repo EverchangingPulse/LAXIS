@@ -387,43 +387,6 @@ inline std::size_t form_end(const Tokens& tokens,std::size_t start){
         }
         throw Error("Close each dictated parenthesis or square bracket");
     }
-    iet");
-    while(!out.empty()&&whitespace(out.back()))out.pop_back();
-    if(out.empty())throw Error("The transcript did not contain code");
-    return out;
-}
-
-inline void check_forms(const std::string& code,bool one){
-    const EditorRefactorSyntax parsed(code);
-    const auto& forms=parsed.forms();
-    if(forms.empty()||(one&&forms.size()!=1))
-        throw Error("Dictate one complete form or say 'new line' between top-level forms");
-    for(std::size_t i=1;i<forms.size();++i){
-        const auto first=parsed.span(forms[i-1]).end, last=parsed.span(forms[i]).begin;
-        if(code.find('\n',first)>=last)
-            throw Error("Dictate one complete form or say 'new line' between top-level forms");
-    }
-}
-
-inline std::size_t form_end(const Tokens& tokens,std::size_t start){
-    auto at=start;
-    while(at<tokens.size()&&tokens[at].kind==Kind::Prefix)++at;
-    if(at>=tokens.size()||tokens[at].kind==Kind::Break)
-        throw Error("Finish the dictated quotation with a form");
-    if(tokens[at].kind==Kind::Opener){
-        std::vector<char> stack;
-        for(;at<tokens.size();++at){
-            const auto& item=tokens[at];
-            if(item.kind==Kind::Opener)stack.push_back(item.text.front());
-            else if(item.kind==Kind::Closer){
-                if(stack.empty()||!matches(stack.back(),item.text.front()))
-                    throw Error("Dictated parentheses or square brackets do not match");
-                stack.pop_back();
-                if(stack.empty())return at+1;
-            }
-        }
-        throw Error("Close each dictated parenthesis or square bracket");
-    }
     if(tokens[at].kind==Kind::Closer||tokens[at].kind==Kind::Suffix)
         throw Error("Dictated closing delimiter or suffix has no matching form");
     ++at;

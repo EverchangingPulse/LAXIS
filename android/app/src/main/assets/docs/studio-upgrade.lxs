@@ -1,0 +1,14 @@
+; The installed Studio runs this script using its own LAXIS CLI.
+; A platform step is a fixed capability name, never a shell command or path.
+(defn studio-upgrade-plan (state installed candidate changed)
+  (do
+    (if (eq? state "start") (list true "fetch")
+      (if (eq? state "fetch")
+        (if (eq? installed candidate)
+          (if (eq? changed "yes") (list true "compile")
+            (list false "This checkout has the same Studio source and layout as the installed APK."))
+          (list false "This revision changes protected files. It needs a full Android build; the installed APK was not changed."))
+        (if (eq? state "compile") (list true "boot")
+          (if (eq? state "boot") (list true "package")
+            (if (eq? state "package") (list true "ready")
+              (list false "Unknown Studio upgrade stage."))))))))
