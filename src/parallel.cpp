@@ -282,6 +282,16 @@ Value Runtime::parallel_eval(const List& forms, Environment& env) {
         return isolated_eval(forms[index+1],env);
     });
 }
+Value Runtime::guest_parallel(const Value& callback, const List& forms, Environment& env) {
+    return parallel_run(forms.size(),[&](std::size_t index) {
+        return isolated_run(List{callback,forms[index]},env,
+            [](Runtime& worker,Environment& scope,const Value& cloned) {
+                const auto input=list(cloned);
+                return worker.invoke(input[0],List{input[1]},scope);
+            });
+    });
+}
+
 Value NativePairTraceAccess::run_outlined_parallel(Runtime& rt,Environment& env,std::size_t branches,
         const Value& captures,const IsolatedBranchEntry& entry,const Runtime* isolated_owner) {
     if (isolated_owner) require_isolated_native_leaf(rt,isolated_owner);

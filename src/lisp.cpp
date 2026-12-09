@@ -1443,6 +1443,15 @@ void Runtime::install() {
         if (!result) throw Error("end of input");
         return std::move(*result);
     });
+    // Branch source is passed as inert data to the LAXIS evaluator. The host
+    // provides the existing bounded scheduler and lexically isolated values.
+    bind("%guest-parallel",[](Runtime& rt,Environment& env,const List& args)->Value {
+        arity(args,2);
+        (void)expect<std::shared_ptr<Function>>(args[0],"expected guest branch callback");
+        if (rt.validation_fuel_ || rt.expansion_fuel_)
+            throw Error("parallel execution unavailable during compile-time or candidate validation");
+        return rt.guest_parallel(args[0],list(args[1]),env);
+    });
     bind("%wiki-read-data",native_pair::WikiReadDataEntry{});
     bind("syntax->datum",native_pair::SyntaxEntry<native_pair::LiteralMeta::Datum>{});
     bind("syntax-contextual?",native_pair::SyntaxEntry<native_pair::LiteralMeta::Contextual>{});

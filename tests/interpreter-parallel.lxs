@@ -1,0 +1,42 @@
+(load "interpreter/laxis-interpreter.lxs")
+(def g (laxis-interpreter-environment))
+(defn run-guest (code) (laxis-interpreter-read-eval code g))
+(assert-equal '((42 42) 40)
+  (run-guest "(do (def n 40)
+    (list (parallel (do (set n 42) n) (+ 2 n)) n))"))
+(assert-equal '(42 9)
+  (run-guest "(let ((n 4))
+    (let ((f (fn (x) (+ n x))))
+      (parallel
+        (f 38)
+        (let ((n 7))
+          (let ((add (fn (x) (+ n x))))
+            (add 2))))))"))
+(assert-equal '(42 (3 4))
+  (run-guest "(parallel 42 (parallel (+ 1 2) (* 2 2)))"))
+(assert-equal '()
+  (run-guest "(parallel)"))
+(assert-equal 2
+  (run-guest "(do (parallel-limit 2) (parallel-limit))"))
+(assert-equal true
+  (run-guest "(let ((ids (parallel (worker-id) (worker-id))))
+    (not (= (car ids) (at ids 1))))"))
+(assert-equal '((42 40) 1)
+  (run-guest "(do (parallel-limit 1)
+    (list (parallel (+ 20 22) 40) (parallel-limit)))"))
+(assert-equal "first branch"
+  (run-guest "(handler-case
+    (parallel (error \"first branch\") (error \"second branch\"))
+    (error (c) (ex-message c)))"))
+(assert-equal '(())
+  (run-guest "(restart-case (parallel (compute-restarts)) (outer () 42))"))
+(assert-equal "cannot change parallel limit inside a branch"
+  (run-guest "(handler-case (parallel (parallel-limit 2)) (error (c) (ex-message c)))"))
+(def authorized (laxis-interpreter-environment-with-files (fn (p) (error "provider must not run")) nil nil))
+(assert-equal "file I/O unavailable in parallel branches"
+  (laxis-interpreter-read-eval "(handler-case (parallel (read-text-file \"fixture.txt\")) (error (c) (ex-message c)))" authorized))
+(assert-equal "parallel execution unavailable in module syntax execution"
+  (run-guest "(handler-case
+    (defphase-module P (syntax () (parallel 1 2)) (runtime ()))
+    (error (c) (ex-message c)))"))
+(print "PASS: guest parallel scheduling, lexical isolation, ordered results and failures")

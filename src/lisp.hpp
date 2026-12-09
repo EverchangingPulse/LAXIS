@@ -348,6 +348,7 @@ class Runtime {
     Value advance(std::int64_t duration, bool wall_clock, bool native_callbacks = false);
     void install_timers(const std::function<std::shared_ptr<Function>(const std::string&, Function::Native)>& bind);
     Value parallel_eval(const List& forms, Environment& env);
+    Value guest_parallel(const Value& callback, const List& forms, Environment& env);
     Value isolated_eval(const Value& form, Environment& env);
     template<class Run> Value isolated_run(const Value& form, Environment& env, Run&& run);
     template<class Run> Value parallel_run(std::size_t branches, Run&& run);

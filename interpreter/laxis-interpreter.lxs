@@ -57,7 +57,7 @@
         (if (eq? (car binding) name) (cdr binding)
             (%li-find-cell (cdr bindings) name)))))
 
-(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files)))
+(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch)))
 (def %li-restart-entry (class '%li-restart-entry nil '(kind)))
 (def %li-file-entry (class '%li-file-entry nil '(kind)))
 (def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases)))
@@ -68,7 +68,7 @@
   (new %li-frame-class parent nil nil nil nil nil
     (if (null? parent) (new %li-event-bus 1 0 nil) nil)
     (if (null? parent) (new %li-timer-state 0 1 nil false) nil) nil
-    (if (null? parent) (new %li-phase-state nil false nil nil) nil)))
+    (if (null? parent) (new %li-phase-state nil false nil nil false) nil)))
 
 (defn %li-frame-access (frame operation name value)
   (let ((bindings (raw-slot frame 'bindings)))
@@ -534,6 +534,8 @@
         (list 'ex-message ex-message) (list 'ex-data ex-data)
         (list 'ex-cause ex-cause) (list 'condition-trace condition-trace)
         (list 'throw throw)
+        (list 'parallel-limit parallel-limit) (list 'parallel-stats parallel-stats)
+        (list 'worker-id worker-id)
         (list 'signal signal)
         (list 'compute-restarts (new %li-restart-entry 'compute))
         (list 'find-restart (new %li-restart-entry 'find))
@@ -637,6 +639,7 @@
   (%li-arity args (if (eq? kind 'save-image) 2 1))
   (let ((state (%li-phase-space frame)))
     (if (raw-slot state 'syntax-phase) (error "file I/O unavailable in module syntax execution") unit)
+    (if (raw-slot state 'parallel-branch) (error "file I/O unavailable in parallel branches") unit)
     (let ((providers (raw-slot state 'files)))
       (let ((provider (if (null? providers) nil
           (at providers (if (eq? kind 'read-text-file) 0 (if (eq? kind 'load-image) 1 2))))))
@@ -1711,6 +1714,18 @@
             (%li-frame-access frame 'define (car binding) (cdr binding)))
           true)))))
 
+(defn %li-parallel (forms frame)
+  (let ((state (%li-phase-space frame)))
+    (if (raw-slot state 'syntax-phase) (error "parallel execution unavailable in module syntax execution") unit)
+    (%guest-parallel
+      (fn (form)
+        ; State belongs exclusively to this cloned worker. An inherited
+        ; restart cannot unwind across the scheduler boundary.
+        (raw-set-slot (%li-phase-space frame) 'restarts nil)
+        (raw-set-slot (%li-phase-space frame) 'parallel-branch true)
+        (laxis-interpreter-eval form frame))
+      forms)))
+
 (defn %li-eval-list (form frame expansions)
   (let ((operator (car form)) (args (cdr form)))
     (cond
@@ -1734,6 +1749,7 @@
       ((eq? operator 'defoperative) (%li-define-operative args frame))
       ((eq? operator 'compile-time) (%li-sequence args frame))
       ((eq? operator 'handler-bind) (%li-handler-bind args frame))
+      ((eq? operator 'parallel) (%li-parallel args frame))
       ((eq? operator 'restart-case) (%li-restart-case args frame))
       ((eq? operator 'defphase-module) (%li-define-phase-module args frame))
       ((eq? operator 'import-phase) (%li-import-phase args frame))
