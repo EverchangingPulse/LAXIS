@@ -240,15 +240,16 @@
 ; Explicit native transport for C++ recovery only. No evaluator, exception
 ; handler, or compiler-host callback is involved in this entry.
 (defn arm64-emit-module-set-retry (entry sources fragment-rows journal replacement-rows)
-    (let ((units (arm64-plan-module-set entry sources)) (image (array-list))
+    (let ((checkpoint-limit (if (= (array-list-size journal) 2) (array-list-ref journal 1) nil)))
+      (let ((units (arm64-plan-module-set entry sources)) (image (array-list))
           (source-fragments (sorted-dictionary-from-pairs fragment-rows))
           (replacements (sorted-dictionary-from-pairs replacement-rows)))
         (loop (cons? units)
-            (array-list-add! image (arm64-aot-emit-unit-retry (car units) source-fragments journal replacements))
+            (array-list-add! image (arm64-aot-emit-unit-retry (car units) source-fragments journal replacements checkpoint-limit))
             (set units (cdr units)))
-        (array-list->list image)))
+        (array-list->list image))))
 
-(defn arm64-aot-retry-action (key index fragment form templates journal replacements)
+(defn arm64-aot-retry-action (key index fragment form templates journal replacements checkpoint-limit)
     (let ((address (text+ key "#" index)))
         (let ((existing (sorted-dictionary-get replacements address nil)))
             (if (null? existing)
@@ -259,7 +260,12 @@
                         ; A direct defn cannot mutate the per-run template table.
                         ; Declarations, grouped rows, and expansions always replay.
                         (if (if (cons? form) (eq? (car form) 'defn) false)
-                            (array-list-add! journal (cons address result)) unit)
+                            (do
+                                (array-list-add! journal (cons address result))
+                                (if checkpoint-limit
+                                    (if (>= (array-list-size journal) (+ checkpoint-limit 2))
+                                        (error "AOT checkpoint yield") unit)
+                                    unit)) unit)
                         result))
                 existing))))
 
@@ -281,7 +287,7 @@
                         (list (at fragment 0) (at fragment 1) (at fragment 2) (at fragment 3) payload))
                     (list 'peer-artifact payload))))))
 
-(defn arm64-aot-emit-unit-retry (unit-record source-fragments journal replacements)
+(defn arm64-aot-emit-unit-retry (unit-record source-fragments journal replacements checkpoint-limit)
     (let ((key (car unit-record)) (actions (at unit-record 3)))
         (let ((fragments (sorted-dictionary-get source-fragments key)) (emitted (array-list))
               (templates (array-list (sorted-dictionary))) (parts 0))
@@ -311,7 +317,7 @@
                             (do
                                 (array-list-add! emitted
                                     (if (eq? (car action) 'load) (list 'load (at action 2))
-                                        (arm64-aot-retry-action key (array-list-size emitted) fragment (at action 2) templates journal replacements)))
+                                        (arm64-aot-retry-action key (array-list-size emitted) fragment (at action 2) templates journal replacements checkpoint-limit)))
                                 (set fragments (cdr fragments))
                                 (set actions (cdr actions)))))))
             (arm64-require (null? fragments) "Excess AOT source fragments")

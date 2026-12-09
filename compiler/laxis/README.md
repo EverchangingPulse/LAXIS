@@ -31,6 +31,25 @@ The LAXIS implementation is built alongside (not in place of) the original compi
 
 The unchanged Studio source has booted from the native image under ARM64 emulation, and Studio’s real Build Project action emitted ARM64 assembly returning `42` for a disposable project. This is not qualification of the full language, all IDE features, the packaged APK, or a physical Android device.
 
+### Resuming a long native compile
+
+For local builds, set `LAXIS_AOT_CHECKPOINT_FILE` to an absolute path in a
+private scratch directory and set `LAXIS_AOT_CHECKPOINT_KEY` to the SHA-256 of
+the candidate CLI. Then run the usual `compile-file` command. Run the same
+command with the same variables to resume after an interruption. If the
+compiler or any source bytes changed, use a fresh checkpoint file.
+
+The checkpoint contains source and cached native emission records. It is
+not an executable. Resumed output goes through the same independent artifact
+verification as a normal build. Keep the checkpoint private and delete it
+when no longer needed. `LAXIS_AOT_CHECKPOINT_BATCH` optionally changes the
+number of new declarations per checkpoint (1–512, default 64). Ordinary
+builds do not read or write checkpoints unless enabled.
+
+`bash tests/check-native-aot-checkpoint.sh /path/to/lisp [emulator ...]`
+checks interrupted replay, byte-identical output, native execution, and
+rejection of stale source and tampered checkpoint data.
+
 ### Native Studio live reload checks
 
 The Studio entry's existing live apply/rollback actions compile only changed,

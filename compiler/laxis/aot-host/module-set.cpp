@@ -7,6 +7,9 @@
 #include <cctype>
 #include <cstdlib>
 #include <iostream>
+#include <filesystem>
+#include <fstream>
+#include <charconv>
 #include "promise-intrinsic-sources.inc"
 
 namespace laxis::aot {
@@ -3341,6 +3344,89 @@ struct PreparedSet::Plan {
     std::optional<SequenceLeafPrograms> sequence_leaves;
     std::shared_ptr<const PreparedIrBundle> ir;
 };
+namespace {
+struct EmitResume {
+    std::filesystem::path file;
+    std::string build_key;
+    const List& identity;
+    std::int64_t batch=64;
+    bool stop_after_save=false;
+    static constexpr std::size_t byte_limit=16*1024*1024;
+
+    static std::optional<EmitResume> select(const List& identity) {
+        const auto* path=std::getenv("LAXIS_AOT_CHECKPOINT_FILE");
+        if (!path || !*path) return std::nullopt;
+        const auto* raw_key=std::getenv("LAXIS_AOT_CHECKPOINT_KEY");
+        const std::string key=raw_key ? raw_key : "";
+        if (key.size()!=64 || !std::all_of(key.begin(),key.end(),[](char c) {
+            return (c>='0' && c<='9') || (c>='a' && c<='f');}))
+            throw Error("AOT checkpoint requires an exact compiler SHA-256 key");
+        EmitResume result{path,key,identity};
+        if (const auto* raw_batch=std::getenv("LAXIS_AOT_CHECKPOINT_BATCH")) {
+            const std::string_view batch=raw_batch;
+            const auto [last,error]=std::from_chars(batch.data(),batch.data()+batch.size(),result.batch);
+            if (error!=std::errc{} || last!=batch.data()+batch.size() || result.batch<1 || result.batch>512)
+                throw Error("invalid AOT checkpoint batch size");
+        }
+        result.stop_after_save=std::getenv("LAXIS_AOT_CHECKPOINT_STOP_AFTER_SAVE")!=nullptr;
+        return result;
+    }
+
+    List load() const {
+        std::error_code ec;
+        if (!std::filesystem::exists(file,ec)) {
+            if (ec) throw Error("cannot check local AOT checkpoint");
+            return {};
+        }
+        const auto size=std::filesystem::file_size(file,ec);
+        if (ec || size>byte_limit) throw Error("local AOT checkpoint exceeds its limit or cannot be read");
+        std::ifstream in(file,std::ios::binary);
+        std::string bytes(static_cast<std::size_t>(size),'\0');
+        if (!in.read(bytes.data(),static_cast<std::streamsize>(bytes.size())) || in.peek()!=std::char_traits<char>::eof())
+            throw Error("cannot read complete local AOT checkpoint");
+        const auto payload=list(read_one(bytes));
+        if (payload.size()!=4 || payload[0]!=Value(Symbol{"aot-emit-checkpoint-v1"}) ||
+            payload[1]!=Value(build_key) || payload[2]!=Value(identity))
+            throw Error("local AOT checkpoint belongs to a different source or compiler");
+        auto records=list(payload[3]);
+        if (records.size()>4096) throw Error("local AOT checkpoint has too many records");
+        std::set<std::string> seen;
+        for (const auto& record:records) {
+            if (!std::holds_alternative<Pair>(record.data) || !seen.insert(as_text(car(record))).second)
+                throw Error("invalid local AOT checkpoint record");
+            const auto item=list(cdr(record));
+            if (item.size()!=2) throw Error("invalid local AOT checkpoint action");
+        }
+        std::clog << "AOT checkpoint resumed: " << records.size() << " completed actions\n" << std::flush;
+        return records;
+    }
+
+    void save(const List& records) const {
+        if (records.size()>4096) throw Error("local AOT checkpoint has too many records");
+        const auto bytes=repr(Value(List{Symbol{"aot-emit-checkpoint-v1"},build_key,Value(identity),Value(records)}));
+        if (bytes.size()>byte_limit) throw Error("local AOT checkpoint exceeds its byte limit");
+        auto temporary=file;
+        temporary += ".writing";
+        std::error_code ec;
+        if (std::filesystem::is_symlink(temporary,ec))
+            throw Error("a local AOT checkpoint temporary path must not be a symbolic link");
+        {
+            std::ofstream out(temporary,std::ios::binary|std::ios::trunc);
+            if (!out) throw Error("cannot open local AOT checkpoint for writing");
+            const auto permissions=std::filesystem::perms::owner_read|std::filesystem::perms::owner_write;
+            std::filesystem::permissions(temporary,permissions,std::filesystem::perm_options::replace,ec);
+            if (ec) throw Error("cannot restrict local AOT checkpoint permissions");
+            out.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+            out.close();
+            if (!out) throw Error("cannot save local AOT checkpoint");
+        }
+        std::filesystem::rename(temporary,file,ec);
+        if (ec) throw Error("cannot publish local AOT checkpoint");
+        std::clog << "AOT checkpoint saved: " << records.size() << " completed actions\n" << std::flush;
+        if (stop_after_save) throw Error("AOT checkpoint saved; resume requested");
+    }
+};
+}
 lisp::Value emit(Runtime& compiler,const std::string& entry,const Sources& sources) {
     List inputs,fragment_rows;
     const auto layout=catalog_layout(sources);
@@ -3448,11 +3534,9 @@ lisp::Value emit(Runtime& compiler,const std::string& entry,const Sources& sourc
             message=="native artifact requires a named definition";
     };
     const bool diagnose=std::getenv("LAXIS_AOT_DIAGNOSE_EMIT")!=nullptr;
-    Value image;
-    try {
-        image=invoke_compiled_entry(compiler,env,"arm64-emit-module-set",original_args);
-    } catch (const Error& original_failure) {
-        if (!diagnose && !retryable(original_failure)) throw;
+    List checkpoint_identity{original_args.at(0),original_args.at(1)};
+    const auto checkpoint=EmitResume::select(checkpoint_identity);
+    const auto resume_emit=[&](List replacements) -> Value {
         // Find the actual failed ordinary action by replaying the native
         // emitter with out-of-band progress. Never speculate about an
         // originally successful form or dispatch user source in C++.
@@ -3460,18 +3544,41 @@ lisp::Value emit(Runtime& compiler,const std::string& entry,const Sources& sourc
         for (const auto& row:fragment_rows)
             fragments_by_unit.emplace(as_text(car(row)),list(cdr(row)));
         using ArrayCall=native_pair::ArrayListCall;
-        List replacements;
+        for (const auto& record:replacements) {
+            const std::string_view address=as_text(car(record));
+            const auto separator=address.rfind('#');
+            if (separator==address.npos) throw Error("invalid local AOT checkpoint action address");
+            const auto unit=layout.units.find(std::string(address.substr(0,separator)));
+            const auto position=address.substr(separator+1);
+            std::size_t index=0;
+            const auto [last,error]=std::from_chars(position.data(),position.data()+position.size(),index);
+            if (unit==layout.units.end() || error!=std::errc{} || last!=position.data()+position.size() ||
+                index>=unit->second.size() || !headed(unit->second[index].ast,"defn"))
+                throw Error("invalid local AOT checkpoint action address");
+        }
         std::set<std::pair<std::string,std::size_t>> attempted;
         constexpr std::size_t max_peer_retries=128;
         for (;;) {
-            const auto journal=native_pair::native_array_list_call(ArrayCall::Make,{Value(Nil{})});
+            List seed{Value(Nil{})};
+            // Replaying older verified bootstrap bundles does not require the
+            // optional yield mode; the second cell is reserved in this mode.
+            if (checkpoint) seed.emplace_back(checkpoint->batch);
+            const auto journal=native_pair::native_array_list_call(ArrayCall::Make,seed);
+            const auto capture_completed=[&] {
+                const auto completed=list(native_pair::native_array_list_call(ArrayCall::ToList,{journal}));
+                replacements.insert(replacements.end(),completed.begin()+(checkpoint ? 2 : 1),completed.end());
+            };
             auto retry_args=original_args;
             retry_args.push_back(journal);
             retry_args.emplace_back(replacements);
             try {
-                image=invoke_compiled_entry(compiler,env,"arm64-emit-module-set-retry",retry_args);
-                break;
+                return invoke_compiled_entry(compiler,env,"arm64-emit-module-set-retry",retry_args);
             } catch (const Error& selected_failure) {
+                if (checkpoint && managed_diagnostic(selected_failure)=="AOT checkpoint yield") {
+                    capture_completed();
+                    checkpoint->save(replacements);
+                    continue;
+                }
                 const auto selected_exception=std::current_exception();
                 const auto operator_name=unsupported_peer(selected_failure);
                 const auto failed=native_pair::native_array_list_call(ArrayCall::Ref,{journal,Value(std::int64_t(0))});
@@ -3506,8 +3613,7 @@ lisp::Value emit(Runtime& compiler,const std::string& entry,const Sources& sourc
                     // independent stock compiler cannot derive a closed plan.
                     std::rethrow_exception(selected_exception);
                 }
-                const auto completed=list(native_pair::native_array_list_call(ArrayCall::ToList,{journal}));
-                replacements.insert(replacements.end(),completed.begin()+1,completed.end());
+                capture_completed();
                 const auto definition=list(forms[index].ast);
                 const auto owner=signatures.find(symbol(definition[1]));
                 if (owner==signatures.end() || owner->second<0) throw;
@@ -3517,7 +3623,19 @@ lisp::Value emit(Runtime& compiler,const std::string& entry,const Sources& sourc
                 const auto artifact=invoke_compiled_entry(compiler,env,"arm64-aot-emit-peer-artifact",
                     {fragments[index],forms[index].ast,Value(std::move(signatures_for_compiler))});
                 replacements.push_back(cons(Value(key+"#"+std::to_string(index)),artifact));
+                if (checkpoint) checkpoint->save(replacements);
             }
+        }
+    };
+    Value image;
+    if (checkpoint) {
+        image=resume_emit(checkpoint->load());
+    } else {
+        try {
+            image=invoke_compiled_entry(compiler,env,"arm64-emit-module-set",original_args);
+        } catch (const Error& original_failure) {
+            if (!diagnose && !retryable(original_failure)) throw;
+            image=resume_emit({});
         }
     }
     const bool promises=uses_prepared_promises(sources);
