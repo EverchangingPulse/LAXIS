@@ -26,6 +26,8 @@ int main(int argc,char** argv) try {
     constexpr auto default_source="(lxd (kind layout) (name \"new\") (payload (layout replacement)))";
     const auto seed="(def layout-default-source "+repr(Value(std::string(default_source)))+")\n";
     const auto legacy_decl=exact("(def layout-v238-source ");
+    const auto v239_decl=exact("(def layout-v239-stock-source ");
+    const auto v239_payload=std::get<Text>(list(read_one(v239_decl))[2].data).storage;
     const auto old_payload=std::get<Text>(list(read_one(legacy_decl))[2].data).storage;
     const auto wraps=[](std::string_view source) {
         return "(lxd (kind layout) (name \"old\") (payload\n"+std::string(source)+"))";
@@ -34,7 +36,7 @@ int main(int argc,char** argv) try {
         exact("(defn member? ")+exact("(defn lxd-read ")+exact("(defn layout-data-equal? ")+
         exact("(def layout-v12-source ")+exact("(def layout-v13-source ")+exact("(def layout-v15-source ")+
         exact("(def layout-v21-source ")+exact("(def layout-v221-source ")+exact("(def layout-v222-source ")+
-        legacy_decl+exact("(defn layout-stock-legacy? ")+exact("(defn layout-migrate-stock ")+R"STUDIO(
+        legacy_decl+v239_decl+exact("(defn layout-stock-legacy? ")+exact("(defn layout-migrate-stock ")+R"STUDIO(
 (defn dispatch (event argument edited)
   (layout-migrate-stock argument)
   true)
@@ -47,11 +49,13 @@ int main(int argc,char** argv) try {
     const auto check=[&](IdeHost& ide,const fs::path& path) {
         fs::create_directories(path/"ide");
         std::ofstream(path/"ide/stock.lxd")<<stock;
+        std::ofstream(path/"ide/stock-v239.lxd")<<wraps(*v239_payload);
         std::ofstream(path/"ide/custom.lxd")<<custom;
         std::ofstream(path/"ide/malformed.lxd")<<"(";
-        for (const auto* kind:{"stock","custom","malformed","absent"})
+        for (const auto* kind:{"stock","stock-v239","custom","malformed","absent"})
             (void)ide.dispatch("migrate",std::string("ide/")+kind+".lxd","");
-        if (read(path/"ide/stock.lxd")!=default_source || read(path/"ide/custom.lxd")!=custom ||
+        if (read(path/"ide/stock.lxd")!=default_source ||
+            read(path/"ide/stock-v239.lxd")!=default_source || read(path/"ide/custom.lxd")!=custom ||
             read(path/"ide/malformed.lxd")!="(" || fs::exists(path/"ide/absent.lxd"))
             throw Error("migration changed an unrecognized file or failed to migrate recognized stock");
     };

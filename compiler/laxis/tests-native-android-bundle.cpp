@@ -82,6 +82,22 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
         require(actual==expected.first,"Candidate Studio startup model differs from the original");
         require(actual.find("IDE error during init")==std::string::npos,"Cold startup reported an IDE error");
         require(read(scratch/"candidate"/layout)==expected.second,"Candidate Studio wrote a different active layout");
+        const auto run=actual.find(R"(▶\u000aRun)");
+        const auto search=actual.find(R"(⌕\u000aSearch)");
+        const auto tools=actual.find(R"(🔧\u000aTools)");
+        require(run<search && search<tools && tools!=std::string::npos,"Header does not render Run, Search and Tools in order");
+        const auto files=actual.find(R"(▤\u000aFiles)");
+        const auto editor=actual.find(R"(</>\u000aEditor)");
+        const auto console=actual.find(R"(λ›\u000aConsole)");
+        const auto llm=actual.find(R"(◫\u000aLLM)");
+        const auto git_slot=actual.find(R"(⎇\u000aGit)");
+        require(files<editor && editor<console && console<llm && llm<git_slot && git_slot!=std::string::npos,
+                "Unexpected compact navigation order");
+        require(actual.find(R"("◫\u000aLLM","panel","ChatGPT")")!=std::string::npos &&
+                actual.find(R"("⎇\u000aGit","panel","Git")")!=std::string::npos,"LLM or Git did not retain its command");
+        const auto global_search=lisp::IdeHost::json(candidate.dispatch("adaptive-search","",""));
+        require(global_search.find("Workspace Search")!=std::string::npos,"Global Search didn't open its workspace panel");
+        candidate.dispatch("adaptive-editor","","");
         for(const auto query:{"getting-started","quick-start","getting started"}){
             const auto wiki=lisp::IdeHost::json(candidate.dispatch("wiki-search",query,""));
             require(wiki.find("\"wiki-article\"")!=std::string::npos &&

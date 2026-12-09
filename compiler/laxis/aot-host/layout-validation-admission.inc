@@ -155,7 +155,8 @@ bool original_layout_validation(const Value& source) {
 (defn adaptive-destination-button (size name rail?)
   (let ((entry (car (filter (fn (x) (eq? (car x) name)) adaptive-destinations))))
     (let ((icon (at entry 1)) (event (at entry 2)))
-      (adaptive-button size (if rail? icon (text+ icon "\n" name)) event (if (eq? event "panel") name "") (adaptive-destination-selected? name rail?)))))
+      (let ((target (if (eq? name "LLM") "ChatGPT" name)))
+        (adaptive-button size (if rail? icon (text+ icon "\n" name)) event (if (eq? event "panel") target "") (adaptive-destination-selected? target rail?))))))
 (defn layout-fragment-role (key size role) (with-at (layout-render-section key size) 2 role))
 (defn adaptive-toolbar (size)
   (if (layout-fragment? 'toolbar) (layout-fragment-role 'toolbar size "toolbar") (node "row" size "toolbar" "" "" "" (list
@@ -196,7 +197,7 @@ bool original_layout_validation(const Value& source) {
     (if (eq? kind 'part)
     (if (= (length args) 1) (layout-part? (car args) scope) false)
     (if (member? kind '(nav tab destination))
-    (if (= (length args) 1) (if (eq? kind 'destination) (if (member? scope '(navigation rail)) (member? (car args) '("Files" "Editor" "Console" "ChatGPT" "Tools")) false) (member? (car args) (if (eq? kind 'nav) layout-navs layout-panels))) false)
+    (if (= (length args) 1) (if (eq? kind 'destination) (if (member? scope '(navigation rail)) (member? (car args) '("Files" "Editor" "Console" "ChatGPT" "Tools" "LLM" "Git")) false) (member? (car args) (if (eq? kind 'nav) layout-navs layout-panels))) false)
     (if (eq? kind 'label)
     (if (= (length args) 2) (if (member? (car args) layout-roles) (host-text? (at args 1)) false) false)
     (if (eq? kind 'field)

@@ -2265,8 +2265,23 @@ public final class StudioActivity extends Activity {
         for(int i=0;i<Math.min(folderAnchors.size(),fileExplorerScrolls.size());i++)
             fileExplorerScrolls.get(i).restoreBeforeDraw(folderAnchors.get(i));
         findTerminalArea();configureShellWatch();if(editor!=null)editor.setEnabled(!assistantBusy);if(restoreTerminal&&terminalInput!=null)terminalInput.requestFocus();else if(restoreEditor&&editor!=null)editor.requestFocus();else if(restoreComposer&&composerInput!=null)composerInput.requestFocus();initialized=true;updateKeyboardChrome();if(editor instanceof CodeEditor)updateCaretActions((CodeEditor)editor);shell.post(this::updateWindow);}
+    private void applyStudioActionIcon(TextView button,String value,String role){
+        String label;
+        switch(value){
+            case "▶\nRun":label="Run";break;
+            case "⌕\nSearch":label="Search";break;
+            case "🔧\nTools":label="Tools";break;
+            case "⎇\nGit":case "⎇":label="Git";break;
+            default:return;
+        }
+        button.setText(value.equals("⎇")?"":label);
+        button.setTextSize(10);
+        button.setCompoundDrawablePadding(dp(1));
+        button.setCompoundDrawables(null,new StudioActionIcon(label,
+            role.equals("run")?success:role.equals("selected")?accent:ink,dp(17)),null,null);
+    }
     private String accessibleButton(String value,String event,String arg){
-        switch(event){case "chat-attach":return "Attach images or files";case "chat-attachments-clear":return "Clear attached files";case "adaptive-files":return "Files";case "adaptive-editor":return "Editor";case "adaptive-tools":return "Tools";case "adaptive-search":return "Search";case "adaptive-close-sidebar":return "Close sidebar";case "adaptive-close-tool":return "Close tool panel";case "adaptive-unpin-chat":return "Close ChatGPT panel";case "file-menu":if(value.equals("☰"))return "Project and files";break;case "run-mode":if(value.equals("▶"))return "Run";break;case "more-menu":return "More commands";case "panel":return arg;default:break;}return value;
+        switch(event){case "chat-attach":return "Attach images or files";case "chat-attachments-clear":return "Clear attached files";case "adaptive-files":return "Files";case "adaptive-editor":return "Editor";case "adaptive-tools":return "Tools";case "adaptive-search":return "Search";case "adaptive-close-sidebar":return "Close sidebar";case "adaptive-close-tool":return "Close tool panel";case "adaptive-unpin-chat":return "Close ChatGPT panel";case "file-menu":if(value.equals("☰"))return "Project and files";break;case "run-mode":if(value.equals("▶")||value.equals("▶\nRun"))return "Run";break;case "more-menu":return "More commands";case "panel":return arg.equals("ChatGPT")&&value.endsWith("\nLLM")?"LLM":arg;default:break;}return value;
     }
     private void addDivider(LinearLayout parent,View dock,LinearLayout.LayoutParams params,String key,boolean horizontal,boolean trailing,int declaredSize){
         String pref=layoutVariant+":"+key+":"+horizontal;
@@ -2370,7 +2385,7 @@ public final class StudioActivity extends Activity {
             else b.setAlpha(.5f);
             b.setEnabled(false);b.setClickable(false);b.setFocusable(false);return b;
         }
-        if(value.length()<=3)b.setTextSize(19);b.setMaxLines(2);b.setEllipsize(TextUtils.TruncateAt.END);b.setTooltipText(value);b.setClickable(true);b.setFocusable(true);b.setContentDescription(accessibleButton(value,event,arg));b.setTooltipText(accessibleButton(value,event,arg));b.setOnClickListener(v->{if(event.equals("debug-start")&&requiresNativeStartup())openSourceDebugger();
+        if(value.length()<=3)b.setTextSize(19);applyStudioActionIcon(b,value,role);b.setMaxLines(2);b.setEllipsize(TextUtils.TruncateAt.END);b.setTooltipText(value);b.setClickable(true);b.setFocusable(true);b.setContentDescription(accessibleButton(value,event,arg));b.setTooltipText(accessibleButton(value,event,arg));b.setOnClickListener(v->{if(event.equals("debug-start")&&requiresNativeStartup())openSourceDebugger();
             else if(event.equals("build")&&hasStandaloneProject())standalone().showBuild();
             else if(event.equals("git-history-copy")&&role.equals("history-link")){
                 if(!arg.matches("(?:[0-9a-f]{40}|[0-9a-f]{64})"))return;

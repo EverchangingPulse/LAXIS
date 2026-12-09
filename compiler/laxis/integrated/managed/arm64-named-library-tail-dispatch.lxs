@@ -426,7 +426,8 @@
 (defn adaptive-destination-button (size name rail?)
   (let ((entry (car (filter (fn (x) (eq? (car x) name)) adaptive-destinations))))
     (let ((icon (at entry 1)) (event (at entry 2)))
-      (adaptive-button size (if rail? icon (text+ icon "\n" name)) event (if (eq? event "panel") name "") (adaptive-destination-selected? name rail?)))))
+      (let ((target (if (eq? name "LLM") "ChatGPT" name)))
+        (adaptive-button size (if rail? icon (text+ icon "\n" name)) event (if (eq? event "panel") target "") (adaptive-destination-selected? target rail?))))))
 (defn layout-fragment-role (key size role) (with-at (layout-render-section key size) 2 role))
 (defn adaptive-toolbar (size)
   (if (layout-fragment? 'toolbar) (layout-fragment-role 'toolbar size "toolbar") (node "row" size "toolbar" "" "" "" (list

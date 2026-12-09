@@ -9454,7 +9454,7 @@ class LexicalControl {
     (if (eq? kind 'part)
     (if (= (length args) 1) (layout-part? (car args) scope) false)
     (if (member? kind '(nav tab destination))
-    (if (= (length args) 1) (if (eq? kind 'destination) (if (member? scope '(navigation rail)) (member? (car args) '("Files" "Editor" "Console" "ChatGPT" "Tools")) false) (member? (car args) (if (eq? kind 'nav) layout-navs layout-panels))) false)
+    (if (= (length args) 1) (if (eq? kind 'destination) (if (member? scope '(navigation rail)) (member? (car args) '("Files" "Editor" "Console" "ChatGPT" "Tools" "LLM" "Git")) false) (member? (car args) (if (eq? kind 'nav) layout-navs layout-panels))) false)
     (if (eq? kind 'label)
     (if (= (length args) 2) (if (member? (car args) layout-roles) (host-text? (at args 1)) false) false)
     (if (eq? kind 'field)

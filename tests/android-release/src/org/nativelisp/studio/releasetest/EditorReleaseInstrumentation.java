@@ -340,7 +340,14 @@ public final class EditorReleaseInstrumentation extends Instrumentation {
 
     private void checkBottomNavigation(String path, String typed) throws Exception {
         await("visible compact bottom navigation", 6_000, () -> main(() -> bottom() != null && bottom().isShown()));
-        PointF tools = main(() -> navPoint("Tools"));
+        PointF tools = main(() -> {
+            navPoint("Git"); // Confirm the fifth destination is safe before opening the top Tools button.
+            View control=visibleLabel(activity.getWindow().getDecorView(),"Tools");
+            require(control!=null&&control.isClickable(),"Tools wrench is not reachable in the header.");
+            Rect bar=screenBounds(bottom()),bounds=screenBounds(control);
+            require(bounds.bottom<bar.top,"Tools still appears in the bottom navigation.");
+            return new PointF(bounds.exactCenterX(),bounds.exactCenterY());
+        });
         tap(tools, 60);
         await("Tools destination after a real tap above the system navigation bar", 7_000,
             () -> main(() -> visibleLabel(activity.getWindow().getDecorView(),"Development tools") != null));
