@@ -1,0 +1,2 @@
+; Offline comparison only; release code must not call the old reader.
+(defn layout-repr (path) (list true (text+ (read (read-text-file path)))))

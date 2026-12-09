@@ -1,0 +1,168 @@
+; Small first-order AAPCS64 backend for compiled standalone reader services.
+; Every argument is an i64 ABI word. Calls are closed to same-unit functions
+; and a fixed set of runtime imports. There is no eval or indirect dispatch.
+(defn arm64-reader-name? (name)
+    (if (arm64-independent-ir-typed-name? name)
+        (let ((bytes (text->codepoints (text+ name))))
+            (if (null? bytes) false
+                (if (arm64-reader-name-byte? (car bytes) false)
+                    (arm64-reader-name-tail? (cdr bytes)) false)))
+        false))
+
+(defn arm64-reader-name-byte? (byte tail)
+    (if (if (< byte 97) false (< byte 123)) true
+        (if (= byte 95) true
+            (if tail (if (< byte 48) false (< byte 58)) false))))
+
+(defn arm64-reader-name-tail? (bytes)
+    (if (null? bytes) true
+        (if (arm64-reader-name-byte? (car bytes) true)
+            (arm64-reader-name-tail? (cdr bytes)) false)))
+
+(defn arm64-reader-lookup (name entries)
+    (if (null? entries) nil
+        (if (eq? name (car (car entries))) (car entries)
+            (arm64-reader-lookup name (cdr entries)))))
+
+(defn arm64-reader-label (name) (text+ "laxis_reader_" (text+ name)))
+
+(defn arm64-reader-i64-code (value)
+    (let ((lane (arm64-lane value)))
+        (let ((bits (/ (- value lane) 65536)) (out (text+ "    movz x0, #" lane "\n")) (shift 16))
+            (loop (< shift 64)
+                (let ((next (arm64-lane bits)))
+                    (if (= next 0) unit
+                        (set out (text+ out "    movk x0, #" next ", lsl #" shift "\n")))
+                    (set bits (/ (- bits next) 65536)))
+                (set shift (+ shift 16)))
+            out)))
+
+(defn arm64-reader-spill () "    str x0, [sp, #-16]!\n")
+
+(defn arm64-reader-binary (op)
+    (cond
+        ((eq? op '+) "    add x0, x9, x0\n")
+        ((eq? op '-) "    sub x0, x9, x0\n")
+        ((eq? op '<) "    cmp x9, x0\n    cset x0, lt\n")
+        ((eq? op '=) "    cmp x9, x0\n    cset x0, eq\n")
+        ((eq? op 'bit-and) "    and x0, x9, x0\n")
+        (true nil)))
+
+(defn arm64-reader-call-args (args bindings entries stack depth label)
+    (if (null? args) ""
+        (text+ (arm64-reader-expr (car args) bindings entries stack depth (text+ label "a"))
+            (arm64-reader-spill)
+            (arm64-reader-call-args (cdr args) bindings entries (+ stack 1) depth (text+ label "b")))))
+
+(defn arm64-reader-load-args (i count)
+    (if (= i count) ""
+        (text+ "    ldr x" i ", [sp, #" (* 16 (- (- count 1) i)) "]\n"
+            (arm64-reader-load-args (+ i 1) count))))
+
+(defn arm64-reader-expr (expr bindings entries stack depth label)
+    (arm64-require (< depth 40) "Standalone reader expression nesting limit")
+    (cond
+        ((arm64-phase-i64? expr) (arm64-reader-i64-code expr))
+        ((symbol? expr)
+            (arm64-require (not (syntax-contextual? expr)) "Contextual standalone reader operand")
+            (let ((binding (arm64-reader-lookup expr bindings)))
+                (arm64-require (not (null? binding)) "Unbound standalone reader operand")
+                (text+ "    sub x9, x29, #" (* 16 (at binding 1)) "\n    ldr x0, [x9]\n")))
+        ((cons? expr)
+            (arm64-require (list? expr) "Improper standalone reader expression")
+            (let ((op (car expr)) (n (length expr)) (d (+ depth 1)))
+                (arm64-require (if (symbol? op) (not (syntax-contextual? op)) false)
+                    "Invalid standalone reader operation")
+                (cond
+                    ((eq? op 'if)
+                        (arm64-require (= n 4) "Expected standalone reader if")
+                        (text+ (arm64-reader-expr (at expr 1) bindings entries stack d (text+ label "q"))
+                            "    cbz x0, " label "f\n"
+                            (arm64-reader-expr (at expr 2) bindings entries stack d (text+ label "t"))
+                            "    b " label "j\n" label "f:\n"
+                            (arm64-reader-expr (at expr 3) bindings entries stack d (text+ label "e"))
+                            label "j:\n"))
+                    ((eq? op 'let)
+                        (arm64-require (= n 3) "Expected standalone reader let")
+                        (let ((locals (at expr 1)))
+                            (arm64-require (if (list? locals) (= (length locals) 1) false)
+                                "Standalone reader let accepts one binding")
+                            (let ((local (car locals)) (slot (+ stack 1)))
+                                (arm64-require (< slot 256) "Standalone reader local slot limit")
+                                (arm64-require (if (list? local) (= (length local) 2) false) "Invalid reader let binding")
+                                (arm64-require (arm64-reader-name? (car local)) "Invalid reader let name")
+                                (text+ (arm64-reader-expr (at local 1) bindings entries stack d (text+ label "v"))
+                                    (arm64-reader-spill)
+                                    (arm64-reader-expr (at expr 2) (cons (list (car local) slot) bindings)
+                                        entries slot d (text+ label "l"))
+                                    "    add sp, sp, #16\n"))))
+                    (true
+                        (let ((binary (arm64-reader-binary op)) (entry (arm64-reader-lookup op entries)))
+                            (arm64-require (null? (arm64-reader-lookup op bindings)) "Standalone reader call name is shadowed")
+                            (if (not (null? binary))
+                                (do
+                                    (arm64-require (= n 3) "Standalone reader binary arity mismatch")
+                                    (text+ (arm64-reader-expr (at expr 1) bindings entries stack d (text+ label "l"))
+                                        (arm64-reader-spill)
+                                        (arm64-reader-expr (at expr 2) bindings entries (+ stack 1) d (text+ label "r"))
+                                        "    ldr x9, [sp], #16\n" binary))
+                                (do
+                                    (arm64-require (not (null? entry)) "Unknown standalone reader call")
+                                    (let ((count (at entry 1)))
+                                        (arm64-require (= n (+ count 1)) "Standalone reader call arity mismatch")
+                                        (text+ (arm64-reader-call-args (cdr expr) bindings entries stack d (text+ label "c"))
+                                            (arm64-reader-load-args 0 count) "    bl " (at entry 2) "\n"
+                                            (if (= count 0) "" (text+ "    add sp, sp, #" (* 16 count) "\n")))))))))))
+        (true (error "Unsupported standalone reader value"))))
+
+(defn arm64-reader-parameters (params index bindings)
+    (if (null? params) bindings
+        (let ((param (car params)))
+            (arm64-require (if (list? param) (= (length param) 2) false) "Expected typed reader parameter")
+            (arm64-require (arm64-reader-name? (car param)) "Invalid reader parameter")
+            (arm64-require (if (eq? (at param 1) ':i64) (not (syntax-contextual? (at param 1))) false)
+                "Expected i64 reader parameter")
+            (arm64-require (null? (arm64-reader-lookup (car param) bindings)) "Duplicate reader parameter")
+            (arm64-reader-parameters (cdr params) (+ index 1) (cons (list (car param) (+ index 1)) bindings)))))
+
+(defn arm64-reader-entry-catalog (forms entries)
+    (if (null? forms) entries
+        (let ((form (car forms)))
+            (arm64-require (arm64-phase-form? form 'defn 5) "Expected standalone reader defn")
+            (arm64-require (not (syntax-contextual? (car form))) "Contextual standalone reader defn")
+            (let ((name (at form 1)) (params (at form 2)) (result (at form 3)))
+                (arm64-require (arm64-reader-name? name) "Invalid standalone reader function name")
+                (arm64-require (null? (arm64-reader-lookup name entries)) "Duplicate standalone reader function")
+                (arm64-require (if (list? params) (< (length params) 9) false) "Too many standalone reader parameters")
+                (arm64-require (if (eq? result ':i64) (not (syntax-contextual? result)) false)
+                    "Expected i64 reader result")
+                (arm64-reader-entry-catalog (cdr forms) (cons (list name (length params) (arm64-reader-label name)) entries))))))
+
+(defn arm64-reader-save-params (index count)
+    (if (= index count) ""
+        (text+ "    str x" index ", [sp, #-16]!\n" (arm64-reader-save-params (+ index 1) count))))
+
+(defn arm64-reader-emit-function (form entries)
+    (let ((label (arm64-reader-label (at form 1))) (params (at form 2)))
+        (text+ ".p2align 2\n.global " label "\n.type " label ",%function\n" label ":\n"
+            "    stp x29, x30, [sp, #-16]!\n    mov x29, sp\n"
+            (arm64-reader-save-params 0 (length params))
+            (arm64-reader-expr (at form 4) (arm64-reader-parameters params 0 nil) entries
+                (length params) 0 (text+ ".L" label "_"))
+            "    mov sp, x29\n    ldp x29, x30, [sp], #16\n    ret\n"
+            ".size " label ", .-" label "\n")))
+
+(defn arm64-reader-emit-functions (forms entries)
+    (if (null? forms) ""
+        (text+ (arm64-reader-emit-function (car forms) entries)
+            (arm64-reader-emit-functions (cdr forms) entries))))
+
+(defn arm64-standalone-reader-assembly (forms)
+    (arm64-require (if (list? forms) (if (> (length forms) 0) (< (length forms) 33) false) false)
+        "Invalid standalone reader unit size")
+    (let ((entries (arm64-reader-entry-catalog forms
+        '((arena_cons 3 "laxis_arena_cons") (arena_car 2 "laxis_arena_car")
+          (arena_cdr 2 "laxis_arena_cdr") (arena_text 3 "laxis_arena_text")
+          (reader_take 1 "laxis_reader_take") (reader_peek 1 "laxis_reader_peek")))))
+        (text+ ".text\n" (arm64-reader-emit-functions forms entries)
+            ".section .note.GNU-stack,\"\",%progbits\n")))

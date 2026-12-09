@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if (( $# != 3 )); then echo "Usage: $0 SDK_LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; fi
+llvm=$(realpath "$1") qemu=$(realpath "$2") bootstrap=$(realpath "$3")
+root=$(cd -- "$(dirname -- "$0")" && pwd)
+repo=$(cd -- "$root/../.." && pwd)
+proof="$root/standalone-proof"
+runtime="$root/standalone-runtime"
+managed="$root/integrated/managed"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+{
+    for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+        closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+        cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+    done
+    cat <<'LXS'
+(defn emit-lex (source) (list true (arm64-standalone-i64-decision-assembly (read source))))
+(defn emit-read (source) (list true (arm64-standalone-workspace-assembly (read source))))
+(defn emit-tree (source) (list true (arm64-standalone-reader-assembly (read source))))
+LXS
+} > compiler.lxs
+emit() { "$qemu" "$bootstrap" call-task "$work/compiler.lxs" "$1" "$2"; }
+emit emit-lex "$(cat "$runtime/layout-lex-step.lxs")" > lex.S
+emit emit-read "$(cat "$proof/startup-layout.lxs")" > read.S
+emit emit-tree "($(cat "$runtime/layout-tree.lxs")
+)" > tree.S
+reject() {
+    if emit emit-tree "$1" > bad.S 2> bad.log; then echo 'Unsafe standalone source accepted' >&2; exit 1; fi
+    test ! -s bad.S
+    grep -qF "$2" bad.log
+}
+reject '((defn a ((x :i64)) :i64 (eval x)))' 'Unknown standalone reader call'
+reject '((defn a ((x :i64)) :i64 (arena_cons x 0)))' 'Standalone reader call arity mismatch'
+reject '((defn a ((arena_cons :i64)) :i64 (arena_cons 0 0 0)))' 'Standalone reader call name is shadowed'
+reject '((defn a ((x :i64) (x :i64)) :i64 x))' 'Duplicate reader parameter'
+reject '((defn a ((x :i64)) :i64 y))' 'Unbound standalone reader operand'
+mkdir -p workspace/ide
+layout="$work/workspace/ide/layout-active.lxd"
+cp "$repo/android/app/src/main/assets/layout.lxd" "$layout"
+"$qemu" "$bootstrap" call-task "$runtime/layout-tree-oracle.lxs" layout-repr "$layout" > expected
+cc="$llvm/aarch64-linux-android26-clang"
+objects=(lex.S read.S tree.S "$runtime/layout-lex-driver.S" "$runtime/layout-token-cursor.S" \
+    "$runtime/value-arena.S" "$proof/workspace-read.S")
+"$cc" -shared -nostdlib -Wl,--no-undefined,-z,max-page-size=16384 "${objects[@]}" -lc -o tree.so
+"$llvm/llvm-readelf" -h -lW -d --dyn-syms -W tree.so > elf.txt
+grep -q AArch64 elf.txt
+grep -qw laxis_reader_layout_tree elf.txt
+mapfile -t libs < <(sed -n 's/.*(NEEDED).*\[\([^]]*\)\].*/\1/p' elf.txt)
+test "${#libs[@]}" = 1 && test "${libs[0]}" = libc.so
+awk '$1=="LOAD" {found=1; if ($NF!="0x4000") bad=1} END {exit (!found || bad)}' elf.txt
+"$cc" -Wall -Wextra -Werror -static "${objects[@]}" "$runtime/layout-tree-offline.c" \
+    "$proof/bionic-test-tls.S" -o layout-tree-test
+timeout 15 "$qemu" ./layout-tree-test > actual
+cmp expected actual
+printf 'PASS: compiled LAXIS layout tree matches %s bytes of the old reader output (offline token packing)\n' "$(wc -c < actual)"
