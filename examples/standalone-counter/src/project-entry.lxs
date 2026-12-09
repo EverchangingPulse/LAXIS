@@ -1,0 +1,3 @@
+; Standalone Android builds load src/counter.lxs first, then this entry.
+; The app host starts by calling dispatch with event "init". No source-side
+; initializer is needed, and Studio's configured tests load the same helper.

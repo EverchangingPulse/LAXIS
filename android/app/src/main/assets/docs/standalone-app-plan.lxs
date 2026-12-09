@@ -1,0 +1,313 @@
+; Policy for standalone application export. No project code or manifests are
+; evaluated. The caller passes an already parsed .lxd datum, authenticated
+; project slug, exact entry, ordered resolved source paths (entry last), and
+; a list of existing eligible regular files. Paths are workspace-relative.
+; The publisher must capture/verify bytes, reject symlinks, enforce size and
+; image bounds, and create/sign a distinct standalone template separately.
+;
+; Success:
+;   (true id display-name version-code version-name icon-or-empty assets)
+; Icon and asset paths in this result are relative to the owning project;
+; the required "assets/" prefix is preserved as the app lookup path.
+; Failure:
+;   (false reason)
+
+(defn sa-between? (value low high)
+  (if (< value low) false (not (> value high))))
+
+(defn sa-lower? (cp) (sa-between? cp 97 122))
+(defn sa-upper? (cp) (sa-between? cp 65 90))
+(defn sa-digit? (cp) (sa-between? cp 48 57))
+
+(defn sa-letter? (cp lowercase-only)
+  (if (sa-lower? cp) true (if lowercase-only false (sa-upper? cp))))
+
+(defn sa-alnum? (cp lowercase-only)
+  (if (sa-digit? cp) true (sa-letter? cp lowercase-only)))
+
+(defn sa-member? (needle values)
+  (let ((found false))
+    (loop (if found false (not (null? values)))
+      (if (eq? needle (car values)) (set found true) (set values (cdr values))))
+    found))
+
+(defn sa-suffix? (source suffix)
+  (let ((n (text-length source)) (m (text-length suffix)))
+    (if (< n m) false (eq? (text-utf8-slice source (- n m) n) suffix))))
+
+(defn sa-field-shape? (row name)
+  (if (list? row)
+      (if (= (length row) 2) (eq? (car row) name) false)
+      false))
+
+(defn sa-project-char? (cp)
+  (if (sa-alnum? cp false) true (if (= cp 45) true (= cp 95))))
+
+(defn sa-project? (name)
+  (if (string? name)
+      (if (sa-between? (text-length name) 1 40)
+          (let ((codes (text->codepoints name)) (ok true))
+            (set ok (sa-alnum? (car codes) false))
+            (loop (if ok (not (null? codes)) false)
+              (set ok (sa-project-char? (car codes)))
+              (set codes (cdr codes)))
+            ok)
+          false)
+      false))
+
+(defn sa-protected-id? (name)
+  (let ((roots '("android" "androidx" "com.android" "com.google.android" "org.nativelisp.studio"
+                  "org.nativelisp.template" "org.nativelisp.laxis.template"))
+        (found false))
+    (loop (if found false (not (null? roots)))
+      (let ((root (car roots)))
+        (set found (if (eq? name root) true (text-prefix? name (text+ root ".")))))
+      (set roots (cdr roots)))
+    found))
+
+(defn sa-package-id? (name)
+  (if (string? name)
+      (if (sa-between? (text-length name) 3 127)
+          (let ((codes (text->codepoints name)) (part-start true) (dots 0) (ok true))
+            (loop (if ok (not (null? codes)) false)
+              (let ((cp (car codes)))
+                (if part-start
+                    (do (set ok (sa-lower? cp)) (set part-start false))
+                    (if (= cp 46)
+                        (do (set part-start true) (set dots (+ dots 1)))
+                        (set ok (if (= cp 95) true (sa-alnum? cp true))))))
+              (set codes (cdr codes)))
+            (if ok
+                (if part-start false
+                    (if (> dots 0)
+                        (not (sa-protected-id? name))
+                        false))
+                false))
+          false)
+      false))
+
+(defn sa-format-cp? (cp)
+  (if (sa-member? cp '(173 1564 1757 1807 2274 6158 65279 69821 69837 917505)) true
+      (if (sa-between? cp 1536 1541) true
+          (if (sa-between? cp 2192 2193) true
+              (if (sa-between? cp 8203 8207) true
+                  (if (sa-between? cp 8232 8238) true
+                      (if (sa-between? cp 8288 8303) true
+                          (if (sa-between? cp 65529 65531) true
+                              (if (sa-between? cp 78896 78943) true
+                                  (if (sa-between? cp 113824 113827) true
+                                      (if (sa-between? cp 119155 119162) true
+                                          (sa-between? cp 917536 917631))))))))))))
+
+(defn sa-visible-cp? (cp)
+  (if (< cp 32) false
+      (if (sa-between? cp 127 159) false (not (sa-format-cp? cp)))))
+
+(defn sa-label-space? (cp)
+  (if (sa-member? cp '(32 160 5760 8239 8287 12288)) true (sa-between? cp 8192 8202)))
+
+(defn sa-label? (value maximum)
+  (if (string? value)
+      (if (sa-between? (text-length value) 1 (* 4 maximum))
+          (let ((codes (text->codepoints value)) (valid true) (units 0) (last-value 0))
+            (if (sa-label-space? (car codes)) (set valid false) unit)
+            (loop (if valid (not (null? codes)) false)
+              (let ((cp (car codes)))
+                (set valid (sa-visible-cp? cp))
+                (set units (+ units (if (> cp 65535) 2 1)))
+                (set last-value cp))
+              (set codes (cdr codes)))
+            (if valid (if (> units maximum) false (not (sa-label-space? last-value))) false))
+          false)
+      false))
+
+(defn sa-version-code? (value)
+  (if (integer? value) (sa-between? value 1 2147483647) false))
+
+(defn sa-path-char? (cp lowercase-only)
+  (if (sa-alnum? cp lowercase-only) true
+      (if (= cp 95) true (if (= cp 45) true (= cp 46)))))
+
+(defn sa-path? (value lowercase-only)
+  (if (string? value)
+      (if (sa-between? (text-length value) 1 200)
+          (let ((codes (text->codepoints value)) (component-size 0) (ok true))
+            (loop (if ok (not (null? codes)) false)
+              (let ((cp (car codes)))
+                (if (= component-size 0)
+                    (do
+                      (set ok (sa-alnum? cp lowercase-only))
+                      (set component-size 1))
+                    (if (= cp 47)
+                        (set component-size 0)
+                        (do (set ok (if (< component-size 64)
+                                      (sa-path-char? cp lowercase-only) false))
+                            (set component-size (+ component-size 1))))))
+              (set codes (cdr codes)))
+            (if ok (> component-size 0) false))
+          false)
+      false))
+
+(defn sa-parts (path)
+  (let ((remaining path) (reverse-parts nil) (split (text-find path "/")))
+    (loop (not (< split 0))
+      (set reverse-parts (cons (text-utf8-slice remaining 0 split) reverse-parts))
+      (set remaining (text-utf8-slice remaining (+ split 1) (text-length remaining)))
+      (set split (text-find remaining "/")))
+    (reverse (cons remaining reverse-parts))))
+
+(defn sa-source-tree? (parts)
+  (if (> (length parts) 3)
+      (if (sa-project? (at parts 1))
+          (if (eq? (car parts) "projects")
+              (if (eq? (at parts 2) "src") true
+                  (if (> (length parts) 5)
+                      (if (eq? (at parts 2) "modules")
+                          (if (sa-project? (at parts 3)) (eq? (at parts 4) "src") false)
+                          false)
+                      false))
+              (if (eq? (car parts) "modules") (eq? (at parts 2) "src") false))
+          false)
+      false))
+
+(defn sa-source? (path)
+  (if (sa-path? path false)
+      (if (sa-suffix? path ".lxs") (sa-source-tree? (sa-parts path)) false)
+      false))
+
+(defn sa-files-list? (files)
+  (if (list? files) (not (> (length files) 16384)) false))
+
+(defn sa-sources? (entry project-root sources files)
+  (if (if (list? sources) (sa-between? (length sources) 1 128) false)
+      (if (if (sa-source? entry) (text-prefix? entry (text+ project-root "src/")) false)
+          (let ((seen nil) (last-source "") (ok true))
+            (loop (if ok (not (null? sources)) false)
+              (let ((path (car sources)))
+                (set ok (if (sa-source? path)
+                            (if (sa-member? path files) (not (sa-member? path seen)) false)
+                            false))
+                (set seen (cons path seen))
+                (set last-source path))
+              (set sources (cdr sources)))
+            (if ok (eq? entry last-source) false))
+          false)
+      false))
+
+(defn sa-asset-extension? (path)
+  (let ((formats '(".png" ".jpg" ".jpeg" ".webp" ".pnm" ".ppm" ".txt" ".json" ".lxd" ".csv" ".wav" ".ogg"))
+        (found false))
+    (loop (if found false (not (null? formats)))
+      (if (sa-suffix? path (car formats)) (set found true) (set formats (cdr formats))))
+    found))
+
+(defn sa-asset-path? (path)
+  (if (sa-path? path true)
+      (if (text-prefix? path "assets/") (sa-asset-extension? path) false)
+      false))
+
+(defn sa-assets? (paths project-root files)
+  (if (if (list? paths) (not (> (length paths) 128)) false)
+      (let ((seen nil) (valid true))
+        (loop (if valid (not (null? paths)) false)
+          (let ((path (car paths)))
+            (set valid (if (sa-asset-path? path)
+                           (if (sa-member? path seen) false (sa-member? (text+ project-root path) files))
+                           false))
+            (set seen (cons path seen)))
+          (set paths (cdr paths)))
+        valid)
+      false))
+
+(defn sa-icon? (path project-root files)
+  (if (eq? path "") true
+      (if (sa-asset-path? path)
+          (if (sa-suffix? path ".png") (sa-member? (text+ project-root path) files) false)
+          false)))
+
+(defn sa-app-fields? (fields)
+  (let ((seen nil) (valid true))
+    (loop (if valid (not (null? fields)) false)
+      (let ((row (car fields)))
+        (if (if (list? row) (= (length row) 2) false)
+            (let ((key (car row)))
+              (if (sa-member? key '(id name version version-code assets icon permissions))
+                  (if (sa-member? key seen) (set valid false) (set seen (cons key seen)))
+                  (set valid false)))
+            (set valid false)))
+      (set fields (cdr fields)))
+    valid))
+
+(defn sa-field (fields key fallback)
+  (let ((found false) (result fallback))
+    (loop (if found false (not (null? fields)))
+      (let ((row (car fields)))
+        (if (eq? (car row) key)
+            (do (set result (at row 1)) (set found true))
+            (set fields (cdr fields)))))
+    result))
+
+(defn sa-envelope? (doc project)
+  (if (if (list? doc) (= (length doc) 4) false)
+      (if (eq? (car doc) 'lxd)
+          (let ((kind (at doc 1)) (name (at doc 2)) (payload (at doc 3)))
+            (if (sa-field-shape? kind 'kind)
+                (if (eq? (at kind 1) 'app)
+                    (if (sa-field-shape? name 'name)
+                        (if (eq? (at name 1) project) (sa-field-shape? payload 'payload) false)
+                        false)
+                    false)
+                false))
+          false)
+      false))
+
+(defn sa-fail (reason)
+  (let ((out nil))
+    (set out (list false reason))
+    out))
+
+(defn sa-app-target (fields project-root files)
+  (let ((id (sa-field fields 'id nil))
+        (name (sa-field fields 'name nil))
+        (version (sa-field fields 'version nil))
+        (code (sa-field fields 'version-code nil))
+        (icon (sa-field fields 'icon ""))
+        (assets (sa-field fields 'assets nil))
+        (permissions (sa-field fields 'permissions nil)))
+    (if (sa-package-id? id)
+        (if (sa-label? name 96)
+            (if (sa-label? version 64)
+                (if (sa-version-code? code)
+                    (if (null? permissions)
+                        (if (sa-assets? assets project-root files)
+                            (if (sa-icon? icon project-root files)
+                                (list true id name code version icon assets)
+                                (sa-fail "The optional icon must be an existing PNG under this project's assets/."))
+                            (sa-fail "Assets must be distinct existing files under this project's assets/, using supported data or media extensions."))
+                        (sa-fail "This standalone template does not grant Android permissions."))
+                    (sa-fail "version-code must be a positive Android 32-bit integer."))
+                (sa-fail "version must be printable text of at most 64 UTF-16 units."))
+            (sa-fail "name must be printable text of at most 96 UTF-16 units."))
+        (sa-fail "id must be a nonreserved lowercase Android application ID, such as org.example.counter."))))
+
+(defn sa-descriptor-target (doc project project-root files)
+  (if (sa-envelope? doc project)
+      (let ((target (at (at doc 3) 1)))
+        (if (if (list? target) (sa-between? (length target) 1 8) false)
+            (if (eq? (car target) 'standalone-app)
+                (if (sa-app-fields? (cdr target))
+                    (sa-app-target (cdr target) project-root files)
+                    (sa-fail "app.lxd has an unknown, duplicate, or malformed standalone-app field."))
+                (sa-fail "app.lxd payload must be a standalone-app declaration."))
+            (sa-fail "app.lxd payload must be a standalone-app declaration.")))
+      (sa-fail "Expected app.lxd to use (lxd (kind app) (name <project>) (payload ...)).")))
+
+(defn standalone-app-plan (doc project entry sources files)
+  (if (sa-project? project)
+      (if (sa-files-list? files)
+          (let ((project-root (text+ "projects/" project "/")))
+            (if (sa-sources? entry project-root sources files)
+                (sa-descriptor-target doc project project-root files)
+                (sa-fail "Standalone export needs distinct resolved project source files, with this project's src/ entry last.")))
+          (sa-fail "Invalid or oversized standalone project file snapshot."))
+      (sa-fail "Standalone export requires a named project.")))

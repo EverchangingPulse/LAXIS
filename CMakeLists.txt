@@ -171,6 +171,12 @@ foreach(route IN ITEMS binding_index change_signature inline macro_preview
     target_link_libraries(lisp_editor_${route}_tests PRIVATE lisp_core)
     add_test(NAME editor_${route} COMMAND lisp_editor_${route}_tests)
 endforeach()
+add_executable(lisp_standalone_app_tests tests/standalone_app.cpp)
+target_link_libraries(lisp_standalone_app_tests PRIVATE lisp_core)
+add_test(NAME standalone_app COMMAND lisp_standalone_app_tests ${CMAKE_CURRENT_SOURCE_DIR}/examples/standalone-counter)
+add_test(NAME standalone_app_plan COMMAND lisp run
+    ${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets/docs/standalone-app-plan.lxs
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/standalone_app_plan.lxs)
 add_executable(lisp_editor_voice_code_tests tests/editor_voice_code.cpp)
 target_link_libraries(lisp_editor_voice_code_tests PRIVATE lisp_core)
 add_test(NAME editor_voice_code COMMAND lisp_editor_voice_code_tests

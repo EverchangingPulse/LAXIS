@@ -1,0 +1,11 @@
+(lxd
+  (kind app)
+  (name "standalone-counter")
+  (payload
+    (standalone-app
+      (id "org.example.laxiscounter")
+      (name "LAXIS Counter")
+      (version "1.0.0")
+      (version-code 1)
+      (assets ())
+      (permissions ()))))

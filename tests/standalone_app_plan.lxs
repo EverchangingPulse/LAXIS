@@ -1,0 +1,119 @@
+; Run with the isolated standalone-app-plan library. All snapshots are data.
+(def plan-project "counter")
+(def plan-entry "projects/counter/src/main.lxs")
+(def plan-dependency "projects/library/src/lib/helpers.lxs")
+(def plan-module "projects/counter/modules/math/src/math.lxs")
+(def plan-assets '("assets/icons/logo.png" "assets/text/title.lxd" "assets/audio/click.wav"))
+(def plan-icon "assets/icons/logo.png")
+(def plan-sources (list plan-dependency plan-module plan-entry))
+(def plan-files (append plan-sources '("projects/counter/assets/icons/logo.png"
+  "projects/counter/assets/text/title.lxd" "projects/counter/assets/audio/click.wav"
+  "projects/counter/assets/icons/wide.jpg" "projects/counter/assets/secret.key"
+  "projects/counter/assets/payload.lxs" "projects/counter/src/other.lxs"
+  "projects/counter/tests/check.lxs" "modules/utility/src/format.lxs"
+  "projects/another/assets/text/title.lxd")))
+
+(defn plan-wrap (slug fields)
+  (list 'lxd '(kind app) (list 'name slug) (list 'payload (cons 'standalone-app fields))))
+
+(defn plan-fields (id name version code icon assets permissions)
+  (list (list 'id id) (list 'name name) (list 'version version) (list 'version-code code)
+        (list 'icon icon) (list 'assets assets) (list 'permissions permissions)))
+
+(def plan-valid-fields
+  (plan-fields "org.example.counter" "LAXIS Café 😀" "1.0.0-β" 17 plan-icon plan-assets nil))
+
+(defn plan-preview (doc)
+  (standalone-app-plan doc plan-project plan-entry plan-sources plan-files))
+
+(defn plan-in (fields)
+  (plan-preview (plan-wrap plan-project fields)))
+
+(def plan-assertions 0)
+(defn plan-assert (expected actual)
+  (assert-equal expected actual)
+  (set plan-assertions (+ plan-assertions 1)))
+
+(defn plan-bad (fields)
+  (plan-assert false (car (plan-in fields))))
+
+(plan-assert (list true "org.example.counter" "LAXIS Café 😀" 17 "1.0.0-β" plan-icon plan-assets)
+  (plan-in plan-valid-fields))
+(plan-assert '(true "net.example.counter_v2" "Counter" 1 "1.0" "" ())
+  (plan-in '((id "net.example.counter_v2") (name "Counter") (version "1.0") (version-code 1))))
+(plan-assert '(true "org.example.counter" "Counter" 2147483647 "2.0+build" "" ())
+  (plan-in '((name "Counter") (id "org.example.counter") (version-code 2147483647)
+           (version "2.0+build") (permissions ()) (assets ()))))
+
+; Common .lxd envelope, one target, strict allowed keys, no evaluation.
+(plan-assert false (car (plan-preview '(standalone-app (id "org.example.counter")))))
+(plan-assert false (car (plan-preview '(lxd (kind module) (name "counter") (payload (standalone-app))))))
+(plan-assert false (car (plan-preview (plan-wrap "copied-name" plan-valid-fields))))
+(plan-assert false (car (plan-preview '(lxd (kind app) (name "counter") (payload (eval (error "not called")))))))
+(plan-assert false (car (plan-preview '(lxd (kind app) (name counter) (payload (standalone-app))))))
+(plan-assert false (car (plan-preview '(lxd (kind app extra) (name "counter") (payload (standalone-app))))))
+(plan-assert false (car (plan-preview '(lxd (kind app) (name "counter") (payload (standalone-app)) (surprise t)))))
+(plan-bad (append (cdr plan-valid-fields) '((id "org.example.counter" "also"))))
+(plan-bad (append (cdr plan-valid-fields) '((id . "org.example.counter"))))
+(plan-bad (append (cdr plan-valid-fields) '((id (error "application descriptor must not evaluate")))))
+(plan-bad (append (cdr plan-valid-fields) '((id "org.example.counter") (id "org.example.duplicate"))))
+(plan-bad (append (cdr plan-valid-fields) '((debug true) (id "org.example.counter"))))
+(plan-bad (cdr plan-valid-fields))
+
+; Invalid package identifiers, reserved system and running Studio IDs.
+(for/list ((id '("app" "org" "org..app" ".org.app" "org.app." "9org.app" "org.9app"
+                 "org.app-beta" "org.App" "org.é" "org/app" "org.app beta"
+                 "android.core" "com.android" "com.android.systemtool"
+                 "com.google.android.settings" "androidx.security" "org.nativelisp.studio"
+                 "org.nativelisp.studio.clone" "org.nativelisp.template" "org.nativelisp.laxis.template"
+                 "org.nativelisp.laxis.template.cloned")))
+  (plan-bad (plan-fields id "Counter" "1.0" 1 "" nil nil)))
+
+; Strict identity strings, conditional-looking data and Android integer domain.
+(for/list ((value '("" " " " Counter" "Counter " "Line\nBreak" "Quote\u202eCounter"
+                     "\u2028" "\u0000" "\u2002" "\u2002Counter" "Counter\u3000" 42 false)))
+  (plan-bad (plan-fields "org.example.counter" value "1.0" 1 "" nil nil))
+  (plan-bad (plan-fields "org.example.counter" "Counter" value 1 "" nil nil)))
+(for/list ((code '(0 -1 2147483648 1.0 1n true "1" nil)))
+  (plan-bad (plan-fields "org.example.counter" "Counter" "1.0" code "" nil nil)))
+(let ((long-name ""))
+  (for/list ((i '(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20)))
+    (set long-name (text+ long-name "😀😀😀")))
+  (plan-bad (plan-fields "org.example.counter" long-name "1.0" 1 "" nil nil))
+  (plan-bad (plan-fields "org.example.counter" "Counter" long-name 1 "" nil nil)))
+
+; Explicit project-owned assets, clean suffixes and no permission grants.
+(for/list ((path '("assets/../payload.png" "assets//image.png" "/assets/logo.png" "assets/.hidden.txt"
+                   "assets/icons\\logo.png" "assets/icons/logo.png/" "assets/Icons/logo.png"
+                   "assets/icons/logo.PNG" "assets/icons/unlisted.png" "assets/secret.key"
+                   "assets/payload.lxs" "src/file.txt" "projects/another/assets/text/title.lxd")))
+  (plan-bad (plan-fields "org.example.counter" "Counter" "1.0" 1 "" (list path) nil)))
+(plan-bad (plan-fields "org.example.counter" "Counter" "1.0" 1 "" (list plan-icon plan-icon) nil))
+(plan-bad (plan-fields "org.example.counter" "Counter" "1.0" 1 "" (cons plan-icon 1) nil))
+(plan-bad (plan-fields "org.example.counter" "Counter" "1.0" 1 "" (list 42) nil))
+(plan-bad (plan-fields "org.example.counter" "Counter" "1.0" 1 "assets/icons/wide.jpg" nil nil))
+(plan-bad (plan-fields "org.example.counter" "Counter" "1.0" 1 nil nil nil))
+(plan-bad (plan-fields "org.example.counter" "Counter" "1.0" 1 "" nil '("android.permission.INTERNET")))
+(plan-bad (plan-fields "org.example.counter" "Counter" "1.0" 1 "" nil false))
+
+; Authenticated ordered dependency graph must actually localize the entry
+; and all nominated files; metadata alone cannot reopen arbitrary paths.
+(plan-assert true (car (standalone-app-plan (plan-wrap plan-project plan-valid-fields) plan-project
+  plan-entry (cons "modules/utility/src/format.lxs" plan-sources) plan-files)))
+(for/list ((paths (list (reverse plan-sources)
+                         (list plan-entry plan-entry) (list plan-dependency) nil
+                         (list "projects/counter/tests/check.lxs" plan-entry)
+                         (list "projects/counter/src/missing.lxs" plan-entry)
+                         (list "projects/counter/src/../main.lxs" plan-entry)
+                         (cons plan-entry 'invalid))))
+  (plan-assert false (car (standalone-app-plan (plan-wrap plan-project plan-valid-fields)
+                            plan-project plan-entry paths plan-files))))
+(plan-assert false (car (standalone-app-plan (plan-wrap plan-project plan-valid-fields) plan-project
+  "projects/library/src/lib/helpers.lxs" (list plan-dependency) plan-files)))
+(plan-assert false (car (standalone-app-plan (plan-wrap plan-project plan-valid-fields) plan-project
+  plan-entry plan-sources (list plan-entry))))
+(plan-assert false (car (standalone-app-plan (plan-wrap plan-project plan-valid-fields) "../counter"
+  plan-entry plan-sources plan-files)))
+(plan-assert false (car (standalone-app-plan (plan-wrap plan-project plan-valid-fields) plan-project
+  plan-entry plan-sources 123)))
+(print (text+ "PASS: " plan-assertions " checked standalone app policy assertions"))

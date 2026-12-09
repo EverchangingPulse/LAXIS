@@ -1,0 +1,10 @@
+(project
+  (name "standalone-counter")
+  (version "1.0.0")
+  (entry "src/project-entry.lxs")
+  (sources ("src/counter.lxs" "src/project-entry.lxs"))
+  (dependencies ())
+  (modules ())
+  (exports (dispatch))
+  (profiles ((Debug interpreted) (Release interpreted)))
+  (tests ("tests/counter-tests.lxs")))

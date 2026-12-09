@@ -11,6 +11,7 @@
 #include "editor_live_diagnostics.hpp"
 #include "editor_inline_completion.hpp"
 #include "editor_voice_code.hpp"
+#include "standalone_app.hpp"
 #include "editor_debugger.hpp"
 #include <thread>
 #include "editor_test_explorer.hpp"
@@ -214,6 +215,26 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
         const auto undo_view=lisp::list(candidate.editor_refresh_refactor(proof_entry,proof_origin));
         require(undo_view.at(5)==lisp::Value(proof_entry)&&!fs::exists(scratch/"candidate"/proof_origin),
                 "Undo refresh recreated the moved file or failed to focus the restored project");
+        const auto example=source_assets.parent_path().parent_path().parent_path().parent_path().parent_path()/
+            "examples/standalone-counter/src/counter.lxs";
+        const std::string app_source=read(example,65536);
+        const std::string app_doc=R"((lxd (kind app) (name "counter-proof")
+            (payload (standalone-app (id "org.example.counterproof") (name "Counter proof")
+                (version "1.0.0") (version-code 1) (assets ()) (permissions ())))))";
+        const auto project_app=lisp::list(candidate.standalone_new_project("counter-proof",app_doc,app_source,
+            "(assert-equal 3 (+ 1 2))\n","(score 20)\n"));
+        require(project_app.at(5)==lisp::Value(std::string("projects/counter-proof/src/project-entry.lxs")),
+                "New Android app did not create an editable Counter project in authenticated Studio");
+        const auto scope=lisp::list(candidate.standalone_export_scope());
+        require(scope.at(0)==lisp::Value(std::string("counter-proof"))&&scope.at(5)==lisp::Value(app_doc),
+                "Standalone export did not read the app target owned by the active project");
+        auto data=*std::get<lisp::Text>(scope.at(6).data).storage;
+        const auto initial=lisp::standalone_app_render(data,"init","","");
+        const auto increment=lisp::standalone_app_render(data,"increment","",initial.state);
+        const auto restarted=lisp::standalone_app_render(data,"init","",increment.state);
+        require(initial.state=="0"&&increment.state=="1"&&restarted.state=="1",
+                "The exact exported app source did not cold-start, respond, and restore its durable Counter state");
+
 
 
     }
@@ -222,29 +243,4 @@ void check_startup(const fs::path& source_assets,const fs::path& bundle,const fs
     const auto previous=source+"\n(def old-release-declaration 1)\n";
     { std::ofstream out(upgraded/"ide/studio-active-v239.lxs"); out<<previous; }
     { std::ofstream out(upgraded/"ide/project-user-data.lxd"); out<<"(user-notes \"keep\")\n"; }
-    lisp::IdeHost updated(upgraded,source,{},{},{},std::string_view(startup),companions);
-    const auto model=lisp::IdeHost::json(updated.dispatch("init",dimensions,""));
-    require(model.find("IDE error during init")==std::string::npos &&
-            model.find("native reload cannot add or remove declarations")==std::string::npos,
-            "Upgrade attempted to hot-load the previous Studio declaration set");
-    require(read(upgraded/"ide/studio-active-before-native-upgrade-0.lxs")==previous,
-            "Upgrade lost the saved previous IDE source");
-    require(read(upgraded/"ide/studio-active-v239.lxs")==source &&
-            read(upgraded/"ide/project-user-data.lxd")=="(user-notes \"keep\")\n",
-            "Upgrade did not retain the packaged override and unrelated data");
-    std::cout << "PASS: exact packaged Studio startup and cold active layout\n";
-    std::cout << "PASS: upgraded workspace retains prior source and bundled Quick Start opens\n";
-    std::cout << "PASS: packaged Git window exposes the repository toolbar and shell action\n";
-    std::cout << "PASS: graphical Wiki entry aliases and actual Console input/output transcript\n";
-}
-
-void check_editor(const fs::path& source_assets,const fs::path& bundle) {
-    using namespace lisp;
-    const auto source=read(source_assets/"docs/editor-delimiters.lxs",64*1024);
-    const auto image=read_machine_image(bundle/"compiled/editor-delimiters.lxc");
-    std::istringstream input;
-    std::ostringstream output;
-    Runtime runtime(input,output);
-    runtime.bind_host("platform-call",native_pair::CheckedHostPrimitive{"platform-call",
-        [](Runtime&,Environment&,const List& args) -> Value {
-            require(args.size()==3 &
+    lisp::IdeHost updat

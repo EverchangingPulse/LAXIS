@@ -10,3 +10,8 @@ target_link_libraries(lisp_studio PRIVATE lisp_core)
 
 set_target_properties(lisp PROPERTIES OUTPUT_NAME libnativelisp_cli.so POSITION_INDEPENDENT_CODE ON)
 target_link_options(lisp PRIVATE -pie -Wl,-z,max-page-size=16384)
+
+# Separate thin interpreter launcher for exported user applications.
+add_library(laxis_app SHARED standalone_app_bridge.cpp)
+target_link_libraries(laxis_app PRIVATE lisp_core)
+target_link_options(laxis_app PRIVATE -Wl,-z,max-page-size=16384)

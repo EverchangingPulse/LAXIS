@@ -1,0 +1,21 @@
+; The app host owns durable storage and passes its last committed value to
+; each event. This project has no global UI state or Android-specific code.
+(defn counter-state (state)
+  (if (integer? state)
+      (if (< state 0) 0 state)
+      0))
+
+(defn counter-next (event count)
+  (if (eq? event "increment")
+      (if (< count 9223372036854775807) (+ count 1) count)
+      count))
+
+(defn counter-view (count)
+  (list "column"
+        (list (list "label" "LAXIS Counter")
+              (list "label" (text+ "Count: " count))
+              (list "button" "Increment" "increment" ""))))
+
+(defn dispatch (event argument state)
+  (let ((next (counter-next event (counter-state state))))
+    (list next (counter-view next))))

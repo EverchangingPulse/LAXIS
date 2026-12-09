@@ -23,6 +23,7 @@
 #include "editor_inline_completion.hpp"
 #include "editor_voice_code.hpp"
 #include "editor_debugger.hpp"
+#include "standalone_app.hpp"
 #include "editor_refactor_syntax.hpp"
 #endif
 #include <memory>
@@ -308,7 +309,8 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorRefacto
         if(!host||!path||e->GetArrayLength(path)>2048||!source||e->GetArrayLength(source)>64*1024||
            start<0||end<=start||kind<0||kind>14||!name||e->GetArrayLength(name)>4096||
            !additional_name||e->GetArrayLength(additional_name)>64)
-            throw lisp::Error("Invalid er-refactor-move-native.lxs","editor-symbol-native.lxs"};
+          -class-native.lxs",
+    "editor-refactor-move-native.lxs","editor-symbol-native.lxs"};
 thread_local std::array<std::unique_ptr<lisp::EditorRefactorService>,5> refactor_services;
 }
 #endif
@@ -612,4 +614,4 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorLiveDia
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_StudioActivity_nativeInlineSuggestion(
-    JNIEnv* e,jclass,jbyteArray source,jint caret,jbyteArray indent) {
+    JNIEnv* e,jclass,jbyteArray source,j

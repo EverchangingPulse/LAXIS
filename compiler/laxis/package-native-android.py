@@ -114,6 +114,20 @@ def package(args):
         payload[f"assets/{filename}"] = asset_source / filename
     payload.update(files_in(asset_source / "docs", "assets/docs"))
     payload.update(files_in(args.native_assets, "assets"))
+    if args.app_template:
+        if not args.app_template.is_file() or args.app_template.is_symlink() or args.app_template.stat().st_size>48*1024*1024:
+            raise ValueError("Invalid standalone app template file")
+        with ZipFile(args.app_template) as template:
+            names=template.namelist()
+            if len(names)!=len(set(names)) or template.testzip() is not None or not {
+                "AndroidManifest.xml","resources.arsc","classes.dex","lib/arm64-v8a/liblaxis_app.so","assets/app.lxs"
+            } <= set(names):
+                raise ValueError("Incomplete independent app template")
+        payload["assets/apk-template/laxis-runtime.apk"]=args.app_template
+        example=ROOT/"examples/standalone-counter"
+        payload["assets/apk-template/counter.lxs"]=example/"src/counter.lxs"
+        payload["assets/apk-template/counter-tests.lxs"]=example/"tests/counter-tests.lxs"
+
     if git:
         payload["assets/git-ca.pem"] = git / "assets/git-ca.pem"
     if any(not p.is_file() or p.is_symlink() for p in payload.values()):
@@ -155,6 +169,7 @@ def main():
     for name in ("resources", "dex", "native-libs", "native-assets", "build-tools", "readelf", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--git-payload", type=Path)
+    parser.add_argument("--app-template", type=Path, help="verified independent LAXIS app runtime template")
     parser.add_argument("--runtime-check", nargs=argparse.REMAINDER, required=True)
     args = parser.parse_args()
     args.output = args.output.resolve()

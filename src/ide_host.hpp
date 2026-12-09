@@ -79,6 +79,10 @@ public:
     Value editor_move_scope(const std::string& active_file);
     Value editor_symbol_scope(const std::string& active_file);
     Value editor_test_scope();
+    Value standalone_export_scope();
+    Value standalone_new_project(const std::string& project,const std::string& descriptor,
+        const std::string& entry,const std::string& test,const std::string& edited);
+
     Value editor_test_run(const Value& scope,const std::string& id);
     Value editor_refresh_refactor(const std::string& focus,const std::string& removed);
 
