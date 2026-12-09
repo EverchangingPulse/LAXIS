@@ -1,0 +1,307 @@
+; Pure preview for a single already-pinned file. Load alien-git.lxs first.
+; Files: (path mode lines), as in alien-materialize.
+; Scope: file, or ((one-based-line "exact baseline text") ...).
+(defn alien-scoped-anchor? (anchor baseline)
+  (if (list? anchor)
+    (if (= (length anchor) 2)
+      (let ((number (car anchor)))
+        (if (integer? number)
+          (if (if (> number 0) (not (> number (length baseline))) false)
+            (alien-equal? (at anchor 1) (at baseline (- number 1)))
+            false)
+          false))
+      false)
+    false))
+
+(defn alien-scoped-range? (scope baseline)
+  (if (eq? scope 'file) true
+    (if (list? scope)
+      (if (alien-all? (fn (anchor) (alien-scoped-anchor? anchor baseline)) scope)
+        (alien-unique? (map car scope))
+        false)
+      false)))
+
+(defn alien-scoped-line? (number scope)
+  (if (eq? scope 'file) true
+    (not (null? (alien-find number scope)))))
+
+(defn alien-scoped-lines (path number base ours theirs our-scope their-scope)
+  (if (null? base) (list true nil)
+    (let ((before (car base)) (left (car ours)) (right (car theirs)))
+      (let ((left-changed (not (alien-equal? left before)))
+            (right-changed (not (alien-equal? right before))))
+        (cond
+          ((if left-changed (not (alien-scoped-line? number our-scope)) false)
+            (list false 'outside-scope path number 'ours))
+          ((if right-changed (not (alien-scoped-line? number their-scope)) false)
+            (list false 'outside-scope path number 'theirs))
+          ((if left-changed (if right-changed (not (alien-equal? left right)) false) false)
+            (list false 'overlapping-line-edits path number before left right))
+          (true
+            (let ((rest (alien-scoped-lines path (+ number 1)
+                         (cdr base) (cdr ours) (cdr theirs) our-scope their-scope)))
+              (if (car rest)
+                (list true (cons (if left-changed left right) (at rest 1)))
+                rest))))))))
+
+; Equal lengths alone do not rule out a balanced insertion/deletion or a
+; reorder. If a changed baseline line reappears at a different changed
+; coordinate, refuse that ambiguous alignment instead of guessing.
+(defn alien-scoped-aligned-change? (before after removed added)
+  (if (null? before) true
+    (let ((old (car before)) (new (car after)))
+      (if (alien-equal? old new)
+        (alien-scoped-aligned-change? (cdr before) (cdr after) removed added)
+        (if (if (alien-member? old added) true (alien-member? new removed))
+          false
+          (alien-scoped-aligned-change? (cdr before) (cdr after)
+            (cons old removed) (cons new added)))))))
+
+(defn alien-scoped-check-alignment (base left right our-scope their-scope)
+  (let ((path (car base)) (lines (at base 2)))
+    (cond
+      ((not (alien-scoped-range? our-scope lines)) (list false 'invalid-anchor path 'ours))
+      ((not (alien-scoped-range? their-scope lines)) (list false 'invalid-anchor path 'theirs))
+      ((not (alien-scoped-aligned-change? lines left nil nil)) (list false 'ambiguous-line-alignment path 'ours))
+      ((not (alien-scoped-aligned-change? lines right nil nil)) (list false 'ambiguous-line-alignment path 'theirs))
+      (true (let ((result (alien-scoped-lines path 1 lines left right our-scope their-scope)))
+              (if (car result) (list true (list path (at base 1) (at result 1))) result))))))
+
+(defn alien-scoped-merge-file (base ours theirs our-scope their-scope)
+  (if (alien-all? alien-file-entry? (list base ours theirs))
+    (let ((path (car base)) (mode (at base 1)) (lines (at base 2))
+          (left (at ours 2)) (right (at theirs 2)))
+      (cond
+        ((not (if (alien-equal? path (car ours)) (alien-equal? path (car theirs)) false))
+          (list false 'different-file path))
+        ((not (if (eq? mode (at ours 1)) (eq? mode (at theirs 1)) false))
+          (list false 'mode-changed path))
+        ((not (if (= (length lines) (length left)) (= (length lines) (length right)) false))
+          (list false 'line-count-changed path))
+        (true (alien-scoped-check-alignment base left right our-scope their-scope))))
+    (list false 'invalid-source-files)))
+
+; Parse a .gitdep without reading a repository. A later Compose step must
+; check each expected merge-base blob and path against its pinned snapshots.
+; File and line clauses only authorize where to resolve, never a side to take.
+(defn alien-scoped-blob-id? (value)
+  (if (string? value)
+    (let ((size (text-length value)))
+      (if (if (= size 40) true (= size 64))
+        (alien-all? (fn (i) (text-contains? "0123456789abcdef" (text-slice value i (+ i 1))))
+                    (range size))
+        false))
+    false))
+
+(defn alien-scoped-clause? (clause)
+  (if (list? clause)
+    (let ((size (length clause)))
+      (if (if (= size 4) (eq? (car clause) 'file)
+            (if (= size 6) (eq? (car clause) 'line) false))
+        (if (if (alien-path? (at clause 1)) (alien-path? (at clause 2)) false)
+          (if (alien-scoped-blob-id? (at clause 3))
+            (if (= size 4) true
+              (let ((number (at clause 4)))
+                (if (integer? number) (if (> number 0) (alien-line? (at clause 5)) false) false)))
+            false)
+          false)
+        false))
+    false))
+
+(defn alien-scoped-clause-overlap? (left right)
+  (if (if (eq? (at left 1) (at right 1)) (eq? (at left 2) (at right 2)) false)
+    (if (if (eq? (car left) 'file) true (eq? (car right) 'file))
+      true
+      (if (eq? (at left 3) (at right 3)) (= (at left 4) (at right 4)) true))
+    false))
+
+(defn alien-scoped-parse-entries (entries refs legacy clauses)
+  (if (null? entries) (list true refs clauses)
+    (let ((entry (car entries)))
+      (if (string? entry)
+        (if (alien-name? entry)
+          (if (alien-member? entry legacy)
+            (list false 'duplicate-dependency entry)
+            (alien-scoped-parse-entries (cdr entries)
+              (if (alien-member? entry refs) refs (append refs (list entry))) (cons entry legacy) clauses))
+          (list false 'invalid-branch-name entry))
+        (if (alien-scoped-clause? entry)
+          (if (not (alien-all? (fn (prior) (not (alien-scoped-clause-overlap? entry prior))) clauses))
+            (list false 'overlapping-dependency-scope (at entry 1) (at entry 2))
+            (let ((ref (at entry 1)))
+              (alien-scoped-parse-entries (cdr entries)
+                (if (alien-member? ref refs) refs (append refs (list ref))) legacy (append clauses (list entry)))))
+          (list false 'invalid-scoped-dependency entry))))))
+
+(defn alien-scoped-gitdep (form)
+  (if (list? form)
+    (if (cons? form)
+      (if (eq? (car form) 'depends) (alien-scoped-parse-entries (cdr form) nil nil nil)
+        (list false 'invalid-gitdep))
+      (list false 'invalid-gitdep))
+    (list false 'invalid-gitdep)))
+
+; The trusted repository adapter gives (oid (path mode lines)) from the
+; unique leased merge base. A manifest cannot authorize its own snapshot.
+(defn alien-scoped-check-base (clause pinned)
+  (if (alien-scoped-clause? clause)
+    (if (if (list? pinned) (= (length pinned) 2) false)
+      (let ((blob (car pinned)) (file (at pinned 1)) (path (at clause 2)))
+        (if (alien-file-entry? file)
+          (if (eq? path (car file))
+            (if (eq? (at clause 3) blob)
+              (if (eq? (car clause) 'file) (list true 'file)
+                (let ((anchor (list (at clause 4) (at clause 5))))
+                  (if (alien-scoped-anchor? anchor (at file 2)) (list true (list anchor))
+                    (list false 'stale-line-anchor path (at clause 4)))))
+              (list false 'stale-base-blob path))
+            (list false 'different-base-path path))
+          (list false 'invalid-merge-base path)))
+      (list false 'invalid-merge-base (at clause 2)))
+    (list false 'invalid-scoped-dependency clause)))
+
+; Convert collected contracts to exact branch-tip leases. No branch names
+; enter the subsequent blob lookup as revisions; use only the pinned IDs.
+(defn alien-scoped-prepare-query (record entries)
+  (if (if (list? record) (= (length record) 2) false)
+    (let ((consumer (car record)) (clause (at record 1)))
+      (if (if (alien-path? consumer) (alien-scoped-clause? clause) false)
+        (let ((provider (at clause 1)))
+          (if (eq? consumer provider) (list false 'self-scoped-dependency consumer)
+            (let ((left (alien-find consumer entries)) (right (alien-find provider entries)))
+              (if (if (if (list? left) (> (length left) 2) false)
+                    (if (list? right) (> (length right) 2) false) false)
+                (let ((left-id (at left 2)) (right-id (at right 2)))
+                  (if (if (alien-scoped-blob-id? left-id) (alien-scoped-blob-id? right-id) false)
+                    (list true (list consumer left-id provider right-id clause))
+                    (list false 'invalid-scoped-branch-tip consumer provider)))
+                (list false 'missing-scoped-branch-tip consumer provider)))))
+        (list false 'invalid-scoped-contract record)))
+    (list false 'invalid-scoped-contract record)))
+
+(defn alien-scoped-prepare-queries (records entries)
+  (if (null? records) (list true nil)
+    (let ((query (alien-scoped-prepare-query (car records) entries)))
+      (if (car query)
+        (let ((tail (alien-scoped-prepare-queries (cdr records) entries)))
+          (if (car tail) (list true (cons (at query 1) (at tail 1))) tail))
+        query))))
+
+; Command-generation only. Reads one regular blob at a unique immutable
+; merge base, after checking its full object ID and a bounded source size.
+; It never changes an index, working tree, branch or workspace.
+(defn alien-scoped-base-command (query)
+  (if (if (list? query) (= (length query) 5) false)
+    (let ((left (at query 1)) (right (at query 3)) (clause (at query 4)))
+      (if (if (if (alien-scoped-blob-id? left) (alien-scoped-blob-id? right) false)
+            (alien-scoped-clause? clause) false)
+        (let ((path (at clause 2)) (pinned (at clause 3)))
+          (list true
+            (text+ "set -eu; left=" (alien-shell-quote left) "; right=" (alien-shell-quote right)
+              "; path=" (alien-shell-quote path) "; pinned=" (alien-shell-quote pinned) "; "
+              "base=$(git merge-base --all \"$left\" \"$right\"); "
+              "test \"$(printf '%s\\n' \"$base\" | grep -c .)\" -eq 1; "
+              "entry=$(git ls-tree \"$base\" -- \"$path\"); "
+              "case \"$entry\" in '100644 blob '*|'100755 blob '*) ;; *) exit 1;; esac; "
+              "mode=${entry%% *}; oid=$(git rev-parse --verify \"$base:$path\"); "
+              "test \"$oid\" = \"$pinned\"; bytes=$(git cat-file -s \"$oid\"); test \"$bytes\" -le 65536; "
+              "printf 'T:%s\\nP:%s\\nM:%s\\nB:%s\\nN:%s\\n' \"$base\" \"$path\" \"$mode\" \"$oid\" \"$bytes\"; "
+              "git cat-file blob \"$oid\" | sed 's/^/L:/'")))
+        (list false 'invalid-scoped-query query)))
+    (list false 'invalid-scoped-query query)))
+
+; The preview consumes only observations from the disposable stage index.
+; A base/stage snapshot is (blob-id (path mode lines) final-lf?). Nonempty
+; files without a final LF are refused until the repository adapter retains it.
+(defn alien-scoped-stage-snapshot? (snapshot)
+  (if (if (list? snapshot) (= (length snapshot) 3) false)
+    (if (if (alien-scoped-blob-id? (car snapshot)) (alien-file-entry? (at snapshot 1)) false)
+      (let ((lines (at (at snapshot 1) 2)))
+        (if (if (< (length lines) 513)
+              (if (null? lines) (eq? (at snapshot 2) false) (eq? (at snapshot 2) true)) false)
+          (alien-all? (fn (line) (not (alien-member? 0 (text->codepoints line)))) lines)
+          false))
+      false)
+    false))
+
+; Select contracts only when both leased parent IDs and the literal path
+; match the contested Git stage. Consumer history is not a provider scope.
+(defn alien-scoped-stage-contract? (record left right path)
+  (if (if (list? record) (= (length record) 3) false)
+    (let ((query (car record)))
+      (if (if (list? query) (= (length query) 5) false)
+        (let ((clause (at query 4)))
+          (if (alien-scoped-clause? clause)
+            (if (eq? left (at query 1))
+              (if (eq? right (at query 3)) (eq? path (at clause 2)) false)
+              false)
+            false))
+        false))
+    false))
+
+(defn alien-scoped-stage-range (contracts base scope)
+  (if (null? contracts) (list true scope)
+    (let ((record (car contracts)))
+      (let ((checked (alien-scoped-check-base (at (car record) 4) (list (car base) (at base 1)))))
+        (if (car checked)
+          (if (alien-equal? (at record 1) (list (car base) (at base 1)))
+            (if (eq? (at checked 1) 'file)
+              (if (if (null? scope) (null? (cdr contracts)) false)
+                (list true 'file) (list false 'ambiguous-stage-scope (car (at base 1))))
+              (alien-scoped-stage-range (cdr contracts) base (append scope (at checked 1))))
+            (list false 'base-stage-mismatch (car (at base 1))))
+          checked)))))
+
+(defn alien-scoped-preview-changes (base projected number)
+  (if (null? base) nil
+    (let ((rest (alien-scoped-preview-changes (cdr base) (cdr projected) (+ number 1))))
+      (if (alien-equal? (car base) (car projected)) rest
+        (cons (list number (car base) (car projected)) rest)))))
+
+; A successful row carries the original three immutable blob IDs, projected
+; file plus ending marker, and exact changed lines. It cannot change a ref.
+(defn alien-scoped-preview-stage (left right path contracts stages)
+  (let ((base (at stages 1)) (ours (at stages 2)) (theirs (at stages 3)))
+    (if (alien-all? alien-scoped-stage-snapshot? (list base ours theirs))
+      (let ((eligible (filter (fn (record) (alien-scoped-stage-contract? record left right path)) contracts)))
+        (if (null? eligible) (list false 'unscoped-conflict path)
+          (if (not (eq? path (car (at base 1)))) (list false 'different-base-path path)
+            (let ((scope (alien-scoped-stage-range eligible base nil)))
+              (if (car scope)
+                (let ((resolution (alien-scoped-merge-file (at base 1) (at ours 1) (at theirs 1) 'file (at scope 1))))
+                  (if (car resolution)
+                    (let ((file (at resolution 1)))
+                      (list true (list path (list (car base) (car ours) (car theirs))
+                        file (at base 2)
+                        (alien-scoped-preview-changes (at (at base 1) 2) (at file 2) 1))))
+                    resolution))
+                scope)))))
+      (list false 'invalid-conflict-stage path))))
+
+(defn alien-scoped-preview-stages (left right paths contracts stages)
+  (if (null? paths) (list true nil)
+    (let ((path (car paths)))
+      (let ((file (alien-scoped-preview-stage left right path contracts (alien-find path stages))))
+        (if (car file)
+          (let ((rest (alien-scoped-preview-stages left right (cdr paths) contracts stages)))
+            (if (car rest) (list true (cons (at file 1) (at rest 1))) rest))
+          file)))))
+
+; Reject the whole stage list if its path set differs from the authoritative
+; conflict list, regardless of which otherwise eligible rows succeeded.
+(defn alien-scoped-preview-plan (left right conflict-paths contracts stages)
+  (if (if (alien-scoped-blob-id? left) (alien-scoped-blob-id? right) false)
+    (if (not (eq? left right))
+      (if (if (list? conflict-paths) (if (list? contracts) (list? stages) false) false)
+        (if (if (alien-all? alien-path? conflict-paths) (alien-unique? conflict-paths) false)
+          (if (alien-all? (fn (row) (if (list? row) (= (length row) 4) false)) stages)
+            (let ((observed (map car stages)))
+              (if (if (= (length conflict-paths) (length observed)) (alien-unique? observed) false)
+                (if (alien-all? (fn (path) (alien-member? path observed)) conflict-paths)
+                  (let ((files (alien-scoped-preview-stages left right conflict-paths contracts stages)))
+                    (if (car files) (list true (list left right (at files 1))) files))
+                  (list false 'incomplete-conflict-stage))
+                (list false 'incomplete-conflict-stage)))
+            (list false 'invalid-conflict-stage))
+          (list false 'invalid-conflict-paths))
+        (list false 'i

@@ -1,0 +1,5 @@
+#pragma once
+#include <string_view>
+namespace lisp {
+inline constexpr std::string_view studio_alien_scoped_source = R"LAXIS_SCOPE(@STUDIO_ALIEN_SCOPED_SOURCE@)LAXIS_SCOPE";
+}

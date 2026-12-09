@@ -30,6 +30,12 @@ with tempfile.TemporaryDirectory(prefix="laxis-native-studio-", dir=destination.
     for name in dependencies:
         filename = f"{name}.lxs"
         shutil.copyfile(repository / "lib" / filename, sources / filename)
+    # Keep one authenticated compilation unit for Studio's Alien Git
+    # helpers so the verified peer calls resolve within that unit. The
+    # ordinary project library remains independently staged.
+    with (sources / "alien-git.lxs").open("ab") as companion:
+        companion.write(b"\n")
+        companion.write((repository / "ide/alien-git-scoped-merge.lxs").read_bytes())
     built = subprocess.run(command + ["eval", '(compile-file "studio.lxs")'], cwd=root)
     if built.returncode != 0:
         raise SystemExit("Studio native emission failed; no startup assets were staged.")

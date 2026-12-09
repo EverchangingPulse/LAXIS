@@ -1,0 +1,260 @@
+(def base '("src/demo.lxs" "100644" ("(def x 1)" "(def y 1)" "(def z 1)")))
+(def ours '("src/demo.lxs" "100644" ("(def x 2)" "(def y 1)" "(def z 1)")))
+(def theirs '("src/demo.lxs" "100644" ("(def x 1)" "(def y 2)" "(def z 1)")))
+(def overlap '("src/demo.lxs" "100644" ("(def x 3)" "(def y 1)" "(def z 1)")))
+(def expected '(true ("src/demo.lxs" "100644" ("(def x 2)" "(def y 2)" "(def z 1)"))))
+(assert-equal expected (alien-scoped-merge-file base ours theirs 'file 'file))
+(assert-equal expected (alien-scoped-merge-file base ours theirs '((1 "(def x 1)")) '((2 "(def y 1)"))))
+(assert-equal expected (alien-scoped-merge-file base theirs ours '((2 "(def y 1)")) '((1 "(def x 1)"))))
+(assert-equal (list true ours) (alien-scoped-merge-file base ours ours 'file 'file))
+(assert-equal '(false overlapping-line-edits "src/demo.lxs" 1 "(def x 1)" "(def x 2)" "(def x 3)")
+  (alien-scoped-merge-file base ours overlap 'file 'file))
+(assert-equal '(false outside-scope "src/demo.lxs" 1 ours)
+  (alien-scoped-merge-file base ours theirs '((2 "(def y 1)")) 'file))
+(assert-equal '(false outside-scope "src/demo.lxs" 2 theirs)
+  (alien-scoped-merge-file base ours theirs 'file nil))
+(assert-equal '(false invalid-anchor "src/demo.lxs" ours)
+  (alien-scoped-merge-file base ours theirs '((1 "(def x 0)")) 'file))
+(assert-equal '(false invalid-anchor "src/demo.lxs" ours)
+  (alien-scoped-merge-file base ours theirs '((1 "(def x 1)") (1 "(def x 1)")) 'file))
+(assert-equal '(false different-file "src/demo.lxs")
+  (alien-scoped-merge-file base ours '("src/other.lxs" "100644" ("a" "b" "c")) 'file 'file))
+(assert-equal '(false mode-changed "src/demo.lxs")
+  (alien-scoped-merge-file base ours '("src/demo.lxs" "100755" ("a" "b" "c")) 'file 'file))
+(assert-equal '(false line-count-changed "src/demo.lxs")
+  (alien-scoped-merge-file base ours '("src/demo.lxs" "100644" ("a" "b")) 'file 'file))
+; File scope must be line-wise for every changed position, not "take the file".
+(def separated-base '("src/demo.lxs" "100644" ("one" "two" "three" "four" "five")))
+(def separated-ours '("src/demo.lxs" "100644" ("ONE" "two" "three" "FOUR" "five")))
+(def separated-theirs '("src/demo.lxs" "100644" ("one" "TWO" "three" "four" "FIVE")))
+(def separated-result '(true ("src/demo.lxs" "100644" ("ONE" "TWO" "three" "FOUR" "FIVE"))))
+(assert-equal separated-result (alien-scoped-merge-file separated-base separated-ours separated-theirs 'file 'file))
+(assert-equal separated-result (alien-scoped-merge-file separated-base separated-theirs separated-ours 'file 'file))
+(assert-equal '(false overlapping-line-edits "src/demo.lxs" 4 "four" "FOUR" "four!")
+  (alien-scoped-merge-file separated-base separated-ours
+    '("src/demo.lxs" "100644" ("one" "TWO" "three" "four!" "FIVE")) 'file 'file))
+(assert-equal '(false outside-scope "src/demo.lxs" 4 ours)
+  (alien-scoped-merge-file separated-base separated-ours separated-theirs '((1 "one")) 'file))
+(print "PASS: 16 scoped file/line merge checks")
+
+(def sample-oid "1111111111111111111111111111111111111111")
+(def next-oid "2222222222222222222222222222222222222222")
+(def line-one (list 'line "dep/other" "src/demo.lxs" sample-oid 1 "(def x 1)"))
+(def line-two (list 'line "dep/other" "src/demo.lxs" sample-oid 2 "(def y 1)"))
+(def file-elsewhere (list 'file "base" "src/other.lxs" sample-oid))
+(assert-equal '(true () ()) (alien-scoped-gitdep '(depends)))
+(assert-equal '(true ("base" "peer") ()) (alien-scoped-gitdep '(depends "base" "peer")))
+(assert-equal (list true '("base" "dep/other") (list line-one line-two file-elsewhere))
+  (alien-scoped-gitdep (list 'depends "base" line-one line-two file-elsewhere "dep/other")))
+(assert-equal '(false duplicate-dependency "base") (alien-scoped-gitdep '(depends "base" "base")))
+(assert-equal '(false overlapping-dependency-scope "dep/other" "src/demo.lxs")
+  (alien-scoped-gitdep (list 'depends line-one line-one)))
+(assert-equal '(false overlapping-dependency-scope "dep/other" "src/demo.lxs")
+  (alien-scoped-gitdep (list 'depends line-one (list 'file "dep/other" "src/demo.lxs" sample-oid))))
+(assert-equal '(false overlapping-dependency-scope "dep/other" "src/demo.lxs")
+  (alien-scoped-gitdep (list 'depends line-one (list 'line "dep/other" "src/demo.lxs" next-oid 2 "y"))))
+(assert-equal 'invalid-scoped-dependency
+  (at (alien-scoped-gitdep (list 'depends (list 'file "dep/other" "../.git/config" sample-oid))) 1))
+(assert-equal 'invalid-scoped-dependency
+  (at (alien-scoped-gitdep '(depends (file "branch" "src/demo.lxs" "deadbeef"))) 1))
+(assert-equal 'invalid-scoped-dependency
+  (at (alien-scoped-gitdep (list 'depends (list 'line "branch" "src/demo.lxs" sample-oid 0 ""))) 1))
+(assert-equal 'invalid-scoped-dependency
+  (at (alien-scoped-gitdep (list 'depends (list 'line "branch" "src/demo.lxs" sample-oid 1 "a\nb"))) 1))
+(print "PASS: 11 explicit .gitdep scope parser checks")
+(assert-equal '(true ((1 "(def x 1)"))) (alien-scoped-check-base line-one (list sample-oid base)))
+(assert-equal '(true file)
+  (alien-scoped-check-base (list 'file "base" "src/demo.lxs" sample-oid) (list sample-oid base)))
+(assert-equal '(false stale-base-blob "src/demo.lxs")
+  (alien-scoped-check-base line-one (list next-oid base)))
+(assert-equal '(false stale-line-anchor "src/demo.lxs" 1)
+  (alien-scoped-check-base line-one (list sample-oid ours)))
+(assert-equal '(false different-base-path "src/demo.lxs")
+  (alien-scoped-check-base line-one (list sample-oid '("src/other.lxs" "100644" ("(def x 1)")))))
+(print "PASS: 5 pinned-base scope validation checks")
+
+(def scope-leases
+  (list (list "feature" '("dep/other") sample-oid 10) (list "dep/other" nil next-oid 9)))
+(assert-equal (list true (list (list "feature" sample-oid "dep/other" next-oid line-one)))
+  (alien-scoped-prepare-queries (list (list "feature" line-one)) scope-leases))
+(assert-equal '(false self-scoped-dependency "dep/other")
+  (alien-scoped-prepare-queries (list (list "dep/other" line-one)) scope-leases))
+(assert-equal '(false missing-scoped-branch-tip "other" "dep/other")
+  (alien-scoped-prepare-queries (list (list "feature" line-one) (list "other" line-one)) scope-leases))
+(assert-equal '(false invalid-scoped-branch-tip "feature" "dep/other")
+  (alien-scoped-prepare-queries (list (list "feature" line-one))
+    (list (list "feature" '("dep/other") "HEAD" 10) (list "dep/other" nil next-oid 9))))
+(print "PASS: 4 scoped Compose query lease checks")
+(def prepared-query (at (alien-scoped-prepare-query (list "feature" line-one) scope-leases) 1))
+(def read-plan (alien-scoped-base-command prepared-query))
+(assert-equal true (car read-plan))
+(assert-equal true (text-contains? (at read-plan 1) "git merge-base --all"))
+(assert-equal true (text-contains? (at read-plan 1) (text+ "left='" sample-oid "'; right='" next-oid "';")))
+(assert-equal true (text-contains? (at read-plan 1) "git cat-file blob"))
+(assert-equal false (text-contains? (at read-plan 1) "git update-"))
+(assert-equal 'invalid-scoped-query
+  (at (alien-scoped-base-command (with-at prepared-query 1 "HEAD")) 1))
+(print "PASS: 6 read-only scoped base command checks")
+
+(def stage-path "src/demo.lxs")
+(def base-stage (list sample-oid base true))
+(def ours-stage (list next-oid ours true))
+(def theirs-stage (list sample-oid theirs true))
+(def stage-rows (list (list stage-path base-stage ours-stage theirs-stage)))
+(def stage-query (at (alien-scoped-prepare-query (list "feature" line-two) scope-leases) 1))
+(def stage-contracts (list (list stage-query (list sample-oid base) '((2 "(def y 1)")))))
+(def stage-preview (alien-scoped-preview-plan sample-oid next-oid (list stage-path) stage-contracts stage-rows))
+(assert-equal
+  (list true (list sample-oid next-oid
+     (list (list stage-path (list sample-oid next-oid sample-oid) (at expected 1) true '((1 "(def x 1)" "(def x 2)") (2 "(def y 1)" "(def y 2)"))))))
+  stage-preview)
+(assert-equal '(false incomplete-conflict-stage)
+  (alien-scoped-preview-plan sample-oid next-oid (list stage-path "src/missing.lxs") stage-contracts stage-rows))
+(assert-equal '(false incomplete-conflict-stage)
+  (alien-scoped-preview-plan sample-oid next-oid (list stage-path) stage-contracts (append stage-rows stage-rows)))
+(assert-equal '(false invalid-conflict-paths)
+  (alien-scoped-preview-plan sample-oid next-oid (list stage-path stage-path) stage-contracts stage-rows))
+(assert-equal '(false unscoped-conflict "src/demo.lxs")
+  (alien-scoped-preview-plan next-oid sample-oid (list stage-path) stage-contracts stage-rows))
+(assert-equal '(false stale-base-blob "src/demo.lxs")
+  (alien-scoped-preview-plan sample-oid next-oid (list stage-path) stage-contracts
+    (list (list stage-path (list next-oid base true) ours-stage theirs-stage))))
+(assert-equal '(false invalid-conflict-stage "src/demo.lxs")
+  (alien-scoped-preview-plan sample-oid next-oid (list stage-path) stage-contracts
+    (list (list stage-path base-stage ours-stage (list sample-oid theirs false)))))
+(assert-equal '(false invalid-conflict-stage "src/demo.lxs")
+  (alien-scoped-preview-plan sample-oid next-oid (list stage-path) stage-contracts
+    (list (list stage-path base-stage ours-stage
+      (list sample-oid (list stage-path "100644" (list (codepoints->text '(0)))) true)))))
+(assert-equal '(false outside-scope "src/demo.lxs" 3 theirs)
+  (alien-scoped-preview-plan sample-oid next-oid (list stage-path) stage-contracts
+    (list (list stage-path base-stage ours-stage
+      (list sample-oid (list stage-path "100644" '("(def x 1)" "(def y 2)" "(def z 3)")) true)))))
+(def overlap-row (list stage-path base-stage ours-stage (list next-oid overlap true)))
+(def overlap-stage-contracts (list (list prepared-query (list sample-oid base) '((1 "(def x 1)")))))
+(assert-equal '(false overlapping-line-edits "src/demo.lxs" 1 "(def x 1)" "(def x 2)" "(def x 3)")
+  (alien-scoped-preview-plan sample-oid next-oid (list stage-path) overlap-stage-contracts (list overlap-row)))
+; A second unscoped conflict must discard the already-computable first row.
+(def late-path "src/late.lxs")
+(def late-base (list sample-oid (list late-path "100644" '("same" "other")) true))
+(def late-row (list late-path late-base late-base late-base))
+(assert-equal '(false unscoped-conflict "src/late.lxs")
+  (alien-scoped-preview-plan sample-oid next-oid (list stage-path late-path) stage-contracts (list (car stage-rows) late-row)))
+(print "PASS: scoped stage preview uses exact leases and rejects incomplete or ambiguous sets atomically")
+(def snap-command (alien-scoped-stage-file-command next-oid stage-path))
+(assert-equal true (car snap-command))
+(assert-equal false (text-contains? (at snap-command 1) "update-index"))
+(assert-equal false (text-contains? (at snap-command 1) "hash-object"))
+(assert-equal 'invalid-scoped-snapshot-query (at (alien-scoped-stage-file-command "HEAD" stage-path) 1))
+(def raw-frame (list (text+ "T:" next-oid) (text+ "P:" stage-path) "M:100644"
+    (text+ "B:" sample-oid) "N:5" "L:hi" "L:x"))
+(assert-equal (list true (list sample-oid (list stage-path "100644" '("hi" "x")) true))
+  (alien-scoped-parse-stage-file next-oid stage-path raw-frame))
+(assert-equal 'stale-scoped-snapshot (at (alien-scoped-parse-stage-file sample-oid stage-path raw-frame) 1))
+(assert-equal 'nonlossless-scoped-text (at (alien-scoped-parse-stage-file next-oid stage-path (with-at raw-frame 4 "N:4")) 1))
+(assert-equal 'invalid-scoped-snapshot (at (alien-scoped-parse-stage-file next-oid stage-path (with-at raw-frame 2 "M:120000")) 1))
+(assert-equal 'invalid-scoped-line-frame (at (alien-scoped-parse-stage-file next-oid stage-path (with-at raw-frame 5 "B:hi")) 1))
+(assert-equal 'invalid-scoped-snapshot-size (at (alien-scoped-parse-stage-file next-oid stage-path (with-at raw-frame 4 "N:(+ 2 3)")) 1))
+(assert-equal (list true (list sample-oid (list stage-path "100644" '("β")) true))
+  (alien-scoped-parse-stage-file next-oid stage-path
+    (append (with-at (list (at raw-frame 0) (at raw-frame 1) (at raw-frame 2) (at raw-frame 3) (at raw-frame 4)) 4 "N:3") '("L:β"))))
+(print "PASS: lossless pinned snapshot framing including Unicode and rejection of missing final newline")
+
+; Same number of lines does not prove that the edits kept their positions.
+(def shifted '("src/demo.lxs" "100644" ("(def y 1)" "(def z 1)" "(def q 1)")))
+(def reordered '("src/demo.lxs" "100644" ("(def y 1)" "(def x 1)" "(def z 1)")))
+(assert-equal '(false ambiguous-line-alignment "src/demo.lxs" ours)
+  (alien-scoped-merge-file base shifted theirs 'file 'file))
+(assert-equal '(false ambiguous-line-alignment "src/demo.lxs" theirs)
+  (alien-scoped-merge-file base ours reordered 'file 'file))
+; Duplicate lines elsewhere do not by themselves make an edit ambiguous.
+(assert-equal '(true ("src/demo.lxs" "100644" ("same" "changed" "last")))
+  (alien-scoped-merge-file '("src/demo.lxs" "100644" ("same" "same" "tail"))
+    '("src/demo.lxs" "100644" ("same" "changed" "tail"))
+    '("src/demo.lxs" "100644" ("same" "same" "last")) 'file 'file))
+(def frame-header (list (at raw-frame 0) (at raw-frame 1) (at raw-frame 2) (at raw-frame 3)))
+(assert-equal (list true (list sample-oid (list stage-path "100644" nil) false))
+  (alien-scoped-parse-stage-file next-oid stage-path (append frame-header '("N:0"))))
+(assert-equal (list true (list sample-oid (list stage-path "100644" '("")) true))
+  (alien-scoped-parse-stage-file next-oid stage-path (append frame-header '("N:1" "L:"))))
+(assert-equal 'invalid-scoped-snapshot
+  (at (alien-scoped-parse-stage-file next-oid stage-path
+    (append frame-header (list "N:3" (text+ "L:x" (codepoints->text '(13)))))) 1))
+(assert-equal 'invalid-scoped-snapshot
+  (at (alien-scoped-parse-stage-file next-oid stage-path
+    (append frame-header (list "N:2" (text+ "L:" (codepoints->text '(0)))))) 1))
+(assert-equal true (car (alien-scoped-parse-stage-file next-oid stage-path
+  (append frame-header '("N:512") (map (fn (i) "L:") (range 512))))))
+(assert-equal 'invalid-scoped-snapshot-size
+  (at (alien-scoped-parse-stage-file next-oid stage-path
+    (append frame-header '("N:513") (map (fn (i) "L:") (range 513)))) 1))
+(print "PASS: nine extra alignment, empty text, CRLF, NUL and line-limit checks")
+
+; Exhaust all 5^4 assignment patterns: unchanged, left, right, shared,
+; incompatible. Test both file scope and exact per-side line scopes.
+(defn scoped-matrix-check (rows)
+  (let ((baseline '("a0" "a1" "a2" "a3")))
+    (let ((left (map (fn (row) (at row 1)) rows))
+          (right (map (fn (row) (at row 2)) rows))
+          (first-conflict (filter (fn (row) (eq? (at row 5) 'conflict)) rows))
+          (left-scope (map (fn (row) (list (car row) (at row 3)))
+                       (filter (fn (row) (not (eq? (at row 1) (at row 3)))) rows)))
+          (right-scope (map (fn (row) (list (car row) (at row 3)))
+                        (filter (fn (row) (not (eq? (at row 2) (at row 3)))) rows))))
+      (let ((b (list stage-path "100644" baseline))
+            (l (list stage-path "100644" left))
+            (r (list stage-path "100644" right))
+            (expected (if (null? first-conflict)
+              (list true (list stage-path "100644" (map (fn (row) (at row 4)) rows)))
+              (let ((hit (car first-conflict)))
+                (list false 'overlapping-line-edits stage-path (car hit) (at hit 3) (at hit 1) (at hit 2))))))
+        (assert-equal expected (alien-scoped-merge-file b l r 'file 'file))
+        (assert-equal expected (alien-scoped-merge-file b l r left-scope right-scope))))))
+
+(defn scoped-matrix-walk (i rows)
+  (if (= i 4) (scoped-matrix-check (reverse rows))
+    (let ((n (+ i 1)) (a (text+ "a" i)) (l (text+ "l" i)) (r (text+ "r" i)) (s (text+ "s" i)))
+      (do
+        (scoped-matrix-walk n (cons (list n a a a a 'unchanged) rows))
+        (scoped-matrix-walk n (cons (list n l a a l 'left) rows))
+        (scoped-matrix-walk n (cons (list n a r a r 'right) rows))
+        (scoped-matrix-walk n (cons (list n s s a s 'shared) rows))
+        (scoped-matrix-walk n (cons (list n l r a nil 'conflict) rows))))))
+
+(scoped-matrix-walk 0 nil)
+(print "PASS: 625 edit patterns under both file and exact-line scopes (1,250 assertions)")
+
+; The byte limit includes the final LF: 65,535 payload bytes are allowed,
+; 65,536 payload bytes are not, even for one perfectly valid text line.
+(def byte-limit-prefix
+  (alien-join (map (fn (i) "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+                  (range 1023)) ""))
+(def byte-limit-line (text+ byte-limit-prefix "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde"))
+(assert-equal 65535 (text-length byte-limit-line))
+(assert-equal true (car (alien-scoped-parse-stage-file next-oid stage-path
+  (append frame-header (list "N:65536" (text+ "L:" byte-limit-line))))))
+(assert-equal 'nonlossless-scoped-text
+  (at (alien-scoped-parse-stage-file next-oid stage-path
+    (append frame-header (list "N:65537" (text+ "L:" byte-limit-line "f")))) 1))
+(print "PASS: exact 64 KiB snapshot boundary includes final LF")
+
+; A plan must not silently collapse a third branch, or apply a two-parent
+; decision to a different seed or comparison orientation.
+(assert-equal (list true sample-oid next-oid)
+  (alien-scoped-preview-pair sample-oid scope-leases stage-contracts))
+(assert-equal (list true sample-oid next-oid)
+  (alien-scoped-preview-pair next-oid scope-leases stage-contracts))
+(assert-equal '(false scoped-base-outside-comparison)
+  (alien-scoped-preview-pair "3333333333333333333333333333333333333333"
+    scope-leases stage-contracts))
+(assert-equal '(false scoped-preview-needs-two-branches)
+  (alien-scoped-preview-pair sample-oid
+    (append scope-leases (list (list "third" nil sample-oid 0))) stage-contracts))
+(assert-equal '(false scoped-preview-needs-two-branches)
+  (alien-scoped-preview-pair sample-oid scope-leases nil))
+(def reversed-query (list "dep/other" next-oid "feature" sample-oid
+  (list 'file "feature" stage-path sample-oid)))
+(assert-equal '(false multiple-scoped-comparisons)
+  (alien-scoped-preview-pair sample-oid scope-leases
+    (append stage-contracts (list (list reversed-query (list sample-oid base) 'file)))))
+(print "PASS: exact scoped parent pair, wrong seed, three parents, and reciprocal comparison")

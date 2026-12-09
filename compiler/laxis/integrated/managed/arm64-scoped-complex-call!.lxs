@@ -26,18 +26,23 @@
     (cond
         ((arm64-control-name-member? name '(alien-visit alien-visit-many alien-order-visit alien-order-many
                 alien-ancestor-step? alien-any-ancestor? alien-replay alien-three-way-step alien-lease-command)) 4)
-        ((eq? name 'alien-three-way-lists) 5)
+        ((arm64-control-name-member? name '(alien-three-way-lists alien-scoped-compose-preview)) 5)
         ((eq? name 'alien-compose-command) 6)
+        ((eq? name 'alien-scoped-apply-command) 8)
         ((eq? name 'alien-materialize-command) 8)
         ((eq? name 'alien-travel-command) 9)
         ((arm64-control-name-member? name '(alien-find alien-records? alien-state-get alien-closure alien-order alien-line-edges alien-line-plan alien-infer-lines alien-travel-query
-                alien-references-in alien-references-many alien-line-matches? alien-apply-lines alien-join alien-text-suffix? alien-workspace-setup alien-file-write-command)) 2)
+                alien-references-in alien-references-many alien-line-matches? alien-apply-lines alien-join alien-text-suffix? alien-workspace-setup alien-file-write-command
+                alien-session-ordinary-result alien-session-scope-review alien-scoped-conflict-command alien-scoped-stage-file-command alien-scoped-check-base alien-scoped-prepare-queries)) 2)
         ((arm64-control-name-member? name '(alien-ancestor? alien-state-put alien-three-way alien-three-way-shape? alien-merge-declaration
-                alien-parameter-gaps alien-merge-gaps alien-merge-parameters alien-structural-replay alien-plan alien-structural-plan alien-infer-edit alien-replace-line alien-materialize)) 3)
+                alien-parameter-gaps alien-merge-gaps alien-merge-parameters alien-structural-replay alien-plan alien-structural-plan alien-infer-edit alien-replace-line alien-materialize
+                alien-session-scope-check-conflicts alien-scoped-preview-pair alien-scoped-parse-conflicts alien-scoped-parse-stage-file)) 3)
         ((arm64-control-name-member? name '(alien-references alien-declaration? alien-declaration-key alien-parameter-list? alien-name? alien-path? alien-line? alien-anchor?
                 alien-gitdep alien-plan-form alien-distinct alien-line-key alien-line-after alien-line-graph alien-plan-paths alien-provider alien-source-text alien-workspace-name?
                 alien-shell-quote alien-workspace-prefix alien-branch-lease alien-branch-verify
-                alien-transaction-command alien-compose-step)) 1)
+                alien-transaction-command alien-compose-step
+                alien-session-scope-start alien-session-scope-result alien-session-scope-side-result alien-session-scope-conflict-result
+                alien-scoped-preview-review alien-scoped-side-queries alien-scoped-base-command alien-scoped-snapshot-value alien-scoped-gitdep)) 1)
         (true 0)))
 
 (defn arm64-scoped-alien-visit-call! (form path context locals depth)
