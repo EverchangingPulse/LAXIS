@@ -1,0 +1,74 @@
+; A checked native boundary for one read-only OS capability, not a generic FFI.
+(defn arm64-workspace-formal (formal type)
+    (arm64-require (if (list? formal) (= (length formal) 2) false) "Expected workspace formal")
+    (arm64-require (arm64-independent-ir-typed-name? (car formal)) "Invalid workspace formal name")
+    (arm64-require (if (eq? (at formal 1) type) (not (syntax-contextual? (at formal 1))) false)
+        "Invalid workspace formal type")
+    (car formal))
+
+(defn arm64-workspace-safe-character? (byte)
+    (cond
+        ((if (< byte 48) false (< byte 58)) true)
+        ((if (< byte 65) false (< byte 91)) true)
+        ((if (< byte 97) false (< byte 123)) true)
+        ((= byte 45) true) ((= byte 46) true) ((= byte 47) true) ((= byte 95) true)
+        (true false)))
+
+(defn arm64-workspace-segment? (length dots)
+    (if (> length 0) (not (if (< length 3) (= length dots) false)) false))
+
+(defn arm64-workspace-path-safe? (bytes length dots)
+    (if (null? bytes) (arm64-workspace-segment? length dots)
+        (let ((byte (car bytes)))
+            (cond
+                ((= byte 47)
+                    (if (arm64-workspace-segment? length dots)
+                        (arm64-workspace-path-safe? (cdr bytes) 0 0) false))
+                ((arm64-workspace-safe-character? byte)
+                    (arm64-workspace-path-safe? (cdr bytes) (+ length 1)
+                        (if (= byte 46) (+ dots 1) dots)))
+                (true false)))))
+
+(defn arm64-workspace-path-bytes (path)
+    (arm64-require (string? path) "Expected literal workspace path")
+    (arm64-require (if (> (text-length path) 0) (not (> (text-length path) 240)) false)
+        "Workspace literal path length")
+    (let ((bytes (text->codepoints path)))
+        (arm64-require (arm64-workspace-path-safe? bytes 0 0) "Unsafe workspace literal path")
+        bytes))
+
+(defn arm64-workspace-assembly-bytes (bytes)
+    (if (null? (cdr bytes)) (text+ (car bytes))
+        (text+ (car bytes) "," (arm64-workspace-assembly-bytes (cdr bytes)))))
+
+(defn arm64-standalone-workspace-assembly (source)
+    (arm64-require (arm64-phase-form? source 'defn 5) "Expected standalone workspace defn")
+    (arm64-require (not (syntax-contextual? (car source))) "Contextual workspace defn")
+    (arm64-require (if (eq? (at source 1) 'startup-layout-read) (not (syntax-contextual? (at source 1))) false)
+        "Expected the standalone startup-layout-read entry")
+    (arm64-require (if (eq? (at source 3) ':i64) (not (syntax-contextual? (at source 3))) false)
+        "Expected workspace result type i64")
+    (let ((formals (at source 2)) (body (at source 4)))
+        (arm64-require (if (list? formals) (= (length formals) 3) false) "Expected three workspace inputs")
+        (let ((directory (arm64-workspace-formal (at formals 0) ':workspace-directory))
+              (output (arm64-workspace-formal (at formals 1) ':writable-buffer))
+              (capacity (arm64-workspace-formal (at formals 2) ':i64)))
+            (arm64-require (not (if (eq? directory output) true (if (eq? directory capacity) true (eq? output capacity))))
+                "Duplicate workspace formal")
+            (arm64-require (not (if (eq? directory 'workspace-read) true (if (eq? output 'workspace-read) true (eq? capacity 'workspace-read))))
+                "Workspace capability cannot be shadowed")
+            (arm64-require (arm64-phase-form? body 'workspace-read 5) "Unsupported workspace capability")
+            (arm64-require (not (syntax-contextual? (car body))) "Contextual workspace capability")
+            (arm64-require (if (arm64-independent-ir-typed-name? (at body 1))
+                (if (arm64-independent-ir-typed-name? (at body 3))
+                    (arm64-independent-ir-typed-name? (at body 4)) false) false)
+                "Workspace arguments must be the declared inputs")
+            (arm64-require (if (eq? (at body 1) directory) (if (eq? (at body 3) output) (eq? (at body 4) capacity) false) false)
+                "Workspace arguments must use the declared roles")
+            (let ((bytes (arm64-workspace-path-bytes (at body 2))))
+                (text+ ".text\n.p2align 2\n.global laxis_startup_layout_read\n.type laxis_startup_layout_read,%function\n"
+                    "laxis_startup_layout_read:\n    mov x4, x2\n    mov x3, x1\n    adr x1, .Lworkspace_path\n"
+                    "    mov x2, #" (length bytes) "\n    b laxis_workspace_read\n"
+                    ".size laxis_startup_layout_read, .-laxis_startup_layout_read\n"
+                    ".Lworkspace_path:\n    .byte " (arm64-workspace-assembly-bytes bytes) "\n"
+                    ".section .note.GNU-stack,\"\",%progbits\n")))))

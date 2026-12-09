@@ -1,0 +1,6 @@
+; The saved active-layout read in Studio's layout-start, standalone ABI.
+; The existing layout validation and fallback are not replaced by this read.
+(defn startup-layout-read
+    ((workspace :workspace-directory) (output :writable-buffer) (capacity :i64))
+    :i64
+    (workspace-read workspace "ide/layout-active.lxd" output capacity))
