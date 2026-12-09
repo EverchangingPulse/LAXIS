@@ -25,6 +25,7 @@ final class EditorRefactorRun {
             this.path=path;this.source=source;
             this.start=RefactorTextEdits.utf16Offset(source,start);
             this.end=RefactorTextEdits.utf16Offset(source,end);
+            if(this.start>this.end)throw new IllegalArgumentException("Invalid reversed source range");
             int line=1;for(int i=0;i<this.start;i++)if(source.charAt(i)=='\n')line++;
             this.label=path+" : "+line+"  "+name+(declaration?" (definition)":"");
         }
@@ -86,6 +87,11 @@ final class EditorRefactorRun {
             case SIGNATURE: route=7; break;
             case INLINE: route=8; break;
             case MACRO: route=9; break;
+            case DELETE: route=10; break;
+            case INSPECT: route=11; break;
+            case HIERARCHY: route=12; break;
+            case STRUCTURE: route=13; break;
+            case IMPLEMENTATIONS: route=14; break;
             default: throw new IOException("Unsupported refactor action");
         }
         byte[] sourceAsset=null, compiledAsset=null;
@@ -100,7 +106,9 @@ final class EditorRefactorRun {
             startByte,endByte,route,utf(name),utf(additionalName)));
         String lease=result.getJSONArray(0).toString();
         JSONArray plan=result.getJSONArray(1);
-        if(!plan.getString(0).equals("ok"))throw new IOException(plan.getString(1));
+        String status=plan.getString(0);
+        if(!status.equals("ok")&&!(route==10&&status.equals("blocked")))
+            throw new IOException(plan.getString(1));
         if(route>=4)return symbolPreview(route,path,source,lease,result.getJSONArray(0),plan);
         if(route==3)return movePreview(lease,path,result.getJSONArray(0).getString(0),plan);
         JSONArray edits=plan.getJSONArray(2);
@@ -126,6 +134,8 @@ final class EditorRefactorRun {
             if(persisted.put(row.getString(0),row.getString(1))!=null)
                 throw new IOException("Duplicate symbol scope file");
         }
+        if(route>=11||(route==10&&plan.getString(0).equals("blocked")))
+            return navigationPreview(route,active,edited,lease,persisted,plan);
         JSONArray rows=plan.getJSONArray(1);
         if(route==5||route==6){
             int count=Math.min(rows.length(),500);
@@ -177,6 +187,75 @@ final class EditorRefactorRun {
             RefactorFileTransaction.Plan.forReplacements(replacements,others):null;
         return new Preview(lease,replacement,exact,
             !exact.contains("[diff display truncated; counts include all lines]"),route,transaction);
+    }
+
+    private static Location sourceLocation(Map<String,String> persisted,String active,String edited,
+                                           String path,int start,int end,String label) throws IOException {
+        if(!persisted.containsKey(path))throw new IOException("Location outside the verified project");
+        return new Location(path,path.equals(active)?edited:persisted.get(path),start,end,label,false);
+    }
+
+    private static String sourceLine(String source,int at){
+        int start=source.lastIndexOf('\n',Math.max(-1,at-1))+1;
+        int end=source.indexOf('\n',at);
+        String line=source.substring(start,end<0?source.length():end).trim();
+        return line.length()>120?line.substring(0,120)+"…":line;
+    }
+
+    private static Preview navigationPreview(int route,String active,String edited,String lease,
+                                              Map<String,String> persisted,JSONArray plan) throws Exception {
+        List<Location> locations=new ArrayList<>();
+        String summary="";
+        if(route==12){
+            JSONArray hierarchy=plan.getJSONArray(1);
+            JSONArray incoming=hierarchy.getJSONArray(1),outgoing=hierarchy.getJSONArray(2);
+            summary=hierarchy.getString(0)+": "+incoming.length()+" incoming, "+outgoing.length()+" outgoing direct calls.";
+            if(hierarchy.getInt(3)>0||hierarchy.getInt(4)>0||hierarchy.getBoolean(5))
+                summary+=" Some higher-order or rebound targets could not be resolved.";
+            for(int direction=0;direction<2;direction++){
+                JSONArray rows=direction==0?incoming:outgoing;
+                String prefix=direction==0?"Caller: ":"Callee: ";
+                for(int i=0;i<rows.length()&&locations.size()<500;i++){
+                    JSONArray row=rows.getJSONArray(i);
+                    locations.add(sourceLocation(persisted,active,edited,row.getString(0),row.getInt(1),
+                        row.getInt(2),prefix+row.getString(3)));
+                    if(row.opt(4) instanceof String&&locations.size()<500){
+                        locations.add(sourceLocation(persisted,active,edited,row.getString(4),row.getInt(5),
+                            row.getInt(6),"↳ Jump to declaration"));
+                    }
+                }
+            }
+        }else{
+            JSONArray rows=plan.getJSONArray(route==10?2:1);
+            if(route==10)summary=plan.getString(1).split("\n",2)[0];
+            if(route==11)summary=rows.length()==0?"No issues found in the checked project.":"Open a finding to jump to the source.";
+            if(route==13)summary=rows.length()+" structural matches.";
+            if(route==14)summary=rows.length()+" method declarations. Runtime dispatch depends on the arguments.";
+            for(int i=0;i<rows.length()&&locations.size()<500;i++){
+                JSONArray row=rows.getJSONArray(i);
+                String path=row.getString(0);
+                String label=route==10?"Reference blocks deletion":
+                    route==11?(row.getString(3).equals("error")?"Error: ":"Not checked: ")+row.getString(4):
+                    route==13?"Match":"";
+                if(route==14){
+                    JSONArray kinds=row.getJSONArray(3);
+                    StringBuilder sig=new StringBuilder("Specializers: (");
+                    for(int j=0;j<kinds.length();j++){
+                        if(j>0)sig.append(", ");
+                        String kind=kinds.getString(j);
+                        sig.append(kind.isEmpty()?"any":kind);
+                    }
+                    label=sig.append(')').toString();
+                }
+                if(route==13&&persisted.containsKey(path)){
+                    String before=path.equals(active)?edited:persisted.get(path);
+                    label=sourceLine(before,RefactorTextEdits.utf16Offset(before,row.getInt(1)));
+                }
+                locations.add(sourceLocation(persisted,active,edited,path,row.getInt(1),row.getInt(2),label));
+            }
+        }
+        if(locations.size()==500)summary+=" Display limited to 500 locations.";
+        return new Preview(lease,edited,summary,false,route,null,locations);
     }
 
     private Preview movePreview(String lease,String origin,String manifest,JSONArray plan) throws Exception {

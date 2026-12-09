@@ -3,6 +3,11 @@
 #include "editor_binding_index.hpp"
 #include "editor_change_signature.hpp"
 #include "editor_inline.hpp"
+#include "editor_safe_delete.hpp"
+#include "editor_inspections.hpp"
+#include "editor_call_hierarchy.hpp"
+#include "editor_structural_search.hpp"
+#include "editor_implementations.hpp"
 #include "editor_macro_preview.hpp"
 #include "editor_refactor_service.hpp"
 #include "native-pair-bindings.hpp"
@@ -244,7 +249,4 @@ void check_editor(const fs::path& source_assets,const fs::path& bundle) {
 void check_editor_refactor(const fs::path& source_assets,const fs::path& bundle) {
     using namespace lisp;
     const auto source=read(source_assets/"docs/editor-refactor-native.lxs",64*1024);
-    const auto image=read_machine_image(bundle/"compiled/editor-refactor-native.lxc");
-    EditorRefactorService service(source,image);
-    const std::string fixture="; café 😀\r\n(defn step (a b) [+ b [* a 2]])";
-  
+    const auto image=read_machine_im

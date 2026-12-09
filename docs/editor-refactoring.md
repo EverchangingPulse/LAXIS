@@ -132,3 +132,28 @@ Native staging for the shared selection-based symbol service:
 ```sh
 python3 compiler/laxis/stage-native-editor.py --refactor-symbols /path/to/assets/compiled -- /path/to/lisp
 ```
+
+## Analysis and safe cleanup
+
+- **Safe delete**: select a whole plain top-level function or its name.
+  Studio shows references that block deletion, including recursive calls
+  and references in configured tests. An unused declaration gets a
+  reviewable diff; application callbacks, a final result-producing form,
+  and ambiguous comments are protected.
+- **Inspect code**: select any source text to inspect the checked project.
+  Open a finding to jump to the exact parser error, unresolved name, or
+  provably wrong arity. “Not checked” means the analyzer cannot prove that
+  part of the project, not that it found a compiler error. This release
+  reports problems without offering automatic fixes.
+- **Call hierarchy**: select a function name to see incoming and outgoing
+  direct calls. Jump to the call site or, when known, the other declaration.
+  Rebound and indirect targets are shown as incomplete coverage, not
+  guessed call edges.
+- **Structural search**: select a form and use it as a starting pattern.
+  `(+ _ 0)` matches one expression in the wildcard position, including in
+  square-bracket lists, regardless of spacing. Quoted data is not searched
+  as executable code. Results open the exact matching form.
+- **Go to implementations**: select a checked generic/method name or a
+  direct generic call. Studio lists the declared methods in source order
+  with their ordered specializers; `any` denotes a plain parameter.
+  It does not predict the runtime overload or execute project code.

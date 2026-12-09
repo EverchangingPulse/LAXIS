@@ -12,6 +12,11 @@
 #include "editor_change_signature.hpp"
 #include "editor_inline.hpp"
 #include "editor_macro_preview.hpp"
+#include "editor_safe_delete.hpp"
+#include "editor_inspections.hpp"
+#include "editor_call_hierarchy.hpp"
+#include "editor_structural_search.hpp"
+#include "editor_implementations.hpp"
 #include "editor_refactor_syntax.hpp"
 #endif
 #include <memory>
@@ -274,7 +279,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorRefacto
         JNIEnv* e,jclass,jbyteArray path,jint kind) {
     try {
 #ifdef LAXIS_PORT_AOT
-        if(!host||!path||e->GetArrayLength(path)>2048||kind<0||kind>9)
+        if(!host||!path||e->GetArrayLength(path)>2048||kind<0||kind>14)
             throw lisp::Error("Invalid editor refactor path");
         const auto active=bytes(e,path);
         auto scope=kind>=4?host->editor_symbol_scope(active):
@@ -295,14 +300,15 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorRefacto
     try {
 #ifdef LAXIS_PORT_AOT
         if(!host||!path||e->GetArrayLength(path)>2048||!source||e->GetArrayLength(source)>64*1024||
-           start<0||end<=start||kind<0||kind>9||!name||e->GetArrayLength(name)>1024||
+           start<0||end<=start||kind<0||kind>14||!name||e->GetArrayLength(name)>4096||
            !additional_name||e->GetArrayLength(additional_name)>64)
             throw lisp::Error("Invalid editor refactor selection or source");
         const auto active=bytes(e,path), snapshot=bytes(e,source), requested=bytes(e,name);
-        const auto begin=static_cast<std::size_t>(start), through=static_cast<std::size_t>(end);
-        if(through>snapshot.size())throw lisp::Error("The selection is outside the source snapshot");
-        const auto lease=kind>=4?host->editor_symbol_scope(active):
-     d<0||kind>9)
+        const auto begin=static_cast<std::size_t>(start), through=static_cast<std::size_studio_EditorRefactorRun_nativeLease(
+        JNIEnv* e,jclass,jbyteArray path,jint kind) {
+    try {
+#ifdef LAXIS_PORT_AOT
+        if(!host||!path||e->GetArrayLength(path)>2048||kind<0||kind>14)
             throw lisp::Error("Invalid editor refactor path");
         const auto active=bytes(e,path);
         auto scope=kind>=4?host->editor_symbol_scope(active):
@@ -323,7 +329,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorRefacto
     try {
 #ifdef LAXIS_PORT_AOT
         if(!host||!path||e->GetArrayLength(path)>2048||!source||e->GetArrayLength(source)>64*1024||
-           start<0||end<=start||kind<0||kind>9||!name||e->GetArrayLength(name)>1024||
+           start<0||end<=start||kind<0||kind>14||!name||e->GetArrayLength(name)>4096||
            !additional_name||e->GetArrayLength(additional_name)>64)
             throw lisp::Error("Invalid editor refactor selection or source");
         const auto active=bytes(e,path), snapshot=bytes(e,source), requested=bytes(e,name);
@@ -402,7 +408,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorRefacto
                 plan=lisp::List{lisp::Symbol{"ok"},lisp::editor_change_signature(files,active,begin,through,requested,stock)};
             } else if(kind==8) {
                 plan=lisp::List{lisp::Symbol{"ok"},lisp::editor_inline(files,active,begin,through,stock)};
-            } else {
+            } else if(kind==9) {
                 bool in_test=false;
                 for(const auto& item:files){
                     const auto row=lisp::list(item);
@@ -416,6 +422,21 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorRefacto
                     macro_files.emplace_back(lisp::List{row[0],row[1]});
                 }
                 plan=lisp::List{lisp::Symbol{"ok"},lisp::editor_macro_preview(macro_files,active,begin,through,stock)};
+            } else if(kind==10) {
+                plan=lisp::editor_safe_delete(files,active,begin,through,stock);
+            } else if(kind==11) {
+                plan=lisp::List{lisp::Symbol{"ok"},lisp::editor_inspect(files,stock)};
+            } else if(kind==12) {
+                plan=lisp::List{lisp::Symbol{"ok"},lisp::editor_call_hierarchy(files,active,begin,through,stock)};
+            } else if(kind==13) {
+                lisp::List snapshots;
+                for(const auto& item:files){
+                    const auto row=lisp::list(item);
+                    snapshots.emplace_back(lisp::List{row[0],row[1]});
+                }
+                plan=lisp::List{lisp::Symbol{"ok"},lisp::editor_structural_search(snapshots,requested)};
+            } else {
+                plan=lisp::List{lisp::Symbol{"ok"},lisp::editor_implementations(files,active,begin,through,stock)};
             }
         }
         return result(e,lisp::IdeHost::json(lisp::List{true,lisp::List{lease,std::move(plan)}}));
