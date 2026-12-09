@@ -9,3 +9,6 @@ java -cp "$out" org.nativelisp.studio.AdaptiveUiTest
 
 javac -d "$out" "$src/DelimiterPalette.java" tests/adaptive-ui/DelimiterPaletteTest.java
 java -cp "$out" org.nativelisp.studio.DelimiterPaletteTest
+
+javac -d "$out" "$src/SelectionRefreshGate.java" tests/adaptive-ui/SelectionRefreshGateTest.java
+java -cp "$out" org.nativelisp.studio.SelectionRefreshGateTest

@@ -91,24 +91,46 @@ public final class StudioActivity extends Activity {
     private boolean refocusEditor;
     private int dpFromPx(int px){return Math.round(px/getResources().getDisplayMetrics().density);}
     private void saveViewport(){if(editor!=null)viewports.save(activeFile,editor.getText().toString(),editor.getSelectionStart(),editor.getSelectionEnd(),editor.getScrollX(),editor.getScrollY());}
+    private String stableLayoutDimensions(){
+        int width=dpFromPx(shell.getWidth()),height=dpFromPx(shell.getHeight());
+        if(android.os.Build.VERSION.SDK_INT>=30){
+            // IME changes the visible content height, not the Studio layout class.
+            // Rebuilding the editor during that animation drops Android input focus.
+            WindowMetrics metrics=getWindowManager().getCurrentWindowMetrics();
+            android.graphics.Rect bounds=metrics.getBounds();
+            android.graphics.Insets bars=metrics.getWindowInsets().getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            width=dpFromPx(bounds.width()-bars.left-bars.right);
+            height=dpFromPx(bounds.height()-bars.top-bars.bottom);
+        }else if(keyboardVisible)height=Math.max(height,getResources().getConfiguration().screenHeightDp);
+        return width>0&&height>0?"("+width+" "+height+")":"";
+    }
     private void updateWindow(){
         if(!initialized||!adaptiveProtocol||isDestroyed()||shell.getWidth()==0||shell.getHeight()==0)return;
-        int width=dpFromPx(shell.getWidth()),height=dpFromPx(shell.getHeight());
-        android.content.res.Configuration config=getResources().getConfiguration();
         android.graphics.Rect visible=new android.graphics.Rect();shell.getWindowVisibleDisplayFrame(visible);
         View decor=getWindow().getDecorView();WindowInsets insets=shell.getRootWindowInsets();
         keyboardVisible=android.os.Build.VERSION.SDK_INT>=30&&insets!=null?insets.isVisible(WindowInsets.Type.ime()):dpFromPx(decor.getHeight()-visible.height())>150;
-        if(keyboardVisible)height=Math.max(height,config.screenHeightDp);
-        String dimensions="("+width+" "+height+")";
         updateKeyboardChrome();
-        if(!dimensions.equals(lastWindow)){windowPending=true;dispatchWindow();}
+        String dimensions=stableLayoutDimensions();
+        if(!dimensions.isEmpty()&&!dimensions.equals(lastWindow)){windowPending=true;dispatchWindow();}
+    }
+    private final Runnable resumeSelectionRefresh=this::dispatchWindow;
+    private boolean editorSelecting(){
+        if(!(editor instanceof CodeEditor))return false;
+        int start=editor.hasFocus()?editor.getSelectionStart():-1;
+        int end=editor.hasFocus()?editor.getSelectionEnd():-1;
+        return ((CodeEditor)editor).selectionRefresh.blocks(start,end,android.os.SystemClock.uptimeMillis());
+    }
+    private void queueSelectionRefresh(){
+        if(!windowPending||isDestroyed())return;
+        eventHandler.removeCallbacks(resumeSelectionRefresh);
+        eventHandler.postDelayed(resumeSelectionRefresh,SelectionRefreshGate.TOUCH_SETTLE_MS);
     }
     private void dispatchWindow(){
-        if(!windowPending||busy||isDestroyed())return;
-        int width=dpFromPx(shell.getWidth()),height=dpFromPx(shell.getHeight());
-        if(keyboardVisible)height=Math.max(height,getResources().getConfiguration().screenHeightDp);
-        if(width<=0||height<=0)return;
-        String next="("+width+" "+height+")";windowPending=false;
+        if(!windowPending||busy||isDestroyed()||editorSelecting())return;
+        String next=stableLayoutDimensions();
+        if(next.isEmpty())return;
+        windowPending=false;
         if(next.equals(lastWindow))return;lastWindow=next;request("window-layout",next);
     }
     private void updateKeyboardChrome(){
@@ -240,30 +262,4 @@ public final class StudioActivity extends Activity {
         gitProgressStage=stage;gitProgressStarted=now;refreshGitProgress(true);
     }
     private void refreshGitProgress(boolean follow){
-        if(gitProgressText==null||gitProgressHeadline==null)return;
-        String text=String.join("\n",gitProgressHistory);
-        gitProgressHeadline.setText(!gitProgressStage.isEmpty()?
-            "Running "+((android.os.SystemClock.elapsedRealtime()-gitProgressStarted)/1000)+" s  "+gitProgressStage:
-            gitProgressHistory.isEmpty()?"Git process log":gitProgressHistory.getLast());
-        gitProgressText.setText(text);
-        if(follow&&gitProgressScroll!=null){
-            ScrollView view=gitProgressScroll;TextView log=gitProgressText;
-            view.post(()->view.scrollTo(0,log.getHeight()));
-        }
-    }
-    private static boolean gitToolbar(JSONArray row){
-        if(!"row".equals(row.optString(0)))return false;
-        JSONArray children=row.optJSONArray(6);
-        if(children==null)return false;
-        for(int i=0;i<children.length();i++){
-            JSONArray child=children.optJSONArray(i);
-            if(child==null||!"button".equals(child.optString(0)))continue;
-            switch(child.optString(4)){
-                case "git-target":case "git-diff-back":case "git-conflict-close":return true;
-                default:break;
-            }
-        }
-        return false;
-    }
-    private static boolean gitToolbarContainer(JSONArray control){
-        if(!"col".equals(c
+        if(gitProgressText==null||gitProgressHeadlin
