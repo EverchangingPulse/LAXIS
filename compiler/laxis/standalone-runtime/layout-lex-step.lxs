@@ -1,0 +1,27 @@
+; Saved .lxd data uses lists, bare atoms, strings and line comments.
+; State is the low three bits: gap=0, atom=1, quoted=2, escape=3, comment=4, error=5.
+; Event bits are open=8, close=16, atom-start=32, string-start=64,
+; atom-end=128, string-end=256. More than one event can occur on one byte.
+; This classifier is not a general LAXIS source reader or evaluator.
+(defn layout-lex-step ((state :i64) (byte :i64)) :i64
+    (if (< byte 0) 5
+      (if (< byte 256)
+        (if (= byte 0) 5
+          (if (= state 4)
+            (if (= byte 10) 0 (if (= byte 13) 0 4))
+            (if (= state 3) 2
+              (if (= state 2)
+                (if (= byte 92) 3 (if (= byte 34) 256 2))
+                (if (< state 0) 5
+                  (if (< state 2)
+                    (if (= byte 9) (if (= state 1) 128 0)
+                    (if (= byte 10) (if (= state 1) 128 0)
+                    (if (= byte 13) (if (= state 1) 128 0)
+                    (if (= byte 32) (if (= state 1) 128 0)
+                    (if (= byte 34) (if (= state 1) 194 66)
+                    (if (= byte 40) (if (= state 1) 136 8)
+                    (if (= byte 41) (if (= state 1) 144 16)
+                    (if (= byte 59) (if (= state 1) 132 4)
+                      (if (= state 1) 1 33)))))))))
+                    5))))))
+        5)))

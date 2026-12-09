@@ -10,22 +10,28 @@
 (defn arm64-decision-immediate (value maximum)
     (if (arm64-phase-i64? value) (if (< value 0) false (not (> value maximum))) false))
 
+(defn arm64-decision-false-branch (test)
+    (cond
+        ((arm64-phase-form? test '< 3) "b.ge")
+        ((arm64-phase-form? test '= 3) "b.ne")
+        (true (error "Expected standalone i64 comparison"))))
+
 (defn arm64-decision-block (form first-name second-name label depth)
-    (arm64-require (< depth 12) "Standalone decision nesting limit")
+    (arm64-require (< depth 24) "Standalone decision nesting limit")
     (cond
         ((arm64-decision-immediate form 65535) (text+ "    movz x0, #" form "\n    ret\n"))
         ((arm64-phase-form? form 'if 4)
             (let ((test (at form 1)) (otherwise (text+ label "f")))
                 (arm64-require (not (syntax-contextual? (car form))) "Contextual standalone decision")
-                (arm64-require (arm64-phase-form? test '< 3) "Expected standalone i64 comparison")
-                (arm64-require (not (syntax-contextual? (car test))) "Contextual standalone comparison")
-                (arm64-require (symbol? (at test 1)) "Expected standalone parameter")
-                (arm64-require (arm64-decision-immediate (at test 2) 4095) "Standalone comparison immediate out of range")
-                (text+ "    cmp " (arm64-decision-register (at test 1) first-name second-name)
-                    ", #" (at test 2) "\n    b.ge " otherwise "\n"
-                    (arm64-decision-block (at form 2) first-name second-name (text+ label "t") (+ depth 1))
-                    otherwise ":\n"
-                    (arm64-decision-block (at form 3) first-name second-name otherwise (+ depth 1)))))
+                (let ((branch (arm64-decision-false-branch test)))
+                    (arm64-require (not (syntax-contextual? (car test))) "Contextual standalone comparison")
+                    (arm64-require (symbol? (at test 1)) "Expected standalone parameter")
+                    (arm64-require (arm64-decision-immediate (at test 2) 4095) "Standalone comparison immediate out of range")
+                    (text+ "    cmp " (arm64-decision-register (at test 1) first-name second-name)
+                        ", #" (at test 2) "\n    " branch " " otherwise "\n"
+                        (arm64-decision-block (at form 2) first-name second-name (text+ label "t") (+ depth 1))
+                        otherwise ":\n"
+                        (arm64-decision-block (at form 3) first-name second-name otherwise (+ depth 1))))))
         (true (error "Unsupported standalone decision form"))))
 
 (defn arm64-decision-formal (formal)

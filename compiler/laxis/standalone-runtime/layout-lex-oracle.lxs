@@ -1,0 +1,16 @@
+; Offline only: independently count the original Reader's layout tree.
+(def counts nil)
+(defn count-layout (form depth)
+    (if (list? form)
+        (do
+            (set counts (list (+ (car counts) 1) (at counts 1) (at counts 2)
+                (if (> (+ depth 1) (at counts 3)) (+ depth 1) (at counts 3))))
+            (map (fn (item) (count-layout item (+ depth 1))) form))
+        (set counts (list (car counts)
+            (if (string? form) (at counts 1) (+ (at counts 1) 1))
+            (if (string? form) (+ (at counts 2) 1) (at counts 2)) (at counts 3)))))
+(defn layout-counts (file)
+    (set counts '(0 0 0 0))
+    (count-layout (read (read-text-file file)) 0)
+    (list true (text+ "static const unsigned int expected[]={" (car counts) ","
+        (at counts 1) "," (at counts 2) "," (at counts 3) "};")))
