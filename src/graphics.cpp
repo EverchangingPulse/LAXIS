@@ -1,4 +1,7 @@
 #include "graphics.hpp"
+#ifdef LAXIS_COMPILED_MOBILE_WINDOW
+#include "mobile_window.hpp"
+#endif
 #include "native-pair-bindings.hpp"
 #include "native-pair-trace.hpp"
 #include <algorithm>
@@ -6,6 +9,75 @@
 #include <limits>
 
 namespace lisp {
+#ifdef LAXIS_COMPILED_MOBILE_WINDOW
+extern "C" int64_t laxis_reader_mobile_is_open(int64_t);
+extern "C" int64_t laxis_reader_mobile_hit_rectangle(int64_t,int64_t,int64_t,int64_t,int64_t,int64_t);
+extern "C" int64_t laxis_reader_mobile_touch_needs_hit(int64_t,int64_t);
+extern "C" int64_t laxis_reader_mobile_touch_mode(int64_t,int64_t,int64_t);
+extern "C" int64_t laxis_reader_mobile_event_mode(int64_t,int64_t,int64_t);
+extern "C" int64_t laxis_reader_mobile_drop_event(int64_t);
+extern "C" int64_t laxis_reader_mobile_key_mode(int64_t,int64_t,int64_t);
+namespace { thread_local std::weak_ptr<MobileWindow> android_window; }
+
+std::shared_ptr<MobileWindow> mobile_window() {
+    auto window=android_window.lock();
+    return window && laxis_reader_mobile_is_open(window->closed()) ? window : nullptr;
+}
+WindowPtr make_window(const std::string&,const CanvasPtr& canvas) {
+    if (auto old=mobile_window()) old->close();
+    auto window=std::make_shared<MobileWindow>(canvas);
+    android_window=window;
+    return window;
+}
+void MobileWindow::require_open() const {
+    if (!laxis_reader_mobile_is_open(closed_)) throw Error("window closed");
+}
+void MobileWindow::render() { require_open(); }
+const Button* MobileWindow::hit(int x,int y) const {
+    for (auto it=buttons_.rbegin();it!=buttons_.rend();++it)
+        if (laxis_reader_mobile_hit_rectangle(x,y,it->x,it->y,it->width,it->height)) return &*it;
+    return nullptr;
+}
+void MobileWindow::button(Button b) {
+    require_open();
+    auto it=std::find_if(buttons_.begin(),buttons_.end(),[&](const Button& item){return item.id==b.id;});
+    if (it==buttons_.end()) buttons_.push_back(std::move(b));
+    else *it=std::move(b);
+}
+Value MobileWindow::event(bool wait) {
+    switch (laxis_reader_mobile_event_mode(closed_,events_.size(),wait)) {
+        case 0: return List{Symbol{"close"}};
+        case 1: { auto value=std::move(events_.front()); events_.pop_front(); return value; }
+        case 2: return Unit{};
+        default: throw Error("mobile window-wait would block; use window-poll in a touch handler");
+    }
+}
+Value MobileWindow::size() {
+    require_open(); return List{std::int64_t(canvas_->width),std::int64_t(canvas_->height)};
+}
+void MobileWindow::close() { closed_=true; events_.clear(); pressed_.reset(); }
+void MobileWindow::key(bool pressed,const std::string& value) {
+    const auto mode=laxis_reader_mobile_key_mode(closed_,value.size(),pressed);
+    if (mode==-2) throw Error("window closed");
+    if (mode==-1) throw Error("invalid preview key");
+    if (laxis_reader_mobile_drop_event(events_.size())) events_.pop_front();
+    events_.push_back(List{Symbol{mode?"key-down":"key-up"},Value(value)});
+}
+void MobileWindow::touch(int action,int x,int y) {
+    const auto* button=laxis_reader_mobile_touch_needs_hit(closed_,action)?hit(x,y):nullptr;
+    const auto mode=laxis_reader_mobile_touch_mode(closed_,action,button && pressed_ && button->id==*pressed_);
+    switch (mode) {
+        case 0: return;
+        case 1: pressed_=button?std::optional(button->id):std::nullopt; return;
+        case 2: pressed_.reset(); return;
+        default: break;
+    }
+    if (laxis_reader_mobile_drop_event(events_.size())) events_.pop_front();
+    if (mode==4) events_.push_back(List{Symbol{"click"},Value(button->id),std::int64_t(x),std::int64_t(y)});
+    else events_.push_back(List{Symbol{mode==3?"pointer-move":"pointer-up"},std::int64_t(x),std::int64_t(y)});
+    if (mode!=3) pressed_.reset();
+}
+#endif
 Canvas::Canvas(int w, int h, Color background) : width(w), height(h) {
     if (w < 1 || h < 1 || w > 4096 || h > 4096) throw Error("canvas dimensions must be 1..4096");
     pixels.assign(static_cast<std::size_t>(w) * h, background);

@@ -169,3 +169,13 @@ when directed, and reports LAXIS conditions. There is no Android fallback to
 the old policy. The original source remains for non-Android and reference
 builds. This removes one file from the 29-source Android AOT baseline; the
 legacy value runtime and Android bridge are not yet disconnected.
+
+## Android mobile-window event policy
+
+ARM64 Android AOT no longer builds `src/mobile_window.cpp`. Compiled LAXIS
+decides rectangle hit tests, pointer and key event transitions, queue
+limits, and poll/wait behavior. The remaining graphics adapter keeps the
+legacy value objects and owns the window and queue storage; drawing and
+the JNI graphics bridge still use the old runtime. Both removed object
+files were absent from the Android archive. The focused ARM64/Bionic
+graphics fixture passed 23 checks; this does not verify a packaged APK.

@@ -1,0 +1,28 @@
+; Android mobile-window decisions. The adapter holds native window/Value
+; objects; these functions do not mutate them or call Android services.
+(defn mobile_is_open ((closed :i64)) :i64 (if closed 0 1))
+
+(defn mobile_hit_rectangle ((px :i64) (py :i64) (x :i64) (y :i64)
+                            (width :i64) (height :i64)) :i64
+    (if (< px x) 0 (if (< py y) 0 (if (< px (+ x width)) (< py (+ y height)) 0))))
+
+(defn mobile_touch_needs_hit ((closed :i64) (action :i64)) :i64
+    (if closed 0 (if (= action 0) 1 (= action 1))))
+
+; 0 ignore, 1 remember pressed button, 2 clear press, 3 move,
+; 4 click, 5 pointer-up. Event emission and press clearing are distinct.
+(defn mobile_touch_mode ((closed :i64) (action :i64) (same_button :i64)) :i64
+    (if closed 0
+        (if (= action 0) 1 (if (= action 3) 2 (if (= action 2) 3
+            (if (= action 1) (if same_button 4 5) 0))))))
+
+; 0 close, 1 queued event, 2 empty, 3 unsupported wait.
+(defn mobile_event_mode ((closed :i64) (count :i64) (wait :i64)) :i64
+    (if closed 0 (if (= count 0) (if wait 3 2) 1)))
+
+(defn mobile_drop_event ((count :i64)) :i64 (if (< count 256) 0 1))
+
+; -2 closed, -1 invalid, 0 key-up, 1 key-down.
+(defn mobile_key_mode ((closed :i64) (size :i64) (pressed :i64)) :i64
+    (if closed -2 (if (if (< size 1) 1 (< 256 size)) -1
+        (if pressed 1 0))))
