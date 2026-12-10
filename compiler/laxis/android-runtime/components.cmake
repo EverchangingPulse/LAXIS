@@ -47,3 +47,17 @@ set_target_properties(laxis_android_data_activation PROPERTIES
 # The experimental compile-defn / call-frame sources emit and dispatch
 # typed records, not user-program assembly. They are intentionally not
 # Android build targets. Do not link them as a native compiler fallback.
+
+# A complete Android target may call this with verified, build-owned input.
+# This function never selects assets or declares an Android runtime target.
+function(laxis_add_owned_startup_catalogue generated_catalogue)
+    if(NOT IS_ABSOLUTE "${generated_catalogue}")
+        message(FATAL_ERROR "The generated startup catalogue requires an absolute build path")
+    endif()
+    add_library(laxis_android_owned_startup STATIC
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/startup-owned-catalogue.c"
+        "${generated_catalogue}")
+    target_link_libraries(laxis_android_owned_startup PRIVATE laxis_android_startup_plan)
+    set_target_properties(laxis_android_owned_startup PROPERTIES
+        LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+endfunction()

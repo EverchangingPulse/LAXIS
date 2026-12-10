@@ -62,6 +62,11 @@ int64_t laxis_android_stage_startup_plan(const struct laxis_startup_row *trusted
     int64_t candidate_count, struct laxis_image_spans *frames,
     struct laxis_startup_plan *out);
 
+/* Only available when linked to the optional build-owned catalogue archive.
+ * The caller cannot select trusted bytes and success still grants no execution. */
+int64_t laxis_android_stage_owned_startup_plan(const struct laxis_startup_row *candidate,
+    int64_t candidate_count, struct laxis_image_spans *frames, struct laxis_startup_plan *out);
+
 #ifdef __cplusplus
 }
 static_assert(sizeof(laxis_startup_row)==40 && sizeof(laxis_image_spans)==24 && sizeof(laxis_image_span)==24);

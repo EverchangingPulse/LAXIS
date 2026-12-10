@@ -80,6 +80,14 @@ No arbitrary function pointer or raw AOT words are accepted. This is a
 limited linked runtime path, not Studio's general call or closure
 implementation.
 
+The optional build-owned catalogue entry takes only candidate bytes.
+`emit-startup-catalogue.py` serializes explicitly supplied build inputs
+to assembly, and `laxis_add_owned_startup_catalogue` connects it to the
+non-executable planner. The release build must verify the image and
+provide immutable snapshots before using the serializer. The serializer
+does not authenticate input or make it runnable, and nothing in the
+current Android target configuration invokes it.
+
 ## Native compilation and interpretation
 
 The compiled path must emit ARM64 assembly for the input LAXIS source;
