@@ -22,7 +22,7 @@ INTERNAL int64_t laxis_cp_token(struct defn_context *ctx,int64_t kind,int64_t st
     return kind;
 }
 INTERNAL int64_t laxis_cp_state(const struct defn_context *ctx,int64_t field) {
-    return field==0 ? ctx->start : field==1 ? ctx->end : ctx->token;
+    return field==0 ? ctx->start : field==1 ? ctx->end : field==2 ? ctx->token : ctx->count;
 }
 INTERNAL int64_t laxis_cp_find_parameter(const struct defn_context *ctx,int64_t start,int64_t end) {
     for (int64_t i=0;i<ctx->params;++i) {
@@ -52,6 +52,15 @@ INTERNAL int64_t laxis_cp_emit(struct defn_context *ctx,int64_t op,int64_t dst,
     if (ctx->count>=ctx->capacity || start<0 || end<start || end>ctx->size) return -1;
     ctx->rows[ctx->count++]=(struct laxis_frame_instruction){op,dst,a,b,c,
         end==start ? 0 : ctx->source+start,end-start};
+    return 0;
+}
+
+INTERNAL int64_t laxis_cp_patch_target(struct defn_context *ctx,int64_t pc,int64_t target) {
+    if (pc<0 || pc>=ctx->count || target<=pc || target>ctx->count) return -1;
+    struct laxis_frame_instruction *row=&ctx->rows[pc];
+    if (row->op==LAXIS_FRAME_JUMP && row->a==-1) row->a=target;
+    else if (row->op==LAXIS_FRAME_BRANCH && row->c==-1) row->c=target;
+    else return -1;
     return 0;
 }
 

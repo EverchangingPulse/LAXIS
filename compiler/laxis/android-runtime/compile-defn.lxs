@@ -4,6 +4,10 @@
 (defn cp_word_byte ((word :i64) (at :i64)) :i64
     (if (= word 0) (literal_byte "defn" at) (if (= word 1) (literal_byte "nil" at) (if (= word 2) (literal_byte "true" at) (if (= word 3) (literal_byte "false" at) (if (= word 4) (literal_byte "cons" at) (if (= word 5) (literal_byte "car" at) (if (= word 6) (literal_byte "cdr" at) (if (= word 7) (literal_byte "not" at) (if (= word 8) (literal_byte "i64-add" at) (if (= word 9) (literal_byte "i64-sub" at) (if (= word 10) (literal_byte "i64=" at) (if (= word 11) (literal_byte "i64<" at) (if (= word 12) (literal_byte ">=" at) (if (= word 13) (literal_byte "<=" at) -1)))))))))))))))
 
+(defn cp_if_word ((ctx :i64) (at :i64)) :i64
+    (if (= (- (cp_state ctx 1) at) 2)
+        (if (= (cp_at ctx at) 105) (= (cp_at ctx (+ at 1)) 102) 0) 0))
+
 (defn cp_at ((ctx :i64) (offset :i64)) :i64 (cp_source_byte ctx offset))
 (defn cp_white ((c :i64)) :i64 (if (= c 32) 1 (if (< c 9) 0 (< c 14))))
 (defn cp_delimiter ((c :i64)) :i64
@@ -120,14 +124,41 @@
                                     (if (cp_emit ctx 7 dst target_slot id (+ target_slot 1) 0 0) -62
                                         (cp_next ctx)))))))))))
 
+(defn cp_if_finish ((ctx :i64) (end :i64) (jump_pc :i64)) :i64
+    (if (< end 0) end
+        (if (= end 2)
+            (if (cp_patch_target ctx jump_pc (cp_state ctx 3)) -62 (cp_next ctx))
+            -60)))
+
+(defn cp_if_else ((ctx :i64) (dst :i64) (depth :i64) (branch_pc :i64)) :i64
+    (let ((jump_pc (cp_state ctx 3)))
+        (if (cp_emit ctx 8 0 -1 0 0 0 0) -62
+            (if (cp_patch_target ctx branch_pc (cp_state ctx 3)) -62
+                (cp_if_finish ctx (cp_expression ctx dst depth) jump_pc)))))
+
+(defn cp_if_arms ((ctx :i64) (dst :i64) (depth :i64) (condition :i64)) :i64
+    (let ((branch_pc (cp_state ctx 3)))
+        (if (cp_emit ctx 9 0 condition (+ branch_pc 1) -1 0 0) -62
+            (let ((end (cp_expression ctx dst depth)))
+                (if (< end 0) end (cp_if_else ctx dst depth branch_pc))))))
+
+(defn cp_emit_if ((ctx :i64) (dst :i64) (depth :i64)) :i64
+    (let ((condition (cp_reserve ctx 1)))
+        (if (< condition 0) -62
+            (let ((start (cp_next ctx)))
+                (if (< start 0) start
+                    (let ((end (cp_expression ctx condition (+ depth 1))))
+                        (if (< end 0) end (cp_if_arms ctx dst (+ depth 1) condition))))))))
+
 (defn cp_call ((ctx :i64) (dst :i64) (depth :i64)) :i64
     (let ((token (cp_next ctx)))
         (if (< token 0) token
             (if (= token 3)
-                (if (< (cp_parameter ctx) 0)
-                    (let ((id (cp_primitive ctx 4)))
-                        (if (< id 0) -61 (cp_emit_call ctx dst depth id)))
-                    -61)
+                (if (cp_if_word ctx (cp_state ctx 0)) (cp_emit_if ctx dst depth)
+                    (if (< (cp_parameter ctx) 0)
+                        (let ((id (cp_primitive ctx 4)))
+                            (if (< id 0) -61 (cp_emit_call ctx dst depth id)))
+                        -61))
                 -60))))
 
 (defn cp_expression ((ctx :i64) (dst :i64) (depth :i64)) :i64
