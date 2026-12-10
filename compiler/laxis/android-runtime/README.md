@@ -246,9 +246,15 @@ An initializer may capture up to eight earlier root `i64` bindings from the
 explicit source order, including results of previous initializers. The
 generated thunk reads those bindings from the active transaction before
 entering the native function. Lexical `let` bindings still shadow root
-names. Forward references, non-`i64` captures, effects and unsupported
-forms are rejected rather than evaluated or skipped. Duplicate bindings and
-conflicts with compiled function names are errors.
+names. Forward references, non-`i64` scalar captures, effects and unsupported
+forms are rejected rather than evaluated or skipped. Boxed `list`/`cons`
+initializers can take literals, prior root values, and nested boxed
+constructors. They allocate native arena pairs and retain element order
+and types; a direct boxed alias keeps the same handle. A box can be read
+by another boxed initializer, but is not a scalar argument. Shadowed
+constructors, duplicates, and conflicts with compiled function names are
+errors. This subset includes Studio's first 20 declarations, not its
+effectful workspace seeding or the complete Studio application.
 
 Use `laxis_generate_closed_startup(TARGET BOOTSTRAP /path/to/host/compiler
 SOURCES /path/to/build-owned/data.lxs [ENTRIES unit.lxs:function])` to

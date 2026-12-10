@@ -1,0 +1,79 @@
+; Native arena-handle startup expressions. These emit direct calls and
+; stack slots, never an expression record or a runtime evaluator.
+(defn arm64-boxed-startup-constructor? (expr)
+    (if (arm64-source-head? expr 'list) true (arm64-source-head? expr 'cons)))
+
+(defn arm64-boxed-branch-error (end)
+    (text+ "    tbnz x0, #63, " end "\n"))
+
+(defn arm64-boxed-bytes-call (bytes label callee end)
+    (text+ "    ldr x0, [x29, #16]\n"
+        (if (null? bytes) "    mov x1, #0\n"
+            (text+ "    adrp x1, " label "\n    add x1, x1, :lo12:" label "\n"))
+        "    mov x2, #" (length bytes) "\n    bl " callee "\n"
+        (arm64-boxed-branch-error end)
+        (if (null? bytes) ""
+            (text+ ".pushsection .rodata,\"a\",%progbits\n" label ":\n"
+                (arm64-startup-emit-bytes bytes) ".popsection\n"))))
+
+(defn arm64-boxed-startup-arguments (args visible prior label end depth index)
+    (if (null? args) ""
+        (text+ (arm64-boxed-startup-value (car args) visible prior
+                (text+ label "_a" index) end depth)
+            "    str x0, [sp, #-16]!\n"
+            (arm64-boxed-startup-arguments (cdr args) visible prior label end depth (+ index 1)))))
+
+(defn arm64-boxed-startup-list-tail (count end)
+    (if (= count 0) ""
+        (text+ "    mov x2, x0\n    ldr x1, [sp], #16\n    ldr x0, [x29, #16]\n"
+            "    bl laxis_native_startup_pair\n" (arm64-boxed-branch-error end)
+            (arm64-boxed-startup-list-tail (- count 1) end))))
+
+(defn arm64-boxed-startup-value (value visible prior label end depth)
+    (arm64-require (< depth 13) "Boxed startup expression nesting limit")
+    (cond
+        ((null? value) "    mov x0, #0\n")
+        ((if (eq? value true) true (eq? value false))
+            (text+ "    ldr x0, [x29, #16]\n    mov x1, #" (if value 1 0)
+                "\n    bl laxis_native_startup_bool\n" (arm64-boxed-branch-error end)))
+        ((arm64-phase-i64? value)
+            (text+ (arm64-reader-i64-code value)
+                "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_native_box_i64\n"
+                (arm64-boxed-branch-error end)))
+        ((string? value)
+            (arm64-require (< (text-length value) 1025) "Boxed startup literal text limit")
+            (arm64-boxed-bytes-call (arm64-startup-text-bytes (text->codepoints value))
+                (text+ label "_text") "laxis_native_startup_literal_text" end))
+        ((symbol? value)
+            (arm64-require (arm64-startup-name? value) "Invalid boxed startup binding name")
+            (let ((name (text+ value)))
+                (arm64-require (not (< (arm64-startup-binding-op name prior) 0))
+                    (text+ "Boxed initializer needs an earlier binding: " name))
+                (arm64-boxed-bytes-call (text->codepoints name) (text+ label "_ref")
+                    "laxis_native_startup_read" end)))
+        ((arm64-boxed-startup-constructor? value)
+            (arm64-require (list? value) "Improper boxed startup constructor call")
+            (let ((op (car value)) (n (length (cdr value))))
+                (arm64-require (not (syntax-contextual? op)) "Contextual boxed startup constructor")
+                (arm64-require (if (null? (arm64-reader-lookup op visible))
+                        (< (arm64-startup-binding-op (text+ op) prior) 0) false)
+                    "Boxed startup constructor is shadowed")
+                (arm64-require (if (eq? op 'list) (< n 33) (= n 2)) "Wrong boxed startup constructor arity")
+                (text+ (arm64-boxed-startup-arguments (cdr value) visible prior label end (+ depth 1) 0)
+                    (if (eq? op 'list)
+                        (text+ "    mov x0, #0\n" (arm64-boxed-startup-list-tail n end))
+                        (text+ "    ldr x2, [sp], #16\n    ldr x1, [sp], #16\n"
+                            "    ldr x0, [x29, #16]\n    bl laxis_native_startup_pair\n"
+                            (arm64-boxed-branch-error end))))))
+        (true (error "Unsupported boxed startup value: expected literal, earlier binding, list or cons"))))
+
+(defn arm64-boxed-startup-emit (expr visible prior index)
+    (let ((label (text+ ".Lstartup_boxed_" index)))
+        (let ((end (text+ label "_done")))
+            (text+ ".text\n.p2align 2\n" label ":\n"
+                "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    str x0, [sp, #16]\n"
+                (arm64-boxed-startup-value expr visible prior label end 0)
+                end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #32\n    ret\n"
+                ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
+                "    .quad 0, " label "\n.popsection\n"
+                ".section .note.GNU-stack,\"\",%progbits\n"))))

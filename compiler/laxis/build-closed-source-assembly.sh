@@ -75,7 +75,7 @@ cd "$work"
 {
     for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
-        standalone-reader-backend closed-source-units closed-callbacks closed-startup; do
+        standalone-reader-backend closed-source-units closed-callbacks closed-startup closed-boxed-startup; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
     cat <<'LXS'

@@ -24,6 +24,28 @@ INTERNAL int64_t laxis_native_startup_read_i64(struct laxis_environment *env,
     const int64_t handle=laxis_environment_lookup(env,0,name,length,1);
     return handle<0 ? handle : laxis_native_unbox_i64(env,handle,value);
 }
+extern int64_t laxis_arena_text(void*,const unsigned char*,int64_t);
+extern int64_t laxis_arena_cons(void*,int64_t,int64_t);
+
+INTERNAL int64_t laxis_native_startup_read(struct laxis_environment *env,
+        const unsigned char *name,int64_t length) {
+    return env->open ? laxis_environment_lookup(env,0,name,length,1) : -50;
+}
+INTERNAL int64_t laxis_native_startup_literal_text(struct laxis_environment *env,
+        const unsigned char *bytes,int64_t length) {
+    const int64_t handle=laxis_arena_text(env->arena,bytes,length);
+    return handle<0 ? -53 : handle;
+}
+INTERNAL int64_t laxis_native_startup_bool(struct laxis_environment *env,int64_t word) {
+    const int64_t handle=laxis_arena_scalar(env->arena,4,word);
+    return handle<0 ? -53 : handle;
+}
+INTERNAL int64_t laxis_native_startup_pair(struct laxis_environment *env,
+        int64_t head,int64_t tail) {
+    const int64_t handle=laxis_arena_cons(env->arena,head,tail);
+    return handle<0 ? -53 : handle;
+}
+
 INTERNAL int64_t laxis_native_box_i64(struct laxis_environment *env,int64_t value) {
     const int64_t handle=laxis_arena_scalar(env->arena,3,value);
     return handle<0 ? -53 : handle;

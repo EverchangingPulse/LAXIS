@@ -32,6 +32,21 @@
     (if (null? points) nil
         (append (arm64-startup-utf8 (car points)) (arm64-startup-text-bytes (cdr points)))))
 
+(defn arm64-startup-dashed-name-tail? (points)
+    (if (null? points) true
+        (if (if (= (car points) 45) true (arm64-reader-name-byte? (car points) true))
+            (arm64-startup-dashed-name-tail? (cdr points)) false)))
+
+(defn arm64-startup-name? (name)
+    (if (arm64-independent-ir-typed-name? name)
+        (let ((text_name (text+ name)))
+            (if (if (< 0 (text-length text_name)) (< (text-length text_name) 129) false)
+                (let ((points (text->codepoints text_name)))
+                    (if (arm64-reader-name-byte? (car points) false)
+                        (arm64-startup-dashed-name-tail? (cdr points)) false))
+                false))
+        false))
+
 (defn arm64-startup-symbol-in? (symbol names)
     (if (null? names) false
         (if (eq? symbol (car names)) true (arm64-startup-symbol-in? symbol (cdr names)))))
@@ -65,7 +80,8 @@
 
 (defn arm64-startup-binding-op (name prior)
     (if (null? prior) -1
-        (if (eq? name (car (car prior))) (at (car prior) 1)
+        (if (eq? name (car (car prior)))
+            (if (= (length (car prior)) 6) 10 (at (car prior) 1))
             (arm64-startup-binding-op name (cdr prior)))))
 
 (defn arm64-startup-capture-params (names prior)
@@ -81,7 +97,7 @@
     (arm64-require (arm64-phase-form? form 'def 3) "Expected (def name initializer) for startup")
     (let ((name (at form 1)) (value (at form 2)))
         (arm64-require (not (syntax-contextual? (car form))) "Contextual startup declaration")
-        (arm64-require (arm64-reader-name? name) "Invalid startup binding name")
+        (arm64-require (arm64-startup-name? name) "Invalid startup binding name")
         (let ((text_name (text+ name)))
             (cond
                 ((null? value) (list text_name 2 0 nil ""))
@@ -91,6 +107,14 @@
                 ((string? value)
                     (arm64-require (< (text-length value) 1025) "Startup literal text too long")
                     (list text_name 5 0 (arm64-startup-text-bytes (text->codepoints value)) ""))
+                ((if (symbol? value)
+                    (let ((kind (arm64-startup-binding-op (text+ value) prior)))
+                        (if (< kind 0) false (if (= kind 3) false (not (= kind 9)))))
+                    false)
+                    (arm64-require (arm64-startup-name? value) "Invalid boxed startup reference")
+                    (list text_name 6 0 (text->codepoints (text+ value)) ""))
+                ((arm64-boxed-startup-constructor? value)
+                    (list text_name 9 index nil (arm64-boxed-startup-emit value imports prior index) true))
                 ((if (cons? value) true (symbol? value))
                     (arm64-source-check-expr value imports 0)
                     (let ((label (text+ "laxis_startup_initializer_" index)))
