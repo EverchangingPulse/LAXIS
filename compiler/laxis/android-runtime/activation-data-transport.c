@@ -1,4 +1,5 @@
 #include "activation-data.h"
+#include "linked-calls.h"
 
 #define INTERNAL __attribute__((visibility("hidden")))
 
@@ -23,6 +24,9 @@ INTERNAL int64_t laxis_activation_field(const struct laxis_data_activation_recor
 }
 INTERNAL int64_t laxis_activation_scalar(struct laxis_environment *env,int64_t kind,int64_t word) {
     return laxis_arena_scalar(env->arena,kind,word);
+}
+INTERNAL int64_t laxis_activation_primitive(struct laxis_environment *env,int64_t id) {
+    return laxis_linked_primitive_new(env->arena,id);
 }
 INTERNAL int64_t laxis_activation_text(struct laxis_environment *env,const unsigned char *bytes,int64_t n) {
     return laxis_arena_text(env->arena,bytes,n);

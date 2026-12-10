@@ -69,3 +69,13 @@ it or rolls it back, reporting the failing record and status. This
 component cannot call functions or interpret a raw AOT action. No
 producer is wired up to the Studio image yet, and native function
 verification and execution remain separate requirements.
+
+The linked-call path adds immutable, arena-local primitive handles. A
+trusted data activation record can bind one of ten fixed primitives:
+cons, car, cdr, not, and checked signed-word addition, subtraction and
+comparison. A caller supplies the expected ID; scope lookup, ID, arity,
+kind and arithmetic range are checked before the primitive runs. A
+different binding or invalid handle is refused, not invoked indirectly.
+No arbitrary function pointer or raw AOT words are accepted. This is a
+limited linked runtime path, not Studio's general call or closure
+implementation.

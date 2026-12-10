@@ -14,7 +14,7 @@ cd "$work"
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
-    echo '(defn emit (src) (list true (arm64-standalone-reader-unit (read src) (quote ((activation_field 3 "laxis_activation_field") (activation_scalar 3 "laxis_activation_scalar") (activation_text 3 "laxis_activation_text") (activation_report 3 "laxis_activation_report") (activation_begin 1 "laxis_environment_begin") (activation_commit 1 "laxis_environment_commit") (activation_rollback 1 "laxis_environment_rollback") (activation_new_frame 2 "laxis_environment_new_frame") (activation_define 4 "laxis_environment_define") (activation_lookup 5 "laxis_environment_lookup"))))))'
+    echo '(defn emit (src) (list true (arm64-standalone-reader-unit (read src) (quote ((activation_field 3 "laxis_activation_field") (activation_scalar 3 "laxis_activation_scalar") (activation_text 3 "laxis_activation_text") (activation_report 3 "laxis_activation_report") (activation_primitive 2 "laxis_activation_primitive") (activation_begin 1 "laxis_environment_begin") (activation_commit 1 "laxis_environment_commit") (activation_rollback 1 "laxis_environment_rollback") (activation_new_frame 2 "laxis_environment_new_frame") (activation_define 4 "laxis_environment_define") (activation_lookup 5 "laxis_environment_lookup"))))))'
 } > compiler.lxs
 "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/standalone-runtime/../android-runtime/activation-data.lxs")
 )" > generated.S

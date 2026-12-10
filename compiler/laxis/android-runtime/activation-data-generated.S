@@ -296,11 +296,31 @@ laxis_reader_activation_value:
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    movz x0, #2
+    movz x0, #7
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
     cbz x0, .Llaxis_reader_activation_value_eetf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_activation_primitive
+    add sp, sp, #32
+    b .Llaxis_reader_activation_value_body_return
+.Llaxis_reader_activation_value_eetf:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_activation_value_eetef
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -308,16 +328,16 @@ laxis_reader_activation_value:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_activation_value_eettf
+    cbz x0, .Llaxis_reader_activation_value_eetetf
     movz x0, #0
     b .Llaxis_reader_activation_value_body_return
-.Llaxis_reader_activation_value_eettf:
+.Llaxis_reader_activation_value_eetetf:
     movz x0, #65505
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32
     movk x0, #65535, lsl #48
     b .Llaxis_reader_activation_value_body_return
-.Llaxis_reader_activation_value_eetf:
+.Llaxis_reader_activation_value_eetef:
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -325,7 +345,7 @@ laxis_reader_activation_value:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_activation_value_eetef
+    cbz x0, .Llaxis_reader_activation_value_eeteef
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -340,7 +360,7 @@ laxis_reader_activation_value:
     bl laxis_reader_activation_scalar_handle
     add sp, sp, #48
     b .Llaxis_reader_activation_value_body_return
-.Llaxis_reader_activation_value_eetef:
+.Llaxis_reader_activation_value_eeteef:
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -348,10 +368,10 @@ laxis_reader_activation_value:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_activation_value_eeteeqf
+    cbz x0, .Llaxis_reader_activation_value_eeteeeqf
     movz x0, #1
-    b .Llaxis_reader_activation_value_eeteeqj
-.Llaxis_reader_activation_value_eeteeqf:
+    b .Llaxis_reader_activation_value_eeteeeqj
+.Llaxis_reader_activation_value_eeteeeqf:
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -359,8 +379,8 @@ laxis_reader_activation_value:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-.Llaxis_reader_activation_value_eeteeqj:
-    cbz x0, .Llaxis_reader_activation_value_eeteef
+.Llaxis_reader_activation_value_eeteeeqj:
+    cbz x0, .Llaxis_reader_activation_value_eeteeef
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -375,7 +395,7 @@ laxis_reader_activation_value:
     bl laxis_reader_activation_scalar_handle
     add sp, sp, #48
     b .Llaxis_reader_activation_value_body_return
-.Llaxis_reader_activation_value_eeteef:
+.Llaxis_reader_activation_value_eeteeef:
     movz x0, #65505
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32
@@ -739,7 +759,7 @@ laxis_reader_activation_apply_one:
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    movz x0, #7
+    movz x0, #8
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt

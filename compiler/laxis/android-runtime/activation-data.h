@@ -12,7 +12,8 @@ enum laxis_data_activation_op {
     LAXIS_ACT_I64=3,
     LAXIS_ACT_BOOL=4,
     LAXIS_ACT_TEXT=5,
-    LAXIS_ACT_COPY=6
+    LAXIS_ACT_COPY=6,
+    LAXIS_ACT_PRIMITIVE=7
 };
 
 struct laxis_data_activation_record {

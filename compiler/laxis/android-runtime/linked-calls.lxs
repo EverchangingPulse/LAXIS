@@ -1,0 +1,77 @@
+; Native, linked startup primitives only. The function handle carries
+; a fixed primitive ID, never a pointer. All arguments use one arena.
+; -40 identity, -41 arity, -42 type/reference, -43 overflow, -44 capacity.
+(defn linked_known_id ((id :i64)) :i64
+    (if (< id 1) 0 (< id 11)))
+
+(defn linked_function_new ((arena :i64) (id :i64)) :i64
+    (if (if (= arena 0) 0 (linked_known_id id))
+        (let ((handle (linked_alloc_function arena id)))
+            (if (< handle 0) -44 handle))
+        -40))
+
+(defn linked_arity ((id :i64)) :i64
+    (if (< id 2) 2 (if (< id 5) 1 2)))
+
+(defn linked_result ((handle :i64)) :i64
+    (if (< handle 0) -44 handle))
+
+(defn linked_not ((arena :i64) (value :i64)) :i64
+    (let ((kind (linked_kind arena value)))
+        (if (< kind 0) -42
+            (if (= kind 0) (linked_result (linked_scalar arena 4 1))
+                (if (= kind 4)
+                    (linked_result (linked_scalar arena 4 (= (linked_payload arena value) 0)))
+                    (linked_result (linked_scalar arena 4 0)))))))
+
+(defn linked_add ((arena :i64) (a :i64) (b :i64)) :i64
+    (let ((result (+ a b)))
+        (if (if (< a 0) (if (< b 0) (if (< result 0) 0 1) 0)
+                (if (< b 0) 0 (< result 0)))
+            -43 (linked_result (linked_scalar arena 3 result)))))
+
+(defn linked_subtract ((arena :i64) (a :i64) (b :i64)) :i64
+    (let ((result (- a b)))
+        (if (if (< a 0) (if (< b 0) 0 (if (< result 0) 0 1))
+                (if (< b 0) (< result 0) 0))
+            -43 (linked_result (linked_scalar arena 3 result)))))
+
+(defn linked_integer ((arena :i64) (id :i64) (a :i64) (b :i64)) :i64
+    (if (if (= (linked_kind arena a) 3) (= (linked_kind arena b) 3) 0)
+        (let ((left (linked_payload arena a)))
+            (let ((right (linked_payload arena b)))
+                (if (= id 5) (linked_add arena left right)
+                    (if (= id 6) (linked_subtract arena left right)
+                        (linked_result (linked_scalar arena 4
+                            (if (= id 7) (= left right)
+                                (if (= id 8) (< left right)
+                                    (if (= id 9) (if (< left right) 0 1)
+                                        (if (< right left) 0 1))))))))))
+        -42))
+
+(defn linked_pair_field ((arena :i64) (value :i64) (id :i64)) :i64
+    (let ((kind (linked_kind arena value)))
+        (if (= kind 0) 0
+            (if (= kind 2)
+                (if (= id 2) (linked_car arena value) (linked_cdr arena value))
+                -42))))
+
+(defn linked_apply ((arena :i64) (id :i64) (args :i64)) :i64
+    (let ((a (linked_arg args 0)))
+        (if (= id 4) (linked_not arena a)
+            (if (if (= id 2) 1 (= id 3)) (linked_pair_field arena a id)
+                (let ((b (linked_arg args 1)))
+                    (if (= id 1)
+                        (if (if (< (linked_kind arena a) 0) 1 (< (linked_kind arena b) 0)) -42
+                            (linked_result (linked_cons arena a b)))
+                        (linked_integer arena id a b)))))))
+
+(defn linked_call ((arena :i64) (function :i64) (expected :i64)
+                   (argc :i64) (args :i64)) :i64
+    (if (if (= arena 0) 0 (linked_known_id expected))
+        (if (= (linked_function_id arena function) expected)
+            (if (if (= argc (linked_arity expected)) (if (= args 0) 0 1) 0)
+                (linked_apply arena expected args)
+                -41)
+            -40)
+        -40))

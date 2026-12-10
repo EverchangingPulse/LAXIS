@@ -1,8 +1,8 @@
 ; Execute typed, already-verified data operations inside one native arena
-; transaction. This is not a decoder for AOT image words. No function or
-; callback is executable through this interface.
+; transaction. This is not a decoder for AOT image words. Fixed primitive
+; handles may be bound, but no function is called through this interface.
 ; Command fields: opcode, frame, name, name-length, word, operand, operand-length.
-; Opcodes: 1 scope, 2 nil, 3 i64, 4 boolean, 5 text, 6 lexical copy.
+; Opcodes: 1 scope, 2 nil, 3 i64, 4 boolean, 5 text, 6 lexical copy, 7 fixed primitive.
 ; Status: -30 unsupported command, -31 invalid operand, -32 arena capacity,
 ;         -33 unexpected rollback failure; bindings errors pass through.
 (defn activation_span_valid ((address :i64) (size :i64)) :i64
@@ -25,10 +25,11 @@
             (if (if (< 0 len) (activation_span_valid ptr len) 0)
                 (activation_lookup env word ptr len 1) -31)
             (if (activation_empty_operand ptr len)
-                (if (= op 2) (if (= word 0) 0 -31)
-                    (if (= op 3) (activation_scalar_handle env 3 word)
-                        (if (if (= word 0) 1 (= word 1))
-                            (activation_scalar_handle env 4 word) -31)))
+                (if (= op 7) (activation_primitive env word)
+                    (if (= op 2) (if (= word 0) 0 -31)
+                        (if (= op 3) (activation_scalar_handle env 3 word)
+                            (if (if (= word 0) 1 (= word 1))
+                                (activation_scalar_handle env 4 word) -31))))
                 -31))))
 
 (defn activation_bind ((env :i64) (op :i64) (frame :i64)
@@ -50,7 +51,7 @@
 (defn activation_apply_one ((env :i64) (rows :i64) (at :i64)) :i64
     (let ((op (activation_field rows at 0)))
         (if (= op 1) (activation_create_scope env rows at)
-            (if (if (< op 2) 0 (< op 7))
+            (if (if (< op 2) 0 (< op 8))
                 (activation_bind env op (activation_field rows at 1)
                     (activation_field rows at 2) (activation_field rows at 3)
                     (activation_field rows at 4) (activation_field rows at 5)
