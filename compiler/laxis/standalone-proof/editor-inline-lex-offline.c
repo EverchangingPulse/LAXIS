@@ -4,11 +4,22 @@
 #include <string.h>
 struct Record { uint32_t kind, start, end; };
 struct Sink { struct Record *records; size_t capacity,count; };
+struct Table { uint64_t (*nodes)[12]; size_t capacity,count; };
+long laxis_reader_inline_tree(void *,long,struct Sink *,struct Table *,long);
+long laxis_inline_node_get(struct Table *,long,long);
+long laxis_reader_inline_scope(void *,long,struct Table *,long,long);
+long laxis_reader_inline_candidate(void *,long,struct Table *,long);
+long laxis_arena_car(void *,long);
+long laxis_arena_cdr(void *,long);
+struct View { const char *data; size_t length; };
+struct View laxis_arena_text_view(void *,long);
+static uint64_t nodes[8192][12];
+static struct Table table={nodes,8192,0};
 long laxis_arena_init(void *,size_t,size_t,size_t);
 long laxis_arena_text(void *,const void *,size_t);
 long laxis_reader_inline_lex(void *,long,struct Sink *,long);
-static _Alignas(8) unsigned char arena[32+65537+32];
-static struct Record records[8192];
+static _Alignas(8) unsigned char arena[32+8192*32+131072];
+static struct Record records[65536];
 static struct Sink sink={records,8192,0};
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"inline lexer line %d failed\n",__LINE__);return 1; } } while(0)
 static long scan(const char *text,size_t bytes,long caret) {
@@ -19,6 +30,37 @@ static long scan(const char *text,size_t bytes,long caret) {
     return laxis_reader_inline_lex(arena,source,&sink,caret);
 }
 #define SCAN(text, caret) scan(text,sizeof(text)-1,caret)
+static long parse(const char *text,size_t bytes,long caret) {
+    sink.count=0;table.count=0;
+    if(laxis_arena_init(arena,sizeof arena,1,65537)!=0)return -2;
+    long source=laxis_arena_text(arena,text,bytes);
+    if(source<=0)return -2;
+    return laxis_reader_inline_tree(arena,source,&sink,&table,caret);
+}
+#define TREE(text, caret) parse(text,sizeof(text)-1,caret)
+static long scope(const char *text,const char *prefix,long scaffold) {
+    const char *at=strstr(text,prefix);
+    if(!at)return -2;
+    const size_t n=strlen(text);
+    const long caret=(long)(at-text+strlen(prefix));
+    sink.count=0;table.count=0;
+    if(laxis_arena_init(arena,sizeof arena,8192,131072)!=0)return -2;
+    long source=laxis_arena_text(arena,text,n);
+    if(source<=0)return -2;
+    long leaf=laxis_reader_inline_tree(arena,source,&sink,&table,caret);
+    if(leaf<=0)return leaf;
+    if(scaffold==2)return laxis_reader_inline_candidate(arena,source,&table,leaf);
+    return laxis_reader_inline_scope(arena,source,&table,scaffold?laxis_inline_node_get(&table,leaf,3):leaf,scaffold);
+}
+static int local(long list,const char *name) {
+    const size_t n=strlen(name);
+    while(list>0) {
+        struct View view=laxis_arena_text_view(arena,laxis_arena_car(arena,list));
+        if(view.data&&view.length==n&&!memcmp(view.data,name,n))return 1;
+        list=laxis_arena_cdr(arena,list);
+    }
+    return 0;
+}
 int main(void) {
     CHECK(SCAN("(defn fn-name [word] (+ wor",27)==0);
     const struct Record expected[]={{1,0,1},{3,1,5},{3,6,13},{1,14,15},{3,15,19},
@@ -48,5 +90,59 @@ int main(void) {
     large[65535]='x';
     CHECK(scan(large,65536,65536)==0 && sink.count==1);
     CHECK(scan(large,65537,65536)==-1);
+    CHECK(TREE("(defn fn-name [word] (+ wor",27)==9 && table.count==9);
+    CHECK(nodes[8][3]==7 && nodes[8][4]==1 && nodes[8][1]==24 && nodes[8][2]==27);
+    CHECK(nodes[1][10]==4 && nodes[1][7]==3 && nodes[1][8]==7);
+    CHECK(nodes[4][5]==']' && nodes[4][6]==1 && nodes[4][2]==20);
+    CHECK(nodes[6][5]==')' && nodes[6][6]==0 && nodes[6][2]==27);
+    CHECK(laxis_inline_node_get(&table,10,0)==-1 && laxis_inline_node_get(&table,1,12)==-1);
+    CHECK(TREE("(print '(alpha) wor)",19)>0 && (nodes[3][6]&2) && (nodes[4][6]&2));
+    CHECK(TREE("(print '(alpha) wor)",14)==-1);
+    CHECK(TREE("(foo #@expand ' [opaque] after)",30)>0);
+    CHECK(TREE("([x)]",3)==-1);
+    CHECK(TREE("(x ')",2)==-1);
+    CHECK(TREE("(x '",2)==-1);
+    CHECK(TREE("(x) '",2)==-1);
+    CHECK(TREE("(x] ",2)==-1);
+    CHECK(TREE("(x ;; note\n y",13)>0);
+    CHECK(TREE("(x) y",2)>0);
+    CHECK(TREE("(x)",3)==-1);
+    static char deep[129];
+    memset(deep,'(',sizeof deep);deep[127]='x';deep[128]='y';
+    CHECK(parse(deep,129,129)>0);
+    deep[127]='(';
+    CHECK(parse(deep,129,129)==-1);
+    static char broad[16382];
+    for(size_t i=0;i<sizeof broad;i+=2){broad[i]='a';broad[i+1]=' ';}
+    sink.capacity=65536;
+    CHECK(parse(broad,sizeof broad,sizeof broad-1)>0 && table.count==8192);
+    table.capacity=8191;
+    CHECK(parse(broad,sizeof broad,sizeof broad-1)==-1);
+    table.capacity=8192;
+    long locals=scope("(defn greet (message) (list mes"," mes",0);
+    CHECK(locals>0 && local(locals,"message") && !local(locals,"greet"));
+    locals=scope("(defn greet (message) (let ((other 1) (message 2)) (+ me"," me",0);
+    CHECK(locals>0 && local(locals,"message") && local(locals,"other") &&
+        laxis_arena_cdr(arena,laxis_arena_cdr(arena,locals))==0);
+    CHECK(scope("(foo (let ((source 1)) so"," so",0)==-1);
+    CHECK(scope("(defn greet (message) (quote mes"," mes",0)==-1);
+    CHECK(scope("(defn greet (message) '(list mes"," mes",0)==-1);
+    CHECK(scope("(defn greet (message message) (list mes","(list mes",0)==-1);
+    CHECK(scope("(let ((thing (+ wh 1))) thing)"," wh",0)==-1);
+    CHECK(scope("(def list 1) (defn greet (message) (list mes"," mes",0)==-1);
+    CHECK(scope("(defn greet (list) (list li"," li",0)==-1);
+    locals=scope("(defn use-name (message) (call-name mes)) (defn call-name (x) x)"," mes",0);
+    CHECK(locals>0 && local(locals,"message"));
+    CHECK(scope("(defn use-name (message) (call-name mes)) (defn call-name (x) x) (defn call-name (x) x)"," mes",0)==-1);
+    CHECK(scope("(defn use-name (message) (call-name mes)) (defn call-name (x) x)"," mes",1)>0);
+    CHECK(scope("(defn use-name (message) (list (if", "(if",1)==-1);
+    CHECK(scope("(defn use-name (message) (if", "(if",1)>0);
+    long choice=scope("(defn greet (message) (list mes"," mes",2);
+    struct View matching=laxis_arena_text_view(arena,choice);
+    CHECK(matching.data && matching.length==7 && !memcmp(matching.data,"message",7));
+    CHECK(scope("(defn greet (message method) (list me","(list me",2)==0);
+    CHECK(scope("(defn greet (message mes) (list mes","(list mes",2)==0);
+    CHECK(scope("(defn greet (message) (list m","(list m",2)==0);
+    CHECK(scope("(defn greet (message) '(list mes","(list mes",2)==-1);
     return 0;
 }

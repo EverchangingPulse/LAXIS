@@ -306,4 +306,9 @@
 
 (defn arm64-standalone-inline-assembly (forms)
     (arm64-standalone-reader-unit forms
-        '((inline_push 4 "laxis_inline_push"))))
+        '((inline_push 4 "laxis_inline_push")
+          (inline_event 3 "laxis_inline_event")
+          (node_new 1 "laxis_inline_node_new")
+          (node_get 3 "laxis_inline_node_get")
+          (node_set 4 "laxis_inline_node_set")
+          (inline_copy_text 4 "laxis_inline_copy_text"))))

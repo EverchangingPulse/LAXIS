@@ -74,3 +74,12 @@ This is the input layer, not a completion engine. A structural and scope
 consumer must resolve matching close marks, quote opacity and recognized
 lexical positions, then preserve the existing ranked/scaffold behavior.
 The Android inline suggestion path has not switched to this lexer.
+
+The compiled inline tree consumes those events using explicit parent, sibling,
+and ordered child links. Quote and reader opacity is inherited, mismatched
+and dangling prefixes are rejected, and unfinished lists retain their source
+end without being marked closed. The separate scope pass checks recognized
+binding sites, duplicate declarations, shadowing, and calls through stock
+or uniquely declared functions. It can select a unique longer local name.
+It does not yet format the result, generate scaffolds, or replace Android's
+current inline JNI route.

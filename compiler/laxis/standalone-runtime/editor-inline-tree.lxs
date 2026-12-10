@@ -1,0 +1,97 @@
+; Convert the lexer's events to a request-local ordered source tree. Root is
+; handle 1. Success yields the unquoted caret token; -1 invalid or no token.
+; Node fields: kind, start, end, parent, child-index, close mark, flags,
+; first child, last child, next sibling, child count, reserved.
+; Flags: bit 0 closed, bit 1 quote/reader opacity, bit 2 pending prefix.
+
+(defn inline_append_link ((table :i64) (parent :i64) (child :i64) (count :i64)) :i64
+    (if (if (= count 0) (node_set table parent 7 child)
+            (node_set table (node_get table parent 8) 9 child))
+        -1
+        (if (node_set table parent 8 child) -1
+            (node_set table parent 10 (+ count 1)))))
+
+(defn inline_set_fields ((table :i64) (id :i64) (kind :i64) (start :i64) (end :i64)
+                        (mark :i64) (flags :i64)) :i64
+    (if (node_set table id 0 kind) -1
+        (if (node_set table id 1 start) -1
+            (if (node_set table id 2 end) -1
+                (if (node_set table id 5 mark) -1 (node_set table id 6 flags))))))
+
+(defn inline_append_node ((table :i64) (parent :i64) (kind :i64) (start :i64)
+                         (end :i64) (mark :i64)) :i64
+    (let ((child (node_new table)))
+        (if (< 0 child)
+            (let ((count (node_get table parent 10)))
+                (let ((flags (node_get table parent 6)))
+                    (if (inline_set_fields table child kind start end mark
+                            (+ (if (bit-and flags 6) 2 0) (if (= kind 1) 0 1))) -1
+                        (if (node_set table child 3 parent) -1
+                            (if (node_set table child 4 count) -1
+                                (if (node_set table parent 6 (bit-and flags 3)) -1
+                                    (if (inline_append_link table parent child count) -1 child)))))))
+            -1)))
+
+(defn inline_mark_pending ((table :i64) (node :i64)) :i64
+    (node_set table node 6 (+ 4 (bit-and (node_get table node 6) 3))))
+
+(defn inline_close_node ((table :i64) (node :i64) (mark :i64) (end :i64)) :i64
+    (if (< 1 node)
+        (let ((flags (node_get table node 6)))
+            (if (if (bit-and flags 4) 0 (= mark (node_get table node 5)))
+                (if (node_set table node 2 end) -1
+                    (if (node_set table node 6 (+ 1 (bit-and flags 2))) -1
+                        (node_get table node 3)))
+                -1))
+        -1))
+
+(defn inline_pending_clear ((table :i64) (node :i64)) :i64
+    (if (= node 0) 1
+        (if (< node 0) 0
+            (if (bit-and (node_get table node 6) 4) 0
+                (inline_pending_clear table (node_get table node 3))))))
+
+(defn inline_finish_tree ((table :i64) (parent :i64) (leaf :i64)) :i64
+    (if (if (< 0 leaf) (inline_pending_clear table parent) 0)
+        (if (bit-and (node_get table leaf 6) 2) -1 leaf)
+        -1))
+
+; Context pairs the text arena & source separately from the mutable event and
+; node stores. Pack leaf/depth into one small word so self tail-calls need
+; only 8 ABI words. Depth begins at 1 for the sequence root.
+(defn inline_tree_events ((arena :i64) (source :i64) (events :i64) (table :i64)
+                          (cursor :i64) (parent :i64) (state :i64) (caret :i64)) :i64
+    (let ((kind (inline_event events cursor 0)))
+        (if (= kind -2) (inline_finish_tree table parent (bit-and state 16383))
+            (if (< kind 0) -1
+                (if (= kind 5)
+                    (if (inline_mark_pending table parent) -1
+                        (inline_tree_events arena source events table (+ cursor 1) parent state caret))
+                    (let ((start (inline_event events cursor 1)))
+                        (let ((end (inline_event events cursor 2)))
+                            (if (= kind 2)
+                                (let ((up (inline_close_node table parent (arena_lexeme_byte arena source start) end)))
+                                    (if (< up 0) -1
+                                        (inline_tree_events arena source events table (+ cursor 1)
+                                            up (- state 16384) caret)))
+                                (if (= kind 1)
+                                    (if (< state 2097152)
+                                        (let ((child (inline_append_node table parent 1 start
+                                                (arena_lexeme_length arena source)
+                                                (if (= (arena_lexeme_byte arena source start) 40) 41 93))))
+                                            (if (< child 0) -1
+                                                (inline_tree_events arena source events table (+ cursor 1)
+                                                    child (+ state 16384) caret)))
+                                        -1)
+                                    (let ((child (inline_append_node table parent kind start end 0)))
+                                        (if (< child 0) -1
+                                            (inline_tree_events arena source events table (+ cursor 1)
+                                                parent (if (if (= kind 3) (= end caret) 0)
+                                                    (+ (- state (bit-and state 16383)) child) state) caret))))))))))))
+
+(defn inline_tree ((arena :i64) (source :i64) (events :i64) (table :i64) (caret :i64)) :i64
+    (if (inline_lex arena source events caret) -1
+        (if (= (node_new table) 1)
+            (if (inline_set_fields table 1 0 0 (arena_lexeme_length arena source) 0 1) -1
+                (inline_tree_events arena source events table 0 1 16384 caret))
+            -1)))

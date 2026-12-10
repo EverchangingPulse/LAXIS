@@ -1,0 +1,258 @@
+; Scope parity for the current editor. These helpers never evaluate source or
+; resolve unfamiliar syntax as code. Result is a list of distinct arena text
+; handles, or -1 when the cursor path cannot be proven to be a code position.
+
+(defn inline_token ((arena :i64) (source :i64) (table :i64) (node :i64)) :i64
+    (if (< 0 node)
+        (if (if (= (node_get table node 0) 3) (if (bit-and (node_get table node 6) 2) 0 1) 0)
+            (let ((cached (node_get table node 11)))
+                (if (< 0 cached) cached
+                    (let ((copy (inline_copy_text arena source (node_get table node 1) (node_get table node 2))))
+                        (if (< copy 0) -1 (if (node_set table node 11 copy) -1 copy)))))
+            0)
+        node))
+
+(defn inline_nth_child ((table :i64) (node :i64) (index :i64)) :i64
+    (if (< node 1) 0
+        (if (= index 0) node (inline_nth_child table (node_get table node 9) (- index 1)))))
+
+(defn inline_child ((table :i64) (parent :i64) (index :i64)) :i64
+    (inline_nth_child table (node_get table parent 7) index))
+
+(defn inline_head ((arena :i64) (source :i64) (table :i64) (node :i64)) :i64
+    (inline_token arena source table (inline_child table node 0)))
+
+(defn inline_same_loop ((arena :i64) (a :i64) (b :i64) (at :i64) (length :i64)) :i64
+    (if (= at length) 1
+        (if (= (arena_lexeme_byte arena a at) (arena_lexeme_byte arena b at))
+            (inline_same_loop arena a b (+ at 1) length) 0)))
+
+(defn inline_same ((arena :i64) (a :i64) (b :i64)) :i64
+    (let ((length (arena_lexeme_length arena a)))
+        (if (< length 0) 0
+            (if (= length (arena_lexeme_length arena b))
+                (inline_same_loop arena a b 0 length) 0))))
+
+(defn inline_local_member ((arena :i64) (name :i64) (names :i64)) :i64
+    (if (= names 0) 0
+        (if (inline_same arena name (arena_car arena names)) 1
+            (inline_local_member arena name (arena_cdr arena names)))))
+
+(defn inline_lower ((ch :i64)) :i64 (if (< ch 97) 0 (< ch 123)))
+
+(defn inline_identifier_tail ((arena :i64) (token :i64) (pos :i64) (end :i64)) :i64
+    (if (= pos end) 1
+        (let ((ch (arena_lexeme_byte arena token pos)))
+            (if (if (inline_lower ch) 1
+                    (if (if (< ch 48) 0 (< ch 58)) 1
+                        (if (= ch 45) 1 (if (= ch 63) 1 (= ch 33)))))
+                (inline_identifier_tail arena token (+ pos 1) end)
+                0))))
+
+(defn inline_names_from ((arena :i64) (source :i64) (table :i64) (node :i64)
+                        (bindings :i64) (fresh :i64)) :i64
+    (if (= node 0) fresh
+        (let ((slot (if bindings
+                        (if (if (= (node_get table node 0) 1) (if (= (node_get table node 6) 1)
+                                (= (node_get table node 10) 2) 0) 0)
+                            (inline_child table node 0) 0)
+                        node)))
+            (let ((token (inline_token arena source table slot)))
+                (if (inline_value_name arena token)
+                    (if (inline_local_member arena token fresh) -1
+                        (let ((added (arena_cons arena token fresh)))
+                            (if (< added 0) -1
+                                (inline_names_from arena source table (node_get table node 9) bindings added))))
+                    -1)))))
+
+(defn inline_merge_locals ((arena :i64) (fresh :i64) (outer :i64)) :i64
+    (if (= fresh 0) outer
+        (if (< fresh 0) -1
+            (let ((name (arena_car arena fresh)))
+                (if (inline_local_member arena name outer)
+                    (inline_merge_locals arena (arena_cdr arena fresh) outer)
+                    (let ((added (arena_cons arena name outer)))
+                        (if (< added 0) -1
+                            (inline_merge_locals arena (arena_cdr arena fresh) added))))))))
+
+(defn inline_declaration ((arena :i64) (source :i64) (table :i64) (node :i64)
+                          (bindings :i64) (outer :i64)) :i64
+    (if (if (= (node_get table node 0) 1) (= (node_get table node 6) 1) 0)
+        (inline_merge_locals arena
+            (inline_names_from arena source table (node_get table node 7) bindings 0) outer)
+        -1))
+
+; Stock call targets are treated separately from declared functions. Return
+; -1 for a matching incompatible or duplicate declaration, 0 for no match.
+(defn inline_definition_check ((arena :i64) (source :i64) (table :i64) (node :i64)
+                               (name :i64) (stock :i64) (found :i64)) :i64
+    (if (< 0 node)
+        (if (if (= (node_get table node 0) 1)
+                (if (bit-and (node_get table node 6) 2) 0 (< 1 (node_get table node 10))) 0)
+            (let ((declared (inline_token arena source table (inline_child table node 1))))
+                (if (< declared 0) -1
+                    (if (inline_same arena name declared)
+                        (let ((head (inline_head arena source table node)))
+                            (if (< head 0) -1
+                                (if stock
+                                    (if (inline_global_declaration arena head) -1
+                                        (inline_definition_check arena source table (node_get table node 9) name stock found))
+                                    (if (if (= found 0)
+                                            (if (lexeme_eq arena head "defn") (if (bit-and (node_get table node 6) 1)
+                                                (< 3 (node_get table node 10)) 0) 0) 0)
+                                        (inline_definition_check arena source table (node_get table node 9) name stock 1)
+                                        -1))))
+                        (inline_definition_check arena source table (node_get table node 9) name stock found))))
+            (inline_definition_check arena source table (node_get table node 9) name stock found))
+        found))
+
+(defn inline_scope_step ((arena :i64) (source :i64) (table :i64) (node :i64) (child :i64)
+                         (locals :i64) (scaffold :i64)) :i64
+    (if (if (= (node_get table node 0) 1) (if (bit-and (node_get table node 6) 2) 0 1) 0)
+        (let ((head (inline_head arena source table node)))
+            (if (< 0 head)
+                (let ((index (node_get table child 4)))
+                    (if (inline_opaque_form arena head) -1
+                        (if (lexeme_eq arena head "defn")
+                            (if (if (= (node_get table node 3) 1) (if (< 2 index)
+                                    (inline_value_name arena (inline_token arena source table (inline_child table node 1))) 0) 0)
+                                (inline_declaration arena source table (inline_child table node 2) 0 locals) -1)
+                            (if (inline_binding_form arena head)
+                                (if (< 1 index)
+                                    (inline_declaration arena source table (inline_child table node 1)
+                                        (lexeme_eq arena head "let") locals) -1)
+                                (if (if (lexeme_eq arena head "if") 1 (lexeme_eq arena head "do"))
+                                    (if (if (< 0 index) (if (lexeme_eq arena head "if") (< index 4) 1) 0) locals -1)
+                                    (if (if scaffold 0 (if (< 0 index)
+                                            (if (inline_local_member arena head locals) 0 1) 0))
+                                        (let ((stock (inline_ordinary arena head)))
+                                            (let ((admission (inline_definition_check arena source table
+                                                    (node_get table 1 7) head stock 0)))
+                                                (if (= admission (if stock 0 1)) locals -1)))
+                                        -1))))))
+                -1))
+        -1))
+
+(defn inline_scope_parent ((arena :i64) (source :i64) (table :i64) (node :i64)
+                           (scaffold :i64) (budget :i64)) :i64
+    (if (if (< 1 node) (< 0 budget) 0)
+        (let ((parent (node_get table node 3)))
+            (if (= parent 1) 0
+                (let ((locals (inline_scope_parent arena source table parent scaffold (- budget 1))))
+                    (if (< locals 0) -1
+                        (inline_scope_step arena source table parent node locals scaffold)))))
+        -1))
+
+(defn inline_scope ((arena :i64) (source :i64) (table :i64) (node :i64) (scaffold :i64)) :i64
+    (inline_scope_parent arena source table node scaffold 128))
+
+(defn inline_reserved ((arena :i64) (token :i64)) :i64
+    (if (lexeme_eq arena token "nil") 1
+     (if (lexeme_eq arena token "unit") 1
+      (if (lexeme_eq arena token "true") 1
+       (if (lexeme_eq arena token "false") 1
+        (if (lexeme_eq arena token "def") 1
+         (if (lexeme_eq arena token "defn") 1
+          (if (lexeme_eq arena token "defmacro") 1
+           (if (lexeme_eq arena token "defclass") 1
+            (if (lexeme_eq arena token "defgeneric") 1
+             (if (lexeme_eq arena token "defmethod") 1
+              (if (lexeme_eq arena token "lambda") 1
+               (if (lexeme_eq arena token "fn") 1
+                (if (lexeme_eq arena token "let") 1
+                 (if (lexeme_eq arena token "let*") 1
+                  (if (lexeme_eq arena token "if") 1
+                   (if (lexeme_eq arena token "do") 1
+                    (if (lexeme_eq arena token "quote") 1
+                     (if (lexeme_eq arena token "quasiquote") 1
+                      0)))))))))))))))))))
+
+(defn inline_opaque_form ((arena :i64) (token :i64)) :i64
+    (if (lexeme_eq arena token "quote") 1
+     (if (lexeme_eq arena token "quasiquote") 1
+      (if (lexeme_eq arena token "unquote") 1
+       (if (lexeme_eq arena token "unquote-splicing") 1
+        (if (lexeme_eq arena token "syntax-quote") 1
+         (if (lexeme_eq arena token "hygienic-quote") 1
+          (if (lexeme_eq arena token "defmacro") 1
+           (if (lexeme_eq arena token "defreader") 1
+            (if (lexeme_eq arena token "defmethod") 1
+             (if (lexeme_eq arena token "defgeneric") 1
+              (if (lexeme_eq arena token "defclass") 1
+               (if (lexeme_eq arena token "macro") 1
+                (if (lexeme_eq arena token "defoperative") 1
+                 (if (lexeme_eq arena token "let*") 1
+                  (if (lexeme_eq arena token "let-values") 1
+                   0))))))))))))))))
+
+(defn inline_binding_form ((arena :i64) (token :i64)) :i64
+    (if (lexeme_eq arena token "fn") 1
+     (if (lexeme_eq arena token "lambda") 1
+      (if (lexeme_eq arena token "let") 1
+       0))))
+
+(defn inline_ordinary ((arena :i64) (token :i64)) :i64
+    (if (lexeme_eq arena token "+") 1
+     (if (lexeme_eq arena token "-") 1
+      (if (lexeme_eq arena token "*") 1
+       (if (lexeme_eq arena token "/") 1
+        (if (lexeme_eq arena token "=") 1
+         (if (lexeme_eq arena token "<") 1
+          (if (lexeme_eq arena token ">") 1
+           (if (lexeme_eq arena token "list") 1
+            (if (lexeme_eq arena token "cons") 1
+             (if (lexeme_eq arena token "car") 1
+              (if (lexeme_eq arena token "cdr") 1
+               (if (lexeme_eq arena token "at") 1
+                (if (lexeme_eq arena token "text+") 1
+                 (if (lexeme_eq arena token "text-length") 1
+                  (if (lexeme_eq arena token "length") 1
+                   (if (lexeme_eq arena token "number?") 1
+                    (if (lexeme_eq arena token "symbol?") 1
+                     (if (lexeme_eq arena token "string?") 1
+                      (if (lexeme_eq arena token "not") 1
+                       0))))))))))))))))))))
+
+(defn inline_global_declaration ((arena :i64) (token :i64)) :i64
+    (if (lexeme_eq arena token "def") 1
+     (if (lexeme_eq arena token "set") 1
+      (if (lexeme_eq arena token "defn") 1
+       (if (lexeme_eq arena token "defmacro") 1
+        (if (lexeme_eq arena token "defoperative") 1
+         (if (lexeme_eq arena token "defgeneric") 1
+          (if (lexeme_eq arena token "defsymbol") 1
+           0))))))))
+
+(defn inline_value_name ((arena :i64) (token :i64)) :i64
+    (let ((length (arena_lexeme_length arena token)))
+        (if (if (< 0 length) (< length 65) 0)
+            (if (inline_lower (arena_lexeme_byte arena token 0))
+                (if (inline_identifier_tail arena token 1 length) (if (inline_reserved arena token) 0 1) 0)
+                0)
+            0)))
+
+(defn inline_unique_prefix ((arena :i64) (name :i64) (length :i64)
+                           (locals :i64) (choice :i64)) :i64
+    (if (= locals 0) choice
+        (let ((word (arena_car arena locals)))
+            (if (if (< length (arena_lexeme_length arena word))
+                    (inline_same_loop arena name word 0 length) 0)
+                (if (= choice 0)
+                    (inline_unique_prefix arena name length (arena_cdr arena locals) word)
+                    0)
+                (inline_unique_prefix arena name length (arena_cdr arena locals) choice)))))
+
+; Return the full selected local spelling; the transport layer will format
+; only the suffix. Zero means no unambiguous and strictly longer candidate.
+(defn inline_candidate ((arena :i64) (source :i64) (table :i64) (leaf :i64)) :i64
+    (if (< 1 (node_get table leaf 3))
+        (let ((name (inline_token arena source table leaf)))
+            (if (inline_value_name arena name)
+                (let ((length (arena_lexeme_length arena name)))
+                    (if (< 1 length)
+                        (let ((locals (inline_scope arena source table leaf 0)))
+                            (if (if (< 0 locals) (if (inline_local_member arena name locals) 0 1) 0)
+                                (inline_unique_prefix arena name length locals 0) 0))
+                        0))
+                0))
+        0))
