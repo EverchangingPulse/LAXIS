@@ -4,7 +4,9 @@
 #include "lisp.hpp"
 #include "native-activation.hpp"
 #include "ide_host.hpp"
+#ifndef LAXIS_NATIVE_LIBRARY_CLI
 #include "library_image.hpp"
+#endif
 #include <fstream>
 #include <sstream>
 #include <cstdlib>
@@ -68,11 +70,12 @@ void install_cli_text_reader(Runtime& runtime) {
         return result;
     });
 }
+HostLoadSource cli_source(const std::string& name) {
+    const auto path=fs::path(name);
+    return {read_native_file(path),path.string()};
+}
 void install_native_cli_files(Runtime& runtime) {
-    const auto source_reader=[](const std::string& name) -> HostLoadSource {
-        const auto path=fs::path(name);
-        return {read_native_file(path),path.string()};
-    };
+    constexpr auto source_reader=cli_source;
     runtime.bind_host("compile-file",[source_reader](Runtime& rt,Environment&,const List& a)->Value {
         require_pair_compiler_context(rt);
         auto source=fs::path(file_name(a));
@@ -172,6 +175,16 @@ int main(int argc, char** argv) {
         }
 
         if (argc == 4 && std::string(argv[1]) == "compile-library") {
+#ifdef LAXIS_NATIVE_LIBRARY_CLI
+            const fs::path source=argv[2], artifact=argv[3];
+            if(source.extension()!=".lxs" || artifact.extension()!=".lxc")
+                throw lisp::Error("native library expects .lxs source and .lxc output");
+            std::error_code status;
+            if(fs::equivalent(source,artifact,status))
+                throw lisp::Error("native library output cannot replace its own source");
+            const auto image=laxis::aot::compile_file("<entry>",cli_source(source.string()),cli_source);
+            save_native_file(artifact,image);
+#else
             std::ifstream input(argv[2], std::ios::binary);
             if (!input) throw lisp::Error("cannot read library source");
             std::string source{std::istreambuf_iterator<char>(input), {}};
@@ -179,13 +192,23 @@ int main(int argc, char** argv) {
             std::ofstream output(argv[3], std::ios::binary | std::ios::trunc);
             output.write(image.data(), image.size());
             if (!output) throw lisp::Error("cannot write library image");
+#endif
             return 0;
         }
         if (argc >= 4 && std::string(argv[1]) == "run-compiled") {
+#ifdef LAXIS_NATIVE_LIBRARY_CLI
+            const fs::path source=argv[2], artifact=argv[3];
+            if(source.extension()!=".lxs" || artifact.extension()!=".lxc")
+                throw lisp::Error("native library expects .lxs source and .lxc image");
+            require_pair_compiler_context(runtime);
+            (void)laxis::aot::load_file(runtime,"<entry>",cli_source(source.string()),cli_source,
+                read_native_file(artifact,laxis::aot::saved_image_size_limit));
+#else
             std::ifstream input(argv[2], std::ios::binary), artifact(argv[3], std::ios::binary);
             if (!input || !artifact) throw lisp::Error("cannot read source or library image");
             std::string source{std::istreambuf_iterator<char>(input), {}}, image{std::istreambuf_iterator<char>(artifact), {}};
             for (auto& form : lisp::decode_library(source,image)) runtime.eval(form);
+#endif
             for (int i=4;i<argc;++i) {std::ifstream next(argv[i]);if(!next)throw lisp::Error("cannot read test source");runtime.execute(next,argv[i]);}
             return 0;
         }

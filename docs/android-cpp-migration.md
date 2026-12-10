@@ -188,3 +188,18 @@ against the independently verified words; execution uses the verified
 buffer, not image storage. The existing host still identifies trusted forms
 and constructs and activates the authenticated plan. This does not bypass
 those checks or remove another source file.
+
+## Android native library CLI
+
+ARM64 Android AOT no longer builds `src/library_image.cpp`. The built-in
+Terminal's `lbuild image source.lxs destination.lxc` command now writes the
+same verified native artifact format as `compile-file`. The bundled CLI's
+`run-compiled source.lxs destination.lxc` authenticates and activates that
+artifact rather than interpreting an NLIR2 syntax tree. Trailing explicitly
+provided test sources still run after activation. Old NLIR2 images must be
+rebuilt from source for this target; there is no silent fallback.
+
+Native APK staging already uses native `compile-file` for its libraries
+and prohibits NLIR2 payloads. The separate historical non-AOT build route
+retains its legacy codec. This change does not replace the rest of the
+C++ CLI/runtime or create an APK.
