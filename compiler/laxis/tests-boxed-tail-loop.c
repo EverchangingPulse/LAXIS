@@ -6,16 +6,68 @@ extern int64_t laxis_aot_install_native_entries(struct laxis_environment*);
 extern long laxis_arena_init(void *,size_t,size_t,size_t);
 extern long laxis_arena_text(void *,const void *,size_t);
 extern long laxis_arena_cons(void *,size_t,size_t);
+extern long laxis_arena_scalar(void *,int64_t,int64_t);
+extern long laxis_arena_scalar_payload(void *,int64_t);
 extern long laxis_arena_car(void *,size_t);
 extern long laxis_arena_cdr(void *,size_t);
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL line %d\n",__LINE__); exit(1); } } while (0)
-static _Alignas(8) unsigned char memory[32+4096*32+16];
+static _Alignas(8) unsigned char memory[32+4096*32+128];
 static struct laxis_environment env;
 static struct laxis_scope_frame frames[8];
 static struct laxis_scope_row rows[16];
+static long pair(long head,long tail) {
+    long v=laxis_arena_cons(memory,head,tail);
+    CHECK(v>0);
+    return v;
+}
+static long word(long value) {
+    long v=laxis_arena_scalar(memory,3,value);
+    CHECK(v>0);
+    return v;
+}
+static long symbol(const char *text, int64_t len) {
+    long v=laxis_environment_intern(&env,(const unsigned char *)text,len);
+    CHECK(v>0);
+    return v;
+}
+static long call(int n,const int64_t *args,int argc) {
+    long fn=laxis_native_function_new(&env,n);
+    CHECK(fn>0);
+    return laxis_native_call(&env,fn,n,args,argc);
+}
+static void bc_find_checks(long text) {
+    CHECK(laxis_environment_begin(&env)==0);
+    const long first=symbol("first",5), second=symbol("second",6), absent=symbol("absent",6);
+    const long i64=symbol(":i64",4), boolean=symbol(":bool",5);
+    CHECK(laxis_environment_commit(&env)==0);
+    const long left=pair(first,pair(i64,0)), right=pair(second,pair(boolean,0));
+    const long rows_value=pair(left,pair(right,0));
+    long result=call(1,(int64_t[]){first,rows_value,word(0)},3);
+    CHECK(result>0 && laxis_arena_car(memory,result)==i64);
+    CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,result)))==0);
+    result=call(1,(int64_t[]){second,rows_value,word(INT64_MAX)},3);
+    CHECK(result>0 && laxis_arena_car(memory,result)==boolean);
+    CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,result)))==INT64_MIN);
+    CHECK(call(1,(int64_t[]){absent,rows_value,word(3)},3)==0);
+    CHECK(call(1,(int64_t[]){second,0,word(3)},3)==0);
+    const long bad_row=pair(first,pair(i64,text));
+    CHECK(call(1,(int64_t[]){first,pair(bad_row,0),word(0)},3)==-57);
+
+    long copy=laxis_arena_text(memory,"a",1);
+    CHECK(copy>0 && copy!=text);
+    CHECK(laxis_arena_scalar_payload(memory,call(2,(int64_t[]){copy,text},2))==1);
+    CHECK(laxis_arena_scalar_payload(memory,call(2,(int64_t[]){left,pair(first,laxis_arena_cdr(memory,left))},2))==0);
+    CHECK(laxis_arena_scalar_payload(memory,call(2,(int64_t[]){first,first},2))==1);
+    CHECK(call(3,(int64_t[]){right,word(1)},2)==boolean);
+    CHECK(call(3,(int64_t[]){right,word(2)},2)==-58);
+    CHECK(call(3,(int64_t[]){right,word(-1)},2)==-58);
+    CHECK(call(3,(int64_t[]){right,text},2)==-52);
+    CHECK(call(3,(int64_t[]){bad_row,text},2)==-57);
+    CHECK(call(4,(int64_t[]){text,word(1)},2)==-52);
+}
 static void* run(void* unused) {
     (void)unused;
-    CHECK(laxis_arena_init(memory,sizeof memory,4096,16)==0);
+    CHECK(laxis_arena_init(memory,sizeof memory,4096,128)==0);
     CHECK(laxis_environment_init(&env,memory,frames,8,rows,16)==0);
     CHECK(laxis_aot_install_native_entries(&env)==0);
     const long a=laxis_arena_text(memory,"a",1), b=laxis_arena_text(memory,"b",1);
@@ -29,6 +81,7 @@ static void* run(void* unused) {
     CHECK(laxis_arena_car(memory,laxis_arena_cdr(memory,result))==a);
     CHECK(args[0]==xs && args[1]==a && args[2]==b);
     CHECK(laxis_native_call(&env,fn,0,args,2)==-51);
+    bc_find_checks(a);
     return NULL;
 }
 int main(void) {
@@ -38,5 +91,5 @@ int main(void) {
     CHECK(pthread_attr_setstacksize(&attr,32768)==0);
     CHECK(pthread_create(&t,&attr,run,NULL)==0);
     CHECK(pthread_join(t,NULL)==0);
-    puts("PASS: 1801 swaps on 32 KiB stack, caller arguments unchanged");
+    puts("PASS: 1801 swaps on 32 KiB stack, caller arguments unchanged; real bc-find and boxed primitives");
 }

@@ -18,12 +18,21 @@ cat > tailrec.lxs <<'LXS'
         (let ((rest (cdr xs)))
             (walk rest b a))))
 LXS
-"$root/build-closed-source-assembly.sh" --boxed-entries tailrec.lxs:walk "$bootstrap" tailrec.S tailrec.lxs
-grep -Eq '^[[:space:]]+b \.Llinked_boxed_0_loop$' tailrec.S
-if grep -Eq '^[[:space:]]+bl \.Llinked_boxed_0$' tailrec.S; then
-    echo 'Tail call unexpectedly re-entered the function prologue' >&2
-    exit 1
-fi
+cat > boxed_ops.lxs <<'LXS'
+(defn boxed-eq2 (a b) (eq? a b))
+(defn boxed-at2 (xs i) (at xs i))
+(defn boxed-add2 (a b) (+ a b))
+LXS
+"$root/build-closed-source-assembly.sh" --boxed-entries \
+    tailrec.lxs:walk,bytecode.lxs:bc-find,boxed_ops.lxs:boxed-eq2,boxed_ops.lxs:boxed-at2,boxed_ops.lxs:boxed-add2 \
+    "$bootstrap" tailrec.S tailrec.lxs "$root/../../lib/bytecode.lxs" boxed_ops.lxs
+for n in 0 1; do
+    grep -Eq "^[[:space:]]+b \.Llinked_boxed_${n}_loop$" tailrec.S
+    if grep -Eq "^[[:space:]]+bl \.Llinked_boxed_${n}$" tailrec.S; then
+        echo 'Tail call unexpectedly re-entered the function prologue' >&2
+        exit 1
+    fi
+done
 cp tailrec.S expected.S
 for case in nontail wrong shadow; do
     case "$case" in

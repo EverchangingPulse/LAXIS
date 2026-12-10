@@ -136,23 +136,21 @@ The bootstrap runs on the build host; it is not linked into the output
 or used by the compiled program.
 
 An independent `--boxed-entries UNIT.lxs:FUNCTION,...` build profile emits
-an explicit native catalogue for selected untyped functions. For now a
-selected function takes up to eight ordinary value parameters and returns
-one supported boxed expression: literals, an argument directly, or
-unshadowed `list` / `cons`, `if` with both branches, or an `eq?` comparison
-with a quoted right-hand symbol, plus `car`, `cdr`, `null?`, and
-`cons?`. A boxed `let` reserves up to sixteen
-lexical value slots; initializers run in the outer scope before the
-body sees the new names. Calls to earlier selected entries in
-the same source unit are arity-checked direct ARM64 calls; descriptors
-are dependency-first. Direct, full-arity self-calls in tail position
-jump to the function body and reuse its ARM64 frame; arguments are
-staged left to right before any parameter slot changes. Other recursive
-cycles and dynamic calls are not supported.
-Other function bodies are not compiled by this profile. The catalogue ABI validates arguments
-and returns existing arena handles without an i64 conversion. This
-profile is not wired into the Studio module loader and cannot load a
-whole untyped library.
+an explicit native catalogue for selected untyped functions, with up to
+eight ordinary value parameters. The supported expression subset includes
+literals, value references, `list`, `cons`, `if`, `let`, pair readers/predicates,
+`eq?` on arena values, proper-list `at` with a signed i64 index, and i64
+`+` with the language's wrapping semantics. The arena does not yet support
+floating-point or bigint numeric values. A boxed `let` reserves up to
+sixteen lexical slots; initializers run in the outer scope.
+
+Calls to earlier selected entries in the same source unit are arity-checked
+direct ARM64 calls. Direct, full-arity self-calls in tail position jump to
+the function body and reuse its ARM64 frame; arguments are staged left to
+right before any parameter slot changes. Other recursive cycles and
+dynamic calls are not supported. Other function bodies are not compiled
+by this profile. The Studio module loader does not yet use this profile to
+load whole untyped libraries.
 
 The startup plan archive uses that offline command for the capacity
 policy in `startup_plan_limits.lxs`. Its checked-in ARM64 assembly is

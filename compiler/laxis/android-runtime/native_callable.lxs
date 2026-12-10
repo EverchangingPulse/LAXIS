@@ -69,3 +69,44 @@
 (defn native_pred_cons ((env :i64) (value :i64)) :i64
     (let ((kind (native_kind (native_arena env) value)))
         (if (< kind 0) -52 (native_box_bool env (if (= kind 2) 1 0)))))
+
+; eq? uses identity for pairs/callables and canonical symbols, byte value
+; for text, and payload value for individually boxed booleans/integers.
+(defn native_value_eq ((env :i64) (left :i64) (right :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((lk (native_kind arena left)) (rk (native_kind arena right)))
+            (if (if (< lk 0) 1 (< rk 0)) -52
+                (if (= left right) (native_box_bool env 1)
+                    (if (= lk rk)
+                        (native_box_bool env
+                            (if (= lk 1) (native_text_eq arena left right)
+                                (if (if (= lk 3) 1 (= lk 4))
+                                    (= (native_bool_payload arena left) (native_bool_payload arena right)) 0)))
+                        (native_box_bool env 0)))))))
+
+; Walk to nil even after the requested element is found. LAXIS at checks
+; proper-list shape before the index's type and bounds.
+(defn native_at_walk ((arena :i64) (list_value :i64) (index :i64)
+                      (index_kind :i64) (position :i64) (found :i64)) :i64
+    (if (= list_value 0)
+        (if (= index_kind 3)
+            (if (< found 0) -58 found)
+            -52)
+        (if (= (native_kind arena list_value) 2)
+            (native_at_walk arena (native_cdr arena list_value) index index_kind
+                (+ position 1) (if (= position index) (native_car arena list_value) found))
+            -57)))
+
+(defn native_value_at ((env :i64) (list_value :i64) (index_value :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((kind (native_kind arena index_value)))
+            (native_at_walk arena list_value
+                (if (= kind 3) (native_bool_payload arena index_value) -1) kind 0 -1))))
+
+; The existing signed i64 lane wraps modulo 2^64. Other numeric kinds
+; must not be reinterpreted as i64 payloads.
+(defn native_value_add ((env :i64) (left :i64) (right :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (if (= (native_kind arena left) 3) (= (native_kind arena right) 3) 0)
+            (native_box_word env (+ (native_bool_payload arena left) (native_bool_payload arena right)))
+            -52)))

@@ -1,4 +1,5 @@
 #include "native-callables.h"
+#include <string.h>
 #define INTERNAL __attribute__((visibility("hidden")))
 
 extern int64_t laxis_arena_kind(void*,int64_t);
@@ -24,6 +25,15 @@ INTERNAL int64_t laxis_native_startup_read_i64(struct laxis_environment *env,
     const int64_t handle=laxis_environment_lookup(env,0,name,length,1);
     return handle<0 ? handle : laxis_native_unbox_i64(env,handle,value);
 }
+struct laxis_native_text_view { const unsigned char *data; uint64_t length; };
+extern struct laxis_native_text_view laxis_arena_text_view(void*,int64_t);
+
+INTERNAL int64_t laxis_native_text_equal(void *arena,int64_t left,int64_t right) {
+    const struct laxis_native_text_view a=laxis_arena_text_view(arena,left);
+    const struct laxis_native_text_view b=laxis_arena_text_view(arena,right);
+    return a.data && b.data && a.length==b.length && memcmp(a.data,b.data,(size_t)a.length)==0;
+}
+
 extern int64_t laxis_arena_text(void*,const unsigned char*,int64_t);
 extern int64_t laxis_arena_cons(void*,int64_t,int64_t);
 

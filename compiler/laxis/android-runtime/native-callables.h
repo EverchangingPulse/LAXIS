@@ -4,6 +4,7 @@
 
 /* An immutable, build-owned table of linked entry points. Arguments and
  * successful results are local arena handles; a negative result is an error.
+ * Boxed at: -57 improper list, -58 index out of range; -52 invalid type.
  * Keep the table and linked image alive until the environment is dropped.
  * These APIs take trusted host pointers, never decoded startup image words. */
 typedef int64_t (*laxis_native_entry)(struct laxis_environment*,const int64_t*,int64_t);
