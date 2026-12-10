@@ -497,7 +497,7 @@ laxis_reader_activation_bind:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_text
+    bl laxis_environment_intern
     add sp, sp, #48
     str x0, [sp, #-16]!
     sub x9, x29, #160

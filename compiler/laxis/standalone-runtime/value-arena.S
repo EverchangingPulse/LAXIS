@@ -1,7 +1,7 @@
 // AAPCS64, single owner per arena. Handles are local to this arena and request.
 // Header: [slot count, slot limit, text used, text limit], each u64.
 // Slots are 32 bytes: [kind, field A, field B, reserved]. Text lives after slots.
-// Tags: 0 nil handle, 1 text, 2 cons, 3 signed word, 4 boolean.
+// Tags: 0 nil handle, 1 text, 2 cons, 3 signed word, 4 boolean, 7 interned symbol.
 // Handle 0 is nil. Failure is -1. No operation changes the arena on failure.
 .text
 .p2align 2
@@ -88,10 +88,40 @@ laxis_arena_text:
     ret
 .size laxis_arena_text, .-laxis_arena_text
 
+// (arena, name pointer, byte count) -> newly allocated symbol slot.
+// Only the compiled interner calls this primitive.
+.global laxis_arena_symbol_allocate
+.hidden laxis_arena_symbol_allocate
+.type laxis_arena_symbol_allocate,%function
+laxis_arena_symbol_allocate:
+    stp x29,x30,[sp,#-32]!
+    mov x29,sp
+    str x0,[sp,#16]
+    bl laxis_arena_text
+    tbnz x0,#63,.Lsymbol_allocate_done
+    ldr x9,[sp,#16]
+    add x9,x9,x0,lsl #5
+    mov x10,#7
+    str x10,[x9]
+.Lsymbol_allocate_done:
+    ldp x29,x30,[sp],#32
+    ret
+.size laxis_arena_symbol_allocate, .-laxis_arena_symbol_allocate
+
+.global laxis_arena_symbol_view
+.hidden laxis_arena_symbol_view
+.type laxis_arena_symbol_view,%function
+laxis_arena_symbol_view:
+    mov x14,#7
+    b .Lname_view
+.size laxis_arena_symbol_view, .-laxis_arena_symbol_view
+
 .global laxis_arena_text_view
 .type laxis_arena_text_view,%function
 // (arena, text handle) -> (borrowed pointer, byte count); (NULL,0) on error.
 laxis_arena_text_view:
+    mov x14,#1
+.Lname_view:
     cbz x0,.Lbad_view
     cbz x1,.Lbad_view
     ldp x8,x9,[x0]
@@ -101,7 +131,7 @@ laxis_arena_text_view:
     add x10,x0,#32
     add x11,x10,x1,lsl #5
     ldp x12,x13,[x11]
-    cmp x12,#1
+    cmp x12,x14
     b.ne .Lbad_view
     ldr x1,[x11,#16]
     add x10,x10,x9,lsl #5

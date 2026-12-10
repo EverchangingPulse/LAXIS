@@ -6,6 +6,9 @@
 
 struct text_view { const unsigned char *data; uint64_t length; };
 extern struct text_view laxis_arena_text_view(void*,int64_t);
+extern struct text_view laxis_arena_symbol_view(void*,int64_t);
+extern int64_t laxis_arena_symbol_allocate(void*,const unsigned char*,int64_t);
+extern int64_t laxis_reader_bindings_intern(struct laxis_environment*,const unsigned char*,int64_t);
 extern int64_t laxis_arena_kind(void*,int64_t);
 extern int64_t laxis_reader_bindings_begin(struct laxis_environment*);
 extern int64_t laxis_reader_bindings_commit(struct laxis_environment*);
@@ -88,10 +91,27 @@ INTERNAL int64_t laxis_binding_value_kind(const struct laxis_environment *env,in
 INTERNAL int64_t laxis_binding_name_length(const struct laxis_environment *env,int64_t ref) {
     return (int64_t)laxis_arena_text_view(env->arena,ref).length;
 }
+INTERNAL intptr_t laxis_binding_name_address(const struct laxis_environment *env,int64_t ref) {
+    return (intptr_t)laxis_arena_text_view(env->arena,ref).data;
+}
+INTERNAL int64_t laxis_binding_symbol_slot_count(const struct laxis_environment *env) {
+    return (int64_t)((const uint64_t*)env->arena)[0];
+}
+INTERNAL int64_t laxis_binding_symbol_allocate(const struct laxis_environment *env,
+        const unsigned char *name,int64_t length) {
+    return laxis_arena_symbol_allocate(env->arena,name,length);
+}
+INTERNAL int64_t laxis_binding_symbol_equal(const struct laxis_environment *env,int64_t ref,
+        const unsigned char *name,int64_t length) {
+    const struct text_view stored=laxis_arena_symbol_view(env->arena,ref);
+    return stored.data && stored.length==(uint64_t)length && memcmp(stored.data,name,(size_t)length)==0;
+}
+int64_t laxis_environment_intern(struct laxis_environment *env,const unsigned char *name,int64_t length) {
+    return env && env->arena ? laxis_reader_bindings_intern(env,name,length) : -3;
+}
 INTERNAL int64_t laxis_binding_name_equal(const struct laxis_environment *env,int64_t row,
         const unsigned char *name,int64_t length) {
-    const struct text_view stored=laxis_arena_text_view(env->arena,env->rows[row].name);
-    return stored.data && stored.length==(uint64_t)length && memcmp(stored.data,name,(size_t)length)==0;
+    return laxis_binding_symbol_equal(env,env->rows[row].name,name,length);
 }
 
 int64_t laxis_environment_begin(struct laxis_environment *env) {

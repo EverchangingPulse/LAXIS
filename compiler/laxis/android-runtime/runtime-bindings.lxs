@@ -29,15 +29,43 @@
             -3)
         -2))
 
+; Symbols canonicalize exact name bytes per arena. The bounded scan
+; deliberately keeps no external index that could survive a rollback.
+(defn bindings_find_symbol ((env :i64) (name :i64) (size :i64) (slot :i64)) :i64
+    (if (< slot 1) -1
+        (if (binding_symbol_equal env slot name size) slot
+            (bindings_find_symbol env name size (- slot 1)))))
+
+(defn bindings_intern ((env :i64) (name :i64) (size :i64)) :i64
+    (if (if (= name 0) 1 (if (< size 1) 1 (< 1048576 size))) -3
+        (if (binding_control env 4)
+            (let ((found (bindings_find_symbol env name size (binding_symbol_slot_count env))))
+                (if (< found 0)
+                    (let ((created (binding_symbol_allocate env name size)))
+                        (if (< created 0) -4 created))
+                    found))
+            -2)))
+
+(defn bindings_canonical_name ((env :i64) (value :i64)) :i64
+    (let ((kind (binding_value_kind env value)))
+        (if (= kind 7) value
+            (if (= kind 1)
+                (bindings_intern env (binding_name_address env value) (binding_name_length env value))
+                -3))))
+
+(defn bindings_name_valid ((env :i64) (name :i64)) :i64
+    (let ((kind (binding_value_kind env name)))
+        (if (= kind 7) 1
+            (if (= kind 1) (< 0 (binding_name_length env name)) 0))))
+
 (defn bindings_define ((env :i64) (frame :i64) (name :i64) (value :i64)) :i64
     (if (binding_control env 4)
         (if (if (bindings_in_range frame (binding_control env 0))
-                (if (= (binding_value_kind env name) 1)
-                    (if (< 0 (binding_name_length env name)) (if (< (binding_value_kind env value) 0) 0 1) 0)
-                    0)
-                0)
+                (if (bindings_name_valid env name) (if (< (binding_value_kind env value) 0) 0 1) 0) 0)
             (if (< (binding_control env 2) (binding_control env 6))
-                (binding_append_row env frame name value) -4)
+                (let ((canonical (bindings_canonical_name env name)))
+                    (if (< canonical 0) canonical (binding_append_row env frame canonical value)))
+                -4)
             -3)
         -2))
 

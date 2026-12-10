@@ -27,6 +27,9 @@ int64_t laxis_environment_begin(struct laxis_environment*);
 int64_t laxis_environment_commit(struct laxis_environment*);
 int64_t laxis_environment_rollback(struct laxis_environment*);
 int64_t laxis_environment_new_frame(struct laxis_environment*, int64_t parent);
+/* Canonical same-arena symbol handle from exact nonempty name bytes.
+ * Requires an open transaction; handles from rolled-back allocations expire. */
+int64_t laxis_environment_intern(struct laxis_environment*, const unsigned char *name, int64_t length);
 int64_t laxis_environment_define(struct laxis_environment*, int64_t frame,
     int64_t name_handle, int64_t value_handle);
 int64_t laxis_environment_lookup(struct laxis_environment*, int64_t frame,

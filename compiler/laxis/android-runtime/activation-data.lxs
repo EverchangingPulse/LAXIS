@@ -37,7 +37,7 @@
     (if (if (< 0 len) (activation_span_valid name len) 0)
         (let ((value (activation_value env op word ptr size)))
             (if (< value 0) value
-                (let ((symbol (activation_text env name len)))
+                (let ((symbol (activation_intern env name len)))
                     (if (< symbol 0) -32 (activation_define env frame symbol value)))))
         -31))
 

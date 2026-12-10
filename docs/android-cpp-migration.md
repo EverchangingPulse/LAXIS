@@ -223,3 +223,15 @@ supply locks, indexed maps and vectors, and value transport. The old
 `bounded_queue.cpp`, `graph_collections.cpp`, and `trie.cpp` are selected
 only for the historical/reference path. This batch is wired but not yet
 verified against the integrated Android build.
+
+
+## Native binding symbol interning
+
+The replacement scope and verified-data activation paths use compiled
+LAXIS to intern exact, nonempty symbol-name bytes. A symbol is an immutable
+arena handle distinct from text. Repeated names use the existing handle;
+arena rollback drops newly allocated symbols along with the rest of the
+transaction, with no external index to repair. Historical `src/symbol.cpp`
+stays available to offline and desktop builds. This wires its name
+canonicalization role into the replacement runtime; it does not verify a
+Studio or APK launch.
