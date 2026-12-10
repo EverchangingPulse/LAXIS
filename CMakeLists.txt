@@ -54,10 +54,17 @@ if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a" AND LAXIS_PORT_SOURCE_DIR)
     target_sources(lisp_core PRIVATE "${boot_runtime}/studio-boot-generated.S"
                                      "${boot_runtime}/studio-boot-io.S"
                                      "${boot_runtime}/studio-json-stream-generated.S"
+                                     "${boot_runtime}/studio-layout-lex-generated.S"
+                                     "${boot_runtime}/studio-layout-data-generated.S"
+                                     "${boot_runtime}/layout-lex-driver.S"
+                                     "${boot_runtime}/layout-token-buffer.S"
+                                     "${boot_runtime}/layout-token-cursor.S"
+                                     "${boot_runtime}/layout-lexeme.S"
+                                     "${boot_runtime}/value-arena.S"
                                      "${boot_runtime}/studio-wire-buffer.S"
                                      "${boot_runtime}/workspace-read.S")
     target_compile_definitions(lisp_core PRIVATE LAXIS_COMPILED_BOOT_OVERRIDE)
-    set_source_files_properties(src/ide_host.cpp PROPERTIES COMPILE_DEFINITIONS LAXIS_COMPILED_JSON_STREAM)
+    set_source_files_properties(src/ide_host.cpp PROPERTIES COMPILE_DEFINITIONS "LAXIS_COMPILED_JSON_STREAM;LAXIS_COMPILED_LAYOUT_READER")
 endif()
 if(LISP_MOBILE_WINDOW)
     target_sources(lisp_core PRIVATE src/mobile_window.cpp)

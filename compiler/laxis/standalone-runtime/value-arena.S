@@ -5,15 +5,26 @@
 // Handle 0 is nil. Failure is -1. No operation changes the arena on failure.
 .text
 .p2align 2
+// (base, backing byte count, slot limit, text byte limit) -> status
+// Layout tokens reserve the top four u16 values for delimiters.
 .global laxis_arena_init
 .type laxis_arena_init,%function
-// (base, backing byte count, slot limit, text byte limit) -> status
 laxis_arena_init:
+    mov x10,#8192
+    b .Linit_shared
+.size laxis_arena_init, .-laxis_arena_init
+
+.global laxis_layout_arena_init
+.hidden laxis_layout_arena_init
+.type laxis_layout_arena_init,%function
+laxis_layout_arena_init:
+    mov x10,#65531
+.Linit_shared:
     cbz x0,.Lbad
     tst x0,#7
     b.ne .Lbad
     cbz x2,.Lbad
-    cmp x2,#8192
+    cmp x2,x10
     b.hi .Lbad
     mov x9,#0x100000
     cmp x3,x9
@@ -28,7 +39,7 @@ laxis_arena_init:
     stp xzr,x3,[x0,#16]
     mov x0,#0
     ret
-.size laxis_arena_init, .-laxis_arena_init
+.size laxis_layout_arena_init, .-laxis_layout_arena_init
 
 .global laxis_arena_text
 .type laxis_arena_text,%function

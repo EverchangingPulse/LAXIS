@@ -13,6 +13,9 @@
 #include "native-pair-bindings.hpp"
 #include <algorithm>
 #include <fstream>
+#ifdef LAXIS_COMPILED_LAYOUT_READER
+#include "unicode.hpp"
+#endif
 #ifdef LAXIS_COMPILED_JSON_STREAM
 #include <exception>
 #include <limits>
@@ -32,6 +35,100 @@ std::string json_string(const std::string& s) {
 }
 #endif
 }
+#ifdef LAXIS_COMPILED_LAYOUT_READER
+namespace {
+struct LayoutPack {
+    const char* source;
+    const uint16_t* events;
+    std::size_t bytes;
+    uint16_t* tokens;
+    std::size_t capacity, count;
+    void* arena;
+};
+struct LayoutCursor { const uint16_t* tokens; std::size_t count, position; };
+struct LayoutValueReceiver {
+    std::vector<List> stack;
+    std::optional<Value> value;
+    std::string text;
+    int64_t atom=0;
+    std::exception_ptr failure;
+    void put(Value item) {
+        if(!stack.empty())stack.back().push_back(std::move(item));
+        else if(!value)value=std::move(item);
+        else throw Error("Multiple layout values");
+    }
+    void event(int64_t tag,int64_t payload) {
+        if(tag!=5&&tag!=6&&tag!=7&&atom)throw Error("Unclosed layout atom");
+        switch(tag) {
+        case 1: stack.emplace_back(); break;
+        case 2: {
+            if(stack.empty())throw Error("Unbalanced layout value");
+            Value item(std::move(stack.back()));
+            stack.pop_back();
+            put(std::move(item));
+            break;
+        }
+        case 3: case 4: atom=tag; text.clear(); break;
+        case 5:
+            if(atom!=3||payload<0||payload>127)throw Error("Invalid layout symbol byte");
+            text+=static_cast<char>(payload); break;
+        case 6:
+            if(atom!=4||payload<0||payload>0x10ffff||!unicode::scalar(static_cast<uint32_t>(payload)))
+                throw Error("Invalid layout Unicode scalar");
+            unicode::append(text,static_cast<uint32_t>(payload)); break;
+        case 7:
+            if(atom==3)put(Symbol{std::move(text)});
+            else if(atom==4)put(std::move(text));
+            else throw Error("Unopened layout atom");
+            atom=0;
+            break;
+        case 8: put(payload); break;
+        case 9: put(payload!=0); break;
+        case 10: put(Unit{}); break;
+        default: throw Error("Unknown layout value type");
+        }
+    }
+};
+}
+extern "C" int64_t laxis_layout_arena_init(void*,std::size_t,std::size_t,std::size_t);
+extern "C" int64_t laxis_layout_lex(const char*,std::size_t,uint16_t*,std::size_t);
+extern "C" int64_t laxis_reader_pack_layout(LayoutPack*);
+extern "C" int64_t laxis_reader_layout_tree(void*,LayoutCursor*);
+extern "C" int64_t laxis_reader_layout_emit_model(void*,int64_t,LayoutValueReceiver*);
+extern "C" __attribute__((visibility("hidden"))) int64_t laxis_layout_value_event(
+    LayoutValueReceiver* receiver,int64_t tag,int64_t payload) noexcept {
+    try {receiver->event(tag,payload);return 0;}
+    catch(...) {receiver->failure=std::current_exception();return -1;}
+}
+namespace {
+Value read_layout_document(const std::string& source) {
+    constexpr std::size_t source_limit=32768, handle_limit=65531;
+    if(source.size()>source_limit)throw Error("layout exceeds 32 KiB");
+    if(source.empty())throw Error("Expected layout data");
+    // All tokens fit in one u16 per byte. Raw atom text uses at most the
+    // input bytes; each element uses at most two scratch cons slots.
+    const std::size_t slots=std::min(handle_limit,source.size()*3+8);
+    std::vector<uint64_t> arena(4+slots*4+(source.size()+7)/8);
+    std::vector<uint16_t> events(source.size()), tokens(source.size());
+    if(laxis_layout_arena_init(arena.data(),arena.size()*8,slots,source.size())!=0||
+       laxis_layout_lex(source.data(),source.size(),events.data(),events.size())!=static_cast<int64_t>(source.size()))
+        throw Error("Invalid layout syntax");
+    LayoutPack pack{source.data(),events.data(),source.size(),tokens.data(),tokens.size(),0,arena.data()};
+    if(laxis_reader_pack_layout(&pack)!=0)throw Error("Invalid layout tokens");
+    LayoutCursor cursor{tokens.data(),pack.count,0};
+    const auto root=laxis_reader_layout_tree(arena.data(),&cursor);
+    if(root<0)throw Error("Invalid layout list");
+    LayoutValueReceiver receiver;
+    if(laxis_reader_layout_emit_model(arena.data(),root,&receiver)!=0||
+       receiver.atom||!receiver.stack.empty()||!receiver.value) {
+        if(receiver.failure)std::rethrow_exception(receiver.failure);
+        throw Error("Invalid layout value");
+    }
+    return std::move(*receiver.value);
+}
+}
+#endif
+
 IdeHost::IdeHost(const fs::path& root,const std::string& program,Function::Native network,
                  std::function<void(const std::string&)> progress,Function::Native device)
     :IdeHost(root,program,std::move(network),std::move(progress),std::move(device),std::nullopt) {}
@@ -451,6 +548,19 @@ void IdeHost::install(Runtime& runtime){
     runtime.bind_host("host-layout-read",native_pair::CheckedHostPrimitive{"host-layout-read",
         [](Runtime&,Environment&,const List& a)->Value{
             count(a,1);try{const auto& source=txt(a[0]);if(source.size()>32768)throw Error("layout exceeds 32 KiB");return List{true,read_one(source)};}catch(const std::exception& e){return List{false,std::string(e.what())};}
+        }});
+    runtime.bind_host("host-layout-document-read",native_pair::CheckedHostPrimitive{"host-layout-document-read",
+        [](Runtime&,Environment&,const List& a)->Value{
+            count(a,1);
+            try {
+                const auto& source=txt(a[0]);
+#ifdef LAXIS_COMPILED_LAYOUT_READER
+                return List{true,read_layout_document(source)};
+#else
+                if(source.size()>32768)throw Error("layout exceeds 32 KiB");
+                return List{true,read_one(source)};
+#endif
+            } catch(const std::exception& e){return List{false,std::string(e.what())};}
         }});
     runtime.bind_host("host-forms",native_pair::CheckedHostPrimitive{"host-forms",
         [](Runtime&,Environment&,const List& a)->Value{

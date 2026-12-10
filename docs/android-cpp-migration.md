@@ -137,7 +137,19 @@ The ARM64/Bionic reply proof runs the shipped Studio source and a real
 Search navigation event and compares their output to the reference
 serializer byte-for-byte. It also checks large replies, Unicode and
 control bytes, integer boundaries, nesting and unsupported values. The
-static-QEMU subprocess stops after reply verification: reference-only
-Studio also faults during teardown there. The proof does not activate a
-packaged image or test Android lifecycle or an APK. Model generation and
+probe uses the target's AOT ABI for the C++ host object and returns normally.
+It does not activate a packaged image or test Android lifecycle or an APK. Model generation and
 event dispatch remain on the old host.
+
+## Layout reader bridge (staged, not switched)
+
+The Android AOT build links a layout-only reader that converts the compiled
+reader's typed events directly to runtime values, without a second parse.
+It accepts 32 KiB of input and uses a separate arena limit that cannot
+overlap its delimiter tokens. The general `host-layout-read` binding used
+by Git, chat and viewport handling stays unchanged.
+
+The ARM64 integration fixture exercises the candidate binding by changing
+only the layout-validation call in a disposable copy of Studio source.
+The shipped call has not switched: a new authenticated Studio image still
+needs to be compiled and checked against the exact compiler admissions.

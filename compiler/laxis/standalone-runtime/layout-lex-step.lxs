@@ -2,7 +2,8 @@
 ; escape 3, line comment 4, error 5. High bits describe token edges.
 ; Parentheses and square brackets retain distinct marks until tree parsing.
 (defn layout-lex-step ((state :i64) (byte :i64)) :i64
-    (if (< byte 1) 5
+    (if (< byte 0) 5
+        (if (= byte 0) (if (= state 2) 2 (if (= state 4) 4 5))
         (if (< byte 256)
             (if (< state 2)
                 (if (< state 0) 5
@@ -26,4 +27,4 @@
                     (if (= byte 92) 3 (if (= byte 34) 256 2))
                     (if (= state 3) 2
                         (if (= state 4) (if (= byte 10) 0 4) 5))))
-            5)))
+            5))))

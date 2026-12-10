@@ -1,6 +1,5 @@
 // Offline oracle for the exact encoder linked into Android's lisp_core.
 #include "ide_host.hpp"
-#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -87,9 +86,6 @@ int main(int argc,char** argv) {
         require(init.find("IDE error during init")==std::string::npos,"Studio did not initialize");
         require(next!=init && next.find("Workspace Search")!=std::string::npos,"Search event did not reach Studio");
         std::cout << "PASS: actual Studio init/Search, large replies, UTF-8/control bytes, signed bounds and failures" << std::endl;
-        // The static Bionic/QEMU fixture faults in legacy Studio teardown
-        // after successful dispatch, even with no call to the new encoder.
-        // This subprocess checks the replies, not the Android lifecycle.
-        std::_Exit(0);
+        return 0;
     } catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }
