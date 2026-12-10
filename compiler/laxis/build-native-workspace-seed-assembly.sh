@@ -59,10 +59,11 @@ fi
             (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))
                 '((launch_first 3 "laxis_studio_launch_first")
                   (launch_services 6 "laxis_studio_launch_services")
-                  (launch_entry 1 "laxis_studio_launch_entry")
+                  (launch_entry 2 "laxis_studio_launch_entry")
                   (launch_report 4 "laxis_studio_launch_report")))
             (arm64-boxed-linked-entry-with-state entry 0 nil
-                (launch-bindings (arm64-workspace-first-defs forms)))
+                (cons (list "%studio-workspace-capability" 12)
+                    (launch-bindings (arm64-workspace-first-defs forms))))
             ".text\n.global laxis_aot_studio_entry\n.hidden laxis_aot_studio_entry\n"
             ".type laxis_aot_studio_entry,%function\n.set laxis_aot_studio_entry,.Llinked_boxed_0\n")))
 (defn emit (profile)

@@ -9,7 +9,7 @@ studio="$root/../../android/app/src/main/assets/studio.lxs"
 w=$(mktemp -d)
 trap 'rm -rf -- "$w"' EXIT
 cd "$w"
-printf '%s\n' '(defn studio-entry () (list tabs active dark (+ (advance-time-ms 42) (clock-ms))))' > good.lxs
+printf '%s\n' '(defn studio-entry () (list tabs active dark (+ (advance-time-ms 42) (clock-ms)) (if (host-file-present? "ide/layout-preferences.lxd") (host-read "ide/layout-preferences.lxd") nil) (host-file-present? "ide/panel-sizes.lxd")))' > good.lxs
 printf '%s\n' '(defn studio-entry () (car (clock-ms)))' > fail.lxs
 printf '%s\n' '(defn studio-entry (value) value)' > wrong-arity.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-arity.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -26,13 +26,18 @@ fi
 grep -Fq 'Boxed initializer needs an earlier binding: unknown-root-binding' unknown.log
 test ! -e unknown.S
 for mode in good fail; do
-    mkdir "$mode"
+    mkdir -p "$mode/ide"
+    printf '%s\n' '(lxd (kind layout-preferences) (name "layout-preferences") (payload (wide false)))' > "$mode/ide/layout-preferences.lxd"
+    ln -s layout-preferences.lxd "$mode/ide/link.lxd"
+    mkfifo "$mode/ide/pipe.lxd"
+    truncate -s 1048577 "$mode/ide/huge.lxd"
     "$root/build-native-workspace-seed-assembly.sh" --native-launch "$mode.lxs" "$bootstrap" "$studio" "$mode.S"
     "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
         -I"$root/android-runtime" "$root/tests-android-studio-native-launch.c" "$mode.S" \
-        "$root"/android-runtime/{studio-launch-transport.c,studio-first-stage-transport.c,workspace-seed-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c,activation-data-generated.S,activation-data-transport.c,linked-calls-generated.S,linked-calls-transport.c,linked-function-slots.S} \
+        "$root"/android-runtime/{studio-launch-transport.c,studio-workspace-read.c,studio-first-stage-transport.c,workspace-seed-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c,activation-data-generated.S,activation-data-transport.c,linked-calls-generated.S,linked-calls-transport.c,linked-function-slots.S} \
         "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -o launch
     timeout 15 "$qemu" ./launch "$mode" "$mode"
 done
 echo "PASS: ARM64 native launch loads Studio state, attaches services, and calls the compiled entry"
+echo "PASS: native entry reads saved preferences and rejects invalid workspace paths"
 echo "PASS: wrong entry ABI, invalid workspace, restart, and entry errors fail at the correct phase"

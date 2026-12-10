@@ -5,6 +5,6 @@
         (if (< boot 0) (launch_report result 1 boot 0)
             (let ((services (launch_services env session timers nt events ne)))
                 (if (< services 0) (launch_report result 2 services 0)
-                    (let ((value (launch_entry env)))
+                    (let ((value (launch_entry env fd)))
                         (if (< value 0) (launch_report result 3 value 0)
                             (launch_report result 0 0 value))))))))

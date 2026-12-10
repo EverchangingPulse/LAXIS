@@ -5,6 +5,10 @@
 #include <string.h>
 #include <unistd.h>
 
+struct text_view { const unsigned char *data; uint64_t length; };
+extern struct text_view laxis_arena_text_view(void*,int64_t);
+extern int64_t laxis_arena_text(void*,const unsigned char*,int64_t);
+extern int64_t laxis_native_studio_workspace_read(struct laxis_environment*,int64_t);
 extern int64_t laxis_arena_init(void *,size_t,size_t,size_t);
 extern int64_t laxis_arena_car(void*,int64_t);
 extern int64_t laxis_arena_cdr(void*,int64_t);
@@ -30,7 +34,7 @@ int main(int argc,char **argv) {
     CHECK(laxis_studio_launch(&env,-1,&session,timers,4,events,4,&out)==-60);
     CHECK(out.phase==LAXIS_STUDIO_LAUNCH_FIRST_STAGE && !env.timer_session);
     const int64_t status=laxis_studio_launch(&env,fd,&session,timers,4,events,4,&out);
-    CHECK(out.first_stage.phase==LAXIS_STUDIO_STAGE_COMPLETE && out.first_stage.files_created==4);
+    CHECK(out.first_stage.phase==LAXIS_STUDIO_STAGE_COMPLETE && out.first_stage.files_created==0);
     CHECK(env.timer_session==&session);
     CHECK(laxis_environment_lookup(&env,0,(const unsigned char *)"tabs",4,0)>0);
     if (!strcmp(argv[2],"fail")) {
@@ -46,9 +50,25 @@ int main(int argc,char **argv) {
             list=laxis_arena_cdr(memory,list);
         }
         CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,list))==42);
+        list=laxis_arena_cdr(memory,list);
+        static const char expected[]="(lxd (kind layout-preferences) (name \"layout-preferences\") (payload (wide false)))\n";
+        const struct text_view view=laxis_arena_text_view(memory,laxis_arena_car(memory,list));
+        CHECK(view.length==sizeof(expected)-1 && !memcmp(view.data,expected,view.length));
+        list=laxis_arena_cdr(memory,list);
+        CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,list))==0);
         CHECK(laxis_arena_cdr(memory,list)==0);
     }
-    CHECK(out.status==status);
+    CHECK(out.status==status && env.studio_entry_fd_plus_one==0);
+    const char *names[]={"../x.lxd","/etc/layout.lxd","ide//x.lxd","ide/panel-sizes.lxd",
+        "ide/link.lxd","ide/pipe.lxd","ide/huge.lxd"};
+    const int64_t errors[]={-61,-61,-61,-62,-63,-63,-64};
+    for (size_t i=0;i<sizeof names/sizeof *names;++i) {
+        const int64_t path=laxis_arena_text(memory,(const unsigned char*)names[i],(int64_t)strlen(names[i]));
+        CHECK(path>0 && laxis_native_studio_workspace_read(&env,path)==-3);
+        env.studio_entry_fd_plus_one=fd+1;
+        CHECK(laxis_native_studio_workspace_read(&env,path)==errors[i]);
+        env.studio_entry_fd_plus_one=0;
+    }
     CHECK(laxis_studio_launch(&env,fd,&session,timers,4,events,4,&out)==-60);
     CHECK(out.phase==LAXIS_STUDIO_LAUNCH_FIRST_STAGE);
     close(fd);

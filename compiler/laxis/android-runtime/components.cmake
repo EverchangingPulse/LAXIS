@@ -172,7 +172,8 @@ function(laxis_generate_workspace_seed target)
             message(FATAL_ERROR "Native launch requires FIRST_STAGE and an absolute NATIVE_ENTRY source")
         endif()
         set(profile --native-launch "${seed_NATIVE_ENTRY}")
-        list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-transport.c")
+        list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-transport.c"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-read.c")
         list(APPEND stage_policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_launch.lxs" "${seed_NATIVE_ENTRY}")
     endif()
     add_custom_command(

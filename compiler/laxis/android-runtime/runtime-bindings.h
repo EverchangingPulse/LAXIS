@@ -20,6 +20,7 @@ struct laxis_environment {
     const struct laxis_native_descriptor *native_entries;
     int64_t native_count;
     struct laxis_timer_session *timer_session;
+    int studio_entry_fd_plus_one; /* Borrowed only while the linked entry runs. */
 };
 
 /* Neither table nor arena may alias the environment or each other.

@@ -10,6 +10,8 @@
 
 (defn arm64-boxed-unary-primitive (op)
     (cond
+        ((eq? op 'host-read) "laxis_native_studio_workspace_read")
+        ((eq? op 'host-file-present?) "laxis_native_studio_workspace_present")
         ((eq? op 'cancel-timer) "laxis_native_timer_cancel")
         ((eq? op 'off-event) "laxis_native_event_unsubscribe")
         ((eq? op 'advance-time-ms) "laxis_native_timer_advance")
@@ -298,7 +300,7 @@
                 (if (null? local)
                     (if (< parameter 0)
                         (let ((binding (arm64-startup-binding-op name prior)))
-                            (arm64-require (not (< binding 0))
+                            (arm64-require (if (= binding 12) false (not (< binding 0)))
                                 (text+ "Boxed initializer needs an earlier binding: " name))
                             (arm64-boxed-bytes-call (text->codepoints name) (text+ label "_ref")
                                 (if (= binding 11) "laxis_native_committed_read" "laxis_native_startup_read") end))
@@ -317,6 +319,10 @@
                 (arm64-require (arm64-phase-form? value op 2) "Wrong boxed unary primitive arity")
                 (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
                     "Boxed unary primitive is shadowed or contextual")
+                (if (if (eq? op 'host-read) true (eq? op 'host-file-present?))
+                    (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                        "Workspace I/O requires the Studio launch profile")
+                    unit)
                 (text+ (arm64-boxed-startup-value (at value 1) visible prior
                             (text+ label "_operand") end (+ depth 1) params targets locals)
                     "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl " (arm64-boxed-unary-primitive op) "\n"
