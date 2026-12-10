@@ -336,3 +336,19 @@ After any failure discard the environment; filesystem effects cannot be
 rolled back. The two profiles are alternatives, not libraries to link
 together. The first stage does not activate the remaining Studio source
 or substitute for JNI startup, initial render, or dispatch.
+
+### Native startup handoff
+
+The platform adapter supplies a pristine environment, an app-private workspace
+directory descriptor, and timer/event storage. The launch policy (in LAXIS)
+loads build-owned boot state, seeds the workspace, attaches runtime services,
+and transfers control to a link-time `(defn studio-entry () ...)`. The entry
+returns an arena value; a negative status identifies a failure and the launch
+report preserves its phase. Discard a failed session, even if some workspace
+files were created.
+
+For an explicitly supplied build-owned entry, use
+`laxis_generate_workspace_seed(... FIRST_STAGE ... NATIVE_ENTRY /path/to/entry.lxs)`.
+This is a native handoff, not a bytecode loader or an APK target. The launch
+fixture exercises it with real Studio boot data and a small compiled entry.
+It does not replace the missing full Studio entry, Android wiring, or CLI.

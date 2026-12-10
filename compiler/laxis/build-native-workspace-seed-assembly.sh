@@ -2,11 +2,16 @@
 # Offline extraction and direct ARM64 lowering of a build-owned Studio seed.
 set -euo pipefail
 profile=0
-if [[ ${1:-} == --first-stage ]]; then
+if [[ ${1:-} == --native-launch ]]; then
+    profile=2
+    [[ $# == 5 ]] || { echo "Native launch requires an explicit build-owned entry source" >&2; exit 2; }
+    entry=$(realpath -- "$2")
+    shift 2
+elif [[ ${1:-} == --first-stage ]]; then
     profile=1
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 source=$(realpath -- "$2")
 out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
@@ -22,6 +27,11 @@ size=$(wc -c < studio.lxs)
 (( size > 0 && size <= 1048576 )) || { echo "Studio seed source size limit" >&2; exit 2; }
 cp "$root/android-runtime/workspace_seed_policy.lxs" policy.lxs
 if (( profile )); then cp "$root/android-runtime/studio_first_stage.lxs" first_stage.lxs; fi
+if (( profile==2 )); then
+    cp "$root/android-runtime/studio_launch.lxs" launch.lxs
+    head -c 262145 -- "$entry" > entry.lxs
+    (( $(wc -c < entry.lxs) <= 262144 )) || { echo "Studio entry source size limit" >&2; exit 2; }
+fi
 {
     for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
@@ -37,12 +47,27 @@ if (( profile )); then cp "$root/android-runtime/studio_first_stage.lxs" first_s
           (stage_seed 1 "laxis_aot_seed_workspace")
           (stage_companions 1 "laxis_aot_seed_companions")
           (stage_report 4 "laxis_studio_first_stage_report"))))
+(defn launch-policy ()
+    (let ((entry (arm64-boxed-entry-definition
+                    (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
+                    "studio-entry" nil)))
+        (arm64-require (null? (at entry 2)) "studio-entry must take zero arguments")
+        (text+
+            (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))
+                '((launch_first 3 "laxis_studio_launch_first")
+                  (launch_services 6 "laxis_studio_launch_services")
+                  (launch_entry 1 "laxis_studio_launch_entry")
+                  (launch_report 4 "laxis_studio_launch_report")))
+            (arm64-boxed-linked-entry entry 0 nil)
+            ".text\n.global laxis_aot_studio_entry\n.hidden laxis_aot_studio_entry\n"
+            ".type laxis_aot_studio_entry,%function\n.set laxis_aot_studio_entry,.Llinked_boxed_0\n")))
 (defn emit (profile)
     (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))
         (list true (text+
             (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "policy.lxs") "\n)")) nil)
             (arm64-workspace-seed forms)
-            (if (= (read profile) 1) (text+ (arm64-workspace-first-state forms) (arm64-workspace-companion-assembly forms) (stage-policy)) "")))))
+            (if (< 0 (read profile)) (text+ (arm64-workspace-first-state forms) (arm64-workspace-companion-assembly forms) (stage-policy)) "")
+            (if (= (read profile) 2) (launch-policy) "")))))
 
 LXS
 } > compiler.lxs

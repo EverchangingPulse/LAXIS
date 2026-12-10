@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if (( $# != 3 )); then echo "Usage: $0 LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64" >&2; exit 2; fi
+bootstrap=$(realpath -- "$1")
+llvm=$(realpath -- "$2")
+qemu=$(realpath -- "$3")
+root=$(cd -- "$(dirname -- "$0")" && pwd)
+studio="$root/../../android/app/src/main/assets/studio.lxs"
+w=$(mktemp -d)
+trap 'rm -rf -- "$w"' EXIT
+cd "$w"
+printf '%s\n' '(defn studio-entry () (+ (advance-time-ms 42) (clock-ms)))' > good.lxs
+printf '%s\n' '(defn studio-entry () (car (clock-ms)))' > fail.lxs
+printf '%s\n' '(defn studio-entry (value) value)' > wrong-arity.lxs
+if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-arity.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
+    echo "Expected compilation to reject a nonzero-arity entry" >&2
+    exit 1
+fi
+grep -Fq 'studio-entry must take zero arguments' wrong.log
+test ! -e wrong.S
+for mode in good fail; do
+    mkdir "$mode"
+    "$root/build-native-workspace-seed-assembly.sh" --native-launch "$mode.lxs" "$bootstrap" "$studio" "$mode.S"
+    "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
+        -I"$root/android-runtime" "$root/tests-android-studio-native-launch.c" "$mode.S" \
+        "$root"/android-runtime/{studio-launch-transport.c,studio-first-stage-transport.c,workspace-seed-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c,activation-data-generated.S,activation-data-transport.c,linked-calls-generated.S,linked-calls-transport.c,linked-function-slots.S} \
+        "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -o launch
+    timeout 15 "$qemu" ./launch "$mode" "$mode"
+done
+echo "PASS: ARM64 native launch loads Studio state, attaches services, and calls the compiled entry"
+echo "PASS: wrong entry ABI, invalid workspace, restart, and entry errors fail at the correct phase"

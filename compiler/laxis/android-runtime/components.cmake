@@ -150,7 +150,7 @@ endfunction()
 # Separate build-owned seed routine. Call only during authoritative startup
 # with the Android-owned workspace descriptor, never during source preview.
 function(laxis_generate_workspace_seed target)
-    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE" "BOOTSTRAP;STUDIO_SOURCE" "")
+    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
     if(seed_UNPARSED_ARGUMENTS OR seed_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${seed_BOOTSTRAP}" OR NOT IS_ABSOLUTE "${seed_STUDIO_SOURCE}")
         message(FATAL_ERROR "Workspace seed requires absolute build-owned BOOTSTRAP and STUDIO_SOURCE paths")
@@ -167,6 +167,14 @@ function(laxis_generate_workspace_seed target)
         list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-first-stage-transport.c")
         set(stage_policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_first_stage.lxs")
     endif()
+    if(seed_NATIVE_ENTRY)
+        if(NOT seed_FIRST_STAGE OR NOT IS_ABSOLUTE "${seed_NATIVE_ENTRY}")
+            message(FATAL_ERROR "Native launch requires FIRST_STAGE and an absolute NATIVE_ENTRY source")
+        endif()
+        set(profile --native-launch "${seed_NATIVE_ENTRY}")
+        list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-transport.c")
+        list(APPEND stage_policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_launch.lxs" "${seed_NATIVE_ENTRY}")
+    endif()
     add_custom_command(
         OUTPUT "${generated}"
         COMMAND "${laxis_seed_bash}" "${driver}" ${profile} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" "${generated}"
@@ -175,6 +183,9 @@ function(laxis_generate_workspace_seed target)
     add_library("${target}" STATIC "${generated}" ${seed_sources})
     if(seed_FIRST_STAGE)
         target_link_libraries("${target}" PRIVATE laxis_android_data_activation)
+    endif()
+    if(seed_NATIVE_ENTRY)
+        target_link_libraries("${target}" PRIVATE laxis_android_timer_clock)
     endif()
     target_link_libraries("${target}" PRIVATE c)
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)

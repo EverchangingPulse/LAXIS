@@ -11,7 +11,7 @@ extern int64_t laxis_reader_studio_first_stage(struct laxis_environment*,int64_t
 
 INTERNAL int64_t laxis_studio_first_stage_session_valid(const struct laxis_environment *env) {
     return env && env->arena && env->frames && env->rows && !env->open &&
-        !env->native_entries && !env->native_count && env->frames_used==1 &&
+        !env->timer_session && !env->native_entries && !env->native_count && env->frames_used==1 &&
         env->committed_frames==1 && env->rows_used==0 && env->committed_rows==0;
 }
 INTERNAL int64_t laxis_studio_first_stage_fd_valid(int fd) {

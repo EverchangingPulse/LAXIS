@@ -1,0 +1,45 @@
+#include "studio-launch.h"
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+extern int64_t laxis_arena_init(void *,size_t,size_t,size_t);
+extern int64_t laxis_arena_scalar_payload(void*,int64_t);
+#define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL line %d\n",__LINE__); exit(1); } } while (0)
+static _Alignas(8) unsigned char memory[32+4096*32+65536];
+static struct laxis_environment env;
+static struct laxis_scope_frame frames[16];
+static struct laxis_scope_row rows[256];
+static struct laxis_timer_session session;
+static struct laxis_timer_entry timers[4];
+static struct laxis_event_entry events[4];
+
+int main(int argc,char **argv) {
+    CHECK(argc==3);
+    const int fd=open(argv[1],O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+    struct laxis_studio_launch_result out;
+    CHECK(fd>=0);
+    CHECK(laxis_arena_init(memory,sizeof memory,4096,65536)==0);
+    CHECK(laxis_environment_init(&env,memory,frames,16,rows,256)==0);
+    CHECK(laxis_studio_launch(&env,fd,&session,timers,0,events,4,&out)==-3);
+    CHECK(out.phase==LAXIS_STUDIO_LAUNCH_SERVICES && !env.timer_session);
+    CHECK(laxis_studio_launch(&env,-1,&session,timers,4,events,4,&out)==-60);
+    CHECK(out.phase==LAXIS_STUDIO_LAUNCH_FIRST_STAGE && !env.timer_session);
+    const int64_t status=laxis_studio_launch(&env,fd,&session,timers,4,events,4,&out);
+    CHECK(out.first_stage.phase==LAXIS_STUDIO_STAGE_COMPLETE && out.first_stage.files_created==4);
+    CHECK(env.timer_session==&session);
+    CHECK(laxis_environment_lookup(&env,0,(const unsigned char *)"tabs",4,0)>0);
+    if (!strcmp(argv[2],"fail")) {
+        CHECK(status==-52 && out.phase==LAXIS_STUDIO_LAUNCH_ENTRY && out.value==0);
+    } else {
+        CHECK(status==0 && out.phase==LAXIS_STUDIO_LAUNCH_RUNNING && out.value>0);
+        CHECK(laxis_arena_scalar_payload(memory,out.value)==42);
+    }
+    CHECK(out.status==status);
+    CHECK(laxis_studio_launch(&env,fd,&session,timers,4,events,4,&out)==-60);
+    CHECK(out.phase==LAXIS_STUDIO_LAUNCH_FIRST_STAGE);
+    close(fd);
+    return 0;
+}
