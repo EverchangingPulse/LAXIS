@@ -1,0 +1,173 @@
+; Restricted source compiler, not a Studio module compiler. No evaluation.
+; One (defn name (parameters...) expression). Fail closed on all other forms.
+; -60 syntax, -61 unsupported form/name, -62 resource limit, -63 integer range.
+(defn cp_word_byte ((word :i64) (at :i64)) :i64
+    (if (= word 0) (literal_byte "defn" at) (if (= word 1) (literal_byte "nil" at) (if (= word 2) (literal_byte "true" at) (if (= word 3) (literal_byte "false" at) (if (= word 4) (literal_byte "cons" at) (if (= word 5) (literal_byte "car" at) (if (= word 6) (literal_byte "cdr" at) (if (= word 7) (literal_byte "not" at) (if (= word 8) (literal_byte "i64-add" at) (if (= word 9) (literal_byte "i64-sub" at) (if (= word 10) (literal_byte "i64=" at) (if (= word 11) (literal_byte "i64<" at) (if (= word 12) (literal_byte ">=" at) (if (= word 13) (literal_byte "<=" at) -1)))))))))))))))
+
+(defn cp_at ((ctx :i64) (offset :i64)) :i64 (cp_source_byte ctx offset))
+(defn cp_white ((c :i64)) :i64 (if (= c 32) 1 (if (< c 9) 0 (< c 14))))
+(defn cp_delimiter ((c :i64)) :i64
+    (if (< c 0) 1 (if (cp_white c) 1 (if (= c 40) 1 (if (= c 41) 1 (= c 59))))))
+
+(defn cp_atom_end ((ctx :i64) (at :i64) (start :i64)) :i64
+    (if (cp_delimiter (cp_at ctx at)) (cp_token ctx 3 start at)
+        (if (< 63 (- at start)) -62 (cp_atom_end ctx (+ at 1) start))))
+
+(defn cp_scan ((ctx :i64) (at :i64) (comment :i64)) :i64
+    (let ((c (cp_at ctx at)))
+        (if (< c 0) (cp_token ctx 0 at at)
+            (if comment
+                (cp_scan ctx (+ at 1) (if (= c 10) 0 1))
+                (if (cp_white c) (cp_scan ctx (+ at 1) 0)
+                    (if (= c 59) (cp_scan ctx (+ at 1) 1)
+                        (if (= c 40) (cp_token ctx 1 at (+ at 1))
+                            (if (= c 41) (cp_token ctx 2 at (+ at 1))
+                                (cp_atom_end ctx at at)))))))))
+
+(defn cp_next ((ctx :i64)) :i64 (cp_scan ctx (cp_state ctx 1) 0))
+
+(defn cp_equal_from ((ctx :i64) (word :i64) (at :i64) (end :i64) (index :i64)) :i64
+    (if (= at end) (= (cp_word_byte word index) -1)
+        (if (= (cp_at ctx at) (cp_word_byte word index))
+            (cp_equal_from ctx word (+ at 1) end (+ index 1)) 0)))
+
+(defn cp_equal_word ((ctx :i64) (word :i64)) :i64
+    (cp_equal_from ctx word (cp_state ctx 0) (cp_state ctx 1) 0))
+
+(defn cp_alpha ((c :i64)) :i64
+    (if (< c 65) 0 (if (< c 91) 1 (if (< c 97) 0 (< c 123)))))
+
+(defn cp_digit ((c :i64)) :i64 (if (< c 48) 0 (< c 58)))
+
+(defn cp_name_tail ((ctx :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 1
+        (let ((c (cp_at ctx at)))
+            (if (if (cp_alpha c) 1 (if (cp_digit c) 1 (if (= c 95) 1 (if (= c 45) 1 (= c 63)))))
+                (cp_name_tail ctx (+ at 1) end) 0))))
+
+(defn cp_name ((ctx :i64)) :i64
+    (if (= (cp_state ctx 2) 3)
+        (let ((start (cp_state ctx 0)))
+            (let ((c (cp_at ctx start)))
+                (if (if (cp_alpha c) 1 (= c 95))
+                    (cp_name_tail ctx (+ start 1) (cp_state ctx 1)) 0)))
+        0))
+
+(defn cp_parameter ((ctx :i64)) :i64
+    (cp_find_parameter ctx (cp_state ctx 0) (cp_state ctx 1)))
+
+(defn cp_params ((ctx :i64)) :i64
+    (if (= (cp_state ctx 2) 2) (cp_next ctx)
+        (if (cp_name ctx)
+            (if (if (cp_equal_word ctx 1) 1 (if (cp_equal_word ctx 2) 1 (cp_equal_word ctx 3))) -61
+                (if (< (cp_parameter ctx) 0)
+                    (if (cp_save_parameter ctx (cp_state ctx 0) (cp_state ctx 1)) -62
+                        (let ((next (cp_next ctx)))
+                            (if (< next 0) next (cp_params ctx))))
+                    -61))
+            -60)))
+
+(defn cp_emit_atom ((ctx :i64) (dst :i64) (op :i64) (word :i64)) :i64
+    (if (cp_emit ctx op dst word 0 0 0 0) -62 (cp_next ctx)))
+
+(defn cp_number_digits ((ctx :i64) (dst :i64) (at :i64)
+                        (end :i64) (negative :i64) (value :i64)) :i64
+    (if (= at end)
+        (cp_emit_atom ctx dst 4 (if negative (- 0 value) value))
+        (let ((c (cp_at ctx at)))
+            (if (cp_digit c)
+                (let ((next (+ (* value 10) (- c 48))))
+                    (if (< (+ 2147483647 negative) next) -63
+                        (cp_number_digits ctx dst (+ at 1) end negative next)))
+                -61))))
+
+(defn cp_number ((ctx :i64) (dst :i64)) :i64
+    (let ((start (cp_state ctx 0)))
+        (let ((end (cp_state ctx 1)))
+            (if (= (cp_at ctx start) 45)
+                (if (< (+ start 1) end)
+                    (cp_number_digits ctx dst (+ start 1) end 1 0) -61)
+                (cp_number_digits ctx dst start end 0 0)))))
+
+(defn cp_atom ((ctx :i64) (dst :i64)) :i64
+    (let ((arg (cp_parameter ctx)))
+        (if (< arg 0)
+            (if (cp_equal_word ctx 1) (cp_emit_atom ctx dst 3 0)
+                (if (cp_equal_word ctx 2) (cp_emit_atom ctx dst 5 1)
+                    (if (cp_equal_word ctx 3) (cp_emit_atom ctx dst 5 0)
+                        (cp_number ctx dst))))
+            (cp_emit_atom ctx dst 1 arg))))
+
+(defn cp_primitive ((ctx :i64) (word :i64)) :i64
+    (if (= word 14) -1
+        (if (cp_equal_word ctx word) (- word 3) (cp_primitive ctx (+ word 1)))))
+
+(defn cp_arguments ((ctx :i64) (slot :i64) (left :i64) (depth :i64)) :i64
+    (if (= left 0) (if (= (cp_state ctx 2) 2) 0 -60)
+        (let ((status (cp_expression ctx slot depth)))
+            (if (< status 0) status
+                (cp_arguments ctx (+ slot 1) (- left 1) depth)))))
+
+(defn cp_emit_call ((ctx :i64) (dst :i64) (depth :i64) (id :i64)) :i64
+    (let ((arity (cp_linked_arity id)))
+        (let ((target_slot (cp_reserve ctx (+ arity 1))))
+            (if (< target_slot 0) -62
+                (if (cp_emit ctx 6 target_slot 0 0 0 (cp_state ctx 0) (cp_state ctx 1)) -62
+                    (let ((after (cp_next ctx)))
+                        (if (< after 0) after
+                            (let ((done (cp_arguments ctx (+ target_slot 1) arity (+ depth 1))))
+                                (if (< done 0) done
+                                    (if (cp_emit ctx 7 dst target_slot id (+ target_slot 1) 0 0) -62
+                                        (cp_next ctx)))))))))))
+
+(defn cp_call ((ctx :i64) (dst :i64) (depth :i64)) :i64
+    (let ((token (cp_next ctx)))
+        (if (< token 0) token
+            (if (= token 3)
+                (if (< (cp_parameter ctx) 0)
+                    (let ((id (cp_primitive ctx 4)))
+                        (if (< id 0) -61 (cp_emit_call ctx dst depth id)))
+                    -61)
+                -60))))
+
+(defn cp_expression ((ctx :i64) (dst :i64) (depth :i64)) :i64
+    (if (< 32 depth) -62
+        (let ((token (cp_state ctx 2)))
+            (if (= token 3) (cp_atom ctx dst)
+                (if (= token 1) (cp_call ctx dst depth) -60)))))
+
+(defn cp_body ((ctx :i64)) :i64
+    (let ((dst (cp_reserve ctx 1)))
+        (if (< dst 0) -62
+            (let ((end (cp_expression ctx dst 0)))
+                (if (< end 0) end
+                    (if (= end 2)
+                        (let ((tail (cp_next ctx)))
+                            (if (= tail 0)
+                                (if (cp_emit ctx 10 0 dst 0 0 0 0) -62 0)
+                                (if (< tail 0) tail -60)))
+                        -60))))))
+
+(defn cp_named ((ctx :i64)) :i64
+    (if (cp_name ctx)
+        (let ((saved (cp_function_name ctx (cp_state ctx 0) (cp_state ctx 1))))
+            (if saved -62
+                (let ((opening (cp_next ctx)))
+                    (if (= opening 1)
+                        (let ((first (cp_next ctx)))
+                            (if (< first 0) first
+                                (let ((body (cp_params ctx)))
+                                    (if (< body 0) body (cp_body ctx)))))
+                        (if (< opening 0) opening -60)))))
+        -61))
+
+(defn compile_defn ((ctx :i64)) :i64
+    (let ((opening (cp_next ctx)))
+        (if (= opening 1)
+            (let ((word (cp_next ctx)))
+                (if (< word 0) word
+                    (if (if (= word 3) (cp_equal_word ctx 0) 0)
+                        (let ((name (cp_next ctx)))
+                            (if (< name 0) name (cp_named ctx)))
+                        -61)))
+            (if (< opening 0) opening -60))))

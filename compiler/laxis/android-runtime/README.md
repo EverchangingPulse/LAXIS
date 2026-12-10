@@ -97,3 +97,13 @@ Failures retain the inner instruction/prototype/depth and rewind
 temporary arena allocations. By-reference mutable upvalues, arbitrary
 AOT execution and a verified Studio producer remain out of scope for
 this path.
+
+The restricted source compiler emits one checked prototype from a
+`defn` with ASCII parameter names, signed 32-bit literals, Booleans,
+nil, parameter reads and nested calls to the fixed linked primitives.
+It rejects duplicate parameters, shadowed primitive calls, unsupported
+syntax, trailing forms and allocation/complexity limits. The
+compile-and-run entry invokes only the prototype just produced from
+the supplied source, through the normal checked frame. It has no C++
+dependency and does not compile a Studio module, build its catalogue,
+or verify executable words in its AOT image.
