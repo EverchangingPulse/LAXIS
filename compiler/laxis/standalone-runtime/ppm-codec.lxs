@@ -1,0 +1,118 @@
+; P6 PPM on Android. The platform supplies borrowed streams and sized
+; RGB/canvas buffers; format decisions stay in these compiled functions.
+; Errors: -1 early EOF, -2 long token, -3 magic, -4 number, -5 max,
+; -6 separator, -7 dimensions, -8 output I/O.
+(defn ppm_white ((c :i64)) :i64
+    (if (= c 32) 1 (if (< c 9) 0 (< c 14))))
+
+(defn ppm_skip ((stream :i64) (comment :i64)) :i64
+    (let ((c (ppm_peek stream)))
+        (if (< c 0) -1
+            (if comment
+                (ppm_skip stream (not_lf (ppm_get stream)))
+                (if (ppm_white c)
+                    (ppm_skip stream (- (ppm_get stream) c))
+                    (if (= c 35) (ppm_skip stream (= (ppm_get stream) 35)) 0))))))
+
+(defn not_lf ((c :i64)) :i64 (if (= c 10) 0 1))
+
+(defn ppm_token_end ((c :i64)) :i64
+    (if (< c 0) 1 (if (= c 35) 1 (ppm_white c))))
+
+(defn ppm_magic_body ((stream :i64) (count :i64) (valid :i64)) :i64
+    (let ((c (ppm_peek stream)))
+        (if (ppm_token_end c)
+            (if (if (= count 2) valid 0) 0 -3)
+            (if (= count 32) -2
+                (ppm_magic_body stream (+ count 1)
+                    (if (= (ppm_get stream) (literal_byte "P6" count)) valid 0))))))
+
+; A 32-bit signed result is biased by 2^31 so negative status values never
+; collide with decoded numbers. Continue consuming invalid tokens up to
+; the same length cap as valid tokens.
+(defn ppm_digits ((stream :i64) (count :i64) (negative :i64)
+                  (value :i64)) :i64
+    (let ((c (ppm_peek stream)))
+        (if (ppm_token_end c)
+            (if (if (< negative count) (if (< value 0) 0 1) 0)
+                (if negative (- 2147483648 value) (+ 2147483648 value)) -4)
+            (if (= count 32) -2
+                (let ((digit (- (ppm_get stream) 48)))
+                    (if (if (< digit 0) 1 (if (< 9 digit) 1 (< value 0)))
+                        (ppm_digits stream (+ count 1) negative -1)
+                        (let ((next (+ (* value 10) digit)))
+                            (ppm_digits stream (+ count 1) negative
+                                (if (< (+ 2147483647 negative) next) -1 next)))))))))
+
+(defn ppm_number ((stream :i64)) :i64
+    (let ((skipped (ppm_skip stream 0)))
+        (if (< skipped 0) skipped
+            (if (= (ppm_peek stream) 45)
+                (ppm_digits stream 1 (= (ppm_get stream) 45) 0)
+                (ppm_digits stream 0 0 0)))))
+
+(defn ppm_separator ((stream :i64)) :i64
+    (let ((sep (ppm_get stream)))
+        (if (ppm_white sep)
+            (if (if (= sep 13) (= (ppm_peek stream) 10) 0)
+                (- (ppm_get stream) 10) 0)
+            -6)))
+
+(defn ppm_size ((w :i64) (h :i64)) :i64
+    (if (if (< w 1) 1 (if (< h 1) 1 (if (< 4096 w) 1 (< 4096 h)))) -7
+        (+ (* w 8192) h)))
+
+(defn ppm_header_size ((stream :i64)) :i64
+    (let ((skip (ppm_skip stream 0)))
+        (if (< skip 0) skip
+            (let ((magic (ppm_magic_body stream 0 1)))
+                (if (< magic 0) magic
+                    (let ((w (ppm_number stream)))
+                        (if (< w 0) w
+                            (let ((h (ppm_number stream)))
+                                (if (< h 0) h
+                                    (let ((max (ppm_number stream)))
+                                        (if (< max 0) max
+                                            (if (= max 2147483903)
+                                                (let ((sep (ppm_separator stream)))
+                                                    (if (< sep 0) sep
+                                                        (ppm_size (- w 2147483648) (- h 2147483648))))
+                                                -5))))))))))))
+
+(defn ppm_char ((out :i64) (c :i64)) :i64
+    (if (ppm_put out c) -8 0))
+
+(defn ppm_literal ((out :i64) (at :i64) (end :i64) (kind :i64)) :i64
+    (if (= at end) 0
+        (let ((byte (if (= kind 0) (literal_byte "P6\n" at) (literal_byte "\n255\n" at))))
+            (if (ppm_char out byte) -8 (ppm_literal out (+ at 1) end kind)))))
+
+(defn ppm_decimal ((out :i64) (value :i64)) :i64
+    (let ((tens (unsigned-truncate10 value)))
+        (if (if (= tens 0) 0 (ppm_decimal out tens)) -8
+            (ppm_char out (+ 48 (- value (* tens 10)))))))
+
+(defn ppm_write_header ((out :i64) (w :i64) (h :i64)) :i64
+    (if (ppm_literal out 0 3 0) -8
+        (if (ppm_decimal out w) -8
+            (if (ppm_char out 32) -8
+                (if (ppm_decimal out h) -8 (ppm_literal out 0 5 1))))))
+
+(defn ppm_decode_rgb ((input :i64) (canvas :i64) (at :i64) (size :i64)) :i64
+    (if (= at size) 0
+        (let ((offset (* at 3)))
+            (let ((color (+ (* (ppm_byte input offset) 65536)
+                            (+ (* (ppm_byte input (+ offset 1)) 256)
+                               (ppm_byte input (+ offset 2))))))
+                (if (ppm_store_color canvas at color) -8
+                    (ppm_decode_rgb input canvas (+ at 1) size))))))
+
+; Android ARM64 canvas colors are little-endian 0x00RRGGBB words.
+(defn ppm_encode_rgb ((canvas :i64) (output :i64) (at :i64) (size :i64)) :i64
+    (if (= at size) 0
+        (let ((src (* at 4)))
+            (let ((dst (* at 3)))
+                (if (ppm_store_byte output dst (ppm_byte canvas (+ src 2))) -8
+                    (if (ppm_store_byte output (+ dst 1) (ppm_byte canvas (+ src 1))) -8
+                        (if (ppm_store_byte output (+ dst 2) (ppm_byte canvas src)) -8
+                            (ppm_encode_rgb canvas output (+ at 1) size))))))))

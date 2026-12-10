@@ -6,6 +6,9 @@
 #include "native-pair-trace.hpp"
 #include <algorithm>
 #include <cmath>
+#ifdef LAXIS_COMPILED_PPM
+#include <fstream>
+#endif
 #include <limits>
 
 namespace lisp {
@@ -76,6 +79,59 @@ void MobileWindow::touch(int action,int x,int y) {
     if (mode==4) events_.push_back(List{Symbol{"click"},Value(button->id),std::int64_t(x),std::int64_t(y)});
     else events_.push_back(List{Symbol{mode==3?"pointer-move":"pointer-up"},std::int64_t(x),std::int64_t(y)});
     if (mode!=3) pressed_.reset();
+}
+#endif
+#ifdef LAXIS_COMPILED_PPM
+extern "C" int64_t laxis_reader_ppm_header_size(std::istream*);
+extern "C" int64_t laxis_reader_ppm_write_header(std::ostream*,int64_t,int64_t);
+extern "C" int64_t laxis_reader_ppm_decode_rgb(const unsigned char*,Color*,int64_t,int64_t);
+extern "C" int64_t laxis_reader_ppm_encode_rgb(const Color*,unsigned char*,int64_t,int64_t);
+extern "C" __attribute__((visibility("hidden"))) int64_t laxis_ppm_peek(std::istream* in) {
+    return in->peek();
+}
+extern "C" __attribute__((visibility("hidden"))) int64_t laxis_ppm_get(std::istream* in) {
+    return in->get();
+}
+extern "C" __attribute__((visibility("hidden"))) int64_t laxis_ppm_put(std::ostream* out,int64_t byte) {
+    return out->put(static_cast<char>(byte))?0:-1;
+}
+extern "C" __attribute__((visibility("hidden"))) int64_t laxis_ppm_store_color(Color* out,int64_t i,int64_t color) {
+    out[i]=static_cast<Color>(color); return 0;
+}
+extern "C" __attribute__((visibility("hidden"))) int64_t laxis_ppm_store_byte(unsigned char* out,int64_t i,int64_t byte) {
+    out[i]=static_cast<unsigned char>(byte); return 0;
+}
+CanvasPtr load_image(const std::string& path) {
+    if (path.ends_with(".png")) throw Error("PNG support not built; use PPM");
+    std::ifstream in(path,std::ios::binary);
+    if (!in) throw Error("expected binary P6 PPM image");
+    const auto dimensions=laxis_reader_ppm_header_size(&in);
+    switch (dimensions) {
+        case -1: throw Error("unexpected end of PPM header");
+        case -2: throw Error("invalid PPM header");
+        case -3: throw Error("expected binary P6 PPM image");
+        case -4: throw Error("invalid PPM number");
+        case -5: throw Error("PPM max channel must be 255");
+        case -6: throw Error("missing PPM pixel separator");
+        case -7: throw Error("canvas dimensions must be 1..4096");
+        default: break;
+    }
+    auto canvas=std::make_shared<Canvas>(dimensions/8192,dimensions%8192,0);
+    std::vector<unsigned char> data(canvas->pixels.size()*3);
+    if (!in.read(reinterpret_cast<char*>(data.data()),data.size())) throw Error("truncated PPM image");
+    if (laxis_reader_ppm_decode_rgb(data.data(),canvas->pixels.data(),0,canvas->pixels.size()))
+        throw Error("PPM decoding failed");
+    return canvas;
+}
+void save_image(const Canvas& canvas,const std::string& path) {
+    if (path.ends_with(".png")) throw Error("PNG support not built; use PPM");
+    std::vector<unsigned char> data(canvas.pixels.size()*3);
+    if (laxis_reader_ppm_encode_rgb(canvas.pixels.data(),data.data(),0,canvas.pixels.size()))
+        throw Error("PPM encoding failed");
+    std::ofstream out(path,std::ios::binary);
+    if (laxis_reader_ppm_write_header(&out,canvas.width,canvas.height) ||
+        !out.write(reinterpret_cast<const char*>(data.data()),data.size()))
+        throw Error("PPM write failed");
 }
 #endif
 Canvas::Canvas(int w, int h, Color background) : width(w), height(h) {

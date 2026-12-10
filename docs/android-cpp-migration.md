@@ -203,3 +203,13 @@ Native APK staging already uses native `compile-file` for its libraries
 and prohibits NLIR2 payloads. The separate historical non-AOT build route
 retains its legacy codec. This change does not replace the rest of the
 C++ CLI/runtime or create an APK.
+
+## Android binary PPM codec
+
+The ARM64 Android AOT build without PNG excludes `src/image.cpp`. Compiled
+LAXIS parses P6 headers, validates dimensions and the separator, writes
+headers, and converts the binary RGB payload to and from canvas pixels.
+The old graphics runtime still owns streams, buffers, and Canvas objects.
+The non-Android and PNG-enabled builds keep the historical codec.
+The ARM64/Bionic archive passed 17 PPM-specific and 23 focused mobile
+graphics checks, with no `image.cpp` object linked. No APK was built.
