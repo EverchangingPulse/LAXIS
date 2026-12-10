@@ -1,0 +1,133 @@
+; Native, typed, closed source units. No filesystem access or eval.
+; Each source unit is (list "file.lxs" parsed-forms), dependencies first.
+
+(defn arm64-source-basename? (path)
+    (if (string? path)
+        (let ((n (text-length path)))
+            (if (if (< 4 n) (< n 73) false)
+                (if (eq? (text-slice path (- n 4) n) ".lxs")
+                    (arm64-reader-name-tail? (text->codepoints (text-slice path 0 (- n 4))))
+                    false)
+                false))
+        false))
+
+(defn arm64-source-unit-entry (path units)
+    (if (null? units) nil
+        (if (eq? path (car (car units))) (car units)
+            (arm64-source-unit-entry path (cdr units)))))
+
+(defn arm64-source-head? (form name)
+    (if (cons? form) (eq? (car form) name) false))
+
+(defn arm64-source-merge-imports (symbols imports)
+    (if (null? symbols) imports
+        (do
+            (arm64-require (null? (arm64-reader-lookup (car (car symbols)) imports))
+                "Ambiguous closed source import")
+            (arm64-source-merge-imports (cdr symbols) (cons (car symbols) imports)))))
+
+(defn arm64-source-import-prefix (forms earlier seen imports)
+    (if (if (null? forms) false (arm64-source-head? (car forms) 'load))
+        (let ((form (car forms)))
+            (arm64-require (arm64-phase-form? form 'load 2) "Expected a literal closed source load")
+            (arm64-require (not (syntax-contextual? (car form))) "Contextual closed source load")
+            (let ((path (at form 1)))
+                (arm64-require (arm64-source-basename? path) "Invalid closed source import path")
+                (arm64-require (null? (arm64-source-unit-entry path seen)) "Duplicate closed source import")
+                (let ((source_row (arm64-source-unit-entry path earlier)))
+                    (arm64-require (not (null? source_row)) "Closed source dependency must be supplied before its caller")
+                    (arm64-source-import-prefix (cdr forms) earlier (cons (list path) seen)
+                        (arm64-source-merge-imports (at source_row 1) imports)))))
+        (list forms imports)))
+
+; Reject the reader-service-only operations that can embed runtime calls.
+; Closed input may use only scalar literals, bindings, and catalogue calls.
+(defn arm64-source-reserved? (name)
+    (if (eq? name 'if) true
+        (if (eq? name 'let) true
+            (if (eq? name 'load) true
+                (if (not (null? (arm64-reader-binary name))) true
+                    (not (null? (arm64-reader-lookup name
+                        '((lexeme_eq) (quoted_eq) (wire_ascii) (shift6) (unsigned-truncate10)
+                          (truncate10) (text_scalar_offset) (literal_byte))))))))))
+
+(defn arm64-source-symbols (entries unit_id)
+    (if (null? entries) nil
+        (let ((entry (car entries)))
+            (arm64-require (not (arm64-source-reserved? (car entry))) "Reserved closed source function name")
+            (cons (list (car entry) (at entry 1) (text+ "laxis_unit_" unit_id "_" (car entry)))
+                (arm64-source-symbols (cdr entries) unit_id)))))
+
+(defn arm64-source-check-seq (forms entries depth)
+    (if (null? forms) true
+        (do
+            (arm64-source-check-expr (car forms) entries depth)
+            (arm64-source-check-seq (cdr forms) entries depth))))
+
+(defn arm64-source-check-locals (bindings entries depth)
+    (if (null? bindings) true
+        (let ((binding (car bindings)))
+            (arm64-require (if (list? binding) (= (length binding) 2) false) "Invalid closed source binding")
+            (arm64-source-check-expr (at binding 1) entries depth)
+            (arm64-source-check-locals (cdr bindings) entries depth))))
+
+(defn arm64-source-check-expr (form entries depth)
+    (arm64-require (< depth 40) "Closed source nesting limit")
+    (cond
+        ((arm64-phase-i64? form) true)
+        ((symbol? form) true)
+        (true
+            (arm64-require (if (cons? form) (list? form) false) "Expected a typed closed source expression")
+            (arm64-require (< (length form) 66) "Closed source expression width limit")
+            (let ((op (car form)) (next (+ depth 1)))
+                (cond
+                    ((eq? op 'let)
+                        (arm64-require (> (length form) 2) "Missing closed source let body")
+                        (arm64-require (if (list? (at form 1)) (< (length (at form 1)) 33) false)
+                            "Invalid closed source local binding list")
+                        (arm64-source-check-locals (at form 1) entries next)
+                        (arm64-source-check-seq (cdr (cdr form)) entries next))
+                    (true
+                        (arm64-require (if (symbol? op)
+                            (if (eq? op 'if) true
+                                (if (null? (arm64-reader-binary op))
+                                    (not (null? (arm64-reader-lookup op entries))) true))
+                            false) "Unknown closed source call")
+                        (arm64-source-check-seq (cdr form) entries next)))))))
+
+(defn arm64-source-check-functions (forms entries)
+    (if (null? forms) true
+        (do
+            (arm64-source-check-expr (at (car forms) 4) entries 0)
+            (arm64-source-check-functions (cdr forms) entries))))
+
+(defn arm64-source-hidden-symbols (exports)
+    (if (null? exports) ""
+        (text+ ".hidden " (at (car exports) 2) "\n" (arm64-source-hidden-symbols (cdr exports)))))
+
+(defn arm64-source-emit-units (units earlier id)
+    (if (null? units) nil
+        (let ((source (car units)))
+            (arm64-require (if (list? source) (= (length source) 2) false) "Malformed closed source unit")
+            (let ((path (car source)) (forms (at source 1)))
+                (arm64-require (arm64-source-basename? path) "Invalid closed source unit name")
+                (arm64-require (null? (arm64-source-unit-entry path earlier)) "Duplicate closed source unit")
+                (arm64-require (if (list? forms) (< (length forms) 161) false) "Closed source unit form limit")
+                (let ((split (arm64-source-import-prefix forms earlier nil nil)))
+                    (let ((defs (car split)) (imports (at split 1)))
+                        (arm64-require (if (null? defs) false (< (length defs) 129)) "Invalid closed source declaration count")
+                        (let ((exports (arm64-source-symbols (arm64-reader-entry-catalog defs nil) id)))
+                            (let ((visible (arm64-source-merge-imports exports imports)))
+                                (arm64-source-check-functions defs visible)
+                                (let ((source_row (list path exports
+                                        (text+ ".text\n" (arm64-source-hidden-symbols exports)
+                                            (arm64-reader-emit-functions defs visible)
+                                            ".section .note.GNU-stack,\"\",%progbits\n"))))
+                                    (cons source_row (arm64-source-emit-units (cdr units) (cons source_row earlier) (+ id 1))))))))))))
+
+; Output rows: source name, own exported symbol/arity/assembly-label rows,
+; and the standalone native assembly of this translation unit.
+(defn arm64-closed-source-units (units)
+    (arm64-require (if (cons? units) (if (list? units) (< (length units) 33) false) false)
+        "Expected a bounded nonempty closed source set")
+    (arm64-source-emit-units units nil 0))

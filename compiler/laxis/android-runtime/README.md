@@ -93,6 +93,18 @@ The LAXIS-written standalone ARM64 emitter in
 AAPCS64 instructions for its typed scalar subset. That subset is not
 Studio's full source compiler or a completed Android startup route.
 
+The offline `arm64-closed-source-units` entry in
+`../integrated/managed/arm64-closed-source-units.lxs` accepts a bounded
+dependency-first list of (filename, parsed forms) pairs. A unit can
+declare leading literal loads of earlier bare .lxs filenames. Only
+direct imports are visible; ambiguous names and missing dependencies
+are errors. The result gives each unit's own symbol catalogue and ARM64
+assembly. Cross-unit calls are ordinary arity-checked symbolic branches
+to linkage symbols that cannot be interposed at runtime. The compiler
+does not run load, read files, or emit calls to reader-service host
+intrinsics on this route. The Android workspace-to-linker route and
+general LAXIS value ABI are not connected by this offline entry.
+
 ## Disconnected experiments
 
 The call-frame executor and the restricted compile-defn producer below

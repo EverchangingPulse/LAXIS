@@ -276,7 +276,7 @@
                     "    b " body-label "_return\n")))))
 
 (defn arm64-reader-emit-function (form entries)
-    (let ((label (arm64-reader-label (at form 1))) (params (at form 2)))
+    (let ((label (at (arm64-reader-lookup (at form 1) entries) 2)) (params (at form 2)))
         (let ((body-label (text+ ".L" label "_body")))
             (text+ ".p2align 2\n.global " label "\n.type " label ",%function\n" label ":\n"
                 "    stp x29, x30, [sp, #-16]!\n    mov x29, sp\n"
