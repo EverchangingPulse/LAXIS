@@ -1,0 +1,118 @@
+; Native provider for the existing seven-field widget grammar. This first
+; route is the explicit toolbar fragment. The project name is a semantic
+; text handle from the same request arena; an empty name means Workspace.
+; Return -1 for an unsupported route or failed write; discard the response.
+(defn widget_utf8_trail ((out :i64) (scalar :i64)) :i64
+    (wire_put out (+ 128 (bit-and scalar 63))))
+
+(defn widget_utf8_prefix ((out :i64) (scalar :i64) (bytes :i64)) :i64
+    (if (= bytes 2)
+        (wire_put out (+ 192 scalar))
+        (if (= bytes 3)
+            (if (wire_put out (+ 224 (shift6 scalar))) -1 (widget_utf8_trail out scalar))
+            (if (wire_put out (+ 240 (shift6 (shift6 scalar)))) -1
+                (if (widget_utf8_trail out (shift6 scalar)) -1 (widget_utf8_trail out scalar))))))
+
+(defn widget_utf8 ((out :i64) (scalar :i64)) :i64
+    (if (< scalar 128) (studio_json_text_byte out scalar)
+        (let ((shifted (shift6 scalar)))
+            (if (widget_utf8_prefix out shifted (if (< scalar 2048) 2 (if (< scalar 65536) 3 4)))
+                -1 (widget_utf8_trail out scalar)))))
+
+(defn widget_json_string_walk ((arena :i64) (key :i64) (out :i64) (pos :i64) (end :i64)) :i64
+    (if (= pos end) (wire_put out 34)
+        (if (< pos end)
+            (let ((step (layout_text_next arena key pos)))
+                (if (< step 0) -1
+                    (if (widget_utf8 out (bit-and step 2097151)) -1
+                        (widget_json_string_walk arena key out (text_scalar_offset step) end))))
+            -1)))
+
+(defn widget_json_string ((arena :i64) (key :i64) (out :i64)) :i64
+    (if (arena_quoted_text arena key)
+        (if (wire_put out 34) -1
+            (widget_json_string_walk arena key out 1 (- (arena_lexeme_length arena key) 1)))
+        -1))
+
+(defn widget_json_arg ((arena :i64) (key :i64) (out :i64)) :i64
+    (if (wire_put out 44) -1 (widget_json_string arena key out)))
+
+(defn widget_prefix ((arena :i64) (kind :i64) (size :i64) (out :i64)) :i64
+    (if (wire_put out 91) -1
+        (if (studio_json_text arena kind out) -1
+            (if (wire_put out 44) -1 (studio_json_integer out size)))))
+
+(defn widget_role ((arena :i64) (key :i64) (out :i64) (override :i64)) :i64
+    (if override (wire_ascii out ",\"toolbar\"") (widget_json_arg arena key out)))
+
+(defn widget_title_text ((arena :i64) (project :i64) (out :i64)) :i64
+    (let ((length (arena_lexeme_length arena project)))
+        (if (< length 0) -1
+            (if (wire_ascii out ",\"LAXIS Studio / ") -1
+                (if (= length 0) (wire_ascii out "Workspace\"")
+                    (studio_json_text_walk arena project out 0 length))))))
+
+(defn widget_title ((arena :i64) (size :i64) (project :i64) (out :i64) (override :i64)) :i64
+    (if (wire_ascii out "[\"label\",") -1
+        (if (studio_json_integer out size) -1
+            (if (if override (wire_ascii out ",\"toolbar\"") (wire_ascii out ",\"heading\"")) -1
+                (if (widget_title_text arena project out) -1 (wire_ascii out ",\"\",\"\",[]]"))))))
+
+(defn widget_button_tail ((arena :i64) (args :i64) (out :i64)) :i64
+    (if (widget_json_arg arena (arena_car arena args) out) -1
+        (if (widget_json_arg arena (layout_second arena args) out) -1
+            (if (widget_json_arg arena (layout_second arena (arena_cdr arena args)) out) -1
+                (wire_ascii out ",[]]")))))
+
+(defn widget_leaf ((arena :i64) (kind :i64) (size :i64) (out :i64) (args :i64) (override :i64)) :i64
+    (if (widget_prefix arena kind size out) -1
+        (if (lexeme_eq arena kind "field")
+            (if (if override (wire_ascii out ",\"toolbar\"") (wire_ascii out ",\"panel\"")) -1
+                (if (widget_json_arg arena (arena_car arena args) out) -1
+                    (if (widget_json_arg arena (layout_second arena args) out) -1
+                        (wire_ascii out ",\"\",[]]"))))
+            (if (widget_role arena (arena_car arena args) out override) -1
+                (if (lexeme_eq arena kind "label")
+                    (if (widget_json_arg arena (layout_second arena args) out) -1
+                        (wire_ascii out ",\"\",\"\",[]]"))
+                    (widget_button_tail arena (arena_cdr arena args) out))))))
+
+(defn widget_children ((arena :i64) (children :i64) (project :i64) (out :i64) (depth :i64) (first :i64)) :i64
+    (if (= children 0) (wire_ascii out "]]")
+        (if (< children 0) -1
+            (if (if first 0 (wire_put out 44)) -1
+                (let ((child (arena_car arena children)))
+                    (if (widget_node arena child project out depth 0 0) -1
+                        (widget_children arena (arena_cdr arena children) project out depth 0)))))))
+
+(defn widget_container ((arena :i64) (kind :i64) (size :i64) (out :i64) (override :i64)) :i64
+    (if (widget_prefix arena kind size out) -1
+        (if override (wire_ascii out ",\"toolbar\",\"\",\"\",\"\",[")
+            (wire_ascii out ",\"panel\",\"\",\"\",\"\",["))))
+
+(defn widget_node ((arena :i64) (node :i64) (project :i64) (out :i64) (depth :i64)
+                  (override :i64) (root_size :i64)) :i64
+    (if (< 20 depth) -1
+        (let ((kind (arena_car arena node)))
+            (let ((size (if override root_size (layout_number arena (layout_second arena node)))))
+                (let ((args (arena_cdr arena (arena_cdr arena node))))
+                    (if (node_container arena kind)
+                        (if (widget_container arena kind size out override) -1
+                            (widget_children arena args project out (+ depth 1) 1))
+                        (if (lexeme_eq arena kind "part")
+                            (if (lexeme_eq arena (arena_car arena args) "title")
+                                (widget_title arena size project out override) -1)
+                            (if (if (lexeme_eq arena kind "button") 1
+                                    (if (lexeme_eq arena kind "label") 1 (lexeme_eq arena kind "field")))
+                                (widget_leaf arena kind size out args override) -1))))))))
+
+(defn studio_toolbar ((arena :i64) (selected :i64) (size :i64) (project :i64) (out :i64)) :i64
+    (if (< selected 65537) -1
+        (if (< selected 327680)
+            (let ((doc (bit-and selected 65535)))
+                (if (lexeme_eq arena (arena_car arena doc) "layout")
+                    (let ((root (viewport_section arena (arena_cdr arena doc) 16384)))
+                        (if (if (< 0 root) (if (< size -2048) 0 (if (< 100 size) 0 (if (= size 0) 0 1))) 0)
+                            (widget_node arena root project out 0 1 size) -1))
+                    -1))
+            -1)))

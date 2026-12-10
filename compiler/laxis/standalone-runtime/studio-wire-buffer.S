@@ -28,4 +28,39 @@ laxis_studio_wire_put:
     mov x0,#-1
     ret
 .size laxis_studio_wire_put, .-laxis_studio_wire_put
+// Copy a compiler-owned literal from rodata into the bounded output.
+.global laxis_studio_wire_copy
+.hidden laxis_studio_wire_copy
+.type laxis_studio_wire_copy,%function
+laxis_studio_wire_copy:
+    cbz x0,.Lbad
+    cbz x1,.Lbad
+    cmp x2,#128
+    b.hi .Lbad
+    ldp x9,x10,[x0]
+    cbz x9,.Lbad
+    mov x11,#0x1000000
+    cmp x10,x11
+    b.hi .Lbad
+    ldr x11,[x0,#16]
+    adds x12,x11,x2
+    b.cs .Lbad
+    cmp x12,x10
+    b.hi .Lbad
+    adds x9,x9,x11
+    b.cs .Lbad
+    adds x13,x9,x2
+    b.cs .Lbad
+    mov x13,x9
+    cbz x2,.Lcopy_done
+.Lcopy:
+    ldrb w14,[x1],#1
+    strb w14,[x13],#1
+    subs x2,x2,#1
+    b.ne .Lcopy
+.Lcopy_done:
+    str x12,[x0,#16]
+    mov x0,#0
+    ret
+.size laxis_studio_wire_copy, .-laxis_studio_wire_copy
 .section .note.GNU-stack,"",%progbits

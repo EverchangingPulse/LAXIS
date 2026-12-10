@@ -80,6 +80,18 @@
                 "    mov x3, #" (length bytes) "\n    bl " target "\n"
                 ".pushsection .rodata\n" data ":\n" (arm64-reader-lexeme-bytes bytes) ".popsection\n"))))
 
+(defn arm64-reader-emit-wire-literal (expr bindings entries stack depth label)
+    (arm64-require (null? (arm64-reader-lookup 'wire_ascii bindings)) "Standalone reader call name is shadowed")
+    (arm64-require (= (length expr) 3) "Expected bounded wire literal")
+    (let ((literal (at expr 2)) (data (text+ label "bytes")))
+        (arm64-require (if (string? literal) (if (> (text-length literal) 0) (< (text-length literal) 129) false) false)
+            "Expected bounded wire literal")
+        (let ((bytes (text->codepoints literal)))
+            (text+ (arm64-reader-expr (at expr 1) bindings entries stack depth (text+ label "wire"))
+                "    adrp x1, " data "\n    add x1, x1, :lo12:" data "\n"
+                "    mov x2, #" (length bytes) "\n    bl laxis_studio_wire_copy\n"
+                ".pushsection .rodata\n" data ":\n" (arm64-reader-lexeme-bytes bytes) ".popsection\n"))))
+
 (defn arm64-reader-expr (expr bindings entries stack depth label)
     (arm64-require (< depth 40) "Standalone reader expression nesting limit")
     (cond
@@ -97,6 +109,12 @@
                 (cond
                     ((if (eq? op 'lexeme_eq) true (eq? op 'quoted_eq))
                         (arm64-reader-emit-lexeme expr bindings entries stack d label))
+                    ((eq? op 'wire_ascii) (arm64-reader-emit-wire-literal expr bindings entries stack d label))
+                    ((eq? op 'shift6)
+                        (arm64-require (if (= n 2) (null? (arm64-reader-lookup op bindings)) false)
+                            "Invalid scalar shift")
+                        (text+ (arm64-reader-expr (at expr 1) bindings entries stack d (text+ label "shr"))
+                            "    lsr x0, x0, #6\n"))
                     ((eq? op 'truncate10)
                         (arm64-require (if (= n 2) (null? (arm64-reader-lookup op bindings)) false)
                             "Invalid standalone truncation")
@@ -251,7 +269,7 @@
           (wire_put 2 "laxis_studio_wire_put")
           (arena_kind 2 "laxis_arena_kind")
           (arena_scalar_payload 2 "laxis_arena_scalar_payload")
-          (truncate10 0 "")
+          (truncate10 0 "") (shift6 0 "") (wire_ascii 0 "laxis_studio_wire_copy")
           (layout_prepare 2 "laxis_layout_prepare")
           (layout_prepared_arena 1 "laxis_layout_prepared_arena")
           (layout_prepared_cursor 1 "laxis_layout_prepared_cursor")

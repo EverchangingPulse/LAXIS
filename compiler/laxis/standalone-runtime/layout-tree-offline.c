@@ -35,6 +35,7 @@ long laxis_arena_text(void *,const void *,size_t);
 long laxis_arena_scalar(void *,long,long);
 long laxis_arena_cons(void *,long,long);
 long laxis_reader_studio_json_model(void *,long,struct Wire *);
+long laxis_reader_studio_toolbar(void *,long,long,long,struct Wire *);
 struct View laxis_arena_text_view(void *,size_t);
 long laxis_arena_car(void *,size_t);
 long laxis_arena_cdr(void *,size_t);
@@ -304,6 +305,23 @@ int main(void) {
     CHECK(faccessat(cold,"ide",F_OK,0)!=0);
     long doc=laxis_reader_layout_select(&selection);
     CHECK(doc>0);
+    unsigned char toolbar[1024];
+    struct Wire toolbar_out={toolbar,sizeof toolbar,0};
+    long workspace_name=laxis_arena_text(arena,"",0);
+    CHECK(workspace_name>0);
+    CHECK(laxis_reader_studio_toolbar(arena,doc,-56,workspace_name,&toolbar_out)==0);
+    CHECK(toolbar_out.count==sizeof expected_startup_toolbar-1 &&
+        !memcmp(toolbar,expected_startup_toolbar,toolbar_out.count));
+    long user_name=laxis_arena_text(arena,"Custom",6);
+    CHECK(user_name>0);
+    toolbar_out.count=0;
+    CHECK(laxis_reader_studio_toolbar(arena,doc,-48,user_name,&toolbar_out)==0);
+    CHECK(memmem(toolbar,toolbar_out.count,"LAXIS Studio / Custom",21)!=NULL);
+    toolbar_out.count=0;toolbar_out.capacity=16;
+    CHECK(laxis_reader_studio_toolbar(arena,doc,-48,user_name,&toolbar_out)==-1 && toolbar_out.count<=16);
+    toolbar_out.capacity=sizeof toolbar;toolbar_out.count=0;
+    CHECK(laxis_reader_studio_toolbar(arena,doc,0,user_name,&toolbar_out)==-1 && toolbar_out.count==0);
+
     long compact=laxis_reader_viewport_start(arena,doc,599,480,-1);
     long wide=laxis_reader_viewport_resize(arena,doc,compact,600,480,-1);
     long expanded=laxis_reader_viewport_resize(arena,doc,wide,840,480,-1);
@@ -327,6 +345,22 @@ int main(void) {
     CHECK(selection_case(&selection,1,"root"));
     long legacy=laxis_reader_layout_select(&selection);
     CHECK(frame_kind(laxis_reader_viewport_start(arena,legacy,1600,1200,3),0,"part"));
+    CHECK(laxis_reader_studio_toolbar(arena,legacy,-48,0,&toolbar_out)==-1 && toolbar_out.count==0);
+    CHECK(unlinkat(custom,"ide/layout-active.lxd",0)==0);
+    CHECK(fixture_write(custom,"ide/layout-active.lxd",
+        NODES("(part 1 editor)","(toolbar (row 1 (col 1 (label 1 \"heading\" \"\\u00e9 \\u20ac \\ud83d\\ude00\\n\")) (field 1 \"Find\" \"search\") (button -48 \"panel\" \"Build\" \"\\u0062uild\" \"x\")))")));
+    doc=laxis_reader_layout_select(&selection);
+    CHECK(doc>0);
+    CHECK(laxis_reader_studio_toolbar(arena,doc,-48,0,&toolbar_out)==0);
+    const char custom_toolbar[]="[\"row\",-48,\"toolbar\",\"\",\"\",\"\",[[\"col\",1,\"panel\",\"\",\"\",\"\",[[\"label\",1,\"heading\",\"\303\251 \342\202\254 \360\237\230\200\\u000a\",\"\",\"\",[]]]],[\"field\",1,\"panel\",\"Find\",\"search\",\"\",[]],[\"button\",-48,\"panel\",\"Build\",\"build\",\"x\",[]]]]";
+    CHECK(toolbar_out.count==sizeof custom_toolbar-1 && !memcmp(toolbar,custom_toolbar,toolbar_out.count));
+    CHECK(unlinkat(custom,"ide/layout-active.lxd",0)==0);
+    CHECK(fixture_write(custom,"ide/layout-active.lxd",NODES("(part 1 editor)","(toolbar (part 1 theme))")));
+    doc=laxis_reader_layout_select(&selection);
+    CHECK(doc>0);
+    toolbar_out.count=0;
+    CHECK(laxis_reader_studio_toolbar(arena,doc,-48,0,&toolbar_out)==-1);
+
 
     CHECK(unlinkat(custom,"ide/layout-active.lxd",0)==0);
     CHECK(fixture_write(custom,"ide/layout-active.lxd","(broken"));

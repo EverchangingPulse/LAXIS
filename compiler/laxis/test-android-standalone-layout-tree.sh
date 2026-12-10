@@ -29,7 +29,7 @@ awk '/^[(]def layout-(events|parts|roles|panels|navs) /' \
     "$repo/android/app/src/main/assets/studio.lxs" > catalog-input.lxs
 test "$(wc -l < catalog-input.lxs)" = 5
 "$qemu" "$bootstrap" call-task "$runtime/layout-schema-catalog.lxs" emit_layout_catalog "$work/catalog-input.lxs" > catalog.lxs
-emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-text.lxs" "$runtime/layout-select.lxs" "$runtime/studio-json-text.lxs" "$runtime/studio-json-model.lxs" "$runtime/layout-viewport.lxs" "$proof/layout-policy.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs" "$runtime/layout-schema.lxs" "$work/catalog.lxs")
+emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-text.lxs" "$runtime/layout-select.lxs" "$runtime/studio-json-text.lxs" "$runtime/studio-json-model.lxs" "$runtime/studio-layout-widgets.lxs" "$runtime/layout-viewport.lxs" "$proof/layout-policy.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs" "$runtime/layout-schema.lxs" "$work/catalog.lxs")
 )" > tree.S
 reject() {
     if emit emit-tree "$1" > bad.S 2> bad.log; then echo 'Unsafe standalone source accepted' >&2; exit 1; fi
@@ -90,3 +90,4 @@ echo 'PASS: compiled first-frame root and resize routing use the selected layout
 echo 'PASS: compiled Studio JSON text matches the old transport for every byte'
 echo 'PASS: compiled typed Studio response handles full signed integers, booleans, proper lists and wire limits'
 echo 'PASS: compiled typed transport matches a captured Studio startup response byte for byte'
+echo 'PASS: compiled toolbar produces real shipped and custom widget models and exact event names'

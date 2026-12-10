@@ -54,3 +54,34 @@ wire = raw.removesuffix(b"\n")
 for i in range(0, len(wire), 240):
     print(bytes_literal(wire[i:i+240]))
 print(";")
+
+
+def find_toolbar(node):
+    if type(node) is not list:
+        return None
+    if len(node) == 7 and node[2] == "toolbar":
+        return node
+    for child in node:
+        found = find_toolbar(child)
+        if found is not None:
+            return found
+    return None
+
+
+toolbar = find_toolbar(model)
+if toolbar is None:
+    raise ValueError("Reference startup response has no toolbar")
+# The reference formatter uses six-byte escapes for every control byte.
+def legacy_json(x):
+    if type(x) is str:
+        return '"' + ''.join(
+            f'\\u{ord(c):04x}' if ord(c) < 32 else '\\' + c if c in '"\\' else c
+            for c in x) + '"'
+    if type(x) is list:
+        return '[' + ','.join(map(legacy_json, x)) + ']'
+    return json.dumps(x)
+
+
+print("static const unsigned char expected_startup_toolbar[] =")
+print(bytes_literal(legacy_json(toolbar).encode()))
+print(";")

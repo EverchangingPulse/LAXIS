@@ -36,3 +36,18 @@ The old host is not needed to run the regression. The checked-in signal is
 test reconstructs typed values and compares the new encoder's output with
 the fixture byte for byte. It does not test the Android launch or claim that
 the active app now uses the encoder.
+
+## Live toolbar fragment
+
+The compiled toolbar provider reads the validated selected layout; its output
+does not come from the captured comparison fixture. It generates Android's
+seven-field widget records using the requested size and current project name,
+and preserves the existing event strings and payloads. The ARM64 fixture
+compares the shipped toolbar byte for byte, then changes the input layout,
+project name and escaped text. It checks bounds and rejects a fragment with
+unimplemented dynamic parts instead of dropping those parts silently.
+
+Current scope: explicit toolbar fragment, containers, labels, fields, buttons,
+and the title part. Full-frame generation, the other adaptive parts, missing
+fragment fallbacks and Android event dispatch are not implemented by this
+provider. The application still does not start through this path.
