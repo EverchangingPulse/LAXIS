@@ -81,7 +81,10 @@
                         (native_box_bool env
                             (if (= lk 1) (native_text_eq arena left right)
                                 (if (if (= lk 3) 1 (= lk 4))
-                                    (= (native_bool_payload arena left) (native_bool_payload arena right)) 0)))
+                                    (= (native_bool_payload arena left) (native_bool_payload arena right))
+                                    (if (= lk 9)
+                                        (native_f64_eq (native_bool_payload arena left)
+                                            (native_bool_payload arena right)) 0))))
                         (native_box_bool env 0)))))))
 
 ; Walk to nil even after the requested element is found. LAXIS at checks
@@ -103,10 +106,17 @@
             (native_at_walk arena list_value
                 (if (= kind 3) (native_bool_payload arena index_value) -1) kind 0 -1))))
 
-; The existing signed i64 lane wraps modulo 2^64. Other numeric kinds
-; must not be reinterpreted as i64 payloads.
+; Preserve i64 wrapping, widen mixed finite real arithmetic, and reject
+; nonnumeric arena values rather than reinterpreting their payloads.
+(defn native_add_supported ((kind :i64)) :i64
+    (if (= kind 3) 1 (= kind 9)))
+
 (defn native_value_add ((env :i64) (left :i64) (right :i64)) :i64
     (let ((arena (native_arena env)))
-        (if (if (= (native_kind arena left) 3) (= (native_kind arena right) 3) 0)
-            (native_box_word env (+ (native_bool_payload arena left) (native_bool_payload arena right)))
-            -52)))
+        (let ((lk (native_kind arena left)) (rk (native_kind arena right)))
+            (if (if (native_add_supported lk) (native_add_supported rk) 0)
+                (let ((a (native_bool_payload arena left)) (b (native_bool_payload arena right)))
+                    (if (if (= lk 3) (= rk 3) 0)
+                        (native_box_word env (+ a b))
+                        (native_add_real env a b (= lk 9) (= rk 9))))
+                -52))))

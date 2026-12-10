@@ -2,6 +2,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <pthread.h>
+#include <string.h>
+#include <float.h>
+#include <math.h>
 extern int64_t laxis_aot_install_native_entries(struct laxis_environment*);
 extern long laxis_arena_init(void *,size_t,size_t,size_t);
 extern long laxis_arena_text(void *,const void *,size_t);
@@ -22,6 +25,16 @@ static long pair(long head,long tail) {
 }
 static long word(long value) {
     long v=laxis_arena_scalar(memory,3,value);
+    CHECK(v>0);
+    return v;
+}
+static int64_t real_bits(double value) {
+    int64_t bits;
+    memcpy(&bits,&value,sizeof bits);
+    return bits;
+}
+static long real(double value) {
+    long v=laxis_arena_scalar(memory,9,real_bits(value));
     CHECK(v>0);
     return v;
 }
@@ -64,6 +77,21 @@ static void bc_find_checks(long text) {
     CHECK(call(3,(int64_t[]){right,text},2)==-52);
     CHECK(call(3,(int64_t[]){bad_row,text},2)==-57);
     CHECK(call(4,(int64_t[]){text,word(1)},2)==-52);
+    result=call(1,(int64_t[]){second,rows_value,real(1.5)},3);
+    CHECK(result>0 && laxis_arena_car(memory,result)==boolean);
+    CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,result)))==real_bits(2.5));
+    result=call(4,(int64_t[]){word(9007199254740993L),real(-9007199254740992.0)},2);
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,result)==real_bits(1.0));
+    result=call(4,(int64_t[]){real(-9007199254740992.0),word(9007199254740993L)},2);
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,result)==real_bits(1.0));
+    CHECK(call(4,(int64_t[]){real(DBL_MAX),real(DBL_MAX)},2)==-59);
+    CHECK(laxis_arena_scalar(memory,9,real_bits(INFINITY))<0);
+    CHECK(laxis_arena_scalar(memory,9,real_bits(NAN))<0);
+    CHECK(laxis_arena_scalar_payload(memory,call(2,(int64_t[]){word(1),real(1.0)},2))==0);
+    CHECK(laxis_arena_scalar_payload(memory,call(2,(int64_t[]){real(-0.0),real(0.0)},2))==1);
+    CHECK(laxis_arena_scalar_payload(memory,call(5,NULL,0))==real_bits(1.0000000000000002));
+    CHECK(laxis_arena_scalar_payload(memory,call(6,NULL,0))==real_bits(-0.0));
+
 }
 static void* run(void* unused) {
     (void)unused;

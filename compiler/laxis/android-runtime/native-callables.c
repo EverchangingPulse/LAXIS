@@ -1,5 +1,6 @@
 #include "native-callables.h"
 #include <string.h>
+#include <math.h>
 #define INTERNAL __attribute__((visibility("hidden")))
 
 extern int64_t laxis_arena_kind(void*,int64_t);
@@ -59,6 +60,31 @@ INTERNAL int64_t laxis_native_startup_pair(struct laxis_environment *env,
 INTERNAL int64_t laxis_native_box_i64(struct laxis_environment *env,int64_t value) {
     const int64_t handle=laxis_arena_scalar(env->arena,3,value);
     return handle<0 ? -53 : handle;
+}
+
+/* Machine-format transports. LAXIS selects the numeric lane; this shim
+ * implements bit conversion and the same widened arithmetic on Android. */
+static double f64_from_bits(int64_t bits) {
+    double value;
+    memcpy(&value,&bits,sizeof value);
+    return value;
+}
+INTERNAL int64_t laxis_native_box_f64(struct laxis_environment *env,int64_t bits) {
+    if (!isfinite(f64_from_bits(bits))) return -59;
+    const int64_t handle=laxis_arena_scalar(env->arena,9,bits);
+    return handle<0 ? -53 : handle;
+}
+INTERNAL int64_t laxis_native_f64_eq(int64_t left,int64_t right) {
+    return f64_from_bits(left)==f64_from_bits(right);
+}
+INTERNAL int64_t laxis_native_add_real(struct laxis_environment *env,
+        int64_t left,int64_t right,int64_t left_real,int64_t right_real) {
+    const long double a=left_real ? (long double)f64_from_bits(left) : (long double)left;
+    const long double b=right_real ? (long double)f64_from_bits(right) : (long double)right;
+    const double result=(double)(a+b);
+    int64_t bits;
+    memcpy(&bits,&result,sizeof bits);
+    return laxis_native_box_f64(env,bits);
 }
 
 INTERNAL int64_t laxis_native_installed(const struct laxis_environment *env) {

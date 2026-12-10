@@ -1,7 +1,7 @@
 // AAPCS64, single owner per arena. Handles are local to this arena and request.
 // Header: [slot count, slot limit, text used, text limit], each u64.
 // Slots are 32 bytes: [kind, field A, field B, reserved]. Text lives after slots.
-// Tags: 0 nil handle, 1 text, 2 cons, 3 signed word, 4 boolean, 7 interned symbol.
+// Tags: 0 nil handle, 1 text, 2 cons, 3 signed word, 4 boolean, 7 interned symbol, 9 finite f64.
 // Handle 0 is nil. Failure is -1. No operation changes the arena on failure.
 .text
 .p2align 2
@@ -198,13 +198,20 @@ laxis_arena_cdr:
     ret
 .size laxis_arena_cdr, .-laxis_arena_cdr
 // Allocate a non-pointer scalar. Validate the tag and reserve a slot before
-// publishing its handle; integer payloads retain the full signed word.
+// publishing its handle; i64/f64 payloads retain all 64 bits.
 .global laxis_arena_scalar
 .type laxis_arena_scalar,%function
 laxis_arena_scalar:
     cbz x0,.Lbad
     cmp x1,#3
     b.eq .Lscalar_alloc
+    cmp x1,#9
+    b.ne .Lscalar_check_bool
+    ubfx x11,x2,#52,#11
+    cmp x11,#2047
+    b.eq .Lbad
+    b .Lscalar_alloc
+.Lscalar_check_bool:
     cmp x1,#4
     b.ne .Lbad
     cmp x2,#1
@@ -252,9 +259,12 @@ laxis_arena_scalar_payload:
     add x10,x0,#32
     add x10,x10,x1,lsl #5
     ldp x9,x0,[x10]
+    cmp x9,#9
+    b.eq .Lpayload_ok
     sub x9,x9,#3
     cmp x9,#1
     b.hi .Lbad
+.Lpayload_ok:
     ret
 .size laxis_arena_scalar_payload, .-laxis_arena_scalar_payload
 .section .note.GNU-stack,"",%progbits

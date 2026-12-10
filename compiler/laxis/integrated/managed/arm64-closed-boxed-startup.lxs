@@ -231,6 +231,25 @@
                 "    bl " (arm64-boxed-binary-primitive op) "\n"
                 (arm64-boxed-branch-error end)))))
 
+(defn arm64-boxed-float-spelling? (points)
+    (if (null? points) true
+        (let ((c (car points)))
+            (if (if (if (< 47 c) (< c 58) false) true
+                    (if (= c 46) true (if (= c 45) true (if (= c 43) true (if (= c 101) true (= c 69))))))
+                (arm64-boxed-float-spelling? (cdr points)) false))))
+
+(defn arm64-boxed-float (value label end)
+    (let ((spelling (text+ value)) (literal (text+ label "_f64")))
+        (arm64-require (if (< 0 (text-length spelling)) (< (text-length spelling) 33) false)
+            "Unsupported boxed f64 literal")
+        (arm64-require (arm64-boxed-float-spelling? (text->codepoints spelling))
+            "Unsupported boxed f64 literal")
+        (text+ "    adrp x9, " literal "\n    add x9, x9, :lo12:" literal "\n"
+            "    ldr x1, [x9]\n    ldr x0, [x29, #16]\n    bl laxis_native_box_f64\n"
+            (arm64-boxed-branch-error end)
+            ".pushsection .rodata,\"a\",%progbits\n    .p2align 3\n"
+            literal ":\n    .double " spelling "\n.popsection\n")))
+
 (defn arm64-boxed-startup-value (value visible prior label end depth params targets locals)
     (arm64-require (< depth 13) "Boxed startup expression nesting limit")
     (cond
@@ -242,6 +261,7 @@
             (text+ (arm64-reader-i64-code value)
                 "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_native_box_i64\n"
                 (arm64-boxed-branch-error end)))
+        ((float? value) (arm64-boxed-float value label end))
         ((string? value)
             (arm64-require (< (text-length value) 1025) "Boxed startup literal text limit")
             (arm64-boxed-bytes-call (arm64-startup-text-bytes (text->codepoints value))
