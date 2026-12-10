@@ -90,6 +90,8 @@ def files_in(directory, prefix):
 
 
 def package(args):
+    if not (ROOT / "compiler/laxis/android-runtime/targets.cmake").is_file():
+        raise ValueError("LAXIS Android cutover incomplete; refusing to package historical or cached binaries")
     # This package still boots and dispatches through the old C++ JNI/runtime.
     # ARM64 code in studio.lxc is not evidence that the execution path is independent.
     legacy_runtime = CORE & {"liblisp_studio.so", "libnativelisp_cli.so"}
