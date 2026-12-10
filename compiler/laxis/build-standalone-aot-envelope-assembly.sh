@@ -14,7 +14,7 @@ cd "$work"
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
-    echo '(defn emit (src) (list true (arm64-standalone-reader-unit (read src) (quote ((aot_byte 2 "laxis_aot_byte"))))))'
+    echo '(defn emit (src) (list true (arm64-standalone-reader-unit (read src) (quote ((aot_byte 2 "laxis_aot_byte") (aot_emit_span 4 "laxis_aot_emit_span"))))))'
 } > compiler.lxs
 "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/standalone-runtime/studio-aot-envelope.lxs")
 )" > generated.S

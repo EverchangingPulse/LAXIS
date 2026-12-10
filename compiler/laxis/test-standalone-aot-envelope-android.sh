@@ -11,9 +11,9 @@ cd "$work"
 bash "$root/build-standalone-aot-envelope-assembly.sh" "$bootstrap" regenerated.S
 cmp regenerated.S "$rt/studio-aot-envelope-generated.S"
 cc="$llvm/aarch64-linux-android26-clang"
-"$cc" -shared -nostdlib -Wl,--no-undefined,-z,max-page-size=16384 regenerated.S "$rt/studio-aot-byte.S" -o envelope.so
+"$cc" -shared -nostdlib -Wl,--no-undefined,-z,max-page-size=16384 regenerated.S "$rt/studio-aot-byte.S" "$proof/aot-envelope-sink-offline.c" -o envelope.so
 "$llvm/llvm-readelf" -d envelope.so > dynamic
 if grep -q '(NEEDED)' dynamic; then echo 'Unexpected native loader dependency' >&2; exit 1; fi
 "$cc" -Wall -Wextra -Werror -static regenerated.S "$rt/studio-aot-byte.S" \
-    "$proof/aot-envelope-offline.c" "$proof/bionic-test-tls.S" -o envelope-test
+    "$proof/aot-envelope-offline.c" "$proof/aot-envelope-sink-offline.c" "$proof/bionic-test-tls.S" -o envelope-test
 (ulimit -s 256; timeout 30 "$qemu" ./envelope-test "$image")

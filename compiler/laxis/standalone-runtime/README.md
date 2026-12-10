@@ -117,12 +117,12 @@ are proved.
 
 ## Saved AOT image envelope
 
-The standalone LAXIS reader checks the outer framing of saved AOT v1 and v2
-images without allocation. It reads through a single byte-load adapter,
-rejects invalid counts, tags, lengths and trailing bytes, and never invokes
-code from the image. A structurally valid envelope still needs payload
-decoding, authentication and activation; Android Studio's startup route
-does not call this reader yet.
+The LAXIS reader checks the outer framing of saved AOT v1 and v2 images
+without allocation. It reads through a single byte-load adapter and rejects
+invalid counts, tags, lengths and trailing bytes. ARM64 Android AOT routes
+use its projected unit and action slices instead of the C++ framing loop.
+The C++ adapter still converts payloads to runtime values, and the old
+runtime still authenticates and activates the image. No Java logic changed.
 
 The offline ARM64/Bionic test regenerates the assembly, verifies the
 standalone library has no dynamic dependencies, and reads the real compiled

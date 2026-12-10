@@ -19,35 +19,47 @@
             (if (if (< 1048576 length) 1 (< (- size (+ at 4)) length)) -1
                 (+ (+ at 4) length)))))
 
+; A nonzero sink receives validated spans into the input image. Tag -1
+; begins a unit; tags 0..7 describe actions. Partial output is discarded
+; on any failure. A zero sink performs validation only. -5 = sink failure.
+(defn aot_span ((sink :i64) (tag :i64) (first :i64) (end :i64)) :i64
+    (if (= sink 0) 0 (aot_emit_span sink tag first end)))
+
 (defn aot_actions_end ((image :i64) (size :i64) (at :i64)
-                      (remaining :i64) (max_tag :i64)) :i64
+                      (remaining :i64) (max_tag :i64) (sink :i64)) :i64
     (if (= remaining 0) at
-        (if (< (- size at) 8) -1
-            (if (< max_tag (aot_word image at)) -1
-                (let ((end (aot_field_end image size (+ at 4))))
-                    (if (< end 0) -1
-                        (aot_actions_end image size end (- remaining 1) max_tag)))))))
+        (if (< (- size at) 8) -3
+            (let ((tag (aot_word image at)))
+                (if (< max_tag tag) -3
+                    (let ((end (aot_field_end image size (+ at 4))))
+                        (if (< end 0) -3
+                            (if (aot_span sink tag (+ at 8) end) -5
+                                (aot_actions_end image size end (- remaining 1) max_tag sink)))))))))
 
 (defn aot_units_status ((image :i64) (size :i64) (at :i64)
-                       (remaining :i64) (max_tag :i64) (max_actions :i64)) :i64
+                       (remaining :i64) (max_tag :i64) (max_actions :i64) (sink :i64)) :i64
     (if (= remaining 0) (if (= at size) 0 -4)
         (let ((name_end (aot_field_end image size at)))
             (if (if (< name_end 0) 1 (< (- size name_end) 4)) -2
                 (let ((count (aot_word image name_end)))
                     (if (< max_actions count) -2
-                        (let ((end (aot_actions_end image size (+ name_end 4) count max_tag)))
-                            (if (< end 0) -3
-                                (aot_units_status image size end (- remaining 1)
-                                                  max_tag max_actions)))))))))
+                        (if (aot_span sink -1 (+ at 4) name_end) -5
+                            (let ((end (aot_actions_end image size (+ name_end 4) count max_tag sink)))
+                                (if (< end 0) end
+                                    (aot_units_status image size end (- remaining 1)
+                                                      max_tag max_actions sink))))))))))
 
-(defn aot_envelope_version ((image :i64) (size :i64) (version :i64)) :i64
+(defn aot_envelope_version ((image :i64) (size :i64) (version :i64) (sink :i64)) :i64
     (if (if (= version 49) (< 1048576 size) (if (= version 50) 0 1)) -1
         (let ((units (aot_word image 8)))
             (if (< 128 units) -1
-                (if (= version 49) (aot_units_status image size 12 units 2 128)
-                    (aot_units_status image size 12 units 7 2048))))))
+                (if (= version 49) (aot_units_status image size 12 units 2 128 sink)
+                    (aot_units_status image size 12 units 7 2048 sink))))))
 
-(defn aot_envelope_status ((image :i64) (size :i64)) :i64
+(defn aot_envelope_project ((image :i64) (size :i64) (sink :i64)) :i64
     (if (if (= image 0) 1 (if (< size 12) 1 (< 4194304 size))) -1
         (if (if (aot_prefix image 0) (= (aot_byte image 7) 10) 0)
-            (aot_envelope_version image size (aot_byte image 6)) -1)))
+            (aot_envelope_version image size (aot_byte image 6) sink) -1)))
+
+(defn aot_envelope_status ((image :i64) (size :i64)) :i64
+    (aot_envelope_project image size 0))

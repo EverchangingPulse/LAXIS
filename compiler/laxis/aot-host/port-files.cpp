@@ -1,7 +1,9 @@
 #include "port-files.hpp"
 #include "laxis-port-compiler.hpp"
 #include <algorithm>
+#include <exception>
 #include <sstream>
+#include <utility>
 
 namespace laxis::aot {
 namespace {
@@ -106,6 +108,67 @@ struct Cursor {
         return value;
     }
 };
+Value decode_action(std::size_t tag, std::string_view field) {
+    if (!tag) return Value(List{Symbol{"load"},std::string(field)});
+    else if (tag==2) return Value(List{Symbol{"binding-reference"},std::string(field)});
+    else {
+        Cursor artifact{field};
+        List metadata,octets;
+        const bool compact=tag>=3 && tag!=6;
+        if (compact)
+            for (unsigned k=0;k<4;++k) metadata.emplace_back(std::int64_t(artifact.number(field_limit)));
+        if (tag==4) metadata.emplace_back(std::string(artifact.field()));
+        octets.reserve(artifact.bytes.size());
+        for (unsigned char b:artifact.bytes) octets.emplace_back(static_cast<std::int64_t>(b));
+        if (compact) {
+            metadata.emplace_back(std::move(octets));
+            return Value(List{Symbol{tag==7 ? "compact-peer-declaration" :
+                (tag==5 ? "compact-declaration" : (tag==4 ? "compact-seed" : "compact-artifact"))},std::move(metadata)});
+        } else return Value(List{Symbol{tag==6 ? "peer-artifact" : "artifact"},std::move(octets)});
+    }
+}
+
+#ifdef LAXIS_COMPILED_AOT_ENVELOPE
+struct EnvelopeProjection {
+    std::string_view bytes;
+    List units;
+    List actions;
+    std::string unit;
+    bool started=false;
+    void finish_unit() {
+        if (started) units.emplace_back(List{std::move(unit), Value(std::exchange(actions,{}))});
+    }
+    std::exception_ptr failure;
+};
+extern "C" int64_t laxis_reader_aot_envelope_project(const char*,int64_t,EnvelopeProjection*);
+extern "C" __attribute__((visibility("hidden"))) int64_t laxis_aot_emit_span(
+        EnvelopeProjection* out,int64_t tag,int64_t first,int64_t end) noexcept {
+    try {
+        const auto field=out->bytes.substr(first,end-first);
+        if (tag==-1) {
+            out->finish_unit();
+            out->unit=field;
+            out->started=true;
+        } else out->actions.emplace_back(decode_action(tag,field));
+        return 0;
+    } catch (...) {
+        out->failure=std::current_exception();
+        return -1;
+    }
+}
+Value decode(std::string_view bytes) {
+    EnvelopeProjection projection{bytes,{},{},{},false,{}};
+    const auto status=laxis_reader_aot_envelope_project(bytes.data(),bytes.size(),&projection);
+    if (projection.failure) std::rethrow_exception(projection.failure);
+    if (status==-1) throw Error("expected a saved AOT module set");
+    if (status==-2) throw Error("invalid AOT unit frame");
+    if (status==-3) throw Error("invalid AOT action frame");
+    if (status==-4) throw Error("unexpected trailing AOT bytes");
+    if (status!=0) throw Error("could not project the AOT envelope");
+    projection.finish_unit();
+    return Value(std::move(projection.units));
+}
+#else
 Value decode(std::string_view bytes) {
     const bool version2=bytes.starts_with(compact_magic);
     if (bytes.size()>(version2 ? saved_image_size_limit : legacy_image_limit) ||
@@ -121,29 +184,14 @@ Value decode(std::string_view bytes) {
         for (std::size_t j=0;j<size;++j) {
             const auto tag=cursor.number(version2 ? 7 : 2);
             const auto field=cursor.field();
-            if (!tag) actions.emplace_back(List{Symbol{"load"},std::string(field)});
-            else if (tag==2) actions.emplace_back(List{Symbol{"binding-reference"},std::string(field)});
-            else {
-                Cursor artifact{field};
-                List metadata,octets;
-                const bool compact=tag>=3 && tag!=6;
-                if (compact)
-                    for (unsigned k=0;k<4;++k) metadata.emplace_back(std::int64_t(artifact.number(field_limit)));
-                if (tag==4) metadata.emplace_back(std::string(artifact.field()));
-                octets.reserve(artifact.bytes.size());
-                for (unsigned char b:artifact.bytes) octets.emplace_back(static_cast<std::int64_t>(b));
-                if (compact) {
-                    metadata.emplace_back(std::move(octets));
-                    actions.emplace_back(List{Symbol{tag==7 ? "compact-peer-declaration" :
-                        (tag==5 ? "compact-declaration" : (tag==4 ? "compact-seed" : "compact-artifact"))},std::move(metadata)});
-                } else actions.emplace_back(List{Symbol{tag==6 ? "peer-artifact" : "artifact"},std::move(octets)});
-            }
+            actions.emplace_back(decode_action(tag,field));
         }
         units.emplace_back(List{std::move(name),Value(std::move(actions))});
     }
     if (!cursor.bytes.empty()) throw Error("unexpected trailing AOT bytes");
     return Value(std::move(units));
 }
+#endif
 }
 namespace {
 struct BootstrapCompiler {
