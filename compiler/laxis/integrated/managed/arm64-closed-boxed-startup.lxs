@@ -1,3 +1,8 @@
+(defn arm64-boxed-parameter-index (name params index)
+    (if (null? params) -1
+        (if (eq? name (car params)) index
+            (arm64-boxed-parameter-index name (cdr params) (+ index 1)))))
+
 ; Native arena-handle startup expressions. These emit direct calls and
 ; stack slots, never an expression record or a runtime evaluator.
 (defn arm64-boxed-startup-constructor? (expr)
@@ -16,12 +21,12 @@
             (text+ ".pushsection .rodata,\"a\",%progbits\n" label ":\n"
                 (arm64-startup-emit-bytes bytes) ".popsection\n"))))
 
-(defn arm64-boxed-startup-arguments (args visible prior label end depth index)
+(defn arm64-boxed-startup-arguments (args visible prior label end depth index params)
     (if (null? args) ""
         (text+ (arm64-boxed-startup-value (car args) visible prior
-                (text+ label "_a" index) end depth)
+                (text+ label "_a" index) end depth params)
             "    str x0, [sp, #-16]!\n"
-            (arm64-boxed-startup-arguments (cdr args) visible prior label end depth (+ index 1)))))
+            (arm64-boxed-startup-arguments (cdr args) visible prior label end depth (+ index 1) params))))
 
 (defn arm64-boxed-startup-list-tail (count end)
     (if (= count 0) ""
@@ -29,7 +34,7 @@
             "    bl laxis_native_startup_pair\n" (arm64-boxed-branch-error end)
             (arm64-boxed-startup-list-tail (- count 1) end))))
 
-(defn arm64-boxed-startup-value (value visible prior label end depth)
+(defn arm64-boxed-startup-value (value visible prior label end depth params)
     (arm64-require (< depth 13) "Boxed startup expression nesting limit")
     (cond
         ((null? value) "    mov x0, #0\n")
@@ -46,20 +51,23 @@
                 (text+ label "_text") "laxis_native_startup_literal_text" end))
         ((symbol? value)
             (arm64-require (arm64-startup-name? value) "Invalid boxed startup binding name")
-            (let ((name (text+ value)))
-                (arm64-require (not (< (arm64-startup-binding-op name prior) 0))
-                    (text+ "Boxed initializer needs an earlier binding: " name))
-                (arm64-boxed-bytes-call (text->codepoints name) (text+ label "_ref")
-                    "laxis_native_startup_read" end)))
+            (let ((name (text+ value)) (parameter (arm64-boxed-parameter-index value params 0)))
+                (if (< parameter 0)
+                    (do
+                        (arm64-require (not (< (arm64-startup-binding-op name prior) 0))
+                            (text+ "Boxed initializer needs an earlier binding: " name))
+                        (arm64-boxed-bytes-call (text->codepoints name) (text+ label "_ref")
+                            "laxis_native_startup_read" end))
+                    (text+ "    ldr x9, [x29, #24]\n    ldr x0, [x9, #" (* 8 parameter) "]\n"))))
         ((arm64-boxed-startup-constructor? value)
             (arm64-require (list? value) "Improper boxed startup constructor call")
             (let ((op (car value)) (n (length (cdr value))))
-                (arm64-require (not (syntax-contextual? op)) "Contextual boxed startup constructor")
+                (arm64-require (if (not (syntax-contextual? op)) (< (arm64-boxed-parameter-index op params 0) 0) false) "Contextual boxed startup constructor")
                 (arm64-require (if (null? (arm64-reader-lookup op visible))
                         (< (arm64-startup-binding-op (text+ op) prior) 0) false)
                     "Boxed startup constructor is shadowed")
                 (arm64-require (if (eq? op 'list) (< n 33) (= n 2)) "Wrong boxed startup constructor arity")
-                (text+ (arm64-boxed-startup-arguments (cdr value) visible prior label end (+ depth 1) 0)
+                (text+ (arm64-boxed-startup-arguments (cdr value) visible prior label end (+ depth 1) 0 params)
                     (if (eq? op 'list)
                         (text+ "    mov x0, #0\n" (arm64-boxed-startup-list-tail n end))
                         (text+ "    ldr x2, [sp], #16\n    ldr x1, [sp], #16\n"
@@ -72,8 +80,65 @@
         (let ((end (text+ label "_done")))
             (text+ ".text\n.p2align 2\n" label ":\n"
                 "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    str x0, [sp, #16]\n"
-                (arm64-boxed-startup-value expr visible prior label end 0)
+                (arm64-boxed-startup-value expr visible prior label end 0 nil)
                 end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #32\n    ret\n"
                 ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
                 "    .quad 0, " label "\n.popsection\n"
                 ".section .note.GNU-stack,\"\",%progbits\n"))))
+
+; Closed functions with ordinary value parameters. The existing native
+; catalogue validates argument handles; passing a parameter preserves identity.
+(defn arm64-boxed-entry-definition (forms wanted found)
+    (if (null? forms)
+        (do (arm64-require (not (null? found)) "Boxed entry definition not found") found)
+        (let ((form (car forms)))
+            (arm64-require (if (list? form) (arm64-source-head? form 'defn) false)
+                "Boxed entry unit requires only function declarations")
+            (arm64-require (< 3 (length form)) "Invalid boxed unit function declaration")
+            (let ((name (at form 1)))
+                (arm64-require (if (symbol? name)
+                    (if (eq? name 'list) false (not (eq? name 'cons))) false)
+                    "Invalid name or constructor shadowing in boxed unit")
+                (if (eq? (text+ name) wanted)
+                    (do (arm64-require (null? found) "Duplicate boxed entry")
+                        (arm64-boxed-entry-definition (cdr forms) wanted form))
+                    (arm64-boxed-entry-definition (cdr forms) wanted found))))))
+
+(defn arm64-boxed-entry-params (params seen)
+    (if (null? params) true
+        (let ((param (car params)))
+            (arm64-require (if (arm64-startup-name? param)
+                (< (arm64-boxed-parameter-index param seen 0) 0) false)
+                "Invalid or duplicate boxed parameter")
+            (arm64-boxed-entry-params (cdr params) (cons param seen)))))
+
+(defn arm64-boxed-linked-entry (form index)
+    (arm64-require (arm64-phase-form? form 'defn 4) "Boxed entry must have one body expression")
+    (let ((params (at form 2)) (label (text+ ".Llinked_boxed_" index)))
+        (arm64-require (if (list? params) (< (length params) 9) false) "Invalid boxed entry arity")
+        (arm64-boxed-entry-params params nil)
+        (let ((end (text+ label "_done")) (arity (length params)))
+            (text+ ".text\n.p2align 2\n" label ":\n"
+                "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n"
+                "    str x0, [sp, #16]\n    str x1, [sp, #24]\n"
+                (arm64-boxed-startup-value (at form 3) nil nil label end 0 params)
+                end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #32\n    ret\n"
+                ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
+                "    .quad " arity ", " label "\n.popsection\n"
+                ".section .note.GNU-stack,\"\",%progbits\n"))))
+
+(defn arm64-boxed-linked-entries (sources descriptors index seen)
+    (if (null? descriptors) ""
+        (let ((desc (car descriptors)))
+            (let ((source_unit (arm64-source-unit-entry (car desc) sources))
+                  (name (at desc 1)) (key (text+ (car desc) ":" (at desc 1))))
+                (arm64-require (not (null? source_unit)) "Missing boxed entry source")
+                (arm64-require (not (arm64-callback-seen? key seen)) "Duplicate boxed entry descriptor")
+                (text+ (arm64-boxed-linked-entry
+                            (arm64-boxed-entry-definition (at source_unit 1) name nil) index)
+                    (arm64-boxed-linked-entries sources (cdr descriptors) (+ index 1) (cons key seen)))))))
+
+(defn arm64-boxed-linked-catalogue (sources descriptors)
+    (arm64-require (not (null? descriptors)) "Empty boxed native catalogue")
+    (text+ (arm64-native-value-catalogue (length descriptors))
+        (arm64-boxed-linked-entries sources descriptors 0 nil)))

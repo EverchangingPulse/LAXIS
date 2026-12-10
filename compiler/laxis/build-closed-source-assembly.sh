@@ -7,13 +7,14 @@ mode=0
 if [[ ${1:-} == --startup-data && ${2:-} == - ]]; then
     mode=2
     shift 2
-elif [[ ${1:-} == --callbacks || ${1:-} == --native-entries || ${1:-} == --startup-data ]]; then
+elif [[ ${1:-} == --callbacks || ${1:-} == --native-entries || ${1:-} == --startup-data || ${1:-} == --boxed-entries ]]; then
     (( $# >= 2 )) || exit 2
     case "$1" in
         --native-entries) mode=1 ;;
         --startup-data) mode=2 ;;
+        --boxed-entries) mode=3 ;;
     esac
-    [[ "$2" =~ ^[a-z0-9_.:,]+$ && "${#2}" -le 4096 ]] || {
+    [[ "$2" =~ ^[a-z0-9_.:,-]+$ && "${#2}" -le 4096 ]] || {
         echo "Expected a bounded comma-separated list of unit.lxs:function callbacks" >&2
         exit 2
     }
@@ -21,7 +22,7 @@ elif [[ ${1:-} == --callbacks || ${1:-} == --native-entries || ${1:-} == --start
     (( ${#specs[@]} >= 1 && ${#specs[@]} <= 32 )) && [[ "$2" != *, ]] || exit 2
     callbacks='('
     for spec in "${specs[@]}"; do
-        if ! [[ "$spec" =~ ^([a-z0-9_]{1,68}[.]lxs):([a-z_][a-z0-9_]{0,67})$ ]]; then
+        if ! [[ "$spec" =~ ^([a-z0-9_]{1,68}[.]lxs):([a-z_][a-z0-9_-]{0,67})$ ]]; then
             echo "Invalid build-owned callback descriptor: $spec" >&2
             exit 2
         fi
@@ -31,7 +32,7 @@ elif [[ ${1:-} == --callbacks || ${1:-} == --native-entries || ${1:-} == --start
     shift 2
 fi
 if (( $# < 3 || $# > 34 )); then
-    echo "Usage: $0 [--callbacks|--native-entries|--startup-data UNIT.lxs:FUNCTION,...] LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
+    echo "Usage: $0 [--callbacks|--native-entries|--startup-data|--boxed-entries UNIT.lxs:FUNCTION,...] LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
     exit 2
 fi
 bootstrap=$(realpath -- "$1")
@@ -93,9 +94,11 @@ cd "$work"
             (let ((units (arm64-closed-source-data-units (arm64-startup-code-units sources))))
                 (list true (text+ (collect_unit_assembly units)
                     (arm64-closed-startup sources units descriptors))))
-            (let ((units (arm64-closed-source-units sources)))
-                (list true (text+ (collect_unit_assembly units)
-                    (arm64-closed-callbacks units descriptors profile)))))))
+            (if (= profile 3)
+                (list true (arm64-boxed-linked-catalogue sources descriptors))
+                (let ((units (arm64-closed-source-units sources)))
+                    (list true (text+ (collect_unit_assembly units)
+                        (arm64-closed-callbacks units descriptors profile))))))))
 
 LXS
 } > compiler.lxs

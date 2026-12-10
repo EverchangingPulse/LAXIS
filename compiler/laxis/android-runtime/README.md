@@ -135,6 +135,16 @@ existing output is replaced only after the whole source set succeeds.
 The bootstrap runs on the build host; it is not linked into the output
 or used by the compiled program.
 
+An independent `--boxed-entries UNIT.lxs:FUNCTION,...` build profile emits
+an explicit native catalogue for selected untyped functions. For now a
+selected function takes up to eight ordinary value parameters and returns
+one supported boxed expression: literals, an argument directly, or
+unshadowed `list` / `cons` of supported expressions. Other function bodies
+are not compiled by this profile. The catalogue ABI validates arguments
+and returns existing arena handles without an i64 conversion. This
+profile is not wired into the Studio module loader and cannot load a
+whole untyped library.
+
 The startup plan archive uses that offline command for the capacity
 policy in `startup_plan_limits.lxs`. Its checked-in ARM64 assembly is
 linked into the planner and called before matching the bundle. Regenerate
