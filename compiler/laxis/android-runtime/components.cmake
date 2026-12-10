@@ -19,3 +19,11 @@ add_library(laxis_android_startup_plan STATIC
 target_link_libraries(laxis_android_startup_plan PRIVATE laxis_android_bundle_gate)
 set_target_properties(laxis_android_startup_plan PROPERTIES
     LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+
+add_library(laxis_android_runtime_bindings STATIC
+    "${laxis_standalone}/value-arena.S"
+    "${CMAKE_CURRENT_LIST_DIR}/runtime-bindings-generated.S"
+    "${CMAKE_CURRENT_LIST_DIR}/runtime-bindings-transport.c")
+target_link_libraries(laxis_android_runtime_bindings PRIVATE c)
+set_target_properties(laxis_android_runtime_bindings PROPERTIES
+    LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)

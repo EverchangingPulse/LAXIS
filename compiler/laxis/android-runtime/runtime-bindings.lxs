@@ -1,0 +1,65 @@
+; Native scope and transaction decisions over a single-owner value arena.
+; Read results: nonnegative arena handle (0 = nil), -1 missing, -2 state,
+; -3 invalid input, -4 capacity. Frames have older parents, no cycles.
+(defn bindings_in_range ((value :i64) (size :i64)) :i64
+    (if (< value 0) 0 (< value size)))
+
+(defn bindings_begin ((env :i64)) :i64
+    (if (binding_control env 4) -2 (binding_transaction env 0)))
+
+(defn bindings_commit ((env :i64)) :i64
+    (if (binding_control env 4) (binding_transaction env 1) -2))
+
+(defn bindings_rollback_rows ((env :i64) (at :i64) (stop :i64)) :i64
+    (if (< at stop) (binding_transaction env 2)
+        (let ((restored (binding_restore_row env at)))
+            (if (< restored 0) restored
+                (bindings_rollback_rows env (- at 1) stop)))))
+
+(defn bindings_rollback ((env :i64)) :i64
+    (if (binding_control env 4)
+        (bindings_rollback_rows env (- (binding_control env 2) 1) (binding_control env 3))
+        -2))
+
+(defn bindings_new_frame ((env :i64) (parent :i64)) :i64
+    (if (binding_control env 4)
+        (if (bindings_in_range parent (binding_control env 0))
+            (if (< (binding_control env 0) (binding_control env 5))
+                (binding_append_frame env parent) -4)
+            -3)
+        -2))
+
+(defn bindings_define ((env :i64) (frame :i64) (name :i64) (value :i64)) :i64
+    (if (binding_control env 4)
+        (if (if (bindings_in_range frame (binding_control env 0))
+                (if (= (binding_value_kind env name) 1)
+                    (if (< 0 (binding_name_length env name)) (if (< (binding_value_kind env value) 0) 0 1) 0)
+                    0)
+                0)
+            (if (< (binding_control env 2) (binding_control env 6))
+                (binding_append_row env frame name value) -4)
+            -3)
+        -2))
+
+(defn bindings_scan_frame ((env :i64) (row :i64) (limit :i64)
+                           (name :i64) (size :i64)) :i64
+    (if (< row 0) -1
+        (if (if (< row limit) (binding_name_equal env row name size) 0)
+            (binding_row env row 0)
+            (bindings_scan_frame env (binding_row env row 1) limit name size))))
+
+(defn bindings_scan_scope ((env :i64) (frame :i64) (limit :i64)
+                           (name :i64) (size :i64)) :i64
+    (if (< frame 0) -1
+        (let ((value (bindings_scan_frame env (binding_frame env frame 1) limit name size)))
+            (if (< value 0)
+                (bindings_scan_scope env (binding_frame env frame 0) limit name size)
+                value))))
+
+(defn bindings_lookup ((env :i64) (frame :i64) (name :i64)
+                      (size :i64) (preview :i64)) :i64
+    (if (if (= name 0) 1 (< size 1)) -3
+        (if (if preview (if (binding_control env 4) 0 1) 0) -2
+            (if (bindings_in_range frame (binding_control env (if preview 0 1)))
+                (bindings_scan_scope env frame (binding_control env (if preview 2 3)) name size)
+                -3))))

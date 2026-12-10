@@ -52,3 +52,12 @@ image after matching, never the candidate copy. Plan and frame counts
 both reset on a plan error. The output is bounded and non-executable:
 trusted catalogue generation, trusted form and machine-word verification,
 and activation still have to be connected.
+
+The native binding component uses the standalone value arena with a
+single owner. Scope records are append-only and existing values are
+immutable during a transaction. Exact text names resolve from newest
+binding to oldest, then through parent frames. Preview can see staged
+bindings; ordinary lookups keep seeing committed ones until commit.
+Rollback rewinds the journal and arena watermarks. These APIs do not
+accept or execute a machine-code record; the future verified activator
+must decide when it may commit a stage.

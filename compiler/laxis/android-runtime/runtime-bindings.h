@@ -1,0 +1,38 @@
+#ifndef LAXIS_ANDROID_RUNTIME_BINDINGS_H
+#define LAXIS_ANDROID_RUNTIME_BINDINGS_H
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct laxis_scope_frame { int64_t parent, head; };
+struct laxis_scope_row { int64_t frame, name, value, previous; };
+struct laxis_environment {
+    void *arena; /* Initialized standalone value arena; dedicated owner. */
+    struct laxis_scope_frame *frames;
+    struct laxis_scope_row *rows;
+    int64_t frame_capacity, row_capacity;
+    int64_t frames_used, rows_used, committed_frames, committed_rows, open;
+    uint64_t saved_slots, saved_text;
+};
+
+/* Neither table nor arena may alias the environment or each other.
+ * No sharing, resetting the value arena, or mutating older slots while
+ * this environment owns it. Root is frame 0. */
+int64_t laxis_environment_init(struct laxis_environment*, void *arena,
+    struct laxis_scope_frame*, int64_t frame_capacity,
+    struct laxis_scope_row*, int64_t row_capacity);
+int64_t laxis_environment_begin(struct laxis_environment*);
+int64_t laxis_environment_commit(struct laxis_environment*);
+int64_t laxis_environment_rollback(struct laxis_environment*);
+int64_t laxis_environment_new_frame(struct laxis_environment*, int64_t parent);
+int64_t laxis_environment_define(struct laxis_environment*, int64_t frame,
+    int64_t name_handle, int64_t value_handle);
+int64_t laxis_environment_lookup(struct laxis_environment*, int64_t frame,
+    const unsigned char *name, int64_t length, int64_t preview);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
