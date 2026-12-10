@@ -140,7 +140,9 @@ an explicit native catalogue for selected untyped functions. For now a
 selected function takes up to eight ordinary value parameters and returns
 one supported boxed expression: literals, an argument directly, or
 unshadowed `list` / `cons`, `if` with both branches, or an `eq?` comparison
-with a quoted right-hand symbol. Calls to earlier selected entries in
+with a quoted right-hand symbol. A boxed `let` reserves up to sixteen
+lexical value slots; initializers run in the outer scope before the
+body sees the new names. Calls to earlier selected entries in
 the same source unit are arity-checked direct ARM64 calls; descriptors
 are dependency-first, and cycles and dynamic calls are not supported.
 Other function bodies are not compiled by this profile. The catalogue ABI validates arguments
