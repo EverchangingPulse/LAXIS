@@ -247,3 +247,12 @@ functions remain the default for offline host sessions. The Android
 interpreter launch path still has to supply the native providers, and
 the separately compiled callback route still needs its own integration.
 This is not yet a whole `timers.cpp` replacement.
+
+The replacement native archive also contains a compiled LAXIS scheduler and
+event registry. The scheduler supports virtual/wall advancement, one-shot
+and recurring callbacks, cancellation, deadline ordering and a work limit.
+The registry dispatches an ID snapshot without calling newly added handlers
+or handlers removed before their turn. Both take trusted native callback
+entries and keep callback execution out of any bytecode dispatcher. The
+Studio compiler's general callable ABI and interpreter launch are not yet
+connected to these native APIs; do not count this as a completed replacement.

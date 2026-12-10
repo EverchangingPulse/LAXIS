@@ -97,6 +97,8 @@ endfunction()
 # Native platform capability for the separate LAXIS interpreter's wall clock.
 add_library(laxis_android_timer_clock STATIC
     "${CMAKE_CURRENT_LIST_DIR}/timer-clock-policy-generated.S"
+    "${CMAKE_CURRENT_LIST_DIR}/timer-queue-generated.S"
+    "${CMAKE_CURRENT_LIST_DIR}/timer-queue.c"
     "${CMAKE_CURRENT_LIST_DIR}/timer-clock.c")
 target_link_libraries(laxis_android_timer_clock PRIVATE c)
 set_target_properties(laxis_android_timer_clock PROPERTIES

@@ -1,0 +1,41 @@
+; Native event policy over a packed, ID-ordered table. Snapshot the high
+; water mark, not a row index, because callbacks can change the table.
+(defn event_lower ((r :i64) (id :i64) (low :i64) (high :i64)) :i64
+    (if (< low high)
+        (let ((mid (unsigned-half (+ low high))))
+            (if (< (event_row r mid 0) id)
+                (event_lower r id (+ mid 1) high)
+                (event_lower r id low mid)))
+        low))
+(defn event_on ((r :i64) (name :i64) (call :i64) (ctx :i64)) :i64
+    (if (< name 1) -3
+        (if (if (< (event_field r 1) (event_field r 0))
+                (< (event_field r 2) 9223372036854775807) 0)
+            (event_append r name call ctx) -4)))
+(defn event_off ((r :i64) (id :i64)) :i64
+    (if (< id 1) 0
+        (let ((used (event_field r 1)))
+            (let ((i (event_lower r id 0 used)))
+                (if (if (< i used) (= (event_row r i 0) id) 0)
+                    (event_remove r i) 0)))))
+(defn event_walk ((r :i64) (name :i64) (value :i64) (sink :i64) (ctx :i64)
+                  (next :i64) (stop :i64) (count :i64)) :i64
+    (let ((used (event_field r 1)))
+        (let ((i (event_lower r next 0 used)))
+            (if (< i used)
+                (let ((id (event_row r i 0)))
+                    (if (< id stop)
+                        (if (= (event_row r i 1) name)
+                            (let ((status (event_invoke r i value sink ctx)))
+                                (if (< status 0) status
+                                    (event_walk r name value sink ctx (+ id 1) stop (+ count 1))))
+                            (event_walk r name value sink ctx (+ id 1) stop count))
+                        count))
+                count))))
+(defn event_emit ((r :i64) (name :i64) (value :i64) (sink :i64) (ctx :i64)) :i64
+    (if (< name 1) -3
+        (if (< (event_field r 3) 64)
+            (let ((locked (event_depth r 1)) (stop (event_field r 2)))
+                (let ((result (event_walk r name value sink ctx 1 stop 0)))
+                    (let ((unlocked (event_depth r -1))) result)))
+            -5)))

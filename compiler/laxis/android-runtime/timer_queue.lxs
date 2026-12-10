@@ -1,0 +1,70 @@
+; Native, single-owner timer scheduler. Call targets are trusted compiled
+; entries, not bytecode records and not interpreter fallbacks.
+; -2 invalid interval/overflow, -3 invalid state/input, -4 capacity/ID
+; exhaustion, -5 callback budget. Other platform/callback errors propagate.
+(defn timer_add ((base :i64) (offset :i64)) :i64
+    (if (< (- 9223372036854775807 base) offset) -2 (+ base offset)))
+
+(defn timer_find ((q :i64) (i :i64) (limit :i64) (id :i64)) :i64
+    (if (< i limit)
+        (if (= (timer_row q i 0) id) i (timer_find q (+ i 1) limit id))
+        -1))
+
+(defn timer_schedule ((q :i64) (delay :i64) (periodic :i64) (call :i64) (context :i64)) :i64
+    (if (if (< delay 1) 1 (< 3600000 delay)) -2
+        (if (= (timer_field q 1) 9223372036854775807) -4
+            (let ((i (timer_find q 0 (timer_field q 0) 0))
+                  (due (timer_add (timer_field q 2) delay)))
+                (if (< i 0) -4
+                    (if (< due 0) due
+                        (timer_write q i due (if periodic delay 0) call context)))))))
+
+(defn timer_cancel ((q :i64) (id :i64)) :i64
+    (if (< id 1) 0
+        (let ((i (timer_find q 0 (timer_field q 0) id)))
+            (if (< i 0) 0 (let ((cleared (timer_reschedule q i -1))) 1)))))
+
+; Equal deadlines use original registration order even if a slot was reused.
+(defn timer_next ((q :i64) (i :i64) (limit :i64) (target :i64) (best :i64)) :i64
+    (if (< i limit)
+        (let ((id (timer_row q i 0)) (due (timer_row q i 1)))
+            (timer_next q (+ i 1) limit target
+                (if (if (< 0 id) (if (< target due) 0 1) 0)
+                    (if (< best 0) i
+                        (let ((prior (timer_row q best 1)))
+                            (if (if (< due prior) 1 (if (= due prior) (< id (timer_row q best 0)) 0))
+                                i best)))
+                    best)))
+        best))
+
+(defn timer_wait ((q :i64) (wall_start :i64) (offset :i64)) :i64
+    (if (< wall_start 0) 0
+        (let ((deadline (timer_add wall_start offset)))
+            (if (< deadline 0) deadline (timer_wall_sleep q deadline)))))
+
+(defn timer_drain ((q :i64) (origin :i64) (target :i64) (wall_start :i64) (count :i64)) :i64
+    (let ((i (timer_next q 0 (timer_field q 0) target -1)))
+        (if (< i 0)
+            (let ((waited (timer_wait q wall_start (- target origin))))
+                (if (< waited 0) waited (let ((saved (timer_set q 2 target))) count)))
+            (if (< count 100000)
+                (let ((due (timer_row q i 1)) (period (timer_row q i 2)))
+                    (let ((next (if (= period 0) -1 (timer_add due period))))
+                        (if (< next -1) next
+                            (let ((waited (timer_wait q wall_start (- due origin))))
+                                (if (< waited 0) waited
+                                    (let ((result (timer_invoke q i due next)))
+                                        (if (< result 0) result
+                                            (timer_drain q origin target wall_start (+ count 1)))))))))
+                -5))))
+
+(defn timer_advance ((q :i64) (duration :i64) (wall :i64)) :i64
+    (if (timer_field q 3) -3
+        (if (if (< duration 0) 1 (< 3600000 duration)) -2
+            (let ((origin (timer_field q 2)) (wall_start (if wall (timer_wall_now q) -1)))
+                (let ((target (timer_add origin duration)))
+                    (if (< target 0) target
+                        (if (if wall (< wall_start 0) 0) wall_start
+                            (let ((locked (timer_set q 3 1)))
+                                (let ((result (timer_drain q origin target wall_start 0)))
+                                    (let ((unlocked (timer_set q 3 0))) result))))))))))
