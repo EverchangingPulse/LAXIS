@@ -17,7 +17,25 @@ static void check(const char *label, const unsigned char *data, int64_t n, int64
 struct spans { int64_t size, prior, units, actions, reject, words, seeds; };
 extern int64_t laxis_reader_aot_envelope_project(const unsigned char *, int64_t, struct spans *);
 
+extern int64_t laxis_reader_aot_position_equal(int64_t,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t);
+extern int64_t laxis_reader_aot_words_equal(const unsigned char *,const uint32_t *,int64_t,int64_t);
+
 int main(int argc, char **argv) {
+    if (!laxis_reader_aot_position_equal(1,2,3,4,1,2,3,4) ||
+            laxis_reader_aot_position_equal(0,2,3,4,1,2,3,4) ||
+            laxis_reader_aot_position_equal(1,3,3,4,1,2,3,4) ||
+            laxis_reader_aot_position_equal(1,2,4,4,1,2,3,4) ||
+            laxis_reader_aot_position_equal(1,2,3,5,1,2,3,4) ||
+            laxis_reader_aot_position_equal(-1,2,3,4,-1,2,3,4)) return 1;
+    const uint32_t words[]={0x1234fedc,0x44332211};
+    unsigned char octets[]={0xdc,0xfe,0x34,0x12,0x11,0x22,0x33,0x44};
+    if (!laxis_reader_aot_words_equal(octets,words,0,8)) return 1;
+    for (unsigned i=0;i<sizeof octets;++i) {
+        octets[i]^=1;
+        if (laxis_reader_aot_words_equal(octets,words,0,8)) return 1;
+        octets[i]^=1;
+    }
+
     unsigned char frame[32] = "LAXAOT1\n";
     check("null", NULL, 32, -1);
     check("negative", frame, -1, -1);

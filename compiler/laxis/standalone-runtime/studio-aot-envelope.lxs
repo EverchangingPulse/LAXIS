@@ -91,3 +91,19 @@
 
 (defn aot_envelope_status ((image :i64) (size :i64)) :i64
     (aot_envelope_project image size 0))
+
+; Compare an untrusted compact record position to the source reader's
+; trusted coordinates. The adapter verifies integer kinds and width.
+(defn aot_position_equal ((begin :i64) (end :i64) (line :i64) (column :i64)
+                          (trusted_begin :i64) (trusted_end :i64)
+                          (trusted_line :i64) (trusted_column :i64)) :i64
+    (if (< begin 0) 0 (if (< end 0) 0 (if (< line 0) 0 (if (< column 0) 0
+        (if (= begin trusted_begin) (if (= end trusted_end)
+            (if (= line trusted_line) (= column trusted_column) 0) 0) 0))))))
+
+; Both spans were bounded by the caller; compare every little-endian word.
+; The verified words, not the untrusted image storage, go to execution.
+(defn aot_words_equal ((image :i64) (trusted :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 1
+        (if (= (aot_word image at) (aot_word trusted at))
+            (aot_words_equal image trusted (+ at 4) end) 0)))

@@ -858,8 +858,23 @@ bool compact_seed(const Form& form) {
         std::holds_alternative<Text>(call[2].data);
 }
 
+#ifdef LAXIS_COMPILED_AOT_ENVELOPE
+extern "C" int64_t laxis_reader_aot_position_equal(int64_t,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t);
+extern "C" int64_t laxis_reader_aot_words_equal(const std::uint8_t*,const std::uint32_t*,int64_t,int64_t);
+#endif
 void authenticate_compact_position(const Form& form,const List& fields,std::size_t arity) {
     const auto start=form.expression_begin();
+#ifdef LAXIS_COMPILED_AOT_ENVELOPE
+    const auto integer_field=[&](std::size_t n) -> int64_t {
+        const auto* value=std::get_if<std::int64_t>(&fields[n].data);
+        return value?*value:-1;
+    };
+    constexpr auto max=static_cast<std::uint64_t>(INT64_MAX);
+    if (fields.size()!=arity || start>max || form.end>max || form.ast.origin->line>max || form.ast.origin->column>max ||
+        !laxis_reader_aot_position_equal(integer_field(0),integer_field(1),integer_field(2),integer_field(3),
+            start,form.end,form.ast.origin->line,form.ast.origin->column))
+        throw Error("compact AOT source position differs from trusted unit");
+#else
     const auto position=[&](std::size_t n,std::size_t actual) {
         const auto* expected=std::get_if<std::int64_t>(&fields[n].data);
         return expected && *expected>=0 && static_cast<std::uint64_t>(*expected)==actual;
@@ -867,6 +882,7 @@ void authenticate_compact_position(const Form& form,const List& fields,std::size
     if (fields.size()!=arity || !position(0,start) || !position(1,form.end) ||
         !position(2,form.ast.origin->line) || !position(3,form.ast.origin->column))
         throw Error("compact AOT source position differs from trusted unit");
+#endif
 }
 
 std::vector<Verified> authenticate_compact_layout_edit_group(const std::vector<Form>& forms,
@@ -925,6 +941,10 @@ Action authenticate_compact_seed(const Form& form,const Value& encoded) {
         expected->words.size()!=count || expected->slots!=slots ||
         expected->result_slot!=result || expected->dependencies!=dependencies)
         throw Error("compact AOT seed code metadata does not match verification");
+#ifdef LAXIS_COMPILED_AOT_ENVELOPE
+    if (!laxis_reader_aot_words_equal(record.data(),expected->words.data(),0,record.size()))
+        throw Error("compact AOT seed code does not match verification");
+#else
     std::vector<std::uint32_t> emitted;
     emitted.reserve(count);
     for (const auto word:expected->words) {
@@ -933,6 +953,7 @@ Action authenticate_compact_seed(const Form& form,const Value& encoded) {
         emitted.push_back(candidate);
     }
     expected->words=std::move(emitted);
+#endif
     if (menu) {
         Action action{*menu,{},Verified{*menu,std::move(*expected)},true,{"choose-action"}};
         action.projected_menu=true;

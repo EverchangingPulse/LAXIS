@@ -179,3 +179,12 @@ legacy value objects and owns the window and queue storage; drawing and
 the JNI graphics bridge still use the old runtime. Both removed object
 files were absent from the Android archive. The focused ARM64/Bionic
 graphics fixture passed 23 checks; this does not verify a packaged APK.
+
+## Android compact AOT record verification
+
+Compiled LAXIS checks all four compact source coordinates against the
+trusted form on ARM64 Android. It also compares compact seed machine words
+against the independently verified words; execution uses the verified
+buffer, not image storage. The existing host still identifies trusted forms
+and constructs and activates the authenticated plan. This does not bypass
+those checks or remove another source file.

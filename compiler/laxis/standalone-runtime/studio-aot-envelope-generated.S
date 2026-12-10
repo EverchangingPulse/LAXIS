@@ -1384,4 +1384,195 @@ laxis_reader_aot_envelope_status:
     ldp x29, x30, [sp], #16
     ret
 .size laxis_reader_aot_envelope_status, .-laxis_reader_aot_envelope_status
+.p2align 2
+.global laxis_reader_aot_position_equal
+.type laxis_reader_aot_position_equal,%function
+laxis_reader_aot_position_equal:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
+    str x6, [sp, #-16]!
+    str x7, [sp, #-16]!
+.Llaxis_reader_aot_position_equal_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_aot_position_equal_f
+    movz x0, #0
+    b .Llaxis_reader_aot_position_equal_body_return
+.Llaxis_reader_aot_position_equal_f:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_aot_position_equal_ef
+    movz x0, #0
+    b .Llaxis_reader_aot_position_equal_body_return
+.Llaxis_reader_aot_position_equal_ef:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_aot_position_equal_eef
+    movz x0, #0
+    b .Llaxis_reader_aot_position_equal_body_return
+.Llaxis_reader_aot_position_equal_eef:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_aot_position_equal_eeef
+    movz x0, #0
+    b .Llaxis_reader_aot_position_equal_body_return
+.Llaxis_reader_aot_position_equal_eeef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_aot_position_equal_eeeef
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_aot_position_equal_eeeetf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_aot_position_equal_eeeettf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_aot_position_equal_body_return
+.Llaxis_reader_aot_position_equal_eeeettf:
+    movz x0, #0
+    b .Llaxis_reader_aot_position_equal_body_return
+.Llaxis_reader_aot_position_equal_eeeetf:
+    movz x0, #0
+    b .Llaxis_reader_aot_position_equal_body_return
+.Llaxis_reader_aot_position_equal_eeeef:
+    movz x0, #0
+    b .Llaxis_reader_aot_position_equal_body_return
+.Llaxis_reader_aot_position_equal_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_aot_position_equal, .-laxis_reader_aot_position_equal
+.p2align 2
+.global laxis_reader_aot_words_equal
+.type laxis_reader_aot_words_equal,%function
+laxis_reader_aot_words_equal:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_aot_words_equal_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_aot_words_equal_f
+    movz x0, #1
+    b .Llaxis_reader_aot_words_equal_body_return
+.Llaxis_reader_aot_words_equal_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_aot_word
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_aot_word
+    add sp, sp, #32
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_aot_words_equal_ef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    stur x0, [x29, #-16]
+    stur x1, [x29, #-32]
+    stur x2, [x29, #-48]
+    stur x3, [x29, #-64]
+    sub sp, x29, #64
+    b .Llaxis_reader_aot_words_equal_body
+.Llaxis_reader_aot_words_equal_ef:
+    movz x0, #0
+    b .Llaxis_reader_aot_words_equal_body_return
+.Llaxis_reader_aot_words_equal_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_aot_words_equal, .-laxis_reader_aot_words_equal
 .section .note.GNU-stack,"",%progbits
