@@ -61,3 +61,11 @@ bindings; ordinary lookups keep seeing committed ones until commit.
 Rollback rewinds the journal and arena watermarks. These APIs do not
 accept or execute a machine-code record; the future verified activator
 must decide when it may commit a stage.
+
+The data activation component dispatches only closed scope, literal
+binding, and lexical-copy records from an already verified producer.
+It stages an entire batch in the binding transaction and either commits
+it or rolls it back, reporting the failing record and status. This
+component cannot call functions or interpret a raw AOT action. No
+producer is wired up to the Studio image yet, and native function
+verification and execution remain separate requirements.

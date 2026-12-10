@@ -1,0 +1,78 @@
+; Execute typed, already-verified data operations inside one native arena
+; transaction. This is not a decoder for AOT image words. No function or
+; callback is executable through this interface.
+; Command fields: opcode, frame, name, name-length, word, operand, operand-length.
+; Opcodes: 1 scope, 2 nil, 3 i64, 4 boolean, 5 text, 6 lexical copy.
+; Status: -30 unsupported command, -31 invalid operand, -32 arena capacity,
+;         -33 unexpected rollback failure; bindings errors pass through.
+(defn activation_span_valid ((address :i64) (size :i64)) :i64
+    (if (< size 0) 0 (if (< 1048576 size) 0
+        (if (= size 0) 1 (if (= address 0) 0 1)))))
+
+(defn activation_empty_operand ((address :i64) (size :i64)) :i64
+    (if (= size 0) (= address 0) 0))
+
+(defn activation_scalar_handle ((env :i64) (kind :i64) (word :i64)) :i64
+    (let ((handle (activation_scalar env kind word)))
+        (if (< handle 0) -32 handle)))
+
+(defn activation_value ((env :i64) (op :i64) (word :i64) (ptr :i64) (len :i64)) :i64
+    (if (= op 5)
+        (if (if (= word 0) (activation_span_valid ptr len) 0)
+            (let ((text (activation_text env ptr len))) (if (< text 0) -32 text))
+            -31)
+        (if (= op 6)
+            (if (if (< 0 len) (activation_span_valid ptr len) 0)
+                (activation_lookup env word ptr len 1) -31)
+            (if (activation_empty_operand ptr len)
+                (if (= op 2) (if (= word 0) 0 -31)
+                    (if (= op 3) (activation_scalar_handle env 3 word)
+                        (if (if (= word 0) 1 (= word 1))
+                            (activation_scalar_handle env 4 word) -31)))
+                -31))))
+
+(defn activation_bind ((env :i64) (op :i64) (frame :i64)
+                       (name :i64) (len :i64) (word :i64) (ptr :i64) (size :i64)) :i64
+    (if (if (< 0 len) (activation_span_valid name len) 0)
+        (let ((value (activation_value env op word ptr size)))
+            (if (< value 0) value
+                (let ((symbol (activation_text env name len)))
+                    (if (< symbol 0) -32 (activation_define env frame symbol value)))))
+        -31))
+
+(defn activation_create_scope ((env :i64) (rows :i64) (at :i64)) :i64
+    (if (if (activation_empty_operand (activation_field rows at 2) (activation_field rows at 3))
+            (activation_empty_operand (activation_field rows at 5) (activation_field rows at 6)) 0)
+        (let ((frame (activation_new_frame env (activation_field rows at 4))))
+            (if (< frame 0) frame (if (= frame (activation_field rows at 1)) 0 -31)))
+        -31))
+
+(defn activation_apply_one ((env :i64) (rows :i64) (at :i64)) :i64
+    (let ((op (activation_field rows at 0)))
+        (if (= op 1) (activation_create_scope env rows at)
+            (if (if (< op 2) 0 (< op 7))
+                (activation_bind env op (activation_field rows at 1)
+                    (activation_field rows at 2) (activation_field rows at 3)
+                    (activation_field rows at 4) (activation_field rows at 5)
+                    (activation_field rows at 6))
+                -30))))
+
+(defn activation_abort ((env :i64) (failure :i64) (at :i64) (status :i64)) :i64
+    (let ((rollback (activation_rollback env)))
+        (activation_report failure at (if (< rollback 0) -33 status))))
+
+(defn activation_apply_all ((env :i64) (rows :i64) (count :i64)
+                            (failure :i64) (at :i64)) :i64
+    (if (= at count)
+        (let ((status (activation_commit env)))
+            (if (< status 0) (activation_abort env failure at status) 0))
+        (let ((status (activation_apply_one env rows at)))
+            (if (< status 0) (activation_abort env failure at status)
+                (activation_apply_all env rows count failure (+ at 1))))))
+
+(defn activate_verified_data ((env :i64) (rows :i64) (count :i64) (failure :i64)) :i64
+    (if (if (= env 0) 1 (if (= rows 0) 1 (if (< count 1) 1 (< 65536 count))))
+        (activation_report failure -1 -31)
+        (let ((status (activation_begin env)))
+            (if (< status 0) (activation_report failure -1 status)
+                (activation_apply_all env rows count failure 0)))))
