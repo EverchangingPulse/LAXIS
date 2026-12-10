@@ -8982,6 +8982,7 @@ bool scoped_native_private_name(std::string_view name) {
 bool scoped_private_call_name(std::string_view name) {
 #ifdef LAXIS_PORT_AOT
     if (name=="%g-wiki-dispatch" || name=="%g-wiki-field" || name=="%wiki-result" || name=="%g-wiki-markup-text") return true;
+    if (name=="%layout-lxd-read") return true;
 #endif
     return scoped_native_private_name(name);
 }
@@ -14542,6 +14543,34 @@ PairProgram compile_pair_program(const lisp::Value& source) {
         (do (set editor-undo-list (editor-history-add editor-undo-list (list path before after)))
             (set editor-redo-list (filter (fn (r) (not (eq? (car r) path))) editor-redo-list))) unit)))LAXIS");
     static const auto studio_layout_tree_queries=std::array{
+        read_one(R"LAXIS((defn %layout-lxd-read (source)
+  (let ((parsed (host-layout-document-read source)))
+    (if (not (car parsed)) parsed
+      (let ((doc (at parsed 1)))
+        (if (if (list? doc) (= (length doc) 4) false)
+          (let ((kind (at doc 1)) (name (at doc 2)) (payload (at doc 3)))
+            (if (if (list? kind) (= (length kind) 2) false)
+              (if (if (list? name) (= (length name) 2) false)
+                (if (if (list? payload) (= (length payload) 2) false)
+                  (if (if (eq? (car doc) 'lxd) (if (eq? (car kind) 'kind) (if (symbol? (at kind 1)) (if (eq? (car name) 'name) (if (host-text? (at name 1)) (if (> (text-length (at name 1)) 0) (eq? (car payload) 'payload) false) false) false) false) false) false)
+                    (list true (at kind 1) (at name 1) (at payload 1)) (list false "Invalid .lxd envelope"))
+                  (list false "Invalid .lxd payload"))
+                (list false "Invalid .lxd name"))
+              (list false "Invalid .lxd kind")))
+          (list false "Expected .lxd envelope")))))))LAXIS"),
+        read_one(R"LAXIS((defn layout-validate (source)
+  (let ((parsed (%layout-lxd-read source)))
+    (if (not (car parsed)) parsed (if (not (eq? (at parsed 1) 'layout)) (list false "Expected layout data") (let ((doc (at parsed 3)))
+      (if (not (list? doc)) (list false "Expected (layout ...) object")
+        (if (null? doc) (list false "Expected layout object")
+          (if (not (eq? (car doc) 'layout)) (list false "Expected layout object")
+            (if (not (sequence-all? layout-section? (cdr doc))) (list false "Invalid node, command, size or section; see layout schema")
+              (if (not (member? (length (layout-variant-keys doc)) '(0 3))) (list false "Declare all three adaptive variants or none")
+                (let ((keys (layout-required-keys doc)))
+                  (if (not (= (length doc) (+ 1 (length keys)))) (list false "Duplicate or missing layout section")
+                    (if (not (sequence-all? (fn (k) (= (length (filter (fn (x) (eq? (car x) k)) (cdr doc))) 1)) keys)) (list false "Duplicate or missing layout section")
+                      (if (not (layout-valid-editors? doc)) (list false "Each root requires exactly one unconditional editor or workspace")
+                        (list true doc))))))))))))))))LAXIS"),
         read_one(R"LAXIS((defn ld-visual-sections (doc) (filter (fn (section) (not (eq? (car section) 'styles))) (cdr doc))))LAXIS"),
         read_one(R"LAXIS((defn ld-container? (n) (member? (car n) '(row col scroll hscroll))))LAXIS"),
         read_one(R"LAXIS((defn ld-children (n) (if (if (ld-container? n) true (eq? (car n) 'when)) (cdr (cdr n)) nil)))LAXIS"),

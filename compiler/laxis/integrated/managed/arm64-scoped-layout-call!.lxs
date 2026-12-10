@@ -10,7 +10,7 @@
             '(ld-child-path ld-append-transformed ld-set-size ld-transform-document ld-edit-error
               ld-conditional-child? ld-find ld-prefix? row col scroll hscroll layout-part? layout-section ide-live-valid-node?)) 2)
         ((arm64-control-name-member? name '(ld-children ld-path? ld-container? layout-size? layout-style-entry? layout-styles-valid? layout-section?
-              layout-migrate-stock layout-stock-legacy? layout-editor-count layout-variant-keys layout-required-keys layout-valid-editors? layout-validate)) 1)
+              layout-migrate-stock layout-stock-legacy? layout-editor-count layout-variant-keys layout-required-keys layout-valid-editors? layout-validate %layout-lxd-read)) 1)
         ((eq? name 'ld-collect-transformed) 5)
         (true 0)))
 

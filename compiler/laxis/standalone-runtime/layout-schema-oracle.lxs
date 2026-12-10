@@ -1,5 +1,6 @@
 ; Offline differential only. Host calls are supplied as a small reading adapter.
 (defn host-layout-read (source) (list true (read source)))
+(defn host-layout-document-read (source) (host-layout-read source))
 (defn host-text? (value) (string? value))
 (defn sequence-all? (predicate xs)
     (if (null? xs) true (if (predicate (car xs)) (sequence-all? predicate (cdr xs)) false)))

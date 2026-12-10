@@ -141,15 +141,20 @@ probe uses the target's AOT ABI for the C++ host object and returns normally.
 It does not activate a packaged image or test Android lifecycle or an APK. Model generation and
 event dispatch remain on the old host.
 
-## Layout reader bridge (staged, not switched)
+## Android layout validation reader
 
-The Android AOT build links a layout-only reader that converts the compiled
-reader's typed events directly to runtime values, without a second parse.
-It accepts 32 KiB of input and uses a separate arena limit that cannot
-overlap its delimiter tokens. The general `host-layout-read` binding used
-by Git, chat and viewport handling stays unchanged.
+The Android AOT build routes validation of saved layouts and drafts through
+the compiled LAXIS layout reader. The typed bridge converts its events into
+runtime values without a second parse. It accepts 32 KiB of input and uses
+a separate arena limit that cannot overlap its delimiter tokens. The general
+`host-layout-read` binding used by Git, chat and viewport handling stays
+unchanged.
 
-The ARM64 integration fixture exercises the candidate binding by changing
-only the layout-validation call in a disposable copy of Studio source.
-The shipped call has not switched: a new authenticated Studio image still
-needs to be compiled and checked against the exact compiler admissions.
+The ARM64/Bionic integration fixture starts the authenticated Studio image
+and proves that validation reaches the compiled reader. Stock startup,
+32 KiB Unicode/bracket preview and apply, malformed draft rejection,
+restart and a wide legacy layout produce byte-identical replies to the
+reference route. The test exited successfully after a Scudo allocator
+warning; it does not verify Android lifecycle, APK installation, or device
+memory behavior. The old host still loads the image and dispatches events.
+No whole C++ translation unit was removed.

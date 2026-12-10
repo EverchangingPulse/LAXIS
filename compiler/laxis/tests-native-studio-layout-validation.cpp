@@ -54,7 +54,7 @@ int main(int argc,char** argv) try {
         function("(defn layout-styles-valid? ")+function("(defn layout-section? ")+
         function("(defn layout-editor-count ")+function("(defn layout-variant-keys ")+
         function("(defn layout-required-keys ")+function("(defn layout-valid-editors? ")+
-        function("(defn layout-validate ")+R"STUDIO(
+        function("(defn %layout-lxd-read ")+function("(defn layout-validate ")+R"STUDIO(
 (defn dispatch (event argument edited)
   (layout-part? 'editor 'root)
   (list (layout-validate edited)
