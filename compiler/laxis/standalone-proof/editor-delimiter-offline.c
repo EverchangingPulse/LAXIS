@@ -28,6 +28,18 @@ static size_t ascii(const char *text,int caret,unsigned width) {
     for(size_t i=0;i<n;++i)input.text[i]=(uint16_t)(unsigned char)text[i];
     return n;
 }
+long Java_org_nativelisp_studio_EditorAnalysis_nativeInlineSuggestion(
+    void *,void *,struct Buffer *,int64_t,struct Buffer *,int64_t);
+static struct { uint32_t caret, indent; char text[65544]; } inline_input;
+static long offer(const char *text, uint32_t caret, uint32_t indent, size_t size) {
+    size_t chars=strlen(text);
+    memcpy(inline_input.text,text,chars);
+    inline_input.caret=caret;
+    inline_input.indent=indent;
+    struct Buffer in={&inline_input,8+chars};
+    struct Buffer out={output,sizeof output};
+    return Java_org_nativelisp_studio_EditorAnalysis_nativeInlineSuggestion(&jni,0,&in,in.capacity,&out,size);
+}
 int main(void) {
     CHECK(same(ascii("",0,2),"[true,[[],\"\"]]"));
     CHECK(same(ascii("([)]",3,2),"[true,[[[0,0],[1,1],[2,-1],[3,1]],\"  \"]]"));
@@ -58,5 +70,16 @@ int main(void) {
     for(long i=bytes-515;i<bytes-3;++i)CHECK(output[i]==' ');
     struct Buffer overlap={&input,12};
     CHECK(Java_org_nativelisp_studio_EditorAnalysis_nativeEditorAnalyze(&jni,0,&overlap,12,&overlap,12)==-1);
+    static const char expected[]="[5,\" function-name (value)\\n  value)\",1,14,\"defn scaffold\"]";
+    long offer_bytes=offer("  (defn",5,2,1024);
+    CHECK(offer_bytes==sizeof expected-1 && !memcmp(output,expected,sizeof expected-1));
+    CHECK(offer("  (defn",5,2,2)==-1);
+    CHECK(offer("  (defn",6,2,1024)==-1);
+    CHECK(offer("  (defn",5,9,1024)==-1);
+    CHECK(offer("  (foo",4,2,1024)==0);
+    CHECK(offer("  (\360\237\230\200",2,2,1024)==0);
+    struct Buffer short_buffer={&inline_input,8};
+    CHECK(Java_org_nativelisp_studio_EditorAnalysis_nativeInlineSuggestion(
+        &jni,0,&short_buffer,11,&overlap,12)==-1);
     return 0;
 }

@@ -2,12 +2,12 @@
 ; Return 0 for a complete response, 1 for none, -1 for output failure.
 (defn inline_json_begin ((out :i64) (caret :i64)) :i64
     (if (wire_put out 91) -1
-        (if (studio_json_integer out caret) -1 (wire_ascii out ",\""))))
+        (if (inline_json_integer out caret) -1 (wire_ascii out ",\""))))
 
 (defn inline_json_range ((out :i64) (from :i64) (to :i64)) :i64
     (if (wire_ascii out "\",") -1
-        (if (studio_json_integer out from) -1
-            (if (wire_put out 44) -1 (studio_json_integer out to)))))
+        (if (inline_json_integer out from) -1
+            (if (wire_put out 44) -1 (inline_json_integer out to)))))
 
 (defn inline_json_bytes ((arena :i64) (text :i64) (at :i64) (end :i64) (out :i64)) :i64
     (if (= at end) 0
@@ -76,7 +76,7 @@
 
 (defn inline_emit_name ((out :i64) (name :i64) (n :i64)) :i64
     (if (inline_emit_name_bytes out name 0 (inline_name_length name)) -1
-        (if (= n 1) 0 (if (wire_put out 45) -1 (studio_json_integer out n)))))
+        (if (= n 1) 0 (if (wire_put out 45) -1 (inline_json_integer out n)))))
 
 (defn inline_fresh_length ((name :i64) (n :i64)) :i64
     (+ (inline_name_length name) (if (= n 1) 0 (+ 1 (inline_decimal_length n)))))

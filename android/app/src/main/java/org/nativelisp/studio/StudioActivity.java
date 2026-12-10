@@ -439,7 +439,6 @@ public final class StudioActivity extends Activity {
     }
 
     private TextView inlineAcceptButton;
-    private static native byte[] nativeInlineSuggestion(byte[] source,int caret,byte[] indent);
     private void updateInlineHints(CodeEditor edit){
         edit.dismissInline();
         if(editor!=edit||!requiresNativeStartup()||!activeFile.endsWith(".lxs")||!EditorOptions.inlineHints(this)||
@@ -455,7 +454,7 @@ public final class StudioActivity extends Activity {
             worker.execute(()->{
                 try{
                     int caret=RefactorTextEdits.byteOffset(expected.text,expected.start);
-                    byte[] data=nativeInlineSuggestion(utf(expected.text),caret,utf(indent));
+                    byte[] data=EditorAnalysis.inlineSuggestion(utf(expected.text),caret,utf(indent));
                     if(data==null)return;
                     JSONArray row=new JSONArray(new String(data,StandardCharsets.UTF_8));
                     EditorInlineCompletion offer=EditorInlineCompletion.offer(expected,row.getInt(0),row.getString(1),

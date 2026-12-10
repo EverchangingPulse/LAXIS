@@ -3,7 +3,16 @@
 .global Java_org_nativelisp_studio_EditorAnalysis_nativeEditorAnalyze
 .type Java_org_nativelisp_studio_EditorAnalysis_nativeEditorAnalyze,%function
 .hidden laxis_editor_request
+.hidden laxis_editor_inline_request
+.global Java_org_nativelisp_studio_EditorAnalysis_nativeInlineSuggestion
+.type Java_org_nativelisp_studio_EditorAnalysis_nativeInlineSuggestion,%function
+Java_org_nativelisp_studio_EditorAnalysis_nativeInlineSuggestion:
+    mov x6, #1
+    b .Lbuffers
+.size Java_org_nativelisp_studio_EditorAnalysis_nativeInlineSuggestion, .-Java_org_nativelisp_studio_EditorAnalysis_nativeInlineSuggestion
 Java_org_nativelisp_studio_EditorAnalysis_nativeEditorAnalyze:
+    mov x6, #0
+.Lbuffers:
     cbz x2, .Linvalid
     cbz x4, .Linvalid
     tbnz x3, #63, .Linvalid
@@ -20,6 +29,7 @@ Java_org_nativelisp_studio_EditorAnalysis_nativeEditorAnalyze:
     stp x21, x22, [sp, #32]
     stp x23, x24, [sp, #48]
     stp x25, x26, [sp, #64]
+    mov x26, x6
     mov x19, x0
     mov x20, x2
     mov x21, x3
@@ -66,7 +76,12 @@ Java_org_nativelisp_studio_EditorAnalysis_nativeEditorAnalyze:
     mov x0, x25
     mov x1, x21
     mov x3, x23
+    cbnz x26, .Linline
     bl laxis_editor_request
+    b .Lvalidate
+.Linline:
+    bl laxis_editor_inline_request
+.Lvalidate:
     cmp x0, x23
     b.gt .Lfail
     b .Lrestore

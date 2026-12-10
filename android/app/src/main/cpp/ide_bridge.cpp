@@ -19,7 +19,6 @@
 #include "editor_structural_edit.hpp"
 #include "editor_test_explorer.hpp"
 #include "editor_live_diagnostics.hpp"
-#include "editor_inline_completion.hpp"
 #include "editor_voice_code.hpp"
 #include "editor_debugger.hpp"
 #include "standalone_app.hpp"
@@ -502,23 +501,6 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorLiveDia
     }catch(const std::exception& failure){
         return result(e,lisp::IdeHost::json(lisp::List{false,std::string(failure.what())}));
     }
-}
-
-extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_StudioActivity_nativeInlineSuggestion(
-    JNIEnv* e,jclass,jbyteArray source,jint caret,jbyteArray indent) {
-    try {
-#ifdef LAXIS_PORT_AOT
-        if(!source||e->GetArrayLength(source)>65536||caret<0||!indent||e->GetArrayLength(indent)>8)return nullptr;
-        const auto candidate=lisp::editor_inline_suggestion(bytes(e,source),std::size_t(caret),{true,bytes(e,indent)});
-        if(!candidate)return nullptr;
-        return result(e,lisp::IdeHost::json(lisp::List{std::int64_t(candidate->caret_byte),
-            candidate->insertion,std::int64_t(candidate->selection_from_byte),
-            std::int64_t(candidate->selection_to_byte),candidate->label}));
-#else
-        (void)e;(void)source;(void)caret;(void)indent;
-        return nullptr;
-#endif
-    }catch(const std::exception&){return nullptr;}
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_StudioActivity_nativeDictatedCode(

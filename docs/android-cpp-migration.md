@@ -93,3 +93,18 @@ compile against SDK 35. This is not a physical device or complete APK test.
 The C++ scanner header remains available to the separate desktop analyzer
 and historical offline tests; no complete C++ translation unit in the
 29-unit Studio baseline has been removed by this route.
+
+## Second Android route cut over: inline suggestions
+
+Android inline suggestions now call the compiled LAXIS editor library. The
+old Studio JNI entry and its C++ include are disconnected; the C++ reference
+remains in offline checks. The new route retains the existing AOT Studio
+visibility gate and editor UI. The service validates UTF-8 byte positions,
+offers only unambiguous in-scope names, and returns all five existing
+scaffolds with their selection ranges. No evaluator or C++ fallback is called.
+
+The ARM64/Bionic checks cover generated-assembly reproducibility, exact
+responses, name conflicts and exhaustion, malformed input, and the same JNI
+direct-buffer entry used by Android. The Android SDK Java compile and ARM64
+library build pass. This does not verify launch on Android or remove an
+entire Studio C++ translation unit.

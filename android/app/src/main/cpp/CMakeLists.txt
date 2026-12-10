@@ -23,6 +23,12 @@ enable_language(C ASM)
 set(laxis_editor_sources ${CMAKE_CURRENT_LIST_DIR}/../../../../../compiler/laxis/standalone-runtime)
 add_library(laxis_editor SHARED
     ${laxis_editor_sources}/editor-delimiter-generated.S
+    ${laxis_editor_sources}/editor-inline-generated.S
+    ${laxis_editor_sources}/editor-inline-request.S
+    ${laxis_editor_sources}/editor-inline-events.S
+    ${laxis_editor_sources}/editor-inline-nodes.S
+    ${laxis_editor_sources}/value-arena.S
+    ${laxis_editor_sources}/layout-lexeme.S
     ${laxis_editor_sources}/editor-buffers.S
     ${laxis_editor_sources}/editor-jni.S
     ${laxis_editor_sources}/studio-wire-buffer.S)

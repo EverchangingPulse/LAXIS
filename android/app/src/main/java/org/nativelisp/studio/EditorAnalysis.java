@@ -42,6 +42,24 @@ final class EditorAnalysis implements AutoCloseable {
     private static native long nativeEditorAnalyze(ByteBuffer input, long inputBytes,
                                                      ByteBuffer output, long outputBytes);
 
+    private static native long nativeInlineSuggestion(ByteBuffer input, long inputBytes,
+                                                       ByteBuffer output, long outputBytes);
+
+    // Pack the existing UTF-8 snapshot and caret, then return the service response.
+    static byte[] inlineSuggestion(byte[] source, int caret, byte[] indent) {
+        if(source.length>65536||caret<=0||caret>source.length||indent.length>8)return null;
+        final int size=8+indent.length+source.length;
+        ByteBuffer in=ByteBuffer.allocateDirect(size).order(ByteOrder.LITTLE_ENDIAN);
+        in.putInt(caret).putInt(indent.length).put(indent).put(source);
+        ByteBuffer out=ByteBuffer.allocateDirect(1024);
+        NativeLibrary.ensureLoaded();
+        long bytes=nativeInlineSuggestion(in,size,out,out.capacity());
+        if(bytes<=0||bytes>out.capacity())return null;
+        byte[] response=new byte[(int)bytes];
+        out.get(response);
+        return response;
+    }
+
     // Pack the platform's UTF-16 indices and existing indentation setting.
     private byte[] analyze(Request request) throws IOException {
         final int chars=request.text.length(), inputBytes=8+chars*2;
