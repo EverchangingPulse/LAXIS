@@ -45,6 +45,7 @@
         ((eq? op '-) "    sub x0, x9, x0\n")
         ((eq? op '<) "    cmp x9, x0\n    cset x0, lt\n")
         ((eq? op '=) "    cmp x9, x0\n    cset x0, eq\n")
+        ((eq? op 'bit-xor) "    eor x0, x9, x0\n")
         ((eq? op 'bit-and) "    and x0, x9, x0\n")
         ((eq? op '*) "    mul x0, x9, x0\n")
         (true nil)))
@@ -115,6 +116,11 @@
                             "Invalid scalar shift")
                         (text+ (arm64-reader-expr (at expr 1) bindings entries stack d (text+ label "shr"))
                             "    lsr x0, x0, #6\n"))
+                    ((eq? op 'unsigned-truncate10)
+                        (arm64-require (if (= n 2) (null? (arm64-reader-lookup op bindings)) false)
+                            "Invalid unsigned standalone truncation")
+                        (text+ (arm64-reader-expr (at expr 1) bindings entries stack d (text+ label "uquot"))
+                            "    mov x9, #10\n    udiv x0, x0, x9\n"))
                     ((eq? op 'truncate10)
                         (arm64-require (if (= n 2) (null? (arm64-reader-lookup op bindings)) false)
                             "Invalid standalone truncation")
@@ -281,7 +287,7 @@
           (wire_put 2 "laxis_studio_wire_put")
           (arena_kind 2 "laxis_arena_kind")
           (arena_scalar_payload 2 "laxis_arena_scalar_payload")
-          (truncate10 0 "") (shift6 0 "") (wire_ascii 0 "laxis_studio_wire_copy")
+          (truncate10 0 "") (unsigned-truncate10 0 "") (shift6 0 "") (wire_ascii 0 "laxis_studio_wire_copy")
           (layout_prepare 2 "laxis_layout_prepare")
           (layout_prepared_arena 1 "laxis_layout_prepared_arena")
           (layout_prepared_cursor 1 "laxis_layout_prepared_cursor")
@@ -324,3 +330,9 @@
           (node_get 3 "laxis_inline_node_get")
           (node_set 4 "laxis_inline_node_set")
           (inline_copy_text 4 "laxis_inline_copy_text"))))
+
+
+(defn arm64-standalone-boot-assembly (forms)
+    (arm64-standalone-reader-unit forms
+        '((boot_source_byte 2 "laxis_boot_source_byte")
+          (boot_file 4 "laxis_boot_file"))))

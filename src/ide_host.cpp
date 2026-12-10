@@ -10,6 +10,10 @@
 #include "studio_alien_scoped.hpp"
 #include "native-activation.hpp"
 #include <set>
+#ifdef LAXIS_COMPILED_BOOT_OVERRIDE
+#include <array>
+#include <exception>
+#endif
 #include "native-pair-bindings.hpp"
 #include <algorithm>
 #include <fstream>
@@ -1031,6 +1035,30 @@ Value IdeHost::standalone_new_project(const std::string& project,const std::stri
 }
 
 #endif
+#ifdef LAXIS_COMPILED_BOOT_OVERRIDE
+namespace {
+struct BootRevisionWire {
+    char* bytes;
+    std::size_t capacity, used;
+    std::string_view view() const { return {bytes,used}; }
+};
+struct BootOverrideIO {
+    std::function<int64_t(int64_t,int64_t,const BootRevisionWire&)> file;
+    std::exception_ptr failure;
+};
+}
+extern "C" int64_t laxis_reader_boot_override(
+    BootOverrideIO*,const char*,std::size_t,BootRevisionWire*);
+extern "C" int64_t laxis_boot_source_byte(const unsigned char* source,std::size_t index) noexcept {
+    return source[index];
+}
+extern "C" int64_t laxis_boot_file(BootOverrideIO* io,int64_t event,int64_t slot,
+                                  const BootRevisionWire* wire) noexcept {
+    try { return io->file(event,slot,*wire); }
+    catch (...) { io->failure=std::current_exception(); return -1; }
+}
+#endif
+
 Value IdeHost::dispatch(const std::string& event,const std::string& argument,const std::string& buffer){
 #ifdef LAXIS_PORT_AOT
     native_live_user_request_=event=="ide-live-apply" || event=="ide-live-rollback" ||
@@ -1043,6 +1071,36 @@ Value IdeHost::dispatch(const std::string& event,const std::string& argument,con
         // against. On upgrade, boot the verified image without trying an
         // incompatible hot reload. Keep the saved code for explicit recovery.
         if (event=="init" && native_preview_) {
+#ifdef LAXIS_COMPILED_BOOT_OVERRIDE
+            std::string previous;
+            BootOverrideIO io{[&](int64_t event,int64_t slot,const BootRevisionWire& revision) -> int64_t {
+                const auto name=slot==-1 ? std::string("ide/studio-active-v239.lxs") :
+                    slot==-2 ? std::string("ide/.laxis-native-bundle-id.lxd") :
+                    "ide/studio-active-before-native-upgrade-"+std::to_string(slot)+".lxs";
+                switch(event) {
+                    case 0: {
+                        const auto file=path(name);
+                        if(fs::is_regular_file(file))return 1;
+                        return fs::exists(file)?2:0;
+                    }
+                    case 1: return read(name)==program_;
+                    case 2: previous=read(name); return 0;
+                    case 3: return read(name)==previous;
+                    case 4: (void)write(name,previous); return 0;
+                    case 5: (void)write(name,program_); return 0;
+                    case 6: return read(name)==revision.view();
+                    case 7: (void)write(name,std::string(revision.view())); return 0;
+                    default: return -1;
+                }
+            },{}};
+            std::array<char,96> storage{};
+            BootRevisionWire revision{storage.data(),storage.size(),0};
+            const auto update=laxis_reader_boot_override(&io,program_.data(),program_.size(),&revision);
+            if(io.failure)std::rethrow_exception(io.failure);
+            if(update==-2)throw Error("Cannot preserve the previous Studio override; it was not changed");
+            if(update!=0)throw Error("Cannot reconcile the native Studio override");
+#else
+            // Reference behavior for non-Android hosts, never an Android fallback.
             constexpr auto marker="ide/.laxis-native-bundle-id.lxd";
             constexpr auto active="ide/studio-active-v239.lxs";
             std::uint64_t id=14695981039346656037ULL;
@@ -1066,6 +1124,7 @@ Value IdeHost::dispatch(const std::string& event,const std::string& argument,con
                 }
                 write(marker,revision);
             }
+#endif
         }
 #endif
         auto model=ide_->eval(List{Symbol{"dispatch"},Value(event),Value(argument),Value(buffer)});

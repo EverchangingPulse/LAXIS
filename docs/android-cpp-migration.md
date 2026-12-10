@@ -108,3 +108,12 @@ responses, name conflicts and exhaustion, malformed input, and the same JNI
 direct-buffer entry used by Android. The Android SDK Java compile and ARM64
 library build pass. This does not verify launch on Android or remove an
 entire Studio C++ translation unit.
+
+## Startup dependency: saved override upgrade policy
+
+ARM64 AOT Studio now compiles the startup override reconciliation decision
+from `studio-boot-override.lxs`. This replaces the Android path's C++
+revision calculation, backup allocation and order of writes. The old host
+still performs path-checked file I/O and activates the Studio image. This is
+a startup dependency cutover, not a fully disconnected startup module or
+another whole C++ source file removed.

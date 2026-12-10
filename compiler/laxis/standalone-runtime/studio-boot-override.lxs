@@ -1,0 +1,54 @@
+; Startup upgrade policy. File slots -1/-2 name the existing active source
+; and revision marker. Slots 0..127 are preserved source copies.
+; boot_file carries only filesystem operations, never the upgrade decision.
+
+(defn boot_hash ((source :i64) (size :i64) (offset :i64) (acc :i64)) :i64
+    (if (= offset size) acc
+        (boot_hash source size (+ offset 1)
+            (* (bit-xor acc (boot_source_byte source offset)) 1099511628211))))
+
+(defn boot_unsigned_digits ((out :i64) (n :i64)) :i64
+    (let ((q (unsigned-truncate10 n)))
+        (if (if (= q 0) 0 (boot_unsigned_digits out q)) -1
+            (wire_put out (+ 48 (- n (* q 10)))))))
+
+(defn boot_revision ((source :i64) (size :i64) (out :i64)) :i64
+    (if (wire_ascii out "(native-bundle-id ") -1
+        (if (boot_unsigned_digits out size) -1
+            (if (wire_ascii out " \"") -1
+                (if (boot_unsigned_digits out (boot_hash source size 0 -3750763034362895579)) -1
+                    (wire_ascii out "\")\n"))))))
+
+; Preserve to an empty slot or reuse an identical backup. Never overwrite an
+; occupied slot, and don't touch the active source unless preservation worked.
+(defn boot_preserve ((io :i64) (slot :i64) (out :i64)) :i64
+    (if (= slot 128) -2
+        (let ((status (boot_file io 0 slot out)))
+            (if (< status 0) -1
+                (if (= status 0)
+                    (boot_file io 4 slot out)
+                    (let ((match (if (= status 1) (boot_file io 3 slot out) 0)))
+                        (if (< match 0) -1
+                            (if match 0 (boot_preserve io (+ slot 1) out)))))))))
+
+(defn boot_update ((io :i64) (out :i64)) :i64
+    (let ((active (boot_file io 1 -1 out)))
+        (if (< active 0) -1
+            (if active (boot_file io 7 -2 out)
+                (if (boot_file io 2 -1 out) -1
+                    (let ((saved (boot_preserve io 0 out)))
+                        (if saved saved
+                            (if (boot_file io 5 -1 out) -1 (boot_file io 7 -2 out)))))))))
+
+(defn boot_override ((io :i64) (source :i64) (size :i64) (out :i64)) :i64
+    (if (if (< size 1) 1 (< 1048576 size)) -1
+        (let ((active (boot_file io 0 -1 out)))
+            (if (< active 0) -1
+                (if (= active 1)
+                    (if (boot_revision source size out) -1
+                        (let ((marker (boot_file io 0 -2 out)))
+                            (if (< marker 0) -1
+                                (let ((match (if (= marker 1) (boot_file io 6 -2 out) 0)))
+                                    (if (< match 0) -1
+                                        (if match 0 (boot_update io out)))))))
+                    0)))))

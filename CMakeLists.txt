@@ -47,6 +47,15 @@ if(LAXIS_PORT_SOURCE_DIR)
     target_include_directories(lisp_core PUBLIC "${port_host}")
     target_compile_definitions(lisp_core PUBLIC LAXIS_PORT_AOT)
 endif()
+# Android uses the compiler-generated startup reconciliation policy. The
+# existing host is only its filesystem adapter during the migration.
+if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a" AND LAXIS_PORT_SOURCE_DIR)
+    enable_language(ASM)
+    set(boot_runtime "${CMAKE_CURRENT_SOURCE_DIR}/compiler/laxis/standalone-runtime")
+    target_sources(lisp_core PRIVATE "${boot_runtime}/studio-boot-generated.S"
+                                     "${boot_runtime}/studio-wire-buffer.S")
+    target_compile_definitions(lisp_core PRIVATE LAXIS_COMPILED_BOOT_OVERRIDE)
+endif()
 if(LISP_MOBILE_WINDOW)
     target_sources(lisp_core PRIVATE src/mobile_window.cpp)
     target_compile_definitions(lisp_core PUBLIC LISP_MOBILE_WINDOW)

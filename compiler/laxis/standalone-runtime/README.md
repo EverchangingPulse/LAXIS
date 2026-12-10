@@ -62,24 +62,29 @@ explicit results, not service execution. This scope does not include freeform
 navigation descendants, a missing-fragment fallback, or the real Android
 startup/event dispatcher.
 
-## Inline completion lexer
+## Android inline suggestions
 
-The independently compiled lexer accepts at most 64 KiB of UTF-8 input.
-It validates byte offsets, rejects a caret inside a comment or literal,
-and returns bounded token spans, opener/closer marks and inert reader
-prefix events. It handles incomplete forms without evaluating source or
-invoking reader extensions. Its output is usable only on success.
+Android AOT Studio calls the compiled editor library for inline suggestions.
+The lexer validates at most 64 KiB of UTF-8 and rejects carets inside comments
+or literals. The tree preserves ordered child links and quote opacity; the
+scope pass admits only recognized lexical positions and an unambiguous local
+candidate. The response stage produces the existing insertion/selection
+protocol for local names and all five scaffolds. The old Android C++ entry is
+disconnected. The ARM64 fixture covers the same JNI direct-buffer entry used
+by the application; it does not run Android ART.
 
-This is the input layer, not a completion engine. A structural and scope
-consumer must resolve matching close marks, quote opacity and recognized
-lexical positions, then preserve the existing ranked/scaffold behavior.
-The Android inline suggestion path has not switched to this lexer.
+## Startup override reconciliation
 
-The compiled inline tree consumes those events using explicit parent, sibling,
-and ordered child links. Quote and reader opacity is inherited, mismatched
-and dangling prefixes are rejected, and unfinished lists retain their source
-end without being marked closed. The separate scope pass checks recognized
-binding sites, duplicate declarations, shadowing, and calls through stock
-or uniquely declared functions. It can select a unique longer local name.
-It does not yet format the result, generate scaffolds, or replace Android's
-current inline JNI route.
+On Android ARM64 AOT builds, Studio's startup dispatch now calls compiled
+LAXIS to decide how to reconcile the saved IDE implementation with the
+packaged source. The policy produces the prior revision format from the
+exact source bytes, preserves displaced overrides without overwriting an
+occupied backup, and advances the marker only after the required writes.
+The current host still supplies the existing path-checked file operations;
+it does not decide the upgrade on this route. The revision is a compatibility
+marker, not an authenticity check. Image activation and the rest of startup
+still use the existing host.
+
+The ARM64/Bionic fixture uses the shipped source and tests the expected
+revision, bounded backup scan, idempotency, and failure before/during each
+write. It does not claim that a complete APK cold-started.
