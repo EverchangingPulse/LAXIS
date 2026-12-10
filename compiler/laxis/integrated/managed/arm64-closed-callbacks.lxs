@@ -80,14 +80,35 @@
             (arm64-native-value-catalogue (length declarations)) "")
         (arm64-callback-walk units declarations 0 nil mode)))
 
-; Only compiler-generated initializer entries use this zero-argument adapter.
-(defn arm64-native-initializer-adapter (callee index)
-    (let ((label (text+ ".Lnative_initializer_" index)))
+(defn arm64-native-initializer-reads (names label index)
+    (if (null? names) ""
+        (let ((key (text+ label "_name_" index)) (name (text+ (car names))))
+            (text+ "    ldr x0, [sp, #16]\n    adrp x1, " key
+                "\n    add x1, x1, :lo12:" key "\n    mov x2, #" (text-length name)
+                "\n    add x3, sp, #" (+ 24 (* index 8))
+                "\n    bl laxis_native_startup_read_i64\n    cbnz x0, " label "_done\n"
+                ".pushsection .rodata,\"a\",%progbits\n" key ":\n"
+                (arm64-reader-lexeme-bytes (text->codepoints name)) ".popsection\n"
+                (arm64-native-initializer-reads (cdr names) label (+ index 1))))))
+
+(defn arm64-native-initializer-registers (count index)
+    (if (= count index) ""
+        (text+ "    ldr x" index ", [sp, #" (+ 24 (* index 8)) "]\n"
+            (arm64-native-initializer-registers count (+ index 1)))))
+
+; Outside the initializer thunk, catalogue arity is always zero. The thunk
+; receives captures only from the current activation transaction.
+(defn arm64-native-initializer-adapter (callee index names)
+    (let ((label (text+ ".Lnative_initializer_" index))
+          (frame (* 16 (/ (+ 39 (* (length names) 8)) 16))))
         (text+ ".text\n.p2align 2\n" label ":\n"
-            "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n"
-            "    str x0, [sp, #16]\n    bl " callee "\n"
+            "    stp x29, x30, [sp, #-" frame "]!\n    mov x29, sp\n"
+            "    str x0, [sp, #16]\n"
+            (arm64-native-initializer-reads names label 0)
+            (arm64-native-initializer-registers (length names) 0)
+            "    bl " callee "\n"
             "    mov x1, x0\n    ldr x0, [sp, #16]\n    bl laxis_native_box_i64\n"
-            "    ldp x29, x30, [sp], #32\n    ret\n"
+            label "_done:\n    ldp x29, x30, [sp], #" frame "\n    ret\n"
             ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
             "    .quad 0, " label "\n.popsection\n"
             ".section .note.GNU-stack,\"\",%progbits\n")))

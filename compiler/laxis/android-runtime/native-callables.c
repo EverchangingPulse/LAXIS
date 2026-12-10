@@ -18,6 +18,12 @@ INTERNAL int64_t laxis_native_unbox_i64(struct laxis_environment *env,int64_t ha
     *value=laxis_arena_scalar_payload(env->arena,handle);
     return 0;
 }
+INTERNAL int64_t laxis_native_startup_read_i64(struct laxis_environment *env,
+        const unsigned char *name,int64_t length,int64_t *value) {
+    if (!env->open) return -50;
+    const int64_t handle=laxis_environment_lookup(env,0,name,length,1);
+    return handle<0 ? handle : laxis_native_unbox_i64(env,handle,value);
+}
 INTERNAL int64_t laxis_native_box_i64(struct laxis_environment *env,int64_t value) {
     const int64_t handle=laxis_arena_scalar(env->arena,3,value);
     return handle<0 ? -53 : handle;

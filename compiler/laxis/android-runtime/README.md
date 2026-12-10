@@ -242,8 +242,12 @@ and bounded UTF-8 text become data rows. A closed scalar expression such
 as `(def total (twice 21))` becomes a private zero-argument ARM64 function
 and a native initializer row. During activation it calls visible compiled
 functions directly, boxes its signed result and binds it in source order.
-Free runtime variable reads, effectful initializers, and unsupported forms
-are rejected rather than evaluated or skipped. Duplicate bindings and
+An initializer may capture up to eight earlier root `i64` bindings from the
+explicit source order, including results of previous initializers. The
+generated thunk reads those bindings from the active transaction before
+entering the native function. Lexical `let` bindings still shadow root
+names. Forward references, non-`i64` captures, effects and unsupported
+forms are rejected rather than evaluated or skipped. Duplicate bindings and
 conflicts with compiled function names are errors.
 
 Use `laxis_generate_closed_startup(TARGET BOOTSTRAP /path/to/host/compiler
