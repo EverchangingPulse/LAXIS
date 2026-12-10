@@ -116,6 +116,7 @@ laxis_reader_event_on:
     str x1, [sp, #-16]!
     str x2, [sp, #-16]!
     str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
 .Llaxis_reader_event_on_body:
     sub x9, x29, #32
     ldr x0, [x9]
@@ -188,12 +189,16 @@ laxis_reader_event_on:
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    ldr x0, [sp, #48]
-    ldr x1, [sp, #32]
-    ldr x2, [sp, #16]
-    ldr x3, [sp, #0]
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
     bl laxis_event_append
-    add sp, sp, #64
+    add sp, sp, #80
     b .Llaxis_reader_event_on_body_return
 .Llaxis_reader_event_on_ef:
     movz x0, #65532
@@ -206,6 +211,79 @@ laxis_reader_event_on:
     ldp x29, x30, [sp], #16
     ret
 .size laxis_reader_event_on, .-laxis_reader_event_on
+.p2align 2
+.global laxis_reader_event_on_value
+.type laxis_reader_event_on_value,%function
+laxis_reader_event_on_value:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_event_on_value_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_event_value_arity
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_event_on_value_lf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    b .Llaxis_reader_event_on_value_body_return
+.Llaxis_reader_event_on_value_lf:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_event_on_value_lef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_event_on
+    add sp, sp, #80
+    b .Llaxis_reader_event_on_value_body_return
+.Llaxis_reader_event_on_value_lef:
+    movz x0, #65485
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_event_on_value_body_return
+.Llaxis_reader_event_on_value_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_event_on_value, .-laxis_reader_event_on_value
 .p2align 2
 .global laxis_reader_event_off
 .type laxis_reader_event_off,%function

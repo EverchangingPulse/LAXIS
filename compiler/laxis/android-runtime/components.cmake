@@ -107,7 +107,9 @@ add_library(laxis_android_timer_clock STATIC
     "${CMAKE_CURRENT_LIST_DIR}/timer-clock-policy-generated.S"
     "${CMAKE_CURRENT_LIST_DIR}/timer-queue-generated.S"
     "${CMAKE_CURRENT_LIST_DIR}/timer-queue.c"
-    "${CMAKE_CURRENT_LIST_DIR}/timer-clock.c")
+    "${CMAKE_CURRENT_LIST_DIR}/timer-clock.c"
+    "${CMAKE_CURRENT_LIST_DIR}/event-registry-generated.S"
+    "${CMAKE_CURRENT_LIST_DIR}/event-registry.c")
 target_link_libraries(laxis_android_timer_clock PRIVATE laxis_android_native_callables c)
 set_target_properties(laxis_android_timer_clock PROPERTIES
     LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)

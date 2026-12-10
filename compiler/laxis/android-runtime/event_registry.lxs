@@ -7,11 +7,15 @@
                 (event_lower r id (+ mid 1) high)
                 (event_lower r id low mid)))
         low))
-(defn event_on ((r :i64) (name :i64) (call :i64) (ctx :i64)) :i64
+(defn event_on ((r :i64) (name :i64) (call :i64) (ctx :i64) (function :i64)) :i64
     (if (< name 1) -3
         (if (if (< (event_field r 1) (event_field r 0))
                 (< (event_field r 2) 9223372036854775807) 0)
-            (event_append r name call ctx) -4)))
+            (event_append r name call ctx function) -4)))
+(defn event_on_value ((r :i64) (name :i64) (function :i64)) :i64
+    (let ((arity (event_value_arity r function)))
+        (if (< arity 0) arity
+            (if (= arity 1) (event_on r name 0 0 function) -51))))
 (defn event_off ((r :i64) (id :i64)) :i64
     (if (< id 1) 0
         (let ((used (event_field r 1)))
