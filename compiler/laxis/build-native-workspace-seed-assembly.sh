@@ -36,6 +36,8 @@ if (( profile )); then cp "$root/android-runtime/studio_first_stage.lxs" first_s
           (stage_activate 2 "laxis_studio_first_stage_activate")
           (stage_seed 1 "laxis_aot_seed_workspace")
           (stage_companions 1 "laxis_aot_seed_companions")
+          (stage_check_bytecode 1 "laxis_aot_studio_check_bytecode")
+          (stage_imports 2 "laxis_studio_first_stage_imports")
           (stage_report 4 "laxis_studio_first_stage_report"))))
 (defn emit (profile)
     (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))
