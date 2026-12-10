@@ -22,7 +22,10 @@ int64_t laxis_environment_init(struct laxis_environment *env,void *arena,
         struct laxis_scope_row *rows,int64_t row_capacity) {
     if (!env || !arena || !frames || !rows || frame_capacity < 1 ||
         frame_capacity > 65536 || row_capacity < 1 || row_capacity > 1048576) return -3;
-    *env=(struct laxis_environment){arena,frames,rows,frame_capacity,row_capacity,1,0,1,0,0,0,0};
+    *env=(struct laxis_environment){
+        .arena=arena,.frames=frames,.rows=rows,.frame_capacity=frame_capacity,
+        .row_capacity=row_capacity,.frames_used=1,.committed_frames=1
+    };
     frames[0]=(struct laxis_scope_frame){-1,-1};
     return 0;
 }

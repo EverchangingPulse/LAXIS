@@ -1,0 +1,19 @@
+#ifndef LAXIS_ANDROID_NATIVE_CALLABLES_H
+#define LAXIS_ANDROID_NATIVE_CALLABLES_H
+#include "runtime-bindings.h"
+
+/* An immutable, build-owned table of linked entry points. Arguments and
+ * successful results are local arena handles; a negative result is an error.
+ * Keep the table and linked image alive until the environment is dropped.
+ * These APIs take trusted host pointers, never decoded startup image words. */
+typedef int64_t (*laxis_native_entry)(struct laxis_environment*,const int64_t*,int64_t);
+struct laxis_native_descriptor { int64_t arity; laxis_native_entry entry; };
+int64_t laxis_native_catalogue_install(struct laxis_environment*,
+    const struct laxis_native_descriptor*,int64_t count);
+int64_t laxis_native_function_new(struct laxis_environment*,int64_t index);
+int64_t laxis_native_call(struct laxis_environment*,int64_t function,
+    int64_t expected,const int64_t *arguments,int64_t argc);
+int64_t laxis_native_call_binding(struct laxis_environment*,int64_t frame,
+    const unsigned char *name,int64_t length,int64_t expected,
+    const int64_t *arguments,int64_t argc,int64_t preview);
+#endif

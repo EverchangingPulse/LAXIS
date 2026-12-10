@@ -30,11 +30,33 @@
             "    mov x3, #0\n    b laxis_event_on\n.size " event ", .-" event "\n"
             ".section .note.GNU-stack,\"\",%progbits\n")))
 
+(defn arm64-native-value-adapter (callee index)
+    (let ((label (text+ ".Lnative_value_" index)))
+        (text+ ".text\n.p2align 2\n" label ":\n"
+            "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n"
+            "    str x0, [sp, #16]\n    ldr x1, [x1]\n    add x2, sp, #24\n"
+            "    bl laxis_native_unbox_i64\n    cbnz x0, " label "_done\n"
+            "    ldr x0, [sp, #24]\n    bl " callee "\n"
+            "    mov x1, x0\n    ldr x0, [sp, #16]\n    bl laxis_native_box_i64\n"
+            label "_done:\n    ldp x29, x30, [sp], #32\n    ret\n"
+            ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
+            "    .quad 1, " label "\n.popsection\n"
+            ".section .note.GNU-stack,\"\",%progbits\n")))
+
+(defn arm64-native-value-catalogue (count)
+    (text+ ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
+        ".p2align 3\n.Lnative_value_table:\n.popsection\n.text\n"
+        (arm64-callback-prologue "laxis_aot_install_native_entries")
+        "    adrp x1, .Lnative_value_table\n"
+        "    add x1, x1, :lo12:.Lnative_value_table\n"
+        "    mov x2, #" count "\n    b laxis_native_catalogue_install\n"
+        ".size laxis_aot_install_native_entries, .-laxis_aot_install_native_entries\n"))
+
 (defn arm64-callback-seen? (label seen)
     (if (null? seen) false
         (if (eq? label (car seen)) true (arm64-callback-seen? label (cdr seen)))))
 
-(defn arm64-callback-walk (units declarations index seen)
+(defn arm64-callback-walk (units declarations index seen mode)
     (if (null? declarations) ""
         (let ((declaration (car declarations)))
             (arm64-require (if (list? declaration) (= (length declaration) 2) false)
@@ -46,11 +68,14 @@
                         "Native callback must name a closed one-argument export")
                     (let ((callee (at entry 2)))
                         (arm64-require (not (arm64-callback-seen? callee seen)) "Duplicate native callback export")
-                        (text+ (arm64-callback-adapters callee index)
+                        (text+ (if (= mode 1) (arm64-native-value-adapter callee index)
+                                (arm64-callback-adapters callee index))
                             (arm64-callback-walk units (cdr declarations) (+ index 1)
-                                (cons callee seen)))))))))
+                                (cons callee seen) mode))))))))
 
-(defn arm64-closed-callbacks (units declarations)
+(defn arm64-closed-callbacks (units declarations mode)
     (arm64-require (if (list? declarations) (< (length declarations) 33) false)
         "Invalid native callback descriptor list")
-    (arm64-callback-walk units declarations 0 nil))
+    (text+ (if (if (= mode 1) (not (null? declarations)) false)
+            (arm64-native-value-catalogue (length declarations)) "")
+        (arm64-callback-walk units declarations 0 nil mode)))

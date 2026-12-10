@@ -3,7 +3,9 @@
 set -euo pipefail
 
 callbacks='()'
-if [[ ${1:-} == --callbacks ]]; then
+mode=0
+if [[ ${1:-} == --callbacks || ${1:-} == --native-entries ]]; then
+    if [[ $1 == --native-entries ]]; then mode=1; fi
     (( $# >= 2 )) || exit 2
     [[ "$2" =~ ^[a-z0-9_.:,]+$ && "${#2}" -le 4096 ]] || {
         echo "Expected a bounded comma-separated list of unit.lxs:function callbacks" >&2
@@ -23,7 +25,7 @@ if [[ ${1:-} == --callbacks ]]; then
     shift 2
 fi
 if (( $# < 3 || $# > 34 )); then
-    echo "Usage: $0 [--callbacks UNIT.lxs:FUNCTION,...] LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
+    echo "Usage: $0 [--callbacks|--native-entries UNIT.lxs:FUNCTION,...] LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
     exit 2
 fi
 bootstrap=$(realpath -- "$1")
@@ -78,15 +80,15 @@ cd "$work"
                 (staged_source_units (cdr names) (+ index 1))))))
 (defn collect_unit_assembly (units)
     (if (null? units) "" (text+ (at (car units) 2) (collect_unit_assembly (cdr units)))))
-(defn emit (names callbacks)
+(defn emit (names callbacks mode)
     (let ((units (arm64-closed-source-units (staged_source_units (read names) 0))))
         (list true (text+ (collect_unit_assembly units)
-            (arm64-closed-callbacks units (read callbacks))))))
+            (arm64-closed-callbacks units (read callbacks) (read mode))))))
 LXS
 } > compiler.lxs
 
 pending=$(mktemp -- "$out_dir/.laxis-assembly.XXXXXXXX")
-"$bootstrap" call-task "$work/compiler.lxs" emit "$names" "$callbacks" > emitted.S
+"$bootstrap" call-task "$work/compiler.lxs" emit "$names" "$callbacks" "$mode" > emitted.S
 sed '$ {/^[[:space:]]*$/d;}' emitted.S > "$pending"
 test -s "$pending"
 mv -fT -- "$pending" "$out"

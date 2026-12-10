@@ -1,0 +1,39 @@
+; Native function values carry only a slot index in a once-installed,
+; build-owned table. No pointer comes from LAXIS data or image words.
+; -50 identity/state, -51 arity, -52 bad argument/result, -53 capacity.
+(defn native_scan ((entries :i64) (i :i64) (n :i64)) :i64
+    (if (< i n)
+        (let ((arity (native_descriptor_arity entries i)))
+            (if (if (< arity 0) 0 (< arity 33))
+                (native_scan entries (+ i 1) n) 0))
+        1))
+(defn native_install ((env :i64) (entries :i64) (n :i64)) :i64
+    (if (if (= entries 0) 0 (if (< n 1) 0 (< n 65537)))
+        (if (if (= (native_installed env) 0) (native_pristine env) 0)
+            (if (native_scan entries 0 n) (native_store env entries n) -51)
+            -50)
+        -50))
+(defn native_index_valid ((env :i64) (index :i64)) :i64
+    (if (< index 0) 0 (< index (native_installed env))))
+(defn native_make ((env :i64) (index :i64)) :i64
+    (if (native_index_valid env index)
+        (let ((handle (native_slot_new (native_arena env) index)))
+            (if (< handle 0) -53 handle))
+        -50))
+(defn native_args_valid ((env :i64) (args :i64) (i :i64) (n :i64)) :i64
+    (if (< i n)
+        (if (< (native_arg_kind env args i) 0) 0 (native_args_valid env args (+ i 1) n))
+        1))
+(defn native_apply ((env :i64) (handle :i64) (expected :i64) (args :i64) (argc :i64)) :i64
+    (let ((index (native_slot_index (native_arena env) handle)))
+        (if (if (native_index_valid env index)
+                (if (= expected -1) 1 (= index expected)) 0)
+            (if (if (= argc (native_arity env index))
+                    (if (= argc 0) 1 (if (= args 0) 0 1)) 0)
+                (if (native_args_valid env args 0 argc)
+                    (let ((result (native_dispatch env index args argc)))
+                        (if (< result 0) result
+                            (if (< (native_kind (native_arena env) result) 0) -52 result)))
+                    -52)
+                -51)
+            -50)))

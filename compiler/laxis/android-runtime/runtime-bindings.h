@@ -8,6 +8,7 @@ extern "C" {
 
 struct laxis_scope_frame { int64_t parent, head; };
 struct laxis_scope_row { int64_t frame, name, value, previous; };
+struct laxis_native_descriptor;
 struct laxis_environment {
     void *arena; /* Initialized standalone value arena; dedicated owner. */
     struct laxis_scope_frame *frames;
@@ -15,6 +16,8 @@ struct laxis_environment {
     int64_t frame_capacity, row_capacity;
     int64_t frames_used, rows_used, committed_frames, committed_rows, open;
     uint64_t saved_slots, saved_text;
+    const struct laxis_native_descriptor *native_entries;
+    int64_t native_count;
 };
 
 /* Neither table nor arena may alias the environment or each other.

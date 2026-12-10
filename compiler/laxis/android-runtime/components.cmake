@@ -37,10 +37,18 @@ target_link_libraries(laxis_android_linked_calls PRIVATE laxis_android_runtime_b
 set_target_properties(laxis_android_linked_calls PROPERTIES
     LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 
+add_library(laxis_android_native_callables STATIC
+    "${CMAKE_CURRENT_LIST_DIR}/native-callables-generated.S"
+    "${CMAKE_CURRENT_LIST_DIR}/native-callable-slots.S"
+    "${CMAKE_CURRENT_LIST_DIR}/native-callables.c")
+target_link_libraries(laxis_android_native_callables PRIVATE laxis_android_runtime_bindings)
+set_target_properties(laxis_android_native_callables PROPERTIES
+    LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+
 add_library(laxis_android_data_activation STATIC
     "${CMAKE_CURRENT_LIST_DIR}/activation-data-generated.S"
     "${CMAKE_CURRENT_LIST_DIR}/activation-data-transport.c")
-target_link_libraries(laxis_android_data_activation PRIVATE laxis_android_runtime_bindings laxis_android_linked_calls)
+target_link_libraries(laxis_android_data_activation PRIVATE laxis_android_runtime_bindings laxis_android_linked_calls laxis_android_native_callables)
 set_target_properties(laxis_android_data_activation PROPERTIES
     LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 

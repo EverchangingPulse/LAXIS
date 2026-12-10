@@ -213,3 +213,21 @@ argument and captures the scalar result; a negative result is still a value,
 not an error status. Both adapters branch directly to the compiled function.
 This supports static, capture-free scalar entries, not general Studio
 closures or interpreter wall-clock provider installation.
+
+## Linked functions in the startup environment
+
+The optional `--native-entries unit.lxs:function[,other.lxs:function]`
+driver mode emits an immutable relocation-read-only catalogue and its
+hidden `laxis_aot_install_native_entries(env)` entry point. The loader
+installs it once on a pristine session, before verified activation.
+Descriptor order assigns zero-based indices. A verified activation record
+with opcode `LAXIS_ACT_NATIVE_ENTRY` binds a symbol to a native function
+value (its `word` is the index, not an address). The binding transaction
+rolls back native handles along with all other staged values on failure.
+
+Native calls validate the function handle, exact expected index when
+specified, arity, arguments, and returned handle before exposing a result.
+The initial compiler adapter accepts one boxed signed word and boxes its
+signed-word result; it calls source-generated ARM64 directly. General
+callable values and closures need their own lowering, and no existing
+Studio asset generates or installs this catalogue yet.
