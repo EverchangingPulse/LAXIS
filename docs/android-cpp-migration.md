@@ -73,3 +73,23 @@ both modes and all three Android targets is 31 C++ translation units plus 67
 included headers/templates. These counts describe the existing build graph,
 not a promise of one replacement LAXIS module per file. A replacement counts
 only once its active route stops using the C++ implementation.
+
+## First Android route cut over: delimiter coloring and auto-indent
+
+Android EditorAnalysis now calls the standalone compiled LAXIS editor
+service, built into liblaxis_editor.so, for bracket depth and indentation.
+The C++ editor JNI entry and its scanner include are disconnected from
+the Android route. The replacement uses UTF-16 indices, the platform's
+native editor coordinates; malformed requests and exhausted buffers are
+rejected rather than sent down a C++ fallback. The generated assembly is
+reproducible from editor-delimiter-service.lxs with the offline compiler.
+Its only native dependency is Android libc. The Android Java adapter only
+moves data and applies the returned result.
+
+Both Android build definitions include the service. ARM64/Bionic tests use
+the actual JNI entry with mock direct buffers, test delimiter/Unicode/caret
+behavior and buffer limits, and check the rebuilt ELF. Android Java sources
+compile against SDK 35. This is not a physical device or complete APK test.
+The C++ scanner header remains available to the separate desktop analyzer
+and historical offline tests; no complete C++ translation unit in the
+29-unit Studio baseline has been removed by this route.

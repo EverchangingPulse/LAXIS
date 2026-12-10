@@ -1,6 +1,5 @@
 #include <jni.h>
 #include "ide_host.hpp"
-#include "editor_delimiters.hpp"
 #include "library_image.hpp"
 #include "mobile_window.hpp"
 #ifdef LAXIS_PORT_AOT
@@ -196,82 +195,6 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_LispServices_
 #endif
         return result(e,lisp::IdeHost::json(lisp::List{true,value}));
     } catch(const std::exception& ex){if(e->ExceptionCheck())return nullptr;return result(e,lisp::IdeHost::json(lisp::List{false,std::string(ex.what())}));}
-}
-
-namespace {
-lisp::Value editor_platform(lisp::Runtime&,lisp::Environment&,const lisp::List& args) {
-    if(args.size()!=3||as_text(args[0])!="editor-delimiter-context")
-        throw lisp::Error("Unknown editor analysis operation");
-    return lisp::editor_delimiter_context(as_text(args[1]),lisp::integer(args[2]));
-}
-struct EditorService {
-    std::istringstream input;
-    std::ostringstream output;
-    lisp::Runtime runtime{input,output};
-    EditorService(){
-#ifdef LAXIS_PORT_AOT
-        runtime.bind_host("platform-call",lisp::native_pair::CheckedHostPrimitive{"platform-call",editor_platform});
-#else
-        runtime.bind_host("platform-call",editor_platform);
-#endif
-    }
-};
-thread_local std::unique_ptr<EditorService> editor_service;
-
-lisp::Value editor_analysis(lisp::Runtime& runtime, lisp::List inputs) {
-    constexpr std::string_view name="editor-intelligence";
-    lisp::List call{lisp::Symbol{std::string(name)},lisp::Symbol{"platform-call"}};
-    for (const auto& value:inputs)
-        call.emplace_back(lisp::List{lisp::Symbol{"quote"},value});
-    const lisp::Value site(call);
-#ifdef LAXIS_PORT_AOT
-    auto& root=lisp::NativePairTraceAccess::top_level(runtime);
-    const auto target=root.get(std::string(name));
-    const auto* function=std::get_if<std::shared_ptr<lisp::Function>>(&target.data);
-    if (!function||!*function||!lisp::is_verified_pair_callable(**function,root))
-        throw lisp::Error("Editor analysis requires authenticated native code");
-    inputs.insert(inputs.begin(),root.get("platform-call"));
-    return lisp::NativePairTraceAccess::invoke_native_multicall(runtime,root,{&site,1},**function,inputs);
-#else
-    return runtime.eval(site);
-#endif
-}
-}
-
-extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_EditorAnalysis_nativeEditorAnalyze(
-        JNIEnv* e,jclass,jbyteArray source,jbyteArray image,jbyteArray text,jint caret,jbyteArray indent) {
-    try {
-        constexpr jsize limit=4*1024*1024; // UTF-8 bytes for at most 1 Mi UTF-16 code units.
-        if (!text||e->GetArrayLength(text)>limit||!indent||e->GetArrayLength(indent)>4||caret< -1||caret>limit)
-            throw lisp::Error("Invalid editor snapshot");
-        const auto unit=bytes(e,indent);
-        if (unit!="  "&&unit!="    "&&unit!="\t")throw lisp::Error("Invalid indentation setting");
-        if (!editor_service) {
-            if (!source||e->GetArrayLength(source)>64*1024)
-                throw lisp::Error("Missing or oversized editor service source");
-            auto candidate=std::make_unique<EditorService>();
-#ifdef LAXIS_PORT_AOT
-            if (!image||e->GetArrayLength(image)<=0||
-                static_cast<std::size_t>(e->GetArrayLength(image))>laxis::aot::saved_image_size_limit)
-                throw lisp::Error("Missing or oversized native editor service image");
-            const auto no_deps=[](const std::string&) -> lisp::HostLoadSource {
-                throw lisp::Error("Unpackaged editor service dependency");
-            };
-            (void)laxis::aot::load_file(candidate->runtime,"<entry>",
-                {bytes(e,source),"editor-delimiters.lxs"},no_deps,bytes(e,image));
-#else
-            lisp::execute_library(candidate->runtime,bytes(e,source),{});
-#endif
-            const auto first=editor_analysis(candidate->runtime,{bytes(e,text),std::int64_t(caret),unit});
-            const auto json=lisp::IdeHost::json(lisp::List{true,first});
-            editor_service=std::move(candidate);
-            return result(e,json);
-        }
-        const auto value=editor_analysis(editor_service->runtime,{bytes(e,text),std::int64_t(caret),unit});
-        return result(e,lisp::IdeHost::json(lisp::List{true,value}));
-    } catch (const std::exception& ex) {
-        return result(e,lisp::IdeHost::json(lisp::List{false,std::string(ex.what())}));
-    }
 }
 
 #ifdef LAXIS_PORT_AOT

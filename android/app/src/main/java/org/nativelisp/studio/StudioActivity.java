@@ -2960,7 +2960,7 @@ public final class StudioActivity extends Activity {
             if(editor!=this)return;
             final boolean indentRequested=afterNewline>0&&EditorOptions.autoIndent(StudioActivity.this);
             if(!indentRequested&&delimiterPalette==null){++colorRevision;return;}
-            if(editorAnalysis==null)editorAnalysis=new EditorAnalysis(getAssets(),eventHandler);
+            if(editorAnalysis==null)editorAnalysis=new EditorAnalysis(eventHandler);
             final Editable edited=getText();
             final String snapshot=edited.toString();
             final long revision=++colorRevision;

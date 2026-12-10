@@ -297,3 +297,9 @@
           (widget_utf8 2 "laxis_reader_widget_utf8")
           (widget_json_string_walk 5 "laxis_reader_widget_json_string_walk")
           (widget_prefix 4 "laxis_reader_widget_prefix"))))
+
+(defn arm64-standalone-editor-assembly (forms)
+    (arm64-standalone-reader-unit forms
+        '((editor_char 2 "laxis_editor_char")
+          (editor_stack_get 2 "laxis_editor_stack_get")
+          (editor_stack_put 3 "laxis_editor_stack_put"))))

@@ -15,3 +15,17 @@ target_link_options(lisp PRIVATE -pie -Wl,-z,max-page-size=16384)
 add_library(laxis_app SHARED standalone_app_bridge.cpp)
 target_link_libraries(laxis_app PRIVATE lisp_core)
 target_link_options(laxis_app PRIVATE -Wl,-z,max-page-size=16384)
+
+# Editor scanner is compiled LAXIS. Only the small AAPCS/JNI adapters are
+# handwritten. Checking in deterministic assembly keeps builds bootstrappable
+# without running an offline compiler on a phone.
+enable_language(C ASM)
+set(laxis_editor_sources ${CMAKE_CURRENT_LIST_DIR}/../../../../../compiler/laxis/standalone-runtime)
+add_library(laxis_editor SHARED
+    ${laxis_editor_sources}/editor-delimiter-generated.S
+    ${laxis_editor_sources}/editor-buffers.S
+    ${laxis_editor_sources}/editor-jni.S
+    ${laxis_editor_sources}/studio-wire-buffer.S)
+set_target_properties(laxis_editor PROPERTIES LINKER_LANGUAGE C)
+target_link_options(laxis_editor PRIVATE -nostdlib -Wl,--as-needed,--no-undefined,-z,max-page-size=16384)
+target_link_libraries(laxis_editor PRIVATE c)

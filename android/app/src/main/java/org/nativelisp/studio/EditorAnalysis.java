@@ -1,10 +1,9 @@
 package org.nativelisp.studio;
 
-import android.content.res.AssetManager;
 import android.os.Handler;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -14,12 +13,16 @@ import org.json.JSONArray;
 final class EditorAnalysis implements AutoCloseable {
     static final int MAX_SOURCE = 1024 * 1024;
     private static final long COLOR_DELAY_MS = 60;
-    private final AssetManager assets;
+    private static final class NativeLibrary {
+        static { System.loadLibrary("laxis_editor"); }
+        static void ensureLoaded() {}
+    }
+    private ByteBuffer input,output;
     private final Handler ui;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Runnable submit = this::drain;
     private Request pendingIndent, pendingColors;
-    private boolean running, loaded, closed;
+    private boolean running, closed;
 
     interface Reply {
         void finish(int[] delimiterSpans, String indentation);
@@ -34,24 +37,35 @@ final class EditorAnalysis implements AutoCloseable {
         }
     }
 
-    EditorAnalysis(AssetManager assets, Handler ui) {
-        this.assets=assets; this.ui=ui;
-    }
+    EditorAnalysis(Handler ui) { this.ui=ui; }
 
-    // Only the worker thread touches the native service instance or loaded state.
-    private static native byte[] nativeEditorAnalyze(byte[] module, byte[] image, byte[] input,
-                                                     int caret, byte[] indentUnit);
-    private static byte[] utf8(String value) { return value.getBytes(StandardCharsets.UTF_8); }
+    private static native long nativeEditorAnalyze(ByteBuffer input, long inputBytes,
+                                                     ByteBuffer output, long outputBytes);
 
-    private byte[] asset(String path, int limit) throws IOException {
-        try(InputStream in=assets.open(path); ByteArrayOutputStream out=new ByteArrayOutputStream()){
-            byte[] chunk=new byte[4096];
-            for(int n;(n=in.read(chunk))!=-1;){
-                if(n>limit-out.size())throw new IOException("Oversized editor analysis asset");
-                out.write(chunk,0,n);
-            }
-            return out.toByteArray();
+    // Pack the platform's UTF-16 indices and existing indentation setting.
+    private byte[] analyze(Request request) throws IOException {
+        final int chars=request.text.length(), inputBytes=8+chars*2;
+        final int outputBytes=1024+Math.min(chars,65536)*20;
+        if(input==null||input.capacity()<inputBytes)
+            input=ByteBuffer.allocateDirect(inputBytes).order(ByteOrder.LITTLE_ENDIAN);
+        if(output==null||output.capacity()<outputBytes)output=ByteBuffer.allocateDirect(outputBytes);
+        final int indentWidth;
+        switch(request.unit){
+            case "\t": indentWidth=1; break;
+            case "  ": indentWidth=2; break;
+            case "    ": indentWidth=4; break;
+            default: throw new IOException("Invalid indentation setting");
         }
+        input.clear();
+        input.putInt(request.caret).putInt(indentWidth);
+        input.asCharBuffer().put(request.text);
+        output.clear();
+        NativeLibrary.ensureLoaded();
+        long bytes=nativeEditorAnalyze(input,inputBytes,output,outputBytes);
+        if(bytes<=0||bytes>outputBytes)throw new IOException("Invalid native editor response");
+        byte[] response=new byte[(int)bytes];
+        output.get(response);
+        return response;
     }
 
     void request(String text, int caret, String unit, Reply reply) {
@@ -76,14 +90,10 @@ final class EditorAnalysis implements AutoCloseable {
             int[] spans=null;
             String indent="";
             try{
-                byte[] module=loaded?null:asset("docs/editor-delimiters.lxs",64*1024);
-                byte[] image=loaded||!StudioActivity.requiresNativeStartup()?null:
-                    asset("compiled/editor-delimiters.lxc",4*1024*1024);
-                byte[] result=nativeEditorAnalyze(module,image,utf8(request.text),request.caret,utf8(request.unit));
+                byte[] result=analyze(request);
                 if(result!=null){
                     JSONArray envelope=new JSONArray(new String(result,StandardCharsets.UTF_8));
                     if(envelope.getBoolean(0)){
-                        loaded=true;
                         JSONArray analysis=envelope.getJSONArray(1);
                         JSONArray rows=analysis.getJSONArray(0);
                         if(rows.length()>request.text.length())throw new IOException("Invalid delimiter count");

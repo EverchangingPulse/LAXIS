@@ -1,0 +1,73 @@
+; Editor snapshots and caret positions are UTF-16 code units.
+; Modes: code=0, string=1, escaped=2, comment=3.
+; Input, closer stack, and response are bounded request-owned buffers.
+(defn editor_step_width ((ctx :i64) (pos :i64) (ch :i64)) :i64
+    (if (< ch 55296) 1
+        (if (< ch 56320)
+            (let ((next (editor_char ctx (+ pos 1))))
+                (if (< next 56320) 1 (if (< next 57344) 2 1)))
+            1)))
+
+(defn editor_next ((ctx :i64) (pos :i64)) :i64
+    (let ((ch (editor_char ctx pos)))
+        (if (if (= ch 32) 1 (= ch 9)) (editor_next ctx (+ pos 1)) ch)))
+
+(defn editor_sample_depth ((ctx :i64) (pos :i64) (depth :i64) (mode :i64)) :i64
+    (if (if (= mode 1) 1 (= mode 2)) 0
+        (let ((n (if (if (= mode 0) (< 0 depth) 0)
+                    (if (= (editor_next ctx pos) (editor_stack_get ctx (- depth 1))) (- depth 1) depth)
+                    depth)))
+            (if (< 128 n) 128 n))))
+
+(defn editor_mode ((mode :i64) (ch :i64)) :i64
+    (if (= mode 3) (if (= ch 10) 0 3)
+        (if (= mode 2) 1
+            (if (= mode 1)
+                (if (= ch 34) 0 (if (= ch 92) 2 1))
+                (if (= ch 59) 3 (if (= ch 34) 1 0))))))
+
+; 0=no delimiter, >0=push matching closer, -1=matched close, -2=mismatch.
+(defn editor_delimiter ((ctx :i64) (ch :i64) (depth :i64) (mode :i64)) :i64
+    (if (= mode 0)
+        (if (= ch 40) 41
+            (if (= ch 91) 93
+                (if (if (= ch 41) 1 (= ch 93))
+                    (if (if (< 0 depth) (= ch (editor_stack_get ctx (- depth 1))) 0) -1 -2)
+                    0)))
+        0))
+
+(defn editor_span ((out :i64) (pos :i64) (level :i64) (seen :i64)) :i64
+    (if (if (= seen 0) (wire_put out 91) (wire_ascii out ",[")) -1
+        (if (studio_json_integer out pos) -1
+            (if (wire_put out 44) -1
+                (if (studio_json_integer out level) -1 (wire_put out 93))))))
+
+(defn editor_scan ((ctx :i64) (out :i64) (pos :i64) (depth :i64) (mode :i64)
+                  (sample :i64) (seen :i64) (caret :i64)) :i64
+    (let ((ch (editor_char ctx pos)))
+        (let ((indent (if (= caret pos) (editor_sample_depth ctx pos depth mode) sample)))
+            (if (= ch -2) indent
+                (if (< ch 0) -1
+                    (let ((action (editor_delimiter ctx ch depth mode)))
+                        (let ((emit (if (= action 0) 0 (< seen 65536))))
+                            (if (if emit (editor_span out pos (if (= action -2) -1
+                                    (if (= action -1) (- depth 1) depth)) seen) 0)
+                                -1
+                                (if (if (< 0 action) (editor_stack_put ctx depth action) 0) -1
+                                    (editor_scan ctx out (+ pos (editor_step_width ctx pos ch))
+                                        (if (< 0 action) (+ depth 1) (if (= action -1) (- depth 1) depth))
+                                        (editor_mode mode ch) indent (+ seen emit) caret))))))))))
+
+(defn editor_indent ((out :i64) (remaining :i64) (indent_width :i64)) :i64
+    (if (= remaining 0) (wire_ascii out "\"]]")
+        (if (if (= indent_width 1) (wire_ascii out "\\u0009")
+                (if (= indent_width 2) (wire_ascii out "  ") (wire_ascii out "    "))) -1
+            (editor_indent out (- remaining 1) indent_width))))
+
+(defn editor_response ((ctx :i64) (out :i64) (caret :i64) (indent_width :i64)) :i64
+    (if (if (= indent_width 1) 1 (if (= indent_width 2) 1 (= indent_width 4)))
+        (if (wire_ascii out "[true,[[") -1
+            (let ((depth (editor_scan ctx out 0 0 0 0 0 caret)))
+                (if (< depth 0) -1
+                    (if (wire_ascii out "],\"") -1 (editor_indent out depth indent_width)))))
+        -1))
