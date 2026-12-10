@@ -61,6 +61,26 @@ static int local(long list,const char *name) {
     }
     return 0;
 }
+struct Wire { char *bytes; size_t capacity,count; };
+long laxis_reader_inline_response(void *,long,struct Sink *,struct Table *,long,long,struct Wire *);
+static int response(const char *text, const char *caret_after, const char *indent,
+                    const char *expected, size_t capacity, long status) {
+    char output[1024]={0};
+    struct Wire wire={output,capacity,0};
+    const char *at=caret_after?strstr(text,caret_after):text+strlen(text);
+    if(!at)return 0;
+    const size_t caret=at-text+(caret_after?strlen(caret_after):0);
+    sink.count=0;table.count=0;
+    if(laxis_arena_init(arena,sizeof arena,8192,131072)!=0)return 0;
+    const long source=laxis_arena_text(arena,text,strlen(text));
+    const long indent_handle=*indent?laxis_arena_text(arena,indent,strlen(indent)):0;
+    if(source<=0||indent_handle<0)return 0;
+    const long result=laxis_reader_inline_response(arena,source,&sink,&table,indent_handle,caret,&wire);
+    if(result==status && (expected?(wire.count==strlen(expected)&&!memcmp(output,expected,wire.count)):
+                                    (status<0||wire.count==0)))return 1;
+    fprintf(stderr,"response status=%ld, expected=%ld, output=%.*s\n",result,status,(int)wire.count,output);
+    return 0;
+}
 int main(void) {
     CHECK(SCAN("(defn fn-name [word] (+ wor",27)==0);
     const struct Record expected[]={{1,0,1},{3,1,5},{3,6,13},{1,14,15},{3,15,19},
@@ -144,5 +164,31 @@ int main(void) {
     CHECK(scope("(defn greet (message mes) (list mes","(list mes",2)==0);
     CHECK(scope("(defn greet (message) (list m","(list m",2)==0);
     CHECK(scope("(defn greet (message) '(list mes","(list mes",2)==-1);
+    CHECK(response("(defn",NULL,"  ","[5,\" function-name (value)\\n  value)\",1,14,\"defn scaffold\"]",1024,0));
+    CHECK(response("[defmacro]","defmacro","\t","[9,\" macro-name [form]\\n\\tform\",1,11,\"defmacro scaffold\"]",1024,0));
+    CHECK(response("\t[defclass]\r\n","defclass"," ","[10,\" class-name []\\r\\n\\t [value]\",1,11,\"defclass scaffold\"]",1024,0));
+    CHECK(response("(defn test (x)\n  [let]\n)","let","\t","[21,\" [[value nil]]\\n  \\tvalue\",9,12,\"let scaffold\"]",1024,0));
+    CHECK(response("(if",NULL," ","[3,\" true\\n nil\\n nil)\",1,5,\"if scaffold\"]",1024,0));
+    CHECK(response("'function-name 'function-name-2 'value\r\n  (defn",NULL,"\t","[47,\" function-name-3 (value-2)\\r\\n  \\tvalue-2)\",1,16,\"defn scaffold\"]",1024,0));
+    CHECK(response("(defn greet (message) (list mes",NULL,"","[31,\"sage\",4,4,\"local name\"]",1024,0));
+    CHECK(response(";😀\n(defn greet (message) (list mes",NULL,"","[37,\"sage\",4,4,\"local name\"]",1024,0));
+    CHECK(response("(defn greet (message method) (list me",NULL," ",NULL,1024,1));
+    CHECK(response("(defn ","defn"," ",NULL,1024,1));
+    CHECK(response("(defn)","defn","x",NULL,1024,1));
+    CHECK(response("(do (if))","if"," ",NULL,1024,1));
+    CHECK(response("(unknown\n (if))","if"," ",NULL,1024,1));
+    CHECK(response("'[defclass]","defclass"," ",NULL,1024,1));
+
+    CHECK(response("(let",NULL," ",NULL,2,-1));
+    char taken[3000];
+    size_t off=(size_t)snprintf(taken,sizeof taken,"'value ");
+    for (int n=2; n<=127; ++n)
+        off+=(size_t)snprintf(taken+off,sizeof taken-off,"'value-%d ",n);
+    memcpy(taken+off,"\n(let",6);
+    char latest[200];
+    snprintf(latest,sizeof latest,"[%zu,\" ((value-128 nil))\\n value-128)\",13,16,\"let scaffold\"]",off+5);
+    CHECK(response(taken,NULL," ",latest,1024,0));
+    strcpy(taken+off,"'value-128\n(let");
+    CHECK(response(taken,NULL," ",NULL,1024,1));
     return 0;
 }

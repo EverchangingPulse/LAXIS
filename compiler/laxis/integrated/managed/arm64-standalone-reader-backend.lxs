@@ -128,9 +128,21 @@
                     ((eq? op 'literal_byte)
                         (arm64-require (if (= n 3) (null? (arm64-reader-lookup op bindings)) false)
                             "Invalid literal byte")
-                        (text+ (arm64-reader-call-args (cdr expr) bindings entries stack d (text+ label "ptr"))
-                            (arm64-reader-load-args 0 2)
-                            "    add sp, sp, #32\n    ldrb w0, [x0, x1]\n"))
+                        (let ((literal (at expr 1)) (data (text+ label "data")))
+                            (if (string? literal)
+                                (let ((bytes (text->codepoints literal)))
+                                    (arm64-require (if (< 0 (length bytes)) (< (length bytes) 129) false)
+                                        "Invalid bounded literal byte table")
+                                    (text+ (arm64-reader-expr (at expr 2) bindings entries stack d (text+ label "index"))
+                                        "    cmp x0, #" (length bytes) "\n    b.hs " label "bad\n"
+                                        "    adrp x9, " data "\n    add x9, x9, :lo12:" data "\n"
+                                        "    ldrb w0, [x9, x0]\n    b " label "done\n"
+                                        label "bad:\n    mov x0, #-1\n" label "done:\n"
+                                        ".pushsection .rodata\n" data ":\n"
+                                        (arm64-reader-lexeme-bytes bytes) ".popsection\n"))
+                                (text+ (arm64-reader-call-args (cdr expr) bindings entries stack d (text+ label "ptr"))
+                                    (arm64-reader-load-args 0 2)
+                                    "    add sp, sp, #32\n    ldrb w0, [x0, x1]\n"))))
                     ((eq? op 'if)
                         (arm64-require (= n 4) "Expected standalone reader if")
                         (text+ (arm64-reader-expr (at expr 1) bindings entries stack d (text+ label "q"))

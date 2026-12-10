@@ -1,0 +1,201 @@
+; Native inline suggestions use the legacy five-field editor response.
+; Return 0 for a complete response, 1 for none, -1 for output failure.
+(defn inline_json_begin ((out :i64) (caret :i64)) :i64
+    (if (wire_put out 91) -1
+        (if (studio_json_integer out caret) -1 (wire_ascii out ",\""))))
+
+(defn inline_json_range ((out :i64) (from :i64) (to :i64)) :i64
+    (if (wire_ascii out "\",") -1
+        (if (studio_json_integer out from) -1
+            (if (wire_put out 44) -1 (studio_json_integer out to)))))
+
+(defn inline_json_bytes ((arena :i64) (text :i64) (at :i64) (end :i64) (out :i64)) :i64
+    (if (= at end) 0
+        (let ((ch (arena_lexeme_byte arena text at)))
+            (if (if (= ch 9) (wire_ascii out "\\t") (wire_put out ch)) -1
+                (inline_json_bytes arena text (+ at 1) end out)))))
+
+(defn inline_lexical_response ((arena :i64) (source :i64) (table :i64)
+                               (leaf :i64) (caret :i64) (out :i64)) :i64
+    (let ((choice (inline_candidate arena source table leaf)))
+        (if (< 0 choice)
+            (let ((offset (- caret (node_get table leaf 1))))
+                (let ((length (arena_lexeme_length arena choice)))
+                    (if (inline_json_begin out caret) -1
+                        (if (inline_json_bytes arena choice offset length out) -1
+                            (if (inline_json_range out (- length offset) (- length offset)) -1
+                                (wire_ascii out ",\"local name\"]"))))))
+            1)))
+
+; Name IDs: function-name, macro-name, class-name, value, form.
+(defn inline_name_length ((name :i64)) :i64
+    (if (= name 1) 13 (if (= name 2) 10 (if (= name 3) 10 (if (= name 4) 5 4)))))
+
+(defn inline_name_byte ((name :i64) (offset :i64)) :i64
+    (if (= name 1) (literal_byte "function-name" offset)
+        (if (= name 2) (literal_byte "macro-name" offset)
+            (if (= name 3) (literal_byte "class-name" offset)
+                (if (= name 4) (literal_byte "value" offset) (literal_byte "form" offset))))))
+
+(defn inline_name_prefix ((arena :i64) (source :i64) (start :i64)
+                         (name :i64) (at :i64) (length :i64)) :i64
+    (if (= at length) 1
+        (if (= (inline_name_byte name at) (arena_lexeme_byte arena source (+ start at)))
+            (inline_name_prefix arena source start name (+ at 1) length) 0)))
+
+(defn inline_decimal_length ((n :i64)) :i64 (if (< n 10) 1 (if (< n 100) 2 3)))
+
+(defn inline_name_suffix ((arena :i64) (source :i64) (end :i64) (n :i64)) :i64
+    (if (= n 0) (= (arena_lexeme_byte arena source (- end 1)) 45)
+        (let ((q (truncate10 n)))
+            (if (= (arena_lexeme_byte arena source (- end 1)) (+ 48 (- n (* q 10))))
+                (inline_name_suffix arena source (- end 1) q) 0))))
+
+(defn inline_name_taken ((arena :i64) (source :i64) (table :i64) (node :i64)
+                         (name :i64) (n :i64) (length :i64)) :i64
+    (let ((kind (node_get table node 0)))
+        (if (< kind 0) 0
+            (let ((start (node_get table node 1)))
+                (let ((end (node_get table node 2)))
+                    (if (if (= kind 3)
+                            (if (= (- end start) (+ length (if (= n 1) 0 (+ 1 (inline_decimal_length n)))))
+                                (if (inline_name_prefix arena source start name 0 length)
+                                    (if (= n 1) 1 (inline_name_suffix arena source end n)) 0) 0) 0)
+                        1
+                        (inline_name_taken arena source table (+ node 1) name n length)))))))
+
+(defn inline_fresh ((arena :i64) (source :i64) (table :i64) (name :i64) (n :i64)) :i64
+    (if (< 128 n) 0
+        (if (inline_name_taken arena source table 2 name n (inline_name_length name))
+            (inline_fresh arena source table name (+ n 1)) n)))
+
+(defn inline_emit_name_bytes ((out :i64) (name :i64) (at :i64) (length :i64)) :i64
+    (if (= at length) 0
+        (if (wire_put out (inline_name_byte name at)) -1
+            (inline_emit_name_bytes out name (+ at 1) length))))
+
+(defn inline_emit_name ((out :i64) (name :i64) (n :i64)) :i64
+    (if (inline_emit_name_bytes out name 0 (inline_name_length name)) -1
+        (if (= n 1) 0 (if (wire_put out 45) -1 (studio_json_integer out n)))))
+
+(defn inline_fresh_length ((name :i64) (n :i64)) :i64
+    (+ (inline_name_length name) (if (= n 1) 0 (+ 1 (inline_decimal_length n)))))
+
+(defn inline_horizontal_range ((arena :i64) (text :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 1
+        (let ((ch (arena_lexeme_byte arena text at)))
+            (if (if (= ch 32) 1 (= ch 9))
+                (inline_horizontal_range arena text (+ at 1) end) 0))))
+
+(defn inline_first_lf ((arena :i64) (source :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) -1
+        (if (= (arena_lexeme_byte arena source at) 10) at
+            (inline_first_lf arena source (+ at 1) end))))
+
+(defn inline_base ((arena :i64) (source :i64) (at :i64) (left :i64)) :i64
+    (if (= at 0) 0
+        (let ((ch (arena_lexeme_byte arena source (- at 1))))
+            (if (= ch 10) at
+                (if (if (= left 0) 0 (if (= ch 32) 1 (= ch 9)))
+                    (inline_base arena source (- at 1) (- left 1)) -1)))))
+
+; Pack the base offset and length + CRLF flag for the row writer.
+(defn inline_row_key ((arena :i64) (source :i64) (base :i64) (start :i64)) :i64
+    (let ((lf (if (= base 0)
+                  (inline_first_lf arena source 0 (arena_lexeme_length arena source))
+                  (- base 1))))
+        (+ (* base 262144) (+ (* (- start base) 64)
+            (if (< 0 lf) (= (arena_lexeme_byte arena source (- lf 1)) 13) 0)))))
+
+(defn inline_emit_row ((arena :i64) (source :i64) (indent :i64) (out :i64) (row :i64)) :i64
+    (if (if (bit-and row 1) (wire_ascii out "\\r\\n") (wire_ascii out "\\n")) -1
+        (let ((base (shift6 (shift6 (shift6 row)))))
+            (if (inline_json_bytes arena source base (+ base (shift6 (bit-and row 8191))) out) -1
+                (inline_json_bytes arena indent 0 (arena_lexeme_length arena indent) out)))))
+
+(defn inline_scaffold_kind ((arena :i64) (head :i64)) :i64
+    (if (lexeme_eq arena head "defn") 1
+        (if (lexeme_eq arena head "defmacro") 2
+            (if (lexeme_eq arena head "defclass") 3
+                (if (lexeme_eq arena head "let") 4 (if (lexeme_eq arena head "if") 5 0))))))
+
+(defn inline_emit_body ((arena :i64) (source :i64) (indent :i64) (out :i64)
+                         (row :i64) (close :i64) (kind :i64) (names :i64)) :i64
+    (let ((open (if (= close 93) 91 40)))
+      (let ((n (bit-and names 4095)))
+       (let ((arg (shift6 (shift6 names))))
+        (if (wire_put out 32) -1
+         (if (< kind 4)
+          (if (inline_emit_name out kind n) -1
+           (if (wire_put out 32) -1
+            (if (wire_put out open) -1
+             (if (if (< kind 3) (inline_emit_name out (if (= kind 1) 4 5) arg) 0) -1
+              (if (wire_put out close) -1
+               (if (inline_emit_row arena source indent out row) -1
+                (if (< kind 3) (inline_emit_name out (if (= kind 1) 4 5) arg)
+                 (if (wire_put out open) -1
+                  (if (wire_ascii out "value") -1 (wire_put out close))))))))))
+          (if (= kind 4)
+           (if (wire_put out open) -1
+            (if (wire_put out open) -1
+             (if (inline_emit_name out 4 n) -1
+              (if (wire_ascii out " nil") -1
+               (if (wire_put out close) -1
+                (if (wire_put out close) -1
+                 (if (inline_emit_row arena source indent out row) -1 (inline_emit_name out 4 n))))))))
+           (if (wire_ascii out "true") -1
+            (if (inline_emit_row arena source indent out row) -1
+             (if (wire_ascii out "nil") -1
+              (if (inline_emit_row arena source indent out row) -1 (wire_ascii out "nil"))))))))))))
+
+(defn inline_scaffold_label ((out :i64) (kind :i64)) :i64
+    (if (= kind 1) (wire_ascii out ",\"defn scaffold\"]")
+        (if (= kind 2) (wire_ascii out ",\"defmacro scaffold\"]")
+            (if (= kind 3) (wire_ascii out ",\"defclass scaffold\"]")
+                (if (= kind 4) (wire_ascii out ",\"let scaffold\"]") (wire_ascii out ",\"if scaffold\"]"))))))
+
+(defn inline_scaffold_range ((out :i64) (kind :i64) (n :i64)) :i64
+    (if (< kind 4) (inline_json_range out 1 (+ 1 (inline_fresh_length kind n)))
+        (if (= kind 4)
+            (let ((start (+ 4 (inline_fresh_length 4 n)))) (inline_json_range out start (+ start 3)))
+            (inline_json_range out 1 5))))
+
+(defn inline_scaffold_emit ((arena :i64) (source :i64) (table :i64) (indent :i64)
+                            (form :i64) (caret :i64) (kind :i64) (out :i64)) :i64
+    (let ((start (node_get table form 1)))
+     (let ((base (inline_base arena source start 64)))
+      (if (< base 0) 1
+       (let ((name (if (< kind 5) (inline_fresh arena source table kind 1) 1)))
+        (let ((argument (if (< kind 3) (inline_fresh arena source table (if (= kind 1) 4 5) 1) 1)))
+         (if (if (= name 0) 1 (= argument 0)) 1
+          (let ((close (node_get table form 5)))
+           (if (inline_json_begin out caret) -1
+            (if (inline_emit_body arena source indent out (inline_row_key arena source base start)
+                     close kind (+ (* argument 4096) name)) -1
+             (if (if (bit-and (node_get table form 6) 1) 0 (wire_put out close)) -1
+              (if (inline_scaffold_range out kind name) -1 (inline_scaffold_label out kind)))))))))))))
+
+(defn inline_scaffold_try ((arena :i64) (source :i64) (table :i64) (leaf :i64)
+                           (indent :i64) (caret :i64) (out :i64)) :i64
+    (let ((kind (inline_scaffold_kind arena (inline_token arena source table leaf))))
+     (let ((form (node_get table leaf 3)))
+      (if (if (< 1 form) (< 0 kind) 0)
+       (if (if (= (node_get table form 10) 1)
+            (if (< kind 4) (= (node_get table form 3) 1) 1) 0)
+        (if (if (bit-and (node_get table form 6) 1)
+               (= (node_get table form 2) (+ caret 1))
+               (= caret (arena_lexeme_length arena source)))
+         (let ((length (arena_lexeme_length arena indent)))
+          (if (if (< 0 length) (< length 9) 0)
+           (if (inline_horizontal_range arena indent 0 length)
+            (if (< (inline_scope arena source table form 1) 0) 1
+                (inline_scaffold_emit arena source table indent form caret kind out)) 1) 1))
+         1) 1) 1))))
+
+(defn inline_response ((arena :i64) (source :i64) (sink :i64) (table :i64)
+                       (indent :i64) (caret :i64) (out :i64)) :i64
+    (let ((leaf (inline_tree arena source sink table caret)))
+        (if (< 0 leaf)
+            (let ((result (inline_scaffold_try arena source table leaf indent caret out)))
+                (if (= result 1) (inline_lexical_response arena source table leaf caret out) result))
+            1)))

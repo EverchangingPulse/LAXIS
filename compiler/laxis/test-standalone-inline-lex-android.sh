@@ -17,10 +17,12 @@ cd "$work"
     echo '(defn emit (src) (list true (arm64-standalone-inline-assembly (read src))))'
 } > compiler.lxs
 "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$rt/layout-text.lxs" "$rt/editor-inline-lex.lxs" "$rt/editor-inline-tree.lxs" "$rt/editor-inline-scope.lxs")
+$(sed '/^(defn studio_json_boolean/,$d' "$rt/studio-json-model.lxs")
+$(cat "$rt/editor-inline-response.lxs")
 )" > inline-lex.S
 cc="$llvm/aarch64-linux-android26-clang"
 "$cc" -Wall -Wextra -Werror -static inline-lex.S "$rt/value-arena.S" "$rt/layout-lexeme.S" \
-    "$rt/editor-inline-events.S" "$rt/editor-inline-nodes.S" "$proof/editor-inline-lex-offline.c" "$proof/bionic-test-tls.S" -o inline-lex-test
+    "$rt/studio-wire-buffer.S" "$rt/editor-inline-events.S" "$rt/editor-inline-nodes.S" "$proof/editor-inline-lex-offline.c" "$proof/bionic-test-tls.S" -o inline-lex-test
 (ulimit -s 256; timeout 15 "$qemu" ./inline-lex-test)
 echo 'PASS: compiled LAXIS inline lexer preserves UTF-8 byte offsets, prefixes and bounds'
 echo 'PASS: compiled scope admits known bindings and rejects opaque, ambiguous and shadowed forms'
