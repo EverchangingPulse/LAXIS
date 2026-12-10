@@ -283,3 +283,16 @@ existing entry. Failed partial batches are not rolled back; the caller must
 report failures and not assume it can retry a partially seeded workspace.
 This is the seed routine only, not a general `host-files`/`host-write`
 replacement or a full Studio startup.
+
+Pass `FIRST_STAGE` to `laxis_generate_workspace_seed` to compile the
+preceding root declarations from the same Studio source, before the seed
+function and call. This profile exports
+`laxis_studio_first_stage(env, workspace_fd, result)`: it admits a
+pristine initialized environment and a caller-owned app-private directory
+descriptor, activates the declarations in one arena transaction and only
+then runs the seed. The result distinguishes admission failure, failed
+state activation (with row index), and seed failure (file count unknown).
+After any failure discard the environment; filesystem effects cannot be
+rolled back. The two profiles are alternatives, not libraries to link
+together. The first stage does not activate the remaining Studio source
+or substitute for JNI startup, initial render, or dispatch.

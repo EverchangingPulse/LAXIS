@@ -147,7 +147,7 @@ endfunction()
 # Separate build-owned seed routine. Call only during authoritative startup
 # with the Android-owned workspace descriptor, never during source preview.
 function(laxis_generate_workspace_seed target)
-    cmake_parse_arguments(PARSE_ARGV 1 seed "" "BOOTSTRAP;STUDIO_SOURCE" "")
+    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE" "BOOTSTRAP;STUDIO_SOURCE" "")
     if(seed_UNPARSED_ARGUMENTS OR seed_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${seed_BOOTSTRAP}" OR NOT IS_ABSOLUTE "${seed_STUDIO_SOURCE}")
         message(FATAL_ERROR "Workspace seed requires absolute build-owned BOOTSTRAP and STUDIO_SOURCE paths")
@@ -158,13 +158,21 @@ function(laxis_generate_workspace_seed target)
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")
     find_program(laxis_seed_bash bash REQUIRED)
     set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-seed.S")
+    set(seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/workspace-seed-transport.c")
+    if(seed_FIRST_STAGE)
+        set(profile --first-stage)
+        list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-first-stage-transport.c")
+        set(stage_policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_first_stage.lxs")
+    endif()
     add_custom_command(
         OUTPUT "${generated}"
-        COMMAND "${laxis_seed_bash}" "${driver}" "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" "${generated}"
-        DEPENDS "${driver}" "${policy}" "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" ${seed_compiler_inputs}
+        COMMAND "${laxis_seed_bash}" "${driver}" ${profile} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" "${generated}"
+        DEPENDS "${driver}" "${policy}" ${stage_policy} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" ${seed_compiler_inputs}
         VERBATIM)
-    add_library("${target}" STATIC "${generated}"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/workspace-seed-transport.c")
+    add_library("${target}" STATIC "${generated}" ${seed_sources})
+    if(seed_FIRST_STAGE)
+        target_link_libraries("${target}" PRIVATE laxis_android_data_activation)
+    endif()
     target_link_libraries("${target}" PRIVATE c)
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 endfunction()

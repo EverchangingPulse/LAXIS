@@ -66,3 +66,27 @@
                     "    mov x0, #4\n.Lseed_done:\n    ldp x29, x30, [sp], #32\n    ret\n"
                     ".size laxis_aot_seed_workspace, .-laxis_aot_seed_workspace\n"
                     ".section .note.GNU-stack,\"\",%progbits\n")))))
+
+; The first contiguous declarations are the pre-seed state. Never cherry
+; pick past an unsupported expression or move it past the seed side effect.
+(defn arm64-workspace-first-defs (forms)
+    (if (null? forms) (error "Studio pre-seed declarations have no boundary")
+        (let ((form (car forms)))
+            (if (arm64-source-head? form 'def)
+                (cons form (arm64-workspace-first-defs (cdr forms)))
+                (do
+                    (arm64-require (if (arm64-phase-form? form 'defn 4)
+                            (if (eq? (at form 1) 'member?)
+                                (if (cons? (cdr forms))
+                                    (if (arm64-phase-form? (at forms 1) 'defn 4)
+                                        (eq? (at (at forms 1) 1) 'seed) false)
+                                    false)
+                                false)
+                            false)
+                        "Unsupported Studio pre-seed boundary")
+                    nil)))))
+
+(defn arm64-workspace-first-state (forms)
+    (let ((sources (list (list "studio.lxs" (arm64-workspace-first-defs forms)))))
+        (let ((units (arm64-closed-source-data-units (arm64-startup-code-units sources))))
+            (arm64-closed-startup sources units nil))))

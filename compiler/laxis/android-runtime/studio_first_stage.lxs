@@ -1,0 +1,10 @@
+; Native Studio admission, compiled root state and exact workspace seed
+; order. A seed failure is distinct from a rolled-back state binding.
+(defn studio_first_stage ((env :i64) (fd :i64) (result :i64)) :i64
+    (if (if (stage_session_valid env) (stage_fd_valid fd) 0)
+        (let ((activated (stage_activate env result)))
+            (if (< activated 0) (stage_report result 2 activated 0)
+                (let ((created (stage_seed fd)))
+                    (if (< created 0) (stage_report result 3 created -1)
+                        (stage_report result 0 0 created)))))
+        (stage_report result 1 -60 0)))
