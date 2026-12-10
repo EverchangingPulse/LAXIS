@@ -43,17 +43,6 @@ target_link_libraries(laxis_android_data_activation PRIVATE laxis_android_runtim
 set_target_properties(laxis_android_data_activation PROPERTIES
     LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 
-add_library(laxis_android_call_frames STATIC
-    "${CMAKE_CURRENT_LIST_DIR}/call-frame-generated.S"
-    "${CMAKE_CURRENT_LIST_DIR}/call-frame-transport.c"
-    "${CMAKE_CURRENT_LIST_DIR}/closure-slots.S")
-target_link_libraries(laxis_android_call_frames PRIVATE laxis_android_linked_calls)
-set_target_properties(laxis_android_call_frames PROPERTIES
-    LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
-
-add_library(laxis_android_defn_compiler STATIC
-    "${CMAKE_CURRENT_LIST_DIR}/compile-defn-generated.S"
-    "${CMAKE_CURRENT_LIST_DIR}/compile-defn-transport.c")
-target_link_libraries(laxis_android_defn_compiler PRIVATE laxis_android_call_frames)
-set_target_properties(laxis_android_defn_compiler PROPERTIES
-    LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+# The experimental compile-defn / call-frame sources emit and dispatch
+# typed records, not user-program assembly. They are intentionally not
+# Android build targets. Do not link them as a native compiler fallback.

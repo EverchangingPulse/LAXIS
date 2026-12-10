@@ -80,6 +80,26 @@ No arbitrary function pointer or raw AOT words are accepted. This is a
 limited linked runtime path, not Studio's general call or closure
 implementation.
 
+## Native compilation and interpretation
+
+The compiled path must emit ARM64 assembly for the input LAXIS source;
+typed instruction records executed by a dispatcher are not a compiled
+artifact. If the native compiler cannot handle a form, report that failure
+rather than silently evaluating the source. Interpreted execution,
+including debugger Step Into, belongs to the LAXIS interpreter.
+
+The LAXIS-written standalone ARM64 emitter in
+`../integrated/managed/arm64-standalone-reader-backend.lxs` directly emits
+AAPCS64 instructions for its typed scalar subset. That subset is not
+Studio's full source compiler or a completed Android startup route.
+
+## Disconnected experiments
+
+The call-frame executor and the restricted compile-defn producer below
+are historical experiments, not Android targets or native compiler
+fallbacks. They are retained for reference but excluded by
+`components.cmake`.
+
 The checked call-frame executor runs narrow, typed records issued by a
 verified compiler. It binds argument handles and locals, can resolve a
 lexical name, invoke an exact linked primitive, branch or jump with bounded
