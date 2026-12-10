@@ -96,6 +96,12 @@ The build rule tracks the stamp, both inputs, and every explicit
 `COMPANIONS` mapping (`src/lib/name.lxs=/absolute/build/path`). Python
 runs only during build-time serialization, never on Android.
 
+The historical `stage-native-android.py` and `stage-native-studio.py`
+commands require `--offline-proof`. Their caller-supplied compiler and
+artifact header checks do not prove release provenance. Their output is
+marked offline-only and rejected by the packager. They do not issue a
+release verifier stamp.
+
 ## Native compilation and interpretation
 
 The compiled path must emit ARM64 assembly for the input LAXIS source;

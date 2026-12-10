@@ -1,4 +1,4 @@
-"""Stage Android's native-only compiler assets or leave no candidate staging."""
+"""Stage offline Android compiler proof assets; never a release input producer."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -43,10 +43,13 @@ def compile_library(command, work, source):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline-proof", action="store_true", help="acknowledge that this output is not release-verified")
     parser.add_argument("--jobs", type=int, default=3, choices=range(1, 4))
     parser.add_argument("destination", type=Path, help="new directory for native Android assets")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="candidate CLI, optionally prefixed by an emulator")
     args = parser.parse_args()
+    if not args.offline_proof:
+        parser.error("release staging is unavailable; this tool is only for explicit offline proof work (--offline-proof)")
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     destination = args.destination.resolve()
     if not command or not destination.parent.is_dir() or destination.exists():
@@ -68,7 +71,7 @@ def main():
         libraries = sorted(library_tree.glob("*.lxs"))
         studio_command = [
             sys.executable, str(Path(__file__).with_name("stage-native-studio.py")),
-            str(staged / "native-startup"), "--", *command,
+            "--offline-proof", str(staged / "native-startup"), "--", *command,
         ]
         with ThreadPoolExecutor(max_workers=args.jobs) as executor:
             studio = executor.submit(subprocess.run, studio_command,
@@ -90,7 +93,7 @@ def main():
             native.rename(compiled / native.name)
         staged.rename(destination)
     print(f"Staged native Studio startup and {len(libraries)} native libraries at {destination}.")
-    print("Runtime acceptance and APK packaging are separate gates.")
+    print("Offline proof output only. No release verifier stamp was issued.")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Emit Studio's exact entry and stage its authenticated APK startup assets."""
+"""Stage a Studio image for offline proof; this does not authenticate a release."""
 import argparse
 from pathlib import Path
 import shutil
@@ -6,9 +6,12 @@ import subprocess
 import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--offline-proof", action="store_true", help="acknowledge that this output is not release-verified")
 parser.add_argument("destination", type=Path, help="new native-startup assets directory")
 parser.add_argument("command", nargs=argparse.REMAINDER, help="candidate CLI, optionally prefixed by an emulator")
 args = parser.parse_args()
+if not args.offline_proof:
+    parser.error("release staging is unavailable; this tool is only for explicit offline proof work (--offline-proof)")
 command = args.command[1:] if args.command[:1] == ["--"] else args.command
 if not command:
     parser.error("provide the native candidate CLI")
@@ -47,8 +50,9 @@ with tempfile.TemporaryDirectory(prefix="laxis-native-studio-", dir=destination.
     if output.stat().st_size > (4 if magic == b"LAXAOT2\n" else 1) * 1024 * 1024:
         raise SystemExit("Studio startup artifact exceeds the Android loader bound")
     (staged / "src").mkdir(parents=True)
+    (staged / ".offline-proof-only").write_text("Not release-verified.\n", encoding="ascii")
     sources.rename(staged / "src/lib")
     output.rename(staged / "studio.lxc")
     staged.rename(destination)
 
-print(f"Compiled Studio startup assets staged at {destination}; runtime acceptance still required.")
+print(f"Offline Studio proof assets staged at {destination}; no release verifier stamp was issued.")

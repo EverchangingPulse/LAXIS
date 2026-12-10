@@ -72,6 +72,8 @@ def verified_native_assets(directory):
     compiled = directory / "compiled"
     if not compiled.is_dir() or {p.name for p in compiled.iterdir()} != expected:
         raise ValueError("No complete native library stage")
+    if (directory / "native-startup/.offline-proof-only").exists():
+        raise ValueError("Offline Studio proof assets cannot be packaged as a release")
     startup = directory / "native-startup/studio.lxc"
     for image in [startup, *sorted(compiled.iterdir())]:
         if not image.is_file() or image.is_symlink():
