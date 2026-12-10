@@ -691,4 +691,94 @@ laxis_reader_native_apply:
     ldp x29, x30, [sp], #16
     ret
 .size laxis_reader_native_apply, .-laxis_reader_native_apply
+.p2align 2
+.global laxis_reader_native_value_truth
+.type laxis_reader_native_value_truth,%function
+laxis_reader_native_value_truth:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_native_value_truth_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_kind
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_value_truth_lf
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_value_truth_body_return
+.Llaxis_reader_native_value_truth_lf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_value_truth_lef
+    movz x0, #0
+    b .Llaxis_reader_native_value_truth_body_return
+.Llaxis_reader_native_value_truth_lef:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_value_truth_leef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_scalar_payload
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_value_truth_leetf
+    movz x0, #0
+    b .Llaxis_reader_native_value_truth_body_return
+.Llaxis_reader_native_value_truth_leetf:
+    movz x0, #1
+    b .Llaxis_reader_native_value_truth_body_return
+.Llaxis_reader_native_value_truth_leef:
+    movz x0, #1
+    b .Llaxis_reader_native_value_truth_body_return
+.Llaxis_reader_native_value_truth_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_value_truth, .-laxis_reader_native_value_truth
 .section .note.GNU-stack,"",%progbits

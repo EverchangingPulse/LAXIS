@@ -46,3 +46,11 @@
                     -52)
                 -51)
             -50)))
+
+
+; Zero is the nil handle, not the boxed integer 0.
+(defn native_value_truth ((env :i64) (value :i64)) :i64
+    (let ((kind (native_kind (native_arena env) value)))
+        (if (< kind 0) -52
+            (if (= kind 0) 0
+                (if (= kind 4) (if (= (native_bool_payload (native_arena env) value) 0) 0 1) 1)))))

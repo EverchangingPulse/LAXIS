@@ -59,6 +59,22 @@
                         (arm64-boxed-bytes-call (text->codepoints name) (text+ label "_ref")
                             "laxis_native_startup_read" end))
                     (text+ "    ldr x9, [x29, #24]\n    ldr x0, [x9, #" (* 8 parameter) "]\n"))))
+        ((arm64-source-head? value 'if)
+            (arm64-require (arm64-phase-form? value 'if 4) "Boxed if expects three operands")
+            (arm64-require (not (syntax-contextual? (car value))) "Contextual boxed if")
+            (let ((otherwise (text+ label "_else")) (after (text+ label "_after")))
+                (text+
+                    (arm64-boxed-startup-value (at value 1) visible prior
+                        (text+ label "_condition") end (+ depth 1) params)
+                    "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_reader_native_value_truth\n"
+                    (arm64-boxed-branch-error end)
+                    "    cbz x0, " otherwise "\n"
+                    (arm64-boxed-startup-value (at value 2) visible prior
+                        (text+ label "_then") end (+ depth 1) params)
+                    "    b " after "\n" otherwise ":\n"
+                    (arm64-boxed-startup-value (at value 3) visible prior
+                        (text+ label "_alternative") end (+ depth 1) params)
+                    after ":\n")))
         ((arm64-boxed-startup-constructor? value)
             (arm64-require (list? value) "Improper boxed startup constructor call")
             (let ((op (car value)) (n (length (cdr value))))

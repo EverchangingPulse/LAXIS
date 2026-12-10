@@ -139,7 +139,7 @@ An independent `--boxed-entries UNIT.lxs:FUNCTION,...` build profile emits
 an explicit native catalogue for selected untyped functions. For now a
 selected function takes up to eight ordinary value parameters and returns
 one supported boxed expression: literals, an argument directly, or
-unshadowed `list` / `cons` of supported expressions. Other function bodies
+unshadowed `list` / `cons` and `if` with both branches of supported expressions. Other function bodies
 are not compiled by this profile. The catalogue ABI validates arguments
 and returns existing arena handles without an i64 conversion. This
 profile is not wired into the Studio module loader and cannot load a
