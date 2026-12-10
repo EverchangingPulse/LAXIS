@@ -39,6 +39,29 @@ int64_t laxis_android_match_and_frame_bundle(const struct laxis_startup_row *tru
     int64_t trusted_count, const struct laxis_startup_row *candidate,
     int64_t candidate_count, struct laxis_image_spans *out);
 
+/* Indices refer to the caller's still-live trusted bundle and span buffer.
+ * Synthetic units are -2 Promise, -3 Sequence, -4 IR. Only load actions
+ * set reference_row; -1 means no reference. The plan is NOT executable. */
+struct laxis_startup_action {
+    int64_t source_row;
+    int64_t tag;
+    int64_t body_span;
+    int64_t detail_span;
+    int64_t detail_count;
+    int64_t reference_row;
+};
+
+struct laxis_startup_plan {
+    struct laxis_startup_action *actions;
+    int64_t capacity;
+    int64_t count;
+};
+
+int64_t laxis_android_stage_startup_plan(const struct laxis_startup_row *trusted,
+    int64_t trusted_count, const struct laxis_startup_row *candidate,
+    int64_t candidate_count, struct laxis_image_spans *frames,
+    struct laxis_startup_plan *out);
+
 #ifdef __cplusplus
 }
 static_assert(sizeof(laxis_startup_row)==40 && sizeof(laxis_image_spans)==24 && sizeof(laxis_image_span)==24);

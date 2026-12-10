@@ -43,3 +43,12 @@ spans. The build-owned input must be generated from verified output; a
 self-consistent untrusted manifest is not a trust anchor. The producer
 and action activation still need to be wired. This gate alone does not
 verify source semantics or grant execution.
+
+The staged action plan binds each unit to its trusted catalogue row (or
+a named synthetic module), rejects unknown and duplicate units, checks
+compact source spans and exact seed text, and resolves load targets
+against the same catalogue. The framer uses the immutable build-owned
+image after matching, never the candidate copy. Plan and frame counts
+both reset on a plan error. The output is bounded and non-executable:
+trusted catalogue generation, trusted form and machine-word verification,
+and activation still have to be connected.

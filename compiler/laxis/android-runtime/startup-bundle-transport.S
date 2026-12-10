@@ -26,7 +26,8 @@ laxis_bundle_difference:
 
 // (trusted rows, trusted count, candidate rows, candidate count,
 //  writable span descriptor) -> failure or successful framed plan.
-// The caller supplies immutable trusted rows; never use workspace input
+// The framed image is taken from the immutable trusted rows, not the
+// candidate copy. Never use workspace input
 // for the first two arguments. This entry does not execute the plan.
 .p2align 2
 .global laxis_android_match_and_frame_bundle
@@ -36,7 +37,7 @@ laxis_android_match_and_frame_bundle:
     str xzr, [x4,#16]
     stp x29, x30, [sp,#-32]!
     mov x29, sp
-    stp x2, x4, [sp,#16]
+    stp x0, x4, [sp,#16]
     bl laxis_reader_startup_bundle_match
     cbnz x0, .Lgate_done
     ldp x3, x2, [sp,#16]

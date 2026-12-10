@@ -1,0 +1,126 @@
+; Non-executable staging plan for a matched Studio bundle. The producer
+; must verify forms and code independently. No native word is executed here.
+; Errors: -20 missing/duplicate/unknown unit, -21 invalid action framing,
+; -22 source extent/seed mismatch, -23 output capacity or descriptor.
+(defn plan_between ((n :i64) (lo :i64) (hi :i64)) :i64
+    (if (< n lo) 0 (if (< hi n) 0 1)))
+
+(defn plan_key_byte ((kind :i64) (at :i64)) :i64
+    (if (= kind 0) (literal_byte "<entry>" at)
+        (if (= kind -2) (literal_byte "!laxis-original-promise-programs!" at)
+            (if (= kind -3) (literal_byte "!laxis-original-isolated-sequence-leaves!" at)
+                (literal_byte "!laxis-prepared-ir!" at)))))
+
+(defn plan_key_equal ((name :i64) (len :i64) (kind :i64) (at :i64)) :i64
+    (if (= at len) 1
+        (if (= (plan_byte name at) (plan_key_byte kind at))
+            (plan_key_equal name len kind (+ at 1)) 0)))
+
+(defn plan_key_is ((name :i64) (len :i64) (kind :i64) (length :i64)) :i64
+    (if (= len length) (plan_key_equal name len kind 0) 0))
+
+(defn plan_find_companion ((context :i64) (name :i64) (len :i64) (slot :i64)) :i64
+    (if (= slot (plan_word context 1)) -1
+        (let ((rows (plan_word context 0)))
+            (if (= len (bundle_record rows slot 2))
+                (if (= (bundle_difference name (bundle_record rows slot 1) len) 0) slot
+                    (plan_find_companion context name len (+ slot 1)))
+                (plan_find_companion context name len (+ slot 1))))))
+
+(defn plan_resolve_unit ((context :i64) (name :i64) (len :i64)) :i64
+    (if (plan_key_is name len 0 7) 0
+        (if (plan_key_is name len -2 33) -2
+            (if (plan_key_is name len -3 41) -3
+                (if (plan_key_is name len -4 19) -4
+                    (plan_find_companion context name len 2))))))
+
+(defn plan_valid_span ((context :i64) (first :i64) (end :i64)) :i64
+    (if (plan_between first 0 (plan_word context 3))
+        (plan_between end first (plan_word context 3)) 0))
+
+(defn plan_compact ((tag :i64)) :i64
+    (if (< tag 3) 0 (if (= tag 6) 0 1)))
+
+(defn plan_seed_match ((context :i64) (detail :i64) (slot :i64)
+                       (from :i64) (to :i64)) :i64
+    (let ((first (plan_span context (+ detail 4) 1)))
+        (let ((end (plan_span context (+ detail 4) 2)))
+            (if (plan_valid_span context first end)
+                (if (= (- end first) (- to from))
+                    (let ((source (bundle_record (plan_word context 0) slot 3)))
+                        (= (bundle_difference (+ (plan_word context 2) first) (+ source from) (- to from)) 0))
+                    0)
+                0))))
+
+(defn plan_compact_valid ((context :i64) (detail :i64) (slot :i64) (tag :i64)) :i64
+    (let ((from (plan_span context detail 1)))
+        (let ((to (plan_span context (+ detail 1) 1)))
+            (let ((size (bundle_record (plan_word context 0) slot 4)))
+                (if (plan_between from 0 size)
+                    (if (plan_between to (+ from 1) size)
+                        (if (if (< 0 (plan_span context (+ detail 2) 1))
+                                (< 0 (plan_span context (+ detail 3) 1)) 0)
+                            (if (= tag 4) (plan_seed_match context detail slot from to) 1)
+                            0)
+                        0)
+                    0)))))
+
+(defn plan_action_ref ((context :i64) (span :i64) (tag :i64)) :i64
+    (if (= tag 0)
+        (let ((first (plan_span context span 1)))
+            (let ((end (plan_span context span 2)))
+                (plan_find_companion context (+ (plan_word context 2) first) (- end first) 2)))
+        -1))
+
+(defn plan_stage_action ((context :i64) (span :i64) (slot :i64)
+                         (tag :i64) (detail :i64) (count :i64)) :i64
+    (if (plan_valid_span context (plan_span context span 1) (plan_span context span 2))
+        (if (plan_compact tag)
+            (if (if (< slot 0) 0 (= count (if (= tag 4) 5 4)))
+                (if (plan_compact_valid context detail slot tag)
+                    (if (plan_append context slot tag span detail count -1) -23 0)
+                    -22)
+                -21)
+            (if (if (= count 0) (if (< slot 0) (= tag 1) 1) 0)
+                (let ((ref (plan_action_ref context span tag)))
+                    (if (if (= tag 0) (< ref 0) 0) -20
+                        (if (plan_append context slot tag span span 0 ref) -23 0)))
+                -21))
+        -21))
+
+(defn plan_walk_unit ((context :i64) (at :i64)) :i64
+    (let ((start (plan_span context at 1)))
+        (let ((end (plan_span context at 2)))
+            (if (plan_valid_span context start end)
+                (let ((slot (plan_resolve_unit context (+ (plan_word context 2) start) (- end start))))
+                    (if (= slot -1) -20
+                        (if (plan_mark context slot) -20 slot)))
+                -21))))
+
+(defn plan_walk ((context :i64) (at :i64) (slot :i64)
+                 (detail :i64) (count :i64) (units :i64)) :i64
+    (if (= at (plan_word context 4))
+        (if (if (= count 0) (= units (- (plan_word context 1) 1)) 0) 0 -20)
+        (let ((tag (plan_span context at 0)))
+            (if (= tag -1)
+                (if (= count 0)
+                    (let ((next (plan_walk_unit context at)))
+                        (if (< next -4) next
+                            (plan_walk context (+ at 1) next 0 0
+                                (if (< next 0) units (+ units 1)))))
+                    -21)
+                (if (= slot -1) -21
+                    (if (= tag -2)
+                        (if (< count 4)
+                            (plan_walk context (+ at 1) slot (if (= count 0) at detail) (+ count 1) units)
+                            -21)
+                        (if (= tag -3)
+                            (if (= count 4) (plan_walk context (+ at 1) slot detail 5 units) -21)
+                            (if (plan_between tag 0 7)
+                                (let ((status (plan_stage_action context at slot tag detail count)))
+                                    (if (< status 0) status
+                                        (plan_walk context (+ at 1) slot 0 0 units)))
+                                -21))))))))
+
+(defn startup_stage_plan ((context :i64)) :i64
+    (plan_walk context 0 -1 0 0 0))
