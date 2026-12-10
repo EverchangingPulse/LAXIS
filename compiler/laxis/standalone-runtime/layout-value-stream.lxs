@@ -1,0 +1,59 @@
+; Project a parsed, proper layout tree into typed events; the receiver never
+; sees quoted tokens or needs to invoke a language reader. The callback
+; contract is (sink, tag, payload) -> 0 or -1. Discard its result on failure.
+; Tags: 1/2 list begin/end, 3/4 symbol/text begin, 5 symbol byte,
+; 6 text Unicode scalar, 7 atom end, 8 integer, 9 boolean, 10 unit.
+(defn layout_emit_symbol_bytes ((arena :i64) (node :i64) (sink :i64)
+                                (pos :i64) (end :i64)) :i64
+    (if (= pos end) (layout_value_event sink 7 0)
+        (let ((byte (arena_lexeme_byte arena node pos)))
+            ; Layout vocabulary is ASCII; Unicode content belongs in strings.
+            (if (if (< 32 byte) (< byte 127) 0)
+                (if (layout_value_event sink 5 byte) -1
+                    (layout_emit_symbol_bytes arena node sink (+ pos 1) end))
+                -1))))
+
+(defn layout_emit_string_scalars ((arena :i64) (node :i64) (sink :i64)
+                                  (pos :i64) (end :i64)) :i64
+    (if (= pos end) (layout_value_event sink 7 0)
+        (if (< end pos) -1
+            (let ((decoded (layout_text_next arena node pos)))
+                (if (< decoded 0) -1
+                    (if (layout_value_event sink 6 (bit-and decoded 2097151)) -1
+                        (layout_emit_string_scalars arena node sink (text_scalar_offset decoded) end)))))))
+
+(defn layout_emit_scalar ((arena :i64) (node :i64) (sink :i64)) :i64
+    (if (arena_quoted_text arena node)
+        (if (layout_value_event sink 4 0) -1
+            (layout_emit_string_scalars arena node sink 1 (- (arena_lexeme_length arena node) 1)))
+        (if (lexeme_eq arena node "true") (layout_value_event sink 9 1)
+            (if (lexeme_eq arena node "false") (layout_value_event sink 9 0)
+                (if (lexeme_eq arena node "unit") (layout_value_event sink 10 0)
+                    (let ((word (layout_number arena node)))
+                        (if (= word -4097)
+                            (if (if (= (arena_lexeme_byte arena node 0) 35)
+                                    (= (arena_lexeme_byte arena node 1) 64) 0) -1
+                                (if (layout_value_event sink 3 0) -1
+                                    (layout_emit_symbol_bytes arena node sink 0 (arena_lexeme_length arena node))))
+                            (layout_value_event sink 8 word))))))))
+
+; Supported inputs are a layout tree, not arbitrary Reader forms. Its schema
+; accepts only the integer range covered by layout_number.
+(defn layout_emit_value ((arena :i64) (node :i64) (sink :i64) (depth :i64)) :i64
+    (if (< 128 depth) -1
+        (let ((kind (arena_kind arena node)))
+            (if (= kind 1) (layout_emit_scalar arena node sink)
+                (if (if (= kind 2) 1 (= kind 0))
+                    (if (layout_value_event sink 1 0) -1
+                        (layout_emit_items arena node sink (+ depth 1)))
+                    -1)))))
+
+(defn layout_emit_items ((arena :i64) (node :i64) (sink :i64) (depth :i64)) :i64
+    (if (= node 0) (layout_value_event sink 2 0)
+        (if (= (arena_kind arena node) 2)
+            (if (layout_emit_value arena (arena_car arena node) sink depth) -1
+                (layout_emit_items arena (arena_cdr arena node) sink depth))
+            -1)))
+
+(defn layout_emit_model ((arena :i64) (node :i64) (sink :i64)) :i64
+    (layout_emit_value arena node sink 0))

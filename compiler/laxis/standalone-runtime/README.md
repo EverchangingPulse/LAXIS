@@ -99,3 +99,18 @@ of unchanged text without a second copy of the value tree. The retained
 fixed arena encoder serves independent standalone layout proofs and is not
 a size limit on Android replies. The native library build and ARM64
 startup/navigation response comparison are separate from APK launch.
+
+## Layout reader compatibility and typed transfer
+
+The independent layout reader preserves matching parentheses and brackets,
+handles proper dotted tails and `nil`, and uses bounded-stack iteration
+across a wide list. It keeps Reader's nesting ceiling. The typed projection
+has separate events for lists, symbols, text scalars, integer values and
+booleans. It does not hand quoted source back to another reader.
+
+This is still a layout-only prerequisite. The projector is not a general
+LAXIS reader: reader prefixes, arbitrary numeric spellings/types outside
+layout ranges, and non-ASCII symbols are not a supported interchange.
+The current production layout route stays unchanged until the input
+capacity, exact layout-validation behavior, and live preview/apply paths
+are proved.

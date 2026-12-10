@@ -16,7 +16,7 @@ laxis_token_event:
     b.hi .Lbad
     b.eq .Lend
     ldrh w0,[x9,x1,lsl #1]
-    cmp w0,#511
+    cmp w0,#2047
     b.hi .Lbad
     ret
 .Lend:

@@ -5,7 +5,9 @@
 
 (defn pack_delimiter ((context :i64) (event :i64)) :i64
     (if (bit-and event 8) (token_push context 65534)
-        (if (bit-and event 16) (token_push context 65535) 0)))
+        (if (bit-and event 16) (token_push context 65535)
+            (if (bit-and event 512) (token_push context 65532)
+                (if (bit-and event 1024) (token_push context 65533) 0)))))
 
 (defn pack_closed_string ((context :i64) (event :i64) (quoted :i64) (index :i64)) :i64
     (if (bit-and event 256) (token_span context quoted (+ index 1)) 0))

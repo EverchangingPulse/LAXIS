@@ -346,3 +346,7 @@
           (stream_size 1 "laxis_json_size")
           (stream_put 2 "laxis_json_put")
           (stream_append 3 "laxis_json_append"))))
+
+(defn arm64-standalone-layout-model-assembly (forms)
+    (arm64-standalone-reader-unit forms
+        '((layout_value_event 3 "laxis_layout_value_event"))))

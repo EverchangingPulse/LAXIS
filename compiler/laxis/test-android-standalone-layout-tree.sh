@@ -19,6 +19,7 @@ cd "$work"
 (defn emit-lex (source) (list true (arm64-standalone-i64-decision-assembly (read source))))
 (defn emit-read (source) (list true (arm64-standalone-workspace-assembly (read source))))
 (defn emit-tree (source) (list true (arm64-standalone-reader-assembly (read source))))
+(defn emit-values (source) (list true (arm64-standalone-layout-model-assembly (read source))))
 (defn emit-navigation (source) (list true (arm64-standalone-navigation-assembly (read source))))
 LXS
 } > compiler.lxs
@@ -32,6 +33,8 @@ test "$(wc -l < catalog-input.lxs)" = 5
 "$qemu" "$bootstrap" call-task "$runtime/layout-schema-catalog.lxs" emit_layout_catalog "$work/catalog-input.lxs" > catalog.lxs
 emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-text.lxs" "$runtime/layout-select.lxs" "$runtime/studio-json-text.lxs" "$runtime/studio-json-model.lxs" "$runtime/studio-layout-widgets.lxs" "$runtime/layout-viewport.lxs" "$proof/layout-policy.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs" "$runtime/layout-schema.lxs" "$work/catalog.lxs")
 )" > tree.S
+emit emit-values "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-text.lxs" "$runtime/layout-select.lxs" "$runtime/studio-json-text.lxs" "$runtime/studio-json-model.lxs" "$runtime/studio-layout-widgets.lxs" "$runtime/layout-viewport.lxs" "$proof/layout-policy.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs" "$runtime/layout-schema.lxs" "$runtime/layout-value-stream.lxs" "$work/catalog.lxs")
+)" > typed-tree.S
 emit emit-navigation "($(cat "$runtime/studio-navigation.lxs")
 )" > nav.S
 reject() {
@@ -79,7 +82,9 @@ mapfile -t libs < <(sed -n 's/.*(NEEDED).*\[\([^]]*\)\].*/\1/p' elf.txt)
 test "${#libs[@]}" = 1 && test "${libs[0]}" = libc.so
 awk '$1=="LOAD" {found=1; if ($NF!="0x4000") bad=1} END {exit (!found || bad)}' elf.txt
 python3 "$proof/emit-studio-model-fixture.py" "$proof/studio-startup-model.json" > studio-startup-model.inc
-"$cc" -I"$work" -Wall -Wextra -Werror -static "${objects[@]}" "$runtime/layout-tree-offline.c" \
+typed_objects=("${objects[@]}")
+for i in "${!typed_objects[@]}"; do if [[ "${typed_objects[i]}" == tree.S ]]; then typed_objects[i]=typed-tree.S; fi; done
+"$cc" -I"$work" -Wall -Wextra -Werror -static "${typed_objects[@]}" "$runtime/layout-tree-offline.c" \
     "$proof/bionic-test-tls.S" -o layout-tree-test
 (ulimit -s 256; timeout 15 "$qemu" ./layout-tree-test) > actual
 cmp expected actual
@@ -95,3 +100,4 @@ echo 'PASS: compiled typed Studio response handles full signed integers, boolean
 echo 'PASS: compiled typed transport matches a captured Studio startup response byte for byte'
 echo 'PASS: compiled toolbar produces real shipped and custom widget models and exact event names'
 echo 'PASS: compiled navigation renders the shipped strip and moves selection across real event names'
+echo 'PASS: compiled typed layout projection preserves symbol/text distinctions, radix, Unicode and lists'

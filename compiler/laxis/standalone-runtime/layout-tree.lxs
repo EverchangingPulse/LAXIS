@@ -1,35 +1,49 @@
 (defn layout_tree_leaf ((arena :i64) (token :i64)) :i64
     (let ((first (arena_lexeme_byte arena token 0)))
         (if (< first 0) -1
-            (if (= first 34) (if (layout_text_valid arena token) token -1) token))))
+            (if (= first 34) (if (layout_text_valid arena token) token -1)
+                (if (lexeme_eq arena token "nil") 0 token)))))
 
-; Tokens: 0 EOF, 65534 open, 65535 close, other positive values are
-; arena handles of atoms retaining their original lexical spelling.
-; The caller discards the parse arena on failure. The recursion budget
-; constrains aggregate native stack growth, not just parenthesis depth.
-(defn layout_tree_value ((arena :i64) (cursor :i64) (depth :i64) (budget :i64)) :i64
-    (if (< 0 budget)
+; 0 EOF, 65532/65533 brackets, 65534/65535 parentheses. Other positive
+; values name arena tokens. Width uses tail calls; only genuinely nested
+; input uses the native stack. Readers cannot observe a partial arena.
+(defn layout_tree_open ((token :i64)) :i64
+    (if (= token 65534) 1 (= token 65532)))
+
+(defn layout_tree_value ((arena :i64) (cursor :i64) (depth :i64)) :i64
+    (if (< depth 128)
         (let ((token (reader_take cursor)))
-            (if (= token 65534)
-                (if (< depth 32) (layout_tree_list arena cursor (+ depth 1) (- budget 1)) -1)
-                (if (< 0 token) (if (< token 65534) (layout_tree_leaf arena token) -1) -1)))
+            (if (layout_tree_open token)
+                (layout_tree_list arena cursor (+ depth 1) (+ token 1) 0)
+                (if (< 0 token) (if (< token 65532) (layout_tree_leaf arena token) -1) -1)))
         -1))
 
-(defn layout_tree_list ((arena :i64) (cursor :i64) (depth :i64) (budget :i64)) :i64
-    (if (< 0 budget)
-        (let ((next (reader_peek cursor)))
-            (if (= next 65535)
-                (let ((close (reader_take cursor))) 0)
-                (if (< 0 next)
-                    (let ((first (layout_tree_value arena cursor depth (- budget 1))))
-                        (if (< first 0) -1
-                            (let ((rest (layout_tree_list arena cursor depth (- budget 1))))
-                                (if (< rest 0) -1 (arena_cons arena first rest)))))
-                    -1)))
-        -1))
+(defn layout_tree_reverse ((arena :i64) (reversed :i64) (tail :i64)) :i64
+    (if (= reversed 0) tail
+        (let ((linked (arena_cons arena (arena_car arena reversed) tail)))
+            (if (< linked 0) -1 (layout_tree_reverse arena (arena_cdr arena reversed) linked)))))
+
+(defn layout_tree_tail ((arena :i64) (cursor :i64) (depth :i64) (close :i64) (reversed :i64)) :i64
+    (if (if (= reversed 0) 1 (lexeme_eq arena (reader_peek cursor) ".")) -1
+        (let ((tail (layout_tree_value arena cursor depth)))
+            (if (< tail 0) -1
+                (if (= (reader_take cursor) close) (layout_tree_reverse arena reversed tail) -1)))))
+
+(defn layout_tree_list ((arena :i64) (cursor :i64) (depth :i64) (close :i64) (reversed :i64)) :i64
+    (let ((next (reader_peek cursor)))
+        (if (= next close)
+            (let ((done (reader_take cursor))) (layout_tree_reverse arena reversed 0))
+            (if (< 0 next)
+                (if (if (< next 65532) (lexeme_eq arena next ".") 0)
+                    (let ((dot (reader_take cursor))) (layout_tree_tail arena cursor depth close reversed))
+                    (let ((item (layout_tree_value arena cursor depth)))
+                        (if (< item 0) -1
+                            (let ((pushed (arena_cons arena item reversed)))
+                                (if (< pushed 0) -1 (layout_tree_list arena cursor depth close pushed))))))
+                -1))))
 
 (defn layout_tree ((arena :i64) (cursor :i64)) :i64
-    (if (= (reader_peek cursor) 65534)
-        (let ((root (layout_tree_value arena cursor 0 192)))
+    (if (layout_tree_open (reader_peek cursor))
+        (let ((root (layout_tree_value arena cursor 0)))
             (if (< root 0) -1 (if (= (reader_peek cursor) 0) root -1)))
         -1))

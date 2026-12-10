@@ -56,6 +56,38 @@ static _Alignas(8) unsigned char arena[32+8192*32+65536];
 static unsigned char source[32768],fallback[32768];
 static uint16_t events[32768],tokens[32768];
 #define CHECK(test) do { if (!(test)) { fprintf(stderr,"case at line %d failed\n",__LINE__);return 1; } } while (0)
+struct TypedEvent { long tag,value; };
+struct TypedSink { struct TypedEvent *events; size_t capacity,count; };
+long laxis_reader_layout_emit_model(void *,long,struct TypedSink *);
+long laxis_layout_value_event(struct TypedSink *sink,long tag,long value) {
+    if(sink->count==sink->capacity)return -1;
+    sink->events[sink->count++]=(struct TypedEvent){tag,value};
+    return 0;
+}
+static struct TypedEvent typed_events[8192];
+static int projection_case(void) {
+    const unsigned char document[]="[root -0x20 \"x\\n\\uD83D\\uDE00é\" [true false nil unit] . (tail)]";
+    const struct TypedEvent expected[]={
+        {1,0},{3,0},{5,'r'},{5,'o'},{5,'o'},{5,'t'},{7,0},{8,-32},
+        {4,0},{6,'x'},{6,10},{6,0x1f600},{6,0xe9},{7,0},
+        {1,0},{9,1},{9,0},{1,0},{2,0},{10,0},{2,0},
+        {3,0},{5,'t'},{5,'a'},{5,'i'},{5,'l'},{7,0},{2,0}
+    };
+    CHECK(laxis_arena_init(arena,sizeof arena,4096,32768)==0);
+    CHECK(laxis_layout_lex(document,sizeof document-1,events,32768)==sizeof document-1);
+    struct Pack pack={document,events,sizeof document-1,tokens,32768,0,arena};
+    CHECK(laxis_reader_pack_layout(&pack)==0);
+    struct Cursor cursor={tokens,pack.count,0};
+    long root=laxis_reader_layout_tree(arena,&cursor);
+    CHECK(root>0);
+    struct TypedSink sink={typed_events,8192,0};
+    CHECK(laxis_reader_layout_emit_model(arena,root,&sink)==0);
+    CHECK(sink.count==sizeof expected/sizeof expected[0]);
+    CHECK(!memcmp(typed_events,expected,sizeof expected));
+    sink.capacity=sink.count-1;sink.count=0;
+    CHECK(laxis_reader_layout_emit_model(arena,root,&sink)==-1 && sink.count==sink.capacity);
+    return 0;
+}
 static int output(long node) {
     if(node<0) return 0;
     struct View text=laxis_arena_text_view(arena,(size_t)node);
@@ -269,13 +301,36 @@ int main(void) {
     const uint16_t bogus_handle[]={65534,32767,65535};
     CHECK(parse(empty,2)==0);
     CHECK(parse(two_roots,4)==-1 && parse(bogus_handle,3)==-1);
-    uint16_t deep[68];
-    for(size_t i=0;i<68;++i) deep[i]=i<34?65534:65535;
-    CHECK(parse(deep,68)==-1);
-    uint16_t wide_tokens[300];
-    wide_tokens[0]=65534;wide_tokens[299]=65535;
-    for(size_t i=1;i<299;++i) wide_tokens[i]=1;
-    CHECK(parse(wide_tokens,300)==-1);
+    CHECK(laxis_arena_init(arena,sizeof arena,8192,65536)==0);
+    uint16_t deep[258];
+    for(size_t i=0;i<258;++i) deep[i]=i<129?65534:65535;
+    CHECK(parse(deep,258)==-1 && parse(deep+1,256)>0);
+    uint16_t wide_tokens[1002];
+    wide_tokens[0]=65534;wide_tokens[1001]=65535;
+    for(size_t i=1;i<1001;++i) wide_tokens[i]=1;
+    CHECK(laxis_arena_init(arena,sizeof arena,8192,65536)==0);
+    CHECK(laxis_arena_text(arena,"x",1)==1);
+    long wide_list=parse(wide_tokens,1002);
+    for(size_t i=0;i<1000;++i) {
+        CHECK(wide_list>0 && laxis_arena_car(arena,(size_t)wide_list)==1);
+        wide_list=laxis_arena_cdr(arena,(size_t)wide_list);
+    }
+    CHECK(wide_list==0);
+    CHECK(manifest_case("[lxd [kind layout] [name \"studio\"] [payload [layout [root []]]]]",0));
+    CHECK(manifest_case("[lxd (kind layout] [name \"studio\"]]",-2));
+    CHECK(manifest_case("([x)]",-2) && manifest_case("[[x])",-2));
+    CHECK(manifest_case("(. (x))",-2) && manifest_case("(x . .)",-2));
+    const char pair[]="[first . (second . nil)]";
+    CHECK(laxis_layout_lex((const unsigned char*)pair,sizeof pair-1,events,32768)==sizeof pair-1);
+    struct Pack dots={(const unsigned char*)pair,events,sizeof pair-1,tokens,32768,0,arena};
+    CHECK(laxis_reader_pack_layout(&dots)==0);
+    long pair_root=parse(tokens,dots.count);
+    CHECK(pair_root>0);
+    struct View first=laxis_arena_text_view(arena,laxis_arena_car(arena,pair_root));
+    CHECK(first.size==5 && !memcmp(first.data,"first",5));
+    long tail=laxis_arena_cdr(arena,pair_root);
+    struct View second=laxis_arena_text_view(arena,laxis_arena_car(arena,tail));
+    CHECK(second.size==6 && !memcmp(second.data,"second",6) && laxis_arena_cdr(arena,tail)==0);
     // A cold reader must traverse a maximal whitespace input on a small
     // stack and reject token capacity or malformed event spans.
     for(size_t i=0;i<32768;++i) source[i]=' ';
@@ -455,5 +510,6 @@ int main(void) {
     long largest=laxis_arena_text(arena,source,sizeof source);
     CHECK(largest>0 && laxis_reader_layout_text_valid(arena,largest)==1);
     CHECK(json_wire()==0 && json_model()==0 && json_startup()==0);
+    CHECK(projection_case()==0);
     return 0;
 }
