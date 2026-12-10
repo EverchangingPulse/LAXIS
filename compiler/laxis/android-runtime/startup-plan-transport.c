@@ -12,6 +12,7 @@ struct plan_context {
 };
 
 extern int64_t laxis_reader_startup_stage_plan(struct plan_context *);
+extern int64_t laxis_unit_0_startup_plan_capacity_valid(int64_t);
 
 __attribute__((visibility("hidden"))) int64_t laxis_startup_plan_word(
         const struct plan_context *ctx, int64_t field) {
@@ -61,7 +62,7 @@ int64_t laxis_android_stage_startup_plan(const struct laxis_startup_row *trusted
     if (frames) frames->count=0;
     if (!out) return -23;
     out->count=0;
-    if (!out->actions || out->capacity < 0 || out->capacity > 262144) return -23;
+    if (!out->actions || !laxis_unit_0_startup_plan_capacity_valid(out->capacity)) return -23;
     const int64_t matched=laxis_android_match_and_frame_bundle(trusted,trusted_count,
         candidate,candidate_count,frames);
     if (matched) return matched;

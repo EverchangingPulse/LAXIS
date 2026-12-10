@@ -113,6 +113,18 @@ existing output is replaced only after the whole source set succeeds.
 The bootstrap runs on the build host; it is not linked into the output
 or used by the compiled program.
 
+The startup plan archive uses that offline command for the capacity
+policy in `startup_plan_limits.lxs`. Its checked-in ARM64 assembly is
+linked into the planner and called before matching the bundle. Regenerate
+it with:
+```sh
+compiler/laxis/build-closed-source-assembly.sh BOOTSTRAP \
+  compiler/laxis/android-runtime/startup-plan-limits-generated.S \
+  compiler/laxis/android-runtime/startup_plan_limits.lxs
+```
+The transport still guards null pointers and clears output counts.
+This is one connected planner policy, not a complete Android target.
+
 ## Disconnected experiments
 
 The call-frame executor and the restricted compile-defn producer below

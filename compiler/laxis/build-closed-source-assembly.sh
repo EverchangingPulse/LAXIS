@@ -64,7 +64,8 @@ LXS
 } > compiler.lxs
 
 pending=$(mktemp -- "$out_dir/.laxis-assembly.XXXXXXXX")
-"$bootstrap" call-task "$work/compiler.lxs" emit "$names" > "$pending"
+"$bootstrap" call-task "$work/compiler.lxs" emit "$names" > emitted.S
+sed '$ {/^[[:space:]]*$/d;}' emitted.S > "$pending"
 test -s "$pending"
 mv -fT -- "$pending" "$out"
 pending=

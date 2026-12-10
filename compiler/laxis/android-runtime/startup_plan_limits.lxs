@@ -1,0 +1,4 @@
+; Native scalar policy for the startup planner's caller-owned action buffer.
+; Zero is valid: an empty plan can succeed without writing any records.
+(defn startup_plan_capacity_valid ((capacity :i64)) :i64
+    (if (< capacity 0) 0 (if (< 262144 capacity) 0 1)))
