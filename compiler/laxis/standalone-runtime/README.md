@@ -61,3 +61,16 @@ checks the selected state. Git, ChatGPT and Terminal service requests are
 explicit results, not service execution. This scope does not include freeform
 navigation descendants, a missing-fragment fallback, or the real Android
 startup/event dispatcher.
+
+## Inline completion lexer
+
+The independently compiled lexer accepts at most 64 KiB of UTF-8 input.
+It validates byte offsets, rejects a caret inside a comment or literal,
+and returns bounded token spans, opener/closer marks and inert reader
+prefix events. It handles incomplete forms without evaluating source or
+invoking reader extensions. Its output is usable only on success.
+
+This is the input layer, not a completion engine. A structural and scope
+consumer must resolve matching close marks, quote opacity and recognized
+lexical positions, then preserve the existing ranked/scaffold behavior.
+The Android inline suggestion path has not switched to this lexer.

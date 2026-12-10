@@ -303,3 +303,7 @@
         '((editor_char 2 "laxis_editor_char")
           (editor_stack_get 2 "laxis_editor_stack_get")
           (editor_stack_put 3 "laxis_editor_stack_put"))))
+
+(defn arm64-standalone-inline-assembly (forms)
+    (arm64-standalone-reader-unit forms
+        '((inline_push 4 "laxis_inline_push"))))
