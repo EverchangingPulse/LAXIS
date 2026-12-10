@@ -10,6 +10,8 @@ typedef int64_t (*laxis_native_entry)(struct laxis_environment*,const int64_t*,i
 struct laxis_native_descriptor { int64_t arity; laxis_native_entry entry; };
 int64_t laxis_native_catalogue_install(struct laxis_environment*,
     const struct laxis_native_descriptor*,int64_t count);
+/* Activation-only: a verified zero-arity initializer returns a local handle. */
+int64_t laxis_native_initializer(struct laxis_environment*,int64_t index);
 int64_t laxis_native_function_new(struct laxis_environment*,int64_t index);
 int64_t laxis_native_call(struct laxis_environment*,int64_t function,
     int64_t expected,const int64_t *arguments,int64_t argc);

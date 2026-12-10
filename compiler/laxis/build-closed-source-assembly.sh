@@ -92,7 +92,6 @@ cd "$work"
         (if (= profile 2)
             (let ((units (arm64-closed-source-data-units (arm64-startup-code-units sources))))
                 (list true (text+ (collect_unit_assembly units)
-                    (arm64-closed-callbacks units descriptors 1)
                     (arm64-closed-startup sources units descriptors))))
             (let ((units (arm64-closed-source-units sources)))
                 (list true (text+ (collect_unit_assembly units)

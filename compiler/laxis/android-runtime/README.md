@@ -235,12 +235,16 @@ Studio asset generates or installs this catalogue yet.
 ## Produce startup bindings from closed LAXIS source
 
 `build-closed-source-assembly.sh --startup-data - BOOTSTRAP OUTPUT data.lxs`
-emits literal root bindings. Replace `-` with
+emits supported root bindings. Replace `-` with
 `unit.lxs:function[,other.lxs:function]` to include linked unary entries.
-The source is parsed but never evaluated: nil, Boolean, signed words and
-bounded UTF-8 text are accepted. Source initializers that call functions,
-mutate state or require full Studio compilation are rejected, not skipped.
-Duplicate bindings and conflicts with compiled function names are errors.
+The build parses source without evaluating it. Nil, Boolean, signed words,
+and bounded UTF-8 text become data rows. A closed scalar expression such
+as `(def total (twice 21))` becomes a private zero-argument ARM64 function
+and a native initializer row. During activation it calls visible compiled
+functions directly, boxes its signed result and binds it in source order.
+Free runtime variable reads, effectful initializers, and unsupported forms
+are rejected rather than evaluated or skipped. Duplicate bindings and
+conflicts with compiled function names are errors.
 
 Use `laxis_generate_closed_startup(TARGET BOOTSTRAP /path/to/host/compiler
 SOURCES /path/to/build-owned/data.lxs [ENTRIES unit.lxs:function])` to

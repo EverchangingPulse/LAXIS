@@ -32,32 +32,57 @@
     (if (null? points) nil
         (append (arm64-startup-utf8 (car points)) (arm64-startup-text-bytes (cdr points)))))
 
-(defn arm64-startup-literal (form)
-    (arm64-require (arm64-phase-form? form 'def 3) "Expected (def name literal) for startup")
+(defn arm64-startup-row (form imports index)
+    (arm64-require (arm64-phase-form? form 'def 3) "Expected (def name initializer) for startup")
     (let ((name (at form 1)) (value (at form 2)))
         (arm64-require (not (syntax-contextual? (car form))) "Contextual startup declaration")
         (arm64-require (arm64-reader-name? name) "Invalid startup binding name")
         (let ((text_name (text+ name)))
             (cond
-                ((null? value) (list text_name 2 0 nil))
-                ((eq? value true) (list text_name 4 1 nil))
-                ((eq? value false) (list text_name 4 0 nil))
-                ((arm64-phase-i64? value) (list text_name 3 value nil))
+                ((null? value) (list text_name 2 0 nil ""))
+                ((eq? value true) (list text_name 4 1 nil ""))
+                ((eq? value false) (list text_name 4 0 nil ""))
+                ((arm64-phase-i64? value) (list text_name 3 value nil ""))
                 ((string? value)
                     (arm64-require (< (text-length value) 1025) "Startup literal text too long")
-                    (list text_name 5 0 (arm64-startup-text-bytes (text->codepoints value))))
-                (true (error "Unsupported startup initializer: expected nil, i64, Boolean, or text"))))))
+                    (list text_name 5 0 (arm64-startup-text-bytes (text->codepoints value)) ""))
+                ((cons? value)
+                    (arm64-source-check-expr value imports 0)
+                    (let ((label (text+ "laxis_startup_initializer_" index)))
+                        (let ((key (read (text+ "startup_initializer_" index))))
+                            (let ((defs (cons (list key 0 label) imports)))
+                                (arm64-require (null? (arm64-reader-lookup key imports))
+                                    "Compiler initializer name conflicts with source")
+                                (list text_name 9 index nil
+                                    (text+ ".text\n.hidden " label "\n"
+                                        (arm64-reader-emit-function (list 'defn key nil ':i64 value) defs)
+                                        (arm64-native-initializer-adapter label index)))))))
+                (true (error "Unsupported startup initializer: expected literal or closed i64 expression"))))))
 
-(defn arm64-startup-literals (forms)
+(defn arm64-startup-source-rows (forms visible index)
     (if (null? forms) nil
         (if (arm64-source-head? (car forms) 'def)
-            (cons (arm64-startup-literal (car forms)) (arm64-startup-literals (cdr forms)))
-            (arm64-startup-literals (cdr forms)))))
+            (let ((row (arm64-startup-row (car forms) visible index)))
+                (cons row (arm64-startup-source-rows (cdr forms) visible
+                    (if (= (at row 1) 9) (+ index 1) index))))
+            (arm64-startup-source-rows (cdr forms) visible index))))
 
-(defn arm64-startup-literal-units (sources)
+(defn arm64-startup-count-initializers (rows)
+    (if (null? rows) 0
+        (+ (if (= (at (car rows) 1) 9) 1 0) (arm64-startup-count-initializers (cdr rows)))))
+
+(defn arm64-startup-source-units (sources units earlier index)
     (if (null? sources) nil
-        (append (arm64-startup-literals (at (car sources) 1))
-            (arm64-startup-literal-units (cdr sources)))))
+        (let ((source_row (car units)))
+            (let ((imports (at (arm64-source-import-prefix (at (car sources) 1) earlier nil nil) 1)))
+                (let ((visible (arm64-source-merge-imports (at source_row 1) imports)))
+                    (let ((rows (arm64-startup-source-rows (at (car sources) 1) visible index)))
+                        (append rows (arm64-startup-source-units (cdr sources) (cdr units)
+                            (cons source_row earlier) (+ index (arm64-startup-count-initializers rows))))))))))
+
+(defn arm64-startup-initializer-assembly (rows)
+    (if (null? rows) ""
+        (text+ (at (car rows) 4) (arm64-startup-initializer-assembly (cdr rows)))))
 
 (defn arm64-startup-entries (descriptors index)
     (if (null? descriptors) nil
@@ -97,16 +122,20 @@
             (arm64-startup-check-literal-symbol name (cdr units)))))
 
 (defn arm64-closed-startup (sources units descriptors)
-    (let ((literals (arm64-startup-literal-units sources)))
+    (let ((literals (arm64-startup-source-units sources units nil (length descriptors))))
       (let ((rows (append literals (arm64-startup-entries descriptors 0)))
-          (label "laxis_aot_activate_startup"))
+            (count (+ (length descriptors) (arm64-startup-count-initializers literals)))
+            (label "laxis_aot_activate_startup"))
         (arm64-require (if (null? rows) false (< (length rows) 1025)) "Invalid startup activation row count")
         (arm64-startup-check-literals literals units)
         (text+
+            (if (= count 0) "" (arm64-native-value-catalogue count))
+            (arm64-callback-walk units descriptors 0 nil 1)
+            (arm64-startup-initializer-assembly literals)
             ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
             ".p2align 3\n.Lstartup_activation_rows:\n.popsection\n.text\n"
             (arm64-callback-prologue label)
-            (if (null? descriptors)
+            (if (= count 0)
                 "    mov x3, x1\n"
                 (text+ "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n"
                     "    stp x0, x1, [sp, #16]\n    bl laxis_aot_install_native_entries\n"

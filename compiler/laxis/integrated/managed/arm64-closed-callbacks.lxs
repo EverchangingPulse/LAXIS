@@ -79,3 +79,15 @@
     (text+ (if (if (= mode 1) (not (null? declarations)) false)
             (arm64-native-value-catalogue (length declarations)) "")
         (arm64-callback-walk units declarations 0 nil mode)))
+
+; Only compiler-generated initializer entries use this zero-argument adapter.
+(defn arm64-native-initializer-adapter (callee index)
+    (let ((label (text+ ".Lnative_initializer_" index)))
+        (text+ ".text\n.p2align 2\n" label ":\n"
+            "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n"
+            "    str x0, [sp, #16]\n    bl " callee "\n"
+            "    mov x1, x0\n    ldr x0, [sp, #16]\n    bl laxis_native_box_i64\n"
+            "    ldp x29, x30, [sp], #32\n    ret\n"
+            ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
+            "    .quad 0, " label "\n.popsection\n"
+            ".section .note.GNU-stack,\"\",%progbits\n")))

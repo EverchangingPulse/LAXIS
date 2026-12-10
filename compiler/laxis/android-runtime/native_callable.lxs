@@ -24,6 +24,17 @@
     (if (< i n)
         (if (< (native_arg_kind env args i) 0) 0 (native_args_valid env args (+ i 1) n))
         1))
+(defn native_checked_result ((env :i64) (result :i64)) :i64
+    (if (< result 0) result
+        (if (< (native_kind (native_arena env) result) 0) -52 result)))
+
+(defn native_initialize ((env :i64) (index :i64)) :i64
+    (if (native_index_valid env index)
+        (if (= (native_arity env index) 0)
+            (native_checked_result env (native_dispatch env index 0 0))
+            -51)
+        -50))
+
 (defn native_apply ((env :i64) (handle :i64) (expected :i64) (args :i64) (argc :i64)) :i64
     (let ((index (native_slot_index (native_arena env) handle)))
         (if (if (native_index_valid env index)
@@ -31,9 +42,7 @@
             (if (if (= argc (native_arity env index))
                     (if (= argc 0) 1 (if (= args 0) 0 1)) 0)
                 (if (native_args_valid env args 0 argc)
-                    (let ((result (native_dispatch env index args argc)))
-                        (if (< result 0) result
-                            (if (< (native_kind (native_arena env) result) 0) -52 result)))
+                    (native_checked_result env (native_dispatch env index args argc))
                     -52)
                 -51)
             -50)))
