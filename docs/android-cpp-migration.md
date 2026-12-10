@@ -66,3 +66,10 @@ Run:
 
     python3 scripts/audit-cpp-usage.py --android STOCK_BUILD \
       --android-aot AOT_BUILD --host HOST_BUILD --ninja /path/to/ninja
+
+For source-unit accounting, the configured stock Studio JNI target compiles
+27 C++ sources and the AOT Studio JNI target compiles 29. The union across
+both modes and all three Android targets is 31 C++ translation units plus 67
+included headers/templates. These counts describe the existing build graph,
+not a promise of one replacement LAXIS module per file. A replacement counts
+only once its active route stops using the C++ implementation.

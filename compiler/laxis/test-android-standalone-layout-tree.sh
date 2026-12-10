@@ -19,6 +19,7 @@ cd "$work"
 (defn emit-lex (source) (list true (arm64-standalone-i64-decision-assembly (read source))))
 (defn emit-read (source) (list true (arm64-standalone-workspace-assembly (read source))))
 (defn emit-tree (source) (list true (arm64-standalone-reader-assembly (read source))))
+(defn emit-navigation (source) (list true (arm64-standalone-navigation-assembly (read source))))
 LXS
 } > compiler.lxs
 emit() { "$qemu" "$bootstrap" call-task "$work/compiler.lxs" "$1" "$2"; }
@@ -31,6 +32,8 @@ test "$(wc -l < catalog-input.lxs)" = 5
 "$qemu" "$bootstrap" call-task "$runtime/layout-schema-catalog.lxs" emit_layout_catalog "$work/catalog-input.lxs" > catalog.lxs
 emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-text.lxs" "$runtime/layout-select.lxs" "$runtime/studio-json-text.lxs" "$runtime/studio-json-model.lxs" "$runtime/studio-layout-widgets.lxs" "$runtime/layout-viewport.lxs" "$proof/layout-policy.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs" "$runtime/layout-schema.lxs" "$work/catalog.lxs")
 )" > tree.S
+emit emit-navigation "($(cat "$runtime/studio-navigation.lxs")
+)" > nav.S
 reject() {
     if emit emit-tree "$1" > bad.S 2> bad.log; then echo 'Unsafe standalone source accepted' >&2; exit 1; fi
     test ! -s bad.S
@@ -65,7 +68,7 @@ awk '
 "$qemu" "$bootstrap" call-task "$runtime/layout-schema-oracle.lxs" stock_layout_schema "$work/stock-layout.lxs" "$layout"
 "$qemu" "$bootstrap" call-task "$runtime/layout-tree-oracle.lxs" layout-repr "$layout" > expected
 cc="$llvm/aarch64-linux-android26-clang"
-objects=(lex.S read.S draft.S tree.S "$runtime/layout-prepare.S" "$runtime/studio-wire-buffer.S" "$runtime/layout-lex-driver.S" "$runtime/layout-token-cursor.S" \
+objects=(lex.S read.S draft.S tree.S nav.S "$runtime/layout-prepare.S" "$runtime/studio-wire-buffer.S" "$runtime/layout-lex-driver.S" "$runtime/layout-token-cursor.S" \
     "$runtime/value-arena.S" "$runtime/layout-token-buffer.S" "$runtime/layout-lexeme.S" "$proof/workspace-read.S")
 "$cc" -shared -nostdlib -Wl,--no-undefined,-z,max-page-size=16384 "${objects[@]}" -lc -o tree.so
 "$llvm/llvm-readelf" -h -lW -d --dyn-syms -W tree.so > elf.txt
@@ -91,3 +94,4 @@ echo 'PASS: compiled Studio JSON text matches the old transport for every byte'
 echo 'PASS: compiled typed Studio response handles full signed integers, booleans, proper lists and wire limits'
 echo 'PASS: compiled typed transport matches a captured Studio startup response byte for byte'
 echo 'PASS: compiled toolbar produces real shipped and custom widget models and exact event names'
+echo 'PASS: compiled navigation renders the shipped strip and moves selection across real event names'

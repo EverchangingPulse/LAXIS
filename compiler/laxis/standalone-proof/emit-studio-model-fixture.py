@@ -56,19 +56,19 @@ for i in range(0, len(wire), 240):
 print(";")
 
 
-def find_toolbar(node):
+def find_widget(node, role):
     if type(node) is not list:
         return None
-    if len(node) == 7 and node[2] == "toolbar":
+    if len(node) == 7 and node[2] == role:
         return node
     for child in node:
-        found = find_toolbar(child)
+        found = find_widget(child, role)
         if found is not None:
             return found
     return None
 
 
-toolbar = find_toolbar(model)
+toolbar = find_widget(model, "toolbar")
 if toolbar is None:
     raise ValueError("Reference startup response has no toolbar")
 # The reference formatter uses six-byte escapes for every control byte.
@@ -84,4 +84,11 @@ def legacy_json(x):
 
 print("static const unsigned char expected_startup_toolbar[] =")
 print(bytes_literal(legacy_json(toolbar).encode()))
+print(";")
+
+navigation = find_widget(model, "navigation")
+if navigation is None:
+    raise ValueError("Reference startup response has no navigation")
+print("static const unsigned char expected_startup_navigation[] =")
+print(bytes_literal(legacy_json(navigation).encode()))
 print(";")

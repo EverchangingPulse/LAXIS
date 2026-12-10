@@ -257,11 +257,11 @@
         (text+ (arm64-reader-emit-function (car forms) entries)
             (arm64-reader-emit-functions (cdr forms) entries))))
 
-(defn arm64-standalone-reader-assembly (forms)
+(defn arm64-standalone-reader-unit (forms imports)
     (arm64-require (if (list? forms) (if (> (length forms) 0) (< (length forms) 129) false) false)
         "Invalid standalone reader unit size")
     (let ((entries (arm64-reader-entry-catalog forms
-        '((arena_cons 3 "laxis_arena_cons") (arena_car 2 "laxis_arena_car")
+        (append imports '((arena_cons 3 "laxis_arena_cons") (arena_car 2 "laxis_arena_car")
           (arena_cdr 2 "laxis_arena_cdr") (arena_text 3 "laxis_arena_text")
           (reader_take 1 "laxis_reader_take") (reader_peek 1 "laxis_reader_peek")
           (token_event 2 "laxis_token_event") (token_push 2 "laxis_token_push")
@@ -277,6 +277,23 @@
           (arena_quoted_text 2 "laxis_arena_quoted_text")
           (arena_lexeme_length 2 "laxis_arena_lexeme_length") (arena_lexeme_byte 3 "laxis_arena_lexeme_byte")
           (lexeme_eq 0 "laxis_arena_lexeme_eq") (quoted_eq 0 "laxis_reader_layout_text_equal")
-          (text_scalar_offset 0 "") (literal_byte 0 "")))))
+          (text_scalar_offset 0 "") (literal_byte 0 ""))))))
         (text+ ".text\n" (arm64-reader-emit-functions forms entries)
             ".section .note.GNU-stack,\"\",%progbits\n")))
+
+(defn arm64-standalone-reader-assembly (forms)
+    (arm64-standalone-reader-unit forms nil))
+
+; Fixed imports for this independently compiled consumer. Never accept import
+; names or addresses from a saved layout, request, or user program.
+(defn arm64-standalone-navigation-assembly (forms)
+    (arm64-standalone-reader-unit forms
+        '((layout_second 2 "laxis_reader_layout_second")
+          (layout_number 2 "laxis_reader_layout_number")
+          (node_container 2 "laxis_reader_node_container")
+          (viewport_section 3 "laxis_reader_viewport_section")
+          (studio_json_control 2 "laxis_reader_studio_json_control")
+          (studio_json_integer 2 "laxis_reader_studio_json_integer")
+          (widget_utf8 2 "laxis_reader_widget_utf8")
+          (widget_json_string_walk 5 "laxis_reader_widget_json_string_walk")
+          (widget_prefix 4 "laxis_reader_widget_prefix"))))

@@ -1,0 +1,123 @@
+; View state uses six bits each for destination, sidebar, and panel; bit 18
+; is bottom-visible. 0 = Hidden, 1 Files, 2 Editor, 3 Console, 4 ChatGPT,
+; 5 Tools, 6 Git, 7 LLM (label only), 8 Search, 9 Build, 10 Settings,
+; 11 Terminal, 12 Output. The effect result is separate from view state:
+; 1 requests Git display, 2 opens chat, 3 requests terminal display.
+(defn nav_state ((destination :i64) (sidebar :i64) (panel :i64) (bottom :i64)) :i64
+    (+ destination (+ (* sidebar 64) (+ (* panel 4096) (* bottom 262144)))))
+
+(defn nav_side ((state :i64)) :i64 (bit-and (shift6 state) 63))
+(defn nav_panel ((state :i64)) :i64 (bit-and (shift6 (shift6 state)) 63))
+(defn nav_bottom ((state :i64)) :i64 (< 0 (bit-and state 262144)))
+
+(defn nav_sidebar_event ((state :i64) (compact :i64) (target :i64)) :i64
+    (let ((active (if compact (bit-and state 63) (nav_side state))))
+        (let ((side (if (= active target) 0 target)))
+            (nav_state (if (= side 0) 2 side) side (nav_panel state) (nav_bottom state)))))
+
+(defn nav_panel_target ((arena :i64) (arg :i64)) :i64
+    (if (lexeme_eq arena arg "Console") 3
+        (if (lexeme_eq arena arg "ChatGPT") 4
+            (if (lexeme_eq arena arg "Git") 6
+                (if (lexeme_eq arena arg "Terminal") 11
+                    (if (lexeme_eq arena arg "Output") 12 0))))))
+
+(defn nav_effect ((arena :i64) (event :i64) (arg :i64)) :i64
+    (if (lexeme_eq arena event "panel")
+        (let ((panel (nav_panel_target arena arg)))
+            (if (= panel 6) 1 (if (= panel 4) 2 (if (= panel 11) 3 0))))
+        0))
+
+(defn nav_dispatch ((arena :i64) (state :i64) (compact :i64) (event :i64) (arg :i64)) :i64
+    (if (lexeme_eq arena event "adaptive-files") (nav_sidebar_event state compact 1)
+        (if (lexeme_eq arena event "adaptive-search") (nav_sidebar_event state compact 8)
+            (if (lexeme_eq arena event "adaptive-tools") (nav_sidebar_event state compact 5)
+                (if (lexeme_eq arena event "adaptive-editor")
+                    (nav_state 2 (if compact (nav_side state) 0)
+                        (nav_panel state) (if compact (nav_bottom state) 0))
+                    (if (lexeme_eq arena event "panel")
+                        (let ((panel (nav_panel_target arena arg)))
+                            (if panel (nav_state panel (nav_side state) panel 1) -1))
+                        -1))))))
+
+(defn nav_variant_label ((arena :i64) (label :i64)) :i64
+    (if (quoted_eq arena label "Files") 1
+        (if (quoted_eq arena label "Editor") 2
+            (if (quoted_eq arena label "Console") 3
+                (if (quoted_eq arena label "ChatGPT") 4
+                    (if (quoted_eq arena label "Tools") 5
+                        (if (quoted_eq arena label "Git") 6
+                            (if (quoted_eq arena label "LLM") 7 0))))))))
+
+(defn nav_selected ((state :i64) (rail :i64) (name :i64)) :i64
+    (let ((target (if (= name 7) 4 name)))
+        (if rail
+            (if (if (= target 1) 1 (= target 5)) (= (nav_side state) target)
+                (if (= target 2) (= (bit-and state 63) target)
+                    (if (nav_bottom state)
+                        (let ((panel (nav_panel state)))
+                            (if (= target 3)
+                                (if (= panel 3) 1 (= panel 11))
+                                (= panel target)))
+                        0)))
+            (if (if (= target 3) (= (bit-and state 63) 11) 0) 1
+                (= (bit-and state 63) target)))))
+
+(defn nav_icon ((out :i64) (name :i64)) :i64
+    (if (= name 1) (widget_utf8 out 9636)
+        (if (= name 2) (wire_ascii out "</>")
+            (if (= name 3)
+                (if (widget_utf8 out 955) -1 (widget_utf8 out 8250))
+                (if (= name 5) (widget_utf8 out 9638)
+                    (if (= name 6) (widget_utf8 out 9095) (widget_utf8 out 9707)))))))
+
+(defn nav_button_title ((arena :i64) (out :i64) (rail :i64) (name :i64) (label :i64)) :i64
+    (if (wire_ascii out ",\"") -1
+        (if (nav_icon out name) -1
+            (if rail (wire_put out 34)
+                (if (studio_json_control out 10) -1
+                    (widget_json_string_walk arena label out 1 (- (arena_lexeme_length arena label) 1)))))))
+
+(defn nav_button_action ((out :i64) (name :i64)) :i64
+    (if (= name 1) (wire_ascii out ",\"adaptive-files\",\"\"")
+        (if (= name 2) (wire_ascii out ",\"adaptive-editor\",\"\"")
+            (if (= name 5) (wire_ascii out ",\"adaptive-tools\",\"\"")
+                (if (= name 3) (wire_ascii out ",\"panel\",\"Console\"")
+                    (if (= name 6) (wire_ascii out ",\"panel\",\"Git\"")
+                        (wire_ascii out ",\"panel\",\"ChatGPT\"")))))))
+
+(defn nav_button ((arena :i64) (out :i64) (rail :i64) (state :i64) (node :i64)) :i64
+    (if (lexeme_eq arena (arena_car arena node) "destination")
+        (let ((label (layout_second arena (arena_cdr arena node))))
+            (let ((name (nav_variant_label arena label)))
+                (if name
+                    (if (wire_ascii out "[\"button\",") -1
+                        (if (studio_json_integer out (layout_number arena (layout_second arena node))) -1
+                            (if (if (nav_selected state rail name)
+                                    (wire_ascii out ",\"selected\"") (wire_ascii out ",\"panel\"")) -1
+                                (if (nav_button_title arena out rail name label) -1
+                                    (if (nav_button_action out name) -1 (wire_ascii out ",[],\"tab\"]"))))))
+                    -1)))
+        -1))
+
+(defn nav_children ((arena :i64) (out :i64) (rail :i64) (state :i64) (nodes :i64) (first :i64)) :i64
+    (if (= nodes 0) (wire_ascii out "]]")
+        (if (< nodes 0) -1
+            (if (if first 0 (wire_put out 44)) -1
+                (if (nav_button arena out rail state (arena_car arena nodes)) -1
+                    (nav_children arena out rail state (arena_cdr arena nodes) 0))))))
+
+(defn nav_fragment ((arena :i64) (selection :i64) (size :i64) (state :i64) (rail :i64) (out :i64)) :i64
+    (if (if (< selection 65537) 0 (< selection 327680))
+        (let ((doc (bit-and selection 65535)))
+            (if (lexeme_eq arena (arena_car arena doc) "layout")
+                (let ((root (viewport_section arena (arena_cdr arena doc) (if rail 65536 32768))))
+                    (let ((kind (arena_car arena root)))
+                        (if (node_container arena kind)
+                            (if (widget_prefix arena kind size out) -1
+                                (if (if rail (wire_ascii out ",\"activity-rail\",\"\",\"\",\"\",[")
+                                        (wire_ascii out ",\"navigation\",\"\",\"\",\"\",[")) -1
+                                    (nav_children arena out rail state (arena_cdr arena (arena_cdr arena root)) 1)))
+                            -1)))
+                -1))
+        -1))

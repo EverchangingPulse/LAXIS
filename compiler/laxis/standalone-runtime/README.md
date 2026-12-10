@@ -51,3 +51,13 @@ Current scope: explicit toolbar fragment, containers, labels, fields, buttons,
 and the title part. Full-frame generation, the other adaptive parts, missing
 fragment fallbacks and Android event dispatch are not implemented by this
 provider. The application still does not start through this path.
+
+## Adaptive navigation fragment
+
+The separately compiled navigation unit builds compact and rail destination
+widgets from the selected layout and presentation state. The offline fixture
+matches the shipped navigation strip, then drives its real event names and
+checks the selected state. Git, ChatGPT and Terminal service requests are
+explicit results, not service execution. This scope does not include freeform
+navigation descendants, a missing-fragment fallback, or the real Android
+startup/event dispatcher.

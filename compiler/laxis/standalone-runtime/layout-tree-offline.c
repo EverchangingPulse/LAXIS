@@ -36,6 +36,10 @@ long laxis_arena_scalar(void *,long,long);
 long laxis_arena_cons(void *,long,long);
 long laxis_reader_studio_json_model(void *,long,struct Wire *);
 long laxis_reader_studio_toolbar(void *,long,long,long,struct Wire *);
+long laxis_reader_nav_state(long,long,long,long);
+long laxis_reader_nav_fragment(void *,long,long,long,long,struct Wire *);
+long laxis_reader_nav_dispatch(void *,long,long,long,long);
+long laxis_reader_nav_effect(void *,long,long);
 struct View laxis_arena_text_view(void *,size_t);
 long laxis_arena_car(void *,size_t);
 long laxis_arena_cdr(void *,size_t);
@@ -201,6 +205,51 @@ static int json_startup(void) {
     CHECK(out.count==sizeof expected_startup_model-1 && !memcmp(wire,expected_startup_model,out.count));
     return 0;
 }
+static int navigation(long doc) {
+    unsigned char output[2048];
+    struct Wire wire={output,sizeof output,0};
+    long initial=laxis_reader_nav_state(2,0,3,0);
+    CHECK(laxis_reader_nav_fragment(arena,doc,-60,initial,0,&wire)==0);
+    CHECK(wire.count==sizeof expected_startup_navigation-1 &&
+        !memcmp(output,expected_startup_navigation,wire.count));
+#define TEXT(s) laxis_arena_text(arena,s,sizeof(s)-1)
+#define PRESENT(s) (memmem(output,wire.count,s,sizeof(s)-1)!=NULL)
+    long files=TEXT("adaptive-files"),editor=TEXT("adaptive-editor"),panel=TEXT("panel");
+    long console=TEXT("Console"),terminal=TEXT("Terminal"),git=TEXT("Git"),llm=TEXT("ChatGPT");
+    long state=laxis_reader_nav_dispatch(arena,initial,1,files,0);
+    CHECK(state==laxis_reader_nav_state(1,1,3,0));
+    CHECK(laxis_reader_nav_dispatch(arena,state,1,files,0)==initial);
+    wire.count=0;
+    CHECK(laxis_reader_nav_fragment(arena,doc,-60,state,0,&wire)==0);
+    CHECK(PRESENT("\"selected\",\"\342\226\244\\u000aFiles\"") && PRESENT("\"panel\",\"</>\\u000aEditor\""));
+    CHECK(laxis_reader_nav_dispatch(arena,state,1,editor,0)==laxis_reader_nav_state(2,1,3,0));
+    CHECK(laxis_reader_nav_dispatch(arena,state,0,editor,0)==initial);
+    state=laxis_reader_nav_dispatch(arena,initial,1,panel,console);
+    CHECK(state==laxis_reader_nav_state(3,0,3,1) && laxis_reader_nav_effect(arena,panel,console)==0);
+    wire.count=0;
+    CHECK(laxis_reader_nav_fragment(arena,doc,-60,state,0,&wire)==0);
+    CHECK(PRESENT("\"selected\",\"\316\273\342\200\272\\u000aConsole\""));
+    state=laxis_reader_nav_dispatch(arena,initial,0,panel,terminal);
+    CHECK(state==laxis_reader_nav_state(11,0,11,1) && laxis_reader_nav_effect(arena,panel,terminal)==3);
+    wire.count=0;
+    CHECK(laxis_reader_nav_fragment(arena,doc,-52,state,1,&wire)==0);
+    CHECK(PRESENT("\"activity-rail\"") && PRESENT("\"selected\",\"\316\273\342\200\272\",\"panel\",\"Console\""));
+    state=laxis_reader_nav_dispatch(arena,initial,1,panel,llm);
+    CHECK(state==laxis_reader_nav_state(4,0,4,1) && laxis_reader_nav_effect(arena,panel,llm)==2);
+    wire.count=0;
+    CHECK(laxis_reader_nav_fragment(arena,doc,-60,state,0,&wire)==0);
+    CHECK(PRESENT("\"selected\",\"\342\227\253\\u000aLLM\",\"panel\",\"ChatGPT\""));
+    state=laxis_reader_nav_dispatch(arena,initial,1,panel,git);
+    CHECK(state==laxis_reader_nav_state(6,0,6,1) && laxis_reader_nav_effect(arena,panel,git)==1);
+    wire.count=0;
+    CHECK(laxis_reader_nav_fragment(arena,doc,-60,state,0,&wire)==0);
+    CHECK(PRESENT("\"selected\",\"\342\216\207\\u000aGit\",\"panel\",\"Git\""));
+    CHECK(laxis_reader_nav_dispatch(arena,initial,1,panel,TEXT("unsupported"))==-1);
+    CHECK(laxis_reader_nav_dispatch(arena,initial,1,TEXT("run-mode"),0)==-1);
+#undef TEXT
+#undef PRESENT
+    return 0;
+}
 int main(void) {
     int fd=open("workspace",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
     CHECK(fd>=0);
@@ -304,7 +353,7 @@ int main(void) {
     CHECK(selection_case(&selection,3,"styles"));
     CHECK(faccessat(cold,"ide",F_OK,0)!=0);
     long doc=laxis_reader_layout_select(&selection);
-    CHECK(doc>0);
+    CHECK(doc>0 && navigation(doc)==0);
     unsigned char toolbar[1024];
     struct Wire toolbar_out={toolbar,sizeof toolbar,0};
     long workspace_name=laxis_arena_text(arena,"",0);
