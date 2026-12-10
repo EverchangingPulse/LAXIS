@@ -22,6 +22,21 @@ closure capture, argument order, calls, and macro expansion run through the
 LAXIS evaluator. There is no guest fallback to the stock `eval`. Tests use
 stock `eval` only as the reference for comparison.
 
+## Interpreter-only hot bytecode
+
+An interpreter host may opt a session into the in-memory tier with
+`(laxis-interpreter-set-hot-bytecode! session true)`. The first supported
+subset is a procedure with one expression made from literals, its own
+parameters, or nested `if`. On the 32nd eligible invocation its private
+procedure object stores a small bytecode program. Unsupported bodies
+stay on the regular evaluator. The setting is off by default; a host
+can set it to false for an instrumented session. It is also bypassed
+for module syntax evaluation, parallel workers, and cross-session calls.
+
+This tier does not serialize bytecode or use Studio, native Build, or
+the ARM64 compiler. Studio does not enable it yet. Run the focused
+interpreter test with `interpreter/test-hot-bytecode.sh /path/to/lisp`.
+
 ## Coverage and remaining work
 
 Implemented: lexical frames with mutable bindings, fixed-arity functions

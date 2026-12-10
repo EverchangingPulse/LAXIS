@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Evaluate the guest interpreter itself, with no Studio or native compiler.
+set -euo pipefail
+if (( $# != 1 )); then echo "Usage: $0 LAXIS_BOOTSTRAP" >&2; exit 2; fi
+bootstrap=$(realpath -- "$1")
+root=$(cd -- "$(dirname -- "$0")" && pwd)
+w=$(mktemp -d)
+trap 'rm -rf -- "$w"' EXIT
+cat "$root/laxis-interpreter.lxs" "$root/tests-hot-bytecode.lxs" > "$w/suite.lxs"
+"$bootstrap" call-task "$w/suite.lxs" hot-checks ""

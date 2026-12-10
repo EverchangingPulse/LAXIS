@@ -1,7 +1,7 @@
 ; An evaluator for parsed LAXIS forms. The host supplies the reader and
 ; explicitly registered value primitives, never evaluation of a guest form.
 
-(def %li-procedure (class '%li-procedure nil '(frame parameters result body replacement)))
+(def %li-procedure (class '%li-procedure nil '(frame parameters result body replacement hot-count hot-code)))
 (def %li-transformer (class '%li-transformer nil '(frame fixed rest body syntax-scope)))
 (def %li-symbol-macro (class '%li-symbol-macro nil '(expansion)))
 (def %li-operative (class '%li-operative nil '(transformer caller-name)))
@@ -60,7 +60,7 @@
 (def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch hygiene)))
 (def %li-restart-entry (class '%li-restart-entry nil '(kind)))
 (def %li-file-entry (class '%li-file-entry nil '(kind)))
-(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases compiler-macros compiler-expansion)))
+(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases compiler-macros compiler-expansion hot-bytecode)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
 ; primitive accepts only immutable data, so it cannot store these values.
@@ -71,7 +71,7 @@
         (fn () (%timer-monotonic-ms))
         (fn (deadline) (%timer-wait-until-ms deadline))) nil) nil
     (if (null? parent) (new %li-phase-state nil false nil nil false nil) nil) nil
-    (if parent (raw-slot parent 'compiler-expansion) false)))
+    (if parent (raw-slot parent 'compiler-expansion) false) false))
 
 (defn %li-frame-access (frame operation name value)
   (let ((bindings (raw-slot frame 'bindings)))
@@ -693,10 +693,10 @@
       (let ((spelling (text+ first-form)))
         (if (text-prefix? spelling ":")
             (if (%li-type? first-form)
-                (new %li-procedure frame required first-form (%li-nonempty-body (cdr body)) nil)
+                (new %li-procedure frame required first-form (%li-nonempty-body (cdr body)) nil 0 nil)
                 (error "unsupported return type"))
-            (new %li-procedure frame required nil body nil)))
-      (new %li-procedure frame required nil body nil))))
+            (new %li-procedure frame required nil body nil 0 nil)))
+      (new %li-procedure frame required nil body nil 0 nil))))
 
 (defn %li-resolve-procedure (procedure)
   (let ((current procedure) (depth 0))
@@ -1009,6 +1009,92 @@
           (%li-expand (%li-reader-transformer tag frame) (list operand) frame))))
     (apply %guest-read (cons dispatch arguments))))
 
+; Core interpreter-only bytecode. Instructions and counters are private
+; values held by guest procedures. No native compiler or storage entry
+; point consumes this format.
+(defn laxis-interpreter-set-hot-bytecode! (frame enabled)
+  (if (boolean? enabled) unit (error "hot bytecode expects a Boolean setting"))
+  (raw-set-slot (%li-session-frame frame) 'hot-bytecode enabled)
+  enabled)
+
+(defn %li-hot-param-index (parameters name index)
+  (if (null? parameters) -1
+      (if (eq? name (car (car parameters))) index
+          (%li-hot-param-index (cdr parameters) name (+ index 1)))))
+
+; All accepted expressions leave one value in the accumulator. A nil
+; compiler result, distinct from an instruction loading nil, means reject.
+(defn %li-hot-compile-form (form parameters depth)
+  (if (< 6 depth) nil
+      (cond
+        ((symbol? form)
+         (if (syntax-contextual? form) nil
+             (let ((index (%li-hot-param-index parameters form 0)))
+               (if (< index 0) nil (list (list 1 index))))))
+        ((cons? form)
+         (if (if (list? form) (= (length form) 4) false)
+             (if (if (eq? (car form) 'if) (not (syntax-contextual? (car form))) false)
+                 (let ((test (%li-hot-compile-form (at form 1) parameters (+ depth 1)))
+                       (then_code (%li-hot-compile-form (at form 2) parameters (+ depth 1)))
+                       (else_code (%li-hot-compile-form (at form 3) parameters (+ depth 1))))
+                   (if (if test (if then_code else_code false) false)
+                       (append test (list (list 2 (+ (length then_code) 2))) then_code
+                           (list (list 3 (+ (length else_code) 1))) else_code)
+                       nil)) nil) nil))
+        ((if (null? form) true
+             (if (boolean? form) true
+                 (if (integer? form) true (float? form))))
+         (list (list 0 form)))
+        (else nil))))
+
+(defn %li-hot-run (code args)
+  (let ((pc 0) (value nil) (size (vector-size code)))
+    (loop (< pc size)
+      (let ((instruction (vector-ref code pc)))
+        (let ((op (car instruction)) (operand (at instruction 1)))
+          (cond
+            ((= op 0) (do (set value operand) (set pc (+ pc 1))))
+            ((= op 1) (do (set value (vector-ref args operand)) (set pc (+ pc 1))))
+            ((= op 2) (set pc (+ pc (if value 1 operand))))
+            ((= op 3) (set pc (+ pc operand)))
+            (else (error "invalid interpreter bytecode instruction"))))))
+    value))
+
+(defn %li-hot-session-eligible? (procedure caller)
+  (let ((session (%li-session-frame caller))
+        (owner (%li-session-frame (raw-slot procedure 'frame))))
+    (if (if (eq? session owner) (raw-slot session 'hot-bytecode) false)
+        (let ((phase (%li-phase-space caller)))
+          (if (raw-slot phase 'syntax-phase) false (not (raw-slot phase 'parallel-branch))))
+        false)))
+
+(defn %li-hot-arguments-safe? (args)
+  (if (null? args) true
+      (if (%li-object-of? (car args) %li-symbol-macro) false
+          (%li-hot-arguments-safe? (cdr args)))))
+
+(defn %li-hot-plan (procedure body parameters)
+  (let ((plan (raw-slot procedure 'hot-code)))
+    (if plan
+        (if (eq? plan 'unavailable) nil plan)
+        (let ((count (+ 1 (raw-slot procedure 'hot-count))))
+          (raw-set-slot procedure 'hot-count count)
+          (if (< count 32) nil
+              (let ((code (if (if (cons? body) (null? (cdr body)) false)
+                              (%li-hot-compile-form (car body) parameters 0) nil)))
+                (if code
+                    (let ((program (list->vector code)))
+                      (raw-set-slot procedure 'hot-code program)
+                      program)
+                    (do (raw-set-slot procedure 'hot-code 'unavailable) nil))))))))
+
+(defn %li-procedure-body (procedure parameters arguments caller frame body)
+  (let ((plan (if (%li-hot-session-eligible? procedure caller)
+                  (if (%li-hot-arguments-safe? arguments) (%li-hot-plan procedure body parameters) nil)
+                  nil)))
+    (if plan (%li-hot-run plan (list->vector arguments))
+        (%li-sequence body frame))))
+
 (defn %li-call (function arguments caller)
   (cond
     ((%li-object-of? function %li-procedure)
@@ -1019,8 +1105,8 @@
               (body (raw-slot effective 'body)))
           (%li-arity arguments (length parameters))
           (%li-bind-parameters parameters arguments frame)
-          (if (null? tag) (%li-sequence body frame)
-              (%li-check tag (%li-sequence body frame))))))
+          (let ((value (%li-procedure-body effective parameters arguments caller frame body)))
+            (if (null? tag) value (%li-check tag value))))))
     ((%li-object-of? function %li-restart-entry)
       (%li-restart-query (raw-slot function 'kind) arguments caller))
     ((%li-object-of? function %li-file-entry)
