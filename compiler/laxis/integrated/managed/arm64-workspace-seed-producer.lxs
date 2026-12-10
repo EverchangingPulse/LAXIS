@@ -91,32 +91,120 @@
         (let ((units (arm64-closed-source-data-units (arm64-startup-code-units sources))))
             (arm64-closed-startup sources units nil))))
 
-; Compile the contiguous create-if-missing prefix, without skipping any
-; later conditional upgrade or accepting executable code as file contents.
+; Recognize the exact source predicates; don't guess which legacy bytes
+; qualify from filenames or silently accept a changed control expression.
+(defn arm64-companion-present? (form path)
+    (if (arm64-phase-form? form 'member? 3)
+        (if (eq? (at form 1) path)
+            (arm64-phase-form? (at form 2) 'host-files 1) false)
+        false))
+
+(defn arm64-companion-read? (form path)
+    (if (arm64-phase-form? form 'host-read 2) (eq? (at form 1) path) false))
+
+(defn arm64-companion-known-bytes (text)
+    (arm64-require (if (string? text) (if (< 0 (text-length text)) (< (text-length text) 16385) false) false)
+        "Studio companion legacy body must be bounded nonempty literal text")
+    (arm64-startup-text-bytes (text->codepoints text)))
+
+(defn arm64-companion-old-equal (form path)
+    (arm64-require (arm64-phase-form? form 'eq? 3) "Unsupported Studio companion equality")
+    (arm64-require (arm64-companion-read? (at form 1) path) "Unexpected Studio companion read path")
+    (arm64-companion-known-bytes (at form 2)))
+
+(defn arm64-companion-negated (form)
+    (arm64-require (arm64-phase-form? form 'not 2) "Expected Studio companion negation")
+    (at form 1))
+
+(defn arm64-companion-upgrade-rows (guard path mode)
+    (arm64-require (arm64-phase-form? guard 'if 4) "Unsupported Studio companion upgrade guard")
+    (arm64-require (arm64-companion-present? (at guard 1) path) "Unexpected Studio companion membership check")
+    (arm64-require (eq? (at guard 3) (if (= mode 1) true false)) "Unexpected Studio companion missing-file rule")
+    (let ((test (at guard 2)))
+        (if (= mode 1)
+            (list (arm64-companion-old-equal test path))
+            (if (= mode 2)
+                (do
+                    (arm64-require (arm64-phase-form? test 'if 4) "Unsupported Studio companion choice")
+                    (arm64-require (eq? (at test 2) false) "Unexpected Studio companion choice branch")
+                    (list (arm64-companion-old-equal (at test 1) path)
+                        (arm64-companion-old-equal (arm64-companion-negated (at test 3)) path)))
+                (let ((membership (arm64-companion-negated test)))
+                    (arm64-require (arm64-phase-form? membership 'member? 3) "Unsupported Studio companion legacy list")
+                    (arm64-require (arm64-companion-read? (at membership 1) path) "Unexpected Studio companion read path")
+                    (let ((values (at membership 2)))
+                        (arm64-require (arm64-phase-form? values 'list 4) "Unsupported Studio companion legacy list size")
+                        (list (arm64-companion-known-bytes (at values 1))
+                            (arm64-companion-known-bytes (at values 2))
+                            (arm64-companion-known-bytes (at values 3)))))))))
+
 (defn arm64-workspace-companion-rows (forms known)
     (if (null? known) nil
         (do
             (arm64-require (cons? forms) "Missing Studio companion initializer")
             (let ((form (car forms)) (entry (car known)))
                 (arm64-require (arm64-phase-form? form 'if 4) "Unsupported Studio companion initializer")
-                (arm64-require (eq? (at form 2) 'unit) "Unsupported Studio companion skip")
-                (let ((guard (at form 1)))
-                    (arm64-require (arm64-phase-form? guard 'member? 3) "Unsupported Studio companion guard")
-                    (arm64-require (if (eq? (at guard 1) (car entry))
-                        (arm64-phase-form? (at guard 2) 'host-files 1) false)
-                        "Unexpected Studio companion membership check")
-                    (cons (car (arm64-workspace-seed-strings (list (at form 3)) (list entry)))
-                        (arm64-workspace-companion-rows (cdr forms) (cdr known))))))))
+                (let ((mode (at entry 3)) (path (car entry)) (guard (at form 1)))
+                    (let ((skip (if (= mode 1) (at form 3) (at form 2)))
+                          (write (if (= mode 1) (at form 2) (at form 3))))
+                        (arm64-require (eq? skip 'unit) "Unsupported Studio companion skip")
+                        (let ((old (if (= mode 0)
+                                (do (arm64-require (arm64-companion-present? guard path)
+                                        "Unexpected Studio companion membership check") nil)
+                                (arm64-companion-upgrade-rows guard path mode)))
+                              (row (car (arm64-workspace-seed-strings (list write) (list entry)))))
+                            (cons (append row (list old))
+                                (arm64-workspace-companion-rows (cdr forms) (cdr known))))))))))
+
+(defn arm64-companion-emit-old (rows label index)
+    (if (null? rows) ""
+        (let ((next (text+ label "_" index)))
+            (text+ next ":\n" (arm64-startup-emit-bytes (car rows))
+                (arm64-companion-emit-old (cdr rows) label (+ 1 index))))))
+
+; Offsets relative to the table are link-time constants and need no dynamic
+; relocation. Each old body follows the table in the same read-only section.
+(defn arm64-companion-emit-old-ref (rows label index)
+    (if (null? rows) "    .quad 0, 0\n"
+        (text+ "    .quad " label "_" index " - " label ", " (length (car rows)) "\n"
+            (arm64-companion-emit-old-ref (cdr rows) label (+ 1 index)))))
+
+(defn arm64-companion-emit-writes (rows index)
+    (if (null? rows) ""
+        (let ((row (car rows)) (base (text+ ".Lcompanion_" index)))
+            (let ((name (text+ base "_name")) (payload (text+ base "_payload"))
+                  (old (text+ base "_old")) (versions (at row 3)))
+                (text+
+                    ".pushsection .rodata,\"a\",%progbits\n" name ":\n"
+                    (arm64-startup-emit-bytes (text->codepoints (at row 1))) "    .byte 0\n"
+                    payload ":\n" (arm64-startup-emit-bytes (at row 2))
+                    "    .p2align 3\n" old ":\n" (arm64-companion-emit-old-ref versions old 0)
+                    (arm64-companion-emit-old versions old 0) ".popsection\n"
+                    "    ldr w0, [sp, #16]\n"
+                    "    adrp x1, " name "\n    add x1, x1, :lo12:" name "\n"
+                    "    adrp x2, " payload "\n    add x2, x2, :lo12:" payload "\n"
+                    "    mov x3, #" (length (at row 2)) "\n"
+                    "    adrp x4, " old "\n    add x4, x4, :lo12:" old "\n"
+                    "    bl laxis_workspace_companion_apply\n    cbnz x0, .Lcompanions_done\n"
+                    (arm64-companion-emit-writes (cdr rows) (+ index 1)))))))
 
 (defn arm64-workspace-companion-assembly (forms)
     (if (null? forms) (error "Studio companion boundary not found")
         (if (arm64-phase-form? (car forms) 'seed 1)
             (let ((rows (arm64-workspace-companion-rows (cdr forms)
-                    '(("src/lib/lazy.lxs" "src/lib" "lazy.lxs")
-                      ("src/lib/device.lxs" "src/lib" "device.lxs")))))
+                    '(("src/lib/lazy.lxs" "src/lib" "lazy.lxs" 0)
+                      ("src/lib/device.lxs" "src/lib" "device.lxs" 0)
+                      ("src/lib/collections.lxs" "src/lib" "collections.lxs" 1)
+                      ("src/lib/ftp.lxs" "src/lib" "ftp.lxs" 0)
+                      ("src/lib/bytecode.lxs" "src/lib" "bytecode.lxs" 0)
+                      ("src/lib/http.lxs" "src/lib" "http.lxs" 0)
+                      ("src/lib/linalg.lxs" "src/lib" "linalg.lxs" 0)
+                      ("src/lib/math.lxs" "src/lib" "math.lxs" 1)
+                      ("src/lib/sequence.lxs" "src/lib" "sequence.lxs" 2)
+                      ("src/lib/git.lxs" "src/lib" "git.lxs" 3)))))
                 (text+ ".text\n" (arm64-callback-prologue "laxis_aot_seed_companions")
                     "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    str w0, [sp, #16]\n"
-                    (arm64-workspace-seed-emit-writes rows 0 "companions" "laxis_workspace_companion_write")
+                    (arm64-companion-emit-writes rows 0)
                     "    mov x0, #0\n.Lcompanions_done:\n    ldp x29, x30, [sp], #32\n    ret\n"
                     ".size laxis_aot_seed_companions, .-laxis_aot_seed_companions\n"
                     ".section .note.GNU-stack,\"\",%progbits\n"))

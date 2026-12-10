@@ -70,20 +70,26 @@ static int write_all(int fd,const unsigned char *data,size_t size) {
     return result;
 }
 
-/* Publish through an already opened directory; never replace any entry. */
-static int64_t publish(int parent,const char *name,const unsigned char *data,size_t size) {
-    char temporary[64];
+static int prepare(int parent,const unsigned char *data,size_t size,char temporary[64]) {
     int fd=-1;
     for (unsigned attempt=0;attempt<64;++attempt) {
-        snprintf(temporary,sizeof(temporary),".laxis-seed-%ld-%u",(long)getpid(),attempt);
+        snprintf(temporary,64,".laxis-seed-%ld-%u",(long)getpid(),attempt);
         fd=openat(parent,temporary,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
         if (fd>=0 || errno!=EEXIST) break;
     }
-    if (fd<0) return -2;
-    int64_t result=write_all(fd,data,(size_t)size)==0 ? 0 : -2;
-    if (close(fd)!=0) result=-2;
-    if (result==0 && linkat(parent,temporary,parent,name,0)!=0)
-        result=errno==EEXIST ? -5 : -2;
+    if (fd<0) return -1;
+    int result=write_all(fd,data,size);
+    if (close(fd)!=0) result=-1;
+    if (result!=0) (void)unlinkat(parent,temporary,0);
+    return result;
+}
+
+/* Publish through an already opened directory; never replace any entry. */
+static int64_t publish(int parent,const char *name,const unsigned char *data,size_t size) {
+    char temporary[64];
+    if (prepare(parent,data,size,temporary)!=0) return -2;
+    int64_t result=0;
+    if (linkat(parent,temporary,parent,name,0)!=0) result=errno==EEXIST ? -5 : -2;
     (void)unlinkat(parent,temporary,0);
     if (result==0 && fsync(parent)!=0) result=-2;
     return result;
@@ -105,11 +111,68 @@ INTERNAL int64_t laxis_workspace_seed_write(int root,const char *dir,const char 
     return result;
 }
 
-/* Source-generated calls admit only the two create-if-missing companions. */
-INTERNAL int64_t laxis_workspace_companion_write(int root,const char *dir,const char *name,
-        const unsigned char *data,int64_t size) {
-    if (root<0 || !dir || !name || !data || size<1 || size>65536) return -3;
-    if (strcmp(dir,"src/lib") || (strcmp(name,"lazy.lxs") && strcmp(name,"device.lxs"))) return -3;
+struct companion_bytes { int64_t offset,length; };
+
+static int compare_body(int fd,const unsigned char *expected,size_t size) {
+    unsigned char buffer[4096];
+    size_t off=0;
+    while (off<size) {
+        size_t want=size-off;
+        if (want>sizeof(buffer)) want=sizeof(buffer);
+        ssize_t got=pread(fd,buffer,want,(off_t)off);
+        if (got<0 && errno==EINTR) continue;
+        if (got<0) return -1;
+        if (got==0 || memcmp(buffer,expected+off,(size_t)got)!=0) return 0;
+        off+=(size_t)got;
+    }
+    ssize_t extra;
+    do { extra=pread(fd,buffer,1,(off_t)off); } while (extra<0 && errno==EINTR);
+    return extra<0 ? -1 : extra==0;
+}
+
+static int unchanged(const struct stat *a,const struct stat *b) {
+    return a->st_dev==b->st_dev && a->st_ino==b->st_ino && a->st_size==b->st_size &&
+        a->st_mtim.tv_sec==b->st_mtim.tv_sec && a->st_mtim.tv_nsec==b->st_mtim.tv_nsec &&
+        a->st_ctim.tv_sec==b->st_ctim.tv_sec && a->st_ctim.tv_nsec==b->st_ctim.tv_nsec;
+}
+
+/* The trusted caller runs startup before admitting workspace writers. The
+ * extra byte and identity checks also catch changes observed during staging;
+ * rename itself is atomic but not a compare-and-swap against outside writers. */
+static int64_t replace_legacy(int lib,const char *name,const unsigned char *data,size_t size,
+        const struct companion_bytes *old) {
+    int fd;
+    do { fd=openat(lib,name,O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK); }
+    while (fd<0 && errno==EINTR);
+    if (fd<0) return -2;
+    struct stat before,after;
+    if (fstat(fd,&before)!=0 || !S_ISREG(before.st_mode)) { close(fd); return -2; }
+    int64_t result=0;
+    for (unsigned i=0;i<3 && old[i].length;i++) {
+        if (before.st_size!=old[i].length) continue;
+        const unsigned char *expected=(const unsigned char *)old+old[i].offset;
+        int match=compare_body(fd,expected,(size_t)old[i].length);
+        if (match<0) { result=-2; break; }
+        if (!match) continue;
+        char temporary[64];
+        if (prepare(lib,data,size,temporary)!=0) { result=-2; break; }
+        if (compare_body(fd,expected,(size_t)old[i].length)!=1 ||
+                fstatat(lib,name,&after,AT_SYMLINK_NOFOLLOW)!=0 || !unchanged(&before,&after)) {
+            result=-6;
+        } else if (renameat(lib,temporary,lib,name)!=0 || fsync(lib)!=0) result=-2;
+        (void)unlinkat(lib,temporary,0);
+        break;
+    }
+    close(fd);
+    return result;
+}
+
+/* Names and version sets are emitted by the LAXIS source compiler. */
+INTERNAL int64_t laxis_workspace_companion_apply(int root,const char *name,
+        const unsigned char *data,int64_t size,const struct companion_bytes *old) {
+    if (root<0 || !name || !data || !old || size<1 || size>65536) return -3;
+    const size_t n=strlen(name);
+    if (n<5 || n>64 || name[0]=='.' || strchr(name,'/') || strcmp(name+n-4,".lxs")) return -3;
     if (mkdirat(root,"src",0700)!=0 && errno!=EEXIST) return -2;
     int src=directory_fd(root,"src");
     if (src<0) return -2;
@@ -124,6 +187,7 @@ INTERNAL int64_t laxis_workspace_companion_write(int root,const char *dir,const 
         if (result==-5)
             result=fstatat(lib,name,&info,AT_SYMLINK_NOFOLLOW)==0 && S_ISREG(info.st_mode) ? 0 : -2;
     } else if (!S_ISREG(info.st_mode)) result=-2;
+    else if (old->length) result=replace_legacy(lib,name,data,(size_t)size,old);
     close(lib);
     return result;
 }
