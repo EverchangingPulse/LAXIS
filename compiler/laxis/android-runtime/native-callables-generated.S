@@ -238,6 +238,63 @@ laxis_reader_native_index_valid:
     ret
 .size laxis_reader_native_index_valid, .-laxis_reader_native_index_valid
 .p2align 2
+.global laxis_reader_native_callable_arity
+.type laxis_reader_native_callable_arity,%function
+laxis_reader_native_callable_arity:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_native_callable_arity_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_slot_index
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_native_index_valid
+    add sp, sp, #32
+    cbz x0, .Llaxis_reader_native_callable_arity_lf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_arity
+    add sp, sp, #32
+    b .Llaxis_reader_native_callable_arity_body_return
+.Llaxis_reader_native_callable_arity_lf:
+    movz x0, #65486
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_callable_arity_body_return
+.Llaxis_reader_native_callable_arity_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_callable_arity, .-laxis_reader_native_callable_arity
+.p2align 2
 .global laxis_reader_native_make
 .type laxis_reader_native_make,%function
 laxis_reader_native_make:

@@ -135,6 +135,7 @@ laxis_reader_timer_schedule:
     str x2, [sp, #-16]!
     str x3, [sp, #-16]!
     str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
 .Llaxis_reader_timer_schedule_body:
     sub x9, x29, #32
     ldr x0, [x9]
@@ -229,7 +230,7 @@ laxis_reader_timer_schedule:
     bl laxis_reader_timer_add
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -243,7 +244,7 @@ laxis_reader_timer_schedule:
     movk x0, #65535, lsl #48
     b .Llaxis_reader_timer_schedule_body_return
 .Llaxis_reader_timer_schedule_eelf:
-    sub x9, x29, #112
+    sub x9, x29, #128
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -251,17 +252,17 @@ laxis_reader_timer_schedule:
     cmp x9, x0
     cset x0, lt
     cbz x0, .Llaxis_reader_timer_schedule_eelef
-    sub x9, x29, #112
+    sub x9, x29, #128
     ldr x0, [x9]
     b .Llaxis_reader_timer_schedule_body_return
 .Llaxis_reader_timer_schedule_eelef:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #112
+    sub x9, x29, #128
     ldr x0, [x9]
     str x0, [sp, #-16]!
     sub x9, x29, #48
@@ -280,20 +281,129 @@ laxis_reader_timer_schedule:
     sub x9, x29, #80
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    ldr x0, [sp, #80]
-    ldr x1, [sp, #64]
-    ldr x2, [sp, #48]
-    ldr x3, [sp, #32]
-    ldr x4, [sp, #16]
-    ldr x5, [sp, #0]
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #96]
+    ldr x1, [sp, #80]
+    ldr x2, [sp, #64]
+    ldr x3, [sp, #48]
+    ldr x4, [sp, #32]
+    ldr x5, [sp, #16]
+    ldr x6, [sp, #0]
     bl laxis_timer_write
-    add sp, sp, #96
+    add sp, sp, #112
     b .Llaxis_reader_timer_schedule_body_return
 .Llaxis_reader_timer_schedule_body_return:
     mov sp, x29
     ldp x29, x30, [sp], #16
     ret
 .size laxis_reader_timer_schedule, .-laxis_reader_timer_schedule
+.p2align 2
+.global laxis_reader_timer_schedule_value
+.type laxis_reader_timer_schedule_value,%function
+laxis_reader_timer_schedule_value:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_timer_schedule_value_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_timer_schedule_value_qf
+    movz x0, #1
+    b .Llaxis_reader_timer_schedule_value_qj
+.Llaxis_reader_timer_schedule_value_qf:
+    movz x0, #61056
+    movk x0, #54, lsl #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_timer_schedule_value_qj:
+    cbz x0, .Llaxis_reader_timer_schedule_value_f
+    movz x0, #65534
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_timer_schedule_value_body_return
+.Llaxis_reader_timer_schedule_value_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_timer_value_arity
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_timer_schedule_value_elf
+    sub x9, x29, #80
+    ldr x0, [x9]
+    b .Llaxis_reader_timer_schedule_value_body_return
+.Llaxis_reader_timer_schedule_value_elf:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_timer_schedule_value_elef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #80]
+    ldr x1, [sp, #64]
+    ldr x2, [sp, #48]
+    ldr x3, [sp, #32]
+    ldr x4, [sp, #16]
+    ldr x5, [sp, #0]
+    bl laxis_reader_timer_schedule
+    add sp, sp, #96
+    b .Llaxis_reader_timer_schedule_value_body_return
+.Llaxis_reader_timer_schedule_value_elef:
+    movz x0, #65485
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_timer_schedule_value_body_return
+.Llaxis_reader_timer_schedule_value_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_timer_schedule_value, .-laxis_reader_timer_schedule_value
 .p2align 2
 .global laxis_reader_timer_cancel
 .type laxis_reader_timer_cancel,%function

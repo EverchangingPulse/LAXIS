@@ -10,14 +10,20 @@
         (if (= (timer_row q i 0) id) i (timer_find q (+ i 1) limit id))
         -1))
 
-(defn timer_schedule ((q :i64) (delay :i64) (periodic :i64) (call :i64) (context :i64)) :i64
+(defn timer_schedule ((q :i64) (delay :i64) (periodic :i64) (call :i64) (context :i64) (function :i64)) :i64
     (if (if (< delay 1) 1 (< 3600000 delay)) -2
         (if (= (timer_field q 1) 9223372036854775807) -4
             (let ((i (timer_find q 0 (timer_field q 0) 0))
                   (due (timer_add (timer_field q 2) delay)))
                 (if (< i 0) -4
                     (if (< due 0) due
-                        (timer_write q i due (if periodic delay 0) call context)))))))
+                        (timer_write q i due (if periodic delay 0) call context function)))))))
+
+(defn timer_schedule_value ((q :i64) (delay :i64) (periodic :i64) (function :i64)) :i64
+    (if (if (< delay 1) 1 (< 3600000 delay)) -2
+        (let ((arity (timer_value_arity q function)))
+            (if (< arity 0) arity
+                (if (= arity 1) (timer_schedule q delay periodic 0 0 function) -51)))))
 
 (defn timer_cancel ((q :i64) (id :i64)) :i64
     (if (< id 1) 0

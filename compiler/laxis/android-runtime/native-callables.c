@@ -8,6 +8,7 @@ extern int64_t laxis_arena_kind(void*,int64_t);
 extern int64_t laxis_reader_native_install(struct laxis_environment*,
     const struct laxis_native_descriptor*,int64_t);
 extern int64_t laxis_reader_native_initialize(struct laxis_environment*,int64_t);
+extern int64_t laxis_reader_native_callable_arity(struct laxis_environment*,int64_t);
 extern int64_t laxis_reader_native_make(struct laxis_environment*,int64_t);
 extern int64_t laxis_reader_native_apply(struct laxis_environment*,int64_t,int64_t,
     const int64_t*,int64_t);
@@ -173,6 +174,10 @@ int64_t laxis_native_catalogue_install(struct laxis_environment *env,
 int64_t laxis_native_initializer(struct laxis_environment *env,int64_t index) {
     return env && env->arena && env->open ? laxis_reader_native_initialize(env,index) : -50;
 }
+int64_t laxis_native_callable_arity(struct laxis_environment *env,int64_t handle) {
+    return env && env->arena ? laxis_reader_native_callable_arity(env,handle) : -50;
+}
+
 int64_t laxis_native_function_new(struct laxis_environment *env,int64_t index) {
     return env && env->arena ? laxis_reader_native_make(env,index) : -50;
 }

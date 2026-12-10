@@ -176,6 +176,17 @@ compiler/laxis/build-closed-source-assembly.sh BOOTSTRAP \
 The transport still guards null pointers and clears output counts.
 This is one connected planner policy, not a complete Android target.
 
+## Native timer callback values
+
+The native scheduler can bind to a single arena environment and accept a
+compiled unary function handle. LAXIS validates the arity and queues the
+callback. The scheduler boxes the due time and calls the existing native
+catalogue, with no interpreted fallback. A queue cannot schedule, cancel,
+or advance while its arena transaction is open. The environment and its
+arena must outlive the queue. The virtual-clock ARM64 fixture covers
+errors, ordering and cancellation; Studio and event bindings are still
+separate integration work.
+
 ## Disconnected experiments
 
 The call-frame executor and the restricted compile-defn producer below

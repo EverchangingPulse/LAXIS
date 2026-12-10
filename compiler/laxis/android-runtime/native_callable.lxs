@@ -15,6 +15,10 @@
         -50))
 (defn native_index_valid ((env :i64) (index :i64)) :i64
     (if (< index 0) 0 (< index (native_installed env))))
+(defn native_callable_arity ((env :i64) (handle :i64)) :i64
+    (let ((index (native_slot_index (native_arena env) handle)))
+        (if (native_index_valid env index) (native_arity env index) -50)))
+
 (defn native_make ((env :i64) (index :i64)) :i64
     (if (native_index_valid env index)
         (let ((handle (native_slot_new (native_arena env) index)))
