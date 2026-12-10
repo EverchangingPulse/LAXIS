@@ -1,6 +1,7 @@
 ; Execute checked typed function-body records, not raw image bytes.
 ; 1 argument, 2 copy, 3 nil, 4 i64, 5 bool, 6 lexical lookup,
-; 7 checked primitive call, 8 jump, 9 branch, 10 return.
+; 7 checked primitive call, 8 jump, 9 branch, 10 return,
+; 11 closure call, 12 make closure, 13 captured local.
 ; -50 invalid index, -51 uninitialized value, -52 unsupported op,
 ; -53 fuel exhausted, -54 invalid operand, -55 arena capacity.
 (defn call_frame_index ((at :i64) (size :i64)) :i64
@@ -44,16 +45,44 @@
             (if (if (= name 0) 0 (if (< size 1) 0 (if (< 1048576 size) 0 1)))
                 (frame_lookup ctx name size) -54))))
 
+; A prototype is a trusted immutable table entry, not a byte pointer from
+; the image. Its arity/capture count determines the contiguous slot span.
+(defn call_frame_slot_span ((ctx :i64) (first :i64) (size :i64)) :i64
+    (if (< first 0) 0
+        (if (< size 0) 0
+            (if (< (frame_limit ctx 2) first) 0
+                (if (< (- (frame_limit ctx 2) first) size) 0 1)))))
+
+(defn call_frame_closure_call ((ctx :i64) (pc :i64)) :i64
+    (let ((closure (call_frame_slot ctx (frame_field ctx pc 2))))
+        (if (< closure 0) closure
+            (let ((id (frame_field ctx pc 3)))
+                (let ((arity (frame_prototype ctx id 0)))
+                    (let ((first (frame_field ctx pc 4)))
+                        (if (call_frame_slot_span ctx first arity)
+                            (frame_call_closure ctx closure id first arity)
+                            -54)))))))
+
+(defn call_frame_new_closure ((ctx :i64) (pc :i64)) :i64
+    (let ((id (frame_field ctx pc 2)))
+        (let ((first (frame_field ctx pc 3)))
+            (let ((count (frame_prototype ctx id 1)))
+                (if (call_frame_slot_span ctx first count)
+                    (frame_make_closure ctx id first count) -54)))))
+
 (defn call_frame_value ((ctx :i64) (pc :i64) (op :i64)) :i64
-    (if (= op 7) (call_frame_primitive ctx pc)
-        (if (= op 6) (call_frame_lookup ctx pc)
-            (if (= op 3) 0
-                (let ((a (frame_field ctx pc 2)))
-                    (if (= op 1) (call_frame_argument ctx a)
-                        (if (= op 2) (call_frame_slot ctx a)
-                            (if (= op 4) (call_frame_scalar ctx 3 a)
-                                (if (if (= a 0) 1 (= a 1))
-                                    (call_frame_scalar ctx 4 a) -54)))))))))
+    (if (= op 11) (call_frame_closure_call ctx pc)
+        (if (= op 12) (call_frame_new_closure ctx pc)
+            (if (= op 13) (frame_capture ctx (frame_field ctx pc 2))
+                (if (= op 7) (call_frame_primitive ctx pc)
+                    (if (= op 6) (call_frame_lookup ctx pc)
+                        (if (= op 3) 0
+                            (let ((a (frame_field ctx pc 2)))
+                                (if (= op 1) (call_frame_argument ctx a)
+                                    (if (= op 2) (call_frame_slot ctx a)
+                                        (if (= op 4) (call_frame_scalar ctx 3 a)
+                                            (if (if (= a 0) 1 (= a 1))
+                                                (call_frame_scalar ctx 4 a) -54))))))))))))
 
 (defn call_frame_store ((ctx :i64) (pc :i64) (op :i64)) :i64
     (let ((dst (frame_field ctx pc 1)))
@@ -80,18 +109,19 @@
         (if (= op 9)
             (let ((target (call_frame_branch ctx pc)))
                 (if (< target 0) target (call_frame_target ctx target)))
-            (if (if (< op 1) 0 (< op 8)) (call_frame_store ctx pc op) -52))))
+            (if (if (< op 1) 0 (if (< op 8) 1 (if (< op 11) 0 (< op 14))))
+                (call_frame_store ctx pc op) -52))))
 
 (defn call_frame_return ((ctx :i64) (pc :i64)) :i64
     (let ((value (call_frame_slot ctx (frame_field ctx pc 2))))
         (if (< value 0) (frame_report ctx pc value) value)))
 
-(defn call_frame_run ((ctx :i64) (pc :i64) (fuel :i64)) :i64
-    (if (< fuel 1) (frame_report ctx pc -53)
+(defn call_frame_run ((ctx :i64) (pc :i64)) :i64
+    (if (= (frame_spend ctx) 0) (frame_report ctx pc -53)
         (if (call_frame_index pc (frame_limit ctx 0))
             (let ((op (frame_field ctx pc 0)))
                 (if (= op 10) (call_frame_return ctx pc)
                     (let ((next (call_frame_step ctx pc op)))
                         (if (< next 0) (frame_report ctx pc next)
-                            (call_frame_run ctx next (- fuel 1))))))
+                            (call_frame_run ctx next)))))
             (frame_report ctx pc -50))))

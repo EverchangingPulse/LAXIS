@@ -84,6 +84,16 @@ The checked call-frame executor runs narrow, typed records issued by a
 verified compiler. It binds argument handles and locals, can resolve a
 lexical name, invoke an exact linked primitive, branch or jump with bounded
 fuel, and return a value. A failing frame rewinds its arena allocations
-and reports the failing instruction. It cannot run arbitrary image words,
-recursive/general calls or closures, or a full Studio module. The trusted
+and reports the failing instruction. It cannot run arbitrary image words or a full Studio module. The trusted
 producer still has to connect these capabilities to Studio's functions.
+
+Nested calls use immutable, externally verified prototypes and
+arena-local closure handles. A closure records its lexical frame and a
+by-value snapshot of captured local handles, separately from its
+prototype. The linked frame executor supports closure construction,
+capture reads and nested calls with exact registry and prototype
+identity, arity checks, shared instruction fuel and bounded call depth.
+Failures retain the inner instruction/prototype/depth and rewind
+temporary arena allocations. By-reference mutable upvalues, arbitrary
+AOT execution and a verified Studio producer remain out of scope for
+this path.

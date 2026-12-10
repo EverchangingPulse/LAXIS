@@ -570,6 +570,318 @@ laxis_reader_call_frame_lookup:
     ret
 .size laxis_reader_call_frame_lookup, .-laxis_reader_call_frame_lookup
 .p2align 2
+.global laxis_reader_call_frame_slot_span
+.type laxis_reader_call_frame_slot_span,%function
+laxis_reader_call_frame_slot_span:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_call_frame_slot_span_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_call_frame_slot_span_f
+    movz x0, #0
+    b .Llaxis_reader_call_frame_slot_span_body_return
+.Llaxis_reader_call_frame_slot_span_f:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_call_frame_slot_span_ef
+    movz x0, #0
+    b .Llaxis_reader_call_frame_slot_span_body_return
+.Llaxis_reader_call_frame_slot_span_ef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_frame_limit
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_call_frame_slot_span_eef
+    movz x0, #0
+    b .Llaxis_reader_call_frame_slot_span_body_return
+.Llaxis_reader_call_frame_slot_span_eef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_frame_limit
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_call_frame_slot_span_eeef
+    movz x0, #0
+    b .Llaxis_reader_call_frame_slot_span_body_return
+.Llaxis_reader_call_frame_slot_span_eeef:
+    movz x0, #1
+    b .Llaxis_reader_call_frame_slot_span_body_return
+.Llaxis_reader_call_frame_slot_span_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_call_frame_slot_span, .-laxis_reader_call_frame_slot_span
+.p2align 2
+.global laxis_reader_call_frame_closure_call
+.type laxis_reader_call_frame_closure_call,%function
+laxis_reader_call_frame_closure_call:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_call_frame_closure_call_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_frame_field
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_call_frame_slot
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_call_frame_closure_call_lf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_call_frame_closure_call_body_return
+.Llaxis_reader_call_frame_closure_call_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_frame_field
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_frame_prototype
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_frame_field
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_call_frame_slot_span
+    add sp, sp, #48
+    cbz x0, .Llaxis_reader_call_frame_closure_call_lelllf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_frame_call_closure
+    add sp, sp, #80
+    b .Llaxis_reader_call_frame_closure_call_body_return
+.Llaxis_reader_call_frame_closure_call_lelllf:
+    movz x0, #65482
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_call_frame_closure_call_body_return
+.Llaxis_reader_call_frame_closure_call_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_call_frame_closure_call, .-laxis_reader_call_frame_closure_call
+.p2align 2
+.global laxis_reader_call_frame_new_closure
+.type laxis_reader_call_frame_new_closure,%function
+laxis_reader_call_frame_new_closure:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_call_frame_new_closure_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_frame_field
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_frame_field
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_frame_prototype
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_call_frame_slot_span
+    add sp, sp, #48
+    cbz x0, .Llaxis_reader_call_frame_new_closure_lllf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_frame_make_closure
+    add sp, sp, #64
+    b .Llaxis_reader_call_frame_new_closure_body_return
+.Llaxis_reader_call_frame_new_closure_lllf:
+    movz x0, #65482
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_call_frame_new_closure_body_return
+.Llaxis_reader_call_frame_new_closure_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_call_frame_new_closure, .-laxis_reader_call_frame_new_closure
+.p2align 2
 .global laxis_reader_call_frame_value
 .type laxis_reader_call_frame_value,%function
 laxis_reader_call_frame_value:
@@ -582,7 +894,7 @@ laxis_reader_call_frame_value:
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    movz x0, #7
+    movz x0, #11
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
@@ -595,14 +907,14 @@ laxis_reader_call_frame_value:
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
     ldr x1, [sp, #0]
-    bl laxis_reader_call_frame_primitive
+    bl laxis_reader_call_frame_closure_call
     add sp, sp, #32
     b .Llaxis_reader_call_frame_value_body_return
 .Llaxis_reader_call_frame_value_f:
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    movz x0, #6
+    movz x0, #12
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
@@ -615,10 +927,81 @@ laxis_reader_call_frame_value:
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
     ldr x1, [sp, #0]
-    bl laxis_reader_call_frame_lookup
+    bl laxis_reader_call_frame_new_closure
     add sp, sp, #32
     b .Llaxis_reader_call_frame_value_body_return
 .Llaxis_reader_call_frame_value_ef:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #13
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_call_frame_value_eef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_frame_field
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_frame_capture
+    add sp, sp, #32
+    b .Llaxis_reader_call_frame_value_body_return
+.Llaxis_reader_call_frame_value_eef:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #7
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_call_frame_value_eeef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_call_frame_primitive
+    add sp, sp, #32
+    b .Llaxis_reader_call_frame_value_body_return
+.Llaxis_reader_call_frame_value_eeef:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #6
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_call_frame_value_eeeef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_call_frame_lookup
+    add sp, sp, #32
+    b .Llaxis_reader_call_frame_value_body_return
+.Llaxis_reader_call_frame_value_eeeef:
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -626,10 +1009,10 @@ laxis_reader_call_frame_value:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_call_frame_value_eef
+    cbz x0, .Llaxis_reader_call_frame_value_eeeeef
     movz x0, #0
     b .Llaxis_reader_call_frame_value_body_return
-.Llaxis_reader_call_frame_value_eef:
+.Llaxis_reader_call_frame_value_eeeeef:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -651,7 +1034,7 @@ laxis_reader_call_frame_value:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_call_frame_value_eeelf
+    cbz x0, .Llaxis_reader_call_frame_value_eeeeeelf
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -663,7 +1046,7 @@ laxis_reader_call_frame_value:
     bl laxis_reader_call_frame_argument
     add sp, sp, #32
     b .Llaxis_reader_call_frame_value_body_return
-.Llaxis_reader_call_frame_value_eeelf:
+.Llaxis_reader_call_frame_value_eeeeeelf:
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -671,7 +1054,7 @@ laxis_reader_call_frame_value:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_call_frame_value_eeelef
+    cbz x0, .Llaxis_reader_call_frame_value_eeeeeelef
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -683,7 +1066,7 @@ laxis_reader_call_frame_value:
     bl laxis_reader_call_frame_slot
     add sp, sp, #32
     b .Llaxis_reader_call_frame_value_body_return
-.Llaxis_reader_call_frame_value_eeelef:
+.Llaxis_reader_call_frame_value_eeeeeelef:
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -691,7 +1074,7 @@ laxis_reader_call_frame_value:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_call_frame_value_eeeleef
+    cbz x0, .Llaxis_reader_call_frame_value_eeeeeeleef
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -706,7 +1089,7 @@ laxis_reader_call_frame_value:
     bl laxis_reader_call_frame_scalar
     add sp, sp, #48
     b .Llaxis_reader_call_frame_value_body_return
-.Llaxis_reader_call_frame_value_eeeleef:
+.Llaxis_reader_call_frame_value_eeeeeeleef:
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -714,10 +1097,10 @@ laxis_reader_call_frame_value:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_call_frame_value_eeeleeeqf
+    cbz x0, .Llaxis_reader_call_frame_value_eeeeeeleeeqf
     movz x0, #1
-    b .Llaxis_reader_call_frame_value_eeeleeeqj
-.Llaxis_reader_call_frame_value_eeeleeeqf:
+    b .Llaxis_reader_call_frame_value_eeeeeeleeeqj
+.Llaxis_reader_call_frame_value_eeeeeeleeeqf:
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -725,8 +1108,8 @@ laxis_reader_call_frame_value:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-.Llaxis_reader_call_frame_value_eeeleeeqj:
-    cbz x0, .Llaxis_reader_call_frame_value_eeeleeef
+.Llaxis_reader_call_frame_value_eeeeeeleeeqj:
+    cbz x0, .Llaxis_reader_call_frame_value_eeeeeeleeef
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -741,7 +1124,7 @@ laxis_reader_call_frame_value:
     bl laxis_reader_call_frame_scalar
     add sp, sp, #48
     b .Llaxis_reader_call_frame_value_body_return
-.Llaxis_reader_call_frame_value_eeeleeef:
+.Llaxis_reader_call_frame_value_eeeeeeleeef:
     movz x0, #65482
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32
@@ -1161,6 +1544,30 @@ laxis_reader_call_frame_step:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
+    cbz x0, .Llaxis_reader_call_frame_step_eeqef
+    movz x0, #1
+    b .Llaxis_reader_call_frame_step_eeqej
+.Llaxis_reader_call_frame_step_eeqef:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #11
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_call_frame_step_eeqeef
+    movz x0, #0
+    b .Llaxis_reader_call_frame_step_eeqeej
+.Llaxis_reader_call_frame_step_eeqeef:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #14
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_call_frame_step_eeqeej:
+.Llaxis_reader_call_frame_step_eeqej:
 .Llaxis_reader_call_frame_step_eeqj:
     cbz x0, .Llaxis_reader_call_frame_step_eef
     sub x9, x29, #16
@@ -1260,15 +1667,18 @@ laxis_reader_call_frame_run:
     mov x29, sp
     str x0, [sp, #-16]!
     str x1, [sp, #-16]!
-    str x2, [sp, #-16]!
 .Llaxis_reader_call_frame_run_body:
-    sub x9, x29, #48
+    sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    movz x0, #1
+    ldr x0, [sp, #0]
+    bl laxis_frame_spend
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
-    cset x0, lt
+    cset x0, eq
     cbz x0, .Llaxis_reader_call_frame_run_f
     sub x9, x29, #16
     ldr x0, [x9]
@@ -1320,7 +1730,7 @@ laxis_reader_call_frame_run:
     bl laxis_frame_field
     add sp, sp, #48
     str x0, [sp, #-16]!
-    sub x9, x29, #64
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #10
@@ -1346,7 +1756,7 @@ laxis_reader_call_frame_run:
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #64
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #32]
@@ -1355,7 +1765,7 @@ laxis_reader_call_frame_run:
     bl laxis_reader_call_frame_step
     add sp, sp, #48
     str x0, [sp, #-16]!
-    sub x9, x29, #80
+    sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -1369,7 +1779,7 @@ laxis_reader_call_frame_run:
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #80
+    sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #32]
@@ -1382,23 +1792,14 @@ laxis_reader_call_frame_run:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #80
+    sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #48
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
-    movz x0, #1
-    ldr x9, [sp], #16
-    sub x0, x9, x0
-    str x0, [sp, #-16]!
-    ldr x0, [sp, #32]
-    ldr x1, [sp, #16]
-    ldr x2, [sp, #0]
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
     stur x0, [x29, #-16]
     stur x1, [x29, #-32]
-    stur x2, [x29, #-48]
-    sub sp, x29, #48
+    sub sp, x29, #32
     b .Llaxis_reader_call_frame_run_body
 .Llaxis_reader_call_frame_run_ef:
     sub x9, x29, #16
