@@ -4,6 +4,7 @@
 #define INTERNAL __attribute__((visibility("hidden")))
 
 struct token_span { int64_t start,end; };
+struct local_record { struct token_span name; int64_t slot,visible; };
 struct defn_context {
     const unsigned char *source;
     int64_t size,start,end,token;
@@ -11,6 +12,8 @@ struct defn_context {
     int64_t capacity,count,slots,params;
     struct token_span names[64];
     struct token_span function;
+    struct local_record locals[128];
+    int64_t local_count;
 };
 extern int64_t laxis_reader_compile_defn(struct defn_context *);
 
@@ -60,6 +63,35 @@ INTERNAL int64_t laxis_cp_patch_target(struct defn_context *ctx,int64_t pc,int64
     struct laxis_frame_instruction *row=&ctx->rows[pc];
     if (row->op==LAXIS_FRAME_JUMP && row->a==-1) row->a=target;
     else if (row->op==LAXIS_FRAME_BRANCH && row->c==-1) row->c=target;
+    else return -1;
+    return 0;
+}
+
+static int same_local_name(const struct defn_context *ctx,struct token_span span,int64_t start,int64_t end) {
+    return span.end-span.start==end-start &&
+        memcmp(ctx->source+span.start,ctx->source+start,(size_t)(end-start))==0;
+}
+INTERNAL int64_t laxis_cp_find_local(const struct defn_context *ctx,int64_t start,int64_t end) {
+    for (int64_t i=ctx->local_count;i>0;--i) {
+        const struct local_record *row=&ctx->locals[i-1];
+        if (row->visible && same_local_name(ctx,row->name,start,end)) return row->slot;
+    }
+    return -1;
+}
+INTERNAL int64_t laxis_cp_save_local(struct defn_context *ctx,int64_t base,int64_t slot,int64_t start,int64_t end) {
+    if (base<0 || base>ctx->local_count || ctx->local_count>=128 ||
+        slot<0 || slot>=ctx->slots || start<0 || end<=start || end>ctx->size) return -62;
+    for (int64_t i=base;i<ctx->local_count;++i)
+        if (same_local_name(ctx,ctx->locals[i].name,start,end)) return -61;
+    ctx->locals[ctx->local_count++]=(struct local_record){{start,end},slot,0};
+    return 0;
+}
+INTERNAL int64_t laxis_cp_scope(struct defn_context *ctx,int64_t operation,int64_t base) {
+    if (operation==0) return ctx->local_count;
+    if (base<0 || base>ctx->local_count) return -1;
+    if (operation==1) {
+        for (int64_t i=base;i<ctx->local_count;++i) ctx->locals[i].visible=1;
+    } else if (operation==2) ctx->local_count=base;
     else return -1;
     return 0;
 }

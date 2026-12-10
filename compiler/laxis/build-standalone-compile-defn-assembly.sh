@@ -14,7 +14,7 @@ cd "$work"
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
-    echo '(defn emit (src) (list true (arm64-standalone-reader-unit (read src) (quote ((cp_source_byte 2 "laxis_cp_source_byte") (cp_token 4 "laxis_cp_token") (cp_state 2 "laxis_cp_state") (cp_find_parameter 3 "laxis_cp_find_parameter") (cp_save_parameter 3 "laxis_cp_save_parameter") (cp_function_name 3 "laxis_cp_function_name") (cp_reserve 2 "laxis_cp_reserve") (cp_emit 8 "laxis_cp_emit") (cp_patch_target 3 "laxis_cp_patch_target") (cp_linked_arity 1 "laxis_reader_linked_arity"))))))'
+    echo '(defn emit (src) (list true (arm64-standalone-reader-unit (read src) (quote ((cp_source_byte 2 "laxis_cp_source_byte") (cp_token 4 "laxis_cp_token") (cp_state 2 "laxis_cp_state") (cp_find_parameter 3 "laxis_cp_find_parameter") (cp_save_parameter 3 "laxis_cp_save_parameter") (cp_function_name 3 "laxis_cp_function_name") (cp_reserve 2 "laxis_cp_reserve") (cp_emit 8 "laxis_cp_emit") (cp_patch_target 3 "laxis_cp_patch_target") (cp_find_local 3 "laxis_cp_find_local") (cp_save_local 5 "laxis_cp_save_local") (cp_scope 3 "laxis_cp_scope") (cp_linked_arity 1 "laxis_reader_linked_arity"))))))'
 } > compiler.lxs
 "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/standalone-runtime/../android-runtime/compile-defn.lxs")
 )" > generated.S

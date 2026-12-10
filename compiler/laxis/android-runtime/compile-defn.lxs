@@ -8,6 +8,11 @@
     (if (= (- (cp_state ctx 1) at) 2)
         (if (= (cp_at ctx at) 105) (= (cp_at ctx (+ at 1)) 102) 0) 0))
 
+(defn cp_let_word ((ctx :i64) (at :i64)) :i64
+    (if (= (- (cp_state ctx 1) at) 3)
+        (if (= (cp_at ctx at) 108)
+            (if (= (cp_at ctx (+ at 1)) 101) (= (cp_at ctx (+ at 2)) 116) 0) 0) 0))
+
 (defn cp_at ((ctx :i64) (offset :i64)) :i64 (cp_source_byte ctx offset))
 (defn cp_white ((c :i64)) :i64 (if (= c 32) 1 (if (< c 9) 0 (< c 14))))
 (defn cp_delimiter ((c :i64)) :i64
@@ -93,7 +98,7 @@
                     (cp_number_digits ctx dst (+ start 1) end 1 0) -61)
                 (cp_number_digits ctx dst start end 0 0)))))
 
-(defn cp_atom ((ctx :i64) (dst :i64)) :i64
+(defn cp_unbound_atom ((ctx :i64) (dst :i64)) :i64
     (let ((arg (cp_parameter ctx)))
         (if (< arg 0)
             (if (cp_equal_word ctx 1) (cp_emit_atom ctx dst 3 0)
@@ -101,6 +106,13 @@
                     (if (cp_equal_word ctx 3) (cp_emit_atom ctx dst 5 0)
                         (cp_number ctx dst))))
             (cp_emit_atom ctx dst 1 arg))))
+
+(defn cp_local ((ctx :i64)) :i64
+    (cp_find_local ctx (cp_state ctx 0) (cp_state ctx 1)))
+
+(defn cp_atom ((ctx :i64) (dst :i64)) :i64
+    (let ((slot (cp_local ctx)))
+        (if (< slot 0) (cp_unbound_atom ctx dst) (cp_emit_atom ctx dst 2 slot))))
 
 (defn cp_primitive ((ctx :i64) (word :i64)) :i64
     (if (= word 14) -1
@@ -150,15 +162,67 @@
                     (let ((end (cp_expression ctx condition (+ depth 1))))
                         (if (< end 0) end (cp_if_arms ctx dst (+ depth 1) condition))))))))
 
+(defn cp_let_body ((ctx :i64) (dst :i64) (depth :i64) (base :i64)) :i64
+    (let ((end (cp_expression ctx dst depth)))
+        (if (< end 0) end
+            (if (= end 2)
+                (if (cp_scope ctx 2 base) -62 (cp_next ctx))
+                (cp_let_body ctx dst depth base)))))
+
+(defn cp_let_initializer ((ctx :i64) (dst :i64) (depth :i64) (base :i64) (slot :i64)) :i64
+    (let ((start (cp_next ctx)))
+        (if (< start 0) start
+            (let ((end (cp_expression ctx slot depth)))
+                (if (< end 0) end
+                    (if (= end 2)
+                        (let ((next (cp_next ctx)))
+                            (if (< next 0) next (cp_let_bindings ctx dst depth base)))
+                        -60))))))
+
+(defn cp_let_name ((ctx :i64) (dst :i64) (depth :i64) (base :i64)) :i64
+    (if (cp_name ctx)
+        (if (if (cp_equal_word ctx 1) 1 (if (cp_equal_word ctx 2) 1 (cp_equal_word ctx 3))) -61
+            (let ((slot (cp_reserve ctx 1)))
+                (if (< slot 0) -62
+                    (let ((saved (cp_save_local ctx base slot (cp_state ctx 0) (cp_state ctx 1))))
+                        (if (< saved 0) saved (cp_let_initializer ctx dst depth base slot))))))
+        -60))
+
+(defn cp_let_bindings ((ctx :i64) (dst :i64) (depth :i64) (base :i64)) :i64
+    (let ((token (cp_state ctx 2)))
+        (if (= token 2)
+            (if (cp_scope ctx 1 base) -62
+                (let ((first (cp_next ctx)))
+                    (if (< first 0) first (cp_let_body ctx dst depth base))))
+            (if (= token 1)
+                (let ((name (cp_next ctx)))
+                    (if (< name 0) name (cp_let_name ctx dst depth base)))
+                -60))))
+
+(defn cp_emit_let ((ctx :i64) (dst :i64) (depth :i64)) :i64
+    (let ((opening (cp_next ctx)))
+        (if (< opening 0) opening
+            (if (= opening 1)
+                (let ((first (cp_next ctx)))
+                    (if (< first 0) first
+                        (cp_let_bindings ctx dst (+ depth 1) (cp_scope ctx 0 0))))
+                -60))))
+
+(defn cp_ordinary_call ((ctx :i64) (dst :i64) (depth :i64)) :i64
+    (if (< (cp_local ctx) 0)
+        (if (< (cp_parameter ctx) 0)
+            (let ((id (cp_primitive ctx 4)))
+                (if (< id 0) -61 (cp_emit_call ctx dst depth id)))
+            -61)
+        -61))
+
 (defn cp_call ((ctx :i64) (dst :i64) (depth :i64)) :i64
     (let ((token (cp_next ctx)))
         (if (< token 0) token
             (if (= token 3)
                 (if (cp_if_word ctx (cp_state ctx 0)) (cp_emit_if ctx dst depth)
-                    (if (< (cp_parameter ctx) 0)
-                        (let ((id (cp_primitive ctx 4)))
-                            (if (< id 0) -61 (cp_emit_call ctx dst depth id)))
-                        -61))
+                    (if (cp_let_word ctx (cp_state ctx 0)) (cp_emit_let ctx dst depth)
+                        (cp_ordinary_call ctx dst depth)))
                 -60))))
 
 (defn cp_expression ((ctx :i64) (dst :i64) (depth :i64)) :i64
