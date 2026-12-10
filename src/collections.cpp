@@ -6,8 +6,17 @@
 #include "trie.hpp"
 #include "bounded_queue.hpp"
 #include <algorithm>
+#ifdef LAXIS_COMPILED_COLLECTION_POLICY
+#include <exception>
+#include <map>
+#include <mutex>
+#include <unordered_map>
+#endif
 
 namespace lisp {
+#ifdef LAXIS_COMPILED_COLLECTION_POLICY
+#include "android-collection-transport.inc"
+#endif
 namespace {
 bool references_runtime(const Value& v) {
     if (auto pair = std::get_if<Pair>(&v.data)) return (*pair)->managed;

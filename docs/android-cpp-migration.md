@@ -213,3 +213,13 @@ The old graphics runtime still owns streams, buffers, and Canvas objects.
 The non-Android and PNG-enabled builds keep the historical codec.
 The ARM64/Bionic archive passed 17 PPM-specific and 23 focused mobile
 graphics checks, with no `image.cpp` object linked. No APK was built.
+
+## Android collection wiring: queue, graph, and trie
+
+The next ARM64 Android AOT source cut switches bounded queue indexing, graph
+edge admission and ordered neighbor projection, and trie bytewise lookup,
+insertion and prefix traversal to compiled LAXIS. Existing legacy objects
+supply locks, indexed maps and vectors, and value transport. The old
+`bounded_queue.cpp`, `graph_collections.cpp`, and `trie.cpp` are selected
+only for the historical/reference path. This batch is wired but not yet
+verified against the integrated Android build.

@@ -1,0 +1,66 @@
+; Deterministic Android collection policy. Store/lock/box operations are
+; handled by the legacy runtime; indices and admission come from LAXIS.
+(defn queue_capacity_allowed ((capacity :i64)) :i64
+    (if (< capacity 1) 0 (if (< 1000000 capacity) 0 1)))
+
+(defn queue_wrap ((at :i64) (capacity :i64)) :i64
+    (if (< at capacity) at (- at capacity)))
+
+(defn queue_enqueue_index ((head :i64) (count :i64) (capacity :i64)) :i64
+    (if (= count capacity) -1 (queue_wrap (+ head count) capacity)))
+
+(defn queue_next_head ((head :i64) (count :i64) (capacity :i64)) :i64
+    (if (= count 0) -1 (queue_wrap (+ head 1) capacity)))
+
+; 0 means no change, 1 means insert, -1 signals the collection limit.
+(defn graph_insert_mode ((present :i64) (size :i64)) :i64
+    (if present 0 (if (< size 1000000) 1 -1)))
+
+; Foreign values are inspected only through typed comparisons on borrowed
+; storage. The recursion preserves the original edge insertion order.
+(defn graph_has_edge ((edges :i64) (key :i64) (at :i64) (size :i64)) :i64
+    (if (= at size) 0
+        (if (graph_edge_equal edges key at) 1
+            (graph_has_edge edges key (+ at 1) size))))
+
+(defn graph_edge_mode ((edges :i64) (key :i64) (size :i64) (total :i64)) :i64
+    (graph_insert_mode (graph_has_edge edges key 0 size) total))
+
+(defn graph_neighbors_project ((context :i64) (at :i64) (size :i64)) :i64
+    (if (= at size) 0
+        (if (graph_emit_neighbor context at) -1
+            (graph_neighbors_project context (+ at 1) size))))
+
+; Trie walks are bytewise (including UTF-8 bytes), indexed, and tail
+; recursive. The prefix adapter owns the explicit stack and string buffer.
+(defn trie_find_node ((tree :i64) (key :i64) (at :i64)
+                      (size :i64) (node :i64)) :i64
+    (if (= at size) node
+        (let ((next (trie_child tree node (collection_byte key at))))
+            (if (< next 0) -1 (trie_find_node tree key (+ at 1) size next)))))
+
+(defn trie_insert_node ((tree :i64) (key :i64) (at :i64)
+                        (size :i64) (node :i64)) :i64
+    (if (= at size) node
+        (let ((byte (collection_byte key at)))
+            (let ((child (trie_child tree node byte)))
+                (if (< child 0)
+                    (if (< (trie_nodes tree) 1000000)
+                        (let ((next (trie_add_child tree node byte)))
+                            (if (< next 0) -2
+                                (trie_insert_node tree key (+ at 1) size next)))
+                        -1)
+                    (trie_insert_node tree key (+ at 1) size child))))))
+
+; State zero is finished; state bits are emitted, child, has-value, active.
+; Operations are mark, emit-and-mark, descend, ascend.
+(defn trie_prefix_op ((state :i64)) :i64
+    (if (= (bit-and state 1) 0)
+        (if (bit-and state 4) 1 0)
+        (if (bit-and state 2) 2 3)))
+
+(defn trie_prefix_walk ((context :i64)) :i64
+    (let ((state (trie_prefix_state context)))
+        (if (= state 0) 0
+            (if (trie_prefix_step context (trie_prefix_op state)) -1
+                (trie_prefix_walk context)))))

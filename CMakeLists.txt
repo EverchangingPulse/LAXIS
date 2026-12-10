@@ -42,7 +42,7 @@ if(LAXIS_PORT_SOURCE_DIR)
         configure_file("${port_host}/laxis-port-compiler.hpp.in" "${bootstrap_header}" COPYONLY)
     endif()
 endif()
-add_library(lisp_core src/conditions.cpp src/lisp.cpp src/metaprogramming.cpp src/arm64.cpp src/managed-frame.cpp ${LAXIS_ACTIVATION_SOURCES} src/heap.cpp src/parallel.cpp src/bytecode_vm.cpp src/symbol.cpp src/bigint.cpp src/collections.cpp src/advanced_collections.cpp src/graph_collections.cpp src/trie.cpp src/bounded_queue.cpp src/objects.cpp src/timers.cpp src/ide_host.cpp src/network.cpp src/graphics.cpp)
+add_library(lisp_core src/conditions.cpp src/lisp.cpp src/metaprogramming.cpp src/arm64.cpp src/managed-frame.cpp ${LAXIS_ACTIVATION_SOURCES} src/heap.cpp src/parallel.cpp src/bytecode_vm.cpp src/symbol.cpp src/bigint.cpp src/collections.cpp src/advanced_collections.cpp src/objects.cpp src/timers.cpp src/ide_host.cpp src/network.cpp src/graphics.cpp)
 if(LAXIS_PORT_SOURCE_DIR)
     target_include_directories(lisp_core PUBLIC "${port_host}")
     target_compile_definitions(lisp_core PUBLIC LAXIS_PORT_AOT)
@@ -59,6 +59,7 @@ if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a" AND LAXIS_PORT_SOURCE_DIR)
                                      "${boot_runtime}/studio-aot-envelope-generated.S"
                                      "${boot_runtime}/studio-aot-byte.S"
                                      "${boot_runtime}/device-dispatch-generated.S"
+                                     "${boot_runtime}/collection-policy-generated.S"
                                      "${boot_runtime}/layout-lex-driver.S"
                                      "${boot_runtime}/layout-token-buffer.S"
                                      "${boot_runtime}/layout-token-cursor.S"
@@ -70,9 +71,10 @@ if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a" AND LAXIS_PORT_SOURCE_DIR)
     set_source_files_properties("${port_host}/port-files.cpp" PROPERTIES COMPILE_DEFINITIONS LAXIS_COMPILED_AOT_ENVELOPE)
     set_source_files_properties("${port_host}/module-set.cpp" PROPERTIES COMPILE_DEFINITIONS LAXIS_COMPILED_AOT_ENVELOPE)
     set_source_files_properties(src/lisp.cpp PROPERTIES COMPILE_DEFINITIONS LAXIS_COMPILED_DEVICE)
+    set_source_files_properties(src/collections.cpp PROPERTIES COMPILE_DEFINITIONS LAXIS_COMPILED_COLLECTION_POLICY)
     set_source_files_properties(src/ide_host.cpp PROPERTIES COMPILE_DEFINITIONS "LAXIS_COMPILED_JSON_STREAM;LAXIS_COMPILED_LAYOUT_READER")
 else()
-    target_sources(lisp_core PRIVATE src/device.cpp src/library_image.cpp)
+    target_sources(lisp_core PRIVATE src/device.cpp src/library_image.cpp src/bounded_queue.cpp src/graph_collections.cpp src/trie.cpp)
 endif()
 if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a" AND LAXIS_PORT_SOURCE_DIR AND NOT LISP_ENABLE_PNG)
     target_sources(lisp_core PRIVATE "${boot_runtime}/ppm-codec-generated.S")
