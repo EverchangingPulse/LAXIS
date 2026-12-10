@@ -1,0 +1,21 @@
+; Native counterpart of Studio's layout-load-preferences for the layout-mode
+; and keyboard settings only. Apply both root bindings atomically.
+(defn preference_finish ((env :i64) (status :i64)) :i64
+    (if (< status 0)
+        (let ((ignored (preference_rollback env))) status)
+        (let ((committed (preference_commit env)))
+            (if (< committed 0)
+                (let ((ignored (preference_rollback env))) committed)
+                0))))
+
+(defn studio_apply_layout_preferences ((env :i64)) :i64
+    (let ((code (preference_load env)))
+        (if (< code 0) code
+            (let ((begun (preference_begin env)))
+                (if (< begun 0) begun
+                    (let ((stored (preference_bind_mode env
+                            (if (< code 4) 1 (unsigned-half (- code 2))))))
+                        (if (< stored 0) (preference_finish env stored)
+                            (preference_finish env
+                                (preference_bind_accessory env
+                                    (if (= code 0) 1 (bit-and code 1)))))))))))

@@ -21,11 +21,14 @@ extern int64_t laxis_layout_lex(const unsigned char*,size_t,uint16_t*,size_t);
 extern int64_t laxis_reader_pack_layout(struct layout_pack*);
 extern int64_t laxis_reader_layout_tree(void*,struct layout_cursor*);
 extern int64_t laxis_reader_studio_layout_preferences(void*,int64_t);
+extern int64_t laxis_native_startup_bool(struct laxis_environment*,int64_t);
+extern int64_t laxis_native_studio_workspace_read(struct laxis_environment*,int64_t);
+extern int64_t laxis_arena_text(void*,const unsigned char*,int64_t);
 extern int64_t laxis_native_box_i64(struct laxis_environment*,int64_t);
 
 /* The policy/reader touch a scratch arena only. Invalid saved data leaves the
  * long-lived application arena unchanged, including all its symbol bindings. */
-INTERNAL int64_t laxis_native_layout_preferences(struct laxis_environment *env,int64_t text) {
+static int64_t decode_preferences(struct laxis_environment *env,int64_t text) {
     if (!env || !env->arena || env->open) return -3;
     const struct text_view source=laxis_arena_text_view(env->arena,text);
     if (!source.data) return -52;
@@ -46,5 +49,36 @@ INTERNAL int64_t laxis_native_layout_preferences(struct laxis_environment *env,i
         }
     }
     free(work);
-    return code>0 ? laxis_native_box_i64(env,code) : 0;
+    return code;
+}
+
+INTERNAL int64_t laxis_native_layout_preferences(struct laxis_environment *env,int64_t text) {
+    const int64_t code=decode_preferences(env,text);
+    return code>0 ? laxis_native_box_i64(env,code) : code;
+}
+INTERNAL int64_t laxis_studio_preference_load(struct laxis_environment *env) {
+    static const unsigned char path[]="ide/layout-preferences.lxd";
+    const int64_t name=laxis_arena_text(env->arena,path,sizeof path-1);
+    if (name<0) return -53;
+    const int64_t text=laxis_native_studio_workspace_read(env,name);
+    if (text==-62) return 0; /* Workspace path absent. */
+    return text<0 ? text : decode_preferences(env,text);
+}
+static int64_t bind_preference(struct laxis_environment *env,const unsigned char *name,int64_t length,
+        int64_t value) {
+    if (value<0) return value;
+    const int64_t key=laxis_environment_intern(env,name,length);
+    return key<0 ? key : laxis_environment_define(env,0,key,value);
+}
+INTERNAL int64_t laxis_studio_preference_bind_mode(struct laxis_environment *env,int64_t mode) {
+    const char *names[]={"auto","compact","wide","expanded","legacy"};
+    const int64_t lengths[]={4,7,4,8,6};
+    static const unsigned char key[]="layout-mode-override";
+    if (mode<1 || mode>5) return -3;
+    return bind_preference(env,key,sizeof key-1,
+        laxis_environment_intern(env,(const unsigned char*)names[mode-1],lengths[mode-1]));
+}
+INTERNAL int64_t laxis_studio_preference_bind_accessory(struct laxis_environment *env,int64_t enabled) {
+    static const unsigned char key[]="layout-accessory-enabled";
+    return bind_preference(env,key,sizeof key-1,laxis_native_startup_bool(env,enabled));
 }

@@ -50,7 +50,20 @@ fi
 (defn launch-bindings (defs)
     (if (null? defs) nil
         (cons (list (text+ (at (car defs) 1)) 11) (launch-bindings (cdr defs)))))
+(defn launch-defaults-match? (forms expected)
+    (if (null? forms) false
+        (let ((form (car forms)))
+            (if (if (arm64-phase-form? form 'def 3)
+                    (eq? (at form 1) (at expected 1)) false)
+                (eq? (text+ (at form 2)) (text+ (at expected 2)))
+                (launch-defaults-match? (cdr forms) expected)))))
 (defn launch-policy (forms)
+    (arm64-require (launch-defaults-match? forms '(def layout-mode-override (quote auto)))
+        "Studio layout-mode default changed")
+    (arm64-require (launch-defaults-match? forms '(def layout-accessory-enabled true))
+        "Studio layout-accessory default changed")
+    (arm64-require (launch-defaults-match? forms '(def layout-preferences-path "ide/layout-preferences.lxd"))
+        "Studio layout preferences path changed")
     (let ((entry (arm64-boxed-entry-definition
                     (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                     "studio-entry" nil)))
@@ -59,10 +72,12 @@ fi
             (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))
                 '((launch_first 3 "laxis_studio_launch_first")
                   (launch_services 6 "laxis_studio_launch_services")
+                  (launch_preferences 2 "laxis_studio_launch_preferences")
                   (launch_entry 2 "laxis_studio_launch_entry")
                   (launch_report 4 "laxis_studio_launch_report")))
             (arm64-boxed-linked-entry-with-state entry 0 nil
-                (cons (list "%studio-workspace-capability" 12)
+                (append '(( "%studio-workspace-capability" 12)
+                          ("layout-mode-override" 11) ("layout-accessory-enabled" 11))
                     (launch-bindings (arm64-workspace-first-defs forms))))
             ".text\n.global laxis_aot_studio_entry\n.hidden laxis_aot_studio_entry\n"
             ".type laxis_aot_studio_entry,%function\n.set laxis_aot_studio_entry,.Llinked_boxed_0\n")))

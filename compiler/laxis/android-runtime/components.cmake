@@ -184,6 +184,7 @@ function(laxis_generate_workspace_seed target)
                 "${laxis_standalone}/layout-tree.lxs" "${laxis_standalone}/layout-text.lxs"
                 "${laxis_standalone}/layout-token-pack.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/layout-preferences.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/layout-preferences-apply.lxs"
             VERBATIM)
         add_library("${target}_preferences" STATIC "${preferences}"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/layout-preferences-transport.c"

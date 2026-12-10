@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 struct text_view { const unsigned char *data; uint64_t length; };
+extern struct text_view laxis_arena_symbol_view(void*,int64_t);
 extern struct text_view laxis_arena_text_view(void*,int64_t);
 extern int64_t laxis_arena_text(void*,const unsigned char*,int64_t);
 extern int64_t laxis_native_layout_preferences(struct laxis_environment*,int64_t);
@@ -38,7 +39,16 @@ int main(int argc,char **argv) {
     CHECK(out.first_stage.phase==LAXIS_STUDIO_STAGE_COMPLETE && out.first_stage.files_created==0);
     CHECK(env.timer_session==&session);
     CHECK(laxis_environment_lookup(&env,0,(const unsigned char *)"tabs",4,0)>0);
-    if (!strcmp(argv[2],"fail")) {
+    const int good=!strcmp(argv[2],"good");
+    const int default_accessory=!strcmp(argv[2],"missing") || !strcmp(argv[2],"malformed");
+    const char *expected_mode=(good || !strcmp(argv[2],"fail")) ? "wide" : "auto";
+    const int64_t mode=laxis_environment_lookup(&env,0,(const unsigned char*)"layout-mode-override",20,0);
+    const int64_t accessory=laxis_environment_lookup(&env,0,(const unsigned char*)"layout-accessory-enabled",24,0);
+    const struct text_view mode_name=laxis_arena_symbol_view(memory,mode);
+    CHECK(mode_name.data && mode_name.length==strlen(expected_mode) &&
+        !memcmp(mode_name.data,expected_mode,mode_name.length));
+    CHECK(accessory>0 && laxis_arena_scalar_payload(memory,accessory)==default_accessory);
+    if (!good) {
         CHECK(status==-52 && out.phase==LAXIS_STUDIO_LAUNCH_ENTRY && out.value==0);
     } else {
         CHECK(status==0 && out.phase==LAXIS_STUDIO_LAUNCH_RUNNING && out.value>0);

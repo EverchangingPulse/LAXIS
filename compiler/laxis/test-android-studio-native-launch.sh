@@ -38,6 +38,14 @@ for mode in good fail; do
         "$root"/android-runtime/{studio-launch-transport.c,studio-workspace-read.c,layout-preferences-transport.c,studio-first-stage-transport.c,workspace-seed-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c,activation-data-generated.S,activation-data-transport.c,linked-calls-generated.S,linked-calls-transport.c,linked-function-slots.S} \
         "$root"/standalone-runtime/{value-arena.S,layout-lex-driver.S,studio-layout-lex-generated.S,layout-lexeme.S,layout-token-cursor.S,layout-token-buffer.S} "$root/standalone-proof/bionic-test-tls.S" -o launch
     timeout 15 "$qemu" ./launch "$mode" "$mode"
+    if [[ $mode == fail ]]; then
+        rm -- "$mode/ide/layout-preferences.lxd"
+        timeout 15 "$qemu" ./launch "$mode" missing
+        printf '%s\n' '(invalid)' > "$mode/ide/layout-preferences.lxd"
+        timeout 15 "$qemu" ./launch "$mode" malformed
+        printf '%s\n' '(lxd (kind layout-preferences) (name "layout-preferences") (payload (unknown false)))' > "$mode/ide/layout-preferences.lxd"
+        timeout 15 "$qemu" ./launch "$mode" unknown
+    fi
 done
 echo "PASS: ARM64 native launch loads Studio state, attaches services, and calls the compiled entry"
 echo "PASS: native entry reads saved preferences and rejects invalid workspace paths"

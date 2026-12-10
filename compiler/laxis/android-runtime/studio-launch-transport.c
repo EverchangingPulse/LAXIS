@@ -5,6 +5,7 @@
 extern int64_t laxis_reader_studio_launch(struct laxis_environment*,int64_t,
     struct laxis_timer_session*,struct laxis_timer_entry*,int64_t,
     struct laxis_event_entry*,int64_t,struct laxis_studio_launch_result*);
+extern int64_t laxis_reader_studio_apply_layout_preferences(struct laxis_environment*);
 extern int64_t laxis_aot_studio_entry(struct laxis_environment*,const int64_t*,int64_t);
 extern int64_t laxis_arena_kind(void*,int64_t);
 
@@ -21,6 +22,13 @@ INTERNAL int64_t laxis_native_committed_read(struct laxis_environment *env,
         const unsigned char *name,int64_t length) {
     return env && env->timer_session && !env->open
         ? laxis_environment_lookup(env,0,name,length,0) : -50;
+}
+INTERNAL int64_t laxis_studio_launch_preferences(struct laxis_environment *env,int fd) {
+    if (fd<0 || fd==INT_MAX || env->studio_entry_fd_plus_one) return -3;
+    env->studio_entry_fd_plus_one=fd+1;
+    const int64_t result=laxis_reader_studio_apply_layout_preferences(env);
+    env->studio_entry_fd_plus_one=0;
+    return result;
 }
 INTERNAL int64_t laxis_studio_launch_entry(struct laxis_environment *env,int fd) {
     if (fd<0 || fd==INT_MAX || env->studio_entry_fd_plus_one) return -3;
