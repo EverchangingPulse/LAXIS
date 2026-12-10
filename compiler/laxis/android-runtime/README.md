@@ -86,7 +86,12 @@ to assembly, and `laxis_add_owned_startup_catalogue` connects it to the
 non-executable planner. The release build must verify the image and
 provide immutable snapshots before using the serializer. The serializer
 does not authenticate input or make it runnable, and nothing in the
-current Android target configuration invokes it.
+current Android target configuration invokes it. A release target can
+call `laxis_generate_owned_startup_catalogue(ENTRY ... IMAGE ... DEPENDS ...)`
+with absolute, build-owned input paths and its required verification
+dependency. The build rule tracks those inputs and every explicit
+`COMPANIONS` mapping (`src/lib/name.lxs=/absolute/build/path`). Python
+runs only during build-time serialization, never on Android.
 
 ## Native compilation and interpretation
 

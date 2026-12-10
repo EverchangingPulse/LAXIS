@@ -61,3 +61,34 @@ function(laxis_add_owned_startup_catalogue generated_catalogue)
     set_target_properties(laxis_android_owned_startup PROPERTIES
         LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 endfunction()
+
+# ENTRY and IMAGE must be outputs of the caller's verified release pipeline.
+# DEPENDS can name its verification stamp or producer target. Do not pass an
+# installed APK, mutable workspace paths, or candidate assets here.
+function(laxis_generate_owned_startup_catalogue)
+    cmake_parse_arguments(PARSE_ARGV 0 catalogue "" "ENTRY;IMAGE" "COMPANIONS;DEPENDS")
+    if(catalogue_UNPARSED_ARGUMENTS OR catalogue_KEYWORDS_MISSING_VALUES OR
+            NOT IS_ABSOLUTE "${catalogue_ENTRY}" OR NOT IS_ABSOLUTE "${catalogue_IMAGE}" OR
+            NOT catalogue_DEPENDS)
+        message(FATAL_ERROR "Startup catalogue requires absolute ENTRY/IMAGE and verification DEPENDS")
+    endif()
+    set(generator "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/emit-startup-catalogue.py")
+    set(generated "${CMAKE_CURRENT_BINARY_DIR}/laxis-startup-catalogue.S")
+    set(inputs "${catalogue_ENTRY}" "${catalogue_IMAGE}")
+    set(args)
+    foreach(companion IN LISTS catalogue_COMPANIONS)
+        if(NOT companion MATCHES "^(src/lib/[A-Za-z0-9_-]+[.]lxs)=(/.+)$")
+            message(FATAL_ERROR "Expected a canonical startup companion with an absolute build path")
+        endif()
+        list(APPEND inputs "${CMAKE_MATCH_2}")
+        list(APPEND args --companion "${companion}")
+    endforeach()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_custom_command(
+        OUTPUT "${generated}"
+        COMMAND "${Python3_EXECUTABLE}" "${generator}" --out "${generated}"
+            --entry "${catalogue_ENTRY}" --image "${catalogue_IMAGE}" ${args}
+        DEPENDS "${generator}" ${inputs} ${catalogue_DEPENDS}
+        VERBATIM)
+    laxis_add_owned_startup_catalogue("${generated}")
+endfunction()
