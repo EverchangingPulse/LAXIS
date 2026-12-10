@@ -6,7 +6,6 @@
 
 #define INTERNAL __attribute__((visibility("hidden")))
 extern int64_t laxis_aot_activate_startup(struct laxis_environment*,struct laxis_activation_failure*);
-extern int64_t laxis_aot_activate_startup_imports(struct laxis_environment*,struct laxis_activation_failure*);
 extern int64_t laxis_reader_studio_first_stage(struct laxis_environment*,int64_t,
     struct laxis_studio_first_stage_result*);
 
@@ -26,13 +25,6 @@ INTERNAL int64_t laxis_studio_first_stage_activate(struct laxis_environment *env
         struct laxis_studio_first_stage_result *out) {
     struct laxis_activation_failure failure={-1,0};
     const int64_t status=laxis_aot_activate_startup(env,&failure);
-    if (out) out->record=failure.record;
-    return status;
-}
-INTERNAL int64_t laxis_studio_first_stage_imports(struct laxis_environment *env,
-        struct laxis_studio_first_stage_result *out) {
-    struct laxis_activation_failure failure={-1,0};
-    const int64_t status=laxis_aot_activate_startup_imports(env,&failure);
     if (out) out->record=failure.record;
     return status;
 }

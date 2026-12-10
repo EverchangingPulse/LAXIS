@@ -222,37 +222,15 @@
             (arm64-startup-check-literal-symbol name (cdr units)))))
 
 (defn arm64-closed-startup (sources units descriptors)
-    (arm64-closed-startup-with-imports sources units descriptors nil nil))
-
-(defn arm64-startup-names (rows)
-    (if (null? rows) nil (cons (car (car rows)) (arm64-startup-names (cdr rows)))))
-
-(defn arm64-startup-import-activation (rows index seen)
-    (if (null? rows) ""
-        (let ((label "laxis_aot_activate_startup_imports"))
-            (text+ ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
-                ".p2align 3\n.Lstartup_import_rows:\n.popsection\n.text\n"
-                (arm64-callback-prologue label)
-                "    mov x3, x1\n"
-                "    adrp x1, .Lstartup_import_rows\n"
-                "    add x1, x1, :lo12:.Lstartup_import_rows\n"
-                "    mov x2, #" (length rows) "\n    b laxis_activate_verified_data\n"
-                ".size " label ", .-" label "\n"
-                (arm64-startup-rows rows index seen)))))
-
-(defn arm64-closed-startup-with-imports (sources units descriptors boxed_sources boxed_descriptors)
-    (let ((entry_count (+ (length descriptors) (length boxed_descriptors))))
-      (let ((literals (arm64-startup-source-units sources units nil entry_count nil))
-            (imports (arm64-startup-entries boxed_descriptors (length descriptors))))
+    (let ((literals (arm64-startup-source-units sources units nil (length descriptors) nil)))
       (let ((rows (append literals (arm64-startup-entries descriptors 0)))
-            (count (+ entry_count (arm64-startup-count-initializers literals)))
+            (count (+ (length descriptors) (arm64-startup-count-initializers literals)))
             (label "laxis_aot_activate_startup"))
         (arm64-require (if (null? rows) false (< (length rows) 1025)) "Invalid startup activation row count")
         (arm64-startup-check-literals literals units)
         (text+
             (if (= count 0) "" (arm64-native-value-catalogue count))
             (arm64-callback-walk units descriptors 0 nil 1)
-            (arm64-boxed-linked-entries boxed_sources boxed_descriptors (length descriptors) nil nil)
             (arm64-startup-initializer-assembly literals)
             ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
             ".p2align 3\n.Lstartup_activation_rows:\n.popsection\n.text\n"
@@ -270,5 +248,4 @@
             "    mov x2, #" (length rows) "\n    b laxis_activate_verified_data\n"
             ".size " label ", .-" label "\n"
             (arm64-startup-rows rows 0 nil)
-            (arm64-startup-import-activation imports (length rows) (arm64-startup-names rows))
-            ".section .note.GNU-stack,\"\",%progbits\n")))))
+            ".section .note.GNU-stack,\"\",%progbits\n"))))

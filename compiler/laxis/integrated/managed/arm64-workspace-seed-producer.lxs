@@ -90,44 +90,10 @@
                         "Unsupported Studio pre-seed boundary")
                     nil)))))
 
-(defn arm64-workspace-after-seed (forms)
-    (if (null? forms) (error "Studio companion boundary not found")
-        (if (arm64-phase-form? (car forms) 'seed 1) (cdr forms)
-            (arm64-workspace-after-seed (cdr forms)))))
-
-(defn arm64-workspace-bytecode-source (forms)
-    (let ((after (arm64-workspace-after-seed forms)))
-        (arm64-require (< 4 (length after)) "Missing Studio Bytecode companion")
-        (let ((form (at after 4)))
-            (arm64-require (arm64-phase-form? form 'if 4) "Unsupported Studio Bytecode companion")
-            (let ((write (at form 3)))
-                (arm64-require (arm64-phase-form? write 'host-write 3) "Unsupported Studio Bytecode write")
-                (arm64-require (eq? (at write 1) "src/lib/bytecode.lxs") "Unexpected Studio Bytecode filename")
-                (arm64-require (string? (at write 2)) "Expected literal Studio Bytecode source")
-                (at write 2)))))
-
-(defn arm64-workspace-bytecode-check (source)
-    (let ((bytes (arm64-startup-text-bytes (text->codepoints source))))
-        (arm64-require (if (< 0 (length bytes)) (< (length bytes) 65536) false)
-            "Studio Bytecode source size limit")
-        (text+ ".pushsection .rodata,\"a\",%progbits\n.Lstudio_compiled_bytecode_source:\n"
-            (arm64-startup-emit-bytes bytes) ".popsection\n.text\n"
-            (arm64-callback-prologue "laxis_aot_studio_check_bytecode")
-            "    adrp x1, .Lstudio_compiled_bytecode_source\n"
-            "    add x1, x1, :lo12:.Lstudio_compiled_bytecode_source\n"
-            "    mov x2, #" (length bytes) "\n"
-            "    b laxis_workspace_bytecode_matches\n"
-            ".size laxis_aot_studio_check_bytecode, .-laxis_aot_studio_check_bytecode\n")))
-
 (defn arm64-workspace-first-state (forms)
-    (let ((sources (list (list "studio.lxs" (arm64-workspace-first-defs forms))))
-          (bytecode (arm64-workspace-bytecode-source forms)))
-        (let ((units (arm64-closed-source-data-units (arm64-startup-code-units sources)))
-              (imports (list (list "bytecode.lxs" (read (text+ "(" bytecode "\n)"))))))
-            (text+
-                (arm64-closed-startup-with-imports sources units nil imports
-                    '(("bytecode.lxs" "bc-fail") ("bytecode.lxs" "bc-type?") ("bytecode.lxs" "bc-find")))
-                (arm64-workspace-bytecode-check bytecode)))))
+    (let ((sources (list (list "studio.lxs" (arm64-workspace-first-defs forms)))))
+        (let ((units (arm64-closed-source-data-units (arm64-startup-code-units sources))))
+            (arm64-closed-startup sources units nil))))
 
 ; Recognize the exact source predicates; don't guess which legacy bytes
 ; qualify from filenames or silently accept a changed control expression.
@@ -194,6 +160,12 @@
                             (cons (append row (list old))
                                 (arm64-workspace-companion-rows (cdr forms) (cdr known))))))))))
 
+(defn arm64-companion-native-rows (rows)
+    (if (null? rows) nil
+        (if (eq? (at (car rows) 1) "bytecode.lxs")
+            (arm64-companion-native-rows (cdr rows))
+            (cons (car rows) (arm64-companion-native-rows (cdr rows))))))
+
 (defn arm64-companion-emit-old (rows label index)
     (if (null? rows) ""
         (let ((next (text+ label "_" index)))
@@ -250,7 +222,7 @@
                       ("src/lib/optimizer.lxs" "src/lib" "optimizer.lxs" 0)))))
                 (text+ ".text\n" (arm64-callback-prologue "laxis_aot_seed_companions")
                     "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    str w0, [sp, #16]\n"
-                    (arm64-companion-emit-writes rows 0)
+                    (arm64-companion-emit-writes (arm64-companion-native-rows rows) 0)
                     "    mov x0, #0\n.Lcompanions_done:\n    ldp x29, x30, [sp], #32\n    ret\n"
                     ".size laxis_aot_seed_companions, .-laxis_aot_seed_companions\n"
                     ".section .note.GNU-stack,\"\",%progbits\n"))

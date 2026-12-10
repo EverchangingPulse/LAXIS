@@ -191,29 +191,3 @@ INTERNAL int64_t laxis_workspace_companion_apply(int root,const char *name,
     close(lib);
     return result;
 }
-
-/* Bind the shipped compiled subset only if the selected workspace source
- * is exactly the source the build used. Never follow workspace symlinks. */
-INTERNAL int64_t laxis_workspace_bytecode_matches(int root,const unsigned char *data,int64_t size) {
-    if (root<0 || !data || size<1 || size>65535) return -3;
-    int src=directory_fd(root,"src");
-    if (src<0) return -2;
-    int lib=directory_fd(src,"lib");
-    close(src);
-    if (lib<0) return -2;
-    int fd;
-    do { fd=openat(lib,"bytecode.lxs",O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK); }
-    while (fd<0 && errno==EINTR);
-    if (fd<0) { close(lib); return -2; }
-    struct stat before,after;
-    int64_t result=-2;
-    if (fstat(fd,&before)==0 && S_ISREG(before.st_mode)) {
-        const int matched=compare_body(fd,data,(size_t)size);
-        if (matched==0) result=-61;
-        else if (matched==1 && fstatat(lib,"bytecode.lxs",&after,AT_SYMLINK_NOFOLLOW)==0)
-            result=unchanged(&before,&after) ? 0 : -6;
-    }
-    close(fd);
-    close(lib);
-    return result;
-}

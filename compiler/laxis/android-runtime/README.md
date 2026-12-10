@@ -156,14 +156,13 @@ dynamic calls are not supported. Other function bodies are not compiled
 by this profile. The Studio module loader does not yet use this profile to
 load whole untyped libraries.
 
-Studio's optional first-stage build also emits `bc-fail`, `bc-type?`,
-and `bc-find` directly from its bundled Bytecode literal. It shares a
-single native catalogue with the state initializers. After companion
-provisioning, startup publishes these three names in one transaction
-only if the workspace's Bytecode file still matches the exact compiled
-bytes. A modified copy is preserved and rejected for this shipped
-subset, not interpreted or silently replaced. The remaining imports
-and dispatch are not activated by this stage.
+Bytecode belongs to an active interpreter session. It may be kept in
+memory for frequently executed functions or code paths, not emitted
+by native Build or used to start the IDE. Native startup neither
+provisions `src/lib/bytecode.lxs` nor installs its helpers; any existing
+workspace file is untouched. Isolated native compiler regression
+fixtures can compile these source definitions to ARM64 to exercise
+language primitives, without enabling or executing the bytecode VM.
 
 The startup plan archive uses that offline command for the capacity
 policy in `startup_plan_limits.lxs`. Its checked-in ARM64 assembly is

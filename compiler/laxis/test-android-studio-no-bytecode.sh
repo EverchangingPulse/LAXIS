@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline-only fixture for compiled Studio startup and the source-bound imports.
+# Offline-only fixture for compiled Studio startup without interpreter bytecode.
 set -euo pipefail
 if (( $# != 3 )); then
     echo "Usage: $0 LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64" >&2
@@ -15,7 +15,7 @@ trap 'rm -rf -- "$w"' EXIT
 cd "$w"
 "$root/build-native-workspace-seed-assembly.sh" --first-stage "$bootstrap" "$studio" startup.S
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
-    -I"$root/android-runtime" "$root/tests-android-studio-first-imports.c" startup.S \
+    -I"$root/android-runtime" "$root/tests-android-studio-no-bytecode.c" startup.S \
     "$root"/android-runtime/{studio-first-stage-transport.c,workspace-seed-transport.c,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c,activation-data-generated.S,activation-data-transport.c,linked-calls-generated.S,linked-calls-transport.c,linked-function-slots.S} \
     "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -o startup-test
 mkdir -p pristine custom/src/lib
