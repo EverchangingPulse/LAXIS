@@ -6,7 +6,8 @@ enum laxis_studio_first_stage_phase {
     LAXIS_STUDIO_STAGE_COMPLETE=0,
     LAXIS_STUDIO_STAGE_ADMISSION=1,
     LAXIS_STUDIO_STAGE_STATE=2,
-    LAXIS_STUDIO_STAGE_SEED=3
+    LAXIS_STUDIO_STAGE_SEED=3,
+    LAXIS_STUDIO_STAGE_COMPANIONS=4
 };
 struct laxis_studio_first_stage_result {
     int64_t phase,status,record,files_created;
@@ -15,7 +16,7 @@ struct laxis_studio_first_stage_result {
 /* A trusted caller supplies a pristine initialized session and a borrowed
  * app-private workspace directory fd. Failure: discard session; filesystem
  * effects are not rolled back. Success does not imply Studio is ready:
- * later startup forms and dispatch still need to run. */
+ * later companion/upgrade forms and dispatch still need to run. */
 int64_t laxis_studio_first_stage(struct laxis_environment*,int workspace_fd,
     struct laxis_studio_first_stage_result*);
 #endif

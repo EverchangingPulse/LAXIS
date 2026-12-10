@@ -28,9 +28,17 @@
         (true (list (+ 240 (/ code 262144)) (+ 128 (% (/ code 4096) 64))
             (+ 128 (% (/ code 64) 64)) (+ 128 (% code 64))))))
 
+(defn arm64-startup-push-bytes (bytes reversed)
+    (if (null? bytes) reversed
+        (arm64-startup-push-bytes (cdr bytes) (cons (car bytes) reversed))))
+
+(defn arm64-startup-text-bytes-acc (points reversed)
+    (if (null? points) (reverse reversed)
+        (arm64-startup-text-bytes-acc (cdr points)
+            (arm64-startup-push-bytes (arm64-startup-utf8 (car points)) reversed))))
+
 (defn arm64-startup-text-bytes (points)
-    (if (null? points) nil
-        (append (arm64-startup-utf8 (car points)) (arm64-startup-text-bytes (cdr points)))))
+    (arm64-startup-text-bytes-acc points nil))
 
 (defn arm64-startup-dashed-name-tail? (points)
     (if (null? points) true
@@ -163,9 +171,27 @@
         (cons (list (at (car descriptors) 1) 8 index nil)
             (arm64-startup-entries (cdr descriptors) (+ index 1)))))
 
+(defn arm64-startup-byte-lines (bytes count line lines)
+    (if (null? bytes)
+        (reverse (if (= count 0) lines (cons (text+ line "\n") lines)))
+        (if (= count 16)
+            (arm64-startup-byte-lines bytes 0 "" (cons (text+ line "\n") lines))
+            (arm64-startup-byte-lines (cdr bytes) (+ count 1)
+                (text+ line (if (= count 0) "    .byte " ", ") (car bytes)) lines))))
+
+(defn arm64-startup-join-pairs (lines merged)
+    (if (null? lines) (reverse merged)
+        (if (null? (cdr lines)) (reverse (cons (car lines) merged))
+            (arm64-startup-join-pairs (cdr (cdr lines))
+                (cons (text+ (car lines) (car (cdr lines))) merged)))))
+
+(defn arm64-startup-join-lines (lines)
+    (if (null? lines) ""
+        (if (null? (cdr lines)) (car lines)
+            (arm64-startup-join-lines (arm64-startup-join-pairs lines nil)))))
+
 (defn arm64-startup-emit-bytes (bytes)
-    (if (null? bytes) ""
-        (text+ "    .byte " (car bytes) "\n" (arm64-startup-emit-bytes (cdr bytes)))))
+    (arm64-startup-join-lines (arm64-startup-byte-lines bytes 0 "" nil)))
 
 (defn arm64-startup-rows (rows index seen)
     (if (null? rows) ""

@@ -35,13 +35,14 @@ if (( profile )); then cp "$root/android-runtime/studio_first_stage.lxs" first_s
           (stage_fd_valid 1 "laxis_studio_first_stage_fd_valid")
           (stage_activate 2 "laxis_studio_first_stage_activate")
           (stage_seed 1 "laxis_aot_seed_workspace")
+          (stage_companions 1 "laxis_aot_seed_companions")
           (stage_report 4 "laxis_studio_first_stage_report"))))
 (defn emit (profile)
     (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))
         (list true (text+
             (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "policy.lxs") "\n)")) nil)
             (arm64-workspace-seed forms)
-            (if (= (read profile) 1) (text+ (arm64-workspace-first-state forms) (stage-policy)) "")))))
+            (if (= (read profile) 1) (text+ (arm64-workspace-first-state forms) (arm64-workspace-companion-assembly forms) (stage-policy)) "")))))
 
 LXS
 } > compiler.lxs

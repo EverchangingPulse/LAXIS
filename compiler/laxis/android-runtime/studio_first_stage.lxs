@@ -6,5 +6,7 @@
             (if (< activated 0) (stage_report result 2 activated 0)
                 (let ((created (stage_seed fd)))
                     (if (< created 0) (stage_report result 3 created -1)
-                        (stage_report result 0 0 created)))))
+                        (let ((companions (stage_companions fd)))
+                            (if (< companions 0) (stage_report result 4 companions created)
+                                (stage_report result 0 0 created)))))))
         (stage_report result 1 -60 0)))

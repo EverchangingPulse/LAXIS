@@ -70,6 +70,25 @@ static int write_all(int fd,const unsigned char *data,size_t size) {
     return result;
 }
 
+/* Publish through an already opened directory; never replace any entry. */
+static int64_t publish(int parent,const char *name,const unsigned char *data,size_t size) {
+    char temporary[64];
+    int fd=-1;
+    for (unsigned attempt=0;attempt<64;++attempt) {
+        snprintf(temporary,sizeof(temporary),".laxis-seed-%ld-%u",(long)getpid(),attempt);
+        fd=openat(parent,temporary,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+        if (fd>=0 || errno!=EEXIST) break;
+    }
+    if (fd<0) return -2;
+    int64_t result=write_all(fd,data,(size_t)size)==0 ? 0 : -2;
+    if (close(fd)!=0) result=-2;
+    if (result==0 && linkat(parent,temporary,parent,name,0)!=0)
+        result=errno==EEXIST ? -5 : -2;
+    (void)unlinkat(parent,temporary,0);
+    if (result==0 && fsync(parent)!=0) result=-2;
+    return result;
+}
+
 /* Source-generated seed calls pass only the private fixed src/tests paths. */
 INTERNAL int64_t laxis_workspace_seed_write(int root,const char *dir,const char *name,
         const unsigned char *data,int64_t size) {
@@ -81,20 +100,30 @@ INTERNAL int64_t laxis_workspace_seed_write(int root,const char *dir,const char 
     if (mkdirat(root,dir,0700)!=0 && errno!=EEXIST) return -2;
     int parent=directory_fd(root,dir);
     if (parent<0) return -2;
-    char temporary[64];
-    int fd=-1;
-    for (unsigned attempt=0;attempt<64;++attempt) {
-        snprintf(temporary,sizeof(temporary),".laxis-seed-%ld-%u",(long)getpid(),attempt);
-        fd=openat(parent,temporary,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
-        if (fd>=0 || errno!=EEXIST) break;
-    }
-    if (fd<0) { close(parent); return -2; }
-    int64_t result=write_all(fd,data,(size_t)size)==0 ? 0 : -2;
-    if (close(fd)!=0) result=-2;
-    if (result==0 && linkat(parent,temporary,parent,name,0)!=0)
-        result=errno==EEXIST ? -5 : -2;
-    (void)unlinkat(parent,temporary,0);
-    if (result==0 && fsync(parent)!=0) result=-2;
+    int64_t result=publish(parent,name,data,(size_t)size);
     close(parent);
+    return result;
+}
+
+/* Source-generated calls admit only the two create-if-missing companions. */
+INTERNAL int64_t laxis_workspace_companion_write(int root,const char *dir,const char *name,
+        const unsigned char *data,int64_t size) {
+    if (root<0 || !dir || !name || !data || size<1 || size>65536) return -3;
+    if (strcmp(dir,"src/lib") || (strcmp(name,"lazy.lxs") && strcmp(name,"device.lxs"))) return -3;
+    if (mkdirat(root,"src",0700)!=0 && errno!=EEXIST) return -2;
+    int src=directory_fd(root,"src");
+    if (src<0) return -2;
+    if (mkdirat(src,"lib",0700)!=0 && errno!=EEXIST) { close(src); return -2; }
+    int lib=directory_fd(src,"lib");
+    close(src);
+    if (lib<0) return -2;
+    struct stat info;
+    int64_t result=0;
+    if (fstatat(lib,name,&info,AT_SYMLINK_NOFOLLOW)!=0) {
+        result=errno==ENOENT ? publish(lib,name,data,(size_t)size) : -2;
+        if (result==-5)
+            result=fstatat(lib,name,&info,AT_SYMLINK_NOFOLLOW)==0 && S_ISREG(info.st_mode) ? 0 : -2;
+    } else if (!S_ISREG(info.st_mode)) result=-2;
+    close(lib);
     return result;
 }
