@@ -8,6 +8,28 @@
 (defn arm64-boxed-startup-constructor? (expr)
     (if (arm64-source-head? expr 'list) true (arm64-source-head? expr 'cons)))
 
+(defn arm64-boxed-unary-primitive (op)
+    (cond
+        ((eq? op 'car) "laxis_reader_native_read_car")
+        ((eq? op 'cdr) "laxis_reader_native_read_cdr")
+        ((eq? op 'null?) "laxis_reader_native_pred_null")
+        ((eq? op 'cons?) "laxis_reader_native_pred_cons")
+        (true nil)))
+
+(defn arm64-boxed-primitive-name? (name)
+    (if (eq? name 'list) true
+        (if (eq? name 'cons) true
+            (if (eq? name 'eq?) true (not (null? (arm64-boxed-unary-primitive name)))))))
+
+(defn arm64-boxed-unshadowed? (op visible prior params locals)
+    (if (syntax-contextual? op) false
+        (if (< (arm64-boxed-parameter-index op params 0) 0)
+            (if (null? (arm64-boxed-local op locals))
+                (if (null? (arm64-reader-lookup op visible))
+                    (< (arm64-startup-binding-op (text+ op) prior) 0) false)
+                false)
+            false)))
+
 (defn arm64-boxed-branch-error (end)
     (text+ "    tbnz x0, #63, " end "\n"))
 
@@ -139,6 +161,15 @@
                     (text+ "    ldr x0, [x29, #" (arm64-boxed-slot (at local 1)) "]\n"))))
         ((arm64-source-head? value 'let)
             (arm64-boxed-let value visible prior label end depth params targets locals))
+        ((if (cons? value) (not (null? (arm64-boxed-unary-primitive (car value)))) false)
+            (let ((op (car value)))
+                (arm64-require (arm64-phase-form? value op 2) "Wrong boxed unary primitive arity")
+                (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
+                    "Boxed unary primitive is shadowed or contextual")
+                (text+ (arm64-boxed-startup-value (at value 1) visible prior
+                            (text+ label "_operand") end (+ depth 1) params targets locals)
+                    "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl " (arm64-boxed-unary-primitive op) "\n"
+                    (arm64-boxed-branch-error end))))
         ((arm64-source-head? value 'eq?)
             (arm64-require (arm64-phase-form? value 'eq? 3) "Boxed eq? expects two operands")
             (arm64-require (if (not (syntax-contextual? (car value)))
@@ -225,7 +256,7 @@
             (arm64-require (< 3 (length form)) "Invalid boxed unit function declaration")
             (let ((name (at form 1)))
                 (arm64-require (if (symbol? name)
-                    (if (eq? name 'list) false (if (eq? name 'cons) false (not (eq? name 'eq?)))) false)
+                    (not (arm64-boxed-primitive-name? name)) false)
                     "Invalid name or primitive shadowing in boxed unit")
                 (if (eq? (text+ name) wanted)
                     (do (arm64-require (null? found) "Duplicate boxed entry")

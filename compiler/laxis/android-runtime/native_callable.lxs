@@ -54,3 +54,18 @@
         (if (< kind 0) -52
             (if (= kind 0) 0
                 (if (= kind 4) (if (= (native_bool_payload (native_arena env) value) 0) 0 1) 1)))))
+
+(defn native_read_car ((env :i64) (value :i64)) :i64
+    (let ((result (native_car (native_arena env) value)))
+        (if (< result 0) -52 result)))
+
+(defn native_read_cdr ((env :i64) (value :i64)) :i64
+    (let ((result (native_cdr (native_arena env) value)))
+        (if (< result 0) -52 result)))
+
+(defn native_pred_null ((env :i64) (value :i64)) :i64
+    (native_box_bool env (if (= value 0) 1 0)))
+
+(defn native_pred_cons ((env :i64) (value :i64)) :i64
+    (let ((kind (native_kind (native_arena env) value)))
+        (if (< kind 0) -52 (native_box_bool env (if (= kind 2) 1 0)))))
