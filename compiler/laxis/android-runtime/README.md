@@ -145,7 +145,10 @@ with a quoted right-hand symbol, plus `car`, `cdr`, `null?`, and
 lexical value slots; initializers run in the outer scope before the
 body sees the new names. Calls to earlier selected entries in
 the same source unit are arity-checked direct ARM64 calls; descriptors
-are dependency-first, and cycles and dynamic calls are not supported.
+are dependency-first. Direct, full-arity self-calls in tail position
+jump to the function body and reuse its ARM64 frame; arguments are
+staged left to right before any parameter slot changes. Other recursive
+cycles and dynamic calls are not supported.
 Other function bodies are not compiled by this profile. The catalogue ABI validates arguments
 and returns existing arena handles without an i64 conversion. This
 profile is not wired into the Studio module loader and cannot load a

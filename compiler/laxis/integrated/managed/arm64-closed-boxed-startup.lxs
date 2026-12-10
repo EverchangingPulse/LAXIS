@@ -55,13 +55,16 @@
                     (list (text+ value "    str x0, [x29, #" (arm64-boxed-slot slot) "]\n" (car more))
                         (at more 1)))))))
 
-(defn arm64-boxed-body (forms visible prior label end depth index params targets locals)
+(defn arm64-boxed-body (forms visible prior label end depth index params targets locals self)
     (if (null? forms) ""
-        (text+ (arm64-boxed-startup-value (car forms) visible prior
-                    (text+ label "_body" index) end depth params targets locals)
-            (arm64-boxed-body (cdr forms) visible prior label end depth (+ index 1) params targets locals))))
+        (if (null? (cdr forms))
+            (arm64-boxed-tail-value (car forms) visible prior
+                (text+ label "_body" index) end depth params targets locals self)
+            (text+ (arm64-boxed-startup-value (car forms) visible prior
+                        (text+ label "_body" index) end depth params targets locals)
+                (arm64-boxed-body (cdr forms) visible prior label end depth (+ index 1) params targets locals self)))))
 
-(defn arm64-boxed-let (expr visible prior label end depth params targets locals)
+(defn arm64-boxed-let (expr visible prior label end depth params targets locals self)
     (arm64-require (if (list? expr) (< 2 (length expr)) false) "Boxed let requires a body")
     (arm64-require (not (syntax-contextual? (car expr))) "Contextual boxed let")
     (let ((bindings (at expr 1)) (next (at locals 1)) (body (cdr (cdr expr))))
@@ -75,11 +78,11 @@
                         params targets (list (car locals) reserved) next nil)))
                 (text+ (car plan)
                     (arm64-boxed-body body visible prior label end (+ depth 1) 0 params targets
-                        (list (append (at plan 1) (car locals)) reserved)))))))
+                        (list (append (at plan 1) (car locals)) reserved) self))))))
 
 (defn arm64-boxed-target (name catalogue)
     (if (null? catalogue) nil
-        (if (eq? (text+ name) (car (car catalogue))) (car catalogue)
+        (if (eq? (text+ name) (text+ (car (car catalogue)))) (car catalogue)
             (arm64-boxed-target name (cdr catalogue)))))
 
 ; AAPCS64: env, pointer to contiguous value handles, argument count.
@@ -93,6 +96,7 @@
 
 (defn arm64-boxed-direct-call (value target visible prior label end depth params targets locals)
     (arm64-require (list? value) "Improper boxed call")
+    (arm64-require (< (length target) 5) "Boxed recursion must be a direct self-call in tail position")
     (arm64-require (if (not (syntax-contextual? (car value)))
         (if (< (arm64-boxed-parameter-index (car value) params 0) 0)
             (null? (arm64-boxed-local (car value) locals)) false) false)
@@ -107,6 +111,60 @@
                 "    mov x2, #" n "\n    bl .Llinked_boxed_" (at target 2) "\n"
                 (if (= bytes 0) "" (text+ "    add sp, sp, #" bytes "\n"))
                 (arm64-boxed-branch-error end)))))
+
+(defn arm64-boxed-param-slot (i) (+ 160 (* 8 i)))
+
+(defn arm64-boxed-save-params (base index count)
+    (if (< index count)
+        (text+ "    ldr x9, [" base ", #" (* 8 index) "]\n"
+            "    str x9, [x29, #" (arm64-boxed-param-slot index) "]\n"
+            (arm64-boxed-save-params base (+ index 1) count))
+        ""))
+
+(defn arm64-boxed-tail-jump (value visible prior label end depth params targets locals self)
+    (arm64-require (list? value) "Improper boxed self-call")
+    (arm64-require (if (not (syntax-contextual? (car value)))
+        (if (< (arm64-boxed-parameter-index (car value) params 0) 0)
+            (null? (arm64-boxed-local (car value) locals)) false) false)
+        "Boxed self-call is shadowed or contextual")
+    (let ((args (cdr value)) (n (at self 1)))
+        (arm64-require (= (length args) n) "Wrong boxed self-call arity")
+        (let ((bytes (* 16 (/ (+ n 1) 2))))
+            (text+ (if (= bytes 0) "" (text+ "    sub sp, sp, #" bytes "\n"))
+                (arm64-boxed-call-args args visible prior label end (+ 1 depth) 0 params targets locals)
+                ; No parameter changes until every new argument is evaluated.
+                (arm64-boxed-save-params "sp" 0 n)
+                (if (= bytes 0) "" (text+ "    add sp, sp, #" bytes "\n"))
+                "    b .Llinked_boxed_" (at self 2) "_loop\n"))))
+
+(defn arm64-boxed-tail-value (value visible prior label end depth params targets locals self)
+    (arm64-require (< depth 13) "Boxed startup expression nesting limit")
+    (cond
+        ((null? self) (arm64-boxed-startup-value value visible prior label end depth params targets locals))
+        ((arm64-source-head? value 'if)
+            (arm64-boxed-if value visible prior label end depth params targets locals self))
+        ((arm64-source-head? value 'let)
+            (arm64-boxed-let value visible prior label end depth params targets locals self))
+        ((arm64-source-head? value (car self))
+            (arm64-boxed-tail-jump value visible prior label end depth params targets locals self))
+        (true (arm64-boxed-startup-value value visible prior label end depth params targets locals))))
+
+(defn arm64-boxed-if (value visible prior label end depth params targets locals self)
+    (arm64-require (arm64-phase-form? value 'if 4) "Boxed if expects three operands")
+    (arm64-require (not (syntax-contextual? (car value))) "Contextual boxed if")
+    (let ((otherwise (text+ label "_else")) (after (text+ label "_after")))
+        (text+
+            (arm64-boxed-startup-value (at value 1) visible prior
+                (text+ label "_condition") end (+ depth 1) params targets locals)
+            "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_reader_native_value_truth\n"
+            (arm64-boxed-branch-error end)
+            "    cbz x0, " otherwise "\n"
+            (arm64-boxed-tail-value (at value 2) visible prior
+                (text+ label "_then") end (+ depth 1) params targets locals self)
+            "    b " after "\n" otherwise ":\n"
+            (arm64-boxed-tail-value (at value 3) visible prior
+                (text+ label "_alternative") end (+ depth 1) params targets locals self)
+            after ":\n")))
 
 (defn arm64-boxed-bytes-call (bytes label callee end)
     (text+ "    ldr x0, [x29, #16]\n"
@@ -157,10 +215,10 @@
                                 (text+ "Boxed initializer needs an earlier binding: " name))
                             (arm64-boxed-bytes-call (text->codepoints name) (text+ label "_ref")
                                 "laxis_native_startup_read" end))
-                        (text+ "    ldr x9, [x29, #24]\n    ldr x0, [x9, #" (* 8 parameter) "]\n"))
+                        (text+ "    ldr x0, [x29, #" (arm64-boxed-param-slot parameter) "]\n"))
                     (text+ "    ldr x0, [x29, #" (arm64-boxed-slot (at local 1)) "]\n"))))
         ((arm64-source-head? value 'let)
-            (arm64-boxed-let value visible prior label end depth params targets locals))
+            (arm64-boxed-let value visible prior label end depth params targets locals nil))
         ((if (cons? value) (not (null? (arm64-boxed-unary-primitive (car value)))) false)
             (let ((op (car value)))
                 (arm64-require (arm64-phase-form? value op 2) "Wrong boxed unary primitive arity")
@@ -198,21 +256,7 @@
                             ".pushsection .rodata,\"a\",%progbits\n" literal ":\n"
                             (arm64-startup-emit-bytes bytes) ".popsection\n")))))
         ((arm64-source-head? value 'if)
-            (arm64-require (arm64-phase-form? value 'if 4) "Boxed if expects three operands")
-            (arm64-require (not (syntax-contextual? (car value))) "Contextual boxed if")
-            (let ((otherwise (text+ label "_else")) (after (text+ label "_after")))
-                (text+
-                    (arm64-boxed-startup-value (at value 1) visible prior
-                        (text+ label "_condition") end (+ depth 1) params targets locals)
-                    "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_reader_native_value_truth\n"
-                    (arm64-boxed-branch-error end)
-                    "    cbz x0, " otherwise "\n"
-                    (arm64-boxed-startup-value (at value 2) visible prior
-                        (text+ label "_then") end (+ depth 1) params targets locals)
-                    "    b " after "\n" otherwise ":\n"
-                    (arm64-boxed-startup-value (at value 3) visible prior
-                        (text+ label "_alternative") end (+ depth 1) params targets locals)
-                    after ":\n")))
+            (arm64-boxed-if value visible prior label end depth params targets locals nil))
         ((arm64-boxed-startup-constructor? value)
             (arm64-require (list? value) "Improper boxed startup constructor call")
             (let ((op (car value)) (n (length (cdr value))))
@@ -276,12 +320,14 @@
     (let ((params (at form 2)) (label (text+ ".Llinked_boxed_" index)))
         (arm64-require (if (list? params) (< (length params) 9) false) "Invalid boxed entry arity")
         (arm64-boxed-entry-params params nil)
-        (let ((end (text+ label "_done")) (arity (length params)))
+        (let ((end (text+ label "_done")) (arity (length params))
+              (self (list (at form 1) (length params) index nil true)))
             (text+ ".text\n.p2align 2\n" label ":\n"
-                "    stp x29, x30, [sp, #-160]!\n    mov x29, sp\n"
-                "    str x0, [sp, #16]\n    str x1, [sp, #24]\n"
-                (arm64-boxed-startup-value (at form 3) nil nil label end 0 params targets (list nil 0))
-                end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #160\n    ret\n"
+                "    stp x29, x30, [sp, #-224]!\n    mov x29, sp\n"
+                "    str x0, [sp, #16]\n" (arm64-boxed-save-params "x1" 0 arity)
+                label "_loop:\n"
+                (arm64-boxed-tail-value (at form 3) nil nil label end 0 params (cons self targets) (list nil 0) self)
+                end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #224\n    ret\n"
                 ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
                 "    .quad " arity ", " label "\n.popsection\n"
                 ".section .note.GNU-stack,\"\",%progbits\n"))))
