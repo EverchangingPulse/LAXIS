@@ -66,15 +66,15 @@ endfunction()
 # DEPENDS can name its verification stamp or producer target. Do not pass an
 # installed APK, mutable workspace paths, or candidate assets here.
 function(laxis_generate_owned_startup_catalogue)
-    cmake_parse_arguments(PARSE_ARGV 0 catalogue "" "ENTRY;IMAGE" "COMPANIONS;DEPENDS")
+    cmake_parse_arguments(PARSE_ARGV 0 catalogue "" "ENTRY;IMAGE;VERIFICATION" "COMPANIONS;DEPENDS")
     if(catalogue_UNPARSED_ARGUMENTS OR catalogue_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${catalogue_ENTRY}" OR NOT IS_ABSOLUTE "${catalogue_IMAGE}" OR
-            NOT catalogue_DEPENDS)
-        message(FATAL_ERROR "Startup catalogue requires absolute ENTRY/IMAGE and verification DEPENDS")
+            NOT IS_ABSOLUTE "${catalogue_VERIFICATION}")
+        message(FATAL_ERROR "Startup catalogue requires absolute ENTRY, IMAGE, and VERIFICATION paths")
     endif()
     set(generator "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/emit-startup-catalogue.py")
     set(generated "${CMAKE_CURRENT_BINARY_DIR}/laxis-startup-catalogue.S")
-    set(inputs "${catalogue_ENTRY}" "${catalogue_IMAGE}")
+    set(inputs "${catalogue_ENTRY}" "${catalogue_IMAGE}" "${catalogue_VERIFICATION}")
     set(args)
     foreach(companion IN LISTS catalogue_COMPANIONS)
         if(NOT companion MATCHES "^(src/lib/[A-Za-z0-9_-]+[.]lxs)=(/.+)$")
@@ -87,7 +87,8 @@ function(laxis_generate_owned_startup_catalogue)
     add_custom_command(
         OUTPUT "${generated}"
         COMMAND "${Python3_EXECUTABLE}" "${generator}" --out "${generated}"
-            --entry "${catalogue_ENTRY}" --image "${catalogue_IMAGE}" ${args}
+            --entry "${catalogue_ENTRY}" --image "${catalogue_IMAGE}"
+            --verification "${catalogue_VERIFICATION}" ${args}
         DEPENDS "${generator}" ${inputs} ${catalogue_DEPENDS}
         VERBATIM)
     laxis_add_owned_startup_catalogue("${generated}")
