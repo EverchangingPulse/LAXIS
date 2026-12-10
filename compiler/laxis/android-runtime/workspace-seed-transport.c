@@ -170,7 +170,7 @@ static int64_t replace_legacy(int lib,const char *name,const unsigned char *data
 /* Names and version sets are emitted by the LAXIS source compiler. */
 INTERNAL int64_t laxis_workspace_companion_apply(int root,const char *name,
         const unsigned char *data,int64_t size,const struct companion_bytes *old) {
-    if (root<0 || !name || !data || !old || size<1 || size>65536) return -3;
+    if (root<0 || !name || !data || !old || size<1 || size>131072) return -3;
     const size_t n=strlen(name);
     if (n<5 || n>64 || name[0]=='.' || strchr(name,'/') || strcmp(name+n-4,".lxs")) return -3;
     if (mkdirat(root,"src",0700)!=0 && errno!=EEXIST) return -2;

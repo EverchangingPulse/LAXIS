@@ -12,21 +12,25 @@
                     (at form 3))
                 (arm64-workspace-seed-find (cdr forms))))))
 
+(defn arm64-workspace-read-write (form path limit)
+    (arm64-require (arm64-phase-form? form 'host-write 3) "Unsupported Studio seed operation")
+    (arm64-require (eq? (at form 1) (car path)) "Unexpected Studio seed destination")
+    (let ((body (at form 2)))
+        (arm64-require (if (string? body)
+            (if (< 0 (text-length body)) (< (text-length body) (+ limit 1)) false) false)
+            "Studio seed contents must be bounded nonempty literal text")
+        (let ((bytes (arm64-startup-text-bytes (text->codepoints body))))
+            (arm64-require (< (length bytes) (+ limit 1))
+                "Studio seed UTF-8 byte limit")
+            (list (at path 1) (at path 2) bytes))))
+
 (defn arm64-workspace-seed-strings (writes paths)
     (if (null? paths) (do
             (arm64-require (null? writes) "Unexpected extra Studio seed write") nil)
         (do
             (arm64-require (cons? writes) "Missing expected Studio seed write")
-            (let ((form (car writes)) (path (car paths)))
-                (arm64-require (arm64-phase-form? form 'host-write 3) "Unsupported Studio seed operation")
-                (arm64-require (eq? (at form 1) (car path)) "Unexpected Studio seed destination")
-                (let ((body (at form 2)))
-                    (arm64-require (if (string? body)
-                        (if (< 0 (text-length body)) (< (text-length body) 16385) false) false)
-                        "Studio seed contents must be bounded nonempty literal text")
-                    (cons (list (at path 1) (at path 2)
-                            (arm64-startup-text-bytes (text->codepoints body)))
-                        (arm64-workspace-seed-strings (cdr writes) (cdr paths))))))))
+            (cons (arm64-workspace-read-write (car writes) (car paths) 16384)
+                (arm64-workspace-seed-strings (cdr writes) (cdr paths))))))
 
 (defn arm64-workspace-seed-emit-writes (rows index label writer)
     (if (null? rows) ""
@@ -152,7 +156,7 @@
                                 (do (arm64-require (arm64-companion-present? guard path)
                                         "Unexpected Studio companion membership check") nil)
                                 (arm64-companion-upgrade-rows guard path mode)))
-                              (row (car (arm64-workspace-seed-strings (list write) (list entry)))))
+                              (row (arm64-workspace-read-write write entry 131072)))
                             (cons (append row (list old))
                                 (arm64-workspace-companion-rows (cdr forms) (cdr known))))))))))
 
@@ -183,7 +187,8 @@
                     "    ldr w0, [sp, #16]\n"
                     "    adrp x1, " name "\n    add x1, x1, :lo12:" name "\n"
                     "    adrp x2, " payload "\n    add x2, x2, :lo12:" payload "\n"
-                    "    mov x3, #" (length (at row 2)) "\n"
+                    "    movz x3, #" (% (length (at row 2)) 65536) "\n"
+                    "    movk x3, #" (/ (length (at row 2)) 65536) ", lsl #16\n"
                     "    adrp x4, " old "\n    add x4, x4, :lo12:" old "\n"
                     "    bl laxis_workspace_companion_apply\n    cbnz x0, .Lcompanions_done\n"
                     (arm64-companion-emit-writes (cdr rows) (+ index 1)))))))
@@ -201,7 +206,14 @@
                       ("src/lib/linalg.lxs" "src/lib" "linalg.lxs" 0)
                       ("src/lib/math.lxs" "src/lib" "math.lxs" 1)
                       ("src/lib/sequence.lxs" "src/lib" "sequence.lxs" 2)
-                      ("src/lib/git.lxs" "src/lib" "git.lxs" 3)))))
+                      ("src/lib/git.lxs" "src/lib" "git.lxs" 3)
+                      ("src/lib/assistant.lxs" "src/lib" "assistant.lxs" 0)
+                      ("src/lib/build-kit.lxs" "src/lib" "build-kit.lxs" 0)
+                      ("src/lib/editor.lxs" "src/lib" "editor.lxs" 0)
+                      ("src/lib/meta.lxs" "src/lib" "meta.lxs" 0)
+                      ("src/lib/ui.lxs" "src/lib" "ui.lxs" 0)
+                      ("src/lib/control.lxs" "src/lib" "control.lxs" 0)
+                      ("src/lib/optimizer.lxs" "src/lib" "optimizer.lxs" 0)))))
                 (text+ ".text\n" (arm64-callback-prologue "laxis_aot_seed_companions")
                     "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    str w0, [sp, #16]\n"
                     (arm64-companion-emit-writes rows 0)
