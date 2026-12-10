@@ -1,0 +1,122 @@
+; Build-owned immutable activation data from closed source declarations.
+; Unsupported initializers fail at build time; nothing is evaluated here.
+(defn arm64-startup-code-forms (forms prefix)
+    (if (null? forms) nil
+        (let ((form (car forms)))
+            (cond
+                ((arm64-source-head? form 'load)
+                    (arm64-require prefix "Startup imports must precede declarations")
+                    (cons form (arm64-startup-code-forms (cdr forms) true)))
+                ((arm64-source-head? form 'def)
+                    (arm64-startup-code-forms (cdr forms) false))
+                (true (cons form (arm64-startup-code-forms (cdr forms) false)))))))
+
+(defn arm64-startup-code-units (sources)
+    (if (null? sources) nil
+        (let ((forms (at (car sources) 1)))
+            (arm64-require (if (list? forms) (< 0 (length forms)) false) "Empty startup source")
+            (arm64-require (< (length forms) 161) "Startup source form limit")
+            (cons (list (car (car sources)) (arm64-startup-code-forms forms true))
+                (arm64-startup-code-units (cdr sources))))))
+
+(defn arm64-startup-utf8 (code)
+    (cond
+        ((< code 128) (list code))
+        ((< code 2048) (list (+ 192 (/ code 64)) (+ 128 (% code 64))))
+        ((< code 65536) (list (+ 224 (/ code 4096)) (+ 128 (% (/ code 64) 64))
+            (+ 128 (% code 64))))
+        (true (list (+ 240 (/ code 262144)) (+ 128 (% (/ code 4096) 64))
+            (+ 128 (% (/ code 64) 64)) (+ 128 (% code 64))))))
+
+(defn arm64-startup-text-bytes (points)
+    (if (null? points) nil
+        (append (arm64-startup-utf8 (car points)) (arm64-startup-text-bytes (cdr points)))))
+
+(defn arm64-startup-literal (form)
+    (arm64-require (arm64-phase-form? form 'def 3) "Expected (def name literal) for startup")
+    (let ((name (at form 1)) (value (at form 2)))
+        (arm64-require (not (syntax-contextual? (car form))) "Contextual startup declaration")
+        (arm64-require (arm64-reader-name? name) "Invalid startup binding name")
+        (let ((text_name (text+ name)))
+            (cond
+                ((null? value) (list text_name 2 0 nil))
+                ((eq? value true) (list text_name 4 1 nil))
+                ((eq? value false) (list text_name 4 0 nil))
+                ((arm64-phase-i64? value) (list text_name 3 value nil))
+                ((string? value)
+                    (arm64-require (< (text-length value) 1025) "Startup literal text too long")
+                    (list text_name 5 0 (arm64-startup-text-bytes (text->codepoints value))))
+                (true (error "Unsupported startup initializer: expected nil, i64, Boolean, or text"))))))
+
+(defn arm64-startup-literals (forms)
+    (if (null? forms) nil
+        (if (arm64-source-head? (car forms) 'def)
+            (cons (arm64-startup-literal (car forms)) (arm64-startup-literals (cdr forms)))
+            (arm64-startup-literals (cdr forms)))))
+
+(defn arm64-startup-literal-units (sources)
+    (if (null? sources) nil
+        (append (arm64-startup-literals (at (car sources) 1))
+            (arm64-startup-literal-units (cdr sources)))))
+
+(defn arm64-startup-entries (descriptors index)
+    (if (null? descriptors) nil
+        (cons (list (at (car descriptors) 1) 8 index nil)
+            (arm64-startup-entries (cdr descriptors) (+ index 1)))))
+
+(defn arm64-startup-emit-bytes (bytes)
+    (if (null? bytes) ""
+        (text+ "    .byte " (car bytes) "\n" (arm64-startup-emit-bytes (cdr bytes)))))
+
+(defn arm64-startup-rows (rows index seen)
+    (if (null? rows) ""
+        (let ((row (car rows)))
+            (let ((name (car row)) (op (at row 1)) (word (at row 2)) (bytes (at row 3))
+                  (label (text+ ".Lstartup_data_" index)))
+                (arm64-require (not (arm64-callback-seen? name seen)) "Duplicate startup binding")
+                (text+
+                    ".pushsection .rodata,\"a\",%progbits\n" label "_name:\n"
+                    (arm64-startup-emit-bytes (text->codepoints name))
+                    (if (null? bytes) "" (text+ label "_bytes:\n" (arm64-startup-emit-bytes bytes)))
+                    ".popsection\n.pushsection .data.rel.ro.local,\"aw\",%progbits\n"
+                    "    .quad " op ", 0, " label "_name, " (text-length name) ", " word ", "
+                    (if (null? bytes) "0" (text+ label "_bytes")) ", " (length bytes) "\n.popsection\n"
+                    (arm64-startup-rows (cdr rows) (+ index 1) (cons name seen)))))))
+
+(defn arm64-startup-check-literals (rows units)
+    (if (null? rows) true
+        (do
+            (arm64-startup-check-literal-symbol (car (car rows)) units)
+            (arm64-startup-check-literals (cdr rows) units))))
+
+(defn arm64-startup-check-literal-symbol (name units)
+    (if (null? units) true
+        (do
+            (arm64-require (null? (arm64-callback-export name (at (car units) 1)))
+                "Startup literal conflicts with a compiled function")
+            (arm64-startup-check-literal-symbol name (cdr units)))))
+
+(defn arm64-closed-startup (sources units descriptors)
+    (let ((literals (arm64-startup-literal-units sources)))
+      (let ((rows (append literals (arm64-startup-entries descriptors 0)))
+          (label "laxis_aot_activate_startup"))
+        (arm64-require (if (null? rows) false (< (length rows) 1025)) "Invalid startup activation row count")
+        (arm64-startup-check-literals literals units)
+        (text+
+            ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
+            ".p2align 3\n.Lstartup_activation_rows:\n.popsection\n.text\n"
+            (arm64-callback-prologue label)
+            (if (null? descriptors)
+                "    mov x3, x1\n"
+                (text+ "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n"
+                    "    stp x0, x1, [sp, #16]\n    bl laxis_aot_install_native_entries\n"
+                    "    cbz x0, .Lstartup_installed\n    ldr x1, [sp, #24]\n    cbz x1, .Lstartup_rejected\n"
+                    "    mov x2, #-1\n    stp x2, x0, [x1]\n.Lstartup_rejected:\n"
+                    "    ldp x29, x30, [sp], #32\n    ret\n.Lstartup_installed:\n"
+                    "    ldp x0, x3, [sp, #16]\n    ldp x29, x30, [sp], #32\n"))
+            "    adrp x1, .Lstartup_activation_rows\n"
+            "    add x1, x1, :lo12:.Lstartup_activation_rows\n"
+            "    mov x2, #" (length rows) "\n    b laxis_activate_verified_data\n"
+            ".size " label ", .-" label "\n"
+            (arm64-startup-rows rows 0 nil)
+            ".section .note.GNU-stack,\"\",%progbits\n"))))

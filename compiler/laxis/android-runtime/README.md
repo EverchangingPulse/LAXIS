@@ -231,3 +231,23 @@ The initial compiler adapter accepts one boxed signed word and boxes its
 signed-word result; it calls source-generated ARM64 directly. General
 callable values and closures need their own lowering, and no existing
 Studio asset generates or installs this catalogue yet.
+
+## Produce startup bindings from closed LAXIS source
+
+`build-closed-source-assembly.sh --startup-data - BOOTSTRAP OUTPUT data.lxs`
+emits literal root bindings. Replace `-` with
+`unit.lxs:function[,other.lxs:function]` to include linked unary entries.
+The source is parsed but never evaluated: nil, Boolean, signed words and
+bounded UTF-8 text are accepted. Source initializers that call functions,
+mutate state or require full Studio compilation are rejected, not skipped.
+Duplicate bindings and conflicts with compiled function names are errors.
+
+Use `laxis_generate_closed_startup(TARGET BOOTSTRAP /path/to/host/compiler
+SOURCES /path/to/build-owned/data.lxs [ENTRIES unit.lxs:function])` to
+create a static archive. Its hidden
+`laxis_aot_activate_startup(env, failure)` takes a fresh initialized
+environment, optionally installs the linked catalogue, then activates the
+root rows in one binding transaction. On failure discard that environment.
+The runtime never parses or runs those source files. This is a standalone
+source producer for the supported subset, not a complete Studio image
+producer or replacement APK target.

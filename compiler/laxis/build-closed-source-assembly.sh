@@ -4,9 +4,15 @@ set -euo pipefail
 
 callbacks='()'
 mode=0
-if [[ ${1:-} == --callbacks || ${1:-} == --native-entries ]]; then
-    if [[ $1 == --native-entries ]]; then mode=1; fi
+if [[ ${1:-} == --startup-data && ${2:-} == - ]]; then
+    mode=2
+    shift 2
+elif [[ ${1:-} == --callbacks || ${1:-} == --native-entries || ${1:-} == --startup-data ]]; then
     (( $# >= 2 )) || exit 2
+    case "$1" in
+        --native-entries) mode=1 ;;
+        --startup-data) mode=2 ;;
+    esac
     [[ "$2" =~ ^[a-z0-9_.:,]+$ && "${#2}" -le 4096 ]] || {
         echo "Expected a bounded comma-separated list of unit.lxs:function callbacks" >&2
         exit 2
@@ -25,7 +31,7 @@ if [[ ${1:-} == --callbacks || ${1:-} == --native-entries ]]; then
     shift 2
 fi
 if (( $# < 3 || $# > 34 )); then
-    echo "Usage: $0 [--callbacks|--native-entries UNIT.lxs:FUNCTION,...] LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
+    echo "Usage: $0 [--callbacks|--native-entries|--startup-data UNIT.lxs:FUNCTION,...] LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
     exit 2
 fi
 bootstrap=$(realpath -- "$1")
@@ -69,7 +75,7 @@ cd "$work"
 {
     for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
-        standalone-reader-backend closed-source-units closed-callbacks; do
+        standalone-reader-backend closed-source-units closed-callbacks closed-startup; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
     cat <<'LXS'
@@ -81,9 +87,17 @@ cd "$work"
 (defn collect_unit_assembly (units)
     (if (null? units) "" (text+ (at (car units) 2) (collect_unit_assembly (cdr units)))))
 (defn emit (names callbacks mode)
-    (let ((units (arm64-closed-source-units (staged_source_units (read names) 0))))
-        (list true (text+ (collect_unit_assembly units)
-            (arm64-closed-callbacks units (read callbacks) (read mode))))))
+    (let ((sources (staged_source_units (read names) 0))
+          (descriptors (read callbacks)) (profile (read mode)))
+        (if (= profile 2)
+            (let ((units (arm64-closed-source-data-units (arm64-startup-code-units sources))))
+                (list true (text+ (collect_unit_assembly units)
+                    (arm64-closed-callbacks units descriptors 1)
+                    (arm64-closed-startup sources units descriptors))))
+            (let ((units (arm64-closed-source-units sources)))
+                (list true (text+ (collect_unit_assembly units)
+                    (arm64-closed-callbacks units descriptors profile)))))))
+
 LXS
 } > compiler.lxs
 

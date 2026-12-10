@@ -111,3 +111,35 @@ add_library(laxis_android_timer_clock STATIC
 target_link_libraries(laxis_android_timer_clock PRIVATE c)
 set_target_properties(laxis_android_timer_clock PROPERTIES
     LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+
+# A build-owned closed-source subset producer. Do not pass an installed or
+# mutable workspace application file. No output target is created on its own.
+function(laxis_generate_closed_startup target)
+    cmake_parse_arguments(PARSE_ARGV 1 startup "" "BOOTSTRAP;ENTRIES" "SOURCES")
+    if(startup_UNPARSED_ARGUMENTS OR startup_KEYWORDS_MISSING_VALUES OR
+            NOT IS_ABSOLUTE "${startup_BOOTSTRAP}" OR NOT startup_SOURCES)
+        message(FATAL_ERROR "Closed startup requires an absolute host BOOTSTRAP and explicit SOURCES")
+    endif()
+    foreach(source IN LISTS startup_SOURCES)
+        if(NOT IS_ABSOLUTE "${source}")
+            message(FATAL_ERROR "Closed startup source paths must be absolute")
+        endif()
+    endforeach()
+    if(NOT startup_ENTRIES)
+        set(startup_ENTRIES "-")
+    endif()
+    set(driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-closed-source-assembly.sh")
+    file(GLOB compiler_inputs CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")
+    find_program(laxis_startup_bash bash REQUIRED)
+    set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-startup.S")
+    add_custom_command(
+        OUTPUT "${generated}"
+        COMMAND "${laxis_startup_bash}" "${driver}" --startup-data "${startup_ENTRIES}"
+            "${startup_BOOTSTRAP}" "${generated}" ${startup_SOURCES}
+        DEPENDS "${driver}" "${startup_BOOTSTRAP}" ${compiler_inputs} ${startup_SOURCES}
+        VERBATIM)
+    add_library("${target}" STATIC "${generated}")
+    target_link_libraries("${target}" PRIVATE laxis_android_data_activation)
+    set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+endfunction()
