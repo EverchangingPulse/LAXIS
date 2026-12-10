@@ -24,9 +24,13 @@ cat > boxed_ops.lxs <<'LXS'
 (defn boxed-add2 (a b) (+ a b))
 (defn boxed-f64-literal () 1.0000000000000002)
 (defn boxed-negative-zero () -0.0)
+(defn boxed-big-positive () 18446744073709551616n)
+(defn boxed-big-negative () -18446744073709551616n)
+(defn boxed-big-small () -129n)
+(defn boxed-big-boundary () 127n)
 LXS
 "$root/build-closed-source-assembly.sh" --boxed-entries \
-    tailrec.lxs:walk,bytecode.lxs:bc-find,boxed_ops.lxs:boxed-eq2,boxed_ops.lxs:boxed-at2,boxed_ops.lxs:boxed-add2,boxed_ops.lxs:boxed-f64-literal,boxed_ops.lxs:boxed-negative-zero \
+    tailrec.lxs:walk,bytecode.lxs:bc-find,boxed_ops.lxs:boxed-eq2,boxed_ops.lxs:boxed-at2,boxed_ops.lxs:boxed-add2,boxed_ops.lxs:boxed-f64-literal,boxed_ops.lxs:boxed-negative-zero,boxed_ops.lxs:boxed-big-positive,boxed_ops.lxs:boxed-big-negative,boxed_ops.lxs:boxed-big-small,boxed_ops.lxs:boxed-big-boundary \
     "$bootstrap" tailrec.S tailrec.lxs "$root/../../lib/bytecode.lxs" boxed_ops.lxs
 for n in 0 1; do
     grep -Eq "^[[:space:]]+b \.Llinked_boxed_${n}_loop$" tailrec.S

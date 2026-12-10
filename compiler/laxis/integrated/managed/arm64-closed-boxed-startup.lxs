@@ -250,6 +250,22 @@
             ".pushsection .rodata,\"a\",%progbits\n    .p2align 3\n"
             literal ":\n    .double " spelling "\n.popsection\n")))
 
+(defn arm64-boxed-big-bytes (value reversed)
+    (let ((remainder (% value 256n)))
+        (let ((raw (if (< remainder 0n) (+ remainder 256n) remainder)))
+            (let ((spelling (text+ raw)) (upper (/ (- value raw) 256n)))
+                (let ((byte (read (text-slice spelling 0 (- (text-length spelling) 1)))))
+                    (let ((bytes (cons byte reversed)))
+                        (if (if (= upper 0n) (< byte 128)
+                                (if (= upper -1n) (not (< byte 128)) false))
+                            (reverse bytes)
+                            (arm64-boxed-big-bytes upper bytes))))))))
+
+(defn arm64-boxed-big (value label end)
+    (arm64-require (< (text-length (text+ value)) 4097) "Boxed bigint literal limit")
+    (arm64-boxed-bytes-call (arm64-boxed-big-bytes value nil)
+        (text+ label "_bigint") "laxis_native_box_bigint" end))
+
 (defn arm64-boxed-startup-value (value visible prior label end depth params targets locals)
     (arm64-require (< depth 13) "Boxed startup expression nesting limit")
     (cond
@@ -262,6 +278,7 @@
                 "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_native_box_i64\n"
                 (arm64-boxed-branch-error end)))
         ((float? value) (arm64-boxed-float value label end))
+        ((bigint? value) (arm64-boxed-big value label end))
         ((string? value)
             (arm64-require (< (text-length value) 1025) "Boxed startup literal text limit")
             (arm64-boxed-bytes-call (arm64-startup-text-bytes (text->codepoints value))

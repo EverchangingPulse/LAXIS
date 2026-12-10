@@ -84,7 +84,8 @@
                                     (= (native_bool_payload arena left) (native_bool_payload arena right))
                                     (if (= lk 9)
                                         (native_f64_eq (native_bool_payload arena left)
-                                            (native_bool_payload arena right)) 0))))
+                                            (native_bool_payload arena right))
+                                        (if (= lk 10) (native_big_equal arena left right) 0)))))
                         (native_box_bool env 0)))))))
 
 ; Walk to nil even after the requested element is found. LAXIS at checks
@@ -106,6 +107,41 @@
             (native_at_walk arena list_value
                 (if (= kind 3) (native_bool_payload arena index_value) -1) kind 0 -1))))
 
+(defn native_big_digit ((arena :i64) (value :i64) (word :i64) (index :i64)) :i64
+    (if word (native_word_byte arena value index) (native_big_byte arena value index)))
+
+(defn native_big_add_bytes ((arena :i64) (left :i64) (right :i64) (types :i64)
+                           (buffer :i64) (index :i64) (width :i64) (carry :i64)) :i64
+    (if (< index width)
+        (let ((a (native_big_digit arena left (bit-and types 1) index))
+              (b (native_big_digit arena right (bit-and types 2) index)))
+            (if (if (< a 0) 1 (< b 0)) -52
+                (let ((sum (+ (+ a b) carry)))
+                    (let ((c (if (< sum 256) 0 1)))
+                        (if (= (native_big_store buffer index (- sum (* c 256))) 0)
+                            (native_big_add_bytes arena left right types buffer (+ index 1) width c)
+                            -52)))))
+        0))
+
+(defn native_big_normal_width ((buffer :i64) (width :i64)) :i64
+    (if (< 1 width)
+        (let ((top (native_big_load buffer (- width 1)))
+              (below (native_big_load buffer (- width 2))))
+            (if (if (= top 0) (< below 128) (if (= top 255) (if (< below 128) 0 1) 0))
+                (native_big_normal_width buffer (- width 1)) width))
+        width))
+
+(defn native_big_add ((env :i64) (arena :i64) (left :i64) (right :i64) (lk :i64) (rk :i64)) :i64
+    (let ((lw (if (= lk 3) 8 (native_big_width arena left)))
+          (rw (if (= rk 3) 8 (native_big_width arena right))))
+        (let ((width (+ 1 (if (< lw rw) rw lw))))
+            (let ((buffer (native_big_buffer width)))
+                (if (= buffer 0) -53
+                    (let ((written (native_big_add_bytes arena left right (+ (if (= lk 3) 1 0) (if (= rk 3) 2 0)) buffer 0 width 0)))
+                        (native_big_release buffer
+                            (if (< written 0) written
+                                (native_big_box env buffer (native_big_normal_width buffer width))))))))))
+
 ; Preserve i64 wrapping, widen mixed finite real arithmetic, and reject
 ; nonnumeric arena values rather than reinterpreting their payloads.
 (defn native_add_supported ((kind :i64)) :i64
@@ -114,9 +150,11 @@
 (defn native_value_add ((env :i64) (left :i64) (right :i64)) :i64
     (let ((arena (native_arena env)))
         (let ((lk (native_kind arena left)) (rk (native_kind arena right)))
-            (if (if (native_add_supported lk) (native_add_supported rk) 0)
-                (let ((a (native_bool_payload arena left)) (b (native_bool_payload arena right)))
+            (if (if (= lk 10) (if (= rk 3) 1 (= rk 10)) (if (= rk 10) (= lk 3) 0))
+                (native_big_add env arena left right lk rk)
+                (if (if (native_add_supported lk) (native_add_supported rk) 0)
+                    (let ((a (native_bool_payload arena left)) (b (native_bool_payload arena right)))
                     (if (if (= lk 3) (= rk 3) 0)
                         (native_box_word env (+ a b))
                         (native_add_real env a b (= lk 9) (= rk 9))))
-                -52))))
+                    -52)))))

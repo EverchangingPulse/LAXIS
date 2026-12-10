@@ -13,6 +13,9 @@ extern long laxis_arena_scalar(void *,int64_t,int64_t);
 extern long laxis_arena_scalar_payload(void *,int64_t);
 extern long laxis_arena_car(void *,size_t);
 extern long laxis_arena_cdr(void *,size_t);
+struct bigint_view { const unsigned char *data; uint64_t length; };
+extern struct bigint_view laxis_arena_bigint_view(void*,int64_t);
+extern int64_t laxis_arena_kind(void*,int64_t);
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL line %d\n",__LINE__); exit(1); } } while (0)
 static _Alignas(8) unsigned char memory[32+4096*32+128];
 static struct laxis_environment env;
@@ -47,6 +50,11 @@ static long call(int n,const int64_t *args,int argc) {
     long fn=laxis_native_function_new(&env,n);
     CHECK(fn>0);
     return laxis_native_call(&env,fn,n,args,argc);
+}
+static void check_big(long handle,const unsigned char *expected,size_t size) {
+    CHECK(handle>0 && laxis_arena_kind(memory,handle)==10);
+    struct bigint_view v=laxis_arena_bigint_view(memory,handle);
+    CHECK(v.data && v.length==size && memcmp(v.data,expected,size)==0);
 }
 static void bc_find_checks(long text) {
     CHECK(laxis_environment_begin(&env)==0);
@@ -91,6 +99,23 @@ static void bc_find_checks(long text) {
     CHECK(laxis_arena_scalar_payload(memory,call(2,(int64_t[]){real(-0.0),real(0.0)},2))==1);
     CHECK(laxis_arena_scalar_payload(memory,call(5,NULL,0))==real_bits(1.0000000000000002));
     CHECK(laxis_arena_scalar_payload(memory,call(6,NULL,0))==real_bits(-0.0));
+    const long big=call(7,NULL,0), big_negative=call(8,NULL,0);
+    check_big(big,(const unsigned char[]){0,0,0,0,0,0,0,0,1},9);
+    check_big(big_negative,(const unsigned char[]){0,0,0,0,0,0,0,0,255},9);
+    result=call(1,(int64_t[]){second,rows_value,big},3);
+    CHECK(result>0 && laxis_arena_car(memory,result)==boolean);
+    check_big(laxis_arena_car(memory,laxis_arena_cdr(memory,result)),
+        (const unsigned char[]){1,0,0,0,0,0,0,0,1},9);
+    check_big(call(4,(int64_t[]){big,big_negative},2),(const unsigned char[]){0},1);
+    check_big(call(4,(int64_t[]){word(1),call(9,NULL,0)},2),(const unsigned char[]){128},1);
+    check_big(call(4,(int64_t[]){call(10,NULL,0),word(1)},2),(const unsigned char[]){128,0},2);
+    check_big(call(4,(int64_t[]){big,word(-1)},2),
+        (const unsigned char[]){255,255,255,255,255,255,255,255,0},9);
+    CHECK(laxis_arena_scalar_payload(memory,call(2,(int64_t[]){big,call(7,NULL,0)},2))==1);
+    CHECK(laxis_arena_scalar_payload(memory,call(2,(int64_t[]){word(127),call(10,NULL,0)},2))==0);
+    CHECK(call(4,(int64_t[]){big,real(1.0)},2)==-52);
+    CHECK(call(3,(int64_t[]){right,big},2)==-52);
+
 
 }
 static void* run(void* unused) {

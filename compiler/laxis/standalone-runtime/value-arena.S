@@ -1,7 +1,7 @@
 // AAPCS64, single owner per arena. Handles are local to this arena and request.
 // Header: [slot count, slot limit, text used, text limit], each u64.
 // Slots are 32 bytes: [kind, field A, field B, reserved]. Text lives after slots.
-// Tags: 0 nil handle, 1 text, 2 cons, 3 signed word, 4 boolean, 7 interned symbol, 9 finite f64.
+// Tags: 0 nil handle, 1 text, 2 cons, 3 signed word, 4 boolean, 7 interned symbol, 9 finite f64, 10 bigint bytes.
 // Handle 0 is nil. Failure is -1. No operation changes the arena on failure.
 .text
 .p2align 2
@@ -107,6 +107,34 @@ laxis_arena_symbol_allocate:
     ldp x29,x30,[sp],#32
     ret
 .size laxis_arena_symbol_allocate, .-laxis_arena_symbol_allocate
+
+// Copy canonical little-endian signed bytes supplied by compiled LAXIS.
+.global laxis_arena_bigint_allocate
+.hidden laxis_arena_bigint_allocate
+.type laxis_arena_bigint_allocate,%function
+laxis_arena_bigint_allocate:
+    cbz x2,.Lbad
+    stp x29,x30,[sp,#-32]!
+    mov x29,sp
+    str x0,[sp,#16]
+    bl laxis_arena_text
+    tbnz x0,#63,.Lbigint_allocate_done
+    ldr x9,[sp,#16]
+    add x9,x9,x0,lsl #5
+    mov x10,#10
+    str x10,[x9]
+.Lbigint_allocate_done:
+    ldp x29,x30,[sp],#32
+    ret
+.size laxis_arena_bigint_allocate, .-laxis_arena_bigint_allocate
+
+.global laxis_arena_bigint_view
+.hidden laxis_arena_bigint_view
+.type laxis_arena_bigint_view,%function
+laxis_arena_bigint_view:
+    mov x14,#10
+    b .Lname_view
+.size laxis_arena_bigint_view, .-laxis_arena_bigint_view
 
 .global laxis_arena_symbol_view
 .hidden laxis_arena_symbol_view

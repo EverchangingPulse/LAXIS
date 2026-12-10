@@ -141,8 +141,11 @@ eight ordinary value parameters. The supported expression subset includes
 literals, value references, `list`, `cons`, `if`, `let`, pair readers/predicates,
 `eq?` on arena values, proper-list `at` with a signed i64 index, and boxed
 `+` for wrapping i64, finite f64, and mixed i64/f64. Floating literals
-retain their binary64 values; nonfinite results are rejected, and bigint
-values are not yet represented by this arena. A boxed `let` reserves up to
+retain their binary64 values; nonfinite results are rejected. Bigint
+literals use canonical signed bytes in the arena, bigint `eq?` compares
+values, and `+` accepts two bigints or a bigint and an i64, without
+truncation. Mixed bigint/f64 addition and other bigint operations are
+not yet wired. A boxed `let` reserves up to
 sixteen lexical slots; initializers run in the outer scope.
 
 Calls to earlier selected entries in the same source unit are arity-checked

@@ -1177,7 +1177,32 @@ laxis_reader_native_value_eq:
     add sp, sp, #32
     b .Llaxis_reader_native_value_eq_lleetcbaeej
 .Llaxis_reader_native_value_eq_lleetcbaeef:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #10
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_value_eq_lleetcbaeeef
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_bigint_equal
+    add sp, sp, #48
+    b .Llaxis_reader_native_value_eq_lleetcbaeeej
+.Llaxis_reader_native_value_eq_lleetcbaeeef:
     movz x0, #0
+.Llaxis_reader_native_value_eq_lleetcbaeeej:
 .Llaxis_reader_native_value_eq_lleetcbaeej:
 .Llaxis_reader_native_value_eq_lleetcbaej:
 .Llaxis_reader_native_value_eq_lleetcbaj:
@@ -1434,6 +1459,598 @@ laxis_reader_native_value_at:
     ret
 .size laxis_reader_native_value_at, .-laxis_reader_native_value_at
 .p2align 2
+.global laxis_reader_native_big_digit
+.type laxis_reader_native_big_digit,%function
+laxis_reader_native_big_digit:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_native_big_digit_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_native_big_digit_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_word_byte
+    add sp, sp, #48
+    b .Llaxis_reader_native_big_digit_body_return
+.Llaxis_reader_native_big_digit_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_bigint_byte
+    add sp, sp, #48
+    b .Llaxis_reader_native_big_digit_body_return
+.Llaxis_reader_native_big_digit_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_big_digit, .-laxis_reader_native_big_digit
+.p2align 2
+.global laxis_reader_native_big_add_bytes
+.type laxis_reader_native_big_add_bytes,%function
+laxis_reader_native_big_add_bytes:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
+    str x6, [sp, #-16]!
+    str x7, [sp, #-16]!
+.Llaxis_reader_native_big_add_bytes_body:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_big_add_bytes_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    and x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_native_big_digit
+    add sp, sp, #64
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    ldr x9, [sp], #16
+    and x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_native_big_digit
+    add sp, sp, #64
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_big_add_bytes_tlqf
+    movz x0, #1
+    b .Llaxis_reader_native_big_add_bytes_tlqj
+.Llaxis_reader_native_big_add_bytes_tlqf:
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_native_big_add_bytes_tlqj:
+    cbz x0, .Llaxis_reader_native_big_add_bytes_tlf
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_big_add_bytes_body_return
+.Llaxis_reader_native_big_add_bytes_tlf:
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #176
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #256
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_big_add_bytes_tlelvf
+    movz x0, #0
+    b .Llaxis_reader_native_big_add_bytes_tlelvj
+.Llaxis_reader_native_big_add_bytes_tlelvf:
+    movz x0, #1
+.Llaxis_reader_native_big_add_bytes_tlelvj:
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #176
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #192
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #256
+    ldr x9, [sp], #16
+    mul x0, x9, x0
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_bigint_store
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_big_add_bytes_tlellf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #192
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #112]
+    ldr x1, [sp, #96]
+    ldr x2, [sp, #80]
+    ldr x3, [sp, #64]
+    ldr x4, [sp, #48]
+    ldr x5, [sp, #32]
+    ldr x6, [sp, #16]
+    ldr x7, [sp, #0]
+    stur x0, [x29, #-16]
+    stur x1, [x29, #-32]
+    stur x2, [x29, #-48]
+    stur x3, [x29, #-64]
+    stur x4, [x29, #-80]
+    stur x5, [x29, #-96]
+    stur x6, [x29, #-112]
+    stur x7, [x29, #-128]
+    sub sp, x29, #128
+    b .Llaxis_reader_native_big_add_bytes_body
+.Llaxis_reader_native_big_add_bytes_tlellf:
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_big_add_bytes_body_return
+.Llaxis_reader_native_big_add_bytes_f:
+    movz x0, #0
+    b .Llaxis_reader_native_big_add_bytes_body_return
+.Llaxis_reader_native_big_add_bytes_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_big_add_bytes, .-laxis_reader_native_big_add_bytes
+.p2align 2
+.global laxis_reader_native_big_normal_width
+.type laxis_reader_native_big_normal_width,%function
+laxis_reader_native_big_normal_width:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_native_big_normal_width_body:
+    movz x0, #1
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_big_normal_width_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_bigint_load
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_bigint_load
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_big_normal_width_tlqf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #128
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    b .Llaxis_reader_native_big_normal_width_tlqj
+.Llaxis_reader_native_big_normal_width_tlqf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #255
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_big_normal_width_tlqef
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #128
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_big_normal_width_tlqetf
+    movz x0, #0
+    b .Llaxis_reader_native_big_normal_width_tlqetj
+.Llaxis_reader_native_big_normal_width_tlqetf:
+    movz x0, #1
+.Llaxis_reader_native_big_normal_width_tlqetj:
+    b .Llaxis_reader_native_big_normal_width_tlqej
+.Llaxis_reader_native_big_normal_width_tlqef:
+    movz x0, #0
+.Llaxis_reader_native_big_normal_width_tlqej:
+.Llaxis_reader_native_big_normal_width_tlqj:
+    cbz x0, .Llaxis_reader_native_big_normal_width_tlf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    stur x0, [x29, #-16]
+    stur x1, [x29, #-32]
+    sub sp, x29, #32
+    b .Llaxis_reader_native_big_normal_width_body
+.Llaxis_reader_native_big_normal_width_tlf:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    b .Llaxis_reader_native_big_normal_width_body_return
+.Llaxis_reader_native_big_normal_width_f:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    b .Llaxis_reader_native_big_normal_width_body_return
+.Llaxis_reader_native_big_normal_width_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_big_normal_width, .-laxis_reader_native_big_normal_width
+.p2align 2
+.global laxis_reader_native_big_add
+.type laxis_reader_native_big_add,%function
+laxis_reader_native_big_add:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
+.Llaxis_reader_native_big_add_body:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_big_add_vf
+    movz x0, #8
+    b .Llaxis_reader_native_big_add_vj
+.Llaxis_reader_native_big_add_vf:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_bigint_width
+    add sp, sp, #32
+.Llaxis_reader_native_big_add_vj:
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_big_add_vnf
+    movz x0, #8
+    b .Llaxis_reader_native_big_add_vnj
+.Llaxis_reader_native_big_add_vnf:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_bigint_width
+    add sp, sp, #32
+.Llaxis_reader_native_big_add_vnj:
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_big_add_lvrf
+    sub x9, x29, #128
+    ldr x0, [x9]
+    b .Llaxis_reader_native_big_add_lvrj
+.Llaxis_reader_native_big_add_lvrf:
+    sub x9, x29, #112
+    ldr x0, [x9]
+.Llaxis_reader_native_big_add_lvrj:
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_bigint_buffer
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_big_add_lllf
+    movz x0, #65483
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_big_add_body_return
+.Llaxis_reader_native_big_add_lllf:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_big_add_lllevcbbbalf
+    movz x0, #1
+    b .Llaxis_reader_native_big_add_lllevcbbbalj
+.Llaxis_reader_native_big_add_lllevcbbbalf:
+    movz x0, #0
+.Llaxis_reader_native_big_add_lllevcbbbalj:
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_big_add_lllevcbbbarf
+    movz x0, #2
+    b .Llaxis_reader_native_big_add_lllevcbbbarj
+.Llaxis_reader_native_big_add_lllevcbbbarf:
+    movz x0, #0
+.Llaxis_reader_native_big_add_lllevcbbbarj:
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #112]
+    ldr x1, [sp, #96]
+    ldr x2, [sp, #80]
+    ldr x3, [sp, #64]
+    ldr x4, [sp, #48]
+    ldr x5, [sp, #32]
+    ldr x6, [sp, #16]
+    ldr x7, [sp, #0]
+    bl laxis_reader_native_big_add_bytes
+    add sp, sp, #128
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #176
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_big_add_lllelcbaf
+    sub x9, x29, #176
+    ldr x0, [x9]
+    b .Llaxis_reader_native_big_add_lllelcbaj
+.Llaxis_reader_native_big_add_lllelcbaf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_native_big_normal_width
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_box_bigint
+    add sp, sp, #48
+.Llaxis_reader_native_big_add_lllelcbaj:
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_bigint_release
+    add sp, sp, #32
+    b .Llaxis_reader_native_big_add_body_return
+.Llaxis_reader_native_big_add_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_big_add, .-laxis_reader_native_big_add
+.p2align 2
 .global laxis_reader_native_add_supported
 .type laxis_reader_native_add_supported,%function
 laxis_reader_native_add_supported:
@@ -1507,21 +2124,99 @@ laxis_reader_native_value_add:
     sub x9, x29, #80
     ldr x0, [x9]
     str x0, [sp, #-16]!
+    movz x0, #10
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_value_add_llqf
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_value_add_llqtf
+    movz x0, #1
+    b .Llaxis_reader_native_value_add_llqtj
+.Llaxis_reader_native_value_add_llqtf:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #10
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+.Llaxis_reader_native_value_add_llqtj:
+    b .Llaxis_reader_native_value_add_llqj
+.Llaxis_reader_native_value_add_llqf:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #10
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_value_add_llqef
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_native_value_add_llqej
+.Llaxis_reader_native_value_add_llqef:
+    movz x0, #0
+.Llaxis_reader_native_value_add_llqej:
+.Llaxis_reader_native_value_add_llqj:
+    cbz x0, .Llaxis_reader_native_value_add_llf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #80]
+    ldr x1, [sp, #64]
+    ldr x2, [sp, #48]
+    ldr x3, [sp, #32]
+    ldr x4, [sp, #16]
+    ldr x5, [sp, #0]
+    bl laxis_reader_native_big_add
+    add sp, sp, #96
+    b .Llaxis_reader_native_value_add_body_return
+.Llaxis_reader_native_value_add_llf:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
     ldr x0, [sp, #0]
     bl laxis_reader_native_add_supported
     add sp, sp, #16
-    cbz x0, .Llaxis_reader_native_value_add_llqf
+    cbz x0, .Llaxis_reader_native_value_add_lleqf
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #0]
     bl laxis_reader_native_add_supported
     add sp, sp, #16
-    b .Llaxis_reader_native_value_add_llqj
-.Llaxis_reader_native_value_add_llqf:
+    b .Llaxis_reader_native_value_add_lleqj
+.Llaxis_reader_native_value_add_lleqf:
     movz x0, #0
-.Llaxis_reader_native_value_add_llqj:
-    cbz x0, .Llaxis_reader_native_value_add_llf
+.Llaxis_reader_native_value_add_lleqj:
+    cbz x0, .Llaxis_reader_native_value_add_llef
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -1551,7 +2246,7 @@ laxis_reader_native_value_add:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_native_value_add_lltlqf
+    cbz x0, .Llaxis_reader_native_value_add_lletlqf
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -1559,11 +2254,11 @@ laxis_reader_native_value_add:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    b .Llaxis_reader_native_value_add_lltlqj
-.Llaxis_reader_native_value_add_lltlqf:
+    b .Llaxis_reader_native_value_add_lletlqj
+.Llaxis_reader_native_value_add_lletlqf:
     movz x0, #0
-.Llaxis_reader_native_value_add_lltlqj:
-    cbz x0, .Llaxis_reader_native_value_add_lltlf
+.Llaxis_reader_native_value_add_lletlqj:
+    cbz x0, .Llaxis_reader_native_value_add_lletlf
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -1580,7 +2275,7 @@ laxis_reader_native_value_add:
     bl laxis_native_box_i64
     add sp, sp, #32
     b .Llaxis_reader_native_value_add_body_return
-.Llaxis_reader_native_value_add_lltlf:
+.Llaxis_reader_native_value_add_lletlf:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -1614,7 +2309,7 @@ laxis_reader_native_value_add:
     bl laxis_native_add_real
     add sp, sp, #80
     b .Llaxis_reader_native_value_add_body_return
-.Llaxis_reader_native_value_add_llf:
+.Llaxis_reader_native_value_add_llef:
     movz x0, #65484
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32

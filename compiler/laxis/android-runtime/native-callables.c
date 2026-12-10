@@ -1,6 +1,7 @@
 #include "native-callables.h"
 #include <string.h>
 #include <math.h>
+#include <stdlib.h>
 #define INTERNAL __attribute__((visibility("hidden")))
 
 extern int64_t laxis_arena_kind(void*,int64_t);
@@ -85,6 +86,56 @@ INTERNAL int64_t laxis_native_add_real(struct laxis_environment *env,
     int64_t bits;
     memcpy(&bits,&result,sizeof bits);
     return laxis_native_box_f64(env,bits);
+}
+
+extern struct laxis_native_text_view laxis_arena_bigint_view(void*,int64_t);
+extern int64_t laxis_arena_bigint_allocate(void*,const unsigned char*,int64_t);
+
+/* Allocation and byte transport only; the LAXIS kernel computes carry,
+ * sign extension and the canonical result width. */
+INTERNAL int64_t laxis_native_box_bigint(struct laxis_environment *env,
+        const unsigned char *bytes,int64_t length) {
+    if (!bytes || length<1 || length>1048576) return -53;
+    if (length>1) {
+        const unsigned char top=bytes[length-1], below=bytes[length-2];
+        if ((top==0 && below<128) || (top==255 && below>=128)) return -52;
+    }
+    const int64_t handle=laxis_arena_bigint_allocate(env->arena,bytes,length);
+    return handle<0 ? -53 : handle;
+}
+INTERNAL int64_t laxis_native_bigint_equal(void *arena,int64_t left,int64_t right) {
+    const struct laxis_native_text_view a=laxis_arena_bigint_view(arena,left);
+    const struct laxis_native_text_view b=laxis_arena_bigint_view(arena,right);
+    return a.data && b.data && a.length==b.length && memcmp(a.data,b.data,(size_t)a.length)==0;
+}
+INTERNAL int64_t laxis_native_bigint_width(void *arena,int64_t handle) {
+    return (int64_t)laxis_arena_bigint_view(arena,handle).length;
+}
+INTERNAL int64_t laxis_native_bigint_byte(void *arena,int64_t handle,int64_t index) {
+    const struct laxis_native_text_view value=laxis_arena_bigint_view(arena,handle);
+    if (!value.data || !value.length || index<0) return -52;
+    if ((uint64_t)index<value.length) return value.data[index];
+    return value.data[value.length-1]>=128 ? 255 : 0;
+}
+INTERNAL int64_t laxis_native_word_byte(void *arena,int64_t handle,int64_t index) {
+    const int64_t value=laxis_arena_scalar_payload(arena,handle);
+    if (index<0) return -52;
+    if (index>=8) return value<0 ? 255 : 0;
+    return ((uint64_t)value>>(8*(unsigned)index))&255;
+}
+INTERNAL void *laxis_native_bigint_buffer(int64_t length) {
+    return length>0 && length<=1048577 ? malloc((size_t)length) : NULL;
+}
+INTERNAL int64_t laxis_native_bigint_store(unsigned char *buffer,int64_t index,int64_t byte) {
+    buffer[index]=(unsigned char)byte;
+    return 0;
+}
+INTERNAL int64_t laxis_native_bigint_load(const unsigned char *buffer,int64_t index) {
+    return buffer[index];
+}
+INTERNAL int64_t laxis_native_bigint_release(void *buffer,int64_t result) {
+    free(buffer);
+    return result;
 }
 
 INTERNAL int64_t laxis_native_installed(const struct laxis_environment *env) {
