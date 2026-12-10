@@ -10,7 +10,7 @@ enum laxis_frame_op {
     LAXIS_FRAME_ARGUMENT=1,LAXIS_FRAME_COPY,LAXIS_FRAME_NIL,
     LAXIS_FRAME_I64,LAXIS_FRAME_BOOL,LAXIS_FRAME_LOOKUP,LAXIS_FRAME_PRIMITIVE,
     LAXIS_FRAME_JUMP,LAXIS_FRAME_BRANCH,LAXIS_FRAME_RETURN,
-    LAXIS_FRAME_CALL,LAXIS_FRAME_MAKE_CLOSURE,LAXIS_FRAME_CAPTURE
+    LAXIS_FRAME_CALL,LAXIS_FRAME_MAKE_CLOSURE,LAXIS_FRAME_CAPTURE,LAXIS_FRAME_DIRECT_CALL
 };
 struct laxis_frame_instruction {
     int64_t op,destination,a,b,c;
@@ -51,6 +51,12 @@ int64_t laxis_run_verified_frame(struct laxis_environment *env,int64_t lexical_f
     const struct laxis_frame_instruction *program,int64_t count,int64_t slots,
     const int64_t *arguments,int64_t argc,int64_t expected_argc,int64_t fuel,
     struct laxis_frame_failure *failure);
+
+/* Run a verified zero-capture prototype without creating a closure.
+ * DIRECT_CALL uses a/b/c = prototype index, first arg slot, exact arity. */
+int64_t laxis_run_verified_prototype(struct laxis_environment*,const struct laxis_function_registry*,
+    int64_t prototype,int64_t lexical_frame,int64_t preview,const int64_t *args,int64_t argc,
+    int64_t fuel,struct laxis_frame_failure*);
 
 #ifdef __cplusplus
 }

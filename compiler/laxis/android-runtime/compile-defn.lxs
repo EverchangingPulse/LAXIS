@@ -1,5 +1,5 @@
 ; Restricted source compiler, not a Studio module compiler. No evaluation.
-; One (defn name (parameters...) expression). Fail closed on all other forms.
+; Standalone defn, or one declaration in a bounded closed module pass.
 ; -60 syntax, -61 unsupported form/name, -62 resource limit, -63 integer range.
 (defn cp_word_byte ((word :i64) (at :i64)) :i64
     (if (= word 0) (literal_byte "defn" at) (if (= word 1) (literal_byte "nil" at) (if (= word 2) (literal_byte "true" at) (if (= word 3) (literal_byte "false" at) (if (= word 4) (literal_byte "cons" at) (if (= word 5) (literal_byte "car" at) (if (= word 6) (literal_byte "cdr" at) (if (= word 7) (literal_byte "not" at) (if (= word 8) (literal_byte "i64-add" at) (if (= word 9) (literal_byte "i64-sub" at) (if (= word 10) (literal_byte "i64=" at) (if (= word 11) (literal_byte "i64<" at) (if (= word 12) (literal_byte ">=" at) (if (= word 13) (literal_byte "<=" at) -1)))))))))))))))
@@ -208,11 +208,28 @@
                         (cp_let_bindings ctx dst (+ depth 1) (cp_scope ctx 0 0))))
                 -60))))
 
+(defn cp_emit_peer ((ctx :i64) (dst :i64) (depth :i64) (id :i64)) :i64
+    (let ((arity (cp_peer_arity ctx id)))
+        (let ((first (cp_reserve ctx (if (= arity 0) 1 arity))))
+            (if (< first 0) -62
+                (let ((start (cp_next ctx)))
+                    (if (< start 0) start
+                        (let ((end (cp_arguments ctx first arity (+ depth 1))))
+                            (if (< end 0) end
+                                (if (cp_emit ctx 14 dst id first arity 0 0) -62
+                                    (cp_next ctx))))))))))
+
+(defn cp_named_call ((ctx :i64) (dst :i64) (depth :i64)) :i64
+    (let ((peer (cp_find_peer ctx (cp_state ctx 0) (cp_state ctx 1))))
+        (if (< peer 0)
+            (let ((id (cp_primitive ctx 4)))
+                (if (< id 0) -61 (cp_emit_call ctx dst depth id)))
+            (cp_emit_peer ctx dst depth peer))))
+
 (defn cp_ordinary_call ((ctx :i64) (dst :i64) (depth :i64)) :i64
     (if (< (cp_local ctx) 0)
         (if (< (cp_parameter ctx) 0)
-            (let ((id (cp_primitive ctx 4)))
-                (if (< id 0) -61 (cp_emit_call ctx dst depth id)))
+            (cp_named_call ctx dst depth)
             -61)
         -61))
 
@@ -231,20 +248,52 @@
             (if (= token 3) (cp_atom ctx dst)
                 (if (= token 1) (cp_call ctx dst depth) -60)))))
 
+(defn cp_finish_body ((ctx :i64) (dst :i64)) :i64
+    (if (= (cp_state ctx 4) 2)
+        (if (cp_emit ctx 10 0 dst 0 0 0 0) -62 0)
+        (let ((tail (cp_next ctx)))
+            (if (= tail 0)
+                (if (cp_emit ctx 10 0 dst 0 0 0 0) -62 0)
+                (if (< tail 0) tail -60)))))
+
+(defn cp_header_close ((ctx :i64)) :i64
+    (let ((tail (cp_next ctx)))
+        (if (< tail 0) tail (if (= tail 2) 0 -60))))
+
+(defn cp_skip_header_expression ((ctx :i64) (depth :i64)) :i64
+    (let ((token (cp_state ctx 2)))
+        (if (= token 0) -60
+            (if (= token 1)
+                (if (< 32 depth) -62
+                    (let ((next (cp_next ctx)))
+                        (if (< next 0) next (cp_skip_header_expression ctx (+ depth 1)))))
+                (if (= token 2)
+                    (if (< depth 1) -60
+                        (if (= depth 1) (cp_header_close ctx)
+                            (let ((next (cp_next ctx)))
+                                (if (< next 0) next (cp_skip_header_expression ctx (- depth 1))))))
+                    (if (= depth 0) (cp_header_close ctx)
+                        (let ((next (cp_next ctx)))
+                            (if (< next 0) next (cp_skip_header_expression ctx depth)))))))))
+
 (defn cp_body ((ctx :i64)) :i64
     (let ((dst (cp_reserve ctx 1)))
         (if (< dst 0) -62
             (let ((end (cp_expression ctx dst 0)))
                 (if (< end 0) end
                     (if (= end 2)
-                        (let ((tail (cp_next ctx)))
-                            (if (= tail 0)
-                                (if (cp_emit ctx 10 0 dst 0 0 0 0) -62 0)
-                                (if (< tail 0) tail -60)))
+                        (cp_finish_body ctx dst)
                         -60))))))
 
+(defn cp_module_name_reserved ((ctx :i64)) :i64
+    (if (= (cp_state ctx 4) 1)
+        (if (cp_if_word ctx (cp_state ctx 0)) 1
+            (if (cp_let_word ctx (cp_state ctx 0)) 1
+                (if (cp_equal_word ctx 1) 1 (if (cp_equal_word ctx 2) 1 (cp_equal_word ctx 3)))))
+        0))
+
 (defn cp_named ((ctx :i64)) :i64
-    (if (cp_name ctx)
+    (if (if (cp_name ctx) (= (cp_module_name_reserved ctx) 0) 0)
         (let ((saved (cp_function_name ctx (cp_state ctx 0) (cp_state ctx 1))))
             (if saved -62
                 (let ((opening (cp_next ctx)))
@@ -252,7 +301,9 @@
                         (let ((first (cp_next ctx)))
                             (if (< first 0) first
                                 (let ((body (cp_params ctx)))
-                                    (if (< body 0) body (cp_body ctx)))))
+                                    (if (< body 0) body
+                                        (if (= (cp_state ctx 4) 1)
+                                            (cp_skip_header_expression ctx 0) (cp_body ctx))))))
                         (if (< opening 0) opening -60)))))
         -61))
 
@@ -265,4 +316,5 @@
                         (let ((name (cp_next ctx)))
                             (if (< name 0) name (cp_named ctx)))
                         -61)))
-            (if (< opening 0) opening -60))))
+            (if (< opening 0) opening
+                (if (if (= opening 0) (= (cp_state ctx 4) 1) 0) 1 -60)))))

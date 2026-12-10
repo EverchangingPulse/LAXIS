@@ -16,6 +16,20 @@ struct laxis_compiled_defn {
 int64_t laxis_compile_defn(const unsigned char *source,int64_t size,
     struct laxis_frame_instruction *rows,int64_t capacity,struct laxis_compiled_defn *result);
 
+enum { LAXIS_DEFN_MODULE_LIMIT=32 };
+struct laxis_compiled_defn_module {
+    struct laxis_frame_prototype prototypes[LAXIS_DEFN_MODULE_LIMIT];
+    int64_t count,error_offset;
+};
+/* Closed module of defn forms. Source, output rows and result must be disjoint;
+ * keep them immutable after success. No module is published on failure.
+ * Entry indices are zero-based declaration order, not environment bindings. */
+int64_t laxis_compile_defn_module(const unsigned char *source,int64_t size,
+    struct laxis_frame_instruction *rows,int64_t capacity,struct laxis_compiled_defn_module *result);
+int64_t laxis_run_compiled_defn_module(struct laxis_environment*,const struct laxis_compiled_defn_module*,
+    int64_t entry,int64_t lexical_frame,int64_t preview,const int64_t *args,int64_t argc,
+    int64_t fuel,struct laxis_frame_failure*);
+
 /* Compile from a borrowed immutable source and invoke only the resulting
  * prototype. The lexical environment supplies the named primitive bindings. */
 int64_t laxis_compile_and_run_defn(struct laxis_environment *env,int64_t lexical_frame,int64_t preview,

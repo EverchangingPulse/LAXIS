@@ -167,6 +167,21 @@ static int64_t invoke_closure(struct laxis_environment *env,struct frame_session
     return run_frame(&ctx,p->arity);
 }
 
+static int64_t invoke_direct(struct laxis_environment *env,struct frame_session *session,
+        int64_t id,int64_t lexical_frame,int64_t preview,const int64_t *args,int64_t argc,int64_t depth) {
+    const struct laxis_frame_prototype *p=prototype_at(session->registry,id);
+    if (!p || p->captures) return -54;
+    struct frame_context ctx={
+        .env=env,.lexical_frame=lexical_frame,.preview=preview,.program=p->program,.count=p->count,
+        .slot_count=p->slots,.args=args,.argc=argc,.session=session,.prototype=id,.depth=depth
+    };
+    return run_frame(&ctx,p->arity);
+}
+INTERNAL int64_t laxis_frame_call_direct(struct frame_context *ctx,int64_t id,int64_t first,int64_t argc) {
+    return invoke_direct(ctx->env,ctx->session,id,ctx->lexical_frame,ctx->preview,
+        ctx->slots+first,argc,ctx->depth+1);
+}
+
 INTERNAL int64_t laxis_frame_prototype(const struct frame_context *ctx,int64_t id,int64_t field) {
     const struct laxis_frame_prototype *p=prototype_at(ctx->session->registry,id);
     return p ? (field==0 ? p->arity : p->captures) : -1;
@@ -229,5 +244,21 @@ int64_t laxis_run_verified_closure(struct laxis_environment *env,const struct la
     const uint64_t saved_slots=arena[0], saved_text=arena[2];
     struct frame_session session={registry,failure,fuel};
     const int64_t result=invoke_closure(env,&session,closure,expected_prototype,preview,args,argc,0);
+    return finish_call(env,&session,saved_slots,saved_text,result);
+}
+
+
+int64_t laxis_run_verified_prototype(struct laxis_environment *env,const struct laxis_function_registry *registry,
+        int64_t id,int64_t lexical_frame,int64_t preview,const int64_t *args,int64_t argc,int64_t fuel,
+        struct laxis_frame_failure *failure) {
+    if (failure) *failure=(struct laxis_frame_failure){-1,0,id,0};
+    if (!env || !env->arena || fuel<1 || fuel>1048576) {
+        if (failure) failure->status=-54;
+        return -54;
+    }
+    uint64_t *arena=env->arena;
+    const uint64_t saved_slots=arena[0], saved_text=arena[2];
+    struct frame_session session={registry,failure,fuel};
+    const int64_t result=invoke_direct(env,&session,id,lexical_frame,preview,args,argc,0);
     return finish_call(env,&session,saved_slots,saved_text,result);
 }

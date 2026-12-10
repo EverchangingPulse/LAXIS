@@ -100,10 +100,20 @@ this path.
 
 The restricted source compiler emits one checked prototype from a
 `defn` with ASCII parameter names, signed 32-bit literals, Booleans,
-nil, parameter reads and nested calls to the fixed linked primitives.
+nil, local and parameter reads, conditionals, lexical let, and nested calls
+to fixed linked primitives.
 It rejects duplicate parameters, shadowed primitive calls, unsupported
 syntax, trailing forms and allocation/complexity limits. The
 compile-and-run entry invokes only the prototype just produced from
 the supplied source, through the normal checked frame. It has no C++
 dependency and does not compile a Studio module, build its catalogue,
 or verify executable words in its AOT image.
+
+For closed source modules, a declaration pass records exact names and
+arities before lowering bodies. Up to 32 supported defn forms share
+one verified zero-capture registry. Direct calls bind module-local names
+statically, including forward references; they remain inside the
+executor's checked arity, fuel, depth, and rollback boundary. Entry
+indices are declaration order. Dynamic call targets, imports,
+top-level effects, and general Studio module activation are not supported
+by this path. This route does not execute raw AOT words.

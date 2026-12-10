@@ -3749,6 +3749,284 @@ laxis_reader_cp_emit_let:
     ret
 .size laxis_reader_cp_emit_let, .-laxis_reader_cp_emit_let
 .p2align 2
+.global laxis_reader_cp_emit_peer
+.type laxis_reader_cp_emit_peer,%function
+laxis_reader_cp_emit_peer:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_cp_emit_peer_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_cp_peer_arity
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_cp_emit_peer_lvcbaf
+    movz x0, #1
+    b .Llaxis_reader_cp_emit_peer_lvcbaj
+.Llaxis_reader_cp_emit_peer_lvcbaf:
+    sub x9, x29, #80
+    ldr x0, [x9]
+.Llaxis_reader_cp_emit_peer_lvcbaj:
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_cp_reserve
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_cp_emit_peer_llf
+    movz x0, #65474
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_cp_emit_peer_body_return
+.Llaxis_reader_cp_emit_peer_llf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_cp_next
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_cp_emit_peer_llelf
+    sub x9, x29, #112
+    ldr x0, [x9]
+    b .Llaxis_reader_cp_emit_peer_body_return
+.Llaxis_reader_cp_emit_peer_llelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_cp_arguments
+    add sp, sp, #64
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_cp_emit_peer_llelelf
+    sub x9, x29, #128
+    ldr x0, [x9]
+    b .Llaxis_reader_cp_emit_peer_body_return
+.Llaxis_reader_cp_emit_peer_llelelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #14
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #112]
+    ldr x1, [sp, #96]
+    ldr x2, [sp, #80]
+    ldr x3, [sp, #64]
+    ldr x4, [sp, #48]
+    ldr x5, [sp, #32]
+    ldr x6, [sp, #16]
+    ldr x7, [sp, #0]
+    bl laxis_cp_emit
+    add sp, sp, #128
+    cbz x0, .Llaxis_reader_cp_emit_peer_llelelef
+    movz x0, #65474
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_cp_emit_peer_body_return
+.Llaxis_reader_cp_emit_peer_llelelef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_cp_next
+    add sp, sp, #16
+    b .Llaxis_reader_cp_emit_peer_body_return
+.Llaxis_reader_cp_emit_peer_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_cp_emit_peer, .-laxis_reader_cp_emit_peer
+.p2align 2
+.global laxis_reader_cp_named_call
+.type laxis_reader_cp_named_call,%function
+laxis_reader_cp_named_call:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_cp_named_call_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_cp_state
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_cp_state
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_cp_find_peer
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_cp_named_call_lf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_cp_primitive
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_cp_named_call_ltlf
+    movz x0, #65475
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_cp_named_call_body_return
+.Llaxis_reader_cp_named_call_ltlf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_cp_emit_call
+    add sp, sp, #64
+    b .Llaxis_reader_cp_named_call_body_return
+.Llaxis_reader_cp_named_call_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_cp_emit_peer
+    add sp, sp, #64
+    b .Llaxis_reader_cp_named_call_body_return
+.Llaxis_reader_cp_named_call_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_cp_named_call, .-laxis_reader_cp_named_call
+.p2align 2
 .global laxis_reader_cp_ordinary_call
 .type laxis_reader_cp_ordinary_call,%function
 laxis_reader_cp_ordinary_call:
@@ -3785,45 +4063,17 @@ laxis_reader_cp_ordinary_call:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    movz x0, #4
-    str x0, [sp, #-16]!
-    ldr x0, [sp, #16]
-    ldr x1, [sp, #0]
-    bl laxis_reader_cp_primitive
-    add sp, sp, #32
-    str x0, [sp, #-16]!
-    sub x9, x29, #64
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
-    movz x0, #0
-    ldr x9, [sp], #16
-    cmp x9, x0
-    cset x0, lt
-    cbz x0, .Llaxis_reader_cp_ordinary_call_ttlf
-    movz x0, #65475
-    movk x0, #65535, lsl #16
-    movk x0, #65535, lsl #32
-    movk x0, #65535, lsl #48
-    b .Llaxis_reader_cp_ordinary_call_body_return
-.Llaxis_reader_cp_ordinary_call_ttlf:
-    sub x9, x29, #16
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #64
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
-    ldr x0, [sp, #48]
-    ldr x1, [sp, #32]
-    ldr x2, [sp, #16]
-    ldr x3, [sp, #0]
-    bl laxis_reader_cp_emit_call
-    add sp, sp, #64
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_cp_named_call
+    add sp, sp, #48
     b .Llaxis_reader_cp_ordinary_call_body_return
 .Llaxis_reader_cp_ordinary_call_tf:
     movz x0, #65475
@@ -4062,6 +4312,408 @@ laxis_reader_cp_expression:
     ret
 .size laxis_reader_cp_expression, .-laxis_reader_cp_expression
 .p2align 2
+.global laxis_reader_cp_finish_body
+.type laxis_reader_cp_finish_body,%function
+laxis_reader_cp_finish_body:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_cp_finish_body_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_cp_state
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #2
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_cp_finish_body_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #10
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #112]
+    ldr x1, [sp, #96]
+    ldr x2, [sp, #80]
+    ldr x3, [sp, #64]
+    ldr x4, [sp, #48]
+    ldr x5, [sp, #32]
+    ldr x6, [sp, #16]
+    ldr x7, [sp, #0]
+    bl laxis_cp_emit
+    add sp, sp, #128
+    cbz x0, .Llaxis_reader_cp_finish_body_tf
+    movz x0, #65474
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_cp_finish_body_body_return
+.Llaxis_reader_cp_finish_body_tf:
+    movz x0, #0
+    b .Llaxis_reader_cp_finish_body_body_return
+.Llaxis_reader_cp_finish_body_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_cp_next
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_cp_finish_body_elf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #10
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #112]
+    ldr x1, [sp, #96]
+    ldr x2, [sp, #80]
+    ldr x3, [sp, #64]
+    ldr x4, [sp, #48]
+    ldr x5, [sp, #32]
+    ldr x6, [sp, #16]
+    ldr x7, [sp, #0]
+    bl laxis_cp_emit
+    add sp, sp, #128
+    cbz x0, .Llaxis_reader_cp_finish_body_eltf
+    movz x0, #65474
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_cp_finish_body_body_return
+.Llaxis_reader_cp_finish_body_eltf:
+    movz x0, #0
+    b .Llaxis_reader_cp_finish_body_body_return
+.Llaxis_reader_cp_finish_body_elf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_cp_finish_body_elef
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_cp_finish_body_body_return
+.Llaxis_reader_cp_finish_body_elef:
+    movz x0, #65476
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_cp_finish_body_body_return
+.Llaxis_reader_cp_finish_body_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_cp_finish_body, .-laxis_reader_cp_finish_body
+.p2align 2
+.global laxis_reader_cp_header_close
+.type laxis_reader_cp_header_close,%function
+laxis_reader_cp_header_close:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_cp_header_close_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_cp_next
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_cp_header_close_lf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    b .Llaxis_reader_cp_header_close_body_return
+.Llaxis_reader_cp_header_close_lf:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_cp_header_close_lef
+    movz x0, #0
+    b .Llaxis_reader_cp_header_close_body_return
+.Llaxis_reader_cp_header_close_lef:
+    movz x0, #65476
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_cp_header_close_body_return
+.Llaxis_reader_cp_header_close_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_cp_header_close, .-laxis_reader_cp_header_close
+.p2align 2
+.global laxis_reader_cp_skip_header_expression
+.type laxis_reader_cp_skip_header_expression,%function
+laxis_reader_cp_skip_header_expression:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_cp_skip_header_expression_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_cp_state
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_cp_skip_header_expression_lf
+    movz x0, #65476
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_cp_skip_header_expression_body_return
+.Llaxis_reader_cp_skip_header_expression_lf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_cp_skip_header_expression_lef
+    movz x0, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_cp_skip_header_expression_letf
+    movz x0, #65474
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_cp_skip_header_expression_body_return
+.Llaxis_reader_cp_skip_header_expression_letf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_cp_next
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_cp_skip_header_expression_letelf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    b .Llaxis_reader_cp_skip_header_expression_body_return
+.Llaxis_reader_cp_skip_header_expression_letelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    stur x0, [x29, #-16]
+    stur x1, [x29, #-32]
+    sub sp, x29, #32
+    b .Llaxis_reader_cp_skip_header_expression_body
+.Llaxis_reader_cp_skip_header_expression_lef:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_cp_skip_header_expression_leef
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_cp_skip_header_expression_leetf
+    movz x0, #65476
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_cp_skip_header_expression_body_return
+.Llaxis_reader_cp_skip_header_expression_leetf:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_cp_skip_header_expression_leetef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_cp_header_close
+    add sp, sp, #16
+    b .Llaxis_reader_cp_skip_header_expression_body_return
+.Llaxis_reader_cp_skip_header_expression_leetef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_cp_next
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_cp_skip_header_expression_leeteelf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    b .Llaxis_reader_cp_skip_header_expression_body_return
+.Llaxis_reader_cp_skip_header_expression_leeteelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    stur x0, [x29, #-16]
+    stur x1, [x29, #-32]
+    sub sp, x29, #32
+    b .Llaxis_reader_cp_skip_header_expression_body
+.Llaxis_reader_cp_skip_header_expression_leef:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_cp_skip_header_expression_leeef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_cp_header_close
+    add sp, sp, #16
+    b .Llaxis_reader_cp_skip_header_expression_body_return
+.Llaxis_reader_cp_skip_header_expression_leeef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_cp_next
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_cp_skip_header_expression_leeeelf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    b .Llaxis_reader_cp_skip_header_expression_body_return
+.Llaxis_reader_cp_skip_header_expression_leeeelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    stur x0, [x29, #-16]
+    stur x1, [x29, #-32]
+    sub sp, x29, #32
+    b .Llaxis_reader_cp_skip_header_expression_body
+.Llaxis_reader_cp_skip_header_expression_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_cp_skip_header_expression, .-laxis_reader_cp_skip_header_expression
+.p2align 2
 .global laxis_reader_cp_body
 .type laxis_reader_cp_body,%function
 laxis_reader_cp_body:
@@ -4130,72 +4782,13 @@ laxis_reader_cp_body:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    ldr x0, [sp, #0]
-    bl laxis_reader_cp_next
-    add sp, sp, #16
-    str x0, [sp, #-16]!
-    sub x9, x29, #64
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
-    movz x0, #0
-    ldr x9, [sp], #16
-    cmp x9, x0
-    cset x0, eq
-    cbz x0, .Llaxis_reader_cp_body_leletlf
-    sub x9, x29, #16
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
-    movz x0, #10
-    str x0, [sp, #-16]!
-    movz x0, #0
-    str x0, [sp, #-16]!
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    movz x0, #0
-    str x0, [sp, #-16]!
-    movz x0, #0
-    str x0, [sp, #-16]!
-    movz x0, #0
-    str x0, [sp, #-16]!
-    movz x0, #0
-    str x0, [sp, #-16]!
-    ldr x0, [sp, #112]
-    ldr x1, [sp, #96]
-    ldr x2, [sp, #80]
-    ldr x3, [sp, #64]
-    ldr x4, [sp, #48]
-    ldr x5, [sp, #32]
-    ldr x6, [sp, #16]
-    ldr x7, [sp, #0]
-    bl laxis_cp_emit
-    add sp, sp, #128
-    cbz x0, .Llaxis_reader_cp_body_leletltf
-    movz x0, #65474
-    movk x0, #65535, lsl #16
-    movk x0, #65535, lsl #32
-    movk x0, #65535, lsl #48
-    b .Llaxis_reader_cp_body_body_return
-.Llaxis_reader_cp_body_leletltf:
-    movz x0, #0
-    b .Llaxis_reader_cp_body_body_return
-.Llaxis_reader_cp_body_leletlf:
-    sub x9, x29, #64
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
-    movz x0, #0
-    ldr x9, [sp], #16
-    cmp x9, x0
-    cset x0, lt
-    cbz x0, .Llaxis_reader_cp_body_leletlef
-    sub x9, x29, #64
-    ldr x0, [x9]
-    b .Llaxis_reader_cp_body_body_return
-.Llaxis_reader_cp_body_leletlef:
-    movz x0, #65476
-    movk x0, #65535, lsl #16
-    movk x0, #65535, lsl #32
-    movk x0, #65535, lsl #48
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_cp_finish_body
+    add sp, sp, #32
     b .Llaxis_reader_cp_body_body_return
 .Llaxis_reader_cp_body_lelef:
     movz x0, #65476
@@ -4208,6 +4801,115 @@ laxis_reader_cp_body:
     ldp x29, x30, [sp], #16
     ret
 .size laxis_reader_cp_body, .-laxis_reader_cp_body
+.p2align 2
+.global laxis_reader_cp_module_name_reserved
+.type laxis_reader_cp_module_name_reserved,%function
+laxis_reader_cp_module_name_reserved:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_cp_module_name_reserved_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_cp_state
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_cp_module_name_reserved_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_cp_state
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_cp_if_word
+    add sp, sp, #32
+    cbz x0, .Llaxis_reader_cp_module_name_reserved_tf
+    movz x0, #1
+    b .Llaxis_reader_cp_module_name_reserved_body_return
+.Llaxis_reader_cp_module_name_reserved_tf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_cp_state
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_cp_let_word
+    add sp, sp, #32
+    cbz x0, .Llaxis_reader_cp_module_name_reserved_tef
+    movz x0, #1
+    b .Llaxis_reader_cp_module_name_reserved_body_return
+.Llaxis_reader_cp_module_name_reserved_tef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_cp_equal_word
+    add sp, sp, #32
+    cbz x0, .Llaxis_reader_cp_module_name_reserved_teef
+    movz x0, #1
+    b .Llaxis_reader_cp_module_name_reserved_body_return
+.Llaxis_reader_cp_module_name_reserved_teef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_cp_equal_word
+    add sp, sp, #32
+    cbz x0, .Llaxis_reader_cp_module_name_reserved_teeef
+    movz x0, #1
+    b .Llaxis_reader_cp_module_name_reserved_body_return
+.Llaxis_reader_cp_module_name_reserved_teeef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_cp_equal_word
+    add sp, sp, #32
+    b .Llaxis_reader_cp_module_name_reserved_body_return
+.Llaxis_reader_cp_module_name_reserved_f:
+    movz x0, #0
+    b .Llaxis_reader_cp_module_name_reserved_body_return
+.Llaxis_reader_cp_module_name_reserved_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_cp_module_name_reserved, .-laxis_reader_cp_module_name_reserved
 .p2align 2
 .global laxis_reader_cp_named
 .type laxis_reader_cp_named,%function
@@ -4222,6 +4924,22 @@ laxis_reader_cp_named:
     ldr x0, [sp, #0]
     bl laxis_reader_cp_name
     add sp, sp, #16
+    cbz x0, .Llaxis_reader_cp_named_qf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_cp_module_name_reserved
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_cp_named_qj
+.Llaxis_reader_cp_named_qf:
+    movz x0, #0
+.Llaxis_reader_cp_named_qj:
     cbz x0, .Llaxis_reader_cp_named_f
     sub x9, x29, #16
     ldr x0, [x9]
@@ -4314,6 +5032,32 @@ laxis_reader_cp_named:
     ldr x0, [x9]
     b .Llaxis_reader_cp_named_body_return
 .Llaxis_reader_cp_named_tleltlelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_cp_state
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_cp_named_tleltlelef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_cp_skip_header_expression
+    add sp, sp, #32
+    b .Llaxis_reader_cp_named_body_return
+.Llaxis_reader_cp_named_tleltlelef:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -4459,6 +5203,36 @@ laxis_reader_compile_defn:
     ldr x0, [x9]
     b .Llaxis_reader_compile_defn_body_return
 .Llaxis_reader_compile_defn_lef:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_compile_defn_leeqf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_cp_state
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_compile_defn_leeqj
+.Llaxis_reader_compile_defn_leeqf:
+    movz x0, #0
+.Llaxis_reader_compile_defn_leeqj:
+    cbz x0, .Llaxis_reader_compile_defn_leef
+    movz x0, #1
+    b .Llaxis_reader_compile_defn_body_return
+.Llaxis_reader_compile_defn_leef:
     movz x0, #65476
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32

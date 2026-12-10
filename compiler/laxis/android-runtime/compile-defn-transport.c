@@ -4,6 +4,7 @@
 #define INTERNAL __attribute__((visibility("hidden")))
 
 struct token_span { int64_t start,end; };
+struct peer_record { struct token_span name; int64_t arity,start,end; };
 struct local_record { struct token_span name; int64_t slot,visible; };
 struct defn_context {
     const unsigned char *source;
@@ -14,6 +15,8 @@ struct defn_context {
     struct token_span function;
     struct local_record locals[128];
     int64_t local_count;
+    const struct peer_record *peers;
+    int64_t peer_count,mode;
 };
 extern int64_t laxis_reader_compile_defn(struct defn_context *);
 
@@ -25,7 +28,7 @@ INTERNAL int64_t laxis_cp_token(struct defn_context *ctx,int64_t kind,int64_t st
     return kind;
 }
 INTERNAL int64_t laxis_cp_state(const struct defn_context *ctx,int64_t field) {
-    return field==0 ? ctx->start : field==1 ? ctx->end : field==2 ? ctx->token : ctx->count;
+    return field==0 ? ctx->start : field==1 ? ctx->end : field==2 ? ctx->token : field==3 ? ctx->count : ctx->mode;
 }
 INTERNAL int64_t laxis_cp_find_parameter(const struct defn_context *ctx,int64_t start,int64_t end) {
     for (int64_t i=0;i<ctx->params;++i) {
@@ -94,6 +97,65 @@ INTERNAL int64_t laxis_cp_scope(struct defn_context *ctx,int64_t operation,int64
     } else if (operation==2) ctx->local_count=base;
     else return -1;
     return 0;
+}
+
+INTERNAL int64_t laxis_cp_find_peer(const struct defn_context *ctx,int64_t start,int64_t end) {
+    for (int64_t i=0;i<ctx->peer_count;++i)
+        if (same_local_name(ctx,ctx->peers[i].name,start,end)) return i;
+    return -1;
+}
+INTERNAL int64_t laxis_cp_peer_arity(const struct defn_context *ctx,int64_t id) {
+    return id>=0 && id<ctx->peer_count ? ctx->peers[id].arity : -1;
+}
+
+int64_t laxis_compile_defn_module(const unsigned char *source,int64_t size,
+        struct laxis_frame_instruction *rows,int64_t capacity,struct laxis_compiled_defn_module *result) {
+    if (!result) return -60;
+    *result=(struct laxis_compiled_defn_module){0};
+    if (!source || !rows || size<1 || size>16384 || capacity<1 || capacity>16384) return -62;
+    struct peer_record peers[LAXIS_DEFN_MODULE_LIMIT];
+    int64_t offset=0, count=0, emitted=0;
+    for (;;) {
+        struct defn_context ctx={.source=source,.size=size,.end=offset,.mode=1,
+            .peers=peers,.peer_count=count};
+        const int64_t status=laxis_reader_compile_defn(&ctx);
+        if (status==1) break;
+        result->error_offset=ctx.start;
+        if (status<0) return status;
+        if (count>=LAXIS_DEFN_MODULE_LIMIT || ctx.end<=offset) return -62;
+        const struct token_span name=ctx.function;
+        result->error_offset=name.start;
+        if (laxis_cp_find_peer(&ctx,name.start,name.end)>=0) return -61;
+        peers[count++]=(struct peer_record){name,ctx.params,offset,ctx.end};
+        offset=ctx.end;
+    }
+    if (count==0) return -60;
+    for (int64_t i=0;i<count;++i) {
+        const struct peer_record *peer=&peers[i];
+        struct defn_context ctx={.source=source,.size=size,.end=peer->start,.mode=2,
+            .rows=rows+emitted,.capacity=capacity-emitted,.peers=peers,.peer_count=count};
+        const int64_t status=laxis_reader_compile_defn(&ctx);
+        result->error_offset=ctx.start;
+        if (status<0) return status;
+        if (ctx.end!=peer->end || ctx.params!=peer->arity || ctx.count<1 ||
+                ctx.function.start!=peer->name.start || ctx.function.end!=peer->name.end) return -60;
+        result->prototypes[i]=(struct laxis_frame_prototype){ctx.rows,ctx.count,ctx.slots,ctx.params,0};
+        emitted+=ctx.count;
+    }
+    result->error_offset=0;
+    result->count=count;
+    return 0;
+}
+
+int64_t laxis_run_compiled_defn_module(struct laxis_environment *env,
+        const struct laxis_compiled_defn_module *module,int64_t entry,int64_t lexical_frame,int64_t preview,
+        const int64_t *args,int64_t argc,int64_t fuel,struct laxis_frame_failure *failure) {
+    if (!module || module->count<1 || module->count>LAXIS_DEFN_MODULE_LIMIT) {
+        if (failure) *failure=(struct laxis_frame_failure){-1,-54,entry,0};
+        return -54;
+    }
+    const struct laxis_function_registry registry={module->prototypes,module->count};
+    return laxis_run_verified_prototype(env,&registry,entry,lexical_frame,preview,args,argc,fuel,failure);
 }
 
 int64_t laxis_compile_defn(const unsigned char *source,int64_t size,
