@@ -337,3 +337,12 @@
         '((boot_source_byte 2 "laxis_boot_source_byte")
           (boot_name_wire 1 "laxis_boot_name_wire")
           (boot_file 4 "laxis_boot_file"))))
+
+(defn arm64-standalone-json-stream-assembly (forms)
+    (arm64-standalone-reader-unit forms
+        '((stream_next 1 "laxis_json_next")
+          (stream_word 1 "laxis_json_word")
+          (stream_text 1 "laxis_json_text")
+          (stream_size 1 "laxis_json_size")
+          (stream_put 2 "laxis_json_put")
+          (stream_append 3 "laxis_json_append"))))

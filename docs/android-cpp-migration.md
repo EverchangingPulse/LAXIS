@@ -122,3 +122,22 @@ that symbolic or nonregular paths fail safely. The old host still
 authenticates and loads the image before handing off reconciliation; full
 startup and event dispatch remain on that host. No whole C++ source file was
 removed by this cutover.
+
+## Android UI reply encoding
+
+Android ARM64 AOT Studio now serializes UI replies in compiled LAXIS,
+including startup and normal event responses. The legacy host borrows its
+model's values through a typed cursor and supplies a bounded byte sink.
+There is no Android fallback to the old C++ encoder. No fixed-size arena
+duplicates the model, and the existing JNI signed-length ceiling applies.
+Startup only publishes the candidate host once its reply was created;
+live-reload preflight still validates the model before publishing it.
+
+The ARM64/Bionic reply proof runs the shipped Studio source and a real
+Search navigation event and compares their output to the reference
+serializer byte-for-byte. It also checks large replies, Unicode and
+control bytes, integer boundaries, nesting and unsupported values. The
+static-QEMU subprocess stops after reply verification: reference-only
+Studio also faults during teardown there. The proof does not activate a
+packaged image or test Android lifecycle or an APK. Model generation and
+event dispatch remain on the old host.

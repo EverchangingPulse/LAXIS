@@ -89,3 +89,13 @@ still use the existing host.
 The ARM64/Bionic fixture uses the shipped source and tests the expected
 revision, bounded backup scan, idempotency, and failure before/during each
 write, including real fixture directories and no-replace backup publication. It does not claim that a complete APK cold-started.
+
+## Streaming Android replies
+
+The Android response encoder shares the verified scalar escaping and
+integer formatting. It consumes typed events directly from the legacy
+host's borrowed model cursor, emits punctuation itself, and writes runs
+of unchanged text without a second copy of the value tree. The retained
+fixed arena encoder serves independent standalone layout proofs and is not
+a size limit on Android replies. The native library build and ARM64
+startup/navigation response comparison are separate from APK launch.

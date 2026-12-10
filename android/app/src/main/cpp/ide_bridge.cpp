@@ -123,8 +123,9 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_StudioActivit
         auto candidate=std::make_unique<lisp::IdeHost>(bytes(e,root),bytes(e,source),network,
             std::function<void(const std::string&)>{},device,std::string_view(startup),catalog);
         auto model=candidate->dispatch("init",bytes(e,argument),bytes(e,buffer));
-        host=std::move(candidate);
-        return result(e,lisp::IdeHost::json(lisp::List{true,model}));
+        auto reply=result(e,lisp::IdeHost::json(lisp::List{true,model}));
+        if(reply&&!e->ExceptionCheck())host=std::move(candidate);
+        return reply;
     } catch (const std::exception& ex) {
         return result(e,lisp::IdeHost::json(lisp::List{false,std::string(ex.what())}));
     }

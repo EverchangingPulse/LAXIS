@@ -13,6 +13,10 @@
 #include "native-pair-bindings.hpp"
 #include <algorithm>
 #include <fstream>
+#ifdef LAXIS_COMPILED_JSON_STREAM
+#include <exception>
+#include <limits>
+#endif
 #include <chrono>
 #include <cctype>
 #include <unordered_set>
@@ -21,10 +25,12 @@ namespace fs=std::filesystem;
 namespace {
 const std::string& txt(const Value& v) { auto p=std::get_if<Text>(&v.data); if(!p) throw Error("expected text"); return *p->storage; }
 void count(const List& a,size_t n) { if(a.size()!=n) throw Error("incorrect host argument count"); }
+#ifndef LAXIS_COMPILED_JSON_STREAM
 std::string json_string(const std::string& s) {
     std::string out="\""; const char* hex="0123456789abcdef";
     for(unsigned char c:s) { if(c=='"'||c=='\\') {out+='\\';out+=char(c);} else if(c<32) {out+="\\u00";out+=hex[c>>4];out+=hex[c&15];} else out+=char(c); } return out+'"';
 }
+#endif
 }
 IdeHost::IdeHost(const fs::path& root,const std::string& program,Function::Native network,
                  std::function<void(const std::string&)> progress,Function::Native device)
@@ -1095,5 +1101,105 @@ Value IdeHost::dispatch(const std::string& event,const std::string& argument,con
         throw;
     }
 }
+#ifdef LAXIS_COMPILED_JSON_STREAM
+namespace {
+struct ModelCursor {
+    struct Frame {
+        const Value* next;
+        const ConsCell* checkpoint;
+        std::size_t steps=0, interval=1;
+    };
+    const Value* root;
+    std::vector<Frame> frames;
+    std::unordered_set<const ConsCell*> active;
+    const std::string* text=nullptr;
+    int64_t word=0;
+    std::exception_ptr failure;
+
+    explicit ModelCursor(const Value& value) : root(&value) {}
+    int64_t next() {
+        const Value* value=root;
+        int64_t sibling=0;
+        root=nullptr;
+        if(!value) {
+            if(frames.empty())return 0;
+            auto& frame=frames.back();
+            if(std::holds_alternative<Nil>(frame.next->data)) {
+                active.erase(frame.checkpoint);
+                frames.pop_back();
+                return 2;
+            }
+            const auto* pair=std::get_if<Pair>(&frame.next->data);
+            if(!pair||!*pair)throw Error("UI model contains unsupported value");
+            const auto* cell=pair->get();
+            if(frame.steps) {
+                if(cell==frame.checkpoint||active.contains(cell))
+                    throw Error("UI model contains a cyclic list");
+                if(frame.steps==frame.interval) {
+                    active.erase(frame.checkpoint);
+                    active.insert(cell);
+                    frame.checkpoint=cell;
+                    frame.interval*=2;
+                    frame.steps=0;
+                }
+                sibling=8;
+            }
+            ++frame.steps;
+            frame.next=&cell->tail;
+            value=&cell->head;
+        }
+        if(const auto* t=std::get_if<Text>(&value->data)) { text=t->storage.get(); return 3+sibling; }
+        if(const auto* t=std::get_if<Symbol>(&value->data)) { text=&t->name(); return 3+sibling; }
+        if(const auto* n=std::get_if<int64_t>(&value->data)) { word=*n; return 4+sibling; }
+        if(const auto* b=std::get_if<bool>(&value->data)) { word=*b; return 5+sibling; }
+        if(std::holds_alternative<Nil>(value->data)) {
+            frames.push_back({value,nullptr});
+            return 1+sibling;
+        }
+        const auto* pair=std::get_if<Pair>(&value->data);
+        if(!pair||!*pair)throw Error("UI model contains unsupported value");
+        if(!active.insert(pair->get()).second)throw Error("UI model contains a cyclic list");
+        frames.push_back({value,pair->get()});
+        return 1+sibling;
+    }
+};
+struct ModelReply {
+    std::string bytes;
+    std::exception_ptr failure;
+    // The JNI byte array accepts a nonnegative signed 32-bit size.
+    void append(const char* span,std::size_t size) {
+        constexpr std::size_t maximum=std::numeric_limits<int32_t>::max();
+        if(size>maximum-bytes.size())throw Error("UI model exceeds the Android reply limit");
+        bytes.append(span,size);
+    }
+};
+}
+extern "C" int64_t laxis_reader_stream_json_encode(ModelCursor*,ModelReply*);
+extern "C" __attribute__((visibility("hidden"))) int64_t laxis_json_next(ModelCursor* cursor) noexcept {
+    try { return cursor->next(); }
+    catch (...) { cursor->failure=std::current_exception(); return -1; }
+}
+extern "C" __attribute__((visibility("hidden"))) int64_t laxis_json_word(const ModelCursor* cursor) noexcept {return cursor->word;}
+extern "C" __attribute__((visibility("hidden"))) const char* laxis_json_text(const ModelCursor* cursor) noexcept {return cursor->text->data();}
+extern "C" __attribute__((visibility("hidden"))) std::size_t laxis_json_size(const ModelCursor* cursor) noexcept {return cursor->text->size();}
+extern "C" __attribute__((visibility("hidden"))) int64_t laxis_json_append(ModelReply* out,const char* data,std::size_t len) noexcept {
+    try {out->append(data,len); return 0;}
+    catch (...) {out->failure=std::current_exception(); return -1;}
+}
+extern "C" __attribute__((visibility("hidden"))) int64_t laxis_json_put(ModelReply* out,char byte) noexcept {
+    return laxis_json_append(out,&byte,1);
+}
+std::string IdeHost::json(const Value& model) {
+    ModelCursor cursor(model);
+    ModelReply reply;
+    if(laxis_reader_stream_json_encode(&cursor,&reply)!=0) {
+        if(cursor.failure)std::rethrow_exception(cursor.failure);
+        if(reply.failure)std::rethrow_exception(reply.failure);
+        throw Error("Cannot encode Studio reply");
+    }
+    return std::move(reply.bytes);
+}
+#else
 std::string IdeHost::json(const Value& v){if(auto t=std::get_if<Text>(&v.data))return json_string(*t->storage);if(auto t=std::get_if<Symbol>(&v.data))return json_string(t->name());if(auto t=std::get_if<int64_t>(&v.data))return std::to_string(*t);if(auto t=std::get_if<bool>(&v.data))return *t?"true":"false";if(is_list(v)){std::string out="[";bool first=true;for(auto& x:list(v)){if(!first)out+=',';first=false;out+=json(x);}return out+"]";}throw Error("UI model contains unsupported value");}
+#endif
 }

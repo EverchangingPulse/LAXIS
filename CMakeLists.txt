@@ -53,9 +53,11 @@ if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a" AND LAXIS_PORT_SOURCE_DIR)
     set(boot_runtime "${CMAKE_CURRENT_SOURCE_DIR}/compiler/laxis/standalone-runtime")
     target_sources(lisp_core PRIVATE "${boot_runtime}/studio-boot-generated.S"
                                      "${boot_runtime}/studio-boot-io.S"
+                                     "${boot_runtime}/studio-json-stream-generated.S"
                                      "${boot_runtime}/studio-wire-buffer.S"
                                      "${boot_runtime}/workspace-read.S")
     target_compile_definitions(lisp_core PRIVATE LAXIS_COMPILED_BOOT_OVERRIDE)
+    set_source_files_properties(src/ide_host.cpp PROPERTIES COMPILE_DEFINITIONS LAXIS_COMPILED_JSON_STREAM)
 endif()
 if(LISP_MOBILE_WINDOW)
     target_sources(lisp_core PRIVATE src/mobile_window.cpp)

@@ -1,0 +1,33 @@
+; Consume borrowed typed tree events, without copying values into an arena.
+; The adapter supplies a sibling bit (8) on each non-first array element.
+; It does not choose punctuation, encoding, or escape sequences.
+(defn stream_json_span ((out :i64) (text :i64) (pos :i64) (end :i64)) :i64
+    (if (= pos end) 0 (stream_append out (+ text pos) (- end pos))))
+
+(defn stream_json_text_loop ((out :i64) (text :i64) (pos :i64)
+                             (end :i64) (start :i64)) :i64
+    (if (= pos end)
+        (if (stream_json_span out text start end) -1 (stream_put out 34))
+        (let ((byte (literal_byte text pos)))
+            (if (if (< byte 32) 1 (if (= byte 34) 1 (= byte 92)))
+                (if (stream_json_span out text start pos) -1
+                    (if (stream_json_text_byte out byte) -1
+                        (stream_json_text_loop out text (+ pos 1) end (+ pos 1))))
+                (stream_json_text_loop out text (+ pos 1) end start)))))
+
+(defn stream_json_event ((input :i64) (out :i64) (kind :i64)) :i64
+    (if (= kind 1) (stream_put out 91)
+        (if (= kind 2) (stream_put out 93)
+            (if (= kind 3)
+                (if (stream_put out 34) -1
+                    (stream_json_text_loop out (stream_text input) 0 (stream_size input) 0))
+                (if (= kind 4) (stream_json_integer out (stream_word input))
+                    (if (= kind 5) (stream_json_boolean out (stream_word input)) -1))))))
+
+(defn stream_json_encode ((input :i64) (out :i64)) :i64
+    (let ((event (stream_next input)))
+        (if (= event 0) 0
+            (if (< event 0) -1
+                (if (if (bit-and event 8) (stream_put out 44) 0) -1
+                    (if (stream_json_event input out (bit-and event 7)) -1
+                        (stream_json_encode input out)))))))
