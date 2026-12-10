@@ -276,6 +276,281 @@ laxis_reader_boot_revision:
     ret
 .size laxis_reader_boot_revision, .-laxis_reader_boot_revision
 .p2align 2
+.global laxis_reader_boot_leaf_name
+.type laxis_reader_boot_leaf_name,%function
+laxis_reader_boot_leaf_name:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_boot_leaf_name_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_boot_leaf_name_f
+    sub x9, x29, #32
+    ldr x0, [x9]
+    adrp x1, .Llaxis_reader_boot_leaf_name_tbytes
+    add x1, x1, :lo12:.Llaxis_reader_boot_leaf_name_tbytes
+    mov x2, #22
+    bl laxis_studio_wire_copy
+.pushsection .rodata
+.Llaxis_reader_boot_leaf_name_tbytes:
+.byte 115
+.byte 116
+.byte 117
+.byte 100
+.byte 105
+.byte 111
+.byte 45
+.byte 97
+.byte 99
+.byte 116
+.byte 105
+.byte 118
+.byte 101
+.byte 45
+.byte 118
+.byte 50
+.byte 51
+.byte 57
+.byte 46
+.byte 108
+.byte 120
+.byte 115
+.popsection
+    b .Llaxis_reader_boot_leaf_name_body_return
+.Llaxis_reader_boot_leaf_name_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #65534
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_boot_leaf_name_ef
+    sub x9, x29, #32
+    ldr x0, [x9]
+    adrp x1, .Llaxis_reader_boot_leaf_name_etbytes
+    add x1, x1, :lo12:.Llaxis_reader_boot_leaf_name_etbytes
+    mov x2, #27
+    bl laxis_studio_wire_copy
+.pushsection .rodata
+.Llaxis_reader_boot_leaf_name_etbytes:
+.byte 46
+.byte 108
+.byte 97
+.byte 120
+.byte 105
+.byte 115
+.byte 45
+.byte 110
+.byte 97
+.byte 116
+.byte 105
+.byte 118
+.byte 101
+.byte 45
+.byte 98
+.byte 117
+.byte 110
+.byte 100
+.byte 108
+.byte 101
+.byte 45
+.byte 105
+.byte 100
+.byte 46
+.byte 108
+.byte 120
+.byte 100
+.popsection
+    b .Llaxis_reader_boot_leaf_name_body_return
+.Llaxis_reader_boot_leaf_name_ef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_boot_leaf_name_eeqf
+    movz x0, #1
+    b .Llaxis_reader_boot_leaf_name_eeqj
+.Llaxis_reader_boot_leaf_name_eeqf:
+    movz x0, #127
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_boot_leaf_name_eeqj:
+    cbz x0, .Llaxis_reader_boot_leaf_name_eef
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_boot_leaf_name_body_return
+.Llaxis_reader_boot_leaf_name_eef:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    adrp x1, .Llaxis_reader_boot_leaf_name_eeeqbytes
+    add x1, x1, :lo12:.Llaxis_reader_boot_leaf_name_eeeqbytes
+    mov x2, #36
+    bl laxis_studio_wire_copy
+.pushsection .rodata
+.Llaxis_reader_boot_leaf_name_eeeqbytes:
+.byte 115
+.byte 116
+.byte 117
+.byte 100
+.byte 105
+.byte 111
+.byte 45
+.byte 97
+.byte 99
+.byte 116
+.byte 105
+.byte 118
+.byte 101
+.byte 45
+.byte 98
+.byte 101
+.byte 102
+.byte 111
+.byte 114
+.byte 101
+.byte 45
+.byte 110
+.byte 97
+.byte 116
+.byte 105
+.byte 118
+.byte 101
+.byte 45
+.byte 117
+.byte 112
+.byte 103
+.byte 114
+.byte 97
+.byte 100
+.byte 101
+.byte 45
+.popsection
+    cbz x0, .Llaxis_reader_boot_leaf_name_eeef
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_boot_leaf_name_body_return
+.Llaxis_reader_boot_leaf_name_eeef:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_boot_unsigned_digits
+    add sp, sp, #32
+    cbz x0, .Llaxis_reader_boot_leaf_name_eeeef
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_boot_leaf_name_body_return
+.Llaxis_reader_boot_leaf_name_eeeef:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    adrp x1, .Llaxis_reader_boot_leaf_name_eeeeebytes
+    add x1, x1, :lo12:.Llaxis_reader_boot_leaf_name_eeeeebytes
+    mov x2, #4
+    bl laxis_studio_wire_copy
+.pushsection .rodata
+.Llaxis_reader_boot_leaf_name_eeeeebytes:
+.byte 46
+.byte 108
+.byte 120
+.byte 115
+.popsection
+    b .Llaxis_reader_boot_leaf_name_body_return
+.Llaxis_reader_boot_leaf_name_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_boot_leaf_name, .-laxis_reader_boot_leaf_name
+.p2align 2
+.global laxis_reader_boot_request
+.type laxis_reader_boot_request,%function
+laxis_reader_boot_request:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_boot_request_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_boot_name_wire
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_boot_leaf_name
+    add sp, sp, #32
+    cbz x0, .Llaxis_reader_boot_request_lf
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_boot_request_body_return
+.Llaxis_reader_boot_request_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_boot_file
+    add sp, sp, #64
+    b .Llaxis_reader_boot_request_body_return
+.Llaxis_reader_boot_request_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_boot_request, .-laxis_reader_boot_request
+.p2align 2
 .global laxis_reader_boot_preserve
 .type laxis_reader_boot_preserve,%function
 laxis_reader_boot_preserve:
@@ -314,7 +589,7 @@ laxis_reader_boot_preserve:
     ldr x1, [sp, #32]
     ldr x2, [sp, #16]
     ldr x3, [sp, #0]
-    bl laxis_boot_file
+    bl laxis_reader_boot_request
     add sp, sp, #64
     str x0, [sp, #-16]!
     sub x9, x29, #64
@@ -354,7 +629,7 @@ laxis_reader_boot_preserve:
     ldr x1, [sp, #32]
     ldr x2, [sp, #16]
     ldr x3, [sp, #0]
-    bl laxis_boot_file
+    bl laxis_reader_boot_request
     add sp, sp, #64
     b .Llaxis_reader_boot_preserve_body_return
 .Llaxis_reader_boot_preserve_elef:
@@ -381,7 +656,7 @@ laxis_reader_boot_preserve:
     ldr x1, [sp, #32]
     ldr x2, [sp, #16]
     ldr x3, [sp, #0]
-    bl laxis_boot_file
+    bl laxis_reader_boot_request
     add sp, sp, #64
     b .Llaxis_reader_boot_preserve_eleevj
 .Llaxis_reader_boot_preserve_eleevf:
@@ -460,7 +735,7 @@ laxis_reader_boot_update:
     ldr x1, [sp, #32]
     ldr x2, [sp, #16]
     ldr x3, [sp, #0]
-    bl laxis_boot_file
+    bl laxis_reader_boot_request
     add sp, sp, #64
     str x0, [sp, #-16]!
     sub x9, x29, #48
@@ -497,7 +772,7 @@ laxis_reader_boot_update:
     ldr x1, [sp, #32]
     ldr x2, [sp, #16]
     ldr x3, [sp, #0]
-    bl laxis_boot_file
+    bl laxis_reader_boot_request
     add sp, sp, #64
     b .Llaxis_reader_boot_update_body_return
 .Llaxis_reader_boot_update_lef:
@@ -518,7 +793,7 @@ laxis_reader_boot_update:
     ldr x1, [sp, #32]
     ldr x2, [sp, #16]
     ldr x3, [sp, #0]
-    bl laxis_boot_file
+    bl laxis_reader_boot_request
     add sp, sp, #64
     cbz x0, .Llaxis_reader_boot_update_leef
     movz x0, #65535
@@ -565,7 +840,7 @@ laxis_reader_boot_update:
     ldr x1, [sp, #32]
     ldr x2, [sp, #16]
     ldr x3, [sp, #0]
-    bl laxis_boot_file
+    bl laxis_reader_boot_request
     add sp, sp, #64
     cbz x0, .Llaxis_reader_boot_update_leeelef
     movz x0, #65535
@@ -591,7 +866,7 @@ laxis_reader_boot_update:
     ldr x1, [sp, #32]
     ldr x2, [sp, #16]
     ldr x3, [sp, #0]
-    bl laxis_boot_file
+    bl laxis_reader_boot_request
     add sp, sp, #64
     b .Llaxis_reader_boot_update_body_return
 .Llaxis_reader_boot_update_body_return:
@@ -654,7 +929,7 @@ laxis_reader_boot_override:
     ldr x1, [sp, #32]
     ldr x2, [sp, #16]
     ldr x3, [sp, #0]
-    bl laxis_boot_file
+    bl laxis_reader_boot_request
     add sp, sp, #64
     str x0, [sp, #-16]!
     sub x9, x29, #80
@@ -717,7 +992,7 @@ laxis_reader_boot_override:
     ldr x1, [sp, #32]
     ldr x2, [sp, #16]
     ldr x3, [sp, #0]
-    bl laxis_boot_file
+    bl laxis_reader_boot_request
     add sp, sp, #64
     str x0, [sp, #-16]!
     sub x9, x29, #96
@@ -759,7 +1034,7 @@ laxis_reader_boot_override:
     ldr x1, [sp, #32]
     ldr x2, [sp, #16]
     ldr x3, [sp, #0]
-    bl laxis_boot_file
+    bl laxis_reader_boot_request
     add sp, sp, #64
     b .Llaxis_reader_boot_override_eletelevj
 .Llaxis_reader_boot_override_eletelevf:

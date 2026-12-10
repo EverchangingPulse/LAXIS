@@ -69,7 +69,7 @@ awk '
 "$qemu" "$bootstrap" call-task "$runtime/layout-tree-oracle.lxs" layout-repr "$layout" > expected
 cc="$llvm/aarch64-linux-android26-clang"
 objects=(lex.S read.S draft.S tree.S nav.S "$runtime/layout-prepare.S" "$runtime/studio-wire-buffer.S" "$runtime/layout-lex-driver.S" "$runtime/layout-token-cursor.S" \
-    "$runtime/value-arena.S" "$runtime/layout-token-buffer.S" "$runtime/layout-lexeme.S" "$proof/workspace-read.S")
+    "$runtime/value-arena.S" "$runtime/layout-token-buffer.S" "$runtime/layout-lexeme.S" "$runtime/workspace-read.S")
 "$cc" -shared -nostdlib -Wl,--no-undefined,-z,max-page-size=16384 "${objects[@]}" -lc -o tree.so
 "$llvm/llvm-readelf" -h -lW -d --dyn-syms -W tree.so > elf.txt
 grep -q AArch64 elf.txt

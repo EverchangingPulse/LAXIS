@@ -80,11 +80,12 @@ LAXIS to decide how to reconcile the saved IDE implementation with the
 packaged source. The policy produces the prior revision format from the
 exact source bytes, preserves displaced overrides without overwriting an
 occupied backup, and advances the marker only after the required writes.
-The current host still supplies the existing path-checked file operations;
-it does not decide the upgrade on this route. The revision is a compatibility
+Android workspace operations are rooted at a directory descriptor and use
+system libc. The current host only hands off the workspace and authenticated
+source on this route; it supplies no file callbacks. The revision is a compatibility
 marker, not an authenticity check. Image activation and the rest of startup
 still use the existing host.
 
 The ARM64/Bionic fixture uses the shipped source and tests the expected
 revision, bounded backup scan, idempotency, and failure before/during each
-write. It does not claim that a complete APK cold-started.
+write, including real fixture directories and no-replace backup publication. It does not claim that a complete APK cold-started.

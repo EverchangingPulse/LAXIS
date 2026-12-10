@@ -111,9 +111,14 @@ entire Studio C++ translation unit.
 
 ## Startup dependency: saved override upgrade policy
 
-ARM64 AOT Studio now compiles the startup override reconciliation decision
-from `studio-boot-override.lxs`. This replaces the Android path's C++
-revision calculation, backup allocation and order of writes. The old host
-still performs path-checked file I/O and activates the Studio image. This is
-a startup dependency cutover, not a fully disconnected startup module or
-another whole C++ source file removed.
+ARM64 AOT Studio now reconciles stored IDE overrides without the old C++
+policy or file callbacks. Compiled LAXIS names each file, computes the
+compatible revision marker, and keeps the backup-before-active and
+marker-last order. The platform adapter uses system libc with a directory
+descriptor rooted in the workspace.
+
+Bionic tests use real directories, inject write/publish failures, and check
+that symbolic or nonregular paths fail safely. The old host still
+authenticates and loads the image before handing off reconciliation; full
+startup and event dispatch remain on that host. No whole C++ source file was
+removed by this cutover.

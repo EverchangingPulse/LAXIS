@@ -25,3 +25,9 @@ expected=${expected%.}
     "$rt/studio-wire-buffer.S" "$proof/boot-override-offline.c" "$proof/bionic-test-tls.S" -o "$work/boot-test"
 (ulimit -s 256; timeout 15 "$qemu" "$work/boot-test" "$source" "$expected")
 echo 'PASS: compiled Studio upgrade preserves existing overrides and emits the same revision marker'
+"$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static "$work/generated.S" \
+    "$rt/studio-wire-buffer.S" "$rt/studio-boot-io.S" "$rt/workspace-read.S" \
+    "$proof/boot-io-offline.c" "$proof/bionic-test-tls.S" \
+    -Wl,--wrap=write,--wrap=renameat,--wrap=linkat -o "$work/boot-io-test"
+(cd "$work"; ulimit -s 256; timeout 15 "$qemu" ./boot-io-test)
+echo 'PASS: rooted upgrade file I/O, atomic saves, write fault recovery and no backup replacement'

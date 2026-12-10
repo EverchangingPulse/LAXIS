@@ -13,7 +13,16 @@ struct Files {
 int64_t laxis_reader_boot_override(struct Files *, const char *, size_t, struct Wire *);
 int64_t laxis_boot_source_byte(const unsigned char *source, size_t index) { return source[index]; }
 
-int64_t laxis_boot_file(struct Files *files, int64_t event, int64_t slot, const struct Wire *wire) {
+static char leaf[80];
+static struct Wire leaf_wire={leaf,sizeof leaf-1,0};
+struct Wire *laxis_boot_name_wire(struct Files *files) { (void)files; leaf_wire.used=0; return &leaf_wire; }
+int64_t laxis_boot_file(struct Files *files, int64_t event, const struct Wire *name, const struct Wire *wire) {
+    if(name->used>=sizeof leaf)abort();
+    leaf[name->used]=0;
+    int slot=-3;
+    if(!strcmp(leaf,"studio-active-v239.lxs"))slot=-1;
+    else if(!strcmp(leaf,".laxis-native-bundle-id.lxd"))slot=-2;
+    else if(sscanf(leaf,"studio-active-before-native-upgrade-%d.lxs",&slot)!=1)abort();
     if(slot<-2 || slot>=128 || event<0 || event>7)abort();
     if(files->fail==event)return -1;
     switch(event) {

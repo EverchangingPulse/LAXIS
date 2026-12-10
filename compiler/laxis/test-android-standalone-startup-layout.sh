@@ -38,13 +38,13 @@ cp "$source/layout.lxd" shipped-layout
 cp shipped-layout saved/ide/layout-active.lxd
 ln -s ../../shipped-layout symbolic/ide/layout-active.lxd
 cc="$llvm/aarch64-linux-android26-clang"
-"$cc" -shared -nostdlib -Wl,--no-undefined,-z,max-page-size=16384 startup.S "$proof/workspace-read.S" -lc -o startup.so
+"$cc" -shared -nostdlib -Wl,--no-undefined,-z,max-page-size=16384 startup.S "$root/standalone-runtime/workspace-read.S" -lc -o startup.so
 "$llvm/llvm-readelf" -h -lW -d --dyn-syms -W startup.so > layout.txt
 grep -q AArch64 layout.txt
 grep -qw laxis_startup_layout_read layout.txt
 mapfile -t libs < <(sed -n 's/.*(NEEDED).*\[\([^]]*\)\].*/\1/p' layout.txt)
 test "${#libs[@]}" = 1 && test "${libs[0]}" = libc.so
-"$cc" -Wall -Wextra -Werror -static startup.S "$proof/workspace-read.S" "$proof/startup-layout-offline.c" \
+"$cc" -Wall -Wextra -Werror -static startup.S "$root/standalone-runtime/workspace-read.S" "$proof/startup-layout-offline.c" \
     "$proof/bionic-test-tls.S" -o startup-test
 timeout 15 "$qemu" ./startup-test cold saved symbolic
 echo 'PASS: compiled Studio startup read returns exact active-layout bytes via Bionic on ARM64'

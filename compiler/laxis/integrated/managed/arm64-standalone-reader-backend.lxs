@@ -335,4 +335,5 @@
 (defn arm64-standalone-boot-assembly (forms)
     (arm64-standalone-reader-unit forms
         '((boot_source_byte 2 "laxis_boot_source_byte")
+          (boot_name_wire 1 "laxis_boot_name_wire")
           (boot_file 4 "laxis_boot_file"))))

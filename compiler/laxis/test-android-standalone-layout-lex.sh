@@ -27,7 +27,7 @@ layout="$work/workspace/ide/layout-active.lxd"
 cp "$repo/android/app/src/main/assets/layout.lxd" "$layout"
 "$qemu" "$bootstrap" call-task "$runtime/layout-lex-oracle.lxs" layout-counts "$layout" > expected.h
 cc="$llvm/aarch64-linux-android26-clang"
-objects=(lex.S read.S "$runtime/layout-lex-driver.S" "$proof/workspace-read.S")
+objects=(lex.S read.S "$runtime/layout-lex-driver.S" "$runtime/workspace-read.S")
 "$cc" -shared -nostdlib -Wl,--no-undefined,-z,max-page-size=16384 "${objects[@]}" -lc -o lex.so
 "$llvm/llvm-readelf" -h -lW -d --dyn-syms -W lex.so > elf.txt
 grep -q AArch64 elf.txt
