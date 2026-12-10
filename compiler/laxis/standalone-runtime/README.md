@@ -114,3 +114,18 @@ layout ranges, and non-ASCII symbols are not a supported interchange.
 The current production layout route stays unchanged until the input
 capacity, exact layout-validation behavior, and live preview/apply paths
 are proved.
+
+## Saved AOT image envelope
+
+The standalone LAXIS reader checks the outer framing of saved AOT v1 and v2
+images without allocation. It reads through a single byte-load adapter,
+rejects invalid counts, tags, lengths and trailing bytes, and never invokes
+code from the image. A structurally valid envelope still needs payload
+decoding, authentication and activation; Android Studio's startup route
+does not call this reader yet.
+
+The offline ARM64/Bionic test regenerates the assembly, verifies the
+standalone library has no dynamic dependencies, and reads the real compiled
+Studio image and malformed fixtures. Run
+`test-standalone-aot-envelope-android.sh` with the SDK LLVM directory,
+QEMU executable, offline LAXIS bootstrap and a staged Studio image.

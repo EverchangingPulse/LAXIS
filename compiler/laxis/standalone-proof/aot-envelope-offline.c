@@ -1,0 +1,55 @@
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern int64_t laxis_reader_aot_envelope_status(const unsigned char *, int64_t);
+
+static void check(const char *label, const unsigned char *data, int64_t n, int64_t expected) {
+    int64_t result = laxis_reader_aot_envelope_status(data, n);
+    if (result != expected) {
+        fprintf(stderr, "%s: got %lld, expected %lld\n", label,
+                (long long)result, (long long)expected);
+        exit(1);
+    }
+}
+
+int main(int argc, char **argv) {
+    unsigned char frame[32] = "LAXAOT1\n";
+    check("null", NULL, 32, -1);
+    check("negative", frame, -1, -1);
+    check("oversized", frame, 4194305, -1);
+    check("empty envelope", frame, 12, 0);
+    check("header truncation", frame, 11, -1);
+    check("trailing data", frame, 13, -4);
+    frame[0] = 'Z'; check("bad prefix", frame, 12, -1); frame[0] = 'L';
+    frame[7] = 0; check("missing newline", frame, 12, -1); frame[7] = '\n';
+    frame[6] = '3'; check("unknown version", frame, 12, -1); frame[6] = '1';
+    frame[8] = 129; check("unit bound", frame, 12, -1); frame[8] = 1;
+    frame[14] = 17; check("field bound", frame, 20, -2); frame[14] = 0;
+    for (int n = 12; n < 20; ++n) check("truncated unit", frame, n, -2);
+    frame[16] = 129; check("legacy action bound", frame, 20, -2); frame[16] = 1;
+    check("truncated action", frame, 27, -3);
+    check("valid legacy action", frame, 28, 0);
+    frame[24] = 1; check("truncated payload", frame, 28, -3);
+    check("valid payload", frame, 29, 0);
+    frame[20] = 3; check("legacy tag bound", frame, 29, -3);
+    frame[6] = '2'; check("valid compact envelope", frame, 29, 0);
+    frame[20] = 8; check("compact tag bound", frame, 29, -3);
+    frame[17] = 8; check("compact action bound", frame, 29, -2); frame[17] = 0;
+
+    if (argc != 2) return 2;
+    FILE *f = fopen(argv[1], "rb");
+    if (!f) return 2;
+    unsigned char *image = malloc(4194305);
+    if (!image) return 2;
+    size_t size = fread(image, 1, 4194305, f);
+    int read_error = ferror(f);
+    fclose(f);
+    if (read_error || size < 12 || size > 4194304) return 2;
+    check("actual Studio image", image, size, 0);
+    check("actual image truncated", image, size - 1, -3);
+    check("actual image extra byte", image, size + 1, -4);
+    free(image);
+    puts("PASS: real Studio image and malformed envelope cases");
+}

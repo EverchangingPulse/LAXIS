@@ -1,0 +1,53 @@
+; Non-executing reader for the saved Studio AOT envelope. Byte loads below
+; require a borrowed contiguous image of size bytes. No allocation, writes,
+; source authentication, code mapping, or evaluation occurs here.
+; 0 = framed; -1 = header; -2 = unit; -3 = action; -4 = trailing bytes.
+(defn aot_prefix ((image :i64) (offset :i64)) :i64
+    (if (= offset 6) 1
+        (if (= (aot_byte image offset) (literal_byte "LAXAOT" offset))
+            (aot_prefix image (+ offset 1)) 0)))
+
+(defn aot_word ((image :i64) (offset :i64)) :i64
+    (+ (+ (aot_byte image offset) (* 256 (aot_byte image (+ offset 1))))
+       (+ (* 65536 (aot_byte image (+ offset 2)))
+          (* 16777216 (aot_byte image (+ offset 3))))))
+
+; Return the exclusive end of a length-prefixed field or -1.
+(defn aot_field_end ((image :i64) (size :i64) (at :i64)) :i64
+    (if (< (- size at) 4) -1
+        (let ((length (aot_word image at)))
+            (if (if (< 1048576 length) 1 (< (- size (+ at 4)) length)) -1
+                (+ (+ at 4) length)))))
+
+(defn aot_actions_end ((image :i64) (size :i64) (at :i64)
+                      (remaining :i64) (max_tag :i64)) :i64
+    (if (= remaining 0) at
+        (if (< (- size at) 8) -1
+            (if (< max_tag (aot_word image at)) -1
+                (let ((end (aot_field_end image size (+ at 4))))
+                    (if (< end 0) -1
+                        (aot_actions_end image size end (- remaining 1) max_tag)))))))
+
+(defn aot_units_status ((image :i64) (size :i64) (at :i64)
+                       (remaining :i64) (max_tag :i64) (max_actions :i64)) :i64
+    (if (= remaining 0) (if (= at size) 0 -4)
+        (let ((name_end (aot_field_end image size at)))
+            (if (if (< name_end 0) 1 (< (- size name_end) 4)) -2
+                (let ((count (aot_word image name_end)))
+                    (if (< max_actions count) -2
+                        (let ((end (aot_actions_end image size (+ name_end 4) count max_tag)))
+                            (if (< end 0) -3
+                                (aot_units_status image size end (- remaining 1)
+                                                  max_tag max_actions)))))))))
+
+(defn aot_envelope_version ((image :i64) (size :i64) (version :i64)) :i64
+    (if (if (= version 49) (< 1048576 size) (if (= version 50) 0 1)) -1
+        (let ((units (aot_word image 8)))
+            (if (< 128 units) -1
+                (if (= version 49) (aot_units_status image size 12 units 2 128)
+                    (aot_units_status image size 12 units 7 2048))))))
+
+(defn aot_envelope_status ((image :i64) (size :i64)) :i64
+    (if (if (= image 0) 1 (if (< size 12) 1 (< 4194304 size))) -1
+        (if (if (aot_prefix image 0) (= (aot_byte image 7) 10) 0)
+            (aot_envelope_version image size (aot_byte image 6)) -1)))
