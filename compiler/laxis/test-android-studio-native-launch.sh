@@ -9,7 +9,7 @@ studio="$root/../../android/app/src/main/assets/studio.lxs"
 w=$(mktemp -d)
 trap 'rm -rf -- "$w"' EXIT
 cd "$w"
-printf '%s\n' '(defn studio-entry () (+ (advance-time-ms 42) (clock-ms)))' > good.lxs
+printf '%s\n' '(defn studio-entry () (list tabs active dark (+ (advance-time-ms 42) (clock-ms))))' > good.lxs
 printf '%s\n' '(defn studio-entry () (car (clock-ms)))' > fail.lxs
 printf '%s\n' '(defn studio-entry (value) value)' > wrong-arity.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-arity.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -18,6 +18,13 @@ if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-arity.l
 fi
 grep -Fq 'studio-entry must take zero arguments' wrong.log
 test ! -e wrong.S
+printf '%s\n' '(defn studio-entry () unknown-root-binding)' > unknown.lxs
+if "$root/build-native-workspace-seed-assembly.sh" --native-launch unknown.lxs "$bootstrap" "$studio" unknown.S > unknown.log 2>&1; then
+    echo "Expected compilation to reject an unknown boot binding" >&2
+    exit 1
+fi
+grep -Fq 'Boxed initializer needs an earlier binding: unknown-root-binding' unknown.log
+test ! -e unknown.S
 for mode in good fail; do
     mkdir "$mode"
     "$root/build-native-workspace-seed-assembly.sh" --native-launch "$mode.lxs" "$bootstrap" "$studio" "$mode.S"

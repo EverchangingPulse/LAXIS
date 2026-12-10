@@ -47,7 +47,10 @@ fi
           (stage_seed 1 "laxis_aot_seed_workspace")
           (stage_companions 1 "laxis_aot_seed_companions")
           (stage_report 4 "laxis_studio_first_stage_report"))))
-(defn launch-policy ()
+(defn launch-bindings (defs)
+    (if (null? defs) nil
+        (cons (list (text+ (at (car defs) 1)) 11) (launch-bindings (cdr defs)))))
+(defn launch-policy (forms)
     (let ((entry (arm64-boxed-entry-definition
                     (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                     "studio-entry" nil)))
@@ -58,7 +61,8 @@ fi
                   (launch_services 6 "laxis_studio_launch_services")
                   (launch_entry 1 "laxis_studio_launch_entry")
                   (launch_report 4 "laxis_studio_launch_report")))
-            (arm64-boxed-linked-entry entry 0 nil)
+            (arm64-boxed-linked-entry-with-state entry 0 nil
+                (launch-bindings (arm64-workspace-first-defs forms)))
             ".text\n.global laxis_aot_studio_entry\n.hidden laxis_aot_studio_entry\n"
             ".type laxis_aot_studio_entry,%function\n.set laxis_aot_studio_entry,.Llinked_boxed_0\n")))
 (defn emit (profile)
@@ -67,7 +71,7 @@ fi
             (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "policy.lxs") "\n)")) nil)
             (arm64-workspace-seed forms)
             (if (< 0 (read profile)) (text+ (arm64-workspace-first-state forms) (arm64-workspace-companion-assembly forms) (stage-policy)) "")
-            (if (= (read profile) 2) (launch-policy) "")))))
+            (if (= (read profile) 2) (launch-policy forms) "")))))
 
 LXS
 } > compiler.lxs

@@ -297,11 +297,11 @@
                   (local (arm64-boxed-local value locals)))
                 (if (null? local)
                     (if (< parameter 0)
-                        (do
-                            (arm64-require (not (< (arm64-startup-binding-op name prior) 0))
+                        (let ((binding (arm64-startup-binding-op name prior)))
+                            (arm64-require (not (< binding 0))
                                 (text+ "Boxed initializer needs an earlier binding: " name))
                             (arm64-boxed-bytes-call (text->codepoints name) (text+ label "_ref")
-                                "laxis_native_startup_read" end))
+                                (if (= binding 11) "laxis_native_committed_read" "laxis_native_startup_read") end))
                         (text+ "    ldr x0, [x29, #" (arm64-boxed-param-slot parameter) "]\n"))
                     (text+ "    ldr x0, [x29, #" (arm64-boxed-slot (at local 1)) "]\n"))))
         ((arm64-source-head? value 'let)
@@ -383,7 +383,7 @@
                 "Invalid or duplicate boxed parameter")
             (arm64-boxed-entry-params (cdr params) (cons param seen)))))
 
-(defn arm64-boxed-linked-entry (form index targets)
+(defn arm64-boxed-linked-entry-with-state (form index targets prior)
     (arm64-require (arm64-phase-form? form 'defn 4) "Boxed entry must have one body expression")
     (let ((params (at form 2)) (label (text+ ".Llinked_boxed_" index)))
         (arm64-require (if (list? params) (< (length params) 9) false) "Invalid boxed entry arity")
@@ -394,11 +394,14 @@
                 "    stp x29, x30, [sp, #-224]!\n    mov x29, sp\n"
                 "    str x0, [sp, #16]\n" (arm64-boxed-save-params "x1" 0 arity)
                 label "_loop:\n"
-                (arm64-boxed-tail-value (at form 3) nil nil label end 0 params (cons self targets) (list nil 0) self)
+                (arm64-boxed-tail-value (at form 3) nil prior label end 0 params (cons self targets) (list nil 0) self)
                 end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #224\n    ret\n"
                 ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
                 "    .quad " arity ", " label "\n.popsection\n"
                 ".section .note.GNU-stack,\"\",%progbits\n"))))
+
+(defn arm64-boxed-linked-entry (form index targets)
+    (arm64-boxed-linked-entry-with-state form index targets nil))
 
 (defn arm64-boxed-targets-for (preceding filename)
     (if (null? preceding) nil

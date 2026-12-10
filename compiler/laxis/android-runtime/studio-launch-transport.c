@@ -16,6 +16,11 @@ INTERNAL int64_t laxis_studio_launch_services(struct laxis_environment *env,
         struct laxis_event_entry *events,int64_t ne) {
     return laxis_timer_session_attach(env,session,timers,nt,events,ne);
 }
+INTERNAL int64_t laxis_native_committed_read(struct laxis_environment *env,
+        const unsigned char *name,int64_t length) {
+    return env && env->timer_session && !env->open
+        ? laxis_environment_lookup(env,0,name,length,0) : -50;
+}
 INTERNAL int64_t laxis_studio_launch_entry(struct laxis_environment *env) {
     const int64_t value=laxis_aot_studio_entry(env,0,0);
     return value<0 ? value : laxis_arena_kind(env->arena,value)>=0 ? value : -52;

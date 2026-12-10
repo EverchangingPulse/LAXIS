@@ -6,6 +6,8 @@
 #include <unistd.h>
 
 extern int64_t laxis_arena_init(void *,size_t,size_t,size_t);
+extern int64_t laxis_arena_car(void*,int64_t);
+extern int64_t laxis_arena_cdr(void*,int64_t);
 extern int64_t laxis_arena_scalar_payload(void*,int64_t);
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL line %d\n",__LINE__); exit(1); } } while (0)
 static _Alignas(8) unsigned char memory[32+4096*32+65536];
@@ -35,7 +37,16 @@ int main(int argc,char **argv) {
         CHECK(status==-52 && out.phase==LAXIS_STUDIO_LAUNCH_ENTRY && out.value==0);
     } else {
         CHECK(status==0 && out.phase==LAXIS_STUDIO_LAUNCH_RUNNING && out.value>0);
-        CHECK(laxis_arena_scalar_payload(memory,out.value)==42);
+        const char *names[]={"tabs","active","dark"};
+        int64_t list=out.value;
+        for (size_t i=0;i<sizeof names/sizeof *names;++i) {
+            const int64_t expected=laxis_environment_lookup(&env,0,
+                (const unsigned char*)names[i],(int64_t)strlen(names[i]),0);
+            CHECK(expected>0 && laxis_arena_car(memory,list)==expected);
+            list=laxis_arena_cdr(memory,list);
+        }
+        CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,list))==42);
+        CHECK(laxis_arena_cdr(memory,list)==0);
     }
     CHECK(out.status==status);
     CHECK(laxis_studio_launch(&env,fd,&session,timers,4,events,4,&out)==-60);
