@@ -59,6 +59,32 @@
                         (arm64-boxed-bytes-call (text->codepoints name) (text+ label "_ref")
                             "laxis_native_startup_read" end))
                     (text+ "    ldr x9, [x29, #24]\n    ldr x0, [x9, #" (* 8 parameter) "]\n"))))
+        ((arm64-source-head? value 'eq?)
+            (arm64-require (arm64-phase-form? value 'eq? 3) "Boxed eq? expects two operands")
+            (arm64-require (if (not (syntax-contextual? (car value)))
+                (if (< (arm64-boxed-parameter-index (car value) params 0) 0)
+                    (if (null? (arm64-reader-lookup (car value) visible))
+                        (< (arm64-startup-binding-op "eq?" prior) 0) false)
+                    false) false)
+                "Boxed eq? is shadowed or contextual")
+            (let ((quoted (at value 2)) (literal (text+ label "_symbol")))
+                (arm64-require (arm64-phase-form? quoted 'quote 2)
+                    "Boxed eq? currently requires a quoted right-hand symbol")
+                (arm64-require (symbol? (at quoted 1))
+                    "Boxed eq? currently requires a quoted right-hand symbol")
+                (let ((name (text+ (at quoted 1))))
+                    (arm64-require (if (< 0 (text-length name)) (< (text-length name) 129) false)
+                        "Boxed eq? literal symbol length")
+                    (let ((bytes (arm64-startup-text-bytes (text->codepoints name))))
+                        (text+ (arm64-boxed-startup-value (at value 1) visible prior
+                                    (text+ label "_compared") end (+ depth 1) params)
+                            "    mov x1, x0\n    ldr x0, [x29, #16]\n"
+                            "    adrp x2, " literal "\n    add x2, x2, :lo12:" literal "\n"
+                            "    mov x3, #" (length bytes) "\n    bl laxis_binding_symbol_equal\n"
+                            "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_native_startup_bool\n"
+                            (arm64-boxed-branch-error end)
+                            ".pushsection .rodata,\"a\",%progbits\n" literal ":\n"
+                            (arm64-startup-emit-bytes bytes) ".popsection\n")))))
         ((arm64-source-head? value 'if)
             (arm64-require (arm64-phase-form? value 'if 4) "Boxed if expects three operands")
             (arm64-require (not (syntax-contextual? (car value))) "Contextual boxed if")
@@ -113,8 +139,8 @@
             (arm64-require (< 3 (length form)) "Invalid boxed unit function declaration")
             (let ((name (at form 1)))
                 (arm64-require (if (symbol? name)
-                    (if (eq? name 'list) false (not (eq? name 'cons))) false)
-                    "Invalid name or constructor shadowing in boxed unit")
+                    (if (eq? name 'list) false (if (eq? name 'cons) false (not (eq? name 'eq?)))) false)
+                    "Invalid name or primitive shadowing in boxed unit")
                 (if (eq? (text+ name) wanted)
                     (do (arm64-require (null? found) "Duplicate boxed entry")
                         (arm64-boxed-entry-definition (cdr forms) wanted form))

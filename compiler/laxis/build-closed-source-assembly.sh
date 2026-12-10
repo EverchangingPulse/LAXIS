@@ -14,7 +14,7 @@ elif [[ ${1:-} == --callbacks || ${1:-} == --native-entries || ${1:-} == --start
         --startup-data) mode=2 ;;
         --boxed-entries) mode=3 ;;
     esac
-    [[ "$2" =~ ^[a-z0-9_.:,-]+$ && "${#2}" -le 4096 ]] || {
+    [[ "$2" =~ ^[a-z0-9_.:,?-]+$ && "${#2}" -le 4096 ]] || {
         echo "Expected a bounded comma-separated list of unit.lxs:function callbacks" >&2
         exit 2
     }
@@ -22,7 +22,7 @@ elif [[ ${1:-} == --callbacks || ${1:-} == --native-entries || ${1:-} == --start
     (( ${#specs[@]} >= 1 && ${#specs[@]} <= 32 )) && [[ "$2" != *, ]] || exit 2
     callbacks='('
     for spec in "${specs[@]}"; do
-        if ! [[ "$spec" =~ ^([a-z0-9_]{1,68}[.]lxs):([a-z_][a-z0-9_-]{0,67})$ ]]; then
+        if ! [[ "$spec" =~ ^([a-z0-9_]{1,68}[.]lxs):([a-z_][a-z0-9_?-]{0,67})$ ]]; then
             echo "Invalid build-owned callback descriptor: $spec" >&2
             exit 2
         fi
