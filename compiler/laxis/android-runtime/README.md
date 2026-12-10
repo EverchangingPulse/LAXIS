@@ -79,3 +79,11 @@ different binding or invalid handle is refused, not invoked indirectly.
 No arbitrary function pointer or raw AOT words are accepted. This is a
 limited linked runtime path, not Studio's general call or closure
 implementation.
+
+The checked call-frame executor runs narrow, typed records issued by a
+verified compiler. It binds argument handles and locals, can resolve a
+lexical name, invoke an exact linked primitive, branch or jump with bounded
+fuel, and return a value. A failing frame rewinds its arena allocations
+and reports the failing instruction. It cannot run arbitrary image words,
+recursive/general calls or closures, or a full Studio module. The trusted
+producer still has to connect these capabilities to Studio's functions.

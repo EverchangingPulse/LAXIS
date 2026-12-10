@@ -42,3 +42,10 @@ add_library(laxis_android_data_activation STATIC
 target_link_libraries(laxis_android_data_activation PRIVATE laxis_android_runtime_bindings laxis_android_linked_calls)
 set_target_properties(laxis_android_data_activation PROPERTIES
     LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+
+add_library(laxis_android_call_frames STATIC
+    "${CMAKE_CURRENT_LIST_DIR}/call-frame-generated.S"
+    "${CMAKE_CURRENT_LIST_DIR}/call-frame-transport.c")
+target_link_libraries(laxis_android_call_frames PRIVATE laxis_android_linked_calls)
+set_target_properties(laxis_android_call_frames PROPERTIES
+    LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
