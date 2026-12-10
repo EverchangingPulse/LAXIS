@@ -105,6 +105,14 @@ does not run load, read files, or emit calls to reader-service host
 intrinsics on this route. The Android workspace-to-linker route and
 general LAXIS value ABI are not connected by this offline entry.
 
+For offline generation, run
+`compiler/laxis/build-closed-source-assembly.sh BOOTSTRAP OUTPUT DEPENDENCY.lxs ENTRY.lxs`.
+It stages an explicit dependency-first set (32 files, 1 MiB total),
+then uses the LAXIS compiler to write one ARM64 assembly output. An
+existing output is replaced only after the whole source set succeeds.
+The bootstrap runs on the build host; it is not linked into the output
+or used by the compiled program.
+
 ## Disconnected experiments
 
 The call-frame executor and the restricted compile-defn producer below
