@@ -27,6 +27,8 @@ _Static_assert(offsetof(struct Selection,cursor)==56 && sizeof(struct Selection)
 long laxis_reader_layout_select(struct Selection *);
 long laxis_reader_viewport_start(void *,long,long,long,long);
 long laxis_reader_viewport_resize(void *,long,long,long,long,long);
+struct Wire { unsigned char *data; size_t capacity,count; };
+long laxis_reader_studio_json_text(void *,long,struct Wire *);
 struct View { const unsigned char *data; size_t size; };
 long laxis_arena_init(void *,size_t,size_t,size_t);
 long laxis_arena_text(void *,const void *,size_t);
@@ -103,6 +105,40 @@ static int frame_kind(long frame,long variant,const char *kind) {
     long root=frame%65536;
     struct View tag=laxis_arena_text_view(arena,laxis_arena_car(arena,root));
     return tag.data && tag.size==strlen(kind) && !memcmp(tag.data,kind,tag.size);
+}
+static int json_wire(void) {
+    unsigned char input[256],actual[1024],expect[1024];
+    const unsigned char hex[]="0123456789abcdef";
+    size_t n=0;
+    expect[n++]='"';
+    for (unsigned i=0;i<256;++i) {
+        input[i]=(unsigned char)i;
+        if(i<32) {
+            memcpy(expect+n,"\\u00",4);
+            n+=4;
+            expect[n++]=hex[i>>4];
+            expect[n++]=hex[i&15];
+        } else {
+            if(i=='"' || i=='\\') expect[n++]='\\';
+            expect[n++]=(unsigned char)i;
+        }
+    }
+    expect[n++]='"';
+    memset(actual,0xff,sizeof actual);
+    CHECK(laxis_arena_init(arena,sizeof arena,4096,32768)==0);
+    long text=laxis_arena_text(arena,input,sizeof input);
+    CHECK(text>0);
+    struct Wire out={actual,n,0};
+    CHECK(laxis_reader_studio_json_text(arena,text,&out)==0);
+    CHECK(out.count==n && !memcmp(expect,actual,n) && actual[n]==0xff);
+    out.capacity=n-1;out.count=0;
+    memset(actual,0xff,sizeof actual);
+    CHECK(laxis_reader_studio_json_text(arena,text,&out)==-1 && out.count==n-1 && actual[n-1]==0xff);
+    out.capacity=sizeof actual;out.count=0;
+    CHECK(laxis_reader_studio_json_text(arena,0,&out)==-1 && out.count==0);
+    CHECK(laxis_reader_studio_json_text(arena,laxis_arena_text(arena,"",0),&out)==0);
+    CHECK(out.count==2 && !memcmp(actual,"\"\"",2));
+    return 0;
 }
 int main(void) {
     int fd=open("workspace",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
@@ -275,5 +311,6 @@ int main(void) {
     source[0]=source[sizeof source-1]='"';
     long largest=laxis_arena_text(arena,source,sizeof source);
     CHECK(largest>0 && laxis_reader_layout_text_valid(arena,largest)==1);
+    CHECK(json_wire()==0);
     return 0;
 }

@@ -1,0 +1,32 @@
+; Byte-for-byte equivalent of the Studio transport's JSON string encoding.
+; Input is a length-delimited semantic UTF-8 text value, not a quoted lexeme.
+; On failure discard the output request; it may contain a partial string.
+(defn studio_json_hex ((n :i64)) :i64
+    (if (< n 10) (+ n 48) (+ n 87)))
+
+(defn studio_json_control ((out :i64) (byte :i64)) :i64
+    (if (wire_put out 92) -1
+        (if (wire_put out 117) -1
+            (if (wire_put out 48) -1
+                (if (wire_put out 48) -1
+                    (if (wire_put out (+ 48 (< 15 byte))) -1
+                        (wire_put out (studio_json_hex (bit-and byte 15)))))))))
+
+(defn studio_json_text_byte ((out :i64) (byte :i64)) :i64
+    (if (< byte 32) (studio_json_control out byte)
+        (if (if (= byte 34) 1 (= byte 92))
+            (if (wire_put out 92) -1 (wire_put out byte))
+            (wire_put out byte))))
+
+(defn studio_json_text_walk ((arena :i64) (text :i64) (out :i64) (pos :i64) (length :i64)) :i64
+    (if (= pos length) (wire_put out 34)
+        (let ((byte (arena_lexeme_byte arena text pos)))
+            (if (< byte 0) -1
+                (if (studio_json_text_byte out byte) -1
+                    (studio_json_text_walk arena text out (+ pos 1) length))))))
+
+(defn studio_json_text ((arena :i64) (text :i64) (out :i64)) :i64
+    (let ((length (arena_lexeme_length arena text)))
+        (if (< length 0) -1
+            (if (wire_put out 34) -1
+                (studio_json_text_walk arena text out 0 length)))))

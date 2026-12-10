@@ -29,7 +29,7 @@ awk '/^[(]def layout-(events|parts|roles|panels|navs) /' \
     "$repo/android/app/src/main/assets/studio.lxs" > catalog-input.lxs
 test "$(wc -l < catalog-input.lxs)" = 5
 "$qemu" "$bootstrap" call-task "$runtime/layout-schema-catalog.lxs" emit_layout_catalog "$work/catalog-input.lxs" > catalog.lxs
-emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-text.lxs" "$runtime/layout-select.lxs" "$runtime/layout-viewport.lxs" "$proof/layout-policy.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs" "$runtime/layout-schema.lxs" "$work/catalog.lxs")
+emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-text.lxs" "$runtime/layout-select.lxs" "$runtime/studio-json-text.lxs" "$runtime/layout-viewport.lxs" "$proof/layout-policy.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs" "$runtime/layout-schema.lxs" "$work/catalog.lxs")
 )" > tree.S
 reject() {
     if emit emit-tree "$1" > bad.S 2> bad.log; then echo 'Unsafe standalone source accepted' >&2; exit 1; fi
@@ -65,7 +65,7 @@ awk '
 "$qemu" "$bootstrap" call-task "$runtime/layout-schema-oracle.lxs" stock_layout_schema "$work/stock-layout.lxs" "$layout"
 "$qemu" "$bootstrap" call-task "$runtime/layout-tree-oracle.lxs" layout-repr "$layout" > expected
 cc="$llvm/aarch64-linux-android26-clang"
-objects=(lex.S read.S draft.S tree.S "$runtime/layout-prepare.S" "$runtime/layout-lex-driver.S" "$runtime/layout-token-cursor.S" \
+objects=(lex.S read.S draft.S tree.S "$runtime/layout-prepare.S" "$runtime/studio-wire-buffer.S" "$runtime/layout-lex-driver.S" "$runtime/layout-token-cursor.S" \
     "$runtime/value-arena.S" "$runtime/layout-token-buffer.S" "$runtime/layout-lexeme.S" "$proof/workspace-read.S")
 "$cc" -shared -nostdlib -Wl,--no-undefined,-z,max-page-size=16384 "${objects[@]}" -lc -o tree.so
 "$llvm/llvm-readelf" -h -lW -d --dyn-syms -W tree.so > elf.txt
@@ -86,3 +86,4 @@ echo 'PASS: native node schema and unconditional editor checks'
 echo 'PASS: compiled string escapes, UTF-8 scalar decoding and bounded long-string traversal'
 echo 'PASS: native active/draft/embedded layout selection with no writes'
 echo 'PASS: compiled first-frame root and resize routing use the selected layout without reloading'
+echo 'PASS: compiled Studio JSON text matches the old transport for every byte'

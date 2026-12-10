@@ -1,0 +1,323 @@
+file	Android stock targets	Android AOT targets	Host CMake targets	other reference files
+android/app/src/main/cpp/bridge.cpp	Studio JNI	Studio JNI	-	-
+android/app/src/main/cpp/ide_bridge.cpp	Studio JNI	Studio JNI	-	-
+android/app/src/main/cpp/standalone_app_bridge.cpp	exported app	exported app	-	-
+compiler/laxis/aot-host/laxis-port-compiler.hpp.in	-	Studio JNI, bundled CLI, exported app	lisp_core, lisp_native_lexical_unwind_tests	-
+compiler/laxis/aot-host/math-admission.hpp	-	Studio JNI, bundled CLI, exported app	lisp_core	-
+compiler/laxis/aot-host/module-set.cpp	-	Studio JNI, bundled CLI, exported app	lisp_core	-
+compiler/laxis/aot-host/module-set.hpp	-	Studio JNI, bundled CLI, exported app	lisp, lisp_core, lisp_editor_test_explorer_tests, lisp_editor_voice_code_tests, lisp_native_android_bundle_tests, lisp_native_build_cache_tests, lisp_native_build_kit_tests, lisp_native_lexical_unwind_tests, lisp_standalone_app_tests	-
+compiler/laxis/aot-host/port-files.cpp	-	Studio JNI, bundled CLI, exported app	lisp_core	-
+compiler/laxis/aot-host/port-files.hpp	-	Studio JNI, bundled CLI, exported app	lisp, lisp_core, lisp_editor_test_explorer_tests, lisp_editor_voice_code_tests, lisp_native_android_bundle_tests, lisp_native_build_cache_tests, lisp_native_build_kit_tests, lisp_standalone_app_tests	-
+compiler/laxis/aot-host/studio-plain-forms.hpp	-	Studio JNI, bundled CLI, exported app	lisp_core	-
+compiler/laxis/aot-host/studio-template-preview.hpp	-	Studio JNI, bundled CLI, exported app	lisp_core	-
+compiler/laxis/bootstrap-emit.cpp	-	-	-	compiler/laxis/README.md
+compiler/laxis/tests-compact-seed.cpp	-	-	-	-
+compiler/laxis/tests-native-android-bundle.cpp	-	-	lisp_native_android_bundle_tests	-
+compiler/laxis/tests-native-assistant-serialization.cpp	-	-	-	-
+compiler/laxis/tests-native-build-cache.cpp	-	-	lisp_native_build_cache_tests	-
+compiler/laxis/tests-native-build-kit-apk.cpp	-	-	lisp_native_build_kit_tests	-
+compiler/laxis/tests-native-bytecode-link.cpp	-	-	-	-
+compiler/laxis/tests-native-device-library.cpp	-	-	-	-
+compiler/laxis/tests-native-ftp-library.cpp	-	-	-	-
+compiler/laxis/tests-native-http-library.cpp	-	-	-	-
+compiler/laxis/tests-native-lexical-unwind.cpp	-	-	lisp_native_lexical_unwind_tests	-
+compiler/laxis/tests-native-service-gateway.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-agent-test-items.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-agent-test-record.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-assembly-clear.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-assembly-file.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-assembly-progress.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-assembly-write.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-build-files.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-build-prelude.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-build-records.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-build-report.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-build-sources.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-build-status.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-build-wrappers.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-build.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-chat-access.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-chat-view-leaves.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-clean.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-companions.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-create-file.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-destination-buttons.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-docking.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-editor-node.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-entry-path.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-fingerprint.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-init-preferences.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-layout-elements.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-layout-loader.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-layout-migration.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-layout-part.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-layout-start.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-layout-validation.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-legacy-renderer.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-listed-sources.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-live-bootstrap.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-live-revision.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-lxd-reader.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-mode.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-named-sources.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-native-preview.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-new-module.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-new-project.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-panel-controls.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-parse-source.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-plain-forms.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-project-create-file.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-project-fields.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-project-index.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-project-migration-start.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-project-migration.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-run-one-test.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-runtime-sources.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-save-all.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-seed-workspace.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-startup.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-template-preview.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-test-paths.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-test-result-lines.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-tree-render.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-version-row.cpp	-	-	-	-
+compiler/laxis/tests-native-studio-view-style.cpp	-	-	-	-
+examples/native_driver.cpp	-	-	-	scripts/test-bootstrap-compiler.sh, scripts/test-meta-advanced.sh, scripts/test-meta-extended.sh, scripts/test-meta.sh, scripts/test-native.sh
+examples/standalone-counter/tests/check-runtime.cpp	-	-	-	-
+src/advanced_collections.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/advanced_collections.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/arm64.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/artifact.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core, lisp_native_lexical_unwind_tests	-
+src/bigint.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/bounded_queue.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/bounded_queue.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/bytecode_vm.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core, lisp_g05_vm_debug_tests	-
+src/bytecode_vm.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core, lisp_g05_vm_debug_tests	-
+src/collections.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/conditions.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/device.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/editor_binding_index.hpp	exported app	Studio JNI, exported app	laxis-lsp-analysis, lisp_editor_binding_index_tests, lisp_editor_call_hierarchy_tests, lisp_editor_change_signature_tests, lisp_editor_debugger_tests, lisp_editor_implementations_tests, lisp_editor_inline_tests, lisp_editor_inspections_tests, lisp_editor_live_diagnostics_tests, lisp_editor_safe_delete_tests, lisp_native_android_bundle_tests, lisp_standalone_app_tests	-
+src/editor_build_declarations.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core, lisp_editor_build_declarations_tests	-
+src/editor_call_hierarchy.hpp	-	Studio JNI	lisp_editor_call_hierarchy_tests, lisp_native_android_bundle_tests	-
+src/editor_change_signature.hpp	-	Studio JNI	lisp_editor_change_signature_tests, lisp_native_android_bundle_tests	-
+src/editor_debug_hook.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core, lisp_editor_debugger_tests, lisp_native_android_bundle_tests	-
+src/editor_debugger.hpp	-	Studio JNI	lisp_editor_debugger_tests, lisp_native_android_bundle_tests	-
+src/editor_delimiters.hpp	Studio JNI	Studio JNI	laxis-lsp-analysis, lisp_editor_delimiter_tests, lisp_native_android_bundle_tests	-
+src/editor_implementations.hpp	-	Studio JNI	lisp_editor_implementations_tests, lisp_native_android_bundle_tests	-
+src/editor_inline.hpp	-	Studio JNI	lisp_editor_inline_tests, lisp_native_android_bundle_tests	-
+src/editor_inline_completion.hpp	-	Studio JNI	lisp_editor_inline_completion_tests, lisp_native_android_bundle_tests	-
+src/editor_inspections.hpp	-	Studio JNI	laxis-lsp-analysis, lisp_editor_inspections_tests, lisp_editor_live_diagnostics_tests, lisp_native_android_bundle_tests	-
+src/editor_live_diagnostics.hpp	-	Studio JNI	laxis-lsp-analysis, lisp_editor_live_diagnostics_tests, lisp_native_android_bundle_tests	-
+src/editor_macro_preview.hpp	-	Studio JNI	lisp_editor_macro_preview_tests, lisp_native_android_bundle_tests	-
+src/editor_refactor_authority.hpp	-	Studio JNI	lisp_native_android_bundle_tests	-
+src/editor_refactor_method_authority.hpp	-	Studio JNI	lisp_editor_implementations_tests, lisp_editor_inline_tests, lisp_native_android_bundle_tests	-
+src/editor_refactor_move_authority.hpp	-	Studio JNI	lisp_native_android_bundle_tests	-
+src/editor_refactor_service.hpp	-	Studio JNI	lisp_native_android_bundle_tests	-
+src/editor_refactor_syntax.hpp	exported app	Studio JNI, exported app	laxis-lsp-analysis, lisp_editor_binding_index_tests, lisp_editor_call_hierarchy_tests, lisp_editor_change_signature_tests, lisp_editor_debugger_tests, lisp_editor_implementations_tests, lisp_editor_inline_tests, lisp_editor_inspections_tests, lisp_editor_live_diagnostics_tests, lisp_editor_macro_preview_tests, lisp_editor_refactor_syntax_tests, lisp_editor_safe_delete_tests, lisp_editor_structural_edit_tests, lisp_editor_structural_search_tests, lisp_editor_voice_code_tests, lisp_native_android_bundle_tests, lisp_standalone_app_tests	-
+src/editor_safe_delete.hpp	-	Studio JNI	lisp_editor_safe_delete_tests, lisp_native_android_bundle_tests	-
+src/editor_structural_edit.hpp	-	Studio JNI	lisp_editor_structural_edit_tests, lisp_native_android_bundle_tests	-
+src/editor_structural_search.hpp	-	Studio JNI	lisp_editor_structural_search_tests, lisp_native_android_bundle_tests	-
+src/editor_test_explorer.hpp	-	Studio JNI, bundled CLI, exported app	lisp_core, lisp_editor_test_explorer_tests, lisp_native_android_bundle_tests	-
+src/editor_voice_code.hpp	-	Studio JNI	lisp_editor_voice_code_tests, lisp_native_android_bundle_tests	-
+src/graph_collections.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/graph_collections.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/graphics.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/graphics.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/heap.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/ide_host.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/ide_host.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	laxis-lsp-analysis, lisp, lisp_core, lisp_git_panel_tests, lisp_ide_recovery_tests, lisp_ide_reload_tests, lisp_ide_tests, lisp_n07_console_tests, lisp_native_android_bundle_tests, lisp_native_build_cache_tests, lisp_wiki_studio_tests	-
+src/image.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/laxis_lsp_analysis.cpp	-	-	laxis-lsp-analysis	-
+src/library_image.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/library_image.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp, lisp_core, lisp_library_image_tests	-
+src/lisp.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/lisp.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	laxis-lsp-analysis, lisp, lisp_benchmarks, lisp_compact_vm_tests, lisp_core, lisp_device_tests, lisp_editor_binding_index_tests, lisp_editor_build_declarations_tests, lisp_editor_call_hierarchy_tests, lisp_editor_change_signature_tests, lisp_editor_debugger_tests, lisp_editor_delimiter_tests, lisp_editor_implementations_tests, lisp_editor_inline_tests, lisp_editor_inspections_tests, lisp_editor_live_diagnostics_tests, lisp_editor_macro_preview_tests, lisp_editor_refactor_syntax_tests, lisp_editor_safe_delete_tests, lisp_editor_structural_edit_tests, lisp_editor_structural_search_tests, lisp_editor_test_explorer_tests, lisp_editor_voice_code_tests, lisp_g05_vm_debug_tests, lisp_git_panel_tests, lisp_ide_recovery_tests, lisp_ide_reload_tests, lisp_ide_tests, lisp_library_image_tests, lisp_n07_console_tests, lisp_native_android_bundle_tests, lisp_native_build_cache_tests, lisp_native_build_kit_tests, lisp_native_lexical_unwind_tests, lisp_shared_lazy_slot_tests, lisp_standalone_app_tests, lisp_tests, lisp_wiki_studio_tests	-
+src/main.cpp	bundled CLI	bundled CLI	lisp	-
+src/managed-code.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core, lisp_native_lexical_unwind_tests	-
+src/managed-frame.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/managed-frame.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/managed-sink.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/metaprogramming.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/mobile_window.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	-	-
+src/mobile_window.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	-	-
+src/native-activation.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/native-activation.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp, lisp_core, lisp_editor_test_explorer_tests, lisp_editor_voice_code_tests, lisp_native_android_bundle_tests, lisp_native_build_cache_tests, lisp_native_build_kit_tests, lisp_native_lexical_unwind_tests, lisp_standalone_app_tests	-
+src/native-forward-guard.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/native-iterator-plan.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/native-iterator.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/native-lexical-control.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/native-lexical-loop.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/native-local-assignment.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/native-pair-bindings.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	laxis-lsp-analysis, lisp_core, lisp_editor_implementations_tests, lisp_editor_inline_tests, lisp_editor_inspections_tests, lisp_editor_live_diagnostics_tests, lisp_editor_test_explorer_tests, lisp_g05_vm_debug_tests, lisp_native_android_bundle_tests, lisp_native_build_kit_tests, lisp_native_lexical_unwind_tests	-
+src/native-pair-trace.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	laxis-lsp-analysis, lisp_core, lisp_editor_binding_index_tests, lisp_editor_call_hierarchy_tests, lisp_editor_change_signature_tests, lisp_editor_debugger_tests, lisp_editor_implementations_tests, lisp_editor_inline_tests, lisp_editor_inspections_tests, lisp_editor_live_diagnostics_tests, lisp_editor_macro_preview_tests, lisp_editor_safe_delete_tests, lisp_editor_test_explorer_tests, lisp_editor_voice_code_tests, lisp_g05_vm_debug_tests, lisp_native_android_bundle_tests, lisp_native_build_kit_tests, lisp_native_lexical_unwind_tests, lisp_standalone_app_tests	-
+src/native-pending-plan.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/native-private-forward-import.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/native-studio-alien-dispatch.hpp	-	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/native-studio-chat-command.hpp	-	Studio JNI, bundled CLI, exported app	lisp_core, lisp_native_lexical_unwind_tests	-
+src/native-studio-git-dispatch.hpp	-	Studio JNI, bundled CLI, exported app	lisp_core, lisp_native_lexical_unwind_tests	-
+src/native-studio-layout-renderer.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/native-studio-memory-report.hpp	-	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/native-text-join.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/network.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/objects.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/parallel.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/shared_lazy_slot.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core, lisp_shared_lazy_slot_tests	-
+src/standalone_app.hpp	exported app	Studio JNI, exported app	lisp_native_android_bundle_tests, lisp_standalone_app_tests	-
+src/stdlib_bootstrap.hpp.in	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/studio_alien_scoped.hpp.in	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/symbol.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/timers.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/trie.cpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/trie.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/unicode.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	laxis-lsp-analysis, lisp_core, lisp_editor_binding_index_tests, lisp_editor_build_declarations_tests, lisp_editor_call_hierarchy_tests, lisp_editor_change_signature_tests, lisp_editor_debugger_tests, lisp_editor_delimiter_tests, lisp_editor_implementations_tests, lisp_editor_inline_completion_tests, lisp_editor_inline_tests, lisp_editor_inspections_tests, lisp_editor_live_diagnostics_tests, lisp_editor_macro_preview_tests, lisp_editor_refactor_syntax_tests, lisp_editor_safe_delete_tests, lisp_editor_structural_edit_tests, lisp_editor_structural_search_tests, lisp_editor_test_explorer_tests, lisp_editor_voice_code_tests, lisp_native_android_bundle_tests, lisp_standalone_app_tests	-
+src/unicode_data.hpp	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	laxis-lsp-analysis, lisp_core, lisp_editor_binding_index_tests, lisp_editor_build_declarations_tests, lisp_editor_call_hierarchy_tests, lisp_editor_change_signature_tests, lisp_editor_debugger_tests, lisp_editor_delimiter_tests, lisp_editor_implementations_tests, lisp_editor_inline_completion_tests, lisp_editor_inline_tests, lisp_editor_inspections_tests, lisp_editor_live_diagnostics_tests, lisp_editor_macro_preview_tests, lisp_editor_refactor_syntax_tests, lisp_editor_safe_delete_tests, lisp_editor_structural_edit_tests, lisp_editor_structural_search_tests, lisp_editor_test_explorer_tests, lisp_editor_voice_code_tests, lisp_native_android_bundle_tests, lisp_standalone_app_tests	-
+src/wiki_bootstrap.hpp.in	Studio JNI, bundled CLI, exported app	Studio JNI, bundled CLI, exported app	lisp_core	-
+src/window.cpp	-	-	lisp_core	-
+tests/benchmarks.cpp	-	-	lisp_benchmarks	-
+tests/compact_vm_runner.cpp	-	-	lisp_compact_vm_tests	-
+tests/compact_vm_test_access.hpp	-	-	lisp_benchmarks, lisp_compact_vm_tests, lisp_tests	-
+tests/device_tests.cpp	-	-	lisp_device_tests	-
+tests/editor_binding_index.cpp	-	-	lisp_editor_binding_index_tests	-
+tests/editor_build_declarations.cpp	-	-	lisp_editor_build_declarations_tests	-
+tests/editor_call_hierarchy.cpp	-	-	lisp_editor_call_hierarchy_tests	-
+tests/editor_change_signature.cpp	-	-	lisp_editor_change_signature_tests	-
+tests/editor_debugger.cpp	-	-	lisp_editor_debugger_tests	-
+tests/editor_delimiters.cpp	-	-	lisp_editor_delimiter_tests	-
+tests/editor_implementations.cpp	-	-	lisp_editor_implementations_tests	-
+tests/editor_inline.cpp	-	-	lisp_editor_inline_tests	-
+tests/editor_inline_completion.cpp	-	-	lisp_editor_inline_completion_tests	-
+tests/editor_inspections.cpp	-	-	lisp_editor_inspections_tests	-
+tests/editor_live_diagnostics.cpp	-	-	lisp_editor_live_diagnostics_tests	-
+tests/editor_macro_preview.cpp	-	-	lisp_editor_macro_preview_tests	-
+tests/editor_refactor_authority.cpp	-	-	-	-
+tests/editor_refactor_method_authority.cpp	-	-	-	-
+tests/editor_refactor_syntax.cpp	-	-	lisp_editor_refactor_syntax_tests	-
+tests/editor_safe_delete.cpp	-	-	lisp_editor_safe_delete_tests	-
+tests/editor_structural_edit.cpp	-	-	lisp_editor_structural_edit_tests	-
+tests/editor_structural_search.cpp	-	-	lisp_editor_structural_search_tests	-
+tests/editor_test_explorer.cpp	-	-	lisp_editor_test_explorer_tests	-
+tests/editor_voice_code.cpp	-	-	lisp_editor_voice_code_tests	-
+tests/g05_vm_debug.cpp	-	-	lisp_g05_vm_debug_tests	-
+tests/git_panel_tests.cpp	-	-	lisp_git_panel_tests	-
+tests/ide_recovery_tests.cpp	-	-	lisp_ide_recovery_tests	-
+tests/ide_reload_tests.cpp	-	-	lisp_ide_reload_tests	-
+tests/ide_tests.cpp	-	-	lisp_ide_tests	-
+tests/laxis_hotpath_benchmark.cpp	-	-	-	.github/workflows/hotpath-performance.yml
+tests/library_image_tests.cpp	-	-	lisp_library_image_tests	-
+tests/list_lookup_benchmark.cpp	-	-	-	.github/workflows/list-performance.yml
+tests/mobile_tests.cpp	-	-	-	CMakeLists.txt
+tests/n07_console.cpp	-	-	lisp_n07_console_tests	-
+tests/shared_lazy_slot_tests.cpp	-	-	lisp_shared_lazy_slot_tests	-
+tests/standalone_app.cpp	-	-	lisp_standalone_app_tests	-
+tests/standalone_app_native.cpp	-	-	-	-
+tests/studio_chat_benchmark.cpp	-	-	-	.github/workflows/hotpath-performance.yml
+tests/studio_native_adaptive_track.cpp	-	-	-	-
+tests/studio_native_agent_export.cpp	-	-	-	-
+tests/studio_native_alien_events.cpp	-	-	-	-
+tests/studio_native_alien_plan.cpp	-	-	-	-
+tests/studio_native_alien_scoped_compose.cpp	-	-	-	-
+tests/studio_native_alien_session.cpp	-	-	-	-
+tests/studio_native_chat_access.cpp	-	-	-	-
+tests/studio_native_chat_agent_settings.cpp	-	-	-	-
+tests/studio_native_chat_dispatch.cpp	-	-	-	-
+tests/studio_native_chat_history.cpp	-	-	-	-
+tests/studio_native_chat_model_catalog.cpp	-	-	-	-
+tests/studio_native_chat_render.cpp	-	-	-	-
+tests/studio_native_compile_buffer.cpp	-	-	-	-
+tests/studio_native_configured_tests.cpp	-	-	-	-
+tests/studio_native_console_host.cpp	-	-	-	-
+tests/studio_native_debug.cpp	-	-	-	-
+tests/studio_native_debug_report.cpp	-	-	-	-
+tests/studio_native_debug_tail.cpp	-	-	-	-
+tests/studio_native_dispatch_ui.cpp	-	-	-	-
+tests/studio_native_editor_actions.cpp	-	-	-	-
+tests/studio_native_editor_dispatch.cpp	-	-	-	-
+tests/studio_native_export.cpp	-	-	-	-
+tests/studio_native_file_group.cpp	-	-	-	-
+tests/studio_native_final_dispatch.cpp	-	-	-	-
+tests/studio_native_final_routing.cpp	-	-	-	-
+tests/studio_native_git_admin_flow.cpp	-	-	-	-
+tests/studio_native_git_admin_refs.cpp	-	-	-	-
+tests/studio_native_git_admin_route.cpp	-	-	-	-
+tests/studio_native_git_admin_state.cpp	-	-	-	-
+tests/studio_native_git_bisect_ui.cpp	-	-	-	-
+tests/studio_native_git_command.cpp	-	-	-	-
+tests/studio_native_git_compare_choices.cpp	-	-	-	-
+tests/studio_native_git_compare_flow.cpp	-	-	-	-
+tests/studio_native_git_conflict_actions.cpp	-	-	-	-
+tests/studio_native_git_conflict_read.cpp	-	-	-	-
+tests/studio_native_git_conflict_view.cpp	-	-	-	-
+tests/studio_native_git_diff_alignment.cpp	-	-	-	-
+tests/studio_native_git_diff_render.cpp	-	-	-	-
+tests/studio_native_git_diff_requests.cpp	-	-	-	-
+tests/studio_native_git_editor_controls.cpp	-	-	-	-
+tests/studio_native_git_editor_hunks.cpp	-	-	-	-
+tests/studio_native_git_editor_watch.cpp	-	-	-	-
+tests/studio_native_git_event.cpp	-	-	-	-
+tests/studio_native_git_file_panel.cpp	-	-	-	-
+tests/studio_native_git_framing.cpp	-	-	-	-
+tests/studio_native_git_history_controls.cpp	-	-	-	-
+tests/studio_native_git_history_page.cpp	-	-	-	-
+tests/studio_native_git_history_report.cpp	-	-	-	-
+tests/studio_native_git_integration.cpp	-	-	-	-
+tests/studio_native_git_output.cpp	-	-	-	-
+tests/studio_native_git_partial_parse.cpp	-	-	-	-
+tests/studio_native_git_partial_selection.cpp	-	-	-	-
+tests/studio_native_git_partial_target.cpp	-	-	-	-
+tests/studio_native_git_paths.cpp	-	-	-	-
+tests/studio_native_git_quote.cpp	-	-	-	-
+tests/studio_native_git_rebase_plan.cpp	-	-	-	-
+tests/studio_native_git_rebase_review.cpp	-	-	-	-
+tests/studio_native_git_repository.cpp	-	-	-	-
+tests/studio_native_git_result.cpp	-	-	-	-
+tests/studio_native_git_revert_guard.cpp	-	-	-	-
+tests/studio_native_git_root_result.cpp	-	-	-	-
+tests/studio_native_git_stash_data.cpp	-	-	-	-
+tests/studio_native_git_stash_menu.cpp	-	-	-	-
+tests/studio_native_git_stash_workflows.cpp	-	-	-	-
+tests/studio_native_git_submodule_controls.cpp	-	-	-	-
+tests/studio_native_git_submodule_list.cpp	-	-	-	-
+tests/studio_native_git_tab_controls.cpp	-	-	-	-
+tests/studio_native_git_tab_state.cpp	-	-	-	-
+tests/studio_native_git_watch.cpp	-	-	-	-
+tests/studio_native_git_worktree_ui.cpp	-	-	-	-
+tests/studio_native_github_approval.cpp	-	-	-	-
+tests/studio_native_github_create.cpp	-	-	-	-
+tests/studio_native_github_entries.cpp	-	-	-	-
+tests/studio_native_github_json_data.cpp	-	-	-	-
+tests/studio_native_github_json_parser.cpp	-	-	-	-
+tests/studio_native_github_panel.cpp	-	-	-	-
+tests/studio_native_github_response.cpp	-	-	-	-
+tests/studio_native_hot_candidates.cpp	-	-	-	compiler/laxis/README.md
+tests/studio_native_hot_companion.cpp	-	-	-	compiler/laxis/README.md
+tests/studio_native_hot_dispatch.cpp	-	-	-	compiler/laxis/README.md
+tests/studio_native_late_assembly.cpp	-	-	-	-
+tests/studio_native_late_project.cpp	-	-	-	-
+tests/studio_native_layout_command.cpp	-	-	-	-
+tests/studio_native_layout_format.cpp	-	-	-	-
+tests/studio_native_layout_menu.cpp	-	-	-	-
+tests/studio_native_layout_preview.cpp	-	-	-	-
+tests/studio_native_layout_resize.cpp	-	-	-	-
+tests/studio_native_live_activate.cpp	-	-	-	-
+tests/studio_native_live_backup.cpp	-	-	-	-
+tests/studio_native_live_module.cpp	-	-	-	-
+tests/studio_native_live_node.cpp	-	-	-	-
+tests/studio_native_live_result.cpp	-	-	-	-
+tests/studio_native_live_snapshot.cpp	-	-	-	-
+tests/studio_native_project_apk.cpp	-	-	-	-
+tests/studio_native_project_bundle.cpp	-	-	-	-
+tests/studio_native_project_commands.cpp	-	-	-	-
+tests/studio_native_project_inventory.cpp	-	-	-	-
+tests/studio_native_project_sources.cpp	-	-	-	-
+tests/studio_native_project_tree.cpp	-	-	-	-
+tests/studio_native_refactor_objects.cpp	-	-	-	-
+tests/studio_native_refactor_preview.cpp	-	-	-	-
+tests/studio_native_refactor_scope.cpp	-	-	-	-
+tests/studio_native_run_tests.cpp	-	-	-	-
+tests/studio_native_search.cpp	-	-	-	-
+tests/studio_native_terminal_controls.cpp	-	-	-	-
+tests/studio_native_ui_command.cpp	-	-	-	-
+tests/studio_native_ui_menu.cpp	-	-	-	-
+tests/studio_native_wiki_request.cpp	-	-	-	-
+tests/tests.cpp	-	-	lisp_tests	-
+tests/wiki_studio.cpp	-	-	lisp_wiki_studio_tests	-

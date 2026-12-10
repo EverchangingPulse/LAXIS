@@ -243,6 +243,7 @@
           (reader_take 1 "laxis_reader_take") (reader_peek 1 "laxis_reader_peek")
           (token_event 2 "laxis_token_event") (token_push 2 "laxis_token_push")
           (token_span 3 "laxis_token_span")
+          (wire_put 2 "laxis_studio_wire_put")
           (layout_prepare 2 "laxis_layout_prepare")
           (layout_prepared_arena 1 "laxis_layout_prepared_arena")
           (layout_prepared_cursor 1 "laxis_layout_prepared_cursor")
