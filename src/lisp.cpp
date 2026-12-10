@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <bit>
 #include <charconv>
+#include <chrono>
 #include <cctype>
 #include <limits>
 #include <sstream>
@@ -25,6 +26,44 @@
 #include <cerrno>
 
 namespace lisp {
+#ifdef LAXIS_COMPILED_DEVICE
+extern "C" int64_t laxis_reader_device_dispatch(int64_t,int64_t,int64_t,int64_t,const char*,int64_t);
+void Runtime::install_device(const std::function<std::shared_ptr<Function>(const std::string&,Function::Native)>& bind) {
+    // Marshal the legacy runtime's values and platform effects only. The
+    // dispatcher's arity, phase and operation policy is compiled LAXIS.
+    const auto adapter=[](int64_t kind,Runtime& rt,Environment& env,const List& args)->Value {
+        const auto* name=args.empty()?nullptr:std::get_if<Text>(&args.front().data);
+        const auto restricted=rt.isolated_||rt.module_syntax_phase_||!rt.transformer_contexts_.empty();
+        const auto route=laxis_reader_device_dispatch(kind,args.size(),restricted,static_cast<bool>(rt.device_provider_),
+            name?name->storage->data():nullptr,name?static_cast<int64_t>(name->storage->size()):-1);
+        switch (route) {
+            case 0: {
+                List rows{Value(List{std::string("time"),std::string("available"),std::string("Unix epoch milliseconds")})};
+                if (rt.device_provider_) {
+                    auto platform=list(rt.device_provider_(rt,env,List{std::string("capabilities")}));
+                    rows.insert(rows.end(),platform.begin(),platform.end());
+                }
+                return rows;
+            }
+            case 1:
+                return static_cast<int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count());
+            case 2: return rt.device_provider_(rt,env,args);
+            case -1: throw Error("device-capabilities requires no arguments");
+            case -2: throw Error("device access unavailable during isolated or compile-time execution");
+            case -3: throw Error("device-call requires an operation name (text)");
+            case -4: throw Error("time requires no arguments");
+            case -5: throw Error("use device-capabilities for discovery");
+            case -6: throw Error("device operation unavailable on this host: "+*name->storage);
+            default: throw Error("invalid compiled device route");
+        }
+    };
+    bind("device-capabilities",native_pair::CheckedHostPrimitive{"device-capabilities",
+        [adapter](Runtime& rt,Environment& env,const List& args){return adapter(0,rt,env,args);}});
+    bind("device-call",native_pair::CheckedHostPrimitive{"device-call",
+        [adapter](Runtime& rt,Environment& env,const List& args){return adapter(1,rt,env,args);}});
+}
+#endif
 bool truth(const Value& value) {
     if (std::holds_alternative<Nil>(value.data)) return false;
     if (const auto* boolean = std::get_if<bool>(&value.data)) return *boolean;

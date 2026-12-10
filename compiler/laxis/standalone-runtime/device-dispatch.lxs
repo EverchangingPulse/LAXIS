@@ -1,0 +1,20 @@
+; Policy only. The caller marshals LAXIS values and performs the selected
+; clock or platform effect. An absent/nontext operation has size -1.
+(defn device_name_matches ((name :i64) (size :i64) (at :i64) (kind :i64)) :i64
+    (if (= at size) 1
+        (let ((expected (if (= kind 0) (literal_byte "time" at)
+                            (literal_byte "capabilities" at))))
+            (if (= (device_byte name at) expected)
+                (device_name_matches name size (+ at 1) kind) 0))))
+
+; 0 = discovery, 1 = clock, 2 = platform. Negative results are conditions.
+(defn device_dispatch ((call :i64) (argc :i64) (restricted :i64) (provider :i64)
+                       (name :i64) (size :i64)) :i64
+    (if (= call 0)
+        (if (= argc 0) (if restricted -2 0) -1)
+        (if restricted -2
+            (if (< size 0) -3
+                (if (if (= size 4) (device_name_matches name size 0 0) 0)
+                    (if (= argc 1) 1 -4)
+                    (if (if (= size 12) (device_name_matches name size 0 1) 0)
+                        -5 (if provider 2 -6)))))))

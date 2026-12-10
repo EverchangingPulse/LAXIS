@@ -158,3 +158,14 @@ reference route. The test exited successfully after a Scudo allocator
 warning; it does not verify Android lifecycle, APK installation, or device
 memory behavior. The old host still loads the image and dispatches events.
 No whole C++ translation unit was removed.
+
+## Android device policy: first complete C++ source disconnected
+
+The ARM64 Android AOT build no longer compiles or links `src/device.cpp`.
+Compiled LAXIS selects discovery, time, external platform access, or an
+error, including all arity and isolated/compile-time checks. The existing
+runtime only marshals values, reads the clock, calls the Android provider
+when directed, and reports LAXIS conditions. There is no Android fallback to
+the old policy. The original source remains for non-Android and reference
+builds. This removes one file from the 29-source Android AOT baseline; the
+legacy value runtime and Android bridge are not yet disconnected.
