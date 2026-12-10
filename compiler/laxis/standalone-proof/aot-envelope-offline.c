@@ -14,7 +14,7 @@ static void check(const char *label, const unsigned char *data, int64_t n, int64
     }
 }
 
-struct spans { int64_t size, prior, units, actions, reject; };
+struct spans { int64_t size, prior, units, actions, reject, words, seeds; };
 extern int64_t laxis_reader_aot_envelope_project(const unsigned char *, int64_t, struct spans *);
 
 int main(int argc, char **argv) {
@@ -38,6 +38,9 @@ int main(int argc, char **argv) {
     check("valid payload", frame, 29, 0);
     frame[20] = 3; check("legacy tag bound", frame, 29, -3);
     frame[6] = '2'; check("valid compact envelope", frame, 29, 0);
+    struct spans compact = {29, 0, 0, 0, 0, 0, 0};
+    if (laxis_reader_aot_envelope_project(frame, 29, &compact) != -6 ||
+            compact.actions != 0) return 1;
     frame[20] = 8; check("compact tag bound", frame, 29, -3);
     frame[17] = 8; check("compact action bound", frame, 29, -2); frame[17] = 0;
 
@@ -53,10 +56,10 @@ int main(int argc, char **argv) {
     check("actual Studio image", image, size, 0);
     check("actual image truncated", image, size - 1, -3);
     check("actual image extra byte", image, size + 1, -4);
-    struct spans sink = {(int64_t)size, 0, 0, 0, 0};
+    struct spans sink = {(int64_t)size, 0, 0, 0, 0, 0, 0};
     if (laxis_reader_aot_envelope_project(image, size, &sink) != 0 ||
-            sink.units < 1 || sink.actions < 100 || sink.prior != (int64_t)size) return 1;
-    sink = (struct spans){(int64_t)size, 0, 0, 0, 1};
+            sink.units < 1 || sink.actions < 100 || sink.words < 100 || sink.prior != (int64_t)size) return 1;
+    sink = (struct spans){(int64_t)size, 0, 0, 0, 1, 0, 0};
     if (laxis_reader_aot_envelope_project(image, size, &sink) != -5 ||
             sink.units != 0 || sink.actions != 0) return 1;
     free(image);

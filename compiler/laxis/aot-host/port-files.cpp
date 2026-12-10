@@ -90,6 +90,7 @@ std::string encode(const Value& image) {
         throw Error("oversized legacy AOT image");
     return out;
 }
+#ifndef LAXIS_COMPILED_AOT_ENVELOPE
 struct Cursor {
     std::string_view bytes;
     std::size_t number(std::size_t maximum) {
@@ -108,18 +109,15 @@ struct Cursor {
         return value;
     }
 };
-Value decode_action(std::size_t tag, std::string_view field) {
+#endif
+Value decode_action(std::size_t tag, std::string_view field, List metadata) {
     if (!tag) return Value(List{Symbol{"load"},std::string(field)});
     else if (tag==2) return Value(List{Symbol{"binding-reference"},std::string(field)});
     else {
-        Cursor artifact{field};
-        List metadata,octets;
+        List octets;
         const bool compact=tag>=3 && tag!=6;
-        if (compact)
-            for (unsigned k=0;k<4;++k) metadata.emplace_back(std::int64_t(artifact.number(field_limit)));
-        if (tag==4) metadata.emplace_back(std::string(artifact.field()));
-        octets.reserve(artifact.bytes.size());
-        for (unsigned char b:artifact.bytes) octets.emplace_back(static_cast<std::int64_t>(b));
+        octets.reserve(field.size());
+        for (unsigned char b:field) octets.emplace_back(static_cast<std::int64_t>(b));
         if (compact) {
             metadata.emplace_back(std::move(octets));
             return Value(List{Symbol{tag==7 ? "compact-peer-declaration" :
@@ -133,6 +131,7 @@ struct EnvelopeProjection {
     std::string_view bytes;
     List units;
     List actions;
+    List metadata;
     std::string unit;
     bool started=false;
     void finish_unit() {
@@ -144,12 +143,16 @@ extern "C" int64_t laxis_reader_aot_envelope_project(const char*,int64_t,Envelop
 extern "C" __attribute__((visibility("hidden"))) int64_t laxis_aot_emit_span(
         EnvelopeProjection* out,int64_t tag,int64_t first,int64_t end) noexcept {
     try {
-        const auto field=out->bytes.substr(first,end-first);
-        if (tag==-1) {
-            out->finish_unit();
-            out->unit=field;
-            out->started=true;
-        } else out->actions.emplace_back(decode_action(tag,field));
+        if (tag==-2) out->metadata.emplace_back(first);
+        else {
+            const auto field=out->bytes.substr(first,end-first);
+            if (tag==-1) {
+                out->finish_unit();
+                out->unit=field;
+                out->started=true;
+            } else if (tag==-3) out->metadata.emplace_back(std::string(field));
+            else out->actions.emplace_back(decode_action(tag,field,std::exchange(out->metadata,{})));
+        }
         return 0;
     } catch (...) {
         out->failure=std::current_exception();
@@ -157,13 +160,14 @@ extern "C" __attribute__((visibility("hidden"))) int64_t laxis_aot_emit_span(
     }
 }
 Value decode(std::string_view bytes) {
-    EnvelopeProjection projection{bytes,{},{},{},false,{}};
+    EnvelopeProjection projection{bytes,{},{},{},{},false,{}};
     const auto status=laxis_reader_aot_envelope_project(bytes.data(),bytes.size(),&projection);
     if (projection.failure) std::rethrow_exception(projection.failure);
     if (status==-1) throw Error("expected a saved AOT module set");
     if (status==-2) throw Error("invalid AOT unit frame");
     if (status==-3) throw Error("invalid AOT action frame");
     if (status==-4) throw Error("unexpected trailing AOT bytes");
+    if (status==-6) throw Error("invalid compact AOT payload");
     if (status!=0) throw Error("could not project the AOT envelope");
     projection.finish_unit();
     return Value(std::move(projection.units));
@@ -184,7 +188,12 @@ Value decode(std::string_view bytes) {
         for (std::size_t j=0;j<size;++j) {
             const auto tag=cursor.number(version2 ? 7 : 2);
             const auto field=cursor.field();
-            actions.emplace_back(decode_action(tag,field));
+            Cursor artifact{field};
+            List metadata;
+            if (tag>=3 && tag!=6)
+                for (unsigned k=0;k<4;++k) metadata.emplace_back(std::int64_t(artifact.number(field_limit)));
+            if (tag==4) metadata.emplace_back(std::string(artifact.field()));
+            actions.emplace_back(decode_action(tag,artifact.bytes,std::move(metadata)));
         }
         units.emplace_back(List{std::move(name),Value(std::move(actions))});
     }

@@ -25,6 +25,33 @@
 (defn aot_span ((sink :i64) (tag :i64) (first :i64) (end :i64)) :i64
     (if (= sink 0) 0 (aot_emit_span sink tag first end)))
 
+; Decode compact numeric metadata before projecting the action body.
+; Tag -2 carries a metadata word (first), tag -3 a seed text span.
+; -6 marks malformed compact payloads; a zero sink still checks framing only.
+(defn aot_compact_words ((image :i64) (at :i64) (end :i64)
+                         (count :i64) (sink :i64)) :i64
+    (if (= count 0) 0
+        (if (< (- end at) 4) -6
+            (let ((value (aot_word image at)))
+                (if (< 1048576 value) -6
+                    (if (aot_span sink -2 value 0) -5
+                        (aot_compact_words image (+ at 4) end (- count 1) sink)))))))
+
+(defn aot_project_body ((image :i64) (sink :i64) (tag :i64)
+                        (first :i64) (end :i64)) :i64
+    (if (= sink 0) 0
+        (if (if (< tag 3) 1 (= tag 6))
+            (if (aot_span sink tag first end) -5 0)
+            (let ((status (aot_compact_words image first end 4 sink)))
+                (if (< status 0) status
+                    (let ((body (+ first 16)))
+                        (if (= tag 4)
+                            (let ((seed_end (aot_field_end image end body)))
+                                (if (< seed_end 0) -6
+                                    (if (aot_span sink -3 (+ body 4) seed_end) -5
+                                        (if (aot_span sink tag seed_end end) -5 0))))
+                            (if (aot_span sink tag body end) -5 0))))))))
+
 (defn aot_actions_end ((image :i64) (size :i64) (at :i64)
                       (remaining :i64) (max_tag :i64) (sink :i64)) :i64
     (if (= remaining 0) at
@@ -33,8 +60,9 @@
                 (if (< max_tag tag) -3
                     (let ((end (aot_field_end image size (+ at 4))))
                         (if (< end 0) -3
-                            (if (aot_span sink tag (+ at 8) end) -5
-                                (aot_actions_end image size end (- remaining 1) max_tag sink)))))))))
+                            (let ((status (aot_project_body image sink tag (+ at 8) end)))
+                                (if (< status 0) status
+                                    (aot_actions_end image size end (- remaining 1) max_tag sink))))))))))
 
 (defn aot_units_status ((image :i64) (size :i64) (at :i64)
                        (remaining :i64) (max_tag :i64) (max_actions :i64) (sink :i64)) :i64
