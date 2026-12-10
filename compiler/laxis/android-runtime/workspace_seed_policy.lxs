@@ -1,0 +1,20 @@
+; Native counterpart of Studio's visible project extensions. No directory
+; traversal policy is inferred from filenames that lack a final extension.
+(defn seed_project_name ((name :i64) (size :i64)) :i64
+    (if (< 4 size)
+        (let ((n (- size 1)))
+            (if (if (= (literal_byte name (- n 3)) 46) (= (literal_byte name (- n 2)) 108) 0)
+                (if (= (literal_byte name (- n 1)) 120)
+                    (let ((end (literal_byte name n)))
+                        (if (= end 115) 1 (if (= end 112) 1 (if (= end 119) 1 (= end 100)))))
+                    0)
+                (if (< 5 size)
+                    (if (= (literal_byte name (- n 4)) 46)
+                        (if (= (literal_byte name (- n 3)) 108)
+                            (if (= (literal_byte name (- n 2)) 105)
+                                (if (= (literal_byte name (- n 1)) 115) (= (literal_byte name n) 112) 0)
+                                0)
+                            0)
+                        0)
+                    0)))
+        0))

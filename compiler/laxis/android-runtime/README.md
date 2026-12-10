@@ -265,3 +265,21 @@ root rows in one binding transaction. On failure discard that environment.
 The runtime never parses or runs those source files. This is a standalone
 source producer for the supported subset, not a complete Studio image
 producer or replacement APK target.
+
+## Native workspace starter files
+
+`laxis_generate_workspace_seed(TARGET BOOTSTRAP /path/to/host/compiler
+STUDIO_SOURCE /path/to/build-owned/studio.lxs)` lowers Studio's existing
+`seed` declaration and immediate call into a dedicated ARM64 archive.
+The build rejects changes to the guard, destinations or write shape; it
+embeds the current source literals without duplicating them in C.
+`laxis_aot_seed_workspace(fd)` takes an already-open app-private workspace
+directory. It returns zero for an existing workspace containing a project
+file and four for a completed seed. A negative result is an error. The
+native scan excludes symlinks and `.git`, bounds traversal, and uses the
+same visible project suffixes as the old host. Destination directories may
+not be symlinks; each file is published atomically without overwriting an
+existing entry. Failed partial batches are not rolled back; the caller must
+report failures and not assume it can retry a partially seeded workspace.
+This is the seed routine only, not a general `host-files`/`host-write`
+replacement or a full Studio startup.

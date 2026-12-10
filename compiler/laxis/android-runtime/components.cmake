@@ -143,3 +143,28 @@ function(laxis_generate_closed_startup target)
     target_link_libraries("${target}" PRIVATE laxis_android_data_activation)
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 endfunction()
+
+# Separate build-owned seed routine. Call only during authoritative startup
+# with the Android-owned workspace descriptor, never during source preview.
+function(laxis_generate_workspace_seed target)
+    cmake_parse_arguments(PARSE_ARGV 1 seed "" "BOOTSTRAP;STUDIO_SOURCE" "")
+    if(seed_UNPARSED_ARGUMENTS OR seed_KEYWORDS_MISSING_VALUES OR
+            NOT IS_ABSOLUTE "${seed_BOOTSTRAP}" OR NOT IS_ABSOLUTE "${seed_STUDIO_SOURCE}")
+        message(FATAL_ERROR "Workspace seed requires absolute build-owned BOOTSTRAP and STUDIO_SOURCE paths")
+    endif()
+    set(driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-native-workspace-seed-assembly.sh")
+    set(policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/workspace_seed_policy.lxs")
+    file(GLOB seed_compiler_inputs CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")
+    find_program(laxis_seed_bash bash REQUIRED)
+    set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-seed.S")
+    add_custom_command(
+        OUTPUT "${generated}"
+        COMMAND "${laxis_seed_bash}" "${driver}" "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" "${generated}"
+        DEPENDS "${driver}" "${policy}" "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" ${seed_compiler_inputs}
+        VERBATIM)
+    add_library("${target}" STATIC "${generated}"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/workspace-seed-transport.c")
+    target_link_libraries("${target}" PRIVATE c)
+    set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+endfunction()

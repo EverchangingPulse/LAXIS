@@ -1,0 +1,68 @@
+; Recognize the one build-owned Studio seed declaration and immediate call.
+; Changes to its control shape fail rather than silently changing policy.
+(defn arm64-workspace-seed-find (forms)
+    (if (null? forms) (error "Studio seed declaration not found")
+        (let ((form (car forms)))
+            (if (if (arm64-source-head? form 'defn) (eq? (at form 1) 'seed) false)
+                (do
+                    (arm64-require (arm64-phase-form? form 'defn 4) "Unsupported Studio seed declaration")
+                    (arm64-require (null? (at form 2)) "Studio seed must have no arguments")
+                    (arm64-require (if (null? (cdr forms)) false (arm64-phase-form? (at forms 1) 'seed 1))
+                        "Studio seed declaration must be followed by its call")
+                    (at form 3))
+                (arm64-workspace-seed-find (cdr forms))))))
+
+(defn arm64-workspace-seed-strings (writes paths)
+    (if (null? paths) (do
+            (arm64-require (null? writes) "Unexpected extra Studio seed write") nil)
+        (do
+            (arm64-require (cons? writes) "Missing expected Studio seed write")
+            (let ((form (car writes)) (path (car paths)))
+                (arm64-require (arm64-phase-form? form 'host-write 3) "Unsupported Studio seed operation")
+                (arm64-require (eq? (at form 1) (car path)) "Unexpected Studio seed destination")
+                (let ((body (at form 2)))
+                    (arm64-require (if (string? body)
+                        (if (< 0 (text-length body)) (< (text-length body) 16385) false) false)
+                        "Studio seed contents must be bounded nonempty literal text")
+                    (cons (list (at path 1) (at path 2)
+                            (arm64-startup-text-bytes (text->codepoints body)))
+                        (arm64-workspace-seed-strings (cdr writes) (cdr paths))))))))
+
+(defn arm64-workspace-seed-emit-writes (rows index)
+    (if (null? rows) ""
+        (let ((row (car rows)) (base (text+ ".Lseed_" index)))
+            (let ((dir (text+ base "_dir")) (name (text+ base "_name")) (payload (text+ base "_payload")))
+                (text+
+                    ".pushsection .rodata,\"a\",%progbits\n" dir ":\n"
+                    (arm64-startup-emit-bytes (text->codepoints (car row))) "    .byte 0\n"
+                    name ":\n" (arm64-startup-emit-bytes (text->codepoints (at row 1))) "    .byte 0\n"
+                    payload ":\n" (arm64-startup-emit-bytes (at row 2)) ".popsection\n"
+                    "    ldr w0, [sp, #16]\n"
+                    "    adrp x1, " dir "\n    add x1, x1, :lo12:" dir "\n"
+                    "    adrp x2, " name "\n    add x2, x2, :lo12:" name "\n"
+                    "    adrp x3, " payload "\n    add x3, x3, :lo12:" payload "\n"
+                    "    mov x4, #" (length (at row 2)) "\n"
+                    "    bl laxis_workspace_seed_write\n    cbnz x0, .Lseed_done\n"
+                    (arm64-workspace-seed-emit-writes (cdr rows) (+ index 1)))))))
+
+(defn arm64-workspace-seed (forms)
+    (let ((body (arm64-workspace-seed-find forms)))
+        (arm64-require (arm64-phase-form? body 'if 4) "Unsupported Studio seed guard")
+        (arm64-require (if (arm64-phase-form? (at body 1) 'null? 2) (arm64-phase-form? (at (at body 1) 1) 'host-files 1) false) "Unsupported Studio seed listing")
+        (arm64-require (eq? (at body 3) 'unit) "Unsupported Studio seed else branch")
+        (let ((effect (at body 2)))
+            (arm64-require (arm64-phase-form? effect 'do 5) "Unsupported Studio seed write sequence")
+            (let ((rows (arm64-workspace-seed-strings (cdr effect)
+                    '(("src/main.lxs" "src" "main.lxs")
+                      ("src/native.lxs" "src" "native.lxs")
+                      ("src/collections.lxs" "src" "collections.lxs")
+                      ("tests/core.lxs" "tests" "core.lxs")))))
+                (text+ ".text\n"
+                    (arm64-callback-prologue "laxis_aot_seed_workspace")
+                    "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    str w0, [sp, #16]\n"
+                    "    bl laxis_workspace_seed_has_project\n    tbnz x0, #63, .Lseed_done\n"
+                    "    cbz x0, .Lseed_empty\n    mov x0, #0\n    b .Lseed_done\n.Lseed_empty:\n"
+                    (arm64-workspace-seed-emit-writes rows 0)
+                    "    mov x0, #4\n.Lseed_done:\n    ldp x29, x30, [sp], #32\n    ret\n"
+                    ".size laxis_aot_seed_workspace, .-laxis_aot_seed_workspace\n"
+                    ".section .note.GNU-stack,\"\",%progbits\n")))))
