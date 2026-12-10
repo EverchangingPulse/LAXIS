@@ -140,8 +140,10 @@ an explicit native catalogue for selected untyped functions. For now a
 selected function takes up to eight ordinary value parameters and returns
 one supported boxed expression: literals, an argument directly, or
 unshadowed `list` / `cons`, `if` with both branches, or an `eq?` comparison
-with a quoted right-hand symbol. Other function bodies
-are not compiled by this profile. The catalogue ABI validates arguments
+with a quoted right-hand symbol. Calls to earlier selected entries in
+the same source unit are arity-checked direct ARM64 calls; descriptors
+are dependency-first, and cycles and dynamic calls are not supported.
+Other function bodies are not compiled by this profile. The catalogue ABI validates arguments
 and returns existing arena handles without an i64 conversion. This
 profile is not wired into the Studio module loader and cannot load a
 whole untyped library.
