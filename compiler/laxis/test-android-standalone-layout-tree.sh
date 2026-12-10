@@ -29,7 +29,7 @@ awk '/^[(]def layout-(events|parts|roles|panels|navs) /' \
     "$repo/android/app/src/main/assets/studio.lxs" > catalog-input.lxs
 test "$(wc -l < catalog-input.lxs)" = 5
 "$qemu" "$bootstrap" call-task "$runtime/layout-schema-catalog.lxs" emit_layout_catalog "$work/catalog-input.lxs" > catalog.lxs
-emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-text.lxs" "$runtime/layout-select.lxs" "$runtime/studio-json-text.lxs" "$runtime/layout-viewport.lxs" "$proof/layout-policy.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs" "$runtime/layout-schema.lxs" "$work/catalog.lxs")
+emit emit-tree "($(cat "$runtime/layout-tree.lxs" "$runtime/layout-text.lxs" "$runtime/layout-select.lxs" "$runtime/studio-json-text.lxs" "$runtime/studio-json-model.lxs" "$runtime/layout-viewport.lxs" "$proof/layout-policy.lxs" "$runtime/layout-token-pack.lxs" "$runtime/layout-manifest.lxs" "$runtime/layout-numeric.lxs" "$runtime/layout-schema.lxs" "$work/catalog.lxs")
 )" > tree.S
 reject() {
     if emit emit-tree "$1" > bad.S 2> bad.log; then echo 'Unsafe standalone source accepted' >&2; exit 1; fi
@@ -75,7 +75,8 @@ grep -qw laxis_reader_layout_select elf.txt
 mapfile -t libs < <(sed -n 's/.*(NEEDED).*\[\([^]]*\)\].*/\1/p' elf.txt)
 test "${#libs[@]}" = 1 && test "${libs[0]}" = libc.so
 awk '$1=="LOAD" {found=1; if ($NF!="0x4000") bad=1} END {exit (!found || bad)}' elf.txt
-"$cc" -Wall -Wextra -Werror -static "${objects[@]}" "$runtime/layout-tree-offline.c" \
+python3 "$proof/emit-studio-model-fixture.py" "$proof/studio-startup-model.json" > studio-startup-model.inc
+"$cc" -I"$work" -Wall -Wextra -Werror -static "${objects[@]}" "$runtime/layout-tree-offline.c" \
     "$proof/bionic-test-tls.S" -o layout-tree-test
 (ulimit -s 256; timeout 15 "$qemu" ./layout-tree-test) > actual
 cmp expected actual
@@ -87,3 +88,5 @@ echo 'PASS: compiled string escapes, UTF-8 scalar decoding and bounded long-stri
 echo 'PASS: native active/draft/embedded layout selection with no writes'
 echo 'PASS: compiled first-frame root and resize routing use the selected layout without reloading'
 echo 'PASS: compiled Studio JSON text matches the old transport for every byte'
+echo 'PASS: compiled typed Studio response handles full signed integers, booleans, proper lists and wire limits'
+echo 'PASS: compiled typed transport matches a captured Studio startup response byte for byte'

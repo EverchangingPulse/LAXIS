@@ -1,0 +1,47 @@
+; Native Studio wire values: nil/proper cons lists, text (including a symbol's
+; textual name at this boundary), signed machine words and distinct booleans.
+; Encoder owns no persistent memory, calls no evaluator and has no fallback.
+; The caller MUST discard a failed request's output, including any prefix.
+(defn studio_json_negative_digits ((out :i64) (negative :i64)) :i64
+    (let ((quotient (truncate10 negative)))
+        (if (if (= quotient 0) 0 (studio_json_negative_digits out quotient))
+            -1
+            ; Work entirely in the negative range so INT64_MIN never overflows.
+            (wire_put out (+ 48 (- (* quotient 10) negative))))))
+
+(defn studio_json_integer ((out :i64) (word :i64)) :i64
+    (if (< word 0)
+        (if (wire_put out 45) -1 (studio_json_negative_digits out word))
+        (studio_json_negative_digits out (- 0 word))))
+
+(defn studio_json_boolean ((out :i64) (value :i64)) :i64
+    (if (= value 1)
+        (if (wire_put out 116) -1
+            (if (wire_put out 114) -1 (if (wire_put out 117) -1 (wire_put out 101))))
+        (if (= value 0)
+            (if (wire_put out 102) -1
+                (if (wire_put out 97) -1
+                    (if (wire_put out 108) -1 (if (wire_put out 115) -1 (wire_put out 101)))))
+            -1)))
+
+(defn studio_json_items ((arena :i64) (items :i64) (out :i64) (depth :i64) (first :i64)) :i64
+    (if (= items 0) (wire_put out 93)
+        (if (= (arena_kind arena items) 2)
+            (if (if first 0 (wire_put out 44)) -1
+                (if (studio_json_value arena (arena_car arena items) out depth) -1
+                    (studio_json_items arena (arena_cdr arena items) out depth 0)))
+            -1)))
+
+(defn studio_json_value ((arena :i64) (root :i64) (out :i64) (depth :i64)) :i64
+    (if (< 64 depth) -1
+        (let ((kind (arena_kind arena root)))
+            (if (= kind 1) (studio_json_text arena root out)
+                (if (= kind 3) (studio_json_integer out (arena_scalar_payload arena root))
+                    (if (= kind 4) (studio_json_boolean out (arena_scalar_payload arena root))
+                        (if (if (= kind 0) 1 (= kind 2))
+                            (if (wire_put out 91) -1
+                                (studio_json_items arena root out (+ depth 1) 1))
+                            -1)))))))
+
+(defn studio_json_model ((arena :i64) (root :i64) (out :i64)) :i64
+    (studio_json_value arena root out 0))

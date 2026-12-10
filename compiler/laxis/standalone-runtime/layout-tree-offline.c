@@ -32,6 +32,9 @@ long laxis_reader_studio_json_text(void *,long,struct Wire *);
 struct View { const unsigned char *data; size_t size; };
 long laxis_arena_init(void *,size_t,size_t,size_t);
 long laxis_arena_text(void *,const void *,size_t);
+long laxis_arena_scalar(void *,long,long);
+long laxis_arena_cons(void *,long,long);
+long laxis_reader_studio_json_model(void *,long,struct Wire *);
 struct View laxis_arena_text_view(void *,size_t);
 long laxis_arena_car(void *,size_t);
 long laxis_arena_cdr(void *,size_t);
@@ -44,7 +47,7 @@ long laxis_reader_layout_text_next(void *,long,long);
 long laxis_reader_pack_layout(struct Pack *);
 long laxis_layout_lex(const unsigned char *,size_t,uint16_t *,size_t);
 long laxis_startup_layout_read(int,unsigned char *,size_t);
-static _Alignas(8) unsigned char arena[32+4096*32+32768];
+static _Alignas(8) unsigned char arena[32+8192*32+65536];
 static unsigned char source[32768],fallback[32768];
 static uint16_t events[32768],tokens[32768];
 #define CHECK(test) do { if (!(test)) { fprintf(stderr,"case at line %d failed\n",__LINE__);return 1; } } while (0)
@@ -138,6 +141,63 @@ static int json_wire(void) {
     CHECK(laxis_reader_studio_json_text(arena,0,&out)==-1 && out.count==0);
     CHECK(laxis_reader_studio_json_text(arena,laxis_arena_text(arena,"",0),&out)==0);
     CHECK(out.count==2 && !memcmp(actual,"\"\"",2));
+    return 0;
+}
+static int json_model(void) {
+    unsigned char actual[32768];
+    const char expected[]="[true,[\"col\",-9223372036854775808,9223372036854775807,false,[],\"x\\u000a\"],0]";
+    CHECK(laxis_arena_init(arena,sizeof arena,4096,32768)==0);
+    long roots[]={
+        laxis_arena_text(arena,"col",3),
+        laxis_arena_scalar(arena,3,INT64_MIN),
+        laxis_arena_scalar(arena,3,INT64_MAX),
+        laxis_arena_scalar(arena,4,0),
+        0,
+        laxis_arena_text(arena,"x\n",2)
+    };
+    long nested=0;
+    for(size_t i=sizeof roots/sizeof roots[0];i>0;) {
+        nested=laxis_arena_cons(arena,roots[--i],nested);
+        CHECK(nested>0);
+    }
+    long root=laxis_arena_cons(arena,laxis_arena_scalar(arena,3,0),0);
+    root=laxis_arena_cons(arena,nested,root);
+    root=laxis_arena_cons(arena,laxis_arena_scalar(arena,4,1),root);
+    struct Wire out={actual,sizeof actual,0};
+    CHECK(laxis_reader_studio_json_model(arena,root,&out)==0);
+    CHECK(out.count==sizeof expected-1 && !memcmp(actual,expected,out.count));
+    out.count=0;out.capacity=sizeof expected-2;
+    CHECK(laxis_reader_studio_json_model(arena,root,&out)==-1 && out.count==out.capacity);
+    out.count=0;out.capacity=sizeof actual;
+    CHECK(laxis_reader_studio_json_model(arena,4097,&out)==-1 && out.count==0);
+    CHECK(laxis_arena_scalar(arena,4,2)==-1 && laxis_arena_scalar(arena,2,0)==-1);
+    long improper=laxis_arena_cons(arena,root,roots[1]);
+    out.count=0;
+    CHECK(laxis_reader_studio_json_model(arena,improper,&out)==-1);
+    for(int i=0;i<66;++i) {
+        root=laxis_arena_cons(arena,root,0);
+        CHECK(root>0);
+    }
+    out.count=0;
+    CHECK(laxis_reader_studio_json_model(arena,root,&out)==-1);
+    root=0;
+    for(int i=0;i<3000;++i) {
+        root=laxis_arena_cons(arena,roots[3],root);
+        CHECK(root>0);
+    }
+    out.count=0;
+    CHECK(laxis_reader_studio_json_model(arena,root,&out)==0 && out.count==18001);
+    return 0;
+}
+#include "studio-startup-model.inc"
+static int json_startup(void) {
+    static unsigned char wire[65536];
+    CHECK(laxis_arena_init(arena,sizeof arena,8192,65536)==0);
+    long root=imported_startup_model();
+    CHECK(root>0);
+    struct Wire out={wire,sizeof wire,0};
+    CHECK(laxis_reader_studio_json_model(arena,root,&out)==0);
+    CHECK(out.count==sizeof expected_startup_model-1 && !memcmp(wire,expected_startup_model,out.count));
     return 0;
 }
 int main(void) {
@@ -311,6 +371,6 @@ int main(void) {
     source[0]=source[sizeof source-1]='"';
     long largest=laxis_arena_text(arena,source,sizeof source);
     CHECK(largest>0 && laxis_reader_layout_text_valid(arena,largest)==1);
-    CHECK(json_wire()==0);
+    CHECK(json_wire()==0 && json_model()==0 && json_startup()==0);
     return 0;
 }

@@ -1,6 +1,7 @@
 // AAPCS64, single owner per arena. Handles are local to this arena and request.
 // Header: [slot count, slot limit, text used, text limit], each u64.
 // Slots are 32 bytes: [kind, field A, field B, reserved]. Text lives after slots.
+// Tags: 0 nil handle, 1 text, 2 cons, 3 signed word, 4 boolean.
 // Handle 0 is nil. Failure is -1. No operation changes the arena on failure.
 .text
 .p2align 2
@@ -12,7 +13,7 @@ laxis_arena_init:
     tst x0,#7
     b.ne .Lbad
     cbz x2,.Lbad
-    cmp x2,#4096
+    cmp x2,#8192
     b.hi .Lbad
     mov x9,#0x100000
     cmp x3,x9
@@ -155,4 +156,64 @@ laxis_arena_cdr:
     mov x0,#-1
     ret
 .size laxis_arena_cdr, .-laxis_arena_cdr
+// Allocate a non-pointer scalar. Validate the tag and reserve a slot before
+// publishing its handle; integer payloads retain the full signed word.
+.global laxis_arena_scalar
+.type laxis_arena_scalar,%function
+laxis_arena_scalar:
+    cbz x0,.Lbad
+    cmp x1,#3
+    b.eq .Lscalar_alloc
+    cmp x1,#4
+    b.ne .Lbad
+    cmp x2,#1
+    b.hi .Lbad
+.Lscalar_alloc:
+    ldp x8,x9,[x0]
+    cmp x8,x9
+    b.hs .Lbad
+    add x10,x0,#32
+    add x10,x10,x8,lsl #5
+    stp x1,x2,[x10]
+    stp xzr,xzr,[x10,#16]
+    add x8,x8,#1
+    str x8,[x0]
+    mov x0,x8
+    ret
+.size laxis_arena_scalar, .-laxis_arena_scalar
+
+.global laxis_arena_kind
+.type laxis_arena_kind,%function
+laxis_arena_kind:
+    cbz x0,.Lbad
+    cbz x1,.Lnil
+    ldr x8,[x0]
+    cmp x1,x8
+    b.hi .Lbad
+    sub x1,x1,#1
+    add x10,x0,#32
+    add x10,x10,x1,lsl #5
+    ldr x0,[x10]
+    ret
+.size laxis_arena_kind, .-laxis_arena_kind
+
+// Valid only after a same-arena kind check; the full signed word has no spare
+// failure sentinel. The arena owner is single-threaded during the read.
+.global laxis_arena_scalar_payload
+.type laxis_arena_scalar_payload,%function
+laxis_arena_scalar_payload:
+    cbz x0,.Lbad
+    cbz x1,.Lbad
+    ldr x8,[x0]
+    cmp x1,x8
+    b.hi .Lbad
+    sub x1,x1,#1
+    add x10,x0,#32
+    add x10,x10,x1,lsl #5
+    ldp x9,x0,[x10]
+    sub x9,x9,#3
+    cmp x9,#1
+    b.hi .Lbad
+    ret
+.size laxis_arena_scalar_payload, .-laxis_arena_scalar_payload
 .section .note.GNU-stack,"",%progbits

@@ -17,3 +17,22 @@ refer to values by local handle, and handle zero is nil.
   heap, or a full LAXIS runtime. Startup can use it for an immutable syntax
   tree, which still needs a LAXIS reader, compiler lowering, layout validation,
   and integration through Studio startup. No APK starts through this file yet.
+
+## Studio JSON response encoder
+
+The encoder accepts a request-owned arena with distinct kinds for text, cons,
+signed 64-bit words and booleans. Nil is serialized as an empty list. A symbol
+name travels as text, matching the existing Android response. This is a
+bounded transport representation, inspired by the separation between
+descriptors and machine words in [SBCL's object representation](https://www.sbcl.org/manual/#Descriptor),
+not a general-purpose runtime heap. On failure the caller discards the entire
+output. No C# or C++ is linked into the standalone test library.
+
+The test fixture in standalone-proof/studio-startup-model.json is a
+historical response produced by the C++ reference host from the repository's
+studio.lxs at dcd74cf, on a fresh synthetic workspace at 411 by 800 dp.
+The old host is not needed to run the regression. The checked-in signal is
+41,500 serialized bytes excluding the fixture's final newline. The standalone
+test reconstructs typed values and compares the new encoder's output with
+the fixture byte for byte. It does not test the Android launch or claim that
+the active app now uses the encoder.
