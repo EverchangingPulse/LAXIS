@@ -10,6 +10,7 @@
 
 (defn arm64-boxed-unary-primitive (op)
     (cond
+        ((eq? op 'studio-layout-preferences) "laxis_native_layout_preferences")
         ((eq? op 'host-read) "laxis_native_studio_workspace_read")
         ((eq? op 'host-file-present?) "laxis_native_studio_workspace_present")
         ((eq? op 'cancel-timer) "laxis_native_timer_cancel")
@@ -319,7 +320,8 @@
                 (arm64-require (arm64-phase-form? value op 2) "Wrong boxed unary primitive arity")
                 (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
                     "Boxed unary primitive is shadowed or contextual")
-                (if (if (eq? op 'host-read) true (eq? op 'host-file-present?))
+                (if (if (eq? op 'host-read) true
+                        (if (eq? op 'host-file-present?) true (eq? op 'studio-layout-preferences)))
                     (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
                         "Workspace I/O requires the Studio launch profile")
                     unit)

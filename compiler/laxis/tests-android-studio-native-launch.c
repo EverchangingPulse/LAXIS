@@ -8,6 +8,7 @@
 struct text_view { const unsigned char *data; uint64_t length; };
 extern struct text_view laxis_arena_text_view(void*,int64_t);
 extern int64_t laxis_arena_text(void*,const unsigned char*,int64_t);
+extern int64_t laxis_native_layout_preferences(struct laxis_environment*,int64_t);
 extern int64_t laxis_native_studio_workspace_read(struct laxis_environment*,int64_t);
 extern int64_t laxis_arena_init(void *,size_t,size_t,size_t);
 extern int64_t laxis_arena_car(void*,int64_t);
@@ -56,7 +57,26 @@ int main(int argc,char **argv) {
         CHECK(view.length==sizeof(expected)-1 && !memcmp(view.data,expected,view.length));
         list=laxis_arena_cdr(memory,list);
         CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,list))==0);
+        list=laxis_arena_cdr(memory,list);
+        CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,list))==8);
         CHECK(laxis_arena_cdr(memory,list)==0);
+    }
+    const char *pref_cases[]={
+        "(lxd (kind layout-preferences) (name \"layout-preferences\") (payload (compact false)))",
+        "[lxd [kind layout-preferences] [name \"layout-preferences\"] [payload [legacy true]]]",
+        "(lxd (kind layout-preferences) (name \"layout-preferences\") (payload (unknown false)))",
+        "(lxd (kind layout-preferences) (name \"layout-preferences\") (payload (wide nil)))",
+        "(lxd (kind layout-preferences) (name \"layout-preferences\") (payload (wide)))",
+        "(lxd (kind layout-preferences) (name layout-preferences) (payload (wide true)))",
+        "(lxd (kind layout-preferences) (name \"layout-preferences\") (payload (wide true))) ()"
+    };
+    const int64_t pref_expected[]={6,13,2,9,0,0,0};
+    for (size_t i=0;i<sizeof pref_cases/sizeof *pref_cases;++i) {
+        const int64_t text=laxis_arena_text(memory,(const unsigned char*)pref_cases[i],(int64_t)strlen(pref_cases[i]));
+        CHECK(text>0);
+        const int64_t code=laxis_native_layout_preferences(&env,text);
+        if (!pref_expected[i]) CHECK(code==0);
+        else CHECK(code>0 && laxis_arena_scalar_payload(memory,code)==pref_expected[i]);
     }
     CHECK(out.status==status && env.studio_entry_fd_plus_one==0);
     const char *names[]={"../x.lxd","/etc/layout.lxd","ide//x.lxd","ide/panel-sizes.lxd",

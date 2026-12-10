@@ -1,0 +1,42 @@
+; Validate the exact saved .lxd envelope and project its two preferences.
+; 0 means ignore document. Positive codes pack accessory in bit zero and
+; mode in remaining bits: 0 retain, 1 auto, 2 compact, 3 wide, 4 expanded, 5 legacy.
+(defn preference_two ((arena :i64) (cell :i64)) :i64
+    (if (= (arena_kind arena cell) 2)
+        (let ((tail (arena_cdr arena cell)))
+            (if (= (arena_kind arena tail) 2) (= (arena_cdr arena tail) 0) 0))
+        0))
+
+(defn preference_pair ((arena :i64) (cell :i64) (key :i64)) :i64
+    (if (preference_two arena cell)
+        (let ((tag (arena_car arena cell)))
+            (if (if (= key 1) (lexeme_eq arena tag "kind")
+                    (if (= key 2) (lexeme_eq arena tag "name") (lexeme_eq arena tag "payload")))
+                (arena_car arena (arena_cdr arena cell)) -1))
+        -1))
+
+(defn preference_mode ((arena :i64) (value :i64)) :i64
+    (if (lexeme_eq arena value "auto") 1
+        (if (lexeme_eq arena value "compact") 2
+            (if (lexeme_eq arena value "wide") 3
+                (if (lexeme_eq arena value "expanded") 4
+                    (if (lexeme_eq arena value "legacy") 5 0))))))
+
+(defn studio_layout_preferences ((arena :i64) (tree :i64)) :i64
+    (if (lexeme_eq arena (arena_car arena tree) "lxd")
+        (let ((fields (arena_cdr arena tree)))
+            (let ((next (arena_cdr arena fields)))
+                (let ((last (arena_cdr arena next))
+                      (kind (preference_pair arena (arena_car arena fields) 1))
+                      (name (preference_pair arena (arena_car arena next) 2)))
+                    (if (if (= (arena_cdr arena last) 0)
+                            (if (lexeme_eq arena kind "layout-preferences")
+                                (quoted_eq arena name "layout-preferences") 0) 0)
+                        (let ((payload (preference_pair arena (arena_car arena last) 3)))
+                            (let ((tail (arena_cdr arena payload)))
+                                (if (preference_two arena payload)
+                                    (+ 2 (+ (* 2 (preference_mode arena (arena_car arena payload)))
+                                        (if (lexeme_eq arena (arena_car arena tail) "false") 0 1)))
+                                    0)))
+                        0))))
+        0))

@@ -175,6 +175,23 @@ function(laxis_generate_workspace_seed target)
         list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-transport.c"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-read.c")
         list(APPEND stage_policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_launch.lxs" "${seed_NATIVE_ENTRY}")
+        set(preferences "${CMAKE_CURRENT_BINARY_DIR}/${target}-preferences.S")
+        set(pref_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-layout-preferences-assembly.sh")
+        add_custom_command(
+            OUTPUT "${preferences}"
+            COMMAND "${laxis_seed_bash}" "${pref_driver}" "${seed_BOOTSTRAP}" "${preferences}"
+            DEPENDS "${pref_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
+                "${laxis_standalone}/layout-tree.lxs" "${laxis_standalone}/layout-text.lxs"
+                "${laxis_standalone}/layout-token-pack.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/layout-preferences.lxs"
+            VERBATIM)
+        add_library("${target}_preferences" STATIC "${preferences}"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/layout-preferences-transport.c"
+            "${laxis_standalone}/layout-lex-driver.S" "${laxis_standalone}/studio-layout-lex-generated.S"
+            "${laxis_standalone}/layout-lexeme.S" "${laxis_standalone}/layout-token-cursor.S" "${laxis_standalone}/layout-token-buffer.S")
+        target_compile_definitions("${target}_preferences" PRIVATE lisp_entry=laxis_studio_preference_lex_entry)
+        target_link_libraries("${target}_preferences" PRIVATE laxis_android_native_callables)
+        set_target_properties("${target}_preferences" PROPERTIES POSITION_INDEPENDENT_CODE ON)
     endif()
     add_custom_command(
         OUTPUT "${generated}"
@@ -186,7 +203,7 @@ function(laxis_generate_workspace_seed target)
         target_link_libraries("${target}" PRIVATE laxis_android_data_activation)
     endif()
     if(seed_NATIVE_ENTRY)
-        target_link_libraries("${target}" PRIVATE laxis_android_timer_clock)
+        target_link_libraries("${target}" PRIVATE laxis_android_timer_clock "${target}_preferences")
     endif()
     target_link_libraries("${target}" PRIVATE c)
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
