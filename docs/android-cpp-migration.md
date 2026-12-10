@@ -235,3 +235,15 @@ transaction, with no external index to repair. Historical `src/symbol.cpp`
 stays available to offline and desktop builds. This wires its name
 canonicalization role into the replacement runtime; it does not verify a
 Studio or APK launch.
+
+
+## Interpreter wall clock
+
+LAXIS owns timer and event policy. The native wall-clock archive uses
+compiled LAXIS for elapsed/deadline limits and a thin C adapter for
+Android's monotonic clock and absolute waits. The LAXIS interpreter
+can install trusted, session-specific wall-clock providers; the legacy
+functions remain the default for offline host sessions. The Android
+interpreter launch path still has to supply the native providers, and
+the separately compiled callback route still needs its own integration.
+This is not yet a whole `timers.cpp` replacement.

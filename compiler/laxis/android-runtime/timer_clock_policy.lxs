@@ -1,0 +1,14 @@
+; Native scalar wall-clock policy. Guest scheduling stays in the interpreter.
+; -2 invalid interval, -3 invalid clock value.
+(defn timer_clock_elapsed ((now :i64) (origin :i64)) :i64
+    (if (< origin 0) -3 (if (< now origin) -3 (- now origin))))
+
+(defn timer_clock_deadline ((now :i64) (origin :i64) (deadline :i64)) :i64
+    (let ((elapsed (timer_clock_elapsed now origin)))
+        (if (< elapsed 0) elapsed
+            (if (< deadline 0) -2
+                (if (< elapsed deadline)
+                    (if (< 3600000 (- deadline elapsed)) -2
+                        (if (< (- 9223372036854775807 origin) deadline) -2
+                            (+ origin deadline)))
+                    now)))))

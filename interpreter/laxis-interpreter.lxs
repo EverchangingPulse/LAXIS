@@ -28,7 +28,7 @@
 (def %li-subscription (class '%li-subscription nil '(id name callback active)))
 (def %li-event-bus (class '%li-event-bus nil '(next count subscriptions)))
 (def %li-timer-entry (class '%li-timer-entry nil '(kind)))
-(def %li-timer-state (class '%li-timer-state nil '(clock next queue ticking)))
+(def %li-timer-state (class '%li-timer-state nil '(clock next queue ticking monotonic wait-until)))
 
 
 
@@ -67,7 +67,9 @@
 (defn %li-frame (parent)
   (new %li-frame-class parent nil nil nil nil nil
     (if (null? parent) (new %li-event-bus 1 0 nil) nil)
-    (if (null? parent) (new %li-timer-state 0 1 nil false) nil) nil
+    (if (null? parent) (new %li-timer-state 0 1 nil false
+        (fn () (%timer-monotonic-ms))
+        (fn (deadline) (%timer-wait-until-ms deadline))) nil) nil
     (if (null? parent) (new %li-phase-state nil false nil nil false nil) nil) nil
     (if parent (raw-slot parent 'compiler-expansion) false)))
 
@@ -903,6 +905,25 @@
     (if found (raw-set-slot state 'queue (reverse kept)) unit)
     found))
 
+; Trusted native host supplies two narrow capabilities. It must translate
+; platform status codes to conditions and never pass the guest an OS callback.
+(defn laxis-interpreter-install-wall-clock! (root monotonic-provider wait-provider)
+  (if (if (function? monotonic-provider) (function? wait-provider) false)
+      (let ((state (raw-slot (%li-session-frame root) 'timers)))
+        (if (raw-slot state 'ticking) (error "cannot replace a running clock") unit)
+        (raw-set-slot state 'monotonic monotonic-provider)
+        (raw-set-slot state 'wait-until wait-provider)
+        root)
+      (error "expected wall clock provider functions")))
+
+(defn %li-timer-wall-now (state caller)
+  (if (raw-slot (%li-phase-space caller) 'syntax-phase) (error "wall clock unavailable in module syntax execution") unit)
+  (if (raw-slot (%li-phase-space caller) 'parallel-branch) (error "clock unavailable inside parallel branch") unit)
+  (apply (raw-slot state 'monotonic) nil))
+
+(defn %li-timer-wall-wait (state deadline)
+  (apply (raw-slot state 'wait-until) (list deadline)))
+
 (defn %li-timer-due? (state target)
   (let ((queue (raw-slot state 'queue)))
     (if (null? queue) false (not (> (car (car queue)) target)))))
@@ -915,7 +936,7 @@
         (error "duration must be 0..3600000 milliseconds") unit)
     (let ((origin (raw-slot state 'clock)) (called 0))
       (let ((target (%li-timer-add-time origin duration))
-            (wall-start (if wall-clock (%timer-monotonic-ms) nil)))
+            (wall-start (if wall-clock (%li-timer-wall-now state caller) nil)))
         (raw-set-slot state 'ticking true)
         (try
           (do
@@ -928,11 +949,11 @@
                       (if (= period 0) (cdr queue)
                           (%li-timer-insert (list (%li-timer-add-time due period)
                               (at timer 1) period callback) (cdr queue))))
-                    (if wall-clock (%timer-wait-until-ms (%li-timer-add-time wall-start (- due origin))) unit)
+                    (if wall-clock (%li-timer-wall-wait state (%li-timer-add-time wall-start (- due origin))) unit)
                     (raw-set-slot state 'clock due)
                     (%li-call callback (list due) caller))))
               (set called (+ called 1)))
-            (if wall-clock (%timer-wait-until-ms (%li-timer-add-time wall-start duration)) unit)
+            (if wall-clock (%li-timer-wall-wait state (%li-timer-add-time wall-start duration)) unit)
             (raw-set-slot state 'clock target)
             called)
           (finally (raw-set-slot state 'ticking false)))))))
