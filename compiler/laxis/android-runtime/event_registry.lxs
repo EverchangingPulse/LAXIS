@@ -43,3 +43,11 @@
                 (let ((result (event_walk r name value sink ctx 1 stop 0)))
                     (let ((unlocked (event_depth r -1))) result)))
             -5)))
+
+; Walk the results backwards so the LAXIS list preserves subscription order.
+(defn event_make_list ((env :i64) (values :i64) (count :i64) (tail :i64)) :i64
+    (if (< 0 count)
+        (let ((index (- count 1)))
+            (let ((node (event_result_pair env (event_result_at values index) tail)))
+                (if (< node 0) node (event_make_list env values index node))))
+        tail))

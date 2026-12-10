@@ -29,4 +29,5 @@ int64_t laxis_event_on_value(struct laxis_event_registry*,int64_t name,int64_t f
 int64_t laxis_event_on(struct laxis_event_registry*,int64_t,laxis_event_callback,void*);
 int64_t laxis_event_off(struct laxis_event_registry*,int64_t);
 int64_t laxis_event_emit(struct laxis_event_registry*,int64_t,int64_t,laxis_event_sink,void*);
+int64_t laxis_event_emit_list(struct laxis_event_registry*,int64_t name,int64_t value);
 #endif

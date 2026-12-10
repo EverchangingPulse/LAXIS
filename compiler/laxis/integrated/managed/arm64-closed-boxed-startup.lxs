@@ -10,6 +10,10 @@
 
 (defn arm64-boxed-unary-primitive (op)
     (cond
+        ((eq? op 'cancel-timer) "laxis_native_timer_cancel")
+        ((eq? op 'off-event) "laxis_native_event_unsubscribe")
+        ((eq? op 'advance-time-ms) "laxis_native_timer_advance")
+        ((eq? op 'run-for-ms) "laxis_native_timer_run")
         ((eq? op 'car) "laxis_reader_native_read_car")
         ((eq? op 'cdr) "laxis_reader_native_read_cdr")
         ((eq? op 'null?) "laxis_reader_native_pred_null")
@@ -18,6 +22,10 @@
 
 (defn arm64-boxed-binary-primitive (op)
     (cond
+        ((eq? op 'after-ms) "laxis_native_timer_after")
+        ((eq? op 'every-ms) "laxis_native_timer_every")
+        ((eq? op 'on-event) "laxis_native_event_subscribe")
+        ((eq? op 'emit-event) "laxis_native_event_list")
         ((eq? op 'eq?) "laxis_reader_native_value_eq")
         ((eq? op 'at) "laxis_reader_native_value_at")
         ((eq? op '+) "laxis_reader_native_value_add")
@@ -298,6 +306,12 @@
                     (text+ "    ldr x0, [x29, #" (arm64-boxed-slot (at local 1)) "]\n"))))
         ((arm64-source-head? value 'let)
             (arm64-boxed-let value visible prior label end depth params targets locals nil))
+        ((arm64-source-head? value 'clock-ms)
+            (arm64-require (arm64-phase-form? value 'clock-ms 1) "Wrong clock-ms arity")
+            (arm64-require (arm64-boxed-unshadowed? (car value) visible prior params locals)
+                "clock-ms is shadowed")
+            (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_timer_now\n"
+                (arm64-boxed-branch-error end)))
         ((if (cons? value) (not (null? (arm64-boxed-unary-primitive (car value)))) false)
             (let ((op (car value)))
                 (arm64-require (arm64-phase-form? value op 2) "Wrong boxed unary primitive arity")

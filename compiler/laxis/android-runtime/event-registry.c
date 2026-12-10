@@ -1,10 +1,12 @@
 #include "event-registry.h"
 #include "native-callables.h"
 #include <string.h>
+#include <stdlib.h>
 #define INTERNAL __attribute__((visibility("hidden")))
 
 extern int64_t laxis_reader_event_on(struct laxis_event_registry*,int64_t,laxis_event_callback,void*,int64_t);
 extern int64_t laxis_reader_event_on_value(struct laxis_event_registry*,int64_t,int64_t);
+extern int64_t laxis_reader_event_make_list(struct laxis_environment*,const int64_t*,int64_t,int64_t);
 extern int64_t laxis_arena_kind(void*,int64_t);
 extern int64_t laxis_reader_event_off(struct laxis_event_registry*,int64_t);
 extern int64_t laxis_reader_event_emit(struct laxis_event_registry*,int64_t,int64_t,laxis_event_sink,void*);
@@ -79,4 +81,29 @@ INTERNAL int64_t laxis_event_invoke(struct laxis_event_registry *r,int64_t i,int
     int64_t result=0;
     const int64_t status=e.call(e.context,value,&result);
     return status<0 ? status : sink(ctx,result);
+}
+
+struct event_results { int64_t *items,used,capacity; };
+static int64_t collect_result(void *context,int64_t value) {
+    struct event_results *results=context;
+    if (results->used>=results->capacity) return -4;
+    results->items[results->used++]=value;
+    return 0;
+}
+int64_t laxis_event_emit_list(struct laxis_event_registry *r,int64_t name,int64_t value) {
+    if (!ready(r) || !r->environment || !topic_valid(r,name) ||
+        laxis_arena_kind(r->environment->arena,value)<0) return -3;
+    struct event_results results={NULL,0,r->used};
+    if (results.capacity) {
+        results.items=malloc((size_t)results.capacity*sizeof(*results.items));
+        if (!results.items) return -4;
+    }
+    const int64_t status=laxis_event_emit(r,name,value,collect_result,&results);
+    const int64_t list=status<0 ? status :
+        laxis_reader_event_make_list(r->environment,results.items,results.used,0);
+    free(results.items);
+    return list;
+}
+INTERNAL int64_t laxis_event_result_at(const int64_t *values,int64_t index) {
+    return values[index];
 }

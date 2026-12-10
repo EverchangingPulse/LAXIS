@@ -1,11 +1,11 @@
-#include "timer-queue.h"
-#include "event-registry.h"
+#include "timer-session.h"
 #include "native-callables.h"
 #include <stdio.h>
 #include <stdlib.h>
 
 extern int64_t laxis_aot_install_native_entries(struct laxis_environment*);
 extern int64_t laxis_arena_init(void *,size_t,size_t,size_t);
+extern int64_t laxis_arena_scalar(void *,int64_t,int64_t);
 extern int64_t laxis_arena_scalar_payload(void *,int64_t);
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL line %d\n",__LINE__); exit(1); } } while (0)
 static _Alignas(8) uint64_t memory[(32+128*32+256)/8];
@@ -57,6 +57,50 @@ static void check_events(int64_t identity,int64_t failing,int64_t binary) {
     CHECK(laxis_event_emit(&events,other,topic,event_sink,&f)==0);
     puts("PASS: native events use compiled LAXIS, preserve results, and honor subscription mutations");
 }
+extern int64_t laxis_arena_car(void*,int64_t);
+extern int64_t laxis_arena_cdr(void*,int64_t);
+extern int64_t laxis_arena_kind(void*,int64_t);
+static int64_t take(int64_t *list) {
+    CHECK(laxis_arena_kind(memory,*list)==2);
+    const int64_t head=laxis_arena_car(memory,*list);
+    *list=laxis_arena_cdr(memory,*list);
+    return head;
+}
+static void check_compiled_session(int64_t identity) {
+    const int64_t timer_program=laxis_native_function_new(&env,3);
+    const int64_t event_program=laxis_native_function_new(&env,4);
+    const int64_t increment=laxis_native_function_new(&env,5);
+    CHECK(timer_program>0 && event_program>0 && increment>0);
+    CHECK(laxis_native_call(&env,timer_program,-1,&identity,1)==-3);
+    struct laxis_timer_session session;
+    struct laxis_timer_entry timers[4];
+    struct laxis_event_entry events[4];
+    CHECK(laxis_timer_session_attach(&env,&session,timers,4,events,4)==0);
+    CHECK(laxis_timer_session_attach(&env,&session,timers,4,events,4)==-3);
+    int64_t results=laxis_native_call(&env,timer_program,-1,&identity,1);
+    const int64_t expected[]={1,2,3,4,1,0};
+    for (size_t i=0;i<sizeof expected/sizeof *expected;++i) {
+        const int64_t value=take(&results);
+        CHECK(laxis_arena_kind(memory,value)==(i==4 ? 4 : 3));
+        CHECK(laxis_arena_scalar_payload(memory,value)==expected[i]);
+    }
+    CHECK(results==0);
+    CHECK(laxis_environment_begin(&env)==0);
+    const int64_t topic=laxis_environment_intern(&env,(const unsigned char*)"tick",4);
+    CHECK(topic>0 && laxis_environment_commit(&env)==0);
+    const int64_t args[]={topic,identity,increment,laxis_arena_scalar(memory,3,41)};
+    CHECK(args[3]>0);
+    results=laxis_native_call(&env,event_program,-1,args,4);
+    int64_t first=take(&results);
+    CHECK(take(&first)==args[3]);
+    CHECK(laxis_arena_scalar_payload(memory,take(&first))==42 && first==0);
+    CHECK(laxis_arena_scalar_payload(memory,take(&results))==1);
+    int64_t second=take(&results);
+    CHECK(laxis_arena_scalar_payload(memory,take(&second))==42 && second==0);
+    CHECK(laxis_arena_scalar_payload(memory,take(&results))==1);
+    CHECK(take(&results)==0 && results==0);
+    puts("PASS: directly compiled LAXIS invokes session timers and returns ordered event lists");
+}
 int main(void) {
     CHECK(laxis_arena_init(memory,sizeof memory,128,256)==0);
     CHECK(laxis_environment_init(&env,memory,frames,8,rows,16)==0);
@@ -95,4 +139,5 @@ int main(void) {
     CHECK(laxis_timer_advance(&q,77,0)==0 && laxis_timer_clock_value(&q)==98);
     puts("PASS: native timer delivers due times, propagates errors, and cancels periodic callbacks");
     check_events(identity,failing,binary);
+    check_compiled_session(identity);
 }
