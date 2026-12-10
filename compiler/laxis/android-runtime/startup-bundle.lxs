@@ -1,0 +1,98 @@
+; Exact byte binding for the fixed Studio startup bundle, not a bytecode
+; or machine-word verifier. The expected catalogue must be immutable and
+; produced from the verified release build, never from candidate metadata.
+; Record fields: kind, pathname pointer, pathname length, content pointer,
+; content length. Slots: entry, image, then sorted unique companions.
+; -9 descriptor, -10 invalid topology, -11 path mismatch, -12 byte mismatch.
+(defn startup_path_byte ((kind :i64) (at :i64)) :i64
+    (if (= kind 1) (literal_byte "studio.lxs" at)
+        (literal_byte "native-startup/studio.lxc" at)))
+
+(defn startup_fixed_path ((path :i64) (size :i64) (kind :i64) (at :i64)) :i64
+    (if (= at size) 1
+        (if (= (bundle_byte path at) (startup_path_byte kind at))
+            (startup_fixed_path path size kind (+ at 1)) 0)))
+
+(defn startup_between ((n :i64) (lo :i64) (hi :i64)) :i64
+    (if (< n lo) 0 (if (< hi n) 0 1)))
+
+(defn startup_basename_byte ((c :i64)) :i64
+    (if (startup_between c 97 122) 1
+        (if (startup_between c 65 90) 1
+            (if (startup_between c 48 57) 1
+                (if (= c 45) 1 (= c 95))))))
+
+(defn startup_companion_path ((path :i64) (size :i64) (at :i64)) :i64
+    (if (= at size) 1
+        (let ((c (bundle_byte path at)))
+            (let ((valid (if (< at 8) (= c (literal_byte "src/lib/" at))
+                             (if (< at (- size 4)) (startup_basename_byte c)
+                                 (= c (literal_byte ".lxs" (- at (- size 4))))))))
+                (if valid (startup_companion_path path size (+ at 1)) 0)))))
+
+(defn startup_path_valid ((path :i64) (size :i64) (kind :i64)) :i64
+    (if (= path 0) 0
+        (if (= kind 1)
+            (if (= size 10) (startup_fixed_path path size kind 0) 0)
+            (if (= kind 2)
+                (if (= size 25) (startup_fixed_path path size kind 0) 0)
+                (if (startup_between size 13 240)
+                    (startup_companion_path path size 0) 0)))))
+
+(defn startup_path_before ((left :i64) (ln :i64) (right :i64)
+                           (rn :i64) (at :i64)) :i64
+    (if (= at ln) (< ln rn)
+        (if (= at rn) 0
+            (let ((l (bundle_byte left at)))
+                (let ((r (bundle_byte right at)))
+                    (if (= l r) (startup_path_before left ln right rn (+ at 1)) (< l r)))))))
+
+(defn startup_ordered ((trusted :i64) (slot :i64) (path :i64) (size :i64)) :i64
+    (if (< slot 3) 1
+        (startup_path_before (bundle_record trusted (- slot 1) 1)
+                             (bundle_record trusted (- slot 1) 2)
+                             path size 0)))
+
+(defn startup_certify_content ((trusted :i64) (candidate :i64)
+                               (slot :i64) (kind :i64) (remaining :i64)) :i64
+    (let ((size (bundle_record trusted slot 4)))
+        (if (startup_between size 1 (if (= kind 2) 4194304 remaining))
+            (let ((src (bundle_record trusted slot 3)))
+                (let ((got (bundle_record candidate slot 3)))
+                    (if (if (= src 0) 1 (= got 0)) -9
+                        (if (= size (bundle_record candidate slot 4))
+                            (if (bundle_difference src got size) -12
+                                (if (= kind 2) remaining (- remaining size)))
+                            -12))))
+            -10)))
+
+(defn startup_certify_slot ((trusted :i64) (candidate :i64)
+                            (slot :i64) (remaining :i64)) :i64
+    (let ((kind (if (< slot 2) (+ slot 1) 3)))
+        (if (if (= kind (bundle_record trusted slot 0))
+                (= kind (bundle_record candidate slot 0)) 0)
+            (let ((name (bundle_record trusted slot 1)))
+                (let ((len (bundle_record trusted slot 2)))
+                    (if (if (startup_path_valid name len kind)
+                            (startup_ordered trusted slot name len) 0)
+                        (let ((got (bundle_record candidate slot 1)))
+                            (if (if (= got 0) 0 (= len (bundle_record candidate slot 2)))
+                                (if (bundle_difference name got len) -11
+                                    (startup_certify_content trusted candidate slot kind remaining))
+                                -11))
+                        -10)))
+            -10)))
+
+(defn startup_certify_slots ((trusted :i64) (candidate :i64) (slot :i64)
+                             (count :i64) (remaining :i64)) :i64
+    (if (= slot count) 0
+        (let ((status (startup_certify_slot trusted candidate slot remaining)))
+            (if (< status 0) status
+                (startup_certify_slots trusted candidate (+ slot 1) count status)))))
+
+(defn startup_bundle_match ((trusted :i64) (trusted_count :i64)
+                            (candidate :i64) (candidate_count :i64)) :i64
+    (if (if (= trusted 0) 1 (= candidate 0)) -9
+        (if (if (= trusted_count candidate_count)
+                (startup_between trusted_count 2 130) 0)
+            (startup_certify_slots trusted candidate 0 trusted_count 1048576) -10)))

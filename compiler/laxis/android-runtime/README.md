@@ -31,3 +31,15 @@ with the old runtime unavailable.
 `laxis_android_collect_image_spans` projects verified binary framing into
 a bounded caller-owned record buffer, without C++ or platform I/O. It
 does not authenticate the image against source or start the runtime.
+
+The bundle gate binds a candidate image, entry source, and ordered
+companion catalogue to a **separate immutable, build-owned** catalogue
+before projecting any action spans. Its input is an array of 40-byte
+records: five 64-bit fields for kind, path pointer/length, and content
+pointer/length. The caller must own all readable ranges. Entry and image
+come first, followed by strictly sorted unique companion paths. The
+existing source and image budgets apply. On failure it exposes zero
+spans. The build-owned input must be generated from verified output; a
+self-consistent untrusted manifest is not a trust anchor. The producer
+and action activation still need to be wired. This gate alone does not
+verify source semantics or grant execution.

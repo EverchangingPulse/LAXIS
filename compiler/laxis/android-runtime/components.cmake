@@ -4,5 +4,11 @@ add_library(laxis_android_loader_frames STATIC
     "${laxis_standalone}/studio-aot-envelope-generated.S"
     "${laxis_standalone}/studio-aot-byte.S"
     "${CMAKE_CURRENT_LIST_DIR}/image-span-buffer.S")
+add_library(laxis_android_bundle_gate STATIC
+    "${CMAKE_CURRENT_LIST_DIR}/startup-bundle-generated.S"
+    "${CMAKE_CURRENT_LIST_DIR}/startup-bundle-transport.S")
+target_link_libraries(laxis_android_bundle_gate PRIVATE laxis_android_loader_frames c)
+set_target_properties(laxis_android_bundle_gate PROPERTIES
+    LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 set_target_properties(laxis_android_loader_frames PROPERTIES
     LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
