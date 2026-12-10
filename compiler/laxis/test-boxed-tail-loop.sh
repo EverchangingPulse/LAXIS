@@ -16,7 +16,7 @@ cat > tailrec.lxs <<'LXS'
 (defn walk (xs a b)
     (if (null? xs) (list a b)
         (let ((rest (cdr xs)))
-            (walk rest b a))))
+            (do a (walk rest b a)))))
 LXS
 cat > boxed_ops.lxs <<'LXS'
 (defn boxed-eq2 (a b) (eq? a b))
@@ -40,8 +40,11 @@ for n in 0 1; do
     fi
 done
 cp tailrec.S expected.S
-for case in nontail wrong shadow; do
+for case in nontail wrong shadow empty_do improper_do shadow_do; do
     case "$case" in
+        empty_do) form='(defn bad () (do))'; expected='Boxed do needs 1..32 expressions';;
+        improper_do) form='(defn bad () (do 1 . 2))'; expected='Improper boxed do';;
+        shadow_do) form='(defn bad (do) (do 1))'; expected='Invalid or duplicate boxed parameter';;
         nontail) form='(defn bad (x) (list (bad x)))'; expected='direct self-call in tail position';;
         wrong) form='(defn bad (x) (bad))'; expected='Wrong boxed self-call arity';;
         shadow) form='(defn bad (x) (let ((bad x)) (bad x)))'; expected='Boxed self-call is shadowed';;

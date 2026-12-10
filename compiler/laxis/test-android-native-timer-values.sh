@@ -21,8 +21,13 @@ cat > timers.lxs <<'LXS'
         (list (emit-event topic value) (off-event first) (emit-event topic value)
             (off-event second) (emit-event topic value))))
 (defn next-value (value) (+ value 1))
+(defn timer-sequence (handler fail)
+    (do (after-ms 2 handler)
+        (if fail (car 42) nil)
+        (advance-time-ms 2)
+        (clock-ms)))
 LXS
-"$root/build-closed-source-assembly.sh" --boxed-entries timers.lxs:due-identity,timers.lxs:due-fail,timers.lxs:invalid-arity,timers.lxs:compiled-timers,timers.lxs:compiled-events,timers.lxs:next-value "$bootstrap" callbacks.S timers.lxs
+"$root/build-closed-source-assembly.sh" --boxed-entries timers.lxs:due-identity,timers.lxs:due-fail,timers.lxs:invalid-arity,timers.lxs:compiled-timers,timers.lxs:compiled-events,timers.lxs:next-value,timers.lxs:timer-sequence "$bootstrap" callbacks.S timers.lxs
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
     -I"$root/android-runtime" "$root/tests-android-native-timer-values.c" callbacks.S \
     "$root"/android-runtime/{timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,timer-session.c,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \

@@ -99,6 +99,16 @@ static void check_compiled_session(int64_t identity) {
     CHECK(laxis_arena_scalar_payload(memory,take(&second))==42 && second==0);
     CHECK(laxis_arena_scalar_payload(memory,take(&results))==1);
     CHECK(take(&results)==0 && results==0);
+    const int64_t timer_sequence=laxis_native_function_new(&env,6);
+    const int64_t yes=laxis_arena_scalar(memory,4,1);
+    const int64_t no=laxis_arena_scalar(memory,4,0);
+    CHECK(timer_sequence>0 && yes>0 && no>0);
+    const int64_t fail_args[]={identity,yes}, success_args[]={identity,no};
+    CHECK(laxis_native_call(&env,timer_sequence,-1,fail_args,2)==-52);
+    CHECK(laxis_timer_clock_value(&session.timers)==4);
+    CHECK(laxis_timer_cancel(&session.timers,3)==1);
+    CHECK(laxis_arena_scalar_payload(memory,laxis_native_call(&env,timer_sequence,-1,success_args,2))==6);
+    CHECK(laxis_timer_advance(&session.timers,0,0)==0);
     puts("PASS: directly compiled LAXIS invokes session timers and returns ordered event lists");
 }
 int main(void) {
