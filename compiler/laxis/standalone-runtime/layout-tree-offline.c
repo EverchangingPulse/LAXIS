@@ -25,6 +25,8 @@ struct Selection {
 };
 _Static_assert(offsetof(struct Selection,cursor)==56 && sizeof(struct Selection)==80,"native selection ABI");
 long laxis_reader_layout_select(struct Selection *);
+long laxis_reader_viewport_start(void *,long,long,long,long);
+long laxis_reader_viewport_resize(void *,long,long,long,long,long);
 struct View { const unsigned char *data; size_t size; };
 long laxis_arena_init(void *,size_t,size_t,size_t);
 long laxis_arena_text(void *,const void *,size_t);
@@ -96,6 +98,12 @@ static int selection_case(struct Selection *ctx,long expected,const char *sectio
     struct View key=laxis_arena_text_view(arena,laxis_arena_car(arena,first));
     return key.data && key.size==strlen(section) && !memcmp(key.data,section,key.size);
 }
+static int frame_kind(long frame,long variant,const char *kind) {
+    if(frame<=0 || frame/65536!=variant) return 0;
+    long root=frame%65536;
+    struct View tag=laxis_arena_text_view(arena,laxis_arena_car(arena,root));
+    return tag.data && tag.size==strlen(kind) && !memcmp(tag.data,kind,tag.size);
+}
 int main(void) {
     int fd=open("workspace",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
     CHECK(fd>=0);
@@ -118,10 +126,10 @@ int main(void) {
     uint16_t deep[68];
     for(size_t i=0;i<68;++i) deep[i]=i<34?65534:65535;
     CHECK(parse(deep,68)==-1);
-    uint16_t wide[300];
-    wide[0]=65534;wide[299]=65535;
-    for(size_t i=1;i<299;++i) wide[i]=1;
-    CHECK(parse(wide,300)==-1);
+    uint16_t wide_tokens[300];
+    wide_tokens[0]=65534;wide_tokens[299]=65535;
+    for(size_t i=1;i<299;++i) wide_tokens[i]=1;
+    CHECK(parse(wide_tokens,300)==-1);
     // A cold reader must traverse a maximal whitespace input on a small
     // stack and reject token capacity or malformed event spans.
     for(size_t i=0;i<32768;++i) source[i]=' ';
@@ -198,11 +206,32 @@ int main(void) {
     struct Selection selection={cold,source,events,tokens,arena,fallback,fallback_size,{0}};
     CHECK(selection_case(&selection,3,"styles"));
     CHECK(faccessat(cold,"ide",F_OK,0)!=0);
+    long doc=laxis_reader_layout_select(&selection);
+    CHECK(doc>0);
+    long compact=laxis_reader_viewport_start(arena,doc,599,480,-1);
+    long wide=laxis_reader_viewport_resize(arena,doc,compact,600,480,-1);
+    long expanded=laxis_reader_viewport_resize(arena,doc,wide,840,480,-1);
+    CHECK(frame_kind(compact,1,"col"));
+    CHECK(frame_kind(wide,2,"col"));
+    CHECK(frame_kind(expanded,3,"col"));
+    CHECK(compact%65536!=wide%65536 && wide%65536!=expanded%65536);
+    CHECK(laxis_reader_viewport_resize(arena,doc,expanded,840,479,-1)==wide);
+    CHECK(laxis_reader_viewport_resize(arena,doc,wide,0,800,-1)==wide);
+    CHECK(laxis_reader_viewport_resize(arena,doc,wide,1000,0,-1)==wide);
+    CHECK(laxis_reader_viewport_resize(arena,doc,wide,1600,1200,1)==compact);
+    CHECK(laxis_reader_viewport_start(arena,doc,390,800,3)==expanded);
+    CHECK(laxis_reader_viewport_start(arena,doc,1600,0,-1)==compact);
+    CHECK(frame_kind(laxis_reader_viewport_start(arena,doc,1600,1200,0),0,"col"));
+    CHECK(laxis_reader_viewport_start(arena,-1,1600,1200,-1)==-1);
+
     selection.fd=custom;
     CHECK(fixture_write(custom,"ide/layout.lxd",NODES("(part 1 editor)","")));
     CHECK(selection_case(&selection,2,"root"));
     CHECK(fixture_write(custom,"ide/layout-active.lxd",NODES("(part 1 editor)","")));
     CHECK(selection_case(&selection,1,"root"));
+    long legacy=laxis_reader_layout_select(&selection);
+    CHECK(frame_kind(laxis_reader_viewport_start(arena,legacy,1600,1200,3),0,"part"));
+
     CHECK(unlinkat(custom,"ide/layout-active.lxd",0)==0);
     CHECK(fixture_write(custom,"ide/layout-active.lxd","(broken"));
     CHECK(selection_case(&selection,4,"styles"));

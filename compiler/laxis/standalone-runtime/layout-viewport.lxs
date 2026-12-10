@@ -1,0 +1,53 @@
+; Startup/view handoff. Request owns the selected document arena. Use the same
+; selection during window-layout events; only reopen on an actual layout change.
+; Preference and result codes: 0 legacy, 1 compact, 2 wide, 3 expanded;
+; preference -1 means automatic. A frame is variant * 65536 + root handle.
+; These are layout trees, not yet the Android widget model returned by view.
+(defn viewport_section ((arena :i64) (sections :i64) (wanted :i64)) :i64
+    (if (< 0 sections)
+        (let ((section (arena_car arena sections)))
+            (if (= (layout_section_bit arena (arena_car arena section)) wanted)
+                (layout_second arena section)
+                (viewport_section arena (arena_cdr arena sections) wanted)))
+        0))
+
+(defn viewport_variant ((arena :i64) (sections :i64) (width :i64) (height :i64) (preference :i64)) :i64
+    (if (= preference 0) 0
+        (if (< 0 (viewport_section arena sections 512))
+            (if (if (< 0 preference) (< preference 4) 0)
+                preference
+                (+ 1 (classify width height)))
+            0)))
+
+(defn viewport_section_bit ((variant :i64)) :i64
+    (if (= variant 0) 1
+        (if (= variant 1) 512 (if (= variant 2) 1024 2048))))
+
+(defn viewport_frame ((arena :i64) (selection :i64) (width :i64) (height :i64) (preference :i64)) :i64
+    (if (< selection 65537) -1
+        (if (< selection 327680)
+            (let ((doc (bit-and selection 65535)))
+                (if (lexeme_eq arena (arena_car arena doc) "layout")
+                    (let ((sections (arena_cdr arena doc)))
+                        (let ((variant (viewport_variant arena sections width height preference)))
+                            (let ((root (viewport_section arena sections (viewport_section_bit variant))))
+                                (if (< 0 root) (+ (* variant 65536) root) -1))))
+                    -1))
+            -1)))
+
+(defn viewport_dimensions_valid ((width :i64) (height :i64)) :i64
+    (if (< 0 width) (< 0 height) 0))
+
+; Dimensions are unusable as a pair if either is missing. Startup treats that
+; as not measured, as does Studio's first dispatch.
+(defn viewport_start ((arena :i64) (selection :i64) (width :i64) (height :i64) (preference :i64)) :i64
+    (if (viewport_dimensions_valid width height)
+        (viewport_frame arena selection width height preference)
+        (viewport_frame arena selection 0 0 preference)))
+
+; A rejected viewport update keeps the current root and variant.
+(defn viewport_resize ((arena :i64) (selection :i64) (previous :i64)
+                      (width :i64) (height :i64) (preference :i64)) :i64
+    (if (viewport_dimensions_valid width height)
+        (viewport_frame arena selection width height preference)
+        previous))
