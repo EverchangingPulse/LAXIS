@@ -191,3 +191,25 @@ executor's checked arity, fuel, depth, and rollback boundary. Entry
 indices are declaration order. Dynamic call targets, imports,
 top-level effects, and general Studio module activation are not supported
 by this path. This route does not execute raw AOT words.
+
+## Closed-source native timer and event callbacks
+
+The offline direct-assembly driver accepts
+`--callbacks unit.lxs:function[,other.lxs:function]` before the bootstrap
+path. This is a build-owned catalogue, not a Studio workspace option.
+Each descriptor must resolve to a distinct unary `:i64` function in the
+supplied closed source set. Input code cannot supply an address or nominate
+a platform export. The index is zero-based descriptor order; for index N,
+the resulting ARM64 object exports two hidden registration shims:
+
+- `int64_t laxis_aot_timer_callback_N(struct laxis_timer_queue *, int64_t delay, int64_t periodic)`
+- `int64_t laxis_aot_event_callback_N(struct laxis_event_registry *, int64_t name)`
+
+Link the object with `laxis_android_timer_clock`, which also provides the
+registries. Only the host owns the queue/registry, and keeps the containing
+native image alive throughout registration and dispatch. The timer supplies
+the due time and discards the scalar result. The event passes its scalar
+argument and captures the scalar result; a negative result is still a value,
+not an error status. Both adapters branch directly to the compiled function.
+This supports static, capture-free scalar entries, not general Studio
+closures or interpreter wall-clock provider installation.

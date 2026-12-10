@@ -2,8 +2,28 @@
 # Offline bootstrap driver only; no target or Studio runtime links the bootstrap.
 set -euo pipefail
 
+callbacks='()'
+if [[ ${1:-} == --callbacks ]]; then
+    (( $# >= 2 )) || exit 2
+    [[ "$2" =~ ^[a-z0-9_.:,]+$ && "${#2}" -le 4096 ]] || {
+        echo "Expected a bounded comma-separated list of unit.lxs:function callbacks" >&2
+        exit 2
+    }
+    IFS=, read -r -a specs <<< "$2"
+    (( ${#specs[@]} >= 1 && ${#specs[@]} <= 32 )) && [[ "$2" != *, ]] || exit 2
+    callbacks='('
+    for spec in "${specs[@]}"; do
+        if ! [[ "$spec" =~ ^([a-z0-9_]{1,68}[.]lxs):([a-z_][a-z0-9_]{0,67})$ ]]; then
+            echo "Invalid build-owned callback descriptor: $spec" >&2
+            exit 2
+        fi
+        callbacks+="(\"${BASH_REMATCH[1]}\" \"${BASH_REMATCH[2]}\") "
+    done
+    callbacks+=')'
+    shift 2
+fi
 if (( $# < 3 || $# > 34 )); then
-    echo "Usage: $0 LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
+    echo "Usage: $0 [--callbacks UNIT.lxs:FUNCTION,...] LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
     exit 2
 fi
 bootstrap=$(realpath -- "$1")
@@ -47,7 +67,7 @@ cd "$work"
 {
     for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
-        standalone-reader-backend closed-source-units; do
+        standalone-reader-backend closed-source-units closed-callbacks; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
     cat <<'LXS'
@@ -58,13 +78,15 @@ cd "$work"
                 (staged_source_units (cdr names) (+ index 1))))))
 (defn collect_unit_assembly (units)
     (if (null? units) "" (text+ (at (car units) 2) (collect_unit_assembly (cdr units)))))
-(defn emit (names)
-    (list true (collect_unit_assembly (arm64-closed-source-units (staged_source_units (read names) 0)))))
+(defn emit (names callbacks)
+    (let ((units (arm64-closed-source-units (staged_source_units (read names) 0))))
+        (list true (text+ (collect_unit_assembly units)
+            (arm64-closed-callbacks units (read callbacks))))))
 LXS
 } > compiler.lxs
 
 pending=$(mktemp -- "$out_dir/.laxis-assembly.XXXXXXXX")
-"$bootstrap" call-task "$work/compiler.lxs" emit "$names" > emitted.S
+"$bootstrap" call-task "$work/compiler.lxs" emit "$names" "$callbacks" > emitted.S
 sed '$ {/^[[:space:]]*$/d;}' emitted.S > "$pending"
 test -s "$pending"
 mv -fT -- "$pending" "$out"

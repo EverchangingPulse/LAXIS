@@ -48,7 +48,7 @@
             (if (eq? name 'load) true
                 (if (not (null? (arm64-reader-binary name))) true
                     (not (null? (arm64-reader-lookup name
-                        '((lexeme_eq) (quoted_eq) (wire_ascii) (shift6) (unsigned-truncate10)
+                        '((lexeme_eq) (quoted_eq) (wire_ascii) (shift6) (unsigned-half) (unsigned-truncate10)
                           (truncate10) (text_scalar_offset) (literal_byte))))))))))
 
 (defn arm64-source-symbols (entries unit_id)

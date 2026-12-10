@@ -1,0 +1,56 @@
+; Explicit linker adapters for build-owned scalar functions. The caller can
+; name a closed unit export, never a native address or an external symbol.
+(defn arm64-callback-export (name exports)
+    (if (null? exports) nil
+        (if (eq? name (text+ (car (car exports)))) (car exports)
+            (arm64-callback-export name (cdr exports)))))
+
+(defn arm64-callback-prologue (label)
+    (text+ ".p2align 2\n.hidden " label "\n.global " label
+        "\n.type " label ",%function\n" label ":\n"))
+
+(defn arm64-callback-adapters (callee index)
+    (let ((timer (text+ "laxis_aot_timer_callback_" index))
+          (event (text+ "laxis_aot_event_callback_" index)))
+        (text+ ".text\n"
+            ".p2align 2\n.L" timer "_call:\n"
+            "    stp x29, x30, [sp, #-16]!\n    mov x29, sp\n"
+            "    mov x0, x1\n    bl " callee "\n"
+            "    mov x0, #0\n    ldp x29, x30, [sp], #16\n    ret\n"
+            (arm64-callback-prologue timer)
+            "    adrp x3, .L" timer "_call\n    add x3, x3, :lo12:.L" timer "_call\n"
+            "    mov x4, #0\n    b laxis_timer_schedule\n.size " timer ", .-" timer "\n"
+            ".p2align 2\n.L" event "_call:\n"
+            "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n"
+            "    str x2, [sp, #16]\n    mov x0, x1\n    bl " callee "\n"
+            "    ldr x9, [sp, #16]\n    str x0, [x9]\n"
+            "    mov x0, #0\n    ldp x29, x30, [sp], #32\n    ret\n"
+            (arm64-callback-prologue event)
+            "    adrp x2, .L" event "_call\n    add x2, x2, :lo12:.L" event "_call\n"
+            "    mov x3, #0\n    b laxis_event_on\n.size " event ", .-" event "\n"
+            ".section .note.GNU-stack,\"\",%progbits\n")))
+
+(defn arm64-callback-seen? (label seen)
+    (if (null? seen) false
+        (if (eq? label (car seen)) true (arm64-callback-seen? label (cdr seen)))))
+
+(defn arm64-callback-walk (units declarations index seen)
+    (if (null? declarations) ""
+        (let ((declaration (car declarations)))
+            (arm64-require (if (list? declaration) (= (length declaration) 2) false)
+                "Malformed native callback descriptor")
+            (let ((source_row (arm64-source-unit-entry (car declaration) units)))
+                (arm64-require (not (null? source_row)) "Unknown native callback source unit")
+                (let ((entry (arm64-callback-export (at declaration 1) (at source_row 1))))
+                    (arm64-require (if (null? entry) false (= (at entry 1) 1))
+                        "Native callback must name a closed one-argument export")
+                    (let ((callee (at entry 2)))
+                        (arm64-require (not (arm64-callback-seen? callee seen)) "Duplicate native callback export")
+                        (text+ (arm64-callback-adapters callee index)
+                            (arm64-callback-walk units (cdr declarations) (+ index 1)
+                                (cons callee seen)))))))))
+
+(defn arm64-closed-callbacks (units declarations)
+    (arm64-require (if (list? declarations) (< (length declarations) 33) false)
+        "Invalid native callback descriptor list")
+    (arm64-callback-walk units declarations 0 nil))
