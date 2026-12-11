@@ -12,6 +12,7 @@ extern int64_t laxis_arena_car(void *,int64_t);
 extern int64_t laxis_arena_cdr(void *,int64_t);
 extern int64_t laxis_arena_kind(void *,int64_t);
 extern int64_t laxis_native_wiki_read_data(struct laxis_environment *,int64_t);
+extern int64_t laxis_reader_native_wiki_lower(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_dictionary_from_pairs(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_dictionary_get(struct laxis_environment *,int64_t,int64_t);
 extern int64_t laxis_reader_native_dictionary_get_default(struct laxis_environment *,int64_t,int64_t,int64_t);
@@ -106,6 +107,14 @@ int main(int argc,char **argv) {
     const uint64_t before_numeric=((const uint64_t *)memory)[0];
     CHECK(laxis_native_wiki_read_data(&env,numeric_source)<0 && !env.open &&
           ((const uint64_t *)memory)[0]==before_numeric);
+    const unsigned char mixed[]="LAxIS É Λ";
+    const int64_t mixed_source=laxis_arena_text(memory,mixed,sizeof(mixed)-1);
+    const int64_t lowered=laxis_reader_native_wiki_lower(&env,mixed_source);
+    CHECK(lowered>0 && matches(laxis_arena_text_view(memory,lowered),"laxis É Λ"));
+    CHECK(laxis_reader_native_wiki_lower(&env,lowered)==lowered);
+    const unsigned char malformed_utf8[]={0xC0,0x80};
+    const int64_t bad_text=laxis_arena_text(memory,malformed_utf8,sizeof(malformed_utf8));
+    CHECK(laxis_reader_native_wiki_lower(&env,bad_text)<0);
     puts("PASS: ARM64 decodes and indexes both real Wiki catalogues without evaluating them");
     return 0;
 }

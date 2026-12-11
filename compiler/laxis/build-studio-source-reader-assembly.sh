@@ -20,6 +20,9 @@ cd "$work"
           (native_text_size 2 "laxis_native_text_size")
           (native_text_copy_slice 4 "laxis_native_text_copy_slice")
           (native_pair 3 "laxis_native_startup_pair")
+          (native_text_sink_new 0 "laxis_native_text_sink_new")
+          (native_text_sink_byte 2 "laxis_native_text_sink_byte")
+          (native_text_sink_done 3 "laxis_native_text_sink_done")
           (native_reverse_tail 4 "laxis_reader_native_reverse_tail")))))
 LXS
 } > compiler.lxs

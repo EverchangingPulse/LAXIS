@@ -73,7 +73,7 @@ fi
             (if (syntax-contextual? name) false
                 (arm64-control-name-member? name
                     '(%g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view
-                      %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-check-entry %wiki-load!)))
+                      %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-load! %wiki-lower)))
             false)))
 (defn launch-helper-plan (definitions bindings)
     (arm64-require (if (list? definitions) (< (length definitions) 1025) false)
@@ -726,6 +726,16 @@ fi
             (if (eq? query "") (label -40 "muted" "Enter text to search")
                 (scroll 1 (studio-search-rows (project-files) query nil)))))))
 
+(defn launch-wiki-lower (forms)
+    (let ((stock (launch-renderer-declarations forms '(%wiki-lower-code %wiki-lower) "Wiki case rules")))
+        (arm64-require (= stock
+            '((defn %wiki-lower-code (code)
+                (if (if (not (< code 65)) (not (> code 90)) false) (+ code 32) code))
+              (defn %wiki-lower (text)
+                (codepoints->text (map %wiki-lower-code (text->codepoints text))))))
+            "Stock Wiki case normalization changed")
+        '((defn %wiki-lower (text) (studio-wiki-lower text)))))
+
 (defn launch-wiki-validation (forms)
     (let ((require (car (launch-renderer-declarations forms '(%wiki-require) "Wiki validation"))))
         (arm64-require (= require
@@ -734,7 +744,7 @@ fi
         (append
             '((defn %wiki-require (check message)
                 (if check unit (throw (condition ':runtime-error message)))))
-            (launch-renderer-declarations forms '(%wiki-field? %wiki-payload %wiki-check-entry %wiki-load!)
+            (launch-renderer-declarations forms '(%wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-load!)
                 "Wiki catalogue validation"))))
 
 (defn launch-production-renderer-group ()
@@ -763,6 +773,7 @@ fi
         (launch-renderer-declarations forms
             '(%g-wiki-field %g-wiki-open? %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view)
             "production Wiki")
+        (launch-wiki-lower forms)
         (launch-wiki-validation forms)
         (launch-renderer-declarations forms '(%wiki-result) "Wiki catalogue lookup")
         (launch-renderer-declarations forms
