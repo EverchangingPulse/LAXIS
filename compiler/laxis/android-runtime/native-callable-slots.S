@@ -79,4 +79,52 @@ laxis_native_closure_slot_read:
     mov x1,#0
     ret
 .size laxis_native_closure_slot_read, .-laxis_native_closure_slot_read
+// Private tag 12: mutable lexical binding shared by the frame and closures.
+.p2align 2
+.global laxis_native_cell_slot_new
+.hidden laxis_native_cell_slot_new
+.type laxis_native_cell_slot_new,%function
+laxis_native_cell_slot_new:
+    ldp x8,x9,[x0]
+    cmp x8,x9
+    b.hs .Lbad
+    add x10,x0,#32
+    add x10,x10,x8,lsl #5
+    mov x11,#12
+    stp x11,x1,[x10]
+    stp xzr,xzr,[x10,#16]
+    add x8,x8,#1
+    str x8,[x0]
+    mov x0,x8
+    ret
+.size laxis_native_cell_slot_new, .-laxis_native_cell_slot_new
+
+.p2align 2
+.global laxis_native_cell_slot_read
+.hidden laxis_native_cell_slot_read
+.type laxis_native_cell_slot_read,%function
+laxis_native_cell_slot_read:
+    cbz x1,.Lbad
+    ldr x8,[x0]
+    cmp x1,x8
+    b.hi .Lbad
+    add x10,x0,x1,lsl #5
+    ldp x8,x9,[x10]
+    cmp x8,#12
+    b.ne .Lbad
+    mov x0,x9
+    ret
+.size laxis_native_cell_slot_read, .-laxis_native_cell_slot_read
+
+// The caller established kind and bounds and owns the arena.
+.p2align 2
+.global laxis_native_cell_slot_store
+.hidden laxis_native_cell_slot_store
+.type laxis_native_cell_slot_store,%function
+laxis_native_cell_slot_store:
+    add x8,x0,x1,lsl #5
+    str x2,[x8,#8]
+    mov x0,x2
+    ret
+.size laxis_native_cell_slot_store, .-laxis_native_cell_slot_store
 .section .note.GNU-stack,"",%progbits

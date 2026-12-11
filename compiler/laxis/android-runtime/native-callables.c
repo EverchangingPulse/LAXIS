@@ -202,11 +202,31 @@ INTERNAL int64_t laxis_native_closure_dispatch(struct laxis_environment *env,int
     for (int64_t i=0;i<slot.code->captures;++i) {
         if (laxis_arena_kind(env->arena,list)!=2) return -52;
         actual[argc+i]=laxis_arena_car(env->arena,list);
-        if (laxis_arena_kind(env->arena,actual[argc+i])<0) return -52;
+        if (laxis_arena_kind(env->arena,actual[argc+i])!=12) return -52;
         list=laxis_arena_cdr(env->arena,list);
     }
     if (list) return -52;
     return slot.code->entry(env,actual,argc+slot.code->captures);
+}
+
+extern int64_t laxis_native_cell_slot_new(void *,int64_t);
+extern int64_t laxis_native_cell_slot_read(void *,int64_t);
+extern int64_t laxis_native_cell_slot_store(void *,int64_t,int64_t);
+
+INTERNAL int64_t laxis_native_cell_new(struct laxis_environment *env,int64_t value) {
+    if (laxis_arena_kind(env->arena,value)<0) return -52;
+    const int64_t handle=laxis_native_cell_slot_new(env->arena,value);
+    return handle<0 ? -53 : handle;
+}
+INTERNAL int64_t laxis_native_cell_get(struct laxis_environment *env,int64_t cell) {
+    const int64_t value=laxis_native_cell_slot_read(env->arena,cell);
+    return value<0 ? -52 : value;
+}
+INTERNAL int64_t laxis_native_cell_set(struct laxis_environment *env,int64_t cell,int64_t value) {
+    if (laxis_arena_kind(env->arena,cell)!=12 || laxis_arena_kind(env->arena,value)<0) return -52;
+    // Storage older than an open activation transaction cannot be rolled back.
+    if (env->open && (uint64_t)cell<=env->saved_slots) return -50;
+    return laxis_native_cell_slot_store(env->arena,cell,value);
 }
 
 int64_t laxis_native_callable_arity(struct laxis_environment *env,int64_t handle) {

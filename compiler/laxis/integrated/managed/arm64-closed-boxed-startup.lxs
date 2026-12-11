@@ -60,6 +60,20 @@
 
 (defn arm64-boxed-slot (index) (+ 32 (* 8 index)))
 
+(defn arm64-boxed-cell-mode? (scope)
+    (if (< 2 (length scope)) (at scope 2) false))
+
+(defn arm64-boxed-cell-new (end)
+    (text+ "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_native_cell_new\n"
+        (arm64-boxed-branch-error end)))
+
+(defn arm64-boxed-slot-read (offset locals end)
+    (text+ "    ldr x0, [x29, #" offset "]\n"
+        (if (arm64-boxed-cell-mode? locals)
+            (text+ "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_native_cell_get\n"
+                (arm64-boxed-branch-error end))
+            "")))
+
 (defn arm64-boxed-let-bindings (bindings visible prior label end depth params targets locals slot pending)
     (if (null? bindings) (list "" pending)
         (let ((binding (car bindings)))
@@ -71,7 +85,8 @@
                                     (text+ label "_bind" slot) end depth params targets locals))
                       (more (arm64-boxed-let-bindings (cdr bindings) visible prior label end depth
                                     params targets locals (+ slot 1) (cons (list name slot) pending))))
-                    (list (text+ value "    str x0, [x29, #" (arm64-boxed-slot slot) "]\n" (car more))
+                    (list (text+ value (if (arm64-boxed-cell-mode? locals) (arm64-boxed-cell-new end) "")
+                        "    str x0, [x29, #" (arm64-boxed-slot slot) "]\n" (car more))
                         (at more 1)))))))
 
 (defn arm64-boxed-body (forms visible prior label end depth index params targets locals self)
@@ -104,10 +119,10 @@
             ; Reserve every destination before compiling any initializer.
             ; An inner let must not clobber a previously computed sibling.
             (let ((plan (arm64-boxed-let-bindings bindings visible prior label end (+ depth 1)
-                        params targets (list (car locals) reserved) next nil)))
+                        params targets (list (car locals) reserved (arm64-boxed-cell-mode? locals)) next nil)))
                 (text+ (car plan)
                     (arm64-boxed-body body visible prior label end (+ depth 1) 0 params targets
-                        (list (append (at plan 1) (car locals)) reserved) self))))))
+                        (list (append (at plan 1) (car locals)) reserved (arm64-boxed-cell-mode? locals)) self))))))
 
 (defn arm64-boxed-target (name catalogue)
     (if (null? catalogue) nil
@@ -175,6 +190,14 @@
         (text+ "    ldr x9, [" base ", #" (* 8 index) "]\n"
             "    str x9, [x29, #" (arm64-boxed-param-slot index) "]\n"
             (arm64-boxed-save-params base (+ index 1) count))
+        ""))
+
+(defn arm64-boxed-box-parameters (i count end)
+    (if (< i count)
+        (let ((offset (arm64-boxed-param-slot i)))
+            (text+ "    ldr x0, [x29, #" offset "]\n" (arm64-boxed-cell-new end)
+                "    str x0, [x29, #" offset "]\n"
+                (arm64-boxed-box-parameters (+ i 1) count end)))
         ""))
 
 (defn arm64-boxed-tail-jump (value visible prior label end depth params targets locals self)
@@ -325,11 +348,15 @@
               (parameter (arm64-boxed-parameter-index name params 0)))
             (arm64-require (if (null? local) (not (< parameter 0)) true)
                 "Boxed set requires a lexical local or parameter")
-            (text+ (arm64-boxed-startup-value (at form 2) visible prior
-                        (text+ label "_set") end (+ depth 1) params targets locals)
-                "    str x0, [x29, #"
-                (if (null? local) (arm64-boxed-param-slot parameter) (arm64-boxed-slot (at local 1)))
-                "]\n"))))
+            (let ((offset (if (null? local) (arm64-boxed-param-slot parameter) (arm64-boxed-slot (at local 1)))))
+                (text+ (arm64-boxed-startup-value (at form 2) visible prior
+                            (text+ label "_set") end (+ depth 1) params targets locals)
+                    (if (arm64-boxed-cell-mode? locals)
+                        (text+ "    mov x2, x0\n    ldr x1, [x29, #" offset "]\n"
+                            "    ldr x0, [x29, #16]\n    bl laxis_native_cell_set\n"
+                            (arm64-boxed-branch-error end))
+                        (text+ "    str x0, [x29, #" offset "]\n")))))))
+
 
 (defn arm64-boxed-tree-has? (tree key form)
     (if (cons? tree)
@@ -348,10 +375,20 @@
                     (arm64-boxed-free-slots (cdr names) body seen))
                 (arm64-boxed-free-slots (cdr names) body seen)))))
 
-; Closure conversion for read-only bindings: the hidden capture parameters
-; follow the user arguments. A child has its own frame and machine code.
+; Transfer cells rather than their current values: later assignment and
+; nested closures must see the very same binding.
+(defn arm64-boxed-capture-arguments (names params locals)
+    (if (null? names) ""
+        (let ((local (arm64-boxed-local (car names) locals)))
+            (text+ "    ldr x0, [x29, #"
+                (if (null? local) (arm64-boxed-param-slot (arm64-boxed-parameter-index (car names) params 0))
+                    (arm64-boxed-slot (at local 1)))
+                "]\n    str x0, [sp, #-16]!\n"
+                (arm64-boxed-capture-arguments (cdr names) params locals)))))
+
 (defn arm64-boxed-fn (expr visible prior label end depth params targets locals)
     (arm64-require (not (syntax-contextual? (car expr))) "Contextual boxed fn")
+    (arm64-require (arm64-boxed-cell-mode? locals) "Boxed fn missing lexical cell mode")
     (arm64-require (if (list? expr) (< 2 (length expr)) false) "Boxed fn requires a body")
     (let ((formals (at expr 1)) (body (cdr (cdr expr))))
         (arm64-require (if (list? formals) (< (length formals) 9) false) "Invalid boxed fn parameters")
@@ -363,8 +400,7 @@
                   (desc (text+ label "_descriptor")) (finish (text+ label "_after_lambda")))
                 (arm64-require (< (length actual) 9) "Boxed fn argument plus capture limit")
                 (text+
-                    (arm64-boxed-startup-arguments captures visible prior
-                        (text+ label "_captures") end (+ depth 1) 0 params targets locals)
+                    (arm64-boxed-capture-arguments captures params locals)
                     "    mov x0, #0\n" (arm64-boxed-startup-list-tail (length captures) end)
                     "    mov x2, x0\n    ldr x0, [x29, #16]\n    adrp x1, " desc
                     "\n    add x1, x1, :lo12:" desc "\n    bl laxis_native_closure_new\n"
@@ -372,18 +408,13 @@
                     ".p2align 2\n" child ":\n"
                     "    stp x29, x30, [sp, #-224]!\n    mov x29, sp\n    str x0, [sp, #16]\n"
                     (arm64-boxed-save-params "x1" 0 (length actual))
+                    (arm64-boxed-box-parameters 0 (length formals) (text+ child "_done"))
                     (arm64-boxed-body body visible prior child (text+ child "_done")
-                        (+ depth 1) 0 actual targets (list nil 0) nil)
+                        (+ depth 1) 0 actual targets (list nil 0 true) nil)
                     child "_done:\n    mov sp, x29\n    ldp x29, x30, [sp], #224\n    ret\n"
                     ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n"
                     desc ":\n    .quad " (length formals) ", " (length captures) ", " child
                     "\n.popsection\n" finish ":\n")))))
-
-(defn arm64-boxed-check-closure-mutability (tree)
-    (if (arm64-boxed-tree-has? tree 'fn true)
-        (arm64-require (not (arm64-boxed-tree-has? tree 'set true))
-            "Boxed fn with assignment needs shared lexical cells")
-        unit))
 
 (defn arm64-boxed-startup-value (value visible prior label end depth params targets locals)
     (arm64-require (< depth 13) "Boxed startup expression nesting limit")
@@ -413,8 +444,8 @@
                                 (text+ "Boxed initializer needs an earlier binding: " name))
                             (arm64-boxed-bytes-call (text->codepoints name) (text+ label "_ref")
                                 (if (= binding 11) "laxis_native_committed_read" "laxis_native_startup_read") end))
-                        (text+ "    ldr x0, [x29, #" (arm64-boxed-param-slot parameter) "]\n"))
-                    (text+ "    ldr x0, [x29, #" (arm64-boxed-slot (at local 1)) "]\n"))))
+                        (arm64-boxed-slot-read (arm64-boxed-param-slot parameter) locals end))
+                    (arm64-boxed-slot-read (arm64-boxed-slot (at local 1)) locals end))))
         ((arm64-source-head? value 'let)
             (arm64-boxed-let value visible prior label end depth params targets locals nil))
         ((arm64-source-head? value 'do)
@@ -479,12 +510,11 @@
         (true (error "Unsupported boxed startup value: expected literal, earlier binding, list or cons"))))
 
 (defn arm64-boxed-startup-emit (expr visible prior index)
-    (arm64-boxed-check-closure-mutability expr)
     (let ((label (text+ ".Lstartup_boxed_" index)))
         (let ((end (text+ label "_done")))
             (text+ ".text\n.p2align 2\n" label ":\n"
                 "    stp x29, x30, [sp, #-160]!\n    mov x29, sp\n    str x0, [sp, #16]\n"
-                (arm64-boxed-startup-value expr visible prior label end 0 nil nil (list nil 0))
+                (arm64-boxed-startup-value expr visible prior label end 0 nil nil (list nil 0 (arm64-boxed-tree-has? expr 'fn true)))
                 end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #160\n    ret\n"
                 ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
                 "    .quad 0, " label "\n.popsection\n"
@@ -520,19 +550,20 @@
     (arm64-require (if (list? form) (if (arm64-source-head? form 'defn)
         (if (< 3 (length form)) (< (length form) 36) false) false) false)
         "Boxed entry needs 1..32 body expressions")
-    (arm64-boxed-check-closure-mutability (cdr (cdr (cdr form))))
     (let ((params (at form 2)) (label (text+ ".Llinked_boxed_" index)))
         (arm64-require (if (list? params) (< (length params) 9) false) "Invalid boxed entry arity")
         (arm64-boxed-entry-params params nil)
         (let ((end (text+ label "_done")) (arity (length params))
-              (self (list (at form 1) (length params) index nil true)))
+              (self (list (at form 1) (length params) index nil true))
+              (cells (arm64-boxed-tree-has? (cdr (cdr (cdr form))) 'fn true)))
             (text+ ".text\n.p2align 2\n" label ":\n"
                 "    stp x29, x30, [sp, #-224]!\n    mov x29, sp\n"
                 "    str x0, [sp, #16]\n" (arm64-boxed-save-params "x1" 0 arity)
                 label "_loop:\n"
+                (if cells (arm64-boxed-box-parameters 0 arity end) "")
                 (if (= (length form) 4)
-                    (arm64-boxed-tail-value (at form 3) nil prior label end 0 params (cons self targets) (list nil 0) self)
-                    (arm64-boxed-body (cdr (cdr (cdr form))) nil prior label end 0 0 params (cons self targets) (list nil 0) self))
+                    (arm64-boxed-tail-value (at form 3) nil prior label end 0 params (cons self targets) (list nil 0 cells) self)
+                    (arm64-boxed-body (cdr (cdr (cdr form))) nil prior label end 0 0 params (cons self targets) (list nil 0 cells) self))
                 end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #224\n    ret\n"
                 ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
                 "    .quad " arity ", " label "\n.popsection\n"

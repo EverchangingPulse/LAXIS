@@ -40,15 +40,18 @@ cat > timers.lxs <<'LXS'
 (defn install-later (topic offset)
     (let ((handler (make-handler offset)))
         (list (after-ms 2 handler) (on-event topic handler))))
+(defn install-shared (topic initial)
+    (let ((total initial))
+        (let ((timer (fn (due) (set total (+ total due))))
+              (listener (fn (payload) (set total (+ total payload)))))
+            (set total (+ total 1))
+            (list (after-ms 2 timer) (on-event topic listener)))))
+(defn nest-handler (seed)
+    (fn () (fn (amount) (set seed (+ seed amount)))))
+(defn capture-loop (n acc)
+    (if (eq? n 0) acc (capture-loop (+ n -1) (cons (fn () n) acc))))
 LXS
-"$root/build-closed-source-assembly.sh" --boxed-entries timers.lxs:due-identity,timers.lxs:due-fail,timers.lxs:invalid-arity,timers.lxs:compiled-timers,timers.lxs:compiled-events,timers.lxs:next-value,timers.lxs:timer-sequence,timers.lxs:indirect-test,timers.lxs:indirect-fail,timers.lxs:indirect-zero,timers.lxs:const-result,timers.lxs:make-handler,timers.lxs:install-later "$bootstrap" callbacks.S timers.lxs
-printf '%s\n' '(defn bad (x) (let ((f (fn () x))) (set x 99) f))' > mutation.lxs
-if "$root/build-closed-source-assembly.sh" --boxed-entries mutation.lxs:bad "$bootstrap" rejected.S mutation.lxs 2>diagnostic; then
-    echo "Captured lexical assignment should be rejected until shared cells exist" >&2
-    exit 1
-fi
-grep -Fq "Boxed fn with assignment needs shared lexical cells" diagnostic
-test ! -e rejected.S
+"$root/build-closed-source-assembly.sh" --boxed-entries timers.lxs:due-identity,timers.lxs:due-fail,timers.lxs:invalid-arity,timers.lxs:compiled-timers,timers.lxs:compiled-events,timers.lxs:next-value,timers.lxs:timer-sequence,timers.lxs:indirect-test,timers.lxs:indirect-fail,timers.lxs:indirect-zero,timers.lxs:const-result,timers.lxs:make-handler,timers.lxs:install-later,timers.lxs:install-shared,timers.lxs:nest-handler,timers.lxs:capture-loop "$bootstrap" callbacks.S timers.lxs
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
     -I"$root/android-runtime" "$root/tests-android-native-timer-values.c" callbacks.S \
     "$root"/android-runtime/{timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,timer-session.c,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
