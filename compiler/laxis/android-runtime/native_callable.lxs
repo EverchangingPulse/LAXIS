@@ -854,3 +854,32 @@
     (let ((arena (native_arena env)))
         (let ((at (dictionary_find_slot arena map key)))
             (if (< at 0) at (native_box_bool env (= (= (dictionary_read arena map at 0) 0) 0))))))
+
+; Validate one posting list without constructing a dictionary or callback
+; closure for it. Inspect the complete list before duplicate detection.
+(defn wiki_keys_present ((arena :i64) (keys :i64) (entries :i64)) :i64
+    (if (= keys 0) 1
+        (let ((key (native_car arena keys)))
+            (if (= (native_kind arena key) 7)
+                (let ((slot (dictionary_find_slot arena entries key)))
+                    (if (< slot 0) slot
+                        (if (= (dictionary_read arena entries slot 0) 0) 0
+                            (wiki_keys_present arena (native_cdr arena keys) entries))))
+                0))))
+
+(defn wiki_keys_distinct ((arena :i64) (keys :i64)) :i64
+    (if (= keys 0) 1
+        (let ((rest (native_cdr arena keys)))
+            (if (< (native_slot_index_of arena rest (native_car arena keys) 0) 0)
+                (wiki_keys_distinct arena rest) 2))))
+
+(defn native_wiki_key_check ((env :i64) (keys :i64) (entries :i64) (limit :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (native_kind arena limit) 3)
+            (let ((size (native_map_list_size arena keys 0)))
+                (if (if (< size 0) 1 (< (native_bool_payload arena limit) size))
+                    (native_box_word env 0)
+                    (let ((present (wiki_keys_present arena keys entries)))
+                        (if (< present 0) present
+                            (native_box_word env (if present (wiki_keys_distinct arena keys) 0))))))
+            -52)))

@@ -73,7 +73,7 @@ fi
             (if (syntax-contextual? name) false
                 (arm64-control-name-member? name
                     '(%g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view
-                      %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-check-term %wiki-load! %wiki-lower %wiki-bounded-keys %wiki-visit %wiki-unique)))
+                      %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-check-term %wiki-load! %wiki-lower %wiki-bounded-keys %wiki-visit %wiki-unique %wiki-words %wiki-join %wiki-intersect %wiki-root-keys)))
             false)))
 (defn launch-helper-plan (definitions bindings)
     (arm64-require (if (list? definitions) (< (length definitions) 1025) false)
@@ -767,6 +767,55 @@ fi
     (%wiki-require (not (null? keys)) "Wiki term requires a target")
     record)))))
 
+(defn launch-wiki-key-validation (forms)
+    (let ((stock (car (launch-renderer-declarations forms '(%wiki-check-keys) "Wiki reference checks"))))
+        (arm64-require (= stock
+            '(defn %wiki-check-keys (keys entries limit message)
+  (%wiki-require (if (list? keys) (not (> (length keys) limit)) false) message)
+  (map (fn (key)
+    (%wiki-require (if (symbol? key) (dictionary-contains? entries key) false) message))
+    keys)
+  ; Construction also rejects repeated keys instead of changing posting order silently.
+  (%wiki-key-set keys)
+  unit))
+            "Stock Wiki reference checks changed")
+        '((defn %wiki-check-keys (keys entries limit message)
+            (let ((result (studio-wiki-key-check keys entries limit)))
+                (if (= result 2) (throw (condition ':runtime-error "duplicate dictionary key"))
+                    (%wiki-require (= result 1) message)))))))
+
+(defn launch-wiki-index (forms)
+    (let ((stock (car (launch-renderer-declarations forms '(%wiki-load!) "Wiki index loading"))))
+        (arm64-require (= stock
+            '(defn %wiki-load! (entry-source term-source)
+  (let ((records (map %wiki-check-entry (%wiki-payload entry-source 'wiki-entries "wiki-entries")))
+        (terms (%wiki-payload term-source 'wiki-terms "wiki-terms")))
+    (let ((entries (dictionary-from-pairs records))
+          (names (dictionary-from-pairs
+            (map (fn (record) (cons (%wiki-lower (text+ (car record))) (car record))) records))))
+      (map (fn (record) (%wiki-check-keys (at (cdr record) 2) entries 16 "Invalid Wiki related entry"))
+        records)
+      (let ((postings (dictionary-from-pairs (map (fn (record) (%wiki-check-term record entries)) terms))))
+        ; Publish a complete snapshot only after both files and all references validate.
+        (set %wiki-tables (list entries names postings))
+        unit)))))
+            "Stock Wiki catalogue loader changed")
+        '((defn studio-wiki-check-related (records entries)
+            (if (null? records) unit
+                (do (%wiki-check-keys (at (cdr (car records)) 2) entries 16 "Invalid Wiki related entry")
+                    (studio-wiki-check-related (cdr records) entries))))
+(defn %wiki-load! (entry-source term-source)
+  (let ((records (map %wiki-check-entry (%wiki-payload entry-source 'wiki-entries "wiki-entries")))
+        (terms (%wiki-payload term-source 'wiki-terms "wiki-terms")))
+    (let ((entries (dictionary-from-pairs records))
+          (names (dictionary-from-pairs
+            (map (fn (record) (cons (%wiki-lower (text+ (car record))) (car record))) records))))
+      (studio-wiki-check-related records entries)
+      (let ((postings (dictionary-from-pairs (map (fn (record) (%wiki-check-term record entries)) terms))))
+        ; Publish a complete snapshot only after both files and all references validate.
+        (set %wiki-tables (list entries names postings))
+        unit)))))))
+
 (defn launch-wiki-validation (forms)
     (let ((require (car (launch-renderer-declarations forms '(%wiki-require) "Wiki validation"))))
         (arm64-require (= require
@@ -775,10 +824,43 @@ fi
         (append
             '((defn %wiki-require (check message)
                 (if check unit (throw (condition ':runtime-error message)))))
-            (launch-renderer-declarations forms '(%wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry)
-                "Wiki catalogue validation")
+            (launch-renderer-declarations forms '(%wiki-field? %wiki-payload %wiki-key-set)
+                "Wiki catalogue envelope")
+            (launch-wiki-key-validation forms)
+            (launch-renderer-declarations forms '(%wiki-check-entry) "Wiki entry validation")
             (launch-wiki-term-validation forms)
-            (launch-renderer-declarations forms '(%wiki-load!) "Wiki index loading"))))
+            (launch-wiki-index forms))))
+
+(defn launch-wiki-lookup (forms)
+    (let ((stock (launch-renderer-declarations forms
+            '(%wiki-word-code? %wiki-finish-word %wiki-scan-words %wiki-words) "Wiki tokenizer")))
+        (arm64-require (= stock
+            '(
+(defn %wiki-word-code? (code)
+  (cond
+    ((not (< code 128)) true)
+    ((if (not (< code 48)) (not (> code 57)) false) true)
+    ((if (not (< code 97)) (not (> code 122)) false) true)
+    (true (text-contains? "-_?!+*/<>=:%" (codepoints->text (list code))))))
+
+(defn %wiki-finish-word (reversed-word words)
+  (if (null? reversed-word) words
+    (cons (codepoints->text (reverse reversed-word)) words)))
+
+(defn %wiki-scan-words (codes word words)
+  (if (null? codes) (reverse (%wiki-finish-word word words))
+    (let ((code (%wiki-lower-code (car codes))))
+      (if (%wiki-word-code? code)
+        (%wiki-scan-words (cdr codes) (cons code word) words)
+        (%wiki-scan-words (cdr codes) nil (%wiki-finish-word word words))))))
+
+(defn %wiki-words (text)
+  (%wiki-scan-words (text->codepoints text) nil nil))))
+            "Stock Wiki tokenizer changed")
+        (append
+            '((defn %wiki-words (text) (studio-wiki-words text)))
+            (launch-renderer-declarations forms '(%wiki-join) "Wiki result text")
+            (launch-renderer-declarations forms '(%wiki-intersect %wiki-root-keys) "Wiki root lookup"))))
 
 (defn launch-wiki-traversal (forms)
     ; Wiki only observes membership, never set order, and stops at 32 entries.
@@ -819,7 +901,11 @@ fi
         (if (eq? (car expr) 'sorted-set)
             (do (arm64-require (null? (cdr expr)) "Wiki traversal set must start empty") nil)
             (if (eq? (car expr) 'quote) expr
-                (cons (launch-wiki-visit-data (car expr)) (launch-wiki-visit-data (cdr expr)))))
+                (if (if (arm64-phase-form? expr 'apply 3) (eq? (at expr 1) 'append) false)
+                    ; At most 32 entries with bounded link lists. An explicit
+                    ; empty seed preserves the original empty apply result.
+                    (list 'reduce 'append (launch-wiki-visit-data (at expr 2)) nil)
+                    (cons (launch-wiki-visit-data (car expr)) (launch-wiki-visit-data (cdr expr))))))
         expr))
 
 (defn launch-wiki-result (forms)
@@ -849,6 +935,53 @@ fi
                 (arm64-require (if (eq? part "entries") true (eq? part "terms")) "Unknown Wiki asset")
                 (list true (if (eq? part "entries") entries terms)))))))
 
+(defn launch-wiki-navigation (forms)
+    (let ((stock (car (launch-renderer-declarations forms
+            '(%g-wiki-open-resolved) "Wiki history"))))
+        (arm64-require (= stock
+            '(defn %g-wiki-open-resolved (query result)
+    (if (%g-wiki-open?)
+            (if (eq? (car %g-wiki-current) query) unit
+                (set %g-wiki-history (take 32 (cons %g-wiki-current %g-wiki-history))))
+            unit)
+        (set %g-wiki-current (list query result))
+        (set %g-wiki-show-markup false)
+    (%g-wiki-field result 'text)))
+            "Stock Wiki history update changed")
+        (append
+            '((defn studio-wiki-history-prefix (count items taken)
+                (if (if (< 0 count) (not (null? items)) false)
+                    (studio-wiki-history-prefix (- count 1) (cdr items) (cons (car items) taken))
+                    (reverse taken)))
+              (defn studio-wiki-history-take (count items)
+                (studio-wiki-history-prefix count items nil)))
+            (launch-renderer-declarations forms '(g-wiki) "Wiki open")
+            '(
+(defn %g-wiki-open-resolved (query result)
+    (if (%g-wiki-open?)
+            (if (eq? (car %g-wiki-current) query) unit
+                (set %g-wiki-history (studio-wiki-history-take 32 (cons %g-wiki-current %g-wiki-history))))
+            unit)
+        (set %g-wiki-current (list query result))
+        (set %g-wiki-show-markup false)
+    (%g-wiki-field result 'text)))
+            (launch-renderer-declarations forms '(%g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch)
+                "Wiki navigation"))))
+
+(defn launch-wiki-declarations (forms)
+    (append
+        (launch-renderer-declarations forms
+            '(%g-wiki-field %g-wiki-open? %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view)
+            "production Wiki")
+        (launch-wiki-lower forms)
+        (launch-wiki-validation forms)
+        (launch-wiki-lookup forms)
+        (launch-renderer-declarations forms '(%wiki-bounded-keys) "Wiki result limit")
+        (launch-wiki-traversal forms)
+        (launch-wiki-result forms)
+        (launch-wiki-navigation forms)
+    ))
+
 (defn launch-production-renderer-group ()
     '(layout-render-section layout-legacy-part layout-fragment-role adaptive-toolbar
       adaptive-navigation adaptive-tools adaptive-sidebar execution-body adaptive-tool
@@ -872,16 +1005,6 @@ fi
             '(chat-message-node chat-budget-bar chat-budget-summary chat-budget-details chat-navigation
               chat-composer-row chat-body)
             "production chat renderer")
-        (launch-renderer-declarations forms
-            '(%g-wiki-field %g-wiki-open? %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view)
-            "production Wiki")
-        (launch-wiki-lower forms)
-        (launch-wiki-validation forms)
-        (launch-renderer-declarations forms '(%wiki-bounded-keys) "Wiki result limit")
-        (launch-wiki-traversal forms)
-        (launch-wiki-result forms)
-        (launch-renderer-declarations forms
-            '(g-wiki %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch) "Wiki navigation")
         (launch-explorer-leaves forms)
         (launch-renderer-declarations forms '(git-explorer-indicator) "file tree Git badge")
         (launch-renderer-declarations forms
@@ -963,6 +1086,7 @@ fi
                            "production agent registry access")
                        (launch-agent-reachability forms)
                        (launch-agent-validator forms)
+                       (launch-wiki-declarations forms)
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))
@@ -978,7 +1102,7 @@ fi
                         (if production?
                             (list '(git-watch-command git-file-fingerprint-command) '(ps-tree-entry ps-tree) '(g-wiki %g-wiki-open-resolved)
                                 (launch-production-renderer-group))
-                            '((git-watch-command git-file-fingerprint-command))))))
+                            '((git-watch-command git-file-fingerprint-command) (g-wiki %g-wiki-open-resolved))))))
         (let ((targets (car helpers)))
           (arm64-require (null? (at entry 2)) "studio-entry must take zero arguments")
           (text+

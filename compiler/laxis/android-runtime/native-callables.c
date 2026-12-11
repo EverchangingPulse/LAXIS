@@ -157,9 +157,17 @@ INTERNAL int64_t laxis_native_startup_literal_text(struct laxis_environment *env
     const int64_t handle=laxis_arena_text(env->arena,bytes,length);
     return handle<0 ? -53 : handle;
 }
+static int64_t box_immutable_scalar(struct laxis_environment *env,int64_t kind,
+        int64_t word,int64_t *committed) {
+    if (committed && *committed>0) return *committed;
+    const int64_t handle=laxis_arena_scalar(env->arena,kind,word);
+    if (handle<0) return -53;
+    if (committed && !env->open) *committed=handle;
+    return handle;
+}
 INTERNAL int64_t laxis_native_startup_bool(struct laxis_environment *env,int64_t word) {
-    const int64_t handle=laxis_arena_scalar(env->arena,4,word);
-    return handle<0 ? -53 : handle;
+    if (word<0 || word>1) return -53;
+    return box_immutable_scalar(env,4,word,&env->boxed_boolean[word]);
 }
 INTERNAL int64_t laxis_native_startup_pair(struct laxis_environment *env,
         int64_t head,int64_t tail) {
@@ -168,8 +176,7 @@ INTERNAL int64_t laxis_native_startup_pair(struct laxis_environment *env,
 }
 
 INTERNAL int64_t laxis_native_box_unit(struct laxis_environment *env) {
-    const int64_t handle=laxis_arena_scalar(env->arena,14,0);
-    return handle<0 ? -53 : handle;
+    return box_immutable_scalar(env,14,0,&env->boxed_unit);
 }
 INTERNAL int64_t laxis_native_unit_predicate(struct laxis_environment *env,int64_t value) {
     const int64_t kind=laxis_arena_kind(env->arena,value);
@@ -182,8 +189,11 @@ INTERNAL int64_t laxis_native_symbol_predicate(struct laxis_environment *env,int
 }
 
 INTERNAL int64_t laxis_native_box_i64(struct laxis_environment *env,int64_t value) {
-    const int64_t handle=laxis_arena_scalar(env->arena,3,value);
-    return handle<0 ? -53 : handle;
+    return box_immutable_scalar(env,3,value,NULL);
+}
+INTERNAL int64_t laxis_native_box_literal_i64(struct laxis_environment *env,int64_t value) {
+    int64_t *cached=value>=-8 && value<=128 ? &env->boxed_small_word[value+8] : NULL;
+    return box_immutable_scalar(env,3,value,cached);
 }
 
 /* Machine-format transports. LAXIS selects the numeric lane; this shim

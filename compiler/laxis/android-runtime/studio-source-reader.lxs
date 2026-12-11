@@ -411,3 +411,33 @@
                 (let ((valid (if (if (< 0 end) (< end 513) 0)
                                 (ss_wiki_term_scan arena source end 0 0 1) 0)))
                     (if (< valid 0) valid (native_box_bool env valid)))))))
+
+(defn ss_wiki_push_word ((env :i64) (arena :i64) (source :i64) (start :i64)
+                         (end :i64) (words :i64)) :i64
+    (if (< start 0) words
+        (let ((sink (native_text_sink_new)))
+            (if (= sink 0) -53
+                (let ((word (native_text_sink_done env sink
+                            (ss_wiki_lower_copy arena sink source end start))))
+                    (if (< word 0) word (native_pair env word words)))))))
+
+(defn ss_wiki_words ((env :i64) (arena :i64) (source :i64) (end :i64)
+                    (pos :i64) (start :i64) (words :i64)) :i64
+    (if (= pos end)
+        (let ((result (ss_wiki_push_word env arena source start end words)))
+            (if (< result 0) result (native_reverse_tail env arena result 0)))
+        (let ((byte (native_text_byte arena source pos)))
+            (if (if (ss_wiki_word byte) 1 (ss_wiki_upper byte))
+                (ss_wiki_words env arena source end (+ pos 1) (if (< start 0) pos start) words)
+                (let ((closer (ss_wiki_push_word env arena source start pos words)))
+                    (if (< closer 0) closer
+                        (ss_wiki_words env arena source end (+ pos 1) -1 closer)))))))
+
+(defn native_wiki_words ((env :i64) (source :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((end (native_text_size arena source)))
+            (if (< end 0) end
+                (if (< 512 end) -53
+                    (let ((valid (ss_wiki_case_scan arena source end 0 0)))
+                        (if (< valid 0) valid
+                            (ss_wiki_words env arena source end 0 -1 0))))))))

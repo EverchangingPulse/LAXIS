@@ -13,6 +13,7 @@ extern int64_t laxis_arena_cdr(void *,int64_t);
 extern int64_t laxis_arena_kind(void *,int64_t);
 extern int64_t laxis_native_wiki_read_data(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_wiki_lower(struct laxis_environment *,int64_t);
+extern int64_t laxis_reader_native_wiki_words(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_wiki_term_p(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_dictionary_from_pairs(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_dictionary_get(struct laxis_environment *,int64_t,int64_t);
@@ -134,6 +135,14 @@ int main(int argc,char **argv) {
         const int64_t valid=laxis_reader_native_wiki_term_p(&env,text);
         CHECK(valid>0 && laxis_arena_scalar_payload(memory,valid)==expected[i]);
     }
+    const unsigned char query[]=" (IF?) +É, A/B.";
+    const int64_t source_query=laxis_arena_text(memory,query,sizeof(query)-1);
+    const int64_t tokens=laxis_reader_native_wiki_words(&env,source_query);
+    CHECK(pair_count(tokens)==3);
+    CHECK(matches(laxis_arena_text_view(memory,nth(tokens,0)),"if?"));
+    CHECK(matches(laxis_arena_text_view(memory,nth(tokens,1)),"+É"));
+    CHECK(matches(laxis_arena_text_view(memory,nth(tokens,2)),"a/b"));
+    CHECK(laxis_reader_native_wiki_words(&env,bad_text)<0);
     puts("PASS: ARM64 decodes and indexes both real Wiki catalogues without evaluating them");
     return 0;
 }

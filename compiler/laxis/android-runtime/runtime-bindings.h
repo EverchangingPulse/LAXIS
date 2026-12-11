@@ -34,6 +34,8 @@ struct laxis_environment {
     struct laxis_studio_literal studio_literals[LAXIS_STUDIO_LITERAL_SLOTS];
     /* Borrow only handles from this environment's stopped interpreter. */
     int64_t studio_watch_frame, studio_watch_frame_class, studio_watch_macro_class;
+    /* Only committed immutable values enter these caches. */
+    int64_t boxed_boolean[2], boxed_unit, boxed_small_word[137];
 };
 
 /* Neither table nor arena may alias the environment or each other.

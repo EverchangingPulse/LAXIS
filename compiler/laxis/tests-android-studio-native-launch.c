@@ -17,7 +17,8 @@ extern int64_t laxis_arena_cdr(void*,int64_t);
 extern int64_t laxis_arena_scalar_payload(void*,int64_t);
 extern struct laxis_studio_text laxis_aot_studio_wiki_source_view(int64_t);
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL line %d\n",__LINE__); exit(1); } } while (0)
-static _Alignas(8) unsigned char memory[32+4096*32+65536];
+enum { STUDIO_TEST_SLOTS=8192, STUDIO_TEST_TEXT=1048576 };
+static _Alignas(8) unsigned char memory[32+STUDIO_TEST_SLOTS*32+STUDIO_TEST_TEXT];
 static struct laxis_environment env;
 static struct laxis_scope_frame frames[16];
 static struct laxis_scope_row rows[256];
@@ -61,7 +62,7 @@ static int dispatch_test(int fd,int fail) {
     CHECK(laxis_studio_dispatch(&env,fd,str("init"),empty,empty)==-3);
     CHECK(laxis_studio_dispatch(&env,fd,str("tick"),(struct laxis_studio_text){0,1},empty)==-3);
     CHECK(laxis_studio_dispatch(&env,fd,str("tick"),(struct laxis_studio_text){(const unsigned char*)"x",1048577},empty)==-3);
-    static const unsigned char oversized_for_arena[65536]={0};
+    static const unsigned char oversized_for_arena[STUDIO_TEST_TEXT]={0};
     uint64_t before[4],after[4];
     memcpy(before,memory,sizeof before);
     CHECK(laxis_studio_dispatch(&env,fd,str("tick"),
@@ -97,6 +98,16 @@ static int dispatch_test(int fd,int fail) {
     }
     CHECK(reply==0 && !env.studio_entry_fd_plus_one && !env.open);
     puts("PASS: native Studio reads its exact linked Wiki data without copying it into the arena");
+    reply=laxis_studio_dispatch(&env,fd,str("wiki-lookup"),str("CONS"),empty);
+    if (reply<0) fprintf(stderr,"Wiki lookup returned %lld (slots=%llu, text=%llu)\n",
+        (long long)reply,(unsigned long long)((const uint64_t *)memory)[0],
+        (unsigned long long)((const uint64_t *)memory)[2]);
+    const struct text_view wiki=laxis_arena_text_view(memory,reply);
+    static const char expected[]="cons\nConstructs a pair";
+    CHECK(wiki.data && wiki.length>=sizeof expected-1 && !memcmp(wiki.data,expected,sizeof expected-1));
+    expect_text(laxis_studio_dispatch(&env,fd,str("wiki-lookup"),str("no-such-wiki-topic-4721"),empty),
+        "No Wiki entries found.");
+    puts("PASS: the shipped Wiki loads lazily and returns original text through the native dispatcher");
     puts("PASS: native init and later requests share one timer session and the same workspace");
     return 0;
 }
@@ -106,7 +117,7 @@ int main(int argc,char **argv) {
     const int fd=open(argv[1],O_RDONLY|O_DIRECTORY|O_CLOEXEC);
     struct laxis_studio_launch_result out;
     CHECK(fd>=0);
-    CHECK(laxis_arena_init(memory,sizeof memory,4096,65536)==0);
+    CHECK(laxis_arena_init(memory,sizeof memory,STUDIO_TEST_SLOTS,STUDIO_TEST_TEXT)==0);
     CHECK(laxis_environment_init(&env,memory,frames,16,rows,256)==0);
     if (!strncmp(argv[2],"dispatch",8)) {
         const int ret=dispatch_test(fd,!strcmp(argv[2],"dispatch-fail"));
@@ -122,7 +133,7 @@ int main(int argc,char **argv) {
     CHECK(out.phase==LAXIS_STUDIO_LAUNCH_FIRST_STAGE && !env.timer_session);
     /* A failed native launch consumes its owner. Recreate that owner as
      * the Android startup path does, rather than retrying a bound image. */
-    CHECK(laxis_arena_init(memory,sizeof memory,4096,65536)==0);
+    CHECK(laxis_arena_init(memory,sizeof memory,STUDIO_TEST_SLOTS,STUDIO_TEST_TEXT)==0);
     CHECK(laxis_environment_init(&env,memory,frames,16,rows,256)==0);
     const int64_t status=laxis_studio_launch(&env,fd,&session,timers,4,events,4,&out);
     CHECK(out.first_stage.phase==LAXIS_STUDIO_STAGE_COMPLETE && out.first_stage.files_created==0);
