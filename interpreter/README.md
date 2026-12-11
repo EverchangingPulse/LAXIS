@@ -27,8 +27,14 @@ stock `eval` only as the reference for comparison.
 `(laxis-interpreter-debug-watch frame name)` takes the interpreter frame selected
 by a paused debugger and a symbol. It returns `(true value)` for a local binding
 (including `nil`) or `(false reason)`. It neither searches other frames nor
-evaluates a symbol macro. The host owns pause state and frame selection; this
-entry does not yet connect the Android debugger to the interpreter.
+evaluates a symbol macro.
+
+For top-level stepping, the host serializes requests to a session created by
+`laxis-interpreter-debug-open`. Pass a parsed form to
+`laxis-interpreter-debug-step`; the same guest frame is retained between steps,
+including after a signaled condition. Use `laxis-interpreter-debug-session-watch`
+between steps and `laxis-interpreter-debug-close` to drop the frame. This API
+does not pause within a function, select a caller frame, or connect Android.
 
 ## Interpreter-only hot bytecode
 

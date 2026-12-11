@@ -60,6 +60,7 @@
 (def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch hygiene)))
 (def %li-restart-entry (class '%li-restart-entry nil '(kind)))
 (def %li-file-entry (class '%li-file-entry nil '(kind)))
+(def %li-debug-session (class '%li-debug-session nil '(frame running)))
 (def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases compiler-macros compiler-expansion hot-bytecode)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
@@ -104,7 +105,7 @@
   (if (class? candidate)
       (let ((hidden
               (list %li-procedure %li-transformer %li-symbol-macro %li-operative %li-caller-evaluator %li-forwarder %li-sequence-entry
-                %li-eval-entry-class %li-read-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-phase-state %li-restart-entry %li-file-entry %li-frame-class)))
+                %li-eval-entry-class %li-read-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-phase-state %li-restart-entry %li-file-entry %li-frame-class %li-debug-session)))
         (loop (if (null? hidden) false (not (eq? candidate (car hidden))))
           (set hidden (cdr hidden)))
         (not (null? hidden)))
@@ -2144,3 +2145,33 @@
 ; pass the same frame on each call.
 (defn laxis-interpreter-read-eval (source frame)
   (laxis-interpreter-eval (%li-read (list source) frame) frame))
+
+
+; The host owns the serial debug request stream. A session is suspended at
+; top-level form boundaries and never shares an environment with the Studio
+; dispatcher, ordinary Console evaluation, or a compiled program.
+(defn laxis-interpreter-debug-open ()
+  (new %li-debug-session (laxis-interpreter-environment) false))
+
+(defn %li-debug-checked-session (session)
+  (if (%li-object-of? session %li-debug-session) session
+      (error "Expected an interpreter debug session")))
+
+(defn laxis-interpreter-debug-step (session form)
+  (%li-debug-checked-session session)
+  (let ((frame (raw-slot session 'frame)))
+    (if (null? frame) (error "No debug session") unit)
+    (if (raw-slot session 'running) (error "Debug session is already running") unit)
+    (raw-set-slot session 'running true)
+    (unwind-protect (laxis-interpreter-eval form frame)
+      (raw-set-slot session 'running false))))
+
+(defn laxis-interpreter-debug-session-watch (session name)
+  (%li-debug-checked-session session)
+  (laxis-interpreter-debug-watch
+    (if (raw-slot session 'running) nil (raw-slot session 'frame)) name))
+
+(defn laxis-interpreter-debug-close (session)
+  (%li-debug-checked-session session)
+  (if (raw-slot session 'running) (error "Debug session is already running")
+      (do (raw-set-slot session 'frame nil) unit)))
