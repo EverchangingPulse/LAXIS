@@ -70,7 +70,8 @@ cat > dispatch.lxs <<'LXS'
                                                                     (if (eq? event "ui-stock-test") (do (run-one-test "tests/core.lxs") (list test-output status panel))
                                                                         (if (eq? event "ui-scalar-ir") (verify-scalar-ir argument)
                                                                             (if (eq? event "ui-file-build") (do (build-files (list "src/scalar-preview.lxs")) (list output status panel))
-                                                            (list event argument edited (host-read "ide/layout-preferences.lxd"))))))))))))))))))))))
+                                                                                (if (eq? event "ui-pin-chat") (do (set build-action nil) (studio-chat-pin) (list adaptive-chat-pinned chat-opened build-action))
+                                                            (list event argument edited (host-read "ide/layout-preferences.lxd")))))))))))))))))))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -107,6 +108,7 @@ for mode in good fail dispatch; do
         mkdir -p "$mode/src/lib" "$mode/tests"
         touch "$mode/src/lib/picker-module.lxs" "$mode/tests/picker-test.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-ui-actions
+        timeout 15 "$qemu" ./launch "$mode" dispatch-pin-chat
         cp -- "$studio" studio.lxs
         "$bootstrap" call-task "$root/android-runtime/studio_stock_test_source.lxs" extract src/native.lxs | head -c -1 > "$mode/src/native.lxs"
         cat > verify-emitted.c <<'C'

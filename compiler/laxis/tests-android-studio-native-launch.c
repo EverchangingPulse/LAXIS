@@ -227,6 +227,32 @@ static int file_build_dispatch(int fd,int rejected) {
     return 0;
 }
 
+static int pin_chat_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    for (int i=0;i<3;i++) {
+        const int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-pin-chat"),empty,empty);
+        CHECK(reply>0);
+        const int64_t pinned=laxis_arena_car(memory,reply);
+        CHECK(laxis_arena_kind(memory,pinned)==4);
+        CHECK(laxis_arena_scalar_payload(memory,pinned)==(i!=1));
+        const int64_t tail=laxis_arena_cdr(memory,reply);
+        const int64_t opened=laxis_arena_car(memory,tail);
+        CHECK(laxis_arena_kind(memory,opened)==4 && laxis_arena_scalar_payload(memory,opened)==1);
+        int64_t action=laxis_arena_car(memory,laxis_arena_cdr(memory,tail));
+        if (i==0) {
+            expect_text(laxis_arena_car(memory,action),"chat-status");
+            action=laxis_arena_cdr(memory,action);
+            expect_text(laxis_arena_car(memory,action),"");
+            const int64_t use_shell=laxis_arena_car(memory,laxis_arena_cdr(memory,action));
+            CHECK(laxis_arena_kind(memory,use_shell)==4 && laxis_arena_scalar_payload(memory,use_shell)==0);
+        } else CHECK(action==0);
+    }
+    puts("PASS: native chat pinning requests status once per Studio session");
+    return 0;
+}
+
 static int layout_migration_test(int fd,int legacy) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -366,6 +392,7 @@ int main(int argc,char **argv) {
     if (!strncmp(argv[2],"dispatch",8)) {
         const int ret=!strcmp(argv[2],"dispatch-layout") ? layout_dispatch_test(fd) :
             !strcmp(argv[2],"dispatch-ui-actions") ? ui_actions_test(fd) :
+            !strcmp(argv[2],"dispatch-pin-chat") ? pin_chat_dispatch(fd) :
             !strncmp(argv[2],"dispatch-scalar-",16) ? scalar_ir_dispatch(fd,argv[2]+16) :
             !strncmp(argv[2],"dispatch-file-build",19) ? file_build_dispatch(fd,!strcmp(argv[2],"dispatch-file-build-reject")) :
             !strncmp(argv[2],"dispatch-stock",14) ? stock_test_dispatch(fd,!strcmp(argv[2],"dispatch-stock-stale")) :
