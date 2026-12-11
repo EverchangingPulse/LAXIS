@@ -338,7 +338,7 @@ fi
         (studio-path-parts-step path (text-length path) 0 0 nil))
       (defn host-relative (path prefix)
         (if (text-prefix? path prefix)
-            (text-slice path (text-length prefix) (text-length path))
+            (if (eq? prefix "") path (text-slice path (text-length prefix) (text-length path)))
             (throw (condition ':error "path outside project"))))
       (defn studio-path-last (parts)
         (if (null? (cdr parts)) (car parts) (studio-path-last (cdr parts))))
@@ -497,6 +497,11 @@ fi
 (defn launch-ui-actions (forms)
     (append
         (launch-renderer-declarations forms '(prompt-action choose-action path-options) "editor request actions")
+        (launch-renderer-declarations forms '(open-file) "editor file open")
+        (launch-renderer-declarations forms '(project-files project-path) "active project paths")
+        (launch-renderer-declarations forms '(import-source) "Android document import")
+        (launch-renderer-declarations forms '(choose-file choose-entry choose-test choose-library)
+            "source selection actions")
         (launch-ui-menu forms 'file-menu)
         (launch-ui-menu forms 'compile-menu)
         '((defn host-debug-index (source)
@@ -516,6 +521,27 @@ fi
                     (if (eq? (car form) 'quote) form
                         (map (fn (child) (launch-project-picker-bind child keys)) form)))
                 form))))
+(defn launch-project-path-filter (forms)
+    (let ((stock (car (launch-renderer-declarations forms '(ps-project-paths-in) "project path rule"))))
+        (let ((body (at stock 3)))
+            (arm64-require (if (= (at stock 2) '(files))
+                (if (arm64-phase-form? body 'filter 3) (eq? (at body 2) 'files) false) false)
+                "Unexpected project path filter")
+            ; Only candidates that can satisfy the original component rule.
+            (list (list 'defn 'ps-project-paths-in '(files)
+                (list 'filter (at body 1)
+                    '(filter (fn (path) (if (text-prefix? path "projects/")
+                        (text-suffix? path ".lxp") false)) files)))))))
+(defn launch-project-manifests (forms)
+    (let ((stock (car (launch-renderer-declarations forms '(project-manifests) "project manifest listing"))))
+        (arm64-require (= stock
+            '(defn project-manifests ()
+                (filter (fn (path) (car (ps-read path))) (ps-project-paths))))
+            "Stock project manifest listing changed")
+        ; A single workspace snapshot scopes the whole read-only operation.
+        '((defn project-manifests ()
+            (let ((files (host-files)))
+                (filter (fn (path) (car (ps-read-in path files))) (ps-project-paths-in files)))))))
 (defn launch-project-picker (forms)
     (let ((key-defs (filter (fn (form)
                 (if (arm64-phase-form? form 'def 3)
@@ -557,14 +583,16 @@ fi
                                         (eq? path (text+ "projects/" name "/" name ".lxp")) false)
                                     name (throw (condition ':error "invalid manifest path"))))
                             (throw (condition ':error "invalid manifest path"))))))
+                (launch-project-path-filter forms)
                 (map (fn (form) (launch-project-picker-bind form keys))
                     (launch-renderer-declarations forms
-                        '(ps-field ps-module-name ps-project-paths-in ps-project-paths
+                        '(ps-field ps-module-name ps-project-paths
                           ps-valid-version? ps-valid-dep? ps-all? ps-profile? ps-key
                           ps-source-name? ps-valid-fields? ps-valid-doc? ps-read-in ps-read)
                         "production manifest checks"))
+                (launch-project-manifests forms)
                 (launch-renderer-declarations forms
-                    '(project-manifests project-name-from-manifest choose-project)
+                    '(project-name-from-manifest choose-project)
                     "production project chooser")))))
 (defn launch-editor-actions (forms)
         (launch-renderer-declarations forms
@@ -1264,7 +1292,7 @@ fi
     ; Build-owned source only. The ABI wrappers call the deployed functions;
     ; they do not supply UI policy or swallow missing native lowerings.
     (append
-        (launch-renderer-declarations forms '(project-files project-symbols) "production project symbols")
+        (launch-renderer-declarations forms '(project-symbols) "production project symbols")
         (launch-renderer-declarations forms
             '(git-editor-watch-enabled? git-editor-watch-command
               git-editor-valid-snapshot? git-editor-watch-label git-editor-node)

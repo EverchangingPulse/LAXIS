@@ -29,6 +29,12 @@ grep -Fq 'Boxed initializer needs an earlier binding: unknown-root-binding' unkn
 test ! -e unknown.S
 cat > dispatch.lxs <<'LXS'
 (defn studio-entry () true)
+(defn verify-source-picker (kind)
+    (do (cond ((eq? kind "open") (choose-file))
+              ((eq? kind "entry") (choose-entry))
+              ((eq? kind "library") (choose-library))
+              (else (choose-test)))
+        build-action))
 (defn studio-dispatch (event argument edited)
     (if (eq? event "init")
         (if (eq? argument "fail") (car 42)
@@ -50,7 +56,9 @@ cat > dispatch.lxs <<'LXS'
                                                 (if (eq? event "ui-line") (host-debug-index argument)
                                                     (if (eq? event "ui-memory") (ide-memory-report)
                                                         (if (eq? event "ui-projects") (do (choose-project) build-action)
-                                                            (list event argument edited (host-read "ide/layout-preferences.lxd")))))))))))))))))
+                                                            (if (eq? event "ui-source-picker") (verify-source-picker argument)
+                                                                (if (eq? event "ui-import") (do (import-source argument) (list status active buffer))
+                                                            (list event argument edited (host-read "ide/layout-preferences.lxd")))))))))))))))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -84,6 +92,8 @@ for mode in good fail dispatch; do
                 "$project" "$version" "$entry" "$entry" > "$mode/projects/$project/$project.lxp"
         done
         ln -s ide/layout-preferences.lxd "$mode/unsafe.lxs"
+        mkdir -p "$mode/src/lib" "$mode/tests"
+        touch "$mode/src/lib/picker-module.lxs" "$mode/tests/picker-test.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-ui-actions
         rm -r -- "$mode/projects"
         rm -- "$mode/unsafe.lxs"

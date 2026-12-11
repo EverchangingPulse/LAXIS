@@ -113,6 +113,53 @@ static int ui_actions_test(int fd) {
     expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,row)),"good-project");
     CHECK(laxis_arena_cdr(memory,choices)==0);
     puts("PASS: native project picker includes valid manifests and excludes invalid versions and symlink source paths");
+    const char *pickers[][5]={
+        {"open","Open workspace file","open","src/lib/picker-module.lxs",""},
+        {"entry","Select APK entry file","select-entry","tests/picker-test.lxs",""},
+        {"library","Select library to build","build-selected","src/lib/picker-module.lxs","src/lib/"},
+        {"test","Select test file","test-selected","tests/picker-test.lxs","tests/"}
+    };
+    for (size_t i=0;i<sizeof pickers/sizeof *pickers;++i) {
+        reply=laxis_studio_dispatch(&env,fd,str("ui-source-picker"),str(pickers[i][0]),empty);
+        if (reply<0) fprintf(stderr,"Source picker %s returned %lld (slots=%llu, text=%llu)\n",
+            pickers[i][0],(long long)reply,(unsigned long long)((const uint64_t *)memory)[0],
+            (unsigned long long)((const uint64_t *)memory)[2]);
+        CHECK(reply>0);
+        expect_text(laxis_arena_car(memory,reply),"choose");
+        reply=laxis_arena_cdr(memory,reply);
+        expect_text(laxis_arena_car(memory,reply),pickers[i][1]);
+        reply=laxis_arena_cdr(memory,reply);
+        expect_text(laxis_arena_car(memory,reply),pickers[i][2]);
+        int64_t rows=laxis_arena_car(memory,laxis_arena_cdr(memory,reply));
+        const size_t prefix=strlen(pickers[i][4]), expected=strlen(pickers[i][3]);
+        int found=0;
+        while (rows>0) {
+            const int64_t choice=laxis_arena_car(memory,rows);
+            const int64_t path=laxis_arena_car(memory,laxis_arena_cdr(memory,choice));
+            const struct text_view v=laxis_arena_text_view(memory,path);
+            CHECK(v.data && v.length>=prefix && !memcmp(v.data,pickers[i][4],prefix));
+            CHECK(v.length<9 || memcmp(v.data,"projects/",9));
+            if (v.length==expected && !memcmp(v.data,pickers[i][3],expected)) found=1;
+            rows=laxis_arena_cdr(memory,rows);
+        }
+        CHECK(found && rows==0);
+    }
+    puts("PASS: all four native source pickers preserve their scopes and action tags");
+    const char *imports[][3]={
+        {"picker-import.lxs\n(def imported 42)", "Imported src/picker-import.lxs", "(def imported 42)"},
+        {"picker-import.lxs\n(def imported 99)", "Import refused: file already exists: src/picker-import.lxs", "(def imported 42)"},
+        {"../outside.lxs\n(def imported 99)", "Invalid imported filename", "(def imported 42)"}
+    };
+    for (size_t i=0;i<sizeof imports/sizeof *imports;++i) {
+        reply=laxis_studio_dispatch(&env,fd,str("ui-import"),str(imports[i][0]),empty);
+        CHECK(reply>0);
+        expect_text(laxis_arena_car(memory,reply),imports[i][1]);
+        reply=laxis_arena_cdr(memory,reply);
+        expect_text(laxis_arena_car(memory,reply),"src/picker-import.lxs");
+        reply=laxis_arena_cdr(memory,reply);
+        expect_text(laxis_arena_car(memory,reply),imports[i][2]);
+    }
+    puts("PASS: native document import opens new files and refuses duplicates and path traversal");
     puts("PASS: native file menu, prompt and positive line-number behavior preserve their existing request shapes");
     return 0;
 }
