@@ -74,6 +74,7 @@
         ((eq? op 'text-find) "laxis_reader_native_text_find")
         ((eq? op 'text-prefix?) "laxis_reader_native_text_prefix")
         ((eq? op 'studio-stock-test) "laxis_native_studio_stock_test")
+        ((eq? op 'studio-i64-lane) "laxis_reader_native_i64_lane")
         ((eq? op 'host-write) "laxis_native_studio_workspace_write")
         ((eq? op 'studio-agent-data-read) "laxis_native_agent_data_read")
         ((eq? op 'after-ms) "laxis_native_timer_after")

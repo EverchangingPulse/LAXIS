@@ -31,6 +31,9 @@ size=$(wc -c < studio.lxs)
 cp "$root/android-runtime/workspace_seed_policy.lxs" policy.lxs
 if (( profile )); then cp "$root/android-runtime/studio_first_stage.lxs" first_stage.lxs; fi
 if (( profile>=2 )); then cp "$root/android-runtime/studio_launch.lxs" launch.lxs; fi
+if (( profile>=2 )); then
+    cat "$managed"/arm64-{control-name-member?,control-syntax-name?,control-global-name?,closed-phase,independent-ir-program,independent-ir-assembly}.lxs > scalar-ir.lxs
+fi
 if (( profile==2 )); then
     head -c 262145 -- "$entry" > entry.lxs
     (( $(wc -c < entry.lxs) <= 262144 )) || { echo "Studio entry source size limit" >&2; exit 2; }
@@ -594,6 +597,68 @@ fi
                 (launch-renderer-declarations forms
                     '(project-name-from-manifest choose-project)
                     "production project chooser")))))
+(defn launch-scalar-definition (forms wanted)
+    (let ((found (filter (fn (form)
+                (if (arm64-source-head? form 'defn) (eq? (at form 1) wanted) false)) forms)))
+        (arm64-require (= (length found) 1) (text+ "Missing scalar IR declaration: " wanted))
+        (car found)))
+
+(defn launch-scalar-rewrite (form)
+    (cond
+        ((symbol? form) (if (eq? form 'boolean?) 'studio-scalar-boolean? form))
+        ((cons? form)
+            (cond
+                ((arm64-source-head? form 'quote) form)
+                ; Plain interned symbols in the boxed arena do not carry
+                ; syntax contexts. This lane cannot expand contextual input.
+                ((arm64-phase-form? form 'syntax-contextual? 2) false)
+                ((arm64-phase-form? form 'error 2)
+                    (list 'throw (list 'condition '(quote :error) (launch-scalar-rewrite (at form 1)))))
+                (else (cons (launch-scalar-rewrite (car form)) (launch-scalar-rewrite (cdr form))))))
+        (else form)))
+
+; Link the repo's independent IR stages for ordinary, non-contextual scalar
+; input. This is not a fallback for unsupported full-compiler forms.
+(defn launch-scalar-ir (studio)
+    (let ((forms (read (text+ "(" (read-text-file "scalar-ir.lxs") "\n)"))))
+        (append
+            '((defn studio-scalar-boolean? (value)
+                (if (eq? value true) true (eq? value false)))
+              (defn arm64-require (test message)
+                (if test true (throw (condition ':error message))))
+              (defn arm64-phase-i64? (value) (integer? value))
+              (defn arm64-independent-ir-i64? (value) (integer? value))
+              (defn arm64-independent-ir-constant-assembly (number)
+                (let ((lane 1) (out (text+ "    movz x0, #" (studio-i64-lane number 0) "\n")))
+                    (loop (< lane 4)
+                        (let ((next (studio-i64-lane number lane)))
+                            (if (= next 0) unit
+                                (set out (text+ out "    movk x0, #" next ", lsl #" (* lane 16) "\n"))))
+                        (set lane (+ lane 1)))
+                    out)))
+            (map (fn (name) (launch-scalar-rewrite (launch-scalar-definition forms name)))
+                '(arm64-control-name-member? arm64-control-syntax-name? arm64-control-global-name?
+                  arm64-phase-form? arm64-independent-ir-constant arm64-independent-ir-plus
+                  arm64-independent-ir-literal-plus? arm64-independent-ir-typed-name?
+                  arm64-independent-ir-unary-add? arm64-independent-native-ir
+                  arm64-independent-ir-symbol? arm64-independent-ir-tag?
+                  arm64-independent-ir-list-size? arm64-independent-ir-i64-node?
+                  arm64-independent-ir-function-name? arm64-independent-ir-constant?
+                  arm64-independent-ir-zero-argument? arm64-independent-ir-single-parameter?
+                  arm64-independent-ir-unary-add-node? arm64-independent-ir-literal-add-node?
+                  arm64-independent-ir-fold-literal-plus arm64-independent-ir-add-assembly
+                  arm64-independent-ir-assembly-body arm64-independent-native-emit-ir))
+            (list (launch-rewrite-exact
+                (launch-rewrite-exact
+                    (launch-rewrite-exact (launch-scalar-definition studio 'bootstrap-compile)
+                        'bootstrap-compile 'studio-scalar-preview)
+                    'native-ir 'arm64-independent-native-ir)
+                'native-emit-ir 'arm64-independent-native-emit-ir))
+            '((defn studio-scalar-preview-source (source)
+                (let ((parsed (host-layout-read source)))
+                    (if (car parsed) (studio-scalar-preview (at parsed 1))
+                        (list false "Expected one plain scalar expression or typed function" ""))))))))
+
 (defn launch-stock-test-action (forms)
     (append
         '((defn host-test (sources)
@@ -1420,6 +1485,7 @@ fi
                        (launch-explorer-leaves forms)
                        (launch-project-picker forms)
                        (launch-stock-test-action forms)
+                       (launch-scalar-ir forms)
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))

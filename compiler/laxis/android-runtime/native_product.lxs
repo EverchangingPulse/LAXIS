@@ -72,3 +72,15 @@
                         (if (if (= lk 3) (= rk 3) 0) (native_box_word env (* a b))
                             (native_mul_real env a b (= lk 9) (= rk 9))))
                     -52)))))
+
+; Correctly select all four lanes even for negative values (including i64 min).
+(defn native_i64_lane ((env :i64) (value :i64) (index :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (if (= (native_kind arena value) 3) (= (native_kind arena index) 3) 0)
+            (let ((lane (native_bool_payload arena index)))
+                (if (if (< lane 0) 0 (< lane 4))
+                    (let ((offset (* lane 2)))
+                        (native_box_word env (+ (native_word_byte arena value offset)
+                            (* 256 (native_word_byte arena value (+ offset 1))))))
+                    -58))
+            -52)))

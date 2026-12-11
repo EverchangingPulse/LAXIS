@@ -14,6 +14,7 @@ extern int64_t laxis_native_layout_preference_values(struct laxis_environment*,i
 extern int64_t laxis_native_layout_panel_values(struct laxis_environment*,int64_t);
 extern int64_t laxis_native_studio_workspace_read(struct laxis_environment*,int64_t);
 extern int64_t laxis_arena_init(void *,size_t,size_t,size_t);
+extern int64_t laxis_arena_kind(void *,int64_t);
 extern int64_t laxis_arena_car(void*,int64_t);
 extern int64_t laxis_arena_cdr(void*,int64_t);
 extern int64_t laxis_arena_scalar_payload(void*,int64_t);
@@ -184,6 +185,30 @@ static int stock_test_dispatch(int fd,int stale) {
     return 0;
 }
 
+static int scalar_ir_dispatch(int fd,const char *kind) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-scalar-ir"),str(kind),empty);
+    if (reply<0) fprintf(stderr,"Scalar IR preview returned %lld\n",(long long)reply);
+    CHECK(reply>0);
+    const int64_t success=laxis_arena_car(memory,reply);
+    CHECK(laxis_arena_kind(memory,success)==4);
+    reply=laxis_arena_cdr(memory,reply);
+    if (!strcmp(kind,"invalid")) {
+        CHECK(laxis_arena_scalar_payload(memory,success)==0);
+        expect_text(laxis_arena_car(memory,reply),"native operand type mismatch");
+    } else {
+        CHECK(laxis_arena_scalar_payload(memory,success)==1);
+        expect_symbol(laxis_arena_car(memory,reply),":i64");
+        const int64_t code=laxis_arena_car(memory,laxis_arena_cdr(memory,reply));
+        const struct text_view assembly=laxis_arena_text_view(memory,code);
+        CHECK(assembly.data && assembly.length>0);
+        CHECK(fwrite(assembly.data,1,(size_t)assembly.length,stdout)==assembly.length);
+    }
+    return 0;
+}
+
 static int layout_migration_test(int fd,int legacy) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -323,6 +348,7 @@ int main(int argc,char **argv) {
     if (!strncmp(argv[2],"dispatch",8)) {
         const int ret=!strcmp(argv[2],"dispatch-layout") ? layout_dispatch_test(fd) :
             !strcmp(argv[2],"dispatch-ui-actions") ? ui_actions_test(fd) :
+            !strncmp(argv[2],"dispatch-scalar-",16) ? scalar_ir_dispatch(fd,argv[2]+16) :
             !strncmp(argv[2],"dispatch-stock",14) ? stock_test_dispatch(fd,!strcmp(argv[2],"dispatch-stock-stale")) :
             !strncmp(argv[2],"dispatch-migrate",16) ? layout_migration_test(fd,!strcmp(argv[2],"dispatch-migrate-legacy")) :
             dispatch_test(fd,!strcmp(argv[2],"dispatch-fail"));

@@ -32,6 +32,7 @@ cd "$work"
               (native_big_load 2 "laxis_native_bigint_load")
               (native_big_release 2 "laxis_native_bigint_release")
               (native_big_box 3 "laxis_native_box_bigint")
+              (native_word_byte 3 "laxis_native_word_byte")
               (native_mul_real 5 "laxis_native_mul_real"))))))
 LXS
 } > compiler.lxs

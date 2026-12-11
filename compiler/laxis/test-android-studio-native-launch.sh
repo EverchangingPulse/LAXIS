@@ -36,6 +36,11 @@ cat > dispatch.lxs <<'LXS'
               ((eq? kind "library") (choose-library))
               (else (choose-test)))
         build-action))
+(defn verify-scalar-ir (kind)
+    (studio-scalar-preview-source
+        (cond ((eq? kind "constant") "(+ 9223372036854775807 1)")
+              ((eq? kind "function") "(defn inc ((value :i64)) :i64 (+ value -65537))")
+              (else "(+ true 2)"))))
 (defn studio-dispatch (event argument edited)
     (if (eq? event "init")
         (if (eq? argument "fail") (car 42)
@@ -60,7 +65,8 @@ cat > dispatch.lxs <<'LXS'
                                                             (if (eq? event "ui-source-picker") (verify-source-picker argument)
                                                                 (if (eq? event "ui-import") (do (import-source argument) (list status active buffer))
                                                                     (if (eq? event "ui-stock-test") (do (run-one-test "tests/core.lxs") (list test-output status panel))
-                                                            (list event argument edited (host-read "ide/layout-preferences.lxd"))))))))))))))))))))
+                                                                        (if (eq? event "ui-scalar-ir") (verify-scalar-ir argument)
+                                                            (list event argument edited (host-read "ide/layout-preferences.lxd")))))))))))))))))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -97,6 +103,22 @@ for mode in good fail dispatch; do
         mkdir -p "$mode/src/lib" "$mode/tests"
         touch "$mode/src/lib/picker-module.lxs" "$mode/tests/picker-test.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-ui-actions
+        cat > verify-emitted.c <<'C'
+#include <stdint.h>
+extern int64_t lisp_entry(int64_t);
+int main(void) { return lisp_entry(2)!=EXPECTED; }
+C
+        timeout 15 "$qemu" ./launch "$mode" dispatch-scalar-invalid
+        timeout 15 "$qemu" ./launch "$mode" dispatch-scalar-constant > emitted-constant.S
+        timeout 15 "$qemu" ./launch "$mode" dispatch-scalar-function > emitted-function.S
+        "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -DEXPECTED=INT64_MIN \
+            verify-emitted.c emitted-constant.S "$root/standalone-proof/bionic-test-tls.S" -o verify-constant
+        "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -DEXPECTED=-65535 \
+            verify-emitted.c emitted-function.S "$root/standalone-proof/bionic-test-tls.S" -o verify-function
+        timeout 15 "$qemu" ./verify-constant
+        timeout 15 "$qemu" ./verify-function
+        echo 'PASS: compiled Studio scalar IR emits assembly that executes signed constant and function cases'
+
         cp -- "$studio" studio.lxs
         "$bootstrap" call-task "$root/android-runtime/studio_stock_test_source.lxs" extract src/native.lxs | head -c -1 > "$mode/src/native.lxs"
         "$bootstrap" call-task "$root/android-runtime/studio_stock_test_source.lxs" extract tests/core.lxs | head -c -1 > "$mode/tests/core.lxs"
