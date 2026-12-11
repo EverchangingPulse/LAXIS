@@ -1,0 +1,9 @@
+; Compiled test prelude. No user test code is evaluated by this policy.
+; Keep the typed assertion and untouched operands across the runner boundary.
+(defn assert-equal (expected actual)
+    (if (%native-test-equal? expected actual)
+        true
+        (throw (condition ':assertion-error
+            (text+ "assertion failed: expected " (%native-test-repr expected)
+                ", got " (%native-test-repr actual))
+            (list 'expected expected 'actual actual)))))

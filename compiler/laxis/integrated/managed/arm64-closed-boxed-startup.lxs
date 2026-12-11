@@ -12,6 +12,7 @@
     (cond
         ((eq? op 'studio-memory-mib) "laxis_reader_studio_memory_mib")
         ((eq? op 'studio-layout-validate) "laxis_native_studio_layout_validate")
+        ((eq? op '%native-test-repr) "laxis_reader_native_test_repr")
         ((eq? op 'studio-data-repr) "laxis_reader_native_studio_data_repr")
         ((eq? op 'studio-layout-preferences) "laxis_native_layout_preferences")
         ((eq? op 'studio-layout-preference-values) "laxis_native_layout_preference_values")
@@ -76,6 +77,7 @@
         ((eq? op 'every-ms) "laxis_native_timer_every")
         ((eq? op 'on-event) "laxis_native_event_subscribe")
         ((eq? op 'emit-event) "laxis_native_event_list")
+        ((eq? op '%native-test-equal?) "laxis_reader_native_test_equal")
         ((eq? op 'eq?) "laxis_reader_native_value_eq")
         ((eq? op '<) "laxis_reader_native_less")
         ((eq? op '>) "laxis_reader_native_greater")
@@ -518,7 +520,9 @@
             (if (if (null? local) (< parameter 0) false)
                 (do
                     (arm64-require (= (arm64-startup-binding-op (text+ name) prior) 11)
-                        (text+ "Boxed set requires an existing Studio root binding: " name))
+                        (if (null? prior)
+                            "Boxed set requires a lexical local or parameter"
+                            (text+ "Boxed set requires an existing Studio root binding: " name)))
                     (text+ (arm64-boxed-startup-value (at form 2) visible prior
                                 (text+ label "_set") end (+ depth 1) params targets locals)
                         "    mov x3, x0\n"

@@ -124,6 +124,11 @@
                 (let ((equal (native_identity_equal arena left right lk rk)))
                     (if (< 0 equal) (- budget 1) equal))))))
 
+; Assertions use Value equality, not the numeric coercions of '='.
+(defn native_test_equal ((env :i64) (expected :i64) (actual :i64)) :i64
+    (let ((equal (native_structural_count (native_arena env) expected actual 0 1048577)))
+        (if (< equal 0) equal (native_box_bool env (< 0 equal)))))
+
 (defn native_big_word_digits ((arena :i64) (big :i64) (word :i64) (at :i64)) :i64
     (if (< at 8)
         (if (= (native_big_byte arena big at) (native_word_byte arena word at))
@@ -747,6 +752,23 @@
     (let ((sink (native_text_sink_new)))
         (if (= sink 0) -53
             (native_text_sink_done env sink (datum_write_value (native_arena env) sink value 0 0)))))
+
+(defn test_unprintable ((sink :i64) (index :i64)) :i64
+    (let ((byte (literal_byte "<unprintable value>" index)))
+        (if (< byte 0) 0
+            (let ((status (native_text_sink_byte sink byte)))
+                (if (< status 0) status (test_unprintable sink (+ index 1)))))))
+(defn native_test_unprintable ((env :i64)) :i64
+    (let ((sink (native_text_sink_new)))
+        (if (= sink 0) -53 (native_text_sink_done env sink (test_unprintable sink 0)))))
+(defn native_test_repr ((env :i64) (value :i64)) :i64
+    (let ((sink (native_text_sink_new)))
+        (if (= sink 0) -53
+            (let ((rendered (native_text_sink_done env sink
+                              (datum_write_value (native_arena env) sink value 0 1))))
+                ; Preserve assertion type and argument values if the current
+                ; native formatter cannot yet display this kind.
+                (if (= rendered -52) (native_test_unprintable env) rendered)))))
 
 (defn debug_reply_pair ((env :i64) (ok :i64) (message :i64)) :i64
     (if (< message 0) message
