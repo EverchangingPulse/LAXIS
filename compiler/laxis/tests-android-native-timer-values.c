@@ -114,6 +114,21 @@ static void check_compiled_session(int64_t identity) {
     CHECK(laxis_timer_cancel(&session.timers,3)==1);
     CHECK(laxis_arena_scalar_payload(memory,laxis_native_call(&env,timer_sequence,-1,success_args,2))==6);
     CHECK(laxis_timer_advance(&session.timers,0,0)==0);
+    const int64_t indirect=laxis_native_function_new(&env,7);
+    const int64_t indirect_fail=laxis_native_function_new(&env,8);
+    const int64_t call_zero=laxis_native_function_new(&env,9);
+    const int64_t constant=laxis_native_function_new(&env,10);
+    CHECK(indirect>0 && indirect_fail>0 && call_zero>0 && constant>0);
+    const int64_t indirect_args[]={identity,increment,args[3]};
+    results=laxis_native_call(&env,indirect,-1,indirect_args,3);
+    CHECK(take(&results)==args[3]);
+    CHECK(laxis_arena_scalar_payload(memory,take(&results))==42);
+    CHECK(laxis_arena_scalar_payload(memory,take(&results))==42 && results==0);
+    const int64_t noncallable[]={args[3],identity};
+    CHECK(laxis_native_call(&env,indirect_fail,-1,noncallable,2)==-50);
+    CHECK(laxis_timer_advance(&session.timers,2,0)==1);
+    CHECK(laxis_arena_scalar_payload(memory,laxis_native_call(&env,call_zero,-1,&constant,1))==93);
+    CHECK(laxis_native_call(&env,call_zero,-1,&identity,1)==-51);
     puts("PASS: directly compiled LAXIS invokes session timers and returns ordered event lists");
 }
 int main(void) {

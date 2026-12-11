@@ -123,6 +123,33 @@
             "    str x0, [sp, #" (* 8 index) "]\n"
             (arm64-boxed-call-args (cdr args) visible prior label end depth (+ index 1) params targets locals))))
 
+(defn arm64-boxed-lexical-call? (form params locals)
+    (if (cons? form)
+        (let ((op (car form)))
+            (if (symbol? op)
+                (if (syntax-contextual? op) false
+                    (if (null? (arm64-boxed-local op locals))
+                        (not (< (arm64-boxed-parameter-index op params 0) 0)) true))
+                false))
+        false))
+
+; Save the callable before evaluating its operands, which can mutate its
+; binding. The native runtime checks callability and arity after evaluation.
+(defn arm64-boxed-indirect-call (callee args visible prior label end depth params targets locals)
+    (arm64-require (list? args) "Improper boxed indirect call")
+    (let ((n (length args)))
+        (arm64-require (< n 33) "Boxed indirect call argument limit")
+        (let ((slot (* 8 n)) (bytes (* 16 (/ (+ n 2) 2))))
+            (text+ (arm64-boxed-startup-value callee visible prior
+                        (text+ label "_callee") end (+ depth 1) params targets locals)
+                "    sub sp, sp, #" bytes "\n    str x0, [sp, #" slot "]\n"
+                (arm64-boxed-call-args args visible prior (text+ label "_arg")
+                    end (+ depth 1) 0 params targets locals)
+                "    ldr x0, [x29, #16]\n    ldr x1, [sp, #" slot "]\n    mov x2, #-1\n"
+                (if (= n 0) "    mov x3, #0\n" "    mov x3, sp\n")
+                "    mov x4, #" n "\n    bl laxis_native_call\n"
+                "    add sp, sp, #" bytes "\n" (arm64-boxed-branch-error end)))))
+
 (defn arm64-boxed-direct-call (value target visible prior label end depth params targets locals)
     (arm64-require (list? value) "Improper boxed call")
     (arm64-require (< (length target) 5) "Boxed recursion must be a direct self-call in tail position")
@@ -340,6 +367,16 @@
             (arm64-boxed-do value visible prior label end depth params targets locals nil))
         ((arm64-source-head? value 'set)
             (arm64-boxed-assign-local value visible prior label end depth params targets locals))
+        ((arm64-boxed-lexical-call? value params locals)
+            (arm64-boxed-indirect-call (car value) (cdr value) visible prior label end depth params targets locals))
+        ((arm64-source-head? value 'funcall)
+            (arm64-require (if (list? value) (< 1 (length value)) false)
+                "Boxed funcall requires a callable")
+            (arm64-require (if (arm64-boxed-unshadowed? (car value) visible prior params locals)
+                (null? (arm64-boxed-target (car value) targets)) false)
+                "Boxed funcall is shadowed or contextual")
+            (arm64-boxed-indirect-call (at value 1) (cdr (cdr value))
+                visible prior label end depth params targets locals))
         ((arm64-source-head? value 'clock-ms)
             (arm64-require (arm64-phase-form? value 'clock-ms 1) "Wrong clock-ms arity")
             (arm64-require (arm64-boxed-unshadowed? (car value) visible prior params locals)

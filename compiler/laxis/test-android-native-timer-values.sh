@@ -26,8 +26,16 @@ cat > timers.lxs <<'LXS'
         (if fail (car 42) nil)
         (advance-time-ms 2)
         (clock-ms)))
+(defn indirect-test (handler other value)
+    (list (handler (do (set handler other) value))
+          (funcall handler value)
+          (funcall (if true handler other) value)))
+(defn indirect-fail (target handler)
+    (funcall target (after-ms 2 handler)))
+(defn indirect-zero (target) (funcall target))
+(defn const-result () 93)
 LXS
-"$root/build-closed-source-assembly.sh" --boxed-entries timers.lxs:due-identity,timers.lxs:due-fail,timers.lxs:invalid-arity,timers.lxs:compiled-timers,timers.lxs:compiled-events,timers.lxs:next-value,timers.lxs:timer-sequence "$bootstrap" callbacks.S timers.lxs
+"$root/build-closed-source-assembly.sh" --boxed-entries timers.lxs:due-identity,timers.lxs:due-fail,timers.lxs:invalid-arity,timers.lxs:compiled-timers,timers.lxs:compiled-events,timers.lxs:next-value,timers.lxs:timer-sequence,timers.lxs:indirect-test,timers.lxs:indirect-fail,timers.lxs:indirect-zero,timers.lxs:const-result "$bootstrap" callbacks.S timers.lxs
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
     -I"$root/android-runtime" "$root/tests-android-native-timer-values.c" callbacks.S \
     "$root"/android-runtime/{timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,timer-session.c,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
