@@ -139,16 +139,16 @@ fi
 ; Extract only declarations whose initializers are independent pure values.
 ; Retain the package's declaration order; computed roots own their own stages.
 (defn launch-post-seed-forms (forms)
-    (let ((text-roots '(chat-model git-target-path git-diff-tab git-watch-notice git-operation-notice
+    (let ((text-roots '(alien-session-conflict adaptive-destination adaptive-prefer chat-model git-target-path git-diff-tab git-watch-notice git-operation-notice
                        ide-live-entry ide-live-modules ide-live-active ide-live-previous
                        ide-release runtime-identity layout-message
                        git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
                        git-conflict-worktree git-conflict-view-mode
                        git-file git-compare-kind git-compare-left git-compare-right git-diff-mode
                        git-patch git-output git-diff-style git-file-filter git-history-mode git-report-kind))
-          (bool-roots '(git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
+          (bool-roots '(adaptive-chat-pinned git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
                         %g-wiki-show-markup git-files-visible git-change-view git-history-more))
-          (nil-roots '(git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
+          (nil-roots '(layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
           (word-roots '(window-width window-height git-history-page))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
@@ -427,13 +427,16 @@ fi
                 (text+ "Non-ASCII native Studio companion projection: " basename))
             (let ((source (codepoints->text bytes)))
             (launch-renderer-declarations (read (text+ "(" source "\n)")) wanted basename)))))
-(defn launch-overlay-declarations (forms canonical-member)
-    ; Earlier explicit launch plans may include the exact same member? body.
-    ; Accept that declaration once, but never let it redefine the Studio helper.
+(defn launch-overlay-declarations (forms canonical)
+    ; An explicit launch plan may include an exact packaged declaration.
+    ; Accept it once, but never let the overlay redefine a packaged helper.
     (filter (fn (form)
-        (if (if (arm64-source-head? form 'defn) (eq? (at form 1) 'member?) false)
-            (do (arm64-require (= form canonical-member) "Studio member? declaration differs from the packaged source")
-                false) true)) forms))
+        (let ((existing (if (arm64-source-head? form 'defn)
+                           (car (filter (fn (f) (eq? (at form 1) (at f 1))) canonical)) nil)))
+            (if (null? existing) true
+                (do (arm64-require (= form existing)
+                        (text+ "Studio helper differs from packaged source: " (at form 1)))
+                    false)))) forms))
 (defn launch-policy (forms)
     (arm64-require (launch-defaults-match? forms '(def layout-mode-override (quote auto)))
         "Studio layout-mode default changed")
@@ -443,6 +446,14 @@ fi
         "Studio layout preferences path changed")
     (let ((member (car (launch-renderer-declarations forms '(member?) "shared list")))
           (companions (arm64-workspace-verified-companion-rows forms)))
+      (let ((layout-adaptive (launch-renderer-declarations forms
+                       '(tab-style layout-variant-keys adaptive-enabled? adaptive-variant
+                         adaptive-compact? adaptive-bottom? adaptive-right? adaptive-chat?
+                         layout-panel-record-match? layout-panel-preference layout-panel-size
+                         adaptive-side-width adaptive-tool-width adaptive-both-fit? adaptive-sidebar?
+                         adaptive-dock-tool? adaptive-dock-chat? adaptive-condition adaptive-button
+                         layout-fragment? adaptive-tool-button adaptive-tool-group
+                         execution-panel? execution-tabs execution-context) "adaptive layout")))
       (let ((definitions (append (launch-ui-declarations forms) (list member)
                        (launch-stock-companion-declarations companions "math.lxs" '(min max))
                        (launch-stock-companion-declarations companions "sequence.lxs" '(sequence-all?))
@@ -478,7 +489,11 @@ fi
                            '(layout-resize layout-sidebar-key layout-controls-key)
                             "layout section helpers")
                        (launch-renderer-declarations forms '(chat-controls) "chat controls")
-                       (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)")) member)))
+                       (launch-renderer-declarations forms '(terminal-controls git-controls)
+                            "terminal and Git controls")
+                       layout-adaptive
+                       (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
+                           (cons member layout-adaptive))))
           (post-seed (launch-post-seed-forms forms)))
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
@@ -509,7 +524,7 @@ fi
                   (cons 'defn (cons 'studio-launch-entry (cdr (cdr entry)))) 0 targets bindings)
               ".text\n.global laxis_aot_studio_entry\n.hidden laxis_aot_studio_entry\n"
               ".type laxis_aot_studio_entry,%function\n.set laxis_aot_studio_entry,.Llinked_boxed_0\n"
-              (launch-dispatch definitions bindings targets))))))))
+              (launch-dispatch definitions bindings targets)))))))))
 (defn emit (profile)
     (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))
         (list true (text+
