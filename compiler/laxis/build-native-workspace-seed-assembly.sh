@@ -62,9 +62,8 @@ fi
         (if (if (arm64-source-head? (car definitions) 'defn)
                 (eq? (at (car definitions) 1) 'studio-dispatch) false) true
             (launch-has-dispatch? (cdr definitions)))))
-; Build-owned helpers are linked in declaration order. Earlier declarations
-; are visible to later ones; forward calls are rejected until the compiler
-; owns a verified graph with bounded recursion.
+; Only the launcher may select a closed group from the deployed source.
+; Ordinary overlay helpers still see earlier definitions only.
 (defn launch-helper-name? (name)
     (if (arm64-independent-ir-typed-name? name) true
         (if (symbol? name)
@@ -72,10 +71,10 @@ fi
                 (arm64-control-name-member? name
                     '(%g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view)))
             false)))
-(defn launch-helpers (definitions bindings)
+(defn launch-helper-plan (definitions bindings)
     (arm64-require (if (list? definitions) (< (length definitions) 129) false)
         "Native launch unit exceeds 128 function declarations")
-    (let ((targets nil) (seen nil) (chunks nil) (index 2))
+    (let ((plan nil) (seen nil) (index 2))
         (for/list ((form definitions))
             (arm64-require (if (list? form)
                     (if (arm64-source-head? form 'defn) (< 3 (length form)) false) false)
@@ -93,15 +92,40 @@ fi
                 (set seen (cons (list name) seen))
                 (if (if (eq? name 'studio-entry) false (not (eq? name 'studio-dispatch)))
                     (do
-                        (set chunks (cons (text+
-                            (arm64-boxed-linked-entry-with-state form index targets bindings)
-                            ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n"
-                            ".Lstudiocall_" index ":\n"
-                            "    .quad " (length params) ", 0, .Llinked_boxed_" index "\n.popsection\n") chunks))
-                        (set targets (cons (list name (length params) index nil) targets))
+                        (set plan (cons (list (list name (length params) index nil) form) plan))
                         (set index (+ index 1)))
                     unit)))
-        (list targets (apply text+ (reverse chunks)))))
+        (reverse plan)))
+(defn launch-helpers (definitions bindings groups)
+    (let ((plan (launch-helper-plan definitions bindings)) (grouped nil)
+          (targets nil) (chunks nil))
+        (let ((catalogue (map car plan)))
+            (for/list ((group groups))
+                (arm64-require (if (list? group) (< 1 (length group)) false)
+                    "Invalid native launch group")
+                (for/list ((name group))
+                    (let ((target (arm64-boxed-target name catalogue)))
+                        (arm64-require (if (null? target) false
+                            (not (arm64-startup-symbol-in? name grouped)))
+                            (text+ "Unknown or repeated native launch group member: " name))
+                        (set grouped (cons name grouped)))))
+            (for/list ((row plan))
+                (let ((target (car row)) (form (at row 1)))
+                    (let ((name (car target)) (params (at form 2)) (index (at target 2)))
+                        (let ((group (car (filter (fn (members)
+                                    (arm64-startup-symbol-in? name members)) groups))))
+                            (let ((future (filter (fn (entry)
+                                    (if (> (at entry 2) index)
+                                        (arm64-startup-symbol-in? (car entry) group) false))
+                                catalogue)))
+                                (set chunks (cons (text+
+                                    (arm64-boxed-linked-entry-with-state form index
+                                        (append future targets) bindings)
+                                    ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n"
+                                    ".Lstudiocall_" index ":\n"
+                                    "    .quad " (length params) ", 0, .Llinked_boxed_" index "\n.popsection\n") chunks))
+                                (set targets (cons target targets)))))))
+        (list targets (apply text+ (reverse chunks))))))
 
 (defn launch-dispatch (definitions bindings targets)
     (if (launch-has-dispatch? definitions)
@@ -343,6 +367,20 @@ fi
                           (list 'defn 'studio-adaptive-keys-value nil (cons 'list quoted-keys)) 133 nil nil)
                     ".global laxis_aot_studio_adaptive_keys_value\n.hidden laxis_aot_studio_adaptive_keys_value\n"
                     ".type laxis_aot_studio_adaptive_keys_value,%function\n.set laxis_aot_studio_adaptive_keys_value,.Llinked_boxed_133\n")))))
+; Construct a fresh prefix; the untouched suffix is immutable.
+; 'at' validates the entire proper list and the index before allocating.
+(defn launch-layout-list-declarations ()
+    '((defn studio-with-at-restore (prefix out)
+        (if (null? prefix) out
+            (studio-with-at-restore (cdr prefix) (cons (car prefix) out))))
+      (defn studio-with-at-step (items index value prefix)
+        (if (= index 0)
+            (studio-with-at-restore prefix (cons value (cdr items)))
+            (studio-with-at-step (cdr items) (- index 1) value
+                (cons (car items) prefix))))
+      (defn with-at (items index value)
+        (at items index)
+        (studio-with-at-step items index value nil))))
 (defn launch-layout-style-default-assembly (forms)
     (let ((selected (filter (fn (form)
                 (if (arm64-phase-form? form 'def 3)
@@ -430,13 +468,15 @@ fi
                            '(git-shell-quote git-command-trim-end git-command-terminate
                              git-at-root git-valid-file?) "Git workspace paths")
                        (launch-renderer-declarations forms
-                           '(git-file-fingerprint-command) "Git file fingerprint")
-                       (launch-renderer-declarations forms
-                           '(git-watch-command git-watch-visible? git-watch-row git-diff-workspace)
-                            "Git diff workspace")
+                           '(git-watch-command git-watch-visible? git-watch-row git-diff-workspace
+                             git-file-fingerprint-command) "Git diff workspace")
                        (launch-renderer-declarations forms
                            '(layout-section layout-style-value layout-style-model layout-palette)
                             "layout style and palette")
+                       (launch-layout-list-declarations)
+                       (launch-renderer-declarations forms
+                           '(layout-resize layout-sidebar-key layout-controls-key)
+                            "layout section helpers")
                        (launch-renderer-declarations forms '(chat-controls) "chat controls")
                        (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)")) member)))
           (post-seed (launch-post-seed-forms forms)))
@@ -447,7 +487,8 @@ fi
                     (launch-bindings (arm64-workspace-first-defs forms))
                     (launch-bindings post-seed))))
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
-            (helpers (launch-helpers definitions bindings)))
+            (helpers (launch-helpers definitions bindings
+                        '((git-watch-command git-file-fingerprint-command)))))
         (let ((targets (car helpers)))
           (arm64-require (null? (at entry 2)) "studio-entry must take zero arguments")
           (text+
