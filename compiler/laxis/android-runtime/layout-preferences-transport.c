@@ -34,8 +34,9 @@ extern int64_t laxis_native_box_i64(struct laxis_environment*,int64_t);
  * long-lived application arena unchanged, including all its symbol bindings. */
 typedef int64_t (*preference_projection)(void *,int64_t);
 typedef int64_t (*preference_reader)(void *,struct layout_cursor *);
-static int64_t decode_preferences(struct laxis_environment *env,int64_t text,
-        preference_reader read,preference_projection project) {
+
+static int64_t read_preference_document(struct laxis_environment *env,int64_t text,
+        preference_reader read,void **scratch,int64_t *datum) {
     if (!env || !env->arena || env->open) return -3;
     const struct text_view source=laxis_arena_text_view(env->arena,text);
     if (!source.data) return -52;
@@ -45,18 +46,47 @@ static int64_t decode_preferences(struct laxis_environment *env,int64_t text,
     if (!work) return -53;
     uint16_t *events=(uint16_t*)((unsigned char*)work+arena_bytes);
     uint16_t *tokens=events+source.length;
-    int64_t code=0;
     if (laxis_arena_init(work,arena_bytes,SLOTS,TEXT_LIMIT)==0 &&
         laxis_layout_lex(source.data,source.length,events,source.length)>=0) {
         struct layout_pack pack={source.data,events,source.length,tokens,source.length,0,work};
         if (laxis_reader_pack_layout(&pack)==0) {
             struct layout_cursor cursor={tokens,pack.count,0};
             const int64_t tree=read(work,&cursor);
-            if (tree>0) code=project(work,tree);
+            if (tree>0) {
+                *scratch=work;
+                *datum=tree;
+                return 1;
+            }
         }
     }
     free(work);
-    return code;
+    return 0;
+}
+
+static int64_t decode_preferences(struct laxis_environment *env,int64_t text,
+        preference_reader read,preference_projection project) {
+    void *scratch=NULL;
+    int64_t datum=0;
+    const int64_t parsed=read_preference_document(env,text,read,&scratch,&datum);
+    if (parsed<=0) return parsed;
+    const int64_t result=project(scratch,datum);
+    free(scratch);
+    return result;
+}
+
+extern int64_t laxis_reader_studio_agent_data(struct laxis_environment*,void*,int64_t,int64_t);
+extern int64_t laxis_arena_kind(void*,int64_t);
+extern int64_t laxis_arena_scalar_payload(void*,int64_t);
+INTERNAL int64_t laxis_native_agent_data_read(struct laxis_environment *env,int64_t text,int64_t registry) {
+    if (!env || !env->arena || laxis_arena_kind(env->arena,registry)!=4) return -52;
+    const int64_t mode=laxis_arena_scalar_payload(env->arena,registry);
+    void *scratch=NULL;
+    int64_t datum=0;
+    const int64_t parsed=read_preference_document(env,text,laxis_reader_layout_tree,&scratch,&datum);
+    if (parsed<=0) return parsed;
+    const int64_t value=laxis_reader_studio_agent_data(env,scratch,datum,mode);
+    free(scratch);
+    return value==-1 ? 0 : value;
 }
 
 INTERNAL int64_t laxis_native_layout_preferences(struct laxis_environment *env,int64_t text) {

@@ -607,6 +607,8 @@ fi
             '(git-editor-watch-enabled? git-editor-watch-command
               git-editor-valid-snapshot? git-editor-watch-label git-editor-node)
             "production editor annotations")
+        (launch-renderer-declarations forms '(ag-default ag-profiles ag-edges ag-ids ag-profile)
+            "production agent registry access")
         (launch-renderer-declarations forms '(chat-text) "production chat status")
         (launch-chat-budget-digits forms)
         (launch-chat-budget-lines forms)

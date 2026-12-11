@@ -214,6 +214,7 @@ function(laxis_generate_workspace_seed target)
                 "${laxis_standalone}/layout-token-pack.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/layout-preferences.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/layout-preferences-apply.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-agent-data.lxs"
             VERBATIM)
         add_library("${target}_preferences" STATIC "${preferences}"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/layout-preferences-transport.c"
