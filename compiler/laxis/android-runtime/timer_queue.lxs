@@ -23,7 +23,7 @@
     (if (if (< delay 1) 1 (< 3600000 delay)) -2
         (let ((arity (timer_value_arity q function)))
             (if (< arity 0) arity
-                (if (= arity 1) (timer_schedule q delay periodic 0 0 function) -51)))))
+                (timer_schedule q delay periodic 0 0 function)))))
 
 (defn timer_cancel ((q :i64) (id :i64)) :i64
     (if (< id 1) 0

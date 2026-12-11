@@ -38,14 +38,19 @@ static void check_events(int64_t identity,int64_t failing,int64_t binary) {
     CHECK(laxis_event_init_for_environment(&events,entries,4,&env)==0);
     CHECK(laxis_event_on_value(&events,identity,identity)==-3);
     CHECK(laxis_event_on_value(&events,topic,0)==-50);
-    CHECK(laxis_event_on_value(&events,topic,binary)==-51);
-    CHECK(laxis_event_on_value(&events,topic,identity)==1);
-    CHECK(laxis_event_on_value(&events,topic,failing)==2);
-    CHECK(laxis_event_on_value(&events,other,failing)==3);
-    struct event_fixture f={.events=&events,.name=topic,.identity=identity,.remove=2};
+    const int64_t wrong_topic_id=laxis_event_on_value(&events,other,binary);
+    CHECK(wrong_topic_id==1);
+    struct event_fixture wrong={.events=&events,.name=other,.identity=identity};
+    CHECK(laxis_event_emit(&events,other,topic,event_sink,&wrong)==-51);
+    CHECK(wrong.used==0 && events.depth==0);
+    CHECK(laxis_event_off(&events,wrong_topic_id)==1);
+    CHECK(laxis_event_on_value(&events,topic,identity)==2);
+    CHECK(laxis_event_on_value(&events,topic,failing)==3);
+    CHECK(laxis_event_on_value(&events,other,failing)==4);
+    struct event_fixture f={.events=&events,.name=topic,.identity=identity,.remove=3};
     CHECK(laxis_event_emit(&events,topic,9999,event_sink,&f)==-3 && f.used==0);
     CHECK(laxis_environment_begin(&env)==0);
-    CHECK(laxis_event_off(&events,2)==-3);
+    CHECK(laxis_event_off(&events,3)==-3);
     CHECK(laxis_event_on_value(&events,topic,identity)==-3);
     CHECK(laxis_event_emit(&events,topic,other,event_sink,&f)==-3);
     CHECK(laxis_environment_rollback(&env)==0);
@@ -53,7 +58,7 @@ static void check_events(int64_t identity,int64_t failing,int64_t binary) {
     CHECK(laxis_event_emit(&events,topic,other,event_sink,&f)==1 && f.used==1 && f.seen[0]==other);
     CHECK(laxis_event_emit(&events,topic,0,event_sink,&f)==2 && f.used==3 && f.seen[1]==0 && f.seen[2]==0);
     CHECK(laxis_event_emit(&events,other,topic,event_sink,&f)==-52 && f.used==3 && events.depth==0);
-    CHECK(laxis_event_off(&events,3)==1);
+    CHECK(laxis_event_off(&events,4)==1);
     CHECK(laxis_event_emit(&events,other,topic,event_sink,&f)==0);
     puts("PASS: native events use compiled LAXIS, preserve results, and honor subscription mutations");
 }
@@ -126,7 +131,7 @@ int main(void) {
     CHECK(laxis_timer_schedule_value(&q,1,0,identity)==-3);
     CHECK(laxis_timer_queue_init_for_environment(&q,storage,4,NULL,&env)==0);
     CHECK(laxis_timer_schedule_value(&q,1,0,0)==-50);
-    CHECK(laxis_timer_schedule_value(&q,1,0,binary)==-51);
+
     CHECK(laxis_timer_schedule_value(&q,0,0,identity)==-2);
     CHECK(laxis_environment_begin(&env)==0);
     CHECK(laxis_timer_schedule_value(&q,1,0,identity)==-3);
@@ -147,6 +152,15 @@ int main(void) {
     CHECK(laxis_arena_scalar_payload(memory,(int64_t)memory[0])==20);
     CHECK(laxis_timer_cancel(&q,periodic)==1);
     CHECK(laxis_timer_advance(&q,77,0)==0 && laxis_timer_clock_value(&q)==98);
+    const int64_t wrong_once=laxis_timer_schedule_value(&q,2,0,binary);
+    const int64_t wrong_periodic=laxis_timer_schedule_value(&q,3,1,binary);
+    CHECK(wrong_once==4 && wrong_periodic==5);
+    CHECK(laxis_timer_advance(&q,10,0)==-51 && laxis_timer_clock_value(&q)==100);
+    CHECK(laxis_timer_cancel(&q,wrong_once)==0);
+    CHECK(laxis_timer_advance(&q,1,0)==-51 && laxis_timer_clock_value(&q)==101);
+    CHECK(laxis_timer_advance(&q,3,0)==-51 && laxis_timer_clock_value(&q)==104);
+    CHECK(laxis_timer_cancel(&q,wrong_periodic)==1);
+    CHECK(laxis_timer_advance(&q,0,0)==0);
     puts("PASS: native timer delivers due times, propagates errors, and cancels periodic callbacks");
     check_events(identity,failing,binary);
     check_compiled_session(identity);

@@ -360,14 +360,6 @@ laxis_reader_timer_schedule_value:
     ldr x0, [x9]
     b .Llaxis_reader_timer_schedule_value_body_return
 .Llaxis_reader_timer_schedule_value_elf:
-    sub x9, x29, #80
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
-    movz x0, #1
-    ldr x9, [sp], #16
-    cmp x9, x0
-    cset x0, eq
-    cbz x0, .Llaxis_reader_timer_schedule_value_elef
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -392,12 +384,6 @@ laxis_reader_timer_schedule_value:
     ldr x5, [sp, #0]
     bl laxis_reader_timer_schedule
     add sp, sp, #96
-    b .Llaxis_reader_timer_schedule_value_body_return
-.Llaxis_reader_timer_schedule_value_elef:
-    movz x0, #65485
-    movk x0, #65535, lsl #16
-    movk x0, #65535, lsl #32
-    movk x0, #65535, lsl #48
     b .Llaxis_reader_timer_schedule_value_body_return
 .Llaxis_reader_timer_schedule_value_body_return:
     mov sp, x29
