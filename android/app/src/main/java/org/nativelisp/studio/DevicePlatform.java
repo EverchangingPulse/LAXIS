@@ -118,15 +118,20 @@ final class DevicePlatform {
     private static String form(Object value){if(value instanceof String){String s=(String)value;StringBuilder b=new StringBuilder("\"");for(int i=0;i<s.length();i++){char c=s.charAt(i);switch(c){case '\\':b.append("\\\\");break;case '"':b.append("\\\"");break;case '\n':b.append("\\n");break;case '\r':b.append("\\r");break;case '\t':b.append("\\t");break;default:if(c>=32)b.append(c);}}return b.append('"').toString();}if(value instanceof Boolean||value instanceof Integer||value instanceof Long)return value.toString();if(value instanceof Number){double d=((Number)value).doubleValue();return Double.isFinite(d)?Double.toString(d):"nil";}if(value instanceof List){StringBuilder b=new StringBuilder("(");for(Object item:(List<?>)value)b.append(form(item)).append(' ');return b.append(')').toString();}throw new IllegalArgumentException("Unsupported device value");}
     private static void arity(JSONArray a,int n)throws IOException{if(a.length()!=n+1)throw new IOException("Incorrect device argument count");}
     private static int bounded(JSONArray a,int i,int min,int max)throws Exception{Object o=a.get(i);if(!(o instanceof Number))throw new IOException("Expected integer");long n=((Number)o).longValue();if(n<min||n>max||((Number)o).doubleValue()!=n)throw new IOException("Argument outside allowed range");return (int)n;}
+    long[] studioMemoryWords() {
+        Runtime runtime=Runtime.getRuntime();
+        ActivityManager manager=(ActivityManager)activity.getSystemService(Context.ACTIVITY_SERVICE);
+        ActivityManager.MemoryInfo system=new ActivityManager.MemoryInfo();manager.getMemoryInfo(system);
+        Debug.MemoryInfo process=new Debug.MemoryInfo();Debug.getMemoryInfo(process);
+        return new long[]{runtime.totalMemory()-runtime.freeMemory(),runtime.maxMemory(),
+            Debug.getNativeHeapAllocatedSize(),(long)process.getTotalPss()*1024,system.availMem,system.lowMemory?1L:0L};
+    }
     private Object execute(JSONArray a)throws Exception{
         String op=a.getString(0);switch(op){
             case "memory-info": {
                 arity(a,0);
-                Runtime runtime=Runtime.getRuntime();
-                ActivityManager manager=(ActivityManager)activity.getSystemService(Context.ACTIVITY_SERVICE);
-                ActivityManager.MemoryInfo system=new ActivityManager.MemoryInfo();manager.getMemoryInfo(system);
-                Debug.MemoryInfo process=new Debug.MemoryInfo();Debug.getMemoryInfo(process);
-                return row(runtime.totalMemory()-runtime.freeMemory(),runtime.maxMemory(),Debug.getNativeHeapAllocatedSize(),(long)process.getTotalPss()*1024,system.availMem,system.lowMemory);
+                long[] m=studioMemoryWords();
+                return row(m[0],m[1],m[2],m[3],m[4],m[5]!=0);
             }
             case "capabilities":arity(a,0);return capabilities();
             case "date-time":arity(a,0);return row(java.time.ZonedDateTime.now().toString(),java.time.ZoneId.systemDefault().getId());

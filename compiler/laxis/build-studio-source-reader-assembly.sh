@@ -17,6 +17,7 @@ cd "$work"
     (list true (arm64-standalone-reader-unit (read src)
         '((native_text_byte 3 "laxis_native_text_byte")
           (native_arena 1 "laxis_native_arena")
+          (native_box_word 2 "laxis_native_box_i64")
           (native_box_bool 2 "laxis_native_startup_bool")
           (native_text_size 2 "laxis_native_text_size")
           (native_text_copy_slice 4 "laxis_native_text_copy_slice")
@@ -27,7 +28,7 @@ cd "$work"
           (native_reverse_tail 4 "laxis_reader_native_reverse_tail")))))
 LXS
 } > compiler.lxs
-"$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/studio-source-reader.lxs")
+"$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/studio-source-reader.lxs" "$root/android-runtime/studio-memory-policy.lxs")
 )" > generated.S
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

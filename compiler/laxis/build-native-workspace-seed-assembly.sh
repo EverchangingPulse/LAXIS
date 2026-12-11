@@ -1165,6 +1165,23 @@ fi
       adaptive-navigation adaptive-tools adaptive-sidebar execution-body adaptive-tool
       adaptive-chat adaptive-editor adaptive-workspace layout-part layout-render))
 
+(defn launch-memory-units (form index)
+    (if (< index 5)
+        (let ((field (list 'at 'm index)))
+            (launch-memory-units
+                (launch-rewrite-exact form (list '/ field 1048576) (list 'studio-memory-mib field))
+                (+ index 1)))
+        form))
+(defn launch-memory-report (forms)
+    (let ((form (car (launch-renderer-declarations forms '(ide-memory-report) "Android memory report"))))
+        (let ((linked (launch-rewrite-exact form '(device-call "memory-info") '(studio-device-memory-info))))
+            (arm64-require (not (= linked form)) "Stock memory report device call changed")
+            (append
+                '((defn studio-device-memory-info ()
+                    (let ((values (studio-memory-values)))
+                        (if (null? values)
+                            (throw (condition ':error "Android memory service is unavailable")) values))))
+                (list (launch-memory-units linked 0))))))
 (defn launch-ui-router (forms)
     (let ((form (car (launch-renderer-declarations forms '(ui-command) "UI command router"))))
         (let ((body (cdr (cdr (cdr form)))))
@@ -1294,6 +1311,7 @@ fi
                        (launch-renderer-declarations forms '(lxd-read) "layout data envelope")
                        (launch-layout-validation forms)
                        (launch-ui-actions forms)
+                       (launch-memory-report forms)
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))

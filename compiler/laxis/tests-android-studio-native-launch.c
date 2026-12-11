@@ -53,6 +53,14 @@ static void expect_symbol(int64_t value,const char *name) {
     CHECK(v.data && v.length==strlen(name) && !memcmp(v.data,name,v.length));
 }
 
+static int provide_memory;
+int laxis_platform_read_memory(int64_t values[6]) {
+    const int64_t sample[]={1048575,3145728,4194305,5242880,6291456,1};
+    if (!provide_memory) return 0;
+    memcpy(values,sample,sizeof sample);
+    return 1;
+}
+
 static int ui_actions_test(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -83,6 +91,14 @@ static int ui_actions_test(int fd) {
         const int64_t value=laxis_studio_dispatch(&env,fd,str("ui-line"),str(invalid[i]),empty);
         CHECK(value>0 && laxis_arena_scalar_payload(memory,value)==0);
     }
+    provide_memory=1;
+    expect_text(laxis_studio_dispatch(&env,fd,str("ui-memory"),empty,empty),
+        "Java heap in use: 0 MiB\nJava heap limit: 3 MiB\nNative heap allocated: 4 MiB\nProcess PSS: 5 MiB"
+        "\nSystem memory available: 6 MiB\nSystem low memory: yes\n\nFigures overlap. Android can reclaim the app before the heap limit.");
+    provide_memory=0;
+    expect_text(laxis_studio_dispatch(&env,fd,str("ui-memory"),empty,empty),
+        "Memory information is unavailable: Android memory service is unavailable");
+    puts("PASS: compiled memory report formats Android counters and handles a missing platform provider");
     puts("PASS: native file menu, prompt and positive line-number behavior preserve their existing request shapes");
     return 0;
 }

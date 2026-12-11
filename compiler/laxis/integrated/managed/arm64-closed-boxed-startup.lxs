@@ -10,6 +10,7 @@
 
 (defn arm64-boxed-unary-primitive (op)
     (cond
+        ((eq? op 'studio-memory-mib) "laxis_reader_studio_memory_mib")
         ((eq? op 'studio-layout-validate) "laxis_native_studio_layout_validate")
         ((eq? op 'studio-data-repr) "laxis_reader_native_studio_data_repr")
         ((eq? op 'studio-layout-preferences) "laxis_native_layout_preferences")
@@ -895,6 +896,15 @@
                 "Workspace I/O requires the Studio launch profile")
             (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_studio_workspace_files\n"
                 (arm64-boxed-branch-error end)))
+        ((arm64-source-head? value 'studio-memory-values)
+            (arm64-require (arm64-phase-form? value 'studio-memory-values 1)
+                "Wrong Studio memory provider arity")
+            (arm64-require (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                    (if (arm64-boxed-unshadowed? 'studio-memory-values visible prior params locals)
+                        (null? (arm64-boxed-target 'studio-memory-values targets)) false) false)
+                "Studio memory provider requires the Studio launch profile")
+            (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_studio_memory_values\n"
+                (arm64-boxed-branch-error end)))
         ((arm64-source-head? value 'clock-ms)
             (arm64-require (arm64-phase-form? value 'clock-ms 1) "Wrong clock-ms arity")
             (arm64-require (arm64-boxed-unshadowed? (car value) visible prior params locals)
@@ -907,7 +917,7 @@
                 (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
                     "Boxed unary primitive is shadowed or contextual")
                 (if (if (eq? op 'host-read) true
-                        (if (arm64-control-name-member? op '(studio-layout-validate studio-data-repr host-layout-read host-layout-document-read host-symbols studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
+                        (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read host-symbols studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
                             (if (eq? op 'host-file-present?) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
                                     studio-chat-token-budget studio-chat-optimization studio-layout-preferences

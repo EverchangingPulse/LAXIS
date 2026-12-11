@@ -38,6 +38,10 @@ public final class StudioActivity extends Activity {
     private DevicePlatform devices;
     public static byte[] deviceRequest(byte[] args){DevicePlatform d=deviceBridge.get();return d==null?"(false \"Android device bridge unavailable\")".getBytes(StandardCharsets.UTF_8):d.request(args);}
     static native boolean requiresNativeStartup();
+    private static long[] studioMemoryWords() {
+        DevicePlatform device=deviceBridge.get();
+        return device==null ? null : device.studioMemoryWords();
+    }
     private static native byte[] nativeStartLinked(byte[] root,byte[] argument,byte[] buffer,long[] token);
     private static native byte[] nativeRequestLinked(long token,byte[] event,byte[] argument,byte[] buffer);
     private static native void nativeCloseLinked(long token);

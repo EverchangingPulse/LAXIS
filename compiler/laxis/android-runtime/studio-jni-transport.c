@@ -16,6 +16,26 @@ static struct slot slots[SESSIONS];
 static pthread_mutex_t session_gate=PTHREAD_MUTEX_INITIALIZER;
 static jlong next_token=1;
 
+/* Borrow the current request's JNI handles. Never retain a local JNI
+ * reference in the owner or hand it to another thread. */
+struct memory_provider { JNIEnv *jni; jclass type; };
+static _Thread_local const struct memory_provider *memory_provider;
+
+__attribute__((visibility("hidden"))) int laxis_platform_read_memory(int64_t values[6]) {
+    const struct memory_provider *provider=memory_provider;
+    if (!provider) return 0;
+    JNIEnv *jni=provider->jni;
+    const jmethodID getter=(*jni)->GetStaticMethodID(jni,provider->type,"studioMemoryWords","()[J");
+    jlongArray array=getter ? (*jni)->CallStaticObjectMethod(jni,provider->type,getter) : NULL;
+    jlong words[6];
+    int ok=!(*jni)->ExceptionCheck(jni) && array && (*jni)->GetArrayLength(jni,array)==6;
+    if (ok) (*jni)->GetLongArrayRegion(jni,array,0,6,words);
+    if ((*jni)->ExceptionCheck(jni)) { (*jni)->ExceptionClear(jni); ok=0; }
+    if (array) (*jni)->DeleteLocalRef(jni,array);
+    if (ok) for (int i=0;i<6;++i) values[i]=words[i];
+    return ok;
+}
+
 static int read_bytes(JNIEnv *jni,jbyteArray input,jsize limit,struct laxis_studio_text *out) {
     if (!input) return -3;
     const jsize n=(*jni)->GetArrayLength(jni,input);
@@ -54,7 +74,6 @@ JNIEXPORT jboolean JNICALL Java_org_nativelisp_studio_StudioActivity_requiresNat
 
 JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_StudioActivity_nativeStartLinked(
         JNIEnv *jni,jclass type,jbyteArray root,jbyteArray argument,jbyteArray edited,jlongArray token) {
-    (void)type;
     struct laxis_studio_text path={0},arg={0},buffer={0};
     struct laxis_studio_json_buffer out={0};
     struct laxis_studio_launch_result diagnostic={.phase=LAXIS_STUDIO_LAUNCH_SERVICES};
@@ -81,7 +100,10 @@ JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_StudioActivity_nativeSta
     if (i==SESSIONS || next_token==INT64_MAX) { status=-53; goto done; }
     out=(struct laxis_studio_json_buffer){malloc(REPLY_LIMIT),REPLY_LIMIT,0};
     if (!out.data) { status=-53; goto done; }
+    const struct memory_provider provider={jni,type};
+    memory_provider=&provider;
     status=laxis_studio_owner_start_json(fd,arg,buffer,&out,&candidate,&diagnostic);
+    memory_provider=NULL;
     if (status<0) goto done;
     reply=java_reply(jni,&out);
     if (!reply) { status=-53; goto done; }
@@ -104,7 +126,6 @@ JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_StudioActivity_nativeSta
 
 JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_StudioActivity_nativeRequestLinked(
         JNIEnv *jni,jclass type,jlong token,jbyteArray event,jbyteArray argument,jbyteArray edited) {
-    (void)type;
     struct laxis_studio_text op={0},arg={0},buffer={0};
     struct laxis_studio_json_buffer out={0};
     int64_t status=-3;
@@ -123,7 +144,10 @@ JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_StudioActivity_nativeReq
     if (!owner) { status=-50; goto done; }
     out=(struct laxis_studio_json_buffer){malloc(REPLY_LIMIT),REPLY_LIMIT,0};
     if (!out.data) { status=-53; goto done; }
+    const struct memory_provider provider={jni,type};
+    memory_provider=&provider;
     status=laxis_studio_owner_request_json(owner,op,arg,buffer,&out);
+    memory_provider=NULL;
     if (status>=0) {
         reply=java_reply(jni,&out);
         if (!reply) status=-53;

@@ -1,0 +1,9 @@
+; Raw Android memory counters are nonnegative signed machine words.
+; Display units are MiB, so division by 2^20 is an unsigned shift.
+(defn studio_memory_mib ((env :i64) (value :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (arena_kind arena value) 3)
+            (let ((bytes (arena_scalar_payload arena value)))
+                (if (< bytes 0) -52
+                    (native_box_word env (unsigned-half (unsigned-half (shift6 (shift6 (shift6 bytes))))))))
+            -52)))

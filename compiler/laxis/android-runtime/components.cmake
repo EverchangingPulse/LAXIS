@@ -200,6 +200,7 @@ function(laxis_generate_workspace_seed target)
             COMMAND "${laxis_seed_bash}" "${source_reader_driver}" "${seed_BOOTSTRAP}" "${source_reader}"
             DEPENDS "${source_reader_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-source-reader.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-memory-policy.lxs"
             VERBATIM)
         list(APPEND seed_sources "${source_reader}")
 
@@ -213,6 +214,7 @@ function(laxis_generate_workspace_seed target)
             DEPENDS "${watch_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../interpreter/laxis-interpreter.lxs"
             VERBATIM)
+        list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-memory-transport.c")
         list(APPEND seed_sources "${watch_entry}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-debug-watch-transport.c")
 
         set(preferences "${CMAKE_CURRENT_BINARY_DIR}/${target}-preferences.S")
