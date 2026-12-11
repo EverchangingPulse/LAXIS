@@ -28,6 +28,7 @@
         ((eq? op 'studio-wiki-words) "laxis_reader_native_wiki_words")
         ((eq? op 'studio-debug-watch-name) "laxis_reader_native_debug_watch_name")
         ((eq? op 'host-debug-watch) "laxis_native_studio_debug_watch")
+        ((eq? op 'host-safe-path?) "laxis_native_studio_workspace_safe")
         ((eq? op 'host-file-present?) "laxis_native_studio_workspace_present")
         ((eq? op 'cancel-timer) "laxis_native_timer_cancel")
         ((eq? op 'off-event) "laxis_native_event_unsubscribe")
@@ -918,7 +919,7 @@
                     "Boxed unary primitive is shadowed or contextual")
                 (if (if (eq? op 'host-read) true
                         (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read host-symbols studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
-                            (if (eq? op 'host-file-present?) true
+                            (if (arm64-control-name-member? op '(host-file-present? host-safe-path?)) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
                                     studio-chat-token-budget studio-chat-optimization studio-layout-preferences
                                     studio-layout-preference-values studio-layout-panel-values

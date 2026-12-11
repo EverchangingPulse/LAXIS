@@ -505,6 +505,67 @@ fi
                     (let ((value (at parsed 1)))
                         (if (if (integer? value) (< 0 value) false) value false))
                     false))))))
+; Use the shipped project manifest grammar and picker. Resolve the constant
+; from the bundled source rather than duplicating its schema in the bridge.
+(defn launch-project-picker-bind (form keys)
+    (if (eq? form 'ps-keys) keys
+        (if (= form '(ps-all? symbol? exports))
+            '(ps-all? (fn (value) (symbol? value)) exports)
+            (if (list? form)
+                (if (null? form) form
+                    (if (eq? (car form) 'quote) form
+                        (map (fn (child) (launch-project-picker-bind child keys)) form)))
+                form))))
+(defn launch-project-picker (forms)
+    (let ((key-defs (filter (fn (form)
+                (if (arm64-phase-form? form 'def 3)
+                    (eq? (at form 1) 'ps-keys) false)) forms)))
+        (arm64-require (= (length key-defs) 1) "Missing or duplicate manifest keys")
+        (let ((keys (at (car key-defs) 2)))
+            (arm64-require (arm64-phase-form? keys 'quote 2) "Manifest keys must be quoted")
+            (append
+                '((defn studio-project-name-step (text i size)
+                    (if (= i size) true
+                        (if (< (text-find "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+                                    (text-slice text i (+ i 1))) 0) false
+                            (studio-project-name-step text (+ i 1) size))))
+                  (defn host-project-name? (text)
+                    (if (string? text)
+                        (let ((size (text-length text)))
+                            (if (if (< 0 size) (< size 41) false)
+                                (studio-project-name-step text 0 size) false))
+                        false))
+                  (defn studio-version-step (text i size dots digit?)
+                    (if (= i size) (if (= dots 2) digit? false)
+                        (let ((ch (text-slice text i (+ i 1))))
+                            (if (eq? ch ".")
+                                (if (if digit? (< dots 2) false)
+                                    (studio-version-step text (+ i 1) size (+ dots 1) false) false)
+                                (if (< (text-find "0123456789" ch) 0) false
+                                    (studio-version-step text (+ i 1) size dots true))))))
+                  (defn host-version? (text)
+                    (if (string? text)
+                        (let ((size (text-length text)))
+                            (if (if (< 0 size) (< size 41) false)
+                                (studio-version-step text 0 size 0 false) false))
+                        false))
+                  (defn host-project-from-manifest (path)
+                    (let ((parts (host-path-parts path)))
+                        (if (= (length parts) 3)
+                            (let ((name (at parts 1)))
+                                (if (if (host-project-name? name)
+                                        (eq? path (text+ "projects/" name "/" name ".lxp")) false)
+                                    name (throw (condition ':error "invalid manifest path"))))
+                            (throw (condition ':error "invalid manifest path"))))))
+                (map (fn (form) (launch-project-picker-bind form keys))
+                    (launch-renderer-declarations forms
+                        '(ps-field ps-module-name ps-project-paths-in ps-project-paths
+                          ps-valid-version? ps-valid-dep? ps-all? ps-profile? ps-key
+                          ps-source-name? ps-valid-fields? ps-valid-doc? ps-read-in ps-read)
+                        "production manifest checks"))
+                (launch-renderer-declarations forms
+                    '(project-manifests project-name-from-manifest choose-project)
+                    "production project chooser")))))
 (defn launch-editor-actions (forms)
         (launch-renderer-declarations forms
             '(editor-record editor-undo-redo editor-select editor-next editor-menu editor-commands)
@@ -1217,7 +1278,6 @@ fi
             '(chat-message-node chat-budget-bar chat-budget-summary chat-budget-details chat-navigation
               chat-composer-row chat-body)
             "production chat renderer")
-        (launch-explorer-leaves forms)
         (launch-renderer-declarations forms '(git-explorer-indicator) "file tree Git badge")
         (launch-renderer-declarations forms
             '(ps-visible-files ps-children ps-tree-entry ps-tree ps-explorer) "project file tree")
@@ -1312,6 +1372,8 @@ fi
                        (launch-layout-validation forms)
                        (launch-ui-actions forms)
                        (launch-memory-report forms)
+                       (launch-explorer-leaves forms)
+                       (launch-project-picker forms)
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))

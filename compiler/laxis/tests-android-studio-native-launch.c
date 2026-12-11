@@ -99,6 +99,20 @@ static int ui_actions_test(int fd) {
     expect_text(laxis_studio_dispatch(&env,fd,str("ui-memory"),empty,empty),
         "Memory information is unavailable: Android memory service is unavailable");
     puts("PASS: compiled memory report formats Android counters and handles a missing platform provider");
+    reply=laxis_studio_dispatch(&env,fd,str("ui-projects"),empty,empty);
+    if (reply<0) fprintf(stderr,"Project picker returned %lld\n",(long long)reply);
+    CHECK(reply>0);
+    const char *chooser[]={"choose","Open workspace project","switch-project"};
+    for (size_t i=0;i<sizeof chooser/sizeof *chooser;++i) {
+        expect_text(laxis_arena_car(memory,reply),chooser[i]);
+        reply=laxis_arena_cdr(memory,reply);
+    }
+    const int64_t choices=laxis_arena_car(memory,reply);
+    const int64_t row=laxis_arena_car(memory,choices);
+    expect_text(laxis_arena_car(memory,row),"good-project");
+    expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,row)),"good-project");
+    CHECK(laxis_arena_cdr(memory,choices)==0);
+    puts("PASS: native project picker includes valid manifests and excludes invalid versions and symlink source paths");
     puts("PASS: native file menu, prompt and positive line-number behavior preserve their existing request shapes");
     return 0;
 }

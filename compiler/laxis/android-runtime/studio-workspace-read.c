@@ -78,6 +78,38 @@ INTERNAL int64_t laxis_native_studio_workspace_present(struct laxis_environment 
     if (fd>=0) close(fd);
     return laxis_native_startup_bool(env,fd>=0);
 }
+/* A valid source path need not exist yet. Never follow existing symlinks,
+ * and do not open the leaf (it may be special). */
+INTERNAL int64_t laxis_native_studio_workspace_safe(struct laxis_environment *env,int64_t name) {
+    char local[PATH_LIMIT+1];
+    const int valid=workspace_path(env,name,local);
+    if (valid<0) return valid==WORKSPACE_PATH ? laxis_native_startup_bool(env,0) : valid;
+    const int root=env->studio_entry_fd_plus_one-1;
+    int parent=root;
+    int safe=0;
+    char *part=local;
+    for (;;) {
+        char *slash=strchr(part,'/');
+        if (!slash) {
+            struct stat info;
+            int status;
+            do { status=fstatat(parent,part,&info,AT_SYMLINK_NOFOLLOW); }
+            while (status<0 && errno==EINTR);
+            safe=status==0 ? !S_ISLNK(info.st_mode) : errno==ENOENT;
+            break;
+        }
+        *slash='\0';
+        int fd;
+        do { fd=openat(parent,part,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC); }
+        while (fd<0 && errno==EINTR);
+        if (fd<0) { safe=errno==ENOENT; break; }
+        if (parent!=root) close(parent);
+        parent=fd;
+        part=slash+1;
+    }
+    if (parent!=root) close(parent);
+    return laxis_native_startup_bool(env,safe);
+}
 extern int64_t laxis_native_studio_source(struct laxis_environment*);
 static int same_workspace_bytes(int fd,const unsigned char *data,size_t size);
 
