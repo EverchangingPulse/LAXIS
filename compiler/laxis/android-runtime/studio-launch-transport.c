@@ -29,6 +29,9 @@ extern int64_t laxis_native_startup_literal_text(struct laxis_environment*,const
 extern struct laxis_studio_text laxis_aot_studio_source_view(void)
     __attribute__((weak,visibility("hidden")));
 
+extern struct laxis_studio_text laxis_aot_studio_wiki_source_view(int64_t)
+    __attribute__((weak,visibility("hidden")));
+
 enum { STUDIO_SOURCE_LIMIT=1048576 };
 
 /* Bind from the linked image, not the workspace or a caller-provided string.
@@ -54,6 +57,15 @@ INTERNAL int64_t laxis_native_studio_source(struct laxis_environment *env) {
     if (source<1) return -53;
     env->studio_source_handle=source;
     return source;
+}
+
+INTERNAL int64_t laxis_native_studio_wiki_source(struct laxis_environment *env,int64_t index) {
+    if (!env || !env->arena || env->open || !env->studio_entry_fd_plus_one ||
+            !laxis_aot_studio_wiki_source_view || index<0 || index>1) return -50;
+    const struct laxis_studio_text source=laxis_aot_studio_wiki_source_view(index);
+    if (!source.data || source.length<1 || source.length>262144) return -52;
+    const int64_t value=laxis_arena_linked_text(env->arena,source.data,source.length);
+    return value<0 ? -53 : value;
 }
 
 extern int64_t laxis_aot_studio_dispatch(struct laxis_environment*,const int64_t*,int64_t) __attribute__((weak,visibility("hidden")));

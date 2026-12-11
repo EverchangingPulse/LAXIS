@@ -15,6 +15,7 @@ extern int64_t laxis_arena_init(void *,size_t,size_t,size_t);
 extern int64_t laxis_arena_car(void*,int64_t);
 extern int64_t laxis_arena_cdr(void*,int64_t);
 extern int64_t laxis_arena_scalar_payload(void*,int64_t);
+extern struct laxis_studio_text laxis_aot_studio_wiki_source_view(int64_t);
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL line %d\n",__LINE__); exit(1); } } while (0)
 static _Alignas(8) unsigned char memory[32+4096*32+65536];
 static struct laxis_environment env;
@@ -83,6 +84,19 @@ static int dispatch_test(int fd,int fail) {
     reply=laxis_arena_cdr(memory,reply);
     expect_text(laxis_arena_car(memory,reply),"(lxd (kind layout-preferences) (name \"layout-preferences\") (payload (wide false)))\n");
     CHECK(!env.studio_entry_fd_plus_one && !env.open);
+    reply=laxis_studio_dispatch(&env,fd,str("wiki-data"),empty,empty);
+    CHECK(reply>0);
+    for (int64_t i=0;i<2;++i) {
+        const struct laxis_studio_text mapped=laxis_aot_studio_wiki_source_view(i);
+        const struct text_view value=laxis_arena_text_view(memory,laxis_arena_car(memory,reply));
+        const char *prefix=i==0 ? "(lxd (kind wiki-entries)" : "(lxd (kind wiki-terms)";
+        CHECK(mapped.length>1000 && mapped.length<=262144);
+        CHECK(value.data==mapped.data && value.length==(uint64_t)mapped.length);
+        CHECK(!memcmp(value.data,prefix,strlen(prefix)));
+        reply=laxis_arena_cdr(memory,reply);
+    }
+    CHECK(reply==0 && !env.studio_entry_fd_plus_one && !env.open);
+    puts("PASS: native Studio reads its exact linked Wiki data without copying it into the arena");
     puts("PASS: native init and later requests share one timer session and the same workspace");
     return 0;
 }

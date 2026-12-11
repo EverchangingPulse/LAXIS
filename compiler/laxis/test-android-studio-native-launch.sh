@@ -34,7 +34,8 @@ cat > dispatch.lxs <<'LXS'
             (list argument edited (after-ms 2 (fn (due) due))))
         (if (eq? event "tick") (list (advance-time-ms 2) (clock-ms) edited)
             (if (eq? event "fail") (car 42)
-                (list event argument edited (host-read "ide/layout-preferences.lxd"))))))
+                (if (eq? event "wiki-data") (list (studio-wiki-entries-source) (studio-wiki-terms-source))
+                    (list event argument edited (host-read "ide/layout-preferences.lxd")))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then

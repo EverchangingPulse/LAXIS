@@ -73,7 +73,7 @@ fi
             (if (syntax-contextual? name) false
                 (arm64-control-name-member? name
                     '(%g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view
-                      %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-check-term %wiki-load! %wiki-lower)))
+                      %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-check-term %wiki-load! %wiki-lower %wiki-bounded-keys %wiki-visit %wiki-unique)))
             false)))
 (defn launch-helper-plan (definitions bindings)
     (arm64-require (if (list? definitions) (< (length definitions) 1025) false)
@@ -780,6 +780,75 @@ fi
             (launch-wiki-term-validation forms)
             (launch-renderer-declarations forms '(%wiki-load!) "Wiki index loading"))))
 
+(defn launch-wiki-traversal (forms)
+    ; Wiki only observes membership, never set order, and stops at 32 entries.
+    (let ((stock (launch-renderer-declarations forms '(%wiki-visit %wiki-unique) "Wiki traversal")))
+        (arm64-require (= stock
+            '(
+(defn %wiki-visit (pending entries seen result)
+  (if (if (null? pending) true (not (< (length result) 32))) (reverse result)
+    (let ((key (car pending)))
+      (if (sorted-set-contains? seen key)
+        (%wiki-visit (cdr pending) entries seen result)
+        (%wiki-visit (append (cdr pending) (at (dictionary-get entries key) 2)) entries
+          (sorted-set-add seen key) (cons key result))))))
+
+(defn %wiki-unique (keys seen result)
+  (if (if (null? keys) true (not (< (length result) 32))) (reverse result)
+    (let ((key (car keys)))
+      (if (sorted-set-contains? seen key) (%wiki-unique (cdr keys) seen result)
+        (%wiki-unique (cdr keys) (sorted-set-add seen key) (cons key result))))))))
+            "Stock Wiki traversal changed")
+        '(
+(defn %wiki-visit (pending entries seen result)
+  (if (if (null? pending) true (not (< (length result) 32))) (reverse result)
+    (let ((key (car pending)))
+      (if (member? key seen)
+        (%wiki-visit (cdr pending) entries seen result)
+        (%wiki-visit (append (cdr pending) (at (dictionary-get entries key) 2)) entries
+          (cons key seen) (cons key result))))))
+
+(defn %wiki-unique (keys seen result)
+  (if (if (null? keys) true (not (< (length result) 32))) (reverse result)
+    (let ((key (car keys)))
+      (if (member? key seen) (%wiki-unique (cdr keys) seen result)
+        (%wiki-unique (cdr keys) (cons key seen) (cons key result)))))))))
+
+(defn launch-wiki-visit-data (expr)
+    (if (cons? expr)
+        (if (eq? (car expr) 'sorted-set)
+            (do (arm64-require (null? (cdr expr)) "Wiki traversal set must start empty") nil)
+            (if (eq? (car expr) 'quote) expr
+                (cons (launch-wiki-visit-data (car expr)) (launch-wiki-visit-data (cdr expr)))))
+        expr))
+
+(defn launch-wiki-result (forms)
+    (let ((stock (car (launch-renderer-declarations forms '(%wiki-result) "Wiki catalogue lookup"))))
+        (arm64-require (= (at stock 3)
+            '(if (null? %wiki-tables)
+                (%wiki-load! (read-text-file "lib/wiki-entries.lxd") (read-text-file "lib/wiki-terms.lxd"))
+                unit)) "Stock Wiki cold-load paths changed")
+        (list (append
+            '(defn %wiki-result (query)
+                (if (null? %wiki-tables)
+                    (%wiki-load! (studio-wiki-entries-source) (studio-wiki-terms-source))
+                    unit))
+            (launch-wiki-visit-data (cdr (cdr (cdr (cdr stock)))))))))
+
+(defn wiki-asset (part)
+    (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))
+      (let ((rows (filter (fn (form) (arm64-source-head? form '%wiki-load!)) forms)))
+        (arm64-require (= (length rows) 1) "Missing or duplicate packaged Wiki data")
+        (let ((row (car rows)))
+            (arm64-require (arm64-phase-form? row '%wiki-load! 3) "Invalid packaged Wiki loader")
+            (let ((entries (at row 1)) (terms (at row 2)))
+                (arm64-require (if (string? entries) (if (string? terms)
+                    (if (< 0 (text-length entries)) (if (< (text-length entries) 262145)
+                        (if (< 0 (text-length terms)) (< (text-length terms) 262145) false) false) false) false) false)
+                    "Packaged Wiki data exceeds the native catalogue limit")
+                (arm64-require (if (eq? part "entries") true (eq? part "terms")) "Unknown Wiki asset")
+                (list true (if (eq? part "entries") entries terms)))))))
+
 (defn launch-production-renderer-group ()
     '(layout-render-section layout-legacy-part layout-fragment-role adaptive-toolbar
       adaptive-navigation adaptive-tools adaptive-sidebar execution-body adaptive-tool
@@ -808,7 +877,9 @@ fi
             "production Wiki")
         (launch-wiki-lower forms)
         (launch-wiki-validation forms)
-        (launch-renderer-declarations forms '(%wiki-result) "Wiki catalogue lookup")
+        (launch-renderer-declarations forms '(%wiki-bounded-keys) "Wiki result limit")
+        (launch-wiki-traversal forms)
+        (launch-wiki-result forms)
         (launch-renderer-declarations forms
             '(g-wiki %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch) "Wiki navigation")
         (launch-explorer-leaves forms)
@@ -976,7 +1047,42 @@ ASM
 .Lstudio_source_length:
     .quad .Lstudio_source_end - .Lstudio_source_bytes
 .popsection
+.text
+.global laxis_aot_studio_wiki_source_view
+.hidden laxis_aot_studio_wiki_source_view
+.type laxis_aot_studio_wiki_source_view,%function
+laxis_aot_studio_wiki_source_view:
+    cbz x0, .Lwiki_entries_view
+    cmp x0, #1
+    b.ne .Lwiki_invalid_view
+    adrp x0, .Lwiki_terms_data
+    add x0, x0, :lo12:.Lwiki_terms_data
+    adrp x1, .Lwiki_terms_size
+    ldr x1, [x1, :lo12:.Lwiki_terms_size]
+    ret
+.Lwiki_entries_view:
+    adrp x0, .Lwiki_entries_data
+    add x0, x0, :lo12:.Lwiki_entries_data
+    adrp x1, .Lwiki_entries_size
+    ldr x1, [x1, :lo12:.Lwiki_entries_size]
+    ret
+.Lwiki_invalid_view:
+    mov x0, #0
+    mov x1, #0
+    ret
+.size laxis_aot_studio_wiki_source_view, .-laxis_aot_studio_wiki_source_view
 ASM
+    for part in entries terms; do
+        "$bootstrap" call-task "$work/compiler.lxs" wiki-asset "$part" > "wiki-$part.raw"
+        # call-task appends exactly one newline after its returned string.
+        truncate -s -1 "wiki-$part.raw"
+        test -s "wiki-$part.raw"
+        printf '.pushsection .rodata.laxis_wiki,"a",%%progbits\n.Lwiki_%s_data:\n' "$part" >> "$pending"
+        LC_ALL=C od -v -An -tu1 -w24 -- "wiki-$part.raw" |
+            LC_ALL=C awk 'NF { printf "    .byte %s", $1; for (i=2;i<=NF;i++) printf ",%s",$i; printf "\n" }' >> "$pending"
+        printf '.Lwiki_%s_end:\n.p2align 3\n.Lwiki_%s_size:\n.quad .Lwiki_%s_end - .Lwiki_%s_data\n.popsection\n' \
+            "$part" "$part" "$part" "$part" >> "$pending"
+    done
 fi
 mv -fT -- "$pending" "$out"
 pending=
