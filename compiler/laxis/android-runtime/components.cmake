@@ -173,7 +173,8 @@ function(laxis_generate_workspace_seed target)
         endif()
         set(profile --native-launch "${seed_NATIVE_ENTRY}")
         list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-transport.c"
-            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-read.c")
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-read.c"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-session-owner.c")
         list(APPEND stage_policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_launch.lxs" "${seed_NATIVE_ENTRY}")
         set(preferences "${CMAKE_CURRENT_BINARY_DIR}/${target}-preferences.S")
         set(pref_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-layout-preferences-assembly.sh")
