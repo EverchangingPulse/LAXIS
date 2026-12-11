@@ -147,10 +147,12 @@ fi
                        ide-release runtime-identity layout-message
                        git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
                        git-conflict-worktree git-conflict-view-mode
+                       git-editor-active git-editor-buffer git-editor-markers git-editor-blame git-editor-notice
                        git-file git-compare-kind git-compare-left git-compare-right git-diff-mode
                        git-patch git-output git-diff-style git-file-filter git-history-mode git-report-kind))
           (bool-roots '(adaptive-chat-pinned git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
-                        %g-wiki-show-markup git-files-visible git-change-view git-history-more))
+                        %g-wiki-show-markup git-files-visible git-change-view git-history-more
+                        git-editor-enabled git-editor-mapped git-editor-blame-enabled))
           (nil-roots '(layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
           (word-roots '(window-width window-height git-history-page))
           (seeded false) (seen nil) (selected nil))
@@ -457,6 +459,11 @@ fi
     ; Build-owned source only. The ABI wrappers call the deployed functions;
     ; they do not supply UI policy or swallow missing native lowerings.
     (append
+        (launch-renderer-declarations forms '(project-files) "production project files")
+        (launch-renderer-declarations forms
+            '(git-editor-watch-enabled? git-editor-watch-command
+              git-editor-valid-snapshot? git-editor-watch-label git-editor-node)
+            "production editor annotations")
         (launch-renderer-declarations forms
             '(%g-wiki-field %g-wiki-open? %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view)
             "production Wiki")
