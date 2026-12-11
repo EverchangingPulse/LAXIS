@@ -149,13 +149,13 @@ fi
                        terminal-output changes-output debug-log
                        git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
                        git-conflict-worktree git-conflict-view-mode
-                       git-editor-active git-editor-buffer git-editor-markers git-editor-blame git-editor-notice
+                       git-editor-active git-editor-buffer git-editor-markers git-editor-blame git-editor-notice git-editor-prefix
                        git-file git-compare-kind git-compare-left git-compare-right git-diff-mode
                        git-patch git-output git-diff-style git-file-filter git-history-mode git-report-kind))
           (bool-roots '(debug-active debug-paused adaptive-chat-pinned git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
                         %g-wiki-show-markup git-files-visible git-change-view git-history-more
                         git-editor-enabled git-editor-mapped git-editor-blame-enabled chat-shell))
-          (nil-roots '(debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
+          (nil-roots '(git-editor-status debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
           (word-roots '(debug-index window-width window-height git-history-page))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
@@ -270,6 +270,10 @@ fi
                 (studio-path-parts-step path end (+ i 1) start parts))))
       (defn host-path-parts (path)
         (studio-path-parts-step path (text-length path) 0 0 nil))
+      (defn host-relative (path prefix)
+        (if (text-prefix? path prefix)
+            (text-slice path (text-length prefix) (text-length path))
+            (throw (condition ':error "path outside project"))))
       (defn studio-path-last (parts)
         (if (null? (cdr parts)) (car parts) (studio-path-last (cdr parts))))
       (defn file-name (path)
@@ -659,6 +663,54 @@ fi
         ".global " export "\n.hidden " export "\n.type " export ",%function\n"
         ".set " export ",.Llinked_boxed_" index "\n"))
 
+(defn launch-explorer-leaves (forms)
+    (let ((stock (launch-renderer-declarations forms '(ps-unique ps-indent) "explorer leaf")))
+        (arm64-require (= stock
+            '((defn ps-unique (xs) (if (null? xs) nil (cons (car xs)
+                (ps-unique (filter (fn (x) (not (eq? x (car xs)))) (cdr xs))))))
+              (defn ps-indent (n) (if (= n 0) "" (text+ "  " (ps-indent (- n 1)))))))
+            "Stock project explorer leaves changed")
+        '((defn studio-explorer-unique-step (xs seen)
+            (if (null? xs) (reverse seen)
+                (let ((head (car xs)))
+                    (studio-explorer-unique-step (cdr xs)
+                        (if (member? head seen) seen (cons head seen))))))
+          (defn ps-unique (xs) (studio-explorer-unique-step xs nil))
+          (defn studio-explorer-indent-step (n result)
+            (if (= n 0) result (studio-explorer-indent-step (- n 1) (text+ "  " result))))
+          (defn ps-indent (n) (studio-explorer-indent-step n "")))))
+
+(defn launch-explorer-root-assembly (forms bindings name index export)
+    (let ((matches (filter (fn (form)
+                (if (arm64-phase-form? form 'def 3) (eq? (at form 1) name) false)) forms)))
+        (arm64-require (= (length matches) 1) (text+ "Missing or duplicate explorer root: " name))
+        (let ((expr (at (car matches) 2)))
+            (arm64-require (if (arm64-phase-form? expr 'quote 2)
+                (if (eq? name 'profile) (eq? (at expr 1) 'Debug)
+                    (if (list? (at expr 1))
+                        (if (< 0 (length (at expr 1))) (null? (filter (fn (item) (not (string? item))) (at expr 1))) false)
+                        false))
+                false) (text+ "Invalid initial explorer state: " name))
+            (launch-agent-root-callback expr index export bindings nil))))
+
+(defn launch-search-results (forms)
+    (let ((stock (car (launch-renderer-declarations forms '(search-results) "file search"))))
+        (arm64-require (= stock
+            '(defn search-results ()
+                (if (eq? query "") (label -40 "muted" "Enter text to search")
+                    (scroll 1 (for/list ((p (project-files)) (where (text-contains? (host-read p) query)))
+                        (button -48 "panel" p "open" p))))))
+            "Stock file search changed")
+        '((defn studio-search-rows (paths needle rows)
+            (if (null? paths) (reverse rows)
+                (let ((path (car paths)))
+                    (studio-search-rows (cdr paths) needle
+                        (if (text-contains? (host-read path) needle)
+                            (cons (button -48 "panel" path "open" path) rows) rows)))))
+          (defn search-results ()
+            (if (eq? query "") (label -40 "muted" "Enter text to search")
+                (scroll 1 (studio-search-rows (project-files) query nil)))))))
+
 (defn launch-production-renderer-group ()
     '(layout-render-section layout-legacy-part layout-fragment-role adaptive-toolbar
       adaptive-navigation adaptive-tools adaptive-sidebar execution-body adaptive-tool
@@ -685,6 +737,11 @@ fi
         (launch-renderer-declarations forms
             '(%g-wiki-field %g-wiki-open? %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view)
             "production Wiki")
+        (launch-explorer-leaves forms)
+        (launch-renderer-declarations forms '(git-explorer-indicator) "file tree Git badge")
+        (launch-renderer-declarations forms
+            '(ps-visible-files ps-children ps-tree-entry ps-tree ps-explorer) "project file tree")
+        (launch-search-results forms)
         (launch-renderer-declarations forms (launch-production-renderer-group)
             "production layout cycle")
         (launch-renderer-declarations forms '(ide-version-row view) "production view")
@@ -712,7 +769,7 @@ fi
                          execution-panel? execution-tabs execution-context) "adaptive layout")))
       (let ((definitions (append (launch-ui-declarations forms) (list member)
                        (launch-stock-companion-declarations companions "math.lxs" '(min max))
-                       (launch-stock-companion-declarations companions "sequence.lxs" '(sequence-all?))
+                       (launch-stock-companion-declarations companions "sequence.lxs" '(sequence-any? sequence-all?))
                        (launch-renderer-declarations forms
                            '(git-lines git-result-lines git-patch-lines-step git-patch-lines
                              git-line-sign? git-pair-lines git-align-lines git-join-lines git-diff-palette
@@ -766,13 +823,13 @@ fi
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
                                ("layout-mode-override" 11) ("layout-accessory-enabled" 11)
-                               ("studio-entry" 11) ("adaptive-keys" 11) ("builtins" 11) ("chat-budget-expanded" 11) ("chat-token-budget" 11) ("chat-optimization-profile" 11) ("chat-agents" 11) ("chat-agent" 11) ("git-target" 11) ("layout-style-default" 11))
+                               ("studio-entry" 11) ("adaptive-keys" 11) ("builtins" 11) ("chat-budget-expanded" 11) ("chat-token-budget" 11) ("chat-optimization-profile" 11) ("chat-agents" 11) ("chat-agent" 11) ("profile" 11) ("expanded-folders" 11) ("git-target" 11) ("layout-style-default" 11))
                     (launch-bindings (arm64-workspace-first-defs forms))
                     (launch-bindings post-seed))))
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
             (helpers (launch-helpers definitions bindings
                         (if production?
-                            (list '(git-watch-command git-file-fingerprint-command)
+                            (list '(git-watch-command git-file-fingerprint-command) '(ps-tree-entry ps-tree)
                                 (launch-production-renderer-group))
                             '((git-watch-command git-file-fingerprint-command))))))
         (let ((targets (car helpers)))
@@ -787,6 +844,8 @@ fi
               (launch-chat-budget-expanded-assembly forms bindings)
               (launch-chat-settings-assembly forms bindings)
               (launch-agent-startup-assembly forms bindings targets)
+              (launch-explorer-root-assembly forms bindings 'profile 2059 "laxis_aot_studio_profile_value")
+              (launch-explorer-root-assembly forms bindings 'expanded-folders 2060 "laxis_aot_studio_expanded_folders_value")
               (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))
                   '((launch_first 3 "laxis_studio_launch_first")
                     (launch_post_seed 1 "laxis_aot_activate_studio_post_seed")
