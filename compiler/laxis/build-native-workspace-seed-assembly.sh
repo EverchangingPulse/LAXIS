@@ -491,7 +491,7 @@ fi
     ; Build-owned source only. The ABI wrappers call the deployed functions;
     ; they do not supply UI policy or swallow missing native lowerings.
     (append
-        (launch-renderer-declarations forms '(project-files) "production project files")
+        (launch-renderer-declarations forms '(project-files project-symbols) "production project symbols")
         (launch-renderer-declarations forms
             '(git-editor-watch-enabled? git-editor-watch-command
               git-editor-valid-snapshot? git-editor-watch-label git-editor-node)

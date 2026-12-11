@@ -664,10 +664,25 @@
                 "Native reduce requires a function, list and optional initial value")
             (arm64-require (arm64-boxed-unshadowed? (car value) visible prior params locals)
                 "reduce is shadowed")
-            (let ((initial (= (length value) 4)))
+            (let ((initial (= (length value) 4))
+                  (operator (at value 1)) (args-label (text+ label "_reduce_arg")))
                 (text+ "    sub sp, sp, #32\n"
-                    (arm64-boxed-call-args (cdr value) visible prior (text+ label "_reduce_arg")
-                        end (+ depth 1) 0 params targets locals)
+                    ; With an explicit seed every callback is binary. Lower
+                    ; only the canonical append here; a shadowed name still
+                    ; goes through ordinary lexical callable resolution.
+                    (if (if initial
+                            (if (eq? operator 'append)
+                                (arm64-boxed-unshadowed? operator visible prior params locals) false)
+                            false)
+                        (text+ (arm64-boxed-fn
+                                    '(fn (append-acc append-item) (append append-acc append-item))
+                                    visible prior (text+ args-label "_v0") end (+ depth 1)
+                                    nil targets (list nil 0 true))
+                            "    str x0, [sp]\n"
+                            (arm64-boxed-call-args (cdr (cdr value)) visible prior args-label
+                                end (+ depth 1) 1 params targets locals))
+                        (arm64-boxed-call-args (cdr value) visible prior args-label
+                            end (+ depth 1) 0 params targets locals))
                     "    ldp x1, x2, [sp]\n"
                     (if initial "    ldr x3, [sp, #16]\n" "    mov x3, #0\n")
                     "    add sp, sp, #32\n    ldr x0, [x29, #16]\n    mov x4, #" (if initial 1 0)
