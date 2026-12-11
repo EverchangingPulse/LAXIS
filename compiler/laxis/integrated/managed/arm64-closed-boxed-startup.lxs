@@ -37,6 +37,7 @@
         ((eq? op 'not) "laxis_reader_native_not")
         ((eq? op 'unit?) "laxis_native_unit_predicate")
         ((eq? op 'class?) "laxis_reader_native_class_p")
+        ((eq? op 'dictionary-from-pairs) "laxis_reader_native_dictionary_from_pairs")
         ((eq? op 'symbol?) "laxis_native_symbol_predicate")
         ((eq? op 'object?) "laxis_reader_native_object_p")
         ((eq? op 'class-of) "laxis_reader_native_class_of")
@@ -72,6 +73,8 @@
         ((eq? op 'at) "laxis_reader_native_value_at")
         ((eq? op 'instance?) "laxis_reader_native_instance_p")
         ((eq? op 'raw-slot) "laxis_reader_native_raw_slot")
+        ((eq? op 'dictionary-contains?) "laxis_reader_native_dictionary_contains")
+        ((eq? op 'dictionary-get) "laxis_reader_native_dictionary_get")
         ((eq? op '+) "laxis_reader_native_value_add")
         ((eq? op '-) "laxis_reader_native_value_sub")
         (true nil)))
@@ -642,7 +645,11 @@
             (arm64-boxed-bytes-call (arm64-startup-text-bytes (text->codepoints value))
                 (text+ label "_text") "laxis_native_startup_literal_text" end))
         ((symbol? value)
-            (arm64-require (arm64-startup-name? value) "Invalid boxed startup binding name")
+            (arm64-require (if (arm64-startup-name? value) true
+                    (if (syntax-contextual? value) false
+                        (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                            (not (null? (arm64-boxed-target value targets))) false)))
+                (text+ "Invalid boxed startup binding name: " value))
             (let ((name (text+ value)) (parameter (arm64-boxed-parameter-index value params 0))
                   (local (arm64-boxed-local value locals)))
                 (if (null? local)
@@ -886,6 +893,15 @@
                             (text+ label "_operand") end (+ depth 1) params targets locals)
                     "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl " (arm64-boxed-unary-primitive op) "\n"
                     (arm64-boxed-branch-error end))))
+        ((arm64-phase-form? value 'dictionary-get 4)
+            (arm64-require (if (arm64-boxed-unshadowed? 'dictionary-get visible prior params locals)
+                (null? (arm64-boxed-target 'dictionary-get targets)) false) "Native dictionary-get is shadowed")
+            (text+ "    sub sp, sp, #32\n"
+                (arm64-boxed-call-args (cdr value) visible prior (text+ label "_dictionary_argument")
+                    end (+ depth 1) 0 params targets locals)
+                "    ldp x1, x2, [sp]\n    ldr x3, [sp, #16]\n    add sp, sp, #32\n"
+                "    ldr x0, [x29, #16]\n    bl laxis_reader_native_dictionary_get_default\n"
+                (arm64-boxed-branch-error end)))
         ((if (cons? value) (not (null? (arm64-boxed-binary-primitive (car value)))) false)
             (arm64-boxed-binary value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'if)

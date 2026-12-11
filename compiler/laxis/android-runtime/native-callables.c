@@ -30,6 +30,42 @@ INTERNAL int64_t laxis_native_startup_read_i64(struct laxis_environment *env,
     return handle<0 ? handle : laxis_native_unbox_i64(env,handle,value);
 }
 struct laxis_native_text_view { const unsigned char *data; uint64_t length; };
+struct native_dictionary_row { int64_t key,value; };
+extern int64_t laxis_arena_dictionary_allocate(void *,const unsigned char *,int64_t);
+extern struct laxis_native_text_view laxis_arena_dictionary_view(void *,int64_t);
+
+INTERNAL struct native_dictionary_row *laxis_native_dictionary_buffer(int64_t capacity) {
+    return capacity>0 && capacity<=8192 ? calloc((size_t)capacity,sizeof(struct native_dictionary_row)) : NULL;
+}
+INTERNAL int64_t laxis_native_dictionary_store(struct native_dictionary_row *rows,
+        int64_t at,int64_t key,int64_t value) {
+    rows[at]=(struct native_dictionary_row){key,value};
+    return 0;
+}
+INTERNAL int64_t laxis_native_dictionary_scratch_key(const struct native_dictionary_row *rows,int64_t at) {
+    return rows[at].key;
+}
+INTERNAL int64_t laxis_native_dictionary_finish(void *arena,struct native_dictionary_row *rows,
+        int64_t capacity,int64_t status) {
+    int64_t result=status<0 ? status : laxis_arena_dictionary_allocate(arena,
+        (const unsigned char *)rows,capacity*(int64_t)sizeof *rows);
+    free(rows);
+    return result==-1 ? -53 : result;
+}
+INTERNAL int64_t laxis_native_dictionary_capacity(void *arena,int64_t value) {
+    const struct laxis_native_text_view view=laxis_arena_dictionary_view(arena,value);
+    return view.data && view.length>=sizeof(struct native_dictionary_row) &&
+        view.length%sizeof(struct native_dictionary_row)==0
+        ? (int64_t)(view.length/sizeof(struct native_dictionary_row)) : -52;
+}
+INTERNAL int64_t laxis_native_dictionary_read(void *arena,int64_t value,int64_t at,int64_t field) {
+    const struct laxis_native_text_view view=laxis_arena_dictionary_view(arena,value);
+    if (!view.data || at<0 || (uint64_t)at>=view.length/sizeof(struct native_dictionary_row)) return -52;
+    struct native_dictionary_row row;
+    memcpy(&row,view.data+(size_t)at*sizeof row,sizeof row);
+    return field ? row.value : row.key;
+}
+
 extern struct laxis_native_text_view laxis_arena_text_view(void*,int64_t);
 
 INTERNAL int64_t laxis_native_text_equal(void *arena,int64_t left,int64_t right) {

@@ -155,6 +155,33 @@ laxis_arena_line_index_view:
     b .Lname_view
 .size laxis_arena_line_index_view, .-laxis_arena_line_index_view
 
+// Immutable native dictionary: a packed open-addressing table of handle pairs.
+.global laxis_arena_dictionary_allocate
+.hidden laxis_arena_dictionary_allocate
+.type laxis_arena_dictionary_allocate,%function
+laxis_arena_dictionary_allocate:
+    stp x29,x30,[sp,#-32]!
+    mov x29,sp
+    str x0,[sp,#16]
+    bl laxis_arena_text
+    tbnz x0,#63,.Ldictionary_done
+    ldr x9,[sp,#16]
+    add x9,x9,x0,lsl #5
+    mov x10,#19
+    str x10,[x9]
+.Ldictionary_done:
+    ldp x29,x30,[sp],#32
+    ret
+.size laxis_arena_dictionary_allocate, .-laxis_arena_dictionary_allocate
+
+.global laxis_arena_dictionary_view
+.hidden laxis_arena_dictionary_view
+.type laxis_arena_dictionary_view,%function
+laxis_arena_dictionary_view:
+    mov x14,#19
+    b .Lname_view
+.size laxis_arena_dictionary_view, .-laxis_arena_dictionary_view
+
 .global laxis_arena_bigint_view
 .hidden laxis_arena_bigint_view
 .type laxis_arena_bigint_view,%function

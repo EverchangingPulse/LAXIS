@@ -73,7 +73,7 @@ fi
             (if (syntax-contextual? name) false
                 (arm64-control-name-member? name
                     '(%g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view
-                      %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result)))
+                      %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-check-entry %wiki-load!)))
             false)))
 (defn launch-helper-plan (definitions bindings)
     (arm64-require (if (list? definitions) (< (length definitions) 1025) false)
@@ -726,6 +726,17 @@ fi
             (if (eq? query "") (label -40 "muted" "Enter text to search")
                 (scroll 1 (studio-search-rows (project-files) query nil)))))))
 
+(defn launch-wiki-validation (forms)
+    (let ((require (car (launch-renderer-declarations forms '(%wiki-require) "Wiki validation"))))
+        (arm64-require (= require
+            '(defn %wiki-require (condition message) (if condition unit (error message))))
+            "Stock Wiki validation failure changed")
+        (append
+            '((defn %wiki-require (check message)
+                (if check unit (throw (condition ':runtime-error message)))))
+            (launch-renderer-declarations forms '(%wiki-field? %wiki-payload %wiki-check-entry %wiki-load!)
+                "Wiki catalogue validation"))))
+
 (defn launch-production-renderer-group ()
     '(layout-render-section layout-legacy-part layout-fragment-role adaptive-toolbar
       adaptive-navigation adaptive-tools adaptive-sidebar execution-body adaptive-tool
@@ -752,6 +763,7 @@ fi
         (launch-renderer-declarations forms
             '(%g-wiki-field %g-wiki-open? %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view)
             "production Wiki")
+        (launch-wiki-validation forms)
         (launch-renderer-declarations forms '(%wiki-result) "Wiki catalogue lookup")
         (launch-renderer-declarations forms
             '(g-wiki %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch) "Wiki navigation")
