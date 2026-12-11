@@ -204,6 +204,7 @@ fi
                        ide-live-entry ide-live-modules ide-live-active ide-live-previous
                        ide-release runtime-identity layout-message
                        storage-state chat-state chat-usage chat-draft chat-attachment-label
+                       editor-last-find editor-find-path editor-replace-needle
                        terminal-output changes-output debug-log layout-preferences-path layout-panel-sizes-path
                        git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
                        git-conflict-worktree git-conflict-view-mode
@@ -214,7 +215,7 @@ fi
                         %g-wiki-show-markup git-files-visible git-change-view git-history-more
                         git-editor-enabled git-editor-mapped git-editor-blame-enabled chat-shell))
           (nil-roots '(editor-undo-list editor-redo-list %wiki-tables git-editor-status debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
-          (word-roots '(debug-index window-width window-height git-history-page))
+          (word-roots '(editor-find-offset debug-index window-width window-height git-history-page))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
             (for/list ((form forms))
@@ -425,6 +426,89 @@ fi
                 (true unit)))
         (arm64-require (= (length result) (length widgets)) "Incomplete Studio UI constructor set")
         (reverse result)))
+(defn launch-ui-request-declarations (forms)
+    (let ((unit-forms (read (text+ "(" (launch-ui-library-text forms) "\n)"))))
+        (let ((requests (filter (fn (form)
+                    (if (cons? form)
+                        (arm64-startup-symbol-in? (at form 1)
+                            '(UiRequest UiChoiceRequest UiPromptRequest ui-request-data ui-choice ui-prompt define-menu))
+                        false)) unit-forms)))
+            ; These constructors immediately project a fixed known class and
+            ; its slots to data. No request object escapes to user code.
+            (arm64-require (= requests
+                '((defclass UiRequest () (title event))
+                  (defclass UiChoiceRequest (UiRequest) (choices))
+                  (defclass UiPromptRequest (UiRequest) (hint initial))
+                  (defgeneric ui-request-data (request))
+                  (defmethod ui-request-data ((request UiChoiceRequest))
+                    (list "choose" (slot request 'title) (slot request 'event) (slot request 'choices)))
+                  (defmethod ui-request-data ((request UiPromptRequest))
+                    (list "prompt" (slot request 'title) (slot request 'hint)
+                        (slot request 'event) (slot request 'initial)))
+                  (defn ui-choice (title event choices)
+                    (ui-request-data (new UiChoiceRequest title event choices)))
+                  (defn ui-prompt (title hint event initial)
+                    (ui-request-data (new UiPromptRequest title event hint initial)))
+                  (defmacro define-menu (name title event &body choices)
+                    `(defn ,name () (choose-action ,title ,event ',choices)))))
+                "Stock Studio UI request schema changed")
+            '((defn ui-choice (title event choices) (list "choose" title event choices))
+              (defn ui-prompt (title hint event initial) (list "prompt" title hint event initial))))))
+
+(defn launch-ui-menu (forms name)
+    (let ((matches (filter (fn (form)
+                (if (arm64-source-head? form 'define-menu) (eq? (at form 1) name) false)) forms)))
+        (arm64-require (= (length matches) 1) (text+ "Missing or duplicate Studio menu: " name))
+        (let ((form (car matches)))
+            (arm64-require (if (list? form) (if (< 4 (length form))
+                    (if (string? (at form 2)) (string? (at form 3)) false) false) false)
+                (text+ "Invalid Studio menu: " name))
+            (let ((choices (cdr (cdr (cdr (cdr form))))))
+                (for/list ((choice choices))
+                    (arm64-require (if (list? choice) (if (= (length choice) 2)
+                            (if (string? (car choice)) (string? (at choice 1)) false) false) false)
+                        (text+ "Invalid Studio menu choice: " name)))
+                (list (list 'defn name nil
+                    (list 'choose-action (at form 2) (at form 3) (list 'quote choices))))))))
+
+(defn launch-editor-library (companions)
+    (let ((forms (launch-stock-companion-declarations companions "editor.lxs"
+                        '(editor-find editor-line-range editor-replace-step editor-replace-all
+                          editor-history-add editor-history-find editor-history-remove))))
+        (let ((replace (launch-rewrite-exact (at forms 2)
+                         '(reduce text+ (reverse (cons (text-slice source offset (text-length source)) chunks)) "")
+                         '(apply text+ (reverse (cons (text-slice source offset (text-length source)) chunks))))))
+            (arm64-require (not (= replace (at forms 2))) "Stock editor replace concatenation changed")
+            (arm64-require (= (at forms 6) '(defn editor-history-remove (history record)
+                (if (null? history) nil (if (eq? (car history) record) (cdr history)
+                    (cons (car history) (editor-history-remove (cdr history) record))))))
+                "Stock editor history removal changed")
+            (append (list (car forms) (at forms 1)
+                        (launch-rewrite-exact replace
+                            '(error "Replacement limit (10000 matches)")
+                            '(throw (condition ':error "Replacement limit (10000 matches)")))
+                        (at forms 3) (at forms 4) (at forms 5))
+                '((defn studio-editor-history-drop (history record prefix)
+                    (if (null? history) (reverse prefix)
+                        (if (eq? (car history) record) (append (reverse prefix) (cdr history))
+                            (studio-editor-history-drop (cdr history) record (cons (car history) prefix)))))
+                  (defn editor-history-remove (history record) (studio-editor-history-drop history record nil)))))))
+
+(defn launch-ui-actions (forms)
+    (append
+        (launch-renderer-declarations forms '(prompt-action choose-action path-options) "editor request actions")
+        (launch-ui-menu forms 'file-menu)
+        (launch-ui-menu forms 'compile-menu)
+        '((defn host-debug-index (source)
+            (let ((parsed (host-layout-read source)))
+                (if (car parsed)
+                    (let ((value (at parsed 1)))
+                        (if (if (integer? value) (< 0 value) false) value false))
+                    false))))))
+(defn launch-editor-actions (forms)
+        (launch-renderer-declarations forms
+            '(editor-record editor-undo-redo editor-select editor-next editor-menu editor-commands)
+            "editor command handlers"))
 (defn launch-adaptive-keys-assembly (forms)
     (let ((keys nil))
         (for/list ((form forms))
@@ -1081,6 +1165,13 @@ fi
       adaptive-navigation adaptive-tools adaptive-sidebar execution-body adaptive-tool
       adaptive-chat adaptive-editor adaptive-workspace layout-part layout-render))
 
+(defn launch-ui-router (forms)
+    (let ((form (car (launch-renderer-declarations forms '(ui-command) "UI command router"))))
+        (let ((body (cdr (cdr (cdr form)))))
+            (arm64-require (if (= (at form 2) '(event argument))
+                (if (< 0 (length body)) (< (length body) 65) false) false)
+                "Unexpected UI command router shape")
+            (list (list 'defn 'ui-command (at form 2) (cons 'do body))))))
 (defn launch-production-dispatchers (forms)
     (let ((entries (launch-renderer-declarations forms '(dispatch-ui dispatch-base dispatch-unsafe dispatch)
                         "production dispatcher")))
@@ -1122,7 +1213,8 @@ fi
         (launch-layout-preference-load forms)
         (launch-renderer-declarations forms '(%adaptive-set-dimensions) "window dimensions")
         (launch-renderer-declarations forms '(save-buffer) "production editor save")
-        (launch-renderer-declarations forms '(editor-record) "editor history recording")
+        (launch-editor-actions forms)
+        (launch-ui-router forms)
         (launch-production-dispatchers forms)
         '((defn studio-entry () (studio-layout-initialize) (view))
           (defn studio-dispatch (event argument edited) (dispatch event argument edited)))))
@@ -1144,11 +1236,11 @@ fi
                          adaptive-dock-tool? adaptive-dock-chat? adaptive-condition adaptive-button
                          layout-fragment? adaptive-tool-button adaptive-tool-group
                          execution-panel? execution-tabs execution-context) "adaptive layout")))
-      (let ((definitions (append (launch-ui-declarations forms) (list member)
+      (let ((definitions (append (launch-ui-declarations forms) (launch-ui-request-declarations forms) (list member)
                        (launch-stock-companion-declarations companions "math.lxs" '(min max))
                        (launch-stock-companion-declarations companions "sequence.lxs" '(sequence-any? sequence-all?))
                        (if production?
-                           (launch-stock-companion-declarations companions "editor.lxs" '(editor-history-add))
+                           (launch-editor-library companions)
                            nil)
                        (launch-renderer-declarations forms
                            '(git-lines git-result-lines git-patch-lines-step git-patch-lines
@@ -1201,6 +1293,7 @@ fi
                        '((defn host-text? (value) (string? value)))
                        (launch-renderer-declarations forms '(lxd-read) "layout data envelope")
                        (launch-layout-validation forms)
+                       (launch-ui-actions forms)
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))

@@ -45,7 +45,10 @@ cat > dispatch.lxs <<'LXS'
                                     (if (eq? event "layout-migrate")
                                         (do (studio-layout-initialize) (layout-upgrade-adaptive)
                                             (list layout-message layout-mode-override layout-current))
-                                        (list event argument edited (host-read "ide/layout-preferences.lxd"))))))))))))
+                                        (if (eq? event "ui-file-menu") (do (file-menu) build-action)
+                                            (if (eq? event "ui-prompt") (do (prompt-action "Go to line" "Line number" "editor-line-value" argument) build-action)
+                                                (if (eq? event "ui-line") (host-debug-index argument)
+                                                    (list event argument edited (host-read "ide/layout-preferences.lxd")))))))))))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -69,6 +72,7 @@ for mode in good fail dispatch; do
     if [[ $mode == dispatch ]]; then
         cp -- "$(dirname "$studio")/layout.lxd" "$mode/ide/stock-layout.lxd"
         timeout 15 "$qemu" ./launch "$mode" dispatch-layout
+        timeout 15 "$qemu" ./launch "$mode" dispatch-ui-actions
         timeout 15 "$qemu" ./launch "$mode" dispatch-migrate
         grep -Fxq '(adaptive-migration 1)' "$mode/ide/layout-adaptive-v231.lisp"
         test -s "$mode/ide/layout.lxd" && test -s "$mode/ide/layout-active.lxd"

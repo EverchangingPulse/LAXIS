@@ -34,7 +34,11 @@ static struct laxis_studio_text str(const char *text) {
 
 static void expect_text(int64_t handle,const char *expected) {
     const struct text_view view=laxis_arena_text_view(memory,handle);
-    CHECK(view.data && view.length==strlen(expected) && !memcmp(view.data,expected,view.length));
+    if (!view.data || view.length!=strlen(expected) || memcmp(view.data,expected,view.length)) {
+        fprintf(stderr,"Expected text <%s>, got handle %lld: <%.*s>\n",expected,(long long)handle,
+            view.length<160 ? (int)view.length : 160,view.data ? (const char*)view.data : "");
+        exit(1);
+    }
 }
 
 static int64_t layout_payload(int64_t reply,int success) {
@@ -47,6 +51,40 @@ static int64_t layout_payload(int64_t reply,int success) {
 static void expect_symbol(int64_t value,const char *name) {
     const struct text_view v=laxis_arena_symbol_view(memory,value);
     CHECK(v.data && v.length==strlen(name) && !memcmp(v.data,name,v.length));
+}
+
+static int ui_actions_test(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-file-menu"),empty,empty);
+    const char *menu[]={"choose","Project & Files","file-command"};
+    for (size_t i=0;i<sizeof menu/sizeof *menu;++i) {
+        expect_text(laxis_arena_car(memory,reply),menu[i]);
+        reply=laxis_arena_cdr(memory,reply);
+    }
+    int64_t rows=laxis_arena_car(memory,reply);
+    expect_text(laxis_arena_car(memory,laxis_arena_car(memory,rows)),"SAVE");
+    int row_count=1;
+    while (laxis_arena_cdr(memory,rows)>0) { rows=laxis_arena_cdr(memory,rows); ++row_count; }
+    CHECK(row_count==24);
+    expect_text(laxis_arena_car(memory,laxis_arena_car(memory,rows)),"Close current tab");
+    reply=laxis_studio_dispatch(&env,fd,str("ui-prompt"),str("8"),empty);
+    const char *prompt[]={"prompt","Go to line","Line number","editor-line-value","8"};
+    for (size_t i=0;i<sizeof prompt/sizeof *prompt;++i) {
+        expect_text(laxis_arena_car(memory,reply),prompt[i]);
+        reply=laxis_arena_cdr(memory,reply);
+    }
+    CHECK(reply==0);
+    const int64_t line=laxis_studio_dispatch(&env,fd,str("ui-line"),str(" #x20 ; comment"),empty);
+    CHECK(laxis_arena_scalar_payload(memory,line)==32);
+    const char *invalid[]={"0","-1","1.5","2 3","9223372036854775808"};
+    for (size_t i=0;i<sizeof invalid/sizeof *invalid;++i) {
+        const int64_t value=laxis_studio_dispatch(&env,fd,str("ui-line"),str(invalid[i]),empty);
+        CHECK(value>0 && laxis_arena_scalar_payload(memory,value)==0);
+    }
+    puts("PASS: native file menu, prompt and positive line-number behavior preserve their existing request shapes");
+    return 0;
 }
 
 static int layout_migration_test(int fd,int legacy) {
@@ -187,6 +225,7 @@ int main(int argc,char **argv) {
     CHECK(laxis_environment_init(&env,memory,frames,16,rows,256)==0);
     if (!strncmp(argv[2],"dispatch",8)) {
         const int ret=!strcmp(argv[2],"dispatch-layout") ? layout_dispatch_test(fd) :
+            !strcmp(argv[2],"dispatch-ui-actions") ? ui_actions_test(fd) :
             !strncmp(argv[2],"dispatch-migrate",16) ? layout_migration_test(fd,!strcmp(argv[2],"dispatch-migrate-legacy")) :
             dispatch_test(fd,!strcmp(argv[2],"dispatch-fail"));
         close(fd);
