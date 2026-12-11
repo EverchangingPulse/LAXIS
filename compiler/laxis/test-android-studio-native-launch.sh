@@ -84,7 +84,9 @@ cat > dispatch.lxs <<'LXS'
                                                             (if (eq? event "ui-module-build")
                                                                 (list (ps-build "projects/planner/modules/base/base.lxd" (eq? argument "force"))
                                                                       output status panel)
-                                                                (list event argument edited (host-read "ide/layout-preferences.lxd")))))))))))))))))))))))))))))
+                                                                (if (eq? event "ui-module-clean")
+                                                                    (list (ps-clean "projects/planner/modules/base/base.lxd") status panel)
+                                                                    (list event argument edited (host-read "ide/layout-preferences.lxd"))))))))))))))))))))))))))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -152,6 +154,17 @@ LXS
         printf '%s\n' '(workspace (projects ("projects/planner/planner.lxp" "projects/dependency/dependency.lxp")))' > "$mode/Workspace.lxw"
         timeout 15 "$qemu" ./launch "$mode" dispatch-workspace-build
         timeout 15 "$qemu" ./launch "$mode" dispatch-module-build
+        artifact="$mode/build-asm/projects/planner/src/base.lxs/module.S"
+        untouched="$mode/build-asm/projects/planner/src/main.lxs/module.S"
+        test -f "$artifact" && test -f "$untouched"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-module-clean
+        test ! -e "$artifact" && test -f "$untouched"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-module-clean
+        ln -s "$PWD/$mode/projects/planner/src/base.lxs" "$artifact"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-module-clean-protected
+        test -L "$artifact" && test -f "$untouched"
+        grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
+        rm -- "$artifact"
         rm -- "$mode/Workspace.lxw"
         plan_dep 2.0.0 nil
         timeout 15 "$qemu" ./launch "$mode" dispatch-project-plan-version

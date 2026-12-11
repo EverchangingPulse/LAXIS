@@ -37,6 +37,7 @@
         ((eq? op 'host-debug-watch) "laxis_native_studio_debug_watch")
         ((eq? op 'host-safe-path?) "laxis_native_studio_workspace_safe")
         ((eq? op 'host-file-present?) "laxis_native_studio_workspace_present")
+        ((eq? op 'studio-remove-assembly) "laxis_native_studio_remove_assembly")
         ((eq? op 'cancel-timer) "laxis_native_timer_cancel")
         ((eq? op 'off-event) "laxis_native_event_unsubscribe")
         ((eq? op 'advance-time-ms) "laxis_native_timer_advance")
@@ -991,7 +992,7 @@
                     "Boxed unary primitive is shadowed or contextual")
                 (if (if (eq? op 'host-read) true
                         (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-run-scalar-words studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
-                            (if (arm64-control-name-member? op '(host-file-present? host-safe-path?)) true
+                            (if (arm64-control-name-member? op '(host-file-present? host-safe-path? studio-remove-assembly)) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
                                     studio-chat-token-budget studio-chat-optimization studio-layout-preferences
                                     studio-layout-preference-values studio-layout-panel-values

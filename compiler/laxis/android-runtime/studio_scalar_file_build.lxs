@@ -105,6 +105,28 @@
                     (set status "Build rejected")
                     false)))))
 
+(defn studio-asm-clean-next (paths)
+    (if (null? paths) true
+        (let ((path (car paths)))
+            (if (studio-remove-assembly (text+ "build-asm/" path "/module.S"))
+                (studio-asm-clean-next (cdr paths)) false))))
+
+(defn ps-clean (path)
+    (let ((files (host-files)))
+        (set panel "Output")
+        (set bottom-visible true)
+        (let ((plan (ps-plan-in path files)))
+            (if (car plan)
+                (let ((paths (studio-asm-plan-paths (at plan 1))))
+                    (if (sequence-all? (fn (source)
+                            (if (text-suffix? source ".lxs") (not (< 216 (text-length source))) false)) paths)
+                        (let ((cleaned (studio-asm-clean-next paths)))
+                            (set status (if cleaned "Build artifacts cleaned" "Clean failed"))
+                            (set output status)
+                            cleaned)
+                        (do (set status "Clean rejected: invalid assembly source path") (set output status) false)))
+                (do (set status (at plan 1)) (set output status) false)))))
+
 (defn studio-workspace-order (projects files done)
     (if (null? projects) (list true done)
         (let ((next (ps-visit-in (car projects) "" nil done files)))

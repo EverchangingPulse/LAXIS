@@ -265,7 +265,7 @@ INTERNAL int64_t laxis_native_studio_workspace_files(struct laxis_environment *e
     return result;
 }
 
-static int writable_parent(struct laxis_environment *env,char *path,char **leaf) {
+static int workspace_parent(struct laxis_environment *env,char *path,char **leaf,int create) {
     int fd=workspace_directory(env->studio_entry_fd_plus_one-1,".");
     if (fd<0) return WORKSPACE_IO;
     for (;;) {
@@ -274,11 +274,12 @@ static int writable_parent(struct laxis_environment *env,char *path,char **leaf)
         *slash=0;
         if (!strcmp(path,".git")) { close(fd); return WORKSPACE_PATH; }
         int next=workspace_directory(fd,path);
-        if (next<0 && errno==ENOENT) {
+        if (create && next<0 && errno==ENOENT) {
             if (mkdirat(fd,path,0700)==0 || errno==EEXIST) next=workspace_directory(fd,path);
         }
+        const int error=errno;
         close(fd);
-        if (next<0) return WORKSPACE_IO;
+        if (next<0) return !create && error==ENOENT ? WORKSPACE_MISSING : WORKSPACE_IO;
         fd=next;
         path=slash+1;
     }
@@ -336,7 +337,7 @@ static int64_t workspace_write_kind(struct laxis_environment *env,
     if (text.length>READ_LIMIT) return WORKSPACE_LIMIT;
     const int64_t yes=laxis_native_startup_bool(env,1);
     if (yes<0) return yes;
-    const int parent=writable_parent(env,local,&leaf);
+    const int parent=workspace_parent(env,local,&leaf,1);
     if (parent<0) return parent;
     int old;
     do { old=openat(parent,leaf,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK); }
@@ -372,4 +373,33 @@ INTERNAL int64_t laxis_native_studio_assembly_matches(struct laxis_environment *
     const int matches=same_workspace_bytes(fd,text.data,(size_t)text.length);
     close(fd);
     return laxis_native_startup_bool(env,matches==1);
+}
+
+/* Delete only the fixed assembly leaf inside a validated build output path.
+ * Unlike a write, cleaning a missing output must not create directories. */
+INTERNAL int64_t laxis_native_studio_remove_assembly(struct laxis_environment *env,int64_t path) {
+    char local[PATH_LIMIT+1],*leaf;
+    const int valid=workspace_path_kind(env,path,local,1);
+    if (valid<0) return valid;
+    const char *folder=strrchr(local,'/');
+    if (!folder || strcmp(folder+1,"module.S") || folder-local<14 ||
+        memcmp(folder-4,".lxs",4)) return WORKSPACE_PATH;
+    const int64_t yes=laxis_native_startup_bool(env,1);
+    if (yes<0) return yes;
+    const int parent=workspace_parent(env,local,&leaf,0);
+    if (parent<0) return parent==WORKSPACE_MISSING ? yes : parent;
+    struct stat info;
+    int status;
+    do { status=fstatat(parent,leaf,&info,AT_SYMLINK_NOFOLLOW); }
+    while (status<0 && errno==EINTR);
+    if (status==0 && !S_ISREG(info.st_mode)) {
+        close(parent);
+        return WORKSPACE_IO;
+    }
+    if (status==0) {
+        do { status=unlinkat(parent,leaf,0); } while (status<0 && errno==EINTR);
+    }
+    const int error=errno;
+    close(parent);
+    return status==0 || error==ENOENT ? yes : WORKSPACE_IO;
 }

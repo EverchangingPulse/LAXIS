@@ -345,6 +345,24 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int module_clean_dispatch(int fd,int protected_leaf) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-module-clean"),empty,empty);
+    if (protected_leaf) {
+        CHECK(reply==-63);
+        puts("PASS: module Clean refuses a symlink output");
+    } else {
+        CHECK(reply>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,reply))==1);
+        const int64_t rows=laxis_arena_cdr(memory,reply);
+        expect_text(laxis_arena_car(memory,rows),"Build artifacts cleaned");
+        expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,rows)),"Output");
+        puts("PASS: module Clean removes only planned outputs and accepts an already clean tree");
+    }
+    return 0;
+}
+
 static int module_build_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -551,6 +569,8 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-pin-chat") ? pin_chat_dispatch(fd) :
             !strcmp(argv[2],"dispatch-workspace-build") ? workspace_build_dispatch(fd) :
             !strcmp(argv[2],"dispatch-module-build") ? module_build_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-module-clean") ? module_clean_dispatch(fd,0) :
+            !strcmp(argv[2],"dispatch-module-clean-protected") ? module_clean_dispatch(fd,1) :
             !strncmp(argv[2],"dispatch-project-profile-",25) ? project_profile_dispatch(fd,!strcmp(argv[2],"dispatch-project-profile-read")) :
             !strncmp(argv[2],"dispatch-project-plan-",22) ? project_plan_dispatch(fd,argv[2]+22) :
             !strcmp(argv[2],"dispatch-scalar-run") ? scalar_run_dispatch(fd) :
