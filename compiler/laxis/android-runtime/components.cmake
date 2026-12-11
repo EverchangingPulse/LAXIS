@@ -256,6 +256,22 @@ function(laxis_generate_workspace_seed target)
         list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-memory-transport.c")
         list(APPEND seed_sources "${watch_entry}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-debug-watch-transport.c")
 
+        if(seed_PRODUCTION)
+            set(stock_test "${CMAKE_CURRENT_BINARY_DIR}/${target}-stock-test.S")
+            set(stock_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-stock-test-assembly.sh")
+            add_custom_command(
+                OUTPUT "${stock_test}"
+                COMMAND "${laxis_seed_bash}" "${stock_driver}" "${seed_BOOTSTRAP}"
+                    "${seed_STUDIO_SOURCE}" "${stock_test}"
+                DEPENDS "${stock_driver}" "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" ${seed_compiler_inputs}
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-closed-source-assembly.sh"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_test.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_stock_test_source.lxs"
+                VERBATIM)
+            list(APPEND seed_sources "${stock_test}"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-stock-test-transport.c")
+        endif()
+
         set(preferences "${CMAKE_CURRENT_BINARY_DIR}/${target}-preferences.S")
         set(pref_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-layout-preferences-assembly.sh")
         add_custom_command(
@@ -287,6 +303,10 @@ function(laxis_generate_workspace_seed target)
         DEPENDS "${driver}" "${policy}" ${stage_policy} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" ${seed_compiler_inputs}
         VERBATIM)
     add_library("${target}" STATIC "${generated}" ${seed_sources})
+    if(seed_PRODUCTION)
+        target_compile_definitions("${target}" PRIVATE LAXIS_STOCK_NATIVE_TEST=1)
+        target_link_libraries("${target}" PRIVATE laxis_android_native_test_session)
+    endif()
     if(seed_FIRST_STAGE)
         target_link_libraries("${target}" PRIVATE laxis_android_data_activation)
     endif()

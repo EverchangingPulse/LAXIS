@@ -1,0 +1,13 @@
+; Extract exact shipped bytes without evaluating Studio or its seed forms.
+(defn extract (wanted)
+    (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))
+        (let ((seeds (filter (fn (f) (if (list? f)
+                         (if (> (length f) 3)
+                            (if (eq? (car f) 'defn) (eq? (at f 1) 'seed) false) false) false)) forms)))
+            (if (= (length seeds) 1)
+                (let ((writes (cdr (at (at (car seeds) 3) 2))))
+                    (let ((matches (filter (fn (f) (if (eq? (car f) 'host-write)
+                                    (eq? (at f 1) wanted) false)) writes)))
+                        (if (= (length matches) 1) (list true (at (car matches) 2))
+                            (list false "Expected one shipped source"))))
+                (list false "Expected one shipped seed function")))))

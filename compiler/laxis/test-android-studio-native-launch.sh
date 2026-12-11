@@ -11,6 +11,7 @@ trap 'rm -rf -- "$w"' EXIT
 cd "$w"
 "$root/build-studio-layout-preferences-assembly.sh" "$bootstrap" preferences.S
 bash "$root/build-studio-source-reader-assembly.sh" "$bootstrap" source-reader.S
+bash "$root/build-studio-stock-test-assembly.sh" "$bootstrap" "$studio" stock-test.S
 printf '%s\n' '(defn studio-entry () (list tabs active dark (+ (advance-time-ms 42) (clock-ms)) (if (host-file-present? "ide/layout-preferences.lxd") (host-read "ide/layout-preferences.lxd") nil) (host-file-present? "ide/panel-sizes.lxd") (studio-layout-preferences (host-read "ide/layout-preferences.lxd"))))' > good.lxs
 printf '%s\n' '(defn studio-entry () (car (clock-ms)))' > fail.lxs
 printf '%s\n' '(defn studio-entry (value) value)' > wrong-arity.lxs
@@ -58,7 +59,8 @@ cat > dispatch.lxs <<'LXS'
                                                         (if (eq? event "ui-projects") (do (choose-project) build-action)
                                                             (if (eq? event "ui-source-picker") (verify-source-picker argument)
                                                                 (if (eq? event "ui-import") (do (import-source argument) (list status active buffer))
-                                                            (list event argument edited (host-read "ide/layout-preferences.lxd")))))))))))))))))))
+                                                                    (if (eq? event "ui-stock-test") (do (run-one-test "tests/core.lxs") (list test-output status panel))
+                                                            (list event argument edited (host-read "ide/layout-preferences.lxd"))))))))))))))))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -75,8 +77,8 @@ for mode in good fail dispatch; do
     truncate -s 1048577 "$mode/ide/huge.lxd"
     "$root/build-native-workspace-seed-assembly.sh" --native-launch "$mode.lxs" "$bootstrap" "$studio" "$mode.S"
     "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
-        -Dlisp_entry=laxis_studio_preference_lex_entry -I"$root/android-runtime" "$root/tests-android-studio-native-launch.c" "$mode.S" preferences.S source-reader.S \
-        "$root"/android-runtime/{studio-launch-transport.c,studio-memory-transport.c,studio-workspace-read.c,layout-preferences-transport.c,studio-first-stage-transport.c,workspace-seed-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c,activation-data-generated.S,activation-data-transport.c,linked-calls-generated.S,linked-calls-transport.c,linked-function-slots.S} \
+        -DLAXIS_STOCK_NATIVE_TEST=1 -Dlisp_entry=laxis_studio_preference_lex_entry -I"$root/android-runtime" "$root/tests-android-studio-native-launch.c" "$mode.S" preferences.S source-reader.S stock-test.S \
+        "$root"/android-runtime/{native-test-session.c,studio-stock-test-transport.c,studio-launch-transport.c,studio-memory-transport.c,studio-workspace-read.c,layout-preferences-transport.c,studio-first-stage-transport.c,workspace-seed-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c,activation-data-generated.S,activation-data-transport.c,linked-calls-generated.S,linked-calls-transport.c,linked-function-slots.S} \
         "$root"/standalone-runtime/{value-arena.S,layout-lex-driver.S,studio-layout-lex-generated.S,layout-lexeme.S,layout-token-cursor.S,layout-token-buffer.S} "$root/standalone-proof/bionic-test-tls.S" -o launch
     timeout 15 "$qemu" ./launch "$mode" "$mode"
     if [[ $mode == dispatch ]]; then
@@ -95,6 +97,13 @@ for mode in good fail dispatch; do
         mkdir -p "$mode/src/lib" "$mode/tests"
         touch "$mode/src/lib/picker-module.lxs" "$mode/tests/picker-test.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-ui-actions
+        cp -- "$studio" studio.lxs
+        "$bootstrap" call-task "$root/android-runtime/studio_stock_test_source.lxs" extract src/native.lxs | head -c -1 > "$mode/src/native.lxs"
+        "$bootstrap" call-task "$root/android-runtime/studio_stock_test_source.lxs" extract tests/core.lxs | head -c -1 > "$mode/tests/core.lxs"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-stock
+        printf '; edited after compile\n' >> "$mode/src/native.lxs"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-stock-stale
+
         rm -r -- "$mode/projects"
         rm -- "$mode/unsafe.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-migrate

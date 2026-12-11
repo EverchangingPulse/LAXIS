@@ -164,6 +164,26 @@ static int ui_actions_test(int fd) {
     return 0;
 }
 
+static int stock_test_dispatch(int fd,int stale) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-stock-test"),empty,empty);
+    if (reply<0) fprintf(stderr,"Stock test action returned %lld\n",(long long)reply);
+    CHECK(reply>0);
+    expect_text(laxis_arena_car(memory,reply),stale ?
+        "FAIL tests/core.lxs\nBundled native test image is unavailable or out of date." :
+        "PASS tests/core.lxs\ntrue");
+    reply=laxis_arena_cdr(memory,reply);
+    expect_text(laxis_arena_car(memory,reply),stale ? "Test failed" : "Test passed");
+    reply=laxis_arena_cdr(memory,reply);
+    expect_text(laxis_arena_car(memory,reply),"Tests");
+    CHECK(laxis_timer_clock_value(&session.timers)==0);
+    puts(stale ? "PASS: Studio does not run the bundled image after its dependency changes" :
+        "PASS: the compiled Studio test action runs the exact bundled test image");
+    return 0;
+}
+
 static int layout_migration_test(int fd,int legacy) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -303,6 +323,7 @@ int main(int argc,char **argv) {
     if (!strncmp(argv[2],"dispatch",8)) {
         const int ret=!strcmp(argv[2],"dispatch-layout") ? layout_dispatch_test(fd) :
             !strcmp(argv[2],"dispatch-ui-actions") ? ui_actions_test(fd) :
+            !strncmp(argv[2],"dispatch-stock",14) ? stock_test_dispatch(fd,!strcmp(argv[2],"dispatch-stock-stale")) :
             !strncmp(argv[2],"dispatch-migrate",16) ? layout_migration_test(fd,!strcmp(argv[2],"dispatch-migrate-legacy")) :
             dispatch_test(fd,!strcmp(argv[2],"dispatch-fail"));
         close(fd);

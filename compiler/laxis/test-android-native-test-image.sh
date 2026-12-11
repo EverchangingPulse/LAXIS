@@ -83,22 +83,8 @@ done
 
 # Use the shipped sample bytes, rather than a rewritten copy of the test.
 cp "$root/../../android/app/src/main/assets/studio.lxs" studio.lxs
-cat > extract-stock.lxs <<'LXS'
-(defn extract (wanted)
-    (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))
-        (let ((seeds (filter (fn (f) (if (list? f)
-                         (if (> (length f) 3)
-                            (if (eq? (car f) 'defn) (eq? (at f 1) 'seed) false) false) false)) forms)))
-            (if (= (length seeds) 1)
-                (let ((writes (cdr (at (at (car seeds) 3) 2))))
-                    (let ((matches (filter (fn (f) (if (eq? (car f) 'host-write)
-                                    (eq? (at f 1) wanted) false)) writes)))
-                        (if (= (length matches) 1) (list true (at (car matches) 2))
-                            (list false "Expected one shipped source"))))
-                (list false "Expected one shipped seed function")))))
-LXS
-"$bootstrap" call-task "$w/extract-stock.lxs" extract src/native.lxs > project/src/native.lxs
-"$bootstrap" call-task "$w/extract-stock.lxs" extract tests/core.lxs > project/tests/core.lxs
+"$bootstrap" call-task "$root/android-runtime/studio_stock_test_source.lxs" extract src/native.lxs | head -c -1 > project/src/native.lxs
+"$bootstrap" call-task "$root/android-runtime/studio_stock_test_source.lxs" extract tests/core.lxs | head -c -1 > project/tests/core.lxs
 "$root/build-closed-source-assembly.sh" --boxed-test project "$bootstrap" program.S \
     project/src/native.lxs project/tests/core.lxs
 link_test

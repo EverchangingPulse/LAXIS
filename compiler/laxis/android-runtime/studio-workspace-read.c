@@ -110,6 +110,20 @@ INTERNAL int64_t laxis_native_studio_workspace_safe(struct laxis_environment *en
     if (parent!=root) close(parent);
     return laxis_native_startup_bool(env,safe);
 }
+#ifndef LAXIS_STOCK_NATIVE_TEST
+__attribute__((weak))
+#endif
+extern int64_t laxis_studio_stock_test_run(struct laxis_environment*,int64_t,int64_t);
+
+INTERNAL int64_t laxis_native_studio_stock_test(struct laxis_environment *env,
+        int64_t program,int64_t dependency) {
+    if (!env || !env->arena || env->open || !env->studio_entry_fd_plus_one) return -50;
+#ifndef LAXIS_STOCK_NATIVE_TEST
+    if (!laxis_studio_stock_test_run) return 0;
+#endif
+    return laxis_studio_stock_test_run(env,program,dependency);
+}
+
 extern int64_t laxis_native_studio_source(struct laxis_environment*);
 static int same_workspace_bytes(int fd,const unsigned char *data,size_t size);
 
