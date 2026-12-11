@@ -174,6 +174,41 @@ int64_t laxis_native_catalogue_install(struct laxis_environment *env,
 int64_t laxis_native_initializer(struct laxis_environment *env,int64_t index) {
     return env && env->arena && env->open ? laxis_reader_native_initialize(env,index) : -50;
 }
+/* Private compiler ABI. Descriptors are emitted in relro, never decoded
+ * from source, user values or an image. Capture lists hold local handles. */
+struct laxis_closure_descriptor { int64_t arity, captures; laxis_native_entry entry; };
+struct laxis_closure_slot { const struct laxis_closure_descriptor *code; int64_t captures; };
+extern struct laxis_closure_slot laxis_native_closure_slot_read(void *,int64_t);
+extern int64_t laxis_native_closure_slot_new(void *,const struct laxis_closure_descriptor *,int64_t);
+extern int64_t laxis_arena_car(void *,int64_t);
+extern int64_t laxis_arena_cdr(void *,int64_t);
+
+INTERNAL int64_t laxis_native_closure_new(struct laxis_environment *env,
+        const struct laxis_closure_descriptor *code,int64_t captures) {
+    const int64_t handle=laxis_native_closure_slot_new(env->arena,code,captures);
+    return handle<0 ? -53 : handle;
+}
+INTERNAL int64_t laxis_native_closure_arity(struct laxis_environment *env,int64_t handle) {
+    const struct laxis_closure_slot slot=laxis_native_closure_slot_read(env->arena,handle);
+    return slot.code ? slot.code->arity : -50;
+}
+INTERNAL int64_t laxis_native_closure_dispatch(struct laxis_environment *env,int64_t handle,
+        const int64_t *args,int64_t argc) {
+    const struct laxis_closure_slot slot=laxis_native_closure_slot_read(env->arena,handle);
+    if (!slot.code || argc<0 || argc>8 || slot.code->captures<0 ||
+        slot.code->captures>8-argc) return -50;
+    int64_t actual[8], list=slot.captures;
+    for (int64_t i=0;i<argc;++i) actual[i]=args[i];
+    for (int64_t i=0;i<slot.code->captures;++i) {
+        if (laxis_arena_kind(env->arena,list)!=2) return -52;
+        actual[argc+i]=laxis_arena_car(env->arena,list);
+        if (laxis_arena_kind(env->arena,actual[argc+i])<0) return -52;
+        list=laxis_arena_cdr(env->arena,list);
+    }
+    if (list) return -52;
+    return slot.code->entry(env,actual,argc+slot.code->captures);
+}
+
 int64_t laxis_native_callable_arity(struct laxis_environment *env,int64_t handle) {
     return env && env->arena ? laxis_reader_native_callable_arity(env,handle) : -50;
 }

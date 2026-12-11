@@ -331,6 +331,60 @@
                 (if (null? local) (arm64-boxed-param-slot parameter) (arm64-boxed-slot (at local 1)))
                 "]\n"))))
 
+(defn arm64-boxed-tree-has? (tree key form)
+    (if (cons? tree)
+        (if (arm64-source-head? tree 'quote) false
+            (if (if form (arm64-source-head? tree key) false) true
+                (if (arm64-boxed-tree-has? (car tree) key form) true
+                    (arm64-boxed-tree-has? (cdr tree) key form))))
+        (if form false (if (symbol? tree) (eq? tree key) false))))
+
+(defn arm64-boxed-free-slots (names body seen)
+    (if (null? names) nil
+        (let ((name (car names)))
+            (if (< (arm64-boxed-parameter-index name seen 0) 0)
+                (if (arm64-boxed-tree-has? body name false)
+                    (cons name (arm64-boxed-free-slots (cdr names) body (cons name seen)))
+                    (arm64-boxed-free-slots (cdr names) body seen))
+                (arm64-boxed-free-slots (cdr names) body seen)))))
+
+; Closure conversion for read-only bindings: the hidden capture parameters
+; follow the user arguments. A child has its own frame and machine code.
+(defn arm64-boxed-fn (expr visible prior label end depth params targets locals)
+    (arm64-require (not (syntax-contextual? (car expr))) "Contextual boxed fn")
+    (arm64-require (if (list? expr) (< 2 (length expr)) false) "Boxed fn requires a body")
+    (let ((formals (at expr 1)) (body (cdr (cdr expr))))
+        (arm64-require (if (list? formals) (< (length formals) 9) false) "Invalid boxed fn parameters")
+        (arm64-require (< (length body) 33) "Boxed fn body limit")
+        (arm64-boxed-entry-params formals nil)
+        (let ((captures (arm64-boxed-free-slots
+                         (append (map car (car locals)) params) body formals)))
+            (let ((actual (append formals captures)) (child (text+ label "_lambda"))
+                  (desc (text+ label "_descriptor")) (finish (text+ label "_after_lambda")))
+                (arm64-require (< (length actual) 9) "Boxed fn argument plus capture limit")
+                (text+
+                    (arm64-boxed-startup-arguments captures visible prior
+                        (text+ label "_captures") end (+ depth 1) 0 params targets locals)
+                    "    mov x0, #0\n" (arm64-boxed-startup-list-tail (length captures) end)
+                    "    mov x2, x0\n    ldr x0, [x29, #16]\n    adrp x1, " desc
+                    "\n    add x1, x1, :lo12:" desc "\n    bl laxis_native_closure_new\n"
+                    (arm64-boxed-branch-error end) "    b " finish "\n"
+                    ".p2align 2\n" child ":\n"
+                    "    stp x29, x30, [sp, #-224]!\n    mov x29, sp\n    str x0, [sp, #16]\n"
+                    (arm64-boxed-save-params "x1" 0 (length actual))
+                    (arm64-boxed-body body visible prior child (text+ child "_done")
+                        (+ depth 1) 0 actual targets (list nil 0) nil)
+                    child "_done:\n    mov sp, x29\n    ldp x29, x30, [sp], #224\n    ret\n"
+                    ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n"
+                    desc ":\n    .quad " (length formals) ", " (length captures) ", " child
+                    "\n.popsection\n" finish ":\n")))))
+
+(defn arm64-boxed-check-closure-mutability (tree)
+    (if (arm64-boxed-tree-has? tree 'fn true)
+        (arm64-require (not (arm64-boxed-tree-has? tree 'set true))
+            "Boxed fn with assignment needs shared lexical cells")
+        unit))
+
 (defn arm64-boxed-startup-value (value visible prior label end depth params targets locals)
     (arm64-require (< depth 13) "Boxed startup expression nesting limit")
     (cond
@@ -365,6 +419,8 @@
             (arm64-boxed-let value visible prior label end depth params targets locals nil))
         ((arm64-source-head? value 'do)
             (arm64-boxed-do value visible prior label end depth params targets locals nil))
+        ((arm64-source-head? value 'fn)
+            (arm64-boxed-fn value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'set)
             (arm64-boxed-assign-local value visible prior label end depth params targets locals))
         ((arm64-boxed-lexical-call? value params locals)
@@ -423,6 +479,7 @@
         (true (error "Unsupported boxed startup value: expected literal, earlier binding, list or cons"))))
 
 (defn arm64-boxed-startup-emit (expr visible prior index)
+    (arm64-boxed-check-closure-mutability expr)
     (let ((label (text+ ".Lstartup_boxed_" index)))
         (let ((end (text+ label "_done")))
             (text+ ".text\n.p2align 2\n" label ":\n"
@@ -463,6 +520,7 @@
     (arm64-require (if (list? form) (if (arm64-source-head? form 'defn)
         (if (< 3 (length form)) (< (length form) 36) false) false) false)
         "Boxed entry needs 1..32 body expressions")
+    (arm64-boxed-check-closure-mutability (cdr (cdr (cdr form))))
     (let ((params (at form 2)) (label (text+ ".Llinked_boxed_" index)))
         (arm64-require (if (list? params) (< (length params) 9) false) "Invalid boxed entry arity")
         (arm64-boxed-entry-params params nil)

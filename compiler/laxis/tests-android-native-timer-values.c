@@ -8,7 +8,7 @@ extern int64_t laxis_arena_init(void *,size_t,size_t,size_t);
 extern int64_t laxis_arena_scalar(void *,int64_t,int64_t);
 extern int64_t laxis_arena_scalar_payload(void *,int64_t);
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL line %d\n",__LINE__); exit(1); } } while (0)
-static _Alignas(8) uint64_t memory[(32+128*32+256)/8];
+static _Alignas(8) uint64_t memory[(32+256*32+256)/8];
 static struct laxis_environment env;
 static struct laxis_scope_frame frames[8];
 static struct laxis_scope_row rows[16];
@@ -129,10 +129,30 @@ static void check_compiled_session(int64_t identity) {
     CHECK(laxis_timer_advance(&session.timers,2,0)==1);
     CHECK(laxis_arena_scalar_payload(memory,laxis_native_call(&env,call_zero,-1,&constant,1))==93);
     CHECK(laxis_native_call(&env,call_zero,-1,&identity,1)==-51);
+    const int64_t make_handler=laxis_native_function_new(&env,11);
+    const int64_t install_later=laxis_native_function_new(&env,12);
+    const int64_t offset=laxis_arena_scalar(memory,3,7);
+    const int64_t install_args[]={topic,offset};
+    CHECK(make_handler>0 && install_later>0 && offset>0);
+    results=laxis_native_call(&env,install_later,-1,install_args,2);
+    const int64_t first_id=take(&results);
+    const int64_t listener_id=take(&results);
+    CHECK(first_id>0 && listener_id>0 && results==0);
+    const int64_t alt=laxis_native_call(&env,make_handler,-1,&args[3],1);
+    CHECK(alt>0 && laxis_native_callable_arity(&env,alt)==1);
+    CHECK(laxis_native_call(&env,alt,11,&offset,1)==-50);
+    CHECK(laxis_native_call(&env,alt,-1,0,0)==-51);
+    CHECK(laxis_arena_scalar_payload(memory,laxis_native_call(&env,alt,-1,&offset,1))==50);
+    results=laxis_event_emit_list(&session.events,topic,offset);
+    CHECK(laxis_arena_scalar_payload(memory,take(&results))==16 && results==0);
+    CHECK(laxis_timer_advance(&session.timers,2,0)==1);
+    CHECK(laxis_arena_scalar_payload(memory,(int64_t)memory[0])==19);
+    CHECK(laxis_event_off(&session.events,laxis_arena_scalar_payload(memory,listener_id))==1);
+    puts("PASS: LAXIS-compiled fn captures survive registration and run in later native timer/event calls");
     puts("PASS: directly compiled LAXIS invokes session timers and returns ordered event lists");
 }
 int main(void) {
-    CHECK(laxis_arena_init(memory,sizeof memory,128,256)==0);
+    CHECK(laxis_arena_init(memory,sizeof memory,256,256)==0);
     CHECK(laxis_environment_init(&env,memory,frames,8,rows,16)==0);
     CHECK(laxis_aot_install_native_entries(&env)==0);
     const int64_t identity=laxis_native_function_new(&env,0);

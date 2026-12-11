@@ -1,5 +1,5 @@
-; Native function values carry only a slot index in a once-installed,
-; build-owned table. No pointer comes from LAXIS data or image words.
+; Named native values index the immutable catalogue. Anonymous closures
+; carry a separate linker-owned descriptor and local capture list.
 ; -50 identity/state, -51 arity, -52 bad argument/result, -53 capacity.
 (defn native_scan ((entries :i64) (i :i64) (n :i64)) :i64
     (if (< i n)
@@ -17,7 +17,7 @@
     (if (< index 0) 0 (< index (native_installed env))))
 (defn native_callable_arity ((env :i64) (handle :i64)) :i64
     (let ((index (native_slot_index (native_arena env) handle)))
-        (if (native_index_valid env index) (native_arity env index) -50)))
+        (if (native_index_valid env index) (native_arity env index) (native_closure_arity env handle))))
 
 (defn native_make ((env :i64) (index :i64)) :i64
     (if (native_index_valid env index)
@@ -39,6 +39,16 @@
             -51)
         -50))
 
+(defn native_apply_closure ((env :i64) (handle :i64) (expected :i64) (args :i64) (argc :i64)) :i64
+    (let ((arity (native_closure_arity env handle)))
+        (if (if (= expected -1) (if (< arity 0) 0 1) 0)
+            (if (if (= arity argc) (if (= argc 0) 1 (if (= args 0) 0 1)) 0)
+                (if (native_args_valid env args 0 argc)
+                    (native_checked_result env (native_closure_dispatch env handle args argc))
+                    -52)
+                -51)
+            -50)))
+
 (defn native_apply ((env :i64) (handle :i64) (expected :i64) (args :i64) (argc :i64)) :i64
     (let ((index (native_slot_index (native_arena env) handle)))
         (if (if (native_index_valid env index)
@@ -49,7 +59,7 @@
                     (native_checked_result env (native_dispatch env index args argc))
                     -52)
                 -51)
-            -50)))
+            (native_apply_closure env handle expected args argc))))
 
 
 ; Zero is the nil handle, not the boxed integer 0.
