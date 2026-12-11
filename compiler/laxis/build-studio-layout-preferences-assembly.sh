@@ -13,9 +13,9 @@ cd "$work"
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
         cat -- "$root/integrated/managed/arm64-$unit.lxs"; printf '\n'
     done
-    echo '(defn emit (src) (list true (arm64-standalone-reader-unit (read src) (quote ((preference_begin 1 "laxis_environment_begin") (preference_commit 1 "laxis_environment_commit") (preference_rollback 1 "laxis_environment_rollback") (preference_load 1 "laxis_studio_preference_load") (preference_bind_mode 2 "laxis_studio_preference_bind_mode") (preference_bind_accessory 2 "laxis_studio_preference_bind_accessory"))))))'
+    echo '(defn emit (src) (list true (arm64-standalone-reader-unit (filter (fn (form) (not (arm64-control-name-member? (at form 1) (quote (layout_style_rule layout_styles))))) (read src)) (quote ((arena_lexeme_length 2 "laxis_arena_lexeme_length") (arena_lexeme_byte 3 "laxis_arena_lexeme_byte") (preference_begin 1 "laxis_environment_begin") (preference_commit 1 "laxis_environment_commit") (preference_rollback 1 "laxis_environment_rollback") (preference_load 1 "laxis_studio_preference_load") (preference_bind_mode 2 "laxis_studio_preference_bind_mode") (preference_bind_accessory 2 "laxis_studio_preference_bind_accessory"))))))'
 } > compiler.lxs
-"$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$rt/layout-tree.lxs" "$rt/layout-text.lxs" "$rt/layout-token-pack.lxs" "$root/android-runtime/layout-preferences.lxs" "$root/android-runtime/layout-preferences-apply.lxs")
+"$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$rt/layout-tree.lxs" "$rt/layout-text.lxs" "$rt/layout-token-pack.lxs" "$rt/layout-numeric.lxs" "$root/android-runtime/layout-preferences.lxs" "$root/android-runtime/layout-preferences-apply.lxs")
 )" > generated.S
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

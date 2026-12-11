@@ -12,6 +12,8 @@ extern int64_t laxis_aot_studio_adaptive_keys_value(struct laxis_environment*,co
 extern int64_t laxis_aot_studio_origin_path_value(struct laxis_environment*,const int64_t*,int64_t);
 extern int64_t laxis_aot_studio_origin_copy_alternate(struct laxis_environment*,const int64_t*,int64_t);
 extern int64_t laxis_aot_studio_chat_budget_expanded_value(struct laxis_environment*,const int64_t*,int64_t);
+extern int64_t laxis_aot_studio_chat_token_budget_value(struct laxis_environment*,const int64_t*,int64_t);
+extern int64_t laxis_aot_studio_chat_optimization_value(struct laxis_environment*,const int64_t*,int64_t);
 extern int64_t laxis_aot_studio_builtins_value(struct laxis_environment*,const int64_t*,int64_t);
 extern int64_t laxis_aot_studio_layout_style_default_value(struct laxis_environment*,const int64_t*,int64_t);
 extern int64_t laxis_aot_studio_git_target_value(struct laxis_environment*,const int64_t*,int64_t);
@@ -113,7 +115,8 @@ INTERNAL int64_t laxis_studio_launch_entry(struct laxis_environment *env,int fd)
     env->studio_entry_fd_plus_one=fd+1;
     static const unsigned char origin_key[]="studio-entry",git_key[]="git-target",
         adaptive_key[]="adaptive-keys",style_key[]="layout-style-default",builtins_key[]="builtins",
-        chat_budget_key[]="chat-budget-expanded";
+        chat_budget_key[]="chat-budget-expanded",chat_token_key[]="chat-token-budget",
+        chat_optimization_key[]="chat-optimization-profile";
     const int64_t origin_root=install_scalar_root(env,origin_key,sizeof(origin_key)-1,
         laxis_aot_studio_origin_path_value(env,0,0),1);
     const int64_t origin=origin_root<0 ? origin_root : laxis_aot_studio_origin_copy_alternate(env,0,0);
@@ -127,7 +130,11 @@ INTERNAL int64_t laxis_studio_launch_entry(struct laxis_environment *env,int fd)
         laxis_aot_studio_git_target_value(env,0,0),1);
     const int64_t budget=target<0 ? target : install_scalar_root(env,chat_budget_key,
         sizeof(chat_budget_key)-1,laxis_aot_studio_chat_budget_expanded_value(env,0,0),4);
-    const int64_t value=budget<0 ? budget : laxis_aot_studio_entry(env,0,0);
+    const int64_t tokens=budget<0 ? budget : install_scalar_root(env,chat_token_key,
+        sizeof(chat_token_key)-1,laxis_aot_studio_chat_token_budget_value(env,0,0),3);
+    const int64_t optimization=tokens<0 ? tokens : install_scalar_root(env,chat_optimization_key,
+        sizeof(chat_optimization_key)-1,laxis_aot_studio_chat_optimization_value(env,0,0),1);
+    const int64_t value=optimization<0 ? optimization : laxis_aot_studio_entry(env,0,0);
     env->studio_entry_fd_plus_one=0;
     return value<0 ? value : laxis_arena_kind(env->arena,value)>=0 ? value : -52;
 }

@@ -480,6 +480,45 @@ fi
                 ".type laxis_aot_studio_chat_budget_expanded_value,%function\n"
                 ".set laxis_aot_studio_chat_budget_expanded_value,.Llinked_boxed_2054\n"))))
 
+(defn launch-saved-chat-path (forms path-key expected)
+    (let ((matches (filter (fn (form)
+                (if (arm64-phase-form? form 'def 3)
+                    (eq? (at form 1) path-key) false)) forms))
+          (declarations (filter (fn (form)
+                (if (arm64-phase-form? form 'def 3)
+                    (eq? (at form 1) (at expected 1)) false)) forms)))
+        (arm64-require (if (= (length matches) 1) (string? (at (car matches) 2)) false)
+            "Saved chat setting path changed")
+        (arm64-require (= declarations (list expected)) "Saved chat setting initializer changed")
+        (at (car matches) 2)))
+(defn launch-saved-chat-callback (expr index export bindings)
+    (text+ (arm64-boxed-linked-entry-with-state
+                (list 'defn 'studio-saved-chat-value nil expr) index nil bindings)
+        ".global " export "\n.hidden " export "\n.type " export ",%function\n"
+        ".set " export ",.Llinked_boxed_" index "\n"))
+(defn launch-chat-settings-assembly (forms bindings)
+    (let ((budget (launch-saved-chat-path forms 'chat-budget-path
+                '(def chat-token-budget (if (member? chat-budget-path (host-files))
+    (let ((r (host-layout-read (host-read chat-budget-path))))
+        (if (car r) (if (member? (at r 1) '(0 25000 100000 250000 500000)) (at r 1) 0) 0)) 0))))
+          (optimization (launch-saved-chat-path forms 'chat-optimization-path
+                '(def chat-optimization-profile
+    (if (member? chat-optimization-path (host-files))
+        (let ((r (lxd-read (host-read chat-optimization-path))))
+            (if (car r)
+                (if (if (eq? (at r 1) 'assistant-optimization) (eq? (at r 2) "assistant-optimization") false)
+                    (let ((value (at r 3))) (if (member? value '("economy" "balanced" "quality")) value "balanced")) "balanced") "balanced")) "balanced")))))
+        (text+ (launch-saved-chat-callback
+                    (list 'if (list 'host-file-present? budget)
+                        (list 'studio-chat-token-budget (list 'host-read budget)) 0)
+                    2055 "laxis_aot_studio_chat_token_budget_value" bindings)
+                (launch-saved-chat-callback
+                    (list 'if (list 'host-file-present? optimization)
+                        (list 'let (list (list 'code (list 'studio-chat-optimization (list 'host-read optimization))))
+                            '(if (= code 1) "economy" (if (= code 2) "quality" "balanced")))
+                        "balanced")
+                    2056 "laxis_aot_studio_chat_optimization_value" bindings))))
+
 ; Link the deployed renderer declarations in their original dependency
 ; order. Their state stays in the same committed roots as the dispatcher.
 (defn launch-renderer-declarations (forms wanted component)
@@ -651,7 +690,7 @@ fi
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
                                ("layout-mode-override" 11) ("layout-accessory-enabled" 11)
-                               ("studio-entry" 11) ("adaptive-keys" 11) ("builtins" 11) ("chat-budget-expanded" 11) ("git-target" 11) ("layout-style-default" 11))
+                               ("studio-entry" 11) ("adaptive-keys" 11) ("builtins" 11) ("chat-budget-expanded" 11) ("chat-token-budget" 11) ("chat-optimization-profile" 11) ("git-target" 11) ("layout-style-default" 11))
                     (launch-bindings (arm64-workspace-first-defs forms))
                     (launch-bindings post-seed))))
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
@@ -670,6 +709,7 @@ fi
               (launch-layout-style-default-assembly forms)
               (launch-builtins-assembly forms)
               (launch-chat-budget-expanded-assembly forms bindings)
+              (launch-chat-settings-assembly forms bindings)
               (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))
                   '((launch_first 3 "laxis_studio_launch_first")
                     (launch_post_seed 1 "laxis_aot_activate_studio_post_seed")

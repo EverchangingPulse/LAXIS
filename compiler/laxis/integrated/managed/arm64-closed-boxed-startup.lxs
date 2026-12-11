@@ -12,6 +12,8 @@
     (cond
         ((eq? op 'studio-layout-preferences) "laxis_native_layout_preferences")
         ((eq? op 'studio-chat-budget-expanded) "laxis_native_chat_budget_expanded")
+        ((eq? op 'studio-chat-token-budget) "laxis_native_chat_token_budget")
+        ((eq? op 'studio-chat-optimization) "laxis_native_chat_optimization")
         ((eq? op 'host-read) "laxis_native_studio_workspace_read")
         ((eq? op 'host-symbols) "laxis_reader_native_host_symbols")
         ((eq? op 'host-file-present?) "laxis_native_studio_workspace_present")
@@ -783,7 +785,8 @@
                 (if (if (eq? op 'host-read) true
                         (if (eq? op 'host-symbols) true
                             (if (eq? op 'host-file-present?) true
-                                (if (eq? op 'studio-chat-budget-expanded) true (eq? op 'studio-layout-preferences)))))
+                                (arm64-control-name-member? op '(studio-chat-budget-expanded
+                                    studio-chat-token-budget studio-chat-optimization studio-layout-preferences)))))
                     (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
                         "Workspace I/O requires the Studio launch profile")
                     unit)

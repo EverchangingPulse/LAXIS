@@ -14,41 +14,44 @@
     (if (= byte 111) 8 (if (= byte 79) 8
     (if (= byte 98) 2 (if (= byte 66) 2 0)))))))
 
-(defn layout_digits ((arena :i64) (node :i64) (i :i64) (last :i64) (base :i64) (mag :i64) (neg :i64)) :i64
+(defn layout_digits ((arena :i64) (node :i64) (i :i64) (last :i64) (base :i64) (mag :i64) (neg :i64) (limit :i64)) :i64
     (if (= i last) (if neg (- 0 mag) mag)
         (let ((digit (layout_digit (arena_lexeme_byte arena node i))))
             (if (< digit 0) -4097
                 (if (< digit base)
                     (let ((next (+ (* mag base) digit)))
-                        (if (< 2048 next) -4097
-                            (layout_digits arena node (+ i 1) last base next neg)))
+                        (if (< limit next) -4097
+                            (layout_digits arena node (+ i 1) last base next neg limit)))
                     -4097)))))
 
-(defn layout_number_start ((arena :i64) (node :i64) (first :i64) (last :i64) (base :i64) (neg :i64)) :i64
-    (if (< first last) (layout_digits arena node first last base 0 neg) -4097))
+(defn layout_number_start ((arena :i64) (node :i64) (first :i64) (last :i64) (base :i64) (neg :i64) (limit :i64)) :i64
+    (if (< first last) (layout_digits arena node first last base 0 neg limit) -4097))
 
-(defn layout_number_prefix ((arena :i64) (node :i64) (i :i64) (last :i64) (neg :i64)) :i64
+(defn layout_number_prefix ((arena :i64) (node :i64) (i :i64) (last :i64) (neg :i64) (limit :i64)) :i64
     (let ((byte (arena_lexeme_byte arena node i)))
         (if (if (= byte 48) 1 (= byte 35))
             (let ((base (layout_radix (arena_lexeme_byte arena node (+ i 1)))))
-                (if (= base 0) (layout_number_start arena node i last 10 neg)
+                (if (= base 0) (layout_number_start arena node i last 10 neg limit)
                     (let ((digits (+ i 2)))
                         (if (if (= i 0) (= byte 35) 0)
                             (let ((sign (arena_lexeme_byte arena node digits)))
-                                (if (= sign 45) (layout_number_start arena node (+ digits 1) last base 1)
-                                    (if (= sign 43) (layout_number_start arena node (+ digits 1) last base 0)
-                                        (layout_number_start arena node digits last base neg))))
-                            (layout_number_start arena node digits last base neg)))))
-            (layout_number_start arena node i last 10 neg))))
+                                (if (= sign 45) (layout_number_start arena node (+ digits 1) last base 1 limit)
+                                    (if (= sign 43) (layout_number_start arena node (+ digits 1) last base 0 limit)
+                                        (layout_number_start arena node digits last base neg limit))))
+                            (layout_number_start arena node digits last base neg limit)))))
+            (layout_number_start arena node i last 10 neg limit))))
 
-(defn layout_number ((arena :i64) (node :i64)) :i64
+(defn layout_number_bounded ((arena :i64) (node :i64) (limit :i64)) :i64
     (let ((last (arena_lexeme_length arena node)))
         (if (< 0 last)
             (let ((sign (arena_lexeme_byte arena node 0)))
-                (if (= sign 45) (layout_number_prefix arena node 1 last 1)
-                    (if (= sign 43) (layout_number_prefix arena node 1 last 0)
-                        (layout_number_prefix arena node 0 last 0))))
+                (if (= sign 45) (layout_number_prefix arena node 1 last 1 limit)
+                    (if (= sign 43) (layout_number_prefix arena node 1 last 0 limit)
+                        (layout_number_prefix arena node 0 last 0 limit))))
             -4097)))
+
+(defn layout_number ((arena :i64) (node :i64)) :i64
+    (layout_number_bounded arena node 2048))
 
 (defn layout_size ((arena :i64) (node :i64)) :i64
     (let ((value (layout_number arena node)))

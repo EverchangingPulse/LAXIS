@@ -20,6 +20,9 @@ extern int64_t laxis_arena_init(void*,size_t,size_t,size_t);
 extern int64_t laxis_layout_lex(const unsigned char*,size_t,uint16_t*,size_t);
 extern int64_t laxis_reader_pack_layout(struct layout_pack*);
 extern int64_t laxis_reader_layout_tree(void*,struct layout_cursor*);
+extern int64_t laxis_reader_layout_one_datum(void*,struct layout_cursor*);
+extern int64_t laxis_reader_studio_chat_token_budget(void*,int64_t);
+extern int64_t laxis_reader_studio_chat_optimization(void*,int64_t);
 extern int64_t laxis_reader_studio_layout_preferences(void*,int64_t);
 extern int64_t laxis_reader_studio_chat_budget_expanded(void*,int64_t);
 extern int64_t laxis_native_startup_bool(struct laxis_environment*,int64_t);
@@ -30,8 +33,9 @@ extern int64_t laxis_native_box_i64(struct laxis_environment*,int64_t);
 /* The policy/reader touch a scratch arena only. Invalid saved data leaves the
  * long-lived application arena unchanged, including all its symbol bindings. */
 typedef int64_t (*preference_projection)(void *,int64_t);
+typedef int64_t (*preference_reader)(void *,struct layout_cursor *);
 static int64_t decode_preferences(struct laxis_environment *env,int64_t text,
-        preference_projection project) {
+        preference_reader read,preference_projection project) {
     if (!env || !env->arena || env->open) return -3;
     const struct text_view source=laxis_arena_text_view(env->arena,text);
     if (!source.data) return -52;
@@ -47,7 +51,7 @@ static int64_t decode_preferences(struct laxis_environment *env,int64_t text,
         struct layout_pack pack={source.data,events,source.length,tokens,source.length,0,work};
         if (laxis_reader_pack_layout(&pack)==0) {
             struct layout_cursor cursor={tokens,pack.count,0};
-            const int64_t tree=laxis_reader_layout_tree(work,&cursor);
+            const int64_t tree=read(work,&cursor);
             if (tree>0) code=project(work,tree);
         }
     }
@@ -56,12 +60,20 @@ static int64_t decode_preferences(struct laxis_environment *env,int64_t text,
 }
 
 INTERNAL int64_t laxis_native_layout_preferences(struct laxis_environment *env,int64_t text) {
-    const int64_t code=decode_preferences(env,text,laxis_reader_studio_layout_preferences);
+    const int64_t code=decode_preferences(env,text,laxis_reader_layout_tree,laxis_reader_studio_layout_preferences);
     return code>0 ? laxis_native_box_i64(env,code) : code;
 }
 INTERNAL int64_t laxis_native_chat_budget_expanded(struct laxis_environment *env,int64_t text) {
-    const int64_t code=decode_preferences(env,text,laxis_reader_studio_chat_budget_expanded);
+    const int64_t code=decode_preferences(env,text,laxis_reader_layout_tree,laxis_reader_studio_chat_budget_expanded);
     return code<0 ? code : laxis_native_startup_bool(env,code!=0);
+}
+INTERNAL int64_t laxis_native_chat_token_budget(struct laxis_environment *env,int64_t text) {
+    const int64_t code=decode_preferences(env,text,laxis_reader_layout_one_datum,laxis_reader_studio_chat_token_budget);
+    return code<0 ? code : laxis_native_box_i64(env,code);
+}
+INTERNAL int64_t laxis_native_chat_optimization(struct laxis_environment *env,int64_t text) {
+    const int64_t code=decode_preferences(env,text,laxis_reader_layout_tree,laxis_reader_studio_chat_optimization);
+    return code<0 ? code : laxis_native_box_i64(env,code);
 }
 INTERNAL int64_t laxis_studio_preference_load(struct laxis_environment *env) {
     static const unsigned char path[]="ide/layout-preferences.lxd";
@@ -69,7 +81,7 @@ INTERNAL int64_t laxis_studio_preference_load(struct laxis_environment *env) {
     if (name<0) return -53;
     const int64_t text=laxis_native_studio_workspace_read(env,name);
     if (text==-62) return 0; /* Workspace path absent. */
-    return text<0 ? text : decode_preferences(env,text,laxis_reader_studio_layout_preferences);
+    return text<0 ? text : decode_preferences(env,text,laxis_reader_layout_tree,laxis_reader_studio_layout_preferences);
 }
 static int64_t bind_preference(struct laxis_environment *env,const unsigned char *name,int64_t length,
         int64_t value) {

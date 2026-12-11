@@ -55,3 +55,28 @@
                                 (quoted_eq arena name "assistant-budget-expanded") 0) 0)
                         (lexeme_eq arena (preference_pair arena (arena_car arena last) 3) "true") 0))))
         0))
+
+
+(defn studio_chat_token_budget ((arena :i64) (tree :i64)) :i64
+    (let ((amount (layout_number_bounded arena tree 500000)))
+        (if (= amount 25000) amount
+            (if (= amount 100000) amount
+                (if (= amount 250000) amount
+                    (if (= amount 500000) amount 0))))))
+
+; 0 balanced (also the fallback), 1 economy, 2 quality.
+(defn studio_chat_optimization ((arena :i64) (tree :i64)) :i64
+    (if (lexeme_eq arena (arena_car arena tree) "lxd")
+        (let ((fields (arena_cdr arena tree)))
+            (let ((next (arena_cdr arena fields)))
+                (let ((last (arena_cdr arena next))
+                      (kind (preference_pair arena (arena_car arena fields) 1))
+                      (name (preference_pair arena (arena_car arena next) 2)))
+                    (if (if (= (arena_cdr arena last) 0)
+                            (if (lexeme_eq arena kind "assistant-optimization")
+                                (quoted_eq arena name "assistant-optimization") 0) 0)
+                        (let ((payload (preference_pair arena (arena_car arena last) 3)))
+                            (if (quoted_eq arena payload "economy") 1
+                                (if (quoted_eq arena payload "quality") 2 0)))
+                        0))))
+        0))
