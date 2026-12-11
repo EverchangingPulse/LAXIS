@@ -146,6 +146,7 @@ fi
                        ide-live-entry ide-live-modules ide-live-active ide-live-previous
                        ide-release runtime-identity layout-message
                        storage-state chat-state chat-usage chat-draft chat-attachment-label
+                       terminal-output changes-output
                        git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
                        git-conflict-worktree git-conflict-view-mode
                        git-editor-active git-editor-buffer git-editor-markers git-editor-blame git-editor-notice
@@ -154,7 +155,7 @@ fi
           (bool-roots '(adaptive-chat-pinned git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
                         %g-wiki-show-markup git-files-visible git-change-view git-history-more
                         git-editor-enabled git-editor-mapped git-editor-blame-enabled chat-shell))
-          (nil-roots '(chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
+          (nil-roots '(debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
           (word-roots '(window-width window-height git-history-page))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
@@ -673,6 +674,7 @@ fi
               git-editor-valid-snapshot? git-editor-watch-label git-editor-node)
             "production editor annotations")
         (launch-renderer-declarations forms '(chat-text) "production chat status")
+        (launch-renderer-declarations forms '(profile-report panel-text) "production execution panel")
         (launch-chat-budget-digits forms)
         (launch-chat-budget-lines forms)
         (launch-renderer-declarations forms '(chat-budget-percent) "chat budget percentage")
