@@ -72,7 +72,8 @@ fi
         (if (symbol? name)
             (if (syntax-contextual? name) false
                 (arm64-control-name-member? name
-                    '(%g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view)))
+                    '(%g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view
+                      %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch)))
             false)))
 (defn launch-helper-plan (definitions bindings)
     (arm64-require (if (list? definitions) (< (length definitions) 1025) false)
@@ -742,6 +743,8 @@ fi
         (launch-renderer-declarations forms
             '(%g-wiki-field %g-wiki-open? %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view)
             "production Wiki")
+        (launch-renderer-declarations forms
+            '(g-wiki %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch) "Wiki navigation")
         (launch-explorer-leaves forms)
         (launch-renderer-declarations forms '(git-explorer-indicator) "file tree Git badge")
         (launch-renderer-declarations forms
@@ -836,7 +839,7 @@ fi
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
             (helpers (launch-helpers definitions bindings
                         (if production?
-                            (list '(git-watch-command git-file-fingerprint-command) '(ps-tree-entry ps-tree)
+                            (list '(git-watch-command git-file-fingerprint-command) '(ps-tree-entry ps-tree) '(g-wiki %g-wiki-open-resolved)
                                 (launch-production-renderer-group))
                             '((git-watch-command git-file-fingerprint-command))))))
         (let ((targets (car helpers)))

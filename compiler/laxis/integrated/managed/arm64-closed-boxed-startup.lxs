@@ -264,6 +264,8 @@
         ((null? self) (arm64-boxed-startup-value value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'if)
             (arm64-boxed-if value visible prior label end depth params targets locals self))
+        ((arm64-source-head? value 'cond)
+            (arm64-boxed-cond value visible prior label end depth params targets locals self))
         ((arm64-source-head? value 'let)
             (arm64-boxed-let value visible prior label end depth params targets locals self))
         ((arm64-source-head? value 'do)
@@ -271,6 +273,38 @@
         ((arm64-source-head? value (car self))
             (arm64-boxed-tail-jump value visible prior label end depth params targets locals self))
         (true (arm64-boxed-startup-value value visible prior label end depth params targets locals))))
+
+(defn arm64-boxed-cond-test (clauses index visible prior label end depth params targets locals self)
+    (if (null? clauses) "    mov x0, #0\n"
+        (let ((clause (car clauses)) (here (text+ label "_clause" index)))
+            (if (eq? (car clause) 'else)
+                (arm64-boxed-body (cdr clause) visible prior here end depth 0 params targets locals self)
+                (let ((next (text+ here "_next")) (done (text+ label "_cond_end")))
+                    (text+ (arm64-boxed-startup-value (car clause) visible prior
+                                (text+ here "_test") end depth params targets locals)
+                        "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_reader_native_value_truth\n"
+                        (arm64-boxed-branch-error end)
+                        "    cbz x0, " next "\n"
+                        (arm64-boxed-body (cdr clause) visible prior here end depth 0 params targets locals self)
+                        "    b " done "\n" next ":\n"
+                        (arm64-boxed-cond-test (cdr clauses) (+ index 1) visible prior
+                            label end depth params targets locals self)))))))
+
+(defn arm64-boxed-cond (expr visible prior label end depth params targets locals self)
+    (arm64-require (if (list? expr) (< (length expr) 34) false)
+        "Native cond requires at most 32 proper clauses")
+    (arm64-require (if (arm64-boxed-unshadowed? 'cond visible prior params locals)
+        (if (syntax-contextual? (car expr)) false (null? (arm64-boxed-target 'cond targets))) false)
+        "Native cond is shadowed or contextual")
+    (let ((clauses (cdr expr)) (left (length (cdr expr))))
+        (for/list ((clause clauses))
+            (arm64-require (if (list? clause) (if (< 1 (length clause)) (< (length clause) 34) false) false)
+                "Native cond requires a test and at least one body form")
+            (arm64-require (if (eq? (car clause) 'else) (= left 1) true)
+                "Native cond else must be the final clause")
+            (set left (- left 1)))
+        (text+ (arm64-boxed-cond-test clauses 0 visible prior label end (+ depth 1) params targets locals self)
+            label "_cond_end:\n")))
 
 (defn arm64-boxed-if (value visible prior label end depth params targets locals self)
     (arm64-require (arm64-phase-form? value 'if 4) "Boxed if expects three operands")
@@ -646,6 +680,8 @@
             (arm64-boxed-let value visible prior label end depth params targets locals nil))
         ((arm64-source-head? value 'do)
             (arm64-boxed-do value visible prior label end depth params targets locals nil))
+        ((arm64-source-head? value 'cond)
+            (arm64-boxed-cond value visible prior label end depth params targets locals nil))
         ((arm64-source-head? value 'try)
             (arm64-boxed-try-catch value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'unwind-protect)
