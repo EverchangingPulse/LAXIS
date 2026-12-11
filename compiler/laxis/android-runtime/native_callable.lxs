@@ -464,6 +464,12 @@
 (defn native_text_prefix ((env :i64) (haystack :i64) (needle :i64)) :i64
     (native_text_match env haystack needle 1))
 
+(defn native_text_suffix ((env :i64) (haystack :i64) (needle :i64)) :i64
+    (native_text_match env haystack needle 2))
+(defn native_text_length ((env :i64) (text :i64)) :i64
+    (let ((size (native_text_size (native_arena env) text)))
+        (if (< size 0) size (native_box_word env size))))
+
 (defn native_signed_digits_less ((arena :i64) (left :i64) (right :i64)
                                  (lk :i64) (rk :i64) (at :i64)) :i64
     (if (< at 0) 0

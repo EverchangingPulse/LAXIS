@@ -120,10 +120,10 @@ fi
                        git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
                        git-conflict-worktree git-conflict-view-mode
                        git-file git-compare-kind git-compare-left git-compare-right git-diff-mode
-                       git-patch git-output git-diff-style))
+                       git-patch git-output git-diff-style git-file-filter))
           (bool-roots '(chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
-                        %g-wiki-show-markup))
-          (nil-roots '(layout-current %g-wiki-current %g-wiki-history))
+                        %g-wiki-show-markup git-files-visible git-change-view))
+          (nil-roots '(layout-current %g-wiki-current %g-wiki-history git-files))
           (word-roots '(window-width window-height))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
@@ -347,6 +347,11 @@ fi
                             "diff dependencies")
                        (launch-renderer-declarations forms
                            '(git-conflict-console git-conflict-side git-conflict-view) "Git conflict")
+                       (launch-renderer-declarations forms
+                           '(git-entry-status git-conflict-status? git-entry-matches-filter?
+                             git-filtered-files git-filter-controls) "changed-file filters")
+                       (launch-renderer-declarations forms
+                           '(git-file-list git-mode-button git-file-diff-title) "changed-file list")
                        (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)")) member)))
           (post-seed (launch-post-seed-forms forms)))
       (let ((bindings (append '(("%studio-workspace-capability" 12)

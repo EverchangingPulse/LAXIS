@@ -44,8 +44,9 @@ INTERNAL int64_t laxis_native_text_search(void *arena,int64_t text,int64_t needl
     const struct laxis_native_text_view b=laxis_arena_text_view(arena,needle);
     if (!b.length) return 1;
     if (b.length>a.length) return 0;
-    return prefix ? memcmp(a.data,b.data,(size_t)b.length)==0
-        : memmem(a.data,(size_t)a.length,b.data,(size_t)b.length)!=NULL;
+    if (prefix==1) return memcmp(a.data,b.data,(size_t)b.length)==0;
+    if (prefix==2) return memcmp(a.data+a.length-b.length,b.data,(size_t)b.length)==0;
+    return memmem(a.data,(size_t)a.length,b.data,(size_t)b.length)!=NULL;
 }
 
 extern int64_t laxis_arena_text(void*,const unsigned char*,int64_t);

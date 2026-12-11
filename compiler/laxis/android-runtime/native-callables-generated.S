@@ -7130,6 +7130,91 @@ laxis_reader_native_text_prefix:
     ret
 .size laxis_reader_native_text_prefix, .-laxis_reader_native_text_prefix
 .p2align 2
+.global laxis_reader_native_text_suffix
+.type laxis_reader_native_text_suffix,%function
+laxis_reader_native_text_suffix:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_native_text_suffix_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_native_text_match
+    add sp, sp, #64
+    b .Llaxis_reader_native_text_suffix_body_return
+.Llaxis_reader_native_text_suffix_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_text_suffix, .-laxis_reader_native_text_suffix
+.p2align 2
+.global laxis_reader_native_text_length
+.type laxis_reader_native_text_length,%function
+laxis_reader_native_text_length:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_native_text_length_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_text_size
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_text_length_lf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_native_text_length_body_return
+.Llaxis_reader_native_text_length_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_box_i64
+    add sp, sp, #32
+    b .Llaxis_reader_native_text_length_body_return
+.Llaxis_reader_native_text_length_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_text_length, .-laxis_reader_native_text_length
+.p2align 2
 .global laxis_reader_native_signed_digits_less
 .type laxis_reader_native_signed_digits_less,%function
 laxis_reader_native_signed_digits_less:
