@@ -13,6 +13,7 @@
         ((eq? op 'studio-memory-mib) "laxis_reader_studio_memory_mib")
         ((eq? op 'studio-layout-validate) "laxis_native_studio_layout_validate")
         ((eq? op '%native-test-repr) "laxis_reader_native_test_repr")
+        ((eq? op '%native-test-append) "laxis_native_test_append")
         ((eq? op 'studio-data-repr) "laxis_reader_native_studio_data_repr")
         ((eq? op 'studio-layout-preferences) "laxis_native_layout_preferences")
         ((eq? op 'studio-layout-preference-values) "laxis_native_layout_preference_values")

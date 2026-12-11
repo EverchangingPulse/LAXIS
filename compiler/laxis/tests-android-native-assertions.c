@@ -1,5 +1,5 @@
 #include "timer-session.h"
-#include "native-callables.h"
+#include "native-test-session.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,7 +26,24 @@ static void expect_view(struct text_view v,const char *expected) {
     CHECK(v.data && v.length==strlen(expected) && !memcmp(v.data,expected,v.length));
 }
 
+static void check_isolated_runner(void) {
+    struct laxis_test_result result={0};
+    for (int i=0;i<2;++i) {
+        CHECK(laxis_native_test_execute(laxis_aot_install_native_entries,5,2,&result)==0);
+        CHECK(result.passed && result.elapsed_ms>=0 && result.length==10 && !strcmp(result.text,"ready\ntrue"));
+        CHECK(laxis_native_test_execute(laxis_aot_install_native_entries,5,2,&result)==-3);
+        laxis_native_test_result_dispose(&result);
+    }
+    CHECK(laxis_native_test_execute(laxis_aot_install_native_entries,5,6,&result)==0);
+    CHECK(!result.passed && !strcmp(result.text,"7\nError: assertion failed: expected 7, got 11"));
+    laxis_native_test_result_dispose(&result);
+    CHECK(laxis_native_test_execute(laxis_aot_install_native_entries,5,0,&result)==-51);
+    CHECK(!result.text && result.length==0);
+    puts("PASS: native test runner isolates clock and callbacks and reports passing and failed entries");
+}
+
 int main(void) {
+    check_isolated_runner();
     struct laxis_environment env;
     struct laxis_scope_frame frames[8];
     struct laxis_scope_row rows[16];
@@ -38,12 +55,9 @@ int main(void) {
     CHECK(laxis_aot_install_native_entries(&env)==0);
     CHECK(laxis_timer_session_attach(&env,&session,timers,4,events,4)==0);
 
-    const int64_t pass=laxis_native_function_new(&env,1);
-    const int64_t fail=laxis_native_function_new(&env,2);
-    const int64_t mismatch=laxis_native_function_new(&env,3);
-    CHECK(pass>0 && fail>0 && mismatch>0);
-    const int64_t ok=laxis_native_call(&env,pass,-1,NULL,0);
-    CHECK(ok>0 && laxis_arena_kind(memory,ok)==4 && laxis_arena_scalar_payload(memory,ok)==1);
+    const int64_t fail=laxis_native_function_new(&env,3);
+    const int64_t mismatch=laxis_native_function_new(&env,4);
+    CHECK(fail>0 && mismatch>0);
 
     int64_t details=laxis_native_call(&env,fail,-1,NULL,0);
     expect_view(laxis_arena_symbol_view(memory,take(&details)),":assertion-error");

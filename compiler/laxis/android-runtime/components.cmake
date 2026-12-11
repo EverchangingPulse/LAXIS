@@ -115,6 +115,13 @@ target_link_libraries(laxis_android_timer_clock PRIVATE laxis_android_native_cal
 set_target_properties(laxis_android_timer_clock PROPERTIES
     LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 
+# Isolated execution for a previously linked native test image.
+add_library(laxis_android_native_test_session STATIC
+    "${CMAKE_CURRENT_LIST_DIR}/native-test-session.c")
+target_link_libraries(laxis_android_native_test_session PRIVATE laxis_android_timer_clock)
+set_target_properties(laxis_android_native_test_session PROPERTIES
+    LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+
 # A build-owned closed-source subset producer. Do not pass an installed or
 # mutable workspace application file. No output target is created on its own.
 function(laxis_generate_closed_startup target)

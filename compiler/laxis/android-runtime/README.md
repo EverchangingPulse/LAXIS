@@ -405,3 +405,12 @@ not a substitute for production. The `laxis_add_studio_request_cli` component
 routes `studio-request WORKSPACE [EVENT ARGUMENT EDITED ...]` to the same
 entry as JNI. All requests in one invocation share a session. This component
 is not yet the release CLI and does not provide Run/Test or user compilation.
+
+### Isolated linked test execution
+
+The native test prelude and session transport execute a verified, already
+linked zero-argument test entry. Each invocation gets its own arena, timer
+and event state, and bounded output capture. The LAXIS prelude handles
+assertions and formats pass/fail results; the platform copies the result
+and measures elapsed time. This does not discover, compile, or link a
+workspace test. Studio's `host-test` remains blocked on that producer.

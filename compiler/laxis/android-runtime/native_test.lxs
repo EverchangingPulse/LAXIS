@@ -7,3 +7,14 @@
             (text+ "assertion failed: expected " (%native-test-repr expected)
                 ", got " (%native-test-repr actual))
             (list 'expected expected 'actual actual)))))
+
+(defn print (value)
+    (%native-test-append (text+ (%native-test-repr value) "\n"))
+    value)
+
+; Report shape is portable data. The platform owner measures elapsed wall
+; time and copies the result out before destroying the isolated arena.
+(defn native-test-run (entry)
+    (try (list true (%native-test-repr (funcall entry)))
+        (catch condition failure
+            (list false (text+ "Error: " (ex-message failure))))))
