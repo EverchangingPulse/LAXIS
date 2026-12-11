@@ -24,6 +24,7 @@
         ((arm64-control-name-member? op '(host-layout-read host-layout-document-read)) "laxis_native_studio_layout_read")
         ((eq? op 'host-read) "laxis_native_studio_workspace_read")
         ((eq? op 'host-symbols) "laxis_reader_native_host_symbols")
+        ((eq? op 'studio-source-spans) "laxis_reader_native_source_spans")
         ((eq? op '%wiki-read-data) "laxis_native_wiki_read_data")
         ((eq? op 'studio-wiki-lower) "laxis_reader_native_wiki_lower")
         ((eq? op 'studio-wiki-term?) "laxis_reader_native_wiki_term_p")
@@ -961,7 +962,7 @@
                 (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
                     "Boxed unary primitive is shadowed or contextual")
                 (if (if (eq? op 'host-read) true
-                        (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read host-symbols studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
+                        (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read host-symbols studio-source-spans studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
                             (if (arm64-control-name-member? op '(host-file-present? host-safe-path?)) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
                                     studio-chat-token-budget studio-chat-optimization studio-layout-preferences

@@ -12,6 +12,7 @@ extern int64_t laxis_arena_car(void *,int64_t);
 extern int64_t laxis_arena_cdr(void *,int64_t);
 extern int64_t laxis_arena_kind(void *,int64_t);
 extern int64_t laxis_native_wiki_read_data(struct laxis_environment *,int64_t);
+extern int64_t laxis_reader_native_source_spans(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_wiki_lower(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_wiki_words(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_wiki_term_p(struct laxis_environment *,int64_t);
@@ -65,10 +66,46 @@ static unsigned pair_count(int64_t v) {
     return 1+pair_count(laxis_arena_car(memory,v))+pair_count(laxis_arena_cdr(memory,v));
 }
 
+static int64_t text_value(const char *text) {
+    const int64_t value=laxis_arena_text(memory,(const unsigned char *)text,(int64_t)strlen(text));
+    CHECK(value>0);
+    return value;
+}
+
+static void check_source_spans(void) {
+    const char *input="; comment \r\n(defn π (x) x)\n'(1 . two)\n[false \"a\\u2603\"]\n";
+    const char *forms[]={"(defn π (x) x)","'(1 . two)","[false \"a\\u2603\"]"};
+    const int64_t result=laxis_reader_native_source_spans(&env,text_value(input));
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,nth(result,0))==1);
+    int64_t spans=nth(result,1);
+    for (size_t i=0;i<sizeof forms/sizeof *forms;++i) {
+        const int64_t span=laxis_arena_car(memory,spans);
+        const int64_t begin=(int64_t)(strstr(input,forms[i])-input);
+        CHECK(laxis_arena_scalar_payload(memory,nth(span,0))==begin);
+        CHECK(laxis_arena_scalar_payload(memory,nth(span,1))==begin+(int64_t)strlen(forms[i]));
+        spans=laxis_arena_cdr(memory,spans);
+    }
+    CHECK(spans==0);
+    const int64_t empty=laxis_reader_native_source_spans(&env,text_value("; comment only"));
+    CHECK(empty>0 && laxis_arena_scalar_payload(memory,nth(empty,0))==1 && nth(empty,1)==0);
+    const char *bad[]={"(good)\n[bad)","(good)\n#@unknown 42","(good)\n(1 . 2 3)"};
+    for (size_t i=0;i<sizeof bad/sizeof *bad;++i) {
+        const int64_t value=laxis_reader_native_source_spans(&env,text_value(bad[i]));
+        CHECK(value>0 && laxis_arena_scalar_payload(memory,nth(value,0))==0);
+        CHECK(laxis_arena_scalar_payload(memory,nth(value,1))==7);
+    }
+    char many[2*1025+1];
+    for (size_t i=0;i<(sizeof many-1)/2;++i) { many[i*2]='1'; many[i*2+1]=' '; }
+    many[sizeof many-1]='\0';
+    CHECK(laxis_reader_native_source_spans(&env,text_value(many))==-53);
+    puts("PASS: compiler form spans preserve exact source bytes and reject incomplete input atomically");
+}
+
 int main(int argc,char **argv) {
     CHECK(argc==3);
     CHECK(laxis_arena_init(memory,sizeof memory,8192,1048576)==0);
     CHECK(laxis_environment_init(&env,memory,frames,16,rows,256)==0);
+    check_source_spans();
     for (int i=1;i<argc;++i) {
         const int64_t source=file_value(argv[i]);
         CHECK(i!=1 || laxis_arena_text_view(memory,source).length>32768);

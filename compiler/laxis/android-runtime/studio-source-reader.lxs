@@ -441,3 +441,54 @@
                     (let ((valid (ss_wiki_case_scan arena source end 0 0)))
                         (if (< valid 0) valid
                             (ss_wiki_words env arena source end 0 -1 0))))))))
+
+; The compiler needs all top-level boundaries or none. Unlike the name
+; preview, a bad later form must not publish the earlier forms. First scan
+; without allocating; then materialize byte offsets, retaining original
+; source text for expansion and diagnostics.
+(defn ss_span_problem ((arena :i64) (source :i64) (length :i64)
+                      (position :i64) (count :i64)) :i64
+    (let ((begin (ss_skip arena source position)))
+        (if (= begin length) -1
+            (if (< 1023 count) -53
+                (let ((end (ss_form arena source begin 0)))
+                    (if (if (< begin end) (= (< length end) 0) 0)
+                        (ss_span_problem arena source length end (+ count 1))
+                        begin))))))
+
+(defn ss_span_reply ((env :i64) (ok :i64) (value :i64)) :i64
+    (if (< value 0) value
+        (let ((flag (native_box_bool env ok)))
+            (if (< flag 0) flag
+                (let ((tail (native_pair env value 0)))
+                    (if (< tail 0) tail (native_pair env flag tail)))))))
+
+(defn ss_span_prepend ((env :i64) (begin :i64) (end :i64) (out :i64)) :i64
+    (let ((first (native_box_word env begin)) (last (native_box_word env end)))
+        (if (< first 0) first
+            (if (< last 0) last
+                (let ((tail (native_pair env last 0)))
+                    (if (< tail 0) tail
+                        (let ((span (native_pair env first tail)))
+                            (if (< span 0) span (native_pair env span out)))))))))
+
+(defn ss_span_list ((env :i64) (arena :i64) (source :i64) (length :i64)
+                   (position :i64) (out :i64)) :i64
+    (let ((begin (ss_skip arena source position)))
+        (if (= begin length) (native_reverse_tail env arena out 0)
+            (let ((end (ss_form arena source begin 0)))
+                (if (if (< begin end) (= (< length end) 0) 0)
+                    (let ((next (ss_span_prepend env begin end out)))
+                        (if (< next 0) next (ss_span_list env arena source length end next)))
+                    -52)))))
+
+(defn native_source_spans ((env :i64) (source :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((length (native_text_size arena source)))
+            (if (< length 0) length
+                (if (< 1048576 length) -53
+                    (let ((problem (ss_span_problem arena source length 0 0)))
+                        (if (= problem -1)
+                            (ss_span_reply env 1 (ss_span_list env arena source length 0 0))
+                            (if (< problem 0) problem
+                                (ss_span_reply env 0 (native_box_word env problem))))))))))
