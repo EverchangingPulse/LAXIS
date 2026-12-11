@@ -73,7 +73,7 @@ fi
             (if (syntax-contextual? name) false
                 (arm64-control-name-member? name
                     '(%g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view
-                      %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch)))
+                      %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result)))
             false)))
 (defn launch-helper-plan (definitions bindings)
     (arm64-require (if (list? definitions) (< (length definitions) 1025) false)
@@ -156,7 +156,7 @@ fi
           (bool-roots '(debug-active debug-paused adaptive-chat-pinned git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
                         %g-wiki-show-markup git-files-visible git-change-view git-history-more
                         git-editor-enabled git-editor-mapped git-editor-blame-enabled chat-shell))
-          (nil-roots '(git-editor-status debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
+          (nil-roots '(%wiki-tables git-editor-status debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
           (word-roots '(debug-index window-width window-height git-history-page))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
@@ -697,7 +697,16 @@ fi
                                     (not (string? item)))) (at expr 1))) false)
                         false))
                 false) (text+ "Invalid initial explorer state: " name))
-            (launch-agent-root-callback expr index export bindings nil))))
+            ; Root installation already owns a transaction. The per-request
+            ; quote cache cannot retain handles that could be rolled back.
+            (let ((label (text+ ".Lstudio_root_" index))
+                  (end (text+ ".Lstudio_root_" index "_done")))
+                (text+ ".text\n.p2align 2\n.global " export "\n.hidden " export
+                    "\n.type " export ",%function\n" export ":\n"
+                    "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    str x0, [x29, #16]\n"
+                    (arm64-boxed-quoted-data (at expr 1) label end 0)
+                    end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #32\n    ret\n"
+                    ".size " export ", .-" export "\n")))))
 
 (defn launch-search-results (forms)
     (let ((stock (car (launch-renderer-declarations forms '(search-results) "file search"))))
@@ -743,6 +752,7 @@ fi
         (launch-renderer-declarations forms
             '(%g-wiki-field %g-wiki-open? %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view)
             "production Wiki")
+        (launch-renderer-declarations forms '(%wiki-result) "Wiki catalogue lookup")
         (launch-renderer-declarations forms
             '(g-wiki %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch) "Wiki navigation")
         (launch-explorer-leaves forms)

@@ -90,3 +90,65 @@
 
 (defn studio_value_is_list ((env :i64) (value :i64)) :i64
     (agent_box_bool env (studio_proper_list (agent_owner_arena env) value 8192)))
+
+; The catalogue consists of pair structure, symbols and literal text. Keep
+; the syntax scratch-built and reverse list spines there: only one semantic
+; owner pair is allocated per input pair, including dotted pairs.
+(defn wiki_datum_tail ((arena :i64) (node :i64)) :i64
+    (if (= (arena_kind arena node) 2)
+        (wiki_datum_tail arena (arena_cdr arena node)) node))
+
+(defn wiki_reverse_spine ((arena :i64) (node :i64) (reversed :i64)) :i64
+    (if (= (arena_kind arena node) 2)
+        (let ((next (arena_cons arena (arena_car arena node) reversed)))
+            (if (< next 0) -53 (wiki_reverse_spine arena (arena_cdr arena node) next)))
+        reversed))
+
+(defn wiki_rebuild_spine ((env :i64) (arena :i64) (reversed :i64)
+                           (tail :i64) (depth :i64)) :i64
+    (if (= reversed 0) tail
+        (let ((item (wiki_copy_datum env arena (arena_car arena reversed) depth)))
+            (if (< item 0) item
+                (let ((next (agent_pair env item tail)))
+                    (if (< next 0) next
+                        (wiki_rebuild_spine env arena (arena_cdr arena reversed) next depth)))))))
+
+(defn wiki_decimal_byte ((byte :i64)) :i64
+    (if (< byte 48) 0 (< byte 58)))
+
+(defn wiki_catalogue_name_p ((arena :i64) (node :i64)) :i64
+    (let ((first (arena_lexeme_byte arena node 0)))
+        (if (if (= first 39) 1 (if (= first 96) 1 (= first 44))) 0
+            (if (if (= first 35) (= (arena_lexeme_byte arena node 1) 64) 0) 0
+                (let ((start (if (if (= first 43) 1 (= first 45)) 1 0)))
+                    (let ((head (arena_lexeme_byte arena node start)))
+                        (if (wiki_decimal_byte head) 0
+                            (if (= head 46)
+                                (= (wiki_decimal_byte (arena_lexeme_byte arena node (+ start 1))) 0)
+                                1))))))))
+
+(defn wiki_copy_atom ((env :i64) (arena :i64) (node :i64)) :i64
+    (if (arena_quoted_text arena node) (agent_copy_text env arena node)
+        (if (lexeme_eq arena node "true") (agent_box_bool env 1)
+            (if (lexeme_eq arena node "false") (agent_box_bool env 0)
+                (if (lexeme_eq arena node "unit") (wiki_box_unit env)
+                    (let ((length (arena_lexeme_length arena node)))
+                        (if (if (< 0 length) (< length 129) 0)
+                            (if (if (wiki_catalogue_name_p arena node)
+                                    (layout_text_walk arena node 0 length) 0)
+                                (wiki_catalogue_symbol env arena node) -52)
+                            -52)))))))
+
+(defn wiki_copy_datum ((env :i64) (arena :i64) (node :i64) (depth :i64)) :i64
+    (if (< 128 depth) -53
+        (if (= node 0) 0
+            (if (= (arena_kind arena node) 2)
+                (let ((tail (wiki_copy_datum env arena (wiki_datum_tail arena node) (+ depth 1))))
+                    (if (< tail 0) tail
+                        (let ((reversed (wiki_reverse_spine arena node 0)))
+                            (if (< reversed 0) reversed
+                                (wiki_rebuild_spine env arena reversed tail (+ depth 1))))))
+                (wiki_copy_atom env arena node)))))
+
+(defn studio_wiki_datum ((env :i64) (arena :i64) (root :i64)) :i64
+    (wiki_copy_datum env arena root 0))

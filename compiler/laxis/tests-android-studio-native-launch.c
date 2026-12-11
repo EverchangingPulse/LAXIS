@@ -106,8 +106,16 @@ int main(int argc,char **argv) {
     CHECK(out.phase==LAXIS_STUDIO_LAUNCH_SERVICES && !env.timer_session);
     CHECK(laxis_studio_launch(&env,-1,&session,timers,4,events,4,&out)==-60);
     CHECK(out.phase==LAXIS_STUDIO_LAUNCH_FIRST_STAGE && !env.timer_session);
+    /* A failed native launch consumes its owner. Recreate that owner as
+     * the Android startup path does, rather than retrying a bound image. */
+    CHECK(laxis_arena_init(memory,sizeof memory,4096,65536)==0);
+    CHECK(laxis_environment_init(&env,memory,frames,16,rows,256)==0);
     const int64_t status=laxis_studio_launch(&env,fd,&session,timers,4,events,4,&out);
     CHECK(out.first_stage.phase==LAXIS_STUDIO_STAGE_COMPLETE && out.first_stage.files_created==0);
+    if (!env.timer_session || (!strcmp(argv[2],"good") && status<0))
+        fprintf(stderr,"launch %s failed: phase=%lld status=%lld rows=%lld slots=%llu\n",
+            argv[2],(long long)out.phase,(long long)status,(long long)env.committed_rows,
+            (unsigned long long)((const uint64_t *)memory)[0]);
     CHECK(env.timer_session==&session);
     CHECK(laxis_environment_lookup(&env,0,(const unsigned char *)"tabs",4,0)>0);
     const int good=!strcmp(argv[2],"good");
@@ -170,8 +178,8 @@ int main(int argc,char **argv) {
         CHECK(laxis_native_studio_workspace_read(&env,path)==errors[i]);
         env.studio_entry_fd_plus_one=0;
     }
-    CHECK(laxis_studio_launch(&env,fd,&session,timers,4,events,4,&out)==-60);
-    CHECK(out.phase==LAXIS_STUDIO_LAUNCH_FIRST_STAGE);
+    CHECK(laxis_studio_launch(&env,fd,&session,timers,4,events,4,&out)==-50);
+    CHECK(out.phase==LAXIS_STUDIO_LAUNCH_SOURCE);
     close(fd);
     return 0;
 }

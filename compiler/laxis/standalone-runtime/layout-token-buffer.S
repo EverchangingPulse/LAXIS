@@ -10,7 +10,7 @@ laxis_token_event:
     cbz x9,.Lbad
     tst x9,#1
     b.ne .Lbad
-    cmp x10,#32768
+    cmp x10,#262144
     b.hi .Lbad
     cmp x1,x10
     b.hi .Lbad
@@ -55,7 +55,7 @@ laxis_token_span:
     ldr x9,[x0]
     cbz x9,.Lbad
     ldr x10,[x0,#16]
-    cmp x10,#32768
+    cmp x10,#262144
     b.hi .Lbad
     cmp x2,x10
     b.hi .Lbad

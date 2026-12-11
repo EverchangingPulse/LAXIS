@@ -131,3 +131,52 @@ INTERNAL int64_t laxis_studio_preference_bind_accessory(struct laxis_environment
     static const unsigned char key[]="layout-accessory-enabled";
     return bind_preference(env,key,sizeof key-1,laxis_native_startup_bool(env,enabled));
 }
+
+/* Scratch-only scan of a Wiki catalogue. It retains the existing grammar
+ * and token-count cap; only the input byte and scratch text budgets differ. */
+extern int64_t laxis_catalogue_lex(const unsigned char *,size_t,uint16_t *,size_t);
+extern int64_t laxis_reader_studio_wiki_datum(struct laxis_environment *,void *,int64_t);
+extern int64_t laxis_native_intern_build_symbol(struct laxis_environment *,const unsigned char *,int64_t);
+
+INTERNAL int64_t laxis_native_wiki_catalogue_symbol(struct laxis_environment *env,
+        void *scratch,int64_t key) {
+    const struct text_view name=laxis_arena_text_view(scratch,key);
+    if (!env->open || !name.data || !name.length || name.length>128) return -52;
+    return laxis_native_intern_build_symbol(env,name.data,(int64_t)name.length);
+}
+
+INTERNAL int64_t laxis_native_wiki_read_data(struct laxis_environment *env,int64_t text) {
+    enum { WIKI_SOURCE_LIMIT=262144, WIKI_TOKEN_LIMIT=32768 };
+    if (!env || !env->arena || env->open) return -50;
+    const struct text_view source=laxis_arena_text_view(env->arena,text);
+    if (!source.data || !source.length) return -52;
+    if (source.length>WIKI_SOURCE_LIMIT) return -53;
+    const size_t token_cap=source.length<WIKI_TOKEN_LIMIT ? (size_t)source.length : WIKI_TOKEN_LIMIT;
+    const size_t arena_bytes=32+SLOTS*32+WIKI_SOURCE_LIMIT;
+    void *work=malloc(arena_bytes+((size_t)source.length+token_cap)*sizeof(uint16_t));
+    if (!work) return -53;
+    uint16_t *events=(uint16_t *)((unsigned char *)work+arena_bytes);
+    uint16_t *tokens=events+source.length;
+    int64_t value=-52;
+    if (laxis_arena_init(work,arena_bytes,SLOTS,WIKI_SOURCE_LIMIT)==0 &&
+            laxis_catalogue_lex(source.data,source.length,events,source.length)>=0) {
+        struct layout_pack pack={source.data,events,source.length,tokens,token_cap,0,work};
+        if (laxis_reader_pack_layout(&pack)==0) {
+            struct layout_cursor cursor={tokens,pack.count,0};
+            const int64_t root=laxis_reader_layout_tree(work,&cursor);
+            if (root>0) {
+                value=laxis_environment_begin(env);
+                if (value>=0) {
+                    value=laxis_reader_studio_wiki_datum(env,work,root);
+                    const int64_t status=value<0 ? value : laxis_environment_commit(env);
+                    if (status<0) {
+                        (void)laxis_environment_rollback(env);
+                        value=status;
+                    }
+                }
+            }
+        }
+    }
+    free(work);
+    return value;
+}

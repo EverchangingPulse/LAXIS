@@ -49,7 +49,7 @@
 
 (defn arm64-startup-name? (name)
     (if (arm64-independent-ir-typed-name? name)
-        (if (arm64-control-name-member? name '(%g-wiki-current %g-wiki-history %g-wiki-show-markup))
+        (if (arm64-control-name-member? name '(%g-wiki-current %g-wiki-history %g-wiki-show-markup %wiki-tables))
             true
             (let ((text_name (text+ name)))
                 (if (if (< 0 (text-length text_name)) (< (text-length text_name) 129) false)

@@ -16,6 +16,7 @@
         ((eq? op 'studio-chat-optimization) "laxis_native_chat_optimization")
         ((eq? op 'host-read) "laxis_native_studio_workspace_read")
         ((eq? op 'host-symbols) "laxis_reader_native_host_symbols")
+        ((eq? op '%wiki-read-data) "laxis_native_wiki_read_data")
         ((eq? op 'studio-debug-watch-name) "laxis_reader_native_debug_watch_name")
         ((eq? op 'host-debug-watch) "laxis_native_studio_debug_watch")
         ((eq? op 'host-file-present?) "laxis_native_studio_workspace_present")
@@ -873,7 +874,7 @@
                 (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
                     "Boxed unary primitive is shadowed or contextual")
                 (if (if (eq? op 'host-read) true
-                        (if (arm64-control-name-member? op '(host-symbols studio-debug-watch-name host-debug-watch)) true
+                        (if (arm64-control-name-member? op '(host-symbols studio-debug-watch-name host-debug-watch %wiki-read-data)) true
                             (if (eq? op 'host-file-present?) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
                                     studio-chat-token-budget studio-chat-optimization studio-layout-preferences

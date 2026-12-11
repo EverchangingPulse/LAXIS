@@ -7,13 +7,25 @@
 .hidden lisp_entry
 // (non-overlapping source, byte length, aligned output, u16 capacity) -> byte count or -1
 laxis_layout_lex:
+    mov x8,#32768
+    b .Lbounded_lex
+.size laxis_layout_lex, .-laxis_layout_lex
+
+// Catalogue assets use the same non-evaluating scanner, but have their own
+// byte budget. The layout reader entry retains its original 32 KiB limit.
+.global laxis_catalogue_lex
+.hidden laxis_catalogue_lex
+.type laxis_catalogue_lex,%function
+laxis_catalogue_lex:
+    mov x8,#262144
+.Lbounded_lex:
     cbz x0,.Lbad
     cbz x2,.Lbad
     tst x2,#1
     b.ne .Lbad
     cmp x1,x3
     b.hi .Lbad
-    cmp x1,#32768
+    cmp x1,x8
     b.hi .Lbad
     adds x9,x0,x1
     b.cs .Lbad
@@ -64,5 +76,5 @@ laxis_layout_lex:
 .Lbad:
     mov x0,#-1
     ret
-.size laxis_layout_lex, .-laxis_layout_lex
+.size laxis_catalogue_lex, .-laxis_catalogue_lex
 .section .note.GNU-stack,"",%progbits
