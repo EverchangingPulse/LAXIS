@@ -69,12 +69,26 @@
             -3)
         -2))
 
-(defn bindings_scan_frame ((env :i64) (row :i64) (limit :i64)
-                           (name :i64) (size :i64)) :i64
+(defn bindings_find_row ((env :i64) (row :i64) (limit :i64)
+                         (name :i64) (size :i64)) :i64
     (if (< row 0) -1
         (if (if (< row limit) (binding_name_equal env row name size) 0)
-            (binding_row env row 0)
-            (bindings_scan_frame env (binding_row env row 1) limit name size))))
+            row
+            (bindings_find_row env (binding_row env row 1) limit name size))))
+
+(defn bindings_scan_frame ((env :i64) (row :i64) (limit :i64)
+                           (name :i64) (size :i64)) :i64
+    (let ((found (bindings_find_row env row limit name size)))
+        (if (< found 0) found (binding_row env found 0))))
+
+; Studio's retained root is single-owner. Writes outside activation update
+; only an existing value edge, never scope structure or journal state.
+(defn bindings_assign_root ((env :i64) (name :i64) (size :i64) (value :i64)) :i64
+    (if (binding_control env 4) -2
+        (if (if (= name 0) 1 (if (< size 1) 1 (< (binding_value_kind env value) 0))) -3
+            (let ((row (bindings_find_row env (binding_frame env 0 1)
+                           (binding_control env 3) name size)))
+                (if (< row 0) row (binding_store_row_value env row value))))))
 
 (defn bindings_scan_scope ((env :i64) (frame :i64) (limit :i64)
                            (name :i64) (size :i64)) :i64

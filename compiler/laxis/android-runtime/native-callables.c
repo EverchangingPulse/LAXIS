@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "native-callables.h"
 #include <string.h>
 #include <math.h>
@@ -37,8 +38,68 @@ INTERNAL int64_t laxis_native_text_equal(void *arena,int64_t left,int64_t right)
     return a.data && b.data && a.length==b.length && memcmp(a.data,b.data,(size_t)a.length)==0;
 }
 
+/* Byte search is length delimited; embedded NUL is ordinary text data. */
+INTERNAL int64_t laxis_native_text_search(void *arena,int64_t text,int64_t needle,int64_t prefix) {
+    const struct laxis_native_text_view a=laxis_arena_text_view(arena,text);
+    const struct laxis_native_text_view b=laxis_arena_text_view(arena,needle);
+    if (!b.length) return 1;
+    if (b.length>a.length) return 0;
+    return prefix ? memcmp(a.data,b.data,(size_t)b.length)==0
+        : memmem(a.data,(size_t)a.length,b.data,(size_t)b.length)!=NULL;
+}
+
 extern int64_t laxis_arena_text(void*,const unsigned char*,int64_t);
 extern int64_t laxis_arena_cons(void*,int64_t,int64_t);
+
+extern struct laxis_native_text_view laxis_arena_symbol_view(void*,int64_t);
+extern int64_t laxis_reader_native_condition_field(struct laxis_environment*,int64_t,int64_t);
+extern int64_t laxis_reader_native_condition_family_match(int64_t,int64_t,int64_t);
+
+/* Ordinals are the bridge to native_condition_family_match in LAXIS. */
+static int64_t condition_name_class(struct laxis_native_text_view name) {
+    static const char *const names[]={
+        "", "condition", "default", "error", "warning", "arithmetic-error",
+        "division-by-zero", "runtime-error", "unbound-symbol", "type-error",
+        "arity-error", "assertion-error", "host-exception"
+    };
+    for (size_t i=1;i<sizeof names/sizeof names[0];++i) {
+        const size_t size=strlen(names[i]);
+        if (name.length==size && memcmp(name.data,names[i],size)==0)
+            return (int64_t)i;
+    }
+    return 0;
+}
+static struct laxis_native_text_view condition_normal_name(struct laxis_native_text_view name) {
+    if (name.length && name.data[0]==':') { ++name.data; --name.length; }
+    return name;
+}
+INTERNAL int64_t laxis_native_condition_matches(struct laxis_environment *env,
+        const unsigned char *expected,int64_t length,int64_t condition) {
+    if (!expected || length<1 || length>512) return -52;
+    const int64_t type=laxis_reader_native_condition_field(env,condition,0);
+    if (type<0) return type;
+    const struct laxis_native_text_view actual=condition_normal_name(laxis_arena_symbol_view(env->arena,type));
+    const struct laxis_native_text_view wanted=condition_normal_name(
+        (struct laxis_native_text_view){expected,(uint64_t)length});
+    if (!actual.data) return -52;
+    const int64_t exact=actual.length==wanted.length &&
+        memcmp(actual.data,wanted.data,(size_t)wanted.length)==0;
+    return laxis_reader_native_condition_family_match(
+        condition_name_class(wanted),condition_name_class(actual),exact);
+}
+
+INTERNAL int64_t laxis_native_condition_type(struct laxis_environment *env,int64_t value) {
+    return laxis_reader_native_condition_field(env,value,0);
+}
+INTERNAL int64_t laxis_native_condition_message(struct laxis_environment *env,int64_t value) {
+    return laxis_reader_native_condition_field(env,value,1);
+}
+INTERNAL int64_t laxis_native_condition_data(struct laxis_environment *env,int64_t value) {
+    return laxis_reader_native_condition_field(env,value,2);
+}
+INTERNAL int64_t laxis_native_condition_cause(struct laxis_environment *env,int64_t value) {
+    return laxis_reader_native_condition_field(env,value,3);
+}
 
 INTERNAL int64_t laxis_native_startup_read(struct laxis_environment *env,
         const unsigned char *name,int64_t length) {
@@ -57,6 +118,15 @@ INTERNAL int64_t laxis_native_startup_pair(struct laxis_environment *env,
         int64_t head,int64_t tail) {
     const int64_t handle=laxis_arena_cons(env->arena,head,tail);
     return handle<0 ? -53 : handle;
+}
+
+INTERNAL int64_t laxis_native_box_unit(struct laxis_environment *env) {
+    const int64_t handle=laxis_arena_scalar(env->arena,14,0);
+    return handle<0 ? -53 : handle;
+}
+INTERNAL int64_t laxis_native_unit_predicate(struct laxis_environment *env,int64_t value) {
+    const int64_t kind=laxis_arena_kind(env->arena,value);
+    return kind<0 ? -52 : laxis_native_startup_bool(env,kind==14);
 }
 
 INTERNAL int64_t laxis_native_box_i64(struct laxis_environment *env,int64_t value) {
@@ -79,6 +149,74 @@ INTERNAL int64_t laxis_native_box_f64(struct laxis_environment *env,int64_t bits
 INTERNAL int64_t laxis_native_f64_eq(int64_t left,int64_t right) {
     return f64_from_bits(left)==f64_from_bits(right);
 }
+INTERNAL int64_t laxis_native_float_order(int64_t left,int64_t right,
+        int64_t left_real,int64_t right_real) {
+    if (left_real && right_real) return f64_from_bits(left)<f64_from_bits(right);
+    const int64_t word=left_real ? right : left;
+    const double real=f64_from_bits(left_real ? left : right);
+    if (real>=0x1p63) return !left_real;
+    if (real< -0x1p63) return left_real;
+    /* A finite f64 in this range can be truncated to a signed machine
+     * integer without converting the original integer to a rounded f64. */
+    const int64_t truncated=(int64_t)real;
+    if (word!=truncated) return left_real ? truncated<word : word<truncated;
+    return left_real ? real<(double)truncated : (double)truncated<real;
+}
+INTERNAL int64_t laxis_native_word_float_eq(int64_t word,int64_t real_bits) {
+    const double real=f64_from_bits(real_bits);
+    if (!(real>=-0x1p63 && real<0x1p63)) return 0;
+    /* Check the integer first so conversion to double cannot round it into
+     * equality (for example 2^53+1 and 2^53). */
+    return (int64_t)real==word && (double)word==real;
+}
+/* Byte storage for the compiled LAXIS text writer. */
+struct native_text_sink { unsigned char *data; size_t length, capacity; };
+enum { NATIVE_TEXT_BYTES=1048576 };
+INTERNAL struct native_text_sink *laxis_native_text_sink_new(void) {
+    return calloc(1,sizeof(struct native_text_sink));
+}
+static int64_t text_sink_append(struct native_text_sink *sink,const unsigned char *data,size_t size) {
+    if (size>NATIVE_TEXT_BYTES-sink->length) return -53;
+    if (!size) return 0;
+    const size_t total=sink->length+size;
+    if (total>sink->capacity) {
+        size_t next=sink->capacity ? sink->capacity : 64;
+        while (next<total) next*=2;
+        unsigned char *buffer=realloc(sink->data,next);
+        if (!buffer) return -53;
+        sink->data=buffer;
+        sink->capacity=next;
+    }
+    memcpy(sink->data+sink->length,data,size);
+    sink->length=total;
+    return 0;
+}
+INTERNAL int64_t laxis_native_text_sink_byte(struct native_text_sink *sink,int64_t byte) {
+    const unsigned char value=(unsigned char)byte;
+    return text_sink_append(sink,&value,1);
+}
+INTERNAL int64_t laxis_native_text_sink_value(struct native_text_sink *sink,void *arena,
+        int64_t value,int64_t kind) {
+    const struct laxis_native_text_view view=kind==1
+        ? laxis_arena_text_view(arena,value) : laxis_arena_symbol_view(arena,value);
+    return view.data || (!view.length && kind==1)
+        ? text_sink_append(sink,view.data,(size_t)view.length) : -52;
+}
+INTERNAL int64_t laxis_native_text_sink_done(struct laxis_environment *env,
+        struct native_text_sink *sink,int64_t status) {
+    const int64_t value=status<0 ? status
+        : laxis_native_startup_literal_text(env,sink->data,(int64_t)sink->length);
+    free(sink->data);
+    free(sink);
+    return value;
+}
+INTERNAL int64_t laxis_native_text_arg(const int64_t *args,int64_t index) {
+    return args[index];
+}
+INTERNAL int64_t laxis_native_word_div10(int64_t word) {
+    return word/10;
+}
+
 INTERNAL int64_t laxis_native_add_real(struct laxis_environment *env,
         int64_t left,int64_t right,int64_t left_real,int64_t right_real) {
     const long double a=left_real ? (long double)f64_from_bits(left) : (long double)left;
@@ -188,6 +326,112 @@ INTERNAL int64_t laxis_native_closure_new(struct laxis_environment *env,
     const int64_t handle=laxis_native_closure_slot_new(env->arena,code,captures);
     return handle<0 ? -53 : handle;
 }
+INTERNAL int64_t laxis_native_studio_function(struct laxis_environment *env,
+        const struct laxis_closure_descriptor *code,int64_t index) {
+    if (!env || !env->arena || env->open || !env->timer_session || !code ||
+        index<0 || index>=128 || code->captures || !code->entry ||
+        code->arity<0 || code->arity>8) return -50;
+    int64_t handle=env->studio_linked_functions[index];
+    if (handle) {
+        const struct laxis_closure_slot existing=laxis_native_closure_slot_read(env->arena,handle);
+        return existing.code==code ? handle : -50;
+    }
+    handle=laxis_native_closure_new(env,code,0);
+    if (handle>0) env->studio_linked_functions[index]=handle;
+    return handle;
+}
+
+extern int64_t laxis_reader_native_read_car(struct laxis_environment*,int64_t);
+static int64_t studio_car_entry(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 && args ? laxis_reader_native_read_car(env,args[0]) : -51;
+}
+/* Literal sites are linker-owned addresses, never guest-provided values.
+ * Cold-session handles are canonical per site. Disallow transactions so
+ * rollback cannot leave a cached reference to an expired arena slot. */
+static struct laxis_studio_literal *studio_literal_slot(struct laxis_environment *env,
+        const void *site) {
+    const size_t count=LAXIS_STUDIO_LITERAL_SLOTS;
+    size_t index=((uintptr_t)site>>2)%count;
+    for (size_t probed=0;probed<count;++probed) {
+        struct laxis_studio_literal *slot=&env->studio_literals[index];
+        if (!slot->site || slot->site==site) return slot;
+        index=(index+1)%count;
+    }
+    return NULL;
+}
+INTERNAL int64_t laxis_native_studio_literal_get(struct laxis_environment *env,const void *site) {
+    if (!env || !env->arena || env->open || !env->timer_session || !site) return -50;
+    struct laxis_studio_literal *slot=studio_literal_slot(env,site);
+    return slot ? slot->value : -53;
+}
+INTERNAL int64_t laxis_native_studio_literal_put(struct laxis_environment *env,const void *site,
+        int64_t value) {
+    if (!env || !env->arena || env->open || !env->timer_session || !site ||
+        laxis_arena_kind(env->arena,value)!=2) return -50;
+    struct laxis_studio_literal *slot=studio_literal_slot(env,site);
+    if (!slot) return -53;
+    if (slot->site) return slot->value;
+    *slot=(struct laxis_studio_literal){site,value};
+    return value;
+}
+
+INTERNAL int64_t laxis_native_studio_car_function(struct laxis_environment *env) {
+    static const struct laxis_closure_descriptor code={1,0,studio_car_entry};
+    if (!env || !env->arena || env->open || !env->timer_session) return -50;
+    if (env->studio_car_function>0) return env->studio_car_function;
+    const int64_t value=laxis_native_closure_new(env,&code,0);
+    if (value>0) env->studio_car_function=value;
+    return value;
+}
+
+extern int64_t laxis_reader_native_map_into(struct laxis_environment*,int64_t,int64_t,
+    int64_t*,int64_t);
+INTERNAL int64_t laxis_native_map_unary_call(struct laxis_environment *env,
+        int64_t function,int64_t argument) {
+    return laxis_native_call(env,function,-1,&argument,1);
+}
+INTERNAL int64_t laxis_native_reduce_call(struct laxis_environment *env,
+        int64_t function,int64_t left,int64_t right,int64_t count) {
+    const int64_t args[]={left,right};
+    return laxis_native_call(env,function,-1,count ? args : NULL,count);
+}
+INTERNAL int64_t laxis_native_map_store(int64_t *results,int64_t index,int64_t value) {
+    results[index]=value;
+    return 0;
+}
+INTERNAL int64_t laxis_native_map_storage(struct laxis_environment *env,
+        int64_t function,int64_t list,int64_t count) {
+    if (count<1 || count>1048576) return -53;
+    int64_t *results=malloc((size_t)count*sizeof(*results));
+    if (!results) return -53;
+    const int64_t value=laxis_reader_native_map_into(env,function,list,results,count);
+    free(results);
+    return value;
+}
+
+extern int64_t laxis_reader_native_filter_into(struct laxis_environment*,int64_t,int64_t,int64_t*);
+INTERNAL int64_t laxis_native_filter_storage(struct laxis_environment *env,
+        int64_t function,int64_t list,int64_t count) {
+    if (count<1 || count>1048576) return -53;
+    int64_t *items=malloc((size_t)count*sizeof(*items));
+    if (!items) return -53;
+    const int64_t value=laxis_reader_native_filter_into(env,function,list,items);
+    free(items);
+    return value;
+}
+
+extern int64_t laxis_reader_native_append_into(struct laxis_environment*,const int64_t*,int64_t,
+    int64_t*,int64_t);
+INTERNAL int64_t laxis_native_append_storage(struct laxis_environment *env,
+        const int64_t *args,int64_t arity,int64_t count) {
+    if (count<1 || count>1048576) return -53;
+    int64_t *items=malloc((size_t)count*sizeof(*items));
+    if (!items) return -53;
+    const int64_t value=laxis_reader_native_append_into(env,args,arity,items,count);
+    free(items);
+    return value;
+}
+
 INTERNAL int64_t laxis_native_closure_arity(struct laxis_environment *env,int64_t handle) {
     const struct laxis_closure_slot slot=laxis_native_closure_slot_read(env->arena,handle);
     return slot.code ? slot.code->arity : -50;

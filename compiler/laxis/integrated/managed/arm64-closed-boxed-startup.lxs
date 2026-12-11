@@ -18,25 +18,41 @@
         ((eq? op 'advance-time-ms) "laxis_native_timer_advance")
         ((eq? op 'run-for-ms) "laxis_native_timer_run")
         ((eq? op 'car) "laxis_reader_native_read_car")
+        ((eq? op 'length) "laxis_reader_native_list_length")
+        ((eq? op 'reverse) "laxis_reader_native_reverse_list")
         ((eq? op 'cdr) "laxis_reader_native_read_cdr")
         ((eq? op 'null?) "laxis_reader_native_pred_null")
+        ((eq? op 'not) "laxis_reader_native_not")
+        ((eq? op 'unit?) "laxis_native_unit_predicate")
+        ((eq? op 'throw) "laxis_reader_native_condition_raise")
+        ((eq? op 'condition-type) "laxis_native_condition_type")
+        ((eq? op 'ex-message) "laxis_native_condition_message")
+        ((eq? op 'ex-data) "laxis_native_condition_data")
+        ((eq? op 'ex-cause) "laxis_native_condition_cause")
         ((eq? op 'cons?) "laxis_reader_native_pred_cons")
         (true nil)))
 
 (defn arm64-boxed-binary-primitive (op)
     (cond
+        ((eq? op 'filter) "laxis_reader_native_filter_list")
+        ((eq? op 'text-contains?) "laxis_reader_native_text_contains")
+        ((eq? op 'text-prefix?) "laxis_reader_native_text_prefix")
+        ((eq? op 'host-write) "laxis_native_studio_workspace_write")
         ((eq? op 'after-ms) "laxis_native_timer_after")
         ((eq? op 'every-ms) "laxis_native_timer_every")
         ((eq? op 'on-event) "laxis_native_event_subscribe")
         ((eq? op 'emit-event) "laxis_native_event_list")
         ((eq? op 'eq?) "laxis_reader_native_value_eq")
+        ((eq? op '<) "laxis_reader_native_less")
+        ((eq? op '>) "laxis_reader_native_greater")
+        ((eq? op '=) "laxis_reader_native_numeric_equal")
         ((eq? op 'at) "laxis_reader_native_value_at")
         ((eq? op '+) "laxis_reader_native_value_add")
         (true nil)))
 
 (defn arm64-boxed-primitive-name? (name)
-    (if (eq? name 'list) true
-        (if (eq? name 'cons) true
+    (if (if (eq? name 'list) true (if (eq? name 'host-files) true (if (eq? name 'host-ide-source) true (eq? name 'text+)))) true
+        (if (if (eq? name 'cons) true (if (eq? name 'map) true (if (eq? name 'append) true (eq? name 'reduce)))) true
             (if (null? (arm64-boxed-binary-primitive name))
                 (not (null? (arm64-boxed-unary-primitive name))) true))))
 
@@ -257,6 +273,53 @@
             (text+ ".pushsection .rodata,\"a\",%progbits\n" label ":\n"
                 (arm64-startup-emit-bytes bytes) ".popsection\n"))))
 
+; Protect one expression with a typed catch. Restore the protected region's
+; entry stack pointer before entering the handler or propagating failure.
+(defn arm64-boxed-try-catch (form visible prior label end depth params targets locals)
+    (arm64-require (arm64-phase-form? form 'try 3)
+        "Native try requires one body expression and one typed catch; finally is not yet lowered")
+    (arm64-require (if (arm64-boxed-unshadowed? (car form) visible prior params locals)
+        (null? (arm64-boxed-target (car form) targets)) false)
+        "Native try is shadowed or contextual")
+    (let ((clause (at form 2)) (first (at locals 1)))
+        (arm64-require (if (arm64-source-head? clause 'catch)
+                (if (list? clause) (if (< 3 (length clause)) (< (length clause) 36) false) false)
+                false) "Native try needs a typed catch clause; finally is not yet lowered")
+        (let ((kind (at clause 1)) (binding (at clause 2))
+              (caught (text+ label "_caught")) (rethrow (text+ label "_rethrow"))
+              (done (text+ label "_try_done")))
+            (arm64-require (if (symbol? kind) (not (syntax-contextual? kind)) false)
+                "Native catch type needs an unscoped symbol")
+            (arm64-require (arm64-startup-name? binding) "Invalid native catch binding")
+            (arm64-require (< (+ first 3) 17) "Native catch local slot limit")
+            (let ((saved-sp (arm64-boxed-slot first))
+                  (saved-condition (arm64-boxed-slot (+ 1 first)))
+                  (saved-status (arm64-boxed-slot (+ 2 first)))
+                  (reserved (list (car locals) (+ first 3) (arm64-boxed-cell-mode? locals)))
+                  (type-bytes (arm64-startup-text-bytes (text->codepoints (text+ kind)))))
+                (arm64-require (if (< 0 (length type-bytes)) (< (length type-bytes) 513) false)
+                    "Native catch type is too long")
+                (text+ "    mov x9, sp\n    str x9, [x29, #" saved-sp "]\n"
+                    (arm64-boxed-startup-value (at form 1) visible prior
+                        (text+ label "_protected") caught (+ depth 1) params targets reserved)
+                    "    b " done "\n" caught ":\n"
+                    "    ldr x9, [x29, #" saved-sp "]\n    mov sp, x9\n"
+                    "    str x0, [x29, #" saved-status "]\n"
+                    "    mov x1, x0\n    ldr x0, [x29, #16]\n"
+                    "    bl laxis_reader_native_condition_from_status\n    cbz x0, " rethrow "\n"
+                    "    str x0, [x29, #" saved-condition "]\n    mov x3, x0\n"
+                    (arm64-boxed-bytes-call type-bytes (text+ label "_catch_type")
+                        "laxis_native_condition_matches" end)
+                    "    cbz x0, " rethrow "\n    ldr x0, [x29, #" saved-condition "]\n"
+                    (if (arm64-boxed-cell-mode? locals) (arm64-boxed-cell-new end) "")
+                    "    str x0, [x29, #" saved-condition "]\n"
+                    (arm64-boxed-body (cdr (cdr (cdr clause))) visible prior
+                        (text+ label "_handler") end (+ depth 1) 0 params targets
+                        (list (cons (list binding (+ first 1)) (car locals)) (+ first 3)
+                            (arm64-boxed-cell-mode? locals)) nil)
+                    "    b " done "\n" rethrow ":\n    ldr x0, [x29, #" saved-status "]\n"
+                    "    b " end "\n" done ":\n")))))
+
 (defn arm64-boxed-startup-arguments (args visible prior label end depth index params targets locals)
     (if (null? args) ""
         (text+ (arm64-boxed-startup-value (car args) visible prior
@@ -293,7 +356,13 @@
         (arm64-require (arm64-phase-form? value op 3) "Wrong boxed binary primitive arity")
         (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
             "Boxed binary primitive is shadowed or contextual")
-        (if (if (eq? op 'eq?) (arm64-source-head? (at value 2) 'quote) false)
+        (if (eq? op 'host-write)
+            (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                "Workspace I/O requires the Studio launch profile")
+            unit)
+        (if (if (eq? op 'eq?)
+                (if (arm64-phase-form? (at value 2) 'quote 2) (symbol? (at (at value 2) 1)) false)
+                false)
             (arm64-boxed-quote-symbol-eq value visible prior label end depth params targets locals)
             (text+ (arm64-boxed-startup-value (at value 1) visible prior
                         (text+ label "_left") end (+ depth 1) params targets locals)
@@ -346,16 +415,23 @@
         (arm64-require (arm64-startup-name? name) "Invalid boxed set binding")
         (let ((local (arm64-boxed-local name locals))
               (parameter (arm64-boxed-parameter-index name params 0)))
-            (arm64-require (if (null? local) (not (< parameter 0)) true)
-                "Boxed set requires a lexical local or parameter")
-            (let ((offset (if (null? local) (arm64-boxed-param-slot parameter) (arm64-boxed-slot (at local 1)))))
-                (text+ (arm64-boxed-startup-value (at form 2) visible prior
-                            (text+ label "_set") end (+ depth 1) params targets locals)
-                    (if (arm64-boxed-cell-mode? locals)
-                        (text+ "    mov x2, x0\n    ldr x1, [x29, #" offset "]\n"
-                            "    ldr x0, [x29, #16]\n    bl laxis_native_cell_set\n"
-                            (arm64-boxed-branch-error end))
-                        (text+ "    str x0, [x29, #" offset "]\n")))))))
+            (if (if (null? local) (< parameter 0) false)
+                (do
+                    (arm64-require (= (arm64-startup-binding-op (text+ name) prior) 11)
+                        (text+ "Boxed set requires an existing Studio root binding: " name))
+                    (text+ (arm64-boxed-startup-value (at form 2) visible prior
+                                (text+ label "_set") end (+ depth 1) params targets locals)
+                        "    mov x3, x0\n"
+                        (arm64-boxed-bytes-call (arm64-startup-text-bytes (text->codepoints (text+ name)))
+                            (text+ label "_root") "laxis_native_committed_write" end)))
+                (let ((offset (if (null? local) (arm64-boxed-param-slot parameter) (arm64-boxed-slot (at local 1)))))
+                    (text+ (arm64-boxed-startup-value (at form 2) visible prior
+                                (text+ label "_set") end (+ depth 1) params targets locals)
+                        (if (arm64-boxed-cell-mode? locals)
+                            (text+ "    mov x2, x0\n    ldr x1, [x29, #" offset "]\n"
+                                "    ldr x0, [x29, #16]\n    bl laxis_native_cell_set\n"
+                                (arm64-boxed-branch-error end))
+                            (text+ "    str x0, [x29, #" offset "]\n"))))))))
 
 
 (defn arm64-boxed-tree-has? (tree key form)
@@ -416,10 +492,57 @@
                     desc ":\n    .quad " (length formals) ", " (length captures) ", " child
                     "\n.popsection\n" finish ":\n")))))
 
+(defn arm64-boxed-studio-function-value (target end)
+    (let ((index (at target 2)))
+        (arm64-require (if (< 1 index) (< index 130) false)
+            "Studio callable is not in the helper table")
+        (text+ "    ldr x0, [x29, #16]\n    adrp x1, .Lstudiocall_" index
+            "\n    add x1, x1, :lo12:.Lstudiocall_" index "\n    mov x2, #" (- index 2)
+            "\n    bl laxis_native_studio_function\n" (arm64-boxed-branch-error end))))
+
+(defn arm64-boxed-quote-symbol (symbol label end)
+    (arm64-require (not (syntax-contextual? symbol)) "Contextual native quoted symbol")
+    (let ((bytes (arm64-startup-text-bytes (text->codepoints (text+ symbol)))))
+        (arm64-require (if (< 0 (length bytes)) (< (length bytes) 129) false)
+            "Native quoted symbol exceeds the name limit")
+        (arm64-boxed-bytes-call bytes (text+ label "_quote") "laxis_native_intern_build_symbol" end)))
+
+; Closed data only: emit actual native construction, never evaluate a quoted
+; form as a call. One stable per-session object is cached for each pair site.
+(defn arm64-boxed-quoted-data (data label end depth)
+    (arm64-require (< depth 33) "Native quoted data nesting limit")
+    (cond
+        ((cons? data)
+            (text+ (arm64-boxed-quoted-data (car data) (text+ label "_car") end (+ depth 1))
+                "    str x0, [sp, #-16]!\n"
+                (arm64-boxed-quoted-data (cdr data) (text+ label "_cdr") end (+ depth 1))
+                "    mov x2, x0\n    ldr x1, [sp], #16\n    ldr x0, [x29, #16]\n"
+                "    bl laxis_native_startup_pair\n" (arm64-boxed-branch-error end)))
+        ((symbol? data) (arm64-boxed-quote-symbol data label end))
+        ((if (null? data) true (if (unit? data) true
+            (if (boolean? data) true (if (string? data) true
+                (if (arm64-phase-i64? data) true (if (float? data) true (bigint? data)))))))
+            (arm64-boxed-startup-value data nil nil label end 0 nil nil (list nil 0 false)))
+        (true (error "Unsupported native quoted datum"))))
+(defn arm64-boxed-studio-quote (data label end)
+    (let ((site (text+ label "_literal_site")) (done (text+ label "_literal_done")))
+        (text+ ".pushsection .rodata.laxis_quote,\"a\",%progbits\n.p2align 2\n"
+            site ":\n    .byte 0\n.popsection\n"
+            "    ldr x0, [x29, #16]\n    adrp x1, " site "\n    add x1, x1, :lo12:" site
+            "\n    bl laxis_native_studio_literal_get\n" (arm64-boxed-branch-error end)
+            "    cbnz x0, " done "\n"
+            (arm64-boxed-quoted-data data label end 0)
+            "    mov x2, x0\n    ldr x0, [x29, #16]\n    adrp x1, " site "\n    add x1, x1, :lo12:" site
+            "\n    bl laxis_native_studio_literal_put\n" (arm64-boxed-branch-error end)
+            done ":\n")))
+
 (defn arm64-boxed-startup-value (value visible prior label end depth params targets locals)
     (arm64-require (< depth 13) "Boxed startup expression nesting limit")
     (cond
         ((null? value) "    mov x0, #0\n")
+        ((unit? value)
+            (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_box_unit\n"
+                (arm64-boxed-branch-error end)))
         ((if (eq? value true) true (eq? value false))
             (text+ "    ldr x0, [x29, #16]\n    mov x1, #" (if value 1 0)
                 "\n    bl laxis_native_startup_bool\n" (arm64-boxed-branch-error end)))
@@ -439,23 +562,66 @@
                   (local (arm64-boxed-local value locals)))
                 (if (null? local)
                     (if (< parameter 0)
-                        (let ((binding (arm64-startup-binding-op name prior)))
-                            (arm64-require (if (= binding 12) false (not (< binding 0)))
-                                (text+ "Boxed initializer needs an earlier binding: " name))
-                            (arm64-boxed-bytes-call (text->codepoints name) (text+ label "_ref")
-                                (if (= binding 11) "laxis_native_committed_read" "laxis_native_startup_read") end))
+                        (let ((binding (arm64-startup-binding-op name prior))
+                              (target (arm64-boxed-target value targets)))
+                            (if (if (< binding 0)
+                                    (if (null? target) false
+                                        (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12))
+                                    false)
+                                (arm64-boxed-studio-function-value target end)
+                                (if (if (< binding 0)
+                                        (if (eq? value 'car)
+                                            (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12) false)
+                                        false)
+                                    (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_studio_car_function\n"
+                                        (arm64-boxed-branch-error end))
+                                    (do
+                                        (arm64-require (if (= binding 12) false (not (< binding 0)))
+                                            (text+ "Boxed initializer needs an earlier binding: " name))
+                                        (arm64-boxed-bytes-call (text->codepoints name) (text+ label "_ref")
+                                            (if (= binding 11) "laxis_native_committed_read" "laxis_native_startup_read") end)))))
                         (arm64-boxed-slot-read (arm64-boxed-param-slot parameter) locals end))
                     (arm64-boxed-slot-read (arm64-boxed-slot (at local 1)) locals end))))
+        ((arm64-source-head? value 'quote)
+            (arm64-require (arm64-phase-form? value 'quote 2) "Native quote requires one datum")
+            (arm64-require (not (syntax-contextual? (car value))) "Contextual native quote")
+            (let ((data (at value 1)))
+                (if (cons? data)
+                    (do
+                        (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                            "Native quoted pairs currently require a Studio session")
+                        (arm64-boxed-studio-quote data label end))
+                    (arm64-boxed-quoted-data data label end 0))))
         ((arm64-source-head? value 'let)
             (arm64-boxed-let value visible prior label end depth params targets locals nil))
         ((arm64-source-head? value 'do)
             (arm64-boxed-do value visible prior label end depth params targets locals nil))
+        ((arm64-source-head? value 'try)
+            (arm64-boxed-try-catch value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'fn)
             (arm64-boxed-fn value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'set)
             (arm64-boxed-assign-local value visible prior label end depth params targets locals))
         ((arm64-boxed-lexical-call? value params locals)
             (arm64-boxed-indirect-call (car value) (cdr value) visible prior label end depth params targets locals))
+        ((arm64-source-head? value 'condition)
+            (let ((op (car value)))
+                (arm64-require (if (list? value)
+                    (if (< 2 (length value)) (< (length value) 6) false) false)
+                    "Native condition requires type, message, optional data and cause")
+                (arm64-require (if (arm64-boxed-unshadowed? op visible prior params locals)
+                    (null? (arm64-boxed-target op targets)) false)
+                    "Native condition constructor is shadowed or contextual")
+                (let ((args (append (cdr value)
+                              (if (= (length value) 3) '(nil nil)
+                                  (if (= (length value) 4) '(nil) nil)))))
+                    (text+ "    sub sp, sp, #32\n"
+                        (arm64-boxed-call-args args visible prior (text+ label "_condition_arg")
+                            end (+ depth 1) 0 params targets locals)
+                        "    ldp x1, x2, [sp]\n    ldp x3, x4, [sp, #16]\n"
+                        "    add sp, sp, #32\n    ldr x0, [x29, #16]\n"
+                        "    bl laxis_reader_native_condition_make\n"
+                        (arm64-boxed-branch-error end)))))
         ((arm64-source-head? value 'funcall)
             (arm64-require (if (list? value) (< 1 (length value)) false)
                 "Boxed funcall requires a callable")
@@ -464,6 +630,88 @@
                 "Boxed funcall is shadowed or contextual")
             (arm64-boxed-indirect-call (at value 1) (cdr (cdr value))
                 visible prior label end depth params targets locals))
+        ((if (arm64-source-head? value '%timer-monotonic-ms) true
+                (arm64-source-head? value '%timer-wait-until-ms))
+            (let ((op (car value)))
+                (let ((wait (eq? op '%timer-wait-until-ms)))
+                    (arm64-require (arm64-phase-form? value op (if wait 2 1))
+                        "Wrong interpreter wall-clock primitive arity")
+                    (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
+                        "Interpreter wall-clock primitive is shadowed or contextual")
+                    (arm64-require (= (arm64-startup-binding-op "%studio-interpreter-clock-capability" prior) 12)
+                        "Interpreter wall-clock primitives require an authorized native host entry")
+                    (text+
+                        (if wait (text+ (arm64-boxed-startup-value (at value 1) visible prior
+                                    (text+ label "_deadline") end (+ depth 1) params targets locals)
+                                "    mov x1, x0\n") "")
+                        "    ldr x0, [x29, #16]\n    bl "
+                        (if wait "laxis_native_interpreter_wall_wait" "laxis_native_interpreter_wall_now")
+                        "\n" (arm64-boxed-branch-error end)))))
+        ((arm64-source-head? value 'reduce)
+            (arm64-require (if (list? value)
+                (if (= (length value) 3) true (= (length value) 4)) false)
+                "Native reduce requires a function, list and optional initial value")
+            (arm64-require (arm64-boxed-unshadowed? (car value) visible prior params locals)
+                "reduce is shadowed")
+            (let ((initial (= (length value) 4)))
+                (text+ "    sub sp, sp, #32\n"
+                    (arm64-boxed-call-args (cdr value) visible prior (text+ label "_reduce_arg")
+                        end (+ depth 1) 0 params targets locals)
+                    "    ldp x1, x2, [sp]\n"
+                    (if initial "    ldr x3, [sp, #16]\n" "    mov x3, #0\n")
+                    "    add sp, sp, #32\n    ldr x0, [x29, #16]\n    mov x4, #" (if initial 1 0)
+                    "\n    bl laxis_reader_native_reduce_list\n" (arm64-boxed-branch-error end))))
+        ((arm64-source-head? value 'map)
+            (arm64-require (arm64-phase-form? value 'map 3)
+                "Native map currently requires a function and one list")
+            (arm64-require (arm64-boxed-unshadowed? (car value) visible prior params locals)
+                "map is shadowed")
+            (text+ "    sub sp, sp, #16\n"
+                (arm64-boxed-call-args (cdr value) visible prior (text+ label "_map_arg")
+                    end (+ depth 1) 0 params targets locals)
+                "    ldp x1, x2, [sp], #16\n    ldr x0, [x29, #16]\n"
+                "    bl laxis_reader_native_map_list\n" (arm64-boxed-branch-error end)))
+        ((if (arm64-phase-form? value 'apply 3) (eq? (at value 1) 'text+) false)
+            (arm64-require (if (arm64-boxed-unshadowed? 'apply visible prior params locals)
+                (if (arm64-boxed-unshadowed? 'text+ visible prior params locals)
+                    (if (null? (arm64-boxed-target 'apply targets))
+                        (null? (arm64-boxed-target 'text+ targets)) false) false) false)
+                "apply or text+ is shadowed")
+            (text+ (arm64-boxed-startup-value (at value 2) visible prior
+                    (text+ label "_apply_text") end (+ depth 1) params targets locals)
+                "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_reader_native_text_concat_list\n"
+                (arm64-boxed-branch-error end)))
+        ((if (arm64-source-head? value 'text+) true (arm64-source-head? value 'append))
+            (arm64-require (list? value) "Improper native variadic arguments")
+            (arm64-require (arm64-boxed-unshadowed? (car value) visible prior params locals)
+                "Native variadic primitive is shadowed")
+            (let ((args (cdr value)) (append_call (eq? (car value) 'append)))
+                (let ((count (length args)))
+                    (arm64-require (< count 33) "Native variadic primitive argument limit")
+                    (let ((bytes (* 16 (/ (+ count 1) 2))))
+                        (text+ "    sub sp, sp, #" bytes "\n"
+                            (arm64-boxed-call-args args visible prior (text+ label "_var_arg")
+                                end (+ depth 1) 0 params targets locals)
+                            "    ldr x0, [x29, #16]\n    mov x1, sp\n    mov x2, #" count
+                            "\n    bl " (if append_call "laxis_reader_native_append" "laxis_reader_native_text_concat")
+                            "\n    add sp, sp, #" bytes "\n"
+                            (arm64-boxed-branch-error end))))))
+        ((arm64-source-head? value 'host-ide-source)
+            (arm64-require (arm64-phase-form? value 'host-ide-source 1) "Wrong host-ide-source arity")
+            (arm64-require (arm64-boxed-unshadowed? (car value) visible prior params locals)
+                "host-ide-source is shadowed")
+            (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                "Studio source requires the Studio launch profile")
+            (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_studio_source\n"
+                (arm64-boxed-branch-error end)))
+        ((arm64-source-head? value 'host-files)
+            (arm64-require (arm64-phase-form? value 'host-files 1) "Wrong host-files arity")
+            (arm64-require (arm64-boxed-unshadowed? (car value) visible prior params locals)
+                "host-files is shadowed")
+            (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                "Workspace I/O requires the Studio launch profile")
+            (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_studio_workspace_files\n"
+                (arm64-boxed-branch-error end)))
         ((arm64-source-head? value 'clock-ms)
             (arm64-require (arm64-phase-form? value 'clock-ms 1) "Wrong clock-ms arity")
             (arm64-require (arm64-boxed-unshadowed? (car value) visible prior params locals)
@@ -507,6 +755,8 @@
             (not (null? (arm64-boxed-target (car value) targets))) false) false)
             (arm64-boxed-direct-call value (arm64-boxed-target (car value) targets)
                 visible prior label end depth params targets locals))
+        ((if (cons? value) (symbol? (car value)) false)
+            (error (text+ "No native lowering or linked entry for " (car value))))
         (true (error "Unsupported boxed startup value: expected literal, earlier binding, list or cons"))))
 
 (defn arm64-boxed-startup-emit (expr visible prior index)

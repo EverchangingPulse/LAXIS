@@ -62,15 +62,267 @@ fi
         (if (if (arm64-source-head? (car definitions) 'defn)
                 (eq? (at (car definitions) 1) 'studio-dispatch) false) true
             (launch-has-dispatch? (cdr definitions)))))
-(defn launch-dispatch (definitions bindings)
+; Build-owned helpers are linked in declaration order. Earlier declarations
+; are visible to later ones; forward calls are rejected until the compiler
+; owns a verified graph with bounded recursion.
+(defn launch-helper-name? (name)
+    (if (arm64-independent-ir-typed-name? name) true
+        (if (symbol? name)
+            (if (syntax-contextual? name) false
+                (arm64-control-name-member? name
+                    '(%g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view)))
+            false)))
+(defn launch-helpers (definitions bindings)
+    (arm64-require (if (list? definitions) (< (length definitions) 129) false)
+        "Native launch unit exceeds 128 function declarations")
+    (let ((targets nil) (seen nil) (chunks nil) (index 2))
+        (for/list ((form definitions))
+            (arm64-require (if (list? form)
+                    (if (arm64-source-head? form 'defn) (< 3 (length form)) false) false)
+                "Native launch unit requires function declarations")
+            (let ((name (at form 1)) (params (at form 2)))
+                (arm64-require (if (launch-helper-name? name)
+                    (if (< (text-length (text+ name)) 129)
+                        (not (arm64-boxed-primitive-name? name)) false) false)
+                    "Invalid or reserved native launch function name")
+                (arm64-require (if (null? (arm64-boxed-target name seen))
+                    (if (eq? name 'studio-entry) true
+                        (if (eq? name 'studio-launch-entry) false
+                            (< (arm64-startup-binding-op (text+ name) bindings) 0))) false)
+                    (text+ "Duplicate or conflicting native launch function: " name))
+                (set seen (cons (list name) seen))
+                (if (if (eq? name 'studio-entry) false (not (eq? name 'studio-dispatch)))
+                    (do
+                        (set chunks (cons (text+
+                            (arm64-boxed-linked-entry-with-state form index targets bindings)
+                            ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n"
+                            ".Lstudiocall_" index ":\n"
+                            "    .quad " (length params) ", 0, .Llinked_boxed_" index "\n.popsection\n") chunks))
+                        (set targets (cons (list name (length params) index nil) targets))
+                        (set index (+ index 1)))
+                    unit)))
+        (list targets (apply text+ (reverse chunks)))))
+
+(defn launch-dispatch (definitions bindings targets)
     (if (launch-has-dispatch? definitions)
         (let ((form (arm64-boxed-entry-definition definitions "studio-dispatch" nil)))
             (arm64-require (if (list? (at form 2)) (= (length (at form 2)) 3) false)
                 "studio-dispatch must take event, argument and edited buffer")
-            (text+ (arm64-boxed-linked-entry-with-state form 1 nil bindings)
+            (text+ (arm64-boxed-linked-entry-with-state form 1 targets bindings)
                 ".text\n.global laxis_aot_studio_dispatch\n.hidden laxis_aot_studio_dispatch\n"
                 ".type laxis_aot_studio_dispatch,%function\n.set laxis_aot_studio_dispatch,.Llinked_boxed_1\n"))
         ""))
+; Extract only declarations whose initializers are independent pure values.
+; Retain the package's declaration order; computed roots own their own stages.
+(defn launch-post-seed-forms (forms)
+    (let ((text-roots '(ide-live-entry ide-live-modules ide-live-active ide-live-previous
+                       ide-release runtime-identity layout-message
+                       git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
+                       git-conflict-worktree git-conflict-view-mode
+                       git-file git-compare-kind git-compare-left git-compare-right git-diff-mode))
+          (bool-roots '(chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
+                        %g-wiki-show-markup))
+          (nil-roots '(layout-current %g-wiki-current %g-wiki-history))
+          (word-roots '(window-width window-height))
+          (seeded false) (seen nil) (selected nil))
+        (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
+            (for/list ((form forms))
+                (cond
+                    ((arm64-phase-form? form 'seed 1) (set seeded true))
+                    ((if (arm64-source-head? form 'def)
+                            (if (cons? (cdr form))
+                                (arm64-startup-symbol-in? (at form 1) wanted) false)
+                            false)
+                        (let ((name (at form 1)))
+                            (arm64-require (if seeded
+                                (not (arm64-startup-symbol-in? name seen)) false)
+                                (text+ "Repeated or pre-seed Studio literal: " name))
+                            (arm64-require (arm64-phase-form? form 'def 3)
+                                (text+ "Malformed Studio literal declaration: " name))
+                            (let ((value (at form 2)))
+                                (arm64-require (if (arm64-startup-symbol-in? name text-roots)
+                                    (if (string? value)
+                                        (if (arm64-startup-symbol-in? name
+                                                '(ide-live-entry ide-live-modules ide-live-active ide-live-previous))
+                                            (< 0 (text-length value)) true) false)
+                                    (if (arm64-startup-symbol-in? name bool-roots)
+                                        (if (eq? value true) true (eq? value false))
+                                        (if (arm64-startup-symbol-in? name nil-roots)
+                                            (null? value) (arm64-phase-i64? value))))
+                                    (text+ "Unexpected Studio literal initializer: " name)))
+                            (set seen (cons name seen))
+                            (set selected (cons form selected))))
+                    (true unit)))
+            (arm64-require (= (length selected) (length wanted)) "Missing Studio literal declaration")
+            (reverse selected))))
+(defn launch-post-seed-assembly (forms)
+    (let ((rows (map (fn (form) (arm64-startup-row form nil 0 nil)) forms))
+          (label "laxis_aot_activate_studio_post_seed"))
+        (text+ ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
+            ".p2align 3\n.Lstudio_post_seed_rows:\n.popsection\n.text\n"
+            (arm64-callback-prologue label)
+            "    mov x3, #0\n"
+            "    adrp x1, .Lstudio_post_seed_rows\n"
+            "    add x1, x1, :lo12:.Lstudio_post_seed_rows\n"
+            "    mov x2, #" (length rows) "\n    b laxis_activate_verified_data\n"
+            ".size " label ", .-" label "\n"
+            (arm64-startup-rows rows 0 nil ".Lstudio_post_seed_data_"))))
+(defn launch-origin-forms (forms)
+    (let ((previous nil) (selected nil))
+        (for/list ((form forms))
+            (if (if (arm64-source-head? form 'def)
+                    (if (cons? (cdr form)) (eq? (at form 1) 'studio-entry) false) false)
+                (do
+                    (arm64-require (null? selected) "Duplicate Studio source path initializer")
+                    (arm64-require (arm64-phase-form? form 'def 3) "Invalid Studio source path initializer")
+                    (arm64-require (arm64-source-head? previous 'if) "Studio source seeding guard missing")
+                    (set selected (list previous (at form 2))))
+                (if (if (null? selected) false (= (length selected) 2))
+                    (do
+                        (arm64-require (if (arm64-phase-form? form 'if 4)
+                            (if (arm64-phase-form? (at form 1) 'host-staging? 1)
+                                (unit? (at form 2)) false) false)
+                            "Unexpected Studio alternate source guard")
+                        ; This stage runs only on cold launch. A verified
+                        ; staging environment must not run this copy.
+                        (set selected (append selected (list (at form 3)))))
+                    unit))
+            (set previous form))
+        (arm64-require (= (length selected) 3) "Incomplete Studio source path initialization")
+        selected))
+(defn launch-origin-assembly (forms bindings)
+    (let ((member (at forms (length (arm64-workspace-first-defs forms))))
+          (origin (launch-origin-forms forms)))
+        (arm64-require (if (arm64-source-head? member 'defn)
+            (if (eq? (at member 1) 'member?) (= (length (at member 2)) 2) false) false)
+            "Expected Studio membership helper before workspace seed")
+        (let ((targets '((member? 2 130 nil))))
+            (text+
+                (arm64-boxed-linked-entry-with-state member 130 nil bindings)
+                (arm64-boxed-linked-entry-with-state
+                    (list 'defn 'studio-origin-path-value nil (car origin) (at origin 1)) 131 targets bindings)
+                ".global laxis_aot_studio_origin_path_value\n.hidden laxis_aot_studio_origin_path_value\n"
+                ".type laxis_aot_studio_origin_path_value,%function\n.set laxis_aot_studio_origin_path_value,.Llinked_boxed_131\n"
+                (arm64-boxed-linked-entry-with-state
+                    (list 'defn 'studio-origin-copy-alternate nil (at origin 2)) 132 targets bindings)
+                ".global laxis_aot_studio_origin_copy_alternate\n.hidden laxis_aot_studio_origin_copy_alternate\n"
+                ".type laxis_aot_studio_origin_copy_alternate,%function\n.set laxis_aot_studio_origin_copy_alternate,.Llinked_boxed_132\n"))))
+(defn launch-ui-library-text (forms)
+    (let ((source nil) (loaded false))
+        (for/list ((form forms))
+            (if (arm64-phase-form? form 'if 4)
+                (let ((write (at form 3)))
+                    (if (if (arm64-phase-form? write 'host-write 3)
+                            (eq? (at write 1) "src/lib/ui.lxs") false)
+                        (do
+                            (arm64-require (if (null? source) (not loaded) false)
+                                "Repeated or late Studio UI library seed")
+                            (arm64-require (arm64-companion-present? (at form 1) "src/lib/ui.lxs")
+                                "Unexpected Studio UI seed guard")
+                            (arm64-require (if (unit? (at form 2)) (string? (at write 2)) false)
+                                "Unsupported Studio UI seed initializer")
+                            (set source (at write 2)))
+                        unit))
+                (if (if (arm64-phase-form? form 'load 2)
+                        (eq? (at form 1) "src/lib/ui.lxs") false)
+                    (do
+                        (arm64-require (if (not loaded) (not (null? source)) false)
+                            "Unexpected Studio UI load")
+                        (set loaded true))
+                    unit)))
+        (arm64-require loaded "Missing Studio UI library")
+        source))
+; Closed quasiquote expansion: substitute only the two literal operands.
+; No guest evaluation, splice, nested quasiquote or callback at build time.
+(defn launch-ui-template (template name kind)
+    (if (cons? template)
+        (if (arm64-phase-form? template 'unquote 2)
+            (if (eq? (at template 1) 'name) name
+                (if (eq? (at template 1) 'kind) kind
+                    (error "Unbound Studio container template parameter")))
+            (do
+                (arm64-require (not (arm64-startup-symbol-in? (car template)
+                    '(unquote unquote-splicing quasiquote)))
+                    "Unsupported Studio container template form")
+                (cons (launch-ui-template (car template) name kind)
+                    (launch-ui-template (cdr template) name kind))))
+        template))
+(defn launch-ui-declarations (forms)
+    (let ((unit-forms (read (text+ "(" (launch-ui-library-text forms) "\n)")))
+          (template nil) (seen nil) (result nil)
+          (widgets '(node col row scroll hscroll label button field)))
+        (for/list ((form unit-forms))
+            (cond
+                ((if (arm64-phase-form? form 'defmacro 4)
+                        (eq? (at form 1) 'define-container) false)
+                    (arm64-require (if (null? template)
+                        (if (= (at form 2) '(name kind))
+                            (arm64-phase-form? (at form 3) 'quasiquote 2) false) false)
+                        "Unsupported Studio define-container macro")
+                    (set template (at (at form 3) 1)))
+                ((arm64-source-head? form 'define-container)
+                    (arm64-require (if (arm64-phase-form? form 'define-container 3)
+                        (if (symbol? (at form 1)) (string? (at form 2)) false) false)
+                        "Invalid Studio container declaration")
+                    (arm64-require (not (null? template)) "Studio container macro is unavailable")
+                    (let ((name (at form 1)))
+                        (arm64-require (if (arm64-startup-symbol-in? name widgets)
+                            (not (arm64-startup-symbol-in? name seen)) false)
+                            "Unexpected or repeated Studio container")
+                        (let ((lowered (launch-ui-template template name (at form 2))))
+                            (arm64-require (if (arm64-source-head? lowered 'defn)
+                                (eq? (at lowered 1) name) false)
+                                "Studio container template must create the declared function")
+                            (set seen (cons name seen))
+                            (set result (cons lowered result)))))
+                ((if (arm64-source-head? form 'defn)
+                        (arm64-startup-symbol-in? (at form 1) widgets) false)
+                    (let ((name (at form 1)))
+                        (arm64-require (not (arm64-startup-symbol-in? name seen))
+                            "Repeated Studio widget declaration")
+                        (set seen (cons name seen))
+                        (set result (cons form result))))
+                (true unit)))
+        (arm64-require (= (length result) (length widgets)) "Incomplete Studio UI constructor set")
+        (reverse result)))
+(defn launch-adaptive-keys-assembly (forms)
+    (let ((keys nil))
+        (for/list ((form forms))
+            (if (if (arm64-source-head? form 'def)
+                   (if (cons? (cdr form)) (eq? (at form 1) 'adaptive-keys) false) false)
+                (do
+                    (arm64-require (null? keys) "Duplicate Studio adaptive keys")
+                    (arm64-require (arm64-phase-form? form 'def 3) "Malformed Studio adaptive keys")
+                    (let ((quoted (at form 2)))
+                        (arm64-require (arm64-phase-form? quoted 'quote 2) "Studio adaptive keys must be literal")
+                        (let ((value (at quoted 1)))
+                            (arm64-require (if (list? value) (= (length value) 3) false)
+                                "Expected three Studio adaptive variants")
+                            (set keys value))))
+                unit))
+        (arm64-require (not (null? keys)) "Missing Studio adaptive keys")
+        (let ((seen nil))
+            (let ((quoted-keys (for/list ((key keys))
+                    (arm64-require (if (symbol? key) (not (arm64-startup-symbol-in? key seen)) false)
+                        "Studio adaptive key must be a distinct symbol")
+                    (set seen (cons key seen))
+                    (list 'quote key))))
+                (text+ (arm64-boxed-linked-entry-with-state
+                          (list 'defn 'studio-adaptive-keys-value nil (cons 'list quoted-keys)) 133 nil nil)
+                    ".global laxis_aot_studio_adaptive_keys_value\n.hidden laxis_aot_studio_adaptive_keys_value\n"
+                    ".type laxis_aot_studio_adaptive_keys_value,%function\n.set laxis_aot_studio_adaptive_keys_value,.Llinked_boxed_133\n")))))
+; Link the deployed renderer declarations in their original dependency
+; order. Their state stays in the same committed roots as the dispatcher.
+(defn launch-renderer-declarations (forms wanted component)
+    (let ((found nil))
+        (for/list ((form forms))
+            (if (if (arm64-source-head? form 'defn)
+                    (arm64-startup-symbol-in? (at form 1) wanted) false)
+                (set found (cons form found)) unit))
+        (let ((ordered (reverse found)))
+            (arm64-require (= (map (fn (form) (at form 1)) ordered) wanted)
+                (text+ "Missing, duplicate or reordered Studio " component " renderer"))
+            ordered)))
 (defn launch-policy (forms)
     (arm64-require (launch-defaults-match? forms '(def layout-mode-override (quote auto)))
         "Studio layout-mode default changed")
@@ -78,23 +330,41 @@ fi
         "Studio layout-accessory default changed")
     (arm64-require (launch-defaults-match? forms '(def layout-preferences-path "ide/layout-preferences.lxd"))
         "Studio layout preferences path changed")
-    (let ((definitions (read (text+ "(" (read-text-file "entry.lxs") "\n)")))
-          (bindings (append '(("%studio-workspace-capability" 12)
-                               ("layout-mode-override" 11) ("layout-accessory-enabled" 11))
-                    (launch-bindings (arm64-workspace-first-defs forms)))))
-      (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil)))
-        (arm64-require (null? (at entry 2)) "studio-entry must take zero arguments")
-        (text+
-            (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))
-                '((launch_first 3 "laxis_studio_launch_first")
-                  (launch_services 6 "laxis_studio_launch_services")
-                  (launch_preferences 2 "laxis_studio_launch_preferences")
-                  (launch_entry 2 "laxis_studio_launch_entry")
-                  (launch_report 4 "laxis_studio_launch_report")))
-            (arm64-boxed-linked-entry-with-state entry 0 nil bindings)
-            ".text\n.global laxis_aot_studio_entry\n.hidden laxis_aot_studio_entry\n"
-            ".type laxis_aot_studio_entry,%function\n.set laxis_aot_studio_entry,.Llinked_boxed_0\n"
-            (launch-dispatch definitions bindings)))))
+    (let ((definitions (append (launch-ui-declarations forms)
+                       (launch-renderer-declarations forms
+                           '(git-line-sign? git-pair-lines git-align-lines git-join-lines git-diff-palette
+                             git-console git-diff-console git-split-view git-tab-title) "diff dependencies")
+                       (launch-renderer-declarations forms
+                           '(git-conflict-console git-conflict-side git-conflict-view) "Git conflict")
+                       (read (text+ "(" (read-text-file "entry.lxs") "\n)"))))
+          (post-seed (launch-post-seed-forms forms)))
+      (let ((bindings (append '(("%studio-workspace-capability" 12)
+                               ("%studio-interpreter-clock-capability" 12)
+                               ("layout-mode-override" 11) ("layout-accessory-enabled" 11)
+                               ("studio-entry" 11) ("adaptive-keys" 11))
+                    (launch-bindings (arm64-workspace-first-defs forms))
+                    (launch-bindings post-seed))))
+      (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
+            (helpers (launch-helpers definitions bindings)))
+        (let ((targets (car helpers)))
+          (arm64-require (null? (at entry 2)) "studio-entry must take zero arguments")
+          (text+
+              (launch-post-seed-assembly post-seed)
+              (launch-origin-assembly forms bindings)
+              (launch-adaptive-keys-assembly forms)
+              (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))
+                  '((launch_first 3 "laxis_studio_launch_first")
+                    (launch_post_seed 1 "laxis_aot_activate_studio_post_seed")
+                    (launch_services 6 "laxis_studio_launch_services")
+                    (launch_preferences 2 "laxis_studio_launch_preferences")
+                    (launch_entry 2 "laxis_studio_launch_entry")
+                    (launch_report 4 "laxis_studio_launch_report")))
+              (at helpers 1)
+              (arm64-boxed-linked-entry-with-state
+                  (cons 'defn (cons 'studio-launch-entry (cdr (cdr entry)))) 0 targets bindings)
+              ".text\n.global laxis_aot_studio_entry\n.hidden laxis_aot_studio_entry\n"
+              ".type laxis_aot_studio_entry,%function\n.set laxis_aot_studio_entry,.Llinked_boxed_0\n"
+              (launch-dispatch definitions bindings targets)))))))
 (defn emit (profile)
     (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))
         (list true (text+
@@ -109,5 +379,33 @@ LXS
 test -s generated.S
 pending=$(mktemp -- "$(dirname -- "$out")/.laxis-seed-assembly.XXXXXXXX")
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$pending"
+if (( profile==2 )); then
+    # Append the exact staged compiler input as length-delimited readonly
+    # data. Do not retain an incbin dependency on a deleted temporary file.
+    cat >> "$pending" <<'ASM'
+.text
+.global laxis_aot_studio_source_view
+.hidden laxis_aot_studio_source_view
+.type laxis_aot_studio_source_view,%function
+laxis_aot_studio_source_view:
+    adrp x0, .Lstudio_source_bytes
+    add x0, x0, :lo12:.Lstudio_source_bytes
+    adrp x1, .Lstudio_source_length
+    ldr x1, [x1, :lo12:.Lstudio_source_length]
+    ret
+.size laxis_aot_studio_source_view, .-laxis_aot_studio_source_view
+.pushsection .rodata.laxis_studio_source,"a",%progbits
+.Lstudio_source_bytes:
+ASM
+    LC_ALL=C od -v -An -tu1 -w24 -- studio.lxs |
+        LC_ALL=C awk 'NF { printf "    .byte %s", $1; for (i=2;i<=NF;i++) printf ",%s",$i; printf "\n" }' >> "$pending"
+    cat >> "$pending" <<'ASM'
+.Lstudio_source_end:
+    .p2align 3
+.Lstudio_source_length:
+    .quad .Lstudio_source_end - .Lstudio_source_bytes
+.popsection
+ASM
+fi
 mv -fT -- "$pending" "$out"
 pending=

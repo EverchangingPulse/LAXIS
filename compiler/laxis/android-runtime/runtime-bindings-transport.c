@@ -15,6 +15,7 @@ extern int64_t laxis_reader_bindings_commit(struct laxis_environment*);
 extern int64_t laxis_reader_bindings_rollback(struct laxis_environment*);
 extern int64_t laxis_reader_bindings_new_frame(struct laxis_environment*,int64_t);
 extern int64_t laxis_reader_bindings_define(struct laxis_environment*,int64_t,int64_t,int64_t);
+extern int64_t laxis_reader_bindings_assign_root(struct laxis_environment*,const unsigned char*,int64_t,int64_t);
 extern int64_t laxis_reader_bindings_lookup(struct laxis_environment*,int64_t,const unsigned char*,int64_t,int64_t);
 
 int64_t laxis_environment_init(struct laxis_environment *env,void *arena,
@@ -88,6 +89,10 @@ INTERNAL int64_t laxis_binding_row(const struct laxis_environment *env,int64_t r
     const struct laxis_scope_row *entry=env->rows+row;
     return field==0 ? entry->value : entry->previous;
 }
+INTERNAL int64_t laxis_binding_store_row_value(struct laxis_environment *env,int64_t row,int64_t value) {
+    env->rows[row].value=value;
+    return value;
+}
 INTERNAL int64_t laxis_binding_value_kind(const struct laxis_environment *env,int64_t ref) {
     return laxis_arena_kind(env->arena,ref);
 }
@@ -129,6 +134,19 @@ int64_t laxis_environment_rollback(struct laxis_environment *env) {
 int64_t laxis_environment_new_frame(struct laxis_environment *env,int64_t parent) {
     return env && env->arena ? laxis_reader_bindings_new_frame(env,parent) : -3;
 }
+/* Literal symbols emitted by the compiler use the same canonical interner
+ * as seeded root names, not fresh stand-ins that compare unequal. */
+INTERNAL int64_t laxis_native_intern_build_symbol(struct laxis_environment *env,
+        const unsigned char *name,int64_t length) {
+    if (!env || !env->arena || !name || length<1 || length>128) return -3;
+    if (env->open) return laxis_environment_intern(env,name,length);
+    int64_t status=laxis_environment_begin(env);
+    if (status<0) return status;
+    const int64_t symbol=laxis_environment_intern(env,name,length);
+    status=symbol<0 ? symbol : laxis_environment_commit(env);
+    if (status<0) (void)laxis_environment_rollback(env);
+    return status<0 ? status : symbol;
+}
 int64_t laxis_environment_define(struct laxis_environment *env,int64_t frame,int64_t name,int64_t value) {
     return env && env->arena ? laxis_reader_bindings_define(env,frame,name,value) : -3;
 }
@@ -136,4 +154,10 @@ int64_t laxis_environment_lookup(struct laxis_environment *env,int64_t frame,
         const unsigned char *name,int64_t length,int64_t preview) {
     return env && env->arena && length <= 1048576
         ? laxis_reader_bindings_lookup(env,frame,name,length,preview!=0) : -3;
+}
+
+int64_t laxis_environment_assign_root(struct laxis_environment *env,
+        const unsigned char *name,int64_t length,int64_t value) {
+    return env && env->arena && length<=1048576
+        ? laxis_reader_bindings_assign_root(env,name,length,value) : -3;
 }

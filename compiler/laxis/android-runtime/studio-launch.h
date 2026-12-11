@@ -9,7 +9,9 @@ enum laxis_studio_launch_phase {
     LAXIS_STUDIO_LAUNCH_SERVICES=2,
     LAXIS_STUDIO_LAUNCH_ENTRY=3,
     LAXIS_STUDIO_LAUNCH_PREFERENCES=4,
-    LAXIS_STUDIO_LAUNCH_INIT_REQUEST=5
+    LAXIS_STUDIO_LAUNCH_INIT_REQUEST=5,
+    LAXIS_STUDIO_LAUNCH_POST_SEED=6,
+    LAXIS_STUDIO_LAUNCH_SOURCE=7
 };
 struct laxis_studio_launch_result {
     int64_t phase,status,value;

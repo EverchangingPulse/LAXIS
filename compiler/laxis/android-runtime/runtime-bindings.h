@@ -10,6 +10,8 @@ struct laxis_scope_frame { int64_t parent, head; };
 struct laxis_scope_row { int64_t frame, name, value, previous; };
 struct laxis_native_descriptor;
 struct laxis_timer_session;
+enum { LAXIS_STUDIO_LITERAL_SLOTS=512 };
+struct laxis_studio_literal { const void *site; int64_t value; };
 struct laxis_environment {
     void *arena; /* Initialized standalone value arena; dedicated owner. */
     struct laxis_scope_frame *frames;
@@ -23,6 +25,13 @@ struct laxis_environment {
     int studio_entry_fd_plus_one; /* Borrowed only while the linked entry runs. */
     int studio_dispatch_stage;
     uint64_t studio_workspace_device, studio_workspace_inode;
+    /* Owned by the verified linked image for the lifetime of this session. */
+    const unsigned char *studio_source_bytes;
+    int64_t studio_source_length, studio_source_handle;
+    /* Lazy canonical handles for the build-owned Studio helper table. */
+    int64_t studio_linked_functions[128];
+    int64_t studio_car_function;
+    struct laxis_studio_literal studio_literals[LAXIS_STUDIO_LITERAL_SLOTS];
 };
 
 /* Neither table nor arena may alias the environment or each other.
@@ -42,6 +51,9 @@ int64_t laxis_environment_define(struct laxis_environment*, int64_t frame,
     int64_t name_handle, int64_t value_handle);
 int64_t laxis_environment_lookup(struct laxis_environment*, int64_t frame,
     const unsigned char *name, int64_t length, int64_t preview);
+/* Only a committed root row may be updated; value slots stay immutable. */
+int64_t laxis_environment_assign_root(struct laxis_environment*,
+    const unsigned char *name,int64_t length,int64_t value);
 
 #ifdef __cplusplus
 }

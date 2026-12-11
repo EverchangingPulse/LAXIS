@@ -876,9 +876,9 @@ laxis_reader_bindings_define:
     ret
 .size laxis_reader_bindings_define, .-laxis_reader_bindings_define
 .p2align 2
-.global laxis_reader_bindings_scan_frame
-.type laxis_reader_bindings_scan_frame,%function
-laxis_reader_bindings_scan_frame:
+.global laxis_reader_bindings_find_row
+.type laxis_reader_bindings_find_row,%function
+laxis_reader_bindings_find_row:
     stp x29, x30, [sp, #-16]!
     mov x29, sp
     str x0, [sp, #-16]!
@@ -886,7 +886,7 @@ laxis_reader_bindings_scan_frame:
     str x2, [sp, #-16]!
     str x3, [sp, #-16]!
     str x4, [sp, #-16]!
-.Llaxis_reader_bindings_scan_frame_body:
+.Llaxis_reader_bindings_find_row_body:
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -894,13 +894,13 @@ laxis_reader_bindings_scan_frame:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_bindings_scan_frame_f
+    cbz x0, .Llaxis_reader_bindings_find_row_f
     movz x0, #65535
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32
     movk x0, #65535, lsl #48
-    b .Llaxis_reader_bindings_scan_frame_body_return
-.Llaxis_reader_bindings_scan_frame_f:
+    b .Llaxis_reader_bindings_find_row_body_return
+.Llaxis_reader_bindings_find_row_f:
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -909,7 +909,7 @@ laxis_reader_bindings_scan_frame:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_bindings_scan_frame_eqf
+    cbz x0, .Llaxis_reader_bindings_find_row_eqf
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -928,26 +928,15 @@ laxis_reader_bindings_scan_frame:
     ldr x3, [sp, #0]
     bl laxis_binding_name_equal
     add sp, sp, #64
-    b .Llaxis_reader_bindings_scan_frame_eqj
-.Llaxis_reader_bindings_scan_frame_eqf:
+    b .Llaxis_reader_bindings_find_row_eqj
+.Llaxis_reader_bindings_find_row_eqf:
     movz x0, #0
-.Llaxis_reader_bindings_scan_frame_eqj:
-    cbz x0, .Llaxis_reader_bindings_scan_frame_ef
-    sub x9, x29, #16
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
+.Llaxis_reader_bindings_find_row_eqj:
+    cbz x0, .Llaxis_reader_bindings_find_row_ef
     sub x9, x29, #32
     ldr x0, [x9]
-    str x0, [sp, #-16]!
-    movz x0, #0
-    str x0, [sp, #-16]!
-    ldr x0, [sp, #32]
-    ldr x1, [sp, #16]
-    ldr x2, [sp, #0]
-    bl laxis_binding_row
-    add sp, sp, #48
-    b .Llaxis_reader_bindings_scan_frame_body_return
-.Llaxis_reader_bindings_scan_frame_ef:
+    b .Llaxis_reader_bindings_find_row_body_return
+.Llaxis_reader_bindings_find_row_ef:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -985,12 +974,223 @@ laxis_reader_bindings_scan_frame:
     stur x3, [x29, #-64]
     stur x4, [x29, #-80]
     sub sp, x29, #80
-    b .Llaxis_reader_bindings_scan_frame_body
+    b .Llaxis_reader_bindings_find_row_body
+.Llaxis_reader_bindings_find_row_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_bindings_find_row, .-laxis_reader_bindings_find_row
+.p2align 2
+.global laxis_reader_bindings_scan_frame
+.type laxis_reader_bindings_scan_frame,%function
+laxis_reader_bindings_scan_frame:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+.Llaxis_reader_bindings_scan_frame_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_bindings_find_row
+    add sp, sp, #80
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_bindings_scan_frame_lf
+    sub x9, x29, #96
+    ldr x0, [x9]
+    b .Llaxis_reader_bindings_scan_frame_body_return
+.Llaxis_reader_bindings_scan_frame_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_binding_row
+    add sp, sp, #48
+    b .Llaxis_reader_bindings_scan_frame_body_return
 .Llaxis_reader_bindings_scan_frame_body_return:
     mov sp, x29
     ldp x29, x30, [sp], #16
     ret
 .size laxis_reader_bindings_scan_frame, .-laxis_reader_bindings_scan_frame
+.p2align 2
+.global laxis_reader_bindings_assign_root
+.type laxis_reader_bindings_assign_root,%function
+laxis_reader_bindings_assign_root:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_bindings_assign_root_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_binding_control
+    add sp, sp, #32
+    cbz x0, .Llaxis_reader_bindings_assign_root_f
+    movz x0, #65534
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_bindings_assign_root_body_return
+.Llaxis_reader_bindings_assign_root_f:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_bindings_assign_root_eqf
+    movz x0, #1
+    b .Llaxis_reader_bindings_assign_root_eqj
+.Llaxis_reader_bindings_assign_root_eqf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_bindings_assign_root_eqef
+    movz x0, #1
+    b .Llaxis_reader_bindings_assign_root_eqej
+.Llaxis_reader_bindings_assign_root_eqef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_binding_value_kind
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_bindings_assign_root_eqej:
+.Llaxis_reader_bindings_assign_root_eqj:
+    cbz x0, .Llaxis_reader_bindings_assign_root_ef
+    movz x0, #65533
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_bindings_assign_root_body_return
+.Llaxis_reader_bindings_assign_root_ef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_binding_frame
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_binding_control
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_bindings_find_row
+    add sp, sp, #80
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_bindings_assign_root_eelf
+    sub x9, x29, #80
+    ldr x0, [x9]
+    b .Llaxis_reader_bindings_assign_root_body_return
+.Llaxis_reader_bindings_assign_root_eelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_binding_store_row_value
+    add sp, sp, #48
+    b .Llaxis_reader_bindings_assign_root_body_return
+.Llaxis_reader_bindings_assign_root_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_bindings_assign_root, .-laxis_reader_bindings_assign_root
 .p2align 2
 .global laxis_reader_bindings_scan_scope
 .type laxis_reader_bindings_scan_scope,%function

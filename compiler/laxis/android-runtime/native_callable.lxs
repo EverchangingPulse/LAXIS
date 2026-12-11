@@ -69,6 +69,10 @@
             (if (= kind 0) 0
                 (if (= kind 4) (if (= (native_bool_payload (native_arena env) value) 0) 0 1) 1)))))
 
+(defn native_not ((env :i64) (value :i64)) :i64
+    (let ((truth (native_value_truth env value)))
+        (if (< truth 0) truth (native_box_bool env (= truth 0)))))
+
 (defn native_read_car ((env :i64) (value :i64)) :i64
     (let ((result (native_car (native_arena env) value)))
         (if (< result 0) -52 result)))
@@ -86,21 +90,69 @@
 
 ; eq? uses identity for pairs/callables and canonical symbols, byte value
 ; for text, and payload value for individually boxed booleans/integers.
+(defn native_identity_equal ((arena :i64) (left :i64) (right :i64)
+                              (lk :i64) (rk :i64)) :i64
+    (if (if (< lk 0) 1 (< rk 0)) -52
+        (if (= left right) 1
+            (if (= lk rk)
+                (if (= lk 1) (native_text_eq arena left right)
+                    (if (if (= lk 3) 1 (= lk 4))
+                        (= (native_bool_payload arena left) (native_bool_payload arena right))
+                        (if (= lk 9)
+                            (native_f64_eq (native_bool_payload arena left)
+                                (native_bool_payload arena right))
+                            (if (= lk 10) (native_big_equal arena left right) (= lk 14)))))
+                0))))
+
 (defn native_value_eq ((env :i64) (left :i64) (right :i64)) :i64
     (let ((arena (native_arena env)))
+        (let ((equal (native_identity_equal arena left right (native_kind arena left) (native_kind arena right))))
+            (if (< equal 0) equal (native_box_bool env equal)))))
+
+; Budget applies to the whole tree; walking the cdr is a tail call.
+; Leaves inside a pair require the same kind even for numeric values.
+(defn native_structural_count ((arena :i64) (left :i64) (right :i64)
+                                (depth :i64) (budget :i64)) :i64
+    (if (if (< budget 2) 1 (< 256 depth)) -53
         (let ((lk (native_kind arena left)) (rk (native_kind arena right)))
-            (if (if (< lk 0) 1 (< rk 0)) -52
-                (if (= left right) (native_box_bool env 1)
-                    (if (= lk rk)
-                        (native_box_bool env
-                            (if (= lk 1) (native_text_eq arena left right)
-                                (if (if (= lk 3) 1 (= lk 4))
-                                    (= (native_bool_payload arena left) (native_bool_payload arena right))
-                                    (if (= lk 9)
-                                        (native_f64_eq (native_bool_payload arena left)
-                                            (native_bool_payload arena right))
-                                        (if (= lk 10) (native_big_equal arena left right) 0)))))
-                        (native_box_bool env 0)))))))
+            (if (if (= lk 2) (if (= rk 2) (= (= left right) 0) 0) 0)
+                (let ((rest (native_structural_count arena (native_car arena left) (native_car arena right)
+                                (+ depth 1) (- budget 1))))
+                    (if (< 0 rest)
+                        (native_structural_count arena (native_cdr arena left) (native_cdr arena right) depth rest)
+                        rest))
+                (let ((equal (native_identity_equal arena left right lk rk)))
+                    (if (< 0 equal) (- budget 1) equal))))))
+
+(defn native_big_word_digits ((arena :i64) (big :i64) (word :i64) (at :i64)) :i64
+    (if (< at 8)
+        (if (= (native_big_byte arena big at) (native_word_byte arena word at))
+            (native_big_word_digits arena big word (+ at 1)) 0)
+        1))
+(defn native_big_word_equal ((arena :i64) (big :i64) (word :i64)) :i64
+    (if (< 8 (native_big_width arena big)) 0 (native_big_word_digits arena big word 0)))
+
+(defn native_numeric_equal_raw ((arena :i64) (left :i64) (right :i64)
+                                 (lk :i64) (rk :i64)) :i64
+    (if (if (< lk 0) 1 (< rk 0)) -52
+        (if (= lk rk)
+            (if (= lk 2)
+                (let ((equal (native_structural_count arena left right 0 1048577)))
+                    (if (< equal 0) equal (< 0 equal)))
+                (native_identity_equal arena left right lk rk))
+            (if (= lk 3)
+                (if (= rk 10) (native_big_word_equal arena right left)
+                    (if (= rk 9) (native_word_float_eq (native_bool_payload arena left)
+                        (native_bool_payload arena right)) 0))
+                (if (= rk 3)
+                    (native_numeric_equal_raw arena right left rk lk)
+                    ; Existing LAXIS requires explicit bigint/float conversion.
+                    (if (if (= lk 10) (= rk 9) (if (= lk 9) (= rk 10) 0)) -52 0))))))
+
+(defn native_numeric_equal ((env :i64) (left :i64) (right :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((equal (native_numeric_equal_raw arena left right (native_kind arena left) (native_kind arena right))))
+            (if (< equal 0) equal (native_box_bool env equal)))))
 
 ; Walk to nil even after the requested element is found. LAXIS at checks
 ; proper-list shape before the index's type and bounds.
@@ -172,3 +224,272 @@
                         (native_box_word env (+ a b))
                         (native_add_real env a b (= lk 9) (= rk 9))))
                     -52)))))
+
+; Decimal formatting works in the non-positive half of the machine word
+; range, so INT64_MIN never needs a positive intermediate.
+(defn native_text_digits ((sink :i64) (negative :i64)) :i64
+    (let ((quotient (native_word_div10 negative)))
+        (let ((status (if (= quotient 0) 0 (native_text_digits sink quotient))))
+            (if (< status 0) status
+                (native_text_sink_byte sink (+ 48 (- (* quotient 10) negative)))))))
+
+(defn native_text_word ((sink :i64) (word :i64)) :i64
+    (let ((status (if (< word 0) (native_text_sink_byte sink 45) 0)))
+        (if (< status 0) status
+            (native_text_digits sink (if (< 0 word) (- 0 word) word)))))
+
+(defn native_text_append_value ((arena :i64) (sink :i64) (value :i64)) :i64
+    (let ((kind (native_kind arena value)))
+        (if (= kind 3) (native_text_word sink (native_bool_payload arena value))
+            (if (if (= kind 1) 1 (= kind 7))
+                (native_text_sink_value sink arena value kind) -52))))
+
+(defn native_text_append_values ((arena :i64) (sink :i64) (args :i64)
+                                 (at :i64) (count :i64)) :i64
+    (if (< at count)
+        (let ((status (native_text_append_value arena sink (native_text_arg args at))))
+            (if (< status 0) status
+                (native_text_append_values arena sink args (+ at 1) count)))
+        0))
+
+(defn native_text_concat ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (< count 0) 1 (if (< 32 count) 1 (if (< 0 count) (= args 0) 0)))
+        -51
+        (let ((arena (native_arena env)))
+            (if (if (= count 1) (= (native_kind arena (native_text_arg args 0)) 1) 0)
+                (native_text_arg args 0)
+                (let ((sink (native_text_sink_new)))
+                    (if (= sink 0) -53
+                        (let ((status (native_text_append_values arena sink args 0 count)))
+                            (native_text_sink_done env sink status))))))))
+
+; Check the whole list before user callbacks can run. Capture values in
+; call order, then cons results back to front without allocating two lists.
+(defn native_map_list_size ((arena :i64) (list_value :i64) (count :i64)) :i64
+    (if (= list_value 0) count
+        (if (< 1048575 count) -53
+            (if (= (native_kind arena list_value) 2)
+                (native_map_list_size arena (native_cdr arena list_value) (+ count 1)) -57))))
+(defn native_text_append_list ((arena :i64) (sink :i64) (items :i64)) :i64
+    (if (= items 0) 0
+        (let ((status (native_text_append_value arena sink (native_car arena items))))
+            (if (< status 0) status
+                (native_text_append_list arena sink (native_cdr arena items))))))
+(defn native_text_concat_list ((env :i64) (items :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((size (native_map_list_size arena items 0)))
+            (if (< size 0) size
+                (if (if (= size 1) (= (native_kind arena (native_car arena items)) 1) 0)
+                    (native_car arena items)
+                    (let ((sink (native_text_sink_new)))
+                        (if (= sink 0) -53
+                            (native_text_sink_done env sink (native_text_append_list arena sink items)))))))))
+
+(defn native_map_values ((env :i64) (arena :i64) (fn_value :i64)
+                         (list_value :i64) (results :i64) (index :i64)) :i64
+    (if (= list_value 0) 0
+        (let ((value (native_map_unary_call env fn_value (native_car arena list_value))))
+            (if (< value 0) value
+                (let ((stored (native_map_store results index value)))
+                    (if (< stored 0) stored
+                        (native_map_values env arena fn_value (native_cdr arena list_value)
+                            results (+ index 1))))))))
+(defn native_map_cons_results ((env :i64) (results :i64)
+                               (count :i64) (tail :i64)) :i64
+    (if (= count 0) tail
+        (let ((next (- count 1)))
+            (let ((pair (native_pair env (native_text_arg results next) tail)))
+                (if (< pair 0) pair (native_map_cons_results env results next pair))))))
+(defn native_map_into ((env :i64) (fn_value :i64) (list_value :i64)
+                       (results :i64) (size :i64)) :i64
+    (let ((status (native_map_values env (native_arena env) fn_value list_value results 0)))
+        (if (< status 0) status (native_map_cons_results env results size 0))))
+(defn native_map_list ((env :i64) (fn_value :i64) (list_value :i64)) :i64
+    (if (< (native_callable_arity env fn_value) 0) -52
+        (let ((size (native_map_list_size (native_arena env) list_value 0)))
+            (if (< 0 size) (native_map_storage env fn_value list_value size) size))))
+
+(defn native_list_length ((env :i64) (list_value :i64)) :i64
+    (let ((size (native_map_list_size (native_arena env) list_value 0)))
+        (if (< size 0) size (native_box_word env size))))
+
+; Validate before allocation, then reverse by consing into a fresh spine.
+(defn native_reverse_tail ((env :i64) (arena :i64) (items :i64) (out :i64)) :i64
+    (if (= items 0) out
+        (let ((pair (native_pair env (native_car arena items) out)))
+            (if (< pair 0) pair
+                (native_reverse_tail env arena (native_cdr arena items) pair)))))
+(defn native_reverse_list ((env :i64) (items :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((size (native_map_list_size arena items 0)))
+            (if (< size 0) size (native_reverse_tail env arena items 0)))))
+
+(defn native_reduce_tail ((env :i64) (arena :i64) (fn_value :i64)
+                          (items :i64) (acc :i64)) :i64
+    (if (= items 0) acc
+        (let ((value (native_reduce_call env fn_value acc (native_car arena items) 2)))
+            (if (< value 0) value
+                (native_reduce_tail env arena fn_value (native_cdr arena items) value)))))
+(defn native_reduce_list ((env :i64) (fn_value :i64) (items :i64)
+                          (initial :i64) (has_initial :i64)) :i64
+    (if (< (native_callable_arity env fn_value) 0) -52
+        (let ((arena (native_arena env)))
+            (let ((size (native_map_list_size arena items 0)))
+                (if (< size 0) size
+                    (if has_initial (native_reduce_tail env arena fn_value items initial)
+                        (if (= size 0) (native_reduce_call env fn_value 0 0 0)
+                            (native_reduce_tail env arena fn_value (native_cdr arena items)
+                                (native_car arena items)))))))))
+(defn native_filter_values ((env :i64) (arena :i64) (fn_value :i64)
+                            (list_value :i64) (items :i64) (accepted :i64)) :i64
+    (if (= list_value 0) accepted
+        (let ((head (native_car arena list_value)))
+            (let ((picked (native_map_unary_call env fn_value head)))
+                (if (< picked 0) picked
+                    (let ((truth (native_value_truth env picked)))
+                        (if (< truth 0) truth
+                            (if (= truth 0)
+                                (native_filter_values env arena fn_value (native_cdr arena list_value)
+                                    items accepted)
+                                (let ((stored (native_map_store items accepted head)))
+                                    (if (< stored 0) stored
+                                        (native_filter_values env arena fn_value (native_cdr arena list_value)
+                                            items (+ accepted 1))))))))))))
+(defn native_filter_into ((env :i64) (fn_value :i64) (list_value :i64) (items :i64)) :i64
+    (let ((count (native_filter_values env (native_arena env) fn_value list_value items 0)))
+        (if (< count 0) count (native_map_cons_results env items count 0))))
+(defn native_filter_list ((env :i64) (fn_value :i64) (list_value :i64)) :i64
+    (if (< (native_callable_arity env fn_value) 0) -52
+        (let ((size (native_map_list_size (native_arena env) list_value 0)))
+            (if (< 0 size) (native_filter_storage env fn_value list_value size) size))))
+
+(defn native_append_size ((arena :i64) (args :i64) (index :i64)
+                           (arity :i64) (total :i64)) :i64
+    (if (< index arity)
+        (let ((size (native_map_list_size arena (native_text_arg args index) total)))
+            (if (< size 0) size
+                (native_append_size arena args (+ index 1) arity size)))
+        total))
+(defn native_append_list ((arena :i64) (source :i64) (items :i64) (index :i64)) :i64
+    (if (= source 0) index
+        (let ((put (native_map_store items index (native_car arena source))))
+            (if (< put 0) put
+                (native_append_list arena (native_cdr arena source) items (+ index 1))))))
+(defn native_append_fill ((arena :i64) (args :i64) (arity :i64)
+                           (items :i64) (arg_index :i64) (item_index :i64)) :i64
+    (if (< arg_index arity)
+        (let ((next (native_append_list arena (native_text_arg args arg_index) items item_index)))
+            (if (< next 0) next
+                (native_append_fill arena args arity items (+ arg_index 1) next)))
+        item_index))
+(defn native_append_into ((env :i64) (args :i64) (arity :i64)
+                           (items :i64) (size :i64)) :i64
+    (let ((filled (native_append_fill (native_arena env) args arity items 0 0)))
+        (if (= filled size) (native_map_cons_results env items size 0)
+            (if (< filled 0) filled -52))))
+(defn native_append ((env :i64) (args :i64) (arity :i64)) :i64
+    (if (if (< arity 0) 1 (if (< 32 arity) 1 (if (< 0 arity) (= args 0) 0)))
+        -51
+        (let ((size (native_append_size (native_arena env) args 0 arity 0)))
+            (if (< 0 size) (native_append_storage env args arity size) size))))
+
+(defn native_text_match ((env :i64) (haystack :i64) (needle :i64) (prefix :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (if (= (native_kind arena haystack) 1) (= (native_kind arena needle) 1) 0)
+            (native_box_bool env (native_text_search arena haystack needle prefix))
+            -52)))
+(defn native_text_contains ((env :i64) (haystack :i64) (needle :i64)) :i64
+    (native_text_match env haystack needle 0))
+(defn native_text_prefix ((env :i64) (haystack :i64) (needle :i64)) :i64
+    (native_text_match env haystack needle 1))
+
+(defn native_signed_digits_less ((arena :i64) (left :i64) (right :i64)
+                                 (lk :i64) (rk :i64) (at :i64)) :i64
+    (if (< at 0) 0
+        (let ((a (native_big_digit arena left (= lk 3) at))
+              (b (native_big_digit arena right (= rk 3) at)))
+            (if (= a b) (native_signed_digits_less arena left right lk rk (- at 1)) (< a b)))))
+(defn native_signed_less ((arena :i64) (left :i64) (right :i64)
+                          (lk :i64) (rk :i64)) :i64
+    (let ((a (if (= lk 3) 8 (native_big_width arena left)))
+          (b (if (= rk 3) 8 (native_big_width arena right))))
+        (let ((width (if (< a b) b a)))
+            (let ((ls (native_big_digit arena left (= lk 3) width))
+                  (rs (native_big_digit arena right (= rk 3) width)))
+                (if (= ls rs) (native_signed_digits_less arena left right lk rk (- width 1)) (< rs ls))))))
+
+(defn native_less_raw ((arena :i64) (left :i64) (right :i64) (lk :i64) (rk :i64)) :i64
+    (if (if (= lk 9) 1 (= rk 9))
+        (if (if (native_add_supported lk) (native_add_supported rk) 0)
+            (native_float_order (native_bool_payload arena left) (native_bool_payload arena right)
+                (= lk 9) (= rk 9)) -52)
+        (if (if (= lk 3) (= rk 3) 0)
+            (< (native_bool_payload arena left) (native_bool_payload arena right))
+            (if (if (= lk 3) (= rk 10) (if (= lk 10) (if (= rk 3) 1 (= rk 10)) 0))
+                (native_signed_less arena left right lk rk) -52))))
+(defn native_less ((env :i64) (left :i64) (right :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((less (native_less_raw arena left right (native_kind arena left) (native_kind arena right))))
+            (if (< less 0) less (native_box_bool env less)))))
+(defn native_greater ((env :i64) (left :i64) (right :i64)) :i64
+    (native_less env right left))
+
+; A negative encoded condition carries a validated local arena handle. The
+; low negative statuses remain ABI failures until mapped by a specific host.
+(defn native_condition_handle_p ((arena :i64) (value :i64)) :i64
+    (= (native_kind arena value) 13))
+
+(defn native_condition_make ((env :i64) (type :i64) (message :i64)
+                             (data :i64) (cause :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (if (= (native_kind arena type) 7)
+                (if (= (native_kind arena message) 1)
+                    (if (< (native_kind arena data) 0) 0
+                        (if (= cause 0) 1 (native_condition_handle_p arena cause))) 0) 0)
+            (let ((tail (native_pair env cause 0)))
+                (if (< tail 0) tail
+                    (let ((with_data (native_pair env data tail)))
+                        (if (< with_data 0) with_data
+                            (let ((with_message (native_pair env message with_data)))
+                                (if (< with_message 0) with_message
+                                    (let ((fields (native_pair env type with_message)))
+                                        (if (< fields 0) fields
+                                            (let ((handle (native_condition_new arena fields)))
+                                                (if (< handle 0) -53 handle))))))))))
+            -52)))
+
+(defn native_condition_raise ((env :i64) (value :i64)) :i64
+    (if (native_condition_handle_p (native_arena env) value)
+        (- -1048576 value)
+        -52))
+
+(defn native_condition_from_status ((env :i64) (status :i64)) :i64
+    (if (< status -1048576)
+        (let ((value (- -1048576 status)))
+            (if (native_condition_handle_p (native_arena env) value) value 0))
+        0))
+
+(defn native_condition_field ((env :i64) (value :i64) (index :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (native_condition_handle_p arena value)
+            (if (if (< index 0) 1 (< 3 index)) -52
+                (native_condition_field_at arena (native_condition_fields arena value) index))
+            -52)))
+
+(defn native_condition_field_at ((arena :i64) (row :i64) (index :i64)) :i64
+    (if (= index 0) (native_car arena row)
+        (native_condition_field_at arena (native_cdr arena row) (- index 1))))
+
+; The byte adapter normalizes a leading colon and classifies known names.
+; Equality is checked separately, including for user-defined condition types.
+(defn native_condition_family_match ((expected :i64) (actual :i64) (exact :i64)) :i64
+    (if exact 1
+        (if (if (= expected 1) 1 (= expected 2)) 1
+            (if (= expected 3)
+                (if (= actual 1) 0 (if (= actual 4) 0 1))
+                (if (= expected 5) (= actual 6)
+                    (if (= expected 7)
+                        (if (= actual 5) 1
+                            (if (= actual 6) 1
+                                (if (< 7 actual) (< actual 13) 0)))
+                        0))))))

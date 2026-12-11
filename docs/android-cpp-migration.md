@@ -243,10 +243,15 @@ LAXIS owns timer and event policy. The native wall-clock archive uses
 compiled LAXIS for elapsed/deadline limits and a thin C adapter for
 Android's monotonic clock and absolute waits. The LAXIS interpreter
 can install trusted, session-specific wall-clock providers; the legacy
-functions remain the default for offline host sessions. The Android
-interpreter launch path still has to supply the native providers, and
-the separately compiled callback route still needs its own integration.
-This is not yet a whole `timers.cpp` replacement.
+functions remain the default for offline host sessions. For a build-owned
+Studio native entry, the compiler lowers the interpreter's existing private
+clock hooks to that entry's timer-session adapters. A successful wait
+returns unit; it does not advance the compiled queue's virtual time.
+An unsuccessful wait leaves the due interpreter timer queued rather than
+losing or rescheduling its callback. The Android interpreter launch path
+still needs to instantiate the compiled interpreter root and map returned
+platform failures into guest conditions. This is not yet a whole
+`timers.cpp` replacement.
 
 The replacement native archive also contains a compiled LAXIS scheduler and
 event registry. The scheduler supports virtual/wall advancement, one-shot

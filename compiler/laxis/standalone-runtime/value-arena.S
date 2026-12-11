@@ -144,6 +144,33 @@ laxis_arena_symbol_view:
     b .Lname_view
 .size laxis_arena_symbol_view, .-laxis_arena_symbol_view
 
+// Cold-launch transport only. x1 points into the verified image's immutable
+// mapping and must outlive the arena. Never use for decoded or heap bytes.
+// Kind stays text; reserved word is the optional readonly external pointer.
+.global laxis_arena_linked_text
+.hidden laxis_arena_linked_text
+.type laxis_arena_linked_text,%function
+laxis_arena_linked_text:
+    cbz x0,.Lbad
+    cbz x1,.Lbad
+    cbz x2,.Lbad
+    tbnz x2,#63,.Lbad
+    adds x10,x1,x2
+    b.cs .Lbad
+    ldp x8,x9,[x0]
+    cmp x8,x9
+    b.hs .Lbad
+    add x10,x0,#32
+    add x10,x10,x8,lsl #5
+    mov x11,#1
+    stp x11,xzr,[x10]
+    stp x2,x1,[x10,#16]
+    add x8,x8,#1
+    str x8,[x0]
+    mov x0,x8
+    ret
+.size laxis_arena_linked_text, .-laxis_arena_linked_text
+
 .global laxis_arena_text_view
 .type laxis_arena_text_view,%function
 // (arena, text handle) -> (borrowed pointer, byte count); (NULL,0) on error.
@@ -162,8 +189,14 @@ laxis_arena_text_view:
     cmp x12,x14
     b.ne .Lbad_view
     ldr x1,[x11,#16]
+    cmp x14,#1
+    b.ne .Lslab_view
+    ldr x0,[x11,#24]
+    cbnz x0,.Lview_done
+.Lslab_view:
     add x10,x10,x9,lsl #5
     add x0,x10,x13
+.Lview_done:
     ret
 .Lbad_view:
     mov x0,#0
@@ -233,6 +266,12 @@ laxis_arena_scalar:
     cbz x0,.Lbad
     cmp x1,#3
     b.eq .Lscalar_alloc
+    // Tag 14 is unit: a single logical value, distinct from nil.
+    cmp x1,#14
+    b.ne .Lscalar_check_real
+    cbnz x2,.Lbad
+    b .Lscalar_alloc
+.Lscalar_check_real:
     cmp x1,#9
     b.ne .Lscalar_check_bool
     ubfx x11,x2,#52,#11

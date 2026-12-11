@@ -42,17 +42,21 @@
 
 (defn arm64-startup-dashed-name-tail? (points)
     (if (null? points) true
-        (if (if (= (car points) 45) true (arm64-reader-name-byte? (car points) true))
-            (arm64-startup-dashed-name-tail? (cdr points)) false)))
+        (if (= (car points) 63)
+            (null? (cdr points))
+            (if (if (= (car points) 45) true (arm64-reader-name-byte? (car points) true))
+                (arm64-startup-dashed-name-tail? (cdr points)) false))))
 
 (defn arm64-startup-name? (name)
     (if (arm64-independent-ir-typed-name? name)
-        (let ((text_name (text+ name)))
-            (if (if (< 0 (text-length text_name)) (< (text-length text_name) 129) false)
-                (let ((points (text->codepoints text_name)))
-                    (if (arm64-reader-name-byte? (car points) false)
-                        (arm64-startup-dashed-name-tail? (cdr points)) false))
-                false))
+        (if (arm64-control-name-member? name '(%g-wiki-current %g-wiki-history %g-wiki-show-markup))
+            true
+            (let ((text_name (text+ name)))
+                (if (if (< 0 (text-length text_name)) (< (text-length text_name) 129) false)
+                    (let ((points (text->codepoints text_name)))
+                        (if (arm64-reader-name-byte? (car points) false)
+                            (arm64-startup-dashed-name-tail? (cdr points)) false))
+                    false)))
         false))
 
 (defn arm64-startup-symbol-in? (symbol names)
@@ -193,11 +197,11 @@
 (defn arm64-startup-emit-bytes (bytes)
     (arm64-startup-join-lines (arm64-startup-byte-lines bytes 0 "" nil)))
 
-(defn arm64-startup-rows (rows index seen)
+(defn arm64-startup-rows (rows index seen prefix)
     (if (null? rows) ""
         (let ((row (car rows)))
             (let ((name (car row)) (op (at row 1)) (word (at row 2)) (bytes (at row 3))
-                  (label (text+ ".Lstartup_data_" index)))
+                  (label (text+ prefix index)))
                 (arm64-require (not (arm64-callback-seen? name seen)) "Duplicate startup binding")
                 (text+
                     ".pushsection .rodata,\"a\",%progbits\n" label "_name:\n"
@@ -206,7 +210,7 @@
                     ".popsection\n.pushsection .data.rel.ro.local,\"aw\",%progbits\n"
                     "    .quad " op ", 0, " label "_name, " (text-length name) ", " word ", "
                     (if (null? bytes) "0" (text+ label "_bytes")) ", " (length bytes) "\n.popsection\n"
-                    (arm64-startup-rows (cdr rows) (+ index 1) (cons name seen)))))))
+                    (arm64-startup-rows (cdr rows) (+ index 1) (cons name seen) prefix))))))
 
 (defn arm64-startup-check-literals (rows units)
     (if (null? rows) true
@@ -247,5 +251,5 @@
             "    add x1, x1, :lo12:.Lstartup_activation_rows\n"
             "    mov x2, #" (length rows) "\n    b laxis_activate_verified_data\n"
             ".size " label ", .-" label "\n"
-            (arm64-startup-rows rows 0 nil)
+            (arm64-startup-rows rows 0 nil ".Lstartup_data_")
             ".section .note.GNU-stack,\"\",%progbits\n"))))

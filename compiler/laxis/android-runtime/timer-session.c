@@ -3,6 +3,7 @@
 
 extern int64_t laxis_arena_kind(void*,int64_t);
 extern int64_t laxis_arena_scalar_payload(void*,int64_t);
+extern int64_t laxis_native_box_unit(struct laxis_environment*);
 extern int64_t laxis_native_box_i64(struct laxis_environment*,int64_t);
 extern int64_t laxis_native_startup_bool(struct laxis_environment*,int64_t);
 
@@ -30,6 +31,19 @@ static int64_t box(struct laxis_environment *env,int64_t word) {
 }
 static int64_t boolean(struct laxis_environment *env,int64_t word) {
     return word<0 ? word : laxis_native_startup_bool(env,word!=0);
+}
+/* Private interpreter adapters; they use the session's monotonic clock,
+ * not the compiled timer queue's virtual time or callback registry. */
+INTERNAL int64_t laxis_native_interpreter_wall_now(struct laxis_environment *env) {
+    struct laxis_timer_session *s=session(env);
+    return s ? box(env,laxis_timer_clock_elapsed(&s->clock)) : -3;
+}
+INTERNAL int64_t laxis_native_interpreter_wall_wait(struct laxis_environment *env,int64_t deadline) {
+    struct laxis_timer_session *s=session(env);
+    if (!s) return -3;
+    if (!is_word(env,deadline)) return -52;
+    const int64_t status=laxis_timer_clock_wait(&s->clock,laxis_arena_scalar_payload(env->arena,deadline));
+    return status<0 ? status : laxis_native_box_unit(env);
 }
 static int64_t schedule(struct laxis_environment *env,int64_t delay,int64_t fn,int64_t periodic) {
     struct laxis_timer_session *s=session(env);
