@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Generation is development-only; the output is linked directly into Studio.
+set -euo pipefail
+if (( $# != 2 )); then echo "Usage: $0 LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+bootstrap=$(realpath "$1")
+out=$(realpath -m "$2")
+root=$(cd -- "$(dirname -- "$0")" && pwd)
+managed="$root/integrated/managed"
+rt="$root/standalone-runtime"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+{
+    for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+        closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+        cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+    done
+    cat <<'LXS'
+(defn emit (src)
+    (list true (arm64-standalone-reader-unit (read src)
+        '((arena_lexeme_length 2 "laxis_studio_json_text_length")
+          (arena_lexeme_byte 3 "laxis_studio_json_text_byte")))))
+LXS
+} > compiler.lxs
+"$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$rt/studio-json-text.lxs" "$rt/studio-json-model.lxs" "$root/android-runtime/studio-request-json.lxs")
+)" > generated.S
+test -s generated.S
+sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

@@ -35,7 +35,7 @@
 (defn studio_json_value ((arena :i64) (root :i64) (out :i64) (depth :i64)) :i64
     (if (< 64 depth) -1
         (let ((kind (arena_kind arena root)))
-            (if (= kind 1) (studio_json_text arena root out)
+            (if (if (= kind 1) 1 (= kind 7)) (studio_json_text arena root out)
                 (if (= kind 3) (studio_json_integer out (arena_scalar_payload arena root))
                     (if (= kind 4) (studio_json_boolean out (arena_scalar_payload arena root))
                         (if (if (= kind 0) 1 (= kind 2))

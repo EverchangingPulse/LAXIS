@@ -176,6 +176,17 @@ function(laxis_generate_workspace_seed target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-read.c"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-session-owner.c")
         list(APPEND stage_policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_launch.lxs" "${seed_NATIVE_ENTRY}")
+        set(reply "${CMAKE_CURRENT_BINARY_DIR}/${target}-reply.S")
+        set(reply_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-request-json-assembly.sh")
+        add_custom_command(
+            OUTPUT "${reply}"
+            COMMAND "${laxis_seed_bash}" "${reply_driver}" "${seed_BOOTSTRAP}" "${reply}"
+            DEPENDS "${reply_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
+                "${laxis_standalone}/studio-json-model.lxs" "${laxis_standalone}/studio-json-text.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-request-json.lxs"
+            VERBATIM)
+        list(APPEND seed_sources "${reply}" "${laxis_standalone}/studio-wire-buffer.S"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-request-json.c")
         set(preferences "${CMAKE_CURRENT_BINARY_DIR}/${target}-preferences.S")
         set(pref_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-layout-preferences-assembly.sh")
         add_custom_command(
