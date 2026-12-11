@@ -17,6 +17,7 @@ cd "$work"
     (list true (arm64-standalone-reader-unit (read src)
         '((native_text_byte 3 "laxis_native_text_byte")
           (native_arena 1 "laxis_native_arena")
+          (native_box_bool 2 "laxis_native_startup_bool")
           (native_text_size 2 "laxis_native_text_size")
           (native_text_copy_slice 4 "laxis_native_text_copy_slice")
           (native_pair 3 "laxis_native_startup_pair")

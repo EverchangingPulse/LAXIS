@@ -13,6 +13,7 @@ extern int64_t laxis_arena_cdr(void *,int64_t);
 extern int64_t laxis_arena_kind(void *,int64_t);
 extern int64_t laxis_native_wiki_read_data(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_wiki_lower(struct laxis_environment *,int64_t);
+extern int64_t laxis_reader_native_wiki_term_p(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_dictionary_from_pairs(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_dictionary_get(struct laxis_environment *,int64_t,int64_t);
 extern int64_t laxis_reader_native_dictionary_get_default(struct laxis_environment *,int64_t,int64_t,int64_t);
@@ -79,6 +80,17 @@ int main(int argc,char **argv) {
         CHECK(matches(laxis_arena_text_view(memory,nth(nth(value,2),1)),label));
         CHECK(pair_count(value)==(i==1 ? 1509u : 1189u));
         const int64_t records=nth(nth(value,3),1);
+        if (i==2) {
+            for (int64_t tail=records;tail;tail=laxis_arena_cdr(memory,tail)) {
+                const int64_t term=laxis_arena_car(memory,laxis_arena_car(memory,tail));
+                const int64_t valid=laxis_reader_native_wiki_term_p(&env,term);
+                if (valid<1 || !laxis_arena_scalar_payload(memory,valid)) {
+                    const struct text_view name=laxis_arena_text_view(memory,term);
+                    fprintf(stderr,"Unexpected term result for %.*s\n",(int)name.length,name.data);
+                    CHECK(0);
+                }
+            }
+        }
         const int64_t dictionary=laxis_reader_native_dictionary_from_pairs(&env,records);
         CHECK(dictionary>0);
         const int64_t entry=laxis_arena_car(memory,records);
@@ -115,6 +127,13 @@ int main(int argc,char **argv) {
     const unsigned char malformed_utf8[]={0xC0,0x80};
     const int64_t bad_text=laxis_arena_text(memory,malformed_utf8,sizeof(malformed_utf8));
     CHECK(laxis_reader_native_wiki_lower(&env,bad_text)<0);
+    const char *test_terms[]={"a b","a  b","A","[]"," é","é","a.b","a ","","kind?"};
+    const int expected[]={1,0,0,1,0,1,0,0,0,1};
+    for (size_t i=0;i<sizeof expected/sizeof *expected;++i) {
+        const int64_t text=laxis_arena_text(memory,(const unsigned char *)test_terms[i],(int64_t)strlen(test_terms[i]));
+        const int64_t valid=laxis_reader_native_wiki_term_p(&env,text);
+        CHECK(valid>0 && laxis_arena_scalar_payload(memory,valid)==expected[i]);
+    }
     puts("PASS: ARM64 decodes and indexes both real Wiki catalogues without evaluating them");
     return 0;
 }

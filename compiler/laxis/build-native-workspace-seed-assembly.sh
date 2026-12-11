@@ -73,7 +73,7 @@ fi
             (if (syntax-contextual? name) false
                 (arm64-control-name-member? name
                     '(%g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view
-                      %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-load! %wiki-lower)))
+                      %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-check-term %wiki-load! %wiki-lower)))
             false)))
 (defn launch-helper-plan (definitions bindings)
     (arm64-require (if (list? definitions) (< (length definitions) 1025) false)
@@ -736,6 +736,37 @@ fi
             "Stock Wiki case normalization changed")
         '((defn %wiki-lower (text) (studio-wiki-lower text)))))
 
+(defn launch-wiki-term-validation (forms)
+    (let ((stock (car (launch-renderer-declarations forms '(%wiki-check-term) "Wiki term validation"))))
+        (arm64-require (= stock
+            '(defn %wiki-check-term (record entries)
+  (%wiki-require (if (cons? record) (string? (car record)) false) "Invalid Wiki term key")
+  (let ((term (car record)) (keys (cdr record)))
+    (%wiki-require (if (> (text-length term) 0) (not (> (text-length term) 512)) false)
+      "Invalid Wiki term length")
+    (let ((words (%wiki-words term)))
+      (%wiki-require
+        (if (null? words)
+          (reduce (fn (ok code)
+            (if ok (if (< code 33) false (if (> code 126) false (not (%wiki-word-code? code)))) false))
+            (text->codepoints term) true)
+          (eq? term (%wiki-join words " ")))
+        "Wiki term is not normalized"))
+    (%wiki-check-keys keys entries 4096 "Invalid Wiki term target")
+    (%wiki-require (not (null? keys)) "Wiki term requires a target")
+    record)))
+            "Stock Wiki term validation changed")
+        '(
+(defn %wiki-check-term (record entries)
+  (%wiki-require (if (cons? record) (string? (car record)) false) "Invalid Wiki term key")
+  (let ((term (car record)) (keys (cdr record)))
+    (%wiki-require (if (> (text-length term) 0) (not (> (text-length term) 512)) false)
+      "Invalid Wiki term length")
+    (%wiki-require (studio-wiki-term? term) "Wiki term is not normalized")
+    (%wiki-check-keys keys entries 4096 "Invalid Wiki term target")
+    (%wiki-require (not (null? keys)) "Wiki term requires a target")
+    record)))))
+
 (defn launch-wiki-validation (forms)
     (let ((require (car (launch-renderer-declarations forms '(%wiki-require) "Wiki validation"))))
         (arm64-require (= require
@@ -744,8 +775,10 @@ fi
         (append
             '((defn %wiki-require (check message)
                 (if check unit (throw (condition ':runtime-error message)))))
-            (launch-renderer-declarations forms '(%wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-load!)
-                "Wiki catalogue validation"))))
+            (launch-renderer-declarations forms '(%wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry)
+                "Wiki catalogue validation")
+            (launch-wiki-term-validation forms)
+            (launch-renderer-declarations forms '(%wiki-load!) "Wiki index loading"))))
 
 (defn launch-production-renderer-group ()
     '(layout-render-section layout-legacy-part layout-fragment-role adaptive-toolbar
