@@ -193,6 +193,16 @@ function(laxis_generate_workspace_seed target)
             VERBATIM)
         list(APPEND seed_sources "${reply}" "${laxis_standalone}/studio-wire-buffer.S"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-request-json.c")
+        set(source_reader "${CMAKE_CURRENT_BINARY_DIR}/${target}-source-reader.S")
+        set(source_reader_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-source-reader-assembly.sh")
+        add_custom_command(
+            OUTPUT "${source_reader}"
+            COMMAND "${laxis_seed_bash}" "${source_reader_driver}" "${seed_BOOTSTRAP}" "${source_reader}"
+            DEPENDS "${source_reader_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-source-reader.lxs"
+            VERBATIM)
+        list(APPEND seed_sources "${source_reader}")
+
         set(preferences "${CMAKE_CURRENT_BINARY_DIR}/${target}-preferences.S")
         set(pref_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-layout-preferences-assembly.sh")
         add_custom_command(

@@ -12,6 +12,7 @@
     (cond
         ((eq? op 'studio-layout-preferences) "laxis_native_layout_preferences")
         ((eq? op 'host-read) "laxis_native_studio_workspace_read")
+        ((eq? op 'host-symbols) "laxis_reader_native_host_symbols")
         ((eq? op 'host-file-present?) "laxis_native_studio_workspace_present")
         ((eq? op 'cancel-timer) "laxis_native_timer_cancel")
         ((eq? op 'off-event) "laxis_native_event_unsubscribe")
@@ -779,7 +780,8 @@
                 (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
                     "Boxed unary primitive is shadowed or contextual")
                 (if (if (eq? op 'host-read) true
-                        (if (eq? op 'host-file-present?) true (eq? op 'studio-layout-preferences)))
+                        (if (eq? op 'host-symbols) true
+                            (if (eq? op 'host-file-present?) true (eq? op 'studio-layout-preferences))))
                     (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
                         "Workspace I/O requires the Studio launch profile")
                     unit)

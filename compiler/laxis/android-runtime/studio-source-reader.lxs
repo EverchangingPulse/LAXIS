@@ -1,0 +1,329 @@
+; Non-evaluating whole-form source reader for Studio declaration discovery.
+; C only supplies byte views, text copying, and arena pair construction.
+; Offsets are bytes. A negative result means the current form is incomplete
+; or invalid. Earlier complete forms remain available to the caller.
+
+(defn ss_space ((byte :i64)) :i64
+    (if (= byte 32) 1 (if (< byte 9) 0 (< byte 14))))
+
+(defn ss_comment ((arena :i64) (source :i64) (pos :i64)) :i64
+    (let ((byte (native_text_byte arena source pos)))
+        (if (if (< byte 0) 1 (= byte 10)) pos
+            (ss_comment arena source (+ pos 1)))))
+
+(defn ss_skip ((arena :i64) (source :i64) (pos :i64)) :i64
+    (let ((byte (native_text_byte arena source pos)))
+        (if (ss_space byte) (ss_skip arena source (+ pos 1))
+            (if (= byte 59) (ss_skip arena source (ss_comment arena source (+ pos 1))) pos))))
+
+(defn ss_open ((byte :i64)) :i64
+    (if (= byte 40) 41 (if (= byte 91) 93 0)))
+
+(defn ss_close ((byte :i64)) :i64 (if (= byte 41) 1 (= byte 93)))
+
+(defn ss_prefix ((byte :i64)) :i64
+    (if (= byte 39) 1 (if (= byte 96) 1 (= byte 44))))
+
+(defn ss_delimiter ((byte :i64)) :i64
+    (if (< byte 0) 1
+        (if (ss_space byte) 1
+            (if (ss_open byte) 1
+                (if (ss_close byte) 1
+                    (if (ss_prefix byte) 1 (if (= byte 34) 1 (= byte 59))))))))
+
+(defn ss_continuation ((arena :i64) (source :i64) (pos :i64) (left :i64)
+                      (low :i64) (high :i64)) :i64
+    (if (= left 0) pos
+        (let ((byte (native_text_byte arena source pos)))
+            (if (if (< byte low) 1 (< high byte)) -1
+                (ss_continuation arena source (+ pos 1) (- left 1) 128 191)))))
+
+(defn ss_utf8_next ((arena :i64) (source :i64) (pos :i64) (byte :i64)) :i64
+    (if (< byte 128) (+ pos 1)
+        (if (< byte 194) -1
+            (if (< byte 224) (ss_continuation arena source (+ pos 1) 1 128 191)
+                (if (< byte 240)
+                    (ss_continuation arena source (+ pos 1) 2
+                        (if (= byte 224) 160 128) (if (= byte 237) 159 191))
+                    (if (< byte 245)
+                        (ss_continuation arena source (+ pos 1) 3
+                            (if (= byte 240) 144 128) (if (= byte 244) 143 191))
+                        -1))))))
+
+(defn ss_atom_end ((arena :i64) (source :i64) (pos :i64)) :i64
+    (let ((byte (native_text_byte arena source pos)))
+        (if (ss_delimiter byte) pos
+            (let ((next (ss_utf8_next arena source pos byte)))
+                (if (< next 0) -1 (ss_atom_end arena source next))))))
+
+(defn ss_hex_digit ((byte :i64)) :i64
+    (if (< byte 48) -1
+        (if (< byte 58) (- byte 48)
+            (if (< byte 65) -1
+                (if (< byte 71) (- byte 55)
+                    (if (< byte 97) -1 (if (< byte 103) (- byte 87) -1)))))))
+
+(defn ss_hex_word ((arena :i64) (source :i64) (pos :i64)
+                  (digits :i64) (total :i64)) :i64
+    (if (= digits 0) total
+        (let ((digit (ss_hex_digit (native_text_byte arena source pos))))
+            (if (< digit 0) -1
+                (ss_hex_word arena source (+ pos 1) (- digits 1) (+ (* total 16) digit))))))
+
+(defn ss_scalar ((value :i64)) :i64
+    (if (< value 0) 0
+        (if (< value 55296) 1
+            (if (< value 57344) 0 (< value 1114112)))))
+
+(defn ss_unicode_escape ((arena :i64) (source :i64) (pos :i64) (digits :i64)) :i64
+    (let ((value (ss_hex_word arena source pos digits 0)))
+        (if (ss_scalar value) (+ pos digits)
+            (if (if (= digits 4) (if (< value 55296) 0 (< value 56320)) 0)
+                (if (if (= (native_text_byte arena source (+ pos 4)) 92)
+                        (= (native_text_byte arena source (+ pos 5)) 117) 0)
+                    (let ((low (ss_hex_word arena source (+ pos 6) 4 0)))
+                        (if (if (< low 56320) 0 (< low 57344)) (+ pos 10) -1))
+                    -1)
+                -1))))
+
+(defn ss_plain_escape ((byte :i64)) :i64
+    (if (= byte 110) 1
+        (if (= byte 114) 1
+            (if (= byte 116) 1
+                (if (= byte 98) 1
+                    (if (= byte 102) 1
+                        (if (= byte 92) 1 (= byte 34))))))))
+
+(defn ss_escape ((arena :i64) (source :i64) (pos :i64)) :i64
+    (let ((byte (native_text_byte arena source pos)))
+        (if (= byte 117) (ss_unicode_escape arena source (+ pos 1) 4)
+            (if (= byte 85) (ss_unicode_escape arena source (+ pos 1) 8)
+                (if (ss_plain_escape byte) (+ pos 1) -1)))))
+
+(defn ss_string ((arena :i64) (source :i64) (pos :i64)) :i64
+    (let ((byte (native_text_byte arena source pos)))
+        (if (< byte 0) -1
+            (if (= byte 34) (+ pos 1)
+                (let ((next (if (= byte 92) (ss_escape arena source (+ pos 1))
+                                (ss_utf8_next arena source pos byte))))
+                    (if (< next 0) -1 (ss_string arena source next)))))))
+
+(defn ss_dot ((arena :i64) (source :i64) (pos :i64)) :i64
+    (if (= (native_text_byte arena source pos) 46)
+        (ss_delimiter (native_text_byte arena source (+ pos 1))) 0))
+
+(defn ss_hygienic_prefix ((arena :i64) (source :i64) (pos :i64) (index :i64)) :i64
+    (let ((wanted (literal_byte "%hygiene-" index)))
+        (if (< wanted 0) 1
+            (if (= (native_text_byte arena source pos) wanted)
+                (ss_hygienic_prefix arena source (+ pos 1) (+ index 1)) 0))))
+
+(defn ss_reserved_prefix ((arena :i64) (source :i64) (pos :i64)) :i64
+    (let ((byte (native_text_byte arena source pos)))
+        (if (= byte 35) (= (native_text_byte arena source (+ pos 1)) 64)
+            (if (= byte 37) (ss_hygienic_prefix arena source pos 0) 0))))
+
+(defn ss_prefixed_operand ((arena :i64) (source :i64) (pos :i64) (byte :i64)) :i64
+    (+ pos (if (if (= byte 44)
+                (= (native_text_byte arena source (+ pos 1)) 64) 0) 2 1)))
+
+(defn ss_form ((arena :i64) (source :i64) (pos :i64) (depth :i64)) :i64
+    (if (< depth 128)
+        (let ((begin (ss_skip arena source pos)))
+            (let ((byte (native_text_byte arena source begin)))
+                (if (if (< byte 0) 1 (ss_close byte)) -1
+                    (let ((close (ss_open byte)))
+                        (if close (ss_list arena source (+ begin 1) close (+ depth 1) 0)
+                            (if (= byte 34) (ss_string arena source (+ begin 1))
+                                (if (ss_prefix byte)
+                                    (ss_form arena source
+                                        (ss_prefixed_operand arena source begin byte) (+ depth 1))
+                                    (if (ss_reserved_prefix arena source begin) -1
+                                        (ss_checked_atom_end arena source begin)))))))))
+        -1))
+
+(defn ss_list ((arena :i64) (source :i64) (pos :i64) (close :i64)
+               (depth :i64) (seen :i64)) :i64
+    (let ((begin (ss_skip arena source pos)))
+        (let ((byte (native_text_byte arena source begin)))
+            (if (= byte close) (+ begin 1)
+                (if (ss_dot arena source begin)
+                    (if seen
+                        (let ((tail (ss_skip arena source (+ begin 1))))
+                            (if (ss_dot arena source tail) -1
+                                (let ((end (ss_form arena source tail depth)))
+                                    (if (< end 0) -1
+                                        (let ((stop (ss_skip arena source end)))
+                                            (if (= (native_text_byte arena source stop) close)
+                                                (+ stop 1) -1))))))
+                        -1)
+                    (let ((end (ss_form arena source begin depth)))
+                        (if (< end 0) -1 (ss_list arena source end close depth 1))))))))
+
+; Compare trusted keyword literals against source bytes without copying.
+(defn ss_key_byte ((kind :i64) (index :i64)) :i64
+    (if (= kind 0) (literal_byte "def" index)
+        (if (= kind 1) (literal_byte "defn" index)
+        (if (= kind 2) (literal_byte "defclass" index)
+        (if (= kind 3) (literal_byte "defgeneric" index)
+        (if (= kind 4) (literal_byte "nil" index)
+        (if (= kind 5) (literal_byte "true" index)
+        (if (= kind 6) (literal_byte "false" index)
+        (if (= kind 7) (literal_byte "unit" index)
+        -1)))))))))
+
+(defn ss_key ((arena :i64) (source :i64) (pos :i64)
+              (kind :i64) (index :i64)) :i64
+    (let ((wanted (ss_key_byte kind index))
+          (byte (native_text_byte arena source pos)))
+        (if (< wanted 0) (ss_delimiter byte)
+            (if (= byte wanted) (ss_key arena source (+ pos 1) kind (+ index 1)) 0))))
+
+(defn ss_declaration ((arena :i64) (source :i64) (pos :i64)) :i64
+    (if (ss_key arena source pos 0 0) 1
+        (if (ss_key arena source pos 1 0) 1
+            (if (ss_key arena source pos 2 0) 1
+                (ss_key arena source pos 3 0)))))
+
+(defn ss_sign ((byte :i64)) :i64 (if (= byte 43) 1 (= byte 45)))
+
+(defn ss_digits ((arena :i64) (source :i64) (pos :i64)) :i64
+    (let ((byte (native_text_byte arena source pos)))
+        (if (if (< byte 48) 0 (< byte 58))
+            (ss_digits arena source (+ pos 1)) pos)))
+
+(defn ss_exponent_end ((arena :i64) (source :i64) (pos :i64)) :i64
+    (let ((start (+ pos (ss_sign (native_text_byte arena source pos)))))
+        (let ((end (ss_digits arena source start)))
+            (if (= end start) -1 end))))
+
+(defn ss_number_suffix ((arena :i64) (source :i64) (pos :i64)
+                        (end :i64) (dotted :i64)) :i64
+    (if (= pos end) 1
+        (let ((byte (native_text_byte arena source pos)))
+            (if (if (= byte 69) 1 (= byte 101))
+                (= (ss_exponent_end arena source (+ pos 1)) end)
+                (if dotted 0 (if (= byte 110) (= (+ pos 1) end) 0))))))
+
+(defn ss_radix ((arena :i64) (source :i64) (pos :i64)) :i64
+    (let ((first (native_text_byte arena source pos))
+          (next (native_text_byte arena source (+ pos 1))))
+        (if (if (= first 35) 1 (= first 48))
+            (if (if (= next 88) 1 (= next 120)) 16
+                (if (if (= next 79) 1 (= next 111)) 8
+                    (if (if (= next 66) 1 (= next 98)) 2 0))) 0)))
+
+(defn ss_radix_start ((arena :i64) (source :i64) (start :i64) (pos :i64)) :i64
+    (let ((digits (+ start 2)))
+        (if (if (= start pos) (= (native_text_byte arena source start) 35) 0)
+            (+ digits (ss_sign (native_text_byte arena source digits))) digits)))
+
+; Accumulate negatively so that even the minimum signed word is representable.
+(defn ss_integer_fits ((arena :i64) (source :i64) (pos :i64) (end :i64)
+                      (base :i64) (negative :i64) (value :i64)) :i64
+    (if (= pos end) 1
+        (let ((digit (ss_hex_digit (native_text_byte arena source pos)))
+              (limit (if negative -9223372036854775808 -9223372036854775807)))
+            (let ((cutoff (if (= base 10) (truncate10 limit)
+                            (if (= base 16) -576460752303423488
+                              (if (= base 8) -1152921504606846976 -4611686018427387904)))))
+                (if (if (< digit 0) 1 (if (< digit base) (< value cutoff) 1)) 0
+                    (let ((next (* value base)))
+                        (if (< next (+ limit digit)) 0
+                            (ss_integer_fits arena source (+ pos 1) end base negative (- next digit)))))))))
+
+(defn ss_checked_atom_end ((arena :i64) (source :i64) (pos :i64)) :i64
+    (let ((end (ss_atom_end arena source pos)))
+        (if (< end 0) end
+            (let ((start (+ pos (ss_sign (native_text_byte arena source pos)))))
+                (let ((radix (ss_radix arena source start)))
+                    (if radix
+                        (let ((digits (ss_radix_start arena source start pos)))
+                            (let ((negative (if (= (native_text_byte arena source pos) 45) 1
+                                (if (= digits (+ start 3))
+                                    (= (native_text_byte arena source (+ start 2)) 45) 0))))
+                                (if (if (< digits end)
+                                        (ss_integer_fits arena source digits end radix negative 0) 0)
+                                    end -1)))
+                        (if (if (< start end) (= (ss_digits arena source start) end) 0)
+                            (if (ss_integer_fits arena source start end 10
+                                    (= (native_text_byte arena source pos) 45) 0)
+                                end -1)
+                            end)))))))
+
+(defn ss_number ((arena :i64) (source :i64) (pos :i64) (end :i64)) :i64
+    (let ((start (+ pos (ss_sign (native_text_byte arena source pos)))))
+        (if (= start end) 0
+            (if (ss_radix arena source start) 1
+                (let ((left (ss_digits arena source start)))
+                    (if (= (native_text_byte arena source left) 46)
+                        (let ((right (ss_digits arena source (+ left 1))))
+                            (if (if (< start left) 1 (< (+ left 1) right))
+                                (ss_number_suffix arena source right end 1) 0))
+                        (if (< start left) (ss_number_suffix arena source left end 0) 0)))))))
+
+(defn ss_symbol ((arena :i64) (source :i64) (pos :i64) (end :i64)) :i64
+    (if (< pos end)
+        (if (ss_delimiter (native_text_byte arena source pos)) 0
+            (if (ss_key arena source pos 4 0) 0
+            (if (ss_key arena source pos 5 0) 0
+            (if (ss_key arena source pos 6 0) 0
+            (if (ss_key arena source pos 7 0) 0
+                (if (ss_dot arena source pos) 0
+                    (if (ss_number arena source pos end) 0 1))))))) 0))
+
+; A dotted tail may itself be a list. Follow it rather than reporting
+; fabricated declarations from an improper form.
+(defn ss_proper ((arena :i64) (source :i64) (pos :i64) (depth :i64)) :i64
+    (let ((begin (ss_skip arena source pos)))
+        (let ((byte (native_text_byte arena source begin)))
+            (if (ss_open byte) (ss_proper_tail arena source (+ begin 1) (+ depth 1))
+                (if (ss_prefix byte) 1 (ss_key arena source begin 4 0))))))
+
+(defn ss_proper_tail ((arena :i64) (source :i64) (pos :i64) (depth :i64)) :i64
+    (let ((begin (ss_skip arena source pos)))
+        (if (ss_close (native_text_byte arena source begin)) 1
+            (if (ss_dot arena source begin)
+                (ss_proper arena source (+ begin 1) depth)
+                (let ((end (ss_form arena source begin depth)))
+                    (if (< end 0) 0 (ss_proper_tail arena source end depth)))))))
+
+(defn ss_second ((arena :i64) (source :i64) (pos :i64)) :i64
+    (let ((begin (ss_skip arena source pos)))
+        (let ((byte (native_text_byte arena source begin)))
+            (if (ss_close byte) -1
+                (if (ss_dot arena source begin)
+                    (let ((tail (ss_skip arena source (+ begin 1))))
+                        (if (ss_open (native_text_byte arena source tail))
+                            (ss_second arena source (+ tail 1)) -1))
+                    begin)))))
+
+; Scan each top-level form before publishing any name from it. Prepending
+; into the arena and reversing once preserves source order and duplicates.
+(defn ss_maybe_add ((env :i64) (arena :i64) (source :i64) (begin :i64) (out :i64)) :i64
+    (if (ss_open (native_text_byte arena source begin))
+        (let ((head (ss_skip arena source (+ begin 1))))
+            (if (ss_declaration arena source head)
+                (let ((second (ss_second arena source (ss_atom_end arena source head))))
+                    (if (< second 0) out
+                        (let ((end (ss_atom_end arena source second)))
+                            (if (if (ss_symbol arena source second end)
+                                    (ss_proper_tail arena source end 1) 0)
+                                (let ((name (native_text_copy_slice env source second end)))
+                                    (if (< name 0) name (native_pair env name out)))
+                                out))))
+                out))
+        out))
+
+(defn ss_names ((env :i64) (arena :i64) (source :i64) (pos :i64) (out :i64)) :i64
+    (let ((begin (ss_skip arena source pos)))
+        (let ((end (ss_form arena source begin 0)))
+            (if (< end 0) (native_reverse_tail env arena out 0)
+                (let ((next (ss_maybe_add env arena source begin out)))
+                    (if (< next 0) next (ss_names env arena source end next)))))))
+
+(defn native_host_symbols ((env :i64) (source :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((length (native_text_size arena source)))
+            (if (< length 0) length
+                (if (< 8388608 length) -53 (ss_names env arena source 0 0))))))
