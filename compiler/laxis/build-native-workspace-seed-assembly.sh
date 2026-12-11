@@ -32,7 +32,7 @@ cp "$root/android-runtime/workspace_seed_policy.lxs" policy.lxs
 if (( profile )); then cp "$root/android-runtime/studio_first_stage.lxs" first_stage.lxs; fi
 if (( profile>=2 )); then cp "$root/android-runtime/studio_launch.lxs" launch.lxs; fi
 if (( profile>=2 )); then
-    cat "$managed"/arm64-{control-name-member?,control-syntax-name?,control-global-name?,closed-phase,independent-ir-program,independent-ir-assembly}.lxs > scalar-ir.lxs
+    cat "$managed"/arm64-{control-name-member?,control-syntax-name?,control-global-name?,closed-phase,independent-ir-program,independent-ir-assembly,studio-scalar-tree}.lxs > scalar-ir.lxs
 fi
 if (( profile==2 )); then
     head -c 262145 -- "$entry" > entry.lxs
@@ -619,6 +619,9 @@ fi
 
 ; Link the repo's independent IR stages for ordinary, non-contextual scalar
 ; input. This is not a fallback for unsupported full-compiler forms.
+(defn launch-scalar-groups ()
+    '((arm64-scalar-source-binary arm64-scalar-source-node)
+      (arm64-scalar-emit-binary arm64-scalar-emit-node)))
 (defn launch-scalar-ir (studio)
     (let ((forms (read (text+ "(" (read-text-file "scalar-ir.lxs") "\n)"))))
         (append
@@ -647,13 +650,17 @@ fi
                   arm64-independent-ir-zero-argument? arm64-independent-ir-single-parameter?
                   arm64-independent-ir-unary-add-node? arm64-independent-ir-literal-add-node?
                   arm64-independent-ir-fold-literal-plus arm64-independent-ir-add-assembly
-                  arm64-independent-ir-assembly-body arm64-independent-native-emit-ir))
+                  arm64-independent-ir-assembly-body arm64-independent-native-emit-ir
+                  arm64-scalar-operator? arm64-scalar-signature arm64-scalar-argument
+                  arm64-scalar-source-binary arm64-scalar-source-node arm64-scalar-native-ir
+                  arm64-scalar-save-params arm64-scalar-binary-instruction
+                  arm64-scalar-emit-binary arm64-scalar-emit-node arm64-scalar-emit-ir))
             (list (launch-rewrite-exact
                 (launch-rewrite-exact
                     (launch-rewrite-exact (launch-scalar-definition studio 'bootstrap-compile)
                         'bootstrap-compile 'studio-scalar-preview)
-                    'native-ir 'arm64-independent-native-ir)
-                'native-emit-ir 'arm64-independent-native-emit-ir))
+                    'native-ir 'arm64-scalar-native-ir)
+                'native-emit-ir 'arm64-scalar-emit-ir))
             '((defn studio-scalar-preview-source (source)
                 (let ((parsed (host-layout-read source)))
                     (if (car parsed) (studio-scalar-preview (at parsed 1))
@@ -1499,10 +1506,11 @@ fi
                     '(("layout-embedded-source" 11)))))
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
             (helpers (launch-helpers definitions bindings
-                        (if production?
-                            (list '(git-watch-command git-file-fingerprint-command) '(ps-tree-entry ps-tree) '(g-wiki %g-wiki-open-resolved)
-                                (launch-production-renderer-group))
-                            '((git-watch-command git-file-fingerprint-command) (g-wiki %g-wiki-open-resolved))))))
+                        (append (launch-scalar-groups)
+                            (if production?
+                                (list '(git-watch-command git-file-fingerprint-command) '(ps-tree-entry ps-tree) '(g-wiki %g-wiki-open-resolved)
+                                    (launch-production-renderer-group))
+                                '((git-watch-command git-file-fingerprint-command) (g-wiki %g-wiki-open-resolved)))))))
         (let ((targets (car helpers)))
           (arm64-require (null? (at entry 2)) "studio-entry must take zero arguments")
           (text+

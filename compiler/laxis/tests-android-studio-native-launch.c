@@ -195,9 +195,10 @@ static int scalar_ir_dispatch(int fd,const char *kind) {
     const int64_t success=laxis_arena_car(memory,reply);
     CHECK(laxis_arena_kind(memory,success)==4);
     reply=laxis_arena_cdr(memory,reply);
-    if (!strcmp(kind,"invalid")) {
+    if (!strcmp(kind,"invalid") || !strcmp(kind,"duplicate")) {
         CHECK(laxis_arena_scalar_payload(memory,success)==0);
-        expect_text(laxis_arena_car(memory,reply),"native operand type mismatch");
+        expect_text(laxis_arena_car(memory,reply),!strcmp(kind,"duplicate") ?
+            "Expected a distinct ordinary :i64 parameter" : "native operand type mismatch");
     } else {
         CHECK(laxis_arena_scalar_payload(memory,success)==1);
         expect_symbol(laxis_arena_car(memory,reply),":i64");

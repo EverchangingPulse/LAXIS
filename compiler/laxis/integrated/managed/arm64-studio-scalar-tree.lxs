@@ -1,0 +1,123 @@
+; Extend the independent scalar lane for plain closed i64 trees. No runtime
+; binding or interpreted evaluation is consulted by either phase.
+(defn arm64-scalar-operator? (operator)
+    (if (eq? operator '+) true (if (eq? operator '-) true (eq? operator '*))))
+
+(defn arm64-scalar-signature (params seen)
+    (if (null? params) true
+        (let ((formal (car params)))
+            (arm64-require
+                (if (arm64-independent-ir-list-size? formal 2)
+                    (if (arm64-independent-ir-typed-name? (car formal))
+                        (if (eq? (at formal 1) ':i64)
+                            (not (arm64-control-name-member? (car formal) seen)) false) false)
+                    false)
+                "Expected a distinct ordinary :i64 parameter")
+            (arm64-scalar-signature (cdr params) (cons (car formal) seen)))))
+
+(defn arm64-scalar-argument (param params index)
+    (if (null? params) -1
+        (if (eq? param (car (car params))) index
+            (arm64-scalar-argument param (cdr params) (+ index 1)))))
+
+(defn arm64-scalar-source-binary (form params depth)
+    (arm64-require (arm64-independent-ir-list-size? form 3) "Expected a binary scalar operation")
+    (list (car form) ':i64 0
+        (list (arm64-scalar-source-node (at form 1) params (+ depth 1))
+              (arm64-scalar-source-node (at form 2) params (+ depth 1)))))
+
+(defn arm64-scalar-source-node (form params depth)
+    (arm64-require (< depth 9) "Scalar expression exceeds the native depth limit")
+    (cond
+        ((arm64-phase-i64? form) (arm64-independent-ir-constant form))
+        ((symbol? form)
+            (let ((index (arm64-scalar-argument form params 0)))
+                (arm64-require (not (< index 0)) "Unbound scalar argument")
+                (list 'argument ':i64 index nil)))
+        ((cons? form)
+            (arm64-require (arm64-scalar-operator? (car form)) "Unsupported scalar IR operation")
+            (arm64-scalar-source-binary form params depth))
+        (else (error "native operand type mismatch"))))
+
+(defn arm64-scalar-native-ir (source)
+    (if (if (arm64-phase-i64? source) true
+            (if (arm64-independent-ir-literal-plus? source) true
+                (arm64-independent-ir-unary-add? source)))
+        (arm64-independent-native-ir source)
+        (if (if (cons? source) (eq? (car source) 'defn) false)
+            (do
+                (arm64-require (arm64-phase-form? source 'defn 5)
+                    "Scalar IR needs one typed function body")
+                (let ((name (at source 1)) (params (at source 2)))
+                    (arm64-require (arm64-independent-ir-typed-name? name)
+                        "Invalid native scalar function name")
+                    (arm64-require (if (list? params) (< (length params) 9) false)
+                        "Scalar IR supports up to eight parameters")
+                    (arm64-require (eq? (at source 3) ':i64) "Expected :i64 scalar result")
+                    (arm64-scalar-signature params nil)
+                    (list 'native-ir-v1 name params ':i64
+                        (arm64-scalar-source-node (at source 4) params 0))))
+            (list 'native-ir-v1 nil nil ':i64 (arm64-scalar-source-node source nil 0)))))
+
+(defn arm64-scalar-save-params (index count acc)
+    (if (= index count) acc
+        (arm64-scalar-save-params (+ index 1) count
+            (text+ acc "    str x" index ", [sp, #" (* index 8) "]\n"))))
+
+(defn arm64-scalar-binary-instruction (operator)
+    (cond ((eq? operator '+) "    add x0, x9, x0\n")
+          ((eq? operator '-) "    sub x0, x9, x0\n")
+          ((eq? operator '*) "    mul x0, x9, x0\n")
+          (else (error "Unsupported scalar IR instruction"))))
+
+(defn arm64-scalar-emit-binary (node count depth)
+    (let ((children (at node 3)))
+        (arm64-require (if (= (at node 2) 0) (arm64-independent-ir-list-size? children 2) false)
+            "Malformed binary scalar IR")
+        (text+ (arm64-scalar-emit-node (car children) count (+ depth 1))
+            "    str x0, [sp, #-16]!\n"
+            (arm64-scalar-emit-node (at children 1) count (+ depth 1))
+            "    ldr x9, [sp], #16\n"
+            (arm64-scalar-binary-instruction (car node)))))
+
+(defn arm64-scalar-emit-node (node count depth)
+    (arm64-require (< depth 9) "Scalar IR exceeds the native depth limit")
+    (arm64-require (arm64-independent-ir-list-size? node 4) "Malformed scalar IR node")
+    (let ((op (car node)))
+        (arm64-require (arm64-independent-ir-i64-node? node op) "Expected an :i64 scalar IR node")
+        (cond
+            ((arm64-independent-ir-constant? node)
+                (arm64-independent-ir-constant-assembly (at node 2)))
+            ((eq? op 'argument)
+                (let ((index (at node 2)))
+                    (arm64-require (if (< 0 count)
+                        (if (< -1 index) (if (< index count) (null? (at node 3)) false) false) false)
+                        "Scalar IR argument index is out of range")
+                    (text+ "    ldr x0, [x10, #" (* index 8) "]\n")))
+            ((arm64-scalar-operator? op) (arm64-scalar-emit-binary node count depth))
+            (else (error "Unsupported scalar IR node")))))
+
+(defn arm64-scalar-emit-ir (ir)
+    (arm64-require (arm64-independent-ir-list-size? ir 5) "invalid native IR header")
+    (arm64-require (arm64-independent-ir-tag? (car ir) 'native-ir-v1) "invalid native IR header")
+    (arm64-require (arm64-independent-ir-tag? (at ir 3) ':i64) "native IR type or structure mismatch")
+    (let ((name (at ir 1)) (params (at ir 2)) (node (at ir 4)))
+        (if (null? name)
+            (arm64-require (null? params) "native expression IR cannot have parameters")
+            (arm64-require (arm64-independent-ir-typed-name? name) "Invalid native scalar function name"))
+        (arm64-require (if (list? params) (< (length params) 9) false)
+            "Scalar IR supports up to eight parameters")
+        (arm64-scalar-signature params nil)
+        (let ((count (length params)))
+            (if (if (null? name)
+                    (if (arm64-independent-ir-constant? node) true (arm64-independent-ir-literal-add-node? node))
+                    (if (= count 1) (arm64-independent-ir-unary-add-node? node) false))
+                (arm64-independent-native-emit-ir ir)
+                (text+
+                    ".text\n.p2align 2\n.global lisp_entry\n.type lisp_entry, %function\nlisp_entry:\n"
+                    (if (= count 0) ""
+                        (text+ "    sub sp, sp, #64\n" (arm64-scalar-save-params 0 count "")
+                            "    mov x10, sp\n"))
+                    (arm64-scalar-emit-node node count 0)
+                    (if (= count 0) "" "    add sp, sp, #64\n")
+                    "    ret\n.size lisp_entry, .-lisp_entry\n.section .note.GNU-stack,\"\",%progbits\n")))))

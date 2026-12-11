@@ -40,6 +40,9 @@ cat > dispatch.lxs <<'LXS'
     (studio-scalar-preview-source
         (cond ((eq? kind "constant") "(+ 9223372036854775807 1)")
               ((eq? kind "function") "(defn inc ((value :i64)) :i64 (+ value -65537))")
+              ((eq? kind "sum") (host-read "src/native.lxs"))
+              ((eq? kind "tree") "(defn combine ((a :i64) (b :i64) (c :i64) (d :i64) (e :i64) (f :i64) (g :i64) (h :i64)) :i64 (- (* (+ a b) (+ c d)) (- h e)))")
+              ((eq? kind "duplicate") "(defn invalid ((n :i64) (n :i64)) :i64 n)")
               (else "(+ true 2)"))))
 (defn studio-dispatch (event argument edited)
     (if (eq? event "init")
@@ -103,12 +106,15 @@ for mode in good fail dispatch; do
         mkdir -p "$mode/src/lib" "$mode/tests"
         touch "$mode/src/lib/picker-module.lxs" "$mode/tests/picker-test.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-ui-actions
+        cp -- "$studio" studio.lxs
+        "$bootstrap" call-task "$root/android-runtime/studio_stock_test_source.lxs" extract src/native.lxs | head -c -1 > "$mode/src/native.lxs"
         cat > verify-emitted.c <<'C'
 #include <stdint.h>
-extern int64_t lisp_entry(int64_t);
-int main(void) { return lisp_entry(2)!=EXPECTED; }
+extern int64_t lisp_entry(int64_t,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t);
+int main(void) { return lisp_entry(2,7,3,4,5,6,9,10)!=EXPECTED; }
 C
         timeout 15 "$qemu" ./launch "$mode" dispatch-scalar-invalid
+        timeout 15 "$qemu" ./launch "$mode" dispatch-scalar-duplicate
         timeout 15 "$qemu" ./launch "$mode" dispatch-scalar-constant > emitted-constant.S
         timeout 15 "$qemu" ./launch "$mode" dispatch-scalar-function > emitted-function.S
         "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -DEXPECTED=INT64_MIN \
@@ -117,10 +123,16 @@ C
             verify-emitted.c emitted-function.S "$root/standalone-proof/bionic-test-tls.S" -o verify-function
         timeout 15 "$qemu" ./verify-constant
         timeout 15 "$qemu" ./verify-function
-        echo 'PASS: compiled Studio scalar IR emits assembly that executes signed constant and function cases'
+        for check in sum:9 tree:58; do
+            name=${check%:*}
+            expected=${check#*:}
+            timeout 15 "$qemu" ./launch "$mode" "dispatch-scalar-$name" > "emitted-$name.S"
+            "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static "-DEXPECTED=$expected" \
+                verify-emitted.c "emitted-$name.S" "$root/standalone-proof/bionic-test-tls.S" -o "verify-$name"
+            timeout 15 "$qemu" "./verify-$name"
+        done
+        echo 'PASS: compiled Studio scalar IR emits working assembly for constants, bundled sum and nested arithmetic'
 
-        cp -- "$studio" studio.lxs
-        "$bootstrap" call-task "$root/android-runtime/studio_stock_test_source.lxs" extract src/native.lxs | head -c -1 > "$mode/src/native.lxs"
         "$bootstrap" call-task "$root/android-runtime/studio_stock_test_source.lxs" extract tests/core.lxs | head -c -1 > "$mode/tests/core.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-stock
         printf '; edited after compile\n' >> "$mode/src/native.lxs"
