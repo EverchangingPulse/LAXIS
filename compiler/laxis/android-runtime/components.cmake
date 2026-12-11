@@ -122,6 +122,38 @@ target_link_libraries(laxis_android_native_test_session PRIVATE laxis_android_ti
 set_target_properties(laxis_android_native_test_session PROPERTIES
     LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 
+# Produce an installable test command from explicitly supplied build inputs.
+# This is an offline producer, not Studio's runtime workspace test compiler.
+function(laxis_add_native_test_image target)
+    cmake_parse_arguments(PARSE_ARGV 1 test "" "BOOTSTRAP;PROJECT_ROOT;TEST_SOURCE" "DEPENDENCIES")
+    if(test_UNPARSED_ARGUMENTS OR test_KEYWORDS_MISSING_VALUES OR
+            NOT IS_ABSOLUTE "${test_BOOTSTRAP}" OR NOT IS_ABSOLUTE "${test_PROJECT_ROOT}" OR
+            NOT IS_ABSOLUTE "${test_TEST_SOURCE}")
+        message(FATAL_ERROR "Native test image requires absolute BOOTSTRAP, PROJECT_ROOT and TEST_SOURCE")
+    endif()
+    foreach(source IN LISTS test_DEPENDENCIES)
+        if(NOT IS_ABSOLUTE "${source}")
+            message(FATAL_ERROR "Native test dependencies require absolute build paths")
+        endif()
+    endforeach()
+    set(driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-closed-source-assembly.sh")
+    set(prelude "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_test.lxs")
+    file(GLOB test_compiler_inputs CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")
+    find_program(laxis_test_bash bash REQUIRED)
+    set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-test.S")
+    add_custom_command(
+        OUTPUT "${generated}"
+        COMMAND "${laxis_test_bash}" "${driver}" --boxed-test "${test_PROJECT_ROOT}"
+            "${test_BOOTSTRAP}" "${generated}" ${test_DEPENDENCIES} "${test_TEST_SOURCE}"
+        DEPENDS "${driver}" "${prelude}" "${test_BOOTSTRAP}" "${test_TEST_SOURCE}"
+            ${test_compiler_inputs} ${test_DEPENDENCIES}
+        VERBATIM)
+    add_executable("${target}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native-test-main.c" "${generated}")
+    target_link_libraries("${target}" PRIVATE laxis_android_native_test_session)
+    target_link_options("${target}" PRIVATE -Wl,--no-undefined)
+endfunction()
+
 # A build-owned closed-source subset producer. Do not pass an installed or
 # mutable workspace application file. No output target is created on its own.
 function(laxis_generate_closed_startup target)

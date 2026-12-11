@@ -4,7 +4,14 @@ set -euo pipefail
 
 callbacks='()'
 mode=0
-if [[ ${1:-} == --startup-data && ${2:-} == - ]]; then
+test_root=
+if [[ ${1:-} == --boxed-test ]]; then
+    (( $# >= 5 )) || { echo "Usage: $0 --boxed-test PROJECT_ROOT LAXIS_BOOTSTRAP OUTPUT [DEPENDENCY.lxs ...] TEST.lxs" >&2; exit 2; }
+    test_root=$(realpath -e -- "$2")
+    [[ -d "$test_root" && "$test_root" != / ]] || { echo "Expected a specific project directory" >&2; exit 2; }
+    mode=4
+    shift 2
+elif [[ ${1:-} == --startup-data && ${2:-} == - ]]; then
     mode=2
     shift 2
 elif [[ ${1:-} == --callbacks || ${1:-} == --native-entries || ${1:-} == --startup-data || ${1:-} == --boxed-entries ]]; then
@@ -50,11 +57,25 @@ pending=
 trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -f -- "$pending"; fi' EXIT
 
 names='('
+test_paths='('
 index=0
 remaining=1048576
 for source in "$@"; do
     name=$(basename -- "$source")
-    if ! [[ "$name" =~ ^[abcdefghijklmnopqrstuvwxyz0123456789_]{1,68}\.lxs$ && -f "$source" && -r "$source" ]]; then
+    if [[ $mode == 4 ]]; then
+        source=$(realpath -e -- "$source")
+        [[ "$source" == "$test_root/"* && -f "$source" && -r "$source" ]] || {
+            printf 'Native test source is outside the project or unreadable: %s\n' "$source" >&2
+            exit 2
+        }
+        path=${source#"$test_root/"}
+        [[ "$path" =~ ^[A-Za-z0-9._/-]+\.lxs$ && ${#path} -le 240 ]] || {
+            printf 'Expected a relative LAXIS test source path: %s\n' "$path" >&2
+            exit 2
+        }
+        test_paths+="\"$path\" "
+        name="source_$index.lxs"
+    elif ! [[ "$name" =~ ^[abcdefghijklmnopqrstuvwxyz0123456789_]{1,68}\.lxs$ && -f "$source" && -r "$source" ]]; then
         printf 'Expected a readable closed source unit: %s\n' "$source" >&2
         exit 2
     fi
@@ -71,12 +92,16 @@ for source in "$@"; do
     index=$((index + 1))
 done
 names+=')'
+test_paths+=')'
+if [[ $mode == 4 ]]; then
+    cp -- "$root/android-runtime/native_test.lxs" "$work/native_test.lxs"
+fi
 
 cd "$work"
 {
     for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
-        standalone-reader-backend closed-source-units closed-callbacks closed-startup closed-boxed-startup; do
+        standalone-reader-backend closed-source-units closed-callbacks closed-startup closed-boxed-startup closed-boxed-test; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
     cat <<'LXS'
@@ -87,24 +112,27 @@ cd "$work"
                 (staged_source_units (cdr names) (+ index 1))))))
 (defn collect_unit_assembly (units)
     (if (null? units) "" (text+ (at (car units) 2) (collect_unit_assembly (cdr units)))))
-(defn emit (names callbacks mode)
+(defn emit (names callbacks mode paths)
     (let ((sources (staged_source_units (read names) 0))
           (descriptors (read callbacks)) (profile (read mode)))
         (if (= profile 2)
             (let ((units (arm64-closed-source-data-units (arm64-startup-code-units sources))))
                 (list true (text+ (collect_unit_assembly units)
                     (arm64-closed-startup sources units descriptors))))
-            (if (= profile 3)
-                (list true (arm64-boxed-linked-catalogue sources descriptors))
-                (let ((units (arm64-closed-source-units sources)))
-                    (list true (text+ (collect_unit_assembly units)
-                        (arm64-closed-callbacks units descriptors profile))))))))
+            (if (= profile 4)
+                (list true (arm64-test-catalogue sources (read paths)
+                    (read (text+ "(" (read-text-file "native_test.lxs") "\n)"))))
+                (if (= profile 3)
+                    (list true (arm64-boxed-linked-catalogue sources descriptors))
+                    (let ((units (arm64-closed-source-units sources)))
+                        (list true (text+ (collect_unit_assembly units)
+                            (arm64-closed-callbacks units descriptors profile)))))))))
 
 LXS
 } > compiler.lxs
 
 pending=$(mktemp -- "$out_dir/.laxis-assembly.XXXXXXXX")
-"$bootstrap" call-task "$work/compiler.lxs" emit "$names" "$callbacks" "$mode" > emitted.S
+"$bootstrap" call-task "$work/compiler.lxs" emit "$names" "$callbacks" "$mode" "$test_paths" > emitted.S
 sed '$ {/^[[:space:]]*$/d;}' emitted.S > "$pending"
 test -s "$pending"
 mv -fT -- "$pending" "$out"

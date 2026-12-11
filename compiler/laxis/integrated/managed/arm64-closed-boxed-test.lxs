@@ -1,0 +1,46 @@
+; Offline native test-image producer. All dependencies are supplied and
+; parsed as source; no input is evaluated or loaded by the bootstrap.
+(defn arm64-test-catalogue (sources paths prelude)
+    (arm64-require (if (cons? sources) (= (length paths) (length sources)) false)
+        "Native test image requires one path for each source unit")
+    (arm64-require (= (map (fn (form) (at form 1)) prelude) '(assert-equal print native-test-run))
+        "Unexpected native test prelude")
+    (let ((names '(native-test-entry native-test-run print assert-equal))
+          (defs nil) (body nil) (included nil) (remaining paths))
+        (for/list ((source-unit sources))
+            (let ((path (car remaining)) (selected (null? (cdr remaining))))
+                (arm64-require (not (arm64-control-name-member? path included)) "Duplicate native test source path")
+                (for/list ((form (at source-unit 1)))
+                    (cond
+                        ((arm64-source-head? form 'load)
+                            (arm64-require (if (null? body)
+                                (if (arm64-phase-form? form 'load 2)
+                                    (if (string? (at form 1)) (arm64-control-name-member? (at form 1) included) false)
+                                    false) false)
+                                (text+ "Native test load must name an earlier supplied source: " path)))
+                        ((arm64-source-head? form 'defn)
+                            (arm64-require (null? body)
+                                (text+ "Native test definitions must precede executable forms: " path))
+                            (arm64-require (if (> (length form) 3)
+                                (if (symbol? (at form 1)) (not (arm64-control-name-member? (at form 1) names)) false)
+                                false) (text+ "Invalid or duplicate native test definition: " path))
+                            (set names (cons (at form 1) names))
+                            (set defs (cons form defs)))
+                        (else
+                            (arm64-require selected
+                                (text+ "Native test dependency contains executable top-level code: " path))
+                            (set body (cons form body)))))
+                (set included (cons path included))
+                (set remaining (cdr remaining))))
+        (arm64-require (if (cons? body) (< (length body) 33) false)
+            "Native test file needs 1..32 executable forms")
+        (let ((forms (append prelude (reverse defs)
+                (list (cons 'defn (cons 'native-test-entry (cons nil (reverse body))))))))
+            (arm64-require (< (length forms) 33) "Native test image definition limit")
+            (let ((name "test_program.lxs"))
+                (text+ (arm64-boxed-linked-catalogue (list (list name forms))
+                           (map (fn (form) (list name (text+ (at form 1)))) forms))
+                    ".pushsection .rodata.laxis_test,\"a\",%progbits\n.p2align 3\n"
+                    ".global laxis_aot_test_bridge_index\n.hidden laxis_aot_test_bridge_index\nlaxis_aot_test_bridge_index:\n.quad 2\n"
+                    ".global laxis_aot_test_entry_index\n.hidden laxis_aot_test_entry_index\nlaxis_aot_test_entry_index:\n.quad "
+                    (- (length forms) 1) "\n.popsection\n")))))

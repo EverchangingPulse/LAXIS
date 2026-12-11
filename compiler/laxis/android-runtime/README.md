@@ -414,3 +414,10 @@ and event state, and bounded output capture. The LAXIS prelude handles
 assertions and formats pass/fail results; the platform copies the result
 and measures elapsed time. This does not discover, compile, or link a
 workspace test. Studio's `host-test` remains blocked on that producer.
+
+For build-owned tests, use `laxis_add_native_test_image` to produce the
+ARM64 executable from an ordinary `.lxs` test source and explicit,
+dependency-first source files. It accepts closed function declarations and
+a test body. A literal `load` must resolve to an earlier supplied source
+under the project root. Unsupported input leaves any existing image
+untouched. This is a build-time producer, not the in-app compiler/loader.
