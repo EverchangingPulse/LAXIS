@@ -461,6 +461,11 @@
             -52)))
 (defn native_text_contains ((env :i64) (haystack :i64) (needle :i64)) :i64
     (native_text_match env haystack needle 0))
+(defn native_text_find ((env :i64) (haystack :i64) (needle :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (if (= (native_kind arena haystack) 1) (= (native_kind arena needle) 1) 0)
+            (native_box_word env (native_text_find_offset arena haystack needle))
+            -52)))
 (defn native_text_prefix ((env :i64) (haystack :i64) (needle :i64)) :i64
     (native_text_match env haystack needle 1))
 

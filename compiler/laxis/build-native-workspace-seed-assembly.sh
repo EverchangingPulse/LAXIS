@@ -120,11 +120,11 @@ fi
                        git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
                        git-conflict-worktree git-conflict-view-mode
                        git-file git-compare-kind git-compare-left git-compare-right git-diff-mode
-                       git-patch git-output git-diff-style git-file-filter))
+                       git-patch git-output git-diff-style git-file-filter git-history-mode))
           (bool-roots '(chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
-                        %g-wiki-show-markup git-files-visible git-change-view))
+                        %g-wiki-show-markup git-files-visible git-change-view git-history-more))
           (nil-roots '(layout-current %g-wiki-current %g-wiki-history git-files))
-          (word-roots '(window-width window-height))
+          (word-roots '(window-width window-height git-history-page))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
             (for/list ((form forms))
@@ -352,6 +352,8 @@ fi
                              git-filtered-files git-filter-controls) "changed-file filters")
                        (launch-renderer-declarations forms
                            '(git-file-list git-mode-button git-file-diff-title) "changed-file list")
+                       (launch-renderer-declarations forms
+                           '(git-history-paged? git-report-page-controls) "History pagination")
                        (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)")) member)))
           (post-seed (launch-post-seed-forms forms)))
       (let ((bindings (append '(("%studio-workspace-capability" 12)

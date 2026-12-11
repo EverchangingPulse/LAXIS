@@ -49,6 +49,16 @@ INTERNAL int64_t laxis_native_text_search(void *arena,int64_t text,int64_t needl
     return memmem(a.data,(size_t)a.length,b.data,(size_t)b.length)!=NULL;
 }
 
+/* Inputs are checked as text by compiled LAXIS before entering this byte adapter. */
+INTERNAL int64_t laxis_native_text_find(void *arena,int64_t text,int64_t needle) {
+    const struct laxis_native_text_view a=laxis_arena_text_view(arena,text);
+    const struct laxis_native_text_view b=laxis_arena_text_view(arena,needle);
+    if (!b.length) return 0;
+    if (b.length>a.length) return -1;
+    const unsigned char *position=memmem(a.data,(size_t)a.length,b.data,(size_t)b.length);
+    return position ? (int64_t)(position-a.data) : -1;
+}
+
 extern int64_t laxis_arena_text(void*,const unsigned char*,int64_t);
 extern int64_t laxis_arena_cons(void*,int64_t,int64_t);
 
