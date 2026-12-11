@@ -80,7 +80,8 @@ cat > dispatch.lxs <<'LXS'
                                                                                         (if (eq? event "ui-scalar-run-reject-words") (studio-run-scalar-words (list #xd503245f 0 #xd65f03c0))
                                                                                             (if (eq? event "ui-project-data") (verify-project-data argument)
                                                                                                 (if (eq? event "ui-project-plan") (ps-plan argument)
-                                                            (list event argument edited (host-read "ide/layout-preferences.lxd")))))))))))))))))))))))))))
+                                                                                                    (if (eq? event "ui-workspace-build") (do (ps-build-solution) (list output status panel))
+                                                            (list event argument edited (host-read "ide/layout-preferences.lxd"))))))))))))))))))))))))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -142,6 +143,12 @@ LXS
         }
         plan_dep 1.0.0 nil
         timeout 15 "$qemu" ./launch "$mode" dispatch-project-plan-ok
+        printf '%s\n' '(+ 2 3)' > "$mode/projects/dependency/src/dep.lxs"
+        printf '%s\n' '(* 2 8)' > "$mode/projects/planner/src/base.lxs"
+        printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"
+        printf '%s\n' '(workspace (projects ("projects/planner/planner.lxp" "projects/dependency/dependency.lxp")))' > "$mode/Workspace.lxw"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-workspace-build
+        rm -- "$mode/Workspace.lxw"
         plan_dep 2.0.0 nil
         timeout 15 "$qemu" ./launch "$mode" dispatch-project-plan-version
         plan_dep 1.0.0 '(("projects/planner/planner.lxp" "1.0.0"))'

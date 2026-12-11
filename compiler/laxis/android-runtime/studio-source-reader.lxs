@@ -492,3 +492,66 @@
                             (ss_span_reply env 1 (ss_span_list env arena source length 0 0))
                             (if (< problem 0) problem
                                 (ss_span_reply env 0 (native_box_word env problem))))))))))
+
+; POSIX path component splitting for manifest lookups. Walk raw bytes and
+; allocate only the final components, not boxed offsets for every byte.
+(defn ss_path_prepend ((env :i64) (source :i64) (begin :i64) (end :i64) (parts :i64)) :i64
+    (let ((text (native_text_copy_slice env source begin end)))
+        (if (< text 0) text (native_pair env text parts))))
+
+(defn ss_path_result ((env :i64) (arena :i64) (source :i64) (length :i64)
+                     (begin :i64) (parts :i64) (has_component :i64)) :i64
+    (let ((finished (if (< begin length) (ss_path_prepend env source begin length parts)
+                     (if has_component (ss_path_prepend env source length length parts) parts))))
+        (if (< finished 0) finished (native_reverse_tail env arena finished 0))))
+
+(defn ss_path_parts ((env :i64) (arena :i64) (source :i64) (length :i64)
+                    (index :i64) (begin :i64) (parts :i64) (has_component :i64)) :i64
+    (if (= index length) (ss_path_result env arena source length begin parts has_component)
+        (if (= (native_text_byte arena source index) 47)
+            (let ((next (if (< begin index) (ss_path_prepend env source begin index parts)
+                          (if (= index 0) (ss_path_prepend env source 0 1 parts) parts))))
+                (if (< next 0) next
+                    (ss_path_parts env arena source length (+ index 1) (+ index 1) next
+                        (if (< begin index) 1 has_component))))
+            (ss_path_parts env arena source length (+ index 1) begin parts has_component))))
+
+(defn native_host_path_parts ((env :i64) (source :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((length (native_text_size arena source)))
+            (if (< length 0) length (ss_path_parts env arena source length 0 0 0 0)))))
+
+(defn ss_project_byte ((byte :i64)) :i64
+    (if (if (< 47 byte) (< byte 58) 0) 1
+        (if (if (< 64 byte) (< byte 91) 0) 1
+            (if (if (< 96 byte) (< byte 123) 0) 1
+                (if (= byte 95) 1 (= byte 45))))))
+
+(defn ss_project_name ((arena :i64) (source :i64) (length :i64) (index :i64)) :i64
+    (if (= index length) 1
+        (if (ss_project_byte (native_text_byte arena source index))
+            (ss_project_name arena source length (+ index 1)) 0)))
+
+(defn native_host_project_name ((env :i64) (source :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((length (native_text_size arena source)))
+            (native_box_bool env
+                (if (if (< 0 length) (< length 41) 0)
+                    (ss_project_name arena source length 0) 0)))))
+
+(defn ss_project_version ((arena :i64) (source :i64) (length :i64)
+                         (index :i64) (dots :i64) (digit :i64)) :i64
+    (if (= index length) (if (= dots 2) digit 0)
+        (let ((byte (native_text_byte arena source index)))
+            (if (= byte 46)
+                (if (if digit (< dots 2) 0)
+                    (ss_project_version arena source length (+ index 1) (+ dots 1) 0) 0)
+                (if (if (< 47 byte) (< byte 58) 0)
+                    (ss_project_version arena source length (+ index 1) dots 1) 0)))))
+
+(defn native_host_version ((env :i64) (source :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((length (native_text_size arena source)))
+            (native_box_bool env
+                (if (if (< 0 length) (< length 41) 0)
+                    (ss_project_version arena source length 0 0 0) 0)))))

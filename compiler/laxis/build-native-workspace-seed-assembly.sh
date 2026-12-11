@@ -328,20 +328,7 @@ fi
 ; one root slash, no repeated separators, and a final empty component
 ; only when a non-root component is followed by trailing slashes.
 (defn launch-posix-path-declarations ()
-    '((defn studio-path-parts-step (path end i start parts)
-        (if (= i end)
-            (reverse (if (< start end) (cons (text-slice path start end) parts)
-                (if (null? parts) parts
-                    (if (if (eq? (car parts) "/") (null? (cdr parts)) false)
-                        parts (cons "" parts)))))
-            (if (eq? (text-slice path i (+ i 1)) "/")
-                (studio-path-parts-step path end (+ i 1) (+ i 1)
-                    (if (< start i) (cons (text-slice path start i) parts)
-                        (if (= i 0) (list "/") parts)))
-                (studio-path-parts-step path end (+ i 1) start parts))))
-      (defn host-path-parts (path)
-        (studio-path-parts-step path (text-length path) 0 0 nil))
-      (defn host-relative (path prefix)
+    '((defn host-relative (path prefix)
         (if (text-prefix? path prefix)
             (if (eq? prefix "") path (text-slice path (text-length prefix) (text-length path)))
             (throw (condition ':error "path outside project"))))
@@ -555,32 +542,7 @@ fi
         (let ((keys (at (car key-defs) 2)))
             (arm64-require (arm64-phase-form? keys 'quote 2) "Manifest keys must be quoted")
             (append
-                '((defn studio-project-name-step (text i size)
-                    (if (= i size) true
-                        (if (< (text-find "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
-                                    (text-slice text i (+ i 1))) 0) false
-                            (studio-project-name-step text (+ i 1) size))))
-                  (defn host-project-name? (text)
-                    (if (string? text)
-                        (let ((size (text-length text)))
-                            (if (if (< 0 size) (< size 41) false)
-                                (studio-project-name-step text 0 size) false))
-                        false))
-                  (defn studio-version-step (text i size dots digit?)
-                    (if (= i size) (if (= dots 2) digit? false)
-                        (let ((ch (text-slice text i (+ i 1))))
-                            (if (eq? ch ".")
-                                (if (if digit? (< dots 2) false)
-                                    (studio-version-step text (+ i 1) size (+ dots 1) false) false)
-                                (if (< (text-find "0123456789" ch) 0) false
-                                    (studio-version-step text (+ i 1) size dots true))))))
-                  (defn host-version? (text)
-                    (if (string? text)
-                        (let ((size (text-length text)))
-                            (if (if (< 0 size) (< size 41) false)
-                                (studio-version-step text 0 size 0 false) false))
-                        false))
-                  (defn host-project-from-manifest (path)
+                '((defn host-project-from-manifest (path)
                     (let ((parts (host-path-parts path)))
                         (if (= (length parts) 3)
                             (let ((name (at parts 1)))
@@ -766,8 +728,15 @@ fi
         (map launch-project-plan-rewrite
             (launch-renderer-declarations forms
                 '(ps-listed-sources-in ps-listed-sources ps-entry-path ps-source-paths-in
-                  ps-deps-in ps-record-in ps-order-deps-in ps-visit-in ps-plan)
-                "validated project plan"))))
+                  ps-deps-in ps-record-in ps-order-deps-in ps-visit-in)
+                "validated project plan"))
+        (let ((stock (launch-scalar-definition forms 'ps-plan)))
+            (arm64-require (if (= (at stock 2) '(path))
+                (arm64-boxed-tree-has? (at stock 3) 'host-files true) false)
+                "Unexpected project-plan snapshot")
+            (list (list 'defn 'ps-plan-in '(path files)
+                        (launch-rewrite-exact (at stock 3) '(host-files) 'files))
+                '(defn ps-plan (path) (ps-plan-in path (host-files)))))))
 
 (defn launch-project-command (forms)
     (let ((command (launch-scalar-definition forms 'ps-command)))
@@ -1629,7 +1598,7 @@ fi
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))
-          (post-seed (launch-post-seed-forms forms)))
+          (post-seed (append (launch-post-seed-forms forms) '((def studio-asm-cache nil) (def studio-workspace-plan-cache nil)))))
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
                                ("layout-mode-override" 11) ("layout-accessory-enabled" 11)

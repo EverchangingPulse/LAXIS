@@ -345,6 +345,43 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int workspace_build_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const char *path[]={"projects/dependency/src/dep.lxs","projects/planner/src/base.lxs","projects/planner/src/main.lxs"};
+    for (int attempt=0;attempt<3;attempt++) {
+        if (attempt==2) {
+            const int artifact=openat(fd,"build-asm/projects/planner/src/base.lxs/module.S",
+                O_WRONLY|O_TRUNC|O_NOFOLLOW|O_CLOEXEC);
+            CHECK(artifact>=0);
+            CHECK(write(artifact,"edited",6)==6);
+            CHECK(close(artifact)==0);
+        }
+        int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-workspace-build"),empty,empty);
+        if (reply<0) fprintf(stderr,"Workspace build attempt %d returned %lld (slots=%llu, text=%llu)\n",
+            attempt,(long long)reply,(unsigned long long)((const uint64_t *)memory)[0],
+            (unsigned long long)((const uint64_t *)memory)[2]);
+        CHECK(reply>0);
+        char expected[1024]="Native ARM64 workspace assembly preview (not linked).\n";
+        size_t used=strlen(expected);
+        for (size_t j=0;j<sizeof path/sizeof *path;j++) {
+            const char *result=(attempt==0 || (attempt==2 && j==1)) ? "PASS" : "CACHED";
+            const int n=snprintf(expected+used,sizeof expected-used,"  %s %s -> build-asm/%s/module.S\n",
+                result,path[j],path[j]);
+            CHECK(n>0 && (size_t)n<sizeof expected-used);
+            used+=(size_t)n;
+        }
+        expect_text(laxis_arena_car(memory,reply),expected);
+        reply=laxis_arena_cdr(memory,reply);
+        expect_text(laxis_arena_car(memory,reply),"ARM64 workspace assembly written (unlinked)");
+        reply=laxis_arena_cdr(memory,reply);
+        expect_text(laxis_arena_car(memory,reply),"Output");
+    }
+    puts("PASS: native workspace assembly follows dependency order, reuses output and regenerates an edited artifact");
+    return 0;
+}
+
 static int layout_migration_test(int fd,int legacy) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -485,6 +522,7 @@ int main(int argc,char **argv) {
         const int ret=!strcmp(argv[2],"dispatch-layout") ? layout_dispatch_test(fd) :
             !strcmp(argv[2],"dispatch-ui-actions") ? ui_actions_test(fd) :
             !strcmp(argv[2],"dispatch-pin-chat") ? pin_chat_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-workspace-build") ? workspace_build_dispatch(fd) :
             !strncmp(argv[2],"dispatch-project-profile-",25) ? project_profile_dispatch(fd,!strcmp(argv[2],"dispatch-project-profile-read")) :
             !strncmp(argv[2],"dispatch-project-plan-",22) ? project_plan_dispatch(fd,argv[2]+22) :
             !strcmp(argv[2],"dispatch-scalar-run") ? scalar_run_dispatch(fd) :

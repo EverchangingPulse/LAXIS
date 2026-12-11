@@ -24,6 +24,9 @@
         ((arm64-control-name-member? op '(host-layout-read host-layout-document-read)) "laxis_native_studio_layout_read")
         ((eq? op 'host-read) "laxis_native_studio_workspace_read")
         ((eq? op 'host-symbols) "laxis_reader_native_host_symbols")
+        ((eq? op 'host-path-parts) "laxis_reader_native_host_path_parts")
+        ((eq? op 'host-project-name?) "laxis_reader_native_host_project_name")
+        ((eq? op 'host-version?) "laxis_reader_native_host_version")
         ((eq? op 'studio-source-spans) "laxis_reader_native_source_spans")
         ((eq? op 'studio-run-scalar-words) "laxis_native_studio_run_scalar")
         ((eq? op '%wiki-read-data) "laxis_native_wiki_read_data")
@@ -78,6 +81,7 @@
         ((eq? op 'studio-i64-lane) "laxis_reader_native_i64_lane")
         ((eq? op 'host-write) "laxis_native_studio_workspace_write")
         ((eq? op 'studio-write-assembly) "laxis_native_studio_workspace_write_assembly")
+        ((eq? op 'studio-assembly-matches?) "laxis_native_studio_assembly_matches")
         ((eq? op 'studio-agent-data-read) "laxis_native_agent_data_read")
         ((eq? op 'after-ms) "laxis_native_timer_after")
         ((eq? op 'every-ms) "laxis_native_timer_every")
@@ -484,7 +488,7 @@
         (arm64-require (arm64-phase-form? value op 3) "Wrong boxed binary primitive arity")
         (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
             "Boxed binary primitive is shadowed or contextual")
-        (if (arm64-control-name-member? op '(host-write studio-agent-data-read studio-stock-test studio-write-assembly))
+        (if (arm64-control-name-member? op '(host-write studio-agent-data-read studio-stock-test studio-write-assembly studio-assembly-matches?))
             (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
                 "Workspace I/O requires the Studio launch profile")
             unit)
@@ -986,7 +990,7 @@
                 (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
                     "Boxed unary primitive is shadowed or contextual")
                 (if (if (eq? op 'host-read) true
-                        (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read host-symbols studio-source-spans studio-run-scalar-words studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
+                        (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-run-scalar-words studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
                             (if (arm64-control-name-member? op '(host-file-present? host-safe-path?)) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
                                     studio-chat-token-budget studio-chat-optimization studio-layout-preferences

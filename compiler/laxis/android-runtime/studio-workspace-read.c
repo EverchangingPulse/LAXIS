@@ -49,9 +49,9 @@ static int workspace_path_kind(struct laxis_environment *env,int64_t name,
 static int workspace_path(struct laxis_environment *env,int64_t name,char local[PATH_LIMIT+1]) {
     return workspace_path_kind(env,name,local,0);
 }
-static int workspace_open(struct laxis_environment *env,int64_t name) {
+static int workspace_open_kind(struct laxis_environment *env,int64_t name,int assembly) {
     char local[PATH_LIMIT+1];
-    const int valid=workspace_path(env,name,local);
+    const int valid=workspace_path_kind(env,name,local,assembly);
     if (valid<0) return valid;
     const int root=env->studio_entry_fd_plus_one-1;
     int parent=root;
@@ -77,6 +77,10 @@ static int workspace_open(struct laxis_environment *env,int64_t name) {
         part=slash+1;
     }
 }
+static int workspace_open(struct laxis_environment *env,int64_t name) {
+    return workspace_open_kind(env,name,0);
+}
+
 INTERNAL int64_t laxis_native_studio_workspace_present(struct laxis_environment *env,int64_t path) {
     const int fd=workspace_open(env,path);
     if (fd<0 && fd!=WORKSPACE_MISSING) return fd;
@@ -356,4 +360,16 @@ INTERNAL int64_t laxis_native_studio_workspace_write(struct laxis_environment *e
 INTERNAL int64_t laxis_native_studio_workspace_write_assembly(struct laxis_environment *env,
         int64_t path,int64_t value) {
     return workspace_write_kind(env,path,value,1);
+}
+
+INTERNAL int64_t laxis_native_studio_assembly_matches(struct laxis_environment *env,
+        int64_t path,int64_t expected) {
+    if (!env || !env->arena || env->open || !env->studio_entry_fd_plus_one) return -50;
+    const struct text_view text=laxis_arena_text_view(env->arena,expected);
+    if (!text.data || text.length>READ_LIMIT) return -52;
+    const int fd=workspace_open_kind(env,path,1);
+    if (fd<0) return laxis_native_startup_bool(env,0);
+    const int matches=same_workspace_bytes(fd,text.data,(size_t)text.length);
+    close(fd);
+    return laxis_native_startup_bool(env,matches==1);
 }

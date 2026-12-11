@@ -33,34 +33,112 @@
                         (studio-asm-source-next source spans 1 nil))))
             (list false (text+ "Invalid source form at byte " (at scanned 1))))))
 
+(defn studio-asm-cache-find (path source items)
+    (if (null? items) nil
+        (let ((row (car items)))
+            (if (if (eq? path (car row)) (if (eq? profile (at row 1))
+                    (eq? source (at row 2)) false) false)
+                row (studio-asm-cache-find path source (cdr items))))))
+
+(defn studio-asm-cache-tail (items room chosen)
+    (if (if (null? items) true (= room 0)) (reverse chosen)
+        (studio-asm-cache-tail (cdr items) (- room 1) (cons (car items) chosen))))
+
+(defn studio-asm-cache-store (path source assembly)
+    (let ((rest (filter (fn (row) (not (eq? (car row) path))) studio-asm-cache)))
+        (set studio-asm-cache
+            (if (if (< 8192 (text-length source)) false (not (< 8192 (text-length assembly))))
+                (cons (list path profile source assembly) (studio-asm-cache-tail rest 11 nil)) rest))))
+
 (defn studio-asm-file-record (path files)
     (if (if (member? path files) (text-suffix? path ".lxs") false)
         (if (< 216 (text-length path))
             (list false path "Source path is too long for the assembly output")
-            (let ((source (host-read path)))
-                (let ((result (studio-asm-source source)))
-                    (if (car result)
-                        (if (eq? source (host-read path))
-                            (let ((assembly-path (text+ "build-asm/" path "/module.S")))
-                                (studio-write-assembly assembly-path (at result 1))
-                                (list true path assembly-path))
-                            (list false path "Source changed during compilation; no output written"))
-                        (list false path (at result 1))))))
+            (let ((source (host-read path)) (assembly-path (text+ "build-asm/" path "/module.S")))
+                (let ((cache (studio-asm-cache-find path source studio-asm-cache)))
+                    (if (if (null? cache) false (studio-assembly-matches? assembly-path (at cache 3)))
+                        (list true path assembly-path 'cached)
+                        (let ((result (studio-asm-source source)))
+                            (if (car result)
+                                (if (eq? source (host-read path))
+                                    (do (studio-write-assembly assembly-path (at result 1))
+                                        (studio-asm-cache-store path source (at result 1))
+                                        (list true path assembly-path))
+                                    (list false path "Source changed during compilation; no output written"))
+                                (list false path (at result 1))))))))
         (list false path "Select a .lxs file in the current project")))
 
 (defn studio-asm-report-row (record)
     (text+
-        (if (car record) "  PASS " "  FAIL ")
+        (if (car record) (if (= (length record) 4) "  CACHED " "  PASS ") "  FAIL ")
         (at record 1)
         (if (car record) " -> " " — ")
         (at record 2) "\n"))
 
+(defn studio-asm-build-files (paths files heading complete)
+    (let ((records (map (fn (path) (studio-asm-file-record path files)) paths)))
+        (set output (text+ heading (apply text+ (map studio-asm-report-row records))))
+        (set status (if (null? records) "No source files selected"
+            (if (sequence-all? car records) complete "Native assembly incomplete")))
+        (set panel "Output")))
+
 (defn build-files (paths)
-    (let ((files (project-files)))
-        (let ((records (map (fn (path) (studio-asm-file-record path files)) paths)))
-            (set output (text+ "Native ARM64 assembly preview (not linked).\n"
-                            (apply text+ (map studio-asm-report-row records))))
-            (set status (if (null? records) "No source files selected"
-                (if (sequence-all? car records) "ARM64 assembly written (unlinked)"
-                    "Native assembly incomplete")))
-            (set panel "Output"))))
+    (studio-asm-build-files paths (project-files) "Native ARM64 assembly preview (not linked).\n"
+        "ARM64 assembly written (unlinked)"))
+
+(defn studio-workspace-order (projects files done)
+    (if (null? projects) (list true done)
+        (let ((next (ps-visit-in (car projects) "" nil done files)))
+            (if (car next) (studio-workspace-order (cdr projects) files (at next 1)) next))))
+
+(defn studio-workspace-descriptor? (path)
+    (if (text-suffix? path ".lxw") true
+        (if (text-suffix? path ".lxp") true
+            (if (text-suffix? path ".lxd")
+                (if (text-prefix? path "modules/") true (text-contains? path "/modules/")) false))))
+
+(defn studio-workspace-snapshot (pending saved)
+    (if (null? pending) (list true (reverse saved))
+        (let ((path (car pending)))
+            (let ((source (host-read path)))
+                (if (< 8192 (text-length source)) (list false nil)
+                    (studio-workspace-snapshot (cdr pending) (cons (list path source) saved)))))))
+
+(defn studio-workspace-plan (files)
+    (let ((validated (ps-workspace-read)))
+        (if (car validated)
+            (let ((projects (ps-field (at validated 1) 'projects nil)))
+                (if (null? projects) (list false "Workspace has no projects")
+                    (let ((plan (studio-workspace-order projects files nil)))
+                        (if (car plan)
+                            (let ((records (at plan 1)))
+                                (let ((names (map (fn (row) (ps-field (at row 1) 'name "")) records)))
+                                    (if (= (length names) (length (ps-unique names)))
+                                        (list true (ps-unique (reduce append (map (fn (row) (at row 2)) records) nil)))
+                                        (list false "Conflicting module/project names; choose one installed version per name"))))
+                            plan))))
+            validated)))
+
+(defn studio-workspace-plan-cached (files)
+    (let ((descriptors (filter studio-workspace-descriptor? files)))
+        (let ((snapshot (if (< 24 (length descriptors)) (list false nil)
+                            (studio-workspace-snapshot descriptors nil))))
+            (if (if (car snapshot) (if (null? studio-workspace-plan-cache) false
+                    (if (= files (car studio-workspace-plan-cache))
+                        (= (at snapshot 1) (at studio-workspace-plan-cache 1)) false)) false)
+                (at studio-workspace-plan-cache 2)
+                (let ((plan (studio-workspace-plan files)))
+                    (if (if (car plan) (if (car snapshot)
+                            (= snapshot (studio-workspace-snapshot descriptors nil)) false) false)
+                        (set studio-workspace-plan-cache (list files (at snapshot 1) plan))
+                        (set studio-workspace-plan-cache nil))
+                    plan)))))
+
+(defn ps-build-solution ()
+    (let ((files (host-files)))
+        (let ((plan (studio-workspace-plan-cached files)))
+            (if (car plan)
+                (do (studio-asm-build-files (at plan 1) files "Native ARM64 workspace assembly preview (not linked).\n"
+                        "ARM64 workspace assembly written (unlinked)")
+                    (set bottom-visible true))
+                (set status (at plan 1))))))
