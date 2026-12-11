@@ -22,6 +22,14 @@ closure capture, argument order, calls, and macro expansion run through the
 LAXIS evaluator. There is no guest fallback to the stock `eval`. Tests use
 stock `eval` only as the reference for comparison.
 
+## Debugger inspection
+
+`(laxis-interpreter-debug-watch frame name)` takes the interpreter frame selected
+by a paused debugger and a symbol. It returns `(true value)` for a local binding
+(including `nil`) or `(false reason)`. It neither searches other frames nor
+evaluates a symbol macro. The host owns pause state and frame selection; this
+entry does not yet connect the Android debugger to the interpreter.
+
 ## Interpreter-only hot bytecode
 
 An interpreter host may opt a session into the in-memory tier with

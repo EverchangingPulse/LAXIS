@@ -86,6 +86,20 @@
         ((eq? operation 'probe) nil)
         (else (error (text+ "unbound symbol: " name)))))))
 
+; Inspect only the host-selected stopped frame. This is intentionally not
+; identifier lookup: do not expand symbol macros, run guest code, or silently
+; substitute a same-named binding from a different frame or session.
+(defn laxis-interpreter-debug-watch (frame name)
+  (if (not (symbol? name)) (list false "Watch must be a variable name")
+      (if (not (%li-object-of? frame %li-frame-class))
+          (list false "No paused debug frame")
+          (let ((cell (%li-find-cell (raw-slot frame 'bindings) name)))
+            (if (null? cell) (list false "Unavailable in this frame")
+                (let ((value (raw-slot cell 'value)))
+                  (if (%li-object-of? value %li-symbol-macro)
+                      (list false "Unavailable in this frame")
+                      (list true value))))))))
+
 (defn %li-private-class? (candidate)
   (if (class? candidate)
       (let ((hidden
