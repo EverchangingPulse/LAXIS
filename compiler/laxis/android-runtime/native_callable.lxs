@@ -243,11 +243,32 @@
         (if (< status 0) status
             (native_text_digits sink (if (< 0 word) (- 0 word) word)))))
 
+; Print the proper machine-integer lists used by debugger breakpoint state.
+; Reuse the text sink's capacity checks and do not allocate per-element text.
+(defn native_text_word_list_tail ((arena :i64) (sink :i64) (items :i64) (first :i64)) :i64
+    (if (= items 0) (native_text_sink_byte sink 41)
+        (if (= (native_kind arena items) 2)
+            (let ((head (native_car arena items)))
+                (if (= (native_kind arena head) 3)
+                    (let ((sep (if first 0 (native_text_sink_byte sink 32))))
+                        (if (< sep 0) sep
+                            (let ((status (native_text_word sink (native_bool_payload arena head))))
+                                (if (< status 0) status
+                                    (native_text_word_list_tail arena sink (native_cdr arena items) 0)))))
+                    -52))
+            -52)))
+
+(defn native_text_word_list ((arena :i64) (sink :i64) (items :i64)) :i64
+    (let ((status (native_text_sink_byte sink 40)))
+        (if (< status 0) status (native_text_word_list_tail arena sink items 1))))
+
 (defn native_text_append_value ((arena :i64) (sink :i64) (value :i64)) :i64
     (let ((kind (native_kind arena value)))
         (if (= kind 3) (native_text_word sink (native_bool_payload arena value))
             (if (if (= kind 1) 1 (= kind 7))
-                (native_text_sink_value sink arena value kind) -52))))
+                (native_text_sink_value sink arena value kind)
+                (if (if (= value 0) 1 (= kind 2))
+                    (native_text_word_list arena sink value) -52)))))
 
 (defn native_text_append_values ((arena :i64) (sink :i64) (args :i64)
                                  (at :i64) (count :i64)) :i64
