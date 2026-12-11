@@ -32,8 +32,9 @@ cp "$root/android-runtime/workspace_seed_policy.lxs" policy.lxs
 if (( profile )); then cp "$root/android-runtime/studio_first_stage.lxs" first_stage.lxs; fi
 if (( profile>=2 )); then cp "$root/android-runtime/studio_launch.lxs" launch.lxs; fi
 if (( profile>=2 )); then
-    cat "$managed"/arm64-{control-name-member?,control-syntax-name?,control-global-name?,closed-phase,independent-ir-program,independent-ir-assembly,studio-scalar-tree}.lxs > scalar-ir.lxs
+    cat "$managed"/arm64-{control-name-member?,control-syntax-name?,control-global-name?,closed-phase,independent-ir-program,independent-ir-assembly,studio-scalar-tree,studio-scalar-machine}.lxs > scalar-ir.lxs
     cp "$root/android-runtime/studio_scalar_file_build.lxs" scalar-file-build.lxs
+    cp "$root/android-runtime/studio_scalar_run.lxs" scalar-run.lxs
 fi
 if (( profile==2 )); then
     head -c 262145 -- "$entry" > entry.lxs
@@ -622,7 +623,8 @@ fi
 ; input. This is not a fallback for unsupported full-compiler forms.
 (defn launch-scalar-groups ()
     '((arm64-scalar-source-binary arm64-scalar-source-node)
-      (arm64-scalar-emit-binary arm64-scalar-emit-node)))
+      (arm64-scalar-emit-binary arm64-scalar-emit-node)
+      (arm64-scalar-machine-binary arm64-scalar-machine-node)))
 (defn launch-scalar-ir (studio)
     (let ((forms (read (text+ "(" (read-text-file "scalar-ir.lxs") "\n)"))))
         (append
@@ -655,7 +657,9 @@ fi
                   arm64-scalar-operator? arm64-scalar-signature arm64-scalar-argument
                   arm64-scalar-source-binary arm64-scalar-source-node arm64-scalar-native-ir
                   arm64-scalar-save-params arm64-scalar-binary-instruction
-                  arm64-scalar-emit-binary arm64-scalar-emit-node arm64-scalar-emit-ir))
+                  arm64-scalar-emit-binary arm64-scalar-emit-node arm64-scalar-emit-ir
+                  arm64-scalar-machine-lanes arm64-scalar-machine-word arm64-scalar-machine-binary
+                  arm64-scalar-machine-node arm64-scalar-machine-ir))
             (list (launch-rewrite-exact
                 (launch-rewrite-exact
                     (launch-rewrite-exact (launch-scalar-definition studio 'bootstrap-compile)
@@ -1512,6 +1516,7 @@ fi
                        (launch-chat-pin-action forms)
                        (launch-scalar-ir forms)
                        (read (text+ "(" (read-text-file "scalar-file-build.lxs") "\n)"))
+                       (read (text+ "(" (read-text-file "scalar-run.lxs") "\n)"))
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))

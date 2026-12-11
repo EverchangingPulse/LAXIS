@@ -253,7 +253,8 @@ function(laxis_generate_workspace_seed target)
             DEPENDS "${watch_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../interpreter/laxis-interpreter.lxs"
             VERBATIM)
-        list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-memory-transport.c")
+        list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-memory-transport.c"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-scalar-execution.c")
         list(APPEND seed_sources "${watch_entry}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-debug-watch-transport.c")
 
         if(seed_PRODUCTION)
@@ -302,6 +303,7 @@ function(laxis_generate_workspace_seed target)
         COMMAND "${laxis_seed_bash}" "${driver}" ${profile} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" "${generated}"
         DEPENDS "${driver}" "${policy}" ${stage_policy} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" ${seed_compiler_inputs}
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_file_build.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_run.lxs"
         VERBATIM)
     add_library("${target}" STATIC "${generated}" ${seed_sources})
     if(seed_PRODUCTION)

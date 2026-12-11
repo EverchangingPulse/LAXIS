@@ -253,6 +253,31 @@ static int pin_chat_dispatch(int fd) {
     return 0;
 }
 
+static int scalar_run_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const char *programs[]={"(- (* (+ 5 7) (- 9 2)) (* -3 2))",
+        "(+ 9223372036854775807 1)","(- 4 4)","(defn func ((x :i64)) :i64 (+ x 1))"};
+    const char *results[]={"\n90\n","\n-9223372036854775808\n","\n0\n",
+        "\nNative Run needs a closed i64 expression, not a function definition\n"};
+    for (size_t i=0;i<sizeof programs/sizeof *programs;++i) {
+        int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-scalar-run"),str(programs[i]),empty);
+        if (reply<0) fprintf(stderr,"Scalar Run returned %lld\n",(long long)reply);
+        CHECK(reply>0);
+        const struct text_view log=laxis_arena_text_view(memory,laxis_arena_car(memory,reply));
+        const size_t size=strlen(results[i]);
+        CHECK(log.data && log.length>=size && !memcmp(log.data+log.length-size,results[i],size));
+        reply=laxis_arena_cdr(memory,reply);
+        expect_text(laxis_arena_car(memory,reply),i==3 ? "Native Run failed" : "Native Run succeeded");
+        reply=laxis_arena_cdr(memory,reply);
+        expect_text(laxis_arena_car(memory,reply),i==3 ? "Problems" : "Console");
+    }
+    CHECK(laxis_studio_dispatch(&env,fd,str("ui-scalar-run-reject-words"),empty,empty)==-52);
+    puts("PASS: Studio Run executes checked ARM64 instructions and refuses invalid or non-scalar input");
+    return 0;
+}
+
 static int layout_migration_test(int fd,int legacy) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -393,6 +418,7 @@ int main(int argc,char **argv) {
         const int ret=!strcmp(argv[2],"dispatch-layout") ? layout_dispatch_test(fd) :
             !strcmp(argv[2],"dispatch-ui-actions") ? ui_actions_test(fd) :
             !strcmp(argv[2],"dispatch-pin-chat") ? pin_chat_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-scalar-run") ? scalar_run_dispatch(fd) :
             !strncmp(argv[2],"dispatch-scalar-",16) ? scalar_ir_dispatch(fd,argv[2]+16) :
             !strncmp(argv[2],"dispatch-file-build",19) ? file_build_dispatch(fd,!strcmp(argv[2],"dispatch-file-build-reject")) :
             !strncmp(argv[2],"dispatch-stock",14) ? stock_test_dispatch(fd,!strcmp(argv[2],"dispatch-stock-stale")) :

@@ -1,0 +1,45 @@
+; Encode the same checked closed i64 IR as the textual preview. The result
+; is AArch64 instructions, never interpreted code or an input instruction list.
+(defn arm64-scalar-machine-lanes (value lane words)
+    (if (= lane 4) words
+        (let ((bits (studio-i64-lane value lane)))
+            (arm64-scalar-machine-lanes value (+ lane 1)
+                (if (= bits 0) words
+                    (cons (+ (+ #xf2800000 (* lane 2097152)) (* bits 32)) words))))))
+
+(defn arm64-scalar-machine-word (operator)
+    (cond ((eq? operator '+) #x8b000120)
+          ((eq? operator '-) #xcb000120)
+          ((eq? operator '*) #x9b007d20)
+          (else (error "Unsupported native scalar instruction"))))
+
+(defn arm64-scalar-machine-binary (node depth words)
+    (let ((children (at node 3)))
+        (arm64-require (if (= (at node 2) 0) (arm64-independent-ir-list-size? children 2) false)
+            "Malformed binary scalar IR")
+        (let ((left (arm64-scalar-machine-node (car children) (+ depth 1) words)))
+            (let ((right (arm64-scalar-machine-node (at children 1) (+ depth 1)
+                            (cons #xf81f0fe0 left))))
+                (cons (arm64-scalar-machine-word (car node)) (cons #xf84107e9 right))))))
+
+(defn arm64-scalar-machine-node (node depth words)
+    (arm64-require (< depth 9) "Scalar IR exceeds the native depth limit")
+    (arm64-require (arm64-independent-ir-list-size? node 4) "Malformed scalar IR node")
+    (let ((op (car node)))
+        (arm64-require (arm64-independent-ir-i64-node? node op) "Expected an :i64 scalar IR node")
+        (cond
+            ((arm64-independent-ir-constant? node)
+                (let ((value (at node 2)))
+                    (arm64-scalar-machine-lanes value 1
+                        (cons (+ #xd2800000 (* (studio-i64-lane value 0) 32)) words))))
+            ((arm64-scalar-operator? op) (arm64-scalar-machine-binary node depth words))
+            (else (error "Native Run needs a closed i64 expression")))))
+
+(defn arm64-scalar-machine-ir (ir)
+    (arm64-require (arm64-independent-ir-list-size? ir 5) "invalid native IR header")
+    (arm64-require (arm64-independent-ir-tag? (car ir) 'native-ir-v1) "invalid native IR header")
+    (arm64-require (arm64-independent-ir-tag? (at ir 3) ':i64) "Expected i64 native result")
+    (arm64-require (if (null? (at ir 1)) (null? (at ir 2)) false)
+        "Native Run needs a closed i64 expression, not a function definition")
+    (reverse (cons #xd65f03c0
+        (arm64-scalar-machine-node (at ir 4) 0 (list #xd503245f)))))
