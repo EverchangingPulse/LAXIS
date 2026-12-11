@@ -199,10 +199,10 @@
                     "    bl laxis_workspace_companion_apply\n    cbnz x0, .Lcompanions_done\n"
                     (arm64-companion-emit-writes (cdr rows) (+ index 1)))))))
 
-(defn arm64-workspace-companion-assembly (forms)
+(defn arm64-workspace-verified-companion-rows (forms)
     (if (null? forms) (error "Studio companion boundary not found")
         (if (arm64-phase-form? (car forms) 'seed 1)
-            (let ((rows (arm64-workspace-companion-rows (cdr forms)
+            (arm64-workspace-companion-rows (cdr forms)
                     '(("src/lib/lazy.lxs" "src/lib" "lazy.lxs" 0)
                       ("src/lib/device.lxs" "src/lib" "device.lxs" 0)
                       ("src/lib/collections.lxs" "src/lib" "collections.lxs" 1)
@@ -219,11 +219,13 @@
                       ("src/lib/meta.lxs" "src/lib" "meta.lxs" 0)
                       ("src/lib/ui.lxs" "src/lib" "ui.lxs" 0)
                       ("src/lib/control.lxs" "src/lib" "control.lxs" 0)
-                      ("src/lib/optimizer.lxs" "src/lib" "optimizer.lxs" 0)))))
+                      ("src/lib/optimizer.lxs" "src/lib" "optimizer.lxs" 0)))
+            (arm64-workspace-verified-companion-rows (cdr forms)))))
+(defn arm64-workspace-companion-assembly (forms)
+    (let ((rows (arm64-workspace-verified-companion-rows forms)))
                 (text+ ".text\n" (arm64-callback-prologue "laxis_aot_seed_companions")
                     "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    str w0, [sp, #16]\n"
                     (arm64-companion-emit-writes (arm64-companion-native-rows rows) 0)
                     "    mov x0, #0\n.Lcompanions_done:\n    ldp x29, x30, [sp], #32\n    ret\n"
                     ".size laxis_aot_seed_companions, .-laxis_aot_seed_companions\n"
-                    ".section .note.GNU-stack,\"\",%progbits\n"))
-            (arm64-workspace-companion-assembly (cdr forms)))))
+                    ".section .note.GNU-stack,\"\",%progbits\n")))

@@ -120,10 +120,10 @@ fi
                        git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
                        git-conflict-worktree git-conflict-view-mode
                        git-file git-compare-kind git-compare-left git-compare-right git-diff-mode
-                       git-patch git-output git-diff-style git-file-filter git-history-mode))
+                       git-patch git-output git-diff-style git-file-filter git-history-mode git-report-kind))
           (bool-roots '(chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
                         %g-wiki-show-markup git-files-visible git-change-view git-history-more))
-          (nil-roots '(layout-current %g-wiki-current %g-wiki-history git-files))
+          (nil-roots '(layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
           (word-roots '(window-width window-height git-history-page))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
@@ -324,6 +324,14 @@ fi
             (arm64-require (= (map (fn (form) (at form 1)) ordered) wanted)
                 (text+ "Missing, duplicate or reordered Studio " component " renderer"))
             ordered)))
+(defn launch-stock-companion-declarations (rows basename wanted)
+    (let ((matching (filter (fn (row) (eq? (at row 1) basename)) rows)))
+        (arm64-require (= (length matching) 1) (text+ "Missing or duplicate Studio companion: " basename))
+        (let ((bytes (at (car matching) 2)))
+            (arm64-require (null? (filter (fn (byte) (> byte 127)) bytes))
+                (text+ "Non-ASCII native Studio companion projection: " basename))
+            (let ((source (codepoints->text bytes)))
+            (launch-renderer-declarations (read (text+ "(" source "\n)")) wanted basename)))))
 (defn launch-overlay-declarations (forms canonical-member)
     ; Earlier explicit launch plans may include the exact same member? body.
     ; Accept that declaration once, but never let it redefine the Studio helper.
@@ -338,8 +346,11 @@ fi
         "Studio layout-accessory default changed")
     (arm64-require (launch-defaults-match? forms '(def layout-preferences-path "ide/layout-preferences.lxd"))
         "Studio layout preferences path changed")
-    (let ((member (car (launch-renderer-declarations forms '(member?) "shared list"))))
+    (let ((member (car (launch-renderer-declarations forms '(member?) "shared list")))
+          (companions (arm64-workspace-verified-companion-rows forms)))
       (let ((definitions (append (launch-ui-declarations forms) (list member)
+                       (launch-stock-companion-declarations companions "math.lxs" '(min max))
+                       (launch-stock-companion-declarations companions "sequence.lxs" '(sequence-all?))
                        (launch-renderer-declarations forms
                            '(git-lines git-result-lines git-patch-lines-step git-patch-lines
                              git-line-sign? git-pair-lines git-align-lines git-join-lines git-diff-palette
@@ -353,7 +364,10 @@ fi
                        (launch-renderer-declarations forms
                            '(git-file-list git-mode-button git-file-diff-title) "changed-file list")
                        (launch-renderer-declarations forms
-                           '(git-history-paged? git-report-page-controls) "History pagination")
+                           '(git-valid-sha? git-history-paged? git-report-page-controls git-report-parts
+                             git-history-short-id git-history-shortcut git-history-compare-controls
+                             git-report-row git-report-view) "History")
+                       (launch-renderer-declarations forms '(git-panel-body) "shared Git panel")
                        (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)")) member)))
           (post-seed (launch-post-seed-forms forms)))
       (let ((bindings (append '(("%studio-workspace-capability" 12)

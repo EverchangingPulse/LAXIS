@@ -279,10 +279,10 @@ INTERNAL int64_t laxis_native_word_div10(int64_t word) {
 }
 
 INTERNAL int64_t laxis_native_add_real(struct laxis_environment *env,
-        int64_t left,int64_t right,int64_t left_real,int64_t right_real) {
+        int64_t left,int64_t right,int64_t left_real,int64_t right_real,int64_t subtract) {
     const long double a=left_real ? (long double)f64_from_bits(left) : (long double)left;
     const long double b=right_real ? (long double)f64_from_bits(right) : (long double)right;
-    const double result=(double)(a+b);
+    const double result=(double)(subtract ? a-b : a+b);
     int64_t bits;
     memcpy(&bits,&result,sizeof bits);
     return laxis_native_box_f64(env,bits);

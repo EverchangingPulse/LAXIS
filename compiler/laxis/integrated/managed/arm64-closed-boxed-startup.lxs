@@ -56,6 +56,7 @@
         ((eq? op '=) "laxis_reader_native_numeric_equal")
         ((eq? op 'at) "laxis_reader_native_value_at")
         ((eq? op '+) "laxis_reader_native_value_add")
+        ((eq? op '-) "laxis_reader_native_value_sub")
         (true nil)))
 
 (defn arm64-boxed-primitive-name? (name)
@@ -241,7 +242,8 @@
                 "    b .Llinked_boxed_" (at self 2) "_loop\n"))))
 
 (defn arm64-boxed-tail-value (value visible prior label end depth params targets locals self)
-    (arm64-require (< depth 13) "Boxed startup expression nesting limit")
+    (arm64-require (< depth (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12) 33 13))
+        "Boxed startup expression nesting limit")
     (cond
         ((null? self) (arm64-boxed-startup-value value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'if)
@@ -545,7 +547,8 @@
             done ":\n")))
 
 (defn arm64-boxed-startup-value (value visible prior label end depth params targets locals)
-    (arm64-require (< depth 13) "Boxed startup expression nesting limit")
+    (arm64-require (< depth (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12) 33 13))
+        "Boxed startup expression nesting limit")
     (cond
         ((null? value) "    mov x0, #0\n")
         ((unit? value)
