@@ -420,6 +420,38 @@ fi
                     ".global laxis_aot_studio_layout_style_default_value\n.hidden laxis_aot_studio_layout_style_default_value\n"
                     ".type laxis_aot_studio_layout_style_default_value,%function\n"
                     ".set laxis_aot_studio_layout_style_default_value,.Llinked_boxed_2053\n")))))
+(defn launch-builtins-assembly (forms)
+    (let ((selected (filter (fn (form)
+                (if (arm64-phase-form? form 'def 3)
+                    (eq? (at form 1) 'builtins) false)) forms))
+          (entry "laxis_aot_studio_builtins_value") (end ".Lstudio_builtins_done"))
+        (arm64-require (= (length selected) 1) "Missing or duplicate Studio builtins")
+        (let ((quoted (at (car selected) 2)))
+            (arm64-require (arm64-phase-form? quoted 'quote 2) "Studio builtins must be quoted")
+            (let ((items (at quoted 1)) (index 0))
+                (arm64-require (if (list? items)
+                    (if (null? items) false (< (length items) 1025)) false)
+                    "Studio builtins must be a nonempty bounded list")
+                (let ((chunks (for/list ((item (reverse items)))
+                        (arm64-require (if (string? item)
+                            (if (eq? item "") false (< (text-length item) 129)) false)
+                            "Studio builtins must contain only nonempty names")
+                        (set index (+ index 1))
+                        ; Build the tail first so the stack holds only one pair
+                        ; argument, independently of the size of the source list.
+                        (text+ "    str x0, [sp, #-16]!\n"
+                            (arm64-boxed-bytes-call (arm64-startup-text-bytes (text->codepoints item))
+                                (text+ ".Lstudio_builtin_" index)
+                                "laxis_native_startup_literal_text" end)
+                            "    mov x1, x0\n    ldr x2, [sp], #16\n    ldr x0, [x29, #16]\n"
+                            "    bl laxis_native_startup_pair\n" (arm64-boxed-branch-error end)))))
+                    (text+ ".text\n.p2align 2\n.global " entry "\n.hidden " entry
+                        "\n.type " entry ",%function\n" entry ":\n"
+                        "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    str x0, [x29, #16]\n"
+                        "    mov x0, #0\n" (apply text+ chunks)
+                        end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #32\n    ret\n"
+                        ".size " entry ", .-" entry "\n"))))))
+
 ; Link the deployed renderer declarations in their original dependency
 ; order. Their state stays in the same committed roots as the dispatcher.
 (defn launch-renderer-declarations (forms wanted component)
@@ -539,7 +571,7 @@ fi
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
                                ("layout-mode-override" 11) ("layout-accessory-enabled" 11)
-                               ("studio-entry" 11) ("adaptive-keys" 11) ("git-target" 11) ("layout-style-default" 11))
+                               ("studio-entry" 11) ("adaptive-keys" 11) ("builtins" 11) ("git-target" 11) ("layout-style-default" 11))
                     (launch-bindings (arm64-workspace-first-defs forms))
                     (launch-bindings post-seed))))
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
@@ -556,6 +588,7 @@ fi
               (launch-git-target-assembly forms bindings)
               (launch-adaptive-keys-assembly forms)
               (launch-layout-style-default-assembly forms)
+              (launch-builtins-assembly forms)
               (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))
                   '((launch_first 3 "laxis_studio_launch_first")
                     (launch_post_seed 1 "laxis_aot_activate_studio_post_seed")
