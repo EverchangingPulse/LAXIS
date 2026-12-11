@@ -297,6 +297,29 @@
             (text+ ".pushsection .rodata,\"a\",%progbits\n" label ":\n"
                 (arm64-startup-emit-bytes bytes) ".popsection\n"))))
 
+; Preserve either the protected value or its encoded failure. Restoring
+; sp here also drops temporary argument spills on a failed native call.
+; A cleanup failure exits through the enclosing handler and supersedes
+; the protected outcome, matching LAXIS unwind-protect.
+(defn arm64-boxed-unwind-protect (form visible prior label end depth params targets locals)
+    (arm64-require (if (list? form) (if (< 2 (length form)) (< (length form) 35) false) false)
+        "Native unwind-protect requires an expression and 1..32 cleanup forms")
+    (arm64-require (if (arm64-boxed-unshadowed? (car form) visible prior params locals)
+        (null? (arm64-boxed-target (car form) targets)) false)
+        "Native unwind-protect is shadowed or contextual")
+    (let ((first (at locals 1)) (cleanup (text+ label "_cleanup")))
+        (arm64-require (< (+ first 2) 17) "Native unwind-protect local slot limit")
+        (let ((saved-sp (arm64-boxed-slot first)) (outcome (arm64-boxed-slot (+ first 1)))
+              (reserved (list (car locals) (+ first 2) (arm64-boxed-cell-mode? locals))))
+            (text+ "    mov x9, sp\n    str x9, [x29, #" saved-sp "]\n"
+                (arm64-boxed-startup-value (at form 1) visible prior (text+ label "_protected")
+                    cleanup (+ depth 1) params targets reserved)
+                cleanup ":\n    ldr x9, [x29, #" saved-sp "]\n    mov sp, x9\n"
+                "    str x0, [x29, #" outcome "]\n"
+                (arm64-boxed-body (cdr (cdr form)) visible prior (text+ label "_ensure")
+                    end (+ depth 1) 0 params targets reserved nil)
+                "    ldr x0, [x29, #" outcome "]\n" (arm64-boxed-branch-error end)))))
+
 ; Protect one expression with a typed catch. Restore the protected region's
 ; entry stack pointer before entering the handler or propagating failure.
 (defn arm64-boxed-try-catch (form visible prior label end depth params targets locals)
@@ -623,6 +646,8 @@
             (arm64-boxed-do value visible prior label end depth params targets locals nil))
         ((arm64-source-head? value 'try)
             (arm64-boxed-try-catch value visible prior label end depth params targets locals))
+        ((arm64-source-head? value 'unwind-protect)
+            (arm64-boxed-unwind-protect value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'fn)
             (arm64-boxed-fn value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'set)

@@ -36,6 +36,17 @@ including after a signaled condition. Use `laxis-interpreter-debug-session-watch
 between steps and `laxis-interpreter-debug-close` to drop the frame. This API
 does not pause within a function, select a caller frame, or connect Android.
 
+To run the offline session regression check with a bootstrap built from this
+checkout:
+
+```sh
+cat interpreter/laxis-interpreter.lxs interpreter/tests-debug-session.lxs > /tmp/laxis-debug-suite.lxs
+lisp call-task /tmp/laxis-debug-suite.lxs check-debug ""
+```
+
+This checks persistent timers and event callbacks across steps, not the
+Android production worker or the native timer ABI.
+
 ## Interpreter-only hot bytecode
 
 An interpreter host may opt a session into the in-memory tier with
