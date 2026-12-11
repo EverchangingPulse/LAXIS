@@ -21,7 +21,8 @@ static int path_char(unsigned char ch) {
     return (ch>='a' && ch<='z') || (ch>='A' && ch<='Z') ||
         (ch>='0' && ch<='9') || ch=='.' || ch=='-' || ch=='_';
 }
-static int workspace_path(struct laxis_environment *env,int64_t name,char local[PATH_LIMIT+1]) {
+static int workspace_path_kind(struct laxis_environment *env,int64_t name,
+        char local[PATH_LIMIT+1],int assembly) {
     if (!env || !env->arena || env->open || !env->studio_entry_fd_plus_one) return -3;
     const struct text_view path=laxis_arena_text_view(env->arena,name);
     if (!path.data || path.length<1 || path.length>PATH_LIMIT) return WORKSPACE_PATH;
@@ -38,11 +39,15 @@ static int workspace_path(struct laxis_environment *env,int64_t name,char local[
     }
     local[path.length]='\0';
     const char *suffix=strrchr(local+start,'.');
-    if (!suffix || suffix==local+start ||
-        (strcmp(suffix,".lisp") && strcmp(suffix,".lxs") && strcmp(suffix,".lxp") &&
-         strcmp(suffix,".lxw") && strcmp(suffix,".lxd"))) return WORKSPACE_PATH;
-
+    if (!suffix || suffix==local+start) return WORKSPACE_PATH;
+    if (assembly)
+        return !strncmp(local,"build-asm/",10) && !strcmp(suffix,".S") ? 0 : WORKSPACE_PATH;
+    if (strcmp(suffix,".lisp") && strcmp(suffix,".lxs") && strcmp(suffix,".lxp") &&
+        strcmp(suffix,".lxw") && strcmp(suffix,".lxd")) return WORKSPACE_PATH;
     return 0;
+}
+static int workspace_path(struct laxis_environment *env,int64_t name,char local[PATH_LIMIT+1]) {
+    return workspace_path_kind(env,name,local,0);
 }
 static int workspace_open(struct laxis_environment *env,int64_t name) {
     char local[PATH_LIMIT+1];
@@ -317,10 +322,10 @@ static int atomic_workspace_write(int parent,const char *leaf,const unsigned cha
     return result;
 }
 
-INTERNAL int64_t laxis_native_studio_workspace_write(struct laxis_environment *env,
-        int64_t path,int64_t value) {
+static int64_t workspace_write_kind(struct laxis_environment *env,
+        int64_t path,int64_t value,int assembly) {
     char local[PATH_LIMIT+1],*leaf;
-    const int valid=workspace_path(env,path,local);
+    const int valid=workspace_path_kind(env,path,local,assembly);
     if (valid<0) return valid;
     const struct text_view text=laxis_arena_text_view(env->arena,value);
     if (!text.data) return -3;
@@ -342,4 +347,13 @@ INTERNAL int64_t laxis_native_studio_workspace_write(struct laxis_environment *e
     if (status==0) status=atomic_workspace_write(parent,leaf,text.data,(size_t)text.length);
     close(parent);
     return status<0 ? status : yes;
+}
+
+INTERNAL int64_t laxis_native_studio_workspace_write(struct laxis_environment *env,
+        int64_t path,int64_t value) {
+    return workspace_write_kind(env,path,value,0);
+}
+INTERNAL int64_t laxis_native_studio_workspace_write_assembly(struct laxis_environment *env,
+        int64_t path,int64_t value) {
+    return workspace_write_kind(env,path,value,1);
 }

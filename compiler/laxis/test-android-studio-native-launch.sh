@@ -69,7 +69,8 @@ cat > dispatch.lxs <<'LXS'
                                                                 (if (eq? event "ui-import") (do (import-source argument) (list status active buffer))
                                                                     (if (eq? event "ui-stock-test") (do (run-one-test "tests/core.lxs") (list test-output status panel))
                                                                         (if (eq? event "ui-scalar-ir") (verify-scalar-ir argument)
-                                                            (list event argument edited (host-read "ide/layout-preferences.lxd")))))))))))))))))))))
+                                                                            (if (eq? event "ui-file-build") (do (build-files (list "src/scalar-preview.lxs")) (list output status panel))
+                                                            (list event argument edited (host-read "ide/layout-preferences.lxd"))))))))))))))))))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -132,6 +133,30 @@ C
             timeout 15 "$qemu" "./verify-$name"
         done
         echo 'PASS: compiled Studio scalar IR emits working assembly for constants, bundled sum and nested arithmetic'
+        cat > "$mode/src/scalar-preview.lxs" <<'LXS'
+; The file action must emit one valid module, with a different label per form.
+(defn sum ((a :i64) (b :i64)) :i64 (+ a b))
+(* (- 7 3) (+ 1 4))
+LXS
+        timeout 15 "$qemu" ./launch "$mode" dispatch-file-build
+        module="$mode/build-asm/src/scalar-preview.lxs/module.S"
+        cat > verify-module.c <<'C'
+#include <stdint.h>
+extern int64_t laxis_form_1(int64_t,int64_t);
+extern int64_t laxis_form_2(void);
+int main(void) { return laxis_form_1(2,7)!=9 || laxis_form_2()!=20; }
+C
+        "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static \
+            verify-module.c "$module" "$root/standalone-proof/bionic-test-tls.S" -o verify-module
+        timeout 15 "$qemu" ./verify-module
+        cp -- "$module" previous.S
+        cat > "$mode/src/scalar-preview.lxs" <<'LXS'
+(defn sum ((a :i64) (b :i64)) :i64 (- a b))
+(random 10)
+LXS
+        timeout 15 "$qemu" ./launch "$mode" dispatch-file-build-reject
+        cmp -- previous.S "$module"
+        echo 'PASS: Studio builds and preserves an executable two-form ARM64 assembly preview'
 
         "$bootstrap" call-task "$root/android-runtime/studio_stock_test_source.lxs" extract tests/core.lxs | head -c -1 > "$mode/tests/core.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-stock

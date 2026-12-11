@@ -301,6 +301,7 @@ function(laxis_generate_workspace_seed target)
         OUTPUT "${generated}"
         COMMAND "${laxis_seed_bash}" "${driver}" ${profile} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" "${generated}"
         DEPENDS "${driver}" "${policy}" ${stage_policy} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" ${seed_compiler_inputs}
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_file_build.lxs"
         VERBATIM)
     add_library("${target}" STATIC "${generated}" ${seed_sources})
     if(seed_PRODUCTION)

@@ -1,0 +1,66 @@
+; A deliberately bounded native assembly-only lane. Do not write anything
+; for this file until every form has compiled and the source is unchanged.
+(defn studio-asm-form-label (assembly index)
+    (let ((head ".text\n.p2align 2\n.global lisp_entry\n.type lisp_entry, %function\nlisp_entry:\n")
+          (tail "    ret\n.size lisp_entry, .-lisp_entry\n.section .note.GNU-stack,\"\",%progbits\n"))
+        (if (if (text-prefix? assembly head) (text-suffix? assembly tail) false)
+            (let ((label (text+ "laxis_form_" index))
+                  (body (text-slice assembly (text-length head)
+                            (- (text-length assembly) (text-length tail)))))
+                (text+ ".text\n.p2align 2\n.global " label "\n.type " label ", %function\n"
+                    label ":\n" body "    ret\n.size " label ", .-" label "\n"))
+            (throw (condition ':error "Unexpected native assembly layout")))))
+
+(defn studio-asm-source-next (source spans index chunks)
+    (if (null? spans)
+        (let ((body (apply text+ (reverse chunks))))
+            (list true (text+ body ".section .note.GNU-stack,\"\",%progbits\n")))
+        (let ((span (car spans)))
+            (let ((start (car span)) (end (at span 1)))
+                (let ((result (studio-scalar-preview-source (text-slice source start end))))
+                    (if (car result)
+                        (studio-asm-source-next source (cdr spans) (+ index 1)
+                            (cons (studio-asm-form-label (at result 2) index) chunks))
+                        (list false
+                            (text+ "Form " index " at byte " start ": " (at result 1)))))))))
+
+(defn studio-asm-source (source)
+    (let ((scanned (studio-source-spans source)))
+        (if (car scanned)
+            (let ((spans (at scanned 1)))
+                (if (null? spans) (list false "No source forms")
+                    (if (< 32 (length spans)) (list false "Scalar assembly is limited to 32 forms per file")
+                        (studio-asm-source-next source spans 1 nil))))
+            (list false (text+ "Invalid source form at byte " (at scanned 1))))))
+
+(defn studio-asm-file-record (path files)
+    (if (if (member? path files) (text-suffix? path ".lxs") false)
+        (if (< 216 (text-length path))
+            (list false path "Source path is too long for the assembly output")
+            (let ((source (host-read path)))
+                (let ((result (studio-asm-source source)))
+                    (if (car result)
+                        (if (eq? source (host-read path))
+                            (let ((assembly-path (text+ "build-asm/" path "/module.S")))
+                                (studio-write-assembly assembly-path (at result 1))
+                                (list true path assembly-path))
+                            (list false path "Source changed during compilation; no output written"))
+                        (list false path (at result 1))))))
+        (list false path "Select a .lxs file in the current project")))
+
+(defn studio-asm-report-row (record)
+    (text+
+        (if (car record) "  PASS " "  FAIL ")
+        (at record 1)
+        (if (car record) " -> " " — ")
+        (at record 2) "\n"))
+
+(defn build-files (paths)
+    (let ((files (project-files)))
+        (let ((records (map (fn (path) (studio-asm-file-record path files)) paths)))
+            (set output (text+ "Native ARM64 assembly preview (not linked).\n"
+                            (apply text+ (map studio-asm-report-row records))))
+            (set status (if (null? records) "No source files selected"
+                (if (sequence-all? car records) "ARM64 assembly written (unlinked)"
+                    "Native assembly incomplete")))
+            (set panel "Output"))))

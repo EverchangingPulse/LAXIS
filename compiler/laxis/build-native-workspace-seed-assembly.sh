@@ -33,6 +33,7 @@ if (( profile )); then cp "$root/android-runtime/studio_first_stage.lxs" first_s
 if (( profile>=2 )); then cp "$root/android-runtime/studio_launch.lxs" launch.lxs; fi
 if (( profile>=2 )); then
     cat "$managed"/arm64-{control-name-member?,control-syntax-name?,control-global-name?,closed-phase,independent-ir-program,independent-ir-assembly,studio-scalar-tree}.lxs > scalar-ir.lxs
+    cp "$root/android-runtime/studio_scalar_file_build.lxs" scalar-file-build.lxs
 fi
 if (( profile==2 )); then
     head -c 262145 -- "$entry" > entry.lxs
@@ -1493,6 +1494,7 @@ fi
                        (launch-project-picker forms)
                        (launch-stock-test-action forms)
                        (launch-scalar-ir forms)
+                       (read (text+ "(" (read-text-file "scalar-file-build.lxs") "\n)"))
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))
