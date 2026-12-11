@@ -504,7 +504,7 @@
 
 (defn arm64-boxed-studio-function-value (target end)
     (let ((index (at target 2)))
-        (arm64-require (if (< 1 index) (< index 130) false)
+        (arm64-require (if (< 1 index) (< index 1026) false)
             "Studio callable is not in the helper table")
         (text+ "    ldr x0, [x29, #16]\n    adrp x1, .Lstudiocall_" index
             "\n    add x1, x1, :lo12:.Lstudiocall_" index "\n    mov x2, #" (- index 2)

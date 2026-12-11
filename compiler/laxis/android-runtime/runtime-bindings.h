@@ -10,7 +10,7 @@ struct laxis_scope_frame { int64_t parent, head; };
 struct laxis_scope_row { int64_t frame, name, value, previous; };
 struct laxis_native_descriptor;
 struct laxis_timer_session;
-enum { LAXIS_STUDIO_LITERAL_SLOTS=512 };
+enum { LAXIS_STUDIO_LITERAL_SLOTS=512, LAXIS_STUDIO_LINKED_FUNCTIONS=1024 };
 struct laxis_studio_literal { const void *site; int64_t value; };
 struct laxis_environment {
     void *arena; /* Initialized standalone value arena; dedicated owner. */
@@ -29,7 +29,7 @@ struct laxis_environment {
     const unsigned char *studio_source_bytes;
     int64_t studio_source_length, studio_source_handle;
     /* Lazy canonical handles for the build-owned Studio helper table. */
-    int64_t studio_linked_functions[128];
+    int64_t studio_linked_functions[LAXIS_STUDIO_LINKED_FUNCTIONS];
     int64_t studio_car_function;
     struct laxis_studio_literal studio_literals[LAXIS_STUDIO_LITERAL_SLOTS];
 };

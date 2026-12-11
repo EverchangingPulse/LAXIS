@@ -372,3 +372,12 @@ token only after compiled initialization and reply encoding both succeed.
 Requests use the same token until the Activity's worker drains and closes
 it. This transport does not replace the renderer, CLI or interpreter and
 does not bypass the existing cutover build gate.
+
+Use `laxis_generate_workspace_seed(... FIRST_STAGE PRODUCTION ...)` for the
+app and CLI's shared build-owned Studio image. Production selects the actual
+`view` and `dispatch` from the packaged source and emits no image on an
+unresolved dependency. `NATIVE_ENTRY` is for explicit compile checks only,
+not a substitute for production. The `laxis_add_studio_request_cli` component
+routes `studio-request WORKSPACE [EVENT ARGUMENT EDITED ...]` to the same
+entry as JNI. All requests in one invocation share a session. This component
+is not yet the release CLI and does not provide Run/Test or user compilation.

@@ -390,7 +390,7 @@ INTERNAL int64_t laxis_native_closure_new(struct laxis_environment *env,
 INTERNAL int64_t laxis_native_studio_function(struct laxis_environment *env,
         const struct laxis_closure_descriptor *code,int64_t index) {
     if (!env || !env->arena || env->open || !env->timer_session || !code ||
-        index<0 || index>=128 || code->captures || !code->entry ||
+        index<0 || index>=LAXIS_STUDIO_LINKED_FUNCTIONS || code->captures || !code->entry ||
         code->arity<0 || code->arity>8) return -50;
     int64_t handle=env->studio_linked_functions[index];
     if (handle) {

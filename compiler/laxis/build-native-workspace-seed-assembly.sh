@@ -7,11 +7,14 @@ if [[ ${1:-} == --native-launch ]]; then
     [[ $# == 5 ]] || { echo "Native launch requires an explicit build-owned entry source" >&2; exit 2; }
     entry=$(realpath -- "$2")
     shift 2
+elif [[ ${1:-} == --production-launch ]]; then
+    profile=3
+    shift
 elif [[ ${1:-} == --first-stage ]]; then
     profile=1
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 source=$(realpath -- "$2")
 out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
@@ -27,8 +30,8 @@ size=$(wc -c < studio.lxs)
 (( size > 0 && size <= 1048576 )) || { echo "Studio seed source size limit" >&2; exit 2; }
 cp "$root/android-runtime/workspace_seed_policy.lxs" policy.lxs
 if (( profile )); then cp "$root/android-runtime/studio_first_stage.lxs" first_stage.lxs; fi
+if (( profile>=2 )); then cp "$root/android-runtime/studio_launch.lxs" launch.lxs; fi
 if (( profile==2 )); then
-    cp "$root/android-runtime/studio_launch.lxs" launch.lxs
     head -c 262145 -- "$entry" > entry.lxs
     (( $(wc -c < entry.lxs) <= 262144 )) || { echo "Studio entry source size limit" >&2; exit 2; }
 fi
@@ -72,8 +75,8 @@ fi
                     '(%g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view)))
             false)))
 (defn launch-helper-plan (definitions bindings)
-    (arm64-require (if (list? definitions) (< (length definitions) 129) false)
-        "Native launch unit exceeds 128 function declarations")
+    (arm64-require (if (list? definitions) (< (length definitions) 1025) false)
+        "Native launch unit exceeds 1024 function declarations")
     (let ((plan nil) (seen nil) (index 2))
         (for/list ((form definitions))
             (arm64-require (if (list? form)
@@ -222,17 +225,17 @@ fi
         (arm64-require (if (arm64-source-head? member 'defn)
             (if (eq? (at member 1) 'member?) (= (length (at member 2)) 2) false) false)
             "Expected Studio membership helper before workspace seed")
-        (let ((targets '((member? 2 130 nil))))
+        (let ((targets '((member? 2 2048 nil))))
             (text+
-                (arm64-boxed-linked-entry-with-state member 130 nil bindings)
+                (arm64-boxed-linked-entry-with-state member 2048 nil bindings)
                 (arm64-boxed-linked-entry-with-state
-                    (list 'defn 'studio-origin-path-value nil (car origin) (at origin 1)) 131 targets bindings)
+                    (list 'defn 'studio-origin-path-value nil (car origin) (at origin 1)) 2049 targets bindings)
                 ".global laxis_aot_studio_origin_path_value\n.hidden laxis_aot_studio_origin_path_value\n"
-                ".type laxis_aot_studio_origin_path_value,%function\n.set laxis_aot_studio_origin_path_value,.Llinked_boxed_131\n"
+                ".type laxis_aot_studio_origin_path_value,%function\n.set laxis_aot_studio_origin_path_value,.Llinked_boxed_2049\n"
                 (arm64-boxed-linked-entry-with-state
-                    (list 'defn 'studio-origin-copy-alternate nil (at origin 2)) 132 targets bindings)
+                    (list 'defn 'studio-origin-copy-alternate nil (at origin 2)) 2050 targets bindings)
                 ".global laxis_aot_studio_origin_copy_alternate\n.hidden laxis_aot_studio_origin_copy_alternate\n"
-                ".type laxis_aot_studio_origin_copy_alternate,%function\n.set laxis_aot_studio_origin_copy_alternate,.Llinked_boxed_132\n"))))
+                ".type laxis_aot_studio_origin_copy_alternate,%function\n.set laxis_aot_studio_origin_copy_alternate,.Llinked_boxed_2050\n"))))
 ; Use the deployed source of the computed Git root, not an empty
 ; placeholder. The reader runs with the workspace service attached.
 (defn launch-git-target-assembly (forms bindings)
@@ -243,9 +246,9 @@ fi
         (text+
             (arm64-boxed-linked-entry-with-state
                 (list 'defn 'studio-git-target-value nil (at (car selected) 2))
-                134 '((member? 2 130 nil)) bindings)
+                2052 '((member? 2 2048 nil)) bindings)
             ".global laxis_aot_studio_git_target_value\n.hidden laxis_aot_studio_git_target_value\n"
-            ".type laxis_aot_studio_git_target_value,%function\n.set laxis_aot_studio_git_target_value,.Llinked_boxed_134\n")))
+            ".type laxis_aot_studio_git_target_value,%function\n.set laxis_aot_studio_git_target_value,.Llinked_boxed_2052\n")))
 ; Lexical POSIX path components, matching the old filesystem iterator:
 ; one root slash, no repeated separators, and a final empty component
 ; only when a non-root component is followed by trailing slashes.
@@ -262,7 +265,15 @@ fi
                         (if (= i 0) (list "/") parts)))
                 (studio-path-parts-step path end (+ i 1) start parts))))
       (defn host-path-parts (path)
-        (studio-path-parts-step path (text-length path) 0 0 nil))))
+        (studio-path-parts-step path (text-length path) 0 0 nil))
+      (defn studio-path-last (parts)
+        (if (null? (cdr parts)) (car parts) (studio-path-last (cdr parts))))
+      (defn file-name (path)
+        (let ((parts (host-path-parts path)))
+            (if (null? parts) ""
+                (let ((last (studio-path-last parts)))
+                    (if (eq? last "/") "" last)))))))
+
 (defn launch-ui-library-text (forms)
     (let ((source nil) (loaded false))
         (for/list ((form forms))
@@ -306,7 +317,7 @@ fi
 (defn launch-ui-declarations (forms)
     (let ((unit-forms (read (text+ "(" (launch-ui-library-text forms) "\n)")))
           (template nil) (seen nil) (result nil)
-          (widgets '(node col row scroll hscroll label button field)))
+          (widgets '(node col row scroll hscroll label button field ui-selection-button)))
         (for/list ((form unit-forms))
             (cond
                 ((if (arm64-phase-form? form 'defmacro 4)
@@ -364,9 +375,9 @@ fi
                     (set seen (cons key seen))
                     (list 'quote key))))
                 (text+ (arm64-boxed-linked-entry-with-state
-                          (list 'defn 'studio-adaptive-keys-value nil (cons 'list quoted-keys)) 133 nil nil)
+                          (list 'defn 'studio-adaptive-keys-value nil (cons 'list quoted-keys)) 2051 nil nil)
                     ".global laxis_aot_studio_adaptive_keys_value\n.hidden laxis_aot_studio_adaptive_keys_value\n"
-                    ".type laxis_aot_studio_adaptive_keys_value,%function\n.set laxis_aot_studio_adaptive_keys_value,.Llinked_boxed_133\n")))))
+                    ".type laxis_aot_studio_adaptive_keys_value,%function\n.set laxis_aot_studio_adaptive_keys_value,.Llinked_boxed_2051\n")))))
 ; Construct a fresh prefix; the untouched suffix is immutable.
 ; 'at' validates the entire proper list and the index before allocating.
 (defn launch-layout-list-declarations ()
@@ -403,10 +414,10 @@ fi
                             (list 'defn 'studio-layout-style-default-value nil
                                 (cons 'list (map (fn (entry)
                                     (list 'list (list 'quote (car entry)) (at entry 1))) entries)))
-                            135 nil nil)
+                            2053 nil nil)
                     ".global laxis_aot_studio_layout_style_default_value\n.hidden laxis_aot_studio_layout_style_default_value\n"
                     ".type laxis_aot_studio_layout_style_default_value,%function\n"
-                    ".set laxis_aot_studio_layout_style_default_value,.Llinked_boxed_135\n")))))
+                    ".set laxis_aot_studio_layout_style_default_value,.Llinked_boxed_2053\n")))))
 ; Link the deployed renderer declarations in their original dependency
 ; order. Their state stays in the same committed roots as the dispatcher.
 (defn launch-renderer-declarations (forms wanted component)
@@ -437,7 +448,27 @@ fi
                 (do (arm64-require (= form existing)
                         (text+ "Studio helper differs from packaged source: " (at form 1)))
                     false)))) forms))
-(defn launch-policy (forms)
+(defn launch-production-renderer-group ()
+    '(layout-render-section layout-legacy-part layout-fragment-role adaptive-toolbar
+      adaptive-navigation adaptive-tools adaptive-sidebar execution-body adaptive-tool
+      adaptive-chat adaptive-editor adaptive-workspace layout-part layout-render))
+
+(defn launch-production-declarations (forms)
+    ; Build-owned source only. The ABI wrappers call the deployed functions;
+    ; they do not supply UI policy or swallow missing native lowerings.
+    (append
+        (launch-renderer-declarations forms
+            '(%g-wiki-field %g-wiki-open? %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view)
+            "production Wiki")
+        (launch-renderer-declarations forms (launch-production-renderer-group)
+            "production layout cycle")
+        (launch-renderer-declarations forms '(ide-version-row view) "production view")
+        (launch-renderer-declarations forms '(dispatch-ui dispatch-base dispatch-unsafe dispatch)
+            "production dispatcher")
+        '((defn studio-entry () (view))
+          (defn studio-dispatch (event argument edited) (dispatch event argument edited)))))
+
+(defn launch-policy (forms production?)
     (arm64-require (launch-defaults-match? forms '(def layout-mode-override (quote auto)))
         "Studio layout-mode default changed")
     (arm64-require (launch-defaults-match? forms '(def layout-accessory-enabled true))
@@ -492,8 +523,11 @@ fi
                        (launch-renderer-declarations forms '(terminal-controls git-controls)
                             "terminal and Git controls")
                        layout-adaptive
-                       (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
-                           (cons member layout-adaptive))))
+                       (launch-renderer-declarations forms '(tab-button nav panel-tab)
+                            "workspace navigation buttons")
+                       (if production? (launch-production-declarations forms)
+                           (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
+                               (cons member layout-adaptive)))))
           (post-seed (launch-post-seed-forms forms)))
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
@@ -503,7 +537,10 @@ fi
                     (launch-bindings post-seed))))
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
             (helpers (launch-helpers definitions bindings
-                        '((git-watch-command git-file-fingerprint-command)))))
+                        (if production?
+                            (list '(git-watch-command git-file-fingerprint-command)
+                                (launch-production-renderer-group))
+                            '((git-watch-command git-file-fingerprint-command))))))
         (let ((targets (car helpers)))
           (arm64-require (null? (at entry 2)) "studio-entry must take zero arguments")
           (text+
@@ -531,7 +568,7 @@ fi
             (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "policy.lxs") "\n)")) nil)
             (arm64-workspace-seed forms)
             (if (< 0 (read profile)) (text+ (arm64-workspace-first-state forms) (arm64-workspace-companion-assembly forms) (stage-policy)) "")
-            (if (= (read profile) 2) (launch-policy forms) "")))))
+            (if (< 1 (read profile)) (launch-policy forms (= (read profile) 3)) "")))))
 
 LXS
 } > compiler.lxs
@@ -539,7 +576,7 @@ LXS
 test -s generated.S
 pending=$(mktemp -- "$(dirname -- "$out")/.laxis-seed-assembly.XXXXXXXX")
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$pending"
-if (( profile==2 )); then
+if (( profile>=2 )); then
     # Append the exact staged compiler input as length-delimited readonly
     # data. Do not retain an incbin dependency on a deleted temporary file.
     cat >> "$pending" <<'ASM'
