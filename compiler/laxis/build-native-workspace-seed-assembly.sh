@@ -115,7 +115,7 @@ fi
 ; Extract only declarations whose initializers are independent pure values.
 ; Retain the package's declaration order; computed roots own their own stages.
 (defn launch-post-seed-forms (forms)
-    (let ((text-roots '(git-target-path git-diff-tab git-watch-notice git-operation-notice
+    (let ((text-roots '(chat-model git-target-path git-diff-tab git-watch-notice git-operation-notice
                        ide-live-entry ide-live-modules ide-live-active ide-live-previous
                        ide-release runtime-identity layout-message
                        git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
@@ -343,6 +343,32 @@ fi
                           (list 'defn 'studio-adaptive-keys-value nil (cons 'list quoted-keys)) 133 nil nil)
                     ".global laxis_aot_studio_adaptive_keys_value\n.hidden laxis_aot_studio_adaptive_keys_value\n"
                     ".type laxis_aot_studio_adaptive_keys_value,%function\n.set laxis_aot_studio_adaptive_keys_value,.Llinked_boxed_133\n")))))
+(defn launch-layout-style-default-assembly (forms)
+    (let ((selected (filter (fn (form)
+                (if (arm64-phase-form? form 'def 3)
+                    (eq? (at form 1) 'layout-style-default) false)) forms)))
+        (arm64-require (= (length selected) 1) "Missing or duplicate Studio style defaults")
+        (let ((value (at (car selected) 2)))
+            (arm64-require (arm64-phase-form? value 'quote 2)
+                "Studio style defaults must be quoted data")
+            (let ((entries (at value 1)))
+                (arm64-require (if (list? entries) (= (length entries) 7) false)
+                    "Invalid Studio style defaults shape")
+                (arm64-require (= (map car entries)
+                    '(button-radius tab-radius window-radius gap border accent underline))
+                    "Unexpected Studio style default keys")
+                (for/list ((entry entries))
+                    (arm64-require (if (list? entry)
+                        (if (= (length entry) 2) (arm64-phase-i64? (at entry 1)) false) false)
+                        "Invalid Studio style default entry"))
+                (text+ (arm64-boxed-linked-entry-with-state
+                            (list 'defn 'studio-layout-style-default-value nil
+                                (cons 'list (map (fn (entry)
+                                    (list 'list (list 'quote (car entry)) (at entry 1))) entries)))
+                            135 nil nil)
+                    ".global laxis_aot_studio_layout_style_default_value\n.hidden laxis_aot_studio_layout_style_default_value\n"
+                    ".type laxis_aot_studio_layout_style_default_value,%function\n"
+                    ".set laxis_aot_studio_layout_style_default_value,.Llinked_boxed_135\n")))))
 ; Link the deployed renderer declarations in their original dependency
 ; order. Their state stays in the same committed roots as the dispatcher.
 (defn launch-renderer-declarations (forms wanted component)
@@ -408,12 +434,16 @@ fi
                        (launch-renderer-declarations forms
                            '(git-watch-command git-watch-visible? git-watch-row git-diff-workspace)
                             "Git diff workspace")
+                       (launch-renderer-declarations forms
+                           '(layout-section layout-style-value layout-style-model layout-palette)
+                            "layout style and palette")
+                       (launch-renderer-declarations forms '(chat-controls) "chat controls")
                        (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)")) member)))
           (post-seed (launch-post-seed-forms forms)))
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
                                ("layout-mode-override" 11) ("layout-accessory-enabled" 11)
-                               ("studio-entry" 11) ("adaptive-keys" 11) ("git-target" 11))
+                               ("studio-entry" 11) ("adaptive-keys" 11) ("git-target" 11) ("layout-style-default" 11))
                     (launch-bindings (arm64-workspace-first-defs forms))
                     (launch-bindings post-seed))))
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
@@ -425,6 +455,7 @@ fi
               (launch-origin-assembly forms bindings)
               (launch-git-target-assembly forms bindings)
               (launch-adaptive-keys-assembly forms)
+              (launch-layout-style-default-assembly forms)
               (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))
                   '((launch_first 3 "laxis_studio_launch_first")
                     (launch_post_seed 1 "laxis_aot_activate_studio_post_seed")
