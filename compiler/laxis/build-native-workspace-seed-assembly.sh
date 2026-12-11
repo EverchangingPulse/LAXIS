@@ -208,7 +208,7 @@ fi
     (let ((text-roots (append (launch-layout-text-roots) '(alien-session-conflict adaptive-destination adaptive-prefer chat-model git-target-path git-diff-tab git-watch-notice git-operation-notice
                        ide-live-entry ide-live-modules ide-live-active ide-live-previous
                        ide-release runtime-identity layout-message
-                       storage-state chat-state chat-usage chat-draft chat-attachment-label
+                       storage-state chat-state chat-usage chat-draft chat-attachment-label ps-build-profile-path selected-module
                        editor-last-find editor-find-path editor-replace-needle
                        terminal-output changes-output debug-log layout-preferences-path layout-panel-sizes-path
                        git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
@@ -671,6 +671,85 @@ fi
                     (if (car parsed) (studio-scalar-preview (at parsed 1))
                         (list false "Expected one plain scalar expression or typed function" ""))))))))
 
+(defn launch-project-branch (command key)
+    (let ((matches (filter (fn (form)
+                (if (arm64-phase-form? form 'if 4)
+                    (= (at form 1) (list 'eq? 'event key)) false))
+                (cdr (cdr (cdr command))))))
+        (arm64-require (= (length matches) 1) (text+ "Missing or duplicate Studio project action: " key))
+        (car matches)))
+
+(defn launch-project-profile-roots (forms)
+    (let ((command (launch-scalar-definition forms 'ps-command)))
+        (let ((choose (launch-project-branch command "choose-profile"))
+              (change (launch-project-branch command "set-profile"))
+              (load-form (launch-scalar-definition forms 'ps-load-profile)))
+            (arm64-require (= load-form
+                '(defn ps-load-profile ()
+                    (if (member? ps-build-profile-path (host-files))
+                        (let ((r (lxd-read (host-read ps-build-profile-path))))
+                            (if (car r)
+                                (let ((selected (at r 3)))
+                                    (if (if (eq? (at r 1) 'build-profile)
+                                            (member? selected '(Debug Release)) false)
+                                        (set profile selected) unit))
+                                unit)) unit)))
+                "Stock build profile loader changed")
+            (arm64-require (= (at change 2)
+                '(if (member? arg '("Debug" "Release"))
+                    (do (set profile (if (eq? arg "Release") 'Release 'Debug))
+                        (host-write ps-build-profile-path
+                            (text+ (list 'lxd '(kind build-profile) '(name "build-profile") (list 'payload profile))))
+                        (set status (text+ "Profile: " profile))) unit))
+                "Stock build profile action changed")
+            (cons (list 'defn 'studio-profile-choose nil (at choose 2))
+                '((defn studio-profile-saved (fallback)
+                    (if (if (host-safe-path? ps-build-profile-path)
+                            (host-file-present? ps-build-profile-path) false)
+                        (let ((r (lxd-read (host-read ps-build-profile-path))))
+                            (if (car r)
+                                (let ((selected (at r 3)))
+                                    (if (if (eq? (at r 1) 'build-profile)
+                                            (member? selected '(Debug Release)) false)
+                                        selected fallback))
+                                fallback))
+                        fallback))
+                  (defn ps-load-profile () (set profile (studio-profile-saved profile)))
+                  (defn studio-profile-set (arg)
+                    (if (member? arg '("Debug" "Release"))
+                        (let ((next (if (eq? arg "Release") 'Release 'Debug)))
+                            (host-write ps-build-profile-path
+                                (studio-data-repr (list 'lxd '(kind build-profile)
+                                    '(name "build-profile") (list 'payload next))))
+                            (set profile next)
+                            (set status (text+ "Profile: " profile))) unit)))))))
+
+(defn launch-project-data-actions (forms)
+    (append
+        (launch-renderer-declarations forms '(ps-workspace-read ps-solution-projects) "workspace descriptor")
+        (list (launch-rewrite-exact (launch-scalar-definition forms 'ps-root)
+                    '(error "Select a named project")
+                    '(throw (condition ':error "Select a named project"))))
+        (launch-renderer-declarations forms '(ps-modules-in ps-modules ps-owner-prefix) "project module paths")
+        (launch-renderer-declarations forms
+            '(ps-toggle-folder ps-menu ps-all-manifests ps-module-menu ps-choose-dependency)
+            "project menus")
+        (launch-project-profile-roots forms)))
+
+(defn launch-project-profile-assembly (forms bindings targets)
+    (arm64-require (launch-defaults-match? forms '(def profile (quote Debug)))
+        "Studio default build profile changed")
+    (launch-agent-root-callback '(studio-profile-saved 'Debug)
+        2059 "laxis_aot_studio_profile_value" bindings targets))
+
+(defn launch-project-command (forms)
+    (let ((command (launch-scalar-definition forms 'ps-command)))
+        (list
+            (launch-rewrite-exact
+                (launch-rewrite-exact command (launch-project-branch command "choose-profile")
+                    '(if (eq? event "choose-profile") (studio-profile-choose) unit))
+                (launch-project-branch command "set-profile")
+                '(if (eq? event "set-profile") (studio-profile-set arg) unit)))))
 (defn launch-stock-test-action (forms)
     (append
         '((defn host-test (sources)
@@ -1429,6 +1508,7 @@ fi
         (launch-renderer-declarations forms '(%adaptive-set-dimensions) "window dimensions")
         (launch-renderer-declarations forms '(save-buffer) "production editor save")
         (launch-editor-actions forms)
+        (launch-project-command forms)
         (launch-ui-router forms)
         (launch-production-dispatchers forms)
         '((defn studio-entry () (studio-layout-initialize) (view))
@@ -1512,6 +1592,7 @@ fi
                        (launch-memory-report forms)
                        (launch-explorer-leaves forms)
                        (launch-project-picker forms)
+                       (launch-project-data-actions forms)
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)
                        (launch-scalar-ir forms)
@@ -1547,7 +1628,7 @@ fi
               (launch-chat-budget-expanded-assembly forms bindings)
               (launch-chat-settings-assembly forms bindings)
               (launch-agent-startup-assembly forms bindings targets)
-              (launch-explorer-root-assembly forms bindings 'profile 2059 "laxis_aot_studio_profile_value")
+              (launch-project-profile-assembly forms bindings targets)
               (launch-explorer-root-assembly forms bindings 'expanded-folders 2060 "laxis_aot_studio_expanded_folders_value")
               (launch-explorer-root-assembly forms bindings 'adaptive-destinations 2061 "laxis_aot_studio_adaptive_destinations_value")
               (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))

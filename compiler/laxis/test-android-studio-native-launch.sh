@@ -44,6 +44,11 @@ cat > dispatch.lxs <<'LXS'
               ((eq? kind "tree") "(defn combine ((a :i64) (b :i64) (c :i64) (d :i64) (e :i64) (f :i64) (g :i64) (h :i64)) :i64 (- (* (+ a b) (+ c d)) (- h e)))")
               ((eq? kind "duplicate") "(defn invalid ((n :i64) (n :i64)) :i64 n)")
               (else "(+ true 2)"))))
+(defn verify-project-data (kind)
+    (cond ((eq? kind "workspace") (ps-workspace-read))
+          ((eq? kind "choose") (do (studio-profile-choose) build-action))
+          ((eq? kind "current") profile)
+          (else (do (studio-profile-set kind) profile))))
 (defn studio-dispatch (event argument edited)
     (if (eq? event "init")
         (if (eq? argument "fail") (car 42)
@@ -73,7 +78,8 @@ cat > dispatch.lxs <<'LXS'
                                                                                 (if (eq? event "ui-pin-chat") (do (set build-action nil) (studio-chat-pin) (list adaptive-chat-pinned chat-opened build-action))
                                                                                     (if (eq? event "ui-scalar-run") (do (set output "") (set buffer argument) (run-selected-mode) (list output status panel))
                                                                                         (if (eq? event "ui-scalar-run-reject-words") (studio-run-scalar-words (list #xd503245f 0 #xd65f03c0))
-                                                            (list event argument edited (host-read "ide/layout-preferences.lxd")))))))))))))))))))))))))
+                                                                                            (if (eq? event "ui-project-data") (verify-project-data argument)
+                                                            (list event argument edited (host-read "ide/layout-preferences.lxd"))))))))))))))))))))))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -111,6 +117,12 @@ for mode in good fail dispatch; do
         touch "$mode/src/lib/picker-module.lxs" "$mode/tests/picker-test.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-ui-actions
         timeout 15 "$qemu" ./launch "$mode" dispatch-pin-chat
+        printf '%s\n' '(workspace (projects ("projects/good-project/good-project.lxp")))' > "$mode/Workspace.lxw"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-project-profile-create
+        grep -Fxq '(lxd (kind build-profile) (name "build-profile") (payload Release))' "$mode/ide/build-profile.lxd"
+        printf '%s\n' '(workspace (projects ("projects/bad-version/bad-version.lxp")))' > "$mode/Workspace.lxw"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-project-profile-read
+        rm -- "$mode/Workspace.lxw" "$mode/ide/build-profile.lxd"
         timeout 15 "$qemu" ./launch "$mode" dispatch-scalar-run
         cp -- "$studio" studio.lxs
         "$bootstrap" call-task "$root/android-runtime/studio_stock_test_source.lxs" extract src/native.lxs | head -c -1 > "$mode/src/native.lxs"

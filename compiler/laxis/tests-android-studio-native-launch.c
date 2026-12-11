@@ -278,6 +278,37 @@ static int scalar_run_dispatch(int fd) {
     return 0;
 }
 
+static int project_profile_dispatch(int fd,int existing) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const int64_t profile=laxis_studio_dispatch(&env,fd,str("ui-project-data"),str("current"),empty);
+    expect_symbol(profile,existing ? "Release" : "Debug");
+    int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-project-data"),str("workspace"),empty);
+    if (reply<0) fprintf(stderr,"Workspace descriptor returned %lld\n",(long long)reply);
+    CHECK(reply>0);
+    const int64_t ok=laxis_arena_car(memory,reply);
+    CHECK(laxis_arena_kind(memory,ok)==4 && laxis_arena_scalar_payload(memory,ok)==!existing);
+    reply=laxis_arena_cdr(memory,reply);
+    if (existing) {
+        expect_text(laxis_arena_car(memory,reply),"Workspace references a missing or invalid project");
+    } else {
+        expect_symbol(laxis_arena_car(memory,laxis_arena_car(memory,reply)),"workspace");
+        expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,reply)),"Workspace.lxw");
+        reply=laxis_studio_dispatch(&env,fd,str("ui-project-data"),str("choose"),empty);
+        const char *names[]={"choose","Build configuration","set-profile"};
+        for (size_t i=0;i<sizeof names/sizeof *names;++i) {
+            expect_text(laxis_arena_car(memory,reply),names[i]);
+            reply=laxis_arena_cdr(memory,reply);
+        }
+        expect_symbol(laxis_studio_dispatch(&env,fd,str("ui-project-data"),str("Release"),empty),"Release");
+        expect_symbol(laxis_studio_dispatch(&env,fd,str("ui-project-data"),str("invalid"),empty),"Release");
+    }
+    puts(existing ? "PASS: Studio restores the saved profile and rejects an invalid workspace member" :
+        "PASS: Studio validates workspace descriptors and persists an allowed profile");
+    return 0;
+}
+
 static int layout_migration_test(int fd,int legacy) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -418,6 +449,7 @@ int main(int argc,char **argv) {
         const int ret=!strcmp(argv[2],"dispatch-layout") ? layout_dispatch_test(fd) :
             !strcmp(argv[2],"dispatch-ui-actions") ? ui_actions_test(fd) :
             !strcmp(argv[2],"dispatch-pin-chat") ? pin_chat_dispatch(fd) :
+            !strncmp(argv[2],"dispatch-project-profile-",25) ? project_profile_dispatch(fd,!strcmp(argv[2],"dispatch-project-profile-read")) :
             !strcmp(argv[2],"dispatch-scalar-run") ? scalar_run_dispatch(fd) :
             !strncmp(argv[2],"dispatch-scalar-",16) ? scalar_ir_dispatch(fd,argv[2]+16) :
             !strncmp(argv[2],"dispatch-file-build",19) ? file_build_dispatch(fd,!strcmp(argv[2],"dispatch-file-build-reject")) :
