@@ -137,6 +137,17 @@ static void* run(void* unused) {
     bc_find_checks(a);
     return NULL;
 }
+static void lexical_assignment_checks(void) {
+    const int64_t first=word(17), second=word(42), args[]={first,second};
+    const int64_t result=call(11,args,2);
+    CHECK(result>0 && laxis_arena_car(memory,result)==second);
+    const int64_t tail=laxis_arena_cdr(memory,result);
+    CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,tail))==2);
+    CHECK(laxis_arena_cdr(memory,tail)==0);
+    CHECK(args[0]==first && args[1]==second);
+    CHECK(call(12,args,2)==second);
+    CHECK(call(13,args,1)==-52);
+}
 int main(void) {
     pthread_attr_t attr;
     pthread_t t;
@@ -144,5 +155,6 @@ int main(void) {
     CHECK(pthread_attr_setstacksize(&attr,32768)==0);
     CHECK(pthread_create(&t,&attr,run,NULL)==0);
     CHECK(pthread_join(t,NULL)==0);
+    lexical_assignment_checks();
     puts("PASS: 1801 swaps on 32 KiB stack, caller arguments unchanged; real bc-find and boxed primitives");
 }

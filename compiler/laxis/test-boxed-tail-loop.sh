@@ -14,6 +14,7 @@ trap 'rm -rf -- "$w"' EXIT
 cd "$w"
 cat > tailrec.lxs <<'LXS'
 (defn walk (xs a b)
+    a
     (if (null? xs) (list a b)
         (let ((rest (cdr xs)))
             (do a (walk rest b a)))))
@@ -28,9 +29,17 @@ cat > boxed_ops.lxs <<'LXS'
 (defn boxed-big-negative () -18446744073709551616n)
 (defn boxed-big-small () -129n)
 (defn boxed-big-boundary () 127n)
+(defn rewrite (event argument)
+    (set event argument)
+    (let ((event 1))
+        (set event (+ event 1))
+        (set argument event))
+    (list event argument))
+(defn assignment-result (x y) (set x y))
+(defn assignment-error (x) (set x (car x)) x)
 LXS
 "$root/build-closed-source-assembly.sh" --boxed-entries \
-    tailrec.lxs:walk,bytecode.lxs:bc-find,boxed_ops.lxs:boxed-eq2,boxed_ops.lxs:boxed-at2,boxed_ops.lxs:boxed-add2,boxed_ops.lxs:boxed-f64-literal,boxed_ops.lxs:boxed-negative-zero,boxed_ops.lxs:boxed-big-positive,boxed_ops.lxs:boxed-big-negative,boxed_ops.lxs:boxed-big-small,boxed_ops.lxs:boxed-big-boundary \
+    tailrec.lxs:walk,bytecode.lxs:bc-find,boxed_ops.lxs:boxed-eq2,boxed_ops.lxs:boxed-at2,boxed_ops.lxs:boxed-add2,boxed_ops.lxs:boxed-f64-literal,boxed_ops.lxs:boxed-negative-zero,boxed_ops.lxs:boxed-big-positive,boxed_ops.lxs:boxed-big-negative,boxed_ops.lxs:boxed-big-small,boxed_ops.lxs:boxed-big-boundary,boxed_ops.lxs:rewrite,boxed_ops.lxs:assignment-result,boxed_ops.lxs:assignment-error \
     "$bootstrap" tailrec.S tailrec.lxs "$root/../../lib/bytecode.lxs" boxed_ops.lxs
 for n in 0 1; do
     grep -Eq "^[[:space:]]+b \.Llinked_boxed_${n}_loop$" tailrec.S
@@ -40,8 +49,10 @@ for n in 0 1; do
     fi
 done
 cp tailrec.S expected.S
-for case in nontail wrong shadow empty_do improper_do shadow_do; do
+for case in nontail wrong shadow empty_do improper_do shadow_do unknown_set malformed_set; do
     case "$case" in
+        unknown_set) form='(defn bad (x) (set unknown x))'; expected='Boxed set requires a lexical local or parameter';;
+        malformed_set) form='(defn bad (x) (set x))'; expected='Boxed set expects a binding and a value';;
         empty_do) form='(defn bad () (do))'; expected='Boxed do needs 1..32 expressions';;
         improper_do) form='(defn bad () (do 1 . 2))'; expected='Improper boxed do';;
         shadow_do) form='(defn bad (do) (do 1))'; expected='Invalid or duplicate boxed parameter';;

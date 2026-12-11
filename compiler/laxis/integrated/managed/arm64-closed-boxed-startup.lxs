@@ -289,6 +289,21 @@
     (arm64-boxed-bytes-call (arm64-boxed-big-bytes value nil)
         (text+ label "_bigint") "laxis_native_box_bigint" end))
 
+(defn arm64-boxed-assign-local (form visible prior label end depth params targets locals)
+    (arm64-require (arm64-phase-form? form 'set 3) "Boxed set expects a binding and a value")
+    (arm64-require (not (syntax-contextual? (car form))) "Contextual boxed set")
+    (let ((name (at form 1)))
+        (arm64-require (arm64-startup-name? name) "Invalid boxed set binding")
+        (let ((local (arm64-boxed-local name locals))
+              (parameter (arm64-boxed-parameter-index name params 0)))
+            (arm64-require (if (null? local) (not (< parameter 0)) true)
+                "Boxed set requires a lexical local or parameter")
+            (text+ (arm64-boxed-startup-value (at form 2) visible prior
+                        (text+ label "_set") end (+ depth 1) params targets locals)
+                "    str x0, [x29, #"
+                (if (null? local) (arm64-boxed-param-slot parameter) (arm64-boxed-slot (at local 1)))
+                "]\n"))))
+
 (defn arm64-boxed-startup-value (value visible prior label end depth params targets locals)
     (arm64-require (< depth 13) "Boxed startup expression nesting limit")
     (cond
@@ -323,6 +338,8 @@
             (arm64-boxed-let value visible prior label end depth params targets locals nil))
         ((arm64-source-head? value 'do)
             (arm64-boxed-do value visible prior label end depth params targets locals nil))
+        ((arm64-source-head? value 'set)
+            (arm64-boxed-assign-local value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'clock-ms)
             (arm64-require (arm64-phase-form? value 'clock-ms 1) "Wrong clock-ms arity")
             (arm64-require (arm64-boxed-unshadowed? (car value) visible prior params locals)
@@ -406,7 +423,9 @@
             (arm64-boxed-entry-params (cdr params) (cons param seen)))))
 
 (defn arm64-boxed-linked-entry-with-state (form index targets prior)
-    (arm64-require (arm64-phase-form? form 'defn 4) "Boxed entry must have one body expression")
+    (arm64-require (if (list? form) (if (arm64-source-head? form 'defn)
+        (if (< 3 (length form)) (< (length form) 36) false) false) false)
+        "Boxed entry needs 1..32 body expressions")
     (let ((params (at form 2)) (label (text+ ".Llinked_boxed_" index)))
         (arm64-require (if (list? params) (< (length params) 9) false) "Invalid boxed entry arity")
         (arm64-boxed-entry-params params nil)
@@ -416,7 +435,9 @@
                 "    stp x29, x30, [sp, #-224]!\n    mov x29, sp\n"
                 "    str x0, [sp, #16]\n" (arm64-boxed-save-params "x1" 0 arity)
                 label "_loop:\n"
-                (arm64-boxed-tail-value (at form 3) nil prior label end 0 params (cons self targets) (list nil 0) self)
+                (if (= (length form) 4)
+                    (arm64-boxed-tail-value (at form 3) nil prior label end 0 params (cons self targets) (list nil 0) self)
+                    (arm64-boxed-body (cdr (cdr (cdr form))) nil prior label end 0 0 params (cons self targets) (list nil 0) self))
                 end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #224\n    ret\n"
                 ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
                 "    .quad " arity ", " label "\n.popsection\n"
