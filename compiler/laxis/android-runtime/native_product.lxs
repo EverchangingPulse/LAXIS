@@ -1,0 +1,74 @@
+; A boxed numeric product for the native ABI. Word arithmetic lowers to MUL;
+; the bigint path operates on bounded base-256 magnitude buffers.
+(defn product_magnitude ((arena :i64) (value :i64) (word :i64) (buffer :i64)
+                         (index :i64) (width :i64) (negative :i64) (carry :i64)) :i64
+    (if (= index width) 0
+        (let ((byte (native_big_digit arena value word index)))
+            (let ((digit (if negative (+ (- 255 byte) carry) byte)))
+                (native_big_store buffer index (bit-and digit 255))
+                (product_magnitude arena value word buffer (+ index 1) width negative (byte-carry digit))))))
+
+(defn product_clear ((buffer :i64) (index :i64) (width :i64)) :i64
+    (if (= index width) 0
+        (let ((stored (native_big_store buffer index 0)))
+            (product_clear buffer (+ index 1) width))))
+
+(defn product_row ((buffer :i64) (right :i64) (digit :i64) (offset :i64)
+                   (index :i64) (width :i64) (carry :i64)) :i64
+    (if (= index width) (native_big_store buffer (+ offset width) carry)
+        (let ((position (+ offset index)) (b (native_big_load right index)))
+            (let ((value (+ (+ (* digit b) (native_big_load buffer position)) carry)))
+                (native_big_store buffer position (bit-and value 255))
+                (product_row buffer right digit offset (+ index 1) width (byte-carry value))))))
+
+(defn product_rows ((buffer :i64) (left :i64) (right :i64)
+                    (index :i64) (lw :i64) (rw :i64)) :i64
+    (if (= index lw) 0
+        (let ((stored (product_row buffer right (native_big_load left index) index 0 rw 0)))
+            (product_rows buffer left right (+ index 1) lw rw))))
+
+(defn product_negate ((buffer :i64) (index :i64) (width :i64) (carry :i64)) :i64
+    (if (= index width) 0
+        (let ((value (+ (- 255 (native_big_load buffer index)) carry)))
+            (native_big_store buffer index (bit-and value 255))
+            (product_negate buffer (+ index 1) width (byte-carry value)))))
+
+(defn product_box ((env :i64) (left :i64) (right :i64) (lw :i64)
+                   (rw :i64) (negative :i64)) :i64
+    (let ((width (+ lw rw)))
+        (let ((buffer (native_big_buffer width)))
+            (if (= buffer 0) -53
+                (let ((cleared (product_clear buffer 0 width)))
+                    (let ((computed (product_rows buffer left right 0 lw rw)))
+                        (let ((signed (if negative (product_negate buffer 0 width 1) 0)))
+                            (native_big_release buffer
+                                (native_big_box env buffer (native_big_normal_width buffer width))))))))))
+
+(defn product_big ((env :i64) (arena :i64) (left :i64) (right :i64)
+                   (left_word :i64) (right_word :i64)) :i64
+    (let ((lw (if left_word 8 (native_big_width arena left)))
+          (rw (if right_word 8 (native_big_width arena right))))
+        (if (if (< 0 lw) (if (< 0 rw) (if (< (+ lw rw) 8193) (< (* lw rw) 1048577) 0) 0) 0)
+            (let ((a (native_big_buffer lw)))
+                (if (= a 0) -53
+                    (let ((b (native_big_buffer rw)))
+                        (native_big_release a
+                            (if (= b 0) -53
+                                (let ((negative_a (< 127 (native_big_digit arena left left_word (- lw 1))))
+                                      (negative_b (< 127 (native_big_digit arena right right_word (- rw 1)))))
+                                    (let ((loaded_a (product_magnitude arena left left_word a 0 lw negative_a negative_a))
+                                          (loaded_b (product_magnitude arena right right_word b 0 rw negative_b negative_b)))
+                                        (native_big_release b
+                                            (product_box env a b lw rw (bit-xor negative_a negative_b))))))))))
+            -53)))
+
+(defn native_value_product ((env :i64) (left :i64) (right :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((lk (native_kind arena left)) (rk (native_kind arena right)))
+            (if (if (= lk 10) (if (= rk 3) 1 (= rk 10)) (if (= rk 10) (= lk 3) 0))
+                (product_big env arena left right (= lk 3) (= rk 3))
+                (if (if (native_add_supported lk) (native_add_supported rk) 0)
+                    (let ((a (native_bool_payload arena left)) (b (native_bool_payload arena right)))
+                        (if (if (= lk 3) (= rk 3) 0) (native_box_word env (* a b))
+                            (native_mul_real env a b (= lk 9) (= rk 9))))
+                    -52)))))

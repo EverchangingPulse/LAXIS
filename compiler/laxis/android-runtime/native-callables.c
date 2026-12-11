@@ -339,6 +339,16 @@ INTERNAL int64_t laxis_native_add_real(struct laxis_environment *env,
     return laxis_native_box_f64(env,bits);
 }
 
+INTERNAL int64_t laxis_native_mul_real(struct laxis_environment *env,
+        int64_t left,int64_t right,int64_t left_real,int64_t right_real) {
+    const long double a=left_real ? (long double)f64_from_bits(left) : (long double)left;
+    const long double b=right_real ? (long double)f64_from_bits(right) : (long double)right;
+    const double result=(double)(a*b);
+    int64_t bits;
+    memcpy(&bits,&result,sizeof bits);
+    return laxis_native_box_f64(env,bits);
+}
+
 extern struct laxis_native_text_view laxis_arena_bigint_view(void*,int64_t);
 extern int64_t laxis_arena_bigint_allocate(void*,const unsigned char*,int64_t);
 

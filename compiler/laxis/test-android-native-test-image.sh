@@ -21,6 +21,37 @@ cat > project/tests/check.lxs <<'LXS'
 (assert-equal 1 (advance-time-ms 2))
 (assert-equal 42 (next 41))
 LXS
+cat > project/tests/numeric.lxs <<'LXS'
+(load "src/helpers.lxs")
+(defn literal-values () '(a b))
+(defn typed-step ((value :i64)) :i64 (+ value 1))
+(defn collect-values ((factor :i64))
+    (let ((total 0))
+        (let ((out (for/list ((x (do (set total 1) '(2 3 4))))
+                     (set total (+ total x))
+                     (* factor x))))
+            (list out total))))
+(assert-equal 5 (typed-step 4))
+(assert-equal '( (4 6 8) 10) (collect-values 2))
+(assert-equal true (eq? (literal-values) (literal-values)))
+(assert-equal 0 (reduce + nil))
+(assert-equal 4 (reduce + nil 4))
+(assert-equal -2 (* 9223372036854775807 2))
+(assert-equal 3.0 (* 2 1.5))
+(assert-equal -36893488147419103232n (* -2 18446744073709551616n))
+(assert-equal 340282366920938463463374607431768211456n (* -18446744073709551616n -18446744073709551616n))
+(assert-equal 0n (* -18446744073709551616n 0))
+LXS
+cat > project/tests/bad-types.lxs <<'LXS'
+(load "src/helpers.lxs")
+(defn typed-step ((value :i64)) :i64 (+ value 1))
+(typed-step false)
+LXS
+cat > project/tests/bad-return.lxs <<'LXS'
+(load "src/helpers.lxs")
+(defn typed-step ((value :i64)) :i64 false)
+(typed-step 1)
+LXS
 cat > project/tests/failure.lxs <<'LXS'
 (load "src/helpers.lxs")
 (print (next 41))
@@ -29,6 +60,9 @@ LXS
 build() {
     "$root/build-closed-source-assembly.sh" --boxed-test project "$bootstrap" program.S \
         project/src/helpers.lxs "$1"
+    link_test
+}
+link_test() {
     "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
         -I"$root/android-runtime" "$root/android-runtime/native-test-main.c" program.S \
         "$root"/android-runtime/{native-test-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,timer-session.c,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
@@ -37,6 +71,40 @@ build() {
 build project/tests/check.lxs
 test "$(timeout 15 "$qemu" ./tests)" = $'42\ntrue'
 test "$(timeout 15 "$qemu" ./tests)" = $'42\ntrue'
+build project/tests/numeric.lxs
+test "$(timeout 15 "$qemu" ./tests)" = true
+for invalid in bad-types bad-return; do
+    build "project/tests/$invalid.lxs"
+    code=0
+    timeout 15 "$qemu" ./tests > test-output 2>&1 || code=$?
+    test "$code" -eq 2
+    grep -Fq 'Native test image failed (status -52)' test-output
+done
+
+# Use the shipped sample bytes, rather than a rewritten copy of the test.
+cp "$root/../../android/app/src/main/assets/studio.lxs" studio.lxs
+cat > extract-stock.lxs <<'LXS'
+(defn extract (wanted)
+    (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))
+        (let ((seeds (filter (fn (f) (if (list? f)
+                         (if (> (length f) 3)
+                            (if (eq? (car f) 'defn) (eq? (at f 1) 'seed) false) false) false)) forms)))
+            (if (= (length seeds) 1)
+                (let ((writes (cdr (at (at (car seeds) 3) 2))))
+                    (let ((matches (filter (fn (f) (if (eq? (car f) 'host-write)
+                                    (eq? (at f 1) wanted) false)) writes)))
+                        (if (= (length matches) 1) (list true (at (car matches) 2))
+                            (list false "Expected one shipped source"))))
+                (list false "Expected one shipped seed function")))))
+LXS
+"$bootstrap" call-task "$w/extract-stock.lxs" extract src/native.lxs > project/src/native.lxs
+"$bootstrap" call-task "$w/extract-stock.lxs" extract tests/core.lxs > project/tests/core.lxs
+"$root/build-closed-source-assembly.sh" --boxed-test project "$bootstrap" program.S \
+    project/src/native.lxs project/tests/core.lxs
+link_test
+test "$(timeout 15 "$qemu" ./tests)" = true
+echo 'PASS: unmodified bundled Studio core tests pass as a native ARM64 command'
+
 build project/tests/failure.lxs
 code=0
 timeout 15 "$qemu" ./tests > test-output || code=$?

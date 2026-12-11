@@ -124,6 +124,9 @@
                 (let ((equal (native_identity_equal arena left right lk rk)))
                     (if (< 0 equal) (- budget 1) equal))))))
 
+(defn native_require_scalar_kind ((env :i64) (value :i64) (kind :i64)) :i64
+    (if (= (native_kind (native_arena env) value) kind) value -52))
+
 ; Assertions use Value equality, not the numeric coercions of '='.
 (defn native_test_equal ((env :i64) (expected :i64) (actual :i64)) :i64
     (let ((equal (native_structural_count (native_arena env) expected actual 0 1048577)))

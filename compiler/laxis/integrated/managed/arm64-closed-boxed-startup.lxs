@@ -90,6 +90,7 @@
         ((eq? op 'dictionary-get) "laxis_reader_native_dictionary_get")
         ((eq? op '+) "laxis_reader_native_value_add")
         ((eq? op '-) "laxis_reader_native_value_sub")
+        ((eq? op '*) "laxis_reader_native_value_product")
         (true nil)))
 
 (defn arm64-boxed-primitive-name? (name)
@@ -701,8 +702,10 @@
             (let ((data (at value 1)))
                 (if (cons? data)
                     (do
-                        (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
-                            "Native quoted pairs currently require a Studio session")
+                        (arm64-require
+                            (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12) true
+                                (= (arm64-startup-binding-op "%native-test-capability" prior) 12))
+                            "Native quoted pairs require a persistent native data session")
                         (arm64-boxed-studio-quote data label end))
                     (arm64-boxed-quoted-data data label end 0))))
         ((arm64-source-head? value 'let)
@@ -791,6 +794,22 @@
                 "reduce is shadowed")
             (let ((initial (= (length value) 4))
                   (operator (at value 1)) (args-label (text+ label "_reduce_arg")))
+                (if (if (not initial)
+                        (if (eq? operator '+)
+                            (if (arm64-boxed-unshadowed? operator visible prior params locals)
+                                (null? (arm64-boxed-target operator targets)) false) false) false)
+                    (let ((empty (text+ label "_sum_empty")) (done (text+ label "_sum_done")))
+                        (text+ (arm64-boxed-startup-value (at value 2) visible prior
+                                    (text+ label "_sum_items") end (+ depth 1) params targets locals)
+                            "    cbz x0, " empty "\n    str x0, [sp, #-16]!\n"
+                            (arm64-boxed-fn '(fn (fold-acc fold-item) (+ fold-acc fold-item))
+                                visible prior (text+ args-label "_sum") end (+ depth 1)
+                                nil targets (list nil 0 true))
+                            "    mov x1, x0\n    ldr x2, [sp], #16\n    ldr x0, [x29, #16]\n"
+                            "    mov x3, #0\n    mov x4, #0\n    bl laxis_reader_native_reduce_list\n"
+                            (arm64-boxed-branch-error end) "    b " done "\n" empty ":\n"
+                            "    ldr x0, [x29, #16]\n    mov x1, #0\n    bl laxis_native_box_i64\n"
+                            (arm64-boxed-branch-error end) done ":\n"))
                 (text+ "    sub sp, sp, #32\n"
                     ; With an explicit seed every callback is binary.
                     ; Only canonical primitives can use this specialization;
@@ -811,7 +830,25 @@
                     "    ldp x1, x2, [sp]\n"
                     (if initial "    ldr x3, [sp, #16]\n" "    mov x3, #0\n")
                     "    add sp, sp, #32\n    ldr x0, [x29, #16]\n    mov x4, #" (if initial 1 0)
-                    "\n    bl laxis_reader_native_reduce_list\n" (arm64-boxed-branch-error end))))
+                    "\n    bl laxis_reader_native_reduce_list\n" (arm64-boxed-branch-error end)))))
+        ((arm64-source-head? value 'for/list)
+            (arm64-require (if (list? value) (< 2 (length value)) false)
+                "Native for/list requires a binding and body")
+            (arm64-require (not (syntax-contextual? (car value))) "Contextual native for/list")
+            (let ((clauses (at value 1)) (body (cdr (cdr value))))
+                (arm64-require (if (list? clauses) (= (length clauses) 1) false)
+                    "Native for/list currently requires one binding")
+                (let ((clause (car clauses)))
+                    (arm64-require (if (list? clause) (if (= (length clause) 2)
+                        (if (arm64-startup-name? (car clause)) (not (eq? (car clause) 'where)) false) false) false)
+                        "Native for/list requires an ordinary list binding")
+                    (text+ (arm64-boxed-startup-value (at clause 1) visible prior
+                                (text+ label "_comprehension_list") end (+ depth 1) params targets locals)
+                        "    str x0, [sp, #-16]!\n"
+                        (arm64-boxed-fn (cons 'fn (cons (list (car clause)) body))
+                            visible prior (text+ label "_comprehension_body") end (+ depth 1) params targets locals)
+                        "    mov x1, x0\n    ldr x2, [sp], #16\n    ldr x0, [x29, #16]\n"
+                        "    bl laxis_reader_native_map_list\n" (arm64-boxed-branch-error end)))))
         ((arm64-source-head? value 'map)
             (arm64-require (arm64-phase-form? value 'map 3)
                 "Native map currently requires a function and one list")
@@ -990,7 +1027,8 @@
         (let ((end (text+ label "_done")))
             (text+ ".text\n.p2align 2\n" label ":\n"
                 "    stp x29, x30, [sp, #-160]!\n    mov x29, sp\n    str x0, [sp, #16]\n"
-                (arm64-boxed-startup-value expr visible prior label end 0 nil nil (list nil 0 (arm64-boxed-tree-has? expr 'fn true)))
+                (arm64-boxed-startup-value expr visible prior label end 0 nil nil (list nil 0 (if (arm64-boxed-tree-has? expr 'fn true) true
+                    (arm64-boxed-tree-has? expr 'for/list true))))
                 end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #160\n    ret\n"
                 ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
                 "    .quad 0, " label "\n.popsection\n"
@@ -1022,28 +1060,72 @@
                 "Invalid or duplicate boxed parameter")
             (arm64-boxed-entry-params (cdr params) (cons param seen)))))
 
+(defn arm64-boxed-scalar-kind (type)
+    (cond ((eq? type ':i64) 3)
+          ((eq? type ':bool) 4)
+          ((eq? type ':f64) 9)
+          (else 0)))
+
+(defn arm64-boxed-parameter-annotation (param)
+    (if (symbol? param) (list param 0)
+        (do
+            (arm64-require (if (list? param) (= (length param) 2) false)
+                "Malformed boxed parameter annotation")
+            (let ((kind (arm64-boxed-scalar-kind (at param 1))))
+                (arm64-require (< 0 kind) "Unsupported boxed parameter annotation")
+                (list (car param) kind)))))
+
+(defn arm64-boxed-check-scalar (kind end)
+    (text+ "    ldr x0, [x29, #16]\n    mov x2, #" kind
+        "\n    bl laxis_reader_native_require_scalar_kind\n"
+        (arm64-boxed-branch-error end)))
+
+(defn arm64-boxed-check-params (specs index end)
+    (if (null? specs) ""
+        (let ((kind (at (car specs) 1)))
+            (text+ (if (= kind 0) ""
+                (text+ "    ldr x1, [x29, #" (arm64-boxed-param-slot index) "]\n"
+                    (arm64-boxed-check-scalar kind end)))
+                (arm64-boxed-check-params (cdr specs) (+ index 1) end)))))
+
+(defn arm64-boxed-entry-body (forms)
+    (let ((kind (if (null? forms) 0 (arm64-boxed-scalar-kind (car forms)))))
+        (list kind (if (= kind 0) forms (cdr forms)))))
+
 (defn arm64-boxed-linked-entry-with-state (form index targets prior)
     (arm64-require (if (list? form) (if (arm64-source-head? form 'defn)
-        (if (< 3 (length form)) (< (length form) 36) false) false) false)
+        (< 3 (length form)) false) false)
         "Boxed entry needs 1..32 body expressions")
-    (let ((params (at form 2)) (label (text+ ".Llinked_boxed_" index)))
-        (arm64-require (if (list? params) (< (length params) 9) false) "Invalid boxed entry arity")
-        (arm64-boxed-entry-params params nil)
-        (let ((end (text+ label "_done")) (arity (length params))
-              (self (list (at form 1) (length params) index nil true))
-              (cells (arm64-boxed-tree-has? (cdr (cdr (cdr form))) 'fn true)))
-            (text+ ".text\n.p2align 2\n" label ":\n"
-                "    stp x29, x30, [sp, #-224]!\n    mov x29, sp\n"
-                "    str x0, [sp, #16]\n" (arm64-boxed-save-params "x1" 0 arity)
-                label "_loop:\n"
-                (if cells (arm64-boxed-box-parameters 0 arity end) "")
-                (if (= (length form) 4)
-                    (arm64-boxed-tail-value (at form 3) nil prior label end 0 params (cons self targets) (list nil 0 cells) self)
-                    (arm64-boxed-body (cdr (cdr (cdr form))) nil prior label end 0 0 params (cons self targets) (list nil 0 cells) self))
-                end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #224\n    ret\n"
-                ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
-                "    .quad " arity ", " label "\n.popsection\n"
-                ".section .note.GNU-stack,\"\",%progbits\n"))))
+    (let ((raw (at form 2)) (label (text+ ".Llinked_boxed_" index))
+          (return-and-body (arm64-boxed-entry-body (cdr (cdr (cdr form))))))
+        (arm64-require (if (list? raw) (< (length raw) 9) false) "Invalid boxed entry arity")
+        (let ((specs (map arm64-boxed-parameter-annotation raw))
+              (result (car return-and-body)) (body (at return-and-body 1))
+              (end (text+ label "_done")))
+            (arm64-require (if (cons? body) (< (length body) 33) false)
+                "Boxed entry needs 1..32 body expressions")
+            (let ((params (map car specs)) (arity (length specs))
+                  (cells (if (arm64-boxed-tree-has? body 'fn true) true
+                            (arm64-boxed-tree-has? body 'for/list true))))
+                (arm64-boxed-entry-params params nil)
+                (let ((self (list (at form 1) arity index nil true)))
+                    (text+ ".text\n.p2align 2\n" label ":\n"
+                        "    stp x29, x30, [sp, #-224]!\n    mov x29, sp\n"
+                        "    str x0, [sp, #16]\n" (arm64-boxed-save-params "x1" 0 arity)
+                        label "_loop:\n"
+                        (arm64-boxed-check-params specs 0 end)
+                        (if cells (arm64-boxed-box-parameters 0 arity end) "")
+                        (if (= (length body) 1)
+                            (arm64-boxed-tail-value (car body) nil prior label end 0 params
+                                (cons self targets) (list nil 0 cells) self)
+                            (arm64-boxed-body body nil prior label end 0 0 params
+                                (cons self targets) (list nil 0 cells) self))
+                        (if (= result 0) ""
+                            (text+ "    mov x1, x0\n" (arm64-boxed-check-scalar result end)))
+                        end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #224\n    ret\n"
+                        ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
+                        "    .quad " arity ", " label "\n.popsection\n"
+                        ".section .note.GNU-stack,\"\",%progbits\n"))))))
 
 (defn arm64-boxed-linked-entry (form index targets)
     (arm64-boxed-linked-entry-with-state form index targets nil))
@@ -1055,7 +1137,7 @@
                 (cons row (arm64-boxed-targets-for (cdr preceding) filename))
                 (arm64-boxed-targets-for (cdr preceding) filename)))))
 
-(defn arm64-boxed-linked-entries (sources descriptors index seen preceding)
+(defn arm64-boxed-linked-entries (sources descriptors index seen preceding prior)
     (if (null? descriptors) ""
         (let ((desc (car descriptors)))
             (let ((source_unit (arm64-source-unit-entry (car desc) sources))
@@ -1063,12 +1145,15 @@
                 (arm64-require (not (null? source_unit)) "Missing boxed entry source")
                 (arm64-require (not (arm64-callback-seen? key seen)) "Duplicate boxed entry descriptor")
                 (let ((form (arm64-boxed-entry-definition (at source_unit 1) name nil)))
-                    (text+ (arm64-boxed-linked-entry form index
-                                (arm64-boxed-targets-for preceding (car desc)))
+                    (text+ (arm64-boxed-linked-entry-with-state form index
+                                (arm64-boxed-targets-for preceding (car desc)) prior)
                         (arm64-boxed-linked-entries sources (cdr descriptors) (+ index 1) (cons key seen)
-                            (cons (list name (length (at form 2)) index (car desc)) preceding))))))))
+                            (cons (list name (length (at form 2)) index (car desc)) preceding) prior)))))))
 
-(defn arm64-boxed-linked-catalogue (sources descriptors)
+(defn arm64-boxed-linked-catalogue-with-state (sources descriptors prior)
     (arm64-require (not (null? descriptors)) "Empty boxed native catalogue")
     (text+ (arm64-native-value-catalogue (length descriptors))
-        (arm64-boxed-linked-entries sources descriptors 0 nil nil)))
+        (arm64-boxed-linked-entries sources descriptors 0 nil nil prior)))
+
+(defn arm64-boxed-linked-catalogue (sources descriptors)
+    (arm64-boxed-linked-catalogue-with-state sources descriptors nil))

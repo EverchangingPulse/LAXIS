@@ -38,8 +38,9 @@
                 (list (cons 'defn (cons 'native-test-entry (cons nil (reverse body))))))))
             (arm64-require (< (length forms) 33) "Native test image definition limit")
             (let ((name "test_program.lxs"))
-                (text+ (arm64-boxed-linked-catalogue (list (list name forms))
-                           (map (fn (form) (list name (text+ (at form 1)))) forms))
+                (text+ (arm64-boxed-linked-catalogue-with-state (list (list name forms))
+                           (map (fn (form) (list name (text+ (at form 1)))) forms)
+                           '(("%native-test-capability" 12)))
                     ".pushsection .rodata.laxis_test,\"a\",%progbits\n.p2align 3\n"
                     ".global laxis_aot_test_bridge_index\n.hidden laxis_aot_test_bridge_index\nlaxis_aot_test_bridge_index:\n.quad 2\n"
                     ".global laxis_aot_test_entry_index\n.hidden laxis_aot_test_entry_index\nlaxis_aot_test_entry_index:\n.quad "
