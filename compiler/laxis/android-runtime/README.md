@@ -360,3 +360,15 @@ The init reply must succeed before the session accepts later requests.
 Those requests reuse the same environment, timer service and workspace;
 argument allocations roll back on transport failure. This does not yet
 supply Android JNI reply transport or compile the real Studio dispatcher.
+
+### Linked Studio JNI
+
+The Android cutover target must provide `laxis_studio_seed` via
+`laxis_generate_workspace_seed` with `FIRST_STAGE` and the real
+`NATIVE_ENTRY`. The app CMake then attaches the C JNI transport to
+`lisp_studio`. Java supplies the app-private workspace and request bytes;
+it does not supply an executable or choose a fallback. Startup publishes a
+token only after compiled initialization and reply encoding both succeed.
+Requests use the same token until the Activity's worker drains and closes
+it. This transport does not replace the renderer, CLI or interpreter and
+does not bypass the existing cutover build gate.

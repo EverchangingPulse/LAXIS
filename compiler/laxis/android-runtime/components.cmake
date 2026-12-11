@@ -221,3 +221,13 @@ function(laxis_generate_workspace_seed target)
     target_link_libraries("${target}" PRIVATE c)
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 endfunction()
+
+
+# Attach only to the replacement library, never the historical C++ bridge.
+function(laxis_link_studio_jni target seed_target)
+    if(NOT TARGET "${target}" OR NOT TARGET "${seed_target}")
+        message(FATAL_ERROR "Studio JNI requires a replacement library and a linked Studio seed")
+    endif()
+    target_sources("${target}" PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-jni-transport.c")
+    target_link_libraries("${target}" PRIVATE "${seed_target}" c)
+endfunction()

@@ -16,11 +16,13 @@ if(NOT EXISTS "${laxis_replacement}")
 endif()
 include("${laxis_runtime}/components.cmake")
 include("${laxis_replacement}")
-foreach(required IN ITEMS lisp_studio lisp laxis_app)
+foreach(required IN ITEMS lisp_studio lisp laxis_app laxis_studio_seed)
     if(NOT TARGET "${required}")
         message(FATAL_ERROR "Incomplete LAXIS Android cutover: missing ${required}")
     endif()
 endforeach()
+# Only the compiled Studio seed and runtime can provide these JNI methods.
+laxis_link_studio_jni(lisp_studio laxis_studio_seed)
 
 # Editor scanner is compiled LAXIS. Only the small AAPCS/JNI adapters are
 # handwritten. Checking in deterministic assembly keeps builds bootstrappable

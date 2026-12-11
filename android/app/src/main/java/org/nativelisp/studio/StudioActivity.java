@@ -37,10 +37,12 @@ public final class StudioActivity extends Activity {
     private static volatile java.lang.ref.WeakReference<DevicePlatform> deviceBridge=new java.lang.ref.WeakReference<>(null);
     private DevicePlatform devices;
     public static byte[] deviceRequest(byte[] args){DevicePlatform d=deviceBridge.get();return d==null?"(false \"Android device bridge unavailable\")".getBytes(StandardCharsets.UTF_8):d.request(args);}
-    static native byte[] nativeRequest(byte[] root,byte[] program,byte[] event,byte[] arg,byte[] buffer);
     static native boolean requiresNativeStartup();
-    private static native byte[] nativeStartCompiled(byte[] root,byte[] source,byte[] image,
-        byte[][] names,byte[][] companions,byte[] argument,byte[] buffer);
+    private static native byte[] nativeStartLinked(byte[] root,byte[] argument,byte[] buffer,long[] token);
+    private static native byte[] nativeRequestLinked(long token,byte[] event,byte[] argument,byte[] buffer);
+    private static native void nativeCloseLinked(long token);
+    // Owned by the existing Studio worker and closed after queued requests.
+    private final long[] linkedSession={0};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private LinearLayout shell;
     private FrameLayout windowFrame;
@@ -1762,27 +1764,9 @@ public final class StudioActivity extends Activity {
                 catch(IOException failure){android.util.Log.w("LAXIS","Local history drafts need review");}
             }finally{refactorWorkspaceGate.unlock();}
         }
-        byte[] root=utf(workspace.getAbsolutePath());
-        if(!event.equals("init")||!requiresNativeStartup()) {
-            return nativeRequest(root,utf(program),utf(event),utf(argument),utf(buffer));
-        }
-        final int limit=1024*1024;
-        byte[] startupSource=boundedStudioAsset("studio.lxs",limit);
-        byte[] image=boundedStudioAsset("native-startup/studio.lxc",4*limit);
-        String[] files=getAssets().list("native-startup/src/lib");
-        if(files==null||files.length==0||files.length>128)
-            throw new IOException("Missing or invalid native Studio startup companions");
-        byte[][] names=new byte[files.length][], companions=new byte[files.length][];
-        int remaining=limit;
-        for(int i=0;i<files.length;i++) {
-            if(!files[i].matches("[A-Za-z0-9_-]+\\.lxs"))
-                throw new IOException("Invalid native Studio companion filename");
-            String name="src/lib/"+files[i];
-            names[i]=utf(name);
-            companions[i]=boundedStudioAsset("native-startup/"+name,remaining);
-            remaining-=companions[i].length;
-        }
-        return nativeStartCompiled(root,startupSource,image,names,companions,utf(argument),utf(buffer));
+        if(event.equals("init")&&linkedSession[0]==0)
+            return nativeStartLinked(utf(workspace.getAbsolutePath()),utf(argument),utf(buffer),linkedSession);
+        return nativeRequestLinked(linkedSession[0],utf(event),utf(argument),utf(buffer));
     }
     private LocalHistoryStore localHistory;
     private Runnable pendingDraftWrite;
@@ -3099,5 +3083,5 @@ public final class StudioActivity extends Activity {
     }
     @Override protected void onResume(){super.onResume();if(devices!=null)devices.resume();shellWatchForeground=true;shellWatchLast=null;scheduleShellWatch();}
     @Override protected void onPause(){flushDraft();shellWatchForeground=false;shellWatchGeneration++;eventHandler.removeCallbacks(shellWatchTick);if(devices!=null)devices.pause();super.onPause();}
-    @Override protected void onDestroy(){if(languagePanel!=null)languagePanel.close();activeStudioInstances.decrementAndGet();if(editorAnalysis!=null)editorAnalysis.close();if(deviceBridge.get()==devices)deviceBridge.clear();if(reloadReply!=null){reloadReply.complete("Tool error: Activity destroyed before reload result");reloadReply=null;}if(chat!=null)chat.close();if(git!=null)git.disconnect();eventHandler.removeCallbacksAndMessages(null);observedEvents.clear();if(terminals!=null)terminals.close();if(buildService!=null)buildService.close();terminalWorker.shutdownNow();worker.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){if(languagePanel!=null)languagePanel.close();activeStudioInstances.decrementAndGet();if(editorAnalysis!=null)editorAnalysis.close();if(deviceBridge.get()==devices)deviceBridge.clear();if(reloadReply!=null){reloadReply.complete("Tool error: Activity destroyed before reload result");reloadReply=null;}if(chat!=null)chat.close();if(git!=null)git.disconnect();eventHandler.removeCallbacksAndMessages(null);observedEvents.clear();if(terminals!=null)terminals.close();if(buildService!=null)buildService.close();terminalWorker.shutdownNow();worker.execute(()->{nativeCloseLinked(linkedSession[0]);linkedSession[0]=0;});worker.shutdown();super.onDestroy();}
 }
