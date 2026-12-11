@@ -147,7 +147,7 @@ fi
                        ide-live-entry ide-live-modules ide-live-active ide-live-previous
                        ide-release runtime-identity layout-message
                        storage-state chat-state chat-usage chat-draft chat-attachment-label
-                       terminal-output changes-output debug-log
+                       terminal-output changes-output debug-log layout-preferences-path layout-panel-sizes-path
                        git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
                        git-conflict-worktree git-conflict-view-mode
                        git-editor-active git-editor-buffer git-editor-markers git-editor-blame git-editor-notice git-editor-prefix
@@ -982,6 +982,36 @@ fi
         (launch-wiki-navigation forms)
     ))
 
+(defn launch-layout-preference-load (forms)
+    (let ((stock (car (launch-renderer-declarations forms '(layout-load-preferences) "saved layout preferences"))))
+        (arm64-require (= stock
+            '(defn layout-load-preferences ()
+  (if (member? layout-preferences-path (host-files))
+    (let ((r (lxd-read (host-read layout-preferences-path))))
+      (if (car r)
+        (if (if (eq? (at r 1) 'layout-preferences) (eq? (at r 2) "layout-preferences") false)
+          (let ((data (at r 3)))
+            (if (list? data) (if (= (length data) 2)
+              (do (if (member? (car data) '(auto compact wide expanded legacy)) (set layout-mode-override (car data)) unit)
+                (set layout-accessory-enabled (not (eq? (at data 1) false)))) unit) unit)) unit) unit)) unit)
+  (if (member? layout-panel-sizes-path (host-files))
+    (let ((r (lxd-read (host-read layout-panel-sizes-path))))
+      (if (car r)
+        (if (if (eq? (at r 1) 'panel-sizes) (eq? (at r 2) "panel-sizes") false)
+          (let ((data (at r 3))) (if (list? data) (set layout-panel-sizes (filter layout-panel-record? data)) unit)) unit) unit)) unit)))
+            "Stock layout preference load changed")
+        '((defn layout-load-preferences ()
+            (if (host-file-present? layout-preferences-path)
+                (let ((values (studio-layout-preference-values (host-read layout-preferences-path))))
+                    (if (null? values) unit
+                        (do (if (null? (car values)) unit (set layout-mode-override (car values)))
+                            (set layout-accessory-enabled (at values 1)))))
+                unit)
+            (if (host-file-present? layout-panel-sizes-path)
+                (let ((values (studio-layout-panel-values (host-read layout-panel-sizes-path))))
+                    (if (null? values) unit (set layout-panel-sizes (cdr values))))
+                unit)))))
+
 (defn launch-production-renderer-group ()
     '(layout-render-section layout-legacy-part layout-fragment-role adaptive-toolbar
       adaptive-navigation adaptive-tools adaptive-sidebar execution-body adaptive-tool
@@ -1015,6 +1045,7 @@ fi
         (launch-renderer-declarations forms (launch-production-renderer-group)
             "production layout cycle")
         (launch-renderer-declarations forms '(ide-version-row view) "production view")
+        (launch-layout-preference-load forms)
         (launch-renderer-declarations forms '(dispatch-ui dispatch-base dispatch-unsafe dispatch)
             "production dispatcher")
         '((defn studio-entry () (view))

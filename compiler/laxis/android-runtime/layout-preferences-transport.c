@@ -119,13 +119,16 @@ static int64_t bind_preference(struct laxis_environment *env,const unsigned char
     const int64_t key=laxis_environment_intern(env,name,length);
     return key<0 ? key : laxis_environment_define(env,0,key,value);
 }
-INTERNAL int64_t laxis_studio_preference_bind_mode(struct laxis_environment *env,int64_t mode) {
+static int64_t layout_mode_symbol(struct laxis_environment *env,int64_t mode) {
     const char *names[]={"auto","compact","wide","expanded","legacy"};
     const int64_t lengths[]={4,7,4,8,6};
-    static const unsigned char key[]="layout-mode-override";
     if (mode<1 || mode>5) return -3;
-    return bind_preference(env,key,sizeof key-1,
-        laxis_environment_intern(env,(const unsigned char*)names[mode-1],lengths[mode-1]));
+    extern int64_t laxis_native_intern_build_symbol(struct laxis_environment *,const unsigned char *,int64_t);
+    return laxis_native_intern_build_symbol(env,(const unsigned char*)names[mode-1],lengths[mode-1]);
+}
+INTERNAL int64_t laxis_studio_preference_bind_mode(struct laxis_environment *env,int64_t mode) {
+    static const unsigned char key[]="layout-mode-override";
+    return bind_preference(env,key,sizeof key-1,layout_mode_symbol(env,mode));
 }
 INTERNAL int64_t laxis_studio_preference_bind_accessory(struct laxis_environment *env,int64_t enabled) {
     static const unsigned char key[]="layout-accessory-enabled";
@@ -179,4 +182,40 @@ INTERNAL int64_t laxis_native_wiki_read_data(struct laxis_environment *env,int64
     }
     free(work);
     return value;
+}
+
+extern int64_t laxis_native_startup_pair(struct laxis_environment *,int64_t,int64_t);
+extern int64_t laxis_reader_studio_layout_panel_data(struct laxis_environment *,void *,int64_t);
+
+INTERNAL int64_t laxis_native_layout_preference_values(struct laxis_environment *env,int64_t text) {
+    const int64_t code=decode_preferences(env,text,laxis_reader_layout_tree,laxis_reader_studio_layout_preferences);
+    if (code<=0) return code;
+    const int64_t mode=(code-2)/2;
+    const int64_t key=mode ? layout_mode_symbol(env,mode) : 0;
+    if (key<0) return key;
+    const int64_t accessory=laxis_native_startup_bool(env,code&1);
+    if (accessory<0) return accessory;
+    const int64_t tail=laxis_native_startup_pair(env,accessory,0);
+    return tail<0 ? tail : laxis_native_startup_pair(env,key,tail);
+}
+
+INTERNAL int64_t laxis_native_layout_panel_values(struct laxis_environment *env,int64_t text) {
+    void *scratch=NULL;
+    int64_t root=0;
+    const int64_t parsed=read_preference_document(env,text,laxis_reader_layout_tree,&scratch,&root);
+    if (parsed<=0) return parsed;
+    int64_t result=laxis_environment_begin(env);
+    if (result>=0) {
+        result=laxis_reader_studio_layout_panel_data(env,scratch,root);
+        if (result<1) (void)laxis_environment_rollback(env);
+        else {
+            const int64_t status=laxis_environment_commit(env);
+            if (status<0) {
+                (void)laxis_environment_rollback(env);
+                result=status;
+            }
+        }
+    }
+    free(scratch);
+    return result;
 }

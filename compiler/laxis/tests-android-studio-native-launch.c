@@ -10,6 +10,8 @@ extern struct text_view laxis_arena_symbol_view(void*,int64_t);
 extern struct text_view laxis_arena_text_view(void*,int64_t);
 extern int64_t laxis_arena_text(void*,const unsigned char*,int64_t);
 extern int64_t laxis_native_layout_preferences(struct laxis_environment*,int64_t);
+extern int64_t laxis_native_layout_preference_values(struct laxis_environment*,int64_t);
+extern int64_t laxis_native_layout_panel_values(struct laxis_environment*,int64_t);
 extern int64_t laxis_native_studio_workspace_read(struct laxis_environment*,int64_t);
 extern int64_t laxis_arena_init(void *,size_t,size_t,size_t);
 extern int64_t laxis_arena_car(void*,int64_t);
@@ -192,6 +194,28 @@ int main(int argc,char **argv) {
         if (!pref_expected[i]) CHECK(code==0);
         else CHECK(code>0 && laxis_arena_scalar_payload(memory,code)==pref_expected[i]);
     }
+    static const char panes[]="(lxd (kind panel-sizes) (name \"panel-sizes\") (payload ((wide \"tool\" -240 320) (legacy \"chat\" -300 256) (expanded \"chat\" -300 400))))";
+    const int64_t pane_text=laxis_arena_text(memory,(const unsigned char *)panes,sizeof panes-1);
+    const int64_t panel_result=laxis_native_layout_panel_values(&env,pane_text);
+    CHECK(panel_result>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,panel_result))==1);
+    const int64_t panels=laxis_arena_cdr(memory,panel_result);
+    const int64_t row=laxis_arena_car(memory,panels);
+    const struct text_view variant=laxis_arena_symbol_view(memory,laxis_arena_car(memory,row));
+    CHECK(variant.data && variant.length==4 && !memcmp(variant.data,"wide",4));
+    const int64_t fields=laxis_arena_cdr(memory,row);
+    expect_text(laxis_arena_car(memory,fields),"tool");
+    CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,fields)))==-240);
+    const int64_t next=laxis_arena_cdr(memory,panels);
+    CHECK(next>0 && laxis_arena_cdr(memory,next)==0);
+    static const char empty_panes[]="(lxd (kind panel-sizes) (name \"panel-sizes\") (payload nil))";
+    const int64_t empty_text=laxis_arena_text(memory,(const unsigned char *)empty_panes,sizeof empty_panes-1);
+    const int64_t empty_result=laxis_native_layout_panel_values(&env,empty_text);
+    CHECK(empty_result>0 && laxis_arena_cdr(memory,empty_result)==0);
+    const char *invalid_pref=pref_cases[2];
+    const int64_t pref_text=laxis_arena_text(memory,(const unsigned char *)invalid_pref,(int64_t)strlen(invalid_pref));
+    const int64_t pref_values=laxis_native_layout_preference_values(&env,pref_text);
+    CHECK(pref_values>0 && laxis_arena_car(memory,pref_values)==0);
+    CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,pref_values)))==0);
     CHECK(out.status==status && env.studio_entry_fd_plus_one==0);
     const char *names[]={"../x.lxd","/etc/layout.lxd","ide//x.lxd","ide/panel-sizes.lxd",
         "ide/link.lxd","ide/pipe.lxd","ide/huge.lxd"};

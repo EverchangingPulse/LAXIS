@@ -11,6 +11,8 @@
 (defn arm64-boxed-unary-primitive (op)
     (cond
         ((eq? op 'studio-layout-preferences) "laxis_native_layout_preferences")
+        ((eq? op 'studio-layout-preference-values) "laxis_native_layout_preference_values")
+        ((eq? op 'studio-layout-panel-values) "laxis_native_layout_panel_values")
         ((eq? op 'studio-chat-budget-expanded) "laxis_native_chat_budget_expanded")
         ((eq? op 'studio-chat-token-budget) "laxis_native_chat_token_budget")
         ((eq? op 'studio-chat-optimization) "laxis_native_chat_optimization")
@@ -900,6 +902,7 @@
                             (if (eq? op 'host-file-present?) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
                                     studio-chat-token-budget studio-chat-optimization studio-layout-preferences
+                                    studio-layout-preference-values studio-layout-panel-values
                                     string? integer? list?)))))
                     (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
                         "Workspace I/O requires the Studio launch profile")

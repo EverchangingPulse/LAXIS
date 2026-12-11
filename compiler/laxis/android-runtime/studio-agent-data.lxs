@@ -152,3 +152,69 @@
 
 (defn studio_wiki_datum ((env :i64) (arena :i64) (root :i64)) :i64
     (wiki_copy_datum env arena root 0))
+
+; The panel-size payload is optional. Invalid rows are ignored, as in the
+; shipped layout-load-preferences. Nil is distinct from a valid empty result.
+(defn layout_panel_row ((env :i64) (arena :i64) (row :i64)) :i64
+    (if (= (arena_kind arena row) 2)
+        (let ((variant (arena_car arena row)) (tail (arena_cdr arena row)))
+            (if (if (lexeme_eq arena variant "wide") 1 (lexeme_eq arena variant "expanded"))
+                (if (= (arena_kind arena tail) 2)
+                    (let ((key (arena_car arena tail)) (sizes (arena_cdr arena tail)))
+                        (if (if (quoted_eq arena key "sidebar") 1
+                                (if (quoted_eq arena key "tool") 1 (quoted_eq arena key "chat")))
+                            (if (preference_two arena sizes)
+                                (let ((base (layout_number_bounded arena (arena_car arena sizes) 2048))
+                                      (size (layout_number_bounded arena (arena_car arena (arena_cdr arena sizes)) 2048)))
+                                    (if (if (< -2049 base)
+                                            (if (< base 101) (if (= base 0) 0 (< 119 size)) 0) 0)
+                                        (layout_panel_copy env arena variant key base size) 0))
+                                0)
+                            0))
+                    0)
+                0))
+        0))
+
+(defn layout_panel_copy ((env :i64) (arena :i64) (variant :i64) (key :i64)
+                          (base :i64) (size :i64)) :i64
+    (let ((a (wiki_catalogue_symbol env arena variant))
+          (b (agent_copy_text env arena key)) (c (agent_box_i64 env base)) (d (agent_box_i64 env size)))
+        (if (if (< a 0) 1 (if (< b 0) 1 (if (< c 0) 1 (< d 0)))) -53
+            (let ((tail (agent_pair env d 0)))
+                (if (< tail 0) tail
+                    (let ((next (agent_pair env c tail)))
+                        (if (< next 0) next
+                            (let ((first (agent_pair env b next)))
+                                (if (< first 0) first (agent_pair env a first))))))))))
+
+(defn layout_panel_proper ((arena :i64) (items :i64)) :i64
+    (if (= items 0) 1
+        (if (= (arena_kind arena items) 2) (layout_panel_proper arena (arena_cdr arena items)) 0)))
+
+(defn layout_panel_rows ((env :i64) (arena :i64) (items :i64) (rows :i64)) :i64
+    (if (= items 0)
+        (let ((ordered (agent_reverse env rows)))
+            (if (< ordered 0) ordered
+                (let ((valid (agent_box_bool env 1)))
+                    (if (< valid 0) valid (agent_pair env valid ordered)))))
+        (let ((row (layout_panel_row env arena (arena_car arena items))))
+            (if (< row 0) row
+                (let ((next (if (= row 0) rows (agent_pair env row rows))))
+                    (if (< next 0) next
+                        (layout_panel_rows env arena (arena_cdr arena items) next)))))))
+
+(defn studio_layout_panel_data ((env :i64) (arena :i64) (tree :i64)) :i64
+    (if (lexeme_eq arena (arena_car arena tree) "lxd")
+        (let ((fields (arena_cdr arena tree)))
+            (let ((next (arena_cdr arena fields)))
+                (let ((last (arena_cdr arena next))
+                      (kind (preference_pair arena (arena_car arena fields) 1))
+                      (name (preference_pair arena (arena_car arena next) 2)))
+                    (if (if (= (arena_cdr arena last) 0)
+                            (if (lexeme_eq arena kind "panel-sizes")
+                                (quoted_eq arena name "panel-sizes") 0) 0)
+                        (let ((payload (preference_pair arena (arena_car arena last) 3)))
+                            (if (layout_panel_proper arena payload)
+                                (layout_panel_rows env arena payload 0) 0))
+                        0))))
+        0))
