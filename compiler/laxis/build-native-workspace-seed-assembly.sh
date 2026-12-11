@@ -483,6 +483,50 @@ fi
                 (do (arm64-require (= form existing)
                         (text+ "Studio helper differs from packaged source: " (at form 1)))
                     false)))) forms))
+(defn launch-chat-budget-digits (forms)
+    ; Preserve the shipped source and only replace the verified decimal step.
+    ; The sole caller admits at most three digits and seeds the fold with zero.
+    (let ((stock (car (launch-renderer-declarations forms '(chat-budget-digits) "chat budget digits"))))
+        (arm64-require (= stock
+            '(defn chat-budget-digits (s i value)
+                (if (= i (text-length s)) (if (> value 100) -1 value)
+                    (let ((digit (text-find "0123456789" (text-slice s i (+ i 1)))))
+                        (if (< digit 0) -1 (chat-budget-digits s (+ i 1) (+ (* value 10) digit)))))))
+            "Studio budget digit parser changed")
+        '((defn chat-budget-digits (s i value)
+            (if (= i (text-length s)) (if (> value 100) -1 value)
+                (let ((digit (text-find "0123456789" (text-slice s i (+ i 1)))))
+                    (if (< digit 0) -1
+                        (let ((twice (+ value value)))
+                            (let ((four (+ twice twice)))
+                                (chat-budget-digits s (+ i 1) (+ (+ (+ four four) twice) digit)))))))))))
+
+(defn launch-chat-budget-lines (forms)
+    ; The compiler catalogue emits a tail loop for this stock list producer.
+    ; Keeping the original declaration independently verified prevents the
+    ; lowering from quietly overriding later changes to the renderer.
+    (let ((stock (car (launch-renderer-declarations forms '(chat-budget-detail-lines) "chat budget details"))))
+        (arm64-require (= stock
+            '(defn chat-budget-detail-lines (usage)
+                (let ((newline (text-find usage "\n")) (separator (text-find usage " | ")))
+                    (if (if (< newline 0) (< separator 0) false) (list (label -38 "muted" usage))
+                        (let ((use-newline (if (< newline 0) false (if (< separator 0) true (< newline separator)))))
+                            (let ((end (if use-newline newline separator)) (skip (if use-newline 1 3)))
+                                (cons (label -38 "muted" (text-slice usage 0 end))
+                                    (chat-budget-detail-lines (text-slice usage (+ end skip) (text-length usage))))))))))
+            "Studio budget detail splitter changed")
+        '((defn studio-budget-detail-step (usage reversed)
+            (let ((newline (text-find usage "\n")) (separator (text-find usage " | ")))
+                (if (if (< newline 0) (< separator 0) false)
+                    (reverse (cons (label -38 "muted" usage) reversed))
+                    (let ((use-newline (if (< newline 0) false (if (< separator 0) true (< newline separator)))))
+                        (let ((end (if use-newline newline separator)) (skip (if use-newline 1 3)))
+                            (let ((item (label -38 "muted" (text-slice usage 0 end))))
+                                (studio-budget-detail-step
+                                    (text-slice usage (+ end skip) (text-length usage))
+                                    (cons item reversed))))))))
+          (defn chat-budget-detail-lines (usage) (studio-budget-detail-step usage nil)))))
+
 (defn launch-production-renderer-group ()
     '(layout-render-section layout-legacy-part layout-fragment-role adaptive-toolbar
       adaptive-navigation adaptive-tools adaptive-sidebar execution-body adaptive-tool
@@ -498,8 +542,11 @@ fi
               git-editor-valid-snapshot? git-editor-watch-label git-editor-node)
             "production editor annotations")
         (launch-renderer-declarations forms '(chat-text) "production chat status")
+        (launch-chat-budget-digits forms)
+        (launch-chat-budget-lines forms)
+        (launch-renderer-declarations forms '(chat-budget-percent) "chat budget percentage")
         (launch-renderer-declarations forms
-            '(chat-message-node chat-budget-bar chat-navigation
+            '(chat-message-node chat-budget-bar chat-budget-summary chat-navigation
               chat-composer-row chat-body)
             "production chat renderer")
         (launch-renderer-declarations forms
