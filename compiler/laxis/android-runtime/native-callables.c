@@ -534,6 +534,14 @@ INTERNAL int64_t laxis_native_cell_set(struct laxis_environment *env,int64_t cel
     return laxis_native_cell_slot_store(env->arena,cell,value);
 }
 
+extern int64_t laxis_native_record_store(void *,int64_t,int64_t,int64_t);
+/* The LAXIS record policy has checked the object, slot and value. */
+INTERNAL int64_t laxis_native_record_write(struct laxis_environment *env,
+        int64_t object,int64_t slot,int64_t value) {
+    if (env->open && (uint64_t)object<=env->saved_slots) return -50;
+    return laxis_native_record_store(env->arena,object,slot,value);
+}
+
 int64_t laxis_native_callable_arity(struct laxis_environment *env,int64_t handle) {
     return env && env->arena ? laxis_reader_native_callable_arity(env,handle) : -50;
 }

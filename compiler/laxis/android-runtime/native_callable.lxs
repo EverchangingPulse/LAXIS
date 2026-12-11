@@ -591,3 +591,95 @@
                             (if (= actual 6) 1
                                 (if (< 7 actual) (< actual 13) 0)))
                         0))))))
+
+; Classes flatten inherited slots once. Instances allocate field storage as
+; one contiguous range so no partial instance can become reachable.
+(defn native_slot_index_of ((arena :i64) (keys :i64) (key :i64) (index :i64)) :i64
+    (if (= keys 0) -58
+        (if (= (native_car arena keys) key) index
+            (native_slot_index_of arena (native_cdr arena keys) key (+ index 1)))))
+
+(defn native_class_check_keys ((arena :i64) (own :i64)
+                               (parent_keys :i64) (total :i64)) :i64
+    (if (= own 0) total
+        (if (< 127 total) -53
+            (if (= (native_kind arena own) 2)
+                (let ((key (native_car arena own)))
+                    (if (if (= (native_kind arena key) 7)
+                            (if (< (native_slot_index_of arena parent_keys key 0) 0)
+                                (< (native_slot_index_of arena (native_cdr arena own) key 0) 0) 0) 0)
+                        (native_class_check_keys arena (native_cdr arena own) parent_keys (+ total 1))
+                        -52))
+                -57))))
+
+(defn native_class_copy_keys ((env :i64) (arena :i64) (parent_keys :i64) (own :i64)) :i64
+    (if (= parent_keys 0) own
+        (let ((tail (native_class_copy_keys env arena (native_cdr arena parent_keys) own)))
+            (if (< tail 0) tail (native_pair env (native_car arena parent_keys) tail)))))
+
+(defn native_class_make ((env :i64) (name :i64) (parent :i64) (own :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (if (= (native_kind arena name) 7)
+                (if (= parent 0) 1 (= (native_kind arena parent) 16)) 0)
+            (let ((keys (if (= parent 0) 0 (record_meta arena parent 3)))
+                  (own_count (native_map_list_size arena own 0)))
+                (if (< own_count 0) own_count
+                    (let ((parent_count (native_map_list_size arena keys 0)))
+                        (let ((total (native_class_check_keys arena own keys parent_count)))
+                            (if (< total 0) total
+                                (if (record_room arena (+ 1 (if (= own 0) 0 parent_count)))
+                                    (let ((flat (if (= own 0) keys (native_class_copy_keys env arena keys own))))
+                                        (if (< flat 0) flat (record_class_allocate arena name parent flat)))
+                                    -53))))))
+            -52)))
+
+(defn native_record_new ((env :i64) (args :i64) (arity :i64)) :i64
+    (if (if (< 0 arity) (< arity 130) 0)
+        (let ((arena (native_arena env)) (type (native_text_arg args 0)))
+            (if (= (native_kind arena type) 16)
+                (let ((count (native_map_list_size arena (record_meta arena type 3) 0)))
+                    (if (if (= arity 1) 1 (= arity (+ count 1)))
+                        (if (native_args_valid env args 1 arity)
+                            (if (record_room arena (+ count 1))
+                                (record_allocate arena type count (if (= arity 1) 0 (record_args_tail args)))
+                                -53)
+                            -52)
+                        -51))
+                -52))
+        -51))
+
+(defn native_class_p ((env :i64) (value :i64)) :i64
+    (native_box_bool env (= (native_kind (native_arena env) value) 16)))
+
+(defn native_object_p ((env :i64) (value :i64)) :i64
+    (native_box_bool env (= (native_kind (native_arena env) value) 17)))
+
+(defn native_class_of ((env :i64) (value :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (native_kind arena value) 17) (record_meta arena value 1) -52)))
+
+(defn native_class_matches ((arena :i64) (type :i64) (wanted :i64)) :i64
+    (if (= type 0) 0
+        (if (= type wanted) 1 (native_class_matches arena (record_meta arena type 2) wanted))))
+
+(defn native_instance_p ((env :i64) (value :i64) (wanted :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (native_kind arena wanted) 16)
+            (native_box_bool env (if (= (native_kind arena value) 17)
+                (native_class_matches arena (record_meta arena value 1) wanted) 0)) -52)))
+
+(defn native_instance_field ((arena :i64) (value :i64) (key :i64)) :i64
+    (if (if (= (native_kind arena value) 17) (= (native_kind arena key) 7) 0)
+        (native_slot_index_of arena (record_meta arena (record_meta arena value 1) 3) key 0) -52))
+
+(defn native_raw_slot ((env :i64) (value :i64) (key :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((slot (native_instance_field arena value key)))
+            (if (< slot 0) slot (record_read arena value slot)))))
+
+(defn native_raw_set_slot ((env :i64) (value :i64) (key :i64) (replacement :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((slot (native_instance_field arena value key)))
+            (if (< slot 0) slot
+                (if (< (native_kind arena replacement) 0) -52
+                    (record_write env value slot replacement))))))

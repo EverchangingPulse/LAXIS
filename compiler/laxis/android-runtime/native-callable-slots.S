@@ -163,4 +163,103 @@ laxis_native_condition_slot_fields:
     mov x0,x9
     ret
 .size laxis_native_condition_slot_fields, .-laxis_native_condition_slot_fields
+// 16: class (name, parent, flattened slot keys).
+// 17: instance (class, field count); 18: private contiguous mutable field.
+// These storage functions are called only by the validated LAXIS record ABI.
+.global laxis_native_record_room
+.hidden laxis_native_record_room
+.type laxis_native_record_room,%function
+laxis_native_record_room:
+    ldp x8,x9,[x0]
+    sub x9,x9,x8
+    cmp x9,x1
+    cset x0,hs
+    ret
+.size laxis_native_record_room, .-laxis_native_record_room
+
+.global laxis_native_class_allocate
+.hidden laxis_native_class_allocate
+.type laxis_native_class_allocate,%function
+laxis_native_class_allocate:
+    ldp x8,x9,[x0]
+    cmp x8,x9
+    b.hs .Lbad
+    add x8,x8,#1
+    add x10,x0,x8,lsl #5
+    mov x11,#16
+    stp x11,x1,[x10]
+    stp x2,x3,[x10,#16]
+    str x8,[x0]
+    mov x0,x8
+    ret
+.size laxis_native_class_allocate, .-laxis_native_class_allocate
+
+.global laxis_native_record_meta
+.hidden laxis_native_record_meta
+.type laxis_native_record_meta,%function
+laxis_native_record_meta:
+    add x8,x0,x1,lsl #5
+    ldr x0,[x8,x2,lsl #3]
+    ret
+.size laxis_native_record_meta, .-laxis_native_record_meta
+
+.global laxis_native_record_allocate
+.hidden laxis_native_record_allocate
+.type laxis_native_record_allocate,%function
+laxis_native_record_allocate:
+    ldp x8,x9,[x0]
+    add x10,x8,#1
+    add x11,x10,x2
+    cmp x11,x9
+    b.hi .Lbad
+    add x12,x0,x10,lsl #5
+    mov x13,#17
+    stp x13,x1,[x12],#16
+    stp x2,xzr,[x12],#16
+    mov x13,#18
+    cbz x2,.Lrecord_publish
+.Lrecord_fields:
+    mov x14,#0
+    cbz x3,.Lrecord_zero_field
+    ldr x14,[x3],#8
+.Lrecord_zero_field:
+    stp x13,x14,[x12],#16
+    stp xzr,xzr,[x12],#16
+    subs x2,x2,#1
+    b.ne .Lrecord_fields
+.Lrecord_publish:
+    str x11,[x0]
+    mov x0,x10
+    ret
+.size laxis_native_record_allocate, .-laxis_native_record_allocate
+
+.global laxis_native_record_read
+.hidden laxis_native_record_read
+.type laxis_native_record_read,%function
+laxis_native_record_read:
+    add x8,x1,x2
+    add x8,x0,x8,lsl #5
+    ldr x0,[x8,#40]
+    ret
+.size laxis_native_record_read, .-laxis_native_record_read
+
+.global laxis_native_record_store
+.hidden laxis_native_record_store
+.type laxis_native_record_store,%function
+laxis_native_record_store:
+    add x8,x1,x2
+    add x8,x0,x8,lsl #5
+    str x3,[x8,#40]
+    mov x0,x3
+    ret
+.size laxis_native_record_store, .-laxis_native_record_store
+
+// Initializer array arithmetic; nil means all fields default to nil.
+.global laxis_native_record_args_tail
+.hidden laxis_native_record_args_tail
+.type laxis_native_record_args_tail,%function
+laxis_native_record_args_tail:
+    add x0,x0,#8
+    ret
+.size laxis_native_record_args_tail, .-laxis_native_record_args_tail
 .section .note.GNU-stack,"",%progbits

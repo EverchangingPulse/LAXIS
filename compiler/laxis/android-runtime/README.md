@@ -254,6 +254,18 @@ not an error status. Both adapters branch directly to the compiled function.
 This supports static, capture-free scalar entries, not general Studio
 closures or interpreter wall-clock provider installation.
 
+## Native record primitives
+
+The boxed ARM64 emitter lowers direct calls to `class`, `new`, `class?`,
+`object?`, `class-of`, `instance?`, `raw-slot`, and `raw-set-slot`.
+Class descriptors keep canonical symbol keys in inherited order and reject
+duplicates. An instance owns a contiguous range of mutable fields in the
+arena. Construction either defaults every field to nil or supplies one value
+per field. The current lane supports up to 128 fields in a class and does not
+provide generic dispatch, first-class record primitives, or interpreted
+fallbacks for these calls. Writes to pre-existing records during an open
+activation transaction are rejected rather than escaping rollback.
+
 ## Linked functions in the startup environment
 
 The optional `--native-entries unit.lxs:function[,other.lxs:function]`

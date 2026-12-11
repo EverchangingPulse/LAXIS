@@ -34,6 +34,9 @@
         ((eq? op 'null?) "laxis_reader_native_pred_null")
         ((eq? op 'not) "laxis_reader_native_not")
         ((eq? op 'unit?) "laxis_native_unit_predicate")
+        ((eq? op 'class?) "laxis_reader_native_class_p")
+        ((eq? op 'object?) "laxis_reader_native_object_p")
+        ((eq? op 'class-of) "laxis_reader_native_class_of")
         ((eq? op 'throw) "laxis_reader_native_condition_raise")
         ((eq? op 'condition-type) "laxis_native_condition_type")
         ((eq? op 'ex-message) "laxis_native_condition_message")
@@ -64,12 +67,14 @@
         ((eq? op '>) "laxis_reader_native_greater")
         ((eq? op '=) "laxis_reader_native_numeric_equal")
         ((eq? op 'at) "laxis_reader_native_value_at")
+        ((eq? op 'instance?) "laxis_reader_native_instance_p")
+        ((eq? op 'raw-slot) "laxis_reader_native_raw_slot")
         ((eq? op '+) "laxis_reader_native_value_add")
         ((eq? op '-) "laxis_reader_native_value_sub")
         (true nil)))
 
 (defn arm64-boxed-primitive-name? (name)
-    (if (if (eq? name 'list) true (if (eq? name 'host-files) true (if (eq? name 'host-ide-source) true (eq? name 'text+)))) true
+    (if (arm64-control-name-member? name '(list host-files host-ide-source text+ class new raw-set-slot)) true
         (if (if (eq? name 'cons) true (if (eq? name 'map) true (if (eq? name 'append) true (eq? name 'reduce)))) true
             (if (null? (arm64-boxed-binary-primitive name))
                 (not (null? (arm64-boxed-unary-primitive name))) true))))
@@ -624,6 +629,23 @@
             (arm64-boxed-assign-local value visible prior label end depth params targets locals))
         ((arm64-boxed-lexical-call? value params locals)
             (arm64-boxed-indirect-call (car value) (cdr value) visible prior label end depth params targets locals))
+        ((if (cons? value) (arm64-control-name-member? (car value) '(class new raw-set-slot)) false)
+            (arm64-require (list? value) "Improper native record arguments")
+            (let ((op (car value)) (count (length (cdr value))))
+                (arm64-require (if (eq? op 'new) (if (< 0 count) (< count 130) false) (= count 3))
+                    "Wrong native record primitive arity")
+                (arm64-require (if (arm64-boxed-unshadowed? op visible prior params locals)
+                    (null? (arm64-boxed-target op targets)) false) "Native record primitive is shadowed")
+                (let ((bytes (* 16 (/ (+ count 1) 2))))
+                    (text+ "    sub sp, sp, #" bytes "\n"
+                        (arm64-boxed-call-args (cdr value) visible prior (text+ label "_record_arg")
+                            end (+ depth 1) 0 params targets locals)
+                        "    ldr x0, [x29, #16]\n"
+                        (if (eq? op 'new)
+                            (text+ "    mov x1, sp\n    mov x2, #" count "\n    bl laxis_reader_native_record_new\n")
+                            (text+ "    ldp x1, x2, [sp]\n    ldr x3, [sp, #16]\n    bl "
+                                (if (eq? op 'class) "laxis_reader_native_class_make" "laxis_reader_native_raw_set_slot") "\n"))
+                        "    add sp, sp, #" bytes "\n" (arm64-boxed-branch-error end)))))
         ((arm64-source-head? value 'condition)
             (let ((op (car value)))
                 (arm64-require (if (list? value)
