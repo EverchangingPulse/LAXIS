@@ -742,6 +742,33 @@ fi
     (launch-agent-root-callback '(studio-profile-saved 'Debug)
         2059 "laxis_aot_studio_profile_value" bindings targets))
 
+(defn launch-project-plan-rewrite (form)
+    (if (cons? form)
+        (cond
+            ((arm64-source-head? form 'quote) form)
+            ((arm64-phase-form? form 'list->sorted-set 2)
+                (list 'studio-project-path-set (launch-project-plan-rewrite (at form 1))))
+            ((arm64-phase-form? form 'sorted-set-contains? 3)
+                (cons 'dictionary-contains? (launch-project-plan-rewrite (cdr form))))
+            ((if (arm64-phase-form? form 'apply 3) (eq? (at form 1) 'append) false)
+                (list 'reduce 'append (launch-project-plan-rewrite (at form 2)) nil))
+            ((= form '(text+ "Circular dependency: " trail " -> " path))
+                '(text+ "Circular dependency: " (studio-data-repr trail) " -> " path))
+            (else (cons (launch-project-plan-rewrite (car form))
+                        (launch-project-plan-rewrite (cdr form)))))
+        form))
+
+(defn launch-project-plan (forms)
+    (append
+        (launch-renderer-declarations forms '(ps-module-relative-path) "owned module path")
+        '((defn studio-project-path-set (paths)
+            (dictionary-from-pairs (map (fn (path) (list path true)) (ps-unique paths)))))
+        (map launch-project-plan-rewrite
+            (launch-renderer-declarations forms
+                '(ps-listed-sources-in ps-listed-sources ps-entry-path ps-source-paths-in
+                  ps-deps-in ps-record-in ps-order-deps-in ps-visit-in ps-plan)
+                "validated project plan"))))
+
 (defn launch-project-command (forms)
     (let ((command (launch-scalar-definition forms 'ps-command)))
         (list
@@ -1593,6 +1620,7 @@ fi
                        (launch-explorer-leaves forms)
                        (launch-project-picker forms)
                        (launch-project-data-actions forms)
+                       (launch-project-plan forms)
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)
                        (launch-scalar-ir forms)
@@ -1611,7 +1639,7 @@ fi
                     '(("layout-embedded-source" 11)))))
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
             (helpers (launch-helpers definitions bindings
-                        (append (launch-scalar-groups)
+                        (append (launch-scalar-groups) '((ps-order-deps-in ps-visit-in))
                             (if production?
                                 (list '(git-watch-command git-file-fingerprint-command) '(ps-tree-entry ps-tree) '(g-wiki %g-wiki-open-resolved)
                                     (launch-production-renderer-group))

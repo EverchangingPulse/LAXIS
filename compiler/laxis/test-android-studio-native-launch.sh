@@ -79,7 +79,8 @@ cat > dispatch.lxs <<'LXS'
                                                                                     (if (eq? event "ui-scalar-run") (do (set output "") (set buffer argument) (run-selected-mode) (list output status panel))
                                                                                         (if (eq? event "ui-scalar-run-reject-words") (studio-run-scalar-words (list #xd503245f 0 #xd65f03c0))
                                                                                             (if (eq? event "ui-project-data") (verify-project-data argument)
-                                                            (list event argument edited (host-read "ide/layout-preferences.lxd"))))))))))))))))))))))))))
+                                                                                                (if (eq? event "ui-project-plan") (ps-plan argument)
+                                                            (list event argument edited (host-read "ide/layout-preferences.lxd")))))))))))))))))))))))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -123,6 +124,32 @@ for mode in good fail dispatch; do
         printf '%s\n' '(workspace (projects ("projects/bad-version/bad-version.lxp")))' > "$mode/Workspace.lxw"
         timeout 15 "$qemu" ./launch "$mode" dispatch-project-profile-read
         rm -- "$mode/Workspace.lxw" "$mode/ide/build-profile.lxd"
+        mkdir -p "$mode/projects/dependency/src" "$mode/projects/planner/src" "$mode/projects/planner/modules/base"
+        touch "$mode/projects/dependency/src/dep.lxs" "$mode/projects/planner/src/main.lxs" "$mode/projects/planner/src/base.lxs"
+        cat > "$mode/projects/planner/planner.lxp" <<'LXS'
+(project (name "planner") (version "1.0.0") (entry "src/main.lxs")
+  (sources auto) (dependencies (("projects/dependency/dependency.lxp" "1.0.0")))
+  (modules ("base")) (profiles ((Debug mixed) (Release interpreted))) (exports nil) (tests nil))
+LXS
+        cat > "$mode/projects/planner/modules/base/base.lxd" <<'LXS'
+(lxd (kind module) (name "base") (payload
+  (module (name "base") (version "1.0.0") (entry "") (sources ("src/base.lxs"))
+   (dependencies nil) (profiles ((Debug mixed) (Release interpreted))) (exports nil) (tests nil))))
+LXS
+        plan_dep() {
+            printf '(project (name "dependency") (version "%s") (entry "src/dep.lxs") (sources ("src/dep.lxs")) (dependencies %s) (modules nil) (profiles ((Debug mixed) (Release interpreted))) (exports nil) (tests nil))\n' \
+                "$1" "$2" > "$mode/projects/dependency/dependency.lxp"
+        }
+        plan_dep 1.0.0 nil
+        timeout 15 "$qemu" ./launch "$mode" dispatch-project-plan-ok
+        plan_dep 2.0.0 nil
+        timeout 15 "$qemu" ./launch "$mode" dispatch-project-plan-version
+        plan_dep 1.0.0 '(("projects/planner/planner.lxp" "1.0.0"))'
+        timeout 15 "$qemu" ./launch "$mode" dispatch-project-plan-cycle
+        plan_dep 1.0.0 nil
+        rm -- "$mode/projects/planner/src/base.lxs"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-project-plan-missing
+        rm -r -- "$mode/projects/dependency" "$mode/projects/planner"
         timeout 15 "$qemu" ./launch "$mode" dispatch-scalar-run
         cp -- "$studio" studio.lxs
         "$bootstrap" call-task "$root/android-runtime/studio_stock_test_source.lxs" extract src/native.lxs | head -c -1 > "$mode/src/native.lxs"

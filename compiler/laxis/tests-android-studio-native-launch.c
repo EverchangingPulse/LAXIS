@@ -309,6 +309,42 @@ static int project_profile_dispatch(int fd,int existing) {
     return 0;
 }
 
+static int project_plan_dispatch(int fd,const char *kind) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-project-plan"),str("projects/planner/planner.lxp"),empty);
+    if (reply<0) fprintf(stderr,"Project plan returned %lld\n",(long long)reply);
+    CHECK(reply>0);
+    const int64_t ok=laxis_arena_car(memory,reply);
+    const int accepted=!strcmp(kind,"ok");
+    CHECK(laxis_arena_kind(memory,ok)==4 && laxis_arena_scalar_payload(memory,ok)==accepted);
+    int64_t rows=laxis_arena_car(memory,laxis_arena_cdr(memory,reply));
+    if (accepted) {
+        const char *paths[]={"projects/dependency/dependency.lxp","projects/planner/modules/base/base.lxd","projects/planner/planner.lxp"};
+        const char *sources[]={"projects/dependency/src/dep.lxs","projects/planner/src/base.lxs","projects/planner/src/main.lxs"};
+        for (size_t i=0;i<sizeof paths/sizeof *paths;++i) {
+            const int64_t row=laxis_arena_car(memory,rows);
+            expect_text(laxis_arena_car(memory,row),paths[i]);
+            const int64_t source_list=laxis_arena_car(memory,laxis_arena_cdr(memory,laxis_arena_cdr(memory,row)));
+            expect_text(laxis_arena_car(memory,source_list),sources[i]);
+            CHECK(laxis_arena_cdr(memory,source_list)==0);
+            rows=laxis_arena_cdr(memory,rows);
+        }
+        CHECK(rows==0);
+    } else if (!strcmp(kind,"version")) {
+        expect_text(rows,"Version mismatch: projects/dependency/dependency.lxp requires 1.0.0 but found 2.0.0");
+    } else if (!strcmp(kind,"cycle")) {
+        const struct text_view diagnostic=laxis_arena_text_view(memory,rows);
+        const char *prefix="Circular dependency: ";
+        CHECK(diagnostic.data && diagnostic.length>strlen(prefix) && !memcmp(diagnostic.data,prefix,strlen(prefix)));
+    } else {
+        expect_text(rows,"Missing or invalid source in projects/planner/modules/base/base.lxd");
+    }
+    printf("PASS: native project plan %s\n",kind);
+    return 0;
+}
+
 static int layout_migration_test(int fd,int legacy) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -450,6 +486,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-ui-actions") ? ui_actions_test(fd) :
             !strcmp(argv[2],"dispatch-pin-chat") ? pin_chat_dispatch(fd) :
             !strncmp(argv[2],"dispatch-project-profile-",25) ? project_profile_dispatch(fd,!strcmp(argv[2],"dispatch-project-profile-read")) :
+            !strncmp(argv[2],"dispatch-project-plan-",22) ? project_plan_dispatch(fd,argv[2]+22) :
             !strcmp(argv[2],"dispatch-scalar-run") ? scalar_run_dispatch(fd) :
             !strncmp(argv[2],"dispatch-scalar-",16) ? scalar_ir_dispatch(fd,argv[2]+16) :
             !strncmp(argv[2],"dispatch-file-build",19) ? file_build_dispatch(fd,!strcmp(argv[2],"dispatch-file-build-reject")) :
