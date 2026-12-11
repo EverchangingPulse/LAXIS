@@ -74,3 +74,19 @@
 (defn studio_agent_data ((env :i64) (arena :i64) (tree :i64) (registry :i64)) :i64
     (let ((payload (agent_document_payload arena tree registry)))
         (if (< payload 0) -1 (agent_copy_datum env arena payload 0))))
+
+; Type predicates for the boxed Studio lane use semantic owner values, not
+; the spelling of a scratch reader token.
+(defn studio_value_is_text ((env :i64) (value :i64)) :i64
+    (agent_box_bool env (= (arena_kind (agent_owner_arena env) value) 1)))
+
+(defn studio_value_is_integer ((env :i64) (value :i64)) :i64
+    (agent_box_bool env (= (arena_kind (agent_owner_arena env) value) 3)))
+
+(defn studio_proper_list ((arena :i64) (value :i64) (left :i64)) :i64
+    (if (= value 0) 1
+        (if (if (< 0 left) (= (arena_kind arena value) 2) 0)
+            (studio_proper_list arena (arena_cdr arena value) (- left 1)) 0)))
+
+(defn studio_value_is_list ((env :i64) (value :i64)) :i64
+    (agent_box_bool env (studio_proper_list (agent_owner_arena env) value 8192)))

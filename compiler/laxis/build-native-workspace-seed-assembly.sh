@@ -593,6 +593,71 @@ fi
                                     (cons item reversed))))))))
           (defn chat-budget-detail-lines (usage) (studio-budget-detail-step usage nil)))))
 
+(defn launch-agent-reachability (forms)
+    (let ((stock (car (launch-renderer-declarations forms '(ag-reachable?) "agent reachability"))))
+        (arm64-require (= stock '(defn ag-reachable? (g source target visited)
+            (if (eq? source target) true (if (ag-member? source visited) false
+                (not (ag-all? (fn (next) (not (ag-reachable? g next target (cons source visited)))) (ag-targets g source)))))))
+            "Studio agent reachability rule changed")
+        '((defn studio-agent-search (g pending target visited)
+            (if (null? pending) false
+                (let ((source (car pending)))
+                    (if (eq? source target) true
+                        (if (ag-member? source visited)
+                            (studio-agent-search g (cdr pending) target visited)
+                            (studio-agent-search g (append (ag-targets g source) (cdr pending))
+                                target (cons source visited)))))))
+          (defn ag-reachable? (g source target visited)
+            (studio-agent-search g (list source) target visited)))))
+
+; Replace only the stock duplicate-edge key. Validated agent IDs cannot
+; contain spaces, so this key distinguishes exactly the same ordered pairs
+; without depending on the generic list-to-source printer.
+(defn launch-agent-edge-key (value)
+    (if (= value '(ag-unique? (map (fn (e) (text+ e)) (ag-edges g))))
+        '(ag-unique? (map (fn (e) (text+ (car e) " " (at e 1))) (ag-edges g)))
+        (if (list? value) (map launch-agent-edge-key value) value)))
+(defn launch-agent-validator (forms)
+    (let ((stock (car (launch-renderer-declarations forms '(ag-valid?) "agent registry validator"))))
+        (let ((lowered (launch-agent-edge-key stock)))
+            (arm64-require (not (= lowered stock)) "Studio duplicate-edge validation changed")
+            (list lowered))))
+
+(defn launch-agent-startup-assembly (forms bindings targets)
+    (let ((registry (launch-saved-chat-path forms 'chat-agents-path
+              '(def chat-agents (if (member? chat-agents-path (host-files))
+                (let ((parsed (lxd-read (host-read chat-agents-path))))
+                    (if (car parsed)
+                        (let ((graph (at parsed 3)))
+                            (if (if (eq? (at parsed 1) 'agent-registry) (ag-valid? graph) false) graph (ag-default)))
+                        (ag-default))) (ag-default)))))
+          (selection (launch-saved-chat-path forms 'chat-agent-selection-path
+              '(def chat-agent (if (member? chat-agent-selection-path (host-files))
+                (let ((result (lxd-read (host-read chat-agent-selection-path))))
+                    (if (car result)
+                        (let ((selection (at result 3)))
+                            (if (if (eq? (at result 1) 'agent-selection) (if (list? selection) (if (= (length selection) 1) (not (null? (ag-profile chat-agents (car selection)))) false) false) false) (car selection) "assistant"))
+                        "assistant")) "assistant")))))
+        (text+ (launch-agent-root-callback
+                  (list 'if (list 'host-file-present? registry)
+                    (list 'let (list (list 'graph (list 'studio-agent-data-read (list 'host-read registry) true)))
+                        '(if (ag-valid? graph) graph (ag-default))) '(ag-default))
+                  2057 "laxis_aot_studio_chat_agents_value" bindings targets)
+               (launch-agent-root-callback
+                  (list 'if (list 'host-file-present? selection)
+                    (list 'let (list (list 'chosen (list 'studio-agent-data-read (list 'host-read selection) false)))
+                        '(if (if (list? chosen) (= (length chosen) 1) false)
+                            (let ((id (car chosen)))
+                                (if (null? (ag-profile chat-agents id)) "assistant" id))
+                            "assistant"))
+                    "assistant")
+                  2058 "laxis_aot_studio_chat_agent_value" bindings targets))))
+(defn launch-agent-root-callback (expr index export bindings targets)
+    (text+ (arm64-boxed-linked-entry-with-state
+                (list 'defn 'studio-saved-agent-value nil expr) index targets bindings)
+        ".global " export "\n.hidden " export "\n.type " export ",%function\n"
+        ".set " export ",.Llinked_boxed_" index "\n"))
+
 (defn launch-production-renderer-group ()
     '(layout-render-section layout-legacy-part layout-fragment-role adaptive-toolbar
       adaptive-navigation adaptive-tools adaptive-sidebar execution-body adaptive-tool
@@ -607,8 +672,6 @@ fi
             '(git-editor-watch-enabled? git-editor-watch-command
               git-editor-valid-snapshot? git-editor-watch-label git-editor-node)
             "production editor annotations")
-        (launch-renderer-declarations forms '(ag-default ag-profiles ag-edges ag-ids ag-profile)
-            "production agent registry access")
         (launch-renderer-declarations forms '(chat-text) "production chat status")
         (launch-chat-budget-digits forms)
         (launch-chat-budget-lines forms)
@@ -685,6 +748,15 @@ fi
                        layout-adaptive
                        (launch-renderer-declarations forms '(tab-button nav panel-tab)
                             "workspace navigation buttons")
+                       (launch-renderer-declarations forms
+                           '(ag-member? ag-all? ag-id? ag-coordinate? ag-command-name? ag-command? ag-commands)
+                           "production agent profile primitives")
+                       (launch-renderer-declarations forms '(ag-unique?) "production agent uniqueness")
+                       (launch-renderer-declarations forms
+                           '(ag-commands? ag-profile? ag-default ag-profiles ag-edges ag-ids ag-profile ag-edge? ag-targets)
+                           "production agent registry access")
+                       (launch-agent-reachability forms)
+                       (launch-agent-validator forms)
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))
@@ -692,7 +764,7 @@ fi
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
                                ("layout-mode-override" 11) ("layout-accessory-enabled" 11)
-                               ("studio-entry" 11) ("adaptive-keys" 11) ("builtins" 11) ("chat-budget-expanded" 11) ("chat-token-budget" 11) ("chat-optimization-profile" 11) ("git-target" 11) ("layout-style-default" 11))
+                               ("studio-entry" 11) ("adaptive-keys" 11) ("builtins" 11) ("chat-budget-expanded" 11) ("chat-token-budget" 11) ("chat-optimization-profile" 11) ("chat-agents" 11) ("chat-agent" 11) ("git-target" 11) ("layout-style-default" 11))
                     (launch-bindings (arm64-workspace-first-defs forms))
                     (launch-bindings post-seed))))
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
@@ -712,6 +784,7 @@ fi
               (launch-builtins-assembly forms)
               (launch-chat-budget-expanded-assembly forms bindings)
               (launch-chat-settings-assembly forms bindings)
+              (launch-agent-startup-assembly forms bindings targets)
               (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))
                   '((launch_first 3 "laxis_studio_launch_first")
                     (launch_post_seed 1 "laxis_aot_activate_studio_post_seed")

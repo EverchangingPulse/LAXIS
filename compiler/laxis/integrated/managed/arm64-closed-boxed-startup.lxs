@@ -39,6 +39,9 @@
         ((eq? op 'ex-data) "laxis_native_condition_data")
         ((eq? op 'ex-cause) "laxis_native_condition_cause")
         ((eq? op 'cons?) "laxis_reader_native_pred_cons")
+        ((eq? op 'string?) "laxis_reader_studio_value_is_text")
+        ((eq? op 'integer?) "laxis_reader_studio_value_is_integer")
+        ((eq? op 'list?) "laxis_reader_studio_value_is_list")
         (true nil)))
 
 (defn arm64-boxed-binary-primitive (op)
@@ -787,7 +790,8 @@
                         (if (eq? op 'host-symbols) true
                             (if (eq? op 'host-file-present?) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
-                                    studio-chat-token-budget studio-chat-optimization studio-layout-preferences)))))
+                                    studio-chat-token-budget studio-chat-optimization studio-layout-preferences
+                                    string? integer? list?)))))
                     (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
                         "Workspace I/O requires the Studio launch profile")
                     unit)
