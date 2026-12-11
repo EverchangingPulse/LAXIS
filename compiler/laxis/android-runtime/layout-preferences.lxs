@@ -40,3 +40,18 @@
                                     0)))
                         0))))
         0))
+
+; The saved chat toggle uses the same declarative envelope as layout
+; preferences. Only its exact kind, name and Boolean true opt in.
+(defn studio_chat_budget_expanded ((arena :i64) (tree :i64)) :i64
+    (if (lexeme_eq arena (arena_car arena tree) "lxd")
+        (let ((fields (arena_cdr arena tree)))
+            (let ((next (arena_cdr arena fields)))
+                (let ((last (arena_cdr arena next))
+                      (kind (preference_pair arena (arena_car arena fields) 1))
+                      (name (preference_pair arena (arena_car arena next) 2)))
+                    (if (if (= (arena_cdr arena last) 0)
+                            (if (lexeme_eq arena kind "assistant-budget-display")
+                                (quoted_eq arena name "assistant-budget-expanded") 0) 0)
+                        (lexeme_eq arena (preference_pair arena (arena_car arena last) 3) "true") 0))))
+        0))

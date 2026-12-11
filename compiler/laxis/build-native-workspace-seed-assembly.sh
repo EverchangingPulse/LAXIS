@@ -453,6 +453,33 @@ fi
                         end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #32\n    ret\n"
                         ".size " entry ", .-" entry "\n"))))))
 
+(defn launch-chat-budget-expanded-assembly (forms bindings)
+    (let ((selected (filter (fn (form)
+                (if (arm64-phase-form? form 'def 3)
+                    (eq? (at form 1) 'chat-budget-expanded) false)) forms))
+          (paths (filter (fn (form)
+                (if (arm64-phase-form? form 'def 3)
+                    (eq? (at form 1) 'chat-budget-expanded-path) false)) forms)))
+        (arm64-require (if (= (length paths) 1) (string? (at (car paths) 2)) false)
+            "Missing or invalid Studio chat-budget preference path")
+        (arm64-require (= selected '((def chat-budget-expanded
+            (if (member? chat-budget-expanded-path (host-files))
+                (let ((r (lxd-read (host-read chat-budget-expanded-path))))
+                    (if (car r)
+                        (if (if (eq? (at r 1) (quote assistant-budget-display))
+                                (eq? (at r 2) "assistant-budget-expanded") false)
+                            (eq? (at r 3) true) false) false)) false))))
+            "Studio saved chat-budget initializer changed")
+        (let ((path (at (car paths) 2)))
+            (text+ (arm64-boxed-linked-entry-with-state
+                (list 'defn 'studio-chat-budget-expanded-value nil
+                    (list 'if (list 'host-file-present? path)
+                        (list 'studio-chat-budget-expanded (list 'host-read path)) false))
+                2054 nil bindings)
+                ".global laxis_aot_studio_chat_budget_expanded_value\n.hidden laxis_aot_studio_chat_budget_expanded_value\n"
+                ".type laxis_aot_studio_chat_budget_expanded_value,%function\n"
+                ".set laxis_aot_studio_chat_budget_expanded_value,.Llinked_boxed_2054\n"))))
+
 ; Link the deployed renderer declarations in their original dependency
 ; order. Their state stays in the same committed roots as the dispatcher.
 (defn launch-renderer-declarations (forms wanted component)
@@ -546,7 +573,7 @@ fi
         (launch-chat-budget-lines forms)
         (launch-renderer-declarations forms '(chat-budget-percent) "chat budget percentage")
         (launch-renderer-declarations forms
-            '(chat-message-node chat-budget-bar chat-budget-summary chat-navigation
+            '(chat-message-node chat-budget-bar chat-budget-summary chat-budget-details chat-navigation
               chat-composer-row chat-body)
             "production chat renderer")
         (launch-renderer-declarations forms
@@ -624,7 +651,7 @@ fi
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
                                ("layout-mode-override" 11) ("layout-accessory-enabled" 11)
-                               ("studio-entry" 11) ("adaptive-keys" 11) ("builtins" 11) ("git-target" 11) ("layout-style-default" 11))
+                               ("studio-entry" 11) ("adaptive-keys" 11) ("builtins" 11) ("chat-budget-expanded" 11) ("git-target" 11) ("layout-style-default" 11))
                     (launch-bindings (arm64-workspace-first-defs forms))
                     (launch-bindings post-seed))))
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
@@ -642,6 +669,7 @@ fi
               (launch-adaptive-keys-assembly forms)
               (launch-layout-style-default-assembly forms)
               (launch-builtins-assembly forms)
+              (launch-chat-budget-expanded-assembly forms bindings)
               (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))
                   '((launch_first 3 "laxis_studio_launch_first")
                     (launch_post_seed 1 "laxis_aot_activate_studio_post_seed")
