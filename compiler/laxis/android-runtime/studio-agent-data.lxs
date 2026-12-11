@@ -91,27 +91,27 @@
 (defn studio_value_is_list ((env :i64) (value :i64)) :i64
     (agent_box_bool env (studio_proper_list (agent_owner_arena env) value 8192)))
 
-; The catalogue consists of pair structure, symbols and literal text. Keep
+; Share semantic pair transfer with the layout reader. Keep
 ; the syntax scratch-built and reverse list spines there: only one semantic
 ; owner pair is allocated per input pair, including dotted pairs.
-(defn wiki_datum_tail ((arena :i64) (node :i64)) :i64
+(defn studio_datum_tail ((arena :i64) (node :i64)) :i64
     (if (= (arena_kind arena node) 2)
-        (wiki_datum_tail arena (arena_cdr arena node)) node))
+        (studio_datum_tail arena (arena_cdr arena node)) node))
 
-(defn wiki_reverse_spine ((arena :i64) (node :i64) (reversed :i64)) :i64
+(defn studio_reverse_spine ((arena :i64) (node :i64) (reversed :i64)) :i64
     (if (= (arena_kind arena node) 2)
         (let ((next (arena_cons arena (arena_car arena node) reversed)))
-            (if (< next 0) -53 (wiki_reverse_spine arena (arena_cdr arena node) next)))
+            (if (< next 0) -53 (studio_reverse_spine arena (arena_cdr arena node) next)))
         reversed))
 
-(defn wiki_rebuild_spine ((env :i64) (arena :i64) (reversed :i64)
-                           (tail :i64) (depth :i64)) :i64
+(defn studio_rebuild_spine ((env :i64) (arena :i64) (reversed :i64)
+                           (tail :i64) (depth :i64) (layout :i64)) :i64
     (if (= reversed 0) tail
-        (let ((item (wiki_copy_datum env arena (arena_car arena reversed) depth)))
+        (let ((item (studio_copy_datum env arena (arena_car arena reversed) depth layout)))
             (if (< item 0) item
                 (let ((next (agent_pair env item tail)))
                     (if (< next 0) next
-                        (wiki_rebuild_spine env arena (arena_cdr arena reversed) next depth)))))))
+                        (studio_rebuild_spine env arena (arena_cdr arena reversed) next depth layout)))))))
 
 (defn wiki_decimal_byte ((byte :i64)) :i64
     (if (< byte 48) 0 (< byte 58)))
@@ -139,19 +139,63 @@
                                 (wiki_catalogue_symbol env arena node) -52)
                             -52)))))))
 
-(defn wiki_copy_datum ((env :i64) (arena :i64) (node :i64) (depth :i64)) :i64
+; Decode signed machine words without intermediate overflow. Accumulate
+; negatively to admit INT64_MIN and return a handle, not a numeric sentinel.
+(defn studio_layout_digits ((env :i64) (arena :i64) (node :i64) (pos :i64)
+                             (end :i64) (base :i64) (negative :i64) (value :i64)) :i64
+    (if (= pos end)
+        (agent_box_i64 env (if negative value (- 0 value)))
+        (let ((digit (layout_digit (arena_lexeme_byte arena node pos)))
+              (limit (if negative -9223372036854775808 -9223372036854775807))
+              (cutoff (if (= base 10) -922337203685477580
+                        (if (= base 16) -576460752303423488
+                          (if (= base 8) -1152921504606846976 -4611686018427387904)))))
+            (if (if (< digit 0) 1 (if (< digit base) (< value cutoff) 1)) -52
+                (let ((next (* value base)))
+                    (if (< next (+ limit digit)) -52
+                        (studio_layout_digits env arena node (+ pos 1) end base negative (- next digit))))))))
+
+(defn studio_layout_number ((env :i64) (arena :i64) (node :i64)
+                              (start :i64) (end :i64) (negative :i64)) :i64
+    (let ((head (arena_lexeme_byte arena node start)))
+        (let ((base (if (if (= head 48) 1 (= head 35))
+                        (layout_radix (arena_lexeme_byte arena node (+ start 1))) 0)))
+            (if (= base 0)
+                (if (wiki_decimal_byte head)
+                    (studio_layout_digits env arena node start end 10 negative 0) -52)
+                (let ((digits (+ start 2)))
+                    (let ((inner (if (if (= start 0) (= head 35) 0)
+                                     (arena_lexeme_byte arena node digits) -1)))
+                        (let ((first (+ digits (if (if (= inner 43) 1 (= inner 45)) 1 0))))
+                            (if (< first end)
+                                (studio_layout_digits env arena node first end base
+                                    (if (= inner 45) 1 negative) 0) -52))))))))
+
+(defn studio_layout_atom ((env :i64) (arena :i64) (node :i64)) :i64
+    (let ((first (arena_lexeme_byte arena node 0)))
+        (let ((start (if (if (= first 43) 1 (= first 45)) 1 0)))
+            (let ((head (arena_lexeme_byte arena node start)))
+                (if (if (wiki_decimal_byte head) 1
+                      (if (= head 35) (< 0 (layout_radix (arena_lexeme_byte arena node (+ start 1)))) 0))
+                    (studio_layout_number env arena node start (arena_lexeme_length arena node) (= first 45))
+                    (wiki_copy_atom env arena node))))))
+
+(defn studio_layout_datum ((env :i64) (arena :i64) (root :i64)) :i64
+    (studio_copy_datum env arena root 0 1))
+
+(defn studio_copy_datum ((env :i64) (arena :i64) (node :i64) (depth :i64) (layout :i64)) :i64
     (if (< 128 depth) -53
         (if (= node 0) 0
             (if (= (arena_kind arena node) 2)
-                (let ((tail (wiki_copy_datum env arena (wiki_datum_tail arena node) (+ depth 1))))
+                (let ((tail (studio_copy_datum env arena (studio_datum_tail arena node) (+ depth 1) layout)))
                     (if (< tail 0) tail
-                        (let ((reversed (wiki_reverse_spine arena node 0)))
+                        (let ((reversed (studio_reverse_spine arena node 0)))
                             (if (< reversed 0) reversed
-                                (wiki_rebuild_spine env arena reversed tail (+ depth 1))))))
-                (wiki_copy_atom env arena node)))))
+                                (studio_rebuild_spine env arena reversed tail (+ depth 1) layout)))))
+                (if layout (studio_layout_atom env arena node) (wiki_copy_atom env arena node))))))
 
 (defn studio_wiki_datum ((env :i64) (arena :i64) (root :i64)) :i64
-    (wiki_copy_datum env arena root 0))
+    (studio_copy_datum env arena root 0 0))
 
 ; The panel-size payload is optional. Invalid rows are ignored, as in the
 ; shipped layout-load-preferences. Nil is distinct from a valid empty result.

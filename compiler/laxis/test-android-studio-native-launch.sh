@@ -37,7 +37,9 @@ cat > dispatch.lxs <<'LXS'
             (if (eq? event "fail") (car 42)
                 (if (eq? event "wiki-data") (list (studio-wiki-entries-source) (studio-wiki-terms-source))
                     (if (eq? event "wiki-lookup") (g-wiki argument)
-                        (list event argument edited (host-read "ide/layout-preferences.lxd"))))))))
+                        (if (eq? event "layout-datum") (host-layout-read argument)
+                            (if (eq? event "layout-document") (host-layout-document-read (host-read "ide/stock-layout.lxd"))
+                                (list event argument edited (host-read "ide/layout-preferences.lxd"))))))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -59,6 +61,8 @@ for mode in good fail dispatch; do
         "$root"/standalone-runtime/{value-arena.S,layout-lex-driver.S,studio-layout-lex-generated.S,layout-lexeme.S,layout-token-cursor.S,layout-token-buffer.S} "$root/standalone-proof/bionic-test-tls.S" -o launch
     timeout 15 "$qemu" ./launch "$mode" "$mode"
     if [[ $mode == dispatch ]]; then
+        cp -- "$(dirname "$studio")/layout.lxd" "$mode/ide/stock-layout.lxd"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-layout
         timeout 15 "$qemu" ./launch "$mode" dispatch-fail
     fi
     if [[ $mode == fail ]]; then

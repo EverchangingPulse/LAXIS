@@ -37,6 +37,49 @@ static void expect_text(int64_t handle,const char *expected) {
     CHECK(view.data && view.length==strlen(expected) && !memcmp(view.data,expected,view.length));
 }
 
+static int64_t layout_payload(int64_t reply,int success) {
+    CHECK(reply>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,reply))==success);
+    const int64_t tail=laxis_arena_cdr(memory,reply);
+    CHECK(tail>0 && laxis_arena_cdr(memory,tail)==0);
+    return laxis_arena_car(memory,tail);
+}
+
+static void expect_symbol(int64_t value,const char *name) {
+    const struct text_view v=laxis_arena_symbol_view(memory,value);
+    CHECK(v.data && v.length==strlen(name) && !memcmp(v.data,name,v.length));
+}
+
+static int layout_dispatch_test(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    CHECK(out.phase==LAXIS_STUDIO_LAUNCH_RUNNING);
+
+    const int64_t doc=layout_payload(laxis_studio_dispatch(&env,fd,str("layout-document"),empty,empty),1);
+    expect_symbol(laxis_arena_car(memory,doc),"lxd");
+    const int64_t kind=laxis_arena_car(memory,laxis_arena_cdr(memory,doc));
+    expect_symbol(laxis_arena_car(memory,laxis_arena_cdr(memory,kind)),"layout");
+
+    int64_t line=layout_payload(laxis_studio_dispatch(&env,fd,str("layout-datum"),
+        str("[root -9223372036854775808 #x7fffffffffffffff -4097 . true]"),empty),1);
+    expect_symbol(laxis_arena_car(memory,line),"root");
+    const int64_t values[]={INT64_MIN,INT64_MAX,-4097};
+    for (size_t i=0;i<sizeof values/sizeof *values;++i) {
+        line=laxis_arena_cdr(memory,line);
+        CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,line))==values[i]);
+    }
+    CHECK(laxis_arena_scalar_payload(memory,laxis_arena_cdr(memory,line))==1);
+    CHECK(layout_payload(laxis_studio_dispatch(&env,fd,str("layout-datum"),str("nil"),empty),1)==0);
+
+    const char *invalid[]={"(a) (b)", "(a .)", "(partial 9223372036854775808)", "(#@eval)", "[missing)"};
+    for (size_t i=0;i<sizeof invalid/sizeof *invalid;++i)
+        expect_text(layout_payload(laxis_studio_dispatch(&env,fd,str("layout-datum"),str(invalid[i]),empty),0),
+            "Expected one valid layout datum");
+    CHECK(!env.open);
+    puts("PASS: native dispatcher reads the shipped layout, preserves signed values, and rejects malformed data");
+    return 0;
+}
+
 static int dispatch_test(int fd,int fail) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -122,7 +165,8 @@ int main(int argc,char **argv) {
     CHECK(laxis_arena_init(memory,sizeof memory,STUDIO_TEST_SLOTS,STUDIO_TEST_TEXT)==0);
     CHECK(laxis_environment_init(&env,memory,frames,16,rows,256)==0);
     if (!strncmp(argv[2],"dispatch",8)) {
-        const int ret=dispatch_test(fd,!strcmp(argv[2],"dispatch-fail"));
+        const int ret=!strcmp(argv[2],"dispatch-layout") ? layout_dispatch_test(fd) :
+            dispatch_test(fd,!strcmp(argv[2],"dispatch-fail"));
         close(fd);
         return ret;
     }
