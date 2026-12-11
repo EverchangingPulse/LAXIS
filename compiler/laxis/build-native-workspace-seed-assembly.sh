@@ -57,6 +57,20 @@ fi
                     (eq? (at form 1) (at expected 1)) false)
                 (eq? (text+ (at form 2)) (text+ (at expected 2)))
                 (launch-defaults-match? (cdr forms) expected)))))
+(defn launch-has-dispatch? (definitions)
+    (if (null? definitions) false
+        (if (if (arm64-source-head? (car definitions) 'defn)
+                (eq? (at (car definitions) 1) 'studio-dispatch) false) true
+            (launch-has-dispatch? (cdr definitions)))))
+(defn launch-dispatch (definitions bindings)
+    (if (launch-has-dispatch? definitions)
+        (let ((form (arm64-boxed-entry-definition definitions "studio-dispatch" nil)))
+            (arm64-require (if (list? (at form 2)) (= (length (at form 2)) 3) false)
+                "studio-dispatch must take event, argument and edited buffer")
+            (text+ (arm64-boxed-linked-entry-with-state form 1 nil bindings)
+                ".text\n.global laxis_aot_studio_dispatch\n.hidden laxis_aot_studio_dispatch\n"
+                ".type laxis_aot_studio_dispatch,%function\n.set laxis_aot_studio_dispatch,.Llinked_boxed_1\n"))
+        ""))
 (defn launch-policy (forms)
     (arm64-require (launch-defaults-match? forms '(def layout-mode-override (quote auto)))
         "Studio layout-mode default changed")
@@ -64,9 +78,11 @@ fi
         "Studio layout-accessory default changed")
     (arm64-require (launch-defaults-match? forms '(def layout-preferences-path "ide/layout-preferences.lxd"))
         "Studio layout preferences path changed")
-    (let ((entry (arm64-boxed-entry-definition
-                    (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
-                    "studio-entry" nil)))
+    (let ((definitions (read (text+ "(" (read-text-file "entry.lxs") "\n)")))
+          (bindings (append '(("%studio-workspace-capability" 12)
+                               ("layout-mode-override" 11) ("layout-accessory-enabled" 11))
+                    (launch-bindings (arm64-workspace-first-defs forms)))))
+      (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil)))
         (arm64-require (null? (at entry 2)) "studio-entry must take zero arguments")
         (text+
             (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))
@@ -75,12 +91,10 @@ fi
                   (launch_preferences 2 "laxis_studio_launch_preferences")
                   (launch_entry 2 "laxis_studio_launch_entry")
                   (launch_report 4 "laxis_studio_launch_report")))
-            (arm64-boxed-linked-entry-with-state entry 0 nil
-                (append '(( "%studio-workspace-capability" 12)
-                          ("layout-mode-override" 11) ("layout-accessory-enabled" 11))
-                    (launch-bindings (arm64-workspace-first-defs forms))))
+            (arm64-boxed-linked-entry-with-state entry 0 nil bindings)
             ".text\n.global laxis_aot_studio_entry\n.hidden laxis_aot_studio_entry\n"
-            ".type laxis_aot_studio_entry,%function\n.set laxis_aot_studio_entry,.Llinked_boxed_0\n")))
+            ".type laxis_aot_studio_entry,%function\n.set laxis_aot_studio_entry,.Llinked_boxed_0\n"
+            (launch-dispatch definitions bindings)))))
 (defn emit (profile)
     (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))
         (list true (text+

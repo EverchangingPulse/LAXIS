@@ -26,7 +26,24 @@ if "$root/build-native-workspace-seed-assembly.sh" --native-launch unknown.lxs "
 fi
 grep -Fq 'Boxed initializer needs an earlier binding: unknown-root-binding' unknown.log
 test ! -e unknown.S
-for mode in good fail; do
+cat > dispatch.lxs <<'LXS'
+(defn studio-entry () true)
+(defn studio-dispatch (event argument edited)
+    (if (eq? event "init")
+        (if (eq? argument "fail") (car 42)
+            (list argument edited (after-ms 2 (fn (due) due))))
+        (if (eq? event "tick") (list (advance-time-ms 2) (clock-ms) edited)
+            (if (eq? event "fail") (car 42)
+                (list event argument edited (host-read "ide/layout-preferences.lxd"))))))
+LXS
+printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
+if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
+    echo "Expected compilation to reject a non-three-arity dispatcher" >&2
+    exit 1
+fi
+grep -Fq 'studio-dispatch must take event, argument and edited buffer' wrong.log
+test ! -e wrong.S
+for mode in good fail dispatch; do
     mkdir -p "$mode/ide"
     printf '%s\n' '(lxd (kind layout-preferences) (name "layout-preferences") (payload (wide false)))' > "$mode/ide/layout-preferences.lxd"
     ln -s layout-preferences.lxd "$mode/ide/link.lxd"
@@ -38,6 +55,9 @@ for mode in good fail; do
         "$root"/android-runtime/{studio-launch-transport.c,studio-workspace-read.c,layout-preferences-transport.c,studio-first-stage-transport.c,workspace-seed-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c,activation-data-generated.S,activation-data-transport.c,linked-calls-generated.S,linked-calls-transport.c,linked-function-slots.S} \
         "$root"/standalone-runtime/{value-arena.S,layout-lex-driver.S,studio-layout-lex-generated.S,layout-lexeme.S,layout-token-cursor.S,layout-token-buffer.S} "$root/standalone-proof/bionic-test-tls.S" -o launch
     timeout 15 "$qemu" ./launch "$mode" "$mode"
+    if [[ $mode == dispatch ]]; then
+        timeout 15 "$qemu" ./launch "$mode" dispatch-fail
+    fi
     if [[ $mode == fail ]]; then
         rm -- "$mode/ide/layout-preferences.lxd"
         timeout 15 "$qemu" ./launch "$mode" missing

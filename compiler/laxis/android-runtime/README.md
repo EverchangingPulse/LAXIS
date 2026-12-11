@@ -352,3 +352,11 @@ For an explicitly supplied build-owned entry, use
 This is a native handoff, not a bytecode loader or an APK target. The launch
 fixture exercises it with real Studio boot data and a small compiled entry.
 It does not replace the missing full Studio entry, Android wiring, or CLI.
+
+The native launch profile optionally links a three-argument LAXIS
+`studio-dispatch` alongside the zero-argument entry. The request boundary
+passes length-delimited event, argument and edited buffer to native code.
+The init reply must succeed before the session accepts later requests.
+Those requests reuse the same environment, timer service and workspace;
+argument allocations roll back on transport failure. This does not yet
+supply Android JNI reply transport or compile the real Studio dispatcher.

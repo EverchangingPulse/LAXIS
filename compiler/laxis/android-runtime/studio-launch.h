@@ -8,7 +8,8 @@ enum laxis_studio_launch_phase {
     LAXIS_STUDIO_LAUNCH_FIRST_STAGE=1,
     LAXIS_STUDIO_LAUNCH_SERVICES=2,
     LAXIS_STUDIO_LAUNCH_ENTRY=3,
-    LAXIS_STUDIO_LAUNCH_PREFERENCES=4
+    LAXIS_STUDIO_LAUNCH_PREFERENCES=4,
+    LAXIS_STUDIO_LAUNCH_INIT_REQUEST=5
 };
 struct laxis_studio_launch_result {
     int64_t phase,status,value;
@@ -20,4 +21,14 @@ struct laxis_studio_launch_result {
 int64_t laxis_studio_launch(struct laxis_environment*,int workspace_fd,
     struct laxis_timer_session*,struct laxis_timer_entry*,int64_t,
     struct laxis_event_entry*,int64_t,struct laxis_studio_launch_result*);
+/* Android's text arguments are length-delimited. The adapter owns the
+ * input bytes and single-threaded session. Outputs are local arena handles. */
+struct laxis_studio_text { const unsigned char *data; int64_t length; };
+int64_t laxis_studio_launch_with_init(struct laxis_environment*,int workspace_fd,
+    struct laxis_timer_session*,struct laxis_timer_entry*,int64_t,
+    struct laxis_event_entry*,int64_t,
+    struct laxis_studio_text argument,struct laxis_studio_text edited,
+    struct laxis_studio_launch_result*);
+int64_t laxis_studio_dispatch(struct laxis_environment*,int workspace_fd,
+    struct laxis_studio_text event,struct laxis_studio_text argument,struct laxis_studio_text edited);
 #endif

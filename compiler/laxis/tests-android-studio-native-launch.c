@@ -24,6 +24,69 @@ static struct laxis_timer_session session;
 static struct laxis_timer_entry timers[4];
 static struct laxis_event_entry events[4];
 
+static struct laxis_studio_text str(const char *text) {
+    return (struct laxis_studio_text){(const unsigned char*)text,(int64_t)strlen(text)};
+}
+
+static void expect_text(int64_t handle,const char *expected) {
+    const struct text_view view=laxis_arena_text_view(memory,handle);
+    CHECK(view.data && view.length==strlen(expected) && !memcmp(view.data,expected,view.length));
+}
+
+static int dispatch_test(int fd,int fail) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_dispatch(&env,fd,str("tick"),empty,empty)==-50);
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,
+        str(fail ? "fail" : "argument"),str("editor ✓"),&out)==(fail ? -52 : 0));
+    CHECK(!env.studio_entry_fd_plus_one && !env.open);
+    CHECK(out.first_stage.phase==LAXIS_STUDIO_STAGE_COMPLETE);
+    if (fail) {
+        CHECK(out.phase==LAXIS_STUDIO_LAUNCH_INIT_REQUEST && out.status==-52 && !out.value);
+        CHECK(laxis_studio_dispatch(&env,fd,str("tick"),empty,empty)==-50);
+        return 0;
+    }
+    CHECK(out.phase==LAXIS_STUDIO_LAUNCH_RUNNING && out.value>0);
+    expect_text(laxis_arena_car(memory,out.value),"argument");
+    int64_t reply=laxis_arena_cdr(memory,out.value);
+    expect_text(laxis_arena_car(memory,reply),"editor ✓");
+    reply=laxis_arena_cdr(memory,reply);
+    CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,reply))==1);
+    CHECK(laxis_timer_clock_value(&session.timers)==0);
+    const int wrong=open(".",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+    CHECK(wrong>=0);
+    CHECK(laxis_studio_dispatch(&env,wrong,str("tick"),empty,empty)==-50);
+    close(wrong);
+    CHECK(laxis_studio_dispatch(&env,fd,str("init"),empty,empty)==-3);
+    CHECK(laxis_studio_dispatch(&env,fd,str("tick"),(struct laxis_studio_text){0,1},empty)==-3);
+    CHECK(laxis_studio_dispatch(&env,fd,str("tick"),(struct laxis_studio_text){(const unsigned char*)"x",1048577},empty)==-3);
+    static const unsigned char oversized_for_arena[65536]={0};
+    uint64_t before[4],after[4];
+    memcpy(before,memory,sizeof before);
+    CHECK(laxis_studio_dispatch(&env,fd,str("tick"),
+        (struct laxis_studio_text){oversized_for_arena,sizeof oversized_for_arena},empty)==-53);
+    memcpy(after,memory,sizeof after);
+    CHECK(!memcmp(before,after,sizeof before) && !env.open && laxis_timer_clock_value(&session.timers)==0);
+    CHECK(laxis_studio_dispatch(&env,fd,str("fail"),empty,empty)==-52);
+    CHECK(!env.studio_entry_fd_plus_one && !env.open);
+    reply=laxis_studio_dispatch(&env,fd,str("tick"),empty,str("updated"));
+    CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,reply))==1);
+    reply=laxis_arena_cdr(memory,reply);
+    CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,reply))==2);
+    expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,reply)),"updated");
+    reply=laxis_studio_dispatch(&env,fd,str("read"),str("arg"),empty);
+    expect_text(laxis_arena_car(memory,reply),"read");
+    reply=laxis_arena_cdr(memory,reply);
+    expect_text(laxis_arena_car(memory,reply),"arg");
+    reply=laxis_arena_cdr(memory,reply);
+    expect_text(laxis_arena_car(memory,reply),"");
+    reply=laxis_arena_cdr(memory,reply);
+    expect_text(laxis_arena_car(memory,reply),"(lxd (kind layout-preferences) (name \"layout-preferences\") (payload (wide false)))\n");
+    CHECK(!env.studio_entry_fd_plus_one && !env.open);
+    puts("PASS: native init and later requests share one timer session and the same workspace");
+    return 0;
+}
+
 int main(int argc,char **argv) {
     CHECK(argc==3);
     const int fd=open(argv[1],O_RDONLY|O_DIRECTORY|O_CLOEXEC);
@@ -31,6 +94,14 @@ int main(int argc,char **argv) {
     CHECK(fd>=0);
     CHECK(laxis_arena_init(memory,sizeof memory,4096,65536)==0);
     CHECK(laxis_environment_init(&env,memory,frames,16,rows,256)==0);
+    if (!strncmp(argv[2],"dispatch",8)) {
+        const int ret=dispatch_test(fd,!strcmp(argv[2],"dispatch-fail"));
+        close(fd);
+        return ret;
+    }
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,
+        str(""),str(""),&out)==-50);
+    CHECK(!env.timer_session);
     CHECK(laxis_studio_launch(&env,fd,&session,timers,0,events,4,&out)==-3);
     CHECK(out.phase==LAXIS_STUDIO_LAUNCH_SERVICES && !env.timer_session);
     CHECK(laxis_studio_launch(&env,-1,&session,timers,4,events,4,&out)==-60);

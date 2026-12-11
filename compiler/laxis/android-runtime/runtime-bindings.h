@@ -21,6 +21,8 @@ struct laxis_environment {
     int64_t native_count;
     struct laxis_timer_session *timer_session;
     int studio_entry_fd_plus_one; /* Borrowed only while the linked entry runs. */
+    int studio_dispatch_stage;
+    uint64_t studio_workspace_device, studio_workspace_inode;
 };
 
 /* Neither table nor arena may alias the environment or each other.
