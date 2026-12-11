@@ -171,6 +171,25 @@
     (arm64-boxed-body (cdr expr) visible prior (text+ label "_do") end
         (+ depth 1) 0 params targets locals self))
 
+(defn arm64-boxed-loop (expr visible prior label end depth params targets locals)
+    (arm64-require (if (list? expr) (if (< 2 (length expr)) (< (length expr) 35) false) false)
+        "Native loop requires a condition and 1..32 body expressions")
+    (arm64-require (if (arm64-boxed-unshadowed? (car expr) visible prior params locals)
+        (null? (arm64-boxed-target (car expr) targets)) false)
+        "Native loop is shadowed or contextual")
+    (let ((check (text+ label "_loop_check")) (done (text+ label "_loop_done")))
+        (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_box_unit\n"
+            (arm64-boxed-branch-error end)
+            "    str x0, [sp, #-16]!\n" check ":\n"
+            (arm64-boxed-startup-value (at expr 1) visible prior
+                (text+ label "_loop_test") end (+ depth 1) params targets locals)
+            "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_reader_native_value_truth\n"
+            (arm64-boxed-branch-error end) "    cbz x0, " done "\n"
+            ; This is not a tail call: the condition runs again after the body.
+            (arm64-boxed-body (cdr (cdr expr)) visible prior (text+ label "_loop")
+                end (+ depth 1) 0 params targets locals nil)
+            "    str x0, [sp]\n    b " check "\n" done ":\n    ldr x0, [sp], #16\n")))
+
 (defn arm64-boxed-let (expr visible prior label end depth params targets locals self)
     (arm64-require (if (list? expr) (< 2 (length expr)) false) "Boxed let requires a body")
     (arm64-require (not (syntax-contextual? (car expr))) "Contextual boxed let")
@@ -716,6 +735,8 @@
             (arm64-boxed-do value visible prior label end depth params targets locals nil))
         ((arm64-source-head? value 'cond)
             (arm64-boxed-cond value visible prior label end depth params targets locals nil))
+        ((arm64-source-head? value 'loop)
+            (arm64-boxed-loop value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'try)
             (arm64-boxed-try-catch value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'unwind-protect)
