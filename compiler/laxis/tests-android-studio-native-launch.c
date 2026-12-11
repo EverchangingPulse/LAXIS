@@ -345,6 +345,33 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int module_build_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    for (int attempt=0;attempt<3;attempt++) {
+        const int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-module-build"),
+            str(attempt==2 ? "force" : "normal"),empty);
+        if (reply<0) fprintf(stderr,"Module build attempt %d returned %lld\n",attempt,(long long)reply);
+        CHECK(reply>0);
+        CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,reply))==1);
+        int64_t rows=laxis_arena_cdr(memory,reply);
+        const struct text_view report=laxis_arena_text_view(memory,laxis_arena_car(memory,rows));
+        char expected[300];
+        const int size=snprintf(expected,sizeof expected,
+            "Native ARM64 project/module assembly preview (not linked).\n"
+            "  %s projects/planner/src/base.lxs -> build-asm/projects/planner/src/base.lxs/module.S\n",
+            attempt==1 ? "CACHED" : "PASS");
+        CHECK(size>0 && (size_t)size<sizeof expected);
+        CHECK(report.data && report.length==(size_t)size && !memcmp(report.data,expected,(size_t)size));
+        rows=laxis_arena_cdr(memory,rows);
+        expect_text(laxis_arena_car(memory,rows),"ARM64 project/module assembly written (unlinked)");
+        expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,rows)),"Output");
+    }
+    puts("PASS: module Build reuses matching output and Rebuild emits it again");
+    return 0;
+}
+
 static int workspace_build_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -523,6 +550,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-ui-actions") ? ui_actions_test(fd) :
             !strcmp(argv[2],"dispatch-pin-chat") ? pin_chat_dispatch(fd) :
             !strcmp(argv[2],"dispatch-workspace-build") ? workspace_build_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-module-build") ? module_build_dispatch(fd) :
             !strncmp(argv[2],"dispatch-project-profile-",25) ? project_profile_dispatch(fd,!strcmp(argv[2],"dispatch-project-profile-read")) :
             !strncmp(argv[2],"dispatch-project-plan-",22) ? project_plan_dispatch(fd,argv[2]+22) :
             !strcmp(argv[2],"dispatch-scalar-run") ? scalar_run_dispatch(fd) :

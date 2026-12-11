@@ -81,7 +81,10 @@ cat > dispatch.lxs <<'LXS'
                                                                                             (if (eq? event "ui-project-data") (verify-project-data argument)
                                                                                                 (if (eq? event "ui-project-plan") (ps-plan argument)
                                                                                                     (if (eq? event "ui-workspace-build") (do (ps-build-solution) (list output status panel))
-                                                            (list event argument edited (host-read "ide/layout-preferences.lxd"))))))))))))))))))))))))))))
+                                                            (if (eq? event "ui-module-build")
+                                                                (list (ps-build "projects/planner/modules/base/base.lxd" (eq? argument "force"))
+                                                                      output status panel)
+                                                                (list event argument edited (host-read "ide/layout-preferences.lxd")))))))))))))))))))))))))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -148,6 +151,7 @@ LXS
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"
         printf '%s\n' '(workspace (projects ("projects/planner/planner.lxp" "projects/dependency/dependency.lxp")))' > "$mode/Workspace.lxw"
         timeout 15 "$qemu" ./launch "$mode" dispatch-workspace-build
+        timeout 15 "$qemu" ./launch "$mode" dispatch-module-build
         rm -- "$mode/Workspace.lxw"
         plan_dep 2.0.0 nil
         timeout 15 "$qemu" ./launch "$mode" dispatch-project-plan-version

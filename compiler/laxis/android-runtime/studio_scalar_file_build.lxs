@@ -50,13 +50,13 @@
             (if (if (< 8192 (text-length source)) false (not (< 8192 (text-length assembly))))
                 (cons (list path profile source assembly) (studio-asm-cache-tail rest 11 nil)) rest))))
 
-(defn studio-asm-file-record (path files)
+(defn studio-asm-file-record (path files force)
     (if (if (member? path files) (text-suffix? path ".lxs") false)
         (if (< 216 (text-length path))
             (list false path "Source path is too long for the assembly output")
             (let ((source (host-read path)) (assembly-path (text+ "build-asm/" path "/module.S")))
                 (let ((cache (studio-asm-cache-find path source studio-asm-cache)))
-                    (if (if (null? cache) false (studio-assembly-matches? assembly-path (at cache 3)))
+                    (if (if force false (if (null? cache) false (studio-assembly-matches? assembly-path (at cache 3))))
                         (list true path assembly-path 'cached)
                         (let ((result (studio-asm-source source)))
                             (if (car result)
@@ -75,16 +75,35 @@
         (if (car record) " -> " " — ")
         (at record 2) "\n"))
 
-(defn studio-asm-build-files (paths files heading complete)
-    (let ((records (map (fn (path) (studio-asm-file-record path files)) paths)))
+(defn studio-asm-build-files (paths files heading complete force)
+    (let ((records (map (fn (path) (studio-asm-file-record path files force)) paths)))
         (set output (text+ heading (apply text+ (map studio-asm-report-row records))))
         (set status (if (null? records) "No source files selected"
             (if (sequence-all? car records) complete "Native assembly incomplete")))
-        (set panel "Output")))
+        (set panel "Output")
+        (if (null? records) false (sequence-all? car records))))
 
 (defn build-files (paths)
     (studio-asm-build-files paths (project-files) "Native ARM64 assembly preview (not linked).\n"
-        "ARM64 assembly written (unlinked)"))
+        "ARM64 assembly written (unlinked)" false))
+
+(defn studio-asm-plan-paths (records)
+    (ps-unique (reduce append (map (fn (row) (at row 2)) records) nil)))
+
+; Production project/module commands share the exact manifest validation.
+; Force applies only to the dependency-ordered files in this invocation.
+(defn ps-build (path force)
+    (let ((files (host-files)))
+        (set panel "Output")
+        (set bottom-visible true)
+        (let ((plan (ps-plan-in path files)))
+            (if (car plan)
+                (studio-asm-build-files (studio-asm-plan-paths (at plan 1)) files
+                    "Native ARM64 project/module assembly preview (not linked).\n"
+                    "ARM64 project/module assembly written (unlinked)" force)
+                (do (set output (text+ "FAIL " (at plan 1) "\n"))
+                    (set status "Build rejected")
+                    false)))))
 
 (defn studio-workspace-order (projects files done)
     (if (null? projects) (list true done)
@@ -114,7 +133,7 @@
                             (let ((records (at plan 1)))
                                 (let ((names (map (fn (row) (ps-field (at row 1) 'name "")) records)))
                                     (if (= (length names) (length (ps-unique names)))
-                                        (list true (ps-unique (reduce append (map (fn (row) (at row 2)) records) nil)))
+                                        (list true (studio-asm-plan-paths records))
                                         (list false "Conflicting module/project names; choose one installed version per name"))))
                             plan))))
             validated)))
@@ -139,6 +158,6 @@
         (let ((plan (studio-workspace-plan-cached files)))
             (if (car plan)
                 (do (studio-asm-build-files (at plan 1) files "Native ARM64 workspace assembly preview (not linked).\n"
-                        "ARM64 workspace assembly written (unlinked)")
+                        "ARM64 workspace assembly written (unlinked)" false)
                     (set bottom-visible true))
                 (set status (at plan 1))))))
