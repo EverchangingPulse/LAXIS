@@ -263,6 +263,67 @@
                         (let ((status (native_text_append_values arena sink args 0 count)))
                             (native_text_sink_done env sink status))))))))
 
+; First count offsets, then fill a contiguous non-generic u32 buffer.
+; Reuse the text handle rather than copying the input into the index.
+(defn native_line_scan ((arena :i64) (text :i64) (size :i64)
+                        (pos :i64) (word :i64) (buffer :i64)) :i64
+    (if (< pos size)
+        (let ((next (+ 1 (native_text_next_lf arena text pos))))
+            (let ((stored (if (= buffer 0) 0 (native_line_store buffer word pos))))
+                (if (< stored 0) stored
+                    (native_line_scan arena text size next (+ word 1) buffer))))
+        word))
+(defn native_text_line_index ((env :i64) (text :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((size (native_text_size arena text)))
+            (if (< size 0) size
+                (if (< 1048576 size) -53
+                    (let ((count (native_line_scan arena text size 0 1 0)))
+                        (let ((buffer (native_line_buffer count)))
+                            (if (= buffer 0) -53
+                                (let ((header (native_line_store buffer 0 text)))
+                                    (native_line_finish arena buffer
+                                        (native_line_scan arena text size 0 (+ 1 header) buffer)))))))))))
+(defn native_text_line_index_p ((env :i64) (index :i64)) :i64
+    (native_box_bool env (= (native_kind (native_arena env) index) 15)))
+(defn native_text_line_count ((env :i64) (index :i64)) :i64
+    (let ((words (native_line_words (native_arena env) index)))
+        (if (< words 0) words (native_box_word env (- words 1)))))
+(defn native_line_trim ((arena :i64) (text :i64) (start :i64) (end :i64) (byte :i64)) :i64
+    (if (if (< start end) (= (native_text_byte arena text (- end 1)) byte) 0)
+        (- end 1) end))
+(defn native_text_line_at ((env :i64) (index :i64) (line :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (native_kind arena line) 3)
+            (let ((n (native_bool_payload arena line)) (words (native_line_words arena index)))
+                (if (if (< 0 n) (< n words) 0)
+                    (let ((text (native_line_load arena index 0))
+                          (start (native_line_load arena index n)))
+                        (let ((end (if (< (+ 1 n) words) (native_line_load arena index (+ 1 n))
+                                        (native_text_size arena text))))
+                            (let ((trimmed (native_line_trim arena text start end 10)))
+                                (native_text_copy_slice env text start (native_line_trim arena text start trimmed 13)))))
+                    -52))
+            -52)))
+(defn native_text_slice ((env :i64) (text :i64) (start :i64) (end :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (if (= (native_kind arena start) 3) (= (native_kind arena end) 3) 0)
+            (native_text_copy_slice env text (native_bool_payload arena start) (native_bool_payload arena end))
+            -52)))
+(defn native_word_range_tail ((env :i64) (n :i64) (out :i64)) :i64
+    (if (= n 0) out
+        (let ((word (native_box_word env (- n 1))))
+            (if (< word 0) word
+                (let ((pair (native_pair env word out)))
+                    (if (< pair 0) pair (native_word_range_tail env (- n 1) pair)))))))
+(defn native_word_range ((env :i64) (count :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (native_kind arena count) 3)
+            (let ((n (native_bool_payload arena count)))
+                (if (< 1000000 n) -53
+                    (if (< 0 n) (native_word_range_tail env n 0) 0)))
+            -52)))
+
 ; Check the whole list before user callbacks can run. Capture values in
 ; call order, then cons results back to front without allocating two lists.
 (defn native_map_list_size ((arena :i64) (list_value :i64) (count :i64)) :i64

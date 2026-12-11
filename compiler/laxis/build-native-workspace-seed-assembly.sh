@@ -119,7 +119,8 @@ fi
                        ide-release runtime-identity layout-message
                        git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
                        git-conflict-worktree git-conflict-view-mode
-                       git-file git-compare-kind git-compare-left git-compare-right git-diff-mode))
+                       git-file git-compare-kind git-compare-left git-compare-right git-diff-mode
+                       git-patch git-output git-diff-style))
           (bool-roots '(chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
                         %g-wiki-show-markup))
           (nil-roots '(layout-current %g-wiki-current %g-wiki-history))
@@ -323,6 +324,13 @@ fi
             (arm64-require (= (map (fn (form) (at form 1)) ordered) wanted)
                 (text+ "Missing, duplicate or reordered Studio " component " renderer"))
             ordered)))
+(defn launch-overlay-declarations (forms canonical-member)
+    ; Earlier explicit launch plans may include the exact same member? body.
+    ; Accept that declaration once, but never let it redefine the Studio helper.
+    (filter (fn (form)
+        (if (if (arm64-source-head? form 'defn) (eq? (at form 1) 'member?) false)
+            (do (arm64-require (= form canonical-member) "Studio member? declaration differs from the packaged source")
+                false) true)) forms))
 (defn launch-policy (forms)
     (arm64-require (launch-defaults-match? forms '(def layout-mode-override (quote auto)))
         "Studio layout-mode default changed")
@@ -330,13 +338,16 @@ fi
         "Studio layout-accessory default changed")
     (arm64-require (launch-defaults-match? forms '(def layout-preferences-path "ide/layout-preferences.lxd"))
         "Studio layout preferences path changed")
-    (let ((definitions (append (launch-ui-declarations forms)
+    (let ((member (car (launch-renderer-declarations forms '(member?) "shared list"))))
+      (let ((definitions (append (launch-ui-declarations forms) (list member)
                        (launch-renderer-declarations forms
-                           '(git-line-sign? git-pair-lines git-align-lines git-join-lines git-diff-palette
-                             git-console git-diff-console git-split-view git-tab-title) "diff dependencies")
+                           '(git-lines git-result-lines git-patch-lines-step git-patch-lines
+                             git-line-sign? git-pair-lines git-align-lines git-join-lines git-diff-palette
+                             git-console git-diff-console git-split-view git-diff-view git-tab-title)
+                            "diff dependencies")
                        (launch-renderer-declarations forms
                            '(git-conflict-console git-conflict-side git-conflict-view) "Git conflict")
-                       (read (text+ "(" (read-text-file "entry.lxs") "\n)"))))
+                       (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)")) member)))
           (post-seed (launch-post-seed-forms forms)))
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
@@ -364,7 +375,7 @@ fi
                   (cons 'defn (cons 'studio-launch-entry (cdr (cdr entry)))) 0 targets bindings)
               ".text\n.global laxis_aot_studio_entry\n.hidden laxis_aot_studio_entry\n"
               ".type laxis_aot_studio_entry,%function\n.set laxis_aot_studio_entry,.Llinked_boxed_0\n"
-              (launch-dispatch definitions bindings targets)))))))
+              (launch-dispatch definitions bindings targets))))))))
 (defn emit (profile)
     (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))
         (list true (text+

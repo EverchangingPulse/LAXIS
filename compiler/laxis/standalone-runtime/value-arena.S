@@ -128,6 +128,33 @@ laxis_arena_bigint_allocate:
     ret
 .size laxis_arena_bigint_allocate, .-laxis_arena_bigint_allocate
 
+// Opaque immutable line index: source handle followed by u32 line starts.
+.global laxis_arena_line_index_allocate
+.hidden laxis_arena_line_index_allocate
+.type laxis_arena_line_index_allocate,%function
+laxis_arena_line_index_allocate:
+    stp x29,x30,[sp,#-32]!
+    mov x29,sp
+    str x0,[sp,#16]
+    bl laxis_arena_text
+    tbnz x0,#63,.Lline_index_done
+    ldr x9,[sp,#16]
+    add x9,x9,x0,lsl #5
+    mov x10,#15
+    str x10,[x9]
+.Lline_index_done:
+    ldp x29,x30,[sp],#32
+    ret
+.size laxis_arena_line_index_allocate, .-laxis_arena_line_index_allocate
+
+.global laxis_arena_line_index_view
+.hidden laxis_arena_line_index_view
+.type laxis_arena_line_index_view,%function
+laxis_arena_line_index_view:
+    mov x14,#15
+    b .Lname_view
+.size laxis_arena_line_index_view, .-laxis_arena_line_index_view
+
 .global laxis_arena_bigint_view
 .hidden laxis_arena_bigint_view
 .type laxis_arena_bigint_view,%function

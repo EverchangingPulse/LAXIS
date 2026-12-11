@@ -19,6 +19,10 @@
         ((eq? op 'run-for-ms) "laxis_native_timer_run")
         ((eq? op 'car) "laxis_reader_native_read_car")
         ((eq? op 'length) "laxis_reader_native_list_length")
+        ((eq? op 'text-line-index) "laxis_reader_native_text_line_index")
+        ((eq? op 'text-line-index?) "laxis_reader_native_text_line_index_p")
+        ((eq? op 'text-line-count) "laxis_reader_native_text_line_count")
+        ((eq? op 'range) "laxis_reader_native_word_range")
         ((eq? op 'reverse) "laxis_reader_native_reverse_list")
         ((eq? op 'cdr) "laxis_reader_native_read_cdr")
         ((eq? op 'null?) "laxis_reader_native_pred_null")
@@ -34,6 +38,7 @@
 
 (defn arm64-boxed-binary-primitive (op)
     (cond
+        ((eq? op 'text-line-at) "laxis_reader_native_text_line_at")
         ((eq? op 'filter) "laxis_reader_native_filter_list")
         ((eq? op 'text-contains?) "laxis_reader_native_text_contains")
         ((eq? op 'text-prefix?) "laxis_reader_native_text_prefix")
@@ -671,6 +676,15 @@
                     end (+ depth 1) 0 params targets locals)
                 "    ldp x1, x2, [sp], #16\n    ldr x0, [x29, #16]\n"
                 "    bl laxis_reader_native_map_list\n" (arm64-boxed-branch-error end)))
+        ((arm64-source-head? value 'text-slice)
+            (arm64-require (arm64-phase-form? value 'text-slice 4) "Wrong text-slice arity")
+            (arm64-require (if (arm64-boxed-unshadowed? 'text-slice visible prior params locals)
+                (null? (arm64-boxed-target 'text-slice targets)) false) "text-slice is shadowed")
+            (text+ "    sub sp, sp, #32\n"
+                (arm64-boxed-call-args (cdr value) visible prior (text+ label "_slice_arg")
+                    end (+ depth 1) 0 params targets locals)
+                "    ldp x1, x2, [sp]\n    ldr x3, [sp, #16]\n    add sp, sp, #32\n    ldr x0, [x29, #16]\n"
+                "    bl laxis_reader_native_text_slice\n" (arm64-boxed-branch-error end)))
         ((if (arm64-phase-form? value 'apply 3) (eq? (at value 1) 'text+) false)
             (arm64-require (if (arm64-boxed-unshadowed? 'apply visible prior params locals)
                 (if (arm64-boxed-unshadowed? 'text+ visible prior params locals)
