@@ -11,6 +11,7 @@ extern int64_t laxis_reader_studio_apply_layout_preferences(struct laxis_environ
 extern int64_t laxis_aot_studio_adaptive_keys_value(struct laxis_environment*,const int64_t*,int64_t);
 extern int64_t laxis_aot_studio_origin_path_value(struct laxis_environment*,const int64_t*,int64_t);
 extern int64_t laxis_aot_studio_origin_copy_alternate(struct laxis_environment*,const int64_t*,int64_t);
+extern int64_t laxis_aot_studio_git_target_value(struct laxis_environment*,const int64_t*,int64_t);
 extern int64_t laxis_aot_studio_entry(struct laxis_environment*,const int64_t*,int64_t);
 extern int64_t laxis_arena_kind(void*,int64_t);
 extern int64_t laxis_arena_linked_text(void*,const unsigned char*,int64_t);
@@ -73,21 +74,20 @@ INTERNAL int64_t laxis_studio_launch_preferences(struct laxis_environment *env,i
     env->studio_entry_fd_plus_one=0;
     return result;
 }
-static int64_t install_origin_root(struct laxis_environment *env) {
-    static const unsigned char binding[]="studio-entry";
-    const int64_t value=laxis_aot_studio_origin_path_value(env,0,0);
+static int64_t install_text_root(struct laxis_environment *env,
+        const unsigned char *binding,int64_t length,int64_t value) {
     if (value<0) return value;
     if (laxis_arena_kind(env->arena,value)!=1) return -52;
     int64_t status=laxis_environment_begin(env);
     if (status<0) return status;
-    const int64_t key=laxis_environment_intern(env,binding,sizeof(binding)-1);
+    const int64_t key=laxis_environment_intern(env,binding,length);
     status=key<0 ? key : laxis_environment_define(env,0,key,value);
     if (status>=0) status=laxis_environment_commit(env);
     if (status<0) {
         (void)laxis_environment_rollback(env);
         return status;
     }
-    return laxis_aot_studio_origin_copy_alternate(env,0,0);
+    return status;
 }
 static int64_t install_adaptive_keys(struct laxis_environment *env) {
     static const unsigned char binding[]="adaptive-keys";
@@ -107,9 +107,14 @@ static int64_t install_adaptive_keys(struct laxis_environment *env) {
 INTERNAL int64_t laxis_studio_launch_entry(struct laxis_environment *env,int fd) {
     if (fd<0 || fd==INT_MAX || env->studio_entry_fd_plus_one) return -3;
     env->studio_entry_fd_plus_one=fd+1;
-    const int64_t origin=install_origin_root(env);
+    static const unsigned char origin_key[]="studio-entry",git_key[]="git-target";
+    const int64_t origin_root=install_text_root(env,origin_key,sizeof(origin_key)-1,
+        laxis_aot_studio_origin_path_value(env,0,0));
+    const int64_t origin=origin_root<0 ? origin_root : laxis_aot_studio_origin_copy_alternate(env,0,0);
     const int64_t layout=origin<0 ? origin : install_adaptive_keys(env);
-    const int64_t value=layout<0 ? layout : laxis_aot_studio_entry(env,0,0);
+    const int64_t target=layout<0 ? layout : install_text_root(env,git_key,sizeof(git_key)-1,
+        laxis_aot_studio_git_target_value(env,0,0));
+    const int64_t value=target<0 ? target : laxis_aot_studio_entry(env,0,0);
     env->studio_entry_fd_plus_one=0;
     return value<0 ? value : laxis_arena_kind(env->arena,value)>=0 ? value : -52;
 }

@@ -115,15 +115,16 @@ fi
 ; Extract only declarations whose initializers are independent pure values.
 ; Retain the package's declaration order; computed roots own their own stages.
 (defn launch-post-seed-forms (forms)
-    (let ((text-roots '(ide-live-entry ide-live-modules ide-live-active ide-live-previous
+    (let ((text-roots '(git-target-path git-diff-tab git-watch-notice git-operation-notice
+                       ide-live-entry ide-live-modules ide-live-active ide-live-previous
                        ide-release runtime-identity layout-message
                        git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
                        git-conflict-worktree git-conflict-view-mode
                        git-file git-compare-kind git-compare-left git-compare-right git-diff-mode
                        git-patch git-output git-diff-style git-file-filter git-history-mode git-report-kind))
-          (bool-roots '(chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
+          (bool-roots '(git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
                         %g-wiki-show-markup git-files-visible git-change-view git-history-more))
-          (nil-roots '(layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
+          (nil-roots '(git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
           (word-roots '(window-width window-height git-history-page))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
@@ -208,6 +209,36 @@ fi
                     (list 'defn 'studio-origin-copy-alternate nil (at origin 2)) 132 targets bindings)
                 ".global laxis_aot_studio_origin_copy_alternate\n.hidden laxis_aot_studio_origin_copy_alternate\n"
                 ".type laxis_aot_studio_origin_copy_alternate,%function\n.set laxis_aot_studio_origin_copy_alternate,.Llinked_boxed_132\n"))))
+; Use the deployed source of the computed Git root, not an empty
+; placeholder. The reader runs with the workspace service attached.
+(defn launch-git-target-assembly (forms bindings)
+    (let ((selected (filter (fn (form)
+                (if (arm64-phase-form? form 'def 3)
+                    (eq? (at form 1) 'git-target) false)) forms)))
+        (arm64-require (= (length selected) 1) "Missing or duplicate Studio Git target initializer")
+        (text+
+            (arm64-boxed-linked-entry-with-state
+                (list 'defn 'studio-git-target-value nil (at (car selected) 2))
+                134 '((member? 2 130 nil)) bindings)
+            ".global laxis_aot_studio_git_target_value\n.hidden laxis_aot_studio_git_target_value\n"
+            ".type laxis_aot_studio_git_target_value,%function\n.set laxis_aot_studio_git_target_value,.Llinked_boxed_134\n")))
+; Lexical POSIX path components, matching the old filesystem iterator:
+; one root slash, no repeated separators, and a final empty component
+; only when a non-root component is followed by trailing slashes.
+(defn launch-posix-path-declarations ()
+    '((defn studio-path-parts-step (path end i start parts)
+        (if (= i end)
+            (reverse (if (< start end) (cons (text-slice path start end) parts)
+                (if (null? parts) parts
+                    (if (if (eq? (car parts) "/") (null? (cdr parts)) false)
+                        parts (cons "" parts)))))
+            (if (eq? (text-slice path i (+ i 1)) "/")
+                (studio-path-parts-step path end (+ i 1) (+ i 1)
+                    (if (< start i) (cons (text-slice path start i) parts)
+                        (if (= i 0) (list "/") parts)))
+                (studio-path-parts-step path end (+ i 1) start parts))))
+      (defn host-path-parts (path)
+        (studio-path-parts-step path (text-length path) 0 0 nil))))
 (defn launch-ui-library-text (forms)
     (let ((source nil) (loaded false))
         (for/list ((form forms))
@@ -368,12 +399,21 @@ fi
                              git-history-short-id git-history-shortcut git-history-compare-controls
                              git-report-row git-report-view) "History")
                        (launch-renderer-declarations forms '(git-panel-body) "shared Git panel")
+                       (launch-posix-path-declarations)
+                       (launch-renderer-declarations forms
+                           '(git-shell-quote git-command-trim-end git-command-terminate
+                             git-at-root git-valid-file?) "Git workspace paths")
+                       (launch-renderer-declarations forms
+                           '(git-file-fingerprint-command) "Git file fingerprint")
+                       (launch-renderer-declarations forms
+                           '(git-watch-command git-watch-visible? git-watch-row git-diff-workspace)
+                            "Git diff workspace")
                        (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)")) member)))
           (post-seed (launch-post-seed-forms forms)))
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
                                ("layout-mode-override" 11) ("layout-accessory-enabled" 11)
-                               ("studio-entry" 11) ("adaptive-keys" 11))
+                               ("studio-entry" 11) ("adaptive-keys" 11) ("git-target" 11))
                     (launch-bindings (arm64-workspace-first-defs forms))
                     (launch-bindings post-seed))))
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
@@ -383,6 +423,7 @@ fi
           (text+
               (launch-post-seed-assembly post-seed)
               (launch-origin-assembly forms bindings)
+              (launch-git-target-assembly forms bindings)
               (launch-adaptive-keys-assembly forms)
               (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))
                   '((launch_first 3 "laxis_studio_launch_first")
