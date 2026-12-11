@@ -32,6 +32,8 @@ struct laxis_environment {
     int64_t studio_linked_functions[LAXIS_STUDIO_LINKED_FUNCTIONS];
     int64_t studio_car_function;
     struct laxis_studio_literal studio_literals[LAXIS_STUDIO_LITERAL_SLOTS];
+    /* Borrow only handles from this environment's stopped interpreter. */
+    int64_t studio_watch_frame, studio_watch_frame_class, studio_watch_macro_class;
 };
 
 /* Neither table nor arena may alias the environment or each other.
@@ -54,6 +56,11 @@ int64_t laxis_environment_lookup(struct laxis_environment*, int64_t frame,
 /* Only a committed root row may be updated; value slots stay immutable. */
 int64_t laxis_environment_assign_root(struct laxis_environment*,
     const unsigned char *name,int64_t length,int64_t value);
+
+/* Studio worker ABI: publish a stopped, same-arena frame, then clear by
+ * passing three zero handles before resume, reset, or teardown. */
+int64_t laxis_studio_watch_publish(struct laxis_environment *,
+    int64_t frame,int64_t frame_class,int64_t symbol_macro_class);
 
 #ifdef __cplusplus
 }

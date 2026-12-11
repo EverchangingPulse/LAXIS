@@ -140,6 +140,11 @@ INTERNAL int64_t laxis_native_unit_predicate(struct laxis_environment *env,int64
     return kind<0 ? -52 : laxis_native_startup_bool(env,kind==14);
 }
 
+INTERNAL int64_t laxis_native_symbol_predicate(struct laxis_environment *env,int64_t value) {
+    const int64_t kind=laxis_arena_kind(env->arena,value);
+    return kind<0 ? -52 : laxis_native_startup_bool(env,kind==7);
+}
+
 INTERNAL int64_t laxis_native_box_i64(struct laxis_environment *env,int64_t value) {
     const int64_t handle=laxis_arena_scalar(env->arena,3,value);
     return handle<0 ? -53 : handle;

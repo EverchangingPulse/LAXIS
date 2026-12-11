@@ -203,6 +203,18 @@ function(laxis_generate_workspace_seed target)
             VERBATIM)
         list(APPEND seed_sources "${source_reader}")
 
+        # The inspector is compiled from the same LAXIS declarations used
+        # by the interpreter; it is not an alternate implementation.
+        set(watch_entry "${CMAKE_CURRENT_BINARY_DIR}/${target}-interpreter-watch.S")
+        set(watch_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-interpreter-watch-assembly.sh")
+        add_custom_command(
+            OUTPUT "${watch_entry}"
+            COMMAND "${laxis_seed_bash}" "${watch_driver}" "${seed_BOOTSTRAP}" "${watch_entry}"
+            DEPENDS "${watch_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../interpreter/laxis-interpreter.lxs"
+            VERBATIM)
+        list(APPEND seed_sources "${watch_entry}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-debug-watch-transport.c")
+
         set(preferences "${CMAKE_CURRENT_BINARY_DIR}/${target}-preferences.S")
         set(pref_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-layout-preferences-assembly.sh")
         add_custom_command(

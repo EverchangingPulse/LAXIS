@@ -683,3 +683,83 @@
             (if (< slot 0) slot
                 (if (< (native_kind arena replacement) 0) -52
                     (record_write env value slot replacement))))))
+
+; Watch output is data. Do not evaluate user expressions to produce it.
+(defn debug_literal_byte ((mode :i64) (index :i64)) :i64
+    (if (= mode 1) (literal_byte "No debug session" index)
+        (if (= mode 2) (literal_byte "Watch must be a variable name" index)
+            (if (= mode 3) (literal_byte "Unavailable in this frame" index)
+                (if (= mode 4) (literal_byte "Watch value cannot be displayed natively yet" index)
+                    (if (= mode 5) (literal_byte "false" index)
+                        (if (= mode 6) (literal_byte "true" index)
+                            (if (= mode 7) (literal_byte "unit" index)
+                                (literal_byte "<function>" index)))))))))
+
+(defn debug_literal ((sink :i64) (mode :i64) (index :i64)) :i64
+    (let ((byte (debug_literal_byte mode index)))
+        (if (< byte 0) 0
+            (let ((status (native_text_sink_byte sink byte)))
+                (if (< status 0) status (debug_literal sink mode (+ index 1)))))))
+
+(defn debug_text_bytes ((arena :i64) (sink :i64) (value :i64) (end :i64) (index :i64)) :i64
+    (if (= index end) (native_text_sink_byte sink 34)
+        (let ((byte (native_text_byte arena value index)))
+            (let ((escaped (if (= byte 10) 110 (if (= byte 9) 116 (if (= byte 13) 114
+                                (if (if (= byte 34) 1 (= byte 92)) byte 0))))))
+                (let ((slash (if escaped (native_text_sink_byte sink 92) 0)))
+                    (if (< slash 0) slash
+                        (let ((status (native_text_sink_byte sink (if escaped escaped byte))))
+                            (if (< status 0) status (debug_text_bytes arena sink value end (+ index 1))))))))))
+
+(defn debug_write_pair ((arena :i64) (sink :i64) (value :i64) (depth :i64) (first :i64)) :i64
+    (if (= value 0) (native_text_sink_byte sink 41)
+        (if (= (native_kind arena value) 2)
+            (let ((sep (if first 0 (native_text_sink_byte sink 32))))
+                (if (< sep 0) sep
+                    (let ((status (debug_write_value arena sink (native_car arena value) (+ depth 1))))
+                        (if (< status 0) status
+                            (debug_write_pair arena sink (native_cdr arena value) depth 0)))))
+            (let ((space (native_text_sink_byte sink 32)))
+                (if (< space 0) space
+                    (let ((dot (native_text_sink_byte sink 46)))
+                        (if (< dot 0) dot
+                            (let ((after (native_text_sink_byte sink 32)))
+                                (if (< after 0) after
+                                    (let ((status (debug_write_value arena sink value (+ depth 1))))
+                                        (if (< status 0) status (native_text_sink_byte sink 41))))))))))))
+
+(defn debug_write_value ((arena :i64) (sink :i64) (value :i64) (depth :i64)) :i64
+    (if (< 128 depth) -53
+        (let ((kind (native_kind arena value)))
+            (if (if (= value 0) 1 (= kind 2))
+                (let ((open (native_text_sink_byte sink 40)))
+                    (if (< open 0) open (debug_write_pair arena sink value depth 1)))
+                (if (= kind 1)
+                    (let ((open (native_text_sink_byte sink 34)))
+                        (if (< open 0) open (debug_text_bytes arena sink value (native_text_size arena value) 0)))
+                    (if (= kind 4) (debug_literal sink (if (native_bool_payload arena value) 6 5) 0)
+                        (if (= kind 14) (debug_literal sink 7 0)
+                            (if (if (= kind 8) 1 (= kind 11)) (debug_literal sink 8 0)
+                                (if (if (= kind 3) 1 (= kind 7))
+                                    (native_text_append_value arena sink value) -52)))))))))
+
+(defn debug_reply_pair ((env :i64) (ok :i64) (message :i64)) :i64
+    (if (< message 0) message
+        (let ((flag (native_box_bool env ok)))
+            (if (< flag 0) flag
+                (let ((tail (native_pair env message 0)))
+                    (if (< tail 0) tail (native_pair env flag tail)))))))
+
+(defn native_debug_watch_reply ((env :i64) (reply :i64) (mode :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (if (= mode 0)
+                (= (native_bool_payload arena (native_car arena reply)) 0) 0)
+            reply
+            (let ((sink (native_text_sink_new)))
+                (if (= sink 0) -53
+                    (let ((status (if mode (debug_literal sink mode 0)
+                            (debug_write_value arena sink (native_car arena (native_cdr arena reply)) 0))))
+                        (let ((message (native_text_sink_done env sink status)))
+                            (if (if (= mode 0) (= message -52) 0)
+                                (native_debug_watch_reply env 0 4)
+                                (debug_reply_pair env (= mode 0) message)))))))))

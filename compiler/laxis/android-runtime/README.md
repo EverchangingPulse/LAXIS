@@ -266,6 +266,18 @@ provide generic dispatch, first-class record primitives, or interpreted
 fallbacks for these calls. Writes to pre-existing records during an open
 activation transaction are rejected rather than escaping rollback.
 
+## Interpreter Watch route
+
+Studio compiles the original frame inspector from `interpreter/laxis-interpreter.lxs`.
+The request bridge reads exactly one name without interning input, then calls
+the inspector with the frame published by the interpreter worker. It never
+uses the Studio dispatcher frame as a substitute. The worker must publish
+same-arena handles while stopped and clear them before resuming. This
+change does not yet implement the worker's Start and Step routes.
+The native Watch printer supports nil, lists, symbols, machine integers,
+booleans, unit, strings and function previews; other values return an
+explicit unavailable message rather than being evaluated.
+
 ## Linked functions in the startup environment
 
 The optional `--native-entries unit.lxs:function[,other.lxs:function]`
