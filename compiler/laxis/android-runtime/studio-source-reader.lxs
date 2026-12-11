@@ -327,3 +327,20 @@
         (let ((length (native_text_size arena source)))
             (if (< length 0) length
                 (if (< 8388608 length) -53 (ss_names env arena source 0 0))))))
+
+; Watch parameters are data, not guest programs. Return the original text
+; when it is already a single name; otherwise copy only the verified span.
+; Symbol interning belongs to the guest frame's owner, not to the UI reader.
+(defn native_debug_watch_name ((env :i64) (source :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((length (native_text_size arena source)))
+            (if (< length 0) length
+                (if (< 32768 length) -53
+                    (let ((begin (ss_skip arena source 0)))
+                        (let ((end (ss_checked_atom_end arena source begin)))
+                            (if (if (ss_symbol arena source begin end)
+                                    (if (ss_reserved_prefix arena source begin) 0
+                                        (= (ss_skip arena source end) length)) 0)
+                                (if (if (= begin 0) (= end length) 0)
+                                    source (native_text_copy_slice env source begin end))
+                                0))))))))
