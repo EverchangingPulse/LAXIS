@@ -10,6 +10,8 @@
 
 (defn arm64-boxed-unary-primitive (op)
     (cond
+        ((eq? op 'studio-layout-validate) "laxis_native_studio_layout_validate")
+        ((eq? op 'studio-data-repr) "laxis_reader_native_studio_data_repr")
         ((eq? op 'studio-layout-preferences) "laxis_native_layout_preferences")
         ((eq? op 'studio-layout-preference-values) "laxis_native_layout_preference_values")
         ((eq? op 'studio-layout-panel-values) "laxis_native_layout_panel_values")
@@ -151,8 +153,10 @@
 
 (defn arm64-boxed-do (expr visible prior label end depth params targets locals self)
     (arm64-require (list? expr) "Improper boxed do")
-    (arm64-require (if (< 1 (length expr)) (< (length expr) 34) false)
-        "Boxed do needs 1..32 expressions")
+    (let ((limit (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12) 64 32))
+          (count (- (length expr) 1)))
+        (arm64-require (if (< 0 count) (< count (+ limit 1)) false)
+            (text+ "Boxed do needs 1.." limit " expressions, got " count)))
     (arm64-require (if (arm64-boxed-unshadowed? (car expr) visible prior params locals)
         (null? (arm64-boxed-target (car expr) targets)) false)
         "Boxed do is shadowed or contextual")
@@ -218,7 +222,8 @@
 
 (defn arm64-boxed-direct-call (value target visible prior label end depth params targets locals)
     (arm64-require (list? value) "Improper boxed call")
-    (arm64-require (< (length target) 5) "Boxed recursion must be a direct self-call in tail position")
+    (arm64-require (< (length target) 5)
+        (text+ "Boxed recursion must be a direct self-call in tail position: " (car value)))
     (arm64-require (if (not (syntax-contextual? (car value)))
         (if (< (arm64-boxed-parameter-index (car value) params 0) 0)
             (null? (arm64-boxed-local (car value) locals)) false) false)
@@ -602,13 +607,14 @@
 
 ; Closed data only: emit actual native construction, never evaluate a quoted
 ; form as a call. One stable per-session object is cached for each pair site.
-(defn arm64-boxed-quoted-data (data label end depth)
+(defn arm64-boxed-quoted-data-spine (data label end depth width)
     (arm64-require (< depth 33) "Native quoted data nesting limit")
     (cond
         ((cons? data)
+            (arm64-require (< width 256) "Native quoted data list exceeds 256 items")
             (text+ (arm64-boxed-quoted-data (car data) (text+ label "_car") end (+ depth 1))
                 "    str x0, [sp, #-16]!\n"
-                (arm64-boxed-quoted-data (cdr data) (text+ label "_cdr") end (+ depth 1))
+                (arm64-boxed-quoted-data-spine (cdr data) (text+ label "_cdr") end depth (+ width 1))
                 "    mov x2, x0\n    ldr x1, [sp], #16\n    ldr x0, [x29, #16]\n"
                 "    bl laxis_native_startup_pair\n" (arm64-boxed-branch-error end)))
         ((symbol? data) (arm64-boxed-quote-symbol data label end))
@@ -617,6 +623,8 @@
                 (if (arm64-phase-i64? data) true (if (float? data) true (bigint? data)))))))
             (arm64-boxed-startup-value data nil nil label end 0 nil nil (list nil 0 false)))
         (true (error "Unsupported native quoted datum"))))
+(defn arm64-boxed-quoted-data (data label end depth)
+    (arm64-boxed-quoted-data-spine data label end depth 0))
 (defn arm64-boxed-studio-quote (data label end)
     (let ((site (text+ label "_literal_site")) (done (text+ label "_literal_done")))
         (text+ ".pushsection .rodata.laxis_quote,\"a\",%progbits\n.p2align 2\n"
@@ -899,7 +907,7 @@
                 (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
                     "Boxed unary primitive is shadowed or contextual")
                 (if (if (eq? op 'host-read) true
-                        (if (arm64-control-name-member? op '(host-layout-read host-layout-document-read host-symbols studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
+                        (if (arm64-control-name-member? op '(studio-layout-validate studio-data-repr host-layout-read host-layout-document-read host-symbols studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
                             (if (eq? op 'host-file-present?) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
                                     studio-chat-token-budget studio-chat-optimization studio-layout-preferences
@@ -912,6 +920,19 @@
                             (text+ label "_operand") end (+ depth 1) params targets locals)
                     "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl " (arm64-boxed-unary-primitive op) "\n"
                     (arm64-boxed-branch-error end))))
+        ((arm64-phase-form? value 'studio-layout-matches? 4)
+            (arm64-require (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                (if (eq? (at value 3) true) true (eq? (at value 3) false)) false)
+                "Studio layout comparison requires a literal mode")
+            (arm64-require (if (arm64-boxed-unshadowed? 'studio-layout-matches? visible prior params locals)
+                    (null? (arm64-boxed-target 'studio-layout-matches? targets)) false)
+                "Studio layout comparison is shadowed")
+            (text+ "    sub sp, sp, #16\n"
+                (arm64-boxed-call-args (list (at value 1) (at value 2)) visible prior
+                    (text+ label "_layout_compare") end (+ depth 1) 0 params targets locals)
+                "    ldp x1, x2, [sp], #16\n    ldr x0, [x29, #16]\n    mov x3, #"
+                (if (at value 3) 1 0) "\n    bl laxis_native_studio_layout_matches\n"
+                (arm64-boxed-branch-error end)))
         ((arm64-phase-form? value 'dictionary-get 4)
             (arm64-require (if (arm64-boxed-unshadowed? 'dictionary-get visible prior params locals)
                 (null? (arm64-boxed-target 'dictionary-get targets)) false) "Native dictionary-get is shadowed")

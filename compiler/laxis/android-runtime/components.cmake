@@ -223,9 +223,13 @@ function(laxis_generate_workspace_seed target)
             DEPENDS "${pref_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
                 "${laxis_standalone}/layout-tree.lxs" "${laxis_standalone}/layout-text.lxs"
                 "${laxis_standalone}/layout-numeric.lxs"
+                "${laxis_standalone}/layout-manifest.lxs" "${laxis_standalone}/layout-schema.lxs"
+                "${laxis_standalone}/layout-schema-catalog.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../android/app/src/main/assets/studio.lxs"
                 "${laxis_standalone}/layout-token-pack.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/layout-preferences.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/layout-preferences-apply.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-layout-compare.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-agent-data.lxs"
             VERBATIM)
         add_library("${target}_preferences" STATIC "${preferences}"

@@ -72,7 +72,7 @@ fi
         (if (symbol? name)
             (if (syntax-contextual? name) false
                 (arm64-control-name-member? name
-                    '(%g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view
+                    '(%adaptive-set-dimensions %layout-lxd-read %g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view
                       %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-check-term %wiki-load! %wiki-lower %wiki-bounded-keys %wiki-visit %wiki-unique %wiki-words %wiki-join %wiki-intersect %wiki-root-keys)))
             false)))
 (defn launch-helper-plan (definitions bindings)
@@ -142,8 +142,65 @@ fi
         ""))
 ; Extract only declarations whose initializers are independent pure values.
 ; Retain the package's declaration order; computed roots own their own stages.
+; Only build-owned layout bindings are selected here. The stock and legacy
+; documents keep their exact bytes; they are data, never evaluated as source.
+(defn launch-layout-text-roots ()
+    '(layout-path layout-active-path layout-default-source layout-default-origin
+      layout-bundled-path layout-source-origin layout-adaptive-migration-path
+      layout-v12-source layout-v13-source layout-v15-source layout-v21-source
+      layout-v221-source layout-v222-source layout-v238-source layout-v239-stock-source))
+(defn launch-rewrite-exact (form original replacement)
+    (if (= form original) replacement
+        (if (cons? form)
+            (if (arm64-source-head? form 'quote) form
+                (cons (launch-rewrite-exact (car form) original replacement)
+                      (launch-rewrite-exact (cdr form) original replacement)))
+            form)))
+
+(defn launch-layout-validation (forms)
+    (let ((comparisons (launch-renderer-declarations forms '(layout-stock-legacy? layout-load-bundled)
+                            "layout migration comparisons")))
+        (let ((bundled (launch-rewrite-exact (at comparisons 1)
+                  '(layout-data-equal? (host-layout-read (host-read layout-bundled-path)) (host-layout-read layout-embedded-source))
+                  '(studio-layout-matches? (host-read layout-bundled-path) layout-embedded-source false))))
+            (arm64-require (not (= bundled (at comparisons 1))) "Bundled layout comparison changed")
+            (arm64-require (= (car comparisons)
+                '(defn layout-stock-legacy? (source)
+                  (let ((parsed (lxd-read source)))
+                    (if (if (car parsed) (eq? (at parsed 1) 'layout) false)
+                      (not (null? (filter (fn (known) (let ((other (host-layout-read known)))
+                        (if (car other) (layout-data-equal? (at parsed 3) (at other 1)) false)))
+                        (list layout-v12-source layout-v13-source layout-v15-source layout-v21-source
+                              layout-v221-source layout-v222-source layout-v238-source layout-v239-stock-source)))) false))))
+                "Stock layout migration comparison changed")
+            (append
+                '((defn layout-validate (source) (studio-layout-validate source))
+                  (defn layout-stock-legacy? (source)
+                    (if (eq? source layout-embedded-source) false
+                        (sequence-any? (fn (known) (studio-layout-matches? source known true))
+                            (list layout-v12-source layout-v13-source layout-v15-source layout-v21-source
+                                  layout-v221-source layout-v222-source layout-v238-source layout-v239-stock-source)))))
+                (launch-renderer-declarations forms '(layout-migrate-stock) "layout migration")
+                (list bundled)
+                (launch-renderer-declarations forms
+                    '(layout-start layout-reset layout-backup-slot layout-switch-adaptive layout-upgrade-adaptive)
+                    "layout migration")
+                '((defn studio-layout-initialize () (layout-start)))))))
+(defn launch-layout-preference-save (forms)
+    (let ((fn (car (launch-renderer-declarations forms '(layout-save-preferences) "layout preference writer"))))
+        (arm64-require (= fn
+            '(defn layout-save-preferences ()
+                (host-write layout-preferences-path
+                    (text+ (list 'lxd '(kind layout-preferences) '(name "layout-preferences")
+                        (list 'payload (list layout-mode-override layout-accessory-enabled))) "\n"))))
+            "Stock layout preference writer changed")
+        '((defn layout-save-preferences ()
+            (host-write layout-preferences-path
+                (text+ (studio-data-repr (list 'lxd '(kind layout-preferences) '(name "layout-preferences")
+                    (list 'payload (list layout-mode-override layout-accessory-enabled)))) "\n"))))))
+
 (defn launch-post-seed-forms (forms)
-    (let ((text-roots '(alien-session-conflict adaptive-destination adaptive-prefer chat-model git-target-path git-diff-tab git-watch-notice git-operation-notice
+    (let ((text-roots (append (launch-layout-text-roots) '(alien-session-conflict adaptive-destination adaptive-prefer chat-model git-target-path git-diff-tab git-watch-notice git-operation-notice
                        ide-live-entry ide-live-modules ide-live-active ide-live-previous
                        ide-release runtime-identity layout-message
                        storage-state chat-state chat-usage chat-draft chat-attachment-label
@@ -152,11 +209,11 @@ fi
                        git-conflict-worktree git-conflict-view-mode
                        git-editor-active git-editor-buffer git-editor-markers git-editor-blame git-editor-notice git-editor-prefix
                        git-file git-compare-kind git-compare-left git-compare-right git-diff-mode
-                       git-patch git-output git-diff-style git-file-filter git-history-mode git-report-kind))
-          (bool-roots '(debug-active debug-paused adaptive-chat-pinned git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
+                       git-patch git-output git-diff-style git-file-filter git-history-mode git-report-kind)))
+          (bool-roots '(observer-dirty layout-preview debug-active debug-paused adaptive-chat-pinned git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
                         %g-wiki-show-markup git-files-visible git-change-view git-history-more
                         git-editor-enabled git-editor-mapped git-editor-blame-enabled chat-shell))
-          (nil-roots '(%wiki-tables git-editor-status debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
+          (nil-roots '(editor-undo-list editor-redo-list %wiki-tables git-editor-status debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
           (word-roots '(debug-index window-width window-height git-history-page))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
@@ -190,7 +247,14 @@ fi
             (arm64-require (= (length selected) (length wanted)) "Missing Studio literal declaration")
             (reverse selected))))
 (defn launch-post-seed-assembly (forms)
-    (let ((rows (map (fn (form) (arm64-startup-row form nil 0 nil)) forms))
+    (let ((rows (append
+                    (map (fn (form)
+                        (if (arm64-startup-symbol-in? (at form 1) (launch-layout-text-roots))
+                            (let ((bytes (arm64-startup-text-bytes (text->codepoints (at form 2)))))
+                                (arm64-require (< (length bytes) 32769) "Oversized layout source")
+                                (list (text+ (at form 1)) 5 0 bytes ""))
+                            (arm64-startup-row form nil 0 nil))) forms)
+                    (list (list "layout-embedded-source" 6 0 (text->codepoints "layout-default-source") ""))))
           (label "laxis_aot_activate_studio_post_seed"))
         (text+ ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
             ".p2align 3\n.Lstudio_post_seed_rows:\n.popsection\n.text\n"
@@ -1017,6 +1081,16 @@ fi
       adaptive-navigation adaptive-tools adaptive-sidebar execution-body adaptive-tool
       adaptive-chat adaptive-editor adaptive-workspace layout-part layout-render))
 
+(defn launch-production-dispatchers (forms)
+    (let ((entries (launch-renderer-declarations forms '(dispatch-ui dispatch-base dispatch-unsafe dispatch)
+                        "production dispatcher")))
+        ; The stock init branch has already checked that args is a proper list
+        ; of exactly three values. This deliberately does not lower lazy take.
+        (let ((ui (launch-rewrite-exact (car entries)
+                    '(%adaptive-set-dimensions (take 2 args))
+                    '(%adaptive-set-dimensions (list (car args) (at args 1))))))
+            (arm64-require (not (= ui (car entries))) "Stock init dimension projection changed")
+            (cons ui (cdr entries)))))
 (defn launch-production-declarations (forms)
     ; Build-owned source only. The ABI wrappers call the deployed functions;
     ; they do not supply UI policy or swallow missing native lowerings.
@@ -1046,9 +1120,11 @@ fi
             "production layout cycle")
         (launch-renderer-declarations forms '(ide-version-row view) "production view")
         (launch-layout-preference-load forms)
-        (launch-renderer-declarations forms '(dispatch-ui dispatch-base dispatch-unsafe dispatch)
-            "production dispatcher")
-        '((defn studio-entry () (view))
+        (launch-renderer-declarations forms '(%adaptive-set-dimensions) "window dimensions")
+        (launch-renderer-declarations forms '(save-buffer) "production editor save")
+        (launch-renderer-declarations forms '(editor-record) "editor history recording")
+        (launch-production-dispatchers forms)
+        '((defn studio-entry () (studio-layout-initialize) (view))
           (defn studio-dispatch (event argument edited) (dispatch event argument edited)))))
 
 (defn launch-policy (forms production?)
@@ -1071,6 +1147,9 @@ fi
       (let ((definitions (append (launch-ui-declarations forms) (list member)
                        (launch-stock-companion-declarations companions "math.lxs" '(min max))
                        (launch-stock-companion-declarations companions "sequence.lxs" '(sequence-any? sequence-all?))
+                       (if production?
+                           (launch-stock-companion-declarations companions "editor.lxs" '(editor-history-add))
+                           nil)
                        (launch-renderer-declarations forms
                            '(git-lines git-result-lines git-patch-lines-step git-patch-lines
                              git-line-sign? git-pair-lines git-align-lines git-join-lines git-diff-palette
@@ -1118,6 +1197,10 @@ fi
                        (launch-agent-reachability forms)
                        (launch-agent-validator forms)
                        (launch-wiki-declarations forms)
+                       (launch-layout-preference-save forms)
+                       '((defn host-text? (value) (string? value)))
+                       (launch-renderer-declarations forms '(lxd-read) "layout data envelope")
+                       (launch-layout-validation forms)
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))
@@ -1127,7 +1210,8 @@ fi
                                ("layout-mode-override" 11) ("layout-accessory-enabled" 11)
                                ("studio-entry" 11) ("adaptive-keys" 11) ("builtins" 11) ("chat-budget-expanded" 11) ("chat-token-budget" 11) ("chat-optimization-profile" 11) ("chat-agents" 11) ("chat-agent" 11) ("profile" 11) ("expanded-folders" 11) ("adaptive-destinations" 11) ("git-target" 11) ("layout-style-default" 11))
                     (launch-bindings (arm64-workspace-first-defs forms))
-                    (launch-bindings post-seed))))
+                    (launch-bindings post-seed)
+                    '(("layout-embedded-source" 11)))))
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
             (helpers (launch-helpers definitions bindings
                         (if production?

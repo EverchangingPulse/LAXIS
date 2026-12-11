@@ -10851,9 +10851,9 @@ laxis_reader_debug_literal:
     ret
 .size laxis_reader_debug_literal, .-laxis_reader_debug_literal
 .p2align 2
-.global laxis_reader_debug_text_bytes
-.type laxis_reader_debug_text_bytes,%function
-laxis_reader_debug_text_bytes:
+.global laxis_reader_datum_text_bytes
+.type laxis_reader_datum_text_bytes,%function
+laxis_reader_datum_text_bytes:
     stp x29, x30, [sp, #-16]!
     mov x29, sp
     str x0, [sp, #-16]!
@@ -10861,7 +10861,7 @@ laxis_reader_debug_text_bytes:
     str x2, [sp, #-16]!
     str x3, [sp, #-16]!
     str x4, [sp, #-16]!
-.Llaxis_reader_debug_text_bytes_body:
+.Llaxis_reader_datum_text_bytes_body:
     sub x9, x29, #80
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -10870,7 +10870,7 @@ laxis_reader_debug_text_bytes:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_debug_text_bytes_f
+    cbz x0, .Llaxis_reader_datum_text_bytes_f
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -10880,8 +10880,8 @@ laxis_reader_debug_text_bytes:
     ldr x1, [sp, #0]
     bl laxis_native_text_sink_byte
     add sp, sp, #32
-    b .Llaxis_reader_debug_text_bytes_body_return
-.Llaxis_reader_debug_text_bytes_f:
+    b .Llaxis_reader_datum_text_bytes_body_return
+.Llaxis_reader_datum_text_bytes_f:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -10904,10 +10904,10 @@ laxis_reader_debug_text_bytes:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_debug_text_bytes_elvf
+    cbz x0, .Llaxis_reader_datum_text_bytes_elvf
     movz x0, #110
-    b .Llaxis_reader_debug_text_bytes_elvj
-.Llaxis_reader_debug_text_bytes_elvf:
+    b .Llaxis_reader_datum_text_bytes_elvj
+.Llaxis_reader_datum_text_bytes_elvf:
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -10915,10 +10915,10 @@ laxis_reader_debug_text_bytes:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_debug_text_bytes_elvef
+    cbz x0, .Llaxis_reader_datum_text_bytes_elvef
     movz x0, #116
-    b .Llaxis_reader_debug_text_bytes_elvej
-.Llaxis_reader_debug_text_bytes_elvef:
+    b .Llaxis_reader_datum_text_bytes_elvej
+.Llaxis_reader_datum_text_bytes_elvef:
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -10926,10 +10926,32 @@ laxis_reader_debug_text_bytes:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_debug_text_bytes_elveef
+    cbz x0, .Llaxis_reader_datum_text_bytes_elveef
     movz x0, #114
-    b .Llaxis_reader_debug_text_bytes_elveej
-.Llaxis_reader_debug_text_bytes_elveef:
+    b .Llaxis_reader_datum_text_bytes_elveej
+.Llaxis_reader_datum_text_bytes_elveef:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #8
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_datum_text_bytes_elveeef
+    movz x0, #98
+    b .Llaxis_reader_datum_text_bytes_elveeej
+.Llaxis_reader_datum_text_bytes_elveeef:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #12
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_datum_text_bytes_elveeeef
+    movz x0, #102
+    b .Llaxis_reader_datum_text_bytes_elveeeej
+.Llaxis_reader_datum_text_bytes_elveeeef:
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -10937,10 +10959,10 @@ laxis_reader_debug_text_bytes:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_debug_text_bytes_elveeeqf
+    cbz x0, .Llaxis_reader_datum_text_bytes_elveeeeeqf
     movz x0, #1
-    b .Llaxis_reader_debug_text_bytes_elveeeqj
-.Llaxis_reader_debug_text_bytes_elveeeqf:
+    b .Llaxis_reader_datum_text_bytes_elveeeeeqj
+.Llaxis_reader_datum_text_bytes_elveeeeeqf:
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -10948,21 +10970,23 @@ laxis_reader_debug_text_bytes:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-.Llaxis_reader_debug_text_bytes_elveeeqj:
-    cbz x0, .Llaxis_reader_debug_text_bytes_elveeef
+.Llaxis_reader_datum_text_bytes_elveeeeeqj:
+    cbz x0, .Llaxis_reader_datum_text_bytes_elveeeeef
     sub x9, x29, #96
     ldr x0, [x9]
-    b .Llaxis_reader_debug_text_bytes_elveeej
-.Llaxis_reader_debug_text_bytes_elveeef:
+    b .Llaxis_reader_datum_text_bytes_elveeeeej
+.Llaxis_reader_datum_text_bytes_elveeeeef:
     movz x0, #0
-.Llaxis_reader_debug_text_bytes_elveeej:
-.Llaxis_reader_debug_text_bytes_elveej:
-.Llaxis_reader_debug_text_bytes_elvej:
-.Llaxis_reader_debug_text_bytes_elvj:
+.Llaxis_reader_datum_text_bytes_elveeeeej:
+.Llaxis_reader_datum_text_bytes_elveeeej:
+.Llaxis_reader_datum_text_bytes_elveeej:
+.Llaxis_reader_datum_text_bytes_elveej:
+.Llaxis_reader_datum_text_bytes_elvej:
+.Llaxis_reader_datum_text_bytes_elvj:
     str x0, [sp, #-16]!
     sub x9, x29, #112
     ldr x0, [x9]
-    cbz x0, .Llaxis_reader_debug_text_bytes_ellvf
+    cbz x0, .Llaxis_reader_datum_text_bytes_ellvf
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -10972,10 +10996,10 @@ laxis_reader_debug_text_bytes:
     ldr x1, [sp, #0]
     bl laxis_native_text_sink_byte
     add sp, sp, #32
-    b .Llaxis_reader_debug_text_bytes_ellvj
-.Llaxis_reader_debug_text_bytes_ellvf:
+    b .Llaxis_reader_datum_text_bytes_ellvj
+.Llaxis_reader_datum_text_bytes_ellvf:
     movz x0, #0
-.Llaxis_reader_debug_text_bytes_ellvj:
+.Llaxis_reader_datum_text_bytes_ellvj:
     str x0, [sp, #-16]!
     sub x9, x29, #128
     ldr x0, [x9]
@@ -10984,24 +11008,24 @@ laxis_reader_debug_text_bytes:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_debug_text_bytes_elllf
+    cbz x0, .Llaxis_reader_datum_text_bytes_elllf
     sub x9, x29, #128
     ldr x0, [x9]
-    b .Llaxis_reader_debug_text_bytes_body_return
-.Llaxis_reader_debug_text_bytes_elllf:
+    b .Llaxis_reader_datum_text_bytes_body_return
+.Llaxis_reader_datum_text_bytes_elllf:
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
     sub x9, x29, #112
     ldr x0, [x9]
-    cbz x0, .Llaxis_reader_debug_text_bytes_elllevcbaf
+    cbz x0, .Llaxis_reader_datum_text_bytes_elllevcbaf
     sub x9, x29, #112
     ldr x0, [x9]
-    b .Llaxis_reader_debug_text_bytes_elllevcbaj
-.Llaxis_reader_debug_text_bytes_elllevcbaf:
+    b .Llaxis_reader_datum_text_bytes_elllevcbaj
+.Llaxis_reader_datum_text_bytes_elllevcbaf:
     sub x9, x29, #96
     ldr x0, [x9]
-.Llaxis_reader_debug_text_bytes_elllevcbaj:
+.Llaxis_reader_datum_text_bytes_elllevcbaj:
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
     ldr x1, [sp, #0]
@@ -11015,11 +11039,11 @@ laxis_reader_debug_text_bytes:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_debug_text_bytes_elllelf
+    cbz x0, .Llaxis_reader_datum_text_bytes_elllelf
     sub x9, x29, #144
     ldr x0, [x9]
-    b .Llaxis_reader_debug_text_bytes_body_return
-.Llaxis_reader_debug_text_bytes_elllelf:
+    b .Llaxis_reader_datum_text_bytes_body_return
+.Llaxis_reader_datum_text_bytes_elllelf:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11050,16 +11074,16 @@ laxis_reader_debug_text_bytes:
     stur x3, [x29, #-64]
     stur x4, [x29, #-80]
     sub sp, x29, #80
-    b .Llaxis_reader_debug_text_bytes_body
-.Llaxis_reader_debug_text_bytes_body_return:
+    b .Llaxis_reader_datum_text_bytes_body
+.Llaxis_reader_datum_text_bytes_body_return:
     mov sp, x29
     ldp x29, x30, [sp], #16
     ret
-.size laxis_reader_debug_text_bytes, .-laxis_reader_debug_text_bytes
+.size laxis_reader_datum_text_bytes, .-laxis_reader_datum_text_bytes
 .p2align 2
-.global laxis_reader_debug_write_pair
-.type laxis_reader_debug_write_pair,%function
-laxis_reader_debug_write_pair:
+.global laxis_reader_datum_write_pair
+.type laxis_reader_datum_write_pair,%function
+laxis_reader_datum_write_pair:
     stp x29, x30, [sp, #-16]!
     mov x29, sp
     str x0, [sp, #-16]!
@@ -11067,7 +11091,8 @@ laxis_reader_debug_write_pair:
     str x2, [sp, #-16]!
     str x3, [sp, #-16]!
     str x4, [sp, #-16]!
-.Llaxis_reader_debug_write_pair_body:
+    str x5, [sp, #-16]!
+.Llaxis_reader_datum_write_pair_body:
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11075,7 +11100,7 @@ laxis_reader_debug_write_pair:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_debug_write_pair_f
+    cbz x0, .Llaxis_reader_datum_write_pair_f
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11085,8 +11110,8 @@ laxis_reader_debug_write_pair:
     ldr x1, [sp, #0]
     bl laxis_native_text_sink_byte
     add sp, sp, #32
-    b .Llaxis_reader_debug_write_pair_body_return
-.Llaxis_reader_debug_write_pair_f:
+    b .Llaxis_reader_datum_write_pair_body_return
+.Llaxis_reader_datum_write_pair_f:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11102,13 +11127,13 @@ laxis_reader_debug_write_pair:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_debug_write_pair_ef
+    cbz x0, .Llaxis_reader_datum_write_pair_ef
     sub x9, x29, #80
     ldr x0, [x9]
-    cbz x0, .Llaxis_reader_debug_write_pair_etvf
+    cbz x0, .Llaxis_reader_datum_write_pair_etvf
     movz x0, #0
-    b .Llaxis_reader_debug_write_pair_etvj
-.Llaxis_reader_debug_write_pair_etvf:
+    b .Llaxis_reader_datum_write_pair_etvj
+.Llaxis_reader_datum_write_pair_etvf:
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11118,20 +11143,20 @@ laxis_reader_debug_write_pair:
     ldr x1, [sp, #0]
     bl laxis_native_text_sink_byte
     add sp, sp, #32
-.Llaxis_reader_debug_write_pair_etvj:
+.Llaxis_reader_datum_write_pair_etvj:
     str x0, [sp, #-16]!
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_debug_write_pair_etlf
-    sub x9, x29, #96
+    cbz x0, .Llaxis_reader_datum_write_pair_etlf
+    sub x9, x29, #112
     ldr x0, [x9]
-    b .Llaxis_reader_debug_write_pair_body_return
-.Llaxis_reader_debug_write_pair_etlf:
+    b .Llaxis_reader_datum_write_pair_body_return
+.Llaxis_reader_datum_write_pair_etlf:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11156,25 +11181,29 @@ laxis_reader_debug_write_pair:
     ldr x9, [sp], #16
     add x0, x9, x0
     str x0, [sp, #-16]!
-    ldr x0, [sp, #48]
-    ldr x1, [sp, #32]
-    ldr x2, [sp, #16]
-    ldr x3, [sp, #0]
-    bl laxis_reader_debug_write_value
-    add sp, sp, #64
+    sub x9, x29, #96
+    ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #112
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_datum_write_value
+    add sp, sp, #80
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_debug_write_pair_etlelf
-    sub x9, x29, #112
+    cbz x0, .Llaxis_reader_datum_write_pair_etlelf
+    sub x9, x29, #128
     ldr x0, [x9]
-    b .Llaxis_reader_debug_write_pair_body_return
-.Llaxis_reader_debug_write_pair_etlelf:
+    b .Llaxis_reader_datum_write_pair_body_return
+.Llaxis_reader_datum_write_pair_etlelf:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11197,19 +11226,24 @@ laxis_reader_debug_write_pair:
     str x0, [sp, #-16]!
     movz x0, #0
     str x0, [sp, #-16]!
-    ldr x0, [sp, #64]
-    ldr x1, [sp, #48]
-    ldr x2, [sp, #32]
-    ldr x3, [sp, #16]
-    ldr x4, [sp, #0]
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #80]
+    ldr x1, [sp, #64]
+    ldr x2, [sp, #48]
+    ldr x3, [sp, #32]
+    ldr x4, [sp, #16]
+    ldr x5, [sp, #0]
     stur x0, [x29, #-16]
     stur x1, [x29, #-32]
     stur x2, [x29, #-48]
     stur x3, [x29, #-64]
     stur x4, [x29, #-80]
-    sub sp, x29, #80
-    b .Llaxis_reader_debug_write_pair_body
-.Llaxis_reader_debug_write_pair_ef:
+    stur x5, [x29, #-96]
+    sub sp, x29, #96
+    b .Llaxis_reader_datum_write_pair_body
+.Llaxis_reader_datum_write_pair_ef:
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11220,18 +11254,18 @@ laxis_reader_debug_write_pair:
     bl laxis_native_text_sink_byte
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_debug_write_pair_eelf
-    sub x9, x29, #96
+    cbz x0, .Llaxis_reader_datum_write_pair_eelf
+    sub x9, x29, #112
     ldr x0, [x9]
-    b .Llaxis_reader_debug_write_pair_body_return
-.Llaxis_reader_debug_write_pair_eelf:
+    b .Llaxis_reader_datum_write_pair_body_return
+.Llaxis_reader_datum_write_pair_eelf:
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11242,18 +11276,18 @@ laxis_reader_debug_write_pair:
     bl laxis_native_text_sink_byte
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #112
+    sub x9, x29, #128
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_debug_write_pair_eelelf
-    sub x9, x29, #112
+    cbz x0, .Llaxis_reader_datum_write_pair_eelelf
+    sub x9, x29, #128
     ldr x0, [x9]
-    b .Llaxis_reader_debug_write_pair_body_return
-.Llaxis_reader_debug_write_pair_eelelf:
+    b .Llaxis_reader_datum_write_pair_body_return
+.Llaxis_reader_datum_write_pair_eelelf:
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11264,18 +11298,18 @@ laxis_reader_debug_write_pair:
     bl laxis_native_text_sink_byte
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #128
+    sub x9, x29, #144
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_debug_write_pair_eelelelf
-    sub x9, x29, #128
+    cbz x0, .Llaxis_reader_datum_write_pair_eelelelf
+    sub x9, x29, #144
     ldr x0, [x9]
-    b .Llaxis_reader_debug_write_pair_body_return
-.Llaxis_reader_debug_write_pair_eelelelf:
+    b .Llaxis_reader_datum_write_pair_body_return
+.Llaxis_reader_datum_write_pair_eelelelf:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11292,25 +11326,29 @@ laxis_reader_debug_write_pair:
     ldr x9, [sp], #16
     add x0, x9, x0
     str x0, [sp, #-16]!
-    ldr x0, [sp, #48]
-    ldr x1, [sp, #32]
-    ldr x2, [sp, #16]
-    ldr x3, [sp, #0]
-    bl laxis_reader_debug_write_value
-    add sp, sp, #64
+    sub x9, x29, #96
+    ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #144
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_datum_write_value
+    add sp, sp, #80
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_debug_write_pair_eelelelelf
-    sub x9, x29, #144
+    cbz x0, .Llaxis_reader_datum_write_pair_eelelelelf
+    sub x9, x29, #160
     ldr x0, [x9]
-    b .Llaxis_reader_debug_write_pair_body_return
-.Llaxis_reader_debug_write_pair_eelelelelf:
+    b .Llaxis_reader_datum_write_pair_body_return
+.Llaxis_reader_datum_write_pair_eelelelelf:
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11320,23 +11358,24 @@ laxis_reader_debug_write_pair:
     ldr x1, [sp, #0]
     bl laxis_native_text_sink_byte
     add sp, sp, #32
-    b .Llaxis_reader_debug_write_pair_body_return
-.Llaxis_reader_debug_write_pair_body_return:
+    b .Llaxis_reader_datum_write_pair_body_return
+.Llaxis_reader_datum_write_pair_body_return:
     mov sp, x29
     ldp x29, x30, [sp], #16
     ret
-.size laxis_reader_debug_write_pair, .-laxis_reader_debug_write_pair
+.size laxis_reader_datum_write_pair, .-laxis_reader_datum_write_pair
 .p2align 2
-.global laxis_reader_debug_write_value
-.type laxis_reader_debug_write_value,%function
-laxis_reader_debug_write_value:
+.global laxis_reader_datum_write_value
+.type laxis_reader_datum_write_value,%function
+laxis_reader_datum_write_value:
     stp x29, x30, [sp, #-16]!
     mov x29, sp
     str x0, [sp, #-16]!
     str x1, [sp, #-16]!
     str x2, [sp, #-16]!
     str x3, [sp, #-16]!
-.Llaxis_reader_debug_write_value_body:
+    str x4, [sp, #-16]!
+.Llaxis_reader_datum_write_value_body:
     movz x0, #128
     str x0, [sp, #-16]!
     sub x9, x29, #64
@@ -11344,13 +11383,13 @@ laxis_reader_debug_write_value:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_debug_write_value_f
+    cbz x0, .Llaxis_reader_datum_write_value_f
     movz x0, #65483
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32
     movk x0, #65535, lsl #48
-    b .Llaxis_reader_debug_write_value_body_return
-.Llaxis_reader_debug_write_value_f:
+    b .Llaxis_reader_datum_write_value_body_return
+.Llaxis_reader_datum_write_value_f:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11369,19 +11408,19 @@ laxis_reader_debug_write_value:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_debug_write_value_elqf
+    cbz x0, .Llaxis_reader_datum_write_value_elqf
     movz x0, #1
-    b .Llaxis_reader_debug_write_value_elqj
-.Llaxis_reader_debug_write_value_elqf:
-    sub x9, x29, #80
+    b .Llaxis_reader_datum_write_value_elqj
+.Llaxis_reader_datum_write_value_elqf:
+    sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #2
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-.Llaxis_reader_debug_write_value_elqj:
-    cbz x0, .Llaxis_reader_debug_write_value_elf
+.Llaxis_reader_datum_write_value_elqj:
+    cbz x0, .Llaxis_reader_datum_write_value_elf
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11392,18 +11431,18 @@ laxis_reader_debug_write_value:
     bl laxis_native_text_sink_byte
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_debug_write_value_eltlf
-    sub x9, x29, #96
+    cbz x0, .Llaxis_reader_datum_write_value_eltlf
+    sub x9, x29, #112
     ldr x0, [x9]
-    b .Llaxis_reader_debug_write_value_body_return
-.Llaxis_reader_debug_write_value_eltlf:
+    b .Llaxis_reader_datum_write_value_body_return
+.Llaxis_reader_datum_write_value_eltlf:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11418,23 +11457,27 @@ laxis_reader_debug_write_value:
     str x0, [sp, #-16]!
     movz x0, #1
     str x0, [sp, #-16]!
-    ldr x0, [sp, #64]
-    ldr x1, [sp, #48]
-    ldr x2, [sp, #32]
-    ldr x3, [sp, #16]
-    ldr x4, [sp, #0]
-    bl laxis_reader_debug_write_pair
-    add sp, sp, #80
-    b .Llaxis_reader_debug_write_value_body_return
-.Llaxis_reader_debug_write_value_elf:
     sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #80]
+    ldr x1, [sp, #64]
+    ldr x2, [sp, #48]
+    ldr x3, [sp, #32]
+    ldr x4, [sp, #16]
+    ldr x5, [sp, #0]
+    bl laxis_reader_datum_write_pair
+    add sp, sp, #96
+    b .Llaxis_reader_datum_write_value_body_return
+.Llaxis_reader_datum_write_value_elf:
+    sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #1
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_debug_write_value_elef
+    cbz x0, .Llaxis_reader_datum_write_value_elef
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11445,18 +11488,18 @@ laxis_reader_debug_write_value:
     bl laxis_native_text_sink_byte
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_debug_write_value_eletlf
-    sub x9, x29, #96
+    cbz x0, .Llaxis_reader_datum_write_value_eletlf
+    sub x9, x29, #112
     ldr x0, [x9]
-    b .Llaxis_reader_debug_write_value_body_return
-.Llaxis_reader_debug_write_value_eletlf:
+    b .Llaxis_reader_datum_write_value_body_return
+.Llaxis_reader_datum_write_value_eletlf:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11484,18 +11527,18 @@ laxis_reader_debug_write_value:
     ldr x2, [sp, #32]
     ldr x3, [sp, #16]
     ldr x4, [sp, #0]
-    bl laxis_reader_debug_text_bytes
+    bl laxis_reader_datum_text_bytes
     add sp, sp, #80
-    b .Llaxis_reader_debug_write_value_body_return
-.Llaxis_reader_debug_write_value_elef:
-    sub x9, x29, #80
+    b .Llaxis_reader_datum_write_value_body_return
+.Llaxis_reader_datum_write_value_elef:
+    sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #4
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_debug_write_value_eleef
+    cbz x0, .Llaxis_reader_datum_write_value_eleef
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11509,12 +11552,12 @@ laxis_reader_debug_write_value:
     ldr x1, [sp, #0]
     bl laxis_arena_scalar_payload
     add sp, sp, #32
-    cbz x0, .Llaxis_reader_debug_write_value_eleetcbaf
+    cbz x0, .Llaxis_reader_datum_write_value_eleetcbaf
     movz x0, #6
-    b .Llaxis_reader_debug_write_value_eleetcbaj
-.Llaxis_reader_debug_write_value_eleetcbaf:
+    b .Llaxis_reader_datum_write_value_eleetcbaj
+.Llaxis_reader_datum_write_value_eleetcbaf:
     movz x0, #5
-.Llaxis_reader_debug_write_value_eleetcbaj:
+.Llaxis_reader_datum_write_value_eleetcbaj:
     str x0, [sp, #-16]!
     movz x0, #0
     str x0, [sp, #-16]!
@@ -11523,16 +11566,16 @@ laxis_reader_debug_write_value:
     ldr x2, [sp, #0]
     bl laxis_reader_debug_literal
     add sp, sp, #48
-    b .Llaxis_reader_debug_write_value_body_return
-.Llaxis_reader_debug_write_value_eleef:
-    sub x9, x29, #80
+    b .Llaxis_reader_datum_write_value_body_return
+.Llaxis_reader_datum_write_value_eleef:
+    sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #14
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_debug_write_value_eleeef
+    cbz x0, .Llaxis_reader_datum_write_value_eleeef
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11545,28 +11588,31 @@ laxis_reader_debug_write_value:
     ldr x2, [sp, #0]
     bl laxis_reader_debug_literal
     add sp, sp, #48
-    b .Llaxis_reader_debug_write_value_body_return
-.Llaxis_reader_debug_write_value_eleeef:
-    sub x9, x29, #80
+    b .Llaxis_reader_datum_write_value_body_return
+.Llaxis_reader_datum_write_value_eleeef:
+    sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #8
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_debug_write_value_eleeeeqf
+    cbz x0, .Llaxis_reader_datum_write_value_eleeeeqf
     movz x0, #1
-    b .Llaxis_reader_debug_write_value_eleeeeqj
-.Llaxis_reader_debug_write_value_eleeeeqf:
-    sub x9, x29, #80
+    b .Llaxis_reader_datum_write_value_eleeeeqj
+.Llaxis_reader_datum_write_value_eleeeeqf:
+    sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #11
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-.Llaxis_reader_debug_write_value_eleeeeqj:
-    cbz x0, .Llaxis_reader_debug_write_value_eleeeef
+.Llaxis_reader_datum_write_value_eleeeeqj:
+    cbz x0, .Llaxis_reader_datum_write_value_eleeeef
+    sub x9, x29, #80
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_datum_write_value_eleeeetf
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11579,28 +11625,34 @@ laxis_reader_debug_write_value:
     ldr x2, [sp, #0]
     bl laxis_reader_debug_literal
     add sp, sp, #48
-    b .Llaxis_reader_debug_write_value_body_return
-.Llaxis_reader_debug_write_value_eleeeef:
-    sub x9, x29, #80
+    b .Llaxis_reader_datum_write_value_body_return
+.Llaxis_reader_datum_write_value_eleeeetf:
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_datum_write_value_body_return
+.Llaxis_reader_datum_write_value_eleeeef:
+    sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #3
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_debug_write_value_eleeeeeqf
+    cbz x0, .Llaxis_reader_datum_write_value_eleeeeeqf
     movz x0, #1
-    b .Llaxis_reader_debug_write_value_eleeeeeqj
-.Llaxis_reader_debug_write_value_eleeeeeqf:
-    sub x9, x29, #80
+    b .Llaxis_reader_datum_write_value_eleeeeeqj
+.Llaxis_reader_datum_write_value_eleeeeeqf:
+    sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #7
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-.Llaxis_reader_debug_write_value_eleeeeeqj:
-    cbz x0, .Llaxis_reader_debug_write_value_eleeeeef
+.Llaxis_reader_datum_write_value_eleeeeeqj:
+    cbz x0, .Llaxis_reader_datum_write_value_eleeeeef
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11615,18 +11667,85 @@ laxis_reader_debug_write_value:
     ldr x2, [sp, #0]
     bl laxis_reader_native_text_append_value
     add sp, sp, #48
-    b .Llaxis_reader_debug_write_value_body_return
-.Llaxis_reader_debug_write_value_eleeeeef:
+    b .Llaxis_reader_datum_write_value_body_return
+.Llaxis_reader_datum_write_value_eleeeeef:
     movz x0, #65484
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32
     movk x0, #65535, lsl #48
-    b .Llaxis_reader_debug_write_value_body_return
-.Llaxis_reader_debug_write_value_body_return:
+    b .Llaxis_reader_datum_write_value_body_return
+.Llaxis_reader_datum_write_value_body_return:
     mov sp, x29
     ldp x29, x30, [sp], #16
     ret
-.size laxis_reader_debug_write_value, .-laxis_reader_debug_write_value
+.size laxis_reader_datum_write_value, .-laxis_reader_datum_write_value
+.p2align 2
+.global laxis_reader_native_studio_data_repr
+.type laxis_reader_native_studio_data_repr,%function
+laxis_reader_native_studio_data_repr:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_native_studio_data_repr_body:
+    bl laxis_native_text_sink_new
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_studio_data_repr_lf
+    movz x0, #65483
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_studio_data_repr_body_return
+.Llaxis_reader_native_studio_data_repr_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_datum_write_value
+    add sp, sp, #80
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_text_sink_done
+    add sp, sp, #48
+    b .Llaxis_reader_native_studio_data_repr_body_return
+.Llaxis_reader_native_studio_data_repr_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_studio_data_repr, .-laxis_reader_native_studio_data_repr
 .p2align 2
 .global laxis_reader_debug_reply_pair
 .type laxis_reader_debug_reply_pair,%function
@@ -11836,12 +11955,15 @@ laxis_reader_native_debug_watch_reply:
     str x0, [sp, #-16]!
     movz x0, #0
     str x0, [sp, #-16]!
-    ldr x0, [sp, #48]
-    ldr x1, [sp, #32]
-    ldr x2, [sp, #16]
-    ldr x3, [sp, #0]
-    bl laxis_reader_debug_write_value
-    add sp, sp, #64
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_datum_write_value
+    add sp, sp, #80
 .Llaxis_reader_native_debug_watch_reply_lelevj:
     str x0, [sp, #-16]!
     sub x9, x29, #16

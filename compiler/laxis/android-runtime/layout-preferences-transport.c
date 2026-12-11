@@ -230,13 +230,18 @@ static int64_t layout_read_reply(struct laxis_environment *env,int ok,int64_t va
     return tail<0 ? tail : laxis_native_startup_pair(env,flag,tail);
 }
 
-INTERNAL int64_t laxis_native_studio_layout_read(struct laxis_environment *env,int64_t text) {
+extern int64_t laxis_reader_layout_schema(void *,int64_t);
+static int64_t read_layout_value(struct laxis_environment *env,int64_t text,int validate) {
     if (!env || !env->arena || env->open) return -3;
     void *scratch=NULL;
     int64_t root=0;
     const int64_t parsed=read_preference_document(env,text,laxis_reader_layout_one_datum,1,&scratch,&root);
     if (parsed<0 && parsed!=-52) return parsed;
-    if (parsed>0) {
+    if (parsed>0 && validate) {
+        root=laxis_reader_layout_schema(scratch,root);
+        if (root<0) { free(scratch); scratch=NULL; }
+    }
+    if (scratch) {
         int64_t value=laxis_environment_begin(env);
         if (value<0) { free(scratch); return value; }
         value=laxis_reader_studio_layout_datum(env,scratch,root);
@@ -251,13 +256,43 @@ INTERNAL int64_t laxis_native_studio_layout_read(struct laxis_environment *env,i
     static const unsigned char oversized[]="layout exceeds 32 KiB";
     static const unsigned char not_text[]="Expected layout source text";
     static const unsigned char invalid[]="Expected one valid layout datum";
+    static const unsigned char invalid_layout[]="Invalid layout document; see layout schema";
     const int64_t status=laxis_environment_begin(env);
     if (status<0) return status;
     const int64_t message=!source.data ? laxis_arena_text(env->arena,not_text,sizeof not_text-1) :
         source.length>SOURCE_LIMIT ? laxis_arena_text(env->arena,oversized,sizeof oversized-1) :
+        validate && parsed>0 ? laxis_arena_text(env->arena,invalid_layout,sizeof invalid_layout-1) :
         laxis_arena_text(env->arena,invalid,sizeof invalid-1);
     const int64_t result=layout_read_reply(env,0,message);
     const int64_t committed=result<0 ? result : laxis_environment_commit(env);
     if (committed<0) { (void)laxis_environment_rollback(env); return committed; }
     return result;
+}
+
+
+INTERNAL int64_t laxis_native_studio_layout_read(struct laxis_environment *env,int64_t text) {
+    return read_layout_value(env,text,0);
+}
+
+INTERNAL int64_t laxis_native_studio_layout_validate(struct laxis_environment *env,int64_t text) {
+    return read_layout_value(env,text,1);
+}
+
+extern int64_t laxis_reader_layout_envelope(void *,int64_t);
+extern int64_t laxis_reader_studio_layout_same_datum(void *,int64_t,void *,int64_t,int64_t);
+
+INTERNAL int64_t laxis_native_studio_layout_matches(struct laxis_environment *env,
+        int64_t source,int64_t stock,int64_t legacy) {
+    if (!env || !env->arena || env->open || (legacy!=0 && legacy!=1)) return -3;
+    void *a=NULL,*b=NULL;
+    int64_t x=0,y=0;
+    const int64_t left=read_preference_document(env,source,laxis_reader_layout_one_datum,1,&a,&x);
+    if (left<=0) return left==-53 ? left : laxis_native_startup_bool(env,0);
+    if (legacy) x=laxis_reader_layout_envelope(a,x);
+    const int64_t right=x<0 ? 0 :
+        read_preference_document(env,stock,laxis_reader_layout_one_datum,1,&b,&y);
+    const int64_t equal=right>0 && laxis_reader_studio_layout_same_datum(a,x,b,y,0);
+    free(b);
+    free(a);
+    return right==-53 ? right : laxis_native_startup_bool(env,equal);
 }

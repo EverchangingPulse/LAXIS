@@ -49,6 +49,24 @@ static void expect_symbol(int64_t value,const char *name) {
     CHECK(v.data && v.length==strlen(name) && !memcmp(v.data,name,v.length));
 }
 
+static int layout_migration_test(int fd,int legacy) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const int64_t reply=laxis_studio_dispatch(&env,fd,str("layout-migrate"),empty,empty);
+    if (reply<0) fprintf(stderr,"Layout migration returned %lld (slots=%llu, text=%llu)\n",
+        (long long)reply,(unsigned long long)((const uint64_t *)memory)[0],
+        (unsigned long long)((const uint64_t *)memory)[2]);
+    CHECK(reply>0);
+    expect_text(laxis_arena_car(memory,reply),legacy ?
+        "Adaptive default active; previous layouts backed up in ide/layout-backups/1" : "Layout ready");
+    const int64_t tail=laxis_arena_cdr(memory,reply);
+    expect_symbol(laxis_arena_car(memory,tail),legacy ? "auto" : "wide");
+    expect_symbol(laxis_arena_car(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,tail))),"layout");
+    puts("PASS: native dispatcher restores the original adaptive layout and migration marker");
+    return 0;
+}
+
 static int layout_dispatch_test(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -75,8 +93,11 @@ static int layout_dispatch_test(int fd) {
     for (size_t i=0;i<sizeof invalid/sizeof *invalid;++i)
         expect_text(layout_payload(laxis_studio_dispatch(&env,fd,str("layout-datum"),str(invalid[i]),empty),0),
             "Expected one valid layout datum");
+    expect_text(laxis_studio_dispatch(&env,fd,str("layout-repr"),
+        str("[root -9223372036854775808 true \"a\\b\\f\" . tail]"),empty),
+        "(root -9223372036854775808 true \"a\\b\\f\" . tail)");
     CHECK(!env.open);
-    puts("PASS: native dispatcher reads the shipped layout, preserves signed values, and rejects malformed data");
+    puts("PASS: native dispatcher round-trips layout data, reads the shipped layout, and rejects malformed input");
     return 0;
 }
 
@@ -166,6 +187,7 @@ int main(int argc,char **argv) {
     CHECK(laxis_environment_init(&env,memory,frames,16,rows,256)==0);
     if (!strncmp(argv[2],"dispatch",8)) {
         const int ret=!strcmp(argv[2],"dispatch-layout") ? layout_dispatch_test(fd) :
+            !strncmp(argv[2],"dispatch-migrate",16) ? layout_migration_test(fd,!strcmp(argv[2],"dispatch-migrate-legacy")) :
             dispatch_test(fd,!strcmp(argv[2],"dispatch-fail"));
         close(fd);
         return ret;

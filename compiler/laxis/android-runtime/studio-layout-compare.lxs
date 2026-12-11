@@ -1,0 +1,41 @@
+; Compare source layout data entirely in the two parsed scratch arenas.
+; The shipped layout schema admits only small machine integers.
+(defn studio_layout_text_equal ((a :i64) (x :i64) (i :i64)
+                                (b :i64) (y :i64) (j :i64)
+                                (xend :i64) (yend :i64)) :i64
+    (if (= i xend) (= j yend)
+        (if (= j yend) 0
+            (let ((left (layout_text_next a x i)) (right (layout_text_next b y j)))
+                (if (= (bit-and left 2097151) (bit-and right 2097151))
+                    (studio_layout_text_equal a x (text_scalar_offset left)
+                        b y (text_scalar_offset right) xend yend) 0)))))
+
+(defn studio_layout_bytes_equal ((a :i64) (x :i64) (b :i64) (y :i64)
+                                 (i :i64) (end :i64)) :i64
+    (if (= i end) 1
+        (if (= (arena_lexeme_byte a x i) (arena_lexeme_byte b y i))
+            (studio_layout_bytes_equal a x b y (+ i 1) end) 0)))
+
+(defn studio_layout_atom_equal ((a :i64) (x :i64) (b :i64) (y :i64)) :i64
+    (if (arena_quoted_text a x)
+        (if (arena_quoted_text b y)
+            (studio_layout_text_equal a x 1 b y 1
+                (- (arena_lexeme_length a x) 1) (- (arena_lexeme_length b y) 1)) 0)
+        (if (arena_quoted_text b y) 0
+            (let ((value (layout_number_bounded a x 2048)))
+                (if (= value -4097)
+                    (let ((length (arena_lexeme_length a x)))
+                        (if (= length (arena_lexeme_length b y))
+                            (studio_layout_bytes_equal a x b y 0 length) 0))
+                    (= value (layout_number_bounded b y 2048)))))))
+
+(defn studio_layout_same_datum ((a :i64) (x :i64) (b :i64) (y :i64) (depth :i64)) :i64
+    (if (< 128 depth) 0
+        (if (if (= x 0) 1 (= y 0)) (= x y)
+            (let ((left (arena_kind a x)) (right (arena_kind b y)))
+                (if (= left right)
+                    (if (= left 2)
+                        (if (studio_layout_same_datum a (arena_car a x) b (arena_car b y) (+ depth 1))
+                            (studio_layout_same_datum a (arena_cdr a x) b (arena_cdr b y) depth) 0)
+                        (if (= left 1) (studio_layout_atom_equal a x b y) 0)) 0)))))
+
