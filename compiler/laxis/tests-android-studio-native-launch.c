@@ -345,6 +345,29 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int project_properties_dispatch(int fd,int kind) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const int64_t reply=laxis_studio_dispatch(&env,fd,
+        str(kind==2 ? "ui-workspace-startup" : "ui-project-properties"),
+        str(kind==2 ? "planner" : (kind==1 ? "1.0.2" : "invalid")),empty);
+    if (reply<0) fprintf(stderr,"Project properties %d returned %lld\n",kind,(long long)reply);
+    CHECK(reply>0);
+    if (kind==2) expect_text(reply,"Startup saved");
+    else {
+        const int64_t action=laxis_arena_car(memory,reply);
+        const int64_t fields=laxis_arena_cdr(memory,action);
+        expect_text(laxis_arena_car(memory,fields),"Properties: base");
+        expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,reply)),
+            kind ? "Updated version in projects/planner/modules/base/base.lxd" : "Invalid property value");
+    }
+    puts(kind==2 ? "PASS: native project settings persist the chosen startup project" :
+        (kind ? "PASS: native module properties save a validated version" :
+            "PASS: native project properties reject an invalid version without writing"));
+    return 0;
+}
+
 static int export_handoff_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -736,6 +759,9 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-export-plan") ? export_plan_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-export-inputs") ? export_inputs_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-export-handoff") ? export_handoff_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-properties-invalid") ? project_properties_dispatch(fd,0) :
+            !strcmp(argv[2],"dispatch-properties-version") ? project_properties_dispatch(fd,1) :
+            !strcmp(argv[2],"dispatch-properties-startup") ? project_properties_dispatch(fd,2) :
             !strcmp(argv[2],"dispatch-export-bad-dispatch") ? export_inputs_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-export-duplicate-dispatch") ? export_inputs_dispatch(fd,2) :
             !strcmp(argv[2],"dispatch-export-symlink") ? export_plan_dispatch(fd,1) :

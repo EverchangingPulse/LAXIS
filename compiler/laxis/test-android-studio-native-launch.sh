@@ -63,6 +63,13 @@ cat > dispatch.lxs <<'LXS'
         ((eq? event "standalone-native-plan") (studio-project-export-plan argument))
         ((eq? event "standalone-native-inputs") (studio-project-export-inputs argument))
         ((eq? event "project-apk") (do (set project argument) (ps-project-apk) (list build-action status)))
+        ((eq? event "ui-project-properties")
+            (do (set project "planner") (set project-prefix "projects/planner/")
+                (set selected-module "projects/planner/modules/base/base.lxd")
+                (ps-properties-command "module-properties" "")
+                (ps-properties-command "property-version" argument)
+                (list build-action status)))
+        ((eq? event "ui-workspace-startup") (do (ps-properties-command "set-startup" argument) status))
         ((eq? event "ui-project-dependency")
             (do (if (eq? argument "cycle")
                     (ps-add-dependency "projects/dependency/dependency.lxp" "projects/planner/planner.lxp")
@@ -170,6 +177,14 @@ LXS
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"
         printf '%s\n' '(workspace (projects ("projects/planner/planner.lxp" "projects/dependency/dependency.lxp")))' > "$mode/Workspace.lxw"
         timeout 15 "$qemu" ./launch "$mode" dispatch-workspace-build
+        cp -- "$mode/projects/planner/modules/base/base.lxd" original-properties.lxd
+        timeout 15 "$qemu" ./launch "$mode" dispatch-properties-invalid
+        cmp -- original-properties.lxd "$mode/projects/planner/modules/base/base.lxd"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-properties-version
+        grep -Fq '(version "1.0.2")' "$mode/projects/planner/modules/base/base.lxd"
+        cp -- original-properties.lxd "$mode/projects/planner/modules/base/base.lxd"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-properties-startup
+        grep -Fq '(startup-project "planner")' "$mode/Workspace.lxw"
         timeout 15 "$qemu" ./launch "$mode" dispatch-module-build
         artifact="$mode/build-asm/projects/planner/src/base.lxs/module.S"
         untouched="$mode/build-asm/projects/planner/src/main.lxs/module.S"
