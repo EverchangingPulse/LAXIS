@@ -10,6 +10,7 @@
 
 (defn arm64-boxed-unary-primitive (op)
     (cond
+        ((eq? op '%studio-immutable-collection-data?) "laxis_reader_resource_immutable_collection_data")
         ((eq? op 'studio-memory-mib) "laxis_reader_studio_memory_mib")
         ((eq? op 'studio-layout-validate) "laxis_native_studio_layout_validate")
         ((eq? op '%native-test-repr) "laxis_reader_native_test_repr")
@@ -99,6 +100,7 @@
 
 (defn arm64-boxed-binary-primitive (op)
     (cond
+        ((eq? op '%studio-eager-array-ref) "laxis_reader_resource_eager_array_ref")
         ((eq? op '%studio-eager-vector-ref) "laxis_reader_resource_eager_vector_ref")
         ((eq? op '%studio-eager-tuple-ref) "laxis_reader_resource_eager_tuple_ref")
         ((eq? op 'text-codepoint-ref) "laxis_reader_native_text_codepoint_ref")

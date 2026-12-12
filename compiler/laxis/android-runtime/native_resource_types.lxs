@@ -64,3 +64,23 @@
     (let ((arena (circular_session_arena env)))
         (let ((words (circular_session_words arena)))
             (if (cc_arena_ok arena words) (linear_tuple_ref arena words tuple index) -53))))
+
+(defn resource_eager_array_ref ((env :i64) (array :i64) (index :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words)
+                (if (if (= (cc_kind arena words array) 23) (pairs_text_valid arena words array) 0)
+                    (if (= (cc_kind arena words index) 3)
+                        (let ((offset (cc_field arena words index 1))
+                              (width (word_div (cc_field arena words array 2) 8)))
+                            (if (if (< offset 0) 0 (< offset width))
+                                (pairs_row_word (pairs_address arena words array) offset width) -52)) -52)
+                    -52)
+                -53))))
+
+(defn resource_immutable_collection_data ((env :i64) (value :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words)
+                (cc_box_scalar arena words 4 (= (< (cc_immutable arena words value 0 524288) 0) 0))
+                -53))))

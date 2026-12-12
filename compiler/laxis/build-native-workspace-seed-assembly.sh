@@ -47,6 +47,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/native_resource_types.lxs" resource-types.lxs
     cp "$root/../../lib/collections.lxs" promise-library.lxs
     cp "$root/android-runtime/native_semaphore.lxs" semaphore.lxs
+    cp "$root/android-runtime/studio_lazy_builder.lxs" lazy-builder.lxs
     cp "$root/android-runtime/studio_lazy_sequences.lxs" lazy-sequences.lxs
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
     cp "$root/android-runtime/native_doubly_linked_list.lxs" doubly-linked.lxs
@@ -332,6 +333,7 @@ fi
               (pairs_text_valid 3 "laxis_reader_pairs_text_valid") (pairs_address 3 "laxis_reader_pairs_address")
               (pairs_row_word 3 "laxis_reader_pairs_row_word") (linear_tuple_ref 4 "laxis_reader_linear_tuple_ref")
               (cc_field 4 "laxis_reader_cc_field")
+              (cc_immutable 5 "laxis_reader_cc_immutable")
               ))
         (launch-semaphore-kernel)
         (arm64-standalone-reader-unit
@@ -440,16 +442,21 @@ fi
                 (try (values true (force promise)) (finally (semaphore-release! permit)))
                 (values false unit)))))
 
+(defn launch-lazy-class-binding (name initializer public-fields private-fields)
+    (arm64-require (if (arm64-phase-form? initializer 'class 4)
+        (if (null? (at initializer 2)) (= (at initializer 3) (list 'quote public-fields)) false)
+        false) "Unexpected stock lazy collection class")
+    (list 'set name (list 'class (at initializer 1) nil (list 'quote (append public-fields private-fields)))))
+
 (defn launch-promise-bindings ()
     (map (fn (form)
         (let ((name (at form 1)) (initializer (at form 2)))
-            (if (arm64-startup-symbol-in? name '(%lazy-vector-class %lazy-tuple-class))
-                (do
-                    (arm64-require (if (arm64-phase-form? initializer 'class 4)
-                        (if (null? (at initializer 2)) (= (at initializer 3) '(quote (size force))) false)
-                        false) "Unexpected stock lazy sequence class")
-                    (list 'set name (list 'class (at initializer 1) nil '(quote (size force promises)))))
-                (list 'set name initializer))))
+            (cond
+                ((arm64-startup-symbol-in? name '(%lazy-vector-class %lazy-tuple-class))
+                    (launch-lazy-class-binding name initializer '(size force) '(promises)))
+                ((eq? name '%lazy-builder-class)
+                    (launch-lazy-class-binding name initializer '(size count sealed) '(transforms inputs running results)))
+                (else (list 'set name initializer)))))
         (launch-promise-root-declarations)))
 
 (defn launch-helper-name? (name)
@@ -2557,7 +2564,8 @@ fi
                            (append (launch-renderer-declarations (launch-promise-library)
                                (launch-promise-helpers) "stock promise library")
                                (list (launch-promise-budget-declaration))
-                               (read (text+ "(" (read-text-file "lazy-sequences.lxs") "\n)")))
+                               (read (text+ "(" (read-text-file "lazy-sequences.lxs") "\n)"))
+                               (read (text+ "(" (read-text-file "lazy-builder.lxs") "\n)")))
                            nil)
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))

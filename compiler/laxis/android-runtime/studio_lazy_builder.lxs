@@ -1,0 +1,95 @@
+; Native Studio's staged lazy arrays use the stock builder class with
+; private transform, input, and per-slot memoization fields.
+(defn studio-lazy-transforms? (transforms)
+    (if (null? transforms) true
+        (if (function? (car transforms))
+            (studio-lazy-transforms? (cdr transforms)) false)))
+
+(defn lazy-builder (size transforms)
+    (if (if (integer? size) (if (< size 0) false (<= size 1000000)) false)
+        (if (function? transforms)
+            (new %lazy-builder-class size 0 false transforms nil nil nil)
+            (if (if (list? transforms) (= (length transforms) size) false)
+                (if (studio-lazy-transforms? transforms)
+                    (new %lazy-builder-class size 0 false transforms nil nil nil)
+                    (error "expected function"))
+                (error "lazy-builder transform count mismatch")))
+        (error "invalid lazy-builder size")))
+
+(defn studio-lazy-builder? (value)
+    (studio-lazy-sequence-of? value %lazy-builder-class))
+
+(defn studio-lazy-builder-index (builder index)
+    (if (integer? index)
+        (if (if (< index 0) false (< index (raw-slot builder 'size))) index
+            (error "collection index out of bounds"))
+        (error "expected i64")))
+
+(defn studio-lazy-find-index (entries index)
+    (if (null? entries) nil
+        (if (= (car (car entries)) index) (car entries)
+            (studio-lazy-find-index (cdr entries) index))))
+
+(defn lazy-contribute! (builder index value)
+    (if (studio-lazy-builder? builder)
+        (if (raw-slot builder 'sealed) (error "lazy-builder is sealed")
+            (let ((position (studio-lazy-builder-index builder index))
+                  (inputs (raw-slot builder 'inputs)))
+                (if (studio-lazy-find-index inputs position) (error "duplicate lazy-builder contribution")
+                    (if (%studio-immutable-collection-data? value)
+                        (do
+                            (raw-set-slot builder 'inputs (cons (cons position value) inputs))
+                            (raw-set-slot builder 'count (+ (raw-slot builder 'count) 1))
+                            builder)
+                        (error "collection values must contain only immutable data")))))
+        (error "expected lazy-builder")))
+
+(defn lazy-seal! (builder)
+    (if (studio-lazy-builder? builder)
+        (if (raw-slot builder 'sealed) (error "lazy-builder is sealed")
+            (if (= (raw-slot builder 'count) (raw-slot builder 'size))
+                (do (raw-set-slot builder 'sealed true) builder)
+                (error "incomplete lazy-builder")))
+        (error "expected lazy-builder")))
+
+(defn studio-lazy-drop-running (running index)
+    (if (null? running) nil
+        (if (= (car running) index) (cdr running)
+            (cons (car running) (studio-lazy-drop-running (cdr running) index)))))
+
+(defn studio-lazy-contains-running? (running index)
+    (if (null? running) false
+        (if (= (car running) index) true
+            (studio-lazy-contains-running? (cdr running) index))))
+
+(defn studio-lazy-builder-transform (builder index)
+    (let ((source (raw-slot builder 'transforms)))
+        (if (function? source) source (at source index))))
+
+(defn studio-lazy-builder-force-slot (builder index)
+    (let ((running (raw-slot builder 'running)))
+        (if (studio-lazy-contains-running? running index)
+            (error "recursive lazy-builder forcing")
+            (do
+                (raw-set-slot builder 'running (cons index running))
+                (try
+                    (let ((result ((studio-lazy-builder-transform builder index)
+                                  (cdr (studio-lazy-find-index (raw-slot builder 'inputs) index)))))
+                        (raw-set-slot builder 'results
+                            (cons (cons index result) (raw-slot builder 'results)))
+                        result)
+                    (finally
+                        (raw-set-slot builder 'running
+                            (studio-lazy-drop-running (raw-slot builder 'running) index))))))))
+
+(defn studio-lazy-builder-ref (builder index)
+    (let ((position (studio-lazy-builder-index builder index)))
+        (if (raw-slot builder 'sealed)
+            (let ((memo (studio-lazy-find-index (raw-slot builder 'results) position)))
+                (if memo (cdr memo) (studio-lazy-builder-force-slot builder position)))
+            (error "lazy-builder is not sealed"))))
+
+(defn array-ref (array index)
+    (if (studio-lazy-builder? array)
+        (studio-lazy-builder-ref array index)
+        (%studio-eager-array-ref array index)))
