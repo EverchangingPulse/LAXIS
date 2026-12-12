@@ -52,6 +52,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/native_shared_lazy_array.lxs" shared-lazy-array.lxs
     cp "$root/android-runtime/native_canvas.lxs" canvas.lxs
     cp "$root/android-runtime/native_scalar_math.lxs" scalar-math.lxs
+    cp "$root/android-runtime/native_sequence_primitives.lxs" sequence-primitives.lxs
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
     cp "$root/android-runtime/native_doubly_linked_list.lxs" doubly-linked.lxs
     cp "$root/android-runtime/native_dictionary_pairs.lxs" dictionary-pairs.lxs
@@ -461,6 +462,23 @@ fi
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
               (circular_session_words 1 "laxis_reader_circular_session_words")
               ))
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file "sequence-primitives.lxs") "\n)"))
+            '((native_buffer_capability 0 "")
+              (cc_kind 3 "laxis_reader_cc_kind")
+              (cc_field 4 "laxis_reader_cc_field")
+              (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+              (cc_box_scalar 4 "laxis_reader_cc_box_scalar")
+              (cc_cons 4 "laxis_reader_cc_cons")
+              (cc_count_list 4 "laxis_reader_cc_count_list")
+              (deque_room 3 "laxis_reader_deque_room")
+              (deque_drop 4 "laxis_reader_deque_drop")
+              (deque_get_valid_index 4 "laxis_reader_deque_get_valid_index")
+              (deque_copy_prefix 5 "laxis_reader_deque_copy_prefix")
+              (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
+              (circular_session_arena 1 "laxis_reader_circular_session_arena")
+              (circular_session_words 1 "laxis_reader_circular_session_words")
+              ))
         (apply text+
             (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
                 '(circular-list list->circular-list circular-list->list circular-list-ref circular-list-append circular-list-insert
@@ -490,7 +508,7 @@ fi
                   priority-queue-empty? stack-trace
                   text-line-index text-line-index? text-line-count text-line-at
                   trie trie-insert trie-lookup trie-prefix type-of value-size socket? window? %shared-lazy-array? semaphore semaphore-acquire! semaphore-release! shared-lazy-array
-                  canvas canvas? canvas-size rgb pixel clear draw-pixel draw-rect draw-line draw-circle draw-image anchor center graphics-capabilities sqrt bit-not bit-and bit-or bit-xor real-pow)))))
+                  canvas canvas? canvas-size rgb pixel clear draw-pixel draw-rect draw-line draw-circle draw-image anchor center graphics-capabilities sqrt bit-not bit-and bit-or bit-xor real-pow range with-at)))))
 
 (defn stage-policy ()
     (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))

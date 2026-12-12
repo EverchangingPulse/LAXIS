@@ -1101,6 +1101,8 @@
         ((eq? name 'bit-or) '("math_bit_or" 2 "laxis_reader_math_session_bit_or"))
         ((eq? name 'bit-xor) '("math_bit_xor" 2 "laxis_reader_math_session_bit_xor"))
         ((eq? name 'real-pow) '("math_real_pow" 2 "laxis_reader_math_session_real_pow"))
+        ((eq? name 'range) '("sequence_range" 1 "laxis_reader_sequence_session_range"))
+        ((eq? name 'with-at) '("sequence_with_at" 3 "laxis_reader_sequence_session_with_at"))
         (else nil)))
 
 (defn arm64-boxed-studio-primitive? (name)

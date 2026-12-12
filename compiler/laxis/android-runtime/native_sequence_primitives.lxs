@@ -1,0 +1,50 @@
+; Arena-resident list helpers. Capacity is checked before allocation so a
+; rejected operation never publishes a partially constructed list.
+(defn sequence_range_tail ((arena :i64) (words :i64) (count :i64) (tail :i64)) :i64
+    (if (= count 0) tail
+        (let ((next (- count 1)))
+            (let ((item (cc_box_scalar arena words 3 next)))
+                (if (< item 0) item
+                    (let ((cell (cc_cons arena words item tail)))
+                        (if (< cell 0) cell (sequence_range_tail arena words next cell))))))))
+
+(defn sequence_range ((arena :i64) (words :i64) (value :i64)) :i64
+    (if (= (cc_kind arena words value) 3)
+        (let ((count (cc_field arena words value 1)))
+            (if (< count 1) 0
+                (if (< 1000000 count) -53
+                    (if (deque_room arena words (* count 2))
+                        (sequence_range_tail arena words count 0) -53))))
+        -52))
+
+(defn sequence_with_at ((arena :i64) (words :i64) (list :i64)
+                        (index :i64) (value :i64)) :i64
+    (let ((size (cc_count_list arena words list 0)))
+        (if (< size 0) size
+            (let ((position (deque_get_valid_index arena words index size)))
+                (if (< position 0) position
+                    (if (deque_room arena words (+ position 1))
+                        (let ((tail (deque_drop arena words list (+ position 1))))
+                            (let ((cell (cc_cons arena words value tail)))
+                                (if (< cell 0) cell
+                                    (deque_copy_prefix arena words list position cell))))
+                        -53))))))
+
+(defn sequence_session_range ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (sequence_range arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn sequence_session_with_at ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 3)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (sequence_with_at arena words (word_buffer_get args 0 count)
+                        (word_buffer_get args 1 count) (word_buffer_get args 2 count)) -53)))
+            -52)
+        -51))

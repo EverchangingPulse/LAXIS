@@ -1,0 +1,21 @@
+(defn sequence_test ((arena :i64) (count :i64) (one :i64) (new :i64)) :i64
+    (let ((values (sequence_range arena 384 count)))
+        (if (= (cc_count_list arena 384 values 0) 3)
+            (let ((updated (sequence_with_at arena 384 values one new)))
+                (if (= (cc_count_list arena 384 updated 0) 3)
+                    (let ((old_tail (cc_field arena 384 values 2))
+                          (changed_tail (cc_field arena 384 updated 2)))
+                        (if (if (= (cc_field arena 384 changed_tail 1) new)
+                                (= (cc_field arena 384 old_tail 2) (cc_field arena 384 changed_tail 2)) 0)
+                            (if (= (cc_field arena 384 (cc_field arena 384 old_tail 1) 1) 1) 0 4)
+                            3))
+                    2))
+            1)))
+
+(defn test () :i64
+    (let ((arena (static_word_buffer 384)))
+        (if (= (cc_init arena 384 80) 0)
+            (let ((count (cc_box_scalar arena 384 3 3)) (one (cc_box_scalar arena 384 3 1))
+                  (item (cc_box_scalar arena 384 3 93)))
+                (sequence_test arena count one item))
+            5)))
