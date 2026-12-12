@@ -117,6 +117,28 @@ cat > dispatch.lxs <<'LXS'
                 (list git-conflict-active git-conflict-base git-conflict-ours git-conflict-theirs
                     git-conflict-worktree build-action git-admin-command git-output)))
         ((eq? event "ui-valid-utf8") (text-valid-utf8? argument))
+        ((eq? event "ui-git-sequencer")
+            (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
+                (git-rebase-start)
+                (git-rebase-plan-result (text+
+                    "Git fixture\nLAXIS-BASE:1111111111111111\nLAXIS-HEAD:abcdef0123456789\n"
+                    "LAXIS-BRANCH:refs/heads/topic\nLAXIS-COMMIT:1234567890abcdef First\n"
+                    "LAXIS-COMMIT:abcdef0123456789 Second\n[exit 0]"))
+                (git-rebase-selection "1")
+                (git-rebase-edit "fixup")
+                (git-rebase-review)
+                (let ((approval build-action) (command git-admin-command) (todo (git-rebase-todo)))
+                    (set build-action nil)
+                    (if (eq? argument "stale") (set git-target "/tmp/Other repository") unit)
+                    (git-admin-confirmed "yes")
+                    (let ((confirmed build-action) (notice git-output))
+                        (set git-target "/tmp/Verified repository")
+                        (git-bisect-open)
+                        (git-bisect-state-result (text+
+                            "Git fixture\nLAXIS-HEAD:abcdef0123456789\n"
+                            "LAXIS-BISECT:0123456789abcdef\n[exit 0]"))
+                        (git-bisect-action "skip")
+                        (list approval command todo confirmed notice build-action git-admin-command)))))
         ((eq? event "ui-git-history-report")
             (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
                 (git-history-browser)
@@ -299,6 +321,8 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-partial-guarded
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-partial-stale
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-history-report
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-sequencer-current
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-sequencer-stale
         timeout 15 "$qemu" ./launch "$mode" dispatch-text-valid-utf8
         printf '%s\n' '(+ 1 2)' '(+ 3 4)' > "$mode/src/git-editor-fixture.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-valid

@@ -369,6 +369,37 @@ static int valid_utf8_dispatch(int fd) {
     return 0;
 }
 
+static int git_sequencer_dispatch(int fd,int stale) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t rows=laxis_studio_dispatch(&env,fd,str("ui-git-sequencer"),str(stale?"stale":"current"),empty);
+    if (rows<0) fprintf(stderr,"Git sequencer returned %lld\n",(long long)rows);
+    CHECK(rows>0);
+    int64_t values[7];
+    for(size_t i=0;i<7;i++) {
+        values[i]=laxis_arena_car(memory,rows);
+        rows=laxis_arena_cdr(memory,rows);
+    }
+    expect_text(laxis_arena_car(memory,values[0]),"choose");
+    const struct text_view plan=laxis_arena_text_view(memory,values[1]);
+    CHECK(view_contains(plan,"refs/heads/topic") && view_contains(plan,"laxis/recovery-abcdef0123456789"));
+    CHECK(view_contains(plan,"--no-update-refs") && !view_contains(plan,"git push"));
+    expect_text(values[2],"pick 1234567890abcdef\nfixup abcdef0123456789\n");
+    if (stale) {
+        CHECK(values[3]==0);
+        expect_text(values[4],"Operation expired. Reopen the menu.");
+    } else {
+        expect_text(laxis_arena_car(memory,values[3]),"git-shell");
+    }
+    expect_text(laxis_arena_car(memory,values[5]),"choose");
+    const struct text_view bisect=laxis_arena_text_view(memory,values[6]);
+    CHECK(view_contains(bisect,"0123456789abcdef") && view_contains(bisect,"git bisect skip"));
+    puts(stale ? "PASS: native rebase rejects a changed repository before dispatch"
+        : "PASS: native rebase and bisect preserve confirmation and recovery guards");
+    return 0;
+}
+
 static int git_history_report_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1112,6 +1143,8 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-git-conflict-confirm") ? git_conflict_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-conflict-stale") ? git_conflict_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-text-valid-utf8") ? valid_utf8_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-git-sequencer-current") ? git_sequencer_dispatch(fd,0) :
+            !strcmp(argv[2],"dispatch-git-sequencer-stale") ? git_sequencer_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-git-history-report") ? git_history_report_dispatch(fd) :
             !strcmp(argv[2],"dispatch-git-partial-guarded") ? git_partial_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-partial-stale") ? git_partial_dispatch(fd,1) :

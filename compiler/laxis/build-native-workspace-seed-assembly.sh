@@ -973,6 +973,17 @@ fi
           git-admin-name? git-admin-short-ref git-admin-ref-list git-admin-result git-file-write
           git-actions git-advanced-menu)))
 
+(defn launch-git-sequencer-actions (forms)
+    (map (fn (name) (launch-scalar-definition forms name))
+        '(git-admin-clean-guard git-sequencer-idle-guard git-rebase-current? git-rebase-start
+          git-rebase-base-selected git-rebase-marker git-rebase-plan-menu git-rebase-plan-result
+          git-rebase-swap git-rebase-edit git-rebase-plan-valid? git-rebase-todo
+          git-rebase-sequence-editor git-rebase-guard git-rebase-backup-command git-rebase-review
+          git-rebase-selection git-admin-confirmed
+          git-bisect-current? git-bisect-state-command git-bisect-open git-bisect-state-result
+          git-bisect-active? git-bisect-active-guard git-bisect-action
+          git-bisect-good-selected git-bisect-bad-selected)))
+
 (defn launch-alien-travel-command (library)
     (let ((form (launch-scalar-definition library 'alien-travel-command)))
         (arm64-require (= (at form 2) '(name old position tip log next before after redo))
@@ -1955,6 +1966,7 @@ fi
                              git-partial-select git-revert-file-start git-revert-file-confirmation
                              git-revert-file-apply git-partial-result git-partial-command))
                        (launch-git-history-actions forms)
+                       (launch-git-sequencer-actions forms)
                        (launch-renderer-declarations forms '(terminal-command) "native terminal routing")
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)
