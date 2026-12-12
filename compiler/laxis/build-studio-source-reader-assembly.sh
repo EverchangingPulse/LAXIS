@@ -14,9 +14,14 @@ cd "$work"
     done
     cat <<'LXS'
 (defn emit (src)
-    (list true (arm64-standalone-reader-unit (read src)
+    (list true (text+
+        ; Stack arguments are private to the call, including reentrant readers.
+        ".text\n.p2align 2\n.hidden laxis_guest_reader_dispatch\nlaxis_guest_reader_dispatch:\n    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    stp x2, x3, [sp, #16]\n    mov x2, #-1\n    add x3, sp, #16\n    mov x4, #2\n    bl laxis_reader_native_apply\n    ldp x29, x30, [sp], #32\n    ret\n"
+        (arm64-standalone-reader-unit (read src)
         '((native_text_byte 3 "laxis_native_text_byte")
           (native_arena 1 "laxis_native_arena")
+          (native_callable_arity 2 "laxis_reader_native_callable_arity")
+          (native_reader_dispatch 4 "laxis_guest_reader_dispatch")
           (native_box_word 2 "laxis_native_box_i64")
           (native_box_bool 2 "laxis_native_startup_bool")
           (native_box_unit 1 "laxis_native_box_unit")
@@ -34,7 +39,7 @@ cd "$work"
           (native_utf8_next 4 "laxis_reader_native_utf8_next")
           (native_utf8_valid_tail 4 "laxis_reader_native_utf8_valid_tail")
           (native_utf8_scalar 5 "laxis_reader_native_utf8_scalar")
-          (native_reverse_tail 4 "laxis_reader_native_reverse_tail")))))
+          (native_reverse_tail 4 "laxis_reader_native_reverse_tail"))))))
 LXS
 } > compiler.lxs
 "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/studio-source-reader.lxs" "$root/android-runtime/studio-memory-policy.lxs" "$root/../../lib/laxon-strings.lxs" "$root/../../lib/laxon-numbers.lxs")

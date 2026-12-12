@@ -154,23 +154,34 @@
     (+ pos (if (if (= byte 44)
                 (= (native_text_byte arena source (+ pos 1)) 64) 0) 2 1)))
 
-(defn ss_form ((arena :i64) (source :i64) (pos :i64) (depth :i64)) :i64
+(defn ss_reader_dispatch_head ((arena :i64) (source :i64) (pos :i64)) :i64
+    (if (= (native_text_byte arena source pos) 35)
+        (= (native_text_byte arena source (+ pos 1)) 64) 0))
+
+(defn ss_form_mode ((arena :i64) (source :i64) (pos :i64) (depth :i64) (extensions :i64)) :i64
     (if (< depth 128)
         (let ((begin (ss_skip arena source pos)))
             (let ((byte (native_text_byte arena source begin)))
                 (if (if (< byte 0) 1 (ss_close byte)) -1
                     (let ((close (ss_open byte)))
-                        (if close (ss_list arena source (+ begin 1) close (+ depth 1) 0)
+                        (if close (ss_list_mode arena source (+ begin 1) close (+ depth 1) 0 extensions)
                             (if (= byte 34) (ss_string arena source (+ begin 1))
                                 (if (ss_prefix byte)
-                                    (ss_form arena source
-                                        (ss_prefixed_operand arena source begin byte) (+ depth 1))
-                                    (if (ss_reserved_prefix arena source begin) -1
-                                        (ss_checked_atom_end arena source begin)))))))))
+                                    (ss_form_mode arena source
+                                        (ss_prefixed_operand arena source begin byte) (+ depth 1) extensions)
+                                    (if (ss_reader_dispatch_head arena source begin)
+                                        (if extensions
+                                            (let ((tag_end (ss_atom_end arena source begin)))
+                                                (if (< (+ begin 2) tag_end)
+                                                    (ss_form_mode arena source tag_end (+ depth 1) extensions)
+                                                    -1))
+                                            -1)
+                                        (if (ss_reserved_prefix arena source begin) -1
+                                            (ss_checked_atom_end arena source begin))))))))))
         -1))
 
-(defn ss_list ((arena :i64) (source :i64) (pos :i64) (close :i64)
-               (depth :i64) (seen :i64)) :i64
+(defn ss_list_mode ((arena :i64) (source :i64) (pos :i64) (close :i64)
+                    (depth :i64) (seen :i64) (extensions :i64)) :i64
     (let ((begin (ss_skip arena source pos)))
         (let ((byte (native_text_byte arena source begin)))
             (if (= byte close) (+ begin 1)
@@ -178,14 +189,17 @@
                     (if seen
                         (let ((tail (ss_skip arena source (+ begin 1))))
                             (if (ss_dot arena source tail) -1
-                                (let ((end (ss_form arena source tail depth)))
+                                (let ((end (ss_form_mode arena source tail depth extensions)))
                                     (if (< end 0) -1
                                         (let ((stop (ss_skip arena source end)))
                                             (if (= (native_text_byte arena source stop) close)
                                                 (+ stop 1) -1))))))
                         -1)
-                    (let ((end (ss_form arena source begin depth)))
-                        (if (< end 0) -1 (ss_list arena source end close depth 1))))))))
+                    (let ((end (ss_form_mode arena source begin depth extensions)))
+                        (if (< end 0) -1 (ss_list_mode arena source end close depth 1 extensions))))))))
+
+(defn ss_form ((arena :i64) (source :i64) (pos :i64) (depth :i64)) :i64
+    (ss_form_mode arena source pos depth 0))
 
 ; Compare trusted keyword literals against source bytes without copying.
 (defn ss_key_byte ((kind :i64) (index :i64)) :i64
@@ -565,12 +579,12 @@
                 (ss_value_integer env arena source pos end)
                 (native_source_symbol env source pos end)))))))
 
-(defn ss_value_prefix ((env :i64) (arena :i64) (source :i64) (pos :i64) (depth :i64)) :i64
+(defn ss_value_prefix ((env :i64) (arena :i64) (source :i64) (pos :i64) (depth :i64) (dispatch :i64)) :i64
     (let ((byte (native_text_byte arena source pos)))
         (let ((kind (if (= byte 39) 0 (if (= byte 96) 1
                           (if (= (native_text_byte arena source (+ pos 1)) 64) 3 2))))
               (operand (ss_prefixed_operand arena source pos byte)))
-            (let ((value (ss_value env arena source operand (+ depth 1))))
+            (let ((value (ss_value_mode env arena source operand (+ depth 1) dispatch)))
                 (if (< value 0) value
                     (let ((name (native_source_prefix env kind)))
                         (if (< name 0) name
@@ -578,33 +592,62 @@
                                 (if (< tail 0) tail (native_pair env name tail))))))))))
 
 (defn ss_value_list ((env :i64) (arena :i64) (source :i64) (pos :i64)
-                     (close :i64) (depth :i64) (reversed :i64)) :i64
+                     (close :i64) (depth :i64) (reversed :i64) (dispatch :i64)) :i64
     (let ((begin (ss_skip arena source pos)))
         (let ((byte (native_text_byte arena source begin)))
             (if (= byte close) (native_reverse_tail env arena reversed 0)
                 (if (ss_dot arena source begin)
-                    (let ((tail (ss_value env arena source (+ begin 1) depth)))
+                    (let ((tail (ss_value_mode env arena source (+ begin 1) depth dispatch)))
                         (if (< tail 0) tail (native_reverse_tail env arena reversed tail)))
-                    (let ((end (ss_form arena source begin depth)))
+                    (let ((end (ss_form_mode arena source begin depth dispatch)))
                         (if (< end 0) -52
-                            (let ((head (ss_value env arena source begin depth)))
+                            (let ((head (ss_value_mode env arena source begin depth dispatch)))
                                 (if (< head 0) head
                                     (let ((next (native_pair env head reversed)))
                                         (if (< next 0) next
-                                            (ss_value_list env arena source end close depth next))))))))))))
+                                            (ss_value_list env arena source end close depth next dispatch))))))))))))
 
-(defn ss_value ((env :i64) (arena :i64) (source :i64) (pos :i64) (depth :i64)) :i64
+(defn ss_value_mode ((env :i64) (arena :i64) (source :i64) (pos :i64) (depth :i64) (dispatch :i64)) :i64
     (if (< depth 128)
         (let ((begin (ss_skip arena source pos)))
             (let ((byte (native_text_byte arena source begin)))
-                (let ((end (ss_form arena source begin depth)))
+                (let ((end (ss_form_mode arena source begin depth dispatch)))
                     (if (< end 0) -52
                         (let ((close (ss_open byte)))
-                            (if close (ss_value_list env arena source (+ begin 1) close (+ depth 1) 0)
+                            (if close (ss_value_list env arena source (+ begin 1) close (+ depth 1) 0 dispatch)
                                 (if (= byte 34) (native_source_string env source begin end)
-                                    (if (ss_prefix byte) (ss_value_prefix env arena source begin depth)
-                                        (ss_value_atom env arena source begin end)))))))))
+                                    (if (ss_prefix byte) (ss_value_prefix env arena source begin depth dispatch)
+                                        (if (ss_reader_dispatch_head arena source begin)
+                                            (ss_value_dispatch env arena source begin depth dispatch)
+                                            (ss_value_atom env arena source begin end))))))))))
         -53))
+
+(defn ss_value_dispatch ((env :i64) (arena :i64) (source :i64)
+                         (begin :i64) (depth :i64) (dispatch :i64)) :i64
+    (let ((tag_end (ss_atom_end arena source begin)))
+        (let ((tag (native_text_copy_slice env source (+ begin 2) tag_end)))
+            (if (< tag 0) tag
+                (let ((operand (ss_value_mode env arena source tag_end (+ depth 1) dispatch)))
+                    (if (< operand 0) operand
+                        (native_reader_dispatch env dispatch tag operand)))))))
+
+(defn ss_value ((env :i64) (arena :i64) (source :i64) (pos :i64) (depth :i64)) :i64
+    (ss_value_mode env arena source pos depth 0))
+
+; Text input to the guest reader is not a call to eval. The scanner admits
+; #@ only with a guest dispatcher and leaves Studio's datum readers strict.
+(defn native_guest_read_text ((env :i64) (dispatch :i64) (source :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((size (native_text_size arena source)))
+            (if (< size 0) size
+                (if (< 1048576 size) -53
+                    (if (< (native_callable_arity env dispatch) -2) -52
+                        (if (< (ss_utf8_problem arena source size 0) 0)
+                            (let ((start (ss_skip arena source 0)))
+                                (let ((end (ss_form_mode arena source start 0 dispatch)))
+                                    (if (if (< start end) (= (ss_skip arena source end) size) 0)
+                                        (ss_value_mode env arena source start 0 dispatch) -52)))
+                            -52)))))))
 
 (defn ss_value_rows ((env :i64) (arena :i64) (source :i64) (length :i64)
                      (pos :i64) (rows :i64)) :i64
