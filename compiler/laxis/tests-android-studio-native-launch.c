@@ -345,6 +345,35 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int git_routing_dispatch(int fd,const char *kind) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-git-routing"),str(kind),empty);
+    if(reply<0) fprintf(stderr,"Git routing %s returned %lld\n",kind,(long long)reply);
+    CHECK(reply>0);
+    if(!strcmp(kind,"quote")) expect_text(reply,"'notes/🧪 O'\\''Reilly.lxs'");
+    else if(!strcmp(kind,"unready")) {
+        CHECK(laxis_arena_car(memory,reply)==0);
+        expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,reply)),
+            "Select and verify a repository before modifying it.");
+    } else {
+        const int64_t action=laxis_arena_car(memory,reply);
+        expect_text(laxis_arena_car(memory,action),"git-shell");
+        int64_t fields=laxis_arena_cdr(memory,action);
+        expect_text(laxis_arena_car(memory,fields),"planner");
+        fields=laxis_arena_cdr(memory,fields);
+        expect_text(laxis_arena_car(memory,fields),
+            "(cd '/tmp/O’Neil'\\''s repository' && resolved=$(git rev-parse --show-toplevel) && "
+            "{ [ \"$resolved\" = '/tmp/O’Neil'\\''s repository' ] || { printf '%s\\n' "
+            "'Repository root changed. Select the repository again.' >&2; exit 1; }; } && "
+            "{ git -c color.ui=false status --short --branch --untracked-files=all; })");
+        expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,reply)),"display");
+    }
+    printf("PASS: native Git %s preserves repository safety without invoking Git\n",kind);
+    return 0;
+}
+
 static int terminal_routing_dispatch(int fd,const char *kind) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -848,6 +877,7 @@ int main(int argc,char **argv) {
             !strncmp(argv[2],"dispatch-chat-local-",20) ? chat_local_dispatch(fd,argv[2]+20) :
             !strncmp(argv[2],"dispatch-chat-router-",21) ? chat_router_dispatch(fd,argv[2]+21) :
             !strncmp(argv[2],"dispatch-terminal-routing-",26) ? terminal_routing_dispatch(fd,argv[2]+26) :
+            !strncmp(argv[2],"dispatch-git-routing-",21) ? git_routing_dispatch(fd,argv[2]+21) :
             !strcmp(argv[2],"dispatch-export-bad-dispatch") ? export_inputs_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-export-duplicate-dispatch") ? export_inputs_dispatch(fd,2) :
             !strcmp(argv[2],"dispatch-export-symlink") ? export_plan_dispatch(fd,1) :

@@ -70,6 +70,15 @@ cat > dispatch.lxs <<'LXS'
                 (ps-properties-command "property-version" argument)
                 (list build-action status)))
         ((eq? event "ui-workspace-startup") (do (ps-properties-command "set-startup" argument) status))
+        ((eq? event "ui-git-routing")
+            (do (set project "planner") (set git-target "/tmp/O’Neil's repository")
+                (cond
+                    ((eq? argument "quote") (git-shell-quote "notes/🧪 O'Reilly.lxs"))
+                    ((eq? argument "unready")
+                        (do (set build-action nil) (set git-ready false)
+                            (git-write "git add -- README.lxs") (list build-action git-output)))
+                    (else (do (set git-ready true) (git-read "display" (git-status-command))
+                        (list build-action git-pending))))))
         ((eq? event "ui-terminal-routing")
             (do (set project "planner")
                 (cond
@@ -188,6 +197,9 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-terminal-routing-show
         timeout 15 "$qemu" ./launch "$mode" dispatch-terminal-routing-run
         timeout 15 "$qemu" ./launch "$mode" dispatch-terminal-routing-output
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-routing-quote
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-routing-unready
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-routing-ready
         grep -Fxq '25000' "$mode/ide/assistant-budget.lisp"
         rm -- "$mode/ide/assistant-budget.lisp"
         grep -Fq '(payload ())' "$mode/ide/assistant-access.lxd"

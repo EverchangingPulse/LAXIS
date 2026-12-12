@@ -583,3 +583,37 @@
     (let ((arena (native_arena env)))
         (let ((length (native_text_size arena source)))
             (if (< length 0) length (ss_codepoint_list env arena source length 0 0)))))
+
+; Quote shell arguments as opaque UTF-8 bytes. Only the ASCII quote byte
+; becomes the adjacent POSIX single-quote/backslash/single-quote sequence.
+(defn ss_git_quote_single ((sink :i64) (index :i64)) :i64
+    (if (= index 4) 0
+        (let ((status (native_text_sink_byte sink (if (= index 1) 92 39))))
+            (if (< status 0) status (ss_git_quote_single sink (+ index 1))))))
+
+(defn ss_git_quote_copy ((arena :i64) (source :i64) (sink :i64)
+                         (pos :i64) (end :i64)) :i64
+    (if (= pos end) 0
+        (let ((status (native_text_sink_byte sink (native_text_byte arena source pos))))
+            (if (< status 0) status (ss_git_quote_copy arena source sink (+ pos 1) end)))))
+
+(defn ss_git_quote_next ((arena :i64) (source :i64) (sink :i64) (length :i64) (pos :i64)) :i64
+    (if (= pos length) (native_text_sink_byte sink 39)
+        (let ((byte (native_text_byte arena source pos)))
+            (if (< byte 1) -52
+                (let ((next (ss_utf8_next arena source pos byte)))
+                    (if (< next 0) -52
+                        (let ((status (if (= byte 39) (ss_git_quote_single sink 0)
+                                        (ss_git_quote_copy arena source sink pos next))))
+                            (if (< status 0) status
+                                (ss_git_quote_next arena source sink length next)))))))))
+
+(defn native_git_shell_quote ((env :i64) (source :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((length (native_text_size arena source)))
+            (if (< length 0) length
+                (let ((sink (native_text_sink_new)))
+                    (if (= sink 0) -53
+                        (let ((opening (native_text_sink_byte sink 39)))
+                            (native_text_sink_done env sink
+                                (if (< opening 0) opening (ss_git_quote_next arena source sink length 0))))))))))

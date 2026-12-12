@@ -210,7 +210,7 @@ fi
                     (list 'payload (list layout-mode-override layout-accessory-enabled)))) "\n"))))))
 
 (defn launch-post-seed-forms (forms)
-    (let ((text-roots (append (launch-layout-text-roots) '(alien-session-conflict adaptive-destination adaptive-prefer chat-model git-target-path git-diff-tab git-watch-notice git-operation-notice
+    (let ((text-roots (append (launch-layout-text-roots) '(alien-session-conflict adaptive-destination adaptive-prefer chat-model git-target-path git-diff-tab git-watch-notice git-operation-notice git-pending
                        ide-live-entry ide-live-modules ide-live-active ide-live-previous
                        ide-release runtime-identity layout-message
                        storage-state chat-state chat-usage chat-draft chat-attachment-label ps-build-profile-path selected-module property-owner chat-access-path chat-answer chat-agent-edit chat-agent-new chat-agent-command-name
@@ -225,7 +225,7 @@ fi
           (bool-roots '(observer-dirty layout-preview debug-active debug-paused adaptive-chat-pinned git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
                         %g-wiki-show-markup git-files-visible git-change-view git-history-more
                         git-editor-enabled git-editor-mapped git-editor-blame-enabled chat-opened chat-shell))
-          (nil-roots '(chat-models property-key editor-undo-list editor-redo-list %wiki-tables git-editor-status debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
+          (nil-roots '(git-deferred chat-models property-key editor-undo-list editor-redo-list %wiki-tables git-editor-status debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
           (word-roots '(editor-find-offset debug-index window-width window-height git-history-page))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
@@ -1710,9 +1710,13 @@ fi
                              git-report-row git-report-view) "History")
                        (launch-renderer-declarations forms '(git-panel-body) "shared Git panel")
                        (launch-posix-path-declarations)
+                       '((defn git-shell-quote (value) (studio-git-shell-quote value)))
                        (launch-renderer-declarations forms
-                           '(git-shell-quote git-command-trim-end git-command-terminate
+                           '(git-command-trim-end git-command-terminate
                              git-at-root git-valid-file?) "Git workspace paths")
+                       (launch-renderer-declarations forms
+                           '(git-shell-run git-probe git-scan git-discover git-select-target git-status-command
+                             git-read git-write git-submit git-network) "native Git action preparation")
                        (launch-renderer-declarations forms
                            '(git-watch-command git-watch-visible? git-watch-row git-diff-workspace
                              git-file-fingerprint-command) "Git diff workspace")
