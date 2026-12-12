@@ -1,0 +1,67 @@
+; Lexical identity is the canonical spelling and a private owner marker.
+; Scope-tagged symbols never participate in plain-name interning.
+(defn syntax_canonical_symbol ((arena :i64) (value :i64)) :i64
+    (let ((data (symbol_scope_data arena value)))
+        (if (= data 0) value (native_car arena data))))
+
+(defn native_scoped_symbol_equal ((arena :i64) (left :i64) (right :i64)) :i64
+    (let ((a (symbol_scope_data arena left)) (b (symbol_scope_data arena right)))
+        (if (if (= a 0) 0 (= (= b 0) 0))
+            (if (= (native_car arena a) (native_car arena b))
+                (= (native_cdr arena a) (native_cdr arena b)) 0)
+            0)))
+
+(defn native_syntax_scope ((env :i64) (owner :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (native_kind arena owner) 17)
+            (let ((scope (scope_allocate arena owner)))
+                (if (< scope 0) -53 scope))
+            -52)))
+
+(defn native_syntax_tag ((env :i64) (value :i64) (scope :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (if (= (native_kind arena value) 7) (= (native_kind arena scope) 21) 0)
+            (let ((previous (symbol_scope_data arena value)))
+                (if (if (= previous 0) 0 (= (native_cdr arena previous) scope)) value
+                    (let ((plain (syntax_canonical_symbol arena value)))
+                        (let ((metadata (native_pair env plain scope)))
+                            (if (< metadata 0) metadata
+                                (let ((tagged (symbol_scope_clone arena plain metadata)))
+                                    (if (< tagged 0) -53 tagged)))))))
+            -52)))
+
+(defn native_syntax_owner ((env :i64) (value :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (native_kind arena value) 7)
+            (let ((data (symbol_scope_data arena value)))
+                (if (= data 0) 0 (scope_owner arena (native_cdr arena data))))
+            -52)))
+
+; Non-negative means budget remaining, -2 means lexical syntax was seen.
+(defn syntax_context_walk ((arena :i64) (value :i64) (depth :i64) (budget :i64)) :i64
+    (if (if (= budget 0) 1 (< 128 depth)) -53
+        (let ((kind (native_kind arena value)))
+            (if (= kind 2)
+                (let ((head (syntax_context_walk arena (native_car arena value) (+ depth 1) (- budget 1))))
+                    (if (< head 0) head (syntax_context_walk arena (native_cdr arena value) depth head)))
+                (if (= kind 7)
+                    (if (if (= (symbol_scope_data arena value) 0)
+                            (symbol_hygiene_prefix arena value) 1) -2 (- budget 1))
+                    (- budget 1))))))
+
+(defn native_syntax_contextual ((env :i64) (value :i64)) :i64
+    (let ((result (syntax_context_walk (native_arena env) value 0 524288)))
+        (if (< result -2) result (native_box_bool env (= result -2)))))
+
+(defn syntax_datum_tree ((env :i64) (arena :i64) (value :i64) (depth :i64)) :i64
+    (if (< 128 depth) -53
+        (let ((kind (native_kind arena value)))
+            (if (= kind 2)
+                (let ((head (syntax_datum_tree env arena (native_car arena value) (+ depth 1))))
+                    (if (< head 0) head
+                        (let ((tail (syntax_datum_tree env arena (native_cdr arena value) (+ depth 1))))
+                            (if (< tail 0) tail (native_pair env head tail)))))
+                (if (= kind 7) (syntax_canonical_symbol arena value) value)))))
+
+(defn native_syntax_datum ((env :i64) (value :i64)) :i64
+    (syntax_datum_tree env (native_arena env) value 0))

@@ -7,7 +7,8 @@
 
 (defn dictionary_hash ((arena :i64) (key :i64)) :i64
     (let ((kind (native_kind arena key)))
-        (if (= kind 7) (bit-and 2147483647 (* key 2654435761))
+        (if (= kind 7) (if (= (symbol_scope_data arena key) 0)
+            (bit-and 2147483647 (* key 2654435761)) -52)
             (if (= kind 1) (dictionary_hash_bytes arena key 0 (native_text_size arena key) 5381)
                 (if (if (= kind 3) 1 (= kind 4))
                     (let ((word (native_bool_payload arena key))
@@ -36,7 +37,7 @@
                         (dictionary_data_budget arena (native_cdr arena value) depth next)))
                 (if (if (< kind 0) 0
                         (if (< kind 5) 1
-                            (if (= kind 7) 1 (if (= kind 9) 1 (if (= kind 10) 1
+                            (if (= kind 7) (= (symbol_scope_data arena value) 0) (if (= kind 9) 1 (if (= kind 10) 1
                                 (if (= kind 14) 1 (= kind 19)))))))
                     (- budget 1) -52)))))
 

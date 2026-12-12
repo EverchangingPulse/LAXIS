@@ -109,8 +109,10 @@ INTERNAL int64_t laxis_binding_symbol_allocate(const struct laxis_environment *e
         const unsigned char *name,int64_t length) {
     return laxis_arena_symbol_allocate(env->arena,name,length);
 }
+extern int64_t laxis_native_symbol_scope_data(void*,int64_t);
 INTERNAL int64_t laxis_binding_symbol_equal(const struct laxis_environment *env,int64_t ref,
         const unsigned char *name,int64_t length) {
+    if (laxis_native_symbol_scope_data(env->arena,ref)) return 0;
     const struct text_view stored=laxis_arena_symbol_view(env->arena,ref);
     return stored.data && stored.length==(uint64_t)length && memcmp(stored.data,name,(size_t)length)==0;
 }

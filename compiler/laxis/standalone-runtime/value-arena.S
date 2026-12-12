@@ -192,6 +192,24 @@ laxis_arena_dictionary_view:
     b .Lname_view
 .size laxis_arena_dictionary_view, .-laxis_arena_dictionary_view
 
+.p2align 2
+.global laxis_native_symbol_scope_data
+.hidden laxis_native_symbol_scope_data
+laxis_native_symbol_scope_data:
+    cbz x1,.Lsymbol_no_scope
+    ldr x8,[x0]
+    cmp x1,x8
+    b.hi .Lsymbol_no_scope
+    add x9,x0,x1,lsl #5
+    ldr x8,[x9]
+    cmp x8,#7
+    b.ne .Lsymbol_no_scope
+    ldr x0,[x9,#24]
+    ret
+.Lsymbol_no_scope:
+    mov x0,#0
+    ret
+
 .global laxis_arena_bigint_view
 .hidden laxis_arena_bigint_view
 .type laxis_arena_bigint_view,%function

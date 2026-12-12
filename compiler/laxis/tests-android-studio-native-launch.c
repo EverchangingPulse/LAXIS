@@ -557,6 +557,26 @@ static int numeric_functions_dispatch(int fd) {
     return 0;
 }
 
+static int native_syntax_scope_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    const struct laxis_studio_text event=str("ui-native-syntax-scope");
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t result=laxis_studio_dispatch(&env,fd,event,empty,empty);
+    if (result<0) fprintf(stderr,"Syntax scope dispatch returned %lld\n",(long long)result);
+    for (int i=0;i<13;++i) {
+        CHECK(result>0);
+        const int64_t answer=laxis_arena_car(memory,result);
+        CHECK(laxis_arena_kind(memory,answer)==4 && laxis_arena_scalar_payload(memory,answer)==1);
+        result=laxis_arena_cdr(memory,result);
+    }
+    CHECK(result==0);
+    CHECK(laxis_studio_dispatch(&env,fd,event,str("bad-scope"),empty)==-52);
+    CHECK(laxis_studio_dispatch(&env,fd,event,str("scoped-key"),empty)==-52);
+    puts("PASS: native lexical scopes survive tagged symbols and stay separate from the interner");
+    return 0;
+}
+
 static int native_condition_trace_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     const struct laxis_studio_text event=str("ui-native-condition-trace");
@@ -1848,6 +1868,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-native-dictionary") ? native_dictionary_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-condition-values") ? native_condition_values_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-condition-trace") ? native_condition_trace_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-native-syntax-scope") ? native_syntax_scope_dispatch(fd) :
             !strcmp(argv[2],"dispatch-compiler-inspector") ? compiler_inspector_dispatch(fd) :
             !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :

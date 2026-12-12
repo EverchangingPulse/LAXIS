@@ -332,6 +332,30 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-syntax-scope")
+            (let ((owner (new (class 'fixture-macro-owner nil nil))))
+                (let ((a (%guest-syntax-scope owner)) (b (%guest-syntax-scope owner)))
+                    (let ((id (%guest-syntax-tag 'counter a))
+                          (same (%guest-syntax-tag 'counter a))
+                          (other (%guest-syntax-tag 'counter b))
+                          (contextual syntax-contextual?)
+                          (datum syntax->datum))
+                        (cond
+                          ((eq? argument "bad-scope") (%guest-syntax-tag 'counter owner))
+                          ((eq? argument "scoped-key") (dictionary id 5))
+                          (else
+                            (let ((tree (cons 9 (cons id 'tail))))
+                                (list (symbol? id) (funcall contextual tree)
+                                      (not (syntax-contextual? 'counter))
+                                      (not (eq? 'counter id))
+                                      (eq? id same) (not (eq? id other))
+                                      (not (eq? id 'counter))
+                                      (eq? (%guest-syntax-owner id) owner)
+                                      (null? (%guest-syntax-owner 'counter))
+                                      (eq? (funcall datum id) 'counter)
+                                      (eq? (car (cdr (funcall datum tree))) 'counter)
+                                      (eq? (cdr (cdr (funcall datum tree))) 'tail)
+                                      (not (eq? (funcall datum tree) tree))))))))))
         ((eq? event "ui-native-condition-trace")
             (cond
               ((eq? argument "fresh") (condition-trace (condition ':error "unraised")))
@@ -695,6 +719,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-dictionary
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-condition-values
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-condition-trace
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-syntax-scope
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

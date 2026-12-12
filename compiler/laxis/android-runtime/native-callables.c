@@ -99,6 +99,11 @@ extern int64_t laxis_arena_text(void*,const unsigned char*,int64_t);
 extern int64_t laxis_arena_cons(void*,int64_t,int64_t);
 
 extern struct laxis_native_text_view laxis_arena_symbol_view(void*,int64_t);
+INTERNAL int64_t laxis_native_symbol_hygiene_prefix(void *arena,int64_t value) {
+    static const char prefix[]="%hygiene-";
+    const struct laxis_native_text_view name=laxis_arena_symbol_view(arena,value);
+    return name.data && name.length>=sizeof prefix-1 && memcmp(name.data,prefix,sizeof prefix-1)==0;
+}
 extern int64_t laxis_reader_native_condition_field(struct laxis_environment*,int64_t,int64_t);
 extern int64_t laxis_reader_native_condition_family_match(int64_t,int64_t,int64_t);
 
@@ -619,6 +624,8 @@ STUDIO_UNARY_ADAPTER(ex_data,laxis_native_condition_data)
 STUDIO_UNARY_ADAPTER(ex_cause,laxis_native_condition_cause)
 STUDIO_UNARY_ADAPTER(throw,laxis_reader_native_condition_raise)
 STUDIO_UNARY_ADAPTER(condition_trace,laxis_reader_native_condition_trace)
+STUDIO_UNARY_ADAPTER(syntax_contextual,laxis_reader_native_syntax_contextual)
+STUDIO_UNARY_ADAPTER(syntax_datum,laxis_reader_native_syntax_datum)
 #undef STUDIO_UNARY_ADAPTER
 
 extern int64_t laxis_reader_native_raise_error_value(struct laxis_environment*,int64_t,int64_t);
@@ -702,7 +709,8 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {NATIVE_VARIADIC_ARITY,0,studio_primitive_ex_info},
         {1,0,studio_primitive_condition_p},{1,0,studio_primitive_condition_type},
         {1,0,studio_primitive_ex_message},{1,0,studio_primitive_ex_data},{1,0,studio_primitive_ex_cause},
-        {1,0,studio_primitive_throw},{1,0,studio_primitive_condition_trace}
+        {1,0,studio_primitive_throw},{1,0,studio_primitive_condition_trace},
+        {1,0,studio_primitive_syntax_contextual},{1,0,studio_primitive_syntax_datum}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],

@@ -181,6 +181,53 @@ laxis_native_condition_trace_save:
     mov x0,x2
     ret
 
+// A scoped symbol shares its canonical spelling; the spare slot word
+// holds a checked (canonical-symbol . lexical-scope) pair. Kind stays 7.
+.p2align 2
+.global laxis_native_symbol_scope_clone
+.hidden laxis_native_symbol_scope_clone
+laxis_native_symbol_scope_clone:
+    ldp x8,x9,[x0]
+    cmp x8,x9
+    b.hs .Lbad
+    add x10,x0,x1,lsl #5
+    ldp x11,x12,[x10]
+    ldr x13,[x10,#16]
+    add x10,x0,#32
+    add x10,x10,x8,lsl #5
+    stp x11,x12,[x10]
+    stp x13,x2,[x10,#16]
+    add x8,x8,#1
+    str x8,[x0]
+    mov x0,x8
+    ret
+
+// 21: private lexical-scope marker with the owner LAXIS frame as payload.
+.p2align 2
+.global laxis_native_syntax_scope_allocate
+.hidden laxis_native_syntax_scope_allocate
+laxis_native_syntax_scope_allocate:
+    ldp x8,x9,[x0]
+    cmp x8,x9
+    b.hs .Lbad
+    add x10,x0,#32
+    add x10,x10,x8,lsl #5
+    mov x11,#21
+    stp x11,x1,[x10]
+    stp xzr,xzr,[x10,#16]
+    add x8,x8,#1
+    str x8,[x0]
+    mov x0,x8
+    ret
+
+.p2align 2
+.global laxis_native_syntax_scope_owner
+.hidden laxis_native_syntax_scope_owner
+laxis_native_syntax_scope_owner:
+    add x8,x0,x1,lsl #5
+    ldr x0,[x8,#8]
+    ret
+
 // 16: class (name, parent, flattened slot keys).
 // 17: instance (class, field count); 18: private contiguous mutable field.
 // These storage functions are called only by the validated LAXIS record ABI.

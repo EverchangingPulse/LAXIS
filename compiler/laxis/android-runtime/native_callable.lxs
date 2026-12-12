@@ -103,7 +103,8 @@
                         (if (= lk 9)
                             (native_f64_eq (native_bool_payload arena left)
                                 (native_bool_payload arena right))
-                            (if (= lk 10) (native_big_equal arena left right) (= lk 14)))))
+                            (if (= lk 10) (native_big_equal arena left right)
+                                (if (= lk 7) (native_scoped_symbol_equal arena left right) (= lk 14))))))
                 0))))
 
 (defn native_value_eq ((env :i64) (left :i64) (right :i64)) :i64
