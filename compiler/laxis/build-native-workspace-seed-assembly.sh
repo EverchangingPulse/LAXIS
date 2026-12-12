@@ -103,7 +103,8 @@ fi
         (if (syntax-contextual? name) false
             (if (= (arm64-startup-binding-op "%studio-workspace-capability" bindings) 12)
                 (if (arm64-startup-symbol-in? name private)
-                    (arm64-boxed-interpreter-root? name (list (list (text+ name) 11))) false)
+                    (if (eq? name '%li-compiler-syntax=?) true
+                        (arm64-boxed-interpreter-root? name (list (list (text+ name) 11)))) false)
                 false))
         false))
 
