@@ -81,7 +81,8 @@ if (( profile>=2 )); then
           cat "$root/android-runtime/native_worker_result.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_call.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_bindings.lxs"; printf '\n'
-          cat "$root/android-runtime/native_worker_environment.lxs"; } > worker-runtime.lxs
+          cat "$root/android-runtime/native_worker_environment.lxs"; printf '\n'
+          cat "$root/android-runtime/native_worker_batch.lxs"; } > worker-runtime.lxs
         cp "$root/android-runtime/studio_runtime_worker.lxs" studio-runtime-worker.lxs
         cp "$root/../../interpreter/laxis-interpreter.lxs" macro-interpreter.lxs
         cp "$root/phase-expansion.lxs" macro-phase.lxs

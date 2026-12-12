@@ -1,0 +1,111 @@
+; Native owners supply prevalidated branch bundles in source order. The
+; mapped job table keeps their backing alive until every started job joins.
+; One owner lane is always available, including at a configured limit of one.
+(defn worker_batch_words () :i64 289)
+(defn worker_batch_memo_words () :i64 16385)
+(defn worker_batch_span_bytes () :i64 (* 8 (+ (worker_batch_words) (worker_batch_memo_words))))
+(defn worker_batch_memo ((batch :i64)) :i64 (+ batch (* 8 (worker_batch_words))))
+(defn worker_batch_job ((batch :i64) (index :i64)) :i64 (+ batch (* 72 index)))
+(defn worker_batch_record ((job :i64)) :i64 (+ job 32))
+
+(defn worker_batch_prepare ((owner :i64) (batch :i64) (job :i64) (bundle :i64)) :i64
+    (let ((child (worker_child_open)))
+        (if (< child 0) child
+            (let ((record (worker_batch_record job)))
+                (let ((prepared (worker_scope_prepare owner child record bundle
+                                    (worker_batch_memo batch) (worker_batch_memo_words))))
+                    (if (< prepared 0)
+                        (let ((closed (worker_child_close child record)))
+                            (if (< closed 0) closed prepared))
+                        child))))))
+
+(defn worker_batch_release ((job :i64) (result :i64)) :i64
+    (let ((record (worker_batch_record job)))
+        (let ((child (word_buffer_get record 0 5)))
+            (let ((closed (worker_child_close child record)))
+                (if (< closed 0) closed result)))))
+
+(defn worker_batch_link ((owner :i64) (value :i64) (tail :i64)) :i64
+    (if (< value 0) value
+        (if (< tail 0) tail
+            (let ((arena (circular_session_arena owner)))
+                (cc_cons arena (circular_session_words arena) value tail)))))
+
+(defn worker_batch_reverse_tail ((owner :i64) (arena :i64) (words :i64)
+                                 (items :i64) (out :i64)) :i64
+    (if (= items 0) out
+        (let ((next (worker_batch_link owner (cc_field arena words items 1) out)))
+            (if (< next 0) next
+                (worker_batch_reverse_tail owner arena words (cc_field arena words items 2) next)))))
+
+(defn worker_batch_owner_lane ((owner :i64) (batch :i64) (bundles :i64) (out :i64)) :i64
+    (let ((arena (circular_session_arena owner)))
+        (let ((words (circular_session_words arena)))
+            (if (= bundles 0)
+                (if (< out 0) out (worker_batch_reverse_tail owner arena words out 0))
+                ; Row 31 is reserved for sequential work. Continue after a
+                ; callback error but retain the first source-order error.
+                (let ((job (worker_batch_job batch 31)))
+                    (let ((child (worker_batch_prepare owner batch job (cc_field arena words bundles 1))))
+                        (if (< child 0) (if (< out 0) out child)
+                            (let ((result (worker_batch_release job
+                                    (worker_call_inline (worker_batch_record job) owner
+                                        (worker_batch_memo batch) (worker_batch_memo_words)))))
+                                (worker_batch_owner_lane owner batch (cc_field arena words bundles 2)
+                                    (if (< out 0) out (worker_batch_link owner result out)))))))))))
+
+(defn worker_batch_drain ((owner :i64) (state :i64) (batch :i64)
+                         (count :i64) (out :i64)) :i64
+    (if (= count 0) out
+        (let ((job (worker_batch_job batch (- count 1))))
+            (let ((result (worker_call_collect state job (worker_batch_record job) owner
+                            (worker_batch_memo batch) (worker_batch_memo_words))))
+                (if (= (word_buffer_get (worker_batch_record job) 3 5) 3)
+                    (let ((closed (worker_batch_release job result)))
+                        (worker_batch_drain owner state batch (- count 1)
+                            (worker_batch_link owner closed out)))
+                    ; A failed platform join is distinct from a guest
+                    ; condition. Keep that job's backing alive, drain others.
+                    (let ((recorded (word_buffer_set batch 288 (worker_batch_words) result)))
+                        (worker_batch_drain owner state batch (- count 1) result)))))))
+
+(defn worker_batch_start ((owner :i64) (state :i64) (batch :i64)
+                         (bundles :i64) (count :i64)) :i64
+    (let ((arena (circular_session_arena owner)))
+        (let ((words (circular_session_words arena)))
+            (let ((tail (cc_field arena words bundles 2)))
+                (if (if (= bundles 0) 0 (if (= tail 0) 0
+                        (< count (- (worker_state_limit state) 1))))
+                    (let ((job (worker_batch_job batch count)))
+                        (let ((child (worker_batch_prepare owner batch job (cc_field arena words bundles 1))))
+                            (if (< child 0) (worker_batch_drain owner state batch count child)
+                                (let ((started (worker_call_start state job (worker_batch_record job))))
+                                    (if (< 0 started)
+                                        (worker_batch_start owner state batch tail (+ count 1))
+                                        (if (= started 0)
+                                            (let ((released (worker_batch_release job 0)))
+                                                (worker_batch_drain owner state batch count
+                                                    (if (< released 0) released
+                                                        (worker_batch_owner_lane owner batch bundles 0))))
+                                            (worker_batch_drain owner state batch count
+                                                (worker_batch_release job started))))))))
+                    (worker_batch_drain owner state batch count
+                        (worker_batch_owner_lane owner batch bundles 0)))))))
+
+(defn worker_batch_run ((owner :i64) (handle :i64) (bundles :i64)) :i64
+    (let ((arena (circular_session_arena owner)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words)
+                (let ((state (worker_binding_address arena words handle)))
+                    (if (if (< 0 state) (= (< (cc_count_list arena words bundles 0) 0) 0) 0)
+                        (if (= bundles 0) 0
+                            (let ((batch (worker_platform_map 0 (worker_batch_span_bytes) 3 34 -1 0)))
+                                (if (< 0 batch)
+                                    (let ((result (worker_batch_start owner state batch bundles 0)))
+                                        (let ((join_failure (word_buffer_get batch 288 (worker_batch_words))))
+                                            (if (< join_failure 0) join_failure
+                                                (let ((closed (worker_platform_unmap batch (worker_batch_span_bytes))))
+                                                    (if (< closed 0) closed result)))))
+                                    -53)))
+                        -52))
+                -53))))
