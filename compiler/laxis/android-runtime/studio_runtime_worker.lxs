@@ -48,6 +48,49 @@
                     (at output 1)
                     (fn () wiki-request))))))
 
+(defn studio-runtime-error-preview (text limit)
+    (if (< limit (text-codepoint-length text))
+        (text+ (text-codepoint-slice text 0 limit) "…")
+        text))
+
+(defn studio-runtime-error-causes (cause remaining accumulated)
+    (if (condition? cause)
+        (if (= remaining 0) (text+ accumulated "\nMore causes omitted.")
+            (let ((kind (%native-test-repr (condition-type cause)))
+                  (message (studio-runtime-error-preview (ex-message cause) 256)))
+                (let ((line (text+ "\nCaused by: " kind ": " message)))
+                    (studio-runtime-error-causes (ex-cause cause) (- remaining 1)
+                        (text+ accumulated line)))))
+        accumulated))
+
+(defn studio-runtime-error-frames (frames remaining accumulated)
+    (if (cons? frames)
+        (if (= remaining 0) (text+ accumulated "\n  More frames omitted.")
+            (let ((row (car frames)))
+                (if (cons? row)
+                    (let ((name (car row)))
+                        (let ((line (studio-runtime-error-preview
+                                    (if (string? name) name (%native-test-repr name)) 160)))
+                            (studio-runtime-error-frames (cdr frames) (- remaining 1)
+                                (text+ accumulated "\n  at " line))))
+                    accumulated)))
+        accumulated))
+
+; Keep the established human-readable prefix and result shape. The guest
+; condition and trace remain inside the producing Studio owner.
+(defn studio-runtime-error-report (printed failure)
+    (let ((base (text+ printed "Error: " (ex-message failure))))
+        (try
+            (let ((kind (%native-test-repr (condition-type failure)))
+                  (data (ex-data failure))
+                  (frames (studio-runtime-error-frames (condition-trace failure) 8 "")))
+                (let ((details (if (null? data) ""
+                                (text+ "\nData: " (studio-runtime-error-preview (%native-test-repr data) 512)))))
+                    (text+ (text+ base "\nType: " kind details)
+                        (studio-runtime-error-causes (ex-cause failure) 4 "")
+                        (if (= (text-length frames) 0) "" (text+ "\nRuntime stack (innermost first; source locations unavailable):" frames)))))
+            (catch condition ignored base))))
+
 (defn studio-runtime-eval-session (session source)
     (let ((read-output (at session 2)) (read-wiki (at session 3)))
         (funcall (at session 1))
@@ -56,7 +99,7 @@
                 (list true (text+ (funcall read-output) (%native-test-repr value))
                     (funcall read-wiki)))
             (catch condition failure
-                (list false (text+ (funcall read-output) "Error: " (ex-message failure)) nil)))))
+                (list false (studio-runtime-error-report (funcall read-output) failure) nil)))))
 
 (defn studio-runtime-execute (source roots)
     (studio-runtime-eval-session (studio-runtime-open-session roots true) source))

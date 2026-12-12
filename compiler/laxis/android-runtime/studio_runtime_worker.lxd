@@ -50,5 +50,7 @@
  %li-restart-plan %li-restart-transfer %li-restart-bind-parameters %li-restart-case %li-restart-select
  %li-restart-names %li-restart-query %li-phase-space %li-phase-run %li-phase-exports %li-phase-scope
  %li-define-phase-module %li-find-export %li-import-phase %li-parallel %li-eval-list %li-eval
- laxis-interpreter-eval studio-runtime-output studio-runtime-evaluate-buffer studio-runtime-evaluate-input studio-runtime-run-source studio-runtime-worker-bindings studio-runtime-parallel studio-runtime-open-session studio-runtime-eval-session studio-runtime-execute studio-runtime-watch-session studio-runtime-expand-session
+ laxis-interpreter-eval studio-runtime-output studio-runtime-evaluate-buffer studio-runtime-evaluate-input studio-runtime-run-source studio-runtime-worker-bindings studio-runtime-parallel studio-runtime-open-session
+ studio-runtime-error-preview studio-runtime-error-causes studio-runtime-error-frames studio-runtime-error-report
+ studio-runtime-eval-session studio-runtime-execute studio-runtime-watch-session studio-runtime-expand-session
 )
