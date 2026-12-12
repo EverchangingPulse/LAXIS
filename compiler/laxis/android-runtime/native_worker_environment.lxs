@@ -33,8 +33,22 @@
                 -53)
             -53)))
 
+; Private backing for the existing runtime service ABI. The guest
+; evaluator, not this storage, controls whether a branch may use a clock.
+(defn worker_services_session_bytes () :i64 256)
+(defn worker_services_timers_bytes () :i64 3072)
+(defn worker_services_events_bytes () :i64 2560)
+(defn worker_services_bytes () :i64
+    (+ (+ (worker_services_session_bytes) (worker_services_timers_bytes))
+       (worker_services_events_bytes)))
+
+(defn worker_services_attach ((env :i64) (session :i64)) :i64
+    (let ((timers (+ session (worker_services_session_bytes))))
+        (worker_program_attach_session env session timers 64
+            (+ timers (worker_services_timers_bytes)) 64)))
+
 (defn worker_child_span_bytes () :i64
-    (+ (worker_child_arena 0) (worker_child_arena_bytes)))
+    (+ (+ (worker_child_arena 0) (worker_child_arena_bytes)) (worker_services_bytes)))
 
 (defn worker_child_map () :i64
     ; A private zeroed mapping has an untagged address on Android.
@@ -53,9 +67,11 @@
                     (if (< status 0)
                         (let ((disposed (worker_child_unmap env))) status)
                         (let ((header (worker_child_header env arena)))
-                            (if (< header 0)
-                                (let ((disposed (worker_child_unmap env))) header)
-                                env)))))
+                            (let ((ready (if (< header 0) header
+                                            (worker_services_attach env (+ arena (worker_child_arena_bytes))))))
+                                (if (< ready 0)
+                                    (let ((disposed (worker_child_unmap env))) ready)
+                                    env))))))
             -53)))
 
 ; The owner must join before disposing a running child's backing storage.

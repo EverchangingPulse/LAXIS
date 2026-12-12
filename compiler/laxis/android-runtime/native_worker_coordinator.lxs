@@ -22,18 +22,30 @@
                 (let ((count (word_buffer_set state 1 40 1))
                       (peak (word_buffer_set state 2 40 1))
                       (spawned (word_buffer_set state 3 40 0))
-                      (serial (word_buffer_set state 4 40 0)))
-                    (if (if (< count 0) 1 (if (< peak 0) 1 (if (< spawned 0) 1 (< serial 0)))) -53
+                      (serial (word_buffer_set state 4 40 0))
+                      (borrowed (word_buffer_set state 5 40 0)))
+                    (if (if (< count 0) 1 (if (< peak 0) 1
+                            (if (< spawned 0) 1 (if (< serial 0) 1 (< borrowed 0))))) -53
                         (word_buffer_set state 0 40 1)))))
         -52))
 
 (defn worker_state_limit ((state :i64)) :i64
     (if (worker_state_ok state) (word_buffer_get state 0 40) -52))
 
+(defn worker_state_isolated ((state :i64)) :i64
+    (= (word_buffer_get state 5 40) 1))
+
+(defn worker_state_snapshot ((original :i64) (copy :i64)) :i64
+    (let ((limit (word_buffer_set copy 0 40 (worker_state_limit original)))
+          (peak (word_buffer_set copy 2 40 (word_buffer_get original 2 40)))
+          (spawned (word_buffer_set copy 3 40 (word_buffer_get original 3 40)))
+          (borrowed (word_buffer_set copy 5 40 1)))
+        (if (if (< limit 0) 1 (if (< peak 0) 1 (if (< spawned 0) 1 (< borrowed 0)))) -53 0)))
+
 (defn worker_state_configure ((state :i64) (limit :i64) (in_branch :i64)) :i64
     (if (worker_state_ok state)
         (if (if (< limit 1) 1 (< 32 limit)) -52
-            (if (if in_branch 1 (not_one (word_buffer_get state 1 40))) -50
+            (if (if in_branch 1 (if (worker_state_isolated state) 1 (not_one (word_buffer_get state 1 40)))) -50
                 (let ((peak (word_buffer_set state 2 40 1))
                       (spawned (word_buffer_set state 3 40 0))
                       (changed (word_buffer_set state 0 40 limit)))
@@ -56,7 +68,7 @@
         (let ((limit (word_buffer_get state 0 40)) (active (word_buffer_get state 1 40))
               (peak (word_buffer_get state 2 40)) (spawned (word_buffer_get state 3 40))
               (serial (word_buffer_get state 4 40)))
-            (if (< active limit)
+            (if (if (worker_state_isolated state) 0 (< active limit))
                 (if (if (< 288230376151711742 serial) 1 (= spawned 9223372036854775807)) -53
                     (let ((lane (worker_state_free_lane state 1 limit)) (next (+ active 1)))
                         (if (= lane 0) -50

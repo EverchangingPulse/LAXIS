@@ -1,8 +1,6 @@
 ; Arena-owned coordinator value. The public guest receives bound operations,
 ; not the tag or backing pointer. The worker-only transfer rules reject it.
-(defn worker_binding_allocate ((env :i64)) :i64
-    (let ((arena (circular_session_arena env)))
-        (let ((words (circular_session_words arena)))
+(defn worker_binding_allocate_in ((arena :i64) (words :i64)) :i64
             (if (cc_arena_ok arena words)
                 (let ((offset (bit-and (+ (word_buffer_get arena 2 words) 7) -8))
                       (handle (+ (word_buffer_get arena 0 words) 1)))
@@ -16,7 +14,11 @@
                                             (let ((bytes (word_buffer_set arena 2 words (+ offset 320))))
                                                 (if (< bytes 0) -53
                                                     (if (= (word_buffer_set arena 0 words handle) 0) handle -53))))))))))
-                -53))))
+                -53))
+
+(defn worker_binding_allocate ((env :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (worker_binding_allocate_in arena (circular_session_words arena))))
 
 (defn worker_binding_address ((arena :i64) (words :i64) (handle :i64)) :i64
     (if (if (= (cc_kind arena words handle) 54)
@@ -24,6 +26,16 @@
         (let ((state (+ (pairs_text_base arena words) (cc_field arena words handle 1))))
             (if (worker_state_ok state) state 0))
         0))
+
+(defn worker_binding_snapshot ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                               (handle :i64)) :i64
+    (let ((source (worker_binding_address src sw handle)))
+        (if (< 0 source)
+            (let ((copy (worker_binding_allocate_in dst dw)))
+                (if (< copy 0) copy
+                    (let ((checked (worker_state_snapshot source (worker_binding_address dst dw copy))))
+                        (if (< checked 0) checked copy))))
+            -52)))
 
 (defn worker_binding_get_limit ((env :i64) (handle :i64)) :i64
     (let ((arena (circular_session_arena env)))

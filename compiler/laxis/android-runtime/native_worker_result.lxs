@@ -218,12 +218,24 @@
                         (if (< published 0) published (word_buffer_get memo root mw)))
                     -53)))))
 
+(defn worker_pair_copy_origin ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                               (source :i64) (depth :i64) (memo :i64) (mw :i64)) :i64
+    (let ((origin (cc_field src sw source 3)))
+        (if (= origin 0) 0
+            (if (if (= (word_buffer_get memo 0 mw) 1) (= (cc_kind src sw origin) 2) 0)
+                (let ((copied (worker_result_walk src sw dst dw origin (+ depth 1) memo mw)))
+                    (if (< copied 0) copied
+                        (let ((pair (- -1 (word_buffer_get memo source mw))))
+                            (word_buffer_set dst (+ (* pair 4) 3) dw copied))))
+                -52))))
+
 ; Do not spend one nesting level per CDR. Keep the pending spine private
 ; until all its elements have copied; a CDR cycle still fails closed.
 (defn worker_pair_copy ((src :i64) (sw :i64) (dst :i64) (dw :i64)
                         (cursor :i64) (depth :i64) (memo :i64) (mw :i64)) :i64
     (let ((source (bit-and cursor 32767)))
-        (if (= (cc_field src sw source 3) 0)
+        (let ((origin (worker_pair_copy_origin src sw dst dw source depth memo mw)))
+            (if (< origin 0) origin
             (let ((head (worker_result_walk src sw dst dw (cc_field src sw source 1)
                             (+ depth 1) memo mw)))
                 (if (< head 0) head
@@ -243,8 +255,7 @@
                                 (let ((tail (if (= next 0) 0
                                                 (worker_result_walk src sw dst dw next (+ depth 1) memo mw))))
                                     (worker_pair_finish src sw dst dw cursor tail memo mw)))
-                            -53))))
-            -52)))
+                            -53))))))))
 
 (defn worker_result_unmapped ((src :i64) (sw :i64) (dst :i64) (dw :i64)
                               (value :i64) (depth :i64) (memo :i64) (mw :i64)) :i64
@@ -260,7 +271,8 @@
                             (if (= kind 16) (worker_snapshot_class src sw dst dw value depth memo mw)
                                 (if (= kind 17) (worker_snapshot_record src sw dst dw value depth memo mw)
                                     (if (= kind 19) (worker_snapshot_dict src sw dst dw value depth memo mw)
-                                        (worker_result_scalar src sw dst dw value kind))))))
+                                        (if (= kind 54) (worker_binding_snapshot src sw dst dw value)
+                                            (worker_result_scalar src sw dst dw value kind)))))))
                     (worker_result_scalar src sw dst dw value kind))))))
 
 (defn worker_result_walk ((src :i64) (sw :i64) (dst :i64) (dw :i64)
