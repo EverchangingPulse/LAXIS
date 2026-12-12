@@ -76,3 +76,19 @@
                     (laxon_read_number_from env arena source start length)
                     -52))
             -52)))
+
+(defn laxon_skip_space_step ((arena :i64) (source :i64) (position :i64) (length :i64)) :i64
+    (if (= position length) position
+        (if (laxon_space (native_text_byte arena source position))
+            (laxon_skip_space_step arena source (+ position 1) length)
+            position)))
+
+(defn native_laxon_skip_space ((env :i64) (source :i64) (position :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (native_value_kind arena position) 3)
+            (let ((start (native_scalar_payload arena position))
+                  (length (native_text_size arena source)))
+                (if (if (< start 0) 0 (if (< length start) 0 1))
+                    (native_box_word env (laxon_skip_space_step arena source start length))
+                    -52))
+            -52)))

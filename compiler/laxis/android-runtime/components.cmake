@@ -230,6 +230,7 @@ function(laxis_generate_workspace_seed target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_run.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_native_task.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_dependency.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../lib/laxon.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_test.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_export.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../android/app/src/main/assets/docs/standalone-app-plan.lxs")

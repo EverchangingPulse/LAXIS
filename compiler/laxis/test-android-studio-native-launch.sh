@@ -100,6 +100,12 @@ cat > dispatch.lxs <<'LXS'
         ((eq? event "ui-valid-utf8") (text-valid-utf8? argument))
         ((eq? event "ui-laxon-string") (laxon-read-string argument 1))
         ((eq? event "ui-laxon-number") (laxon-read-number argument 1))
+        ((eq? event "ui-laxon-dom")
+            (let ((document (laxon-parse argument)))
+                (list (laxon-get document "id" nil)
+                    (laxon-items (laxon-get document "items" nil))
+                    (laxon-get document "mixed" "fallback")
+                    (laxon-get document "missing" "fallback"))))
         ((eq? event "ui-git-admin-guarded")
             (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
                 (git-admin-action "branch-management")
@@ -388,6 +394,7 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-text-valid-utf8
         timeout 15 "$qemu" ./launch "$mode" dispatch-laxon-string
         timeout 15 "$qemu" ./launch "$mode" dispatch-laxon-number
+        timeout 15 "$qemu" ./launch "$mode" dispatch-laxon-dom
         printf '%s\n' '(+ 1 2)' '(+ 3 4)' > "$mode/src/git-editor-fixture.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-valid
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-stale

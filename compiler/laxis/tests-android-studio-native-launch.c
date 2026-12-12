@@ -353,6 +353,43 @@ static int view_contains(struct text_view view,const char *needle) {
     return 0;
 }
 
+static int laxon_dom_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const char *input="{\"id\":42,\"items\":[\"\xc3\xa9\",null, true,false,0.001e+90,[]],\"mixed\":1,\"mixed\":2}";
+    int64_t rows=laxis_studio_dispatch(&env,fd,str("ui-laxon-dom"),str(input),empty);
+    if (rows<0) fprintf(stderr,"LaxON document returned %lld\n",(long long)rows);
+    CHECK(rows>0);
+    CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,rows))==42);
+    rows=laxis_arena_cdr(memory,rows);
+    int64_t items=laxis_arena_car(memory,rows);
+    expect_text(laxis_arena_car(memory,items),"é");
+    items=laxis_arena_cdr(memory,items);
+    const struct text_view n=laxis_arena_symbol_view(memory,laxis_arena_car(memory,items));
+    CHECK(n.data && n.length==9 && !memcmp(n.data,"json-null",9));
+    items=laxis_arena_cdr(memory,items);
+    CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,items))==1);
+    items=laxis_arena_cdr(memory,items);
+    CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,items))==0);
+    items=laxis_arena_cdr(memory,items);
+    const int64_t exact=laxis_arena_car(memory,items);
+    expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,exact)),"0.001e+90");
+    items=laxis_arena_cdr(memory,items);
+    const int64_t empty_array=laxis_arena_car(memory,items);
+    const struct text_view tag=laxis_arena_symbol_view(memory,laxis_arena_car(memory,empty_array));
+    CHECK(tag.data && tag.length==10 && !memcmp(tag.data,"json-array",10));
+    CHECK(laxis_arena_car(memory,laxis_arena_cdr(memory,empty_array))==0);
+    rows=laxis_arena_cdr(memory,rows);
+    expect_text(laxis_arena_car(memory,rows),"fallback");
+    expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,rows)),"fallback");
+    const char *bad[]={"[1,]","{\"x\":1,}","{\"x\" 1}","{} body","[true false]","{","[null\v]"};
+    for (size_t i=0;i<sizeof(bad)/sizeof(bad[0]);i++)
+        CHECK(laxis_studio_dispatch(&env,fd,str("ui-laxon-dom"),str(bad[i]),empty)<0);
+    puts("PASS: LaxON native JSON objects and arrays keep exact values and reject malformed sequences");
+    return 0;
+}
+
 static int laxon_number_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1275,6 +1312,7 @@ int main(int argc,char **argv) {
             !strncmp(argv[2],"dispatch-git-editor-",20) ? git_editor_dispatch(fd,argv[2]+20) :
             !strcmp(argv[2],"dispatch-git-conflict-confirm") ? git_conflict_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-conflict-stale") ? git_conflict_dispatch(fd,1) :
+            !strcmp(argv[2],"dispatch-laxon-dom") ? laxon_dom_dispatch(fd) :
             !strcmp(argv[2],"dispatch-laxon-number") ? laxon_number_dispatch(fd) :
             !strcmp(argv[2],"dispatch-laxon-string") ? laxon_string_dispatch(fd) :
             !strcmp(argv[2],"dispatch-text-valid-utf8") ? valid_utf8_dispatch(fd) :

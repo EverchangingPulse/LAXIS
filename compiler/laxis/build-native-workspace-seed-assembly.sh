@@ -40,6 +40,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/studio_project_export.lxs" project-export.lxs
     cp "$root/../../android/app/src/main/assets/docs/standalone-app-plan.lxs" standalone-app-plan.lxs
     cp "$root/android-runtime/studio_project_dependency.lxs" project-dependency.lxs
+    cp "$root/../../lib/laxon.lxs" laxon.lxs
     if (( profile == 3 )); then
         cp "$root/../../lib/alien-git.lxs" alien-git.lxs
         cp "$root/../../ide/alien-git-scoped-merge.lxs" alien-git-scoped-merge.lxs
@@ -2001,6 +2002,7 @@ fi
                        (launch-git-dependency-actions forms)
                        (launch-git-origin-stash-actions forms)
                        (launch-git-admin-actions forms)
+                       (read (text+ "(" (read-text-file "laxon.lxs") "\n)"))
                        (launch-renderer-declarations forms '(terminal-command) "native terminal routing")
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)
@@ -2025,7 +2027,9 @@ fi
                     '(("layout-embedded-source" 11)))))
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
             (helpers (launch-helpers definitions bindings
-                        (append (launch-scalar-groups) '((ps-order-deps-in ps-visit-in)
+                        (append (launch-scalar-groups)
+                            '((laxon-field laxon-value laxon-collection-next laxon-collection)
+                              (ps-order-deps-in ps-visit-in)
                             (studio-project-candidate-read studio-project-candidate-listed-sources
                              studio-project-candidate-source-paths studio-project-candidate-deps
                              studio-project-candidate-record studio-project-candidate-order
