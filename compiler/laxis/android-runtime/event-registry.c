@@ -6,6 +6,8 @@
 
 extern int64_t laxis_reader_event_on(struct laxis_event_registry*,int64_t,laxis_event_callback,void*,int64_t);
 extern int64_t laxis_reader_event_on_value(struct laxis_event_registry*,int64_t,int64_t);
+extern int64_t laxis_reader_event_on_boxed_value(struct laxis_event_registry*,int64_t,int64_t);
+extern int64_t laxis_native_box_i64(struct laxis_environment*,int64_t);
 extern int64_t laxis_reader_event_make_list(struct laxis_environment*,const int64_t*,int64_t,int64_t);
 extern int64_t laxis_arena_kind(void*,int64_t);
 extern int64_t laxis_reader_event_off(struct laxis_event_registry*,int64_t);
@@ -32,6 +34,13 @@ static int topic_valid(const struct laxis_event_registry *r,int64_t name) {
 int64_t laxis_event_on_value(struct laxis_event_registry *r,int64_t name,int64_t function) {
     return ready(r) && r->environment && topic_valid(r,name)
         ? laxis_reader_event_on_value(r,name,function) : -3;
+}
+INTERNAL int64_t laxis_event_on_boxed_value(struct laxis_event_registry *r,int64_t name,int64_t function) {
+    return ready(r) && r->environment && topic_valid(r,name)
+        ? laxis_reader_event_on_boxed_value(r,name,function) : -3;
+}
+INTERNAL int64_t laxis_event_box_id(struct laxis_event_registry *r,int64_t id) {
+    return laxis_native_box_i64(r->environment,id);
 }
 INTERNAL int64_t laxis_event_value_arity(struct laxis_event_registry *r,int64_t function) {
     return laxis_native_callable_arity(r->environment,function);

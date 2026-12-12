@@ -27,6 +27,8 @@ int64_t laxis_timer_queue_init_for_environment(struct laxis_timer_queue*,struct 
     int64_t capacity,const struct laxis_timer_clock*,struct laxis_environment*);
 int64_t laxis_timer_clock_value(const struct laxis_timer_queue*);
 int64_t laxis_timer_schedule_value(struct laxis_timer_queue*,int64_t delay,int64_t periodic,int64_t function);
+/* Internal language entry: returns the boxed ID, not the raw row ID. */
+int64_t laxis_timer_schedule_boxed_value(struct laxis_timer_queue*,int64_t,int64_t,int64_t);
 int64_t laxis_timer_schedule(struct laxis_timer_queue*,int64_t delay,int64_t periodic,
     laxis_timer_callback,void*);
 int64_t laxis_timer_cancel(struct laxis_timer_queue*,int64_t id);

@@ -85,8 +85,8 @@ static int64_t schedule(struct laxis_environment *env,int64_t delay,int64_t fn,i
     struct laxis_timer_session *s=session(env);
     if (!s) return public_unavailable(env,op);
     if (!is_word(env,delay)) return public_status(env,op,-9);
-    return box(env,public_status(env,op,laxis_timer_schedule_value(&s->timers,
-        laxis_arena_scalar_payload(env->arena,delay),periodic,fn)));
+    return public_status(env,op,laxis_timer_schedule_boxed_value(&s->timers,
+        laxis_arena_scalar_payload(env->arena,delay),periodic,fn));
 }
 static int64_t advance(struct laxis_environment *env,int64_t time,int64_t wall) {
     const int64_t op=wall ? TIMER_RUN : TIMER_ADVANCE;
@@ -122,7 +122,7 @@ INTERNAL int64_t laxis_native_event_subscribe(struct laxis_environment *env,int6
     struct laxis_timer_session *s=session(env);
     if (!s) return public_unavailable(env,TIMER_SUBSCRIBE);
     if (laxis_arena_kind(env->arena,topic)!=7) return public_status(env,TIMER_SUBSCRIBE,-10);
-    return box(env,public_status(env,TIMER_SUBSCRIBE,laxis_event_on_value(&s->events,topic,fn)));
+    return public_status(env,TIMER_SUBSCRIBE,laxis_event_on_boxed_value(&s->events,topic,fn));
 }
 INTERNAL int64_t laxis_native_event_unsubscribe(struct laxis_environment *env,int64_t id) {
     struct laxis_timer_session *s=session(env);

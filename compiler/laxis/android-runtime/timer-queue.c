@@ -6,6 +6,7 @@
 extern int64_t laxis_reader_timer_schedule(struct laxis_timer_queue*,int64_t,int64_t,
     laxis_timer_callback,void*,int64_t);
 extern int64_t laxis_reader_timer_schedule_value(struct laxis_timer_queue*,int64_t,int64_t,int64_t);
+extern int64_t laxis_reader_timer_schedule_boxed_value(struct laxis_timer_queue*,int64_t,int64_t,int64_t);
 extern int64_t laxis_native_box_i64(struct laxis_environment*,int64_t);
 extern int64_t laxis_reader_timer_cancel(struct laxis_timer_queue*,int64_t);
 extern int64_t laxis_reader_timer_advance(struct laxis_timer_queue*,int64_t,int64_t);
@@ -32,6 +33,13 @@ int64_t laxis_timer_clock_value(const struct laxis_timer_queue *q) {
 }
 int64_t laxis_timer_schedule_value(struct laxis_timer_queue *q,int64_t delay,int64_t periodic,int64_t function) {
     return ready(q) && q->environment ? laxis_reader_timer_schedule_value(q,delay,periodic,function) : -3;
+}
+INTERNAL int64_t laxis_timer_schedule_boxed_value(struct laxis_timer_queue *q,int64_t delay,
+        int64_t periodic,int64_t function) {
+    return ready(q) && q->environment ? laxis_reader_timer_schedule_boxed_value(q,delay,periodic,function) : -3;
+}
+INTERNAL int64_t laxis_timer_box_id(struct laxis_timer_queue *q,int64_t id) {
+    return laxis_native_box_i64(q->environment,id);
 }
 INTERNAL int64_t laxis_timer_value_arity(struct laxis_timer_queue *q,int64_t function) {
     return laxis_native_callable_arity(q->environment,function);

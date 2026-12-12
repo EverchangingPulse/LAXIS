@@ -7,16 +7,28 @@
                 (event_lower r id (+ mid 1) high)
                 (event_lower r id low mid)))
         low))
-(defn event_on ((r :i64) (name :i64) (call :i64) (ctx :i64) (function :i64)) :i64
+(defn event_on_mode ((r :i64) (name :i64) (call :i64) (ctx :i64)
+                     (function :i64) (boxed :i64)) :i64
     (if (< name 1) -3
         (if (if (< (event_field r 1) (event_field r 0))
                 (< (event_field r 2) 9223372036854775807) 0)
-            (event_append r name call ctx function) -4)))
-(defn event_on_value ((r :i64) (name :i64) (function :i64)) :i64
+            ; A subscription is visible only once its exact ID can be returned.
+            (let ((result (if boxed (event_box_id r (event_field r 2)) 0)))
+                (if (< result 0) result
+                    (let ((id (event_append r name call ctx function)))
+                        (if boxed result id))))
+            -4)))
+(defn event_on ((r :i64) (name :i64) (call :i64) (ctx :i64) (function :i64)) :i64
+    (event_on_mode r name call ctx function 0))
+(defn event_on_value_mode ((r :i64) (name :i64) (function :i64) (boxed :i64)) :i64
     (let ((arity (event_value_arity r function)))
         ; -2 is the callable ABI sentinel for a valid variadic function.
         (if (if (= arity -2) 0 (< arity 0)) arity
-            (event_on r name 0 0 function))))
+            (event_on_mode r name 0 0 function boxed))))
+(defn event_on_value ((r :i64) (name :i64) (function :i64)) :i64
+    (event_on_value_mode r name function 0))
+(defn event_on_boxed_value ((r :i64) (name :i64) (function :i64)) :i64
+    (event_on_value_mode r name function 1))
 (defn event_off ((r :i64) (id :i64)) :i64
     (if (< id 1) 0
         (let ((used (event_field r 1)))

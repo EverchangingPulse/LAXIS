@@ -17,29 +17,44 @@
     (let ((hole (timer_find q 0 used 0)))
         (if (< hole 0) (if (< used (timer_field q 0)) used -1) hole)))
 
-(defn timer_record ((q :i64) (i :i64) (used :i64) (due :i64) (period :i64)
-                   (call :i64) (context :i64) (function :i64)) :i64
-    (let ((id (timer_write q i due period call context function)))
-        (if (if (= i used) (< 0 id) 0)
-            (let ((saved (timer_set q 4 (+ i 1)))) id)
-            id)))
+(defn timer_record ((q :i64) (i :i64) (due :i64) (period :i64)
+                   (call :i64) (context :i64) (function :i64) (boxed :i64)) :i64
+    ; Reserve the exact return value before publishing a row. A full arena
+    ; must not run a callback the caller was never able to identify/cancel.
+    (let ((result (if boxed (timer_box_id q (timer_field q 1)) 0)))
+        (if (< result 0) result
+            (let ((id (timer_write q i due period call context function)))
+                (if (= i (timer_field q 4))
+                    (let ((saved (timer_set q 4 (+ i 1)))) (if boxed result id))
+                    (if boxed result id))))))
 
-(defn timer_schedule ((q :i64) (delay :i64) (periodic :i64) (call :i64) (context :i64) (function :i64)) :i64
+(defn timer_schedule_mode ((q :i64) (delay :i64) (periodic :i64) (call :i64)
+                           (context :i64) (function :i64) (boxed :i64)) :i64
     (if (if (< delay 1) 1 (< 3600000 delay)) -2
         (if (= (timer_field q 1) 9223372036854775807) -8
-            (let ((used (timer_field q 4)))
-                (let ((i (timer_free_row q used))
-                      (due (timer_add (timer_field q 2) delay)))
-                    (if (< i 0) -4
-                        (if (< due 0) due
-                            (timer_record q i used due (if periodic delay 0) call context function))))))))
+            (let ((i (timer_free_row q (timer_field q 4)))
+                  (due (timer_add (timer_field q 2) delay)))
+                (if (< i 0) -4
+                    (if (< due 0) due
+                        (timer_record q i due (if periodic delay 0) call context function boxed)))))))
 
-(defn timer_schedule_value ((q :i64) (delay :i64) (periodic :i64) (function :i64)) :i64
+(defn timer_schedule ((q :i64) (delay :i64) (periodic :i64) (call :i64)
+                      (context :i64) (function :i64)) :i64
+    (timer_schedule_mode q delay periodic call context function 0))
+
+(defn timer_schedule_value_mode ((q :i64) (delay :i64) (periodic :i64)
+                                 (function :i64) (boxed :i64)) :i64
     (if (if (< delay 1) 1 (< 3600000 delay)) -2
         (let ((arity (timer_value_arity q function)))
             ; -2 is the callable ABI sentinel for a valid variadic function.
             (if (if (= arity -2) 0 (< arity 0)) arity
-                (timer_schedule q delay periodic 0 0 function)))))
+                (timer_schedule_mode q delay periodic 0 0 function boxed)))))
+
+(defn timer_schedule_value ((q :i64) (delay :i64) (periodic :i64) (function :i64)) :i64
+    (timer_schedule_value_mode q delay periodic function 0))
+
+(defn timer_schedule_boxed_value ((q :i64) (delay :i64) (periodic :i64) (function :i64)) :i64
+    (timer_schedule_value_mode q delay periodic function 1))
 
 (defn timer_trimmed_end ((q :i64) (end :i64)) :i64
     (if (< 0 end)

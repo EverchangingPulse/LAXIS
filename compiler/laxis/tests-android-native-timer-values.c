@@ -76,6 +76,7 @@ extern int64_t laxis_reader_timer_project_status(struct laxis_environment*,int64
 extern int64_t laxis_native_timer_now(struct laxis_environment*);
 extern int64_t laxis_native_interpreter_wall_now(struct laxis_environment*);
 extern int64_t laxis_native_timer_session_function(struct laxis_environment*,int64_t);
+extern int64_t laxis_native_timer_every(struct laxis_environment*,int64_t,int64_t);
 extern int64_t laxis_native_timer_after(struct laxis_environment*,int64_t,int64_t);
 extern int64_t laxis_native_timer_advance(struct laxis_environment*,int64_t);
 extern int64_t laxis_native_event_subscribe(struct laxis_environment*,int64_t,int64_t);
@@ -427,6 +428,76 @@ static void check_capacity(int64_t identity) {
     puts("PASS: native timer and event policy handle 10,000 rows, overflow, reuse, and owner reset");
 }
 
+static int64_t count_timer(void *context,int64_t due) {
+    CHECK(due==1);
+    ++*(int*)context;
+    return 0;
+}
+
+static int64_t count_event(void *context,int64_t input,int64_t *result) {
+    ++*(int*)context;
+    *result=input;
+    return 0;
+}
+
+static void check_registration_exhaustion(void) {
+    struct laxis_timer_session session;
+    struct laxis_timer_entry timers[4];
+    struct laxis_event_entry events[4];
+    CHECK(laxis_arena_init(memory,sizeof memory,FIXTURE_SLOTS,FIXTURE_TEXT)==0);
+    CHECK(laxis_environment_init(&env,memory,frames,8,rows,16)==0);
+    CHECK(laxis_aot_install_native_entries(&env)==0);
+    CHECK(laxis_timer_session_attach(&env,&session,timers,4,events,4)==0);
+    const int64_t identity=laxis_native_function_new(&env,0);
+    const int64_t one=laxis_arena_scalar(memory,3,1);
+    CHECK(identity>0 && one>0);
+    CHECK(laxis_environment_begin(&env)==0);
+    const int64_t topic=laxis_environment_intern(&env,(const unsigned char*)"full-arena",10);
+    CHECK(topic>0 && laxis_environment_commit(&env)==0);
+    int timers_fired=0, events_fired=0;
+    CHECK(laxis_timer_schedule(&session.timers,1,0,count_timer,&timers_fired)==1);
+    CHECK(laxis_event_on(&session.events,topic,count_event,&events_fired)==1);
+    check_condition(laxis_native_timer_after(&env,topic,0),"expected integer");
+    check_condition(laxis_native_event_subscribe(&env,one,0),"expected symbol");
+    const int64_t after=laxis_native_timer_session_function(&env,0);
+    const int64_t subscribe=laxis_native_timer_session_function(&env,6);
+    CHECK(after>0 && subscribe>0);
+    while (laxis_arena_scalar(memory,3,99)>0) {}
+    const int64_t invalid_args[]={one,0};
+    CHECK(laxis_native_call(&env,after,-1,invalid_args,1)==-51);
+    CHECK(laxis_native_call(&env,subscribe,-1,invalid_args,1)==-51);
+    CHECK(laxis_timer_schedule_boxed_value(&session.timers,0,0,0)==-2);
+    CHECK(laxis_timer_schedule_boxed_value(&session.timers,1,0,0)==-50);
+    session.timers.now=INT64_MAX;
+    CHECK(laxis_timer_schedule_boxed_value(&session.timers,1,0,identity)==-6);
+    session.timers.next=INT64_MAX;
+    CHECK(laxis_timer_schedule_boxed_value(&session.timers,1,0,identity)==-8);
+    session.timers.next=2;
+    session.timers.capacity=1;
+    CHECK(laxis_timer_schedule_boxed_value(&session.timers,1,0,identity)==-4);
+    session.timers.capacity=4;
+    session.timers.now=0;
+    session.events.capacity=1;
+    CHECK(laxis_event_on_boxed_value(&session.events,one,0)==-3);
+    CHECK(laxis_event_on_boxed_value(&session.events,topic,0)==-50);
+    CHECK(laxis_event_on_boxed_value(&session.events,topic,identity)==-4);
+    session.events.capacity=4;
+    CHECK(laxis_native_timer_after(&env,one,identity)==-53);
+    CHECK(laxis_native_timer_every(&env,one,identity)==-53);
+    CHECK(laxis_native_event_subscribe(&env,topic,identity)==-53);
+    CHECK(session.timers.next==2 && session.timers.used==1);
+    CHECK(session.events.next==2 && session.events.used==1);
+    CHECK(laxis_timer_advance(&session.timers,1,0)==1 && timers_fired==1);
+    struct event_fixture sink={0};
+    CHECK(laxis_event_emit(&session.events,topic,one,event_sink,&sink)==1);
+    CHECK(sink.used==1 && sink.seen[0]==one && events_fired==1);
+    CHECK(laxis_timer_cancel(&session.timers,2)==0);
+    CHECK(laxis_event_off(&session.events,2)==0);
+    CHECK(laxis_timer_schedule(&session.timers,1,0,count_timer,&timers_fired)==2);
+    CHECK(laxis_event_on(&session.events,topic,count_event,&events_fired)==2);
+    puts("PASS: raw -53 for timer/event boxed ID leaves no registration, callbacks, or lost IDs");
+}
+
 int main(void) {
     CHECK(laxis_arena_init(memory,sizeof memory,FIXTURE_SLOTS,FIXTURE_TEXT)==0);
     CHECK(laxis_environment_init(&env,memory,frames,8,rows,16)==0);
@@ -480,4 +551,5 @@ int main(void) {
     check_first_class_session(1);
     check_domain_limits();
     check_render_shadow();
+    check_registration_exhaustion();
 }

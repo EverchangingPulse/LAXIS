@@ -26,6 +26,8 @@ int64_t laxis_event_init(struct laxis_event_registry*,struct laxis_event_entry*,
 int64_t laxis_event_init_for_environment(struct laxis_event_registry*,struct laxis_event_entry*,int64_t,
     struct laxis_environment*);
 int64_t laxis_event_on_value(struct laxis_event_registry*,int64_t name,int64_t function);
+/* Internal language entry: returns the boxed ID, not the raw row ID. */
+int64_t laxis_event_on_boxed_value(struct laxis_event_registry*,int64_t,int64_t);
 int64_t laxis_event_on(struct laxis_event_registry*,int64_t,laxis_event_callback,void*);
 int64_t laxis_event_off(struct laxis_event_registry*,int64_t);
 int64_t laxis_event_emit(struct laxis_event_registry*,int64_t,int64_t,laxis_event_sink,void*);
