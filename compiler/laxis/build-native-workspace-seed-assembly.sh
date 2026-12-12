@@ -39,11 +39,16 @@ if [[ ${1:-} == --starter-template-source ]]; then
     exit
 fi
 profile=0
+assets=false
 if [[ ${1:-} == --native-launch ]]; then
     profile=2
     [[ $# == 5 ]] || { echo "Native launch requires an explicit build-owned entry source" >&2; exit 2; }
     entry=$(realpath -- "$2")
     shift 2
+elif [[ ${1:-} == --production-console-assets ]]; then
+    profile=3
+    assets=true
+    shift
 elif [[ ${1:-} == --production-launch ]]; then
     profile=3
     shift
@@ -51,7 +56,7 @@ elif [[ ${1:-} == --first-stage ]]; then
     profile=1
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-console-assets] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 source=$(realpath -- "$2")
 out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
@@ -62,6 +67,13 @@ pending=
 trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -f -- "$pending"; fi' EXIT
 [[ ! -L "$out" && ( ! -e "$out" || -f "$out" ) ]] || exit 2
 cd "$work"
+if [[ $assets == true ]]; then
+    cp "$root/android-runtime/studio_console_compact_root.lxs" console-compact-root.lxs
+    cp "$root/android-runtime/studio_canvas_asset_scope.lxs" console-asset-scope.lxs
+    cp "$root/android-runtime/studio_console_asset_worker.lxs" console-asset-worker.lxs
+    bash "$root/build-standalone-ppm-assembly.sh" --canvas-decoder "$bootstrap" "$work/console-asset-decoder.S"
+    bash "$root/build-standalone-ppm-assembly.sh" --canvas-asset "$bootstrap" "$work/console-asset-reader.S"
+fi
 head -c 1048577 -- "$source" > studio.lxs
 size=$(wc -c < studio.lxs)
 (( size > 0 && size <= 1048576 )) || { echo "Studio seed source size limit" >&2; exit 2; }
@@ -818,7 +830,13 @@ fi
                                 catalogue)))
                                 (set chunks (cons (text+
                                     (arm64-boxed-linked-entry-with-state form index
-                                        (cons target (append future targets)) bindings)
+                                        (cons target
+                                            (append future targets
+                                                (if (eq? name 'studio-console-native-load-asset)
+                                                    '((studio-console-raw-load-asset 2 2099))
+                                                    (if (eq? name 'studio-console-assets)
+                                                        '((studio-console-open-compact 3 2100)) nil))))
+                                        bindings)
                                     (arm64-boxed-named-info form index)
                                     ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n"
                                     ".Lstudiocall_" index ":\n"
@@ -2725,18 +2743,50 @@ fi
         (launch-bindings (launch-macro-root-seeds macro-forms))
         (map (fn (name) (list (text+ name) 11)) (launch-promise-root-names))))
 
-(defn launch-runtime-definitions (studio macro-forms catalogue)
-    (launch-renderer-declarations
-        (append (launch-scalar-ir studio) (launch-native-assertion)
-            (launch-renderer-declarations (launch-promise-library)
-                (launch-promise-helpers) "runtime promise library")
-            (list (launch-promise-budget-declaration))
-            (read (text+ "(" (read-text-file "lazy-sequences.lxs") "\n"
-                           (read-text-file "lazy-builder.lxs") "\n)"))
-            macro-forms
-            (read (text+ "(" (read-text-file "studio-runtime-output.lxs") "\n"
-                           (read-text-file "studio-runtime-worker.lxs") "\n)")))
-        catalogue "guest runtime catalogue"))
+(defn launch-console-compact-definitions (macro-forms runtime)
+    (let ((environment (launch-scalar-definition macro-forms '%li-runtime-environment))
+          (session (launch-scalar-definition runtime 'studio-runtime-open-session)))
+        (let ((environment-body (launch-rewrite-exact (at environment 3)
+                    '(%li-common-environment) '(%li-console-copy-common-root prototype)))
+              (session-body (launch-rewrite-exact (at session 3)
+                    '(laxis-interpreter-environment-with-runtime-services (car output)
+                        (cons (list 'g-wiki graphical-wiki) (studio-runtime-worker-bindings owner))
+                        (fn (callback forms) (studio-runtime-parallel owner callback forms roots)))
+                    '(%li-console-runtime-environment (car output) true
+                        (map (fn (binding) (%li-bind-host-service binding))
+                            (cons (list 'g-wiki graphical-wiki) (studio-runtime-worker-bindings owner)))
+                        (fn (callback forms) (studio-runtime-parallel owner callback forms roots))
+                        prototype))))
+            (arm64-require (not (= environment-body (at environment 3))) "Console baseline environment changed")
+            (arm64-require (not (= session-body (at session 3))) "Console session services changed")
+            (list (list 'defn '%li-console-runtime-environment
+                        '(printer guarded bindings parallel-driver prototype) environment-body)
+                  (list 'defn 'studio-runtime-open-asset-session '(roots hot prototype) session-body)))))
+
+(defn launch-console-compact-source ()
+    (read (text+ "(" (read-text-file "console-compact-root.lxs") "\n)")))
+
+(defn launch-runtime-definitions (studio macro-forms catalogue assets?)
+    (let ((compact (if assets? (launch-console-compact-source) nil)))
+        (launch-renderer-declarations
+            (append (launch-scalar-ir studio) (launch-native-assertion)
+                (launch-renderer-declarations (launch-promise-library)
+                    (launch-promise-helpers) "runtime promise library")
+                (list (launch-promise-budget-declaration))
+                (read (text+ "(" (read-text-file "lazy-sequences.lxs") "\n"
+                               (read-text-file "lazy-builder.lxs") "\n)"))
+                (if assets?
+                    (map (fn (form)
+                            (if (if (arm64-source-head? form 'defn)
+                                (eq? (at form 1) '%li-frame-access) false)
+                                (launch-scalar-definition compact '%li-frame-access) form)) macro-forms)
+                    macro-forms)
+                (let ((runtime (read (text+ "(" (read-text-file "studio-runtime-output.lxs") "\n"
+                               (read-text-file "studio-runtime-worker.lxs") "\n)"))))
+                    (append runtime
+                        (filter (fn (form) (not (eq? (at form 1) '%li-frame-access))) compact)
+                        (if assets? (launch-console-compact-definitions macro-forms runtime) nil))))
+            catalogue "guest runtime catalogue")))
 
 (defn launch-runtime-export (name label targets)
     (let ((target (arm64-boxed-target name targets)))
@@ -2744,12 +2794,14 @@ fi
         (text+ ".text\n.global " label "\n.hidden " label
             "\n.type " label ",%function\n.set " label ",.Llinked_boxed_" (at target 2) "\n")))
 
-(defn launch-runtime-assembly (studio macro-forms)
-    (let ((catalogue (read (read-text-file "studio-runtime-worker.lxd")))
+(defn launch-runtime-assembly (studio macro-forms assets?)
+    (let ((catalogue (append (read (read-text-file "studio-runtime-worker.lxd"))
+                (if assets? '(%li-console-copy-common-root %li-console-writable-cell?
+                              %li-console-runtime-environment studio-runtime-open-asset-session) nil)))
           (bindings (launch-runtime-bindings macro-forms)))
         (let ((private (filter (fn (name) (text-prefix? (text+ name) "%li-")) catalogue)))
             (let ((plan (launch-helper-plan-lane
-                         (launch-runtime-definitions studio macro-forms catalogue)
+                         (launch-runtime-definitions studio macro-forms catalogue assets?)
                          bindings private 3072 4096 768 1024)))
                 (let ((emitted (launch-helpers-in-lane plan bindings (list catalogue))))
                     (text+ (at emitted 1)
@@ -2765,6 +2817,11 @@ fi
                             "laxis_aot_studio_runtime_execute" (car emitted))
                         (launch-runtime-export 'studio-runtime-open-session
                             "laxis_aot_studio_console_open" (car emitted))
+                        (if assets?
+                            (let ((target (arm64-boxed-target 'studio-runtime-open-asset-session (car emitted))))
+                                (arm64-require (not (null? target)) "Missing private Console opener")
+                                (text+ ".set .Llinked_boxed_2100,.Llinked_boxed_" (at target 2) "\n"))
+                            "")
                         (launch-runtime-export 'studio-runtime-eval-session
                             "laxis_aot_studio_console_eval" (car emitted))
                         (launch-runtime-export 'studio-runtime-watch-session
@@ -2792,7 +2849,66 @@ fi
                             (catch condition failure (list false (ex-message failure) nil))))
                       route selector)))))
 
-(defn launch-console-route (studio)
+(defn launch-console-asset-adapters (studio)
+    (append
+        (read (text+ "(" (read-text-file "console-asset-scope.lxs") "\n)"))
+        (list (launch-rewrite-exact
+            (car (read (text+ "(" (read-text-file "console-asset-worker.lxs") "\n)")))
+            '(studio-runtime-eval-session session source)
+            '(funcall %studio-console-eval session source)))
+        '((defn studio-console-native-load-asset (grant path)
+                (let ((result (studio-console-raw-load-asset grant path)))
+                    (if (integer? result)
+                        (error (cond
+                            ((= result -61) "Image path is not a PPM asset in the active project")
+                            ((= result -62) "Project image asset was not found")
+                            ((= result -63) "Could not read the project image asset")
+                            ((= result -64) "Project image asset exceeds the byte limit")
+                            ((= result -53) "Not enough space to load the project image asset")
+                            (else "Invalid P6 project image asset")))
+                        result)))
+          (defn studio-console-assets (source)
+            (if (null? studio-console-session)
+                (do
+                    (if (null? studio-console-common-prototype)
+                        (do (set studio-console-common-prototype (%li-common-environment))
+                            (set studio-console-runtime-roots (studio-runtime-root-bundle)))
+                        unit)
+                    (set studio-console-session (studio-console-open-compact
+                        studio-console-runtime-roots false studio-console-common-prototype))
+                    (set studio-console-asset-owner (studio-console-asset-gate))
+                    (set studio-console-asset-project project))
+                unit)
+            (studio-console-eval-with-assets studio-console-asset-owner studio-console-session
+                source project studio-console-asset-project studio-console-native-load-asset)))))
+(defn launch-console-retire-asset-session (form)
+    (if (arm64-phase-form? form 'set 3)
+        (if (eq? (at form 1) 'project)
+            (list 'let (list (list 'selected-project (at form 2)))
+                '(if (eq? project selected-project) unit
+                    (do (set studio-console-session nil)
+                        (set studio-console-asset-owner nil)
+                        (set studio-console-asset-project nil)))
+                '(set project selected-project))
+            form)
+        (if (list? form)
+            (if (null? form) form
+                (if (eq? (car form) 'quote) form
+                    (map launch-console-retire-asset-session form)))
+            form)))
+
+(defn launch-console-asset-trampoline ()
+    ; Box native value/status separately. The slot-free direct callee is not
+    ; a guest name, not a closure or a binding, and takes only borrowed env.
+    (text+
+        ".text\n.p2align 2\n.Llinked_boxed_2099:\n"
+        "    stp x29, x30, [sp, #-80]!\n    mov x29, sp\n    str x0, [sp, #16]\n"
+        "    mov x9, x1\n    ldp x1, x2, [x9]\n    add x3, sp, #24\n"
+        "    bl laxis_reader_canvas_load_ppm_asset\n    cmp x0, #0\n    b.gt 1f\n"
+        "    mov x1, x0\n    ldr x0, [sp, #16]\n    bl laxis_native_box_i64\n"
+        "1:\n    ldp x29, x30, [sp], #80\n    ret\n"))
+
+(defn launch-console-route (studio assets?)
     (let ((stock (launch-scalar-definition studio 'record-run)))
         (let ((projected (launch-rewrite-exact stock '(host-run source reset)
                             '(studio-console-result source reset))))
@@ -2801,7 +2917,7 @@ fi
                             '(if (null? (at result 3)) unit (g-wiki (car (at result 3)))))))
                 (arm64-require (not (= report projected)) "Stock Console Wiki transition changed")
                 (list
-                    '(defn studio-console-result (source reset)
+                    (let ((entry '(defn studio-console-result (source reset)
                         (let ((start (%timer-monotonic-ms)))
                             (let ((reply (try
                                             (if reset
@@ -2815,7 +2931,16 @@ fi
                                                         unit)
                                                     (funcall %studio-console-eval studio-console-session source)))
                                             (catch condition failure (list false (ex-message failure) nil)))))
-                                (list (car reply) (at reply 1) (- (%timer-monotonic-ms) start) (at reply 2)))))
+                                (list (car reply) (at reply 1) (- (%timer-monotonic-ms) start) (at reply 2)))))))
+                        (if assets?
+                            (launch-rewrite-exact entry
+                                '(do (if (null? studio-console-session)
+                                    (set studio-console-session
+                                        (funcall %studio-console-open (studio-runtime-root-bundle) false))
+                                    unit)
+                                    (funcall %studio-console-eval studio-console-session source))
+                                '(studio-console-assets source))
+                            entry))
                     report)))))
 
 (defn launch-runtime-debug (studio)
@@ -3021,7 +3146,7 @@ fi
           (studio_owner_map 6 "mmap")
           (studio_owner_unmap 2 "munmap"))))
 
-(defn launch-policy (forms production?)
+(defn launch-policy (forms production? assets?)
     (arm64-require (launch-defaults-match? forms '(def git-history-page-edges (list "" "")))
         "Studio Git history page-edge default changed")
     (arm64-require (launch-defaults-match? forms '(def layout-mode-override (quote auto)))
@@ -3191,7 +3316,8 @@ fi
                                    "Studio worker adapters"))
                            nil)
                        (if production? (append (launch-runtime-route forms macro-forms)
-                                               (launch-console-route forms)
+                                               (if assets? (launch-console-asset-adapters forms) nil)
+                                               (launch-console-route forms assets?)
                                                (launch-runtime-debug forms)
                                                (read (text+ "(" (read-text-file "studio-runtime-test.lxs") "\n)"))
                                                (launch-renderer-declarations forms '(run-tests) "Tests action"))
@@ -3204,6 +3330,9 @@ fi
           (post-seed (append (launch-post-seed-forms forms)
                         (if production? (map (fn (name) (list 'def name nil)) (launch-promise-root-names)) nil)
                         (launch-macro-root-seeds macro-forms)
+                        (if assets? '((def studio-console-asset-owner nil) (def studio-console-asset-project nil)
+                                      (def studio-console-common-prototype nil)
+                                      (def studio-console-runtime-roots nil)) nil)
                         (if production? '((def studio-console-session nil) (def studio-debug-session nil)) nil)
                         '((def studio-asm-cache nil) (def studio-workspace-plan-cache nil) (def git-history-page-edges nil) (def layout-style-edit-key nil) (def layout-validation-cache nil)))))
       (let ((bindings (append '(("%studio-workspace-capability" 12)
@@ -3214,9 +3343,10 @@ fi
                     (launch-bindings (arm64-workspace-first-defs forms))
                     (launch-bindings post-seed)
                     '(("layout-embedded-source" 11)))))
-      (let ((runtime (if production? (launch-runtime-assembly forms macro-forms) ""))
+      (let ((runtime (if production? (launch-runtime-assembly forms macro-forms assets?) ""))
             (entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
-            (helpers (launch-helpers-with-private definitions bindings
+            (helpers (launch-helpers-with-private
+                        (if assets? (map launch-console-retire-asset-session definitions) definitions) bindings
                         (append (launch-scalar-groups)
                             '((laxon-field laxon-value laxon-collection-next laxon-collection)
                               (laxon-write-field laxon-write-collection laxon-write-value)
@@ -3253,6 +3383,7 @@ fi
               (launch-record-apply)
               (launch-private-restart)
               (if production? (launch-worker-runtime) "")
+              (if assets? (launch-console-asset-trampoline) "")
               runtime
               (launch-post-seed-assembly post-seed)
               (launch-origin-assembly forms bindings)
@@ -3285,20 +3416,23 @@ fi
                          (launch-runtime-export 'studio-structural-edit "laxis_aot_studio_structural_edit" targets)
                          (launch-runtime-export 'studio-live-diagnostics-request "laxis_aot_studio_live_diagnostics" targets)) "")
               (launch-dispatch definitions bindings targets)))))))))
-(defn emit (profile)
+(defn emit (profile asset-mode)
     (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))
         (list true (text+
             (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "policy.lxs") "\n)")) nil)
             (arm64-workspace-seed forms)
             (if (< 0 (read profile)) (text+ (arm64-workspace-first-state forms) (arm64-workspace-companion-assembly forms) (stage-policy)) "")
-            (if (< 1 (read profile)) (text+ (launch-circular-cons) (launch-policy forms (= (read profile) 3))) "")))))
+            (if (< 1 (read profile)) (text+ (launch-circular-cons) (launch-policy forms (= (read profile) 3) (eq? (read asset-mode) true))) "")))))
 
 LXS
 } > compiler.lxs
-"$bootstrap" call-task "$work/compiler.lxs" emit "$profile" > generated.S
+"$bootstrap" call-task "$work/compiler.lxs" emit "$profile" "$assets" > generated.S
 test -s generated.S
 pending=$(mktemp -- "$(dirname -- "$out")/.laxis-seed-assembly.XXXXXXXX")
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$pending"
+if [[ $assets == true ]]; then
+    cat console-asset-decoder.S console-asset-reader.S >> "$pending"
+fi
 if (( profile>=2 )); then
     # Append the exact staged compiler input as length-delimited readonly
     # data. Do not retain an incbin dependency on a deleted temporary file.

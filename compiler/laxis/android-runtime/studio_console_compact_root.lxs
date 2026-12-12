@@ -1,0 +1,40 @@
+; The hidden prototype has only stock primitive values and immutable
+; operation descriptors. Its frame is never evaluated and is not the
+; parent of a guest frame. A nil row marks the shared binding-list tail;
+; actual binding names are interned symbols, never nil.
+(defn %li-console-copy-common-root (prototype)
+    (let ((frame (%li-frame nil)))
+        (raw-set-slot frame 'bindings
+            (cons (cons nil nil) (raw-slot prototype 'bindings)))
+        frame))
+
+(defn %li-console-writable-cell? (bindings target)
+    (if (null? bindings) false
+        (let ((binding (car bindings)))
+            (if (null? (car binding)) false
+                (if (eq? (cdr binding) target) true
+                    (%li-console-writable-cell? (cdr bindings) target))))))
+
+; Read lookup sees the same lexical chain as stock. An assignment reached
+; through a nested frame writes to the nearest live defining frame. When
+; that binding is in the prototype tail, install a fresh shadow in that
+; frame instead of touching the shared cell. Every existing local cell
+; retains identity for closures and existing rollback operations.
+(defn %li-frame-access (frame operation name value)
+    (let ((bindings (raw-slot frame 'bindings)))
+        (let ((cell (%li-find-cell bindings name)))
+            (cond
+                (cell (if (if (eq? operation 'get) true (eq? operation 'probe))
+                    (raw-slot cell 'value)
+                    (if (%li-console-writable-cell? bindings cell)
+                        (do (raw-set-slot cell 'value value) value)
+                        (do (raw-set-slot frame 'bindings
+                                (cons (cons name (new %li-cell value)) bindings))
+                            value))))
+                ((eq? operation 'define)
+                    (do (raw-set-slot frame 'bindings
+                            (cons (cons name (new %li-cell value)) bindings))
+                        value))
+                ((raw-slot frame 'parent) (%li-frame-access (raw-slot frame 'parent) operation name value))
+                ((eq? operation 'probe) nil)
+                (else (error (text+ "unbound symbol: " name)))))))

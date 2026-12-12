@@ -189,10 +189,13 @@ endfunction()
 # Separate build-owned seed routine. Call only during authoritative startup
 # with the Android-owned workspace descriptor, never during source preview.
 function(laxis_generate_workspace_seed target)
-    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
+    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;CONSOLE_ASSETS" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
     if(seed_UNPARSED_ARGUMENTS OR seed_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${seed_BOOTSTRAP}" OR NOT IS_ABSOLUTE "${seed_STUDIO_SOURCE}")
         message(FATAL_ERROR "Workspace seed requires absolute build-owned BOOTSTRAP and STUDIO_SOURCE paths")
+    endif()
+    if(seed_CONSOLE_ASSETS AND NOT seed_PRODUCTION)
+        message(FATAL_ERROR "CONSOLE_ASSETS requires FIRST_STAGE PRODUCTION")
     endif()
     set(driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-native-workspace-seed-assembly.sh")
     set(policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/workspace_seed_policy.lxs")
@@ -212,6 +215,17 @@ function(laxis_generate_workspace_seed target)
         endif()
         if(seed_PRODUCTION)
             set(profile --production-launch)
+            if(seed_CONSOLE_ASSETS)
+                set(profile --production-console-assets)
+                list(APPEND stage_policy
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-standalone-ppm-assembly.sh"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../standalone-runtime/ppm-codec.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_canvas_ppm.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_canvas_ppm_asset.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_compact_root.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_canvas_asset_scope.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_asset_worker.lxs")
+            endif()
             list(APPEND stage_policy
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_macro_worker.lxd"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_coordinator.lxs"
