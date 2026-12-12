@@ -88,7 +88,9 @@
         (let ((status (cli_start fd 0 0 0 0 page (+ page 24) (+ page 32))))
             (if (< status 0) -55
                 (let ((owner (word_buffer_get page 3 4)))
-                    (let ((result (compiled_cli_execute owner page source n image size)))
+                    (let ((result (if (= (word_buffer_get page 14 15) 2)
+                                    (compiled_cli_task_execute owner page source n)
+                                    (compiled_cli_execute owner page source n image size))))
                         (let ((destroyed (cli_destroy owner))) result)))))))
 
 ; AArch64 Bionic dirent stores the NUL-terminated d_name at byte 19.
@@ -233,11 +235,13 @@
 (defn compiled_cli_main ((argc :i64) (argv :i64)) :i64
     (if (< 1 argc)
         (let ((command (word_buffer_get argv 1 argc)))
-            (if (= (cli_strcmp command (cli_message 17)) 0)
+            (if (= (cli_strcmp command (cli_message 26)) 0)
+                (compiled_cli_task_main argc argv)
+                (if (= (cli_strcmp command (cli_message 17)) 0)
                 (compiled_cli_run argc argv 0)
                 (if (= (cli_strcmp command (cli_message 23)) 0)
                     (compiled_cli_run argc argv 1)
                     (if (= (cli_strcmp command (cli_message 24)) 0)
                         (let ((printed (compiled_cli_message 25))) 2)
-                        (cli_studio_main argc argv)))))
+                        (cli_studio_main argc argv))))))
         (cli_studio_main argc argv)))

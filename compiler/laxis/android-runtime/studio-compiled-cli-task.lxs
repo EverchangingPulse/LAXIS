@@ -1,0 +1,201 @@
+; The shell passes arguments as text, never as source fragments. Read a
+; bounded module with the native reader, then lower its declarations to
+; ordered lexical bindings and one invocation, entirely as boxed Lisp data.
+(defn task_symbol_literal ((env :i64) (name :i64)) :i64
+    (let ((bytes (cli_message name)))
+        (cli_task_symbol env bytes (cli_strlen bytes))))
+
+(defn task_symbol_seen ((arena :i64) (name :i64) (names :i64)) :i64
+    (if (= names 0) 0
+        (if (= name (cli_car arena names)) 1
+            (task_symbol_seen arena name (cli_cdr arena names)))))
+
+(defn task_pair ((env :i64) (head :i64) (tail :i64)) :i64
+    (if (< head 0) head
+        (if (< tail 0) tail (cli_task_pair env head tail))))
+
+(defn task_list2 ((env :i64) (a :i64) (b :i64)) :i64
+    (task_pair env a (task_pair env b 0)))
+
+(defn task_list3 ((env :i64) (a :i64) (b :i64) (c :i64)) :i64
+    (task_pair env a (task_list2 env b c)))
+
+(defn task_simple_symbol ((arena :i64) (symbol :i64)) :i64
+    (if (< 0 symbol) (= (cli_kind arena symbol) 7) 0))
+
+(defn task_decl ((arena :i64) (row :i64)) :i64
+    (cli_car arena (cli_cdr arena (cli_cdr arena row))))
+
+; Plan words hold lexical declarations and the original source order:
+; [requested-name, defn, fn, let, names, reversed definitions].
+(defn task_add_decl ((env :i64) (arena :i64) (plan :i64) (form :i64)) :i64
+    (if (= (cli_kind arena form) 2)
+        (let ((op (cli_car arena form)) (tail (cli_cdr arena form)))
+            (if (if (= op (word_buffer_get plan 1 6)) (= (cli_kind arena tail) 2) 0)
+                (let ((name (cli_car arena tail)) (definition (cli_cdr arena tail)))
+                    (if (if (task_simple_symbol arena name) (= (cli_kind arena definition) 2) 0)
+                        (let ((params (cli_car arena definition)) (body (cli_cdr arena definition))
+                              (names (word_buffer_get plan 4 6)))
+                            (if (if (= (task_symbol_seen arena name names) 0)
+                                    (if (if (= params 0) 1 (= (cli_kind arena params) 2))
+                                        (= (cli_kind arena body) 2) 0) 0)
+                                (let ((fn_form (task_pair env (word_buffer_get plan 2 6) definition)))
+                                    (let ((new_names (task_pair env name names))
+                                          (bindings (task_pair env (task_list2 env name fn_form)
+                                                      (word_buffer_get plan 5 6))))
+                                        (if (if (< 0 new_names) (< 0 bindings) 0)
+                                            (let ((a (word_buffer_set plan 4 6 new_names)))
+                                                (word_buffer_set plan 5 6 bindings))
+                                            -53)))
+                                -60))
+                        -60))
+                -60))
+        -60))
+
+(defn task_collect ((env :i64) (arena :i64) (plan :i64) (rows :i64) (left :i64)) :i64
+    (if (= rows 0)
+        (if (task_symbol_seen arena (word_buffer_get plan 0 6) (word_buffer_get plan 4 6)) 0 -60)
+        (if (if (< 0 left) (= (cli_kind arena rows) 2) 0)
+            (let ((status (task_add_decl env arena plan (task_decl arena (cli_car arena rows)))))
+                (if (< status 0) status (task_collect env arena plan (cli_cdr arena rows) (- left 1))))
+            -60)))
+
+(defn task_args ((env :i64) (argv :i64) (argc :i64) (index :i64) (tail :i64)) :i64
+    (if (< index 4) tail
+        (let ((pointer (word_buffer_get argv index argc)))
+            (let ((length (cli_strnlen pointer 4097)))
+                (if (< length 4097)
+                    (let ((arg (cli_text env pointer length)))
+                        (let ((next (task_pair env arg tail)))
+                            (if (< next 0) next (task_args env argv argc (- index 1) next))))
+                    -62)))))
+
+(defn task_body ((env :i64) (arena :i64) (let_tag :i64) (defs :i64) (body :i64)) :i64
+    (if (= defs 0) body
+        (let ((next (task_list3 env let_tag (task_pair env (cli_car arena defs) 0) body)))
+            (if (< next 0) next
+                (task_body env arena let_tag (cli_cdr arena defs) next)))))
+
+(defn task_plan ((env :i64) (plan :i64) (name :i64)) :i64
+    (let ((length (cli_strnlen name 129)))
+        (if (if (< 0 length) (< length 129) 0)
+            (let ((entry (cli_task_symbol env name length))
+                  (defn_tag (task_symbol_literal env 32))
+                  (fn_tag (task_symbol_literal env 33))
+                  (let_tag (task_symbol_literal env 34)))
+                (if (if (< 0 entry)
+                        (if (< 0 defn_tag) (if (< 0 fn_tag) (< 0 let_tag) 0) 0) 0)
+                    (let ((a (word_buffer_set plan 0 6 entry))
+                          (b (word_buffer_set plan 1 6 defn_tag))
+                          (c (word_buffer_set plan 2 6 fn_tag)))
+                        (word_buffer_set plan 3 6 let_tag))
+                    -60))
+            -60)))
+
+(defn task_output ((owner :i64) (arena :i64) (page :i64) (value :i64)) :i64
+    (if (= (cli_kind arena value) 2)
+        (let ((ok (cli_car arena value)) (end (cli_cdr arena value)))
+            (if (if (= (cli_kind arena ok) 4)
+                    (if (= (cli_kind arena end) 2) (= (cli_cdr arena end) 0) 0) 0)
+                (let ((scratch (+ page 768)))
+                    (let ((view (cli_task_text_view arena (cli_car arena end) scratch)))
+                        (let ((data (word_buffer_get scratch 0 2))
+                              (length (word_buffer_get scratch 1 2)))
+                            (if (if (= data 0) 0 (if (< length 0) 0 (< length 1048577)))
+                                (let ((bytes (cli_memcpy (word_buffer_get page 0 3) data length))
+                                      (size (word_buffer_set page 2 3 length)))
+                                    (word_buffer_set page 13 15 (if (= (cli_scalar arena ok) 1) 0 1)))
+                                -61))))
+                -61))
+        -61))
+
+(defn task_error_text ((arena :i64) (page :i64) (value :i64)) :i64
+    (let ((scratch (+ page 768)))
+        (let ((view (cli_task_text_view arena value scratch)))
+            (let ((data (word_buffer_get scratch 0 2))
+                  (length (word_buffer_get scratch 1 2)))
+                (if (if (= data 0) 0 (if (< 0 length) (< length 65537) 0))
+                    (let ((written (compiled_cli_write 2 data length)))
+                        (if (= written 0) (compiled_cli_write 2 (cli_message 5) 1) -1))
+                    -1)))))
+
+(defn task_condition_failure ((env :i64) (arena :i64) (page :i64) (status :i64)) :i64
+    (if (< status -1048576)
+        (let ((condition (cli_task_condition env status)))
+            (if (< 0 condition)
+                (if (= (task_error_text arena page (cli_task_condition_message env condition 1)) 0)
+                    -64 -63)
+                -63))
+        -63))
+
+(defn task_run_as_assembly ((env :i64) (arena :i64) (page :i64) (form :i64)) :i64
+    (if (< form 0) form
+        (let ((arg (word_buffer_set page 12 13 form)))
+            (let ((reply (cli_task_compile env (+ page 96) 1)))
+                (if (= (cli_kind arena reply) 2)
+                    (let ((ok (cli_car arena reply)))
+                        (if (if (= (cli_kind arena ok) 4) (= (cli_scalar arena ok) 1) 0)
+                            (let ((listing (cli_car arena (cli_cdr arena (cli_cdr arena reply)))))
+                                (let ((value (cli_task_run env listing)))
+                                    (if (< value 0) (task_condition_failure env arena page value)
+                                        (task_output env arena page value))))
+                            (if (= (task_error_text arena page
+                                    (cli_car arena (cli_cdr arena reply))) 0) -64 -63)))
+                    (task_condition_failure env arena page reply))))))
+
+(defn task_lower ((env :i64) (arena :i64) (plan :i64) (rows :i64) (page :i64)) :i64
+    (let ((status (task_collect env arena plan rows 12)))
+        (if (< status 0) status
+            (let ((argv (word_buffer_get page 80 82)) (argc (word_buffer_get page 81 82)))
+                (let ((args (task_args env argv argc (- argc 1) 0)))
+                    (let ((call (task_pair env (word_buffer_get plan 0 6) args)))
+                        (let ((root (task_body env arena (word_buffer_get plan 3 6)
+                                        (word_buffer_get plan 5 6) call)))
+                            (task_run_as_assembly env arena page root))))))))
+
+(defn compiled_cli_task_execute ((env :i64) (page :i64) (source :i64) (n :i64)) :i64
+    (let ((input (cli_text env source n)) (arena (word_buffer_get env 0 1)))
+        (if (< input 0) -62
+            (let ((parsed (cli_task_forms env input)))
+                (if (= (cli_kind arena parsed) 2)
+                    (let ((ok (cli_car arena parsed)))
+                        (if (if (= (cli_kind arena ok) 4) (= (cli_scalar arena ok) 1) 0)
+                            (let ((plan (+ page 704)) (argv (word_buffer_get page 80 82))
+                                  (argc (word_buffer_get page 81 82)))
+                                (let ((selected (task_plan env plan (word_buffer_get argv 3 argc))))
+                                    (if (< selected 0) selected
+                                        (task_lower env arena plan (cli_car arena (cli_cdr arena parsed)) page))))
+                            -60))
+                    -60)))))
+
+(defn compiled_cli_task_finish ((page :i64) (status :i64)) :i64
+    (if (= status 0)
+        (if (= (compiled_cli_emit_result page) 0) (word_buffer_get page 13 15)
+            (let ((report (compiled_cli_message 31))) 1))
+        (if (= status -64) 1
+            (let ((report (compiled_cli_message
+                             (if (= status -60) 28
+                                 (if (= status -61) 29 (if (= status -62) 30 31))))))
+                1))))
+
+(defn compiled_cli_task_snapshot ((page :i64) (filename :i64) (argc :i64) (argv :i64)) :i64
+    (let ((source (+ page 4096)))
+        (let ((n (compiled_cli_snapshot filename source 65536 (+ page 128))))
+            (if (< n 0) -62
+                (let ((mode (word_buffer_set page 14 15 2))
+                      (args (word_buffer_set page 80 82 argv))
+                      (argc_saved (word_buffer_set page 81 82 argc)))
+                    (compiled_cli_environment page source n 0 0))))))
+
+(defn compiled_cli_task_main ((argc :i64) (argv :i64)) :i64
+    (if (if (< 3 argc) (< argc 13) 0)
+        (let ((filename (word_buffer_get argv 2 argc)))
+            (if (compiled_cli_suffix filename (cli_message 11))
+                (let ((page (cli_map 0 9506816 3 34 -1 0)))
+                    (if (< 0 page)
+                        (let ((status (compiled_cli_task_snapshot page filename argc argv)))
+                            (let ((result (compiled_cli_task_finish page status)))
+                                (let ((closed (cli_unmap page 9506816))) result)))
+                        (let ((report (compiled_cli_message 31))) 1)))
+                (let ((usage (compiled_cli_message 27))) 2)))
+        (let ((usage (compiled_cli_message 27))) 2)))

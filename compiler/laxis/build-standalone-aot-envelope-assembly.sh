@@ -35,7 +35,7 @@ cd "$work"
 } > compiler.lxs
 source="$root/standalone-runtime/studio-aot-envelope.lxs"
 if [[ $profile == compiled-cli ]]; then
-    cat "$root"/android-runtime/studio-compiled-cli{,-output}.lxs > cli.lxs
+    cat "$root"/android-runtime/studio-compiled-cli{,-output,-task}.lxs > cli.lxs
     source="$work/cli.lxs"
 fi
 if [[ $profile == boxed-link ]]; then source="$root/android-runtime/native_boxed_relocations.lxs"; fi

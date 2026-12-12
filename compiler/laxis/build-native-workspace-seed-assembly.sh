@@ -3802,6 +3802,7 @@ fi
                   (text+ (launch-runtime-export 'studio-render-view "laxis_aot_studio_render_view" targets)
                          (launch-runtime-export 'studio-compile-selection-source "laxis_aot_studio_compile_selection" targets)
                          (launch-runtime-export 'studio-selection-native-preview "laxis_aot_studio_emit_selection" targets)
+                         (launch-runtime-export 'studio-boxed-virtual-timer-preview "laxis_aot_studio_emit_closed_task" targets)
                          (launch-runtime-export 'studio-voice-preview "laxis_aot_studio_voice_preview" targets)
                          (launch-runtime-export 'studio-structural-edit "laxis_aot_studio_structural_edit" targets)
                          (launch-runtime-export 'studio-live-diagnostics-request "laxis_aot_studio_live_diagnostics" targets)) "")

@@ -580,7 +580,8 @@ function(laxis_add_studio_request_cli target seed_target)
         file(GLOB cli_compiler_inputs CONFIGURE_DEPENDS
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")
         set(source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli.lxs"
-                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli-output.lxs")
+                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli-output.lxs"
+                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli-task.lxs")
         set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-compiled-cli.S")
         add_custom_command(
             OUTPUT "${generated}"

@@ -140,6 +140,50 @@ ASM
     echo 'PASS: dependency-ordered native library links a diamond across real ARM64 units; invalid graphs and undeclared names are refused'
     exit
 fi
+if [[ ${1:-} == --verify-call-task ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-call-task CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    run_task() { timeout 20 "${runner[@]}" call-task "$@"; }
+    printf '%s\n' '(defn helper (value) (list true value))' \
+        '(defn entry (value) (helper value))' '(defn rejected (value) (list false value))' > task.lxs
+    argument=$'café, "quote"\nsecond line'
+    printf '%s\n' "$argument" > expected
+    run_task task.lxs entry "$argument" > actual 2> error
+    cmp expected actual
+    [[ ! -s error ]]
+    printf -v long '%0256d' 0
+    [[ $(run_task task.lxs entry "$long") == "$long" ]]
+    status=0
+    run_task task.lxs rejected 'expected failure' > actual 2> error || status=$?
+    [[ $status == 1 && $(cat actual) == 'expected failure' && ! -s error ]]
+    printf '%s\n' '(defn bad (value) (list true 9))' > bad.lxs
+    printf '%s' '(unterminated' > malformed.lxs
+    printf '%s\n' '(defn twice (value) (list true value))' \
+        '(defn twice (value) (list false value))' > duplicate.lxs
+    printf '%s\n' '(print "must not run")' '(defn entry (value) (list true value))' > effects.lxs
+    ln -s task.lxs linked.lxs
+    reject_task() {
+        local status=0
+        run_task "$@" > actual 2> error || status=$?
+        [[ $status == 1 && ! -s actual && -s error ]]
+    }
+    reject_task task.lxs missing ok
+    reject_task bad.lxs bad ok
+    reject_task malformed.lxs entry ok
+    reject_task duplicate.lxs twice ok
+    reject_task effects.lxs entry ok
+    reject_task linked.lxs entry ok
+    printf -v oversized '%04097d' 0
+    reject_task task.lxs entry "$oversized"
+    [[ -z $(ls -A "$TMPDIR") ]]
+    echo 'PASS: call-task ARM64 stdout, status, bounds and isolation'
+    exit
+fi
 if [[ ${1:-} == --verify-compile-native ]]; then
     (( $# == 6 )) || { echo 'Usage: --verify-compile-native CLI QEMU SOURCE.lxs CANONICAL.lxc EXPECTED_JSON' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

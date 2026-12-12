@@ -29,7 +29,14 @@
                 "Usage: lisp compile-native SOURCE.lxs IMAGE.lxc (closed source; refuses existing output)\n"
                 "compile-native: cannot safely publish output; verify permissions and choose a new destination\n"
                 ".laxis-out-%08x%08x.lxc" "/" "" "compile-native" "compile-library"
-                "compile-library is not connected; compile-native only supports closed standalone source\n")))
+                "compile-library is not connected; compile-native only supports closed standalone source\n"
+                "call-task"
+                "Usage: lisp call-task MODULE.lxs FUNCTION [TEXT ARG ...] (closed helper-first defn modules)\n"
+                "call-task: module must contain distinct closed defn declarations and the named function\n"
+                "call-task: task must return a list of Boolean and Text\n"
+                "call-task: input unreadable, unsafe or too large\n"
+                "call-task: native compilation or execution failed\n"
+                "defn" "fn" "let")))
         (list true (text+
             (arm64-standalone-reader-unit
                 (read src)
@@ -52,8 +59,20 @@
                   (cli_kind 2 "laxis_arena_kind") (cli_scalar 2 "laxis_arena_scalar_payload")
                   (cli_run 6 "laxis_reader_boxed_producer_run_file")
                   (cli_save 5 "laxis_reader_boxed_producer_save_file") (cli_json 3 "laxis_reader_studio_json_model")
-                  (cli_studio_main 2 "laxis_legacy_studio_cli_main")))
+                  (cli_studio_main 2 "laxis_legacy_studio_cli_main")
+                  (cli_task_forms 2 "laxis_reader_native_source_forms")
+                  (cli_task_symbol 3 "laxis_native_intern_build_symbol")
+                  (cli_task_pair 3 "laxis_native_startup_pair")
+                  (cli_task_compile 3 "laxis_aot_studio_emit_closed_task")
+                  (cli_task_run 2 "laxis_reader_boxed_producer_run_listing")
+                  (cli_task_text_view 3 "compiled_cli_task_text_view")
+                  (cli_task_condition 2 "laxis_reader_native_condition_from_status")
+                  (cli_task_condition_message 3 "laxis_reader_native_condition_field")))
             ".section .rodata\n" (compiled-cli-message-data messages 0)
             ".text\n.p2align 2\ncompiled_cli_message_value:\n"
             (compiled-cli-message-arm 0 (length messages))
+            ".p2align 2\ncompiled_cli_task_text_view:\n"
+            "    stp x29, x30, [sp, #-32]!\n    str x2, [sp, #16]\n"
+            "    bl laxis_arena_text_view\n    ldr x2, [sp, #16]\n"
+            "    stp x0, x1, [x2]\n    ldp x29, x30, [sp], #32\n    ret\n"
             ".global main\n.set main,laxis_reader_compiled_cli_main\n"))))

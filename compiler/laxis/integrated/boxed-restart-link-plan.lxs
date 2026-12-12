@@ -33,7 +33,8 @@
       ("laxis_reader_disposable_timer_value" 2 26)
       ("laxis_reader_disposable_event_value" 2 27)
       ("laxis_reader_disposable_closure_call" 4 28)
-      ("laxis_disposable_closure_apply" 3 29)))
+      ("laxis_disposable_closure_apply" 3 29)
+      ("laxis_native_startup_literal_text" 3 30)))
 
 (defn arm64-restart-find-import (name remaining)
     (if (null? remaining) nil
