@@ -1,0 +1,298 @@
+; Immutable deque value: [28, ordinary finite cons spine, size, 0].
+; An edit shares an unchanged tail when possible. A private argument view
+; belongs to the current call; its address is never stored in the arena.
+(defn deque_head ((arena :i64) (words :i64) (deque :i64)) :i64
+    (cc_field arena words deque 1))
+
+(defn deque_size ((arena :i64) (words :i64) (deque :i64)) :i64
+    (if (= (cc_kind arena words deque) 28) (cc_field arena words deque 2) -52))
+
+(defn deque_room ((arena :i64) (words :i64) (slots :i64)) :i64
+    (= (< (- (word_buffer_get arena 1 words) (word_buffer_get arena 0 words)) slots) 0))
+
+(defn deque_close ((arena :i64) (words :i64) (head :i64) (size :i64)) :i64
+    (if (deque_room arena words 1)
+        (let ((next (+ (word_buffer_get arena 0 words) 1)))
+            (let ((slot (* next 4)))
+                (let ((tag (word_buffer_set arena slot words 28))
+                      (list (word_buffer_set arena (+ slot 1) words head))
+                      (count (word_buffer_set arena (+ slot 2) words size))
+                      (reserved (word_buffer_set arena (+ slot 3) words 0)))
+                    (if (if (= tag 0) (if (= list 0) (if (= count 0) (= reserved 0) 0) 0) 0)
+                        (if (= (word_buffer_set arena 0 words next) 0) next -53) -53))))
+        -53))
+
+(defn deque_from_list ((arena :i64) (words :i64) (list :i64)) :i64
+    (let ((size (cc_count_list arena words list 0)))
+        (if (< size 0) size
+            (let ((valid (cc_validate_items arena words list 524288)))
+                (if (< valid 0) valid (deque_close arena words list size))))))
+
+(defn deque_cons_arguments ((arena :i64) (words :i64) (args :i64)
+                            (remaining :i64) (tail :i64)) :i64
+    (if (= remaining 0) tail
+        (let ((head (word_buffer_get args (- remaining 1) remaining)))
+            (let ((next (cc_cons arena words head tail)))
+                (if (< next 0) next
+                    (deque_cons_arguments arena words args (- remaining 1) next))))))
+
+(defn deque_make ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (let ((valid (circular_check_arguments arena words args count 0 524288)))
+        (if (< valid 0) valid
+            (if (deque_room arena words (+ count 1))
+                (let ((head (deque_cons_arguments arena words args count 0)))
+                    (if (< head 0) head (deque_close arena words head count)))
+                -53))))
+
+(defn deque_drop ((arena :i64) (words :i64) (list :i64) (count :i64)) :i64
+    (if (= count 0) list
+        (deque_drop arena words (cc_field arena words list 2) (- count 1))))
+
+; Linear prefix copying, with no stack growth or intermediate reversed list.
+(defn deque_write_prefix ((arena :i64) (words :i64) (source :i64)
+                          (slot :i64) (remaining :i64) (tail :i64)) :i64
+    (if (= remaining 0) 0
+        (let ((at (* slot 4)) (rest (- remaining 1)) (next (+ slot 1)))
+            (let ((tag (word_buffer_set arena at words 2))
+                  (item (word_buffer_set arena (+ at 1) words (cc_field arena words source 1)))
+                  (link (word_buffer_set arena (+ at 2) words (if (= rest 0) tail next)))
+                  (reserved (word_buffer_set arena (+ at 3) words 0)))
+                (if (if (= tag 0) (if (= item 0) (if (= link 0) (= reserved 0) 0) 0) 0)
+                    (deque_write_prefix arena words (cc_field arena words source 2) next rest tail)
+                    -53)))))
+
+(defn deque_copy_prefix ((arena :i64) (words :i64) (source :i64)
+                         (count :i64) (tail :i64)) :i64
+    (if (= count 0) tail
+        (let ((first (+ (word_buffer_get arena 0 words) 1)))
+            (let ((status (deque_write_prefix arena words source first count tail)))
+                (if (< status 0) status
+                    (if (= (word_buffer_set arena 0 words (+ first (- count 1))) 0) first -53))))))
+
+(defn deque_get_valid_index ((arena :i64) (words :i64) (index :i64) (size :i64)) :i64
+    (if (= (cc_kind arena words index) 3)
+        (let ((offset (cc_field arena words index 1)))
+            (if (if (< offset 0) 0 (< offset size)) offset -1))
+        -52))
+
+(defn deque_ref ((arena :i64) (words :i64) (deque :i64) (index :i64)) :i64
+    (let ((size (deque_size arena words deque)))
+        (if (< size 0) size
+            (let ((offset (deque_get_valid_index arena words index size)))
+                (if (< offset 0) offset
+                    (cc_field arena words (deque_drop arena words (deque_head arena words deque) offset) 1))))))
+
+(defn deque_end ((arena :i64) (words :i64) (deque :i64) (last :i64)) :i64
+    (let ((size (deque_size arena words deque)))
+        (if (< size 1) (if (= size 0) -3 size)
+            (cc_field arena words
+                (deque_drop arena words (deque_head arena words deque) (if (= last 0) 0 (- size 1))) 1))))
+
+(defn deque_finish_edit ((arena :i64) (words :i64) (head :i64) (size :i64)) :i64
+    (if (< head 0) head (deque_close arena words head size)))
+
+(defn deque_grow ((arena :i64) (words :i64) (deque :i64) (value :i64) (left :i64)) :i64
+    (let ((valid (cc_immutable arena words value 0 524288)))
+        (if (< valid 0) valid
+            (let ((size (deque_size arena words deque)))
+                (if (< size 0) size
+                    (let ((head (deque_head arena words deque)))
+                        (if (deque_room arena words (if (= left 0) (+ size 2) 2))
+                            (let ((new_head (if (= left 0)
+                                (let ((last (cc_cons arena words value 0)))
+                                    (if (< last 0) last (deque_copy_prefix arena words head size last)))
+                                (cc_cons arena words value head))))
+                                (deque_finish_edit arena words new_head (+ size 1)))
+                            -53)))))))
+
+(defn deque_pop_end ((arena :i64) (words :i64) (deque :i64) (left :i64)) :i64
+    (let ((size (deque_size arena words deque)))
+        (if (< size 1) (if (= size 0) -3 size)
+            (let ((head (deque_head arena words deque)) (remaining (- size 1)))
+                (if (deque_room arena words (if (= left 0) size 1))
+                    (let ((next (if (= left 0) (deque_copy_prefix arena words head remaining 0)
+                                    (cc_field arena words head 2))))
+                        (deque_finish_edit arena words next remaining))
+                    -53)))))
+
+(defn deque_set ((arena :i64) (words :i64) (deque :i64) (index :i64) (value :i64)) :i64
+    (let ((valid (cc_immutable arena words value 0 524288)))
+        (if (< valid 0) valid
+            (let ((size (deque_size arena words deque)))
+                (if (< size 0) size
+                    (let ((offset (deque_get_valid_index arena words index size)))
+                        (if (< offset 0) offset
+                            (if (deque_room arena words (+ offset 2))
+                                (let ((head (deque_head arena words deque)))
+                                    (let ((tail (deque_drop arena words head (+ offset 1))))
+                                        (let ((changed (cc_cons arena words value tail)))
+                                            (if (< changed 0) changed
+                                                (deque_finish_edit arena words
+                                                    (deque_copy_prefix arena words head offset changed) size)))))
+                                -53))))))))
+
+; Deque rotation shifts right, unlike circular-list rotation.
+(defn deque_rotate ((arena :i64) (words :i64) (deque :i64) (index :i64)) :i64
+    (let ((size (deque_size arena words deque)))
+        (if (< size 0) size
+            (if (= (cc_kind arena words index) 3)
+                (let ((right (circular_rotation_index (cc_field arena words index 1) size)))
+                    (if (= right 0) deque
+                        (if (deque_room arena words (+ size 1))
+                            (let ((head (deque_head arena words deque)) (split (- size right)))
+                                (let ((prefix (deque_copy_prefix arena words head split 0))
+                                      (suffix (deque_drop arena words head split)))
+                                    (if (< prefix 0) prefix
+                                        (deque_finish_edit arena words
+                                            (deque_copy_prefix arena words suffix right prefix) size))))
+                            -53)))
+                -52))))
+
+(defn deque_to_list ((arena :i64) (words :i64) (deque :i64)) :i64
+    (let ((size (deque_size arena words deque)))
+        (if (< size 0) size (deque_head arena words deque))))
+
+(defn deque_box_size ((arena :i64) (words :i64) (deque :i64)) :i64
+    (let ((size (deque_size arena words deque)))
+        (if (< size 0) size (cc_box_word arena words size))))
+
+(defn deque_empty ((arena :i64) (words :i64) (deque :i64)) :i64
+    (let ((size (deque_size arena words deque)))
+        (if (< size 0) size (cc_box_scalar arena words 4 (= size 0)))))
+
+(defn deque_predicate ((arena :i64) (words :i64) (value :i64)) :i64
+    (let ((kind (cc_kind arena words value)))
+        (if (< kind 0) -52 (cc_box_scalar arena words 4 (= kind 28)))))
+
+(defn deque_session_make ((env :i64) (args :i64) (count :i64)) :i64
+    (if (circular_arguments_ok args count)
+        (let ((arena (circular_session_arena env)))
+            (let ((words (circular_session_words arena)))
+                (if (cc_arena_ok arena words) (deque_make arena words args count) -53)))
+        -51))
+
+(defn deque_session_from_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (deque_from_list arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn deque_session_to_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (deque_to_list arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn deque_session_predicate ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (deque_predicate arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn deque_session_size ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (deque_box_size arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn deque_session_empty ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (deque_empty arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn deque_session_front ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (deque_end arena words (word_buffer_get args 0 count) 0) -53)))
+            -52)
+        -51))
+
+(defn deque_session_back ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (deque_end arena words (word_buffer_get args 0 count) 1) -53)))
+            -52)
+        -51))
+
+(defn deque_session_ref ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (deque_ref arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))
+
+(defn deque_session_append ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (deque_grow arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 0) -53)))
+            -52)
+        -51))
+
+(defn deque_session_appendleft ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (deque_grow arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 1) -53)))
+            -52)
+        -51))
+
+(defn deque_session_pop ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (deque_pop_end arena words (word_buffer_get args 0 count) 0) -53)))
+            -52)
+        -51))
+
+(defn deque_session_popleft ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (deque_pop_end arena words (word_buffer_get args 0 count) 1) -53)))
+            -52)
+        -51))
+
+(defn deque_session_set ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 3)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (deque_set arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) (word_buffer_get args 2 count)) -53)))
+            -52)
+        -51))
+
+(defn deque_session_rotate ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (deque_rotate arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))

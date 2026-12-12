@@ -34,7 +34,8 @@ if (( profile>=2 )); then cp "$root/android-runtime/studio_launch.lxs" launch.lx
 if (( profile>=2 )); then
     { cat "$root/circular_index_policy.lxs"; printf '\n'
       cat "$root/native_circular_cons.lxs"; printf '\n'
-      cat "$root/android-runtime/native_circular_cons_calls.lxs"; } > circular-cons.lxs
+      cat "$root/android-runtime/native_circular_cons_calls.lxs"; printf '\n'
+      cat "$root/android-runtime/native_deque.lxs"; } > circular-cons.lxs
     cat "$managed"/arm64-{control-name-member?,control-syntax-name?,control-global-name?,closed-phase,independent-ir-program,independent-ir-assembly,studio-scalar-tree,studio-scalar-machine}.lxs > scalar-ir.lxs
     cp "$root/android-runtime/studio_scalar_file_build.lxs" scalar-file-build.lxs
     cp "$root/android-runtime/studio_scalar_inspect.lxs" scalar-inspect.lxs
@@ -70,7 +71,9 @@ fi
         (let ((descriptor (text+ "laxis_circular_descriptor_" name)))
             (text+ ".pushsection .data.rel.ro.local,\"aw\",%progbits\n.p2align 3\n"
                 ".global " descriptor "\n.hidden " descriptor "\n" descriptor ":\n"
-                "    .quad " arity ", 0, laxis_reader_circular_session_" name "\n.popsection\n"))))
+                "    .quad " arity ", 0, "
+                (if (= (length spec) 3) (at spec 2) (text+ "laxis_reader_circular_session_" name))
+                "\n.popsection\n"))))
 
 (defn launch-circular-cons ()
     (text+
@@ -82,7 +85,9 @@ fi
                 '(circular-list list->circular-list circular-list->list circular-list-ref circular-list-append circular-list-insert
                   circular-list-front circular-list-back circular-list-size circular-list-empty? circular-list?
                   circular-list-pop-back circular-list-pop-front circular-list-prepend circular-list-remove
-                  circular-list-reverse circular-list-rotate circular-list-set collection?)))))
+                  circular-list-reverse circular-list-rotate circular-list-set collection?
+                  deque list->deque deque->list deque? deque-size deque-empty? deque-front deque-back
+                  deque-ref deque-append deque-appendleft deque-pop deque-popleft deque-set deque-rotate)))))
 
 (defn stage-policy ()
     (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))

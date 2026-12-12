@@ -1,0 +1,52 @@
+(defn deque_test_two ((arena :i64) (value :i64) (a :i64) (b :i64)) :i64
+    (if (= (deque_size arena 256 value) 2)
+        (if (= (deque_end arena 256 value 0) a) (= (deque_end arena 256 value 1) b) 0) 0))
+
+(defn deque_test_three ((arena :i64) (value :i64) (a :i64) (b :i64) (c :i64)) :i64
+    (if (= (deque_size arena 256 value) 3)
+        (let ((head (deque_head arena 256 value)))
+            (if (= (cc_field arena 256 head 1) a)
+                (if (= (cc_field arena 256 (cc_field arena 256 head 2) 1) b)
+                    (= (deque_end arena 256 value 1) c) 0) 0)) 0))
+
+(defn deque_test_edits ((arena :i64) (value :i64) (a :i64) (b :i64) (c :i64)
+                       (one :i64) (minus_one :i64)) :i64
+    (let ((append (deque_grow arena 256 value c 0))
+          (prepend (deque_grow arena 256 value c 1))
+          (updated (deque_set arena 256 value one c))
+          (rotated (deque_rotate arena 256 value minus_one)))
+        (if (deque_test_three arena append a b c)
+            (if (deque_test_three arena prepend c a b)
+                (if (deque_test_two arena updated a c)
+                    (if (deque_test_two arena rotated b a)
+                        (let ((pop (deque_pop_end arena 256 append 0))
+                              (popleft (deque_pop_end arena 256 prepend 1)))
+                            (if (if (deque_test_two arena pop a b) (deque_test_two arena popleft a b) 0)
+                                (if (deque_test_two arena value a b) 0 7)
+                                6)) 5) 4) 3) 2)))
+
+(defn deque_test_calls ((arena :i64) (env :i64) (args :i64)
+                       (a :i64) (b :i64) (c :i64)) :i64
+    (let ((one (cc_box_word arena 256 1)) (minus_one (cc_box_word arena 256 -1))
+          (arg_a (word_buffer_set args 0 3 a)) (arg_b (word_buffer_set args 1 3 b)))
+        (if (if (= arg_a 0) (= arg_b 0) 0)
+            (let ((value (deque_session_make env args 2)) (empty (deque_session_make env 0 0)))
+                (if (if (deque_test_two arena value a b) (= (deque_pop_end arena 256 empty 1) -3) 0)
+                    (if (if (= (deque_ref arena 256 value one) b) (= (deque_ref arena 256 value minus_one) -1) 0)
+                        (let ((again (deque_from_list arena 256 (deque_to_list arena 256 value))))
+                            (if (deque_test_two arena again a b)
+                                (deque_test_edits arena value a b c one minus_one)
+                                10))
+                        9)
+                    8))
+            11)))
+
+(defn test () :i64
+    (let ((arena (static_word_buffer 256)) (env (static_word_buffer 1))
+          (args (static_word_buffer 3)))
+        (let ((init (cc_init arena 256 60)) (owner (word_buffer_set env 0 1 arena)))
+            (if (if (= init 0) (= owner 0) 0)
+                (let ((a (cc_box_word arena 256 10)) (b (cc_box_word arena 256 20))
+                      (c (cc_box_word arena 256 30)))
+                    (deque_test_calls arena env args a b c))
+                12))))
