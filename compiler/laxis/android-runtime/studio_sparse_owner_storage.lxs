@@ -1,0 +1,73 @@
+; Opt-in owner ABI proof. Production studio_owner_storage.lxs stays
+; unchanged until heap traversal and worker owner lifetimes are connected.
+; The native owner struct keeps its existing alignment and layout. Its
+; enclosing mapping owns a private descriptor and a zero-filled reserve:
+; [size, marker, payload-end, reserved] [44 descriptor words] [owner struct]
+; [alignment padding] [queue reserve]. The descriptor and backing never
+; enter the boxed arena or a guest binding. Sparse queue operations remain
+; disconnected until the collector and workers carry explicit owners.
+(defn studio_owner_storage_prefix_words () :i64 4)
+(defn studio_owner_sparse_descriptor_words () :i64 44)
+(defn studio_owner_storage_header () :i64
+    (* 8 (+ (studio_owner_storage_prefix_words) (studio_owner_sparse_descriptor_words))))
+; Align against Android/Linux ARM64 4K, 16K and 64K pages. Reserve one
+; extra alignment unit for the initial gap; capacity/row padding is not
+; itself charged to the queue's separate 8,000,000-byte logical budget.
+(defn studio_owner_sparse_alignment () :i64 65536)
+(defn studio_owner_sparse_reserve () :i64 (+ 8000000 (* 8 (studio_owner_sparse_alignment))))
+(defn studio_owner_mapping_slack () :i64 (+ (studio_owner_sparse_reserve) (studio_owner_sparse_alignment)))
+(defn studio_sparse_owner_storage_marker () :i64 5498704197976141122)
+(defn studio_sparse_owner_allocate ((count :i64) (size :i64)) :i64
+    (if (if (= count 1) (if (< 0 size) (< size 8388609) 0) 0)
+        (let ((payload_end (+ size (studio_owner_storage_header))))
+          (let ((bytes (+ payload_end (studio_owner_mapping_slack))))
+            (let ((base (studio_owner_map 0 bytes 3 34 -1 0)))
+                (if (< 0 base)
+                    (let ((size_ok (word_buffer_set base 0 (studio_owner_storage_prefix_words) bytes))
+                          (marker_ok (word_buffer_set base 1 (studio_owner_storage_prefix_words) (studio_sparse_owner_storage_marker)))
+                          (payload_ok (word_buffer_set base 2 (studio_owner_storage_prefix_words) payload_end)))
+                        (if (if (= size_ok 0) (if (= marker_ok 0) (= payload_ok 0) 0) 0)
+                            (+ base (studio_owner_storage_header))
+                            (let ((closed (studio_owner_unmap base bytes))) 0)))
+                    0))))
+        0))
+
+(defn studio_owner_mapping_bytes ((base :i64)) :i64
+    (if (if (word_buffer_valid base (studio_owner_storage_prefix_words))
+            (= (word_buffer_get base 1 (studio_owner_storage_prefix_words))
+                (studio_sparse_owner_storage_marker)) 0)
+        (let ((bytes (word_buffer_get base 0 (studio_owner_storage_prefix_words)))
+              (payload_end (word_buffer_get base 2 (studio_owner_storage_prefix_words))))
+            (if (if (< (studio_owner_storage_header) payload_end)
+                    (< payload_end (+ 8388609 (studio_owner_storage_header))) 0)
+                (if (= bytes (+ payload_end (studio_owner_mapping_slack))) bytes -52)
+                -52))
+        -52))
+
+(defn studio_owner_sparse_descriptor ((owner :i64)) :i64
+    (let ((base (- owner (studio_owner_storage_header))))
+        (if (< 0 (studio_owner_mapping_bytes base)) (+ base (* 8 (studio_owner_storage_prefix_words))) -52)))
+
+(defn studio_owner_sparse_backing ((owner :i64)) :i64
+    (let ((base (- owner (studio_owner_storage_header))))
+        (if (< 0 (studio_owner_mapping_bytes base))
+            (let ((last (+ base (+ (word_buffer_get base 2 (studio_owner_storage_prefix_words))
+                                 (- (studio_owner_sparse_alignment) 1)))))
+                (bit-and last (- 0 (studio_owner_sparse_alignment))))
+            -52)))
+
+(defn studio_sparse_owner_release ((owner :i64)) :i64
+    (if (= owner 0) 0
+        (let ((base (- owner (studio_owner_storage_header))))
+            (let ((bytes (studio_owner_mapping_bytes base)))
+                (if (< bytes 0) bytes
+                    (let ((released (studio_owner_unmap base bytes)))
+                        (if (= released 0) 0
+                            ; Linux munmap returns int, not a signed i64.
+                            ; Test equality to 0 so an AArch64 W0 failure
+                            ; cannot escape as a successful positive value.
+                            ; With two failures this single region stays
+                            ; live. The current void destroy API drops its
+                            ; handle (same ABI as before); no distinct queue
+                            ; mapping can outlive the owner range separately.
+                            (if (= (studio_owner_unmap base bytes) 0) 0 -1))))))))

@@ -1,5 +1,7 @@
 #ifdef LAXIS_SPARSE_QUEUE_FIXTURE
+#include "studio-session-owner.h"
 #include <errno.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/mman.h>
@@ -10,6 +12,32 @@
 extern int64_t laxis_reader_sparse_owner_selftest(void*,void*);
 static int fail_map,fail_unmap;
 static size_t open_maps;
+static void *last_map;
+static size_t last_map_size;
+static int64_t boot_status;
+extern int64_t laxis_reader_studio_owner_reserve_selftest(void);
+/* Only the already-shipping owner transport is under test here. The real
+ * boot and renderer do not consume queues yet; simulate their return values. */
+int64_t laxis_environment_init(struct laxis_environment *env,void *arena,
+        struct laxis_scope_frame *frames,int64_t frames_count,
+        struct laxis_scope_row *rows,int64_t rows_count) {
+    (void)env; (void)arena; (void)frames; (void)frames_count; (void)rows; (void)rows_count;
+    return 0;
+}
+int64_t laxis_studio_launch_with_init(struct laxis_environment *env,int fd,
+        struct laxis_timer_session *session,struct laxis_timer_entry *timers,int64_t tc,
+        struct laxis_event_entry *events,int64_t ec,struct laxis_studio_text arg,
+        struct laxis_studio_text edited,struct laxis_studio_launch_result *result) {
+    (void)env; (void)fd; (void)session; (void)timers; (void)tc; (void)events;
+    (void)ec; (void)arg; (void)edited;
+    result->phase=LAXIS_STUDIO_LAUNCH_ENTRY;
+    result->value=31;
+    return boot_status;
+}
+static int64_t owner_consume(const void *arena,int64_t value,void *context) {
+    (void)arena;
+    return value==31 ? *(int64_t*)context : -100;
+}
 
 void *laxis_test_sparse_mmap(void *address,size_t size,int prot,int flags,int fd,off_t offset) {
     if (fail_map) {
@@ -18,13 +46,13 @@ void *laxis_test_sparse_mmap(void *address,size_t size,int prot,int flags,int fd
         return MAP_FAILED;
     }
     void *result=mmap(address,size,prot,flags,fd,offset);
-    if (result!=MAP_FAILED) ++open_maps;
+    if (result!=MAP_FAILED) { ++open_maps; last_map=result; last_map_size=size; }
     return result;
 }
 
 int laxis_test_sparse_munmap(void *address,size_t size) {
     if (fail_unmap) {
-        fail_unmap=0;
+        --fail_unmap;
         errno=EAGAIN;
         return -1;
     }
@@ -34,6 +62,7 @@ int laxis_test_sparse_munmap(void *address,size_t size) {
 }
 
 int64_t laxis_test_sparse_map_fail(void) { fail_map=1; return 0; }
+int64_t laxis_test_sparse_fail_releases(int64_t count) { fail_unmap=(int)count; return 0; }
 int64_t laxis_test_sparse_unmap_fail(void) { fail_unmap=1; return 0; }
 int64_t laxis_test_sparse_unmapped(void *address) {
     unsigned char state=0;
@@ -54,6 +83,43 @@ int64_t laxis_test_sparse_resident(void *address,size_t bytes) {
     return resident;
 }
 
+static int owner_transport_selftest(void) {
+    const struct laxis_studio_text empty={0};
+    struct laxis_studio_owner *owner=NULL;
+    struct laxis_studio_launch_result diagnostic;
+    int64_t encode_status=0;
+    int fd=open("/",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+    if (fd<0) return 121;
+    if (laxis_studio_owner_start(fd,empty,empty,owner_consume,&encode_status,&owner,&diagnostic)!=0 ||
+        !owner || open_maps!=1) return 122;
+    fail_unmap=1;
+    laxis_studio_owner_destroy(owner);
+    if (open_maps || fail_unmap || !laxis_test_sparse_unmapped(last_map)) return 123;
+    boot_status=-61;
+    fail_unmap=1;
+    if (laxis_studio_owner_start(fd,empty,empty,owner_consume,&encode_status,&owner,&diagnostic)!=-61 ||
+        owner || diagnostic.status!=-61 || diagnostic.phase!=LAXIS_STUDIO_LAUNCH_ENTRY ||
+        open_maps || fail_unmap || !laxis_test_sparse_unmapped(last_map)) return 124;
+    boot_status=0;
+    encode_status=-62;
+    if (laxis_studio_owner_start(fd,empty,empty,owner_consume,&encode_status,&owner,&diagnostic)!=-62 ||
+        owner || diagnostic.status!=-62 || open_maps || !laxis_test_sparse_unmapped(last_map)) return 125;
+    fail_map=1;
+    if (laxis_studio_owner_start(fd,empty,empty,owner_consume,&encode_status,&owner,&diagnostic)!=-53 ||
+        owner || diagnostic.status!=-53 || open_maps || fail_map) return 126;
+    encode_status=0;
+    if (laxis_studio_owner_start(fd,empty,empty,owner_consume,&encode_status,&owner,&diagnostic)!=0 ||
+        !owner || open_maps!=1) return 127;
+    fail_unmap=2;
+    laxis_studio_owner_destroy(owner);
+    /* A persistent release failure still leaves the entire range mapped:
+     * the existing void destroy ABI cannot report/retry it. Only this test
+     * transport retains the exact address/length for manual cleanup. */
+    if (open_maps!=1 || fail_unmap || laxis_test_sparse_unmapped(last_map) ||
+        laxis_test_sparse_munmap(last_map,last_map_size)!=0) return 128;
+    return close(fd);
+}
+
 int main(void) {
     _Alignas(8) uint64_t owner[44]={0}, peer[44]={0};
     const int64_t outcome=laxis_reader_sparse_owner_selftest(owner,peer);
@@ -63,6 +129,14 @@ int main(void) {
         return 1;
     }
     puts("PASS: native sparse FIFO reaches 1,000,000 cells, wraps, enforces exact limits and retires all owner mappings");
+    const int64_t storage=laxis_reader_studio_owner_reserve_selftest();
+    const int transport=storage==0 ? owner_transport_selftest() : -1;
+    if (storage || transport || open_maps || fail_unmap || fail_map) {
+        fprintf(stderr,"Studio owner fixture failed: LAXIS checkpoint %lld, transport checkpoint %d; mappings remaining %zu\n",
+            (long long)storage,transport,open_maps);
+        return 2;
+    }
+    puts("PASS: Studio reserve is lazy and isolated; native owner close and startup failures retire one mapping");
     return 0;
 }
 #else

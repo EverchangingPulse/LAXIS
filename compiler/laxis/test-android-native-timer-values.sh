@@ -74,9 +74,12 @@ timeout 15 "$qemu" ./timer-values-test
 
 # Module-only stage: this does not widen or replace the linked kind-25 ABI.
 bash "$root/build-native-callables-assembly.sh" --sparse-fixture "$bootstrap" sparse.S
+"$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -ffunction-sections \
+    -Dcalloc=laxis_reader_studio_sparse_owner_allocate -Dfree=laxis_reader_studio_sparse_owner_release \
+    -c "$root/android-runtime/studio-session-owner.c" -o sparse-owner-transport.o
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static \
-    -Wl,--no-undefined -DLAXIS_SPARSE_QUEUE_FIXTURE -ffunction-sections \
-    -Wl,--gc-sections "$root/tests-android-native-timer-values.c" sparse.S \
+    -Wl,--no-undefined -I"$root/android-runtime" -DLAXIS_SPARSE_QUEUE_FIXTURE -ffunction-sections \
+    -Wl,--gc-sections "$root/tests-android-native-timer-values.c" sparse.S sparse-owner-transport.o \
     "$root/android-runtime/native-callable-slots.S" "$root/standalone-runtime/value-arena.S" \
     "$root/standalone-proof/bionic-test-tls.S" -o sparse-queue-test
 timeout 90 "$qemu" ./sparse-queue-test

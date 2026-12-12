@@ -27,7 +27,10 @@ cd "$work"
           (sparse_test_map_fail 0 "laxis_test_sparse_map_fail")
           (sparse_test_unmap_fail 0 "laxis_test_sparse_unmap_fail")
           (sparse_test_resident 2 "laxis_test_sparse_resident")
-          (sparse_test_unmapped 1 "laxis_test_sparse_unmapped"))
+          (sparse_test_unmapped 1 "laxis_test_sparse_unmapped")
+          (studio_owner_map 6 "laxis_test_sparse_mmap")
+          (studio_owner_unmap 2 "laxis_test_sparse_munmap")
+          (sparse_test_fail_releases 1 "laxis_test_sparse_fail_releases"))
         '((sparse_map 6 "mmap") (sparse_unmap 2 "munmap"))))
 
 (defn emit (src profile)
@@ -226,7 +229,10 @@ LXS
 } > compiler.lxs
 if [[ $profile != default ]]; then
     inputs=("$root/android-runtime/native_sparse_bounded_queue.lxs")
-    if [[ $profile == fixture ]]; then inputs+=("$root/tests/native-sparse-bounded-queue.lxs"); fi
+    if [[ $profile == fixture ]]; then
+        inputs+=("$root/android-runtime/studio_sparse_owner_storage.lxs"
+            "$root/tests/native-sparse-bounded-queue.lxs")
+    fi
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "${inputs[@]}")
 )" "$profile" > generated.S
     test -s generated.S
