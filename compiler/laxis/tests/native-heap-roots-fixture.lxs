@@ -32,3 +32,13 @@
             (if (= (word_buffer_get bitmap macro_type length) 1)
                 (if (= (word_buffer_get bitmap field length) 0)
                     (= (word_buffer_get bitmap payload length) 0) 0) 0) 0) 0))
+
+; A wrapped FIFO preserves the same two public payload handles. Neither an
+; inactive row nor unrelated heap state is an edge of the queue.
+(defn heap_queue_fixture ((bitmap :i64) (length :i64) (queue :i64)
+                           (first :i64) (second :i64) (unrelated :i64)) :i64
+    (if (= (word_buffer_get bitmap queue length) 1)
+        (if (= (word_buffer_get bitmap first length) 1)
+            (if (= (word_buffer_get bitmap second length) 1)
+                (if (= (word_buffer_get bitmap unrelated length) 0)
+                    (= (word_buffer_get bitmap 0 length) 0) 0) 0) 0) 0))

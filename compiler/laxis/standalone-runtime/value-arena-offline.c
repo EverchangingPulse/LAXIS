@@ -119,6 +119,81 @@ static struct laxis_timer_entry timers[4];
 static struct laxis_event_entry events[4];
 static struct laxis_timer_session session;
 #define snapshot() laxis_reader_native_heap_capture_partial_roots(&env,words(arena),out,words(out))
+extern int64_t laxis_reader_heap_queue_fixture(int64_t*,int64_t,int64_t,int64_t,int64_t,int64_t);
+extern int64_t laxis_app_arena_init(void*,size_t,int64_t,int64_t);
+
+/* Build the exact published in-memory arena representation with actual slab
+ * allocations. This fixture has no dependency on either ring implementation. */
+static int64_t fixture_queue(int64_t *a,const int64_t *values,size_t capacity,
+        int64_t head,int64_t count) {
+    const int64_t slot=laxis_arena_text(a,values,capacity*8);
+    if (slot>0) {
+        a[slot*4]=25;
+        a[slot*4+2]=(int64_t)capacity;
+        a[slot*4+3]=head*INT64_C(4294967296)+count;
+    }
+    return slot;
+}
+
+static int check_queue_graph(void) {
+    int64_t a[4+64*4+64], before[words(a)], marks[129];
+    CHECK(laxis_arena_init(a,sizeof a,64,512)==0);
+    const int64_t prefix=laxis_arena_text(a,"x",1);
+    const int64_t neither=laxis_arena_cons(a,0,0);
+    const int64_t first=laxis_arena_scalar(a,3,121);
+    const int64_t second=laxis_arena_cons(a,first,0); // same handle also in first occupied row
+    int64_t ring[]={second,neither,INT64_MAX,first};
+    const int64_t queue=fixture_queue(a,ring,4,3,2);
+    int64_t empty[]={0};
+    const int64_t other=fixture_queue(a,empty,1,0,0);
+    const int64_t tail=laxis_arena_text(a,"abcdefgh",8);
+    int64_t root[]={queue};
+#define mark_queue() laxis_reader_native_heap_mark(a,words(a),root,1,marks,words(marks))
+    CHECK(queue>0 && a[queue*4+1]==1 && a[other*4+1]==33 && a[tail*4+1]==41);
+    memcpy(before,a,sizeof a);
+    CHECK(mark_queue()==3);
+    CHECK(laxis_reader_heap_queue_fixture(marks,a[0]+1,queue,first,second,neither)==1);
+    CHECK(memcmp(a,before,sizeof a)==0);
+    // Stale poison is deliberately left in empty rows; no backing reads occur.
+    a[queue*4+3]=INT64_C(3)*4294967296;
+    CHECK(mark_queue()==1 && marks[queue] && !marks[neither] && !marks[second]);
+    a[queue*4+3]=INT64_C(3)*4294967296+5; CHECK(mark_queue()==-52);
+    a[queue*4+3]=INT64_C(4)*4294967296+1; CHECK(mark_queue()==-52);
+    a[queue*4+3]=-1; CHECK(mark_queue()==-52);
+    a[queue*4+3]=before[queue*4+3];
+    a[queue*4+2]=0; CHECK(mark_queue()==-52);
+    a[queue*4+2]=INT64_MAX; CHECK(mark_queue()==-52);
+    a[queue*4+2]=4;
+    a[queue*4+1]=INT64_MAX; CHECK(mark_queue()==-52);
+    a[queue*4+1]=a[prefix*4+1]; CHECK(mark_queue()==-52);
+    // A forged descriptor cannot claim a different, live ring's storage.
+    a[queue*4+1]=a[other*4+1]; a[queue*4+2]=1; a[queue*4+3]=0; CHECK(mark_queue()==-52);
+    a[queue*4+1]=a[tail*4+1]; CHECK(mark_queue()==-52);
+    // Disjoint backing swaps still violate stable allocation order.
+    a[queue*4+1]=33; a[other*4+1]=1; CHECK(mark_queue()==-52); a[other*4+1]=33;
+    a[queue*4+1]=1; a[queue*4+2]=4; a[queue*4+3]=before[queue*4+3];
+    unsigned char *slab=(unsigned char*)(a+4+64*4);
+    int64_t bad=999; memcpy(slab+1,&bad,8); CHECK(mark_queue()==-52);
+    bad=other; memcpy(slab+1,&bad,8); CHECK(mark_queue()==-52);
+    bad=0; memcpy(slab+1,&bad,8); CHECK(mark_queue()==2); // occupied nil is valid
+    memcpy(slab+1,&second,8);
+    CHECK(memcmp(a,before,sizeof a)==0 && mark_queue()==3);
+    puts("PASS bounded FIFO edges: unaligned wrapped rows, alias identity, occupied nil, corrupt span/metadata and unchanged arena");
+    return 0;
+}
+
+static int check_queue_budget(void) {
+    static int64_t a[4+16384*4+65], marks[1+2*16384], roots[65];
+    const int64_t nil=0;
+    CHECK(laxis_app_arena_init(a,sizeof a,16384,65*8)==0);
+    for (size_t i=0;i<words(roots);++i) roots[i]=fixture_queue(a,&nil,1,0,0);
+    while (a[0]<16384) CHECK(laxis_arena_cons(a,0,0)>0);
+    CHECK(laxis_reader_native_heap_mark(a,words(a),roots,64,marks,words(marks))==64 && marks[0]==0);
+    CHECK(laxis_reader_native_heap_mark(a,words(a),roots,65,marks,words(marks))==-53);
+    puts("PASS bounded FIFO edge budget: 1,048,576 ownership comparisons accepted, next queue declined");
+    return 0;
+}
+
 int main(void) {
     CHECK(!laxis_arena_init(arena,sizeof arena,128,256));
     int64_t name=laxis_arena_symbol_allocate(arena,(const unsigned char*)"name",4);
@@ -280,5 +355,7 @@ int main(void) {
     env.studio_watch_frame=env.studio_watch_frame_class=env.studio_watch_macro_class=0;
     CHECK(snapshot()==length && !out[frame] && !out[frame_type] && !out[macro_type]);
     puts("PASS stopped Watch roots: owner triplet identity, native record bounds, cycle/alias traversal, raw-field rejection, detach and no owner writes");
+    CHECK(check_queue_graph()==0);
+    CHECK(check_queue_budget()==0);
 }
 #endif
