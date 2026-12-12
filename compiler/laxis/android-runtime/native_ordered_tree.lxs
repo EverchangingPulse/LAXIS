@@ -1,0 +1,623 @@
+; Native persistent left-leaning red-black tree, shared by ordered sets and
+; dictionaries. A node is two consecutive slots:
+;   [38, key, value, red?], [39, left handle, right handle, subtree size].
+; Tag 36 wraps an ordered set; tag 37 wraps an ordered dictionary.
+; Allocation is session-owned; callers roll back the arena watermark on failure.
+
+(defn ordered_rank ((kind :i64)) :i64
+    (if (= kind 3) 0 (if (= kind 4) 1 (if (= kind 7) 2 (if (= kind 1) 3 -1)))))
+
+(defn ordered_compare_word ((a :i64) (b :i64)) :i64
+    (if (< a b) -1 (if (< b a) 1 0)))
+
+(defn ordered_compare_bytes ((a :i64) (b :i64) (a_size :i64)
+                            (b_size :i64) (index :i64)) :i64
+    (if (if (= index a_size) 1 (= index b_size))
+        (ordered_compare_word a_size b_size)
+        (let ((order (ordered_compare_word (literal_byte a index) (literal_byte b index))))
+            (if (= order 0) (ordered_compare_bytes a b a_size b_size (+ index 1)) order))))
+
+(defn ordered_compare ((arena :i64) (words :i64) (a :i64) (b :i64)) :i64
+    (if (= a b) 0
+        (let ((left (ordered_rank (cc_kind arena words a)))
+              (right (ordered_rank (cc_kind arena words b))))
+            (if (= left right)
+                (if (< left 2)
+                    (ordered_compare_word (cc_field arena words a 1) (cc_field arena words b 1))
+                    (let ((base (pairs_text_base arena words)))
+                        (ordered_compare_bytes (+ base (cc_field arena words a 1))
+                            (+ base (cc_field arena words b 1))
+                            (cc_field arena words a 2) (cc_field arena words b 2) 0)))
+                (ordered_compare_word left right)))))
+
+(defn ordered_key_ok ((arena :i64) (words :i64) (key :i64)) :i64
+    (let ((rank (ordered_rank (cc_kind arena words key))))
+        (if (< rank 0) 0
+            (if (< rank 2) 1
+                (if (if (= rank 2) (< (cc_field arena words key 3) 1) 1)
+                    (pairs_text_valid arena words key) 0)))))
+
+(defn ordered_left ((arena :i64) (words :i64) (root :i64)) :i64
+    (if (= root 0) 0 (cc_field arena words (+ root 1) 1)))
+(defn ordered_right ((arena :i64) (words :i64) (root :i64)) :i64
+    (if (= root 0) 0 (cc_field arena words (+ root 1) 2)))
+(defn ordered_count ((arena :i64) (words :i64) (root :i64)) :i64
+    (if (= root 0) 0 (cc_field arena words (+ root 1) 3)))
+(defn ordered_red ((arena :i64) (words :i64) (root :i64)) :i64
+    (if (= root 0) 0 (cc_field arena words root 3)))
+
+(defn ordered_store_slot ((arena :i64) (words :i64) (slot :i64) (kind :i64)
+                         (a :i64) (b :i64) (c :i64)) :i64
+    (let ((base (* slot 4)))
+        (let ((tag_ok (word_buffer_set arena base words kind))
+              (write_a (word_buffer_set arena (+ base 1) words a))
+              (write_b (word_buffer_set arena (+ base 2) words b))
+              (write_c (word_buffer_set arena (+ base 3) words c)))
+            (if (if (= tag_ok 0) (if (= write_a 0) (if (= write_b 0) (= write_c 0) 0) 0) 0)
+                0 -53))))
+
+(defn ordered_node ((arena :i64) (words :i64) (key :i64) (value :i64)
+                    (red :i64) (left :i64) (right :i64)) :i64
+    (if (if (< left 0) 1 (< right 0)) (if (< left 0) left right)
+        (let ((slot (+ (word_buffer_get arena 0 words) 1)))
+            (if (< (word_buffer_get arena 1 words) (+ slot 1)) -53
+                (let ((item (ordered_store_slot arena words slot 38 key value red))
+                      (children (ordered_store_slot arena words (+ slot 1) 39 left right
+                                  (+ 1 (+ (ordered_count arena words left)
+                                          (ordered_count arena words right))))))
+                    (if (if (= item 0) (= children 0) 0)
+                        (if (= (word_buffer_set arena 0 words (+ slot 1)) 0) slot -53)
+                        -53))))))
+
+(defn ordered_with ((arena :i64) (words :i64) (root :i64)
+                    (left :i64) (right :i64)) :i64
+    (ordered_node arena words (cc_field arena words root 1) (cc_field arena words root 2)
+        (ordered_red arena words root) left right))
+
+(defn ordered_paint ((arena :i64) (words :i64) (root :i64) (red :i64)) :i64
+    (if (< root 1) root
+        (if (= red (ordered_red arena words root)) root
+            (ordered_node arena words (cc_field arena words root 1) (cc_field arena words root 2)
+                red (ordered_left arena words root) (ordered_right arena words root)))))
+
+(defn ordered_rotate_left ((arena :i64) (words :i64) (root :i64)) :i64
+    (let ((new_root (ordered_right arena words root)))
+        (let ((left (ordered_node arena words (cc_field arena words root 1)
+                       (cc_field arena words root 2) 1 (ordered_left arena words root)
+                       (ordered_left arena words new_root))))
+            (ordered_node arena words (cc_field arena words new_root 1)
+                (cc_field arena words new_root 2) (ordered_red arena words root)
+                left (ordered_right arena words new_root)))))
+
+(defn ordered_rotate_right ((arena :i64) (words :i64) (root :i64)) :i64
+    (let ((new_root (ordered_left arena words root)))
+        (let ((right (ordered_node arena words (cc_field arena words root 1)
+                        (cc_field arena words root 2) 1 (ordered_right arena words new_root)
+                        (ordered_right arena words root))))
+            (ordered_node arena words (cc_field arena words new_root 1)
+                (cc_field arena words new_root 2) (ordered_red arena words root)
+                (ordered_left arena words new_root) right))))
+
+(defn ordered_toggle ((arena :i64) (words :i64) (root :i64)) :i64
+    (ordered_paint arena words root (- 1 (ordered_red arena words root))))
+
+(defn ordered_flip ((arena :i64) (words :i64) (root :i64)) :i64
+    (ordered_node arena words (cc_field arena words root 1) (cc_field arena words root 2)
+        (- 1 (ordered_red arena words root)) (ordered_toggle arena words (ordered_left arena words root))
+        (ordered_toggle arena words (ordered_right arena words root))))
+
+(defn ordered_fix_colors ((arena :i64) (words :i64) (root :i64)) :i64
+    (if (< root 1) root
+        (if (if (ordered_red arena words (ordered_left arena words root))
+                (ordered_red arena words (ordered_right arena words root)) 0)
+            (ordered_flip arena words root) root)))
+
+(defn ordered_fix_left ((arena :i64) (words :i64) (root :i64)) :i64
+    (if (< root 1) root
+        (let ((left (ordered_left arena words root)))
+            (if (if (ordered_red arena words left)
+                    (ordered_red arena words (ordered_left arena words left)) 0)
+                (ordered_fix_colors arena words (ordered_rotate_right arena words root))
+                (ordered_fix_colors arena words root)))))
+
+(defn ordered_fix ((arena :i64) (words :i64) (root :i64)) :i64
+    (if (< root 1) root
+        (if (if (ordered_red arena words (ordered_right arena words root))
+                (= (ordered_red arena words (ordered_left arena words root)) 0) 0)
+            (ordered_fix_left arena words (ordered_rotate_left arena words root))
+            (ordered_fix_left arena words root))))
+
+(defn ordered_find ((arena :i64) (words :i64) (root :i64) (key :i64)) :i64
+    (if (= root 0) 0
+        (let ((order (ordered_compare arena words key (cc_field arena words root 1))))
+            (if (= order 0) root
+                (ordered_find arena words (if (< order 0) (ordered_left arena words root)
+                    (ordered_right arena words root)) key)))))
+
+(defn ordered_put_red ((arena :i64) (words :i64) (root :i64) (key :i64) (value :i64)) :i64
+    (if (= root 0) (ordered_node arena words key value 1 0 0)
+        (let ((order (ordered_compare arena words key (cc_field arena words root 1)))
+              (left (ordered_left arena words root)) (right (ordered_right arena words root)))
+            (let ((changed (if (< order 0)
+                             (ordered_with arena words root (ordered_put_red arena words left key value) right)
+                             (if (< 0 order)
+                                 (ordered_with arena words root left (ordered_put_red arena words right key value))
+                                 (ordered_node arena words key value (ordered_red arena words root) left right)))))
+                (ordered_fix arena words changed)))))
+
+(defn ordered_put ((arena :i64) (words :i64) (root :i64) (key :i64) (value :i64)) :i64
+    (ordered_paint arena words (ordered_put_red arena words root key value) 0))
+
+(defn ordered_move_left ((arena :i64) (words :i64) (root :i64)) :i64
+    (let ((flipped (ordered_flip arena words root)))
+        (if (< flipped 1) flipped
+            (let ((right (ordered_right arena words flipped)))
+                (if (ordered_red arena words (ordered_left arena words right))
+                    (let ((adjusted (ordered_with arena words flipped (ordered_left arena words flipped)
+                                         (ordered_rotate_right arena words right))))
+                        (if (< adjusted 0) adjusted
+                            (let ((rotated (ordered_rotate_left arena words adjusted)))
+                                (if (< rotated 0) rotated (ordered_flip arena words rotated)))))
+                    flipped)))))
+
+(defn ordered_move_right ((arena :i64) (words :i64) (root :i64)) :i64
+    (let ((flipped (ordered_flip arena words root)))
+        (if (< flipped 1) flipped
+            (if (ordered_red arena words (ordered_left arena words (ordered_left arena words flipped)))
+                (let ((rotated (ordered_rotate_right arena words flipped)))
+                    (if (< rotated 0) rotated (ordered_flip arena words rotated)))
+                flipped))))
+
+(defn ordered_min ((arena :i64) (words :i64) (root :i64)) :i64
+    (let ((left (ordered_left arena words root)))
+        (if (= left 0) root (ordered_min arena words left))))
+
+(defn ordered_max ((arena :i64) (words :i64) (root :i64)) :i64
+    (let ((right (ordered_right arena words root)))
+        (if (= right 0) root (ordered_max arena words right))))
+
+(defn ordered_prepare_left ((arena :i64) (words :i64) (root :i64)) :i64
+    (let ((left (ordered_left arena words root)))
+        (if (if (ordered_red arena words left) 0
+                (= (ordered_red arena words (ordered_left arena words left)) 0))
+            (ordered_move_left arena words root) root)))
+
+(defn ordered_prepare_right ((arena :i64) (words :i64) (root :i64)) :i64
+    (let ((right (ordered_right arena words root)))
+        (if (if (ordered_red arena words right) 0
+                (= (ordered_red arena words (ordered_left arena words right)) 0))
+            (ordered_move_right arena words root) root)))
+
+(defn ordered_delete_min ((arena :i64) (words :i64) (root :i64)) :i64
+    (if (= (ordered_left arena words root) 0) 0
+        (let ((adjusted (ordered_prepare_left arena words root)))
+            (if (< adjusted 0) adjusted
+                (ordered_fix arena words (ordered_with arena words adjusted
+                    (ordered_delete_min arena words (ordered_left arena words adjusted))
+                    (ordered_right arena words adjusted)))))))
+
+(defn ordered_delete_right ((arena :i64) (words :i64) (root :i64) (key :i64)) :i64
+    (let ((rotated (if (ordered_red arena words (ordered_left arena words root))
+                        (ordered_rotate_right arena words root) root)))
+        (if (< rotated 0) rotated
+            (if (if (= (ordered_compare arena words key (cc_field arena words rotated 1)) 0)
+                    (= (ordered_right arena words rotated) 0) 0) 0
+                (let ((adjusted (ordered_prepare_right arena words rotated)))
+                    (if (< adjusted 0) adjusted
+                        (let ((left (ordered_left arena words adjusted)) (right (ordered_right arena words adjusted)))
+                            (if (= (ordered_compare arena words key (cc_field arena words adjusted 1)) 0)
+                                (let ((replacement (ordered_min arena words right)))
+                                    (ordered_fix arena words (ordered_node arena words
+                                        (cc_field arena words replacement 1) (cc_field arena words replacement 2)
+                                        (ordered_red arena words adjusted) left
+                                        (ordered_delete_min arena words right))))
+                                (ordered_fix arena words (ordered_with arena words adjusted left
+                                    (ordered_delete_red arena words right key)))))))))))
+
+(defn ordered_delete_red ((arena :i64) (words :i64) (root :i64) (key :i64)) :i64
+    (if (< (ordered_compare arena words key (cc_field arena words root 1)) 0)
+        (let ((adjusted (ordered_prepare_left arena words root)))
+            (if (< adjusted 0) adjusted
+                (ordered_fix arena words (ordered_with arena words adjusted
+                    (ordered_delete_red arena words (ordered_left arena words adjusted) key)
+                    (ordered_right arena words adjusted)))))
+        (ordered_delete_right arena words root key)))
+
+(defn ordered_delete ((arena :i64) (words :i64) (root :i64) (key :i64)) :i64
+    (if (= (ordered_find arena words root key) 0) root
+        (let ((prepared (if (if (ordered_red arena words (ordered_left arena words root)) 0
+                                (= (ordered_red arena words (ordered_right arena words root)) 0))
+                            (ordered_paint arena words root 1) root)))
+            (if (< prepared 0) prepared
+                (ordered_paint arena words (ordered_delete_red arena words prepared key) 0)))))
+
+(defn ordered_validate_node ((arena :i64) (words :i64) (root :i64)
+                             (low :i64) (high :i64) (depth :i64)) :i64
+    (if (= root 0) 1
+        (if (if (< 64 depth) 1 (= (= (cc_kind arena words root) 38) 0)) -52
+            (let ((key (cc_field arena words root 1))
+                  (left (ordered_left arena words root)) (right (ordered_right arena words root))
+                  (red (ordered_red arena words root)))
+                (if (if (ordered_red arena words right) 1 (if red (ordered_red arena words left) 0)) -52
+                    (if (if (= low 0) 0 (= (< (ordered_compare arena words low key) 0) 0)) -52
+                        (if (if (= high 0) 0 (= (< (ordered_compare arena words key high) 0) 0)) -52
+                            (if (= (ordered_count arena words root)
+                                   (+ 1 (+ (ordered_count arena words left) (ordered_count arena words right))))
+                                (let ((left_height (ordered_validate_node arena words left low key (+ depth 1)))
+                                      (right_height (ordered_validate_node arena words right key high (+ depth 1))))
+                                    (if (if (< left_height 0) 0 (= left_height right_height))
+                                        (+ left_height (- 1 red)) -52))
+                                -52))))))))
+
+(defn ordered_valid ((arena :i64) (words :i64) (root :i64)) :i64
+    (if (ordered_red arena words root) 0
+        (< 0 (ordered_validate_node arena words root 0 0 0))))
+
+(defn ordered_root ((arena :i64) (words :i64) (handle :i64) (tag :i64)) :i64
+    (if (= (cc_kind arena words handle) tag) (cc_field arena words handle 1) -52))
+
+(defn ordered_close ((arena :i64) (words :i64) (tag :i64)
+                     (root :i64) (mark :i64)) :i64
+    (if (< root 0)
+        (let ((restored (word_buffer_set arena 0 words mark))) (if (< restored 0) -53 root))
+        (let ((slot (+ (word_buffer_get arena 0 words) 1)))
+            (if (< (word_buffer_get arena 1 words) slot)
+                (let ((restored (word_buffer_set arena 0 words mark))) (if (< restored 0) -53 -53))
+                (let ((written (ordered_store_slot arena words slot tag root 0 0)))
+                    (if (< written 0) written
+                        (if (= (word_buffer_set arena 0 words slot) 0) slot -53)))))))
+
+(defn ordered_put_checked ((arena :i64) (words :i64) (root :i64)
+                           (key :i64) (value :i64) (reject_duplicates :i64)) :i64
+    (if (ordered_key_ok arena words key)
+        (if (if (= reject_duplicates 0) 0 (< 0 (ordered_find arena words root key))) -52
+            (let ((safe (cc_immutable arena words value 0 524288)))
+                (if (< safe 0) safe (ordered_put arena words root key value))))
+        -52))
+
+(defn ordered_build_list ((arena :i64) (words :i64) (list :i64) (root :i64) (pairs :i64)) :i64
+    (if (= list 0) root
+        (let ((item (cc_field arena words list 1)))
+            (let ((added (if (= pairs 0) (ordered_put_checked arena words root item 0 0)
+                            (if (= (cc_kind arena words item) 2)
+                                (ordered_put_checked arena words root (cc_field arena words item 1)
+                                    (cc_field arena words item 2) 1) -52))))
+                (if (< added 0) added
+                    (ordered_build_list arena words (cc_field arena words list 2) added pairs))))))
+
+(defn ordered_from_list ((arena :i64) (words :i64) (list :i64) (tag :i64) (pairs :i64)) :i64
+    (let ((count (cc_count_list arena words list 0)) (mark (word_buffer_get arena 0 words)))
+        (if (< count 0) count
+            (ordered_close arena words tag (ordered_build_list arena words list 0 pairs) mark))))
+
+(defn ordered_build_args ((arena :i64) (words :i64) (args :i64) (count :i64)
+                           (index :i64) (root :i64) (pairs :i64)) :i64
+    (if (= index count) root
+        (let ((key (word_buffer_get args index count)))
+            (let ((added (if (= pairs 0) (ordered_put_checked arena words root key 0 0)
+                            (ordered_put_checked arena words root key (word_buffer_get args (+ index 1) count) 1))))
+                (if (< added 0) added
+                    (ordered_build_args arena words args count (+ index (+ pairs 1)) added pairs))))))
+
+(defn ordered_make ((arena :i64) (words :i64) (args :i64) (count :i64)
+                    (tag :i64) (pairs :i64)) :i64
+    (if (if (= pairs 0) 0 (= (bit-and count 1) 1)) -51
+        (let ((mark (word_buffer_get arena 0 words)))
+            (ordered_close arena words tag (ordered_build_args arena words args count 0 0 pairs) mark))))
+
+(defn ordered_edit_put ((arena :i64) (words :i64) (handle :i64)
+                       (key :i64) (value :i64) (tag :i64)) :i64
+    (let ((root (ordered_root arena words handle tag)) (mark (word_buffer_get arena 0 words)))
+        (if (< root 0) root
+            (ordered_close arena words tag (ordered_put_checked arena words root key value 0) mark))))
+
+(defn ordered_edit_remove ((arena :i64) (words :i64) (handle :i64) (key :i64) (tag :i64)) :i64
+    (let ((root (ordered_root arena words handle tag)) (mark (word_buffer_get arena 0 words)))
+        (if (< root 0) root
+            (if (ordered_key_ok arena words key)
+                (ordered_close arena words tag (ordered_delete arena words root key) mark)
+                -52))))
+
+(defn ordered_box_size ((arena :i64) (words :i64) (handle :i64) (tag :i64)) :i64
+    (let ((root (ordered_root arena words handle tag)))
+        (if (< root 0) root (cc_box_scalar arena words 3 (ordered_count arena words root)))))
+
+(defn ordered_empty ((arena :i64) (words :i64) (handle :i64) (tag :i64)) :i64
+    (let ((root (ordered_root arena words handle tag)))
+        (if (< root 0) root (cc_box_scalar arena words 4 (= root 0)))))
+
+(defn ordered_predicate ((arena :i64) (words :i64) (handle :i64) (tag :i64)) :i64
+    (let ((kind (cc_kind arena words handle)))
+        (if (< kind 0) -52 (cc_box_scalar arena words 4 (= kind tag)))))
+
+(defn ordered_check ((arena :i64) (words :i64) (handle :i64) (tag :i64)) :i64
+    (let ((root (ordered_root arena words handle tag)))
+        (if (< root 0) root (cc_box_scalar arena words 4 (ordered_valid arena words root)))))
+
+(defn ordered_contains ((arena :i64) (words :i64) (handle :i64)
+                       (key :i64) (tag :i64)) :i64
+    (let ((root (ordered_root arena words handle tag)))
+        (if (< root 0) root
+            (if (ordered_key_ok arena words key)
+                (cc_box_scalar arena words 4 (< 0 (ordered_find arena words root key))) -52))))
+
+(defn ordered_dict_get ((arena :i64) (words :i64) (handle :i64)
+                       (key :i64) (other :i64)) :i64
+    (let ((root (ordered_root arena words handle 37)))
+        (if (< root 0) root
+            (if (ordered_key_ok arena words key)
+                (let ((node (ordered_find arena words root key)))
+                    (if (= node 0) other (cc_field arena words node 2))) -52))))
+
+(defn ordered_select ((arena :i64) (words :i64) (node :i64)
+                      (keys :i64) (values :i64)) :i64
+    (if (= keys 0) (cc_field arena words node 2)
+        (if (= values 0) (cc_field arena words node 1)
+            (cc_cons arena words (cc_field arena words node 1) (cc_field arena words node 2)))))
+
+(defn ordered_collect ((arena :i64) (words :i64) (node :i64)
+                       (keys :i64) (values :i64) (tail :i64)) :i64
+    (if (= node 0) tail
+        (let ((higher (ordered_collect arena words (ordered_right arena words node) keys values tail)))
+            (if (< higher 0) higher
+                (let ((item (ordered_select arena words node keys values)))
+                    (if (< item 0) item
+                        (let ((next (cc_cons arena words item higher)))
+                            (if (< next 0) next
+                                (ordered_collect arena words (ordered_left arena words node) keys values next)))))))))
+
+(defn ordered_project ((arena :i64) (words :i64) (handle :i64)
+                       (tag :i64) (keys :i64) (values :i64)) :i64
+    (let ((root (ordered_root arena words handle tag)))
+        (if (< root 0) root
+            (let ((needed (* (ordered_count arena words root) (if (= keys values) 2 1))))
+                (if (< (- (word_buffer_get arena 1 words) (word_buffer_get arena 0 words)) needed)
+                    -53 (ordered_collect arena words root keys values 0))))))
+
+(defn ordered_end ((arena :i64) (words :i64) (handle :i64) (tag :i64)
+                   (right :i64) (key_only :i64)) :i64
+    (let ((root (ordered_root arena words handle tag)))
+        (if (< root 1) (if (= root 0) -3 root)
+            (let ((node (if (= right 0) (ordered_min arena words root) (ordered_max arena words root))))
+                (ordered_select arena words node 1 (- 1 key_only))))))
+
+(defn ordered_session_make ((env :i64) (args :i64) (count :i64) (tag :i64) (pairs :i64)) :i64
+    (if (circular_arguments_ok args count)
+        (let ((arena (circular_session_arena env)))
+            (let ((words (circular_session_words arena)))
+                (if (cc_arena_ok arena words) (ordered_make arena words args count tag pairs) -53)))
+        -51))
+
+(defn ordered_session_dictionary_get ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= count 2) 1 (= count 3))
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (ordered_dict_get arena words (word_buffer_get args 0 count)
+                            (word_buffer_get args 1 count)
+                            (if (= count 3) (word_buffer_get args 2 count) 0)) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_set_make ((env :i64) (args :i64) (count :i64)) :i64
+    (ordered_session_make env args count 36 0))
+
+(defn ordered_session_set_from ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_from_list arena words (word_buffer_get args 0 count) 36 0) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_set_predicate ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_predicate arena words (word_buffer_get args 0 count) 36) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_set_size ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_box_size arena words (word_buffer_get args 0 count) 36) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_set_empty ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_empty arena words (word_buffer_get args 0 count) 36) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_set_valid ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_check arena words (word_buffer_get args 0 count) 36) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_set_min ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_end arena words (word_buffer_get args 0 count) 36 0 1) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_set_max ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_end arena words (word_buffer_get args 0 count) 36 1 1) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_set_contains ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_contains arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 36) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_set_remove ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_edit_remove arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 36) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_set_to_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_project arena words (word_buffer_get args 0 count) 36 1 0) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_set_add ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_edit_put arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 0 36) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_dictionary_make ((env :i64) (args :i64) (count :i64)) :i64
+    (ordered_session_make env args count 37 1))
+
+(defn ordered_session_dictionary_from ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_from_list arena words (word_buffer_get args 0 count) 37 1) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_dictionary_predicate ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_predicate arena words (word_buffer_get args 0 count) 37) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_dictionary_size ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_box_size arena words (word_buffer_get args 0 count) 37) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_dictionary_empty ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_empty arena words (word_buffer_get args 0 count) 37) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_dictionary_valid ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_check arena words (word_buffer_get args 0 count) 37) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_dictionary_min ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_end arena words (word_buffer_get args 0 count) 37 0 0) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_dictionary_max ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_end arena words (word_buffer_get args 0 count) 37 1 0) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_dictionary_contains ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_contains arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 37) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_dictionary_remove ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_edit_remove arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 37) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_dictionary_set ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 3)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_edit_put arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) (word_buffer_get args 2 count) 37) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_dictionary_items ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_project arena words (word_buffer_get args 0 count) 37 1 1) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_dictionary_keys ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_project arena words (word_buffer_get args 0 count) 37 1 0) -53)))
+            -52)
+        -51))
+
+(defn ordered_session_dictionary_values ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (ordered_project arena words (word_buffer_get args 0 count) 37 0 1) -53)))
+            -52)
+        -51))

@@ -37,6 +37,7 @@ if (( profile>=2 )); then
       cat "$root/android-runtime/native_circular_cons_calls.lxs"; printf '\n'
       cat "$root/android-runtime/native_deque.lxs"; } > circular-cons.lxs
     cp "$root/android-runtime/native_linear_sequences.lxs" linear-sequences.lxs
+    cp "$root/android-runtime/native_ordered_tree.lxs" ordered-tree.lxs
     cp "$root/android-runtime/native_set.lxs" set.lxs
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
     cp "$root/android-runtime/native_doubly_linked_list.lxs" doubly-linked.lxs
@@ -151,6 +152,22 @@ fi
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
               (circular_session_words 1 "laxis_reader_circular_session_words")
               ))
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file "ordered-tree.lxs") "\n)"))
+            '((native_buffer_capability 0 "")
+              (cc_field 4 "laxis_reader_cc_field")
+              (cc_kind 3 "laxis_reader_cc_kind")
+              (pairs_text_base 2 "laxis_reader_pairs_text_base")
+              (pairs_text_valid 3 "laxis_reader_pairs_text_valid")
+              (cc_count_list 4 "laxis_reader_cc_count_list")
+              (cc_immutable 5 "laxis_reader_cc_immutable")
+              (cc_cons 4 "laxis_reader_cc_cons")
+              (cc_box_scalar 4 "laxis_reader_cc_box_scalar")
+              (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+              (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
+              (circular_session_arena 1 "laxis_reader_circular_session_arena")
+              (circular_session_words 1 "laxis_reader_circular_session_words")
+              ))
         (apply text+
             (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
                 '(circular-list list->circular-list circular-list->list circular-list-ref circular-list-append circular-list-insert
@@ -171,7 +188,11 @@ fi
                   tuple? tuple-size tuple-empty? tuple-ref
                   make-set list->set set->list set? set-size set-empty? set-contains?
                   set-add set-remove set-subset? set-subset-step? set-union set-intersection set-difference
-                  set-symmetric-difference)))))
+                  set-symmetric-difference
+                  sorted-set list->sorted-set sorted-set? sorted-set-size sorted-set-empty? sorted-set-valid? sorted-set-min
+                  sorted-set-max sorted-set-contains? sorted-set-remove sorted-set->list sorted-set-add sorted-dictionary sorted-dictionary-from-pairs
+                  sorted-dictionary? sorted-dictionary-size sorted-dictionary-empty? sorted-dictionary-valid? sorted-dictionary-min sorted-dictionary-max sorted-dictionary-contains?
+                  sorted-dictionary-remove sorted-dictionary-get sorted-dictionary-set sorted-dictionary-items sorted-dictionary-keys sorted-dictionary-values)))))
 
 (defn stage-policy ()
     (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))

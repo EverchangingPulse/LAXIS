@@ -1,0 +1,37 @@
+(defn tree_test_insert ((arena :i64) (keys :i64) (index :i64) (root :i64)) :i64
+    (if (= index 31) root
+        (let ((key (word_buffer_get keys (word_rem (* index 7) 31) 31)))
+            (let ((added (ordered_put arena 8192 root key key)))
+                (if (< 0 added)
+                    (if (ordered_valid arena 8192 added)
+                        (tree_test_insert arena keys (+ index 1) added) -2)
+                    -1)))))
+
+(defn tree_test_delete ((arena :i64) (keys :i64) (index :i64) (root :i64)) :i64
+    (if (= index 31) root
+        (let ((key (word_buffer_get keys (word_rem (* index 11) 31) 31)))
+            (let ((updated (ordered_delete arena 8192 root key)))
+                (if (< updated 0) -3
+                    (if (if (ordered_valid arena 8192 updated)
+                            (= (ordered_count arena 8192 updated) (- 30 index)) 0)
+                        (tree_test_delete arena keys (+ index 1) updated) -4))))))
+
+(defn tree_test_keys ((arena :i64) (keys :i64) (index :i64)) :i64
+    (if (= index 31) 1
+        (let ((key (cc_box_scalar arena 8192 3 (- index 15))))
+            (let ((saved (word_buffer_set keys index 31 key)))
+                (if (if (< 0 key) (= saved 0) 0)
+                    (tree_test_keys arena keys (+ index 1)) 0)))))
+
+(defn test () :i64
+    (let ((arena (static_word_buffer 8192)) (keys (static_word_buffer 31)))
+        (if (= (cc_init arena 8192 2000) 0)
+            (if (tree_test_keys arena keys 0)
+                (let ((root (tree_test_insert arena keys 0 0)))
+                    (if (< root 1) (- 0 root)
+                        (let ((deleted (tree_test_delete arena keys 0 root)))
+                            (if (= deleted 0)
+                                (if (= (ordered_count arena 8192 root) 31) 0 8)
+                                (- 0 deleted)))))
+                7)
+            6)))
