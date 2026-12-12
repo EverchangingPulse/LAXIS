@@ -57,3 +57,64 @@
                                 dst (circular_session_words dst) returned memo mw)))
                     -50)))
         -52))
+
+; Install the build-owned interpreter root rows as one transaction with
+; the copied closure and input. Copying these independently would give
+; the callback and its global type tests different nominal classes.
+(defn worker_scope_install ((env :i64) (arena :i64) (words :i64)
+                            (rows :i64) (budget :i64)) :i64
+    (if (= rows 0) 0
+        (if (if (< 0 budget) (= (cc_kind arena words rows) 2) 0)
+            (let ((row (cc_field arena words rows 1)))
+                (if (= (cc_kind arena words row) 2)
+                    (let ((name (cc_field arena words row 1))
+                          (value (cc_field arena words row 2)))
+                        (if (= (cc_kind arena words name) 7)
+                            (let ((bound (worker_bindings_define env 0 name value)))
+                                (if (< bound 0) bound
+                                    (worker_scope_install env arena words
+                                        (cc_field arena words rows 2) (- budget 1))))
+                            -52))
+                    -52))
+            -52)))
+
+(defn worker_scope_prepare_copied ((child :i64) (record :i64) (bundle :i64)) :i64
+    (let ((arena (circular_session_arena child)))
+        (let ((words (circular_session_words arena)))
+            (if (= (cc_count_list arena words bundle 0) 3)
+                (let ((rest (cc_field arena words bundle 2)))
+                    (let ((installed (worker_scope_install child arena words
+                                        (cc_field arena words (cc_field arena words rest 2) 1) 64)))
+                        (if (< installed 0) installed
+                            (worker_call_prepare record child (cc_field arena words bundle 1)
+                                (cc_field arena words rest 1)))))
+                -52))))
+
+(defn worker_scope_atomic_copy ((owner :i64) (child :i64) (bundle :i64)
+                                (memo :i64) (mw :i64)) :i64
+    (let ((src (circular_session_arena owner)) (dst (circular_session_arena child)))
+        (worker_snapshot_copy src (circular_session_words src) dst (circular_session_words dst)
+            bundle memo mw)))
+
+(defn worker_scope_abort ((child :i64) (status :i64)) :i64
+    (let ((undone (worker_bindings_rollback child)))
+        (if (< undone 0) undone status)))
+
+(defn worker_scope_prepare ((owner :i64) (child :i64) (record :i64)
+                            (bundle :i64) (memo :i64) (mw :i64)) :i64
+    (if (if (if (= owner child) 0 1) (word_buffer_valid record 5) 0)
+        (let ((phase (word_buffer_get record 3 5)))
+            (if (if (= phase 0) 1 (= phase 3))
+                (let ((started (worker_bindings_begin child)))
+                    (if (< started 0) started
+                        (let ((copied (worker_scope_atomic_copy owner child bundle memo mw)))
+                            (if (< copied 0) (worker_scope_abort child copied)
+                                (let ((ready (worker_scope_prepare_copied child record copied)))
+                                    (if (< ready 0) (worker_scope_abort child ready)
+                                        (let ((committed (worker_bindings_commit child)))
+                                            (if (< committed 0)
+                                                (let ((reset (word_buffer_set record 3 5 phase)))
+                                                    (worker_scope_abort child (if (< reset 0) reset committed)))
+                                                ready))))))))
+                -52))
+        -52))
