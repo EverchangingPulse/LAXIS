@@ -2649,6 +2649,8 @@ fi
         (launch-alien-library)
         (launch-alien-studio forms)
         (launch-git-production-entry forms)
+        (launch-renderer-declarations forms '(build-module build-project ask-chatgpt)
+            "production build and editor actions")
         (launch-production-dispatchers forms)
         (list
             (append '(defn studio-entry ()) (launch-promise-bindings)
