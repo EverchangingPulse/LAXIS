@@ -723,6 +723,7 @@
         ((eq? value '/) 8) ((eq? value '%) 9)
         ((eq? value 'eq?) 10) ((eq? value 'not) 11)
         ((eq? value 'cons) 12) ((eq? value 'cdr) 13)
+        ((eq? value 'list) 14)
         (else nil)))
 
 (defn arm64-boxed-interpreter-root? (symbol prior)

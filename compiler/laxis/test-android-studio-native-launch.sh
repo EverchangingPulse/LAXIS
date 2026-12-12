@@ -327,6 +327,15 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-variadic-list")
+            (let ((build-list list) (fixed (fn (x) x)))
+                (if (eq? argument "fixed-oversize")
+                    (funcall fixed 1 2 3 4 5 6 7 8 9)
+                    (let ((many (funcall build-list 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)))
+                        (list (eq? build-list list) (null? (funcall build-list))
+                              (eq? (car (funcall build-list 'a)) 'a)
+                              (= (length many) 16) (= (at many 0) 1) (= (at many 15) 16)
+                              (= (car (car (map build-list (list 8 9)))) 8))))))
         ((eq? event "ui-fixed-primitives")
             (let ((identity eq?) (negate not) (pair cons) (tail cdr) (head car))
                 (let ((made (funcall pair 5 (funcall pair 9 nil))))
@@ -573,6 +582,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-numeric-functions
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-division
         timeout 15 "$qemu" ./launch "$mode" dispatch-fixed-primitives
+        timeout 15 "$qemu" ./launch "$mode" dispatch-variadic-list
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

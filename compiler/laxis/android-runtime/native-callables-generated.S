@@ -610,15 +610,30 @@ laxis_reader_native_apply_closure:
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
+    movz x0, #65534
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_apply_closure_lqtf
+    movz x0, #1
+    b .Llaxis_reader_native_apply_closure_lqtj
+.Llaxis_reader_native_apply_closure_lqtf:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
     movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_native_apply_closure_lqtf
+    cbz x0, .Llaxis_reader_native_apply_closure_lqtef
     movz x0, #0
-    b .Llaxis_reader_native_apply_closure_lqtj
-.Llaxis_reader_native_apply_closure_lqtf:
+    b .Llaxis_reader_native_apply_closure_lqtej
+.Llaxis_reader_native_apply_closure_lqtef:
     movz x0, #1
+.Llaxis_reader_native_apply_closure_lqtej:
 .Llaxis_reader_native_apply_closure_lqtj:
     b .Llaxis_reader_native_apply_closure_lqj
 .Llaxis_reader_native_apply_closure_lqf:
@@ -628,11 +643,44 @@ laxis_reader_native_apply_closure:
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
+    movz x0, #65534
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_apply_closure_ltqqf
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_apply_closure_ltqqtf
+    movz x0, #0
+    b .Llaxis_reader_native_apply_closure_ltqqtj
+.Llaxis_reader_native_apply_closure_ltqqtf:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #33
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_native_apply_closure_ltqqtj:
+    b .Llaxis_reader_native_apply_closure_ltqqj
+.Llaxis_reader_native_apply_closure_ltqqf:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
     sub x9, x29, #80
     ldr x0, [x9]
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
+.Llaxis_reader_native_apply_closure_ltqqj:
     cbz x0, .Llaxis_reader_native_apply_closure_ltqf
     sub x9, x29, #80
     ldr x0, [x9]
@@ -6037,7 +6085,10 @@ laxis_reader_native_map_list:
     bl laxis_reader_native_callable_arity
     add sp, sp, #32
     str x0, [sp, #-16]!
-    movz x0, #0
+    movz x0, #65534
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
@@ -6444,7 +6495,10 @@ laxis_reader_native_reduce_list:
     bl laxis_reader_native_callable_arity
     add sp, sp, #32
     str x0, [sp, #-16]!
-    movz x0, #0
+    movz x0, #65534
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
@@ -6896,7 +6950,10 @@ laxis_reader_native_filter_list:
     bl laxis_reader_native_callable_arity
     add sp, sp, #32
     str x0, [sp, #-16]!
-    movz x0, #0
+    movz x0, #65534
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt

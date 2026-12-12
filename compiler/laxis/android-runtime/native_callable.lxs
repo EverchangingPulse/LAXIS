@@ -41,8 +41,10 @@
 
 (defn native_apply_closure ((env :i64) (handle :i64) (expected :i64) (args :i64) (argc :i64)) :i64
     (let ((arity (native_closure_arity env handle)))
-        (if (if (= expected -1) (if (< arity 0) 0 1) 0)
-            (if (if (= arity argc) (if (= argc 0) 1 (if (= args 0) 0 1)) 0)
+        ; -2 identifies a trusted variadic primitive, not an arbitrary closure.
+        (if (if (= expected -1) (if (= arity -2) 1 (if (< arity 0) 0 1)) 0)
+            (if (if (if (= arity -2) (if (< argc 0) 0 (< argc 33)) (= arity argc))
+                    (if (= argc 0) 1 (if (= args 0) 0 1)) 0)
                 (if (native_args_valid env args 0 argc)
                     (native_checked_result env (native_closure_dispatch env handle args argc))
                     -52)
@@ -400,7 +402,7 @@
     (let ((status (native_map_values env (native_arena env) fn_value list_value results 0)))
         (if (< status 0) status (native_map_cons_results env results size 0))))
 (defn native_map_list ((env :i64) (fn_value :i64) (list_value :i64)) :i64
-    (if (< (native_callable_arity env fn_value) 0) -52
+    (if (< (native_callable_arity env fn_value) -2) -52
         (let ((size (native_map_list_size (native_arena env) list_value 0)))
             (if (< 0 size) (native_map_storage env fn_value list_value size) size))))
 
@@ -427,7 +429,7 @@
                 (native_reduce_tail env arena fn_value (native_cdr arena items) value)))))
 (defn native_reduce_list ((env :i64) (fn_value :i64) (items :i64)
                           (initial :i64) (has_initial :i64)) :i64
-    (if (< (native_callable_arity env fn_value) 0) -52
+    (if (< (native_callable_arity env fn_value) -2) -52
         (let ((arena (native_arena env)))
             (let ((size (native_map_list_size arena items 0)))
                 (if (< size 0) size
@@ -454,7 +456,7 @@
     (let ((count (native_filter_values env (native_arena env) fn_value list_value items 0)))
         (if (< count 0) count (native_map_cons_results env items count 0))))
 (defn native_filter_list ((env :i64) (fn_value :i64) (list_value :i64)) :i64
-    (if (< (native_callable_arity env fn_value) 0) -52
+    (if (< (native_callable_arity env fn_value) -2) -52
         (let ((size (native_map_list_size (native_arena env) list_value 0)))
             (if (< 0 size) (native_filter_storage env fn_value list_value size) size))))
 

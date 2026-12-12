@@ -576,6 +576,15 @@ STUDIO_UNARY_ADAPTER(not,laxis_reader_native_not)
 STUDIO_UNARY_ADAPTER(cdr,laxis_reader_native_read_cdr)
 #undef STUDIO_UNARY_ADAPTER
 
+/* A native variadic primitive receives the checked argument vector directly
+ * rather than copying it into the fixed eight-slot capture frame. */
+enum { NATIVE_VARIADIC_ARITY=-2, NATIVE_VARIADIC_LIMIT=32 };
+extern int64_t laxis_reader_native_map_cons_results(struct laxis_environment*,const int64_t*,int64_t,int64_t);
+static int64_t studio_primitive_list(struct laxis_environment *env,
+        const int64_t *args,int64_t count) {
+    return laxis_reader_native_map_cons_results(env,args,count,0);
+}
+
 INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment *env,int64_t op) {
     static const struct laxis_closure_descriptor code[]={
         {2,0,studio_primitive_add},{2,0,studio_primitive_sub},{2,0,studio_primitive_product},
@@ -583,7 +592,8 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {2,0,studio_primitive_at_least},{2,0,studio_primitive_equal},
         {2,0,studio_primitive_divide},{2,0,studio_primitive_remainder},
         {2,0,studio_primitive_identity},{1,0,studio_primitive_not},
-        {2,0,studio_primitive_cons},{1,0,studio_primitive_cdr}
+        {2,0,studio_primitive_cons},{1,0,studio_primitive_cdr},
+        {NATIVE_VARIADIC_ARITY,0,studio_primitive_list}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],
@@ -652,8 +662,12 @@ INTERNAL int64_t laxis_native_closure_arity(struct laxis_environment *env,int64_
 INTERNAL int64_t laxis_native_closure_dispatch(struct laxis_environment *env,int64_t handle,
         const int64_t *args,int64_t argc) {
     const struct laxis_closure_slot slot=laxis_native_closure_slot_read(env->arena,handle);
-    if (!slot.code || argc<0 || argc>8 || slot.code->captures<0 ||
-        slot.code->captures>8-argc) return -50;
+    if (!slot.code || !slot.code->entry || argc<0 || (argc && !args)) return -50;
+    if (slot.code->arity==NATIVE_VARIADIC_ARITY) {
+        if (argc>NATIVE_VARIADIC_LIMIT || slot.code->captures || slot.captures) return -50;
+        return slot.code->entry(env,args,argc);
+    }
+    if (argc>8 || slot.code->captures<0 || slot.code->captures>8-argc) return -50;
     int64_t actual[8], list=slot.captures;
     for (int64_t i=0;i<argc;++i) actual[i]=args[i];
     for (int64_t i=0;i<slot.code->captures;++i) {
