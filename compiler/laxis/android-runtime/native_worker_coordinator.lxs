@@ -1,0 +1,87 @@
+; Owner-only worker accounting. Only the coordinator writes this state;
+; a future transport hands it immutable completion records. No shared arena
+; writes, worker creation, or callback evaluation occur in this module.
+;
+; 40 words: limit, active (including owner), peak, spawned, generation,
+; followed by fixed lane lease slots at 8+lane (lanes 1..31).
+(defn worker_state_ok ((state :i64)) :i64
+    (if (word_buffer_valid state 40)
+        (let ((limit (word_buffer_get state 0 40)) (active (word_buffer_get state 1 40)))
+            (if (< 0 limit) (if (< limit 33) (if (< 0 active) (= (< limit active) 0) 0) 0) 0))
+        0))
+
+(defn worker_state_reset_lanes ((state :i64) (lane :i64)) :i64
+    (if (= lane 32) 0
+        (let ((saved (word_buffer_set state (+ 8 lane) 40 0)))
+            (if (< saved 0) saved (worker_state_reset_lanes state (+ lane 1))))))
+
+(defn worker_state_init ((state :i64)) :i64
+    (if (word_buffer_valid state 40)
+        (let ((lanes (worker_state_reset_lanes state 1)))
+            (if (< lanes 0) lanes
+                (let ((count (word_buffer_set state 1 40 1))
+                      (peak (word_buffer_set state 2 40 1))
+                      (spawned (word_buffer_set state 3 40 0))
+                      (serial (word_buffer_set state 4 40 0)))
+                    (if (if (< count 0) 1 (if (< peak 0) 1 (if (< spawned 0) 1 (< serial 0)))) -53
+                        (word_buffer_set state 0 40 1)))))
+        -52))
+
+(defn worker_state_limit ((state :i64)) :i64
+    (if (worker_state_ok state) (word_buffer_get state 0 40) -52))
+
+(defn worker_state_configure ((state :i64) (limit :i64) (in_branch :i64)) :i64
+    (if (worker_state_ok state)
+        (if (if (< limit 1) 1 (< 32 limit)) -52
+            (if (if in_branch 1 (not_one (word_buffer_get state 1 40))) -50
+                (let ((peak (word_buffer_set state 2 40 1))
+                      (spawned (word_buffer_set state 3 40 0))
+                      (changed (word_buffer_set state 0 40 limit)))
+                    (if (if (< peak 0) 1 (if (< spawned 0) 1 (< changed 0))) -53 limit))))
+        -52))
+
+(defn not_one ((value :i64)) :i64
+    (= (= value 1) 0))
+
+(defn worker_state_free_lane ((state :i64) (lane :i64) (limit :i64)) :i64
+    (if (< lane limit)
+        (if (= (word_buffer_get state (+ 8 lane) 40) 0) lane
+            (worker_state_free_lane state (+ lane 1) limit))
+        0))
+
+; Return 0 when saturated. A positive lease identifies one admission,
+; including after a worker exits and its lane is reused.
+(defn worker_state_admit ((state :i64)) :i64
+    (if (worker_state_ok state)
+        (let ((limit (word_buffer_get state 0 40)) (active (word_buffer_get state 1 40))
+              (peak (word_buffer_get state 2 40)) (spawned (word_buffer_get state 3 40))
+              (serial (word_buffer_get state 4 40)))
+            (if (< active limit)
+                (if (if (< 288230376151711742 serial) 1 (= spawned 9223372036854775807)) -53
+                    (let ((lane (worker_state_free_lane state 1 limit)) (next (+ active 1)))
+                        (if (= lane 0) -50
+                            (let ((lease (+ (* (+ serial 1) 32) lane)))
+                                (let ((saved (word_buffer_set state (+ 8 lane) 40 lease))
+                                      (serial_ok (word_buffer_set state 4 40 (+ serial 1)))
+                                      (spawned_ok (word_buffer_set state 3 40 (+ spawned 1)))
+                                      (peak_ok (word_buffer_set state 2 40 (if (< peak next) next peak)))
+                                      (active_ok (word_buffer_set state 1 40 next)))
+                                    (if (if (< saved 0) 1 (if (< serial_ok 0) 1
+                                            (if (< spawned_ok 0) 1 (if (< peak_ok 0) 1 (< active_ok 0)))))
+                                        -53 lease))))))
+                0))
+        -52))
+
+(defn worker_state_finish ((state :i64) (lease :i64)) :i64
+    (if (if (worker_state_ok state) (< 0 lease) 0)
+        (let ((lane (bit-and lease 31)) (active (word_buffer_get state 1 40)))
+            (if (if (< 0 lane) (if (< 1 active)
+                    (= lease (word_buffer_get state (+ 8 lane) 40)) 0) 0)
+                (let ((cleared (word_buffer_set state (+ 8 lane) 40 0)))
+                    (if (< cleared 0) cleared (word_buffer_set state 1 40 (- active 1))))
+                -50))
+        -52))
+
+(defn worker_state_counter ((state :i64) (field :i64)) :i64
+    (if (if (worker_state_ok state) (if (< 0 field) (< field 4) 0) 0)
+        (word_buffer_get state field 40) -52))
