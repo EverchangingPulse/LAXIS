@@ -2686,7 +2686,8 @@ fi
 (defn launch-worker-runtime ()
     (text+
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
-            '(%studio-worker-owner %studio-worker-limit %studio-worker-configure %studio-worker-stats)))
+            '(%studio-worker-owner %studio-worker-limit %studio-worker-configure
+              %studio-worker-stats %studio-worker-run-batch)))
         (arm64-worker-platform-assembly)
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)"))

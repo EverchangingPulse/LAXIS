@@ -20,3 +20,9 @@
             (fn (arguments branch)
                 (%li-arity arguments 0)
                 (%studio-worker-stats owner)))))
+
+; The interpreter supplies its own callable and forms. Only its build-owned
+; root catalogue supplies the committed class bindings exposed to children.
+(defn studio-runtime-parallel (owner callback forms roots)
+    (%studio-worker-run-batch owner
+        (for/list ((form forms)) (list callback form roots))))

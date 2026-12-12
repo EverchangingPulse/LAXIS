@@ -984,6 +984,7 @@
         ((eq? name '%studio-worker-limit) '("worker_limit" 1 "laxis_reader_worker_binding_guest_limit"))
         ((eq? name '%studio-worker-configure) '("worker_configure" 3 "laxis_reader_worker_binding_guest_set_limit"))
         ((eq? name '%studio-worker-stats) '("worker_stats" 1 "laxis_reader_worker_binding_guest_stats"))
+        ((eq? name '%studio-worker-run-batch) '("worker_run_batch" 2 "laxis_reader_worker_batch_guest_run"))
         ((eq? name 'circular-list) '("make" -2))
         ((eq? name 'list->circular-list) '("from_list" 1))
         ((eq? name 'circular-list->list) '("to_list" 1))
