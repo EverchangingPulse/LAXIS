@@ -101,6 +101,8 @@
         ((eq? op 'eq?) "laxis_reader_native_value_eq")
         ((eq? op '<) "laxis_reader_native_less")
         ((eq? op '>) "laxis_reader_native_greater")
+        ((eq? op '<=) "laxis_reader_native_at_most")
+        ((eq? op '>=) "laxis_reader_native_at_least")
         ((eq? op '=) "laxis_reader_native_numeric_equal")
         ((eq? op 'at) "laxis_reader_native_value_at")
         ((eq? op 'laxon-read-string) "laxis_reader_native_laxon_read_string")

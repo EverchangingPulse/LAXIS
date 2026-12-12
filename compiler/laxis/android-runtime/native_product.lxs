@@ -84,3 +84,18 @@
                             (* 256 (native_word_byte arena value (+ offset 1))))))
                     -58))
             -52)))
+
+; All accepted real values are finite. Reuse the strict ordered comparison
+; (including exact integer/bigint and mixed word/float rules) without
+; turning a negative ABI failure into a truth value.
+(defn native_not_less ((env :i64) (left :i64) (right :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((strict (native_less_raw arena left right
+                        (native_kind arena left) (native_kind arena right))))
+            (if (< strict 0) strict (native_box_bool env (= strict 0))))))
+
+(defn native_at_least ((env :i64) (left :i64) (right :i64)) :i64
+    (native_not_less env left right))
+
+(defn native_at_most ((env :i64) (left :i64) (right :i64)) :i64
+    (native_not_less env right left))

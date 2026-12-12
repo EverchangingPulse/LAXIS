@@ -148,6 +148,18 @@ static void lexical_assignment_checks(void) {
     CHECK(call(12,args,2)==second);
     CHECK(call(13,args,1)==-52);
 }
+static void inclusive_compare_checks(void) {
+    CHECK(laxis_arena_scalar_payload(memory,call(16,(int64_t[]){word(INT64_MIN),word(INT64_MIN)},2))==1);
+    CHECK(laxis_arena_scalar_payload(memory,call(17,(int64_t[]){word(INT64_MAX),word(INT64_MAX)},2))==1);
+    const long large=word(9007199254740993L), rounded=real(9007199254740992.0);
+    CHECK(laxis_arena_scalar_payload(memory,call(16,(int64_t[]){large,rounded},2))==1);
+    CHECK(laxis_arena_scalar_payload(memory,call(17,(int64_t[]){large,rounded},2))==0);
+    const long big=call(7,NULL,0);
+    CHECK(laxis_arena_scalar_payload(memory,call(17,(int64_t[]){word(INT64_MAX),big},2))==1);
+    CHECK(call(16,(int64_t[]){big,real(1.0)},2)==-52);
+    CHECK(call(17,(int64_t[]){0,word(0)},2)==-52);
+    puts("PASS: native inclusive comparison keeps exact ordering and type errors");
+}
 static void wide_boxed_checks(void) {
     CHECK(laxis_arena_scalar_payload(memory,call(14,(int64_t[]){word(0)},1))==0);
     CHECK(laxis_arena_scalar_payload(memory,call(14,(int64_t[]){word(94)},1))==94);
@@ -170,5 +182,6 @@ int main(void) {
     CHECK(pthread_join(t,NULL)==0);
     lexical_assignment_checks();
     wide_boxed_checks();
+    inclusive_compare_checks();
     puts("PASS: 1801 swaps on 32 KiB stack, caller arguments unchanged; real bc-find and boxed primitives");
 }
