@@ -2705,6 +2705,11 @@ fi
               (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
               (pairs_text_valid 3 "laxis_reader_pairs_text_valid")
               (pairs_text_base 2 "laxis_reader_pairs_text_base")
+              (pairs_width_tag 4 "laxis_reader_pairs_width_tag")
+              (pairs_table_clear 3 "laxis_reader_pairs_table_clear")
+              (pairs_publish 4 "laxis_reader_pairs_publish")
+              (pairs_row_word 3 "laxis_reader_pairs_row_word")
+              (pairs_add 6 "laxis_reader_pairs_add")
               (stack_trace_box_text 4 "laxis_reader_stack_trace_box_text")
               (introspect_intern 4 "laxis_reader_introspect_intern")))))
 

@@ -144,6 +144,54 @@
                                 -53)))))
             -52)))
 
+(defn worker_snapshot_dict_allocate ((dst :i64) (dw :i64) (width :i64)) :i64
+    (let ((offset (bit-and (+ (word_buffer_get dst 2 dw) 7) -8))
+          (length (* 8 width)))
+        (if (if (< (word_buffer_get dst 0 dw) (word_buffer_get dst 1 dw))
+                (= (< (word_buffer_get dst 3 dw) (+ offset length)) 0) 0)
+            (let ((clear (pairs_table_clear (+ (pairs_text_base dst dw) offset) width 0)))
+                (if (< clear 0) clear (pairs_publish dst dw offset length)))
+            -53)))
+
+(defn worker_snapshot_dict_slot ((src :i64) (sw :i64) (map :i64) (index :i64)) :i64
+    (pairs_row_word (+ (pairs_text_base src sw) (cc_field src sw map 1))
+        index (word_div (cc_field src sw map 2) 8)))
+
+(defn worker_snapshot_dict_add ((dst :i64) (dw :i64) (map :i64)
+                               (key :i64) (value :i64)) :i64
+    (pairs_add dst dw (+ (pairs_text_base dst dw) (cc_field dst dw map 1))
+        (word_div (cc_field dst dw map 2) 8) key value))
+
+; Rehash destination handles. Neither buckets nor arena-specific symbol
+; IDs can be copied verbatim; preserve aliases by sharing the transfer memo.
+(defn worker_snapshot_dict_copy ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                                 (map :i64) (cursor :i64) (memo :i64) (mw :i64)) :i64
+    (let ((index (bit-and cursor 32767)) (depth (word_div cursor 32768))
+          (result (word_buffer_get memo map mw)))
+        (if (= index (word_div (cc_field src sw map 2) 8)) result
+            (let ((key (worker_snapshot_dict_slot src sw map index)))
+                (if (= key 0)
+                    (worker_snapshot_dict_copy src sw dst dw map (+ cursor 2) memo mw)
+                    (let ((copied_key (worker_result_walk src sw dst dw key depth memo mw)))
+                        (if (< copied_key 0) copied_key
+                            (let ((copied_value (worker_result_walk src sw dst dw
+                                                    (worker_snapshot_dict_slot src sw map (+ index 1))
+                                                    depth memo mw)))
+                                (if (< copied_value 0) copied_value
+                                    (let ((stored (worker_snapshot_dict_add dst dw result copied_key copied_value)))
+                                        (if (< stored 0) stored
+                                            (worker_snapshot_dict_copy src sw dst dw map (+ cursor 2) memo mw))))))))))))
+
+(defn worker_snapshot_dict ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                            (map :i64) (depth :i64) (memo :i64) (mw :i64)) :i64
+    (let ((width (pairs_width_tag src sw map 19)))
+        (if (< width 0) width
+            (let ((result (worker_snapshot_dict_allocate dst dw width)))
+                (if (< result 0) result
+                    (if (= (word_buffer_set memo map mw result) 0)
+                        (worker_snapshot_dict_copy src sw dst dw map (* (+ depth 1) 32768) memo mw)
+                        -53))))))
+
 (defn worker_result_unmapped ((src :i64) (sw :i64) (dst :i64) (dw :i64)
                               (value :i64) (depth :i64) (memo :i64) (mw :i64)) :i64
     (let ((kind (cc_kind src sw value)))
@@ -162,7 +210,8 @@
                         (if (= kind 11) (worker_snapshot_closure src sw dst dw value depth memo mw)
                             (if (= kind 16) (worker_snapshot_class src sw dst dw value depth memo mw)
                                 (if (= kind 17) (worker_snapshot_record src sw dst dw value depth memo mw)
-                                    (worker_result_scalar src sw dst dw value kind)))))
+                                    (if (= kind 19) (worker_snapshot_dict src sw dst dw value depth memo mw)
+                                        (worker_result_scalar src sw dst dw value kind))))))
                     (worker_result_scalar src sw dst dw value kind))))))
 
 (defn worker_result_walk ((src :i64) (sw :i64) (dst :i64) (dw :i64)
