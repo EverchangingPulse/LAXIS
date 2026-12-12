@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Generation is development-only; the output is linked directly into Studio.
 set -euo pipefail
-if (( $# != 2 )); then echo "Usage: $0 LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+profile=studio
+if [[ ${1:-} == --standalone-app ]]; then profile=app; shift; fi
+if (( $# != 2 )); then echo "Usage: $0 [--standalone-app] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -19,10 +21,14 @@ cd "$work"
 (defn emit (src)
     (list true (arm64-standalone-reader-unit (read src)
         '((arena_lexeme_length 2 "laxis_studio_json_text_length")
-          (arena_lexeme_byte 3 "laxis_studio_json_text_byte")))))
+          (arena_lexeme_byte 3 "laxis_studio_json_text_byte")
+          (app_buffer_data 1 "laxis_studio_wire_data")
+          (app_buffer_used 1 "laxis_studio_wire_used")))))
 LXS
 } > compiler.lxs
-"$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$rt/studio-json-text.lxs" "$rt/studio-json-model.lxs" "$root/android-runtime/studio-request-json.lxs")
+inputs=("$rt/studio-json-text.lxs" "$rt/studio-json-model.lxs" "$root/android-runtime/studio-request-json.lxs")
+if [[ $profile == app ]]; then inputs+=("$root/android-runtime/standalone-app-reply.lxs"); fi
+"$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "${inputs[@]}")
 )" > generated.S
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

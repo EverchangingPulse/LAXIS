@@ -63,4 +63,19 @@ laxis_studio_wire_copy:
     mov x0,#0
     ret
 .size laxis_studio_wire_copy, .-laxis_studio_wire_copy
+// Borrow only already-staged bytes from a caller-owned buffer.
+.global laxis_studio_wire_data
+.hidden laxis_studio_wire_data
+.type laxis_studio_wire_data,%function
+laxis_studio_wire_data:
+    ldr x0,[x0]
+    ret
+.size laxis_studio_wire_data, .-laxis_studio_wire_data
+.global laxis_studio_wire_used
+.hidden laxis_studio_wire_used
+.type laxis_studio_wire_used,%function
+laxis_studio_wire_used:
+    ldr x0,[x0,#16]
+    ret
+.size laxis_studio_wire_used, .-laxis_studio_wire_used
 .section .note.GNU-stack,"",%progbits

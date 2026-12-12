@@ -239,7 +239,8 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-request-json.lxs"
             VERBATIM)
         list(APPEND seed_sources "${reply}" "${laxis_standalone}/studio-wire-buffer.S"
-            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-request-json.c")
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-request-json.c"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-json-text-view.c")
         set(source_reader "${CMAKE_CURRENT_BINARY_DIR}/${target}-source-reader.S")
         set(source_reader_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-source-reader-assembly.sh")
         add_custom_command(
@@ -374,5 +375,33 @@ function(laxis_add_standalone_native_entry target)
         VERBATIM)
     add_library("${target}" STATIC "${generated}")
     target_link_libraries("${target}" PRIVATE laxis_android_native_callables)
+    set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+endfunction()
+
+# Standalone Android wire contract; separate from Studio's IDE response.
+function(laxis_add_standalone_native_reply target)
+    cmake_parse_arguments(PARSE_ARGV 1 app "" "BOOTSTRAP" "")
+    if(app_UNPARSED_ARGUMENTS OR app_KEYWORDS_MISSING_VALUES OR NOT IS_ABSOLUTE "${app_BOOTSTRAP}")
+        message(FATAL_ERROR "Standalone native reply requires an absolute BOOTSTRAP")
+    endif()
+    find_program(laxis_app_bash bash REQUIRED)
+    set(driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-request-json-assembly.sh")
+    file(GLOB compiler_inputs CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")
+    set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-standalone-reply.S")
+    add_custom_command(
+        OUTPUT "${generated}"
+        COMMAND "${laxis_app_bash}" "${driver}" --standalone-app
+            "${app_BOOTSTRAP}" "${generated}"
+        DEPENDS "${driver}" "${app_BOOTSTRAP}" ${compiler_inputs}
+            "${laxis_standalone}/studio-json-model.lxs" "${laxis_standalone}/studio-json-text.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-request-json.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-reply.lxs"
+        VERBATIM)
+    add_library("${target}" STATIC "${generated}"
+        "${laxis_standalone}/studio-wire-buffer.S"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-json-text-view.c"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-reply.c")
+    target_link_libraries("${target}" PRIVATE laxis_android_runtime_bindings c)
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 endfunction()

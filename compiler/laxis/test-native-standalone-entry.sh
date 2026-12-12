@@ -36,8 +36,10 @@ for case in host recursion forward arity missing; do
     grep -Fq "$expected" rejected.out
     cmp app.S expected.S
 done
+bash "$root/build-studio-request-json-assembly.sh" --standalone-app "$bootstrap" reply.S
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
-    -I"$root/android-runtime" "$root/tests-native-standalone-entry.c" app.S \
+    -I"$root/android-runtime" "$root/tests-native-standalone-entry.c" app.S reply.S \
     "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
-    "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -o native-app-test
+    "$root"/android-runtime/{standalone-app-reply.c,studio-json-text-view.c} \
+    "$root/standalone-runtime/studio-wire-buffer.S" "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -o native-app-test
 timeout 15 "$qemu" ./native-app-test

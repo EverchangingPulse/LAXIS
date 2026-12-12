@@ -1,0 +1,158 @@
+; Validate and transcode the standalone (next-state node) result. All output
+; stays private until both state and model have passed their size/shape gates.
+(defn app_utf8_tail ((arena :i64) (value :i64) (pos :i64) (end :i64)
+                    (left :i64) (low :i64) (high :i64)) :i64
+    (if (= left 0) pos
+        (if (if (< pos end) 0 1) -1
+            (let ((byte (arena_lexeme_byte arena value pos)))
+                (if (if (< byte low) 1 (< high byte)) -1
+                    (app_utf8_tail arena value (+ pos 1) end (- left 1) 128 191))))))
+
+(defn app_text_scan ((arena :i64) (value :i64) (pos :i64) (end :i64)) :i64
+    (if (= pos end) 1
+        (let ((byte (arena_lexeme_byte arena value pos)))
+            (if (< byte 1) 0
+                (if (< byte 128) (app_text_scan arena value (+ pos 1) end)
+                    (let ((next (if (< byte 194) -1
+                                    (if (< byte 224) (app_utf8_tail arena value (+ pos 1) end 1 128 191)
+                                        (if (< byte 240) (app_utf8_tail arena value (+ pos 1) end 2
+                                                            (if (= byte 224) 160 128) (if (= byte 237) 159 191))
+                                            (if (< byte 245) (app_utf8_tail arena value (+ pos 1) end 3
+                                                                (if (= byte 240) 144 128) (if (= byte 244) 143 191))
+                                                -1))))))
+                        (if (< next 0) 0 (app_text_scan arena value next end))))))))
+
+(defn app_check_text ((arena :i64) (value :i64) (maximum :i64)) :i64
+    (if (= (arena_kind arena value) 1)
+        (let ((length (arena_lexeme_length arena value)))
+            (if (if (< length 0) 1 (< maximum length)) 0
+                (app_text_scan arena value 0 length)))
+        0))
+
+(defn app_tag_byte ((tag :i64) (pos :i64)) :i64
+    (if (= tag 0) (literal_byte "init" pos)
+        (if (= tag 1) (literal_byte "button" pos)
+            (if (= tag 2) (literal_byte "column" pos) (literal_byte "label" pos)))))
+
+(defn app_text_is ((arena :i64) (value :i64) (tag :i64) (length :i64) (pos :i64)) :i64
+    (if (= pos length) (= (arena_lexeme_length arena value) length)
+        (if (= (arena_lexeme_byte arena value pos) (app_tag_byte tag pos))
+            (app_text_is arena value tag length (+ pos 1)) 0)))
+
+(defn app_list_size ((arena :i64) (value :i64) (remaining :i64)) :i64
+    (if (= remaining 0) (= value 0)
+        (if (= (arena_kind arena value) 2)
+            (app_list_size arena (arena_cdr arena value) (- remaining 1)) 0)))
+
+(defn app_state_text_walk ((arena :i64) (value :i64) (pos :i64) (end :i64) (out :i64)) :i64
+    (if (= pos end) (wire_put out 34)
+        (let ((byte (arena_lexeme_byte arena value pos)))
+            (let ((escape (if (= byte 34) 34 (if (= byte 92) 92 (if (= byte 10) 110
+                                (if (= byte 13) 114 (if (= byte 9) 116 (if (= byte 8) 98
+                                    (if (= byte 12) 102 0)))))))))
+                (let ((written (if escape (if (wire_put out 92) -1 (wire_put out escape))
+                                    (wire_put out byte))))
+                    (if written -1 (app_state_text_walk arena value (+ pos 1) end out)))))))
+
+(defn app_state_items ((arena :i64) (tail :i64) (out :i64) (depth :i64)
+                     (left :i64) (first :i64)) :i64
+    (if (= tail 0) (if (wire_put out 41) -1 left)
+        (if (= (arena_kind arena tail) 2)
+            (if (if first 0 (wire_put out 32)) -1
+                (let ((next (app_state arena (arena_car arena tail) out depth left)))
+                    (if (< next 0) -1 (app_state_items arena (arena_cdr arena tail) out depth next 0))))
+            -1)))
+
+(defn app_state ((arena :i64) (value :i64) (out :i64) (depth :i64) (left :i64)) :i64
+    (if (if (< 32 depth) 1 (< left 1)) -1
+        (let ((kind (arena_kind arena value)) (rest (- left 1)))
+            (if (if (= value 0) 1 (= kind 2))
+                (if (wire_put out 40) -1 (app_state_items arena value out (+ depth 1) rest 1))
+                (if (= kind 3) (if (studio_json_integer out (arena_scalar_payload arena value)) -1 rest)
+                    (if (= kind 4) (if (studio_json_boolean out (arena_scalar_payload arena value)) -1 rest)
+                        (if (app_check_text arena value 65536)
+                            (if (wire_put out 34) -1
+                                (if (app_state_text_walk arena value 0 (arena_lexeme_length arena value) out) -1 rest))
+                            -1)))))))
+
+(defn app_caption_visible ((arena :i64) (text :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 0
+        (if (< 32 (arena_lexeme_byte arena text at)) 1
+            (app_caption_visible arena text (+ at 1) end))))
+
+(defn app_event_key ((arena :i64) (text :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 1
+        (let ((byte (arena_lexeme_byte arena text at)))
+            (if (if (if (< 96 byte) (< byte 123) 0) 1
+                    (if (= at 0) 0 (if (= byte 45) 1 (if (< 47 byte) (< byte 58) 0))))
+                (app_event_key arena text (+ at 1) end) 0))))
+
+(defn app_node_items ((arena :i64) (tail :i64) (out :i64) (depth :i64)
+                     (left :i64) (first :i64)) :i64
+    (if (= tail 0) (if (wire_ascii out "]]") -1 left)
+        (if (= (arena_kind arena tail) 2)
+            (if (if first 0 (wire_put out 44)) -1
+                (let ((next (app_node arena (arena_car arena tail) out depth left)))
+                    (if (< next 0) -1 (app_node_items arena (arena_cdr arena tail) out depth next 0))))
+            -1)))
+
+(defn app_node_button ((arena :i64) (fields :i64) (out :i64) (left :i64)) :i64
+    (if (app_list_size arena fields 3)
+        (let ((caption (arena_car arena fields)) (tail (arena_cdr arena fields)))
+            (let ((event (arena_car arena tail)) (argument (arena_car arena (arena_cdr arena tail))))
+                (if (if (app_check_text arena caption 4096)
+                        (if (app_caption_visible arena caption 0 (arena_lexeme_length arena caption))
+                            (if (app_check_text arena event 64)
+                                (if (= (arena_lexeme_length arena event) 0) 0
+                                    (if (app_text_is arena event 0 4 0) 0
+                                        (app_event_key arena event 0 (arena_lexeme_length arena event))))
+                                0) 0) 0)
+                    (if (app_check_text arena argument 4096)
+                        (if (wire_ascii out "[\"button\",") -1
+                            (if (studio_json_text arena caption out) -1
+                                (if (wire_put out 44) -1
+                                    (if (studio_json_text arena event out) -1
+                                        (if (wire_put out 44) -1
+                                            (if (studio_json_text arena argument out) -1
+                                                (if (wire_put out 93) -1 left)))))))
+                        -1)
+                    -1)))
+        -1))
+
+(defn app_node ((arena :i64) (node :i64) (out :i64) (depth :i64) (left :i64)) :i64
+    (if (if (< 15 depth) 1 (< left 1)) -1
+        (if (= (arena_kind arena node) 2)
+            (let ((tag (arena_car arena node)) (fields (arena_cdr arena node)) (rest (- left 1)))
+                (if (if (= (arena_kind arena tag) 1) 0 1) -1
+                    (if (app_text_is arena tag 1 6 0) (app_node_button arena fields out rest)
+                        (if (app_list_size arena fields 1)
+                            (let ((field (arena_car arena fields)))
+                                (if (app_text_is arena tag 2 6 0)
+                                    (if (wire_ascii out "[\"column\",[") -1
+                                        (app_node_items arena field out (+ depth 1) rest 1))
+                                    (if (if (app_text_is arena tag 3 5 0)
+                                            (app_check_text arena field 4096) 0)
+                                        (if (wire_ascii out "[\"label\",") -1
+                                            (if (studio_json_text arena field out) -1
+                                                (if (wire_put out 93) -1 rest)))
+                                        -1)))
+                            -1))))
+            -1)))
+
+(defn app_raw_append ((out :i64) (bytes :i64) (length :i64) (pos :i64)) :i64
+    (if (= pos length) 0
+        (if (wire_put out (literal_byte bytes pos)) -1
+            (app_raw_append out bytes length (+ pos 1)))))
+
+(defn app_reply_state ((arena :i64) (state :i64) (out :i64)) :i64
+    (if (< (app_state arena state out 0 4096) 0) -1 0))
+
+(defn app_reply_write ((arena :i64) (answer :i64) (state_out :i64) (node_out :i64) (out :i64)) :i64
+    (if (app_list_size arena answer 2)
+        (if (app_reply_state arena (arena_car arena answer) state_out) -1
+            (if (< (app_node arena (arena_car arena (arena_cdr arena answer)) node_out 0 512) 0) -1
+                (if (wire_ascii out "[true,") -1
+                    (if (app_raw_append out (app_buffer_data node_out) (app_buffer_used node_out) 0) -1
+                        (if (wire_ascii out ",\"") -1
+                            (studio_json_message out (app_buffer_data state_out) (app_buffer_used state_out) 0))))))
+        -1))
