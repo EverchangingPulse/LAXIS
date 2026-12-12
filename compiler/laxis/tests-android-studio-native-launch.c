@@ -557,6 +557,35 @@ static int numeric_functions_dispatch(int fd) {
     return 0;
 }
 
+static int native_condition_handlers_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    const struct laxis_studio_text event=str("ui-native-condition-handlers");
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    for (int repeat=0;repeat<2;++repeat) {
+        int64_t result=laxis_studio_dispatch(&env,fd,event,empty,empty);
+        if (result<0) fprintf(stderr,"Handler dispatch returned %lld\n",(long long)result);
+        CHECK(result>0);
+        const int64_t count=laxis_arena_car(memory,result);
+        CHECK(laxis_arena_kind(memory,count)==3 && laxis_arena_scalar_payload(memory,count)==1234);
+        result=laxis_arena_cdr(memory,result);
+        for (int i=0;i<3;++i) {
+            CHECK(result>0);
+            const int64_t answer=laxis_arena_car(memory,result);
+            CHECK(laxis_arena_kind(memory,answer)==4 && laxis_arena_scalar_payload(memory,answer)==1);
+            result=laxis_arena_cdr(memory,result);
+        }
+        CHECK(result==0);
+        CHECK(env.native_handler_group==NULL);
+        expect_text(laxis_studio_dispatch(&env,fd,event,str("replacement"),empty),"replacement");
+        CHECK(env.native_handler_group==NULL);
+        CHECK(laxis_studio_dispatch(&env,fd,event,str("invalid"),empty)==-52);
+        CHECK(env.native_handler_group==NULL);
+    }
+    puts("PASS: native signal visits scoped handlers in order and restores them on nonlocal failure");
+    return 0;
+}
+
 static int native_syntax_scope_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     const struct laxis_studio_text event=str("ui-native-syntax-scope");
@@ -1869,6 +1898,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-native-condition-values") ? native_condition_values_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-condition-trace") ? native_condition_trace_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-syntax-scope") ? native_syntax_scope_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-native-condition-handlers") ? native_condition_handlers_dispatch(fd) :
             !strcmp(argv[2],"dispatch-compiler-inspector") ? compiler_inspector_dispatch(fd) :
             !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :

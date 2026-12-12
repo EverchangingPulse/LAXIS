@@ -140,6 +140,42 @@ INTERNAL int64_t laxis_native_condition_matches(struct laxis_environment *env,
         condition_name_class(wanted),condition_name_class(actual),exact);
 }
 
+/* Dynamic handler groups are borrowed from live compiled frames. */
+struct laxis_native_handler_group {
+    struct laxis_native_handler_group *previous;
+    int64_t bindings;
+};
+_Static_assert(sizeof(struct laxis_native_handler_group)==16, "ARM64 handler group ABI");
+INTERNAL void laxis_native_handlers_enter(struct laxis_environment *env,
+        struct laxis_native_handler_group *group,int64_t bindings) {
+    *group=(struct laxis_native_handler_group){env->native_handler_group,bindings};
+    env->native_handler_group=group;
+}
+INTERNAL int64_t laxis_native_handlers_leave(struct laxis_environment *env,
+        struct laxis_native_handler_group *group,int64_t result) {
+    env->native_handler_group=group->previous;
+    return result;
+}
+INTERNAL struct laxis_native_handler_group *laxis_native_handlers_current(struct laxis_environment *env) {
+    return env->native_handler_group;
+}
+INTERNAL struct laxis_native_handler_group *laxis_native_handlers_previous(struct laxis_native_handler_group *group) {
+    return group->previous;
+}
+INTERNAL int64_t laxis_native_handlers_bindings(struct laxis_native_handler_group *group) {
+    return group->bindings;
+}
+INTERNAL int64_t laxis_native_handlers_publish(struct laxis_environment *env,
+        struct laxis_native_handler_group *group) {
+    env->native_handler_group=group;
+    return 0;
+}
+INTERNAL int64_t laxis_native_handler_matches(struct laxis_environment *env,int64_t type,int64_t value) {
+    const struct laxis_native_text_view name=laxis_arena_symbol_view(env->arena,type);
+    if (!name.data || name.length>512) return -52;
+    return laxis_native_condition_matches(env,name.data,(int64_t)name.length,value);
+}
+
 INTERNAL int64_t laxis_native_condition_type(struct laxis_environment *env,int64_t value) {
     return laxis_reader_native_condition_field(env,value,0);
 }
@@ -626,6 +662,7 @@ STUDIO_UNARY_ADAPTER(throw,laxis_reader_native_condition_raise)
 STUDIO_UNARY_ADAPTER(condition_trace,laxis_reader_native_condition_trace)
 STUDIO_UNARY_ADAPTER(syntax_contextual,laxis_reader_native_syntax_contextual)
 STUDIO_UNARY_ADAPTER(syntax_datum,laxis_reader_native_syntax_datum)
+STUDIO_UNARY_ADAPTER(signal,laxis_reader_native_signal)
 #undef STUDIO_UNARY_ADAPTER
 
 extern int64_t laxis_reader_native_raise_error_value(struct laxis_environment*,int64_t,int64_t);
@@ -710,7 +747,8 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {1,0,studio_primitive_condition_p},{1,0,studio_primitive_condition_type},
         {1,0,studio_primitive_ex_message},{1,0,studio_primitive_ex_data},{1,0,studio_primitive_ex_cause},
         {1,0,studio_primitive_throw},{1,0,studio_primitive_condition_trace},
-        {1,0,studio_primitive_syntax_contextual},{1,0,studio_primitive_syntax_datum}
+        {1,0,studio_primitive_syntax_contextual},{1,0,studio_primitive_syntax_datum},
+        {1,0,studio_primitive_signal}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],

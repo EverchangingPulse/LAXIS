@@ -1,0 +1,31 @@
+; Native dynamic condition notification. A handler sees outer groups only.
+; The original dynamic chain is restored on successful or failing calls.
+(defn native_handler_check ((env :i64) (function :i64)) :i64
+    (if (< (native_callable_arity env function) -2) -52 function))
+
+(defn notify_handler_bindings ((env :i64) (arena :i64) (bindings :i64) (value :i64)) :i64
+    (if (= bindings 0) 0
+        (let ((binding (native_car arena bindings)))
+            (let ((matches (native_handler_matches env (native_car arena binding) value)))
+                (if (< matches 0) matches
+                    (let ((result (if matches
+                        (native_call_one env (native_cdr arena binding) value) 0)))
+                        (if (< result 0) result
+                            (notify_handler_bindings env arena (native_cdr arena bindings) value))))))))
+
+(defn notify_handler_groups ((env :i64) (arena :i64) (group :i64) (value :i64)) :i64
+    (if (= group 0) 0
+        (let ((outer (native_handlers_previous group))
+              (active (native_handlers_current env)))
+            (let ((hidden (native_handlers_publish env outer)))
+                (let ((result (notify_handler_bindings env arena (native_handlers_bindings group) value)))
+                    (let ((restored (native_handlers_publish env active)))
+                        (if (< result 0) result
+                            (notify_handler_groups env arena outer value))))))))
+
+(defn native_signal ((env :i64) (value :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (native_kind arena value) 13)
+            (let ((traced (native_condition_capture_trace env arena value)))
+                (notify_handler_groups env arena (native_handlers_current env) value))
+            -52)))

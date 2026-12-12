@@ -69,6 +69,7 @@
         ((eq? op 'object?) "laxis_reader_native_object_p")
         ((eq? op 'class-of) "laxis_reader_native_class_of")
         ((eq? op 'throw) "laxis_reader_native_condition_raise")
+        ((eq? op 'signal) "laxis_reader_native_signal")
         ((eq? op 'syntax-contextual?) "laxis_reader_native_syntax_contextual")
         ((eq? op 'syntax->datum) "laxis_reader_native_syntax_datum")
         ((eq? op '%guest-syntax-scope) "laxis_reader_native_syntax_scope")
@@ -439,6 +440,42 @@
                     end (+ depth 1) 0 params targets reserved nil)
                 "    ldr x0, [x29, #" outcome "]\n" (arm64-boxed-branch-error end)))))
 
+(defn arm64-boxed-handler-bind (form visible prior label end depth params targets locals)
+    (arm64-require (if (list? form) (if (< 2 (length form)) (< (length form) 35) false) false)
+        "Native handler-bind needs bindings and 1..32 body forms")
+    (arm64-require (if (arm64-boxed-unshadowed? 'handler-bind visible prior params locals)
+        (null? (arm64-boxed-target 'handler-bind targets)) false) "Native handler-bind is shadowed")
+    (let ((bindings (at form 1)) (first (at locals 1)) (cleanup (text+ label "_handler_cleanup")))
+        (arm64-require (if (list? bindings) (< (length bindings) 33) false)
+            "Native handler-bind needs 0..32 handlers")
+        (arm64-require (< first 16) "Native handler-bind local slot limit")
+        (let ((group (arm64-boxed-slot first)) (position 0)
+              (reserved (list (car locals) (+ first 1) (arm64-boxed-cell-mode? locals))))
+            (text+
+                (apply text+ (for/list ((binding bindings))
+                    (arm64-require (if (list? binding) (if (= (length binding) 2)
+                        (symbol? (car binding)) false) false) "Invalid native condition handler")
+                    (let ((here (text+ label "_handler_" position)))
+                        (set position (+ position 1))
+                        (text+ (arm64-boxed-quote-symbol (car binding) here end)
+                            "    str x0, [sp, #-16]!\n"
+                            (arm64-boxed-startup-value (at binding 1) visible prior
+                                (text+ here "_fn") end (+ depth 1) params targets locals)
+                            "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_reader_native_handler_check\n"
+                            (arm64-boxed-branch-error end)
+                            "    mov x2, x0\n    ldr x1, [sp], #16\n    ldr x0, [x29, #16]\n"
+                            "    bl laxis_native_startup_pair\n" (arm64-boxed-branch-error end)
+                            "    str x0, [sp, #-16]!\n"))))
+                "    mov x0, #0\n" (arm64-boxed-startup-list-tail (length bindings) end)
+                "    mov x2, x0\n    sub sp, sp, #16\n    mov x1, sp\n"
+                "    str x1, [x29, #" group "]\n    ldr x0, [x29, #16]\n"
+                "    bl laxis_native_handlers_enter\n"
+                (arm64-boxed-body (cdr (cdr form)) visible prior (text+ label "_handler_body")
+                    cleanup (+ depth 1) 0 params targets reserved nil)
+                cleanup ":\n    mov x2, x0\n    ldr x1, [x29, #" group "]\n    mov sp, x1\n"
+                "    ldr x0, [x29, #16]\n    bl laxis_native_handlers_leave\n    add sp, sp, #16\n"
+                (arm64-boxed-branch-error end)))))
+
 ; Protect one expression with a typed catch. Restore the protected region's
 ; entry stack pointer before entering the handler or propagating failure.
 (defn arm64-boxed-try-catch (form visible prior label end depth params targets locals)
@@ -775,6 +812,7 @@
         ((eq? value 'ex-cause) 43) ((eq? value 'throw) 44)
         ((eq? value 'condition-trace) 45)
         ((eq? value 'syntax-contextual?) 46) ((eq? value 'syntax->datum) 47)
+        ((eq? value 'signal) 48)
         (else nil)))
 
 (defn arm64-boxed-interpreter-root? (symbol prior)
@@ -873,6 +911,8 @@
             (arm64-boxed-cond value visible prior label end depth params targets locals nil))
         ((arm64-source-head? value 'loop)
             (arm64-boxed-loop value visible prior label end depth params targets locals))
+        ((arm64-source-head? value 'handler-bind)
+            (arm64-boxed-handler-bind value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'try)
             (arm64-boxed-try-catch value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'unwind-protect)

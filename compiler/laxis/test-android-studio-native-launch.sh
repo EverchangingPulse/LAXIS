@@ -332,6 +332,26 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-condition-handlers")
+            (cond
+              ((eq? argument "invalid") (handler-bind ((condition 7)) 0))
+              ((eq? argument "replacement")
+                (try (handler-bind ((error (fn (caught) (error "replacement")))) (error "original"))
+                     (catch error c (ex-message c))))
+              (else
+                (let ((order 0) (notify signal))
+                    (let ((outcome (handler-bind
+                            ((condition (fn (payload) (set order (+ (* order 10) (ex-data payload))))))
+                            (handler-bind
+                              ((warning (fn (payload)
+                                  (set order (+ (* order 10) 1))
+                                  (funcall notify (condition ':warning "nested" 2))))
+                               (error (fn (payload) (set order 9999)))
+                               (warning (fn (payload) (set order (+ (* order 10) 3)))))
+                              (signal (condition ':warning "original" 4))))))
+                        (list order (null? outcome)
+                              (null? (signal (condition ':warning "outside" 5)))
+                              (eq? notify signal)))))))
         ((eq? event "ui-native-syntax-scope")
             (let ((owner (new (class 'fixture-macro-owner nil nil))))
                 (let ((a (%guest-syntax-scope owner)) (b (%guest-syntax-scope owner)))
@@ -720,6 +740,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-condition-values
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-condition-trace
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-syntax-scope
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-condition-handlers
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"
