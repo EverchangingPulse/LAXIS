@@ -1,0 +1,63 @@
+; Native semaphore [49, aligned atomic permit count, maximum, 0]. The
+; descriptor is arena-owned. The compiled wait/wake ABI only gets its
+; validated count address, never a guest pointer.
+(defn semaphore_session_make ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)) (capacity (word_buffer_get args 0 count)))
+                    (if (cc_arena_ok arena words)
+                        (if (= (cc_kind arena words capacity) 3)
+                            (let ((permits (cc_field arena words capacity 1))
+                                  (slot (+ (word_buffer_get arena 0 words) 1)))
+                                (if (if (< 0 permits) (< permits 1000001) 0)
+                                    (if (< (word_buffer_get arena 1 words) slot) -53
+                                        (let ((boxed (ordered_store_slot arena words slot 49 permits permits 0)))
+                                            (if (< boxed 0) boxed
+                                                (if (= (word_buffer_set arena 0 words slot) 0) slot -53))))
+                                    -52))
+                            -52)
+                        -53)))
+            -52)
+        -51))
+
+(defn semaphore_count_address ((arena :i64) (handle :i64)) :i64
+    (+ (+ arena (* handle 32)) 8))
+
+(defn semaphore_acquire ((arena :i64) (words :i64) (handle :i64) (timeout :i64)) :i64
+    (if (if (= (cc_kind arena words handle) 49) (= (cc_kind arena words timeout) 3) 0)
+        (let ((ms (cc_field arena words timeout 1)))
+            (if (if (< ms 0) 1 (< 60000 ms)) -52
+                (if (< (word_buffer_get arena 0 words) (word_buffer_get arena 1 words))
+                    (let ((acquired (semaphore_wait_word (semaphore_count_address arena handle) ms)))
+                        (if (< acquired 0) acquired (cc_box_scalar arena words 4 acquired))) -53)))
+        -52))
+
+(defn semaphore_release ((arena :i64) (words :i64) (handle :i64)) :i64
+    (if (= (cc_kind arena words handle) 49)
+        (if (< (word_buffer_get arena 0 words) (word_buffer_get arena 1 words))
+            (let ((released (semaphore_wake_word (semaphore_count_address arena handle)
+                                                (cc_field arena words handle 2))))
+                (if (< released 0) released (cc_box_scalar arena words 14 0))) -53)
+        -52))
+
+(defn semaphore_session_acquire ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (semaphore_acquire arena words (word_buffer_get args 0 count)
+                            (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))
+
+(defn semaphore_session_release ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (semaphore_release arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))

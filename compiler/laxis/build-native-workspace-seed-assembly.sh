@@ -46,6 +46,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/native_value_introspection.lxs" value-introspection.lxs
     cp "$root/android-runtime/native_resource_types.lxs" resource-types.lxs
     cp "$root/../../lib/collections.lxs" promise-library.lxs
+    cp "$root/android-runtime/native_semaphore.lxs" semaphore.lxs
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
     cp "$root/android-runtime/native_doubly_linked_list.lxs" doubly-linked.lxs
     cp "$root/android-runtime/native_dictionary_pairs.lxs" dictionary-pairs.lxs
@@ -110,13 +111,43 @@ fi
                    ":function" ":f64" ":bigint" ":function" "" ":cons" ":unit" ":text-line-index"
                    ":class" ":object" "" ":dictionary" "" "" ":vector" ":array" ":array-list" ":bounded-queue"
                    ":circular-list" "" ":deque" ":doubly-linked-list" "" ":graph" ":queue" ":stack" ":tuple"
-                   ":set" ":sorted-set" ":sorted-dictionary" "" "" ":priority-queue" "" "" ":trie" "" "" ":socket" ":window")))
+                   ":set" ":sorted-set" ":sorted-dictionary" "" "" ":priority-queue" "" "" ":trie" "" "" ":socket" ":window" ":shared-lazy-array" ":semaphore")))
         (text+ ".text\n.p2align 2\n.hidden laxis_introspect_name_record\nlaxis_introspect_name_record:\n"
             "    cmp x0, #" (length names) "\n    b.hs 1f\n"
             "    adrp x9, .Lintrospect_type_names\n    add x9, x9, :lo12:.Lintrospect_type_names\n"
             "    add x0, x9, x0, lsl #4\n    ret\n1:\n    mov x0, #0\n    ret\n"
             ".pushsection .data.rel.ro.local,\"aw\",%progbits\n.p2align 3\n.Lintrospect_type_names:\n"
             (launch-type-name-entry names 0) ".popsection\n")))
+
+(defn launch-semaphore-kernel ()
+    ; Linux arm64: CLOCK_MONOTONIC, private futex WAIT_BITSET and WAKE.
+    ; The first attempt is atomic and never parks for a zero timeout.
+    (text+
+        ".text\n.p2align 2\n.hidden laxis_semaphore_wait_word\nlaxis_semaphore_wait_word:\n"
+        "    stp x19, x20, [sp, #-32]!\n    mov x19, x0\n    mov x20, x1\n"
+        ".Lsem_try:\n    ldaxr w9, [x19]\n    cbz w9, .Lsem_empty\n"
+        "    sub w9, w9, #1\n    stlxr w10, w9, [x19]\n    cbnz w10, .Lsem_try\n"
+        "    mov x0, #1\n    b .Lsem_done\n"
+        ".Lsem_empty:\n    clrex\n    cbz x20, .Lsem_timeout\n"
+        "    tbnz x20, #63, .Lsem_wait\n    mov x0, #1\n    add x1, sp, #16\n    mov x8, #113\n    svc #0\n"
+        "    cbnz x0, .Lsem_error\n    ldp x9, x10, [sp, #16]\n    mov x11, #1000\n"
+        "    udiv x12, x20, x11\n    msub x20, x12, x11, x20\n    add x9, x9, x12\n"
+        "    mov x11, #0x4240\n    movk x11, #0xf, lsl #16\n    madd x10, x20, x11, x10\n"
+        "    mov x11, #0xca00\n    movk x11, #0x3b9a, lsl #16\n"
+        "    cmp x10, x11\n    b.lo .Lsem_store_deadline\n    sub x10, x10, x11\n    add x9, x9, #1\n"
+        ".Lsem_store_deadline:\n    stp x9, x10, [sp, #16]\n    mov x20, #-1\n"
+        ".Lsem_wait:\n    mov x0, x19\n    mov x1, #137\n    mov x2, #0\n"
+        "    add x3, sp, #16\n    mov x4, #0\n    mov w5, #-1\n    mov x8, #98\n    svc #0\n"
+        "    cbz x0, .Lsem_try\n    cmn x0, #11\n    b.eq .Lsem_try\n    cmn x0, #4\n    b.eq .Lsem_try\n"
+        "    cmn x0, #110\n    b.eq .Lsem_timeout\n"
+        ".Lsem_error:\n    mov x0, #-50\n    b .Lsem_done\n"
+        ".Lsem_timeout:\n    mov x0, #0\n"
+        ".Lsem_done:\n    ldp x19, x20, [sp], #32\n    ret\n"
+        ".p2align 2\n.hidden laxis_semaphore_wake_word\nlaxis_semaphore_wake_word:\n"
+        ".Lsem_release:\n    ldaxr w9, [x0]\n    cmp w9, w1\n    b.hs .Lsem_full\n"
+        "    add w9, w9, #1\n    stlxr w10, w9, [x0]\n    cbnz w10, .Lsem_release\n"
+        "    mov x1, #129\n    mov x2, #1\n    mov x8, #98\n    svc #0\n    mov x0, #0\n    ret\n"
+        ".Lsem_full:\n    clrex\n    mov x0, #-52\n    ret\n"))
 
 (defn launch-circular-cons ()
     (text+
@@ -298,6 +329,20 @@ fi
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
               (circular_session_words 1 "laxis_reader_circular_session_words")
               ))
+        (launch-semaphore-kernel)
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file "semaphore.lxs") "\n)"))
+            '((native_buffer_capability 0 "")
+              (semaphore_wait_word 2 "laxis_semaphore_wait_word") (semaphore_wake_word 2 "laxis_semaphore_wake_word")
+              (cc_kind 3 "laxis_reader_cc_kind")
+              (cc_field 4 "laxis_reader_cc_field")
+              (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+              (cc_box_scalar 4 "laxis_reader_cc_box_scalar")
+              (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
+              (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
+              (circular_session_arena 1 "laxis_reader_circular_session_arena")
+              (circular_session_words 1 "laxis_reader_circular_session_words")
+              ))
         (apply text+
             (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
                 '(circular-list list->circular-list circular-list->list circular-list-ref circular-list-append circular-list-insert
@@ -326,7 +371,7 @@ fi
                   priority-queue priority-queue-push priority-queue-peek priority-queue-pop priority-queue->list priority-queue? priority-queue-size
                   priority-queue-empty? stack-trace
                   text-line-index text-line-index? text-line-count text-line-at
-                  trie trie-insert trie-lookup trie-prefix type-of value-size socket? window? %shared-lazy-array?)))))
+                  trie trie-insert trie-lookup trie-prefix type-of value-size socket? window? %shared-lazy-array? semaphore semaphore-acquire! semaphore-release!)))))
 
 (defn stage-policy ()
     (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))
@@ -370,6 +415,26 @@ fi
         (arm64-require (= (map (fn (form) (at form 1)) roots) (launch-promise-root-names))
             "Missing or out-of-order stock promise classes")
         roots))
+
+(defn launch-promise-budget-declaration ()
+    (let ((matches (filter (fn (form) (if (arm64-phase-form? form 'def 3)
+                        (eq? (at form 1) 'force-with-budget) false)) (launch-promise-library))))
+        (arm64-require (= matches
+            '((def force-with-budget
+                (let ((try-acquire semaphore-acquire!) (release semaphore-release!)
+                      (canonical-force force) (result-values values))
+                    (fn (permit promise)
+                        (if (try-acquire permit 0)
+                            (try (result-values true (canonical-force promise))
+                                (finally (release permit)))
+                            (result-values false unit)))))))
+            "Stock force-with-budget capture contract changed")
+        ; A closed native entry calls the same four canonical bindings as
+        ; the authenticated lexical captures. The finally path is unchanged.
+        '(defn force-with-budget (permit promise)
+            (if (semaphore-acquire! permit 0)
+                (try (values true (force promise)) (finally (semaphore-release! permit)))
+                (values false unit)))))
 
 (defn launch-promise-bindings ()
     (map (fn (form) (list 'set (at form 1) (at form 2)))
@@ -2477,8 +2542,9 @@ fi
                        (launch-app-policy)
                        (read (text+ "(" (read-text-file "project-export.lxs") "\n)"))
                        (if production?
-                           (launch-renderer-declarations (launch-promise-library)
+                           (append (launch-renderer-declarations (launch-promise-library)
                                (launch-promise-helpers) "stock promise library")
+                               (list (launch-promise-budget-declaration)))
                            nil)
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))

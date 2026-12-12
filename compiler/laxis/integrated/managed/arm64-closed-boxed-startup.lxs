@@ -1072,6 +1072,9 @@
         ((eq? name 'socket?) '("socket_p" 1 "laxis_reader_resource_session_socket_p"))
         ((eq? name 'window?) '("window_p" 1 "laxis_reader_resource_session_window_p"))
         ((eq? name '%shared-lazy-array?) '("shared_lazy_array_p" 1 "laxis_reader_resource_session_shared_lazy_array_p"))
+        ((eq? name 'semaphore) '("semaphore" 1 "laxis_reader_semaphore_session_make"))
+        ((eq? name 'semaphore-acquire!) '("semaphore_acquire" 2 "laxis_reader_semaphore_session_acquire"))
+        ((eq? name 'semaphore-release!) '("semaphore_release" 1 "laxis_reader_semaphore_session_release"))
         (else nil)))
 
 (defn arm64-boxed-studio-primitive? (name)
