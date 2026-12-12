@@ -34,7 +34,7 @@
                                     (let ((status (native_text_sink_byte sink plain)))
                                         (if (< status 0) status
                                             (laxon_read_string_step arena source sink (+ pos 2))))))))
-                    (let ((end (ss_utf8_next arena source pos byte)))
+                    (let ((end (native_utf8_next arena source pos byte)))
                         (if (< end 0) -52
                             (let ((status (laxon_copy_utf8 arena source sink pos end)))
                                 (if (< status 0) status
@@ -87,7 +87,7 @@
                                 (let ((status (native_text_sink_byte sink byte)))
                                     (if (< status 0) status
                                         (laxon_write_string_step arena source sink (+ pos 1) length)))))
-                        (let ((end (ss_utf8_next arena source pos byte)))
+                        (let ((end (native_utf8_next arena source pos byte)))
                             (if (< end 0) -52
                                 (let ((status (laxon_copy_utf8 arena source sink pos end)))
                                     (if (< status 0) status

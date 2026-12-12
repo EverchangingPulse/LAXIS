@@ -53,6 +53,7 @@
         ((eq? op 'run-for-ms) "laxis_native_timer_run")
         ((eq? op 'car) "laxis_reader_native_read_car")
         ((eq? op 'length) "laxis_reader_native_list_length")
+        ((eq? op 'text-codepoint-length) "laxis_reader_native_text_codepoint_length")
         ((eq? op 'text-length) "laxis_reader_native_text_length")
         ((eq? op 'text-line-index) "laxis_reader_native_text_line_index")
         ((eq? op 'text-line-index?) "laxis_reader_native_text_line_index_p")
@@ -96,6 +97,7 @@
 
 (defn arm64-boxed-binary-primitive (op)
     (cond
+        ((eq? op 'text-codepoint-ref) "laxis_reader_native_text_codepoint_ref")
         ((eq? op 'text-line-at) "laxis_reader_native_text_line_at")
         ((eq? op 'filter) "laxis_reader_native_filter_list")
         ((eq? op 'text-contains?) "laxis_reader_native_text_contains")
@@ -921,6 +923,9 @@
         ((eq? value 'syntax?) 50) ((eq? value 'syntax-location) 51)
         ((eq? value 'function?) 52) ((eq? value 'apply) 53) ((eq? value 'funcall) 54)
         ((eq? value 'gensym) 55)
+        ((eq? value 'text-codepoint-length) 56)
+        ((eq? value 'text-codepoint-ref) 57)
+        ((eq? value 'text-codepoint-slice) 58)
         (else nil)))
 
 (defn arm64-boxed-interpreter-root? (symbol prior)
@@ -1230,15 +1235,18 @@
                         "Invalid Unicode scalar literal"))
                 (arm64-boxed-startup-value (codepoints->text (cdr points))
                     visible prior (text+ label "_unicode") end (+ depth 1) params targets locals)))
-        ((arm64-source-head? value 'text-slice)
-            (arm64-require (arm64-phase-form? value 'text-slice 4) "Wrong text-slice arity")
-            (arm64-require (if (arm64-boxed-unshadowed? 'text-slice visible prior params locals)
-                (null? (arm64-boxed-target 'text-slice targets)) false) "text-slice is shadowed")
-            (text+ "    sub sp, sp, #32\n"
-                (arm64-boxed-call-args (cdr value) visible prior (text+ label "_slice_arg")
-                    end (+ depth 1) 0 params targets locals)
-                "    ldp x1, x2, [sp]\n    ldr x3, [sp, #16]\n    add sp, sp, #32\n    ldr x0, [x29, #16]\n"
-                "    bl laxis_reader_native_text_slice\n" (arm64-boxed-branch-error end)))
+        ((if (arm64-source-head? value 'text-slice) true
+                (arm64-source-head? value 'text-codepoint-slice))
+            (let ((op (car value)))
+                (arm64-require (arm64-phase-form? value op 4) "Wrong text slice arity")
+                (arm64-require (if (arm64-boxed-unshadowed? op visible prior params locals)
+                    (null? (arm64-boxed-target op targets)) false) "Text slice primitive is shadowed")
+                (text+ "    sub sp, sp, #32\n"
+                    (arm64-boxed-call-args (cdr value) visible prior (text+ label "_slice_arg")
+                        end (+ depth 1) 0 params targets locals)
+                    "    ldp x1, x2, [sp]\n    ldr x3, [sp, #16]\n    add sp, sp, #32\n    ldr x0, [x29, #16]\n"
+                    "    bl " (if (eq? op 'text-slice) "laxis_reader_native_text_slice"
+                        "laxis_reader_native_text_codepoint_slice") "\n" (arm64-boxed-branch-error end))))
         ((if (arm64-phase-form? value 'apply 3) (eq? (at value 1) 'text+) false)
             (arm64-require (if (arm64-boxed-unshadowed? 'apply visible prior params locals)
                 (if (arm64-boxed-unshadowed? 'text+ visible prior params locals)

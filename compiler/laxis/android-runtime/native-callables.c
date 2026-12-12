@@ -765,6 +765,22 @@ static int64_t studio_primitive_gensym(struct laxis_environment *env,
     return count==0 ? laxis_reader_native_gensym(env) : -51;
 }
 
+extern int64_t laxis_reader_native_text_codepoint_length(struct laxis_environment*,int64_t);
+static int64_t studio_primitive_codepoint_length(struct laxis_environment *env,
+        const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_native_text_codepoint_length(env,args[0]) : -51;
+}
+extern int64_t laxis_reader_native_text_codepoint_ref(struct laxis_environment*,int64_t,int64_t);
+static int64_t studio_primitive_codepoint_ref(struct laxis_environment *env,
+        const int64_t *args,int64_t count) {
+    return count==2 ? laxis_reader_native_text_codepoint_ref(env,args[0],args[1]) : -51;
+}
+extern int64_t laxis_reader_native_text_codepoint_slice(struct laxis_environment*,int64_t,int64_t,int64_t);
+static int64_t studio_primitive_codepoint_slice(struct laxis_environment *env,
+        const int64_t *args,int64_t count) {
+    return count==3 ? laxis_reader_native_text_codepoint_slice(env,args[0],args[1],args[2]) : -51;
+}
+
 INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment *env,int64_t op) {
     static const struct laxis_closure_descriptor code[]={
         {2,0,studio_primitive_add},{2,0,studio_primitive_sub},{2,0,studio_primitive_product},
@@ -797,7 +813,9 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {1,0,studio_primitive_syntax_p},{1,0,studio_primitive_syntax_location},
         {1,0,studio_primitive_function_p},
         {NATIVE_VARIADIC_ARITY,0,laxis_native_forward_apply},
-        {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_forward_funcall},{0,0,studio_primitive_gensym}
+        {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_forward_funcall},{0,0,studio_primitive_gensym},
+        {1,0,studio_primitive_codepoint_length},{2,0,studio_primitive_codepoint_ref},
+        {3,0,studio_primitive_codepoint_slice}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],

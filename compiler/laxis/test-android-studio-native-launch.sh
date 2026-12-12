@@ -336,6 +336,19 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-codepoints")
+            (let ((count text-codepoint-length) (ref text-codepoint-ref) (slice text-codepoint-slice))
+                (cond
+                  ((eq? argument "malformed") (funcall ref (text-slice "Aé" 0 2) 0))
+                  ((eq? argument "bounds") (text-codepoint-slice "é" 0 2))
+                  ((eq? argument "negative") (text-codepoint-ref "é" -1))
+                  ((eq? argument "type") (funcall count 42))
+                  ((eq? argument "arity") (funcall slice "é" 0))
+                  ((eq? argument "empty") (funcall slice "é" 1 1))
+                  (else (list (text-codepoint-length "Aé水😀#")
+                              (funcall count "") (funcall ref "Aé水😀#" 3)
+                              (text-codepoint-ref "Aé水😀#" 4)
+                              (funcall slice "Aé水😀#" 1 4))))))
         ((eq? event "ui-native-gensym")
             (let ((fresh gensym))
                 (cond
@@ -845,6 +858,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-try-cleanup
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-nontail
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-gensym
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-codepoints
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

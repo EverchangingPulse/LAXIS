@@ -28,6 +28,9 @@ cd "$work"
           (native_scalar_payload 2 "laxis_arena_scalar_payload")
           (native_utf8_emit 2 "laxis_reader_native_utf8_emit")
           (native_text_sink_done 3 "laxis_native_text_sink_done")
+          (native_utf8_next 4 "laxis_reader_native_utf8_next")
+          (native_utf8_valid_tail 4 "laxis_reader_native_utf8_valid_tail")
+          (native_utf8_scalar 5 "laxis_reader_native_utf8_scalar")
           (native_reverse_tail 4 "laxis_reader_native_reverse_tail")))))
 LXS
 } > compiler.lxs
