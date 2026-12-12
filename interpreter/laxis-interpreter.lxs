@@ -58,7 +58,7 @@
             (%li-find-cell (cdr bindings) name)))))
 
 (def %li-runtime-only (class '%li-runtime-only nil nil))
-(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch hygiene expansion-budget)))
+(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch hygiene expansion-budget root-factory)))
 (def %li-restart-entry (class '%li-restart-entry nil '(kind)))
 (def %li-file-entry (class '%li-file-entry nil '(kind)))
 (def %li-debug-session (class '%li-debug-session nil '(frame running)))
@@ -69,7 +69,7 @@
 (defn %li-frame (parent)
   (new %li-frame-class parent nil nil nil nil nil
     nil nil nil
-    (if (null? parent) (new %li-phase-state nil false nil nil false nil nil) nil) nil
+    (if (null? parent) (new %li-phase-state nil false nil nil false nil nil nil) nil) nil
     (if parent (raw-slot parent 'compiler-expansion) false) false
     (if parent (raw-slot parent 'expansion-budget) nil)))
 
@@ -625,7 +625,6 @@
         (list 'syntax-location syntax-location) (list 'syntax-map syntax-map)
         (list 'gensym gensym)
         (list 'keep-original %li-keep-original)
-        (list 'native-ir %li-native-ir) (list 'native-emit-ir %li-native-emit-ir)
         (list 'macro? (new %li-macro-entry 'macro?))
         (list 'macro-function (new %li-macro-entry 'macro-function))
         (list 'macro-transform (new %li-macro-entry 'macro-transform))
@@ -640,11 +639,13 @@
 
 (defn laxis-interpreter-environment ()
   (let ((root (%li-common-environment)))
+    (raw-set-slot (raw-slot root 'phases) 'root-factory laxis-interpreter-environment)
     (raw-set-slot root 'events (new %li-event-bus 1 0 nil))
     (raw-set-slot root 'timers (new %li-timer-state 0 1 nil false
         (fn () (%timer-monotonic-ms))
         (fn (deadline) (%timer-wait-until-ms deadline))))
     (for/list ((entry (list
+        (list 'native-ir %li-native-ir) (list 'native-emit-ir %li-native-emit-ir)
         (list 'print print)
         (list 'parallel-limit parallel-limit)
         (list 'parallel-stats parallel-stats)
@@ -678,11 +679,23 @@
       (%li-frame-access root 'define (car entry) (at entry 1)))
     root))
 
+(defn %li-phase-denied-native-ir (ignored)
+    (error "independent native IR unavailable in isolated or compile-time execution"))
+
+; Install only the allowed phase environment. Keep the explicit failure
+; rather than attempting to lower or emit a guest program in this phase.
+(defn %li-compiler-phase-root ()
+    (let ((root (%li-common-environment)))
+        (%li-frame-access root 'define 'native-ir %li-phase-denied-native-ir)
+        (%li-frame-access root 'define 'native-emit-ir %li-phase-denied-native-ir)
+        root))
+
 ; The auxiliary compiler phase runs LAXIS transformers in a fresh bounded
 ; environment. Runtime services and their bindings are never constructed.
 (defn laxis-interpreter-compiler-environment (fuel)
   (if (if (integer? fuel) (if (> fuel 0) (<= fuel 1000000) false) false)
-      (let ((root (%li-common-environment)) (budget (new %li-cell fuel)))
+      (let ((root (%li-compiler-phase-root)) (budget (new %li-cell fuel)))
+        (raw-set-slot (raw-slot root 'phases) 'root-factory %li-compiler-phase-root)
         (raw-set-slot (raw-slot root 'phases) 'expansion-budget budget)
         (raw-set-slot root 'expansion-budget budget)
         root)
@@ -1988,8 +2001,9 @@
             (cons name (raw-slot binding 'value)))))))
 
 (defn %li-phase-scope (state)
-  (let ((budget (raw-slot state 'expansion-budget)))
-    (let ((base (if (null? budget) (laxis-interpreter-environment) (%li-common-environment))))
+  (let ((budget (raw-slot state 'expansion-budget))
+        (factory (raw-slot state 'root-factory)))
+    (let ((base (factory)))
       (raw-set-slot base 'phases state)
       (raw-set-slot base 'expansion-budget budget)
       (%li-frame base))))

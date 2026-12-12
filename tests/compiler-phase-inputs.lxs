@@ -53,3 +53,9 @@
   (laxis-interpreter-eval '(on-event 'check (fn (payload) payload)) runtime)
   (assert-equal '(42) (laxis-interpreter-eval '(emit-event 'check 42) runtime)))
 (print "PASS: compiler phase input expands ordered forms in a private bounded session")
+(assert-equal '(false "ir.lxs:0: independent native IR unavailable in isolated or compile-time execution")
+    (laxis-compiler-expand-source-forms
+        '(("ir.lxs" ((0 23 (compile-time (native-ir 42)))))) 100))
+(assert-equal '(false "emit.lxs:0: independent native IR unavailable in isolated or compile-time execution")
+    (laxis-compiler-expand-source-forms
+        '(("emit.lxs" ((0 25 (compile-time (native-emit-ir nil)))))) 100))
