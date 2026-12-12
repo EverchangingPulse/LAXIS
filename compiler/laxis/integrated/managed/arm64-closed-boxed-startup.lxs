@@ -702,7 +702,7 @@
                 (arm64-boxed-startup-value (at value 2) visible prior
                     (text+ label "_right") end (+ depth 1) params targets locals)
                 "    mov x2, x0\n    ldr x1, [sp], #16\n    ldr x0, [x29, #16]\n"
-                "    bl " (arm64-boxed-binary-primitive op) "\n"
+                "    bl " (arm64-boxed-line-symbol op prior (arm64-boxed-binary-primitive op)) "\n"
                 (arm64-boxed-branch-error end)))))
 
 (defn arm64-boxed-float-spelling? (points)
@@ -795,6 +795,16 @@
                     (arm64-boxed-slot (at local 1)))
                 "]\n    str x0, [sp, #-16]!\n"
                 (arm64-boxed-capture-arguments (cdr names) params locals)))))
+
+(defn arm64-boxed-line-symbol (op prior fallback)
+    (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+        (cond
+            ((eq? op 'text-line-index) "laxis_reader_lines_native_make")
+            ((eq? op 'text-line-index?) "laxis_reader_lines_native_predicate")
+            ((eq? op 'text-line-count) "laxis_reader_lines_native_count")
+            ((eq? op 'text-line-at) "laxis_reader_lines_native_at")
+            (else fallback))
+        fallback))
 
 (defn arm64-boxed-trace-symbol (prior action)
     (text+ (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
@@ -1048,6 +1058,10 @@
         ((eq? name 'priority-queue-size) '("priority_size" 1 "laxis_reader_priority_session_size"))
         ((eq? name 'priority-queue-empty?) '("priority_empty" 1 "laxis_reader_priority_session_empty"))
         ((eq? name 'stack-trace) '("stack_trace" -2 "laxis_reader_stack_trace_session"))
+        ((eq? name 'text-line-index) '("lines_make" 1 "laxis_reader_lines_session_make"))
+        ((eq? name 'text-line-index?) '("lines_predicate" 1 "laxis_reader_lines_session_predicate"))
+        ((eq? name 'text-line-count) '("lines_count" 1 "laxis_reader_lines_session_count"))
+        ((eq? name 'text-line-at) '("lines_at" 2 "laxis_reader_lines_session_at"))
         (else nil)))
 
 (defn arm64-boxed-studio-primitive? (name)
@@ -1561,7 +1575,7 @@
                     unit)
                 (text+ (arm64-boxed-startup-value (at value 1) visible prior
                             (text+ label "_operand") end (+ depth 1) params targets locals)
-                    "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl " (arm64-boxed-unary-primitive op) "\n"
+                    "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl " (arm64-boxed-line-symbol op prior (arm64-boxed-unary-primitive op)) "\n"
                     (arm64-boxed-branch-error end))))
         ((arm64-phase-form? value 'studio-layout-matches? 4)
             (arm64-require (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)

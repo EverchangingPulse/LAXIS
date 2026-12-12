@@ -1,0 +1,143 @@
+; Native line index keeps the existing tag-15 ABI: source handle followed
+; by one 32-bit start offset per line. No extra entry after a trailing LF.
+(defn lines_count_text ((address :i64) (length :i64) (index :i64) (count :i64)) :i64
+    (if (< index (- length 1))
+        (lines_count_text address length (+ index 1)
+            (+ count (= (literal_byte address index) 10)))
+        count))
+
+(defn lines_store_u32 ((table :i64) (width :i64) (index :i64) (value :i64)) :i64
+    (let ((word (word_div index 2)))
+        (if (= (bit-and index 1) 0)
+            (word_buffer_set table word width value)
+            (word_buffer_set table word width
+                (+ (word_buffer_get table word width) (* value 4294967296))))))
+
+(defn lines_read_u32 ((table :i64) (index :i64)) :i64
+    (let ((at (* index 4)))
+        (+ (+ (literal_byte table at) (* 256 (literal_byte table (+ at 1))))
+            (+ (* 65536 (literal_byte table (+ at 2))) (* 16777216 (literal_byte table (+ at 3)))))))
+
+(defn lines_fill ((address :i64) (length :i64) (table :i64) (width :i64)
+                  (index :i64) (next_line :i64)) :i64
+    (if (< index (- length 1))
+        (if (= (literal_byte address index) 10)
+            (let ((written (lines_store_u32 table width next_line (+ index 1))))
+                (if (< written 0) written
+                    (lines_fill address length table width (+ index 1) (+ next_line 1))))
+            (lines_fill address length table width (+ index 1) next_line))
+        0))
+
+(defn lines_fill_index ((address :i64) (length :i64) (table :i64)
+                        (width :i64) (text :i64)) :i64
+    (let ((header (lines_store_u32 table width 0 text)))
+        (if (< header 0) header
+            (if (= length 0) 0
+                (let ((first (lines_store_u32 table width 1 0)))
+                    (if (< first 0) first (lines_fill address length table width 0 2)))))))
+
+(defn lines_commit ((arena :i64) (words :i64) (slot :i64)
+                    (offset :i64) (used :i64) (visible :i64)) :i64
+    (let ((box (ordered_store_slot arena words slot 15 offset visible 0)))
+        (if (< box 0) box
+            (let ((commit (word_buffer_set arena 2 words used)))
+                (if (< commit 0) -53
+                    (if (= (word_buffer_set arena 0 words slot) 0) slot -53))))))
+
+(defn lines_build ((arena :i64) (words :i64) (text :i64)
+                   (address :i64) (length :i64) (entries :i64)) :i64
+    (let ((width (word_div (+ entries 1) 2))
+          (offset (bit-and (+ (word_buffer_get arena 2 words) 7) -8))
+          (slot (+ (word_buffer_get arena 0 words) 1)))
+        (let ((used (+ offset (* width 8))))
+            (if (if (< (word_buffer_get arena 1 words) slot) 1 (< (word_buffer_get arena 3 words) used))
+                -53
+                (let ((filled (lines_fill_index address length
+                                   (+ (pairs_text_base arena words) offset) width text)))
+                    (if (< filled 0) filled
+                        (lines_commit arena words slot offset used (* entries 4))))))))
+
+(defn lines_make ((arena :i64) (words :i64) (text :i64)) :i64
+    (if (if (= (cc_kind arena words text) 1) (pairs_text_valid arena words text) 0)
+        (let ((length (cc_field arena words text 2))
+              (address (+ (pairs_text_base arena words) (cc_field arena words text 1))))
+            (let ((count (if (= length 0) 0 (lines_count_text address length 0 1))))
+                (if (< 262143 count) -53 (lines_build arena words text address length (+ count 1)))))
+        -52))
+
+(defn lines_entries ((arena :i64) (words :i64) (index :i64)) :i64
+    (if (if (= (cc_kind arena words index) 15) (pairs_text_valid arena words index) 0)
+        (let ((length (cc_field arena words index 2)))
+            (if (if (< 3 length) (= (bit-and length 3) 0) 0) (word_div length 4) -52)) -52))
+
+(defn lines_count ((arena :i64) (words :i64) (index :i64)) :i64
+    (let ((entries (lines_entries arena words index)))
+        (if (< entries 0) entries (cc_box_scalar arena words 3 (- entries 1)))))
+
+(defn lines_predicate ((arena :i64) (words :i64) (index :i64)) :i64
+    (let ((kind (cc_kind arena words index)))
+        (if (< kind 0) -52 (cc_box_scalar arena words 4 (= kind 15)))))
+
+(defn lines_trim_byte ((source :i64) (start :i64) (finish :i64) (byte :i64)) :i64
+    (if (if (< start finish) (= (literal_byte source (- finish 1)) byte) 0)
+        (- finish 1) finish))
+
+(defn lines_at_text ((arena :i64) (words :i64) (table :i64)
+                     (entries :i64) (line :i64) (text :i64)) :i64
+    (if (if (= (cc_kind arena words text) 1) (pairs_text_valid arena words text) 0)
+        (let ((length (cc_field arena words text 2))
+              (source (+ (pairs_text_base arena words) (cc_field arena words text 1)))
+              (start (lines_read_u32 table line)))
+            (let ((finish (if (< (+ line 1) entries) (lines_read_u32 table (+ line 1)) length)))
+                (if (if (< finish start) 1 (< length finish)) -52
+                    (let ((trimmed (lines_trim_byte source start (lines_trim_byte source start finish 10) 13)))
+                        (stack_trace_box_text arena words (+ source start) (- trimmed start))))))
+        -52))
+
+(defn lines_at ((arena :i64) (words :i64) (index :i64) (line :i64)) :i64
+    (if (= (cc_kind arena words line) 3)
+        (let ((number (cc_field arena words line 1)) (entries (lines_entries arena words index)))
+            (if (if (< 0 number) (< number entries) 0)
+                (let ((table (+ (pairs_text_base arena words) (cc_field arena words index 1))))
+                    (lines_at_text arena words table entries number (lines_read_u32 table 0))) -52))
+        -52))
+
+(defn lines_native_make ((env :i64) (arg0 :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words) (lines_make arena words arg0) -53))))
+
+(defn lines_session_make ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count) (lines_native_make env (word_buffer_get args 0 count)) -52)
+        -51))
+
+(defn lines_native_predicate ((env :i64) (arg0 :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words) (lines_predicate arena words arg0) -53))))
+
+(defn lines_session_predicate ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count) (lines_native_predicate env (word_buffer_get args 0 count)) -52)
+        -51))
+
+(defn lines_native_count ((env :i64) (arg0 :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words) (lines_count arena words arg0) -53))))
+
+(defn lines_session_count ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count) (lines_native_count env (word_buffer_get args 0 count)) -52)
+        -51))
+
+(defn lines_native_at ((env :i64) (arg0 :i64) (arg1 :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words) (lines_at arena words arg0 arg1) -53))))
+
+(defn lines_session_at ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count) (lines_native_at env (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -52)
+        -51))
