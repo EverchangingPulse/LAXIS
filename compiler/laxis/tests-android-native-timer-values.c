@@ -2,6 +2,7 @@
 #include "native-callables.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 extern int64_t laxis_aot_install_native_entries(struct laxis_environment*);
 extern int64_t laxis_native_studio_primitive_function(struct laxis_environment*,int64_t);
@@ -9,7 +10,8 @@ extern int64_t laxis_arena_init(void *,size_t,size_t,size_t);
 extern int64_t laxis_arena_scalar(void *,int64_t,int64_t);
 extern int64_t laxis_arena_scalar_payload(void *,int64_t);
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL line %d\n",__LINE__); exit(1); } } while (0)
-static _Alignas(8) uint64_t memory[(32+512*32+256)/8];
+enum { FIXTURE_SLOTS=512, FIXTURE_TEXT=4096 };
+static _Alignas(8) uint64_t memory[(32+FIXTURE_SLOTS*32+FIXTURE_TEXT)/8];
 static struct laxis_environment env;
 static struct laxis_scope_frame frames[8];
 static struct laxis_scope_row rows[16];
@@ -66,6 +68,29 @@ static void check_events(int64_t identity,int64_t failing,int64_t binary) {
 extern int64_t laxis_arena_car(void*,int64_t);
 extern int64_t laxis_arena_cdr(void*,int64_t);
 extern int64_t laxis_arena_kind(void*,int64_t);
+struct text_view { const unsigned char *data; uint64_t length; };
+extern struct text_view laxis_arena_text_view(void*,int64_t);
+extern int64_t laxis_reader_native_condition_from_status(struct laxis_environment*,int64_t);
+extern int64_t laxis_native_condition_message(struct laxis_environment*,int64_t);
+extern int64_t laxis_reader_timer_project_status(struct laxis_environment*,int64_t,int64_t);
+extern int64_t laxis_native_timer_now(struct laxis_environment*);
+extern int64_t laxis_native_interpreter_wall_now(struct laxis_environment*);
+extern int64_t laxis_native_timer_session_function(struct laxis_environment*,int64_t);
+extern int64_t laxis_native_timer_after(struct laxis_environment*,int64_t,int64_t);
+extern int64_t laxis_native_timer_advance(struct laxis_environment*,int64_t);
+extern int64_t laxis_native_event_subscribe(struct laxis_environment*,int64_t,int64_t);
+extern int64_t laxis_native_event_list(struct laxis_environment*,int64_t,int64_t);
+
+static void check_condition(int64_t status,const char *expected) {
+    const int64_t condition=laxis_reader_native_condition_from_status(&env,status);
+    if (condition<1) fprintf(stderr,"Expected condition %s, got status %lld\n",
+        expected,(long long)status);
+    CHECK(condition>0);
+    const int64_t message=laxis_native_condition_message(&env,condition);
+    const struct text_view text=laxis_arena_text_view(memory,message);
+    CHECK(text.data && text.length==strlen(expected) && !memcmp(text.data,expected,text.length));
+}
+
 static int64_t take(int64_t *list) {
     CHECK(laxis_arena_kind(memory,*list)==2);
     const int64_t head=laxis_arena_car(memory,*list);
@@ -188,7 +213,7 @@ static void check_first_class_session(int64_t private_only) {
     struct laxis_timer_session session;
     struct laxis_timer_entry timers[4];
     struct laxis_event_entry events[4];
-    CHECK(laxis_arena_init(memory,sizeof memory,512,256)==0);
+    CHECK(laxis_arena_init(memory,sizeof memory,FIXTURE_SLOTS,FIXTURE_TEXT)==0);
     CHECK(laxis_environment_init(&env,memory,frames,8,rows,16)==0);
     CHECK(laxis_aot_install_native_entries(&env)==0);
     if (private_only) {
@@ -214,8 +239,10 @@ static void check_first_class_session(int64_t private_only) {
         const int64_t direct_event=laxis_native_function_new(&env,4);
         const int64_t event_args[]={topic,identity,identity,args[2]};
         CHECK(direct_timer>0 && direct_event>0);
-        CHECK(laxis_native_call(&env,direct_timer,-1,&identity,1)==-3);
-        CHECK(laxis_native_call(&env,direct_event,-1,event_args,4)==-3);
+        check_condition(laxis_native_call(&env,direct_timer,-1,&identity,1),
+            "timers are not allowed in parallel branches");
+        check_condition(laxis_native_call(&env,direct_event,-1,event_args,4),
+            "events are not allowed in parallel branches");
         const int64_t argc[]={2,2,1,0,1,1,2,1,2};
         const int64_t timer_args[]={laxis_arena_scalar(memory,3,1),identity,0};
         const int64_t emit_args[]={topic,args[2],0};
@@ -224,16 +251,26 @@ static void check_first_class_session(int64_t private_only) {
             const int64_t handle=take(&available);
             const int64_t *operands=i==6 ? event_args : i==8 ? emit_args : timer_args;
             CHECK(laxis_native_callable_arity(&env,handle)==argc[i]);
-            CHECK(laxis_native_call(&env,handle,-1,operands,argc[i])==-3);
+            check_condition(laxis_native_call(&env,handle,-1,operands,argc[i]),
+                i==3 ? "clock unavailable inside parallel branch" :
+                i<6 ? "timers are not allowed in parallel branches" :
+                    "events are not allowed in parallel branches");
             CHECK(laxis_native_call(&env,handle,-1,operands,argc[i]+1)==-51);
         }
         CHECK(available==0);
-        CHECK(laxis_native_call(&env,call_aliases,-1,args,3)==-3);
+        check_condition(laxis_native_call(&env,call_aliases,-1,args,3),
+            "timers are not allowed in parallel branches");
         CHECK(session.timers.next==1 && session.timers.now==0);
         CHECK(session.events.next==1 && session.events.used==0);
         puts("PASS: private native worker attachments reject direct and first-class timer/event use");
         return;
     }
+
+    CHECK(laxis_reader_timer_project_status(&env,4,-1)==-1);   // platform clock failure
+    CHECK(laxis_reader_timer_project_status(&env,0,-53)==-53);  // arena failure
+    CHECK(laxis_reader_timer_project_status(&env,8,-4)==-4);    // result allocation
+    CHECK(laxis_reader_timer_project_status(&env,8,-3)==-3);    // owner / wire failure
+    CHECK(laxis_reader_timer_project_status(&env,5,-2)==-2);    // internal wall deadline
 
     int64_t first=laxis_native_call(&env,callables,-1,0,0);
     int64_t second=laxis_native_call(&env,callables,-1,0,0);
@@ -276,8 +313,73 @@ static void check_first_class_session(int64_t private_only) {
     puts("PASS: native timer and event policy accepts genuine variadic LAXIS callbacks");
 }
 
+static int64_t without_allocation(void *context,int64_t due) {
+    (void)context; (void)due;
+    return 0;
+}
+
+static void check_domain_limits(void) {
+    struct laxis_timer_session session;
+    struct laxis_timer_entry timers[4];
+    struct laxis_event_entry events[4];
+    CHECK(laxis_arena_init(memory,sizeof memory,FIXTURE_SLOTS,FIXTURE_TEXT)==0);
+    CHECK(laxis_environment_init(&env,memory,frames,8,rows,16)==0);
+    CHECK(laxis_aot_install_native_entries(&env)==0);
+    CHECK(laxis_timer_session_attach(&env,&session,timers,4,events,4)==0);
+    const int64_t identity=laxis_native_function_new(&env,0);
+    const int64_t one=laxis_arena_scalar(memory,3,1);
+    CHECK(identity>0 && one>0);
+    CHECK(laxis_environment_begin(&env)==0);
+    const int64_t topic=laxis_environment_intern(&env,(const unsigned char*)"tick",4);
+    CHECK(topic>0 && laxis_environment_commit(&env)==0);
+
+    session.timers.now=INT64_MAX;
+    check_condition(laxis_native_timer_after(&env,one,identity),"clock overflow");
+    session.timers.now=0;
+    session.timers.next=INT64_MAX;
+    check_condition(laxis_native_timer_after(&env,one,identity),"timer identifier exhausted");
+    session.timers.next=1;
+    for (int64_t i=1;i<=4;++i)
+        CHECK(laxis_timer_schedule_value(&session.timers,1,0,identity)==i);
+    check_condition(laxis_native_timer_after(&env,one,identity),"timer limit exceeded");
+    for (int64_t i=1;i<=4;++i) CHECK(laxis_timer_cancel(&session.timers,i)==1);
+
+    CHECK(laxis_timer_schedule(&session.timers,1,1,without_allocation,NULL)==5);
+    const int64_t interval=laxis_arena_scalar(memory,3,100001);
+    CHECK(interval>0);
+    check_condition(laxis_native_timer_advance(&env,interval),"timer callback budget exceeded");
+    CHECK(session.timers.now==100000 && session.timers.ticking==0);
+    CHECK(laxis_timer_cancel(&session.timers,5)==1);
+
+    for (int64_t i=1;i<=4;++i)
+        CHECK(laxis_event_on_value(&session.events,topic,identity)==i);
+    check_condition(laxis_native_event_subscribe(&env,topic,identity),"event subscription limit exceeded");
+    session.events.depth=64;
+    check_condition(laxis_native_event_list(&env,topic,one),"event callback budget exceeded");
+    CHECK(session.events.depth==64);
+    puts("PASS: public clock overflow, identifier and operation budgets are catchable conditions");
+}
+
+static void check_render_shadow(void) {
+    union {
+        struct { struct laxis_timer_session session; unsigned char guard[256]; } storage;
+        unsigned char bytes[320];
+    } shadow={0};
+    for (size_t i=256;i<320;++i) shadow.bytes[i]=0xAA;
+    CHECK(laxis_arena_init(memory,sizeof memory,FIXTURE_SLOTS,FIXTURE_TEXT)==0);
+    CHECK(laxis_environment_init(&env,memory,frames,8,rows,16)==0);
+    env.timer_session=&shadow.storage.session;
+    CHECK(laxis_native_timer_now(&env)==-3);
+    CHECK(laxis_native_interpreter_wall_now(&env)==-3);
+    const int64_t clock=laxis_native_timer_session_function(&env,3);
+    CHECK(clock>0 && laxis_native_call(&env,clock,-1,NULL,0)==-3);
+    for (size_t i=sizeof shadow.storage.session;i<256;++i) CHECK(shadow.bytes[i]==0);
+    for (size_t i=256;i<320;++i) CHECK(shadow.bytes[i]==0xAA);
+    puts("PASS: zeroed 256-byte render timer shadows preserve unavailable status and canary");
+}
+
 int main(void) {
-    CHECK(laxis_arena_init(memory,sizeof memory,512,256)==0);
+    CHECK(laxis_arena_init(memory,sizeof memory,FIXTURE_SLOTS,FIXTURE_TEXT)==0);
     CHECK(laxis_environment_init(&env,memory,frames,8,rows,16)==0);
     CHECK(laxis_aot_install_native_entries(&env)==0);
     const int64_t identity=laxis_native_function_new(&env,0);
@@ -326,4 +428,6 @@ int main(void) {
     check_compiled_session(identity);
     check_first_class_session(0);
     check_first_class_session(1);
+    check_domain_limits();
+    check_render_shadow();
 }

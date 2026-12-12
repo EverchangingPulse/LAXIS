@@ -1,0 +1,46 @@
+(defn timer-condition-message (operation)
+    (try (funcall operation)
+        (catch error failure (ex-message failure))))
+
+(assert-equal "timer interval must be 1..3600000 milliseconds"
+    (timer-condition-message (fn () (after-ms 0 (fn (due) due)))))
+(assert-equal "timer interval must be 1..3600000 milliseconds"
+    (let ((schedule every-ms))
+        (timer-condition-message (fn () (funcall schedule 3600001 (fn (due) due))))))
+
+(assert-equal "duration must be 0..3600000 milliseconds"
+    (timer-condition-message (fn () (advance-time-ms -1))))
+(assert-equal "duration must be 0..3600000 milliseconds"
+    (let ((run run-for-ms))
+        (timer-condition-message (fn () (apply run (list 3600001))))))
+
+(assert-equal "expected integer"
+    (timer-condition-message (fn () (cancel-timer false))))
+(assert-equal "expected symbol"
+    (timer-condition-message (fn () (emit-event "timer-fixture" 41))))
+(assert-equal "expected timer callback"
+    (timer-condition-message (fn () (after-ms 1 42))))
+(assert-equal "expected event callback"
+    (timer-condition-message (fn () (on-event 'timer-fixture 42))))
+
+(let ((failure (ex-info "callback condition" 'saved-data)))
+    (after-ms 1 (fn (due) (throw failure)))
+    (assert-equal true
+        (try (advance-time-ms 1) (catch condition caught (eq? caught failure))))
+    (let ((subscription (on-event 'timer-fixture (fn (value) (throw failure)))))
+        (assert-equal true
+            (try (emit-event 'timer-fixture 41)
+                (catch condition caught (eq? caught failure))))
+        (assert-equal true (off-event subscription))))
+
+(after-ms 1 (fn (due) (advance-time-ms 0)))
+(assert-equal "nested clock advancement"
+    (timer-condition-message (fn () (advance-time-ms 1))))
+(assert-equal 2 (clock-ms))
+(assert-equal 0 (advance-time-ms 0))
+
+(after-ms 1 (fn (left right) right))
+(assert-equal "incorrect argument count"
+    (timer-condition-message (fn () (advance-time-ms 1))))
+(assert-equal 3 (clock-ms))
+(assert-equal 0 (advance-time-ms 0))

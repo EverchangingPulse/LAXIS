@@ -1,9 +1,10 @@
 ; Native, single-owner timer scheduler. Call targets are trusted compiled
 ; entries, not bytecode records and not interpreter fallbacks.
-; -2 invalid interval/overflow, -3 invalid state/input, -4 capacity/ID
-; exhaustion, -5 callback budget. Other platform/callback errors propagate.
+; -2 invalid interval, -3 invalid state/input, -4 capacity, -5 budget,
+; -6 clock overflow, -7 nested advancement, -8 ID exhaustion,
+; -12 invalid advance duration. Other platform/callback errors propagate.
 (defn timer_add ((base :i64) (offset :i64)) :i64
-    (if (< (- 9223372036854775807 base) offset) -2 (+ base offset)))
+    (if (< (- 9223372036854775807 base) offset) -6 (+ base offset)))
 
 (defn timer_find ((q :i64) (i :i64) (limit :i64) (id :i64)) :i64
     (if (< i limit)
@@ -12,7 +13,7 @@
 
 (defn timer_schedule ((q :i64) (delay :i64) (periodic :i64) (call :i64) (context :i64) (function :i64)) :i64
     (if (if (< delay 1) 1 (< 3600000 delay)) -2
-        (if (= (timer_field q 1) 9223372036854775807) -4
+        (if (= (timer_field q 1) 9223372036854775807) -8
             (let ((i (timer_find q 0 (timer_field q 0) 0))
                   (due (timer_add (timer_field q 2) delay)))
                 (if (< i 0) -4
@@ -66,8 +67,8 @@
                 -5))))
 
 (defn timer_advance ((q :i64) (duration :i64) (wall :i64)) :i64
-    (if (timer_field q 3) -3
-        (if (if (< duration 0) 1 (< 3600000 duration)) -2
+    (if (timer_field q 3) -7
+        (if (if (< duration 0) 1 (< 3600000 duration)) -12
             (let ((origin (timer_field q 2)) (wall_start (if wall (timer_wall_now q) -1)))
                 (let ((target (timer_add origin duration)))
                     (if (< target 0) target
@@ -75,3 +76,43 @@
                             (let ((locked (timer_set q 3 1)))
                                 (let ((result (timer_drain q origin target wall_start 0)))
                                     (let ((unlocked (timer_set q 3 0))) result))))))))))
+
+; Turn only public scheduling failures into conditions. Successful handles,
+; already raised callback conditions, and transport failures pass untouched.
+; Operations are the same fixed IDs as the timer callable table in the ABI.
+(defn timer_schedule_reason ((status :i64)) :i64
+    (if (= status -2) 0
+    (if (= status -6) 2
+    (if (= status -4) 4
+    (if (= status -8) 5
+    (if (= status -50) 14 -1))))))
+
+(defn timer_advance_reason ((status :i64)) :i64
+    (if (= status -12) 1
+    (if (= status -6) 2
+    (if (= status -7) 3
+    (if (= status -5) 7
+    (if (= status -51) 16 -1))))))
+
+(defn timer_event_reason ((operation :i64) (status :i64)) :i64
+    (if (= operation 6)
+        (if (= status -4) 6 (if (= status -50) 15 -1))
+        (if (= operation 8)
+            (if (= status -5) 8 (if (= status -51) 16 -1)) -1)))
+
+(defn timer_condition_reason ((operation :i64) (status :i64)) :i64
+    (if (= status -9) 9
+    (if (= status -10) 10
+    (if (= status -11) (if (= operation 3) 11 (if (< operation 6) 12 13))
+    (if (< operation 2) (timer_schedule_reason status)
+    (if (if (= operation 4) 1 (= operation 5)) (timer_advance_reason status)
+        (timer_event_reason operation status)))))))
+
+(defn timer_project_status ((env :i64) (operation :i64) (status :i64)) :i64
+    (if (if (< operation 0) 1 (< 8 operation)) status
+        (let ((reason (timer_condition_reason operation status)))
+            (if (< reason 0) status
+                (let ((message (timer_condition_text env reason)))
+                    (if (< message 0) message
+                        (let ((type (timer_condition_type env)))
+                            (if (< type 0) type (timer_condition_raise env message type)))))))))

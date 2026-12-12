@@ -1,0 +1,49 @@
+; Build-owned bounded ASCII conditions for the compiled timer ABI.
+(defn timer-condition-messages ()
+    '("timer interval must be 1..3600000 milliseconds"
+      "duration must be 0..3600000 milliseconds"
+      "clock overflow"
+      "nested clock advancement"
+      "timer limit exceeded"
+      "timer identifier exhausted"
+      "event subscription limit exceeded"
+      "timer callback budget exceeded"
+      "event callback budget exceeded"
+      "expected integer"
+      "expected symbol"
+      "clock unavailable inside parallel branch"
+      "timers are not allowed in parallel branches"
+      "events are not allowed in parallel branches"
+      "expected timer callback"
+      "expected event callback"
+      "incorrect argument count"))
+
+(defn timer-condition-load-literal (label literal target)
+    (let ((bytes (text->codepoints literal)) (data (text+ label "_bytes")))
+        (arm64-require (if (< 0 (length bytes)) (< (length bytes) 129) false)
+            "Expected a bounded timer condition literal")
+        (text+ label ":\n    adrp x1, " data "\n    add x1, x1, :lo12:" data
+            "\n    mov x2, #" (length bytes) "\n    b " target "\n"
+            ".pushsection .rodata\n" data ":\n"
+            (arm64-reader-lexeme-bytes bytes) ".popsection\n")))
+
+(defn timer-condition-literal-label (index)
+    (text+ ".Ltimer_condition_literal_" index))
+
+(defn timer-condition-assembly ()
+    (let ((messages (timer-condition-messages)) (index 0))
+        (let ((branches (for/list ((message messages))
+                           (let ((label (timer-condition-literal-label index)))
+                               (set index (+ index 1))
+                               (text+ "    cmp x1, #" (- index 1) "\n    b.eq " label "\n")))))
+            (set index 0)
+            (text+ ".text\n.p2align 2\n.hidden laxis_timer_condition_message\n"
+                "laxis_timer_condition_message:\n" (apply text+ branches)
+                "    mov x0, #-52\n    ret\n"
+                (apply text+ (for/list ((message messages))
+                    (let ((label (timer-condition-literal-label index)))
+                        (set index (+ index 1))
+                        (timer-condition-load-literal label message "laxis_native_startup_literal_text"))))
+                ".p2align 2\n.hidden laxis_timer_condition_type\n"
+                (timer-condition-load-literal "laxis_timer_condition_type" ":error"
+                    "laxis_native_intern_build_symbol")))))

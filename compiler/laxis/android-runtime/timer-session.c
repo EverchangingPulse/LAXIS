@@ -8,6 +8,11 @@ extern int64_t laxis_arena_scalar_payload(void*,int64_t);
 extern int64_t laxis_native_box_unit(struct laxis_environment*);
 extern int64_t laxis_native_box_i64(struct laxis_environment*,int64_t);
 extern int64_t laxis_native_startup_bool(struct laxis_environment*,int64_t);
+extern int64_t laxis_reader_timer_project_status(struct laxis_environment*,int64_t,int64_t);
+
+enum { TIMER_PUBLIC=1, TIMER_PRIVATE=2 };
+enum { TIMER_AFTER,TIMER_EVERY,TIMER_CANCEL,TIMER_NOW,TIMER_ADVANCE,TIMER_RUN,
+    TIMER_SUBSCRIBE,TIMER_UNSUBSCRIBE,TIMER_EMIT };
 
 _Static_assert(sizeof(struct laxis_timer_session)<=256, "private worker timer session ABI");
 
@@ -30,13 +35,13 @@ static int64_t attach(struct laxis_environment *env,struct laxis_timer_session *
 
 int64_t laxis_timer_session_attach(struct laxis_environment *env,struct laxis_timer_session *s,
         struct laxis_timer_entry *timers,int64_t nt,struct laxis_event_entry *events,int64_t ne) {
-    return attach(env,s,timers,nt,events,ne,1);
+    return attach(env,s,timers,nt,events,ne,TIMER_PUBLIC);
 }
 
 INTERNAL int64_t laxis_timer_session_attach_private(struct laxis_environment *env,
         struct laxis_timer_session *s,struct laxis_timer_entry *timers,int64_t nt,
         struct laxis_event_entry *events,int64_t ne) {
-    return attach(env,s,timers,nt,events,ne,0);
+    return attach(env,s,timers,nt,events,ne,TIMER_PRIVATE);
 }
 
 static struct laxis_timer_session *attached_session(struct laxis_environment *env) {
@@ -44,7 +49,7 @@ static struct laxis_timer_session *attached_session(struct laxis_environment *en
 }
 static struct laxis_timer_session *session(struct laxis_environment *env) {
     struct laxis_timer_session *s=attached_session(env);
-    return s && s->exported_api ? s : NULL;
+    return s && s->exported_api==TIMER_PUBLIC ? s : NULL;
 }
 static int is_word(struct laxis_environment *env,int64_t value) {
     return laxis_arena_kind(env->arena,value)==3;
@@ -68,18 +73,28 @@ INTERNAL int64_t laxis_native_interpreter_wall_wait(struct laxis_environment *en
     const int64_t status=laxis_timer_clock_wait(&s->clock,laxis_arena_scalar_payload(env->arena,deadline));
     return status<0 ? status : laxis_native_box_unit(env);
 }
+static int64_t public_status(struct laxis_environment *env,int64_t op,int64_t status) {
+    return status<0 ? laxis_reader_timer_project_status(env,op,status) : status;
+}
+static int64_t public_unavailable(struct laxis_environment *env,int64_t op) {
+    const struct laxis_timer_session *s=attached_session(env);
+    return s && s->exported_api==TIMER_PRIVATE ? public_status(env,op,-11) : -3;
+}
 static int64_t schedule(struct laxis_environment *env,int64_t delay,int64_t fn,int64_t periodic) {
+    const int64_t op=periodic ? TIMER_EVERY : TIMER_AFTER;
     struct laxis_timer_session *s=session(env);
-    if (!s) return -3;
-    if (!is_word(env,delay)) return -52;
-    return box(env,laxis_timer_schedule_value(&s->timers,
-        laxis_arena_scalar_payload(env->arena,delay),periodic,fn));
+    if (!s) return public_unavailable(env,op);
+    if (!is_word(env,delay)) return public_status(env,op,-9);
+    return box(env,public_status(env,op,laxis_timer_schedule_value(&s->timers,
+        laxis_arena_scalar_payload(env->arena,delay),periodic,fn)));
 }
 static int64_t advance(struct laxis_environment *env,int64_t time,int64_t wall) {
+    const int64_t op=wall ? TIMER_RUN : TIMER_ADVANCE;
     struct laxis_timer_session *s=session(env);
-    if (!s) return -3;
-    if (!is_word(env,time)) return -52;
-    return box(env,laxis_timer_advance(&s->timers,laxis_arena_scalar_payload(env->arena,time),wall));
+    if (!s) return public_unavailable(env,op);
+    if (!is_word(env,time)) return public_status(env,op,-9);
+    return box(env,public_status(env,op,laxis_timer_advance(&s->timers,
+        laxis_arena_scalar_payload(env->arena,time),wall)));
 }
 INTERNAL int64_t laxis_native_timer_after(struct laxis_environment *env,int64_t time,int64_t fn) {
     return schedule(env,time,fn,0);
@@ -95,27 +110,31 @@ INTERNAL int64_t laxis_native_timer_run(struct laxis_environment *env,int64_t ti
 }
 INTERNAL int64_t laxis_native_timer_now(struct laxis_environment *env) {
     struct laxis_timer_session *s=session(env);
-    return s ? box(env,laxis_timer_clock_value(&s->timers)) : -3;
+    return s ? box(env,laxis_timer_clock_value(&s->timers)) : public_unavailable(env,TIMER_NOW);
 }
 INTERNAL int64_t laxis_native_timer_cancel(struct laxis_environment *env,int64_t id) {
     struct laxis_timer_session *s=session(env);
-    if (!s) return -3;
-    if (!is_word(env,id)) return -52;
+    if (!s) return public_unavailable(env,TIMER_CANCEL);
+    if (!is_word(env,id)) return public_status(env,TIMER_CANCEL,-9);
     return boolean(env,laxis_timer_cancel(&s->timers,laxis_arena_scalar_payload(env->arena,id)));
 }
 INTERNAL int64_t laxis_native_event_subscribe(struct laxis_environment *env,int64_t topic,int64_t fn) {
     struct laxis_timer_session *s=session(env);
-    return s ? box(env,laxis_event_on_value(&s->events,topic,fn)) : -3;
+    if (!s) return public_unavailable(env,TIMER_SUBSCRIBE);
+    if (laxis_arena_kind(env->arena,topic)!=7) return public_status(env,TIMER_SUBSCRIBE,-10);
+    return box(env,public_status(env,TIMER_SUBSCRIBE,laxis_event_on_value(&s->events,topic,fn)));
 }
 INTERNAL int64_t laxis_native_event_unsubscribe(struct laxis_environment *env,int64_t id) {
     struct laxis_timer_session *s=session(env);
-    if (!s) return -3;
-    if (!is_word(env,id)) return -52;
+    if (!s) return public_unavailable(env,TIMER_UNSUBSCRIBE);
+    if (!is_word(env,id)) return public_status(env,TIMER_UNSUBSCRIBE,-9);
     return boolean(env,laxis_event_off(&s->events,laxis_arena_scalar_payload(env->arena,id)));
 }
 INTERNAL int64_t laxis_native_event_list(struct laxis_environment *env,int64_t topic,int64_t value) {
     struct laxis_timer_session *s=session(env);
-    return s ? laxis_event_emit_list(&s->events,topic,value) : -3;
+    if (!s) return public_unavailable(env,TIMER_EMIT);
+    if (laxis_arena_kind(env->arena,topic)!=7) return public_status(env,TIMER_EMIT,-10);
+    return public_status(env,TIMER_EMIT,laxis_event_emit_list(&s->events,topic,value));
 }
 
 /* Translate the standard boxed callable ABI into the existing direct entry
