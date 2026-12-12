@@ -2,11 +2,14 @@
 ; source name, fixed arity, and linked handler, never a body to evaluate.
 ; Groups are listed innermost first. Installation/unwind stay in the caller.
 
+(defn restart-scope-failure (message)
+    (throw (condition ':runtime-error message)))
+
 (defn restart-scope-name (name)
     (if (symbol? name)
         (let ((text (text+ name)))
             (if (text-prefix? text ":") (text-slice text 1 (text-length text)) text))
-        (error "expected restart name symbol")))
+        (throw (condition ':type-error "expected symbol"))))
 
 (defn restart-scope-find-row (rows key)
     (if (null? rows) nil
@@ -20,17 +23,17 @@
             (if (if (list? clause) (= (length clause) 3) false)
                 (let ((name (car clause)) (arity (at clause 1)) (handler (at clause 2)))
                     (let ((key (restart-scope-name name)))
-                        (if (restart-scope-find-row reversed key) (error "duplicate restart")
+                        (if (restart-scope-find-row reversed key) (restart-scope-failure "duplicate restart")
                             (if (if (integer? arity) (if (< arity 0) false (function? handler)) false)
                                 (restart-scope-rows (cdr clauses)
                                     (cons (list name key arity handler) reversed))
-                                (error "invalid compiled restart clause")))))
-                (error "invalid restart clause")))))
+                                (restart-scope-failure "invalid compiled restart clause")))))
+                (restart-scope-failure "invalid restart clause")))))
 
 (defn restart-scope-group (identity clauses)
     (if (if (list? clauses) (cons? clauses) false)
         (cons identity (restart-scope-rows clauses nil))
-        (error "restart-case requires an expression and clauses")))
+        (restart-scope-failure "restart-case requires an expression and clauses")))
 
 (defn restart-scope-select (groups key)
     (if (null? groups) nil
@@ -57,3 +60,40 @@
                             (list 'found (car selected) (at selected 1) (at selected 4) values)
                             (list 'arity expected count)))))
             (error "expected restart argument list"))))
+
+; The owner is private to one execution environment. Its closures share
+; one cell, so crossing native call frames does not lose dynamic scope.
+(defn restart-scope-owner ()
+    (let ((groups nil))
+        (list (fn () groups)
+              (fn (group operation)
+                  (let ((previous groups))
+                      (unwind-protect
+                          (do (set groups (cons group previous)) (funcall operation))
+                          (set groups previous)))))))
+
+(defn restart-scope-current (owner)
+    (funcall (car owner)))
+
+(defn restart-scope-transfer (target clause values)
+    (invoke-restart '%li-restart-transport target clause values))
+
+(defn restart-scope-invoke (owner name values)
+    (let ((selected (restart-scope-invocation (restart-scope-current owner) name values)))
+        (cond
+            ((eq? (car selected) 'missing)
+                (restart-scope-failure (text+ "no active restart: " (at selected 1))))
+            ((eq? (car selected) 'arity) (restart-scope-failure "incorrect restart argument count"))
+            (else
+                (restart-scope-transfer (at selected 1)
+                    (cons (at selected 2) (at selected 3)) (at selected 4))))))
+
+(defn restart-scope-run (owner clauses operation)
+    (let ((identity (gensym)))
+        (let ((group (restart-scope-group identity clauses)))
+            (restart-case
+                (funcall (at owner 1) group operation)
+                (%li-restart-transport (target clause supplied)
+                    (if (eq? target identity)
+                        (apply (cdr clause) supplied)
+                        (restart-scope-transfer target clause supplied)))))))

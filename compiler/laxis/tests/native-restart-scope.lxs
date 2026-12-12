@@ -23,6 +23,90 @@
                     (try (restart-scope-group 'bad (list (list ':retry 1 outer) (list 'retry 1 outer)))
                          (catch error c (eq? (ex-message c) "duplicate restart")))
                     (try (restart-scope-invocation scope "retry" nil)
-                         (catch error c (eq? (ex-message c) "expected restart name symbol")))
+                         (catch type-error c (eq? (ex-message c) "expected symbol")))
                     (try (restart-scope-group 'bad (list (list 'retry -1 outer)))
                          (catch error c (eq? (ex-message c) "invalid compiled restart clause"))))))))
+
+(defn restart-scope-dynamic-names (owner)
+    (restart-scope-names (restart-scope-current owner)))
+
+(defn restart-scope-dynamic-normal (owner)
+    (restart-scope-run owner (list (list 'normal 0 (fn () 99)))
+        (fn () (list (restart-scope-dynamic-names owner) 42))))
+
+(defn restart-scope-dynamic-inner (owner)
+    (restart-scope-run owner
+        (list (list ':retry 2
+             (fn (x y) (list (+ x y) (restart-scope-dynamic-names owner)))))
+        (fn () (restart-scope-invoke owner 'retry '(10 20)))))
+
+(defn restart-scope-dynamic-outer (owner)
+    (restart-scope-run owner
+        (list (list 'retry 1 (fn (x) x)))
+        (fn () (restart-scope-dynamic-inner owner))))
+
+(defn restart-scope-dynamic-across (owner)
+    (restart-scope-run owner
+        (list (list 'outer 1 (fn (x) (list x (restart-scope-dynamic-names owner)))))
+        (fn ()
+            (restart-scope-run owner (list (list 'inner 0 (fn () 99)))
+                (fn () (restart-scope-invoke owner 'outer '(77)))))))
+
+(defn restart-scope-dynamic-error (owner)
+    (try
+        (restart-scope-run owner (list (list 'retry 0 (fn () 99)))
+            (fn () (error "body failed")))
+        (catch error c (list (ex-message c) (restart-scope-dynamic-names owner)))))
+
+(defn restart-scope-dynamic-handler-error (owner)
+    (try
+        (restart-scope-run owner (list (list 'retry 0 (fn () (error "handler failed"))))
+            (fn () (restart-scope-invoke owner 'retry nil)))
+        (catch error c (list (ex-message c) (restart-scope-dynamic-names owner)))))
+
+(defn restart-scope-dynamic-isolated (owner other)
+    (restart-scope-run owner (list (list 'first 0 (fn () 99)))
+        (fn ()
+            (restart-scope-run other (list (list 'second 0 (fn () 98)))
+                (fn () (list (restart-scope-dynamic-names owner) (restart-scope-dynamic-names other)))))))
+
+(defn restart-scope-dynamic-shadowed-arity (owner)
+    (restart-scope-run owner (list (list 'retry 1 (fn (x) x)))
+        (fn ()
+            (try (restart-scope-dynamic-inner-incorrect owner)
+                (catch runtime-error c (list (ex-message c) (restart-scope-dynamic-names owner)))))))
+
+(defn restart-scope-dynamic-inner-incorrect (owner)
+    (restart-scope-run owner (list (list ':retry 2 (fn (x y) (+ x y))))
+        (fn () (restart-scope-invoke owner 'retry '(10)))))
+
+(defn restart-scope-dynamic-handler-passes (owner)
+    (restart-scope-run owner (list (list 'outer 1 (fn (x) (list x (restart-scope-dynamic-names owner)))))
+        (fn ()
+            (restart-scope-run owner (list (list 'inner 0
+                    (fn () (restart-scope-invoke owner 'outer '(110)))))
+                (fn ()
+                    (try (restart-scope-invoke owner 'inner nil)
+                         (catch condition c "not a condition")))))))
+
+(defn restart-scope-dynamic-check ()
+    (let ((owner (restart-scope-owner)) (other (restart-scope-owner)))
+        (list
+            (null? (restart-scope-current owner))
+            (studio-data-equal? (restart-scope-dynamic-normal owner) '((normal) 42))
+            (null? (restart-scope-current owner))
+            (studio-data-equal? (restart-scope-dynamic-outer owner) '(30 (retry)))
+            (null? (restart-scope-current owner))
+            (studio-data-equal? (restart-scope-dynamic-across owner) '(77 nil))
+            (null? (restart-scope-current owner))
+            (studio-data-equal? (restart-scope-dynamic-error owner) '("body failed" nil))
+            (studio-data-equal? (restart-scope-dynamic-handler-error owner) '("handler failed" nil))
+            (studio-data-equal? (restart-scope-dynamic-isolated owner other) '((first) (second)))
+            (null? (restart-scope-current owner))
+            (null? (restart-scope-current other))
+            (studio-data-equal? (restart-scope-dynamic-shadowed-arity owner)
+                               '("incorrect restart argument count" (retry)))
+            (studio-data-equal? (restart-scope-dynamic-handler-passes owner) '(110 nil))
+            (null? (restart-scope-current owner))
+            (try (restart-scope-invoke owner 'missing nil)
+                 (catch runtime-error c (eq? (ex-message c) "no active restart: missing"))))))
