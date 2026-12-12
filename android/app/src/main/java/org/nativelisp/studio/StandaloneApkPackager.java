@@ -46,6 +46,8 @@ final class StandaloneApkPackager {
     static final String LAUNCHER = "org.nativelisp.app.LaxisAppActivity";
     static final String APP_SOURCE = "assets/app.lxs";
     static final String APP_NATIVE = "assets/app.lxc";
+    static final String LINKED_PROFILE = "assets/laxis-linked";
+    private static final byte[] LINKED_PROFILE_BYTES = "LAXIS-LINKED-APP-1\n".getBytes(StandardCharsets.US_ASCII);
     static final String NATIVE_LIB = "lib/arm64-v8a/liblaxis_app.so";
     static final int MAX_SOURCE_BYTES = 256 * 1024;
     private static final String MANIFEST = "AndroidManifest.xml", DEX = "classes.dex", RESOURCES = "resources.arsc";
@@ -70,7 +72,7 @@ final class StandaloneApkPackager {
             "assets/(?:[a-z0-9][a-z0-9_.-]*/)*[a-z0-9][a-z0-9_.-]*\\.(png|jpg|jpeg|webp|pnm|ppm|txt|json|lxd|csv|wav|ogg)");
     private static final byte[] PNG = {(byte)137,80,78,71,13,10,26,10};
     private static final Set<String> TEMPLATE_FILES = new HashSet<>(Arrays.asList(
-            MANIFEST,DEX,RESOURCES,ICON,ICON_PLAIN,APP_SOURCE,NATIVE_LIB));
+            MANIFEST,DEX,RESOURCES,ICON,ICON_PLAIN,APP_SOURCE,NATIVE_LIB,LINKED_PROFILE));
 
     static final class Spec {
         final String applicationId,label,versionName;
@@ -128,6 +130,24 @@ final class StandaloneApkPackager {
         decode(sourceSnapshot,0,sourceSnapshot.length,true);
         for(byte b:sourceSnapshot)require(b!=0,"Standalone LAXIS source cannot contain NUL bytes");
         byte[] image=compiledApp==null?null:checkedImage(compiledApp);
+        exportTemplate(template,output,spec,sourceSnapshot,image,null,assets,iconPng,key,certificate);
+    }
+
+    /** Package a build-owned linked template. The build supplies the approved
+     * digest separately; the template must not contribute executable source. */
+    static void exportLinked(File template,File output,Spec spec,byte[] approvedLibrarySha256,
+                             Map<String,byte[]> assets,byte[] iconPng,PrivateKey key,
+                             Certificate certificate) throws Exception {
+        require(approvedLibrarySha256!=null&&approvedLibrarySha256.length==32,
+                "A verified linked app library SHA-256 is required");
+        exportTemplate(template,output,spec,null,null,approvedLibrarySha256.clone(),assets,iconPng,key,certificate);
+    }
+
+    private static void exportTemplate(File template,File output,Spec spec,byte[] sourceSnapshot,
+                                       byte[] image,byte[] linkedDigest,Map<String,byte[]> assets,
+                                       byte[] iconPng,PrivateKey key,Certificate certificate) throws Exception {
+        require(template!=null&&output!=null&&spec!=null,"Missing standalone APK inputs");
+        require((key==null)==(certificate==null),"Supply both the APK signing key and certificate, or neither");
         Map<String,byte[]> snapshots=assetSnapshots(assets);
         byte[] replacementIcon=iconPng==null?null:checkedPng(iconPng.clone());
         if(key!=null)checkSigner(key,certificate);
@@ -141,7 +161,7 @@ final class StandaloneApkPackager {
         Path unsigned=Files.createTempFile(directory,".laxis-unsigned-",".tmp");
         Path signed=null;
         try {
-            build(template,unsigned,spec,sourceSnapshot,image,snapshots,replacementIcon);
+            build(template,unsigned,spec,sourceSnapshot,image,linkedDigest,snapshots,replacementIcon);
             Path completed=unsigned;
             if(key!=null){
                 signed=Files.createTempFile(directory,".laxis-signed-",".tmp");
@@ -212,7 +232,8 @@ final class StandaloneApkPackager {
     }
 
     private static void build(File template,Path output,Spec spec,byte[] source,byte[] image,
-                              Map<String,byte[]> assets,byte[] icon) throws Exception {
+                              byte[] linkedDigest,Map<String,byte[]> assets,byte[] icon) throws Exception {
+        final boolean linked=linkedDigest!=null;
         try(ZipFile apk=new ZipFile(template)){
             Map<String,ZipEntry> entries=new LinkedHashMap<>();
             Enumeration<? extends ZipEntry> files=apk.entries();
@@ -223,8 +244,10 @@ final class StandaloneApkPackager {
             }
             String iconPath=entries.containsKey(ICON)?ICON:ICON_PLAIN;
             require(entries.size()==6&&entries.containsKey(MANIFEST)&&entries.containsKey(DEX)&&
-                    entries.containsKey(RESOURCES)&&entries.containsKey(NATIVE_LIB)&&entries.containsKey(APP_SOURCE)&&
-                    entries.containsKey(iconPath),"Incomplete standalone runtime APK (manifest, DEX, resources, icon, source or ARM64 library)");
+                    entries.containsKey(RESOURCES)&&entries.containsKey(NATIVE_LIB)&&
+                    entries.containsKey(linked?LINKED_PROFILE:APP_SOURCE)&&
+                    !entries.containsKey(linked?APP_SOURCE:LINKED_PROFILE)&&entries.containsKey(iconPath),
+                    "Incomplete or incompatible standalone runtime APK (manifest, DEX, resources, icon, profile or ARM64 library)");
             byte[] manifest=patchManifest(read(apk,entries.get(MANIFEST),MAX_METADATA),spec);
             byte[] resources=patchResources(read(apk,entries.get(RESOURCES),MAX_METADATA),spec,iconPath);
             byte[] dex=read(apk,entries.get(DEX),MAX_DEX);
@@ -233,16 +256,26 @@ final class StandaloneApkPackager {
             checkNative(nativeCode);
             byte[] templateIcon=read(apk,entries.get(iconPath),MAX_ICON);
             require(startsWith(templateIcon,PNG),"Template icon is not a PNG");
-            byte[] placeholder=read(apk,entries.get(APP_SOURCE),MAX_SOURCE_BYTES);
-            require(placeholder.length!=0,"Standalone runtime source placeholder is empty");
+            if(linked) {
+                byte[] profile=read(apk,entries.get(LINKED_PROFILE),LINKED_PROFILE_BYTES.length);
+                require(Arrays.equals(profile,LINKED_PROFILE_BYTES),"Invalid linked standalone profile");
+                require(MessageDigest.isEqual(linkedDigest,MessageDigest.getInstance("SHA-256").digest(nativeCode)),
+                        "Linked app library differs from the verified build");
+            } else {
+                byte[] placeholder=read(apk,entries.get(APP_SOURCE),MAX_SOURCE_BYTES);
+                require(placeholder.length!=0,"Standalone runtime source placeholder is empty");
+            }
             try(Counted bytes=new Counted(Files.newOutputStream(output)); ZipOutputStream out=new ZipOutputStream(bytes)){
                 put(out,bytes,MANIFEST,manifest,0);
                 put(out,bytes,DEX,dex,4);
                 put(out,bytes,RESOURCES,resources,4);
                 put(out,bytes,iconPath,icon==null?templateIcon:icon,0);
                 put(out,bytes,NATIVE_LIB,nativeCode,ELF_ALIGNMENT);
-                put(out,bytes,APP_SOURCE,source,0);
-                if(image!=null)put(out,bytes,APP_NATIVE,image,0);
+                if(linked)put(out,bytes,LINKED_PROFILE,LINKED_PROFILE_BYTES,0);
+                else {
+                    put(out,bytes,APP_SOURCE,source,0);
+                    if(image!=null)put(out,bytes,APP_NATIVE,image,0);
+                }
                 for(Map.Entry<String,byte[]> entry:assets.entrySet())
                     put(out,bytes,PROJECT_ASSETS+entry.getKey(),entry.getValue(),0);
             }

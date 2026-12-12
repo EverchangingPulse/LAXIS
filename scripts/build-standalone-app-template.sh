@@ -61,6 +61,8 @@ with zipfile.ZipFile(work/'resources.apk','a') as apk:
     apk.write(so,'lib/arm64-v8a/liblaxis_app.so',compress_type=zipfile.ZIP_DEFLATED)
     if profile == 'legacy':
         apk.writestr('assets/app.lxs',b'; unconfigured clean template\n')
+    else:
+        apk.writestr('assets/laxis-linked',b'LAXIS-LINKED-APP-1\n')
 PY
 "$tools/zipalign" -f -P 16 4 "$work/resources.apk" "$work/template.apk"
 "$tools/zipalign" -c -P 16 4 "$work/template.apk"
