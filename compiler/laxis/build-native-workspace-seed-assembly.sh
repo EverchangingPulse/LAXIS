@@ -84,6 +84,8 @@ if (( profile>=2 )); then
           cat "$root/android-runtime/native_worker_environment.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_batch.lxs"; } > worker-runtime.lxs
         cp "$root/android-runtime/studio_runtime_worker.lxs" studio-runtime-worker.lxs
+        cp "$root/android-runtime/studio_runtime_worker.lxd" studio-runtime-worker.lxd
+        cp "$root/android-runtime/studio_runtime_output.lxs" studio-runtime-output.lxs
         cp "$root/../../interpreter/laxis-interpreter.lxs" macro-interpreter.lxs
         cp "$root/phase-expansion.lxs" macro-phase.lxs
         cp "$root/android-runtime/studio_macro_worker.lxd" macro-worker.lxd
@@ -695,13 +697,13 @@ fi
                 false))
         false))
 
-(defn launch-helper-plan-with-private (definitions bindings private)
+(defn launch-helper-plan-lane (definitions bindings private start limit first-slot slot-limit)
     ; Helper labels 2..2047 are distinct from the fixed startup labels.
     ; Direct calls never reserve runtime slots. A function used as a value
     ; receives one lazy, canonical slot during assembly emission.
-    (arm64-require (if (list? definitions) (< (length definitions) 2049) false)
+    (arm64-require (if (list? definitions) (< (length definitions) (+ (- limit start) 1)) false)
         "Native launch unit overlaps the reserved startup label range")
-    (let ((plan nil) (seen nil) (index 2) (next-callable 0))
+    (let ((plan nil) (seen nil) (index start) (next-callable first-slot))
         (for/list ((form definitions))
             (arm64-require (if (list? form)
                     (if (arm64-source-head? form 'defn) (< 3 (length form)) false) false)
@@ -720,12 +722,12 @@ fi
                 (set seen (cons (list name) seen))
                 (if (if (eq? name 'studio-entry) false (not (eq? name 'studio-dispatch)))
                     (let ((slot nil))
-                        (arm64-require (< index 2048) "Native helper overlaps a reserved startup label")
+                        (arm64-require (< index limit) "Native helper overlaps a reserved startup label")
                         (let ((assign (fn ()
                             (if (null? slot)
                                 (do
-                                    (arm64-require (< next-callable 1024)
-                                        "Native Studio has more than 1024 first-class callback entries")
+                                    (arm64-require (< next-callable slot-limit)
+                                        "Native Studio callback lane exhausted")
                                     (set slot next-callable)
                                     (set next-callable (+ next-callable 1)))
                                 unit)
@@ -734,10 +736,12 @@ fi
                             (set index (+ index 1))))
                     unit)))
         (reverse plan)))
+(defn launch-helper-plan-with-private (definitions bindings private)
+    (launch-helper-plan-lane definitions bindings private 2 2048 0 768))
 (defn launch-helper-plan (definitions bindings)
     (launch-helper-plan-with-private definitions bindings nil))
-(defn launch-helpers-with-private (definitions bindings groups private)
-    (let ((plan (launch-helper-plan-with-private definitions bindings private)) (grouped nil)
+(defn launch-helpers-in-lane (plan bindings groups)
+    (let ((grouped nil)
           (targets nil) (chunks nil))
         (let ((catalogue (map car plan)))
             (for/list ((group groups))
@@ -767,6 +771,8 @@ fi
                                     "    .quad " (length params) ", 0, .Llinked_boxed_" index "\n.popsection\n") chunks))
                                 (set targets (cons target targets)))))))
         (list targets (apply text+ (reverse chunks))))))
+(defn launch-helpers-with-private (definitions bindings groups private)
+    (launch-helpers-in-lane (launch-helper-plan-with-private definitions bindings private) bindings groups))
 (defn launch-helpers (definitions bindings groups)
     (launch-helpers-with-private definitions bindings groups nil))
 
@@ -2628,6 +2634,49 @@ fi
         (launch-renderer-declarations forms (launch-macro-names) "compiler macro worker")
         (read (text+ "(" (read-text-file "macro-inspect.lxs") "\n)"))))
 
+(defn launch-runtime-bindings (macro-forms)
+    (append '(("%studio-workspace-capability" 12)
+              ("%studio-runtime-reader-capability" 12)
+              ("%studio-runtime-ir-capability" 12)
+              ("%studio-interpreter-clock-capability" 12))
+        (launch-bindings (launch-macro-root-seeds macro-forms))
+        (map (fn (name) (list (text+ name) 11)) (launch-promise-root-names))))
+
+(defn launch-runtime-definitions (studio macro-forms catalogue)
+    (launch-renderer-declarations
+        (append (launch-scalar-ir studio) (launch-native-assertion)
+            (launch-renderer-declarations (launch-promise-library)
+                (launch-promise-helpers) "runtime promise library")
+            (list (launch-promise-budget-declaration))
+            (read (text+ "(" (read-text-file "lazy-sequences.lxs") "\n"
+                           (read-text-file "lazy-builder.lxs") "\n)"))
+            macro-forms
+            (read (text+ "(" (read-text-file "studio-runtime-output.lxs") "\n"
+                           (read-text-file "studio-runtime-worker.lxs") "\n)")))
+        catalogue "guest runtime catalogue"))
+
+(defn launch-runtime-export (name label targets)
+    (let ((target (arm64-boxed-target name targets)))
+        (arm64-require (not (null? target)) "Missing compiled guest runtime entry")
+        (text+ ".text\n.global " label "\n.hidden " label
+            "\n.type " label ",%function\n.set " label ",.Llinked_boxed_" (at target 2) "\n")))
+
+(defn launch-runtime-assembly (studio macro-forms)
+    (let ((catalogue (read (read-text-file "studio-runtime-worker.lxd")))
+          (bindings (launch-runtime-bindings macro-forms)))
+        (let ((private (filter (fn (name) (text-prefix? (text+ name) "%li-")) catalogue)))
+            (let ((plan (launch-helper-plan-lane
+                         (launch-runtime-definitions studio macro-forms catalogue)
+                         bindings private 3072 4096 768 1024)))
+                (let ((emitted (launch-helpers-in-lane plan bindings (list catalogue))))
+                    (text+ (at emitted 1)
+                        (launch-runtime-export 'laxis-interpreter-environment-with-runtime-services
+                            "laxis_aot_studio_runtime_open" (car emitted))
+                        (launch-runtime-export 'laxis-interpreter-eval
+                            "laxis_aot_studio_runtime_eval" (car emitted))
+                        (launch-runtime-export 'laxis-interpreter-set-hot-bytecode!
+                            "laxis_aot_studio_runtime_hot" (car emitted))))))))
+
 (defn launch-production-declarations (forms)
     ; Build-owned source only. The ABI wrappers call the deployed functions;
     ; they do not supply UI policy or swallow missing native lowerings.
@@ -2913,7 +2962,8 @@ fi
                     (launch-bindings (arm64-workspace-first-defs forms))
                     (launch-bindings post-seed)
                     '(("layout-embedded-source" 11)))))
-      (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
+      (let ((runtime (if production? (launch-runtime-assembly forms macro-forms) ""))
+            (entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
             (helpers (launch-helpers-with-private definitions bindings
                         (append (launch-scalar-groups)
                             '((laxon-field laxon-value laxon-collection-next laxon-collection)
@@ -2947,6 +2997,7 @@ fi
               (launch-record-apply)
               (launch-private-restart)
               (if production? (launch-worker-runtime) "")
+              runtime
               (launch-post-seed-assembly post-seed)
               (launch-origin-assembly forms bindings)
               (launch-git-target-assembly forms bindings)
