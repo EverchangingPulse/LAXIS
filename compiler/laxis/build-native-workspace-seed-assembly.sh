@@ -76,6 +76,9 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/studio-layout-edits.lxs" studio-layout-edits.lxs
     cp "$root/android-runtime/studio-device-actions.lxs" studio-device-actions.lxs
     if (( profile == 3 )); then
+        { cat "$root/android-runtime/native_worker_coordinator.lxs"; printf '\n'
+          cat "$root/android-runtime/native_worker_transport.lxs"; printf '\n'
+          cat "$root/android-runtime/native_worker_result.lxs"; } > worker-runtime.lxs
         cp "$root/../../interpreter/laxis-interpreter.lxs" macro-interpreter.lxs
         cp "$root/phase-expansion.lxs" macro-phase.lxs
         cp "$root/android-runtime/studio_macro_worker.lxd" macro-worker.lxd
@@ -96,6 +99,7 @@ fi
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
+    cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
     cat <<'LXS'
 (defn launch-grapheme-range-table (key rows)
     (let ((entry (text+ "laxis_text_" key "_address"))
@@ -2674,6 +2678,25 @@ fi
           (circular_session_arena 1 "laxis_reader_circular_session_arena")
           (circular_session_words 1 "laxis_reader_circular_session_words"))))
 
+(defn launch-worker-runtime ()
+    (text+
+        (arm64-worker-platform-assembly)
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)"))
+            '((native_buffer_capability 0 "")
+              (worker_platform_start 3 "laxis_worker_platform_start")
+              (worker_platform_join 2 "pthread_join")
+              (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+              (cc_kind 3 "laxis_reader_cc_kind")
+              (cc_field 4 "laxis_reader_cc_field")
+              (cc_handle_ok 3 "laxis_reader_cc_handle_ok")
+              (cc_cons 4 "laxis_reader_cc_cons")
+              (cc_box_scalar 4 "laxis_reader_cc_box_scalar")
+              (pairs_text_valid 3 "laxis_reader_pairs_text_valid")
+              (pairs_text_base 2 "laxis_reader_pairs_text_base")
+              (stack_trace_box_text 4 "laxis_reader_stack_trace_box_text")
+              (introspect_intern 4 "laxis_reader_introspect_intern")))))
+
 (defn launch-record-apply ()
     (text+
         (launch-circular-descriptor '("record_new" -2 "laxis_reader_native_record_new"))
@@ -2893,6 +2916,7 @@ fi
           (text+
               (launch-record-apply)
               (launch-private-restart)
+              (if production? (launch-worker-runtime) "")
               (launch-post-seed-assembly post-seed)
               (launch-origin-assembly forms bindings)
               (launch-git-target-assembly forms bindings)

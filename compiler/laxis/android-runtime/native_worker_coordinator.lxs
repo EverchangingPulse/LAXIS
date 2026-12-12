@@ -85,3 +85,19 @@
 (defn worker_state_counter ((state :i64) (field :i64)) :i64
     (if (if (worker_state_ok state) (if (< 0 field) (< field 4) 0) 0)
         (word_buffer_get state field 40) -52))
+
+(defn worker_state_ticket_active ((state :i64) (lease :i64)) :i64
+    (if (if (worker_state_ok state) (< 0 lease) 0)
+        (let ((lane (bit-and lease 31)))
+            (if (< 0 lane) (= lease (word_buffer_get state (+ 8 lane) 40)) 0))
+        0))
+
+; A refused platform launch never started a branch. Keep the generation
+; advanced so no discarded transaction can alias a subsequent lease.
+(defn worker_state_abort_launch ((state :i64) (lease :i64)) :i64
+    (if (worker_state_ticket_active state lease)
+        (let ((old (word_buffer_get state 3 40))
+              (closed (worker_state_finish state lease)))
+            (if (< closed 0) closed
+                (if (< 0 old) (word_buffer_set state 3 40 (- old 1)) -50)))
+        -50))

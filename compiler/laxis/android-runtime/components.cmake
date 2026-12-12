@@ -214,6 +214,10 @@ function(laxis_generate_workspace_seed target)
             set(profile --production-launch)
             list(APPEND stage_policy
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_macro_worker.lxd"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_coordinator.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_transport.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_result.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/arm64_worker_platform.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_macro_inspect.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../phase-expansion.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../interpreter/laxis-interpreter.lxs"

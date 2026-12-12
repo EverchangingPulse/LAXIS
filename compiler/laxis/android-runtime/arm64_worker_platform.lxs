@@ -1,0 +1,6 @@
+; ARM64 platform trampoline for thread creation. Arguments are already
+; checked and fully prepared by the native worker coordinator.
+(defn arm64-worker-platform-assembly ()
+    (text+
+        ".text\n.p2align 2\n.hidden laxis_worker_platform_start\nlaxis_worker_platform_start:\n"
+        "    mov x3, x2\n    mov x2, x1\n    mov x1, #0\n    b pthread_create\n"))
