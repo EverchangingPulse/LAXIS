@@ -1,0 +1,20 @@
+; Deliberately pass more handles than the generic variadic ABI can accept.
+(defn record_apply_test_list ((arena :i64) (count :i64) (head :i64) (tail :i64)) :i64
+    (if (= count 0) tail
+        (let ((next (cc_cons arena 704 head tail)))
+            (if (< next 0) next (record_apply_test_list arena (- count 1) head next)))))
+
+(defn test () :i64
+    (let ((arena (static_word_buffer 704)) (env (static_word_buffer 1)))
+        (let ((init (cc_init arena 704 170)) (owner (word_buffer_set env 0 1 arena)))
+            (if (if (= init 0) (= owner 0) 0)
+                (let ((sample (cc_box_scalar arena 704 3 82)))
+                    (let ((wide (record_apply_test_list arena 129 sample 0)))
+                        (if (= (studio_record_apply env wide) 129)
+                            (let ((overflow (cc_cons arena 704 sample wide))
+                                  (improper (cc_cons arena 704 sample sample)))
+                                (if (= (studio_record_apply env overflow) -51)
+                                    (if (= (studio_record_apply env improper) -57)
+                                        (if (= (studio_record_apply env 0) -51) 0 6) 5) 4))
+                            3)))
+                2))))

@@ -246,6 +246,7 @@ function(laxis_generate_workspace_seed target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_sequence_primitives.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_text_values.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_function_metadata.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_record_apply.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_grapheme_ranges.lxd"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_graph.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_doubly_linked_list.lxs"

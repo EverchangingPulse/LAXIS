@@ -1106,6 +1106,7 @@
         ((eq? name 'type-of) '("type_of" 1 "laxis_reader_introspect_session_type"))
         ((eq? name 'value-size) '("value_size" 0 "laxis_reader_introspect_session_size"))
         ((eq? name 'function-info) '("function_meta_info" 1 "laxis_reader_function_meta_session_info"))
+        ((eq? name 'new) '("record_new" -2 "laxis_reader_native_record_new"))
         ((eq? name 'class-info) '("resource_class_info" 1 "laxis_reader_resource_session_class_info"))
         ((eq? name 'socket?) '("socket_p" 1 "laxis_reader_resource_session_socket_p"))
         ((eq? name 'window?) '("window_p" 1 "laxis_reader_resource_session_window_p"))
@@ -1436,6 +1437,18 @@
                         "    add sp, sp, #32\n    ldr x0, [x29, #16]\n"
                         "    bl laxis_reader_native_condition_make\n"
                         (arm64-boxed-branch-error end)))))
+        ((if (arm64-phase-form? value 'apply 3)
+                (if (if (eq? (at value 1) 'new) (not (syntax-contextual? (at value 1))) false)
+                    (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                        (if (arm64-boxed-unshadowed? 'new visible prior params locals)
+                            (if (arm64-boxed-unshadowed? 'apply visible prior params locals)
+                                (if (null? (arm64-boxed-target 'new targets))
+                                    (null? (arm64-boxed-target 'apply targets)) false) false) false)
+                        false) false) false)
+            (text+ (arm64-boxed-startup-value (at value 2) visible prior
+                        (text+ label "_record_list") end (+ depth 1) params targets locals)
+                "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_studio_record_apply\n"
+                (arm64-boxed-branch-error end)))
         ((arm64-source-head? value 'apply)
             (arm64-require (if (list? value) (if (< 2 (length value)) (< (length value) 34) false) false)
                 "Native apply needs a callable and a final argument list")

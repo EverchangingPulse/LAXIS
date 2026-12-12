@@ -55,6 +55,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/native_sequence_primitives.lxs" sequence-primitives.lxs
     cp "$root/android-runtime/native_text_values.lxs" text-values.lxs
     cp "$root/android-runtime/native_function_metadata.lxs" function-metadata.lxs
+    cp "$root/android-runtime/native_record_apply.lxs" record-apply.lxs
     cp "$root/android-runtime/native_test.lxs" native-test.lxs
     cp "$root/android-runtime/native_grapheme_ranges.lxd" grapheme-ranges.lxd
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
@@ -2615,6 +2616,20 @@ fi
                   (studio-layout-initialize) (chat-load-access) (view)))
             '(defn studio-dispatch (event argument edited) (dispatch event argument edited)))))
 
+(defn launch-record-apply ()
+    (text+
+        (launch-circular-descriptor '("record_new" -2 "laxis_reader_native_record_new"))
+        ".text\n.p2align 2\n.hidden laxis_studio_record_apply\nlaxis_studio_record_apply:\n    stp x29, x30, [sp, #-16]!\n    mov x29, sp\n    sub sp, sp, #1040\n    mov x2, sp\n    bl laxis_reader_record_apply_into\n    mov sp, x29\n    ldp x29, x30, [sp], #16\n    ret\n"
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file "record-apply.lxs") "\n)"))
+            '((native_buffer_capability 0 "")
+              (record_constructor 3 "laxis_reader_native_record_new")
+              (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+              (cc_kind 3 "laxis_reader_cc_kind")
+              (cc_field 4 "laxis_reader_cc_field")
+              (circular_session_arena 1 "laxis_reader_circular_session_arena")
+              (circular_session_words 1 "laxis_reader_circular_session_words")))))
+
 (defn launch-policy (forms production?)
     (arm64-require (launch-defaults-match? forms '(def git-history-page-edges (list "" "")))
         "Studio Git history page-edge default changed")
@@ -2810,6 +2825,7 @@ fi
         (let ((targets (car helpers)))
           (arm64-require (null? (at entry 2)) "studio-entry must take zero arguments")
           (text+
+              (launch-record-apply)
               (launch-post-seed-assembly post-seed)
               (launch-origin-assembly forms bindings)
               (launch-git-target-assembly forms bindings)

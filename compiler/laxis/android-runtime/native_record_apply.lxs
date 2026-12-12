@@ -1,0 +1,26 @@
+; The compiler recognizes the stock constructor before evaluating operands.
+; Keep its 129-handle capacity without widening ordinary variadic closures.
+(defn record_apply_size ((arena :i64) (words :i64) (list :i64) (size :i64)) :i64
+    (if (= list 0) size
+        (if (< 128 size) -51
+            (if (= (cc_kind arena words list) 2)
+                (record_apply_size arena words (cc_field arena words list 2) (+ size 1))
+                -57))))
+
+(defn record_apply_copy ((arena :i64) (words :i64) (list :i64)
+                        (out :i64) (index :i64)) :i64
+    (if (= list 0) 0
+        (let ((stored (word_buffer_set out index 129 (cc_field arena words list 1))))
+            (if (< stored 0) -53
+                (record_apply_copy arena words (cc_field arena words list 2) out (+ index 1))))))
+
+(defn record_apply_into ((env :i64) (list :i64) (out :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words)
+                (let ((count (record_apply_size arena words list 0)))
+                    (if (< count 0) count
+                        (if (= count 0) -51
+                            (let ((copied (record_apply_copy arena words list out 0)))
+                                (if (< copied 0) copied (record_constructor env out count))))))
+                -53))))
