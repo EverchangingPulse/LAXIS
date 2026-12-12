@@ -2916,6 +2916,7 @@ fi
               (worker_arena_init 4 "laxis_arena_init")
               (worker_program_arena_init 4 "laxis_app_arena_init")
               (worker_program_attach_session 6 "laxis_timer_session_attach")
+              (worker_private_attach_session 6 "laxis_timer_session_attach_private")
               (worker_program_invoke 3 "laxis_worker_program_invoke")
               (worker_call_entry_address 0 "laxis_worker_call_entry_address")
               (worker_runtime_invoke 3 "laxis_worker_runtime_invoke")

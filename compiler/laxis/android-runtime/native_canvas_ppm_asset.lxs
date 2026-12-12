@@ -1,0 +1,49 @@
+; Private bridge: the project handle comes from trusted session state. The
+; caller may select only PPM files underneath that project's assets tree.
+
+(defn canvas_asset_preamble ((arena :i64) (path :i64) (index :i64)) :i64
+    (if (= index 9) 1
+        (if (= (native_text_byte arena path index) (literal_byte "projects/" index))
+            (canvas_asset_preamble arena path (+ index 1)) 0)))
+
+(defn canvas_asset_project ((arena :i64) (project :i64) (path :i64)
+                           (length :i64) (index :i64)) :i64
+    (if (= index length) 1
+        (if (= (native_text_byte arena path (+ 9 index)) (native_text_byte arena project index))
+            (canvas_asset_project arena project path length (+ index 1)) 0)))
+
+(defn canvas_asset_directory ((arena :i64) (path :i64) (start :i64) (index :i64)) :i64
+    (if (= index 8) 1
+        (if (= (native_text_byte arena path (+ start index)) (literal_byte "/assets/" index))
+            (canvas_asset_directory arena path start (+ index 1)) 0)))
+
+(defn canvas_asset_ppm_suffix ((arena :i64) (path :i64) (start :i64) (index :i64)) :i64
+    (if (= index 4) 1
+        (if (= (native_text_byte arena path (+ start index)) (literal_byte ".ppm" index))
+            (canvas_asset_ppm_suffix arena path start (+ index 1)) 0)))
+
+(defn canvas_asset_names ((arena :i64) (path :i64) (index :i64)
+                         (suffix :i64) (component :i64)) :i64
+    (if (= index suffix) (< component suffix)
+        (let ((byte (native_text_byte arena path index)))
+            (if (= byte 47)
+                (if (< component index) (canvas_asset_names arena path (+ index 1) suffix (+ index 1)) 0)
+                (if (if (= byte 46) (< component index) (ss_project_byte byte))
+                    (canvas_asset_names arena path (+ index 1) suffix component) 0)))))
+
+(defn canvas_asset_path_ok ((arena :i64) (project :i64) (path :i64)) :i64
+    (let ((pn (native_text_size arena project)) (length (native_text_size arena path)))
+        (if (if (< 0 pn) (if (< pn 41) (< length 241) 0) 0)
+            (let ((relative (+ 17 pn)) (suffix (- length 4)))
+                (if (if (< relative suffix) (ss_project_name arena project pn 0) 0)
+                    (if (canvas_asset_preamble arena path 0)
+                        (if (canvas_asset_project arena project path pn 0)
+                            (if (canvas_asset_directory arena path (+ 9 pn) 0)
+                                (if (canvas_asset_ppm_suffix arena path suffix 0)
+                                    (canvas_asset_names arena path relative suffix relative) 0) 0) 0) 0) 0))
+            0)))
+
+(defn canvas_ppm_asset_bytes ((env :i64) (project :i64) (path :i64)) :i64
+    (if (canvas_asset_path_ok (native_arena env) project path)
+        (studio_asset_bytes env path)
+        -61))

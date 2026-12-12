@@ -1,5 +1,6 @@
 /* Native Studio command transport; no file evaluator or alternate runtime. */
 #include "studio-request-json.h"
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -18,6 +19,7 @@ extern int64_t laxis_arena_car(const void*,int64_t);
 extern int64_t laxis_arena_cdr(const void*,int64_t);
 extern int64_t laxis_arena_scalar_payload(const void*,int64_t);
 extern struct laxis_studio_text laxis_arena_text_view(const void*,int64_t);
+extern int64_t laxis_reader_studio_check_init(const void*,int64_t,void*);
 
 static struct laxis_studio_text bytes(const char *text) {
     return (struct laxis_studio_text){(const unsigned char*)text,(int64_t)strlen(text)};
@@ -130,11 +132,106 @@ static int ide_task(char **argv) {
     return result;
 }
 
+/* Private scratch storage is a POSIX transport only. Descend by file
+ * descriptor and unlink symlinks themselves, never their targets. */
+static int clear_scratch(int fd,int depth) {
+    if (depth>=32) return -1;
+    const int scan=openat(fd,".",O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+    if (scan<0) return -1;
+    DIR *dir=fdopendir(scan);
+    if (!dir) { close(scan); return -1; }
+    int status=0;
+    for (;;) {
+        errno=0;
+        const struct dirent *entry=readdir(dir);
+        if (!entry) {
+            if (errno) status=-1;
+            break;
+        }
+        const char *name=entry->d_name;
+        if (!strcmp(name,".") || !strcmp(name,"..")) continue;
+        struct stat st;
+        if (fstatat(fd,name,&st,AT_SYMLINK_NOFOLLOW)) { status=-1; continue; }
+        if (!S_ISDIR(st.st_mode)) {
+            if (unlinkat(fd,name,0)) status=-1;
+            continue;
+        }
+        const int child=openat(fd,name,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+        if (child<0) { status=-1; continue; }
+        const int cleared=clear_scratch(child,depth+1);
+        close(child);
+        if (cleared<0 || unlinkat(fd,name,AT_REMOVEDIR)) status=-1;
+    }
+    if (closedir(dir)) status=-1;
+    return status;
+}
+
+static int check_scratch(int parent,char *name,size_t size) {
+    for (int attempt=0;attempt<8;attempt++) {
+        const int n=snprintf(name,size,".ide-check-%08" PRIx32 "%08" PRIx32,
+            arc4random(),arc4random());
+        if (n<0 || (size_t)n>=size) return -1;
+        if (mkdirat(parent,name,0700)) {
+            if (errno==EEXIST) continue;
+            return -1;
+        }
+        const int fd=openat(parent,name,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+        if (fd<0) {
+            const int error=errno;
+            (void)unlinkat(parent,name,AT_REMOVEDIR);
+            errno=error;
+        }
+        return fd;
+    }
+    return -1;
+}
+
+static int ide_check(char **argv) {
+    if (!matches_linked_source(argv[3])) {
+        fputs("IDE check requires the linked Studio source; custom candidates are not supported\n",stderr);
+        return 1;
+    }
+    const int parent=open(argv[2],O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+    if (parent<0) { perror("open Studio workspace"); return 1; }
+    char name[64];
+    const int fd=check_scratch(parent,name,sizeof name);
+    if (fd<0) { close(parent); perror("create IDE scratch workspace"); return 1; }
+    struct laxis_studio_json_buffer out={malloc(REPLY_LIMIT),REPLY_LIMIT,0};
+    struct laxis_studio_owner *owner=NULL;
+    struct laxis_studio_launch_result diagnostic={.phase=LAXIS_STUDIO_LAUNCH_SERVICES};
+    int64_t status=-53;
+    if (out.data) {
+        if (fputs("PHASE Initialize candidate IDE in isolated scratch workspace\n",stdout)<0 ||
+            fflush(stdout)) status=-1;
+        else status=laxis_studio_owner_start(fd,absent,absent,laxis_reader_studio_check_init,
+            &out,&owner,&diagnostic);
+    }
+    laxis_studio_owner_destroy(owner);
+    free(out.data);
+    struct stat expected,actual;
+    const int cleared=clear_scratch(fd,0)==0 && !fstat(fd,&expected) &&
+        !fstatat(parent,name,&actual,AT_SYMLINK_NOFOLLOW) &&
+        expected.st_dev==actual.st_dev && expected.st_ino==actual.st_ino &&
+        !unlinkat(parent,name,AT_REMOVEDIR);
+    close(fd);
+    close(parent);
+    if (!cleared) fputs("Could not remove the IDE scratch workspace\n",stderr);
+    if (status<0) {
+        fprintf(stderr,"Compiled Studio smoke check failed (phase %" PRId64 ", status %" PRId64 ")\n",
+            diagnostic.phase,status);
+    }
+    if (!cleared || status<0) return 1;
+    return fputs("PASS IDE startup and root view\nPROGRESS 1/1\nPASS IDE SMOKE CHECK\n",stdout)<0 ||
+        fflush(stdout) ? 1 : 0;
+}
+
 int main(int argc,char **argv) {
     if (argc==8 && strcmp(argv[1],"ide-task")==0) return ide_task(argv);
+    if (argc==4 && strcmp(argv[1],"ide-check")==0) return ide_check(argv);
     if (argc<3 || strcmp(argv[1],"studio-request")!=0 || (argc-3)%3!=0) {
         fputs("Usage: lisp studio-request WORKSPACE [EVENT ARGUMENT EDITED ...]\n"
-              "       lisp ide-task WORKSPACE LINKED_STUDIO_SOURCE PROJECT ACTION TARGET PROFILE\n",stderr);
+              "       lisp ide-task WORKSPACE LINKED_STUDIO_SOURCE PROJECT ACTION TARGET PROFILE\n"
+              "       lisp ide-check WORKSPACE LINKED_STUDIO_SOURCE\n",stderr);
         return 2;
     }
     const int fd=open(argv[2],O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);

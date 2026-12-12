@@ -67,7 +67,7 @@ inputs=("$rt/studio-json-text.lxs" "$rt/studio-json-model.lxs" "$root/android-ru
 if [[ $profile == app ]]; then
     inputs+=("$root/android-runtime/standalone-app-reply.lxs" "$root/android-runtime/standalone-app-state.lxs")
 else
-    inputs+=("$root/android-runtime/studio_render_scope.lxs" "$root/android-runtime/studio_query_input.lxs")
+    inputs+=("$root/android-runtime/studio_render_scope.lxs" "$root/android-runtime/studio_query_input.lxs" "$root/android-runtime/studio-init-check.lxs")
 fi
 "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "${inputs[@]}")
 )" "$profile" > generated.S

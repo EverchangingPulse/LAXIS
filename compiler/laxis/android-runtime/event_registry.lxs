@@ -14,7 +14,8 @@
             (event_append r name call ctx function) -4)))
 (defn event_on_value ((r :i64) (name :i64) (function :i64)) :i64
     (let ((arity (event_value_arity r function)))
-        (if (< arity 0) arity
+        ; -2 is the callable ABI sentinel for a valid variadic function.
+        (if (if (= arity -2) 0 (< arity 0)) arity
             (event_on r name 0 0 function))))
 (defn event_off ((r :i64) (id :i64)) :i64
     (if (< id 1) 0

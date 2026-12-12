@@ -22,7 +22,8 @@
 (defn timer_schedule_value ((q :i64) (delay :i64) (periodic :i64) (function :i64)) :i64
     (if (if (< delay 1) 1 (< 3600000 delay)) -2
         (let ((arity (timer_value_arity q function)))
-            (if (< arity 0) arity
+            ; -2 is the callable ABI sentinel for a valid variadic function.
+            (if (if (= arity -2) 0 (< arity 0)) arity
                 (timer_schedule q delay periodic 0 0 function)))))
 
 (defn timer_cancel ((q :i64) (id :i64)) :i64

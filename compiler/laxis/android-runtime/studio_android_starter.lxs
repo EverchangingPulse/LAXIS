@@ -1,0 +1,68 @@
+; Plan only. Pass the authenticated packaged entry/test templates and a
+; no-follow project-root probe result. Publish the complete result only with
+; an atomic, no-replace directory transaction that rechecks vacancy.
+(defn studio-starter-slug-tail? (codes)
+    (if (null? codes) true
+        (let ((cp (car codes)))
+            (if (if (sa-alnum? cp true) true (= cp 45))
+                (studio-starter-slug-tail? (cdr codes)) false))))
+
+(defn studio-starter-slug? (name)
+    (if (string? name)
+        (if (sa-between? (text-length name) 1 40)
+            (let ((codes (text->codepoints name)))
+                (if (sa-lower? (car codes)) (studio-starter-slug-tail? (cdr codes)) false))
+            false)
+        false))
+
+(defn studio-starter-source? (source maximum)
+    (if (string? source)
+        (if (sa-between? (text-length source) 1 maximum)
+            (if (text-valid-utf8? source)
+                (not (text-contains? source (codepoints->text (list 0)))) false)
+            false)
+        false))
+
+(defn studio-starter-app-document (name label id)
+    (list 'lxd '(kind app) (list 'name name)
+        (list 'payload
+            (list 'standalone-app (list 'id id) (list 'name label)
+                '(version "1.0.0") '(version-code 1) '(assets nil) '(permissions nil)))))
+
+(defn studio-starter-rows (name root entry source tests app)
+    (list (list (text+ root name ".lxp") (studio-project-manifest-text (ps-project-doc name)))
+          (list entry source)
+          (list (text+ root "tests/check-project.lxs") tests)
+          (list (text+ root "app.lxd") (studio-data-repr app))))
+
+(defn studio-starter-admit (name label id source tests)
+    (let ((root (text+ "projects/" name "/"))
+          (app (studio-starter-app-document name label id))
+          (test-source (text+ "(load \"src/project-entry.lxs\")\n" tests)))
+        (let ((entry (text+ root "src/project-entry.lxs")))
+            (let ((target (standalone-app-plan app name entry (list entry) (list entry))))
+                (if (car target)
+                    (let ((entry-check (studio-project-export-source entry source nil)))
+                        (if (car entry-check)
+                            (if (member? 'dispatch (at entry-check 1))
+                                (let ((test-check (studio-source-spans test-source)))
+                                    (if (car test-check)
+                                        (list true root entry (studio-starter-rows name root entry source test-source app))
+                                        (list false (text+ "Invalid starter test at byte " (at test-check 1) "."))))
+                                (list false "Missing standalone dispatch function (event argument state)."))
+                            entry-check))
+                    target)))))
+
+(defn studio-android-starter-plan (name label id source tests occupied)
+    (cond
+        ((not (studio-starter-slug? name))
+            (list false "Use a lowercase project slug with letters, digits or hyphens."))
+        ((eq? occupied 'occupied)
+            (list false "A project directory with that name already exists."))
+        ((not (eq? occupied 'vacant))
+            (list false "Cannot verify that the project directory is vacant."))
+        ((not (studio-starter-source? source 65536))
+            (list false "Invalid standalone app starter source."))
+        ((not (studio-starter-source? tests (- 65536 (text-length "(load \"src/project-entry.lxs\")\n"))))
+            (list false "Invalid standalone app starter tests."))
+        (else (studio-starter-admit name label id source tests))))

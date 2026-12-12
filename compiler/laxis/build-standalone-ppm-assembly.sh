@@ -2,12 +2,12 @@
 # Offline-only compiler invocation; the resulting reader has no C++ dependency.
 set -euo pipefail
 profile=stream
-if [[ ${1:-} == --canvas-decoder || ${1:-} == --canvas-decoder-test ]]; then
+if [[ ${1:-} == --canvas-decoder || ${1:-} == --canvas-decoder-test || ${1:-} == --canvas-asset || ${1:-} == --canvas-asset-test ]]; then
     profile=${1#--}
     shift
 fi
 if (( $# != 2 )); then
-    echo "Usage: $0 [--canvas-decoder|--canvas-decoder-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2
+    echo "Usage: $0 [--canvas-decoder|--canvas-decoder-test|--canvas-asset|--canvas-asset-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2
     exit 2
 fi
 bootstrap=$(realpath "$1")
@@ -26,6 +26,29 @@ cd "$work"
 } > compiler.lxs
 if [[ $profile == stream ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/standalone-runtime/ppm-codec.lxs")
+)" > generated.S
+elif [[ $profile == canvas-asset || $profile == canvas-asset-test ]]; then
+    cat >> compiler.lxs <<'LXS'
+(defn emit-canvas-asset (src)
+    (list true (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")
+          (native_arena 1 "laxis_native_arena")
+          (native_text_size 2 "laxis_native_text_size")
+          (native_text_byte 3 "laxis_native_text_byte")
+          (ss_project_name 4 "laxis_reader_ss_project_name")
+          (ss_project_byte 1 "laxis_reader_ss_project_byte")
+          (studio_asset_bytes 2 "laxis_native_studio_app_asset_bytes")
+          (canvas_from_ppm 4 "laxis_reader_canvas_from_ppm")
+          (canvas_width 3 "laxis_reader_canvas_width")
+          (canvas_height 3 "laxis_reader_canvas_height")
+          (canvas_pixel_read 5 "laxis_reader_canvas_pixel_read")))))
+LXS
+    cp "$root/android-runtime/native_canvas_ppm_asset.lxs" asset.lxs
+    if [[ $profile == canvas-asset-test ]]; then
+        printf '\n' >> asset.lxs
+        cat "$root/tests_native_canvas_ppm_asset.lxs" >> asset.lxs
+    fi
+    "$bootstrap" call-task "$work/compiler.lxs" emit-canvas-asset "($(cat asset.lxs)
 )" > generated.S
 else
     cat >> compiler.lxs <<'LXS'

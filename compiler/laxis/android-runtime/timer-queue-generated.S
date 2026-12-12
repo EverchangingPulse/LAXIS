@@ -351,10 +351,25 @@ laxis_reader_timer_schedule_value:
     sub x9, x29, #80
     ldr x0, [x9]
     str x0, [sp, #-16]!
+    movz x0, #65534
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_timer_schedule_value_elqf
+    movz x0, #0
+    b .Llaxis_reader_timer_schedule_value_elqj
+.Llaxis_reader_timer_schedule_value_elqf:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
     movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
+.Llaxis_reader_timer_schedule_value_elqj:
     cbz x0, .Llaxis_reader_timer_schedule_value_elf
     sub x9, x29, #80
     ldr x0, [x9]

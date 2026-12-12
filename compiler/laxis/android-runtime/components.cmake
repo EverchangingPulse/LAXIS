@@ -316,6 +316,7 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-request-json.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_render_scope.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_query_input.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-init-check.lxs"
             VERBATIM)
         list(APPEND seed_sources "${reply}" "${laxis_standalone}/studio-wire-buffer.S"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-request-json.c"

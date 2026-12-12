@@ -58,7 +58,23 @@ LXS
     test ! -e "$w/pwn"
     timeout 30 "$qemu" "$cli" studio-request "$w" > "$w/request.out"
     grep -Fq '[true,' "$w/request.out"
+    mkdir "$w/check-workspace"
+    printf '%s\n' 'existing workspace contents' > "$w/check-workspace/user.lxs"
+    cp -- "$studio" "$w/linked-studio.lxs"
+    timeout 30 "$qemu" "$cli" ide-check "$w/check-workspace" "$w/linked-studio.lxs" > "$w/check.out"
+    printf '%s\n' 'PHASE Initialize candidate IDE in isolated scratch workspace' \
+        'PASS IDE startup and root view' 'PROGRESS 1/1' 'PASS IDE SMOKE CHECK' > "$w/check.expected"
+    cmp -- "$w/check.expected" "$w/check.out"
+    status=0
+    timeout 30 "$qemu" "$cli" ide-check "$w/check-workspace" "$w/other.lxs" \
+        > "$w/reject.out" 2> "$w/reject.err" || status=$?
+    test "$status" -eq 1
+    test ! -s "$w/reject.out"
+    grep -Fxq 'IDE check requires the linked Studio source; custom candidates are not supported' "$w/reject.err"
+    test "$(ls -A -- "$w/check-workspace")" = user.lxs
+    grep -Fxq 'existing workspace contents' "$w/check-workspace/user.lxs"
     echo "PASS: production CLI uses compiled Studio for Build/Test/Clean/Run/Mixed Run/Log and rejects untrusted input"
+    echo "PASS: production IDE smoke check validates the linked startup view and leaves the workspace unchanged"
     exit 0
 fi
 

@@ -4,6 +4,7 @@
 #include <stdlib.h>
 
 extern int64_t laxis_aot_install_native_entries(struct laxis_environment*);
+extern int64_t laxis_native_studio_primitive_function(struct laxis_environment*,int64_t);
 extern int64_t laxis_arena_init(void *,size_t,size_t,size_t);
 extern int64_t laxis_arena_scalar(void *,int64_t,int64_t);
 extern int64_t laxis_arena_scalar_payload(void *,int64_t);
@@ -183,6 +184,98 @@ static void check_compiled_session(int64_t identity) {
     puts("PASS: LAXIS-compiled fn captures survive registration and run in later native timer/event calls");
     puts("PASS: directly compiled LAXIS invokes session timers and returns ordered event lists");
 }
+static void check_first_class_session(int64_t private_only) {
+    struct laxis_timer_session session;
+    struct laxis_timer_entry timers[4];
+    struct laxis_event_entry events[4];
+    CHECK(laxis_arena_init(memory,sizeof memory,512,256)==0);
+    CHECK(laxis_environment_init(&env,memory,frames,8,rows,16)==0);
+    CHECK(laxis_aot_install_native_entries(&env)==0);
+    if (private_only) {
+        CHECK(laxis_timer_session_attach_private(&env,&session,timers,4,events,4)==0);
+    } else {
+        CHECK(laxis_timer_session_attach(&env,&session,timers,4,events,4)==0);
+    }
+    const int64_t callables=laxis_native_function_new(&env,16);
+    const int64_t call_aliases=laxis_native_function_new(&env,17);
+    const int64_t clock_shadow=laxis_native_function_new(&env,18);
+    const int64_t identity=laxis_native_function_new(&env,0);
+    const int64_t constant=laxis_native_function_new(&env,10);
+    CHECK(callables>0 && call_aliases>0 && identity>0 && clock_shadow>0 && constant>0);
+    CHECK(laxis_arena_scalar_payload(memory,laxis_native_call(&env,clock_shadow,-1,&constant,1))==93);
+    CHECK(laxis_environment_begin(&env)==0);
+    const int64_t topic=laxis_environment_intern(&env,(const unsigned char*)"tick",4);
+    CHECK(topic>0 && laxis_environment_commit(&env)==0);
+    const int64_t args[]={topic,identity,laxis_arena_scalar(memory,3,41)};
+    CHECK(args[2]>0);
+
+    if (private_only) {
+        const int64_t direct_timer=laxis_native_function_new(&env,3);
+        const int64_t direct_event=laxis_native_function_new(&env,4);
+        const int64_t event_args[]={topic,identity,identity,args[2]};
+        CHECK(direct_timer>0 && direct_event>0);
+        CHECK(laxis_native_call(&env,direct_timer,-1,&identity,1)==-3);
+        CHECK(laxis_native_call(&env,direct_event,-1,event_args,4)==-3);
+        const int64_t argc[]={2,2,1,0,1,1,2,1,2};
+        const int64_t timer_args[]={laxis_arena_scalar(memory,3,1),identity,0};
+        const int64_t emit_args[]={topic,args[2],0};
+        int64_t available=laxis_native_call(&env,callables,-1,0,0);
+        for (size_t i=0;i<sizeof argc/sizeof *argc;++i) {
+            const int64_t handle=take(&available);
+            const int64_t *operands=i==6 ? event_args : i==8 ? emit_args : timer_args;
+            CHECK(laxis_native_callable_arity(&env,handle)==argc[i]);
+            CHECK(laxis_native_call(&env,handle,-1,operands,argc[i])==-3);
+            CHECK(laxis_native_call(&env,handle,-1,operands,argc[i]+1)==-51);
+        }
+        CHECK(available==0);
+        CHECK(laxis_native_call(&env,call_aliases,-1,args,3)==-3);
+        CHECK(session.timers.next==1 && session.timers.now==0);
+        CHECK(session.events.next==1 && session.events.used==0);
+        puts("PASS: private native worker attachments reject direct and first-class timer/event use");
+        return;
+    }
+
+    int64_t first=laxis_native_call(&env,callables,-1,0,0);
+    int64_t second=laxis_native_call(&env,callables,-1,0,0);
+    const int64_t arities[]={2,2,1,0,1,1,2,1,2};
+    for (size_t i=0;i<sizeof arities/sizeof *arities;++i) {
+        const int64_t handle=take(&first);
+        CHECK(handle==take(&second) && laxis_native_callable_arity(&env,handle)==arities[i]);
+    }
+    CHECK(first==0 && second==0);
+    int64_t results=laxis_native_call(&env,call_aliases,-1,args,3);
+    const int64_t numbers[]={0,3,2,0,1,0};
+    for (size_t i=0;i<sizeof numbers/sizeof *numbers;++i) {
+        const int64_t value=take(&results);
+        CHECK(laxis_arena_kind(memory,value)==(i==3 || i==4 ? 4 : 3));
+        CHECK(laxis_arena_scalar_payload(memory,value)==numbers[i]);
+    }
+    int64_t emitted=take(&results);
+    CHECK(take(&emitted)==args[2] && emitted==0);
+    CHECK(laxis_arena_scalar_payload(memory,take(&results))==1);
+    CHECK(take(&results)==0 && results==0);
+    puts("PASS: all nine compiled timer/event values preserve identity, arity, apply, and lexical shadowing");
+
+    /* The canonical list constructor implements the variadic ABI, not a
+     * malformed descriptor with a negative arity. */
+    const int64_t variadic=laxis_native_studio_primitive_function(&env,14);
+    CHECK(variadic>0 && laxis_native_callable_arity(&env,variadic)==-2);
+    const int64_t variadic_args[]={topic,variadic,args[2]};
+    results=laxis_native_call(&env,call_aliases,-1,variadic_args,3);
+    const int64_t variadic_numbers[]={2,3,4,0,1,0};
+    for (size_t i=0;i<sizeof variadic_numbers/sizeof *variadic_numbers;++i) {
+        const int64_t value=take(&results);
+        CHECK(laxis_arena_kind(memory,value)==(i==3 || i==4 ? 4 : 3));
+        CHECK(laxis_arena_scalar_payload(memory,value)==variadic_numbers[i]);
+    }
+    emitted=take(&results);
+    int64_t payload_list=take(&emitted);
+    CHECK(take(&payload_list)==args[2] && payload_list==0 && emitted==0);
+    CHECK(laxis_arena_scalar_payload(memory,take(&results))==1);
+    CHECK(take(&results)==0 && results==0);
+    puts("PASS: native timer and event policy accepts genuine variadic LAXIS callbacks");
+}
+
 int main(void) {
     CHECK(laxis_arena_init(memory,sizeof memory,512,256)==0);
     CHECK(laxis_environment_init(&env,memory,frames,8,rows,16)==0);
@@ -231,4 +324,6 @@ int main(void) {
     puts("PASS: native timer delivers due times, propagates errors, and cancels periodic callbacks");
     check_events(identity,failing,binary);
     check_compiled_session(identity);
+    check_first_class_session(0);
+    check_first_class_session(1);
 }

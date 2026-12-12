@@ -578,7 +578,6 @@ int64_t laxis_native_initializer(struct laxis_environment *env,int64_t index) {
 }
 /* Private compiler ABI. Descriptors are emitted in relro, never decoded
  * from source, user values or an image. Capture lists hold local handles. */
-struct laxis_closure_descriptor { int64_t arity, captures; laxis_native_entry entry; };
 struct laxis_closure_slot { const struct laxis_closure_descriptor *code; int64_t captures; };
 extern struct laxis_closure_slot laxis_native_closure_slot_read(void *,int64_t);
 extern int64_t laxis_native_closure_slot_new(void *,const struct laxis_closure_descriptor *,int64_t);

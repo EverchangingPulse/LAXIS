@@ -150,6 +150,32 @@ INTERNAL int64_t laxis_native_studio_stock_test(struct laxis_environment *env,
 extern int64_t laxis_native_studio_source(struct laxis_environment*);
 static int same_workspace_bytes(int fd,const unsigned char *data,size_t size);
 
+/* Read an already-confined descriptor, counting bytes from the descriptor
+ * rather than trusting its size or handing a pathname back to the caller. */
+static int64_t workspace_read_owned(struct laxis_environment *env,int fd) {
+    unsigned char *data=malloc(READ_LIMIT+1);
+    if (!data) { close(fd); return -53; }
+    size_t size=0;
+    int64_t result=WORKSPACE_LIMIT;
+    while (size<=READ_LIMIT) {
+        ssize_t got=read(fd,data+size,READ_LIMIT+1-size);
+        if (got<0 && errno==EINTR) continue;
+        if (got<0) { result=WORKSPACE_IO; break; }
+        if (!got) { result=laxis_native_startup_literal_text(env,data,(int64_t)size); break; }
+        size+=(size_t)got;
+    }
+    close(fd);
+    free(data);
+    return result;
+}
+
+/* Only the private compiled LAXIS asset gate calls this transport. It is
+ * not a source-read or guest primitive. */
+INTERNAL int64_t laxis_native_studio_app_asset_bytes(struct laxis_environment *env,int64_t name) {
+    const int fd=workspace_open_kind(env,name,2);
+    return fd<0 ? fd : workspace_read_owned(env,fd);
+}
+
 INTERNAL int64_t laxis_native_studio_workspace_read(struct laxis_environment *env,int64_t path) {
     const int fd=workspace_open(env,path);
     if (fd<0) return fd;
@@ -166,20 +192,7 @@ INTERNAL int64_t laxis_native_studio_workspace_read(struct laxis_environment *en
             return exact>0 ? laxis_native_studio_source(env) : WORKSPACE_IO;
         }
     }
-    unsigned char *data=malloc(READ_LIMIT+1);
-    if (!data) { close(fd); return -53; }
-    size_t size=0;
-    int64_t result=WORKSPACE_LIMIT;
-    while (size<=READ_LIMIT) {
-        ssize_t got=read(fd,data+size,READ_LIMIT+1-size);
-        if (got<0 && errno==EINTR) continue;
-        if (got<0) { result=WORKSPACE_IO; break; }
-        if (!got) { result=laxis_native_startup_literal_text(env,data,(int64_t)size); break; }
-        size+=(size_t)got;
-    }
-    close(fd);
-    free(data);
-    return result;
+    return workspace_read_owned(env,fd);
 }
 
 /* Platform directory transport. File eligibility is the linked LAXIS

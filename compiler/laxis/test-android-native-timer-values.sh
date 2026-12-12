@@ -50,8 +50,22 @@ cat > timers.lxs <<'LXS'
     (fn () (fn (amount) (set seed (+ seed amount)))))
 (defn capture-loop (n acc)
     (if (eq? n 0) acc (capture-loop (+ n -1) (cons (fn () n) acc))))
+(defn session-callables ()
+    (list after-ms every-ms cancel-timer clock-ms advance-time-ms run-for-ms
+          on-event off-event emit-event))
+(defn call-scheduler-aliases (topic handler payload)
+    (let ((once after-ms) (repeat every-ms) (cancel cancel-timer) (clock clock-ms)
+          (advance advance-time-ms) (wall run-for-ms) (on on-event) (off off-event)
+          (emit emit-event))
+        (let ((one (funcall once 2 handler)) (two (apply repeat (list 1 handler)))
+              (subscription (funcall on topic handler)))
+            (list (funcall clock) (funcall advance 2) (funcall clock)
+                  (funcall cancel one) (funcall cancel two) (funcall wall 0)
+                  (funcall emit topic payload) (funcall off subscription)
+                  (funcall emit topic payload)))))
+(defn clock-shadow (clock-ms) (funcall clock-ms))
 LXS
-"$root/build-closed-source-assembly.sh" --boxed-entries timers.lxs:due-identity,timers.lxs:due-fail,timers.lxs:invalid-arity,timers.lxs:compiled-timers,timers.lxs:compiled-events,timers.lxs:next-value,timers.lxs:timer-sequence,timers.lxs:indirect-test,timers.lxs:indirect-fail,timers.lxs:indirect-zero,timers.lxs:const-result,timers.lxs:make-handler,timers.lxs:install-later,timers.lxs:install-shared,timers.lxs:nest-handler,timers.lxs:capture-loop "$bootstrap" callbacks.S timers.lxs
+"$root/build-closed-source-assembly.sh" --boxed-entries timers.lxs:due-identity,timers.lxs:due-fail,timers.lxs:invalid-arity,timers.lxs:compiled-timers,timers.lxs:compiled-events,timers.lxs:next-value,timers.lxs:timer-sequence,timers.lxs:indirect-test,timers.lxs:indirect-fail,timers.lxs:indirect-zero,timers.lxs:const-result,timers.lxs:make-handler,timers.lxs:install-later,timers.lxs:install-shared,timers.lxs:nest-handler,timers.lxs:capture-loop,timers.lxs:session-callables,timers.lxs:call-scheduler-aliases,timers.lxs:clock-shadow "$bootstrap" callbacks.S timers.lxs
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
     -I"$root/android-runtime" "$root/tests-android-native-timer-values.c" callbacks.S \
     "$root"/android-runtime/{timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,timer-session.c,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \

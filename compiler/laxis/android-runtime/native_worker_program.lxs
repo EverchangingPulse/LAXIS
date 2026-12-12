@@ -16,7 +16,7 @@
                 (let ((initialized (worker_program_arena_init arena (worker_program_arena_bytes)
                                     (worker_program_slots) (worker_program_text_bytes))))
                     (let ((header (if (< initialized 0) initialized (worker_child_header env arena))))
-                        (let ((ready (if (< header 0) header (worker_services_attach env (worker_program_session env)))))
+                        (let ((ready (if (< header 0) header (worker_services_attach env (worker_program_session env) 1))))
                             (if (< ready 0)
                                 (let ((released (worker_platform_unmap env (worker_program_span)))) ready)
                                 env)))))

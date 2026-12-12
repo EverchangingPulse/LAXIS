@@ -1257,9 +1257,18 @@
         ((eq? name 'with-at) '("sequence_with_at" 3 "laxis_reader_sequence_session_with_at"))
         (else nil)))
 
+(defn arm64-boxed-timer-primitive-index (name)
+    (cond
+        ((eq? name 'after-ms) 0) ((eq? name 'every-ms) 1) ((eq? name 'cancel-timer) 2)
+        ((eq? name 'clock-ms) 3) ((eq? name 'advance-time-ms) 4) ((eq? name 'run-for-ms) 5)
+        ((eq? name 'on-event) 6) ((eq? name 'off-event) 7) ((eq? name 'emit-event) 8)
+        (else nil)))
+
 (defn arm64-boxed-studio-primitive? (name)
     (if (null? (arm64-boxed-circular-primitive name))
-        (not (null? (arm64-boxed-studio-primitive-index name))) true))
+        (if (null? (arm64-boxed-timer-primitive-index name))
+            (not (null? (arm64-boxed-studio-primitive-index name))) true)
+        true))
 
 (defn arm64-boxed-interpreter-transport-capable? (prior)
     (if (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12) true
@@ -1275,14 +1284,18 @@
                 "runtime_next" nil))))
 
 (defn arm64-boxed-studio-primitive-value (name end)
-    (let ((circular (arm64-boxed-circular-primitive name)))
+    (let ((circular (arm64-boxed-circular-primitive name))
+          (timer (arm64-boxed-timer-primitive-index name)))
         (text+ "    ldr x0, [x29, #16]\n"
-            (if (null? circular)
-                (text+ "    mov x1, #" (arm64-boxed-studio-primitive-index name)
-                    "\n    bl laxis_native_studio_primitive_function\n")
-                (let ((descriptor (text+ "laxis_circular_descriptor_" (car circular))))
-                    (text+ "    adrp x1, " descriptor "\n    add x1, x1, :lo12:" descriptor
-                        "\n    bl laxis_reader_circular_session_function\n")))
+            (cond
+                (circular
+                    (let ((descriptor (text+ "laxis_circular_descriptor_" (car circular))))
+                        (text+ "    adrp x1, " descriptor "\n    add x1, x1, :lo12:" descriptor
+                            "\n    bl laxis_reader_circular_session_function\n")))
+                ((not (null? timer))
+                    (text+ "    mov x1, #" timer "\n    bl laxis_native_timer_session_function\n"))
+                (else (text+ "    mov x1, #" (arm64-boxed-studio-primitive-index name)
+                            "\n    bl laxis_native_studio_primitive_function\n")))
             (arm64-boxed-branch-error end))))
 
 (defn arm64-boxed-studio-primitive-index (value)
@@ -1417,7 +1430,9 @@
                 (if (null? local)
                     (if (< parameter 0)
                         (let ((binding (arm64-startup-binding-op name prior))
-                              (target (arm64-boxed-target value targets)))
+                              (target (arm64-boxed-target value targets))
+                              (timer (if (syntax-contextual? value) nil
+                                         (arm64-boxed-timer-primitive-index value))))
                             (if (if (< binding 0)
                                     (if (null? target) false
                                         (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12))
@@ -1430,9 +1445,10 @@
                                     (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_studio_car_function\n"
                                         (arm64-boxed-branch-error end))
                                     (if (if (< binding 0)
-                                            (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
-                                                (if (not (null? (arm64-boxed-guest-reader-lane value prior))) true
-                                                    (arm64-boxed-studio-primitive? value)) false)
+                                            (if (not (null? timer)) (null? target)
+                                                (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                                                    (if (not (null? (arm64-boxed-guest-reader-lane value prior))) true
+                                                        (arm64-boxed-studio-primitive? value)) false))
                                             false)
                                         (if (not (null? (arm64-boxed-guest-reader-lane value prior)))
                                             (let ((descriptor (text+ "laxis_circular_descriptor_guest_read_"

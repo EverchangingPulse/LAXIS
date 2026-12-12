@@ -1,0 +1,46 @@
+; The CLI checks the same compiled init view that Android consumes. Preserve
+; the historical envelope contract: Boolean, seven-field root node, action.
+(defn studio_init_list_size ((arena :i64) (value :i64) (remaining :i64)) :i64
+    (if (= remaining 0) (= value 0)
+        (if (= (arena_kind arena value) 2)
+            (studio_init_list_size arena (arena_cdr arena value) (- remaining 1)) 0)))
+
+(defn studio_init_field ((arena :i64) (items :i64) (index :i64)) :i64
+    (if (= (arena_kind arena items) 2)
+        (if (= index 0) (arena_car arena items)
+            (studio_init_field arena (arena_cdr arena items) (- index 1))) 0))
+
+(defn studio_init_error_prefix ((arena :i64) (text :i64) (index :i64)) :i64
+    (let ((expected (literal_byte "IDE error during init: " index)))
+        (if (< expected 0) 1
+            (if (= (arena_lexeme_byte arena text index) expected)
+                (studio_init_error_prefix arena text (+ index 1)) 0))))
+
+(defn studio_init_caught_error ((arena :i64) (model :i64)) :i64
+    (let ((notice (studio_init_field arena model 7)))
+        (if (= (arena_kind arena notice) 1)
+            (studio_init_error_prefix arena notice 0) 0)))
+
+(defn studio_init_model_valid ((arena :i64) (model :i64)) :i64
+    (if (= (arena_kind arena model) 2)
+        (let ((head (arena_car arena model)) (tail (arena_cdr arena model)))
+            (if (if (= (arena_kind arena head) 4) (= (arena_kind arena tail) 2) 0)
+                (if (= (arena_kind arena (arena_cdr arena tail)) 2)
+                    (if (studio_init_list_size arena (arena_car arena tail) 7)
+                        (= (studio_init_caught_error arena model) 0) 0) 0)
+                0))
+        0))
+
+(defn studio_check_init ((arena :i64) (model :i64) (out :i64)) :i64
+    (if (if (= (arena_kind arena model) (studio_render_tag))
+            (= model (word_buffer_get arena 0 4)) 0)
+        (let ((words (studio_render_slot_words arena)) (i (* 4 model)))
+            (let ((copy (word_buffer_get arena (+ i 1) words))
+                  (value (word_buffer_get arena (+ i 2) words)))
+                (let ((accepted (studio_init_model_valid (+ copy (studio_render_arena_offset)) value)))
+                    ; Consume the retained render snapshot even when the check
+                    ; rejects its model. It must not outlive the owner callback.
+                    (let ((status (studio_render_reply arena model out)))
+                        (if (< status 0) status (if accepted 0 -52))))))
+        (if (studio_init_model_valid arena model)
+            (studio_json_write_reply arena model out) -52)))

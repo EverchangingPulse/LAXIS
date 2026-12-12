@@ -14,6 +14,20 @@ public final class PersistentShellTest {
         Path root=Files.createDirectories(base.resolve("projects/Demo"));Path other=Files.createDirectories(base.resolve("projects/Other"));Path downloads=Files.createDirectories(base.resolve("Download"));
         ExecutorService worker=Executors.newSingleThreadExecutor();
         try(TerminalSessions sessions=new TerminalSessions(base.toFile(),sh)){
+            Path mockCli=base.resolve("mock CLI");
+            Files.writeString(mockCli,"#!"+sh+"\nprintf '<%s>\\n' \"$@\"\n");
+            check(mockCli.toFile().setExecutable(true,true),"enable mock CLI transport");
+            Path linked=base.resolve("packaged Studio.lxs");
+            Map<String,String> cliEnv=Map.of("NATIVE_LISP_WORKSPACE",base.toString(),
+                "NATIVE_LISP_IDE_SOURCE",linked.toString());
+            try(PersistentShell cli=new PersistentShell(sh,root,mockCli,cliEnv)){
+                String smoke=cli.execute("lbuild check-ide",3);
+                check(smoke.contains("\n<ide-check>\n<"+base+">\n<"+linked+">\n")&&
+                    smoke.endsWith("[exit 0]"),"Terminal smoke check defaults to packaged Studio");
+                smoke=cli.execute("lbuild check-ide 'custom Studio.lxs'",3);
+                check(smoke.contains("\n<ide-check>\n<"+base+">\n<custom Studio.lxs>\n")&&
+                    smoke.endsWith("[exit 0]"),"Terminal preserves explicit source as one CLI argument");
+            }
             String result=sessions.execute("Demo","pwd",3);check(result.contains("\n"+root+"\n"),"initial directory");
             ok(sessions.execute("Demo","cd ..",3),"cd parent");
             check(sessions.execute("Demo","pwd",3).contains("\n"+root.getParent()+"\n"),"cwd persists across separate calls");

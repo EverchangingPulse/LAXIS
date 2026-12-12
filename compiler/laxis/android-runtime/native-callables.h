@@ -10,6 +10,10 @@
  * These APIs take trusted host pointers, never decoded startup image words. */
 typedef int64_t (*laxis_native_entry)(struct laxis_environment*,const int64_t*,int64_t);
 struct laxis_native_descriptor { int64_t arity; laxis_native_entry entry; };
+/* Only immutable, linker-owned closure descriptors cross this internal ABI. */
+struct laxis_closure_descriptor { int64_t arity, captures; laxis_native_entry entry; };
+int64_t laxis_native_closure_new(struct laxis_environment*,
+    const struct laxis_closure_descriptor*,int64_t captures);
 int64_t laxis_native_catalogue_install(struct laxis_environment*,
     const struct laxis_native_descriptor*,int64_t count);
 /* Activation-only: a verified zero-arity initializer returns a local handle. */

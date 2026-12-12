@@ -412,6 +412,10 @@ Run uses the disposable interpreter worker; the ordinary Run command uses
 the current native scalar execution lane. This is not a full release CLI:
 standalone commands such as `run-compiled`, `git-run` and `call-task` still
 need independent entry points, and project Build emits unlinked assembly.
+The `ide-check WORKSPACE LINKED_STUDIO_SOURCE` command starts the immutable
+linked Studio in a private scratch workspace, checks the initial view with
+compiled LAXIS, and removes all scratch state before reporting success.
+It does not check custom IDE source candidates or build an APK.
 Run `test-android-studio-native-launch.sh --production-cli CLI QEMU_AARCH64`
 against a statically linked ARM64 test executable with the production seed
 to exercise this route under user-mode emulation.

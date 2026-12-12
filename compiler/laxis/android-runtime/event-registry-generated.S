@@ -235,10 +235,25 @@ laxis_reader_event_on_value:
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
+    movz x0, #65534
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_event_on_value_lqf
+    movz x0, #0
+    b .Llaxis_reader_event_on_value_lqj
+.Llaxis_reader_event_on_value_lqf:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
     movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
+.Llaxis_reader_event_on_value_lqj:
     cbz x0, .Llaxis_reader_event_on_value_lf
     sub x9, x29, #64
     ldr x0, [x9]
