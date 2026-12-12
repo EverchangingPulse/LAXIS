@@ -1,0 +1,142 @@
+; The trusted compiler test owns this arena; public collection results are
+; handles. Only this test examines the private cdr address to verify the ABI.
+(defn cc_test_empty ((arena :i64) (words :i64)) :i64
+    (let ((ring (cc_list_to_circular arena words 0)))
+        (if (< ring 1) 1
+            (if (= (cc_ring_count arena words ring) 0)
+                (if (= (cc_circular_ref arena words ring 0) -3)
+                    (if (= (cc_circular_to_list arena words ring) 0) 0 2) 3) 4))))
+
+(defn cc_test_single ((arena :i64) (words :i64) (value :i64)) :i64
+    (let ((source (cc_cons arena words value 0)))
+        (let ((ring (cc_circular_from_arguments arena words source)))
+            (if (< ring 1) 1
+                (let ((head (cc_field arena words ring 1)))
+                    (if (= (word_buffer_get head 2 4) head)
+                        (if (= (cc_circular_ref arena words ring -1) value)
+                            (if (= (cc_field arena words source 2) 0) 0 2) 3) 4))))))
+
+(defn cc_test_multi ((arena :i64) (words :i64) (a :i64) (b :i64) (c :i64)) :i64
+    (let ((last (cc_cons arena words c 0)))
+        (let ((middle (cc_cons arena words b last)))
+            (let ((source (cc_cons arena words a middle)))
+                (let ((ring (cc_list_to_circular arena words source)))
+                    (if (< ring 1) 1
+                        (let ((head (cc_field arena words ring 1)))
+                            (let ((second (word_buffer_get head 2 4)))
+                                (let ((third (word_buffer_get second 2 4)))
+                                    (if (= (word_buffer_get third 2 4) head)
+                                        (if (= (cc_kind arena words ring) 26)
+                                            (if (= (cc_kind arena words source) 2)
+                                                (if (= (cc_circular_ref arena words ring -1) c)
+                                                    (if (= (cc_circular_ref arena words ring 7) b)
+                                                        (if (= (cc_circular_ref arena words ring -9223372036854775808) b)
+                                                            (if (= (cc_field arena words source 2) middle)
+                                                                (cc_test_roundtrip arena words ring a b c) 2) 3) 4) 5) 6) 7) 8))))))))))
+
+(defn cc_test_roundtrip ((arena :i64) (words :i64) (ring :i64) (a :i64) (b :i64) (c :i64)) :i64
+    (let ((out (cc_circular_to_list arena words ring)))
+        (if (< out 1) 1
+            (if (= (cc_field arena words out 1) a)
+                (let ((tail (cc_field arena words out 2)))
+                    (if (= (cc_field arena words tail 1) b)
+                        (let ((last (cc_field arena words tail 2)))
+                            (if (= (cc_field arena words last 1) c)
+                                (if (= (cc_field arena words last 2) 0) 0 2) 3)) 4)) 5))))
+
+(defn cc_test_invalid ((arena :i64) (words :i64) (value :i64)) :i64
+    (let ((improper (cc_cons arena words value value)))
+        (let ((before (word_buffer_get arena 0 words)))
+            (if (= (cc_list_to_circular arena words improper) -57)
+                (if (= (word_buffer_get arena 0 words) before)
+                    (if (= (cc_list_to_circular arena words value) -57)
+                        (if (= (cc_kind arena words value) 3) 0 1) 2) 3) 4))))
+
+(defn cc_test_bounds ((arena :i64) (words :i64)) :i64
+    (if (= (word_buffer_get arena -1 words) -1)
+        (if (= (word_buffer_set arena words words 9) -1)
+            (if (= (word_buffer_get (+ arena 1) 0 words) -1)
+                (if (= (word_buffer_valid 0 words) 0) 0 1) 2) 3) 4))
+
+; Fresh allocations after ring creation must not move its native cons cells.
+; Corruption is introduced only by this trusted test to exercise bounded checks.
+(defn cc_test_corrupt_link ((arena :i64) (ring :i64) (expected :i64)) :i64
+    (let ((head (cc_field arena 256 ring 1)))
+        (let ((second (word_buffer_get head 2 4)))
+            (if (= (word_buffer_set head 2 4 (+ arena 4096)) 0)
+                (if (= (cc_circular_ref arena 256 ring 1) -52)
+                    (if (= (cc_circular_to_list arena 256 ring) -52)
+                        (if (= (word_buffer_set head 2 4 second) 0)
+                            (if (= (cc_circular_ref arena 256 ring 1) expected) 0 1) 2) 3) 4) 5))))
+
+(defn cc_test_lifetime_ring ((arena :i64) (ring :i64) (expected :i64)) :i64
+    (let ((extra (cc_box_word arena 256 99)))
+        (if (< extra 1) 1
+            (if (= (cc_circular_ref arena 256 ring -1) expected)
+                (if (= (cc_list_to_circular arena 256 ring) -57)
+                    (+ (cc_test_early_cycle arena ring) (cc_test_corrupt_link arena ring expected)) 2) 3))))
+
+(defn cc_test_lifetime_and_corruption () :i64
+    (let ((arena (static_word_buffer 256)))
+        (if (= (cc_init arena 256 32) 0)
+            (let ((a (cc_box_word arena 256 10)) (b (cc_box_word arena 256 20)))
+                (let ((tail (cc_cons arena 256 b 0)))
+                    (let ((source (cc_cons arena 256 a tail)))
+                        (let ((ring (cc_list_to_circular arena 256 source)))
+                            (if (< ring 1) 1 (cc_test_lifetime_ring arena ring b))))))
+            2)))
+
+(defn cc_test_early_cycle ((arena :i64) (ring :i64)) :i64
+    (let ((head (cc_field arena 256 ring 1)))
+        (let ((second (word_buffer_get head 2 4)))
+            (if (= (word_buffer_set head 2 4 head) 0)
+                (if (= (cc_circular_ref arena 256 ring 0) -52)
+                    (if (= (cc_circular_to_list arena 256 ring) -52)
+                        (if (= (word_buffer_set head 2 4 second) 0) 0 1) 2) 3) 4))))
+
+(defn cc_test_precedence () :i64
+    (let ((arena (static_word_buffer 64)))
+        (if (= (cc_init arena 64 8) 0)
+            (let ((mutable (cc_box_word arena 64 1)) (tail (cc_box_word arena 64 2)))
+                (if (= (word_buffer_set arena (* mutable 4) 64 24) 0)
+                    (let ((improper (cc_cons arena 64 mutable tail))
+                          (proper (cc_cons arena 64 mutable 0)))
+                        (let ((before (word_buffer_get arena 0 64)))
+                            (if (= (cc_list_to_circular arena 64 improper) -57)
+                                (if (= (cc_list_to_circular arena 64 proper) -52)
+                                    (if (= (word_buffer_get arena 0 64) before) 0 1) 2) 3))) 4)) 5)))
+
+(defn cc_test_capacity () :i64
+    (let ((arena (static_word_buffer 32)))
+        (if (= (cc_init arena 32 4) 0)
+            (let ((value (cc_box_word arena 32 7)))
+                (let ((source (cc_cons arena 32 value 0)))
+                    (let ((ring (cc_list_to_circular arena 32 source)))
+                        (if (< ring 1) 1
+                            (let ((before (word_buffer_get arena 0 32)))
+                                (if (= (cc_circular_to_list arena 32 ring) -53)
+                                    (if (= (cc_list_to_circular arena 32 source) -53)
+                                        (if (= (word_buffer_get arena 0 32) before)
+                                            (if (= (cc_circular_ref arena 32 ring -1) value) 0 2) 3) 4) 5)))))) 6)))
+
+(defn cc_test_cyclic_source () :i64
+    (let ((arena (static_word_buffer 64)))
+        (if (= (cc_init arena 64 8) 0)
+            (let ((value (cc_box_word arena 64 7)))
+                (let ((source (cc_cons arena 64 value 0)))
+                    (let ((before (word_buffer_get arena 0 64)))
+                        (if (= (word_buffer_set arena (+ (* source 4) 2) 64 source) 0)
+                            (if (= (cc_list_to_circular arena 64 source) -57)
+                                (if (= (word_buffer_get arena 0 64) before) 0 1) 2) 3)))) 4)))
+
+(defn test () :i64
+    (let ((arena (static_word_buffer 512)))
+        (if (= (cc_init arena 512 64) 0)
+            (let ((a (cc_box_word arena 512 10)) (b (cc_box_word arena 512 20))
+                  (c (cc_box_word arena 512 30)))
+                (if (if (< a 1) 1 (if (< b 1) 1 (< c 1))) 1
+                    (+ (+ (cc_test_empty arena 512) (cc_test_single arena 512 a))
+                       (+ (+ (cc_test_multi arena 512 a b c) (cc_test_invalid arena 512 a))
+                          (+ (cc_test_bounds arena 512)
+                             (+ (+ (cc_test_lifetime_and_corruption) (cc_test_capacity))
+                                (+ (cc_test_precedence) (cc_test_cyclic_source)))))))) 1)))

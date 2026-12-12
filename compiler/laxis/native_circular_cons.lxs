@@ -1,0 +1,189 @@
+; Private circular cons arena. The trusted caller supplies a real backing
+; span; handles, not addresses, cross the public value boundary. The arena
+; uses the existing [used, limit, text-used, text-limit] header and 32-byte
+; slot layout. Ordinary cons tag 2 stores handle cdrs. Private ring cons tag
+; 27 stores an actual node address as cdr and its owner handle in field 3.
+; Tag 26 is the distinct circular-list descriptor: [26, head pointer, size, 0].
+; All operations are single-owner. Failure codes: -52 invalid value/ring,
+; -53 capacity/arena error, -57 improper or cyclic input, -3 empty ring.
+
+(defn cc_arena_ok ((arena :i64) (words :i64)) :i64
+    (if (word_buffer_valid arena words)
+        (if (< words 4) 0
+            (let ((used (word_buffer_get arena 0 words)) (limit (word_buffer_get arena 1 words))
+                  (text_used (word_buffer_get arena 2 words)) (text_limit (word_buffer_get arena 3 words)))
+                (if (if (< used 0) 1 (if (< limit 1) 1 (< 16384 limit))) 0
+                    (if (if (< limit used) 1 (if (< text_used 0) 1 (< text_limit text_used))) 0
+                        (if (if (< text_limit 0) 1 (< 1048576 text_limit)) 0
+                            (= (< words (+ (+ 4 (* limit 4)) (word_div (+ text_limit 7) 8))) 0))))))
+        0))
+
+; Zero-text arena initialization; existing arenas with a text slab also pass
+; cc_arena_ok. The supplied span length must describe the real allocation.
+(defn cc_init ((arena :i64) (words :i64) (limit :i64)) :i64
+    (if (if (word_buffer_valid arena words)
+            (if (< limit 1) 0 (if (< 16384 limit) 0 (= (< words (+ 4 (* limit 4))) 0))) 0)
+        (let ((a (word_buffer_set arena 0 words 0)) (b (word_buffer_set arena 1 words limit))
+              (c (word_buffer_set arena 2 words 0)) (d (word_buffer_set arena 3 words 0)))
+            (if (if (< a 0) 1 (if (< b 0) 1 (if (< c 0) 1 (< d 0)))) -53 0)) -53))
+
+(defn cc_handle_ok ((arena :i64) (words :i64) (handle :i64)) :i64
+    (if (= handle 0) 1
+        (if (< handle 1) 0 (= (< (word_buffer_get arena 0 words) handle) 0))))
+(defn cc_kind ((arena :i64) (words :i64) (handle :i64)) :i64
+    (if (= handle 0) 0
+        (if (cc_handle_ok arena words handle) (word_buffer_get arena (* handle 4) words) -1)))
+(defn cc_field ((arena :i64) (words :i64) (handle :i64) (field :i64)) :i64
+    (if (if (cc_handle_ok arena words handle) (if (< 0 handle) (< field 4) 0) 0)
+        (if (< field 0) -1 (word_buffer_get arena (+ (* handle 4) field) words)) -1))
+
+; Scratch value constructors publish their slot only after it is initialized.
+(defn cc_box_word ((arena :i64) (words :i64) (value :i64)) :i64
+    (if (cc_arena_ok arena words)
+        (let ((used (word_buffer_get arena 0 words)) (limit (word_buffer_get arena 1 words)))
+            (if (< used limit)
+                (let ((next (+ used 1)) (at (* (+ used 1) 4)))
+                    (let ((a (word_buffer_set arena at words 3))
+                          (b (word_buffer_set arena (+ at 1) words value))
+                          (c (word_buffer_set arena (+ at 2) words 0))
+                          (d (word_buffer_set arena (+ at 3) words 0)))
+                        (if (if (< a 0) 1 (if (< b 0) 1 (if (< c 0) 1 (< d 0)))) -53
+                            (if (< (word_buffer_set arena 0 words next) 0) -53 next)))) -53)) -53))
+(defn cc_cons ((arena :i64) (words :i64) (head :i64) (tail :i64)) :i64
+    (if (cc_arena_ok arena words)
+        (if (if (cc_handle_ok arena words head) (cc_handle_ok arena words tail) 0)
+            (let ((used (word_buffer_get arena 0 words)) (limit (word_buffer_get arena 1 words)))
+                (if (< used limit)
+                    (let ((next (+ used 1)) (at (* (+ used 1) 4)))
+                        (let ((a (word_buffer_set arena at words 2))
+                              (b (word_buffer_set arena (+ at 1) words head))
+                              (c (word_buffer_set arena (+ at 2) words tail))
+                              (d (word_buffer_set arena (+ at 3) words 0)))
+                            (if (if (< a 0) 1 (if (< b 0) 1 (if (< c 0) 1 (< d 0)))) -53
+                                (if (< (word_buffer_set arena 0 words next) 0) -53 next)))) -53)) -52) -53))
+
+; Match the existing immutable-value budget. Ring cons nodes (27), mutable
+; arrays, scoped symbols, and unknown values cannot be embedded.
+(defn cc_immutable ((arena :i64) (words :i64) (value :i64) (depth :i64) (budget :i64)) :i64
+    (if (if (< 128 depth) 1 (< budget 1)) -53
+        (let ((kind (cc_kind arena words value)))
+            (if (= kind 2)
+                (let ((next (cc_immutable arena words (cc_field arena words value 1) (+ depth 1) (- budget 1))))
+                    (if (< next 0) next
+                        (cc_immutable arena words (cc_field arena words value 2) depth next)))
+                (if (= kind 7)
+                    (if (< (cc_field arena words value 3) 1) (- budget 1) -52)
+                    (if (if (< kind 0) 0 (if (< kind 5) 1
+                            (if (= kind 9) 1 (if (= kind 10) 1 (if (= kind 14) 1
+                                (if (= kind 19) 1 (if (= kind 22) 1 (if (= kind 23) 1 (= kind 26)))))))))
+                        (- budget 1) -52))))))
+
+ ; The legacy operation validates the whole source spine before examining
+; elements. A repeated cons handle implies a cycle; the number of existing
+; slots bounds this scan without following an arbitrary ring indefinitely.
+(defn cc_count_list ((arena :i64) (words :i64) (list :i64) (count :i64)) :i64
+    (if (= list 0) count
+        (if (< (word_buffer_get arena 0 words) (+ count 1)) -57
+            (if (= (cc_kind arena words list) 2)
+                (cc_count_list arena words (cc_field arena words list 2) (+ count 1)) -57))))
+(defn cc_validate_items ((arena :i64) (words :i64) (list :i64) (budget :i64)) :i64
+    (if (= list 0) budget
+        (let ((left (cc_immutable arena words (cc_field arena words list 1) 0 budget)))
+            (if (< left 0) left
+                (cc_validate_items arena words (cc_field arena words list 2) left)))))
+
+(defn cc_fill_ring ((arena :i64) (words :i64) (source :i64) (owner :i64)
+                   (head_ptr :i64) (index :i64) (count :i64)) :i64
+    (if (= index count) 0
+        (let ((node (+ head_ptr (* index 32))) (next_index (+ index 1)))
+            (let ((next (if (= next_index count) head_ptr (+ head_ptr (* next_index 32)))))
+                (let ((a (word_buffer_set node 0 4 27))
+                      (b (word_buffer_set node 1 4 (cc_field arena words source 1)))
+                      (c (word_buffer_set node 2 4 next)) (d (word_buffer_set node 3 4 owner)))
+                    (if (if (< a 0) 1 (if (< b 0) 1 (if (< c 0) 1 (< d 0)))) -53
+                        (cc_fill_ring arena words (cc_field arena words source 2) owner head_ptr next_index count)))))))
+
+(defn cc_list_to_circular ((arena :i64) (words :i64) (source :i64)) :i64
+    (if (cc_arena_ok arena words)
+        (let ((count (cc_count_list arena words source 0)))
+            (if (< count 0) count
+                (let ((valid (cc_validate_items arena words source 524288)))
+                    (if (< valid 0) valid
+                        (let ((used (word_buffer_get arena 0 words)) (limit (word_buffer_get arena 1 words)))
+                            (if (< limit (+ (+ used count) 1)) -53
+                        (let ((owner (+ used 1)) (head_ptr (if (= count 0) 0 (+ arena (* (+ used 2) 32)))))
+                            (let ((status (cc_fill_ring arena words source owner head_ptr 0 count)))
+                                (if (< status 0) status
+                                    (let ((at (* owner 4)))
+                                        (let ((a (word_buffer_set arena at words 26))
+                                              (b (word_buffer_set arena (+ at 1) words head_ptr))
+                                              (c (word_buffer_set arena (+ at 2) words count))
+                                              (d (word_buffer_set arena (+ at 3) words 0)))
+                                            (if (if (< a 0) 1 (if (< b 0) 1 (if (< c 0) 1 (< d 0)))) -53
+                                                (if (< (word_buffer_set arena 0 words (+ owner count)) 0) -53 owner))))))))))))) -53))
+
+; The future variadic entry collects its arguments as an ordinary proper
+; list, then uses exactly the same conversion and validation path.
+(defn cc_circular_from_arguments ((arena :i64) (words :i64) (arguments :i64)) :i64
+    (cc_list_to_circular arena words arguments))
+
+; Pointers are checked as addresses inside this arena and owned by this ring
+; before dereference. The public result is always an arena handle.
+(defn cc_node_ok ((arena :i64) (words :i64) (owner :i64) (node :i64)) :i64
+    (if (if (< node arena) 1 (= (word_buffer_valid node 4) 0)) 0
+        (let ((delta (- node arena)) (used (word_buffer_get arena 0 words)))
+            (if (if (< delta 32) 0 (if (< (* used 32) delta) 0 (= (bit-and delta 31) 0)))
+                (if (if (= (word_buffer_get node 0 4) 27) (= (word_buffer_get node 3 4) owner) 0) 1 0) 0))))
+
+(defn cc_ring_count ((arena :i64) (words :i64) (owner :i64)) :i64
+    (if (= (cc_kind arena words owner) 26)
+        (let ((head (cc_field arena words owner 1)) (size (cc_field arena words owner 2)))
+            (if (if (< size 0) 1 (< (word_buffer_get arena 0 words) size)) -52
+                (if (= size 0) (if (= head 0) 0 -52)
+                    (if (cc_node_ok arena words owner head) size -52)))) -52))
+(defn cc_ring_walk ((arena :i64) (words :i64) (owner :i64) (node :i64) (steps :i64)) :i64
+    (if (cc_node_ok arena words owner node)
+        (if (= steps 0) (word_buffer_get node 1 4)
+            (cc_ring_walk arena words owner (word_buffer_get node 2 4) (- steps 1))) -52))
+(defn cc_circular_ref ((arena :i64) (words :i64) (owner :i64) (index :i64)) :i64
+    (if (cc_arena_ok arena words)
+        (let ((size (cc_ring_count arena words owner)))
+            (if (< size 0) size
+                (let ((position (circular_wrapped_index index size)))
+                    (if (< position 0) position
+                        (let ((head (cc_field arena words owner 1)))
+                            (if (cc_verify_ring arena words owner head head 0 size)
+                                (cc_ring_walk arena words owner head position) -52)))))) -53))
+
+; Verify exactly size links, reject premature closure, and check the last cdr
+; returns to the head before allocating any ordinary cons cells.
+(defn cc_verify_ring ((arena :i64) (words :i64) (owner :i64) (head :i64)
+                     (node :i64) (at :i64) (size :i64)) :i64
+    (if (= at size) (= node head)
+        (if (if (< 0 at) (= node head) 0) 0
+            (if (cc_node_ok arena words owner node)
+                (cc_verify_ring arena words owner head (word_buffer_get node 2 4) (+ at 1) size) 0))))
+(defn cc_copy_ring_list ((arena :i64) (words :i64) (node :i64) (first :i64)
+                        (at :i64) (size :i64)) :i64
+    (if (= at size) 0
+        (let ((slot (+ first at)) (next (if (= (+ at 1) size) 0 (+ (+ first at) 1))))
+            (let ((a (word_buffer_set arena (* slot 4) words 2))
+                  (b (word_buffer_set arena (+ (* slot 4) 1) words (word_buffer_get node 1 4)))
+                  (c (word_buffer_set arena (+ (* slot 4) 2) words next))
+                  (d (word_buffer_set arena (+ (* slot 4) 3) words 0)))
+                (if (if (< a 0) 1 (if (< b 0) 1 (if (< c 0) 1 (< d 0)))) -53
+                    (cc_copy_ring_list arena words (word_buffer_get node 2 4) first (+ at 1) size))))))
+(defn cc_circular_to_list ((arena :i64) (words :i64) (owner :i64)) :i64
+    (if (cc_arena_ok arena words)
+        (let ((size (cc_ring_count arena words owner)))
+            (if (< size 0) size
+                (if (= size 0) 0
+                    (let ((head (cc_field arena words owner 1)) (used (word_buffer_get arena 0 words))
+                          (limit (word_buffer_get arena 1 words)))
+                        (if (cc_verify_ring arena words owner head head 0 size)
+                            (if (< limit (+ used size)) -53
+                                (let ((first (+ used 1)))
+                                    (let ((status (cc_copy_ring_list arena words head first 0 size)))
+                                        (if (< status 0) status
+                                            (if (< (word_buffer_set arena 0 words (+ used size)) 0) -53 first)))))
+                            -52))))) -53))

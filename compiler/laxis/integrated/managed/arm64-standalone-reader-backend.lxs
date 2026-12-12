@@ -129,6 +129,14 @@
                     (arm64-reader-expr (at body 1) scope entries used depth (at body 2))
                     (if (= used stack) "" (text+ "    add sp, sp, #" (* 16 (- used stack)) "\n")))))))
 
+; Only an explicitly supplied trusted import with the reserved empty label
+; grants word-buffer access. A source-defined function with the same name
+; has a nonempty emitted label and cannot grant itself the capability.
+(defn arm64-reader-buffer-capable? (entries)
+    (let ((entry (arm64-reader-lookup 'native_buffer_capability entries)))
+        (if (null? entry) false
+            (if (= (at entry 1) 0) (eq? (at entry 2) "") false))))
+
 (defn arm64-reader-expr (expr bindings entries stack depth label)
     (arm64-require (< depth 40) "Standalone reader expression nesting limit")
     (cond
@@ -144,9 +152,53 @@
                 (arm64-require (if (symbol? op) (not (syntax-contextual? op)) false)
                     "Invalid standalone reader operation")
                 (cond
+                    ((eq? op 'native_buffer_capability)
+                        (error "Native buffer capability is not callable"))
                     ((if (eq? op 'lexeme_eq) true (eq? op 'quoted_eq))
                         (arm64-reader-emit-lexeme expr bindings entries stack d label))
                     ((eq? op 'wire_ascii) (arm64-reader-emit-wire-literal expr bindings entries stack d label))
+                    ; Checked word-buffer primitives are for trusted owners that
+                    ; supply an actual backing span. Bounds, alignment and pointer
+                    ; overflow are checked before any load or store.
+                    ((if (eq? op 'word_buffer_get) (if (= n 4) true false)
+                         (if (eq? op 'word_buffer_set) (= n 5) false))
+                        (arm64-require (if (null? (arm64-reader-lookup op bindings))
+                            (arm64-reader-buffer-capable? entries) false)
+                            "Word-buffer primitive requires trusted native capability")
+                        (let ((count (- n 1)) (bad (text+ label "bad")) (done (text+ label "done")))
+                            (text+ (arm64-reader-call-args (cdr expr) bindings entries stack d (text+ label "buf"))
+                                (arm64-reader-load-args 0 count) "    add sp, sp, #" (* count 16) "\n"
+                                "    cbz x0, " bad "\n    tbnz x0, #63, " bad "\n"
+                                "    tst x0, #7\n    b.ne " bad "\n"
+                                "    mov x10, #0x100000\n    cmp x2, x10\n    b.hi " bad "\n"
+                                "    cmp x1, x2\n    b.hs " bad "\n"
+                                "    adds x9, x0, x2, lsl #3\n    b.cs " bad "\n    tbnz x9, #63, " bad "\n"
+                                "    add x9, x0, x1, lsl #3\n"
+                                (if (eq? op 'word_buffer_get) "    ldr x0, [x9]\n" "    str x3, [x9]\n    mov x0, #0\n")
+                                "    b " done "\n" bad ":\n    mov x0, #-1\n" done ":\n")))
+                    ((eq? op 'word_buffer_valid)
+                        (arm64-require (if (= n 3) (if (null? (arm64-reader-lookup op bindings))
+                            (arm64-reader-buffer-capable? entries) false) false)
+                            "Word-buffer primitive requires trusted native capability")
+                        (let ((bad (text+ label "bad")) (done (text+ label "done")))
+                            (text+ (arm64-reader-call-args (cdr expr) bindings entries stack d (text+ label "span"))
+                                (arm64-reader-load-args 0 2) "    add sp, sp, #32\n"
+                                "    cbz x0, " bad "\n    tbnz x0, #63, " bad "\n"
+                                "    tst x0, #7\n    b.ne " bad "\n"
+                                "    mov x10, #0x100000\n    cmp x1, x10\n    b.hi " bad "\n"
+                                "    adds x9, x0, x1, lsl #3\n    b.cs " bad "\n    tbnz x9, #63, " bad "\n"
+                                "    mov x0, #1\n    b " done "\n" bad ":\n    mov x0, #0\n" done ":\n")))
+                    ; A compile-time bounded static span supports freestanding
+                    ; native owners and tests; it is zero-initialized, not an allocator.
+                    ((eq? op 'static_word_buffer)
+                        (arm64-require (if (= n 2) (if (null? (arm64-reader-lookup op bindings))
+                            (arm64-reader-buffer-capable? entries) false) false)
+                            "Static word buffer requires trusted native capability")
+                        (let ((size (at expr 1)) (data (text+ label "words")))
+                            (arm64-require (if (arm64-phase-i64? size) (if (< 0 size) (< size 131073) false) false)
+                                "Static word buffer requires 1..131072 literal words")
+                            (text+ "    adrp x0, " data "\n    add x0, x0, :lo12:" data "\n"
+                                ".pushsection .bss\n.balign 8\n" data ":\n.zero " (* size 8) "\n.popsection\n")))
                     ((eq? op 'unsigned-half)
                         (arm64-require (if (= n 2) (null? (arm64-reader-lookup op bindings)) false)
                             "Invalid unsigned half")
