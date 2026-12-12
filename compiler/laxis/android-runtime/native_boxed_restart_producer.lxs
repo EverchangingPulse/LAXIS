@@ -1,0 +1,203 @@
+; Private bridge only for a listing returned by the compiled source compiler.
+; A live Studio owner never accepts raw assembly or image buffers from the
+; editor. Each phase has a separate bounded worker arena, not a larger cap.
+(defn boxed_producer_record_words () :i64 180229)
+(defn boxed_producer_chunk_words () :i64 64)
+
+(defn boxed_producer_close ((child :i64) (value :i64)) :i64
+    (let ((released (boxed_producer_unmap child (boxed_producer_child_span))))
+        (if (< released 0) -53
+            ; Conditions here belong to the compiler child, not Studio.
+            (if (< value -1048576) -52 value))))
+
+(defn boxed_producer_listing ((child :i64) (address :i64) (length :i64)) :i64
+    (boxed_producer_text child address length))
+
+(defn boxed_producer_field ((arena :i64) (words :i64) (pair :i64)) :i64
+    (if (= (boxed_producer_kind arena words pair) 2)
+        (let ((head (boxed_producer_slot arena words pair 1)))
+            (if (= (boxed_producer_kind arena words head) 3)
+                (boxed_producer_slot arena words head 1) -52))
+        -52))
+
+(defn boxed_producer_flatten ((arena :i64) (words :i64) (pair :i64)
+                             (out :i64) (cap :i64) (start :i64) (end :i64)) :i64
+    (if (= start end)
+        (if (= pair 0) 0 -52)
+        (let ((value (boxed_producer_field arena words pair)))
+            (if (< value 0) -52
+                (if (= (word_buffer_set out start cap value) 0)
+                    (boxed_producer_flatten arena words (boxed_producer_slot arena words pair 2)
+                        out cap (+ start 1) end)
+                    -53)))))
+
+(defn boxed_producer_take_header ((arena :i64) (words :i64) (pair :i64)
+                                 (out :i64) (at :i64)) :i64
+    (if (= at 5) pair
+        (let ((value (boxed_producer_field arena words pair)))
+            (if (< value 0) -52
+                (if (= (word_buffer_set out at 5 value) 0)
+                    (boxed_producer_take_header arena words (boxed_producer_slot arena words pair 2)
+                        out (+ at 1)) -53)))))
+
+(defn boxed_producer_tail_into ((arena :i64) (words :i64) (row :i64) (out :i64)) :i64
+    (if (< row 0) row
+        (let ((tail (boxed_producer_take_header arena words row out 0)))
+            (if (< tail 0) tail
+                (let ((text (word_buffer_get out 1 5)) (ro (word_buffer_get out 2 5))
+                      (data (word_buffer_get out 3 5)) (fixups (word_buffer_get out 4 5)))
+                    (if (if (boxed_producer_layout_ok text ro data)
+                            (boxed_producer_between fixups 1 4096) 0)
+                        (let ((count (+ (+ text 5) (+ data (* fixups 4)))))
+                            (if (boxed_producer_between count 11 (boxed_producer_record_words))
+                                (let ((copied (boxed_producer_flatten arena words tail out
+                                                count (+ 5 text) count)))
+                                    (if (< copied 0) copied count))
+                                -52))
+                        -52))))))
+
+(defn boxed_producer_copy_meta ((source :i64) (child :i64) (meta :i64) (memo :i64)) :i64
+    (let ((src (boxed_producer_arena source)) (dst (boxed_producer_arena child)))
+        (boxed_producer_copy src (boxed_producer_words src) dst (boxed_producer_words dst)
+            meta memo (boxed_producer_memo_words))))
+
+(defn boxed_producer_tail ((source :i64) (meta :i64) (memo :i64) (out :i64)
+                           (args :i64)) :i64
+    (let ((child (boxed_producer_open)))
+        (if (< 0 child)
+            (let ((copied (boxed_producer_copy_meta source child meta memo)))
+                (if (< copied 0) (boxed_producer_close child copied)
+                    (if (= (word_buffer_set args 0 4 copied) 0)
+                        (let ((arena (boxed_producer_arena child)))
+                            (boxed_producer_close child
+                                (boxed_producer_tail_into arena (boxed_producer_words arena)
+                                    (boxed_producer_tail_entry child args 1) out)))
+                        (boxed_producer_close child -53))))
+            -53)))
+
+(defn boxed_producer_chunk_args ((child :i64) (listing :i64) (meta :i64)
+                                 (first :i64) (count :i64) (args :i64)) :i64
+    (let ((a (boxed_producer_box_i64 child first)) (b (boxed_producer_box_i64 child count)))
+        (if (if (< 0 listing) (if (< 0 meta) (if (< 0 a) (< 0 b) 0) 0) 0)
+            (if (= (word_buffer_set args 0 4 listing) 0)
+                (if (= (word_buffer_set args 1 4 meta) 0)
+                    (if (= (word_buffer_set args 2 4 a) 0)
+                        (= (word_buffer_set args 3 4 b) 0) 0) 0) 0)
+            0)))
+
+; Plan is owner-only scratch (listing address/count, metadata owner/handle,
+; shared memo pointer, raw output pointer/count, argument vector).
+(defn boxed_producer_chunk ((plan :i64) (first :i64) (count :i64)) :i64
+    (let ((child (boxed_producer_open)))
+        (if (< 0 child)
+            (let ((listing (boxed_producer_listing child (word_buffer_get plan 0 8) (word_buffer_get plan 1 8)))
+                  (copied (boxed_producer_copy_meta (word_buffer_get plan 2 8) child (word_buffer_get plan 3 8)
+                            (word_buffer_get plan 4 8)))
+                  (args (word_buffer_get plan 7 8)))
+                (if (boxed_producer_chunk_args child listing copied first count args)
+                    (let ((arena (boxed_producer_arena child)) (words (boxed_producer_chunk_entry child args 4)))
+                        (boxed_producer_close child (if (< words 0) words
+                            (boxed_producer_flatten arena (boxed_producer_words arena) words
+                                (word_buffer_get plan 5 8) (word_buffer_get plan 6 8)
+                                (+ first 5) (+ (+ first 5) count)))))
+                    (boxed_producer_close child -53)))
+            -53)))
+
+(defn boxed_producer_chunks ((plan :i64) (first :i64) (end :i64)) :i64
+    (if (= first end) 0
+        (let ((count (if (< (- end first) (boxed_producer_chunk_words))
+                         (- end first) (boxed_producer_chunk_words))))
+            (let ((written (boxed_producer_chunk plan first count)))
+                (if (< written 0) written
+                    (boxed_producer_chunks plan (+ first count) end))))))
+
+(defn boxed_producer_fill_plan ((plan :i64) (address :i64) (length :i64) (source :i64)
+                                (meta :i64) (memo :i64) (out :i64) (count :i64)) :i64
+    (if (= (word_buffer_set plan 0 8 address) 0)
+        (if (= (word_buffer_set plan 1 8 length) 0)
+            (if (= (word_buffer_set plan 2 8 source) 0)
+                (if (= (word_buffer_set plan 3 8 meta) 0)
+                    (if (= (word_buffer_set plan 4 8 memo) 0)
+                        (if (= (word_buffer_set plan 5 8 out) 0)
+                            (if (= (word_buffer_set plan 6 8 count) 0)
+                                (= (word_buffer_set plan 7 8 (+ plan 64)) 0) 0) 0) 0) 0) 0) 0) 0))
+
+(defn boxed_producer_body ((source :i64) (address :i64) (length :i64) (scratch :i64)
+                           (memo :i64) (out :i64)) :i64
+    (let ((args (+ scratch 64)) (listing (boxed_producer_listing source address length)))
+        (if (if (< 0 listing) (= (word_buffer_set args 0 4 listing) 0) 0)
+            (let ((meta (boxed_producer_meta_entry source args 1)))
+                (if (< meta 0) meta
+                    (let ((count (boxed_producer_tail source meta memo out args)))
+                        (if (< count 0) count
+                            (if (boxed_producer_fill_plan scratch address length source meta memo out count)
+                                (let ((done (boxed_producer_chunks scratch 0 (word_buffer_get out 1 count))))
+                                    (if (< done 0) done count))
+                                -53)))))
+            -53)))
+
+(defn boxed_producer_close_metadata ((parent :i64) (owner :i64) (value :i64)
+                                     (memo :i64)) :i64
+    (let ((result (if (< value -1048576)
+                      (let ((src (boxed_producer_arena owner)) (dst (boxed_producer_arena parent)))
+                          (boxed_producer_transfer_outcome src (boxed_producer_words src)
+                              dst (boxed_producer_words dst) value memo (boxed_producer_memo_words)))
+                      value)))
+        (let ((released (boxed_producer_unmap owner (boxed_producer_child_span))))
+            (if (< released 0) -53 result))))
+
+(defn boxed_producer_build ((parent :i64) (address :i64) (length :i64) (scratch :i64)
+                            (memo :i64) (out :i64)) :i64
+    (let ((owner (boxed_producer_open)))
+        (if (< 0 owner)
+            (boxed_producer_close_metadata parent owner
+                (boxed_producer_body owner address length scratch memo out) memo)
+            -53)))
+
+(defn boxed_producer_verified_run ((parent :i64) (address :i64) (length :i64)
+                                  (control :i64)) :i64
+    (let ((memo (+ control 96))
+          (canonical (+ (+ control 96) (* (boxed_producer_memo_words) 8))))
+        (let ((candidate (+ canonical (* (boxed_producer_record_words) 8))))
+            (let ((first (boxed_producer_build parent address length control memo canonical)))
+                (if (< first 0) first
+                    (let ((second (boxed_producer_build parent address length control memo candidate)))
+                        (if (= first second)
+                            (boxed_producer_activate parent canonical candidate first)
+                            (if (< second 0) second -51))))))))
+
+(defn boxed_producer_run_listing ((parent :i64) (listing :i64)) :i64
+    (let ((arena (boxed_producer_arena parent)))
+        (let ((words (boxed_producer_words arena)))
+            (if (boxed_producer_text_ok arena words listing)
+                (let ((length (boxed_producer_text_size arena words listing))
+                      (address (boxed_producer_text_base arena words listing)))
+                    (if (boxed_producer_between length 1 65536)
+                        (let ((bytes (+ 96 (* 8 (+ (boxed_producer_memo_words)
+                                                   (* 2 (boxed_producer_record_words)))))))
+                            (let ((memory (boxed_producer_map 0 bytes 3 34 -1 0)))
+                                (if (< 0 memory)
+                                    (let ((result (boxed_producer_verified_run parent address length memory)))
+                                        (let ((disposed (boxed_producer_unmap memory bytes)))
+                                            (if (< disposed 0) -53 result)))
+                                    -53)))
+                        -52))
+                -52))))
+
+
+(defn boxed_producer_reply ((parent :i64) (value :i64) (ok :i64)) :i64
+    (let ((arena (boxed_producer_arena parent)) (flag (boxed_producer_bool parent ok)))
+        (if (< flag 0) flag
+            (if (< value 0) value
+                (let ((words (boxed_producer_words arena)))
+                    (let ((tail (boxed_producer_cons arena words value 0)))
+                        (if (< tail 0) tail (boxed_producer_cons arena words flag tail))))))))
+
+; Only the trusted source compiler route can invoke this bridge. Runtime
+; conditions from the activated child already belong to this parent.
+(defn boxed_producer_studio_listing ((parent :i64) (listing :i64)) :i64
+    (let ((result (boxed_producer_run_listing parent listing)))
+        (if (< result -1048576) result
+            (if (< result 0)
+                (boxed_producer_reply parent (boxed_producer_box_i64 parent result) 0)
+                (boxed_producer_reply parent result 1)))))

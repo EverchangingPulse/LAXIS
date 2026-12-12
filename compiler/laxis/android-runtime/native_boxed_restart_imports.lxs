@@ -1,0 +1,126 @@
+; Native, non-executable staging for the closed restart import catalogue.
+; The producer supplies text words and independently constructed candidate
+; and canonical call rows (id, ABI arity, site byte offset). Addresses come
+; exclusively from the hidden linker-owned table; never from an image row.
+; Outputs are private RW word arrays: one patched BL per call, followed by
+; 15 (veneer offset, LDR, BR, RO offset, resolved pointer) rows. The caller
+; must copy only after success, then seal code/data with its own authority.
+
+(defn boxed_import_between ((x :i64) (least :i64) (most :i64)) :i64
+    (if (< x least) 0 (= (< most x) 0)))
+
+(defn boxed_import_disjoint ((a :i64) (an :i64) (b :i64) (bn :i64)) :i64
+    (if (< (- (+ a (* an 8)) 1) b) 1 (< (- (+ b (* bn 8)) 1) a)))
+
+(defn boxed_import_same ((a :i64) (b :i64) (count :i64) (i :i64)) :i64
+    (if (= i count) 1
+        (if (= (word_buffer_get a i count) (word_buffer_get b i count))
+            (boxed_import_same a b count (+ i 1)) 0)))
+
+(defn boxed_import_ro_targets ((ro :i64) (ro_size :i64)) :i64
+    (+ ro (* (word_div (+ ro_size 7) 8) 8)))
+
+(defn boxed_import_veneer_word ((site :i64) (slot :i64)) :i64
+    (let ((delta (- slot site)))
+        (if (if (boxed_import_between delta -1048576 1048572)
+                (= (bit-and delta 3) 0) 0)
+            (+ 1476395024 (* (bit-and (word_div delta 4) 524287) 32)) -1)))
+
+(defn boxed_import_call_word ((site :i64) (target :i64)) :i64
+    (let ((delta (- target site)))
+        (if (if (boxed_import_between delta -134217728 134217724)
+                (= (bit-and delta 3) 0) 0)
+            (+ 2483027968 (bit-and (word_div delta 4) 67108863)) -1)))
+
+(defn boxed_import_layout_ok ((words :i64) (ro :i64) (ro_size :i64)) :i64
+    (if (if (boxed_import_between words 1 32768)
+            (if (boxed_import_between ro 16384 147456) (= (bit-and ro 16383) 0) 0) 0)
+        (if (if (boxed_import_between ro_size 1 131072) (= (< ro (+ (* words 4) 120)) 0) 0)
+            (if (< (boxed_import_veneer_word (* words 4) (boxed_import_ro_targets ro ro_size)) 0) 0 1)
+            0) 0))
+
+(defn boxed_import_address_ok ((address :i64)) :i64
+    (if (< 0 address) (= (bit-and address 3) 0) 0))
+
+(defn boxed_import_veneer_valid ((id :i64) (text :i64) (slots :i64)) :i64
+    (if (= id 15) 1
+        (let ((address (boxed_import_linked_address id))
+              (load (boxed_import_veneer_word (+ text (* id 8)) (+ slots (* id 8)))))
+            (if (if (boxed_import_address_ok address) (= (< load 0) 0) 0)
+                (boxed_import_veneer_valid (+ id 1) text slots) 0))))
+
+(defn boxed_import_calls_valid ((canonical :i64) (n :i64) (row :i64)
+                              (text :i64) (words :i64) (previous :i64)) :i64
+    (if (= row n) 1
+        (let ((id (word_buffer_get canonical row n))
+              (arity (word_buffer_get canonical (+ row 1) n))
+              (site (word_buffer_get canonical (+ row 2) n)))
+            (if (if (boxed_import_between id 0 14)
+                    (if (= arity (boxed_import_linked_arity id))
+                        (if (< previous site)
+                            (if (boxed_import_between site 0 (- (* words 4) 4))
+                                (= (bit-and site 3) 0) 0) 0) 0) 0)
+                (if (if (= (word_buffer_get text (word_div site 4) words) 2483027968)
+                        (= (< (boxed_import_call_word site (+ (* words 4) (* id 8))) 0) 0) 0)
+                    (boxed_import_calls_valid canonical n (+ row 3) text words site) 0)
+                0))))
+
+(defn boxed_import_calls_out ((canonical :i64) (n :i64) (row :i64)
+                            (text_bytes :i64) (out :i64) (capacity :i64)) :i64
+    (if (= row n) 0
+        (let ((id (word_buffer_get canonical row n))
+              (site (word_buffer_get canonical (+ row 2) n)))
+            (if (= (word_buffer_set out (word_div row 3) capacity
+                    (boxed_import_call_word site (+ text_bytes (* id 8)))) 0)
+                (boxed_import_calls_out canonical n (+ row 3) text_bytes out capacity) -53))))
+
+(defn boxed_import_veneers_out ((id :i64) (text :i64) (slots :i64)
+                              (out :i64) (at :i64) (capacity :i64)) :i64
+    (if (= id 15) 0
+        (let ((site (+ text (* id 8))) (slot (+ slots (* id 8))))
+            (if (if (= (word_buffer_set out at capacity site) 0)
+                    (if (= (word_buffer_set out (+ at 1) capacity (boxed_import_veneer_word site slot)) 0)
+                        (if (= (word_buffer_set out (+ at 2) capacity 3592356352) 0)
+                            (if (= (word_buffer_set out (+ at 3) capacity slot) 0)
+                                (= (word_buffer_set out (+ at 4) capacity (boxed_import_linked_address id)) 0)
+                                0) 0) 0) 0)
+                (boxed_import_veneers_out (+ id 1) text slots out (+ at 5) capacity)
+                -53))))
+
+(defn boxed_import_stage_checked ((canonical :i64) (candidate :i64) (calls :i64)
+                                 (text :i64) (words :i64) (ro :i64) (ro_size :i64)
+                                 (out :i64)) :i64
+    (let ((n (* calls 3)) (capacity (+ calls 75)))
+        (if (if (word_buffer_valid canonical n)
+                (if (word_buffer_valid candidate n) (word_buffer_valid text words) 0) 0)
+            (if (if (boxed_import_disjoint canonical n candidate n)
+                    (boxed_import_same canonical candidate n 0) 0)
+                (if (if (boxed_import_disjoint out capacity canonical n)
+                        (if (boxed_import_disjoint out capacity candidate n)
+                            (boxed_import_disjoint out capacity text words) 0) 0)
+                    (let ((slots (boxed_import_ro_targets ro ro_size)) (text_bytes (* words 4)))
+                        (if (if (boxed_import_calls_valid canonical n 0 text words -1)
+                                (boxed_import_veneer_valid 0 text_bytes slots) 0)
+                            (let ((patched (boxed_import_calls_out canonical n 0 text_bytes out capacity)))
+                                (if (< patched 0) patched
+                                    (boxed_import_veneers_out 0 text_bytes slots out calls capacity)))
+                            -52))
+                    -52)
+                -51)
+            -52)))
+
+; Layout is a trusted immutable (text word count, RO offset, RO byte count)
+; buffer. Text is from the independently regenerated compiler image, not
+; the candidate: comparing just the call table is not image authentication.
+(defn boxed_import_stage ((canonical :i64) (candidate :i64) (calls :i64)
+                         (text :i64) (layout :i64) (out :i64) (out_words :i64)) :i64
+    (if (if (boxed_import_between calls 1 4096) (word_buffer_valid layout 3) 0)
+        (let ((words (word_buffer_get layout 0 3)) (ro (word_buffer_get layout 1 3))
+              (ro_size (word_buffer_get layout 2 3)) (capacity (+ calls 75)))
+            (if (if (boxed_import_layout_ok words ro ro_size)
+                    (if (boxed_import_between out_words capacity 4171)
+                        (if (word_buffer_valid out out_words)
+                            (boxed_import_disjoint out out_words layout 3) 0) 0) 0)
+                (boxed_import_stage_checked canonical candidate calls text words ro ro_size out)
+                -52))
+        -52))

@@ -1,0 +1,52 @@
+; Native Run uses the same bounded compiler selection entry as the preview,
+; never the interpreter. This predicate only chooses a compiler lane; the
+; actual emitter and staged loader independently verify the full expression.
+(defn studio-native-run-has-restart? (form depth)
+    (if (cons? form)
+        (if (< 128 depth) false
+            (let ((head (car form)))
+                (if (eq? head 'quote) false
+                    (if (cond ((eq? head 'restart-case) true)
+                              ((eq? head 'compute-restarts) true)
+                              ((eq? head 'find-restart) true)
+                              ((eq? head 'invoke-restart) true)
+                              (else false))
+                        true
+                        (if (studio-native-run-has-restart? head (+ depth 1)) true
+                            (studio-native-run-has-restart? (cdr form) (+ depth 1)))))))
+        false))
+
+(defn studio-native-run-form (form source)
+    (if (studio-native-run-has-restart? form 0)
+        (try
+            (let ((compiled (studio-compile-selection-scoped source)))
+                (if (car compiled)
+                    (let ((listing (at compiled 2)))
+                        (if (text-prefix? listing "// LAXIS unlinked boxed restart assembly")
+                            (let ((result (studio-run-owned-restart-listing listing)))
+                                (if (car result) result
+                                    (list false
+                                        (if (= (at result 1) -53)
+                                            "Native Run could not allocate or seal the bounded ARM64 restart image."
+                                            "Native Run rejected an unsupported boxed restart form or runtime dependency."))))
+                            (list false "Native Run requires an admitted boxed restart expression.")))
+                    (list false (at compiled 1))))
+            (catch condition failure (list false (ex-message failure))))
+        (studio-scalar-run-form form)))
+
+; Preserve the cheap scalar reader and add a real Lisp reader only when
+; that subset refuses an input (notably for quote shorthand in restarts).
+(defn studio-native-run-source (source)
+    (let ((plain (host-layout-read source)))
+        (if (car plain)
+            (studio-native-run-form (at plain 1) source)
+            (let ((full (studio-source-forms source)))
+                (if (car full)
+                    (let ((forms (at full 1)))
+                        (if (= (length forms) 1)
+                            (let ((form (at (car forms) 2)))
+                                (if (studio-native-run-has-restart? form 0)
+                                    (studio-native-run-form form source)
+                                    (list false "Native Run expects one plain scalar expression.")))
+                            (list false "Native Run expects one closed source expression.")))
+                    (list false "Native Run expects one plain scalar expression."))))))

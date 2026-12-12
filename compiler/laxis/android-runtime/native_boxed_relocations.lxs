@@ -1,0 +1,356 @@
+; Internal boxed link record, not another public file format. An authenticated
+; LAXAOT2 action may supply this record only after canonical source re-emission.
+; Borrowed 64-bit words: text count, relocation count, local count, import count;
+; ARM64 words; local (offset arity); import (catalogue-id offset arity);
+; relocation (site kind ordinal arity). Offsets are bytes. Import targets are
+; trusted in-image veneers, never raw pointers. The caller must own every span.
+; The output is private RW data, never an executable mapping or an entry handle.
+
+(defn boxed_link_between ((value :i64) (least :i64) (most :i64)) :i64
+    (if (< value least) 0 (= (< most value) 0)))
+
+(defn boxed_link_span ((size :i64) (text :i64) (relocs :i64)
+                      (locals :i64) (imports :i64)) :i64
+    (if (if (boxed_link_between text 1 131072) (boxed_link_between relocs 0 4096) 0)
+        (if (if (boxed_link_between locals 0 4096) (boxed_link_between imports 0 256) 0)
+            (= size (+ (+ 4 text) (+ (* 2 locals) (+ (* 3 imports) (* 4 relocs)))))
+            0)
+        0))
+
+(defn boxed_link_same ((left :i64) (right :i64) (size :i64) (at :i64)) :i64
+    (if (= at size) 1
+        (if (= (word_buffer_get left at size) (word_buffer_get right at size))
+            (boxed_link_same left right size (+ at 1)) 0)))
+
+(defn boxed_link_disjoint ((left :i64) (ln :i64) (right :i64) (rn :i64)) :i64
+    (if (< (- (+ left (* ln 8)) 1) right) 1
+        (< (- (+ right (* rn 8)) 1) left)))
+
+(defn boxed_link_offset ((offset :i64) (text :i64)) :i64
+    (if (boxed_link_between offset 0 (- (* text 4) 4))
+        (= (bit-and offset 3) 0) 0))
+
+(defn boxed_link_words ((record :i64) (size :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 1
+        (if (boxed_link_between (word_buffer_get record at size) 0 4294967295)
+            (boxed_link_words record size (+ at 1) end) 0)))
+
+(defn boxed_link_local_table ((record :i64) (size :i64) (text :i64)
+                             (at :i64) (end :i64) (last :i64)) :i64
+    (if (= at end) 1
+        (let ((offset (word_buffer_get record at size))
+              (arity (word_buffer_get record (+ at 1) size)))
+            (if (if (< last offset) (if (boxed_link_offset offset text)
+                       (boxed_link_between arity 0 8) 0) 0)
+                (boxed_link_local_table record size text (+ at 2) end offset) 0))))
+
+(defn boxed_link_import_table ((record :i64) (size :i64) (text :i64)
+                              (at :i64) (end :i64) (last_id :i64) (last_offset :i64)) :i64
+    (if (= at end) 1
+        (let ((id (word_buffer_get record at size))
+              (offset (word_buffer_get record (+ at 1) size))
+              (arity (word_buffer_get record (+ at 2) size)))
+            (if (if (< last_id id) (if (boxed_link_between id 0 65535)
+                        (if (< last_offset offset) (if (boxed_link_offset offset text)
+                            (boxed_link_between arity 0 8) 0) 0) 0) 0)
+                (boxed_link_import_table record size text (+ at 3) end id offset) 0))))
+
+; The separate trusted producer is responsible for emitting only genuine
+; entry and veneer rows. Both tables are part of the exact source-derived
+; comparison above. The ordinal and signature are checked again here.
+(defn boxed_link_target ((record :i64) (size :i64) (text :i64) (locals :i64)
+                        (imports :i64) (kind :i64) (ordinal :i64) (arity :i64)) :i64
+    (if (= kind 0)
+        (if (boxed_link_between ordinal 0 (- locals 1))
+            (let ((row (+ (+ 4 text) (* ordinal 2))))
+                (if (= arity (word_buffer_get record (+ row 1) size))
+                    (word_buffer_get record row size) -1)) -1)
+        (if (= kind 1)
+            (if (boxed_link_between ordinal 0 (- imports 1))
+                (let ((row (+ (+ (+ 4 text) (* locals 2)) (* ordinal 3))))
+                    (if (= arity (word_buffer_get record (+ row 2) size))
+                        (word_buffer_get record (+ row 1) size) -1)) -1)
+            -1)))
+
+(defn boxed_link_call_word ((site :i64) (target :i64)) :i64
+    (let ((displacement (- target site)))
+        (if (if (boxed_link_between displacement -134217728 134217724)
+                (= (bit-and displacement 3) 0) 0)
+            (+ 2483027968 (bit-and (word_div displacement 4) 67108863))
+            -1)))
+
+(defn boxed_link_reloc_word ((record :i64) (size :i64) (text :i64)
+                             (row :i64) (last :i64)) :i64
+    (let ((site (word_buffer_get record row size))
+          (kind (word_buffer_get record (+ row 1) size))
+          (ordinal (word_buffer_get record (+ row 2) size))
+          (arity (word_buffer_get record (+ row 3) size)))
+        (if (if (< last site) (boxed_link_offset site text) 0)
+            (if (= (word_buffer_get record (+ 4 (word_div site 4)) size) 2483027968)
+                (let ((target (boxed_link_target record size text (word_buffer_get record 2 size)
+                                (word_buffer_get record 3 size) kind ordinal arity)))
+                    (if (< target 0) -1 (boxed_link_call_word site target))) -1)
+            -1)))
+
+(defn boxed_link_relocs ((record :i64) (size :i64) (text :i64)
+                        (at :i64) (last :i64)) :i64
+    (if (= at size) 1
+        (if (< (boxed_link_reloc_word record size text at last) 0) 0
+            (boxed_link_relocs record size text (+ at 4) (word_buffer_get record at size)))))
+
+(defn boxed_link_write_text ((record :i64) (size :i64) (out :i64)
+                            (text :i64) (offset :i64)) :i64
+    (if (= offset text) 0
+        (if (= (word_buffer_set out offset text (word_buffer_get record (+ 4 offset) size)) 0)
+            (boxed_link_write_text record size out text (+ offset 1)) -53)))
+
+(defn boxed_link_write_relocs ((record :i64) (size :i64) (out :i64)
+                               (text :i64) (at :i64)) :i64
+    (if (= at size) 0
+        (let ((site (word_buffer_get record at size))
+              (patched (boxed_link_reloc_word record size text at -1)))
+            (if (= (word_buffer_set out (word_div site 4) text patched) 0)
+                (boxed_link_write_relocs record size out text (+ at 4)) -53))))
+
+(defn boxed_link_stage_verified ((record :i64) (size :i64)
+                                (out :i64) (capacity :i64)) :i64
+    (let ((text (word_buffer_get record 0 size)) (relocs (word_buffer_get record 1 size))
+          (locals (word_buffer_get record 2 size)) (imports (word_buffer_get record 3 size)))
+        (if (if (boxed_link_span size text relocs locals imports)
+                (if (boxed_link_between capacity text 131072)
+                    (if (word_buffer_valid out capacity)
+                        (boxed_link_disjoint out capacity record size) 0) 0) 0)
+            (let ((local_at (+ 4 text)) (import_at (+ (+ 4 text) (* locals 2))))
+                (let ((reloc_at (+ import_at (* imports 3))))
+                    (if (if (boxed_link_words record size 4 local_at)
+                            (if (boxed_link_local_table record size text local_at import_at -1)
+                                (if (boxed_link_import_table record size text import_at reloc_at -1
+                                        (if (= locals 0) -1
+                                            (word_buffer_get record (- import_at 2) size)))
+                                    (boxed_link_relocs record size text reloc_at -1) 0) 0) 0)
+                        (let ((status (boxed_link_write_text record size out text 0)))
+                            (if (< status 0) status
+                                (boxed_link_write_relocs record size out text reloc_at)))
+                        -52)))
+            -52)))
+
+(defn boxed_link_apply ((trusted :i64) (candidate :i64) (size :i64)
+                       (out :i64) (capacity :i64)) :i64
+    (if (if (boxed_link_between size 5 163844)
+            (if (word_buffer_valid trusted size) (word_buffer_valid candidate size) 0) 0)
+        (if (if (boxed_link_disjoint trusted size candidate size)
+                (boxed_link_same trusted candidate size 0) 0)
+            (if (if (boxed_link_between capacity 1 131072) (word_buffer_valid out capacity) 0)
+                (if (boxed_link_disjoint out capacity candidate size)
+                    (boxed_link_stage_verified trusted size out capacity) -52)
+                -52)
+            -51)
+        -52))
+
+; Actual file bridge: one ordinary LAXAOT2 <entry> peer-artifact action
+; (tag 6). LAXBOX1 identifies the inner payload; older peer-action readers
+; fail their own artifact verifier rather than falling back to evaluation.
+; Within the payload: marker, u32 source size, exact source bytes, then LE
+; u32 record words. A fresh canonical .lxc must be supplied by the approved
+; source compiler. Neither candidate bytes nor this function establish
+; provenance or produce an executable mapping.
+
+(defn boxed_lxc_word ((bytes :i64) (at :i64)) :i64
+    (+ (+ (literal_byte bytes at) (* 256 (literal_byte bytes (+ at 1))))
+       (+ (* 65536 (literal_byte bytes (+ at 2))) (* 16777216 (literal_byte bytes (+ at 3))))))
+
+(defn boxed_lxc_prefix ((bytes :i64) (at :i64)) :i64
+    (if (= at 8) 1
+        (if (= (literal_byte bytes at) (literal_byte "LAXAOT2\n" at))
+            (boxed_lxc_prefix bytes (+ at 1)) 0)))
+
+(defn boxed_lxc_entry ((bytes :i64) (at :i64)) :i64
+    (if (= at 7) 1
+        (if (= (literal_byte bytes (+ 16 at)) (literal_byte "<entry>" at))
+            (boxed_lxc_entry bytes (+ at 1)) 0)))
+
+(defn boxed_lxc_marker ((bytes :i64) (at :i64)) :i64
+    (if (= at 8) 1
+        (if (= (literal_byte bytes (+ 35 at)) (literal_byte "LAXBOX1\n" at))
+            (boxed_lxc_marker bytes (+ at 1)) 0)))
+
+(defn boxed_lxc_same ((trusted :i64) (candidate :i64) (size :i64) (at :i64)) :i64
+    (if (= at size) 1
+        (if (= (literal_byte trusted at) (literal_byte candidate at))
+            (boxed_lxc_same trusted candidate size (+ at 1)) 0)))
+
+(defn boxed_lxc_framed ((bytes :i64) (size :i64)) :i64
+    (if (if (= (boxed_envelope_status bytes size) 0)
+            (if (boxed_lxc_prefix bytes 0) (= (boxed_lxc_word bytes 8) 1) 0) 0)
+        (if (if (= (boxed_lxc_word bytes 12) 7) (boxed_lxc_entry bytes 0) 0)
+            (if (if (= (boxed_lxc_word bytes 23) 1) (= (boxed_lxc_word bytes 27) 6) 0)
+                (if (= (boxed_lxc_word bytes 31) (- size 35)) (boxed_lxc_marker bytes 0) 0)
+                0) 0) 0))
+
+(defn boxed_lxc_decode ((bytes :i64) (start :i64) (scratch :i64)
+                        (count :i64) (at :i64)) :i64
+    (if (= at count) 0
+        (if (= (word_buffer_set scratch at count (boxed_lxc_word bytes (+ start (* at 4)))) 0)
+            (boxed_lxc_decode bytes start scratch count (+ at 1)) -53)))
+
+(defn boxed_lxc_stage ((bytes :i64) (size :i64) (scratch :i64)
+                       (room :i64) (out :i64) (capacity :i64)) :i64
+    (if (boxed_lxc_framed bytes size)
+        (let ((source (boxed_lxc_word bytes 43)))
+            (if (boxed_link_between source 1 65536)
+                (let ((start (+ 47 source)) (length (- size (+ 47 source))))
+                    (if (if (boxed_link_between length 20 (* 163844 4))
+                            (= (bit-and length 3) 0) 0)
+                        (let ((count (word_div length 4)))
+                            (if (boxed_link_between count 5 room)
+                                (let ((status (boxed_lxc_decode bytes start scratch count 0)))
+                                    (if (< status 0) status
+                                        (let ((text (word_buffer_get scratch 0 count))
+                                              (locals (word_buffer_get scratch 2 count)))
+                                            (if (if (boxed_link_between locals 1 4096)
+                                                    (if (boxed_link_between text 1 (- count 6))
+                                                        (= (word_buffer_get scratch (+ 5 text) count) 0) 0) 0)
+                                                (let ((staged (boxed_link_stage_verified scratch count out capacity)))
+                                                    (if (< staged 0) staged
+                                                        (word_buffer_get scratch (+ 4 text) count)))
+                                                -52))))
+                                -52))
+                        -52))
+                -52))
+        -52))
+
+(defn boxed_lxc_prepare ((trusted :i64) (candidate :i64) (size :i64)
+                         (scratch :i64) (room :i64) (out :i64) (capacity :i64)) :i64
+    (if (if (boxed_link_between size 68 1048576)
+            (if (boxed_link_between room 5 163844) (boxed_link_between capacity 1 131072) 0) 0)
+        (let ((words (word_div (+ size 7) 8)))
+            (if (if (word_buffer_valid trusted words) (word_buffer_valid candidate words) 0)
+                (if (if (boxed_link_disjoint candidate words trusted words)
+                        (boxed_lxc_same trusted candidate size 0) 0)
+                    (if (if (word_buffer_valid scratch room) (word_buffer_valid out capacity) 0)
+                        (if (if (boxed_link_disjoint scratch room trusted words)
+                                (if (boxed_link_disjoint scratch room candidate words)
+                                    (if (boxed_link_disjoint out capacity trusted words)
+                                        (if (boxed_link_disjoint out capacity candidate words)
+                                            (boxed_link_disjoint out capacity scratch room) 0) 0) 0) 0)
+                            (boxed_lxc_stage trusted size scratch room out capacity) -52)
+                        -52)
+                    -51)
+                -52))
+        -52))
+
+; Native v2 layout preparation operates on byte offsets within one image.
+; Its address is selected only by the mapping owner, never from .lxc bytes.
+; Text, immutable data (including relro), and zero-fill owner data start on
+; separate 16 KiB boundaries. Relocation calculations use architectural
+; 4 KiB pages regardless of the mapping owner's page size.
+(defn boxed_image_layout ((base :i64) (text :i64) (ro :i64)
+                         (ro_end :i64) (rw :i64) (end :i64)) :i64
+    (if (boxed_link_between base 16384 281474943156224)
+        (if (= (bit-and base 16383) 0)
+            (if (if (boxed_link_between text 4 1048576) (= (bit-and text 3) 0) 0)
+                (if (if (boxed_link_between ro text 2097152) (= (bit-and ro 16383) 0) 0)
+                    (if (if (boxed_link_between ro_end ro 3145728)
+                            (boxed_link_between rw ro_end 3145728) 0)
+                        (if (= (bit-and rw 16383) 0)
+                            (boxed_link_between end rw 4194304) 0) 0) 0) 0) 0) 0))
+
+(defn boxed_image_data_offset ((target :i64) (ro :i64) (ro_end :i64)
+                              (rw :i64) (end :i64)) :i64
+    (if (boxed_link_between target ro (- ro_end 1)) 1
+        (boxed_link_between target rw (- end 1))))
+
+(defn boxed_image_adrp ((word :i64) (site :i64) (target :i64)) :i64
+    ; Fixed opcode and zero immediate; reject xzr.
+    (if (= (bit-and word 4294967264) 2415919104)
+        (if (= (bit-and word 31) 31) -1
+            (let ((delta (- (word_div target 4096) (word_div site 4096))))
+                (if (boxed_link_between delta -1048576 1048575)
+                    (+ word (+ (* (bit-and delta 3) 536870912)
+                                (* (word_div (bit-and delta 2097148) 4) 32)))
+                    -1))) -1))
+
+(defn boxed_image_add_low ((word :i64) (target :i64)) :i64
+    ; 64-bit ADD (immediate), unshifted, zero placeholder.
+    (if (= (bit-and word 4294966272) 2432696320)
+        (+ word (* (bit-and target 4095) 1024)) -1))
+
+(defn boxed_image_ldst_low ((word :i64) (target :i64)) :i64
+    ; 64-bit integer load/store unsigned immediate, zero placeholder.
+    (if (if (= (bit-and word 4294966272) 4177526784) 1
+            (= (bit-and word 4294966272) 4181721088))
+        (if (= (bit-and target 7) 0)
+            (+ word (* (word_div (bit-and target 4095) 8) 1024)) -1) -1))
+
+; Internal typed fixup calculation. Kinds: 2 ADRP, 3 ADD low12,
+; 4 LDST64 low12, 5 ABS64 (local). CALL26 retains its separate arity
+; and entry/veneer verification. Relocatable descriptors never carry
+; external addresses. An external function pointer must instead refer
+; to its approved in-image veneer. Pairing/provenance of instructions
+; is checked by the canonical producer, not inferred from proximity.
+(defn boxed_image_reloc_value ((layout :i64) (kind :i64) (site :i64)
+                             (target :i64) (word :i64)) :i64
+    (if (word_buffer_valid layout 6)
+        (let ((base (word_buffer_get layout 0 6)) (text (word_buffer_get layout 1 6))
+              (ro (word_buffer_get layout 2 6)) (ro_end (word_buffer_get layout 3 6))
+              (rw (word_buffer_get layout 4 6)) (end (word_buffer_get layout 5 6)))
+            (if (boxed_image_layout base text ro ro_end rw end)
+                (if (= kind 5)
+                    (if (if (boxed_link_between site ro (- ro_end 8)) (= (bit-and site 7) 0) 0)
+                        (if (= word 0)
+                            (if (if (boxed_image_data_offset target ro ro_end rw end) 1
+                                    (if (boxed_link_between target 0 (- text 4))
+                                        (= (bit-and target 3) 0) 0))
+                                (+ base target) -1) -1) -1)
+                    (if (if (boxed_link_between site 0 (- text 4)) (= (bit-and site 3) 0) 0)
+                        (if (if (boxed_image_data_offset target ro ro_end rw end)
+                                (boxed_link_between word 0 4294967295) 0)
+                            (if (= kind 2) (boxed_image_adrp word site target)
+                                (if (= kind 3) (boxed_image_add_low word target)
+                                    (if (= kind 4) (boxed_image_ldst_low word target) -1))) -1) -1)) -1))
+        -1))
+
+; Each canonical row holds (kind, site, target, original word) in ascending
+; non-overlapping order. Values are staged separately from image bytes; the
+; future image owner must copy only after all canonical rows are validated.
+(defn boxed_image_check_rows ((layout :i64) (rows :i64) (size :i64)
+                             (at :i64) (prior_end :i64)) :i64
+    (if (= at size) 1
+        (let ((kind (word_buffer_get rows at size))
+              (site (word_buffer_get rows (+ at 1) size)))
+            (if (< site prior_end) 0
+                (if (< (boxed_image_reloc_value layout kind site
+                            (word_buffer_get rows (+ at 2) size)
+                            (word_buffer_get rows (+ at 3) size)) 0)
+                    0
+                    (boxed_image_check_rows layout rows size (+ at 4)
+                        (+ site (if (= kind 5) 8 4))))))))
+
+(defn boxed_image_emit_rows ((layout :i64) (rows :i64) (size :i64)
+                            (out :i64) (count :i64) (at :i64) (ordinal :i64)) :i64
+    (if (= at size) 0
+        (let ((value (boxed_image_reloc_value layout (word_buffer_get rows at size)
+                         (word_buffer_get rows (+ at 1) size)
+                         (word_buffer_get rows (+ at 2) size)
+                         (word_buffer_get rows (+ at 3) size))))
+            (if (= (word_buffer_set out ordinal count value) 0)
+                (boxed_image_emit_rows layout rows size out count (+ at 4) (+ ordinal 1))
+                -53))))
+
+(defn boxed_image_stage_rows ((layout :i64) (canonical :i64) (candidate :i64)
+                             (count :i64) (out :i64)) :i64
+    (if (if (boxed_link_between count 1 4096) (word_buffer_valid layout 6) 0)
+        (let ((size (* 4 count)))
+            (if (if (word_buffer_valid canonical size)
+                    (if (word_buffer_valid candidate size) (word_buffer_valid out count) 0) 0)
+                (if (if (boxed_link_disjoint canonical size candidate size)
+                        (boxed_link_same canonical candidate size 0) 0)
+                    (if (if (boxed_link_disjoint out count layout 6)
+                            (if (boxed_link_disjoint out count canonical size)
+                                (boxed_link_disjoint out count candidate size) 0) 0)
+                        (if (boxed_image_check_rows layout canonical size 0 0)
+                            (boxed_image_emit_rows layout canonical size out count 0 0) -52)
+                        -52)
+                    -51)
+                -52))
+        -52))

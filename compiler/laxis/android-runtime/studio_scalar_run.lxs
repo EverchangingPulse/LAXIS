@@ -10,10 +10,7 @@
         (catch condition failure (list false (ex-message failure)))))
 
 (defn studio-scalar-run-source (source)
-    (let ((parsed (host-layout-read source)))
-        (if (car parsed)
-            (studio-scalar-run-form (at parsed 1))
-            (list false "Native Run expects one plain scalar expression."))))
+    (studio-native-run-source source))
 
 (defn run-selected-mode ()
     (let ((result (studio-scalar-run-source buffer)))

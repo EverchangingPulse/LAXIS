@@ -35,6 +35,39 @@ LXS
     task run src/mixed.lxs Debug > "$w/reject.out" || status=$?
     test "$status" -eq 1
     grep -Fxq 'FAIL TASK' "$w/reject.out"
+    restart_source="(let ((x 12)) (restart-case (invoke-restart 'retry (+ x 5)) (retry (n) (* n 2))))"
+    printf '%s\n' "$restart_source" > "$w/projects/cli/src/restart.lxs"
+    task run src/restart.lxs Debug > "$w/restart-task.out"
+    grep -Fxq 34 "$w/restart-task.out"
+    timeout 30 "$qemu" "$cli" studio-request "$w" run-mode '' "$restart_source" > "$w/restart-editor.out"
+    python3 - "$w/restart-editor.out" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+def strings(item):
+    if isinstance(item, str):
+        yield item
+    elif isinstance(item, list):
+        for child in item:
+            yield from strings(child)
+result = [part for line in Path(sys.argv[1]).read_text().splitlines()
+          for part in strings(json.loads(line))]
+assert any("\n34\n" in part for part in result), result
+PYTHON
+    for name in quoted private; do
+        if [[ $name == quoted ]]; then
+            printf "'%s\n" "$restart_source" > "$w/projects/cli/src/$name.lxs"
+        else
+            printf '%s\n' '(restart-case (studio-run-owned-restart-listing "raw") (retry () 0))' \
+                > "$w/projects/cli/src/$name.lxs"
+        fi
+        status=0
+        task run "src/$name.lxs" Debug > "$w/$name.out" || status=$?
+        test "$status" -eq 1
+        grep -Fxq 'FAIL TASK' "$w/$name.out"
+        ! grep -Fxq 34 "$w/$name.out"
+    done
+    echo "PASS: editor Run and project task Run activate closed native restarts and reject raw/quoted forms"
     status=0
     task run ../out.lxs Debug > "$w/reject.out" || status=$?
     test "$status" -eq 1

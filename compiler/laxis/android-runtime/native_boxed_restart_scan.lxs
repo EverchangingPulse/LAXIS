@@ -1,0 +1,41 @@
+; Native counterpart of arm64-restart-scan-byte, used only inside the
+; trusted restart compiler pipeline. Walk length-delimited ASCII assembly
+; without allocating one boxed character or substring per byte.
+(defn boxed_scan_literal ((bytes :i64) (start :i64) (end :i64) (mode :i64)) :i64
+    (if (= start end) end
+        (let ((byte (literal_byte bytes start)))
+            (if (if (= mode 0) (= byte 10)
+                    (if (= mode 1) (if (= byte 32) 1 (= byte 44)) (= byte 44)))
+                start
+                (boxed_scan_literal bytes (+ start 1) end mode)))))
+
+(defn boxed_scan_bounds ((size :i64) (start :i64) (end :i64) (mode :i64)) :i64
+    (if (< start 0) 0
+        (if (< end start) 0
+            (if (< size end) 0
+                (if (< mode 0) 0 (= (< 2 mode) 0))))))
+
+(defn boxed_scan_handles ((arena :i64) (words :i64) (args :i64)) :i64
+    (let ((text (word_buffer_get args 0 4))
+          (first (word_buffer_get args 1 4)) (past (word_buffer_get args 2 4))
+          (separator (word_buffer_get args 3 4)))
+        (if (if (boxed_scan_text_ok arena words text)
+                (if (= (boxed_scan_kind arena words first) 3)
+                    (if (= (boxed_scan_kind arena words past) 3)
+                        (= (boxed_scan_kind arena words separator) 3) 0) 0) 0)
+            (let ((start (boxed_scan_field arena words first 1))
+                  (end (boxed_scan_field arena words past 1))
+                  (mode (boxed_scan_field arena words separator 1)))
+                (if (boxed_scan_bounds (boxed_scan_text_size arena words text) start end mode)
+                    (boxed_scan_box arena words 3
+                        (boxed_scan_literal (boxed_scan_text_base arena words text) start end mode))
+                    -52))
+            -52)))
+
+(defn boxed_scan_studio_text ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 4)
+        (if (word_buffer_valid args count)
+            (let ((arena (boxed_scan_arena env)))
+                (boxed_scan_handles arena (boxed_scan_arena_words arena) args))
+            -52)
+        -51))

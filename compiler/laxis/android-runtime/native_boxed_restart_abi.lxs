@@ -1,0 +1,98 @@
+; Private ABI for the five fixed public restart imports. Environments
+; created by worker_program_open own the full 32 KiB header reservation.
+; This final word is disjoint from the stock environment (and all its
+; caches), but belongs only to a validated disposable program child.
+(defn boxed_restart_owner_slot_offset () :i64 32760)
+
+(defn boxed_restart_owner_shape ((env :i64) (frames :i64) (rows :i64)
+                                (arena :i64) (session :i64)) :i64
+    (if (= (word_buffer_get env 0 15) arena)
+        (if (= (word_buffer_get env 1 15) frames)
+            (if (= (word_buffer_get env 2 15) rows)
+                (if (= (word_buffer_get env 3 15) 32)
+                    (if (= (word_buffer_get env 4 15) 256)
+                        (if (= (word_buffer_get env 9 15) 0)
+                            (= (word_buffer_get env 14 15) session) 0) 0) 0) 0) 0) 0))
+
+(defn boxed_restart_owner_slot ((env :i64)) :i64
+    (if (word_buffer_valid env 15)
+        (let ((frames (boxed_restart_child_frames env))
+              (rows (boxed_restart_child_rows env))
+              (arena (boxed_restart_child_arena env))
+              (session (boxed_restart_program_session env))
+              (offset (boxed_restart_owner_slot_offset)))
+            (if (if (= frames (+ env (+ offset 8)))
+                    (if (= rows (+ frames 512))
+                        (if (= arena (+ rows 8192))
+                            (boxed_restart_owner_shape env frames rows arena session) 0) 0) 0)
+                (+ env offset) 0))
+        0))
+
+; Install once in a live child. The closure captures a child-owned cell;
+; it is never accepted from a parent, serialized, or shared across calls.
+(defn boxed_restart_open ((env :i64)) :i64
+    (let ((slot (boxed_restart_owner_slot env)))
+        (if (= slot 0) -52
+            (if (= (word_buffer_get slot 0 1) 0)
+                (let ((owner (boxed_restart_make_owner env 0 0)))
+                    (if (< 0 owner) (word_buffer_set slot 0 1 owner)
+                        (if (< owner 0) owner -53)))
+                -50))))
+
+(defn boxed_restart_owner ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= count 0) (= args 0) 0)
+        (let ((slot (boxed_restart_owner_slot env)))
+            (if (= slot 0) -52
+                (let ((owner (word_buffer_get slot 0 1)))
+                    (if (< 0 owner) owner -50))))
+        -51))
+
+(defn boxed_restart_validate ((env :i64) (args :i64) (count :i64) (expected :i64)) :i64
+    (if (= count expected)
+        (if (word_buffer_valid args count)
+            (let ((owner (boxed_restart_owner env 0 0)))
+                (if (< owner 0) owner
+                    (if (= owner (word_buffer_get args 0 count)) 0 -52)))
+            -52)
+        -51))
+
+(defn boxed_restart_public_names ((env :i64) (args :i64) (count :i64)) :i64
+    (let ((valid (boxed_restart_validate env args count 1)))
+        (if (< valid 0) valid (boxed_restart_impl_names env args count))))
+
+(defn boxed_restart_public_find ((env :i64) (args :i64) (count :i64)) :i64
+    (let ((valid (boxed_restart_validate env args count 2)))
+        (if (< valid 0) valid (boxed_restart_impl_find env args count))))
+
+(defn boxed_restart_public_invoke ((env :i64) (args :i64) (count :i64)) :i64
+    (let ((valid (boxed_restart_validate env args count 3)))
+        (if (< valid 0) valid (boxed_restart_impl_invoke env args count))))
+
+(defn boxed_restart_public_run ((env :i64) (args :i64) (count :i64)) :i64
+    (let ((valid (boxed_restart_validate env args count 3)))
+        (if (< valid 0) valid (boxed_restart_impl_run env args count))))
+
+; Consume the unique, initialized disposable child after a call. Borrow only
+; the parent's arena and use the existing immutable-result mode, which cannot
+; copy code-bearing closure descriptors (including nested/error payloads).
+; This is also the order required before releasing any associated code image.
+(defn boxed_restart_copy_result ((parent :i64) (child :i64) (result :i64)) :i64
+    (let ((src (boxed_restart_arena child)) (dst (boxed_restart_arena parent))
+          (mw (boxed_restart_memo_words)))
+        (if (if (< 0 src) (< 0 dst) 0)
+            (let ((bytes (* mw 8)))
+                (let ((memo (boxed_restart_platform_map 0 bytes 3 34 -1 0)))
+                    (if (< 0 memo)
+                        (let ((copied (boxed_restart_transfer_outcome src (boxed_restart_arena_words src)
+                                            dst (boxed_restart_arena_words dst) result memo mw)))
+                            (let ((released (boxed_restart_platform_unmap memo bytes)))
+                                (if (< released 0) -53 copied)))
+                        -53)))
+            -52)))
+
+(defn boxed_restart_retire_result ((parent :i64) (child :i64) (result :i64)) :i64
+    (if (if (= parent child) 0 (< 0 (boxed_restart_owner child 0 0)))
+        (let ((copied (boxed_restart_copy_result parent child result)))
+            (let ((released (boxed_restart_platform_unmap child (boxed_restart_program_span))))
+                (if (< released 0) -53 copied)))
+        -52))

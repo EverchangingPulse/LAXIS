@@ -1,0 +1,190 @@
+; Full in-memory compiler handoff, not a file format. The ordinary LAXAOT2
+; reader is unchanged. The owner provides separate immutable compiler-derived
+; and candidate rows: (entry text-words ro-offset ro-octets fixup-count),
+; then u32 words, octets, and fixed-width typed fixups (kind site arg raw).
+; Neither input carries addresses. Base is the trusted owner's intended
+; mapping address; output is an independent RW staging buffer, never RX.
+(defn boxed_full_round_page ((n :i64)) :i64
+    (* (word_div (+ n 16383) 16384) 16384))
+
+(defn boxed_full_write_layout ((base :i64) (text :i64) (ro :i64) (ro_size :i64)
+                              (size :i64) (layout :i64)) :i64
+    (if (= (word_buffer_set layout 0 6 base) 0)
+        (if (= (word_buffer_set layout 1 6 text) 0)
+            (if (= (word_buffer_set layout 2 6 ro) 0)
+                (if (= (word_buffer_set layout 3 6 (+ ro ro_size)) 0)
+                    (if (= (word_buffer_set layout 4 6 size) 0)
+                        (= (word_buffer_set layout 5 6 size) 0) 0) 0) 0) 0) 0))
+
+(defn boxed_full_range ((record :i64) (n :i64) (at :i64) (end :i64) (limit :i64)) :i64
+    (if (= at end) 1
+        (if (boxed_full_between (word_buffer_get record at n) 0 limit)
+            (boxed_full_range record n (+ at 1) end limit) 0)))
+
+(defn boxed_full_zero_source ((record :i64) (n :i64) (at :i64) (left :i64)) :i64
+    (if (= left 0) 1
+        (if (= (word_buffer_get record at n) 0)
+            (boxed_full_zero_source record n (+ at 1) (- left 1)) 0)))
+
+(defn boxed_full_patch ((record :i64) (n :i64) (row :i64)
+                       (layout :i64) (words :i64) (ro :i64) (ro_size :i64)) :i64
+    (let ((kind (word_buffer_get record row n)) (site (word_buffer_get record (+ row 1) n))
+          (arg (word_buffer_get record (+ row 2) n)) (raw (word_buffer_get record (+ row 3) n)))
+        (if (= kind 5)
+            (if (if (boxed_full_between site ro (- (+ ro ro_size) 8))
+                    (if (= (bit-and site 7) 0)
+                        (if (= raw 0)
+                            (boxed_full_zero_source record n (+ (+ 5 words) (- site ro)) 8) 0) 0) 0)
+                (if (boxed_full_between arg 0 (- (* words 4) 4))
+                    (boxed_full_typed_reloc layout kind site arg raw) -1)
+                -1)
+            (if (if (boxed_full_between site 0 (- (* words 4) 4)) (= (bit-and site 3) 0) 0)
+                (let ((original (word_buffer_get record (+ 5 (word_div site 4)) n)))
+                    (if (= kind 1)
+                        (if (if (= original 2483027968)
+                                (if (boxed_full_between arg 0 14)
+                                    (= raw (boxed_full_import_arity arg)) 0) 0)
+                            (boxed_full_call_word site (+ (* words 4) (* arg 8))) -1)
+                        (if (if (= raw original) (boxed_full_between kind 2 4) 0)
+                            (boxed_full_typed_reloc layout kind site arg raw) -1)))
+                -1))))
+
+(defn boxed_full_page_pair ((record :i64) (n :i64) (row :i64) (site :i64)) :i64
+    (if (< (+ row 7) n)
+        (let ((next (word_buffer_get record (+ row 4) n)))
+            (if (if (= next 3) 1 (= next 4))
+                (if (= (word_buffer_get record (+ row 5) n) (+ site 4))
+                    (if (= (word_buffer_get record (+ row 2) n)
+                           (word_buffer_get record (+ row 6) n))
+                        (= (bit-and (word_buffer_get record (+ row 3) n) 31)
+                           (bit-and (word_div (word_buffer_get record (+ row 7) n) 32) 31)) 0) 0) 0))
+        0))
+
+(defn boxed_full_check_rows ((record :i64) (n :i64) (row :i64) (prior_end :i64)
+                            (layout :i64) (words :i64) (ro :i64) (ro_size :i64)) :i64
+    (if (= row n) 1
+        (let ((site (word_buffer_get record (+ row 1) n))
+              (kind (word_buffer_get record row n)))
+            (if (< site prior_end) 0
+                (if (< (boxed_full_patch record n row layout words ro ro_size) 0) 0
+                    (if (= kind 2)
+                        (if (if (boxed_full_page_pair record n row site)
+                                (= (< (boxed_full_patch record n (+ row 4) layout words ro ro_size) 0) 0) 0)
+                            (boxed_full_check_rows record n (+ row 8) (+ site 8) layout words ro ro_size) 0)
+                        (if (if (= kind 1) 1 (= kind 5))
+                            (boxed_full_check_rows record n (+ row 4) (+ site (if (= kind 5) 8 4))
+                                layout words ro ro_size) 0)))))))
+
+(defn boxed_full_zero_output ((out :i64) (cap :i64) (i :i64)) :i64
+    (if (= i cap) 0
+        (if (= (word_buffer_set out i cap 0) 0)
+            (boxed_full_zero_output out cap (+ i 1)) -53)))
+
+(defn boxed_full_u32 ((out :i64) (cap :i64) (site :i64) (word :i64)) :i64
+    (let ((at (word_div site 8)))
+        (let ((previous (word_buffer_get out at cap)))
+            (word_buffer_set out at cap
+                (if (= (bit-and site 4) 0)
+                    (bit-or (bit-and previous -4294967296) word)
+                    (bit-or (bit-and previous 4294967295) (* word 4294967296)))))))
+
+(defn boxed_full_copy_code ((record :i64) (n :i64) (words :i64)
+                            (at :i64) (out :i64) (cap :i64)) :i64
+    (if (= at words) 0
+        (if (= (boxed_full_u32 out cap (* at 4) (word_buffer_get record (+ 5 at) n)) 0)
+            (boxed_full_copy_code record n words (+ at 1) out cap) -53)))
+
+(defn boxed_full_octet_word ((record :i64) (n :i64) (cursor :i64) (end :i64)
+                             (lanes :i64) (factor :i64) (value :i64)) :i64
+    (if (if (= lanes 0) 1 (= cursor end)) value
+        (boxed_full_octet_word record n (+ cursor 1) end (- lanes 1) (* factor 256)
+            (+ value (* (word_buffer_get record cursor n) factor)))))
+
+(defn boxed_full_copy_ro ((record :i64) (n :i64) (cursor :i64) (end :i64)
+                          (out :i64) (cap :i64) (at :i64)) :i64
+    (if (< cursor end)
+        (if (= (word_buffer_set out at cap (boxed_full_octet_word record n cursor end 8 1 0)) 0)
+            (boxed_full_copy_ro record n (+ cursor 8) end out cap (+ at 1)) -53)
+        0))
+
+(defn boxed_full_write_rows ((record :i64) (n :i64) (row :i64) (layout :i64)
+                             (words :i64) (ro :i64) (ro_size :i64)
+                             (io :i64)) :i64
+    (if (= row n) 0
+        (let ((site (word_buffer_get record (+ row 1) n)) (kind (word_buffer_get record row n))
+              (value (boxed_full_patch record n row layout words ro ro_size))
+              (out (word_buffer_get io 0 2)) (cap (word_buffer_get io 1 2)))
+            (if (if (= kind 5) (= (word_buffer_set out (word_div site 8) cap value) 0)
+                    (= (boxed_full_u32 out cap site value) 0))
+                (boxed_full_write_rows record n (+ row 4) layout words ro ro_size io)
+                -53))))
+
+(defn boxed_full_write_veneers ((id :i64) (text :i64) (slots :i64) (out :i64) (cap :i64)) :i64
+    (if (= id 15) 0
+        (let ((site (+ text (* id 8))) (slot (+ slots (* id 8))))
+            (if (if (= (boxed_full_u32 out cap site (boxed_full_veneer_word site slot)) 0)
+                    (if (= (boxed_full_u32 out cap (+ site 4) 3592356352) 0)
+                        (= (word_buffer_set out (word_div slot 8) cap (boxed_full_import_address id)) 0) 0) 0)
+                (boxed_full_write_veneers (+ id 1) text slots out cap) -53))))
+
+(defn boxed_full_write ((record :i64) (n :i64) (layout :i64) (words :i64)
+                        (ro :i64) (ro_size :i64) (io :i64) (slots :i64)) :i64
+    (let ((out (word_buffer_get io 0 2)) (cap (word_buffer_get io 1 2))
+          (data (+ 5 words)))
+        (let ((zero (boxed_full_zero_output out cap 0)))
+            (if (< zero 0) zero
+                (let ((code (boxed_full_copy_code record n words 0 out cap)))
+                    (if (< code 0) code
+                        (let ((readonly (boxed_full_copy_ro record n data (+ data ro_size) out cap (word_div ro 8))))
+                            (if (< readonly 0) readonly
+                                (let ((patched (boxed_full_write_rows record n (+ data ro_size) layout words ro ro_size io)))
+                                    (if (< patched 0) patched
+                                        (boxed_full_write_veneers 0 (* words 4) slots out cap)))))))))))
+
+(defn boxed_full_owned ((record :i64) (n :i64) (base :i64) (work :i64)
+                        (out :i64) (cap :i64)) :i64
+    (let ((entry (word_buffer_get record 0 n)) (words (word_buffer_get record 1 n))
+          (ro (word_buffer_get record 2 n)) (ro_size (word_buffer_get record 3 n))
+          (rows (word_buffer_get record 4 n)))
+        (if (if (boxed_full_import_layout_ok words ro ro_size)
+                (if (boxed_full_between rows 1 4096)
+                    (if (= n (+ (+ 5 words) (+ ro_size (* rows 4))))
+                        (if (boxed_full_between entry 0 (- (* words 4) 4))
+                            (= (bit-and entry 3) 0) 0) 0) 0) 0)
+            (let ((slots (boxed_full_ro_targets ro ro_size)))
+                (let ((size (boxed_full_round_page (+ slots 120))))
+                    (if (if (= cap (word_div size 8))
+                            (boxed_full_image_layout base (* words 4) ro (+ ro ro_size) size size) 0)
+                        (if (if (boxed_full_range record n 5 (+ 5 words) 4294967295)
+                                (if (boxed_full_range record n (+ 5 words) (+ (+ 5 words) ro_size) 255)
+                                    (boxed_full_verify_veneers 0 (* words 4) slots) 0) 0)
+                            (if (if (boxed_full_write_layout base (* words 4) ro ro_size size work)
+                                    (boxed_full_check_rows record n (+ (+ 5 words) ro_size) 0 work words ro ro_size) 0)
+                                (let ((io (+ work 48)))
+                                    (if (if (= (word_buffer_set io 0 2 out) 0)
+                                            (= (word_buffer_set io 1 2 cap) 0) 0)
+                                        (let ((status (boxed_full_write record n work words ro ro_size io slots)))
+                                            (if (< status 0) status entry))
+                                        -53))
+                                -52)
+                            -52)
+                        -52)))
+            -52)))
+
+(defn boxed_full_stage ((canonical :i64) (candidate :i64) (n :i64) (base :i64)
+                       (work :i64) (out :i64) (out_words :i64)) :i64
+    (if (if (boxed_full_between n 11 180229)
+            (if (boxed_full_between out_words 4096 36864)
+                (if (word_buffer_valid canonical n)
+                    (if (word_buffer_valid candidate n)
+                        (if (word_buffer_valid work 8) (word_buffer_valid out out_words) 0) 0) 0) 0) 0)
+        (if (if (boxed_full_disjoint canonical n candidate n)
+                (boxed_full_same canonical candidate n 0) 0)
+            (if (if (boxed_full_disjoint out out_words work 8)
+                    (if (boxed_full_disjoint out out_words canonical n)
+                        (if (boxed_full_disjoint out out_words candidate n)
+                            (if (boxed_full_disjoint work 8 canonical n)
+                                (boxed_full_disjoint work 8 candidate n) 0) 0) 0) 0)
+                (boxed_full_owned canonical n base work out out_words) -52)
+            -51)
+        -52))

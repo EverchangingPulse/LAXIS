@@ -296,6 +296,35 @@ signed-word result; it calls source-generated ARM64 directly. General
 callable values and closures need their own lowering, and no existing
 Studio asset generates or installs this catalogue yet.
 
+### Boxed project artifact preparation
+
+`laxis_add_boxed_link_prepare(... BOOTSTRAP ...)` builds the pre-execution
+stage for a boxed `.lxc`. The LAXIS writer emits a single LAXAOT2
+`<entry>` peer-artifact action containing a `LAXBOX1` body, exact UTF-8
+source, little-endian instruction words and typed relocation rows. The
+normal envelope reader checks the outer framing. The boxed stage requires
+an independently regenerated, compiler-owned copy and compares every
+candidate byte with it before decoding or writing staging instructions.
+Copying a candidate and calling that copy trusted is not verification.
+
+The compiled LAXIS linker accepts only canonical CALL26 placeholders,
+strictly ordered unique sites, aligned internal entry/veneer targets and
+matching supported arities. Import rows name immutable catalogue IDs and
+in-image veneers, never external addresses supplied by the file. The
+first local entry is zero-argument. All relocations are checked before
+output is changed; successful output is caller-owned RW staging words
+and an entry byte offset, not a callable or an executable mapping.
+
+The native project compiler does not yet produce the required canonical
+machine-word/relocation records for arbitrary boxed source. Existing
+boxed assembly also needs separate typed data, descriptor and
+page-relative fixups, verified section placement, trusted runtime
+imports, and an isolated execution owner before native Run can call it.
+This stage does not change ordinary Run, the scalar verifier, or either
+interpreter path. Use
+`test-standalone-aot-envelope-android.sh --boxed-link LLVM_BIN QEMU BOOTSTRAP`
+to verify the real frame-reader-to-relocation path under ARM64 emulation.
+
 ## Produce startup bindings from closed LAXIS source
 
 `build-closed-source-assembly.sh --startup-data - BOOTSTRAP OUTPUT data.lxs`

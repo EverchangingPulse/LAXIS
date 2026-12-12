@@ -36,6 +36,7 @@
         ((eq? op 'studio-source-spans) "laxis_reader_native_source_spans")
         ((eq? op 'studio-source-forms) "laxis_reader_native_source_forms")
         ((eq? op 'studio-run-scalar-words) "laxis_native_studio_run_scalar")
+        ((eq? op 'studio-run-owned-restart-listing) "laxis_reader_boxed_producer_studio_listing")
         ((eq? op '%wiki-read-data) "laxis_native_wiki_read_data")
         ((eq? op 'studio-wiki-lower) "laxis_reader_native_wiki_lower")
         ((eq? op 'studio-wiki-term?) "laxis_reader_native_wiki_term_p")
@@ -1454,7 +1455,8 @@
         (let ((text (text+ name)))
             (if (text-prefix? text "restart-scope-") true
                 (if (eq? text "%studio-native-restart-owner") true
-                    (eq? text "%li-restart-transport"))))
+                    (if (eq? text "studio-run-owned-restart-listing") true
+                        (eq? text "%li-restart-transport")))))
         false))
 
 (defn arm64-boxed-public-restart-protect (value prior)
@@ -2150,7 +2152,7 @@
                 (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
                     "Boxed unary primitive is shadowed or contextual")
                 (if (if (eq? op 'host-read) true
-                        (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read studio-compile-selection-scoped studio-voice-lex studio-dictation-preview-scoped studio-structural-source-status studio-structural-whitespace? host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-source-forms function-info studio-run-scalar-words studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
+                        (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read studio-compile-selection-scoped studio-voice-lex studio-dictation-preview-scoped studio-structural-source-status studio-structural-whitespace? host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-source-forms function-info studio-run-scalar-words studio-run-owned-restart-listing studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
                             (if (arm64-control-name-member? op '(host-file-present? studio-active-file-probe host-safe-path? studio-remove-assembly studio-app-asset-present? studio-create-empty-file studio-clear-project-watch)) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
                                     studio-chat-token-budget studio-chat-optimization studio-layout-preferences

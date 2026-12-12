@@ -13,6 +13,31 @@ set_target_properties(laxis_android_bundle_gate PROPERTIES
 set_target_properties(laxis_android_loader_frames PROPERTIES
     LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 
+# Decode an independently verified boxed LAXAOT2 image into private RW
+# staging words. This target does not load or execute the result.
+function(laxis_add_boxed_link_prepare target)
+    cmake_parse_arguments(PARSE_ARGV 1 link "" "BOOTSTRAP" "")
+    if(link_UNPARSED_ARGUMENTS OR link_KEYWORDS_MISSING_VALUES OR
+            NOT IS_ABSOLUTE "${link_BOOTSTRAP}")
+        message(FATAL_ERROR "Boxed artifact preparation requires an absolute host BOOTSTRAP")
+    endif()
+    set(runtime "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+    set(driver "${runtime}/../build-standalone-aot-envelope-assembly.sh")
+    file(GLOB link_compiler_inputs CONFIGURE_DEPENDS
+        "${runtime}/../integrated/managed/arm64-*.lxs")
+    find_program(laxis_link_bash bash REQUIRED)
+    set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-boxed-link.S")
+    add_custom_command(
+        OUTPUT "${generated}"
+        COMMAND "${laxis_link_bash}" "${driver}" --boxed-link "${link_BOOTSTRAP}" "${generated}"
+        DEPENDS "${driver}" "${link_BOOTSTRAP}" ${link_compiler_inputs}
+            "${runtime}/native_boxed_relocations.lxs"
+        VERBATIM)
+    add_library("${target}" STATIC "${generated}")
+    target_link_libraries("${target}" PRIVATE laxis_android_loader_frames)
+    set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+endfunction()
+
 add_library(laxis_android_startup_plan STATIC
     "${CMAKE_CURRENT_LIST_DIR}/startup-plan-generated.S"
     "${CMAKE_CURRENT_LIST_DIR}/startup-plan-limits-generated.S"
@@ -354,6 +379,7 @@ function(laxis_generate_workspace_seed target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_file_build.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_inspect.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_run.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_boxed_run_source.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_native_task.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_dependency.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../lib/laxon.lxs"
@@ -492,7 +518,9 @@ function(laxis_generate_workspace_seed target)
     endif()
     if(seed_PRODUCTION)
         target_compile_definitions("${target}" PRIVATE LAXIS_STOCK_NATIVE_TEST=1)
-        target_link_libraries("${target}" PRIVATE laxis_android_native_test_session)
+        laxis_add_boxed_restart_abi("${target}_boxed_restart_abi"
+            BOOTSTRAP "${seed_BOOTSTRAP}" WORKER_TARGET "${target}")
+        target_link_libraries("${target}" PRIVATE laxis_android_native_test_session "${target}_boxed_restart_abi")
     endif()
     if(seed_FIRST_STAGE)
         target_link_libraries("${target}" PRIVATE laxis_android_data_activation)
@@ -633,5 +661,43 @@ function(laxis_generate_starter_journal_companion target)
         LAXIS_ENABLE_STARTER_OWNER_BRIDGE LAXIS_ENABLE_STARTER_JOURNAL_IO
         LAXIS_ENABLE_STARTER_JOURNAL_COMPOSITE LAXIS_ENABLE_STARTER_INTENT_DIGEST
         LAXIS_ENABLE_STARTER_OWNER_SERVICE)
+    set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+endfunction()
+
+# Explicit boxed restart ABI companion. The supplied worker target owns
+# the disposable constructor and services. Nothing links this by default.
+function(laxis_add_boxed_restart_abi target)
+    cmake_parse_arguments(PARSE_ARGV 1 restart "" "BOOTSTRAP;WORKER_TARGET" "")
+    if(restart_UNPARSED_ARGUMENTS OR restart_KEYWORDS_MISSING_VALUES OR
+            NOT IS_ABSOLUTE "${restart_BOOTSTRAP}" OR NOT EXISTS "${restart_BOOTSTRAP}" OR
+            NOT TARGET "${restart_WORKER_TARGET}")
+        message(FATAL_ERROR "Boxed restart ABI requires an absolute BOOTSTRAP and explicit worker target")
+    endif()
+    if(NOT ANDROID OR NOT ANDROID_ABI STREQUAL "arm64-v8a")
+        message(FATAL_ERROR "Boxed restart ABI requires the ARM64 Android toolchain")
+    endif()
+    find_program(laxis_restart_bash bash REQUIRED)
+    set(driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-standalone-aot-envelope-assembly.sh")
+    set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-abi.S")
+    file(GLOB compiler_inputs CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")
+    add_custom_command(
+        OUTPUT "${generated}"
+        COMMAND "${laxis_restart_bash}" "${driver}" --boxed-restart-abi
+            "${restart_BOOTSTRAP}" "${generated}"
+        DEPENDS "${driver}" "${restart_BOOTSTRAP}" ${compiler_inputs}
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_restart_scope.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_boxed_restart_abi.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_boxed_restart_imports.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_boxed_restart_image.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_boxed_restart_activation.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_boxed_restart_scan.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_boxed_restart_producer.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/boxed-restart-text-words.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/boxed-restart-link-plan.lxs"
+        VERBATIM)
+    add_library("${target}" STATIC "${generated}")
+    laxis_add_boxed_link_prepare("${target}_relocations" BOOTSTRAP "${restart_BOOTSTRAP}")
+    target_link_libraries("${target}" PRIVATE "${restart_WORKER_TARGET}" laxis_android_native_callables "${target}_relocations")
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 endfunction()

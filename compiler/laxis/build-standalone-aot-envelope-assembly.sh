@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Offline-only compiler invocation; the resulting reader has no C++ dependency.
 set -euo pipefail
-if (( $# != 2 )); then echo "Usage: $0 LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+profile=envelope
+if [[ ${1:-} == --boxed-link ]]; then profile=boxed-link; shift; fi
+if [[ ${1:-} == --boxed-restart-abi ]]; then profile=boxed-restart-abi; shift; fi
+if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -14,9 +17,38 @@ cd "$work"
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
-    echo '(defn emit (src) (list true (arm64-standalone-reader-unit (read src) (quote ((aot_byte 2 "laxis_aot_byte") (aot_emit_span 4 "laxis_aot_emit_span"))))))'
+    if [[ $profile == boxed-restart-abi ]]; then
+        for unit in closed-source-units closed-callbacks closed-startup closed-boxed-startup; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/integrated/boxed-restart-link-plan.lxs"
+        cat -- "$managed/arm64-boxed-restart-abi-emitter.lxs"
+    elif [[ $profile == boxed-link ]]; then
+        echo '(defn emit (src) (list true (arm64-standalone-reader-unit (read src) (quote ((native_buffer_capability 0 "") (boxed_envelope_status 2 "laxis_reader_aot_envelope_status"))))))'
+    else
+        echo '(defn emit (src) (list true (arm64-standalone-reader-unit (read src) (quote ((aot_byte 2 "laxis_aot_byte") (aot_emit_span 4 "laxis_aot_emit_span"))))))'
+    fi
 } > compiler.lxs
-"$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/standalone-runtime/studio-aot-envelope.lxs")
+source="$root/standalone-runtime/studio-aot-envelope.lxs"
+if [[ $profile == boxed-link ]]; then source="$root/android-runtime/native_boxed_relocations.lxs"; fi
+if [[ $profile == boxed-restart-abi ]]; then
+    cat "$managed"/arm64-{require,bits,relative}.lxs \
+        "$root/integrated"/boxed-restart-{link-plan,text-words}.lxs > restart-producer.lxs
+    "$bootstrap" call-task "$work/compiler.lxs" emit-with-resolver \
+        "$root/android-runtime/native_restart_scope.lxs" \
+        "$root/android-runtime/native_boxed_restart_abi.lxs" \
+        "$root/android-runtime/native_boxed_restart_imports.lxs" \
+        "$root/android-runtime/native_boxed_restart_image.lxs" \
+        "$root/android-runtime/native_boxed_restart_activation.lxs" \
+        "$root/android-runtime/native_boxed_restart_scan.lxs" \
+        "$work/restart-producer.lxs" "$root/android-runtime/native_boxed_restart_producer.lxs" > generated.S
+else
+    "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$source")
 )" > generated.S
+fi
 test -s generated.S
-sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
+if [[ $profile == boxed-link || $profile == boxed-restart-abi ]]; then
+    sed -E '/^\.global laxis_reader_boxed_run_(page_mode|platform_span|child|sealed|stage_and_call)$/d; /^\.global laxis_reader_boxed_/p; s/^\.global (laxis_reader_boxed_)/.hidden \1/; $ {/^[[:space:]]*$/d;}' generated.S > "$out"
+else
+    sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
+fi

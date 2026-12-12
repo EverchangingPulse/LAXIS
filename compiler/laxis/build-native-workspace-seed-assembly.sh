@@ -209,7 +209,19 @@ if (( profile>=2 )); then
     cat "$managed"/arm64-{control-name-member?,control-syntax-name?,control-global-name?,closed-phase,independent-ir-program,independent-ir-assembly,studio-scalar-tree,studio-scalar-machine}.lxs > scalar-ir.lxs
     cp "$root/android-runtime/studio_scalar_file_build.lxs" scalar-file-build.lxs
     cp "$root/android-runtime/studio_scalar_inspect.lxs" scalar-inspect.lxs
-    cp "$root/android-runtime/studio_scalar_run.lxs" scalar-run.lxs
+    if (( profile == 3 )); then
+        cat "$root/android-runtime/studio_scalar_run.lxs" \
+            "$root/android-runtime/studio_boxed_run_source.lxs" > scalar-run.lxs
+    else
+        cat "$root/android-runtime/studio_scalar_run.lxs" > scalar-run.lxs
+        cat >> scalar-run.lxs <<'LXS'
+
+(defn studio-native-run-source (source)
+    (let ((parsed (host-layout-read source)))
+        (if (car parsed) (studio-scalar-run-form (at parsed 1))
+            (list false "Native Run expects one plain scalar expression."))))
+LXS
+    fi
     cp "$root/android-runtime/studio_native_task.lxs" native-task.lxs
     cp "$root/android-runtime/studio_project_test.lxs" project-test.lxs
     cp "$root/android-runtime/studio_project_export.lxs" project-export.lxs
@@ -3666,7 +3678,8 @@ fi
             (helpers (launch-helpers-with-private
                         (if assets? (map launch-console-retire-asset-session definitions) definitions) bindings
                         (append (launch-scalar-groups)
-                            '((laxon-field laxon-value laxon-collection-next laxon-collection)
+                            '((studio-scalar-run-source studio-native-run-source)
+                              (laxon-field laxon-value laxon-collection-next laxon-collection)
                               (laxon-write-field laxon-write-collection laxon-write-value)
                               (ld-collect-rows ld-collect-row-children)
                               (ld-canvas ld-canvas-children)
