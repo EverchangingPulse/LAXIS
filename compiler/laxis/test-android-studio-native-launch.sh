@@ -99,6 +99,23 @@ cat > dispatch.lxs <<'LXS'
                     (if (eq? argument "overflow") "@@ -0,0 +1,9223372036854775808 @@\n" "@@ -0,0 +1,2 @@\n")
                     "LAXIS-EDITOR-BLAME\nabcdef1234567890 1 1 1\nauthor Sam 🐋\n[exit 0]"))
                 (list git-editor-active git-editor-markers git-editor-blame)))
+        ((eq? event "ui-git-conflict")
+            (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
+                (git-conflict-menu)
+                (git-conflict-event "git-conflict-selected" "src/fixture.lxs")
+                (git-conflict-result "conflict-snapshot" (text+
+                    "Git fixture\nLAXIS-PATCH-HASH:0123456789abcdef0123456789abcdef01234567\n"
+                    "100644 aa01 1\tsrc/fixture.lxs\n100644 aa02 2\tsrc/fixture.lxs\n"
+                    "100644 aa03 3\tsrc/fixture.lxs\n[exit 0]"))
+                (git-conflict-result "conflict-base" "Git fixture\nbase text\n[exit 0]")
+                (git-conflict-result "conflict-ours" "Git fixture\nour text\n[exit 0]")
+                (git-conflict-result "conflict-theirs" "Git fixture\ntheir text\n[exit 0]")
+                (git-conflict-result "conflict-worktree" "Git fixture\nworking text\n[exit 0]")
+                (if (eq? argument "stale") (set git-target "/tmp/Another repository") unit)
+                (set build-action nil)
+                (git-conflict-event "git-conflict-resolve" "ours")
+                (list git-conflict-active git-conflict-base git-conflict-ours git-conflict-theirs
+                    git-conflict-worktree build-action git-admin-command git-output)))
         ((eq? event "ui-git-comparison")
             (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
                 (if (eq? argument "valid")
@@ -248,6 +265,8 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-repository-ready
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-comparison-valid
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-comparison-unsafe
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-conflict-confirm
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-conflict-stale
         printf '%s\n' '(+ 1 2)' '(+ 3 4)' > "$mode/src/git-editor-fixture.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-valid
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-stale

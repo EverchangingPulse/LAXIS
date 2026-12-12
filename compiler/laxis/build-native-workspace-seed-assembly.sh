@@ -1833,6 +1833,14 @@ fi
                        (launch-chat-local-actions forms)
                        (launch-chat-router forms)
                        (launch-git-editor-actions forms)
+                       (map (fn (name) (launch-scalar-definition forms name))
+                           '(git-admin-read git-admin-begin git-admin-current? git-admin-confirm
+                             git-partial-hash-expression git-partial-snapshot-command git-partial-parse-hash
+                             git-conflict-menu git-conflict-choices git-conflict-fingerprint git-conflict-snapshot
+                             git-conflict-stage-number git-conflict-stage-line? git-conflict-current?
+                             git-conflict-load-stage git-shell-body git-conflict-snapshot-result
+                             git-conflict-load-worktree git-conflict-result git-conflict-guard
+                             git-conflict-resolve git-conflict-manual git-conflict-event))
                        (launch-renderer-declarations forms '(terminal-command) "native terminal routing")
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)
