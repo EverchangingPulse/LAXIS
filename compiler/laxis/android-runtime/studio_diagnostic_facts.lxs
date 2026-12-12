@@ -1,0 +1,151 @@
+; Pure facts for the bounded live inspector. Nil means the expression has
+; no known type, not that it has the language's explicit nil type.
+; Primitive facts apply only after the lexical inspector proves the stock
+; binding is not shadowed. No source form is evaluated here.
+
+(defn diagnostic-has-type? (types type)
+    (if (null? types) false
+        (if (eq? (car types) type) true (diagnostic-has-type? (cdr types) type))))
+
+(defn diagnostic-type-overlap? (actual expected)
+    (if (null? actual) false
+        (if (diagnostic-has-type? expected (car actual)) true
+            (diagnostic-type-overlap? (cdr actual) expected))))
+
+(defn diagnostic-type-outside? (actual expected)
+    (if (null? actual) false
+        (if (diagnostic-has-type? expected (car actual))
+            (diagnostic-type-outside? (cdr actual) expected) true)))
+
+(defn diagnostic-type-conclusion (actual expected)
+    (if (null? expected) 'unchecked
+        (if (null? actual) 'unknown
+            (if (not (diagnostic-type-overlap? actual expected)) 'impossible
+                (if (diagnostic-type-outside? actual expected) 'uncertain 'accepted)))))
+
+(defn diagnostic-type-meet (actual legal reverse-result)
+    (if (null? actual) (reverse reverse-result)
+        (let ((type (car actual)))
+            (diagnostic-type-meet (cdr actual) legal
+                (if (diagnostic-has-type? legal type) (cons type reverse-result) reverse-result)))))
+
+(defn diagnostic-type-name (type)
+    (cond
+        ((eq? type 'boolean) "Boolean") ((eq? type 'proper) "nonempty list")
+        ((eq? type 'dotted) "dotted pair") (else (text+ type))))
+
+(defn diagnostic-type-label-join (types result)
+    (if (null? types) result
+        (diagnostic-type-label-join (cdr types)
+            (text+ result (if (eq? result "") "" " or ") (diagnostic-type-name (car types))))))
+
+(defn diagnostic-type-label (types)
+    (cond
+        ((null? types) "unknown value")
+        ((studio-data-equal? types '(i64 f64 bigint)) "number")
+        ((studio-data-equal? types '(nil proper)) "proper list")
+        ((studio-data-equal? types '(nil proper dotted)) "pair or nil")
+        (else (diagnostic-type-label-join types ""))))
+
+(defn diagnostic-annotation (type)
+    (cond
+        ((eq? type ':i64) '(i64))
+        ((eq? type ':f64) '(f64))
+        ((eq? type ':bool) '(boolean))
+        (else nil)))
+
+(defn diagnostic-datum-type (datum)
+    (cond
+        ((integer? datum) '(i64))
+        ((float? datum) '(f64))
+        ((bigint? datum) '(bigint))
+        ((boolean? datum) '(boolean))
+        ((string? datum) '(text))
+        ((symbol? datum) '(symbol))
+        ((null? datum) '(nil))
+        ((unit? datum) '(unit))
+        ((cons? datum) (if (list? datum) '(proper) '(dotted)))
+        (else nil)))
+
+(defn diagnostic-float-bigint? (lhs rhs)
+    (if (studio-data-equal? lhs '(f64)) (studio-data-equal? rhs '(bigint))
+        (if (studio-data-equal? lhs '(bigint)) (studio-data-equal? rhs '(f64)) false)))
+
+(defn diagnostic-arithmetic-compatible-result (lhs rhs)
+    (let ((i64 (if (diagnostic-has-type? lhs 'i64) (diagnostic-has-type? rhs 'i64) false))
+          (f64 (if (diagnostic-has-type? lhs 'f64) (diagnostic-type-overlap? rhs '(i64 f64))
+                  false))
+          (rhs-f64 (if (diagnostic-has-type? rhs 'f64) (diagnostic-type-overlap? lhs '(i64 f64)) false))
+          (bigint (if (diagnostic-has-type? lhs 'bigint) (diagnostic-type-overlap? rhs '(i64 bigint)) false))
+          (rhs-bigint (if (diagnostic-has-type? rhs 'bigint) (diagnostic-type-overlap? lhs '(i64 bigint)) false)))
+        (append (if i64 '(i64) nil)
+                (if (if f64 true rhs-f64) '(f64) nil)
+                (if (if bigint true rhs-bigint) '(bigint) nil))))
+
+(defn diagnostic-arithmetic-result (lhs rhs)
+    (diagnostic-arithmetic-compatible-result
+        (if (null? lhs) '(i64 f64 bigint) (diagnostic-type-meet lhs '(i64 f64 bigint) nil))
+        (if (null? rhs) '(i64 f64 bigint) (diagnostic-type-meet rhs '(i64 f64 bigint) nil))))
+
+; Each row is a stock spelling followed by minimum and maximum argument
+; counts. A negative maximum denotes a variadic primitive.
+(defn diagnostic-stock-arities ()
+    '((cons 2 2) (car 1 1) (cdr 1 1) (first 1 1) (rest 1 1) (list 0 -1)
+      (list? 1 1) (cons? 1 1) (length 1 1) (reverse 1 1) (append 0 -1)
+      (eq? 2 2) (bigint 1 1) (string? 1 1) (bigint? 1 1) (symbol? 1 1)
+      (number? 1 1) (float? 1 1) (integer? 1 1) (boolean? 1 1)
+      (not 1 1) (null? 1 1) (= 2 2) (< 2 2) (> 2 2) (/ 2 2)
+      (% 2 2) (+ 2 2) (- 2 2) (* 2 2) (sqrt 1 1) (real-pow 2 2)
+      (print 1 1) (assert-equal 2 2) (type-of 1 1) (values 0 -1) (at 2 2)
+      (map 2 -1) (filter 2 2) (text-length 1 1) (text+ 0 -1) (unit? 1 1)
+      (apply 2 -1) (funcall 1 -1)))
+
+(defn diagnostic-stock-arity-rows (name rows)
+    (if (null? rows) nil
+        (if (eq? name (car (car rows))) (cdr (car rows))
+            (diagnostic-stock-arity-rows name (cdr rows)))))
+
+(defn diagnostic-stock-arity (name unshadowed?)
+    (if unshadowed? (diagnostic-stock-arity-rows name (diagnostic-stock-arities)) nil))
+
+(defn diagnostic-arity-accepts? (arity actual)
+    (if (null? arity) true
+        (if (< actual (car arity)) false
+            (if (< (at arity 1) 0) true (<= actual (at arity 1))))))
+
+(defn diagnostic-arity-message (name arity actual)
+    (let ((minimum (car arity)) (maximum (at arity 1)))
+        (text+ name " expects "
+            (if (< maximum 0) (text+ "at least " minimum)
+                (if (= maximum minimum) (text+ minimum) (text+ minimum " to " maximum)))
+            (if (if (= minimum 1) (if (< maximum 0) true (= maximum 1)) false)
+                " argument" " arguments")
+            "; this call supplies " actual ".")))
+
+; Fact row: first-argument types, second-argument types, each argument's
+; types, result types, and arithmetic/comparison class.
+(defn diagnostic-primitive-rules ()
+    '(((+ - * / %) (i64 f64 bigint) (i64 f64 bigint) nil nil arithmetic)
+      ((< >) (i64 f64 bigint) (i64 f64 bigint) nil (boolean) comparable)
+      ((=) nil nil nil (boolean) comparable)
+      ((sqrt) (i64 f64) nil nil (f64) nil)
+      ((real-pow) (i64 f64) (i64 f64) nil (f64) nil)
+      ((car cdr first rest) (nil proper dotted) nil nil nil nil)
+      ((length) (nil proper) nil nil (i64) nil)
+      ((reverse) (nil proper) nil nil (nil proper) nil)
+      ((append) nil nil (nil proper) (nil proper) nil)
+      ((at) (nil proper) (i64) nil nil nil)
+      ((bigint) (i64 bigint text) nil nil (bigint) nil)
+      ((text-length) (text) nil nil (i64) nil)
+      ((text+) nil nil nil (text) nil)
+      ((eq? not null? list? cons? string? bigint? symbol? number? float? integer? boolean? unit? assert-equal)
+       nil nil nil (boolean) nil)
+      ((type-of) nil nil nil (symbol) nil)))
+
+(defn diagnostic-rule-rows (name rows)
+    (if (null? rows) nil
+        (if (diagnostic-has-type? (car (car rows)) name) (cdr (car rows))
+            (diagnostic-rule-rows name (cdr rows)))))
+
+(defn diagnostic-primitive-rule (name unshadowed?)
+    (if unshadowed? (diagnostic-rule-rows name (diagnostic-primitive-rules)) nil))
