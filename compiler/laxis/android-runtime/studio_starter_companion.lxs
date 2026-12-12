@@ -1,0 +1,10 @@
+; Opt-in view interprets only bytes from the private storage ABI, never an
+; arbitrary guest record. The caller marshals the bounded bytes and ID; the
+; expected build provenance is compiled in and cannot be supplied by a guest.
+(defn studio-starter-journal-view (record-text id)
+    (let ((parsed (host-layout-read record-text))
+          (provenance (studio-starter-build-provenance)))
+        (let ((state (if (car parsed)
+                        (starter-journal-status (at parsed 1) id provenance)
+                        'unavailable)))
+            (list (studio-data-repr state) (starter-journal-status-message state)))))

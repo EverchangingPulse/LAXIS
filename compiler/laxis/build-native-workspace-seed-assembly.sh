@@ -38,6 +38,76 @@ if [[ ${1:-} == --starter-template-source ]]; then
     pending=
     exit
 fi
+if [[ ${1:-} == --starter-journal-companion ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --starter-journal-companion LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY OUTPUT_ABI_ASSEMBLY" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    repo=$(git -C "$root" rev-parse --show-toplevel)
+    commit=$(git -C "$repo" rev-parse --verify HEAD^{commit})
+    [[ "$commit" =~ ^[0-9a-f]{64}$ ]] || exit 2
+    bootstrap=$(realpath -- "$2")
+    out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
+    abi=$(realpath -- "$(dirname -- "$4")")/$(basename -- "$4")
+    [[ "$out" != "$abi" && ! -L "$out" && ( ! -e "$out" || -f "$out" ) &&
+        ! -L "$abi" && ( ! -e "$abi" || -f "$abi" ) ]] || exit 2
+    work=$(mktemp -d)
+    pending=
+    pending_abi=
+    trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -f -- "$pending"; fi; if [[ -n "$pending_abi" ]]; then rm -f -- "$pending_abi"; fi' EXIT
+    pin_starter_source() {
+        local path=$1 destination="$work/repo/$1" type
+        type=$(git -C "$repo" ls-tree --format='%(objectmode) %(objecttype)' "$commit" -- "$path")
+        [[ "$type" == '100644 blob' && -f "$repo/$path" && ! -L "$repo/$path" ]] || {
+            echo "Invalid build-owned starter companion source: $path" >&2; return 1;
+        }
+        mkdir -p -- "$(dirname -- "$destination")"
+        git -C "$repo" cat-file blob "$commit:$path" > "$destination"
+        cmp -s -- "$destination" "$repo/$path" || {
+            echo "Starter companion source differs from selected commit: $path" >&2; return 1;
+        }
+    }
+    entry=examples/standalone-counter/src/counter.lxs
+    checks=examples/standalone-counter/tests/counter-tests.lxs
+    emitter=compiler/laxis/studio_starter_template_source.lxs
+    abi_source=compiler/laxis/standalone-runtime/studio-boot-io.S
+    for path in "$entry" "$checks" "$emitter" "$abi_source"; do
+        pin_starter_source "$path"
+    done
+    "$bootstrap" call-task "$work/repo/$emitter" emit-starter-template-source \
+        "$work/repo/$entry" "$work/repo/$checks" "$commit" > "$work/provider.lxs"
+    for path in lib/sequence.lxs android/app/src/main/assets/studio.lxs ide/project-system.lxs \
+        android/app/src/main/assets/docs/standalone-app-plan.lxs \
+        compiler/laxis/studio_starter_companion_source.lxs; do
+        pin_starter_source "$path"
+    done
+    for unit in project_dependency project_export android_starter starter_owner_plan starter_owned_request \
+        starter_journal starter_companion; do
+        pin_starter_source "compiler/laxis/android-runtime/studio_$unit.lxs"
+    done
+    managed=compiler/laxis/integrated/managed
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
+            standalone-reader-backend closed-source-units closed-callbacks closed-startup \
+            closed-boxed-startup workspace-seed-producer; do
+            pin_starter_source "$managed/arm64-$unit.lxs"
+            cat -- "$work/repo/$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        for unit in arm64_real_power_kernel arm64_worker_platform; do
+            pin_starter_source "compiler/laxis/android-runtime/$unit.lxs"
+            cat -- "$work/repo/compiler/laxis/android-runtime/$unit.lxs"; printf '\n'
+        done
+        cat -- "$work/repo/compiler/laxis/studio_starter_companion_source.lxs"; printf '\n'
+    } > "$work/compiler.lxs"
+    cd "$work"
+    pending=$(mktemp --tmpdir="$(dirname -- "$out")" .laxis-starter-companion-XXXXXXXX)
+    "$bootstrap" call-task "$work/compiler.lxs" emit-starter-companion > "$pending"
+    pending_abi=$(mktemp --tmpdir="$(dirname -- "$abi")" .laxis-starter-abi-XXXXXXXX)
+    cat -- "$work/repo/$abi_source" > "$pending_abi"
+    if ! cmp -s -- "$pending_abi" "$abi"; then mv -T -- "$pending_abi" "$abi"; fi
+    if ! cmp -s -- "$pending" "$out"; then mv -T -- "$pending" "$out"; fi
+    exit
+fi
+
 profile=0
 assets=false
 if [[ ${1:-} == --native-launch ]]; then

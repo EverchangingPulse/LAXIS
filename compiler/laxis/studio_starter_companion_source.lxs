@@ -1,0 +1,52 @@
+; Build-only bounded companion profile. No callers can select a LAXIS unit,
+; definition, entry alias, or startup capability through the API. Relative
+; repository paths below are resolved by the build driver from its own tree.
+(defn starter-companion-forms (path)
+    (read (text+ "(" (read-text-file path) "\n)")))
+
+(defn starter-companion-selected (path names)
+    (let ((forms (filter (fn (form) (if (list? form) (eq? (car form) 'defn) false))
+                     (starter-companion-forms (text+ "repo/" path)))))
+        (map (fn (name) (arm64-boxed-entry-definition forms (text+ name) nil)) names)))
+
+(defn starter-companion-module ()
+    (append
+        (starter-companion-selected "lib/sequence.lxs" '(sequence-any? sequence-all?))
+        (starter-companion-selected "android/app/src/main/assets/studio.lxs" '(member?))
+        (starter-companion-selected "ide/project-system.lxs"
+            '(ps-unique ps-field ps-manifest ps-project-doc))
+        (starter-companion-selected "compiler/laxis/android-runtime/studio_project_dependency.lxs"
+            '(studio-project-manifest-text))
+        (starter-companion-selected "compiler/laxis/android-runtime/studio_project_export.lxs"
+            '(studio-project-export-dispatch? studio-project-export-declaration
+              studio-project-export-spans studio-project-export-source))
+        (starter-companion-forms "repo/android/app/src/main/assets/docs/standalone-app-plan.lxs")
+        (starter-companion-forms "repo/compiler/laxis/android-runtime/studio_android_starter.lxs")
+        (starter-companion-forms "repo/compiler/laxis/android-runtime/studio_starter_owner_plan.lxs")
+        (starter-companion-forms "provider.lxs")
+        (starter-companion-forms "repo/compiler/laxis/android-runtime/studio_starter_owned_request.lxs")
+        (starter-companion-forms "repo/compiler/laxis/android-runtime/studio_starter_journal.lxs")
+        (starter-companion-forms "repo/compiler/laxis/android-runtime/studio_starter_companion.lxs")))
+
+(defn starter-companion-export (alias name rows)
+    (let ((index (at (arm64-boxed-target name rows) 2)))
+        (text+ ".global " alias "\n.hidden " alias "\n.set " alias ",.Llinked_boxed_" index "\n")))
+
+(defn emit-starter-companion ()
+    (let ((forms (starter-companion-module))
+          (bindings '(("%studio-workspace-capability" 12)))
+          (index 5000))
+        (let ((rows (for/list ((def forms))
+                        (do (set index (+ index 1))
+                            (list (at def 1) (length (at def 2)) index nil)))))
+            (let ((compiled (for/list ((decl forms))
+                               (let ((slot (at (arm64-boxed-target (at decl 1) rows) 2)))
+                                   (arm64-boxed-linked-entry-with-state decl slot rows bindings)))))
+                (list true (text+ (apply text+ compiled) "\n.text\n"
+                    (starter-companion-export "laxis_aot_starter_native_request"
+                        'studio-starter-native-request rows)
+                    (starter-companion-export "laxis_aot_starter_journal_job"
+                        'studio-starter-journal-job rows)
+                    (starter-companion-export "laxis_aot_starter_journal_view"
+                        'studio-starter-journal-view rows)
+                    ".section .note.GNU-stack,\"\",%progbits"))))))

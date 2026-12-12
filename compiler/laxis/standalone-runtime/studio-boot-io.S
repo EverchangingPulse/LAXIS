@@ -1,3 +1,4 @@
+#ifndef LAXIS_STARTER_COMPANION_ONLY
 // Startup upgrade platform I/O. Only names, byte ranges and operation numbers
 // cross this boundary. The LAXIS unit owns names and transaction ordering.
 .text
@@ -381,6 +382,8 @@ laxis_boot_file:
 .section .rodata
 .Lide: .asciz "ide"
 .Ltemp_format: .asciz ".laxis-boot-%d-%u.tmp"
+
+#endif  // LAXIS_STARTER_COMPANION_ONLY
 
 #ifdef LAXIS_ENABLE_STARTER_FILESYSTEM
 // Starter publication I/O only. Every path is exactly one bounded component
@@ -1797,6 +1800,211 @@ starter_export laxis_starter_bridge_dispatch
 #endif
 #endif
 #ifdef LAXIS_ENABLE_STARTER_JOURNAL_IO
+// The trusted owner may mint an operation ID *before* admitting a project
+// effect. No guest input, process ID, time, fallback, or filesystem path
+// participates. Bytes are returned only after all kernel entropy arrives.
+// (destination, capacity=32) -> 0 or -errno. No trailing NUL is written.
+starter_export laxis_starter_journal_mint_id
+    cbz x0,.Lstarter_bad_arg
+    cmp x1,#32
+    b.ne .Lstarter_bad_arg
+    stp x29,x30,[sp,#-64]!
+    stp x19,x20,[sp,#16]
+    mov x19,x0
+    mov x20,xzr
+.Ljournal_id_random:
+    add x0,sp,#32
+    add x0,x0,x20
+    mov x1,#16
+    sub x1,x1,x20
+    mov w2,#1                    // GRND_NONBLOCK; no weak fallback
+    mov w8,#278                  // Linux ARM64 getrandom
+    svc #0
+    cmn x0,#4                    // retry interrupted reads only
+    b.eq .Ljournal_id_random
+    tbnz x0,#63,.Ljournal_id_exit
+    cbz x0,.Ljournal_id_empty
+    add x20,x20,x0
+    cmp x20,#16
+    b.lo .Ljournal_id_random
+    mov x9,xzr
+    add x10,sp,#32
+.Ljournal_id_format:
+    ldrb w11,[x10,x9]
+    lsr w12,w11,#4
+    and w11,w11,#15
+    cmp w12,#9
+    mov w13,#48
+    mov w14,#87
+    csel w15,w13,w14,ls
+    add w12,w12,w15
+    cmp w11,#9
+    csel w15,w13,w14,ls
+    add w11,w11,w15
+    add x15,x19,x9,lsl #1
+    strb w12,[x15]
+    strb w11,[x15,#1]
+    add x9,x9,#1
+    cmp x9,#16
+    b.lo .Ljournal_id_format
+    mov x0,xzr
+    b .Ljournal_id_exit
+.Ljournal_id_empty:
+    mov x0,#-5
+.Ljournal_id_exit:
+    stp xzr,xzr,[sp,#32]
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp],#64
+    ret
+.size laxis_starter_journal_mint_id, .-laxis_starter_journal_mint_id
+
+// Admit and duplicate only an app-private directory descriptor. The caller
+// passes the current owner's workspace identity to rule out aliasing.
+// (borrowed fd, workspace dev/ino, &pinned[fd,dev,ino]) -> 0 or -errno.
+// No path is accepted; the Java platform bridge opens a fixed location.
+starter_export laxis_starter_journal_pin
+    cbz x3,.Lstarter_bad_arg
+    lsr x9,x0,#31
+    cbnz x9,.Lstarter_bad_arg
+    cbz x2,.Lstarter_bad_arg
+    stp x29,x30,[sp,#-176]!
+    stp x19,x20,[sp,#16]
+    stp x21,x22,[sp,#32]
+    mov x19,x3
+    mov x20,x1
+    mov x21,x2
+    mov w1,#1030                // F_DUPFD_CLOEXEC
+    mov w2,wzr
+    mov w8,#25                  // fcntl
+    svc #0
+    tbnz x0,#63,.Ljournal_pin_exit
+    mov x22,x0
+    add x1,sp,#48
+    mov w8,#80                  // fstat the actual duplicate
+    svc #0
+    cbnz x0,.Ljournal_pin_close
+    ldr w9,[sp,#64]
+    mov w10,#0x41c0             // owned 0700 directory only
+    cmp w9,w10
+    b.ne .Ljournal_pin_denied
+    mov w8,#174                 // getuid
+    svc #0
+    ldr w9,[sp,#72]
+    cmp w0,w9
+    b.ne .Ljournal_pin_denied
+    ldp x9,x10,[sp,#48]
+    cmp x9,x20
+    ccmp x10,x21,#0,eq
+    b.eq .Ljournal_pin_denied
+    str x22,[x19]
+    stp x9,x10,[x19,#8]
+    mov x0,xzr
+    b .Ljournal_pin_exit
+.Ljournal_pin_denied:
+    mov x0,#-13
+.Ljournal_pin_close:
+    mov x20,x0
+    mov x0,x22
+    bl laxis_starter_fs_close
+    mov x0,x20
+.Ljournal_pin_exit:
+    ldp x21,x22,[sp,#32]
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp],#176
+    ret
+.size laxis_starter_journal_pin, .-laxis_starter_journal_pin
+// Verification-only companion owner lease. The caller must provision a
+// dedicated sandbox workspace; this advisory lock is not compatible with
+// a stock writer which does not participate in the same exclusion contract.
+// (trusted workspace fd, journal fd, fixed native entry, context)
+// The entry borrows (workspace fd, pinned journal pointer, context) just
+// for this call. No returned handle owns either fd; scope always closes both.
+starter_export laxis_starter_companion_owner_scope
+    cbz x2,.Lstarter_bad_arg
+    lsr x9,x0,#31
+    cbnz x9,.Lstarter_bad_arg
+    lsr x9,x1,#31
+    cbnz x9,.Lstarter_bad_arg
+    stp x29,x30,[sp,#-256]!
+    stp x19,x20,[sp,#16]
+    stp x21,x22,[sp,#32]
+    stp x23,x24,[sp,#48]
+    mov x19,x0
+    mov x20,x1
+    mov x21,x2
+    mov x22,x3
+    add x1,sp,#96
+    mov w8,#80                  // fstat the originally authorized workspace
+    svc #0
+    cbnz x0,.Lcompanion_scope_exit
+    ldr w9,[sp,#112]
+    mov w10,#0x41c0             // owned 0700 directory only
+    cmp w9,w10
+    b.ne .Lcompanion_scope_denied
+    mov w8,#174                 // getuid
+    svc #0
+    ldr w9,[sp,#120]
+    cmp w0,w9
+    b.ne .Lcompanion_scope_denied
+    ldp x23,x24,[sp,#96]
+    mov x0,x19
+    adr x1,.Lsj_dot
+    mov w2,#0xc000              // O_DIRECTORY | O_NOFOLLOW
+    movk w2,#8,lsl #16          // O_CLOEXEC
+    mov w8,#56                  // openat: separate description for flock
+    svc #0
+    tbnz x0,#63,.Lcompanion_scope_exit
+    mov x19,x0
+    add x1,sp,#96
+    mov w8,#80
+    svc #0
+    cbnz x0,.Lcompanion_scope_close
+    ldp x9,x10,[sp,#96]
+    cmp x9,x23
+    ccmp x10,x24,#0,eq
+    b.ne .Lcompanion_scope_stale
+.Lcompanion_scope_lock:
+    mov x0,x19
+    mov x1,#6                   // LOCK_EX | LOCK_NB
+    mov w8,#32                  // flock
+    svc #0
+    cmn x0,#4
+    b.eq .Lcompanion_scope_lock
+    cbnz x0,.Lcompanion_scope_close
+    mov x0,x20
+    mov x1,x23
+    mov x2,x24
+    add x3,sp,#64
+    bl laxis_starter_journal_pin
+    cbnz x0,.Lcompanion_scope_close
+    mov x0,x19
+    add x1,sp,#64
+    mov x2,x22
+    blr x21
+    mov x23,x0
+    ldr x0,[sp,#64]
+    bl laxis_starter_fs_close
+    mov x0,x23
+.Lcompanion_scope_close:
+    mov x23,x0
+    mov x0,x19
+    bl laxis_starter_fs_close
+    mov x0,x23
+    b .Lcompanion_scope_exit
+.Lcompanion_scope_stale:
+    mov x0,#-116
+    b .Lcompanion_scope_close
+.Lcompanion_scope_denied:
+    mov x0,#-13
+.Lcompanion_scope_exit:
+    ldp x23,x24,[sp,#48]
+    ldp x21,x22,[sp,#32]
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp],#256
+    ret
+.size laxis_starter_companion_owner_scope, .-laxis_starter_companion_owner_scope
+
+
 // Caller-owned private 0700 journal directory; never pass a workspace fd.
 // All cooperating writers/recovery hold the independently reopened inode
 // lock. This does not grant protection from same-UID writers ignoring it.

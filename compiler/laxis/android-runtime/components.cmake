@@ -546,3 +546,36 @@ function(laxis_add_standalone_linked_app_library target)
     target_link_options("${target}" PRIVATE -Wl,--no-undefined,--exclude-libs,ALL,-z,max-page-size=16384)
     set_target_properties("${target}" PROPERTIES OUTPUT_NAME laxis_app C_VISIBILITY_PRESET hidden)
 endfunction()
+
+# Explicit, build-owned verification companion. Calling this function does
+# not change the normal Studio, JNI, release, or Gradle target. Link a
+# separate verification executable against this library and the stock seed;
+# selecting its authorized route and pinned private fd is the caller's job.
+function(laxis_generate_starter_journal_companion target)
+    cmake_parse_arguments(PARSE_ARGV 1 companion "" "BOOTSTRAP" "")
+    if(companion_UNPARSED_ARGUMENTS OR companion_KEYWORDS_MISSING_VALUES OR
+            NOT IS_ABSOLUTE "${companion_BOOTSTRAP}" OR NOT EXISTS "${companion_BOOTSTRAP}")
+        message(FATAL_ERROR "Starter journal companion requires only an absolute build-owned BOOTSTRAP")
+    endif()
+    if(NOT ANDROID OR NOT ANDROID_ABI STREQUAL "arm64-v8a")
+        message(FATAL_ERROR "Starter journal companion requires the ARM64 Android verification toolchain")
+    endif()
+    find_program(laxis_starter_bash bash REQUIRED)
+    set(driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-native-workspace-seed-assembly.sh")
+    set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-starter.S")
+    set(abi "${CMAKE_CURRENT_BINARY_DIR}/${target}-starter-abi.S")
+    # Always consult committed HEAD: the provenance can change even when no
+    # source timestamp did. The driver preserves unchanged output bytes.
+    add_custom_target("${target}_emit"
+        COMMAND "${laxis_starter_bash}" "${driver}" --starter-journal-companion
+            "${companion_BOOTSTRAP}" "${generated}" "${abi}"
+        BYPRODUCTS "${generated}" "${abi}"
+        VERBATIM)
+    add_library("${target}" STATIC "${generated}" "${abi}")
+    add_dependencies("${target}" "${target}_emit")
+    target_compile_definitions("${target}" PRIVATE
+        LAXIS_STARTER_COMPANION_ONLY LAXIS_ENABLE_STARTER_FILESYSTEM LAXIS_ENABLE_STARTER_OWNER
+        LAXIS_ENABLE_STARTER_OWNER_BRIDGE LAXIS_ENABLE_STARTER_JOURNAL_IO
+        LAXIS_ENABLE_STARTER_JOURNAL_COMPOSITE)
+    set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+endfunction()
