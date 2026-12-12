@@ -1801,6 +1801,13 @@
                 (null? (arm64-boxed-target 'gensym targets)) false) "Native gensym is shadowed")
             (text+ "    ldr x0, [x29, #16]\n    bl laxis_reader_native_gensym\n"
                 (arm64-boxed-branch-error end)))
+        ((arm64-source-head? value 'studio-render-model)
+            (arm64-require (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                (if (arm64-phase-form? value 'studio-render-model 1)
+                    (arm64-boxed-unshadowed? 'studio-render-model visible prior params locals) false) false)
+                "Studio repaint requires the launch capability and no arguments")
+            (text+ "    ldr x0, [x29, #16]\n    bl laxis_reader_studio_render_model\n"
+                (arm64-boxed-branch-error end)))
         ((arm64-source-head? value 'clock-ms)
             (arm64-require (arm64-phase-form? value 'clock-ms 1) "Wrong clock-ms arity")
             (arm64-require (arm64-boxed-unshadowed? (car value) visible prior params locals)

@@ -1,0 +1,126 @@
+; A Studio repaint is a disposable read of the already-dispatched state.
+; The snapshot keeps arena handle numbers and text offsets intact. It has
+; private binding rows and lazy caches, and cannot use the live clock.
+; Only the native reply consumer admits a render handle; it never becomes a
+; public Lisp collection. A normal command result keeps its original path.
+
+(defn studio_render_env_words () :i64 2310)
+(defn studio_render_timer_shadow () :i64 (* 8 (studio_render_env_words)))
+(defn studio_render_frames_offset () :i64 (+ (studio_render_timer_shadow) 256))
+(defn studio_render_rows_offset () :i64 (+ (studio_render_frames_offset) 16384))
+(defn studio_render_arena_offset () :i64 (+ (studio_render_rows_offset) 262144))
+(defn studio_render_arena_bytes () :i64 (+ (+ 32 524288) 1048576))
+(defn studio_render_scope_bytes () :i64 (+ (studio_render_arena_offset) (studio_render_arena_bytes)))
+(defn studio_render_tag () :i64 250)
+
+(defn studio_render_slot_words ((arena :i64)) :i64
+    (+ 4 (* 4 (word_buffer_get arena 1 4))))
+
+(defn studio_render_copy ((env :i64) (copy :i64) (arena :i64)
+                         (frames :i64) (rows :i64)) :i64
+    (let ((words (studio_render_env_words))
+          (shadow_arena (+ copy (studio_render_arena_offset)))
+          (shadow_frames (+ copy (studio_render_frames_offset)))
+          (shadow_rows (+ copy (studio_render_rows_offset))))
+        (let ((text_offset (* 8 (studio_render_slot_words arena))))
+            (let ((header (render_memcpy copy env (* 8 words)))
+                  (values (render_memcpy shadow_arena arena
+                              (* 8 (+ 4 (* 4 (word_buffer_get arena 0 4))))))
+                  (text (render_memcpy (+ shadow_arena text_offset) (+ arena text_offset)
+                            (word_buffer_get arena 2 4)))
+                  (scope_frames (render_memcpy shadow_frames frames (* 16 (word_buffer_get env 7 words))))
+                  (scope_rows (render_memcpy shadow_rows rows (* 32 (word_buffer_get env 8 words)))))
+                (let ((set_arena (word_buffer_set copy 0 words shadow_arena))
+                      (set_frames (word_buffer_set copy 1 words shadow_frames))
+                      (set_rows (word_buffer_set copy 2 words shadow_rows))
+                      (set_timer (word_buffer_set copy 14 words (+ copy (studio_render_timer_shadow))))
+                      (trace (word_buffer_set copy 2307 words 0))
+                      (handler (word_buffer_set copy 2308 words 0)))
+                    (if (if (= set_arena 0) (if (= set_frames 0)
+                            (if (= set_rows 0) (if (= set_timer 0)
+                              (if (= trace 0) (= handler 0) 0) 0) 0) 0) 0)
+                        shadow_arena -53))))))
+
+(defn studio_render_fits ((used :i64) (limit :i64) (maximum :i64)) :i64
+    (if (< -1 used) (if (< limit (+ maximum 1)) (= (< limit used) 0) 0) 0))
+
+(defn studio_render_checkpoint_valid ((env :i64) (arena :i64)) :i64
+    (let ((words (studio_render_env_words)))
+        (if (if (word_buffer_valid env words) (word_buffer_valid arena 4) 0)
+            (let ((slots (word_buffer_get arena 1 4)) (used (word_buffer_get arena 0 4))
+                  (text_valid (studio_render_fits (word_buffer_get arena 2 4) (word_buffer_get arena 3 4) 1048576))
+                  (f (word_buffer_get env 7 words)) (r (word_buffer_get env 8 words)))
+                (if (if (studio_render_fits (+ used 1) slots 16384) text_valid 0)
+                    (if (if (< 0 f) (studio_render_fits f (word_buffer_get env 3 words) 1024) 0)
+                        (if (studio_render_fits r (word_buffer_get env 4 words) 8192)
+                            (if (= (word_buffer_get env 9 words) 0)
+                                (if (word_buffer_valid (word_buffer_get env 1 words) (* 2 f))
+                                    (if (= r 0) 1
+                                        (word_buffer_valid (word_buffer_get env 2 words) (* 4 r))) 0)
+                                0) 0) 0) 0))
+            0)))
+
+(defn studio_render_store ((arena :i64) (copy :i64) (value :i64)) :i64
+    (let ((words (studio_render_slot_words arena)) (slot (+ 1 (word_buffer_get arena 0 4))))
+        (let ((i (* 4 slot)))
+            (let ((tag (word_buffer_set arena i words (studio_render_tag)))
+                  (scope (word_buffer_set arena (+ i 1) words copy))
+                  (model (word_buffer_set arena (+ i 2) words value))
+                  (reserved (word_buffer_set arena (+ i 3) words 0)))
+                (if (if (= tag 0) (if (= scope 0) (if (= model 0) (= reserved 0) 0) 0) 0)
+                    (if (= (word_buffer_set arena 0 words slot) 0) slot -53)
+                    -53)))))
+
+(defn studio_render_close ((copy :i64) (result :i64)) :i64
+    (let ((status (render_munmap copy (studio_render_scope_bytes))))
+        (if (< status 0) -53 result)))
+
+(defn studio_render_transfer ((source :i64) (dest :i64) (result :i64)) :i64
+    (let ((words (+ 1 (word_buffer_get source 0 4))))
+        (let ((memo (render_mmap 0 (* 8 words) 3 34 -1 0)))
+            (if (< 0 memo)
+                (let ((transferred (render_transfer_outcome source (studio_render_arena_words source)
+                                     dest (studio_render_arena_words dest) result memo words)))
+                    (let ((released (render_munmap memo (* 8 words))))
+                        (if (< released 0) -53 transferred)))
+                -53))))
+
+(defn studio_render_arena_words ((arena :i64)) :i64
+    (+ (studio_render_slot_words arena) (word_div (+ (word_buffer_get arena 3 4) 7) 8)))
+
+(defn studio_render_initialize ((env :i64) (copy :i64) (arena :i64)) :i64
+    (let ((words (studio_render_env_words)))
+        (let ((shadow (studio_render_copy env copy arena
+                         (word_buffer_get env 1 words) (word_buffer_get env 2 words))))
+            (if (< shadow 0) (studio_render_close copy shadow)
+                (let ((value (render_invoke copy 0 0)))
+                    (if (< value 0)
+                        (studio_render_close copy
+                            (if (< value -1048576) (studio_render_transfer shadow arena value) value))
+                        (if (= (arena_kind shadow value) 2)
+                            (let ((stored (studio_render_store arena copy value)))
+                                (if (< stored 0) (studio_render_close copy stored) stored))
+                            (studio_render_close copy -52))))))))
+
+(defn studio_render_model ((env :i64)) :i64
+    (let ((arena (word_buffer_get env 0 1)))
+        (if (studio_render_checkpoint_valid env arena)
+            (let ((copy (render_mmap 0 (studio_render_scope_bytes) 3 34 -1 0)))
+                (if (< 0 copy) (studio_render_initialize env copy arena) -53))
+            -52)))
+
+(defn studio_render_reply ((arena :i64) (token :i64) (out :i64)) :i64
+    (let ((last (word_buffer_get arena 0 4)))
+        (if (= token last)
+            (let ((words (studio_render_slot_words arena)) (i (* 4 token)))
+                (let ((copy (word_buffer_get arena (+ i 1) words))
+                      (value (word_buffer_get arena (+ i 2) words)))
+                    (let ((serialized (studio_json_write_reply (+ copy (studio_render_arena_offset)) value out)))
+                        (let ((released (word_buffer_set arena 0 words (- token 1))))
+                            (studio_render_close copy (if (< released 0) -53 serialized))))))
+            -52)))
+
+(defn studio_json_success ((arena :i64) (model :i64) (out :i64)) :i64
+    (if (= (arena_kind arena model) (studio_render_tag))
+        (studio_render_reply arena model out)
+        (studio_json_write_reply arena model out)))

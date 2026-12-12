@@ -299,6 +299,7 @@ function(laxis_generate_workspace_seed target)
             DEPENDS "${reply_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
                 "${laxis_standalone}/studio-json-model.lxs" "${laxis_standalone}/studio-json-text.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-request-json.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_render_scope.lxs"
             VERBATIM)
         list(APPEND seed_sources "${reply}" "${laxis_standalone}/studio-wire-buffer.S"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-request-json.c"

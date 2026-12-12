@@ -2833,7 +2833,10 @@ fi
             '(adaptive-destination-selected? adaptive-destination-button) "navigation tabs")
         (launch-renderer-declarations forms (launch-production-renderer-group)
             "production layout cycle")
-        (launch-renderer-declarations forms '(ide-version-row view) "production view")
+        (let ((renderer (launch-renderer-declarations forms '(ide-version-row view) "production view")))
+            (list (car renderer)
+                  (cons 'defn (cons 'studio-render-view (cdr (cdr (at renderer 1)))))
+                  '(defn view () (studio-render-model))))
         (launch-layout-preference-load forms)
         (launch-renderer-declarations forms '(%adaptive-set-dimensions) "window dimensions")
         (launch-editor-actions forms)
@@ -3185,6 +3188,7 @@ fi
                   (cons 'defn (cons 'studio-launch-entry (cdr (cdr entry)))) 0 targets bindings)
               ".text\n.global laxis_aot_studio_entry\n.hidden laxis_aot_studio_entry\n"
               ".type laxis_aot_studio_entry,%function\n.set laxis_aot_studio_entry,.Llinked_boxed_0\n"
+              (if production? (launch-runtime-export 'studio-render-view "laxis_aot_studio_render_view" targets) "")
               (launch-dispatch definitions bindings targets)))))))))
 (defn emit (profile)
     (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))

@@ -1,6 +1,6 @@
 ; The JNI adapter supplies bounded byte storage and exports the resulting
 ; envelope unchanged. This code never interns, evaluates or mutates a model.
-(defn studio_json_success ((arena :i64) (model :i64) (out :i64)) :i64
+(defn studio_json_write_reply ((arena :i64) (model :i64) (out :i64)) :i64
     (if (= (arena_kind arena model) 2)
         (if (wire_ascii out "[true,") -1
             (if (studio_json_model arena model out) -1 (wire_put out 93)))

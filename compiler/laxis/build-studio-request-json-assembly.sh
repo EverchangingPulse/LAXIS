@@ -18,9 +18,18 @@ cd "$work"
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
     cat <<'LXS'
-(defn emit (src)
-    (list true (arm64-standalone-reader-unit (read src)
-        '((arena_lexeme_length 2 "laxis_studio_json_text_length")
+(defn emit (src profile)
+    (list true (text+
+        (if (eq? profile "studio") ".weak laxis_aot_studio_render_view\n.weak laxis_reader_worker_transfer_outcome\n"
+            ".global laxis_reader_studio_json_success\n.hidden laxis_reader_studio_json_success\n.set laxis_reader_studio_json_success,laxis_reader_studio_json_write_reply\n")
+        (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")
+          (render_memcpy 3 "memcpy")
+          (render_mmap 6 "mmap")
+          (render_munmap 2 "munmap")
+          (render_invoke 3 "laxis_aot_studio_render_view")
+          (render_transfer_outcome 7 "laxis_reader_worker_transfer_outcome")
+          (arena_lexeme_length 2 "laxis_studio_json_text_length")
           (arena_lexeme_byte 3 "laxis_studio_json_text_byte")
           (app_buffer_data 1 "laxis_studio_wire_data")
           (app_buffer_used 1 "laxis_studio_wire_used")
@@ -34,12 +43,16 @@ cd "$work"
           (app_reverse 4 "laxis_reader_native_reverse_tail")
           (app_text_sink_new 0 "laxis_native_text_sink_new")
           (app_text_sink_byte 2 "laxis_native_text_sink_byte")
-          (app_text_sink_done 3 "laxis_native_text_sink_done")))))
+          (app_text_sink_done 3 "laxis_native_text_sink_done"))))))
 LXS
 } > compiler.lxs
 inputs=("$rt/studio-json-text.lxs" "$rt/studio-json-model.lxs" "$root/android-runtime/studio-request-json.lxs")
-if [[ $profile == app ]]; then inputs+=("$root/android-runtime/standalone-app-reply.lxs" "$root/android-runtime/standalone-app-state.lxs"); fi
+if [[ $profile == app ]]; then
+    inputs+=("$root/android-runtime/standalone-app-reply.lxs" "$root/android-runtime/standalone-app-state.lxs")
+else
+    inputs+=("$root/android-runtime/studio_render_scope.lxs")
+fi
 "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "${inputs[@]}")
-)" > generated.S
+)" "$profile" > generated.S
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
