@@ -1,0 +1,63 @@
+; Circular-list index planning, independent of arena representation and FFI.
+; Results are zero-based positions. Negative results are ABI status codes:
+; -1 invalid output position, -2 invalid size, -3 empty collection,
+; -4 collection size limit, -5 inserted item (not a source position).
+; These functions accept checked i64 operands; type checking remains with
+; the future native value layer. They neither allocate nor construct values.
+
+(defn circular_size_ok ((size :i64)) :i64
+    (if (< size 0) 0 (if (< 1000000 size) 0 1)))
+
+(defn circular_wrapped_index ((index :i64) (size :i64)) :i64
+    (if (circular_size_ok size)
+        (if (= size 0) -3
+            (let ((part (word_rem index size)))
+                (if (< part 0) (+ part size) part)))
+        -2))
+
+; Legacy insertion appends only when index equals size exactly; other
+; indices wrap, and an empty collection accepts only index zero.
+(defn circular_insert_index ((index :i64) (size :i64)) :i64
+    (if (circular_size_ok size)
+        (if (= size 1000000) -4
+            (if (= index size) size (circular_wrapped_index index size)))
+        -2))
+
+; Rotation checks an integer operand even on empty values at the value layer.
+(defn circular_rotation_index ((index :i64) (size :i64)) :i64
+    (if (circular_size_ok size)
+        (if (= size 0) 0 (circular_wrapped_index index size))
+        -2))
+
+(defn circular_insert_source ((output :i64) (position :i64) (size :i64)) :i64
+    (if (circular_size_ok size)
+        (if (= size 1000000) -4
+            (if (if (< output 0) 1 (< size output)) -1
+                (if (if (< position 0) 1 (< size position)) -1
+                    (if (= output position) -5
+                        (if (< position output) (- output 1) output)))))
+        -2))
+
+(defn circular_remove_source ((output :i64) (position :i64) (size :i64)) :i64
+    (if (circular_size_ok size)
+        (if (= size 0) -3
+            (if (if (< position 0) 1 (= (< position size) 0)) -1
+                (if (if (< output 0) 1 (= (< output (- size 1)) 0)) -1
+                    (if (< output position) output (+ output 1)))))
+        -2))
+
+(defn circular_rotated_source ((output :i64) (position :i64) (size :i64)) :i64
+    (if (circular_size_ok size)
+        (if (= size 0) -3
+            (if (if (< position 0) 1 (= (< position size) 0)) -1
+                (if (if (< output 0) 1 (= (< output size) 0)) -1
+                    (let ((offset (+ output position)))
+                        (if (< offset size) offset (- offset size))))))
+        -2))
+
+(defn circular_reversed_source ((output :i64) (size :i64)) :i64
+    (if (circular_size_ok size)
+        (if (= size 0) -3
+            (if (if (< output 0) 1 (= (< output size) 0)) -1
+                (- (- size 1) output)))
+        -2))

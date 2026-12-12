@@ -1,0 +1,39 @@
+; The test entry returns zero only when every policy check succeeds.
+(defn test_wrap () :i64
+    (if (= (circular_wrapped_index -1 3) 2)
+        (if (= (circular_wrapped_index 7 3) 1)
+            (if (= (circular_wrapped_index -9223372036854775808 3) 1)
+                (if (= (circular_wrapped_index 0 0) -3)
+                    (if (= (circular_wrapped_index 0 -1) -2) 0 1) 2) 3) 4) 5))
+(defn test_insert () :i64
+    (if (= (circular_insert_index 0 0) 0)
+        (if (= (circular_insert_index -1 0) -3)
+            (if (= (circular_insert_index 3 3) 3)
+                (if (= (circular_insert_index -1 3) 2)
+                    (if (= (circular_insert_index 0 1000000) -4) 0 1) 2) 3) 4) 5))
+(defn test_rotation () :i64
+    (if (= (circular_rotation_index -99 0) 0)
+        (if (= (circular_rotation_index -1 3) 2)
+            (if (= (circular_rotation_index 4 3) 1)
+                (if (= (circular_rotation_index 0 1000001) -2) 0 1) 2) 3) 4))
+(defn test_insert_mapping () :i64
+    (if (= (circular_insert_source 0 1 3) 0)
+        (if (= (circular_insert_source 1 1 3) -5)
+            (if (= (circular_insert_source 2 1 3) 1)
+                (if (= (circular_insert_source 3 1 3) 2)
+                    (if (= (circular_insert_source 4 1 3) -1)
+                        (if (= (circular_insert_source 0 0 1000000) -4) 0 1) 2) 3) 4) 5) 6))
+(defn test_remove_mapping () :i64
+    (if (= (circular_remove_source 0 1 3) 0)
+        (if (= (circular_remove_source 1 1 3) 2)
+            (if (= (circular_remove_source 2 1 3) -1)
+                (if (= (circular_remove_source 0 0 0) -3) 0 1) 2) 3) 4))
+(defn test_reorder_mapping () :i64
+    (if (= (circular_rotated_source 0 2 3) 2)
+        (if (= (circular_rotated_source 1 2 3) 0)
+            (if (= (circular_reversed_source 0 3) 2)
+                (if (= (circular_reversed_source 2 3) 0)
+                    (if (= (circular_reversed_source 0 0) -3) 0 1) 2) 3) 4) 5))
+(defn test () :i64
+    (+ (+ (+ (test_wrap) (test_insert)) (+ (test_rotation) (test_insert_mapping)))
+       (+ (test_remove_mapping) (test_reorder_mapping))))
