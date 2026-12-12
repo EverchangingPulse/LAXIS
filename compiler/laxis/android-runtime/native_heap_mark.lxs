@@ -19,12 +19,14 @@
     (if (< next 0) next
         (if (= value 0) next
             (if (if (< value 1) 1 (< used value)) -52
-                (if (= (word_buffer_get scratch value sw) 1) next
-                    (if (< next used)
-                        (let ((queued (word_buffer_set scratch (+ (+ used 1) next) sw value))
-                              (marked (word_buffer_set scratch value sw 1)))
-                            (if (if (= queued 0) (= marked 0) 0) (+ next 1) -53))
-                        -53))))))
+                (let ((state (word_buffer_get scratch value sw)))
+                    (if (= state 1) next
+                        (if (= state 2) -52
+                            (if (< next used)
+                                (let ((queued (word_buffer_set scratch (+ (+ used 1) next) sw value))
+                                      (marked (word_buffer_set scratch value sw 1)))
+                                    (if (if (= queued 0) (= marked 0) 0) (+ next 1) -53))
+                                -53))))))))
 
 (defn heap_mark_roots ((roots :i64) (rw :i64) (scratch :i64) (sw :i64)
                        (used :i64) (index :i64) (next :i64)) :i64
@@ -32,6 +34,82 @@
         (if (= index rw) next
             (heap_mark_roots roots rw scratch sw used (+ index 1)
                 (heap_mark_enqueue scratch sw used next (word_buffer_get roots index rw))))))
+
+(defn heap_mark_class_keys_count ((arena :i64) (aw :i64) (keys :i64)
+                                   (count :i64)) :i64
+    (if (= keys 0) count
+        (if (if (< count 128) (= (cc_kind arena aw keys) 2) 0)
+            (if (= (cc_kind arena aw (cc_field arena aw keys 1)) 7)
+                (heap_mark_class_keys_count arena aw (cc_field arena aw keys 2) (+ count 1)) -52)
+            -52)))
+
+(defn heap_mark_class_ok ((arena :i64) (aw :i64) (type :i64)) :i64
+    (if (= (cc_kind arena aw type) 16)
+        (let ((name (cc_field arena aw type 1)) (parent (cc_field arena aw type 2))
+              (keys (cc_field arena aw type 3)))
+            (if (= (cc_kind arena aw name) 7)
+                (if (if (= parent 0) 1
+                        ; An immutable class's parent already existed when
+                        ; the class was allocated. Refuse bogus parent loops.
+                        (if (< parent type) (= (cc_kind arena aw parent) 16) 0))
+                    (< -1 (heap_mark_class_keys_count arena aw keys 0)) 0) 0))
+        0))
+
+(defn heap_mark_fields_ok ((arena :i64) (aw :i64) (at :i64) (last :i64)) :i64
+    (if (< last at) 1
+        (if (= (cc_kind arena aw at) 18)
+            (if (if (= (cc_field arena aw at 2) 0) (= (cc_field arena aw at 3) 0) 0)
+                (if (cc_handle_ok arena aw (cc_field arena aw at 1))
+                    (heap_mark_fields_ok arena aw (+ at 1) last) 0) 0) 0)))
+
+(defn heap_mark_instance_ok ((arena :i64) (aw :i64) (record :i64)
+                              (type :i64)) :i64
+    (if (= (cc_kind arena aw record) 17)
+        (if (if (= (cc_field arena aw record 1) type)
+                (if (< type record) (heap_mark_class_ok arena aw type) 0) 0)
+            (let ((count (cc_field arena aw record 2)))
+                (if (if (= (cc_field arena aw record 3) 0)
+                        (if (< count 0) 0
+                            (if (< 128 count) 0
+                                (if (= (heap_mark_class_keys_count arena aw (cc_field arena aw type 3) 0) count)
+                                    (cc_handle_ok arena aw (+ record count)) 0))) 0)
+                    (heap_mark_fields_ok arena aw (+ record 1) (+ record count)) 0)) 0)
+        0))
+
+(defn heap_mark_instance_fields ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
+                                  (used :i64) (next :i64) (at :i64) (last :i64)) :i64
+    (if (< next 0) next
+        (if (< last at) next
+            ; State 2 is storage owned by this validated record, not a
+            ; guest handle. No ordinary edge/root may claim the same slot.
+            (if (= (word_buffer_get scratch at sw) 0)
+                (if (= (word_buffer_set scratch at sw 2) 0)
+                    (heap_mark_instance_fields arena aw scratch sw used
+                        (heap_mark_enqueue scratch sw used next (cc_field arena aw at 1)) (+ at 1) last)
+                    -53) -52))))
+
+(defn heap_mark_record_edges ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
+                               (used :i64) (next :i64) (handle :i64) (kind :i64)) :i64
+    (let ((first (cc_field arena aw handle 1)))
+        (if (= kind 16)
+            (if (heap_mark_class_ok arena aw handle)
+                (heap_mark_enqueue scratch sw used
+                    (heap_mark_enqueue scratch sw used (heap_mark_enqueue scratch sw used next first)
+                        (cc_field arena aw handle 2)) (cc_field arena aw handle 3)) -52)
+            (if (= kind 17)
+                (if (heap_mark_instance_ok arena aw handle first)
+                    (heap_mark_instance_fields arena aw scratch sw used (heap_mark_enqueue scratch sw used next first)
+                        (+ handle 1) (+ handle (cc_field arena aw handle 2))) -52)
+                -52))))
+
+; Only publish public 0/1 marks after the whole graph validates.
+(defn heap_mark_finish ((scratch :i64) (sw :i64) (at :i64) (total :i64)) :i64
+    (if (< total 0) total
+        (if (= at 0) total
+            (if (= (word_buffer_get scratch at sw) 2)
+                (if (= (word_buffer_set scratch at sw 1) 0)
+                    (heap_mark_finish scratch sw (- at 1) (+ total 1)) -53)
+                (heap_mark_finish scratch sw (- at 1) total)))))
 
 (defn heap_mark_edges ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
                        (used :i64) (next :i64) (handle :i64)) :i64
@@ -46,7 +124,8 @@
                 (if (= kind 12) (heap_mark_enqueue scratch sw used next a)
                     (if (if (= kind 6) 1 (= kind 11))
                         (heap_mark_enqueue scratch sw used next b)
-                        (if (= kind 7) (heap_mark_enqueue scratch sw used next c) -52))))))))
+                        (if (= kind 7) (heap_mark_enqueue scratch sw used next c)
+                            (heap_mark_record_edges arena aw scratch sw used next handle kind)))))))))
 
 (defn heap_mark_drain ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
                        (used :i64) (index :i64) (next :i64)) :i64
@@ -67,6 +146,7 @@
         (let ((used (word_buffer_get arena 0 aw)))
             (if (< sw (+ 1 (* used 2))) -53
                 (if (= (heap_mark_clear scratch sw used) 0)
-                    (heap_mark_drain arena aw scratch sw used 0
-                        (heap_mark_roots roots rw scratch sw used 0 0)) -53)))
+                    (heap_mark_finish scratch sw used
+                        (heap_mark_drain arena aw scratch sw used 0
+                            (heap_mark_roots roots rw scratch sw used 0 0))) -53)))
         -53))

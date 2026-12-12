@@ -106,6 +106,7 @@ extern int64_t laxis_reader_heap_cached_fixture(int64_t*,int64_t,int64_t);
 extern int64_t laxis_reader_heap_watch_fixture(int64_t*,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t);
 extern int64_t laxis_native_class_allocate(void*,int64_t,int64_t,int64_t);
 extern int64_t laxis_native_record_allocate(void*,int64_t,int64_t,const int64_t*);
+extern int64_t laxis_native_syntax_scope_allocate(void*,int64_t);
 extern int64_t laxis_reader_native_heap_mark(void*,int64_t,int64_t*,int64_t,int64_t*,int64_t);
 extern int64_t laxis_arena_linked_text(void*,const unsigned char*,int64_t);
 extern int64_t laxis_arena_scalar(void*,int64_t,int64_t);
@@ -217,13 +218,27 @@ int main(void) {
 
     const int64_t frame_name=laxis_arena_symbol_allocate(arena,(const unsigned char*)"%li-frame",9);
     const int64_t macro_name=laxis_arena_symbol_allocate(arena,(const unsigned char*)"%li-symbol-macro",16);
-    const int64_t key_name=laxis_arena_symbol_allocate(arena,(const unsigned char*)"parent",6);
+    const int64_t key_name=laxis_arena_symbol_allocate(arena,(const unsigned char*)"expansion",9);
     const int64_t keys=laxis_arena_cons(arena,key_name,0);
-    const int64_t frame_type=laxis_native_class_allocate(arena,frame_name,0,keys);
+    static const char *frame_keys[]={"parent","bindings","classes","slot-policies","syntax-override",
+        "expansion-contexts","events","timers","readers","phases","compiler-macros",
+        "compiler-expansion","hot-bytecode","expansion-budget"};
+    int64_t frame_key_list=0;
+    for (size_t n=sizeof frame_keys/sizeof frame_keys[0]; n>0; --n) {
+        const char *key=frame_keys[n-1];
+        const int64_t id=laxis_arena_symbol_allocate(arena,(const unsigned char*)key,strlen(key));
+        frame_key_list=laxis_arena_cons(arena,id,frame_key_list);
+        CHECK(frame_key_list>0);
+    }
+    const int64_t frame_parent=laxis_native_class_allocate(arena,name,0,0);
+    const int64_t frame_type=laxis_native_class_allocate(arena,frame_name,frame_parent,frame_key_list);
     const int64_t macro_type=laxis_native_class_allocate(arena,macro_name,0,keys);
     const int64_t payload=laxis_arena_cons(arena,0,0);
-    const int64_t fields[14]={payload}; /* %li-frame-class currently has 14 slots. */
+    const int64_t opaque=laxis_native_syntax_scope_allocate(arena,0);
+    const int64_t nested=laxis_native_record_allocate(arena,macro_type,1,NULL);
+    const int64_t fields[14]={nested,payload,payload}; /* %li-frame-class has 14 slots. */
     const int64_t frame=laxis_native_record_allocate(arena,frame_type,14,fields);
+    arena[(nested+1)*4+1]=frame; // a nested instance refers back to its containing frame
     env.studio_watch_frame=frame;
     env.studio_watch_frame_class=frame_type;
     env.studio_watch_macro_class=macro_type;
@@ -232,22 +247,38 @@ int main(void) {
     const int64_t length=arena[0]+1;
     CHECK(snapshot()==length);
     CHECK(laxis_reader_heap_watch_fixture(out,length,frame,frame_type,macro_type,frame+1,payload)==1);
-    // Publication roots may be captured, but unsupported reachable record
-    // layouts still make graph marking fail closed and scratch unusable.
-    CHECK(laxis_reader_native_heap_mark(arena,words(arena),&env.studio_watch_frame,3,
+    int64_t graph_roots[]={frame,frame_type,macro_type,frame};
+#define mark_watch() laxis_reader_native_heap_mark(arena,words(arena),graph_roots,        words(graph_roots),mark_scratch,words(mark_scratch))
+    CHECK(mark_watch()>0);
+    CHECK(mark_scratch[frame]==1 && mark_scratch[frame_type]==1 && mark_scratch[macro_type]==1 &&
+        mark_scratch[frame_key_list]==1 && mark_scratch[frame_name]==1 && mark_scratch[frame_parent]==1);
+    CHECK(mark_scratch[frame+14]==1 && mark_scratch[nested]==1 && mark_scratch[nested+1]==1 &&
+        mark_scratch[payload]==1 && mark_scratch[garbage]==0);
+    int64_t count=0;
+    for (int64_t i=1;i<length;++i) count+=mark_scratch[i];
+    CHECK(mark_watch()==count);
+    int64_t raw_field[]={frame+1};
+    CHECK(laxis_reader_native_heap_mark(arena,words(arena),raw_field,1,
         mark_scratch,words(mark_scratch))==-52);
+    arena[(nested+1)*4+1]=frame+1; CHECK(mark_watch()==-52); arena[(nested+1)*4+1]=frame;
+    arena[(frame+14)*4+3]=1; CHECK(mark_watch()==-52); arena[(frame+14)*4+3]=0;
+    arena[frame_type*4+2]=frame_type; CHECK(mark_watch()==-52); arena[frame_type*4+2]=frame_parent;
+    arena[(nested+1)*4+1]=opaque; CHECK(mark_watch()==-52); arena[(nested+1)*4+1]=frame;
+    const int64_t rest=arena[frame_key_list*4+2];
+    arena[frame_key_list*4+2]=frame_key_list; CHECK(mark_watch()==-52);
+    arena[frame_key_list*4+2]=rest;
     env.studio_watch_macro_class=0; CHECK(snapshot()==-52); env.studio_watch_macro_class=macro_type;
     env.studio_watch_macro_class=payload; CHECK(snapshot()==-52); env.studio_watch_macro_class=macro_type;
     env.studio_watch_frame=999; CHECK(snapshot()==-52); env.studio_watch_frame=frame;
     env.studio_watch_frame_class=macro_type; CHECK(snapshot()==-52); env.studio_watch_frame_class=frame_type;
-    arena[frame*4+2]=128; CHECK(snapshot()==-52); arena[frame*4+2]=14;
+    arena[frame*4+2]=128; CHECK(snapshot()==-52 && mark_watch()==-52); arena[frame*4+2]=14;
     arena[(frame+1)*4]=2; CHECK(snapshot()==-52); arena[(frame+1)*4]=18;
-    arena[(frame+1)*4+1]=999; CHECK(snapshot()==-52); arena[(frame+1)*4+1]=payload;
+    arena[(frame+1)*4+1]=999; CHECK(snapshot()==-52 && mark_watch()==-52); arena[(frame+1)*4+1]=nested;
     env.native_trace_frame=(void*)&env; CHECK(snapshot()==-50); env.native_trace_frame=NULL;
     env.native_handler_group=(void*)&env; CHECK(snapshot()==-50); env.native_handler_group=NULL;
     CHECK(!memcmp(&env,&oldenv,sizeof env) && !memcmp(arena,oldarena,sizeof arena));
     env.studio_watch_frame=env.studio_watch_frame_class=env.studio_watch_macro_class=0;
     CHECK(snapshot()==length && !out[frame] && !out[frame_type] && !out[macro_type]);
-    puts("PASS stopped Watch roots: owner triplet identity, native record bounds, unsupported reachability, detach and no owner writes");
+    puts("PASS stopped Watch roots: owner triplet identity, native record bounds, cycle/alias traversal, raw-field rejection, detach and no owner writes");
 }
 #endif
