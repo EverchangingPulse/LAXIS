@@ -1,6 +1,7 @@
 package org.nativelisp.studio;
 
 import org.json.JSONArray;
+import org.json.JSONObject;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -17,15 +18,18 @@ final class EditorStructuralEdit {
         this.source=source;this.start=start;this.end=end;this.edits=edits;
     }
 
-    private static native byte[] nativePlan(byte[] source,int start,int end,byte[] action);
+    interface Request { byte[] plan(String source,String coordinates)throws Exception; }
 
-    static EditorStructuralEdit plan(String source,int begin,int end,String action)throws Exception{
+    static EditorStructuralEdit plan(String source,int begin,int end,String action,Request request)throws Exception{
         int first=RefactorTextEdits.byteOffset(source,begin), after=RefactorTextEdits.byteOffset(source,end);
-        byte[] response=nativePlan(source.getBytes(StandardCharsets.UTF_8),first,after,action.getBytes(StandardCharsets.UTF_8));
+        String coordinates="("+first+" "+after+" "+JSONObject.quote(action)+")";
+        byte[] response=request.plan(source,coordinates);
         if(response==null)throw new IOException("Structural editing is unavailable.");
         JSONArray envelope=new JSONArray(new String(response,StandardCharsets.UTF_8));
         if(!envelope.getBoolean(0))throw new IOException(envelope.getString(1));
-        JSONArray result=envelope.getJSONArray(1);
+        JSONArray accepted=envelope.getJSONArray(1);
+        if(!accepted.getBoolean(0))throw new IOException(accepted.getString(1));
+        JSONArray result=accepted.getJSONArray(1);
         if(!result.getString(0).equals("ok"))throw new IOException("No verified structural edit.");
         JSONArray rows=result.getJSONArray(3);
         if(rows.length()>4)throw new IOException("Too many structural edits.");

@@ -232,6 +232,9 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_refactor_refresh.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_voice_words.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_voice_preview.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_structure_selection.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_structure_wrap.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_structure_move.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../android/app/src/main/assets/docs/editor-voice-code-native.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../phase-expansion.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../interpreter/laxis-interpreter.lxs"
@@ -328,7 +331,14 @@ function(laxis_generate_workspace_seed target)
                 DEPENDS "${source_reader_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
                     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_voice_lexer.lxs"
                 VERBATIM)
-            list(APPEND seed_sources "${voice_lexer}")
+            set(structure_spans "${CMAKE_CURRENT_BINARY_DIR}/${target}-structure-spans.S")
+            add_custom_command(
+                OUTPUT "${structure_spans}"
+                COMMAND "${laxis_seed_bash}" "${source_reader_driver}" --structure-spans "${seed_BOOTSTRAP}" "${structure_spans}"
+                DEPENDS "${source_reader_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_structure_spans.lxs"
+                VERBATIM)
+            list(APPEND seed_sources "${voice_lexer}" "${structure_spans}")
         endif()
 
         # The inspector is compiled from the same LAXIS declarations used

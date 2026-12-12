@@ -134,6 +134,24 @@
 (defn studio_dictation_preview_scoped ((env :i64) (source :i64)) :i64
     (studio_scoped_source env source 1))
 
+(defn studio_structural_snapshot ((env :i64) (copy :i64) (arena :i64)
+                                   (source :i64) (coordinates :i64)) :i64
+    (let ((words (studio_render_env_words)))
+        (let ((shadow (studio_render_copy env copy arena
+                         (word_buffer_get env 1 words) (word_buffer_get env 2 words))))
+            (if (< shadow 0) (studio_render_close copy shadow)
+                (let ((result (render_structure copy source coordinates)))
+                    (studio_render_close copy (studio_render_transfer shadow arena result)))))))
+
+(defn studio_structural_edit_scoped ((env :i64) (source :i64) (coordinates :i64)) :i64
+    (let ((arena (word_buffer_get env 0 1)))
+        (if (studio_render_checkpoint_valid env arena)
+            (if (if (= (arena_kind arena source) 1) (= (arena_kind arena coordinates) 1) 0)
+                (let ((copy (render_mmap 0 (studio_render_scope_bytes) 3 34 -1 0)))
+                    (if (< 0 copy) (studio_structural_snapshot env copy arena source coordinates) -53))
+                -52)
+            -52)))
+
 (defn studio_render_reply ((arena :i64) (token :i64) (out :i64)) :i64
     (let ((last (word_buffer_get arena 0 4)))
         (if (= token last)

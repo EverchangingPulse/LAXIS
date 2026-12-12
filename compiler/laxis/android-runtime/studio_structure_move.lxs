@@ -1,0 +1,103 @@
+; Sibling moves use the same verified-edit boundary as wrapping. Leading and
+; inline comments move only when their original ownership is unambiguous.
+
+(defn structure-expected-move (source path first last)
+    (let ((parent (car path)))
+        (let ((fields (structure-form-value source parent))
+              (a (structure-semantic-slot source parent first))
+              (b (structure-semantic-slot source parent last)))
+            (structure-rebuild-ancestors source path
+                (structure-put (structure-put fields a (at fields b)) b (at fields a))))))
+
+(defn structure-move-edits (source path first last forms owned forward?)
+    (let ((a (car forms)) (b (at forms 1)) (first-owned (car owned)) (second-owned (at owned 1)))
+      (let ((gap (text-slice source (at first-owned 1) (car second-owned))))
+        (if (not (studio-structural-whitespace? gap))
+            (list false "Comment ownership between the sibling forms is ambiguous")
+            (if (if (if (= (car first-owned) (car a)) (= (car second-owned) (car b)) false)
+                    false
+                    (if (null? (at first-owned 2)) true
+                        (if (null? (at second-owned 2)) true
+                            (not (eq? (at first-owned 2) (at second-owned 2))))))
+                (list false "Move attached comments only between equivalently indented lines")
+                (let ((first-text (text-slice source (car first-owned) (at first-owned 1)))
+                      (second-text (text-slice source (car second-owned) (at second-owned 1))))
+                    (let ((replacement (text+ second-text gap first-text))
+                          (focus (if forward? (+ (+ (text-length second-text) (text-length gap)) (car a))
+                                     (+ (car first-owned) (- (car b) (car second-owned)))))
+                          (length (if forward? (- (at a 1) (car a)) (- (at b 1) (car b)))))
+                        (structure-verified-edit source (car first-owned) (at second-owned 1) replacement
+                            focus (+ focus length) (structure-expected-move source path first last)))))))))
+
+(defn structure-swap (source path rows first last forward?)
+    (let ((parent (car path)) (a (at rows first)) (b (at rows last)))
+        (let ((lower (if (< 0 first) (at (at rows (- first 1)) 1) (car parent)))
+              (upper (if (< (+ last 1) (length rows)) (car (at rows (+ last 1)))
+                         (if (< (at parent 1) 0) (text-length source) (at parent 1)))))
+            (let ((a-comments (studio-structural-comment-span source (list (car a) (at a 1) lower (car b)))))
+                (if (< (car a-comments) 0)
+                    (list false "Comment ownership is ambiguous; align the leading comment with its form")
+                    (let ((b-comments (studio-structural-comment-span source
+                                          (list (car b) (at b 1) (at a-comments 1) upper))))
+                        (if (< (car b-comments) 0)
+                            (list false "Comment ownership is ambiguous; align the leading comment with its form")
+                            (structure-move-edits source path first last (list a b) (list a-comments b-comments) forward?))))))))
+
+(defn structure-move-choice (source choice forward?)
+    (let ((path (car choice)) (index (at choice 1)))
+        (if (not (= index (at choice 2))) (list false "Move one complete form at a time")
+            (if (not (structure-lineage-proper? source path))
+                (list false "Edit dotted-list contents manually; their tail has a separate role")
+                (let ((rows (at (structure-span-descriptor source (car path)) 2))
+                      (sequence (structure-sequence-start source path)))
+                    (if (< index sequence)
+                        (list false "This syntax position is fixed; only sibling expressions can move")
+                        (let ((neighbor (+ index (if forward? 1 -1))))
+                            (if (if (< neighbor 0) true (not (< neighbor (length rows))))
+                                (list false (if forward? "No following sibling form" "No preceding sibling form"))
+                                (if (< neighbor sequence)
+                                    (list false "The operator or binding position cannot be moved")
+                                    (if forward? (structure-swap source path rows index neighbor true)
+                                        (structure-swap source path rows neighbor index false)))))))))))
+
+(defn structure-move (source begin end forward?)
+    (try
+        (if (< 262144 (text-length source))
+            (list false "Structural editing is limited to 256 KiB source files")
+            (let ((status (studio-structural-source-status source)))
+                (if (= status -81) (list false "Structural editing found a token over 4096 bytes")
+                    (if (= status -82) (list false "Structural editing: reader extension unavailable")
+                        (let ((range (studio-structural-range source begin end)))
+                            (let ((first (car range)) (after (at range 1)))
+                                (if (< first 0) (list false "Invalid editor source range")
+                                    (if (if (= begin end) false (= first after))
+                                        (list false "Select an expression, not whitespace")
+                                        (if (at range 2) (list false "Place the cursor on code, not in a comment")
+                                            (let ((sanity (structure-forms source)))
+                                                (structure-move-choice source
+                                                    (structure-choice source
+                                                        (structure-selection-path source (list (list 0 -1))
+                                                            first after (text-length source)) first after)
+                                                    forward?)))))))))))
+        (catch error failure (list false (ex-message failure)))))
+
+(defn studio-structural-edit (source coordinates)
+    (try
+        (let ((parsed (host-layout-read coordinates)))
+            (if (car parsed)
+                (let ((data (at parsed 1)))
+                    (if (if (list? data)
+                            (if (= (length data) 3)
+                                (if (integer? (car data))
+                                    (if (integer? (at data 1)) (string? (at data 2)) false) false)
+                                false) false)
+                        (let ((first (car data)) (after (at data 1)) (action (at data 2)))
+                            (cond
+                                ((eq? action "wrap-round") (structure-wrap source first after false))
+                                ((eq? action "wrap-square") (structure-wrap source first after true))
+                                ((eq? action "move-up") (structure-move source first after false))
+                                ((eq? action "move-down") (structure-move source first after true))
+                                (else (structure-read-only-action source first after action))))
+                        (list false "Invalid structural editor request")))
+                (list false "Invalid structural editor request")))
+        (catch error failure (list false (ex-message failure)))))

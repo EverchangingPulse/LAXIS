@@ -154,3 +154,98 @@
             (if (if (< -1 length) (< length 262145) 0)
                 (structure_box env (structure_lex_guard arena source 0 length 0 0))
                 -52))))
+
+(defn structure_horizontal ((byte :i64)) :i64
+    (if (= byte 32) 1 (= byte 9)))
+
+(defn structure_line_start ((arena :i64) (source :i64) (at :i64)) :i64
+    (if (= at 0) 0
+        (if (= (structure_byte arena source (- at 1)) 10) at
+            (structure_line_start arena source (- at 1)))))
+
+(defn structure_horizontal_end ((arena :i64) (source :i64) (at :i64) (limit :i64)) :i64
+    (if (if (< at limit) (structure_horizontal (structure_byte arena source at)) 0)
+        (structure_horizontal_end arena source (+ at 1) limit) at))
+
+(defn structure_matching_indent ((arena :i64) (source :i64)
+                                 (a :i64) (b :i64) (count :i64)) :i64
+    (if (= count 0) 1
+        (if (= (structure_byte arena source a) (structure_byte arena source b))
+            (structure_matching_indent arena source (+ a 1) (+ b 1) (- count 1)) 0)))
+
+(defn structure_leading_comments ((arena :i64) (source :i64) (line :i64)
+                                  (lower :i64) (indent :i64) (width :i64) (begin :i64)) :i64
+    (if (< lower line)
+        (let ((previous (structure_line_start arena source (- line 1))))
+            (if (< previous lower) begin
+                (let ((comment (structure_horizontal_end arena source previous (- line 1))))
+                    (if (if (< comment (- line 1)) (= (structure_byte arena source comment) 59) 0)
+                        (if (if (= (- comment previous) width)
+                                (structure_matching_indent arena source previous indent width) 0)
+                            (structure_leading_comments arena source previous lower indent width comment)
+                            -1)
+                        begin))))
+        begin))
+
+(defn structure_trailing_line ((arena :i64) (source :i64) (at :i64)
+                               (upper :i64) (form_end :i64)) :i64
+    (if (= at upper) at
+        (if (= (structure_byte arena source at) 10)
+            (if (if (< form_end at) (= (structure_byte arena source (- at 1)) 13) 0)
+                (- at 1) at)
+            (structure_trailing_line arena source (+ at 1) upper form_end))))
+
+(defn structure_trailing_comment ((arena :i64) (source :i64) (end :i64) (upper :i64)) :i64
+    (let ((first (structure_horizontal_end arena source end upper)))
+        (if (if (< first upper) (= (structure_byte arena source first) 59) 0)
+            (structure_trailing_line arena source first upper end) end)))
+
+(defn structure_owned_comment_span ((env :i64) (arena :i64) (source :i64)
+                                    (begin :i64) (end :i64) (lower :i64) (upper :i64)) :i64
+    (let ((indent (structure_line_start arena source begin)))
+        (let ((first (if (= (structure_horizontal_end arena source indent begin) begin)
+                         (structure_leading_comments arena source indent lower indent (- begin indent) begin)
+                         begin)))
+            (if (< first 0) (structure_range_result env -1 -1 0)
+                (let ((past (structure_trailing_comment arena source end upper))
+                      (line (structure_line_start arena source first)))
+                    (let ((prefix (if (= (structure_horizontal_end arena source line first) first)
+                                      (structure_slice env source line first) 0)))
+                        (if (< prefix 0) prefix
+                            (let ((a (structure_box env first)) (b (structure_box env past)))
+                                (if (< a 0) a
+                                    (if (< b 0) b
+                                        (let ((tail (structure_pair env prefix 0)))
+                                            (if (< tail 0) tail
+                                                (let ((middle (structure_pair env b tail)))
+                                                    (if (< middle 0) middle
+                                                        (structure_pair env a middle)))))))))))))))
+
+(defn structure_comment_arg ((arena :i64) (args :i64) (i :i64)) :i64
+    (if (= i 0) (structure_car arena args)
+        (structure_comment_arg arena (structure_cdr arena args) (- i 1))))
+
+(defn native_structural_comment_span ((env :i64) (source :i64) (bounds :i64)) :i64
+    (let ((arena (structure_arena env)))
+        (let ((a (structure_comment_arg arena bounds 0)) (b (structure_comment_arg arena bounds 1))
+              (l (structure_comment_arg arena bounds 2)) (u (structure_comment_arg arena bounds 3)))
+            (if (if (= (native_value_kind arena a) 3)
+                    (if (= (native_value_kind arena b) 3)
+                        (if (= (native_value_kind arena l) 3) (= (native_value_kind arena u) 3) 0) 0) 0)
+                (let ((begin (native_scalar_payload arena a)) (end (native_scalar_payload arena b))
+                      (lower (native_scalar_payload arena l)) (upper (native_scalar_payload arena u)))
+                    (if (if (< -1 lower) (if (= (< begin lower) 0)
+                            (if (< begin end) (if (= (< upper end) 0)
+                                (= (< (structure_size arena source) upper) 0) 0) 0) 0) 0)
+                        (structure_owned_comment_span env arena source begin end lower upper) -52))
+                -52))))
+
+(defn structure_white_scan ((arena :i64) (source :i64) (at :i64) (limit :i64)) :i64
+    (if (= at limit) 1
+        (if (structure_space (structure_byte arena source at))
+            (structure_white_scan arena source (+ at 1) limit) 0)))
+
+(defn native_structural_whitespace ((env :i64) (source :i64)) :i64
+    (let ((arena (structure_arena env)))
+        (let ((size (structure_size arena source)))
+            (if (< size 0) size (structure_bool env (structure_white_scan arena source 0 size))))))

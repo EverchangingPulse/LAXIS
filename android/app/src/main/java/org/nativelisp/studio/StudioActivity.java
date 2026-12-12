@@ -500,7 +500,7 @@ public final class StudioActivity extends Activity {
             if(after>source.length())return;
             worker.execute(()->{
                 try{
-                    EditorStructuralEdit target=EditorStructuralEdit.plan(source,first,after,"identify-action-target");
+                    EditorStructuralEdit target=EditorStructuralEdit.plan(source,first,after,"identify-action-target",StudioActivity.this::requestStructuralEdit);
                     if(!actionableCaret(target))return;
                     runOnUiThread(()->{
                         if(!refactorSourceCurrent(edit,path,source)||caretActionsButton==null||
@@ -546,7 +546,7 @@ public final class StudioActivity extends Activity {
             if(item.getItemId()==enclosing){
                 worker.execute(()->{
                     try{
-                        EditorStructuralEdit parent=EditorStructuralEdit.plan(target.source,target.start,target.end,"select-enclosing");
+                        EditorStructuralEdit parent=EditorStructuralEdit.plan(target.source,target.start,target.end,"select-enclosing",StudioActivity.this::requestStructuralEdit);
                         runOnUiThread(()->showCaretActions(anchor,edit,path,parent));
                     }catch(Exception|LinkageError failure){runOnUiThread(()->refactorNotice(refactorFailure(failure)));}
                 });
@@ -571,7 +571,7 @@ public final class StudioActivity extends Activity {
         final String source=edit.getText().toString();
         worker.execute(()->{
             try{
-                EditorStructuralEdit plan=EditorStructuralEdit.plan(source,Math.min(a,b),Math.max(a,b),action);
+                EditorStructuralEdit plan=EditorStructuralEdit.plan(source,Math.min(a,b),Math.max(a,b),action,StudioActivity.this::requestStructuralEdit);
                 runOnUiThread(()->{
                     if(!refactorSourceCurrent(edit,path,source)||edit.getSelectionStart()!=a||edit.getSelectionEnd()!=b||
                        android.view.inputmethod.BaseInputConnection.getComposingSpanStart(edit.getText())>=0)return;
@@ -1764,6 +1764,9 @@ public final class StudioActivity extends Activity {
     }
     private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private byte[] utf(String s){return s.getBytes(StandardCharsets.UTF_8);}
+    private byte[] requestStructuralEdit(String source,String coordinates)throws IOException {
+        return requestNativeStudio("structural-edit",coordinates,source);
+    }
     private byte[] requestNativeStudio(String event,String argument,String buffer) throws IOException {
         File workspace=new File(getFilesDir(),"workspace");
         if(event.equals("init")&&requiresNativeStartup()){
@@ -2344,7 +2347,7 @@ public final class StudioActivity extends Activity {
             final String caption=symbolRow.getText().toString().split("\n",2)[0];
             worker.execute(()->{
                 try{
-                    EditorStructuralEdit target=EditorStructuralEdit.plan(source,first,after,"identify-action-target");
+                    EditorStructuralEdit target=EditorStructuralEdit.plan(source,first,after,"identify-action-target",StudioActivity.this::requestStructuralEdit);
                     String token=source.substring(target.start,target.end).trim();
                     if(!actionableCaret(target)||token.startsWith("(")||token.startsWith("["))return;
                     runOnUiThread(()->{
