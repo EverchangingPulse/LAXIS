@@ -91,18 +91,41 @@
                         (if (= (text-length frames) 0) "" (text+ "\nRuntime stack (innermost first; source locations unavailable):" frames)))))
             (catch condition ignored base))))
 
-(defn studio-runtime-eval-session (session source)
-    (let ((read-output (at session 2)) (read-wiki (at session 3)))
+(defn studio-runtime-top-level-context (form)
+    ; Only an authored top-level cons with its original reader origin.
+    ; Omit atoms, expansions with foreign lineage, and reader failures.
+    (if (cons? form)
+        (let ((origin (syntax-location form)))
+            (if (cons? origin)
+                (let ((line (at origin 1)) (column (at origin 2))
+                      (transformer (at origin 5)))
+                    (if (if (string? transformer) (= (text-length transformer) 0) false)
+                        (text+ (text+ "\nWhile evaluating a top-level form at input line " line)
+                               ", byte column " column ".")
+                        ""))
+                ""))
+        ""))
+
+(defn studio-runtime-eval-session-mode (session source location)
+    (let ((read-output (at session 2)) (read-wiki (at session 3)) (current nil))
         (funcall (at session 1))
         (try
-            (let ((value (studio-runtime-evaluate-input source (car session))))
-                (list true (text+ (funcall read-output) (%native-test-repr value))
-                    (funcall read-wiki)))
+            (let ((observe (if location (fn (form) (set current form) unit) nil)))
+                (let ((value (studio-runtime-evaluate-observed source (car session) observe)))
+                    (list true (text+ (funcall read-output) (%native-test-repr value))
+                        (funcall read-wiki))))
             (catch condition failure
-                (list false (studio-runtime-error-report (funcall read-output) failure) nil)))))
+                (let ((report (studio-runtime-error-report (funcall read-output) failure)))
+                    (list false (if location
+                        (text+ report (studio-runtime-top-level-context current)) report) nil))))))
 
+(defn studio-runtime-eval-session (session source)
+    (studio-runtime-eval-session-mode session source false))
+
+; Mixed Run receives an intact input buffer. Debug sends slices whose row
+; numbers would be misleading here, so its established route stays unchanged.
 (defn studio-runtime-execute (source roots)
-    (studio-runtime-eval-session (studio-runtime-open-session roots true) source))
+    (studio-runtime-eval-session-mode (studio-runtime-open-session roots true) source (string? source)))
 
 ; The stopped frame can be inspected without evaluating a watch expression.
 (defn studio-runtime-watch-session (session name)

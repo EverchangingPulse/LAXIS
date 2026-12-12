@@ -12,32 +12,37 @@
 
 ; Read only the next form after the preceding form has run. The same
 ; guest frame controls lexical reader lookup and evaluation.
-(defn studio-runtime-evaluate-buffer (source frame)
+(defn studio-runtime-evaluate-buffer (source frame observe)
     (if (text-valid-utf8? source) unit (error "Editor source is not valid UTF-8"))
     (let ((offset 0) (result nil) (more true)
           (dispatch (fn (tag operand)
                         (%li-expand (%li-reader-transformer tag frame) (list operand) frame))))
         (loop more
+            (if observe (funcall observe nil) unit)
             (let ((next (funcall %guest-read-next source offset dispatch)))
                 (if (null? next) (set more false)
                     (if (eq? (car next) false)
                         (error (text+ "Invalid source form at byte " (cdr next)))
                         (do (set offset (car next))
+                            (if observe (funcall observe (cdr next)) unit)
                             (set result (laxis-interpreter-eval (cdr next) frame)))))))
         result))
 
 ; Test plans pass a list of source buffers instead of concatenating them.
 ; A prelude and test share bindings, but each file must parse on its own.
-(defn studio-runtime-evaluate-input (source frame)
-    (if (string? source) (studio-runtime-evaluate-buffer source frame)
+(defn studio-runtime-evaluate-observed (source frame observe)
+    (if (string? source) (studio-runtime-evaluate-buffer source frame observe)
         (if (list? source)
             (let ((result nil))
                 (for/list ((chunk source))
                     (if (string? chunk)
-                        (set result (studio-runtime-evaluate-buffer chunk frame))
+                        (set result (studio-runtime-evaluate-buffer chunk frame observe))
                         (error "Expected a source buffer in the run plan")))
                 result)
             (error "Expected source text or a list of source buffers"))))
+
+(defn studio-runtime-evaluate-input (source frame)
+    (studio-runtime-evaluate-observed source frame nil))
 
 (defn studio-runtime-run-source (source bindings scheduler)
     (let ((capture (studio-runtime-output)))

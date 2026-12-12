@@ -68,6 +68,14 @@ PYTHON
         ! grep -Fxq 34 "$w/$name.out"
     done
     echo "PASS: editor Run and project task Run activate closed native restarts and reject raw/quoted forms"
+    error_source=$(printf '(+ 1 1)\r\n"é"   (error "row-check")')
+    timeout 30 "$qemu" "$cli" studio-request "$w" run-mixed '' "$error_source" > "$w/mixed-location.out"
+    grep -Fq 'Error: row-check' "$w/mixed-location.out"
+    grep -Fq 'While evaluating a top-level form at input line 2, byte column 8.' "$w/mixed-location.out"
+    invalid_source=$(printf '(+ 1 1)\n  (')
+    timeout 30 "$qemu" "$cli" studio-request "$w" run-mixed '' "$invalid_source" > "$w/mixed-no-location.out"
+    ! grep -Fq 'While evaluating a top-level form' "$w/mixed-no-location.out"
+    echo "PASS: Mixed Run reports original input line and UTF-8 byte column without labelling parse failures"
     status=0
     task run ../out.lxs Debug > "$w/reject.out" || status=$?
     test "$status" -eq 1
