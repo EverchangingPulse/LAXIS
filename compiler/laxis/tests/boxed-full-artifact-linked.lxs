@@ -1,0 +1,79 @@
+(defn actual-source ()
+    "(restart-case (invoke-restart 'retry 7) (retry (n) (+ n 2)))")
+
+(defn actual-file-data ()
+    (let ((source (actual-source)))
+        (let ((record (full-fixture-payload source))
+              (source-bytes (apply append (map arm64-codepoint-octets (text->codepoints source)))))
+            (let ((artifact (arm64-boxed-full-artifact source record))
+                  (changed (arm64-boxed-full-artifact source
+                            (full-fixture-payload "(restart-case (invoke-restart 'retry 8) (retry (n) (+ n 2)))"))))
+                (list true
+                    (text+ ".section .rodata\n"
+                        (full-fixture-block ".Lsource" ".byte" source-bytes)
+                        (full-fixture-block ".Lfile" ".byte" artifact)
+                        (full-fixture-block ".Lchanged" ".byte" changed)
+                        ".text\n.p2align 2\n.global actual_input\nactual_input:\n"
+                        "    adrp x0,.Lsource\n    add x0,x0,:lo12:.Lsource\n    ret\n"
+                        ".global actual_input_size\nactual_input_size:\n    mov x0,#" (length source-bytes) "\n    ret\n"
+                        ".global actual_file\nactual_file:\n"
+                        "    adrp x0,.Lfile\n    add x0,x0,:lo12:.Lfile\n    ret\n"
+                        ".global actual_changed\nactual_changed:\n"
+                        "    adrp x0,.Lchanged\n    add x0,x0,:lo12:.Lchanged\n    ret\n"
+                        ".global actual_file_size\nactual_file_size:\n    mov x0,#" (length artifact) "\n    ret\n"))))))
+(defn actual_emit (src)
+    (list true (text+ (arm64-standalone-reader-unit
+        (filter (fn (f) (arm64-control-name-member? (at f 1) '(actual_active actual_test actual_main))) (read src))
+        '((native_buffer_capability 0 "")
+          (actual_open 3 "open") (actual_close 1 "close") (actual_map 6 "mmap") (actual_unmap 2 "munmap")
+          (actual_start 8 "laxis_studio_owner_start_json") (actual_destroy 1 "laxis_studio_owner_destroy")
+          (actual_input 0 "actual_input") (actual_input_size 0 "actual_input_size")
+          (actual_file 0 "actual_file") (actual_changed 0 "actual_changed") (actual_file_size 0 "actual_file_size")
+          (actual_compile 3 "laxis_aot_studio_compile_selection") (actual_text 3 "laxis_native_startup_literal_text")
+          (actual_car 2 "laxis_arena_car") (actual_cdr 2 "laxis_arena_cdr")
+          (actual_kind 2 "laxis_arena_kind") (actual_scalar 2 "laxis_arena_scalar_payload")
+          (actual_run 6 "laxis_reader_boxed_producer_run_file")))
+        ".global main\n.set main,laxis_reader_actual_main\n")))
+(defn actual_active ((owner :i64) (args :i64)) :i64
+    (let ((input (actual_input)) (n (actual_input_size)) (file (actual_file)) (size (actual_file_size))
+          (arena (word_buffer_get owner 0 1)))
+        (let ((source (actual_text owner input n)))
+            (if (< 0 source)
+                (let ((arg (word_buffer_set args 0 3 source)))
+                    (let ((report (actual_compile owner args 1)))
+                        (if (< 0 report)
+                            (let ((flag (actual_car arena report)))
+                                (if (= (actual_scalar arena flag) 1)
+                                    (let ((listing (actual_car arena (actual_cdr arena (actual_cdr arena report)))))
+                                        (let ((result (actual_run owner listing input n file size)))
+                                            (if (< 0 result)
+                                                (if (= (actual_kind arena result) 3)
+                                                    (if (= (actual_scalar arena result) 9)
+                                                        (if (= (actual_run owner listing input n (actual_changed) size) -51)
+                                                            (if (= (actual_run owner listing input n file (- size 4)) -52)
+                                                                0 20) 19)
+                                                        18) 17)
+                                                (if (= result -53) 53
+                                                    (if (= result -51) 51 (if (= result -52) 52 16))))))
+                                    15))
+                            14)))
+                13))))
+(defn actual_test ((page :i64) (path :i64)) :i64
+    (let ((fd (actual_open path 16384 0)))
+        (if (< 2147483647 fd) 12
+            (let ((base (word_buffer_set page 0 3 (+ page 4096)))
+                  (bound (word_buffer_set page 1 3 1048576)))
+                (let ((initial (actual_start fd 0 0 0 0 page (+ page 24) 0))
+                      (closed (actual_close fd)))
+                    (if (< initial 0) 11
+                        (let ((owner (word_buffer_get page 3 4)))
+                            (let ((status (actual_active owner (+ page 32))))
+                                (let ((done (actual_destroy owner))) status)))))))))
+(defn actual_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 2)
+        (let ((page (actual_map 0 1052672 3 34 -1 0)))
+            (if (< 0 page)
+                (let ((status (actual_test page (word_buffer_get argv 1 2))))
+                    (let ((closed (actual_unmap page 1052672))) status))
+                10))
+        9))

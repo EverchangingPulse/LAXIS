@@ -44,11 +44,8 @@
 ; A boxed peer-artifact stays inside the LAXAOT2 .lxc envelope. The input
 ; record must come from the trusted ARM64 assembler, not from user metadata.
 ; Byte-for-byte canonical regeneration is still required by the loader.
-(defn arm64-boxed-peer-artifact (source record)
+(defn arm64-write-boxed-peer-artifact (source record marker)
     (arm64-require (string? source) "Expected boxed artifact source text")
-    (arm64-require (if (list? record) (if (< 4 (length record))
-                       (< (length record) 163845) false) false)
-        "Invalid boxed artifact record length")
     (let ((encoded (array-list)) (output (array-list)))
         (arm64-put-utf8! encoded source)
         (let ((size (array-list-size encoded)))
@@ -60,7 +57,7 @@
             (arm64-put-u32! output 1)
             (arm64-put-u32! output 6)
             (arm64-put-u32! output (+ (+ 12 size) (* 4 (length record))))
-            (arm64-put-utf8! output "LAXBOX1\n")
+            (arm64-put-utf8! output marker)
             (arm64-put-u32! output size)
             (let ((i 0) (words record))
                 (loop (< i size)
@@ -70,3 +67,20 @@
                     (arm64-put-u32! output (car words))
                     (set words (cdr words))))
             (array-list->list output))))
+
+(defn arm64-boxed-peer-artifact (source record)
+    (arm64-require (if (list? record) (if (< 4 (length record))
+                       (< (length record) 163845) false) false)
+        "Invalid boxed artifact record length")
+    (arm64-write-boxed-peer-artifact source record "LAXBOX1\n"))
+
+; The new payload contains the full sealed compiler record; no raw pointers,
+; executable mapping, guest-provided imports, or legacy bytecode.
+(defn arm64-boxed-full-artifact (source record)
+    (arm64-require (if (list? record) (if (< 10 (length record))
+                       (< (length record) 180230) false) false)
+        "Invalid boxed full artifact record length")
+    (let ((text (at record 1)) (octets (at record 3)) (fixups (at record 4)))
+        (arm64-require (= (length record) (+ (+ 5 text) (+ octets (* 4 fixups))))
+            "Inconsistent boxed full artifact record length")
+        (arm64-write-boxed-peer-artifact source record "LAXBOX2\n")))

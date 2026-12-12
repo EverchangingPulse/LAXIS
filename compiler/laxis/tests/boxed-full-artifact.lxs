@@ -1,0 +1,62 @@
+; Native, non-executing file provenance fixture. The test data is generated
+; from the actual closed compiler and packed with the canonical writer.
+(defn full_fixture_check ((source :i64) (n :i64) (record :i64) (count :i64)
+                          (file :i64) (size :i64)) :i64
+    (boxed_lxc_full_verify source n record count file size))
+
+(defn full-fixture-payload (source)
+    (let ((result (studio-boxed-restart-preview (read source))))
+        (if (car result) (arm64-restart-stage-record (at result 2))
+            (error (at result 1)))))
+
+(defn full-fixture-block (label directive values)
+    (text+ ".p2align 3\n" label ":\n"
+           (apply text+ (map (fn (value) (text+ "    " directive " " value "\n")) values))
+           ".p2align 3\n"))
+
+(defn full-fixture-caller (name source size count artifact bytes)
+    (text+ ".text\n.p2align 2\n" name ":\n"
+           "    adrp x0, " source "\n    add x0, x0, :lo12:" source "\n    mov x1, #" size "\n"
+           "    adrp x2, .Lrecord\n    add x2, x2, :lo12:.Lrecord\n    mov x3, #" count "\n"
+           "    adrp x4, " artifact "\n    add x4, x4, :lo12:" artifact "\n    mov x5, #" bytes "\n"
+           "    b laxis_reader_full_fixture_check\n"))
+
+(defn full-fixture-emission (fixture)
+    (let ((source "(restart-case (invoke-restart 'retry 7) (retry (n) (+ n 2))) ; café")
+          (stale "(restart-case (invoke-restart 'retry 8) (retry (n) (+ n 2))) ; café"))
+        (let ((original (full-fixture-payload source)) (different (full-fixture-payload stale))
+              (source-bytes (apply append (map arm64-codepoint-octets (text->codepoints source))))
+              (stale-bytes (apply append (map arm64-codepoint-octets (text->codepoints stale)))))
+            (let ((image (arm64-boxed-full-artifact source original))
+                  (changed-image (arm64-boxed-full-artifact source different))
+                  (old-mode (arm64-boxed-peer-artifact source original)))
+                (let ((size (length source-bytes)) (count (length original)) (bytes (length image)))
+                    (list true
+                        (text+ (arm64-standalone-reader-unit
+                            (filter (fn (f) (arm64-control-name-member? (at f 1) (quote (full_fixture_check full_fixture_main)))) (read fixture))
+                            '((boxed_lxc_full_verify 6 "laxis_reader_boxed_lxc_full_verify")
+                              (full_fixture_canonical 0 "fixture_canonical")
+                              (full_fixture_stale 0 "fixture_stale")
+                              (full_fixture_changed 0 "fixture_changed")
+                              (full_fixture_truncated 0 "fixture_truncated")
+                              (full_fixture_legacy 0 "fixture_legacy")))
+                          ".section .rodata\n"
+                          (full-fixture-block ".Lsource" ".byte" source-bytes)
+                          (full-fixture-block ".Lstale" ".byte" stale-bytes)
+                          (full-fixture-block ".Lrecord" ".quad" original)
+                          (full-fixture-block ".Lfile" ".byte" image)
+                          (full-fixture-block ".Lchanged" ".byte" changed-image)
+                          (full-fixture-block ".Llegacy" ".byte" old-mode)
+                          (full-fixture-caller "fixture_canonical" ".Lsource" size count ".Lfile" bytes)
+                          (full-fixture-caller "fixture_stale" ".Lstale" size count ".Lfile" bytes)
+                          (full-fixture-caller "fixture_changed" ".Lsource" size count ".Lchanged" (length changed-image))
+                          (full-fixture-caller "fixture_truncated" ".Lsource" size count ".Lfile" (- bytes 4))
+                          (full-fixture-caller "fixture_legacy" ".Lsource" size count ".Llegacy" (length old-mode))
+                          ".global main\n.set main,laxis_reader_full_fixture_main\n")))))))
+
+(defn full_fixture_main () :i64
+    (if (= (full_fixture_canonical) 0)
+        (if (= (full_fixture_stale) -51)
+            (if (= (full_fixture_changed) -51)
+                (if (= (full_fixture_truncated) -52)
+                    (if (= (full_fixture_legacy) -52) 0 5) 4) 3) 2) 1))

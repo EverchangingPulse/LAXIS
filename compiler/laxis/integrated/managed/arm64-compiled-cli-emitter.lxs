@@ -1,0 +1,59 @@
+; Compile the native argv driver with the existing standalone AArch64 backend.
+(defn compiled-cli-stub (message n)
+    (text+ ".Lc_cli_" n ":\n" (arm64-reader-lexeme-bytes (text->codepoints message)) "    .byte 0\n"))
+
+(defn compiled-cli-message-arm (n total)
+    (if (= n total) "    mov x0,#0\n    ret\n"
+        (text+ "    cmp x0,#" n "\n    b.ne 1f\n    adrp x0,.Lc_cli_" n
+               "\n    add x0,x0,:lo12:.Lc_cli_" n "\n    ret\n1:\n"
+               (compiled-cli-message-arm (+ n 1) total))))
+
+(defn compiled-cli-message-data (messages n)
+    (if (null? messages) ""
+        (text+ (compiled-cli-stub (car messages) n)
+               (compiled-cli-message-data (cdr messages) (+ n 1)))))
+
+(defn emit (src)
+    (let ((messages (list
+                "Usage: lisp run-compiled SOURCE.lxs IMAGE.lxc (additional files are not supported)\n"
+                "native artifact: image differs from the native compiler output\n"
+                "native artifact: invalid native image or unsupported result\n"
+                "native artifact: native compiler or runtime budget exhausted\n"
+                "native artifact: native source compilation failed\n"
+                "\n" "." ".." ".laxis-run-%08x%08x" "TMPDIR" "/tmp" ".lxs" ".lxc"
+                "native artifact: unable to open an isolated compiler workspace; set an absolute TMPDIR\n"
+                "native artifact: could not clean the isolated workspace\n"
+                "native artifact: input unreadable, unsafe or too large\n"
+                "native artifact: native execution or output failed\n"
+                "run-compiled"
+                "Usage: lisp compile-native SOURCE.lxs IMAGE.lxc (closed source; refuses existing output)\n"
+                "compile-native: cannot safely publish output; verify permissions and choose a new destination\n"
+                ".laxis-out-%08x%08x.lxc" "/" "" "compile-native" "compile-library"
+                "compile-library is not connected; compile-native only supports closed standalone source\n")))
+        (list true (text+
+            (arm64-standalone-reader-unit
+                (read src)
+                '((native_buffer_capability 0 "")
+                  (cli_message 1 "compiled_cli_message_value")
+                  (cli_close 1 "close") (cli_open 3 "open") (cli_openat 4 "openat")
+                  (cli_fsync 1 "fsync") (cli_linkat 5 "linkat")
+                  (cli_strrchr 2 "strrchr") (cli_memcpy 3 "memcpy")
+                  (cli_read 3 "read") (cli_write 3 "write") (cli_strlen 1 "strlen")
+                  (cli_strnlen 2 "strnlen") (cli_strcmp 2 "strcmp")
+                  (cli_map 6 "mmap") (cli_unmap 2 "munmap")
+                  (cli_getenv 1 "getenv") (cli_euid 0 "geteuid") (cli_byte 2 "laxis_aot_byte")
+                  (cli_fstat 2 "fstat") (cli_fstatat 4 "fstatat")
+                  (cli_fdopendir 1 "fdopendir") (cli_readdir 1 "readdir") (cli_closedir 1 "closedir")
+                  (cli_mkdirat 3 "mkdirat") (cli_unlinkat 3 "unlinkat")
+                  (cli_snprintf 5 "snprintf") (cli_random 0 "arc4random")
+                  (cli_start 8 "laxis_studio_owner_start_json") (cli_destroy 1 "laxis_studio_owner_destroy")
+                  (cli_compile 3 "laxis_aot_studio_compile_selection") (cli_text 3 "laxis_native_startup_literal_text")
+                  (cli_car 2 "laxis_arena_car") (cli_cdr 2 "laxis_arena_cdr")
+                  (cli_kind 2 "laxis_arena_kind") (cli_scalar 2 "laxis_arena_scalar_payload")
+                  (cli_run 6 "laxis_reader_boxed_producer_run_file")
+                  (cli_save 5 "laxis_reader_boxed_producer_save_file") (cli_json 3 "laxis_reader_studio_json_model")
+                  (cli_studio_main 2 "laxis_legacy_studio_cli_main")))
+            ".section .rodata\n" (compiled-cli-message-data messages 0)
+            ".text\n.p2align 2\ncompiled_cli_message_value:\n"
+            (compiled-cli-message-arm 0 (length messages))
+            ".global main\n.set main,laxis_reader_compiled_cli_main\n"))))

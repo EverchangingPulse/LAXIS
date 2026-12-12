@@ -790,6 +790,7 @@ public final class StudioActivity extends Activity {
     private TerminalSessions terminals(java.util.function.Consumer<String> progress){
         if(terminals==null){Map<String,String> gitEnv=new java.util.HashMap<>();try{gitEnv.putAll(gitRuntime(progress).shellEnvironment());}catch(IOException e){progress.accept("Bundled Git setup failed; falling back to shell PATH");}
             progress.accept("Preparing the local terminal and build environment");
+            gitEnv.put("TMPDIR",getCacheDir().getAbsolutePath());
             try{Path linkedProgram=copyToolAsset("studio.lxs",getCacheDir().toPath());gitEnv.put("NATIVE_LISP_IDE_SOURCE",linkedProgram.toString());
                 Path activeProgram=new File(getFilesDir(),"workspace/ide/studio-active-v239.lisp").toPath();Path program=Files.isRegularFile(activeProgram,LinkOption.NOFOLLOW_LINKS)?activeProgram:linkedProgram;
                 gitEnv.put("NATIVE_LISP_BUILD_LIBRARY",copyToolAsset("docs/build-kit.lxs",getCacheDir().toPath()).toString());

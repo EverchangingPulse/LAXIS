@@ -200,6 +200,8 @@
           (boxed_producer_bool 2 "laxis_native_startup_bool")
           (boxed_producer_cons 4 "laxis_reader_cc_cons")
           (boxed_producer_activate 4 "laxis_reader_boxed_run_owned_image")
+          (boxed_producer_file_verify 6 "laxis_reader_boxed_lxc_full_verify")
+          (boxed_producer_file_encode 5 "laxis_reader_boxed_lxc_full_encode")
           (boxed_producer_map 6 "mmap")
           (boxed_producer_unmap 2 "munmap")))))
 

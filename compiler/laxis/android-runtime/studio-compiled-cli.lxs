@@ -1,0 +1,243 @@
+; Android ARM64 CLI for a closed, saved native compiler record.
+; Keep argv, snapshot policy and dispatch here. libc supplies only OS operations.
+
+(defn compiled_cli_write ((fd :i64) (data :i64) (size :i64)) :i64
+    (if (= size 0) 0
+        (let ((n (cli_write fd data size)))
+            (if (< 0 n) (compiled_cli_write fd (+ data n) (- size n)) -1))))
+
+(defn compiled_cli_message ((kind :i64)) :i64
+    (let ((message (cli_message kind)))
+        (compiled_cli_write 2 message (cli_strlen message))))
+
+(defn compiled_cli_suffix ((path :i64) (suffix :i64)) :i64
+    (let ((n (cli_strnlen path 4096)))
+        (if (if (< 4 n) (< n 4096) 0)
+            (= (cli_strcmp (+ path (- n 4)) suffix) 0)
+            0)))
+
+(defn compiled_cli_read_exact ((fd :i64) (out :i64) (count :i64) (endbyte :i64)) :i64
+    (if (= count 0)
+        (= (cli_read fd endbyte 1) 0)
+        (let ((n (cli_read fd out count)))
+            (if (< 0 n) (compiled_cli_read_exact fd (+ out n) (- count n) endbyte) 0))))
+
+(defn compiled_cli_read_file ((fd :i64) (out :i64) (limit :i64) (scratch :i64)) :i64
+    ; AArch64 Bionic struct stat: st_mode at byte 16, st_size at byte 48.
+    (if (= (cli_fstat fd scratch) 0)
+        (if (= (bit-and (word_buffer_get scratch 2 16) 61440) 32768)
+            (let ((n (word_buffer_get scratch 6 16)))
+                (if (if (< 0 n) (< (- n 1) limit) 0)
+                    (if (compiled_cli_read_exact fd out n (+ scratch 128)) n -1)
+                    -1))
+            -1)
+        -1))
+
+(defn compiled_cli_snapshot ((path :i64) (out :i64) (limit :i64) (scratch :i64)) :i64
+    ; O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK: reject final symlinks, never wait on a FIFO.
+    (let ((fd (cli_open path 559104 0)))
+        (if (< fd 2147483648)
+            (let ((n (compiled_cli_read_file fd out limit scratch)))
+                (let ((closed (cli_close fd))) (if (= closed 0) n -1)))
+            -1)))
+
+(defn compiled_cli_encode_result ((arena :i64) (value :i64) (page :i64)) :i64
+    (let ((reset (word_buffer_set page 2 3 0)))
+        (if (< (cli_json arena value page) 0) -52 0)))
+
+(defn compiled_cli_emit_result ((page :i64)) :i64
+    (if (= (compiled_cli_write 1 (word_buffer_get page 0 3) (word_buffer_get page 2 3)) 0)
+        (compiled_cli_write 1 (cli_message 5) 1) -1))
+
+(defn compiled_cli_save_listing ((owner :i64) (listing :i64) (page :i64)
+                                (source :i64) (size :i64) (image :i64)) :i64
+    (let ((pointer (word_buffer_set page 0 3 image))
+          (capacity (word_buffer_set page 1 3 1048576))
+          (reset (word_buffer_set page 2 3 0)))
+        (let ((n (cli_save owner listing source size page)))
+            (if (< n 0) n
+                (if (= n (word_buffer_get page 2 3)) 0 -52)))))
+
+(defn compiled_cli_execute_report ((owner :i64) (report :i64) (page :i64)
+                                  (source :i64) (n :i64) (image :i64) (size :i64)) :i64
+    (let ((arena (word_buffer_get owner 0 1)))
+        (if (< 0 report)
+            (let ((flag (cli_car arena report)))
+                (if (if (= (cli_kind arena flag) 4) (= (cli_scalar arena flag) 1) 0)
+                    (let ((listing (cli_car arena (cli_cdr arena (cli_cdr arena report)))))
+                        (if (= (word_buffer_get page 14 15) 1)
+                            (compiled_cli_save_listing owner listing page source n image)
+                            (let ((value (cli_run owner listing source n image size)))
+                                (if (< value 0) value (compiled_cli_encode_result arena value page)))))
+                    -54))
+            -54)))
+
+(defn compiled_cli_execute ((owner :i64) (page :i64) (source :i64) (n :i64)
+                           (image :i64) (size :i64)) :i64
+    (let ((input (cli_text owner source n)))
+        (if (< 0 input)
+            (let ((written (word_buffer_set page 12 13 input)))
+                (compiled_cli_execute_report owner (cli_compile owner (+ page 96) 1)
+                    page source n image size))
+            -53)))
+
+(defn compiled_cli_start ((fd :i64) (page :i64) (source :i64) (n :i64)
+                         (image :i64) (size :i64)) :i64
+    (let ((buffer (word_buffer_set page 0 3 (+ page 1118208)))
+          (capacity (word_buffer_set page 1 3 8388608)))
+        (let ((status (cli_start fd 0 0 0 0 page (+ page 24) (+ page 32))))
+            (if (< status 0) -55
+                (let ((owner (word_buffer_get page 3 4)))
+                    (let ((result (compiled_cli_execute owner page source n image size)))
+                        (let ((destroyed (cli_destroy owner))) result)))))))
+
+; AArch64 Bionic dirent stores the NUL-terminated d_name at byte 19.
+; Only traverse descriptors opened with O_DIRECTORY | O_NOFOLLOW.
+(defn compiled_cli_next ((dir :i64)) :i64
+    (let ((p (cli_readdir dir)))
+        (if (= p 0) 0 (+ p 19))))
+
+(defn compiled_cli_dir_open ((parent :i64) (name :i64)) :i64
+    (cli_openat parent name 573440 0))
+
+(defn compiled_cli_clear ((fd :i64) (depth :i64)) :i64
+    (if (< depth 16)
+        (let ((scan (compiled_cli_dir_open fd (cli_message 6))))
+            (if (< scan 2147483648)
+                (let ((dir (cli_fdopendir scan)))
+                    (if (= dir 0)
+                        (let ((closed (cli_close scan))) -1)
+                        (let ((done (compiled_cli_clear_items fd dir depth 4096)))
+                            (let ((closed (cli_closedir dir))) (if (= closed 0) done -1)))))
+                -1))
+        -1))
+
+(defn compiled_cli_clear_items ((fd :i64) (dir :i64) (depth :i64) (left :i64)) :i64
+    (if (< 0 left)
+        (let ((name (compiled_cli_next dir)))
+            (if (= name 0) 0
+                (if (if (= (cli_strcmp name (cli_message 6)) 0) 1
+                        (= (cli_strcmp name (cli_message 7)) 0))
+                    (compiled_cli_clear_items fd dir depth (- left 1))
+                    (if (= (cli_unlinkat fd name 0) 0)
+                        (compiled_cli_clear_items fd dir depth (- left 1))
+                        (let ((child (compiled_cli_dir_open fd name)))
+                            (if (< child 2147483648)
+                                (let ((done (compiled_cli_clear child (+ depth 1))))
+                                    (let ((closed (cli_close child)))
+                                        (if (if (= done 0) (= (cli_unlinkat fd name 512) 0) 0)
+                                            (compiled_cli_clear_items fd dir depth (- left 1))
+                                            -1)))
+                                -1))))))
+        -1))
+
+(defn compiled_cli_retire ((parent :i64) (name :i64) (fd :i64) (stats :i64)) :i64
+    (let ((cleared (compiled_cli_clear fd 0)))
+        (if (if (= cleared 0) (= (cli_fstat fd stats) 0) 0)
+            (if (= (cli_fstatat parent name (+ stats 128) 256) 0)
+                (if (if (= (word_buffer_get stats 0 32) (word_buffer_get stats 16 32))
+                        (= (word_buffer_get stats 1 32) (word_buffer_get stats 17 32)) 0)
+                    (if (= (cli_unlinkat parent name 512) 0) 0 -1)
+                    -1)
+                -1)
+            -1)))
+
+(defn compiled_cli_scratch ((parent :i64) (name :i64) (left :i64)) :i64
+    (if (< 0 left)
+        (let ((n (cli_snprintf name 64 (cli_message 8) (cli_random) (cli_random))))
+            (if (= n 27)
+                (if (= (cli_mkdirat parent name 448) 0)
+                    (let ((fd (compiled_cli_dir_open parent name)))
+                        (if (< fd 2147483648) fd
+                            (let ((removed (cli_unlinkat parent name 512))) -1)))
+                    (compiled_cli_scratch parent name (- left 1)))
+                -1))
+        -1))
+
+(defn compiled_cli_private ((parent :i64) (page :i64) (source :i64) (n :i64)
+                           (image :i64) (size :i64)) :i64
+    (let ((name (+ page 384)))
+        (let ((fd (compiled_cli_scratch parent name 8)))
+            (if (if (< -1 fd) (< fd 2147483648) 0)
+                (let ((status (compiled_cli_start fd page source n image size)))
+                    (let ((retired (compiled_cli_retire parent name fd (+ page 128))))
+                        (let ((closed (cli_close fd)))
+                            (if (= retired 0) status -56))))
+                -55))))
+
+(defn compiled_cli_temp_parent ((parent :i64) (stats :i64)) :i64
+    ; A directory owned by this user with no group/other writes, or a sticky
+    ; temporary directory. Never create scratch in the invocation directory.
+    (if (if (= (cli_fstat parent stats) 0)
+            (= (cli_fstatat -100 (cli_message 6) (+ stats 128) 0) 0) 0)
+        (let ((mode (word_buffer_get stats 2 32)) (uid (bit-and (word_buffer_get stats 3 32) 4294967295)))
+            (if (if (= (word_buffer_get stats 0 32) (word_buffer_get stats 16 32))
+                    (= (word_buffer_get stats 1 32) (word_buffer_get stats 17 32)) 0)
+                0
+                (if (= (bit-and mode 512) 512)
+                    (if (= uid 0) 1 (= uid (cli_euid)))
+                    (if (= uid (cli_euid)) (= (bit-and mode 18) 0) 0))))
+        0))
+
+(defn compiled_cli_environment ((page :i64) (source :i64) (n :i64)
+                               (image :i64) (size :i64)) :i64
+    (let ((configured (cli_getenv (cli_message 9))))
+        (let ((path (if (= configured 0) (cli_message 10) configured)))
+            (if (= (cli_byte path 0) 47)
+                (let ((parent (cli_open path 573440 0)))
+                    (if (< parent 2147483648)
+                        (let ((status (if (compiled_cli_temp_parent parent (+ page 128))
+                                            (compiled_cli_private parent page source n image size) -55)))
+                            (let ((closed (cli_close parent))) status))
+                        -55))
+                -55))))
+
+(defn compiled_cli_inputs ((page :i64) (source_path :i64) (image_path :i64)) :i64
+    (let ((source (+ page 4096)) (image (+ page 69632)))
+        (let ((n (compiled_cli_snapshot source_path source 65536 (+ page 128))))
+            (if (< 0 n)
+                (let ((size (compiled_cli_snapshot image_path image 1048576 (+ page 128))))
+                    (if (< 0 size) (compiled_cli_environment page source n image size) -57))
+                -57))))
+
+(defn compiled_cli_status_message ((status :i64)) :i64
+    (if (= status -51) 1
+        (if (= status -52) 2
+            (if (= status -53) 3
+                (if (= status -54) 4
+                    (if (= status -55) 13
+                        (if (= status -56) 14
+                            (if (= status -57) 15 (if (= status -58) 19 16)))))))))
+
+(defn compiled_cli_run_paths ((source :i64) (image :i64) (compile :i64)) :i64
+    (let ((page (cli_map 0 9506816 3 34 -1 0)))
+        (if (< 0 page)
+            (let ((result (if compile (compiled_cli_compile_input page source image)
+                              (compiled_cli_inputs page source image))))
+                (let ((status (if (if (= result 0) (= compile 0) 0)
+                                 (compiled_cli_emit_result page) result)))
+                    (let ((closed (cli_unmap page 9506816)))
+                        (if (= status 0) 0
+                            (let ((printed (compiled_cli_message (compiled_cli_status_message status)))) 1)))))
+            (let ((printed (compiled_cli_message 3))) 1))))
+
+(defn compiled_cli_run ((argc :i64) (argv :i64) (compile :i64)) :i64
+    (if (= argc 4)
+        (let ((source (word_buffer_get argv 2 4)) (image (word_buffer_get argv 3 4)))
+            (if (if (compiled_cli_suffix source (cli_message 11))
+                    (compiled_cli_suffix image (cli_message 12)) 0)
+                (compiled_cli_run_paths source image compile)
+                (let ((printed (compiled_cli_message (if compile 18 0)))) 2)))
+        (let ((printed (compiled_cli_message (if compile 18 0)))) 2)))
+
+(defn compiled_cli_main ((argc :i64) (argv :i64)) :i64
+    (if (< 1 argc)
+        (let ((command (word_buffer_get argv 1 argc)))
+            (if (= (cli_strcmp command (cli_message 17)) 0)
+                (compiled_cli_run argc argv 0)
+                (if (= (cli_strcmp command (cli_message 23)) 0)
+                    (compiled_cli_run argc argv 1)
+                    (if (= (cli_strcmp command (cli_message 24)) 0)
+                        (let ((printed (compiled_cli_message 25))) 2)
+                        (cli_studio_main argc argv)))))
+        (cli_studio_main argc argv)))

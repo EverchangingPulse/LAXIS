@@ -223,6 +223,17 @@ and prohibits NLIR2 payloads. The separate historical non-AOT build route
 retains its legacy codec. This change does not replace the rest of the
 C++ CLI/runtime or create an APK.
 
+The newer C++-disconnected Studio CLI has a narrower, separate route:
+`lisp compile-native source.lxs destination.lxc` compiles a closed source
+with the same native compiler as Studio's Compile Selection. It publishes
+the verified LAXAOT2/LAXBOX2 image only if the destination does not exist.
+`lisp run-compiled source.lxs destination.lxc` verifies that image against
+fresh compilation, then activates only the owned compiler output. It does
+not accept additional input files. Neither command interprets the program.
+Scratch compilation requires an absolute, trusted temporary directory
+(`TMPDIR`, or `/tmp` when available), distinct from the invocation directory.
+The new Studio CLI does not implement `compile-library` or build a release APK.
+
 ## Android binary PPM codec
 
 The ARM64 Android AOT build without PNG excludes `src/image.cpp`. Compiled

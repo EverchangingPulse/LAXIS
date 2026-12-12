@@ -1,0 +1,74 @@
+; Native output publisher. An explicit destination may be in the caller's
+; project, but the Studio compiler still runs in its separate scratch workspace.
+; The artifact is published with linkat, which never replaces an existing name.
+
+(defn compiled_cli_output_temp ((dir :i64) (name :i64) (left :i64)) :i64
+    (if (< 0 left)
+        (let ((n (cli_snprintf name 64 (cli_message 20) (cli_random) (cli_random))))
+            (if (= n 31)
+                ; O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW.
+                (let ((fd (cli_openat dir name 557249 384)))
+                    (if (< fd 2147483648) fd
+                        (compiled_cli_output_temp dir name (- left 1))))
+                -1))
+        -1))
+
+(defn compiled_cli_publish_open ((dir :i64) (leaf :i64) (tmp :i64) (fd :i64)
+                                (data :i64) (size :i64) (stats :i64)) :i64
+    (let ((written (compiled_cli_write fd data size)))
+        (let ((synced (if (= written 0) (= (cli_fsync fd) 0) 0)))
+            ; Ensure no namespace race delivers a different temporary inode.
+            ; The target directory is checked before temp creation.
+            (let ((same (if synced
+                            (if (= (cli_fstat fd stats) 0)
+                                (if (= (cli_fstatat dir tmp (+ stats 128) 256) 0)
+                                    (if (= (word_buffer_get stats 0 32) (word_buffer_get stats 16 32))
+                                        (= (word_buffer_get stats 1 32) (word_buffer_get stats 17 32)) 0)
+                                    0) 0)
+                            0)))
+                (let ((published (if same (= (cli_linkat dir tmp dir leaf 0) 0) 0)))
+                    (let ((removed (cli_unlinkat dir tmp 0)) (closed (cli_close fd)))
+                        (if (if published (if (= removed 0) (= closed 0) 0) 0)
+                            0 -58)))))))
+
+(defn compiled_cli_publish_at ((dir :i64) (leaf :i64) (page :i64)) :i64
+    (let ((stats (+ page 128)) (tmp (+ page 384)))
+        (if (if (= (cli_fstat dir stats) 0)
+                (if (= (bit-and (word_buffer_get stats 3 32) 4294967295) (cli_euid))
+                    (= (bit-and (word_buffer_get stats 2 32) 18) 0) 0) 0)
+            (let ((fd (compiled_cli_output_temp dir tmp 8)))
+                (if (if (< -1 fd) (< fd 2147483648) 0)
+                    (compiled_cli_publish_open dir leaf tmp fd
+                        (word_buffer_get page 0 3) (word_buffer_get page 2 3) stats)
+                    -58))
+            -58)))
+
+(defn compiled_cli_publish_path ((directory :i64) (leaf :i64) (page :i64)) :i64
+    (if (< (cli_strnlen leaf 256) 256)
+        (let ((parent (cli_open directory 573440 0)))
+            (if (< parent 2147483648)
+                (let ((status (compiled_cli_publish_at parent leaf page)))
+                    (let ((closed (cli_close parent))) status))
+                -58))
+        -58))
+
+(defn compiled_cli_publish ((path :i64) (page :i64)) :i64
+    (let ((separator (cli_strrchr path 47)))
+        (if (= separator 0)
+            (compiled_cli_publish_path (cli_message 6) path page)
+            (if (= separator path)
+                (compiled_cli_publish_path (cli_message 21) (+ path 1) page)
+                (let ((directory (+ page 1118208)))
+                    (let ((copied (cli_memcpy directory path (- separator path))))
+                        ; Scratch JSON may have occupied these bytes: terminate explicitly.
+                        (let ((zero (cli_memcpy (+ directory (- separator path)) (cli_message 22) 1)))
+                            (compiled_cli_publish_path directory (+ separator 1) page))))))))
+
+(defn compiled_cli_compile_input ((page :i64) (source_path :i64) (dest :i64)) :i64
+    (let ((source (+ page 4096)) (image (+ page 69632)))
+        (let ((n (compiled_cli_snapshot source_path source 65536 (+ page 128))))
+            (if (< 0 n)
+                (let ((mode (word_buffer_set page 14 15 1)))
+                    (let ((status (compiled_cli_environment page source n image 0)))
+                        (if (= status 0) (compiled_cli_publish dest page) status)))
+                -57))))
