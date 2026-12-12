@@ -105,6 +105,7 @@ if (( profile>=2 )); then
         for unit in facts bindings calls expressions ranges document snapshot route; do
             cp "$root/android-runtime/studio_diagnostic_$unit.lxs" "diagnostic-$unit.lxs"
         done
+        cp "$root/android-runtime/studio_active_membership.lxs" active-membership.lxs
         cp "$root/../../android/app/src/main/assets/docs/editor-voice-code-native.lxs" voice-policy.lxs
         cp "$root/../../lib/alien-git.lxs" alien-git.lxs
         cp "$root/../../ide/alien-git-scoped-merge.lxs" alien-git-scoped-merge.lxs
@@ -2605,12 +2606,18 @@ fi
         (arm64-require (not (= native stock)) "Stock live startup transition changed")
         native))
 
+(defn launch-active-membership (dispatch)
+    (let ((optimized (launch-rewrite-exact dispatch
+                        '(member? active (host-files)) '(studio-active-listed? active))))
+        (arm64-require (not (= optimized dispatch)) "Studio active source checks changed")
+        optimized))
+
 (defn launch-production-dispatchers (forms)
     (let ((entries (launch-renderer-declarations forms '(dispatch-ui dispatch-base dispatch-unsafe dispatch)
                         "production dispatcher")))
         ; The stock init branch has already checked that args is a proper list
         ; of exactly three values. This deliberately does not lower lazy take.
-        (let ((ui (launch-device-dispatch (launch-rewrite-exact (car entries)
+        (let ((ui (launch-device-dispatch (launch-rewrite-exact (launch-active-membership (car entries))
                     '(%adaptive-set-dimensions (take 2 args))
                     '(%adaptive-set-dimensions (list (car args) (at args 1)))))))
             (arm64-require (not (= ui (car entries))) "Stock init dimension projection changed")
@@ -2860,6 +2867,7 @@ fi
         (launch-git-production-entry forms)
         (launch-renderer-declarations forms '(build-module build-project ask-chatgpt)
             "production build and editor actions")
+        (read (text+ "(" (read-text-file "active-membership.lxs") "\n)"))
         (launch-production-dispatchers forms)
         (read (text+ "(" (read-text-file "refactor-refresh.lxs") "\n)"))
         (read (text+ "(" (read-text-file "voice-words.lxs") "\n"

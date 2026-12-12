@@ -1,0 +1,3 @@
+(defn studio-active-listed? (path)
+    (let ((present (studio-active-file-probe path)))
+        (if (null? present) (member? path (host-files)) present)))

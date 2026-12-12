@@ -1,0 +1,38 @@
+; Fast admission for the common "is the active source still listed?" check.
+; A nil result means the full historical workspace listing is still needed.
+(defn workspace_active_git_component ((arena :i64) (path :i64)
+                                     (begin :i64) (after :i64)) :i64
+    (if (= (- after begin) 4)
+        (if (= (native_text_byte arena path begin) 46)
+            (if (= (native_text_byte arena path (+ begin 1)) 103)
+                (if (= (native_text_byte arena path (+ begin 2)) 105)
+                    (= (native_text_byte arena path (+ begin 3)) 116) 0) 0) 0)
+        0))
+
+(defn workspace_active_direct ((env :i64) (path :i64)) :i64
+    (let ((mode (workspace_entry_mode env path)))
+        (if (< mode 0)
+            (if (= mode -62) (native_box_bool env 0)
+                ; An unsupported path or IO error needs original admission.
+                (if (if (= mode -61) 1 (= mode -63)) 0 mode))
+            ; Android/Linux S_IFMT and S_IFREG. Do not follow symbolic links.
+            (native_box_bool env (= (bit-and mode 61440) 32768)))))
+
+(defn workspace_active_segments ((env :i64) (arena :i64) (path :i64)
+                                 (length :i64) (cursor :i64)
+                                 (begin :i64) (depth :i64)) :i64
+    (if (= cursor length)
+        (if (workspace_active_git_component arena path begin cursor)
+            (native_box_bool env 0) (workspace_active_direct env path))
+        (if (= (native_text_byte arena path cursor) 47)
+            (if (workspace_active_git_component arena path begin cursor) (native_box_bool env 0)
+                (if (< 30 depth) 0
+                    (workspace_active_segments env arena path length (+ cursor 1) (+ cursor 1) (+ depth 1))))
+            (workspace_active_segments env arena path length (+ cursor 1) begin depth))))
+
+(defn native_workspace_active_probe ((env :i64) (path :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((length (native_text_size arena path)))
+            (if (if (< 0 length) (< length 241) 0)
+                (workspace_active_segments env arena path length 0 0 0)
+                0))))

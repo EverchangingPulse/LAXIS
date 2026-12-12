@@ -1,0 +1,3 @@
+; Invoke in a prepared Studio workspace and compare the old and new checks.
+(defn active-membership-test (path)
+    (list (studio-active-listed? path) (member? path (host-files))))

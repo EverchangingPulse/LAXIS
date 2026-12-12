@@ -312,6 +312,24 @@ static int workspace_parent(struct laxis_environment *env,char *path,char **leaf
     }
 }
 
+/* Stat a confined leaf without opening it or following symlinks. The
+ * linked LAXIS caller decides which modes are eligible for a listing. */
+INTERNAL int64_t laxis_native_studio_workspace_entry_mode(struct laxis_environment *env,int64_t name) {
+    char local[PATH_LIMIT+1], *leaf=NULL;
+    const int valid=workspace_path(env,name,local);
+    if (valid<0) return valid;
+    const int parent=workspace_parent(env,local,&leaf,0);
+    if (parent<0) return parent;
+    struct stat info;
+    int status;
+    do { status=fstatat(parent,leaf,&info,AT_SYMLINK_NOFOLLOW); }
+    while (status<0 && errno==EINTR);
+    const int error=errno;
+    close(parent);
+    if (status<0) return error==ENOENT ? WORKSPACE_MISSING : WORKSPACE_IO;
+    return info.st_mode;
+}
+
 static int same_workspace_bytes(int fd,const unsigned char *data,size_t size) {
     unsigned char chunk[4096];
     size_t offset=0;

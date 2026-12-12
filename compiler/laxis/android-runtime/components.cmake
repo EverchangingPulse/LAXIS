@@ -243,6 +243,7 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_diagnostic_document.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_diagnostic_snapshot.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_diagnostic_route.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_active_membership.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../android/app/src/main/assets/docs/editor-voice-code-native.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../phase-expansion.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../interpreter/laxis-interpreter.lxs"
@@ -334,6 +335,14 @@ function(laxis_generate_workspace_seed target)
             VERBATIM)
         list(APPEND seed_sources "${source_reader}")
         if(seed_PRODUCTION)
+            set(active_probe "${CMAKE_CURRENT_BINARY_DIR}/${target}-active-probe.S")
+            add_custom_command(
+                OUTPUT "${active_probe}"
+                COMMAND "${laxis_seed_bash}" "${source_reader_driver}" --active-probe "${seed_BOOTSTRAP}" "${active_probe}"
+                DEPENDS "${source_reader_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_workspace_active_probe.lxs"
+                VERBATIM)
+            list(APPEND seed_sources "${active_probe}")
             set(voice_lexer "${CMAKE_CURRENT_BINARY_DIR}/${target}-voice-lexer.S")
             add_custom_command(
                 OUTPUT "${voice_lexer}"
