@@ -1883,6 +1883,20 @@
                 "Workspace I/O requires the Studio launch profile")
             (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_studio_workspace_files\n"
                 (arm64-boxed-branch-error end)))
+        ((arm64-source-head? value 'studio-starter-fs-io)
+            (arm64-require (arm64-phase-form? value 'studio-starter-fs-io 5)
+                "Starter filesystem transport requires four operands")
+            (arm64-require (if (= (arm64-startup-binding-op "%studio-starter-fs-capability" prior) 12)
+                (if (arm64-boxed-unshadowed? 'studio-starter-fs-io visible prior params locals)
+                    (null? (arm64-boxed-target 'studio-starter-fs-io targets)) false) false)
+                "Starter filesystem transport requires a private build-owned capability")
+            (text+ "    sub sp, sp, #32\n"
+                (arm64-boxed-call-args (cdr value) visible prior (text+ label "_starter_fs")
+                    end (+ depth 1) 0 params targets locals)
+                "    ldp x1, x2, [sp]\n    ldp x3, x4, [sp, #16]\n"
+                "    add sp, sp, #32\n    ldr x0, [x29, #16]\n"
+                "    bl laxis_starter_fs_boxed\n"
+                (arm64-boxed-branch-error end)))
         ((arm64-source-head? value 'studio-syntax-with-source)
             (arm64-require (arm64-phase-form? value 'studio-syntax-with-source 6)
                 "Native source provenance needs a form, path, source and two byte offsets")

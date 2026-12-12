@@ -1,0 +1,26 @@
+; Native disposable test, never a normal Studio request. The caller opens its
+; own empty projects directory and inspects the real files after invocation.
+(defn starter-test-occupy-now (projects)
+    (let ((made (studio-starter-fs-io 2 projects "counter" nil)))
+        (if (= made 0)
+            (studio-starter-fs-dir projects "counter"
+                (fn (fd) (studio-starter-fs-io 5 fd "winner.txt" "competing process")))
+            made)))
+
+(defn check-studio-starter-filesystem (projects mode)
+    (let ((calls 0))
+        (let ((lease-current? (fn (lease)
+                                 (do
+                                     (set calls (+ calls 1))
+                                     (cond
+                                         ((eq? mode "stale") (< calls 3))
+                                         ((eq? mode "late-stale") (< calls 4))
+                                         ((if (eq? mode "race") (= calls 4) false)
+                                             (= (starter-test-occupy-now projects) 0))
+                                         (else (eq? lease 'lease-token)))))))
+            (let ((cap (studio-starter-fs-capability 'lease-token projects ".laxis-starter-fixture"
+                         "counter" lease-current?)))
+                (studio-android-starter-publish cap 'lease-token "counter" "Native Counter"
+                    "org.example.counter"
+                    "(defn dispatch (e a s) (list s (list \"label\" \"Counter\")))"
+                    "(assert-equal 3 (+ 1 2))")))))

@@ -1,0 +1,126 @@
+; Private adapter for a caller-held projects directory descriptor. The caller
+; owns the workspace selection lock through publication and stage cleanup.
+; The stage name is unique within this app-owned, same-filesystem parent.
+; Other in-app writers must respect the same lock. Code running as the same
+; Android UID outside that ownership contract can modify app-private files.
+; This module is not a guest filesystem primitive or a Studio route.
+; The owner must also track its stage outside the transient Lisp arena so
+; teardown can clean it if a hard arena failure prevents Lisp cleanup.
+(defn studio-starter-fs-error (message code)
+    (list false (text+ message " (filesystem status " code ").")))
+
+(defn studio-starter-fs-dir (parent name operation)
+    (let ((fd (studio-starter-fs-io 1 parent name nil)))
+        (if (< fd 0) fd
+            (try (funcall operation fd)
+                (finally (studio-starter-fs-io 8 fd nil nil))))))
+
+(defn studio-starter-fs-write-row (fd slot manifest bytes)
+    (cond
+        ((= slot 0) (studio-starter-fs-io 5 fd manifest bytes))
+        ((= slot 3) (studio-starter-fs-io 5 fd "app.lxd" bytes))
+        (else
+            (let ((folder (if (= slot 1) "src" "tests"))
+                  (leaf (if (= slot 1) "project-entry.lxs" "check-project.lxs")))
+                (let ((created (studio-starter-fs-io 2 fd folder nil)))
+                    (if (< created 0) created
+                        (studio-starter-fs-dir fd folder
+                            (fn (child)
+                                (let ((wrote (studio-starter-fs-io 5 child leaf bytes)))
+                                    (if (< wrote 0) wrote
+                                        (studio-starter-fs-io 6 child nil nil)))))))))))
+
+(defn studio-starter-fs-absent-ok (status)
+    (if (= status -2) 0 status))
+
+(defn studio-starter-fs-clean-subdir (fd folder leaf)
+    (let ((removed (studio-starter-fs-absent-ok
+                     (studio-starter-fs-dir fd folder
+                         (fn (child) (studio-starter-fs-io 3 child leaf nil))))))
+        (if (< removed 0) removed
+            (studio-starter-fs-absent-ok (studio-starter-fs-io 4 fd folder nil)))))
+
+(defn studio-starter-fs-first-failure (a b)
+    (if (< a 0) a b))
+
+(defn studio-starter-fs-clean (projects stage manifest)
+    (let ((cleared
+            (studio-starter-fs-absent-ok
+                (studio-starter-fs-dir projects stage
+                    (fn (fd)
+                        (let ((src (studio-starter-fs-clean-subdir fd "src" "project-entry.lxs"))
+                              (tests (studio-starter-fs-clean-subdir fd "tests" "check-project.lxs"))
+                              (project (studio-starter-fs-absent-ok (studio-starter-fs-io 3 fd manifest nil)))
+                              (app (studio-starter-fs-absent-ok (studio-starter-fs-io 3 fd "app.lxd" nil))))
+                            (studio-starter-fs-first-failure src
+                                (studio-starter-fs-first-failure tests
+                                    (studio-starter-fs-first-failure project app)))))))))
+        (if (< cleared 0) cleared
+            (studio-starter-fs-absent-ok (studio-starter-fs-io 4 projects stage nil)))))
+
+(defn studio-starter-fs-probe-target (projects name)
+    (let ((status (studio-starter-fs-io 0 projects name nil)))
+        (cond ((= status 0) '(true vacant))
+              ((= status 1) '(true occupied))
+              (else (studio-starter-fs-error "Cannot probe project directory" status)))))
+
+(defn studio-starter-fs-lease? (args lease root current?)
+    (if (eq? (car args) lease)
+        (if (eq? (at args 1) root) (funcall current? lease) false) false))
+
+(defn studio-starter-fs-capability (lease projects stage name current?)
+    (let ((root (text+ "projects/" name "/"))
+          (manifest (text+ name ".lxp"))
+          (opened '(true stage-token))
+          (committed '(true committed))
+          (unsynced '(true committed-unsynced))
+          (owned? false) (next 0))
+        (let ((paths (list (text+ root manifest) (text+ root "src/project-entry.lxs")
+                           (text+ root "tests/check-project.lxs") (text+ root "app.lxd"))))
+            (let ((context (list lease projects stage name current? root manifest opened committed unsynced paths)))
+                (fn (op args)
+                    (cond
+                        ((eq? op 'probe)
+                            (if (studio-starter-fs-lease? args (at context 0) (at context 5) (at context 4))
+                                (studio-starter-fs-probe-target (at context 1) (at context 3))
+                                '(false "Workspace changed.")))
+                        ((eq? op 'begin)
+                            (if (if owned? false (studio-starter-fs-lease? args (at context 0) (at context 5) (at context 4)))
+                                (if (text-prefix? (at context 2) ".laxis-starter-")
+                                    (let ((status (studio-starter-fs-io 2 (at context 1) (at context 2) nil)))
+                                        (if (= status 0)
+                                            (do (set owned? true) (set next 0) (at context 7))
+                                            (studio-starter-fs-error "Cannot create private stage" status)))
+                                    '(false "Invalid private stage name."))
+                                '(false "Workspace changed or stage is already owned.")))
+                        ((eq? op 'put)
+                            (if (if owned? (if (eq? (car args) 'stage-token) (< next 4) false) false)
+                                (if (eq? (at args 1) (at (at context 10) next))
+                                    (let ((status (studio-starter-fs-dir (at context 1) (at context 2)
+                                                     (fn (fd) (studio-starter-fs-write-row fd next (at context 6) (at args 2))))))
+                                        (if (= status 0) (do (set next (+ next 1)) '(true unit))
+                                            (studio-starter-fs-error "Cannot write starter file" status)))
+                                    '(false "Unexpected staged file."))
+                                '(false "Invalid stage or write order.")))
+                        ((eq? op 'discard)
+                            (if (eq? (car args) 'stage-token)
+                                (if owned?
+                                    (let ((status (studio-starter-fs-clean (at context 1) (at context 2) (at context 6))))
+                                        (if (= status 0) (do (set owned? false) '(true unit))
+                                            (studio-starter-fs-error "Cannot discard private stage" status)))
+                                    '(true unit))
+                                '(false "Invalid stage token.")))
+                        ((if (eq? op 'recheck) true (eq? op 'publish))
+                            (if (if owned? (if (= next 4) (if (eq? (at args 2) 'stage-token)
+                                  (studio-starter-fs-lease? args (at context 0) (at context 5) (at context 4)) false) false) false)
+                                (if (eq? op 'recheck)
+                                    (let ((status (studio-starter-fs-dir (at context 1) (at context 2)
+                                                     (fn (fd) (studio-starter-fs-io 6 fd nil nil)))))
+                                        (if (= status 0) (studio-starter-fs-probe-target (at context 1) (at context 3))
+                                            (studio-starter-fs-error "Cannot sync private stage" status)))
+                                    (let ((status (studio-starter-fs-io 7 (at context 1) (at context 2) (at context 3))))
+                                        (cond ((= status 0) (do (set owned? false) (at context 8)))
+                                              ((= status 1) (do (set owned? false) (at context 9)))
+                                              (else (studio-starter-fs-error "Cannot publish project" status)))))
+                                '(false "Workspace changed or stage is incomplete.")))
+                        (else '(false "Unknown starter filesystem operation."))))))))
