@@ -84,7 +84,7 @@ fi
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file "dictionary-pairs.lxs") "\n)"))
             '((native_buffer_capability 0 "")
-              (cc_field 3 "laxis_reader_cc_field") (cc_cons 4 "laxis_reader_cc_cons") (cc_box_scalar 4 "laxis_reader_cc_box_scalar") (cc_kind 3 "laxis_reader_cc_kind")
+              (cc_field 4 "laxis_reader_cc_field") (cc_cons 4 "laxis_reader_cc_cons") (cc_box_scalar 4 "laxis_reader_cc_box_scalar") (cc_kind 3 "laxis_reader_cc_kind")
               (cc_arena_ok 2 "laxis_reader_cc_arena_ok") (cc_count_list 4 "laxis_reader_cc_count_list")
               (cc_immutable 5 "laxis_reader_cc_immutable")
               (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
