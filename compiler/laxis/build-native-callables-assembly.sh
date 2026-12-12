@@ -37,6 +37,8 @@ cd "$work"
               (native_word_byte 3 "laxis_native_word_byte")
               (native_box_bool 2 "laxis_native_startup_bool")
               (native_less_raw 5 "laxis_reader_native_less_raw")
+              (native_condition_make 5 "laxis_reader_native_condition_make")
+              (native_condition_raise 2 "laxis_reader_native_condition_raise")
               (native_mul_real 5 "laxis_native_mul_real"))))))
 LXS
 } > compiler.lxs

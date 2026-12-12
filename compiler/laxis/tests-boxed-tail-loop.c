@@ -148,6 +148,15 @@ static void lexical_assignment_checks(void) {
     CHECK(call(12,args,2)==second);
     CHECK(call(13,args,1)==-52);
 }
+static void native_error_checks(void) {
+    long message=laxis_arena_text(memory,"failure",7);
+    CHECK(message>0);
+    CHECK(call(18,(int64_t[]){message},1)==message);
+    CHECK(call(18,(int64_t[]){word(42)},1)==-52);
+    CHECK(laxis_arena_scalar_payload(memory,call(19,NULL,0))==17);
+    puts("PASS: native error raises text and preserves existing conditions");
+}
+
 static void inclusive_compare_checks(void) {
     CHECK(laxis_arena_scalar_payload(memory,call(16,(int64_t[]){word(INT64_MIN),word(INT64_MIN)},2))==1);
     CHECK(laxis_arena_scalar_payload(memory,call(17,(int64_t[]){word(INT64_MAX),word(INT64_MAX)},2))==1);
@@ -183,5 +192,6 @@ int main(void) {
     lexical_assignment_checks();
     wide_boxed_checks();
     inclusive_compare_checks();
+    native_error_checks();
     puts("PASS: 1801 swaps on 32 KiB stack, caller arguments unchanged; real bc-find and boxed primitives");
 }

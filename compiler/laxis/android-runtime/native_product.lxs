@@ -99,3 +99,11 @@
 
 (defn native_at_most ((env :i64) (left :i64) (right :i64)) :i64
     (native_not_less env right left))
+
+(defn native_raise_error_value ((env :i64) (value :i64) (error_type :i64)) :i64
+    (let ((kind (native_kind (native_arena env) value)))
+        (if (= kind 13) (native_condition_raise env value)
+            (if (= kind 1)
+                (let ((condition (native_condition_make env error_type value 0 0)))
+                    (if (< condition 0) condition (native_condition_raise env condition)))
+                -52))))

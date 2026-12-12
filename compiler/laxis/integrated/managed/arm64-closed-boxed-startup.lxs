@@ -119,7 +119,7 @@
         (true nil)))
 
 (defn arm64-boxed-primitive-name? (name)
-    (if (arm64-control-name-member? name '(list host-files host-ide-source text+ class new raw-set-slot)) true
+    (if (arm64-control-name-member? name '(list host-files host-ide-source text+ class new raw-set-slot error)) true
         (if (if (eq? name 'cons) true (if (eq? name 'map) true (if (eq? name 'append) true (eq? name 'reduce)))) true
             (if (null? (arm64-boxed-binary-primitive name))
                 (not (null? (arm64-boxed-unary-primitive name))) true))))
@@ -792,6 +792,19 @@
                                     (if (eq? op 'raw-set-slot) "laxis_reader_native_raw_set_slot"
                                         "laxis_reader_native_wiki_key_check")) "\n"))
                         "    add sp, sp, #" bytes "\n" (arm64-boxed-branch-error end)))))
+        ((arm64-source-head? value 'error)
+            (arm64-require (arm64-phase-form? value 'error 2) "Native error requires one operand")
+            (arm64-require (if (arm64-boxed-unshadowed? 'error visible prior params locals)
+                    (null? (arm64-boxed-target 'error targets)) false)
+                "Native error is shadowed or contextual")
+            (text+ (arm64-boxed-startup-value (at value 1) visible prior
+                        (text+ label "_error_value") end (+ depth 1) params targets locals)
+                "    str x0, [sp, #-16]!\n"
+                (arm64-boxed-startup-value '(quote :error) visible prior
+                    (text+ label "_error_type") end (+ depth 1) params targets locals)
+                "    mov x2, x0\n    ldr x1, [sp], #16\n    ldr x0, [x29, #16]\n"
+                "    bl laxis_reader_native_raise_error_value\n"
+                (arm64-boxed-branch-error end)))
         ((arm64-source-head? value 'condition)
             (let ((op (car value)))
                 (arm64-require (if (list? value)
