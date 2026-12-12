@@ -327,6 +327,27 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-dictionary")
+            (let ((make dictionary) (lookup dictionary-get) (update dictionary-set)
+                  (has dictionary-contains?))
+                (let ((base (funcall make 1 'integer true 'boolean "one" nil 'one 4)))
+                    (cond
+                      ((eq? argument "odd") (funcall make 'key))
+                      ((eq? argument "duplicate") (funcall make 1000 2 (+ 999 1) 3))
+                      ((eq? argument "arity") (funcall lookup base))
+                      ((eq? argument "mutable") (funcall update base 'key (fn () 2)))
+                      (else
+                        (let ((next (funcall update base "one" 2))
+                              (extended (dictionary-set (funcall make) -9223372036854775808 8)))
+                            (list (eq? make dictionary)
+                                  (eq? (funcall lookup base (+ 0 1)) 'integer)
+                                  (eq? (funcall lookup base true) 'boolean)
+                                  (funcall has base (text+ "o" "ne"))
+                                  (null? (funcall lookup base "one" 99))
+                                  (= (funcall lookup base 'one) 4)
+                                  (= (funcall lookup next "one") 2)
+                                  (= (funcall lookup next 'missing 99) 99)
+                                  (= (dictionary-get extended -9223372036854775808) 8))))))))
         ((eq? event "ui-first-class-error")
             (let ((raise error) (original (condition (quote :error) "original" 'payload)))
                 (cond
@@ -636,6 +657,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-sequences
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-bigint
         timeout 15 "$qemu" ./launch "$mode" dispatch-first-class-error
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-dictionary
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

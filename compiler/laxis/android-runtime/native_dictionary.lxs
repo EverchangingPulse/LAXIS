@@ -1,0 +1,155 @@
+; Immutable dictionaries use canonical symbol IDs, text bytes, and exact
+; scalar payloads. Hashing and probing stay in LAXIS.
+(defn dictionary_hash_bytes ((arena :i64) (key :i64) (pos :i64) (end :i64) (hash :i64)) :i64
+    (if (= pos end) hash
+        (dictionary_hash_bytes arena key (+ pos 1) end
+            (bit-and 2147483647 (+ (* hash 65599) (native_text_byte arena key pos))))))
+
+(defn dictionary_hash ((arena :i64) (key :i64)) :i64
+    (let ((kind (native_kind arena key)))
+        (if (= kind 7) (bit-and 2147483647 (* key 2654435761))
+            (if (= kind 1) (dictionary_hash_bytes arena key 0 (native_text_size arena key) 5381)
+                (if (if (= kind 3) 1 (= kind 4))
+                    (let ((word (native_bool_payload arena key))
+                          (hi (+ (+ (* (native_word_byte arena key 7) 16777216)
+                                    (* (native_word_byte arena key 6) 65536))
+                                 (+ (* (native_word_byte arena key 5) 256)
+                                    (native_word_byte arena key 4)))))
+                        (bit-and 2147483647 (+ (* kind 65599) (bit-xor word hi))))
+                    -52)))))
+
+(defn dictionary_key_equal ((arena :i64) (stored :i64) (key :i64)) :i64
+    (if (= stored key) 1
+        (let ((kind (native_kind arena stored)))
+            (if (= kind (native_kind arena key))
+                (if (= kind 1) (native_text_eq arena stored key)
+                    (if (if (= kind 3) 1 (= kind 4))
+                        (= (native_bool_payload arena stored) (native_bool_payload arena key)) 0))
+                0))))
+
+(defn dictionary_data_budget ((arena :i64) (value :i64) (depth :i64) (budget :i64)) :i64
+    (if (if (< 128 depth) 1 (< budget 1)) -53
+        (let ((kind (native_kind arena value)))
+            (if (= kind 2)
+                (let ((next (dictionary_data_budget arena (native_car arena value) (+ depth 1) (- budget 1))))
+                    (if (< next 0) next
+                        (dictionary_data_budget arena (native_cdr arena value) depth next)))
+                (if (if (< kind 0) 0
+                        (if (< kind 5) 1
+                            (if (= kind 7) 1 (if (= kind 9) 1 (if (= kind 10) 1
+                                (if (= kind 14) 1 (= kind 19)))))))
+                    (- budget 1) -52)))))
+
+(defn dictionary_probe ((arena :i64) (table :i64) (scratch :i64) (key :i64)
+                         (at :i64) (mask :i64) (remaining :i64)) :i64
+    (if (= remaining 0) -53
+        (let ((stored (if scratch (dictionary_scratch_key table at) (dictionary_read arena table at 0))))
+            (if (< stored 0) stored
+                (if (if (= stored 0) 1 (dictionary_key_equal arena stored key)) at
+                    (dictionary_probe arena table scratch key (bit-and mask (+ at 1)) mask (- remaining 1)))))))
+
+(defn dictionary_capacity_for ((needed :i64) (capacity :i64)) :i64
+    (if (< capacity needed) (dictionary_capacity_for needed (* capacity 2)) capacity))
+
+(defn dictionary_fill ((arena :i64) (rows :i64) (pairs :i64) (capacity :i64) (budget :i64)) :i64
+    (if (= pairs 0) 0
+        (let ((entry (native_car arena pairs)))
+            (if (= (native_kind arena entry) 2)
+                (let ((key (native_car arena entry)) (value (native_cdr arena entry)))
+                    (let ((hash (dictionary_hash arena key)) (next (dictionary_data_budget arena value 0 budget)))
+                        (if (< hash 0) hash
+                            (if (< next 0) next
+                                (let ((mask (- capacity 1)))
+                                    (let ((at (dictionary_probe arena rows 1 key (bit-and hash mask) mask capacity)))
+                                        (if (< at 0) at
+                                            (if (= (dictionary_scratch_key rows at) 0)
+                                                (let ((written (dictionary_store rows at key value)))
+                                                    (if (< written 0) written
+                                                        (dictionary_fill arena rows (native_cdr arena pairs) capacity next)))
+                                                -52))))))))
+                -52))))
+
+(defn native_dictionary_from_pairs ((env :i64) (pairs :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((count (native_map_list_size arena pairs 0)))
+            (if (< count 0) count
+                (if (< 4096 count) -53
+                    (let ((capacity (dictionary_capacity_for (* 2 count) 1)))
+                        (let ((table (dictionary_buffer capacity)))
+                            (if (= table 0) -53
+                                (dictionary_finish arena table capacity
+                                    (dictionary_fill arena table pairs capacity 524288))))))))))
+
+(defn dictionary_args_to_pairs ((env :i64) (args :i64) (count :i64) (pairs :i64)) :i64
+    (if (= count 0) (native_dictionary_from_pairs env pairs)
+        (let ((item (native_pair env (native_text_arg args (- count 2))
+                                    (native_text_arg args (- count 1)))))
+            (if (< item 0) item
+                (let ((next (native_pair env item pairs)))
+                    (if (< next 0) next (dictionary_args_to_pairs env args (- count 2) next)))))))
+
+(defn native_dictionary_from_args ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (< count 0) 1 (if (< 32 count) 1 (= (= (bit-and count 1) 0) 0))) -51
+        (dictionary_args_to_pairs env args count 0)))
+
+(defn dictionary_find_slot ((arena :i64) (map :i64) (key :i64)) :i64
+    (let ((capacity (dictionary_capacity arena map)) (hash (dictionary_hash arena key)))
+        (if (< capacity 0) capacity
+            (if (< hash 0) hash
+                (let ((mask (- capacity 1)))
+                    (dictionary_probe arena map 0 key (bit-and hash mask) mask capacity))))))
+
+(defn native_dictionary_get_default ((env :i64) (map :i64) (key :i64) (fallback :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((at (dictionary_find_slot arena map key)))
+            (if (< at 0) at
+                (if (= (dictionary_read arena map at 0) 0) fallback (dictionary_read arena map at 1))))))
+
+(defn native_dictionary_get ((env :i64) (map :i64) (key :i64)) :i64
+    (native_dictionary_get_default env map key 0))
+
+(defn native_dictionary_contains ((env :i64) (map :i64) (key :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((at (dictionary_find_slot arena map key)))
+            (if (< at 0) at (native_box_bool env (= (= (dictionary_read arena map at 0) 0) 0))))))
+
+(defn dictionary_occupied ((arena :i64) (map :i64) (at :i64)
+                           (limit :i64) (count :i64)) :i64
+    (if (= at limit) count
+        (dictionary_occupied arena map (+ at 1) limit
+            (+ count (= (= (dictionary_read arena map at 0) 0) 0)))))
+
+(defn dictionary_store_key ((arena :i64) (rows :i64) (capacity :i64)
+                           (key :i64) (value :i64)) :i64
+    (let ((mask (- capacity 1)))
+        (let ((at (dictionary_probe arena rows 1 key
+                    (bit-and (dictionary_hash arena key) mask) mask capacity)))
+            (if (< at 0) at (dictionary_store rows at key value)))))
+
+(defn dictionary_copy_except ((arena :i64) (map :i64) (rows :i64) (at :i64)
+                             (old_capacity :i64) (capacity :i64) (skip :i64)) :i64
+    (if (= at old_capacity) 0
+        (let ((key (dictionary_read arena map at 0)))
+            (let ((status (if (if (= key 0) 1 (= at skip)) 0
+                    (dictionary_store_key arena rows capacity key (dictionary_read arena map at 1)))))
+                (if (< status 0) status
+                    (dictionary_copy_except arena map rows (+ at 1) old_capacity capacity skip))))))
+
+(defn native_dictionary_set ((env :i64) (map :i64) (key :i64) (value :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((at (dictionary_find_slot arena map key))
+              (valid (dictionary_data_budget arena value 0 524288)))
+            (if (< at 0) at
+                (if (< valid 0) valid
+                    (let ((old_capacity (dictionary_capacity arena map))
+                          (insert (= (dictionary_read arena map at 0) 0)))
+                        (let ((capacity (if insert
+                            (dictionary_capacity_for (* 2 (+ 1 (dictionary_occupied arena map 0 old_capacity 0)))
+                                old_capacity) old_capacity)))
+                            (let ((rows (dictionary_buffer capacity)))
+                                (if (= rows 0) -53
+                                    (let ((copied (dictionary_copy_except arena map rows 0 old_capacity capacity at)))
+                                        (dictionary_finish arena rows capacity
+                                            (if (< copied 0) copied
+                                                (dictionary_store_key arena rows capacity key value)))))))))))))
+

@@ -746,6 +746,8 @@
         ((eq? value 'reverse) 28) ((eq? value 'append) 29)
         ((eq? value 'at) 30) ((eq? value 'bigint) 31)
         ((eq? value 'error) 32)
+        ((eq? value 'dictionary) 33) ((eq? value 'dictionary-get) 34)
+        ((eq? value 'dictionary-set) 35) ((eq? value 'dictionary-contains?) 36)
         (else nil)))
 
 (defn arm64-boxed-interpreter-root? (symbol prior)
@@ -1131,14 +1133,17 @@
                 "    ldp x1, x2, [sp], #16\n    ldr x0, [x29, #16]\n    mov x3, #"
                 (if (at value 3) 1 0) "\n    bl laxis_native_studio_layout_matches\n"
                 (arm64-boxed-branch-error end)))
-        ((arm64-phase-form? value 'dictionary-get 4)
-            (arm64-require (if (arm64-boxed-unshadowed? 'dictionary-get visible prior params locals)
-                (null? (arm64-boxed-target 'dictionary-get targets)) false) "Native dictionary-get is shadowed")
+        ((if (arm64-phase-form? value 'dictionary-get 4) true
+                (arm64-phase-form? value 'dictionary-set 4))
+            (arm64-require (if (arm64-boxed-unshadowed? (car value) visible prior params locals)
+                (null? (arm64-boxed-target (car value) targets)) false) "Native dictionary operation is shadowed")
             (text+ "    sub sp, sp, #32\n"
                 (arm64-boxed-call-args (cdr value) visible prior (text+ label "_dictionary_argument")
                     end (+ depth 1) 0 params targets locals)
                 "    ldp x1, x2, [sp]\n    ldr x3, [sp, #16]\n    add sp, sp, #32\n"
-                "    ldr x0, [x29, #16]\n    bl laxis_reader_native_dictionary_get_default\n"
+                "    ldr x0, [x29, #16]\n    bl "
+                (if (eq? (car value) 'dictionary-set)
+                    "laxis_reader_native_dictionary_set" "laxis_reader_native_dictionary_get_default") "\n"
                 (arm64-boxed-branch-error end)))
         ((if (cons? value) (not (null? (arm64-boxed-binary-primitive (car value)))) false)
             (arm64-boxed-binary value visible prior label end depth params targets locals))

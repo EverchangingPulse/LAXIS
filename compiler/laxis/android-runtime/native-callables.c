@@ -554,6 +554,7 @@ STUDIO_BINARY_ADAPTER(remainder,laxis_reader_native_value_remainder)
 STUDIO_BINARY_ADAPTER(identity,laxis_reader_native_value_eq)
 STUDIO_BINARY_ADAPTER(cons,laxis_native_startup_pair)
 STUDIO_BINARY_ADAPTER(at,laxis_reader_native_value_at)
+STUDIO_BINARY_ADAPTER(dictionary_contains,laxis_reader_native_dictionary_contains)
 #undef STUDIO_BINARY_ADAPTER
 
 #define STUDIO_UNARY_ADAPTER(name,primitive) \
@@ -601,6 +602,21 @@ static int64_t studio_primitive_list(struct laxis_environment *env,
 extern int64_t laxis_reader_native_text_concat(struct laxis_environment*,const int64_t*,int64_t);
 extern int64_t laxis_reader_native_append(struct laxis_environment*,const int64_t*,int64_t);
 
+extern int64_t laxis_reader_native_dictionary_from_args(struct laxis_environment*,const int64_t*,int64_t);
+extern int64_t laxis_reader_native_dictionary_get_default(struct laxis_environment*,int64_t,int64_t,int64_t);
+extern int64_t laxis_reader_native_dictionary_set(struct laxis_environment*,int64_t,int64_t,int64_t);
+
+static int64_t studio_primitive_dictionary_get(struct laxis_environment *env,
+        const int64_t *args,int64_t count) {
+    return (count==2 || count==3) && args
+        ? laxis_reader_native_dictionary_get_default(env,args[0],args[1],count==3 ? args[2] : 0)
+        : -51;
+}
+static int64_t studio_primitive_dictionary_set(struct laxis_environment *env,
+        const int64_t *args,int64_t count) {
+    return count==3 && args ? laxis_reader_native_dictionary_set(env,args[0],args[1],args[2]) : -51;
+}
+
 INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment *env,int64_t op) {
     static const struct laxis_closure_descriptor code[]={
         {2,0,studio_primitive_add},{2,0,studio_primitive_sub},{2,0,studio_primitive_product},
@@ -619,7 +635,10 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_text_concat},
         {1,0,studio_primitive_length},{1,0,studio_primitive_reverse},
         {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_append},{2,0,studio_primitive_at},
-        {1,0,studio_primitive_to_bigint},{1,0,studio_primitive_error}
+        {1,0,studio_primitive_to_bigint},{1,0,studio_primitive_error},
+        {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_dictionary_from_args},
+        {NATIVE_VARIADIC_ARITY,0,studio_primitive_dictionary_get},
+        {3,0,studio_primitive_dictionary_set},{2,0,studio_primitive_dictionary_contains}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],
