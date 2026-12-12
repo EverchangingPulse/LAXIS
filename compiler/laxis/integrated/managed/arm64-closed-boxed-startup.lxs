@@ -476,27 +476,31 @@
                 (arm64-startup-emit-bytes bytes) ".popsection\n"))))
 
 ; Preserve either the protected value or its encoded failure. Restoring
-; sp here also drops temporary argument spills on a failed native call.
-; A cleanup failure exits through the enclosing handler and supersedes
-; the protected outcome, matching LAXIS unwind-protect.
+; sp drops spills from a failed call. A cleanup failure supersedes it.
+(defn arm64-boxed-cleanup (protected forms visible prior label end depth params targets locals)
+    (let ((first (at locals 1)) (cleanup (text+ label "_cleanup")))
+        (arm64-require (< (+ first 2) 17) "Native cleanup local slot limit")
+        (let ((saved-sp (arm64-boxed-slot first)) (outcome (arm64-boxed-slot (+ first 1)))
+              (reserved (list (car locals) (+ first 2) (arm64-boxed-cell-mode? locals))))
+            (text+ "    mov x9, sp\n    str x9, [x29, #" saved-sp "]\n"
+                (funcall protected cleanup reserved)
+                cleanup ":\n    ldr x9, [x29, #" saved-sp "]\n    mov sp, x9\n"
+                "    str x0, [x29, #" outcome "]\n"
+                (arm64-boxed-body forms visible prior (text+ label "_ensure")
+                    end (+ depth 1) 0 params targets reserved nil)
+                "    ldr x0, [x29, #" outcome "]\n" (arm64-boxed-branch-error end)))))
+
 (defn arm64-boxed-unwind-protect (form visible prior label end depth params targets locals)
     (arm64-require (if (list? form) (if (< 2 (length form)) (< (length form) 35) false) false)
         "Native unwind-protect requires an expression and 1..32 cleanup forms")
     (arm64-require (if (arm64-boxed-unshadowed? (car form) visible prior params locals)
         (null? (arm64-boxed-target (car form) targets)) false)
         "Native unwind-protect is shadowed or contextual")
-    (let ((first (at locals 1)) (cleanup (text+ label "_cleanup")))
-        (arm64-require (< (+ first 2) 17) "Native unwind-protect local slot limit")
-        (let ((saved-sp (arm64-boxed-slot first)) (outcome (arm64-boxed-slot (+ first 1)))
-              (reserved (list (car locals) (+ first 2) (arm64-boxed-cell-mode? locals))))
-            (text+ "    mov x9, sp\n    str x9, [x29, #" saved-sp "]\n"
-                (arm64-boxed-startup-value (at form 1) visible prior (text+ label "_protected")
-                    cleanup (+ depth 1) params targets reserved)
-                cleanup ":\n    ldr x9, [x29, #" saved-sp "]\n    mov sp, x9\n"
-                "    str x0, [x29, #" outcome "]\n"
-                (arm64-boxed-body (cdr (cdr form)) visible prior (text+ label "_ensure")
-                    end (+ depth 1) 0 params targets reserved nil)
-                "    ldr x0, [x29, #" outcome "]\n" (arm64-boxed-branch-error end)))))
+    (arm64-boxed-cleanup
+        (fn (stop reserved)
+            (arm64-boxed-startup-value (at form 1) visible prior (text+ label "_protected")
+                stop (+ depth 1) params targets reserved))
+        (cdr (cdr form)) visible prior label end depth params targets locals))
 
 (defn arm64-boxed-handler-bind (form visible prior label end depth params targets locals)
     (arm64-require (if (list? form) (if (< 2 (length form)) (< (length form) 35) false) false)
@@ -534,52 +538,93 @@
                 "    ldr x0, [x29, #16]\n    bl laxis_native_handlers_leave\n    add sp, sp, #16\n"
                 (arm64-boxed-branch-error end)))))
 
-; Protect one expression with a typed catch. Restore the protected region's
-; entry stack pointer before entering the handler or propagating failure.
+(defn arm64-boxed-catch-plan (parts handler-case?)
+    (arm64-require (if (list? parts) (if (< 2 (length parts)) (< (length parts) 35) false) false)
+        "Native condition handler requires a type, binding and body")
+    (let ((kind (car parts)) (parameter (at parts 1)))
+        (arm64-require (if (symbol? kind) (not (syntax-contextual? kind)) false)
+            "Native catch type needs an unscoped symbol")
+        (let ((name (if handler-case?
+                        (do (arm64-require (if (list? parameter) (< (length parameter) 2) false)
+                                "Native handler-case accepts zero or one parameter")
+                            (car parameter))
+                        parameter)))
+            (arm64-require (if (if handler-case? (null? parameter) false) true
+                (arm64-startup-name? name)) "Invalid native catch binding")
+            (list kind name (cdr (cdr parts))))))
+
+(defn arm64-boxed-try-plan (parts handler-case?)
+    (let ((body (if handler-case? (list (car parts)) nil)) (catches nil) (cleanup nil))
+        (for/list ((part (if handler-case? (cdr parts) parts)))
+            (cond
+                (handler-case? (set catches (cons (arm64-boxed-catch-plan part true) catches)))
+                (cleanup (error "Native finally must be last"))
+                ((arm64-source-head? part 'catch)
+                    (arm64-require (not (syntax-contextual? (car part))) "Contextual native catch")
+                    (set catches (cons (arm64-boxed-catch-plan (cdr part) false) catches)))
+                ((arm64-source-head? part 'finally)
+                    (arm64-require (if (list? part) (if (< 1 (length part))
+                        (not (syntax-contextual? (car part))) false) false) "Invalid native finally")
+                    (set cleanup (cdr part)))
+                (catches (error "Native protected forms must precede catch and finally"))
+                (else (set body (cons part body)))))
+        (arm64-require (not (null? body)) "Native try requires a protected expression")
+        (list (reverse body) (reverse catches) cleanup)))
+
+(defn arm64-boxed-catch-choices (catches visible prior label end depth params targets locals done)
+    (let ((position 0) (first (at locals 1)) (cells (arm64-boxed-cell-mode? locals)))
+        (let ((condition-slot (arm64-boxed-slot (+ first 1)))
+              (binding-slot (arm64-boxed-slot (+ first 1))))
+            (apply text+ (for/list ((clause catches))
+                (let ((here (text+ label "_case_" position)) (binding (at clause 1))
+                      (type-bytes (arm64-startup-text-bytes (text->codepoints (text+ (car clause))))))
+                    (set position (+ position 1))
+                    (arm64-require (if (< 0 (length type-bytes)) (< (length type-bytes) 513) false)
+                        "Native catch type is too long")
+                    (text+ "    ldr x3, [x29, #" condition-slot "]\n"
+                        (arm64-boxed-bytes-call type-bytes (text+ here "_type")
+                            "laxis_native_condition_matches" end)
+                        "    cbz x0, " here "_next\n"
+                        (if (null? binding) "" (text+ "    ldr x0, [x29, #" condition-slot "]\n"
+                            (if cells (arm64-boxed-cell-new end) "")
+                            "    str x0, [x29, #" binding-slot "]\n"))
+                        (arm64-boxed-body (at clause 2) visible prior here end (+ depth 1) 0 params targets
+                            (list (if (null? binding) (car locals)
+                                (cons (list binding (+ first 1)) (car locals))) (+ first 3) cells) nil)
+                        "    b " done "\n" here "_next:\n")))))))
+
+(defn arm64-boxed-protect (body catches visible prior label end depth params targets locals)
+    (if (null? catches)
+        (arm64-boxed-body body visible prior (text+ label "_protected") end (+ depth 1) 0 params targets locals nil)
+        (let ((first (at locals 1)) (caught (text+ label "_caught"))
+              (rethrow (text+ label "_rethrow")) (done (text+ label "_try_done")))
+            (arm64-require (< (+ first 3) 17) "Native catch local slot limit")
+            (let ((saved-sp (arm64-boxed-slot first)) (saved-condition (arm64-boxed-slot (+ first 1)))
+                  (saved-status (arm64-boxed-slot (+ first 2)))
+                  (reserved (list (car locals) (+ first 3) (arm64-boxed-cell-mode? locals))))
+                (text+ "    mov x9, sp\n    str x9, [x29, #" saved-sp "]\n"
+                    (arm64-boxed-body body visible prior (text+ label "_protected")
+                        caught (+ depth 1) 0 params targets reserved nil)
+                    "    b " done "\n" caught ":\n    ldr x9, [x29, #" saved-sp "]\n    mov sp, x9\n"
+                    "    str x0, [x29, #" saved-status "]\n    mov x1, x0\n    ldr x0, [x29, #16]\n"
+                    "    bl laxis_reader_native_condition_from_status\n    cbz x0, " rethrow "\n"
+                    "    str x0, [x29, #" saved-condition "]\n"
+                    (arm64-boxed-catch-choices catches visible prior label end depth params targets locals done)
+                    rethrow ":\n    ldr x0, [x29, #" saved-status "]\n    b " end "\n" done ":\n")))))
+
 (defn arm64-boxed-try-catch (form visible prior label end depth params targets locals)
-    (arm64-require (arm64-phase-form? form 'try 3)
-        "Native try requires one body expression and one typed catch; finally is not yet lowered")
+    (arm64-require (if (list? form) (if (< 1 (length form)) (< (length form) 66) false) false)
+        "Native protected form needs 1..64 expressions and clauses")
     (arm64-require (if (arm64-boxed-unshadowed? (car form) visible prior params locals)
         (null? (arm64-boxed-target (car form) targets)) false)
-        "Native try is shadowed or contextual")
-    (let ((clause (at form 2)) (first (at locals 1)))
-        (arm64-require (if (arm64-source-head? clause 'catch)
-                (if (list? clause) (if (< 3 (length clause)) (< (length clause) 36) false) false)
-                false) "Native try needs a typed catch clause; finally is not yet lowered")
-        (let ((kind (at clause 1)) (binding (at clause 2))
-              (caught (text+ label "_caught")) (rethrow (text+ label "_rethrow"))
-              (done (text+ label "_try_done")))
-            (arm64-require (if (symbol? kind) (not (syntax-contextual? kind)) false)
-                "Native catch type needs an unscoped symbol")
-            (arm64-require (arm64-startup-name? binding) "Invalid native catch binding")
-            (arm64-require (< (+ first 3) 17) "Native catch local slot limit")
-            (let ((saved-sp (arm64-boxed-slot first))
-                  (saved-condition (arm64-boxed-slot (+ 1 first)))
-                  (saved-status (arm64-boxed-slot (+ 2 first)))
-                  (reserved (list (car locals) (+ first 3) (arm64-boxed-cell-mode? locals)))
-                  (type-bytes (arm64-startup-text-bytes (text->codepoints (text+ kind)))))
-                (arm64-require (if (< 0 (length type-bytes)) (< (length type-bytes) 513) false)
-                    "Native catch type is too long")
-                (text+ "    mov x9, sp\n    str x9, [x29, #" saved-sp "]\n"
-                    (arm64-boxed-startup-value (at form 1) visible prior
-                        (text+ label "_protected") caught (+ depth 1) params targets reserved)
-                    "    b " done "\n" caught ":\n"
-                    "    ldr x9, [x29, #" saved-sp "]\n    mov sp, x9\n"
-                    "    str x0, [x29, #" saved-status "]\n"
-                    "    mov x1, x0\n    ldr x0, [x29, #16]\n"
-                    "    bl laxis_reader_native_condition_from_status\n    cbz x0, " rethrow "\n"
-                    "    str x0, [x29, #" saved-condition "]\n    mov x3, x0\n"
-                    (arm64-boxed-bytes-call type-bytes (text+ label "_catch_type")
-                        "laxis_native_condition_matches" end)
-                    "    cbz x0, " rethrow "\n    ldr x0, [x29, #" saved-condition "]\n"
-                    (if (arm64-boxed-cell-mode? locals) (arm64-boxed-cell-new end) "")
-                    "    str x0, [x29, #" saved-condition "]\n"
-                    (arm64-boxed-body (cdr (cdr (cdr clause))) visible prior
-                        (text+ label "_handler") end (+ depth 1) 0 params targets
-                        (list (cons (list binding (+ first 1)) (car locals)) (+ first 3)
-                            (arm64-boxed-cell-mode? locals)) nil)
-                    "    b " done "\n" rethrow ":\n    ldr x0, [x29, #" saved-status "]\n"
-                    "    b " end "\n" done ":\n")))))
+        "Native protected form is shadowed or contextual")
+    (let ((plan (arm64-boxed-try-plan (cdr form) (eq? (car form) 'handler-case))))
+        (if (null? (at plan 2))
+            (arm64-boxed-protect (car plan) (at plan 1) visible prior label end depth params targets locals)
+            (arm64-boxed-cleanup
+                (fn (stop reserved)
+                    (arm64-boxed-protect (car plan) (at plan 1) visible prior label stop depth params targets reserved))
+                (at plan 2) visible prior label end depth params targets locals))))
 
 (defn arm64-boxed-startup-arguments (args visible prior label end depth index params targets locals)
     (let ((cursor index))
@@ -975,7 +1020,7 @@
             (arm64-boxed-loop value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'handler-bind)
             (arm64-boxed-handler-bind value visible prior label end depth params targets locals))
-        ((arm64-source-head? value 'try)
+        ((if (arm64-source-head? value 'try) true (arm64-source-head? value 'handler-case))
             (arm64-boxed-try-catch value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'unwind-protect)
             (arm64-boxed-unwind-protect value visible prior label end depth params targets locals))

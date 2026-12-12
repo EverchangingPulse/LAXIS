@@ -332,6 +332,28 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-try-cleanup")
+            (let ((ticking false) (order 0))
+                (cond
+                  ((eq? argument "replacement")
+                    (try (try (error "original") (finally (error "cleanup failed")))
+                         (catch error c (ex-message c))))
+                  ((eq? argument "abi")
+                    (try (car 42) (finally (set status "native cleanup ran"))))
+                  ((eq? argument "status") status)
+                  (else
+                    (let ((value (try (set order 1) 7 (finally (set order (+ order 1))))))
+                        (let ((after (handler-case
+                                    (try (set ticking true) (error "clock failed")
+                                         (finally (set ticking false) (set order (+ order 1))))
+                                    (warning () 99)
+                                    (error (c) (list (ex-message c) ticking order)))))
+                            (list value after
+                                  (try (throw (condition ':warning "matched"))
+                                       (catch error c "wrong")
+                                       (catch warning c (ex-message c))
+                                       (finally (set order (+ order 1))))
+                                  order)))))))
         ((eq? event "ui-native-forwarding")
             (let ((forward apply) (invoke funcall) (pred function?) (order 0) (offset 10))
                 (let ((add-offset (fn (x y) (+ offset (+ x y)))))
@@ -793,6 +815,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-values
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-syntax-origin
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-forwarding
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-try-cleanup
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

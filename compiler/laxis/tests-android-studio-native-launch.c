@@ -557,6 +557,37 @@ static int numeric_functions_dispatch(int fd) {
     return 0;
 }
 
+static int native_try_cleanup_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    const struct laxis_studio_text event=str("ui-native-try-cleanup");
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    for (int repeat=0;repeat<2;++repeat) {
+        int64_t result=laxis_studio_dispatch(&env,fd,event,empty,empty);
+        if (result<0) fprintf(stderr,"Cleanup dispatch returned %lld\n",(long long)result);
+        CHECK(result>0);
+        CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,result))==7);
+        result=laxis_arena_cdr(memory,result);
+        int64_t after=laxis_arena_car(memory,result);
+        expect_text(laxis_arena_car(memory,after),"clock failed");
+        after=laxis_arena_cdr(memory,after);
+        CHECK(laxis_arena_kind(memory,laxis_arena_car(memory,after))==4);
+        CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,after))==0);
+        after=laxis_arena_cdr(memory,after);
+        CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,after))==3);
+        result=laxis_arena_cdr(memory,result);
+        expect_text(laxis_arena_car(memory,result),"matched");
+        result=laxis_arena_cdr(memory,result);
+        CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,result))==4);
+        CHECK(laxis_arena_cdr(memory,result)==0);
+    }
+    expect_text(laxis_studio_dispatch(&env,fd,event,str("replacement"),empty),"cleanup failed");
+    CHECK(laxis_studio_dispatch(&env,fd,event,str("abi"),empty)==-52);
+    expect_text(laxis_studio_dispatch(&env,fd,event,str("status"),empty),"native cleanup ran");
+    puts("PASS: native try and handler-case preserve result, run cleanup, and recover after errors");
+    return 0;
+}
+
 static int native_forwarding_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     const struct laxis_studio_text event=str("ui-native-forwarding");
@@ -1984,6 +2015,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-native-values") ? native_values_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-syntax-origin") ? native_syntax_origin_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-forwarding") ? native_forwarding_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-native-try-cleanup") ? native_try_cleanup_dispatch(fd) :
             !strcmp(argv[2],"dispatch-compiler-inspector") ? compiler_inspector_dispatch(fd) :
             !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :
