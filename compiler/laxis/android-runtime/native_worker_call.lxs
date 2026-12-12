@@ -1,0 +1,57 @@
+; Native prepared worker record [environment, callable, argument, phase,
+; returned handle]. Only the thread writes a running record; the owner
+; inspects it after joining. All values in this record belong to the child.
+(defn worker_call_prepare ((record :i64) (env :i64) (function :i64)
+                           (argument :i64)) :i64
+    (if (word_buffer_valid record 5)
+        (let ((arena (circular_session_arena env)))
+            (let ((words (circular_session_words arena)))
+                (if (cc_arena_ok arena words)
+                    (let ((kind (cc_kind arena words function)))
+                        (if (if (= kind 11) (cc_handle_ok arena words argument)
+                                (if (= kind 8) (cc_handle_ok arena words argument) 0))
+                            (let ((environment (word_buffer_set record 0 5 env))
+                                  (callable (word_buffer_set record 1 5 function))
+                                  (input (word_buffer_set record 2 5 argument))
+                                  (result (word_buffer_set record 4 5 0)))
+                                (if (if (< environment 0) 1 (if (< callable 0) 1
+                                        (if (< input 0) 1 (< result 0)))) -53
+                                    (word_buffer_set record 3 5 1)))
+                            -52))
+                    -52)))
+        -52))
+
+(defn worker_call_execute ((record :i64)) :i64
+    (if (if (word_buffer_valid record 5) (= (word_buffer_get record 3 5) 1) 0)
+        (let ((in_progress (word_buffer_set record 3 5 2)))
+            (if (< in_progress 0) 0
+                (let ((result (worker_runtime_invoke (word_buffer_get record 0 5)
+                                    (word_buffer_get record 1 5) (word_buffer_get record 2 5))))
+                    (let ((saved (word_buffer_set record 4 5 result)))
+                        (if (< saved 0) 0
+                            (if (= (word_buffer_set record 3 5 3) 0) record 0))))))
+        0))
+
+(defn worker_call_start ((state :i64) (job :i64) (record :i64)) :i64
+    (if (if (word_buffer_valid record 5) (= (word_buffer_get record 3 5) 1) 0)
+        (worker_transport_launch state job (worker_call_entry_address) record)
+        -52))
+
+(defn worker_call_collect ((state :i64) (job :i64) (record :i64)
+                           (owner :i64) (memo :i64) (mw :i64)) :i64
+    (if (word_buffer_valid record 5)
+        (let ((joined (worker_transport_join state job)))
+            (if (< joined 0) joined
+                (if (if (= (word_buffer_get job 3 4) record) (= (word_buffer_get record 3 5) 3) 0)
+                    (let ((returned (word_buffer_get record 4 5)))
+                        (if (< returned 0)
+                            ; Encoded conditions contain child handles.
+                            ; Until conditions can cross arenas, report a
+                            ; transfer failure, not a forged parent handle.
+                            (if (< returned -1048576) -56 returned)
+                            (let ((src (circular_session_arena (word_buffer_get record 0 5)))
+                                  (dst (circular_session_arena owner)))
+                                (worker_result_copy src (circular_session_words src)
+                                    dst (circular_session_words dst) returned memo mw))))
+                    -50)))
+        -52))

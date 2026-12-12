@@ -3,4 +3,10 @@
 (defn arm64-worker-platform-assembly ()
     (text+
         ".text\n.p2align 2\n.hidden laxis_worker_platform_start\nlaxis_worker_platform_start:\n"
-        "    mov x3, x2\n    mov x2, x1\n    mov x1, #0\n    b pthread_create\n"))
+        "    mov x3, x2\n    mov x2, x1\n    mov x1, #0\n    b pthread_create\n"
+        ".p2align 2\n.hidden laxis_worker_call_entry_address\nlaxis_worker_call_entry_address:\n"
+        "    adrp x0, laxis_reader_worker_call_execute\n    add x0, x0, :lo12:laxis_reader_worker_call_execute\n    ret\n"
+        ".p2align 2\n.hidden laxis_worker_runtime_invoke\nlaxis_worker_runtime_invoke:\n"
+        "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    str x2, [sp, #16]\n"
+        "    mov x2, #-1\n    add x3, sp, #16\n    mov x4, #1\n    bl laxis_reader_native_apply\n"
+        "    ldp x29, x30, [sp], #32\n    ret\n"))
