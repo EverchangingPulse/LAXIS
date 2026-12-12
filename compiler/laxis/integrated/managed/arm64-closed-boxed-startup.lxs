@@ -80,6 +80,7 @@
         ((eq? op 'float?) "laxis_reader_native_pred_float")
         ((eq? op 'boolean?) "laxis_reader_native_pred_boolean")
         ((eq? op 'string?) "laxis_reader_native_pred_string")
+        ((eq? op 'bigint) "laxis_reader_native_bigint")
         ((eq? op 'bigint?) "laxis_reader_native_pred_bigint")
         (true nil)))
 
@@ -140,7 +141,9 @@
             false)))
 
 (defn arm64-boxed-branch-error (end)
-    (text+ "    tbnz x0, #63, " end "\n"))
+    ; TBZ/TBNZ only reach ±32 KiB. Large dispatcher bodies need the
+    ; unconditional branch's wider range for the shared error exit.
+    (text+ "    tbz x0, #63, 1f\n    b " end "\n1:\n"))
 
 (defn arm64-boxed-local (name scope)
     (let ((bindings (car scope)))
@@ -741,7 +744,7 @@
         ((eq? value 'bigint?) 25)
         ((eq? value 'text+) 26) ((eq? value 'length) 27)
         ((eq? value 'reverse) 28) ((eq? value 'append) 29)
-        ((eq? value 'at) 30)
+        ((eq? value 'at) 30) ((eq? value 'bigint) 31)
         (else nil)))
 
 (defn arm64-boxed-interpreter-root? (symbol prior)

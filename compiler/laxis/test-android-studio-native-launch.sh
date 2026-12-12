@@ -327,6 +327,22 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-bigint")
+            (let ((wide bigint))
+                (cond
+                  ((eq? argument "bad") (funcall wide "12x"))
+                  ((eq? argument "sign") (funcall wide "+"))
+                  ((eq? argument "float") (funcall wide 2.5))
+                  (else (list (eq? wide bigint) (bigint? (funcall wide 0))
+                              (= (funcall wide -9223372036854775808) -9223372036854775808n)
+                              (= (funcall wide "+000") 0n)
+                              (= (bigint "-340282366920938463463374607431768211456") -340282366920938463463374607431768211456n)
+                              (= (funcall wide "340282366920938463463374607431768211456") 340282366920938463463374607431768211456n)
+                              (bigint? (/ 5n 2))
+                              (bigint? (% -5 2n))
+                              (= (% -5 2n) -1n)
+                              (bigint? (/ 1 4n))
+                              (integer? (/ 5 2)))))))
         ((eq? event "ui-native-sequences")
             (let ((text-f text+) (length-f length) (reverse-f reverse) (append-f append) (at-f at))
                 (if (eq? argument "improper") (funcall length-f (cons 1 2))
@@ -607,6 +623,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-variadic-list
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-predicates
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-sequences
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-bigint
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

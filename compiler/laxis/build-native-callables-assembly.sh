@@ -43,7 +43,8 @@ cd "$work"
               (native_mul_real 5 "laxis_native_mul_real")
               (native_div_real 6 "laxis_native_div_real")
               (native_numeric_condition 2 "laxis_native_numeric_condition")
-              (native_division_box 3 "laxis_native_division_box"))))))
+              (native_text_size 2 "laxis_native_text_size")
+              (native_text_byte 3 "laxis_native_text_byte"))))))
 LXS
 } > compiler.lxs
 "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/native_callable.lxs")

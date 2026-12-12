@@ -391,17 +391,6 @@ INTERNAL int64_t laxis_native_box_bigint(struct laxis_environment *env,
     const int64_t handle=laxis_arena_bigint_allocate(env->arena,bytes,length);
     return handle<0 ? -53 : handle;
 }
-/* The kernel has already normalized the signed little-endian result. */
-INTERNAL int64_t laxis_native_division_box(struct laxis_environment *env,
-        const unsigned char *bytes,int64_t length) {
-    if (length<1 || !bytes) return -53;
-    if (length>8) return laxis_native_box_bigint(env,bytes,length);
-    uint64_t bits=bytes[length-1]>=128 ? UINT64_MAX : UINT64_C(0);
-    for (int64_t i=length;i>0;--i) bits=(bits<<8)|bytes[i-1];
-    int64_t word;
-    memcpy(&word,&bits,sizeof word);
-    return laxis_native_box_i64(env,word);
-}
 INTERNAL int64_t laxis_native_bigint_equal(void *arena,int64_t left,int64_t right) {
     const struct laxis_native_text_view a=laxis_arena_bigint_view(arena,left);
     const struct laxis_native_text_view b=laxis_arena_bigint_view(arena,right);
@@ -588,6 +577,7 @@ STUDIO_UNARY_ADAPTER(unit,laxis_native_unit_predicate)
 STUDIO_UNARY_ADAPTER(bigint,laxis_reader_native_pred_bigint)
 STUDIO_UNARY_ADAPTER(length,laxis_reader_native_list_length)
 STUDIO_UNARY_ADAPTER(reverse,laxis_reader_native_reverse_list)
+STUDIO_UNARY_ADAPTER(to_bigint,laxis_reader_native_bigint)
 #undef STUDIO_UNARY_ADAPTER
 
 /* A native variadic primitive receives the checked argument vector directly
@@ -619,7 +609,8 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {1,0,studio_primitive_bigint},
         {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_text_concat},
         {1,0,studio_primitive_length},{1,0,studio_primitive_reverse},
-        {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_append},{2,0,studio_primitive_at}
+        {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_append},{2,0,studio_primitive_at},
+        {1,0,studio_primitive_to_bigint}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],
