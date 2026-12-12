@@ -123,14 +123,21 @@
 (defn timer_wall_now ((q :i64)) :i64 -3)
 (defn timer_wall_sleep ((q :i64) (deadline :i64)) :i64 -3)
 
-(defn owned_timer_after ((env :i64) (delay :i64) (function :i64)) :i64
+(defn owned_timer_schedule ((env :i64) (delay :i64) (function :i64) (periodic :i64)) :i64
     (let ((q (owned_timer_queue env)))
         (if (< q 0) q
             (let ((arena (owned_timer_arena env)))
-                (timer_project_status env 0
+                (timer_project_status env periodic
                     (if (= (owned_timer_kind arena delay) 3)
-                        (timer_schedule_boxed_value q (owned_timer_word arena delay) 0 function)
+                        (timer_schedule_boxed_value q (owned_timer_word arena delay) periodic function)
                         -9))))))
+(defn owned_timer_after ((env :i64) (delay :i64) (function :i64)) :i64
+    (owned_timer_schedule env delay function 0))
+(defn owned_timer_every ((env :i64) (delay :i64) (function :i64)) :i64
+    (owned_timer_schedule env delay function 1))
+(defn owned_timer_clock ((env :i64)) :i64
+    (let ((q (owned_timer_queue env)))
+        (if (< q 0) q (owned_timer_box env (timer_field q 2)))))
 (defn owned_timer_advance ((env :i64) (duration :i64)) :i64
     (let ((q (owned_timer_queue env)))
         (if (< q 0) q

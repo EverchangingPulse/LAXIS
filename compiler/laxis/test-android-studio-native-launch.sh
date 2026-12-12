@@ -111,9 +111,28 @@ result = [part for line in Path(sys.argv[1]).read_text().splitlines()
 assert any("\n"+sys.argv[2]+"\n" in part for part in result), result
 PYTHON
     done
-    for name in clock event mixed-owner; do
+    periodic_source='(let ((id (every-ms 2 (fn (due) (clock-ms))))) (let ((n (advance-time-ms 6))) (cancel-timer id) (+ (* n 100) (clock-ms))))'
+    printf '%s\n' "$periodic_source" > "$w/projects/cli/src/periodic-timer.lxs"
+    task run src/periodic-timer.lxs Debug > "$w/periodic-task.out"
+    grep -Fxq '306' "$w/periodic-task.out"
+    timeout 30 "$qemu" "$cli" studio-request "$w" run-mode '' "$periodic_source" > "$w/periodic-editor.out"
+    python3 - "$w/periodic-editor.out" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+def strings(item):
+    if isinstance(item, str):
+        yield item
+    elif isinstance(item, list):
+        for child in item:
+            yield from strings(child)
+result = [part for line in Path(sys.argv[1]).read_text().splitlines()
+          for part in strings(json.loads(line))]
+assert any("\n306\n" in part for part in result), result
+PYTHON
+    for name in wall event mixed-owner; do
         case "$name" in
-            clock) source='(clock-ms)';;
+            wall) source='(run-for-ms 1)';;
             event) source="(emit-event 'test 1)";;
             mixed-owner) source="(do (after-ms 1 (fn (due) due)) $restart_source)";;
         esac
@@ -125,18 +144,23 @@ PYTHON
         if [[ $name == mixed-owner ]]; then
             grep -Fq 'Native Run cannot combine virtual timers with the restart owner.' "$w/$name.out"
         else
-            grep -Fq 'Native virtual timer Run supports only after-ms, advance-time-ms, and cancel-timer.' "$w/$name.out"
+            grep -Fq 'Native virtual timer Run supports only after-ms, every-ms, cancel-timer, clock-ms, and advance-time-ms.' "$w/$name.out"
         fi
     done
     echo "PASS: editor and project Native Run use closed virtual timers and reject wall/event and mixed owners"
-    # The Project menu emits a file-command, then displays the result in Console.
-    printf '%s\n' "$virtual_timer" > "$w/projects/cli/src/main.lxs"
-    timeout 90 "$qemu" "$cli" studio-request "$w" switch-project cli '' \
-        file-command run-project-plan "$virtual_timer" panel Console "$virtual_timer" > "$w/timer-project-menu.out"
-    python3 - "$w/timer-project-menu.out" <<'PYTHON'
+    # Open Project commands, select its offered file-command, then render the Console.
+    for expected in 2 306; do
+        if [[ $expected == 2 ]]; then menu_source=$virtual_timer; else menu_source=$periodic_source; fi
+        printf '%s\n' "$menu_source" > "$w/projects/cli/src/main.lxs"
+        timeout 90 "$qemu" "$cli" studio-request "$w" switch-project cli '' \
+            project-menu '' "$menu_source" file-command run-project-plan "$menu_source" \
+            panel Console "$menu_source" > "$w/timer-project-menu.out"
+        python3 - "$w/timer-project-menu.out" "$expected" <<'PYTHON'
 import json
 from pathlib import Path
 import sys
+def contains(item, value):
+    return item == value or (isinstance(item, list) and any(contains(child, value) for child in item))
 def consoles(item):
     if isinstance(item, list):
         if len(item) > 3 and item[0] == "console" and isinstance(item[3], str):
@@ -144,11 +168,13 @@ def consoles(item):
         else:
             for child in item:
                 yield from consoles(child)
-model = json.loads(Path(sys.argv[1]).read_text().splitlines()[-1])
-assert any(text.strip() == "2" for text in consoles(model)), model
+models = [json.loads(row) for row in Path(sys.argv[1]).read_text().splitlines()]
+assert len(models) == 4 and contains(models[1], "Run project with dependencies"), models
+assert any(text.strip() == sys.argv[2] for text in consoles(models[-1])), models[-1]
 PYTHON
+    done
     printf '%s\n' '(* 6 7)' > "$w/projects/cli/src/main.lxs"
-    echo "PASS: Project menu runs the closed virtual timer for a single-file project"
+    echo "PASS: Project menu runs one-shot and periodic virtual timers for a single-file project"
     status=0
     task run ../out.lxs Debug > "$w/reject.out" || status=$?
     test "$status" -eq 1

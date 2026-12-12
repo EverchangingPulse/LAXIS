@@ -23,7 +23,7 @@ if $owned; then
         "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" \
         -lm -o owned-virtual-timer
     timeout 15 "$qemu" ./owned-virtual-timer
-    echo "PASS: ARM64 owned virtual timer scheduling, cancellation, reentry and isolation without C timer runtime"
+    echo "PASS: ARM64 owned virtual clock, once/periodic scheduling, cancellation, reentry and isolation without C timer runtime"
     exit
 fi
 cat > timers.lxs <<'LXS'

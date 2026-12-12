@@ -67,7 +67,9 @@ LXS
 (defn emit-owned-fixture-aliases () (list true (text+
         ".text\n.global laxis_native_timer_after\n.hidden laxis_native_timer_after\n.set laxis_native_timer_after,laxis_reader_owned_timer_after\n"
         ".global laxis_native_timer_advance\n.hidden laxis_native_timer_advance\n.set laxis_native_timer_advance,laxis_reader_owned_timer_advance\n"
-        ".global laxis_native_timer_cancel\n.hidden laxis_native_timer_cancel\n.set laxis_native_timer_cancel,laxis_reader_owned_timer_cancel\n")))
+        ".global laxis_native_timer_cancel\n.hidden laxis_native_timer_cancel\n.set laxis_native_timer_cancel,laxis_reader_owned_timer_cancel\n"
+        ".global laxis_native_timer_every\n.hidden laxis_native_timer_every\n.set laxis_native_timer_every,laxis_reader_owned_timer_every\n"
+        ".global laxis_native_timer_now\n.hidden laxis_native_timer_now\n.set laxis_native_timer_now,laxis_reader_owned_timer_clock\n")))
 LXS
     else
     cat <<'LXS'

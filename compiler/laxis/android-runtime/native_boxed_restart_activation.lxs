@@ -11,12 +11,12 @@
         (let ((words (word_buffer_get canonical 1 n)) (ro (word_buffer_get canonical 2 n))
               (ro_size (word_buffer_get canonical 3 n)))
             (if (boxed_run_layout_ok words ro ro_size)
-                (boxed_run_round_page (+ (boxed_run_ro_targets ro ro_size) 144)) 0))
+                (boxed_run_round_page (+ (boxed_run_ro_targets ro ro_size) 160)) 0))
         0))
 
 ; Read only a record which passed the exact canonical/candidate and typed
 ; relocation validation. Common numeric/closure imports do not arm an owner.
-; 10..14 remain restart-only; 15..17 are virtual-only. Never arm both.
+; 10..14 remain restart-only; 15..19 are virtual-only. Never arm both.
 (defn boxed_run_import_lane ((record :i64) (n :i64) (at :i64) (bits :i64)) :i64
     (if (= at n) (if (= bits 3) -52 bits)
         (let ((kind (word_buffer_get record at n))
