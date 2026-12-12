@@ -345,6 +345,22 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int git_editor_dispatch(int fd,const char *kind) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-git-editor"),str(kind),empty);
+    if(reply<0) fprintf(stderr,"Git editor %s returned %lld\n",kind,(long long)reply);
+    CHECK(reply>0);
+    expect_text(laxis_arena_car(memory,reply),strcmp(kind,"stale") ? "src/git-editor-fixture.lxs" : "");
+    reply=laxis_arena_cdr(memory,reply);
+    expect_text(laxis_arena_car(memory,reply),!strcmp(kind,"valid") ? "1:A\n2:A\n" : "");
+    expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,reply)),
+        strcmp(kind,"stale") ? "1\tabcdef123456 · Sam 🐋\n" : "");
+    printf("PASS: native Git editor handles %s annotation input without invoking Git\n",kind);
+    return 0;
+}
+
 static int git_comparison_dispatch(int fd,int valid) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -974,6 +990,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-git-repository-capped") ? git_repository_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-comparison-valid") ? git_comparison_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-git-comparison-unsafe") ? git_comparison_dispatch(fd,0) :
+            !strncmp(argv[2],"dispatch-git-editor-",20) ? git_editor_dispatch(fd,argv[2]+20) :
             !strcmp(argv[2],"dispatch-export-bad-dispatch") ? export_inputs_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-export-duplicate-dispatch") ? export_inputs_dispatch(fd,2) :
             !strcmp(argv[2],"dispatch-export-symlink") ? export_plan_dispatch(fd,1) :

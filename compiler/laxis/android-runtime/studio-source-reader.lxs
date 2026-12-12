@@ -652,3 +652,18 @@
                                         (if (= status -52) 0 text)))))
                         0)
                     source)))))
+
+; Git line numbers are nonnegative, bounded machine integers. Reject a
+; malformed or oversized field as -1 before it can feed a range or offset.
+(defn ss_git_decimal ((arena :i64) (source :i64) (pos :i64)
+                      (length :i64) (value :i64)) :i64
+    (if (= pos length) value
+        (let ((digit (- (native_text_byte arena source pos) 48)))
+            (if (if (< digit 0) 1 (if (< 9 digit) 1
+                    (if (< 214748364 value) 1 (if (= value 214748364) (< 7 digit) 0))))
+                -1 (ss_git_decimal arena source (+ pos 1) length (+ (* value 10) digit))))))
+
+(defn native_git_editor_number ((env :i64) (source :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((length (native_text_size arena source)))
+            (native_box_word env (if (< 0 length) (ss_git_decimal arena source 0 length 0) -1)))))

@@ -946,6 +946,21 @@ fi
               git-compare-status-entry git-compare-path git-compare-refresh git-compare-select
               git-compare-result git-compare-command git-file-diff git-tab-command git-show-commit))))
 
+(defn launch-git-editor-actions (forms)
+    (append
+        '((defn git-editor-number (value) (studio-git-editor-number value))
+          (defn studio-git-editor-section-step (lines stop saved)
+            (if (null? lines) (reverse saved)
+                (if (eq? (car lines) stop) (reverse saved)
+                    (studio-git-editor-section-step (cdr lines) stop (cons (car lines) saved)))))
+          (defn git-editor-section-lines (lines stop)
+            (studio-git-editor-section-step lines stop nil)))
+        (map (fn (name) (launch-scalar-definition forms name))
+            '(git-editor-watch-enabled? git-editor-watch-command git-editor-first-prefixed
+              git-editor-section git-editor-range git-editor-hunk-mark git-editor-marker-text
+              git-editor-blame-entry git-editor-blame-step git-editor-watch-result
+              git-editor-menu git-editor-event))))
+
 (defn launch-project-command (forms)
     (let ((command (launch-scalar-definition forms 'ps-command)))
         (list
@@ -1695,8 +1710,7 @@ fi
     (append
         (launch-renderer-declarations forms '(project-symbols) "production project symbols")
         (launch-renderer-declarations forms
-            '(git-editor-watch-enabled? git-editor-watch-command
-              git-editor-valid-snapshot? git-editor-watch-label git-editor-node)
+            '(git-editor-valid-snapshot? git-editor-watch-label git-editor-node)
             "production editor annotations")
         (launch-renderer-declarations forms '(chat-text) "production chat status")
         (launch-renderer-declarations forms '(debug-report profile-report panel-text) "production execution panel")
@@ -1818,6 +1832,7 @@ fi
                        (launch-project-properties forms)
                        (launch-chat-local-actions forms)
                        (launch-chat-router forms)
+                       (launch-git-editor-actions forms)
                        (launch-renderer-declarations forms '(terminal-command) "native terminal routing")
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)

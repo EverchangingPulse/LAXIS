@@ -88,6 +88,17 @@ cat > dispatch.lxs <<'LXS'
                     (if (eq? argument "ready") "Git fixture\nLAXIS-REPO:/tmp/New repository\n[exit 0]"
                         "Git fixture\nLAXIS-REPO:/tmp/Invalid repository\n[output capped]\n[exit 0]"))
                 (list git-ready git-target git-admin-kind git-pending git-file git-patch git-deferred build-action)))
+        ((eq? event "ui-git-editor")
+            (do (set active "src/git-editor-fixture.lxs")
+                (set buffer (if (eq? argument "stale") "Unsaved change" (host-read active)))
+                (set git-ready true) (set git-editor-enabled true) (set git-auto-refresh true)
+                (set git-editor-blame-enabled true)
+                (git-editor-watch-result (text+
+                    "Git fixture\nLAXIS-EDITOR-PREFIX:\nLAXIS-EDITOR-ACTIVE:src/git-editor-fixture.lxs\n"
+                    "LAXIS-EDITOR-STATUS\n M src/git-editor-fixture.lxs\nLAXIS-EDITOR-HUNKS\n"
+                    (if (eq? argument "overflow") "@@ -0,0 +1,9223372036854775808 @@\n" "@@ -0,0 +1,2 @@\n")
+                    "LAXIS-EDITOR-BLAME\nabcdef1234567890 1 1 1\nauthor Sam 🐋\n[exit 0]"))
+                (list git-editor-active git-editor-markers git-editor-blame)))
         ((eq? event "ui-git-comparison")
             (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
                 (if (eq? argument "valid")
@@ -237,6 +248,11 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-repository-ready
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-comparison-valid
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-comparison-unsafe
+        printf '%s\n' '(+ 1 2)' '(+ 3 4)' > "$mode/src/git-editor-fixture.lxs"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-valid
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-stale
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-overflow
+        rm -- "$mode/src/git-editor-fixture.lxs"
         grep -Fxq '/tmp/New repository' "$mode/ide/git-target.lisp"
         rm -- "$mode/ide/git-target.lisp"
         grep -Fxq '25000' "$mode/ide/assistant-budget.lisp"

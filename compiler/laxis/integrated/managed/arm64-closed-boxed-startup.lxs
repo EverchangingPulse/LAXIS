@@ -41,6 +41,7 @@
         ((eq? op 'text->codepoints) "laxis_reader_native_text_codepoints")
         ((eq? op 'studio-git-shell-quote) "laxis_reader_native_git_shell_quote")
         ((eq? op 'studio-git-decode-path) "laxis_reader_native_git_decode_path")
+        ((eq? op 'studio-git-editor-number) "laxis_reader_native_git_editor_number")
         ((eq? op 'studio-remove-assembly) "laxis_native_studio_remove_assembly")
         ((eq? op 'cancel-timer) "laxis_native_timer_cancel")
         ((eq? op 'off-event) "laxis_native_event_unsubscribe")
