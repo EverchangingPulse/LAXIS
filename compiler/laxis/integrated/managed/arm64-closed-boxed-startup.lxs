@@ -1095,6 +1095,12 @@
         ((eq? name 'anchor) '("canvas_anchor" 4 "laxis_reader_canvas_session_anchor"))
         ((eq? name 'center) '("canvas_center" 2 "laxis_reader_canvas_session_center"))
         ((eq? name 'graphics-capabilities) '("canvas_capabilities" 0 "laxis_reader_canvas_session_capabilities"))
+        ((eq? name 'sqrt) '("math_sqrt" 1 "laxis_reader_math_session_sqrt"))
+        ((eq? name 'bit-not) '("math_bit_not" 1 "laxis_reader_math_session_bit_not"))
+        ((eq? name 'bit-and) '("math_bit_and" 2 "laxis_reader_math_session_bit_and"))
+        ((eq? name 'bit-or) '("math_bit_or" 2 "laxis_reader_math_session_bit_or"))
+        ((eq? name 'bit-xor) '("math_bit_xor" 2 "laxis_reader_math_session_bit_xor"))
+        ((eq? name 'real-pow) '("math_real_pow" 2 "laxis_reader_math_session_real_pow"))
         (else nil)))
 
 (defn arm64-boxed-studio-primitive? (name)

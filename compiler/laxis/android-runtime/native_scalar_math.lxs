@@ -1,0 +1,96 @@
+; Native scalar numeric entry points. ARM64 calculates the square root;
+; integer and floating payloads are interpreted without a host evaluator.
+(defn math_sqrt ((arena :i64) (words :i64) (value :i64)) :i64
+    (let ((kind (cc_kind arena words value)) (bits (cc_field arena words value 1)))
+        (if (= kind 3)
+            (if (< bits 0) -52 (cc_box_scalar arena words 9 (math_word_sqrt bits)))
+            (if (= kind 9)
+                (if (if (< bits 0) (= (bit-and bits 9223372036854775807) 0) 1)
+                    (cc_box_scalar arena words 9 (math_real_sqrt bits))
+                    -52) -52))))
+
+(defn math_bit_valid ((arena :i64) (words :i64) (value :i64)) :i64
+    (= (cc_kind arena words value) 3))
+
+(defn math_bit_not ((arena :i64) (words :i64) (value :i64)) :i64
+    (if (math_bit_valid arena words value)
+        (cc_box_scalar arena words 3 (bit-xor (cc_field arena words value 1) -1)) -52))
+
+(defn math_bit_and ((arena :i64) (words :i64) (left :i64) (right :i64)) :i64
+    (if (if (math_bit_valid arena words left) (math_bit_valid arena words right) 0)
+        (cc_box_scalar arena words 3 (bit-and (cc_field arena words left 1) (cc_field arena words right 1))) -52))
+
+(defn math_bit_or ((arena :i64) (words :i64) (left :i64) (right :i64)) :i64
+    (if (if (math_bit_valid arena words left) (math_bit_valid arena words right) 0)
+        (cc_box_scalar arena words 3 (bit-or (cc_field arena words left 1) (cc_field arena words right 1))) -52))
+
+(defn math_bit_xor ((arena :i64) (words :i64) (left :i64) (right :i64)) :i64
+    (if (if (math_bit_valid arena words left) (math_bit_valid arena words right) 0)
+        (cc_box_scalar arena words 3 (bit-xor (cc_field arena words left 1) (cc_field arena words right 1))) -52))
+
+(defn math_session_sqrt ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (math_sqrt arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn math_session_bit_not ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (math_bit_not arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn math_session_bit_and ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (math_bit_and arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))
+
+(defn math_session_bit_or ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (math_bit_or arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))
+
+(defn math_session_bit_xor ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (math_bit_xor arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))
+
+(defn math_real_kind_ok ((kind :i64)) :i64
+    (if (= kind 3) 1 (= kind 9)))
+
+(defn math_real_pow ((arena :i64) (words :i64) (left :i64) (right :i64)) :i64
+    (let ((a (cc_kind arena words left)) (b (cc_kind arena words right)))
+        (if (if (math_real_kind_ok a) (math_real_kind_ok b) 0)
+            (let ((result (math_pow_bits (cc_field arena words left 1) a
+                                        (cc_field arena words right 1) b)))
+                (if (= (bit-and result 9218868437227405312) 9218868437227405312)
+                    -52 (cc_box_scalar arena words 9 result)))
+            -52)))
+
+(defn math_session_real_pow ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (math_real_pow arena words
+                        (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))

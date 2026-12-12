@@ -47,6 +47,7 @@
         ((eq? op '=) "    cmp x9, x0\n    cset x0, eq\n")
         ((eq? op 'bit-xor) "    eor x0, x9, x0\n")
         ((eq? op 'bit-and) "    and x0, x9, x0\n")
+        ((eq? op 'bit-or) "    orr x0, x9, x0\n")
         ((eq? op '*) "    mul x0, x9, x0\n")
         ((eq? op 'word_div) "    sdiv x0, x9, x0\n")
         ((eq? op 'word_rem) "    sdiv x10, x9, x0\n    msub x0, x10, x0, x9\n")

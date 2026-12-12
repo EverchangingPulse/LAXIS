@@ -1,0 +1,29 @@
+(defn scalar_test_value ((arena :i64) (handle :i64) (bits :i64) (kind :i64)) :i64
+    (if (= (cc_kind arena 384 handle) kind) (= (cc_field arena 384 handle 1) bits) 0))
+
+(defn scalar_test_pow ((arena :i64) (two :i64) (three :i64) (negative :i64)) :i64
+    (let ((fraction (cc_box_scalar arena 384 9 4602678819172646912))
+          (subnormal (cc_box_scalar arena 384 3 -1074))
+          (nine (cc_box_scalar arena 384 3 9)))
+        (if (scalar_test_value arena (math_real_pow arena 384 two three) 4620693217682128896 9)
+            (if (scalar_test_value arena (math_real_pow arena 384 negative three) -4602678819172646912 9)
+                (if (= (math_real_pow arena 384 negative fraction) -52)
+                    (if (scalar_test_value arena (math_real_pow arena 384 two subnormal) 1 9)
+                        (if (scalar_test_value arena (math_real_pow arena 384 nine fraction)
+                                4613937818241073152 9) 0 7) 6)
+                    5) 4) 3)))
+
+(defn test () :i64
+    (let ((arena (static_word_buffer 384)))
+        (if (= (cc_init arena 384 80) 0)
+            (let ((two (cc_box_scalar arena 384 3 2)) (three (cc_box_scalar arena 384 3 3))
+                  (negative (cc_box_scalar arena 384 3 -2)) (nine (cc_box_scalar arena 384 3 9))
+                  (zero_negative (cc_box_scalar arena 384 9 -9223372036854775808)))
+                (if (if (scalar_test_value arena (math_sqrt arena 384 nine) 4613937818241073152 9)
+                        (if (= (math_sqrt arena 384 negative) -52)
+                            (scalar_test_value arena (math_sqrt arena 384 zero_negative)
+                                -9223372036854775808 9) 0) 0)
+                    (if (scalar_test_value arena (math_bit_xor arena 384 three two) 1 3)
+                        (scalar_test_pow arena two three negative) 2)
+                    1))
+            8)))

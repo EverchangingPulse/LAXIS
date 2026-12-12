@@ -51,6 +51,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/studio_lazy_sequences.lxs" lazy-sequences.lxs
     cp "$root/android-runtime/native_shared_lazy_array.lxs" shared-lazy-array.lxs
     cp "$root/android-runtime/native_canvas.lxs" canvas.lxs
+    cp "$root/android-runtime/native_scalar_math.lxs" scalar-math.lxs
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
     cp "$root/android-runtime/native_doubly_linked_list.lxs" doubly-linked.lxs
     cp "$root/android-runtime/native_dictionary_pairs.lxs" dictionary-pairs.lxs
@@ -83,6 +84,7 @@ fi
         standalone-reader-backend closed-source-units closed-callbacks closed-startup closed-boxed-startup workspace-seed-producer; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
+    cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat <<'LXS'
 (defn launch-circular-descriptor (spec)
     (let ((name (car spec)) (arity (at spec 1)))
@@ -192,6 +194,17 @@ fi
         ".p2align 2\n.hidden laxis_shared_publish_state\nlaxis_shared_publish_state:\n"
         "    stlr w1, [x0]\n    mov x1, #129\n    mov w2, #0x7fffffff\n    mov x8, #98\n    svc #0\n"
         "    mov x0, #0\n    ret\n"))
+
+(defn launch-scalar-math-kernel ()
+    (text+
+        ".text\n.p2align 2\n.hidden laxis_math_pow_bits\nlaxis_math_pow_bits:\n"
+        "    cmp x1, #9\n    b.ne 1f\n    fmov d0, x0\n    b 2f\n1:\n    scvtf d0, x0\n"
+        "2:\n    cmp x3, #9\n    b.ne 3f\n    fmov d1, x2\n    b 4f\n3:\n    scvtf d1, x2\n"
+        "4:\n    str x30, [sp, #-16]!\n    bl laxis_pow_scalar\n    ldr x30, [sp], #16\n    fmov x0, d0\n    ret\n"
+        ".text\n.p2align 2\n.hidden laxis_math_word_sqrt\nlaxis_math_word_sqrt:\n"
+        "    scvtf d0, x0\n    fsqrt d0, d0\n    fmov x0, d0\n    ret\n"
+        ".p2align 2\n.hidden laxis_math_real_sqrt\nlaxis_math_real_sqrt:\n"
+        "    fmov d0, x0\n    fsqrt d0, d0\n    fmov x0, d0\n    ret\n"))
 
 (defn launch-circular-cons ()
     (text+
@@ -433,6 +446,21 @@ fi
               (introspect_intern 4 "laxis_reader_introspect_intern")
               (canvas_software_address 0 "laxis_stack_trace_software_address")
               ))
+        (launch-real-power-kernel)
+        (launch-scalar-math-kernel)
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file "scalar-math.lxs") "\n)"))
+            '((native_buffer_capability 0 "")
+              (math_pow_bits 4 "laxis_math_pow_bits")
+              (math_word_sqrt 1 "laxis_math_word_sqrt") (math_real_sqrt 1 "laxis_math_real_sqrt")
+              (cc_kind 3 "laxis_reader_cc_kind")
+              (cc_field 4 "laxis_reader_cc_field")
+              (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+              (cc_box_scalar 4 "laxis_reader_cc_box_scalar")
+              (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
+              (circular_session_arena 1 "laxis_reader_circular_session_arena")
+              (circular_session_words 1 "laxis_reader_circular_session_words")
+              ))
         (apply text+
             (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
                 '(circular-list list->circular-list circular-list->list circular-list-ref circular-list-append circular-list-insert
@@ -462,7 +490,7 @@ fi
                   priority-queue-empty? stack-trace
                   text-line-index text-line-index? text-line-count text-line-at
                   trie trie-insert trie-lookup trie-prefix type-of value-size socket? window? %shared-lazy-array? semaphore semaphore-acquire! semaphore-release! shared-lazy-array
-                  canvas canvas? canvas-size rgb pixel clear draw-pixel draw-rect draw-line draw-circle draw-image anchor center graphics-capabilities)))))
+                  canvas canvas? canvas-size rgb pixel clear draw-pixel draw-rect draw-line draw-circle draw-image anchor center graphics-capabilities sqrt bit-not bit-and bit-or bit-xor real-pow)))))
 
 (defn stage-policy ()
     (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))
