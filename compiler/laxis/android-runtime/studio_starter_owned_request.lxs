@@ -1,0 +1,53 @@
+; Requires the two compiled template providers generated from committed blobs.
+; Only the three metadata fields may come from the request. The private owner
+; supplies a stage name and publisher, never user-supplied authority.
+(defn studio-starter-owned-fields? (fields)
+    (if (if (list? fields) (= (length fields) 3) false)
+        (sequence-all? (fn (field) (string? field)) fields) false))
+
+(defn studio-starter-owned-prepare (fields stage)
+    (let ((name (car fields)) (label (at fields 1)) (id (at fields 2)))
+        ; This is preliminary validation only. The scoped owner must probe
+        ; vacancy and use an atomic no-replace rename even after a valid plan.
+        (let ((candidate (studio-android-starter-plan name label id
+                            (studio-starter-counter-source) (studio-starter-counter-tests) 'vacant)))
+            (if (car candidate)
+                (let ((rows (at candidate 3)))
+                    (let ((layout (studio-starter-owner-plan "projects" stage name (map car rows))))
+                        (if (car layout) (list true layout rows) layout)))
+                candidate))))
+
+(defn studio-starter-owned-row-shape? (row)
+    (if (if (list? row) (= (length row) 2) false)
+        (if (string? (car row)) (string? (at row 1)) false) false))
+
+(defn studio-starter-owned-shapes? (layout rows)
+    (if (if (list? layout) (if (= (length layout) 6) (eq? (car layout) true) false) false)
+        (if (if (list? rows) (= (length rows) 4) false)
+            (sequence-all? (fn (row) (studio-starter-owned-row-shape? row)) rows) false)
+        false))
+
+(defn studio-starter-owned-publish-validated (layout rows publish)
+    (if (studio-starter-owned-shapes? layout rows)
+        (let ((canonical (studio-starter-owner-plan (at layout 1) (at layout 2) (at layout 3)
+                            (map car rows))))
+            (if (studio-data-equal? canonical layout)
+                (if (if (eq? (at (at rows 1) 1) (studio-starter-counter-source))
+                        (eq? (at (at rows 2) 1)
+                            (text+ "(load \"src/project-entry.lxs\")\n" (studio-starter-counter-tests))) false)
+                    (funcall publish layout rows)
+                    (list false "Starter template content does not match the compiled provider."))
+                (list false "Starter output paths do not match the validated publication layout.")))
+        (list false "Invalid starter publication inputs.")))
+
+(defn studio-starter-owned-request (argument stage publish)
+    (let ((parsed (host-layout-read argument)))
+        (if (car parsed)
+            (let ((fields (at parsed 1)))
+                (if (studio-starter-owned-fields? fields)
+                    (let ((prepared (studio-starter-owned-prepare fields stage)))
+                        (if (car prepared)
+                            (studio-starter-owned-publish-validated (at prepared 1) (at prepared 2) publish)
+                            prepared))
+                    (list false "Expected project slug, app name and Android application ID.")))
+            (list false "Invalid starter request."))))

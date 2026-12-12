@@ -1,6 +1,42 @@
 #!/usr/bin/env bash
 # Offline extraction and direct ARM64 lowering of a build-owned Studio seed.
 set -euo pipefail
+# Generate the optional, build-owned Counter provider without compiling a
+# full Studio seed. Use one pinned commit for both files, not loose assets.
+if [[ ${1:-} == --starter-template-source ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --starter-template-source LAXIS_BOOTSTRAP OUTPUT.lxs" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    repo=$(git -C "$root" rev-parse --show-toplevel)
+    commit=$(git -C "$repo" rev-parse --verify HEAD^{commit})
+    bootstrap=$(realpath -- "$2")
+    out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
+    [[ "$out" == *.lxs && ! -L "$out" && ( ! -e "$out" || -f "$out" ) ]] || exit 2
+    work=$(mktemp -d)
+    pending=
+    trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -f -- "$pending"; fi' EXIT
+    capture() {
+        local path=$1 destination=$2 metadata object
+        metadata=$(git -C "$repo" ls-tree --format='%(objectmode) %(objecttype)' "$commit" -- "$path")
+        [[ "$metadata" == '100644 blob' ]] || { echo "Invalid build-owned starter blob: $path" >&2; return 1; }
+        [[ -f "$repo/$path" && ! -L "$repo/$path" ]] || {
+            echo "Missing or linked starter input: $path" >&2; return 1;
+        }
+        object=$(git -C "$repo" rev-parse --verify "$commit:$path")
+        git -C "$repo" cat-file blob "$object" > "$destination"
+        [[ $(git -C "$repo" hash-object --stdin < "$destination") == "$object" ]] || {
+            echo "Invalid starter blob content: $path" >&2; return 1;
+        }
+        cmp -s -- "$destination" "$repo/$path" || { echo "Starter input differs from selected commit: $path" >&2; return 1; }
+    }
+    capture examples/standalone-counter/src/counter.lxs "$work/counter.lxs"
+    capture examples/standalone-counter/tests/counter-tests.lxs "$work/tests.lxs"
+    pending=$(mktemp --tmpdir="$(dirname -- "$out")" .laxis-starter-provider-XXXXXXXX.lxs)
+    "$bootstrap" call-task "$root/studio_starter_template_source.lxs" emit-starter-template-source \
+        "$work/counter.lxs" "$work/tests.lxs" > "$pending"
+    mv -T -- "$pending" "$out"
+    pending=
+    exit
+fi
 profile=0
 if [[ ${1:-} == --native-launch ]]; then
     profile=2

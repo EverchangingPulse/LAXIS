@@ -1,0 +1,25 @@
+; Non-release ARM64 fixture. The instrumentation supplies a private publisher
+; adapter around the real scoped owner and never requests a guest capability.
+(defn starter-owner-fixture-mismatches (mode)
+    (let ((prepared (studio-starter-owned-prepare '("counter" "Native Counter" "org.example.counter")
+                      ".laxis-starter-entry-proof")))
+        (if (car prepared)
+            (let ((layout (at prepared 1)) (rows (at prepared 2)))
+                (let ((publish (fn (safe-layout safe-rows)
+                                 (starter-owner-fixture-publish safe-layout safe-rows))))
+                    (cond
+                        ((= mode 4)
+                            (studio-starter-owned-publish-validated (with-at layout 3 "wrong") rows publish))
+                        ((= mode 5)
+                            (studio-starter-owned-publish-validated layout (cdr rows) publish))
+                        (else
+                            (studio-starter-owned-publish-validated layout
+                                (with-at rows 1 (list (car (at rows 1)) "(defn altered () 1)"))
+                                publish)))))
+            prepared)))
+
+(defn check-studio-starter-owned-request (argument mode)
+    (if (< 3 mode)
+        (starter-owner-fixture-mismatches mode)
+        (studio-starter-owned-request argument ".laxis-starter-entry-proof"
+            (fn (layout rows) (starter-owner-fixture-publish layout rows)))))

@@ -1,0 +1,23 @@
+; Offline compiler task. The driver supplies two immutable blobs from the
+; selected checkout's commit, never loose workspace files or request data.
+(defn starter-template-emit-definition (name bytes)
+    (text+ (list 'defn name nil bytes) "\n"))
+
+(defn starter-template-source-ok? (bytes)
+    (if (string? bytes)
+        (let ((count (text-length bytes)))
+            (if (< 0 count)
+                (if (not (< 65536 count))
+                    (not (text-contains? bytes (codepoints->text (list 0)))) false)
+                false))
+        false))
+
+(defn emit-starter-template-source (counter-blob test-blob)
+    (let ((counter (read-text-file counter-blob))
+          (tests (read-text-file test-blob)))
+        (if (if (starter-template-source-ok? counter)
+                (starter-template-source-ok? tests) false)
+            (list true
+                (text+ (starter-template-emit-definition 'studio-starter-counter-source counter)
+                       (starter-template-emit-definition 'studio-starter-counter-tests tests)))
+            (list false "Invalid build-owned Counter template blobs."))))
