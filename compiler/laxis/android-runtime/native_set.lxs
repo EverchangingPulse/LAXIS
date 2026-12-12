@@ -1,0 +1,363 @@
+; Native hash set, same table ABI as dictionaries but separate tag (35).
+; Key-only rows retain the first canonical boxed value for equal keys.
+(defn set_probe ((arena :i64) (words :i64) (table :i64) (width :i64)
+                 (key :i64) (row :i64) (left :i64)) :i64
+    (if (= left 0) -53
+        (let ((stored (pairs_row_word table (* 2 row) width)))
+            (if (if (= stored 0) 1 (pairs_key_equal arena words stored key)) row
+                (set_probe arena words table width key
+                    (bit-and (- (word_div width 2) 1) (+ row 1)) (- left 1))))))
+
+(defn set_key_row ((arena :i64) (words :i64) (table :i64) (width :i64) (key :i64)) :i64
+    (let ((hash (pairs_key_hash arena words key)) (rows (word_div width 2)))
+        (if (< hash 0) hash
+            (set_probe arena words table width key (bit-and (- rows 1) hash) rows))))
+
+(defn set_insert_key ((arena :i64) (words :i64) (table :i64) (width :i64) (key :i64)) :i64
+    (let ((row (set_key_row arena words table width key)))
+        (if (< row 0) row
+            (let ((index (* row 2)))
+                (if (= (word_buffer_get table index width) 0)
+                    (if (= (word_buffer_set table index width key) 0) 0 -53) 0)))))
+
+(defn set_has_key ((arena :i64) (words :i64) (table :i64) (width :i64) (key :i64)) :i64
+    (let ((row (set_key_row arena words table width key)))
+        (if (< row 0) row (= (= (pairs_row_word table (* row 2) width) 0) 0))))
+
+(defn set_slot_offset ((arena :i64) (words :i64) (width :i64)) :i64
+    (let ((start (bit-and (+ (word_buffer_get arena 2 words) 7) -8)))
+        (if (if (< (word_buffer_get arena 0 words) (word_buffer_get arena 1 words))
+                (= (< (word_buffer_get arena 3 words) (+ start (* width 8))) 0) 0)
+            start -53)))
+
+(defn set_load_sequence ((arena :i64) (words :i64) (table :i64) (width :i64)
+                         (source :i64) (index :i64) (count :i64) (argv :i64)) :i64
+    (if (= index count) 0
+        (let ((key (if (= argv 0) (cc_field arena words source 1) (word_buffer_get source index count))))
+            (let ((inserted (set_insert_key arena words table width key)))
+                (if (< inserted 0) inserted
+                    (set_load_sequence arena words table width
+                        (if (= argv 0) (cc_field arena words source 2) source)
+                        (+ index 1) count argv))))))
+
+(defn set_build ((arena :i64) (words :i64) (source :i64) (count :i64) (argv :i64)) :i64
+    (if (< 4096 count) -53
+        (let ((width (* 2 (pairs_table_capacity (* count 2) 1))))
+            (let ((offset (set_slot_offset arena words width)))
+                (if (< offset 0) offset
+                    (let ((table (+ (pairs_text_base arena words) offset)))
+                        (let ((ready (pairs_table_clear table width 0)))
+                            (if (< ready 0) ready
+                                (let ((added (set_load_sequence arena words table width source 0 count argv)))
+                                    (if (< added 0) added
+                                        (pairs_publish_tag arena words offset (* width 8) 35)))))))))))
+
+(defn set_from_list ((arena :i64) (words :i64) (list :i64)) :i64
+    (let ((count (cc_count_list arena words list 0)))
+        (if (< count 0) count (set_build arena words list count 0))))
+
+(defn set_size_word ((arena :i64) (words :i64) (set_value :i64)) :i64
+    (let ((width (pairs_width_tag arena words set_value 35)))
+        (if (< width 0) width
+            (pairs_count_rows (pairs_address arena words set_value) width 0 0))))
+
+(defn set_box_size ((arena :i64) (words :i64) (set_value :i64)) :i64
+    (let ((size (set_size_word arena words set_value)))
+        (if (< size 0) size (cc_box_scalar arena words 3 size))))
+
+(defn set_empty ((arena :i64) (words :i64) (set_value :i64)) :i64
+    (let ((size (set_size_word arena words set_value)))
+        (if (< size 0) size (cc_box_scalar arena words 4 (= size 0)))))
+
+(defn set_predicate ((arena :i64) (words :i64) (value :i64)) :i64
+    (let ((kind (cc_kind arena words value)))
+        (if (< kind 0) -52 (cc_box_scalar arena words 4 (= kind 35)))))
+
+(defn set_to_list ((arena :i64) (words :i64) (set_value :i64)) :i64
+    (let ((width (pairs_width_tag arena words set_value 35)))
+        (if (< width 0) width
+            (let ((table (pairs_address arena words set_value)))
+                (if (< (- (word_buffer_get arena 1 words) (word_buffer_get arena 0 words))
+                       (pairs_count_rows table width 0 0)) -53
+                    (pairs_collect_rows arena words table width (- width 2) 1 0 0))))))
+
+(defn set_contains ((arena :i64) (words :i64) (set_value :i64) (key :i64)) :i64
+    (let ((width (pairs_width_tag arena words set_value 35)))
+        (if (< width 0) width
+            (let ((has (set_has_key arena words (pairs_address arena words set_value) width key)))
+                (if (< has 0) has (cc_box_scalar arena words 4 has))))))
+
+(defn set_copy_edit ((arena :i64) (words :i64) (source :i64) (source_width :i64)
+                     (table :i64) (width :i64) (index :i64) (remove :i64)) :i64
+    (if (= index source_width) 0
+        (let ((key (pairs_row_word source index source_width)))
+            (if (if (= key 0) 1 (if (= remove 0) 0 (pairs_key_equal arena words key remove)))
+                (set_copy_edit arena words source source_width table width (+ index 2) remove)
+                (let ((added (set_insert_key arena words table width key)))
+                    (if (< added 0) added
+                        (set_copy_edit arena words source source_width table width (+ index 2) remove)))))))
+
+(defn set_write_edit ((arena :i64) (words :i64) (old_table :i64)
+                      (old_width :i64) (key :i64) (remove :i64) (width :i64)) :i64
+    (let ((offset (set_slot_offset arena words width)))
+        (if (< offset 0) offset
+            (let ((table (+ (pairs_text_base arena words) offset)))
+                (let ((ready (pairs_table_clear table width 0)))
+                    (if (< ready 0) ready
+                        (let ((copied (set_copy_edit arena words old_table old_width table width 0
+                                       (if (= remove 0) 0 key))))
+                            (if (< copied 0) copied
+                                (let ((added (if (= remove 0) (set_insert_key arena words table width key) 0)))
+                                    (if (< added 0) added
+                                        (pairs_publish_tag arena words offset (* width 8) 35)))))))))))
+
+(defn set_edit ((arena :i64) (words :i64) (set_value :i64) (key :i64) (remove :i64)) :i64
+    (let ((old_width (pairs_width_tag arena words set_value 35)))
+        (if (< old_width 0) old_width
+            (let ((old_table (pairs_address arena words set_value)))
+                (let ((has (set_has_key arena words old_table old_width key)))
+                    (if (< has 0) has
+                        (let ((count (pairs_count_rows old_table old_width 0 0)))
+                            (let ((needed (if (= remove 0) (+ count (- 1 has)) (- count has))))
+                                (if (< 4096 needed) -53
+                                    (set_write_edit arena words old_table old_width key remove
+                                        (* 2 (pairs_table_capacity (* 2 needed) 1))))))))))))
+
+(defn set_subset_rows ((arena :i64) (words :i64) (source :i64) (width :i64)
+                       (other :i64) (other_width :i64) (index :i64)) :i64
+    (if (= index width) 1
+        (let ((key (pairs_row_word source index width)))
+            (if (= key 0) (set_subset_rows arena words source width other other_width (+ index 2))
+                (let ((has (set_has_key arena words other other_width key)))
+                    (if (< has 1) has
+                        (set_subset_rows arena words source width other other_width (+ index 2))))))))
+
+(defn set_subset ((arena :i64) (words :i64) (a :i64) (b :i64)) :i64
+    (let ((left (pairs_width_tag arena words a 35)) (right (pairs_width_tag arena words b 35)))
+        (if (< left 0) left
+            (if (< right 0) right
+                (let ((subset (set_subset_rows arena words
+                                (pairs_address arena words a) left (pairs_address arena words b) right 0)))
+                    (if (< subset 0) subset (cc_box_scalar arena words 4 subset)))))))
+
+(defn set_subset_list ((arena :i64) (words :i64) (items :i64) (other :i64)
+                       (width :i64) (left :i64)) :i64
+    (if (= items 0) 1
+        (if (if (< 0 left) (= (cc_kind arena words items) 2) 0)
+            (let ((has (set_has_key arena words other width (cc_field arena words items 1))))
+                (if (< has 1) has
+                    (set_subset_list arena words (cc_field arena words items 2) other width (- left 1))))
+            -57)))
+
+(defn set_subset_step ((arena :i64) (words :i64) (items :i64) (other :i64)) :i64
+    (if (= items 0) (cc_box_scalar arena words 4 1)
+        (let ((width (pairs_width_tag arena words other 35)))
+            (if (< width 0) width
+                (let ((subset (set_subset_list arena words items (pairs_address arena words other)
+                                               width (word_buffer_get arena 0 words))))
+                    (if (< subset 0) subset (cc_box_scalar arena words 4 subset)))))))
+
+; Each table traversal processes one key at a time. A kept key goes into
+; the same staging table, so union duplicates preserve the left key.
+
+; A compact private plan is supplied by the owning call, not the guest:
+; [other table, other width, output table, output width, keep absent, keep present].
+(defn set_combine_scan ((arena :i64) (words :i64) (source :i64) (width :i64)
+                        (plan :i64) (plan_words :i64) (index :i64)) :i64
+    (if (= index width) 0
+        (let ((key (pairs_row_word source index width)))
+            (if (= key 0) (set_combine_scan arena words source width plan plan_words (+ index 2))
+                (let ((has (set_has_key arena words (word_buffer_get plan 0 plan_words)
+                                         (word_buffer_get plan 1 plan_words) key)))
+                    (if (< has 0) has
+                        (let ((keep (word_buffer_get plan (+ 4 has) plan_words)))
+                            (let ((status (if (= keep 0) 0
+                                            (set_insert_key arena words (word_buffer_get plan 2 plan_words)
+                                                (word_buffer_get plan 3 plan_words) key))))
+                                (if (< status 0) status
+                                    (set_combine_scan arena words source width plan plan_words (+ index 2)))))))))))
+
+; The mask records whether to keep absent keys (bit 0) or matching keys (bit 1).
+(defn set_write_plan ((plan :i64) (other :i64) (other_width :i64)
+                     (table :i64) (width :i64) (mask :i64)) :i64
+    (let ((a (word_buffer_set plan 0 6 other))
+          (b (word_buffer_set plan 1 6 other_width))
+          (c (word_buffer_set plan 2 6 table))
+          (d (word_buffer_set plan 3 6 width))
+          (e (word_buffer_set plan 4 6 (bit-and mask 1)))
+          (f (word_buffer_set plan 5 6 (word_div mask 2))))
+        (if (if (= a 0) (if (= b 0) (if (= c 0) (if (= d 0) (if (= e 0) (= f 0) 0) 0) 0) 0) 0)
+            0 -53)))
+
+(defn set_scan_with_plan ((arena :i64) (words :i64) (source :i64)
+                          (source_width :i64) (other :i64) (other_width :i64)
+                          (plan :i64) (mask :i64)) :i64
+    (if (= mask 0) 0
+        (let ((table (word_buffer_get plan 2 6)) (width (word_buffer_get plan 3 6)))
+            (let ((ready (set_write_plan plan other other_width table width mask)))
+                (if (< ready 0) ready (set_combine_scan arena words source source_width plan 6 0))))))
+
+(defn set_finish_combination ((arena :i64) (words :i64) (table :i64)
+                              (width :i64) (offset :i64) (status :i64)) :i64
+    (if (< status 0) status
+        (if (< 4096 (pairs_count_rows table width 0 0)) -53
+            (pairs_publish_tag arena words offset (* width 8) 35))))
+
+(defn set_merge_sources ((arena :i64) (words :i64) (a :i64) (b :i64)
+                         (left :i64) (right :i64) (left_mask :i64) (right_mask :i64)) :i64
+    (let ((a_table (pairs_address arena words a)) (b_table (pairs_address arena words b)))
+        (let ((needed (+ (pairs_count_rows a_table left 0 0)
+                         (if (= right_mask 0) 0 (pairs_count_rows b_table right 0 0)))))
+            (let ((capacity (if (< 4096 needed) 8192 (pairs_table_capacity (* 2 needed) 1))))
+                (let ((width (* 2 capacity)))
+                    (let ((offset (set_slot_offset arena words (+ width 6))))
+                        (if (< offset 0) offset
+                            (let ((table (+ (pairs_text_base arena words) offset)))
+                                (let ((plan (+ table (* width 8))) (ready (pairs_table_clear table width 0)))
+                                    (if (< ready 0) ready
+                                        (let ((setup (set_write_plan plan b_table right table width left_mask)))
+                                            (if (< setup 0) setup
+                                                (let ((first (set_combine_scan arena words a_table left plan 6 0)))
+                                                    (if (< first 0) first
+                                                        (set_finish_combination arena words table width offset
+                                                            (set_scan_with_plan arena words b_table right
+                                                                a_table left plan right_mask))))))))))))))))
+
+(defn set_merge ((arena :i64) (words :i64) (a :i64) (b :i64)
+                 (left_mask :i64) (right_mask :i64)) :i64
+    (let ((left (pairs_width_tag arena words a 35)) (right (pairs_width_tag arena words b 35)))
+        (if (< left 0) left
+            (if (< right 0) right
+                (set_merge_sources arena words a b left right left_mask right_mask)))))
+
+(defn set_session_make ((env :i64) (args :i64) (count :i64)) :i64
+    (if (circular_arguments_ok args count)
+        (let ((arena (circular_session_arena env)))
+            (let ((words (circular_session_words arena)))
+                (if (cc_arena_ok arena words) (set_build arena words args count 1) -53))) -51))
+
+(defn set_session_from_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (set_from_list arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn set_session_to_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (set_to_list arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn set_session_predicate ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (set_predicate arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn set_session_size ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (set_box_size arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn set_session_empty ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (set_empty arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn set_session_contains ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (set_contains arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))
+
+(defn set_session_add ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (set_edit arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 0) -53)))
+            -52)
+        -51))
+
+(defn set_session_remove ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (set_edit arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 1) -53)))
+            -52)
+        -51))
+
+(defn set_session_subset ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (set_subset arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))
+
+(defn set_session_subset_step ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (set_subset_step arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))
+
+(defn set_session_union ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (set_merge arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 3 1) -53)))
+            -52)
+        -51))
+
+(defn set_session_intersection ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (set_merge arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 2 0) -53)))
+            -52)
+        -51))
+
+(defn set_session_difference ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (set_merge arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 1 0) -53)))
+            -52)
+        -51))
+
+(defn set_session_symmetric_difference ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (set_merge arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 1 1) -53)))
+            -52)
+        -51))

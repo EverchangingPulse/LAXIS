@@ -86,10 +86,10 @@
                                     (pairs_fill arena words table width (cc_field arena words pairs 2) next))))))
                 -52))))
 
-(defn pairs_publish ((arena :i64) (words :i64) (offset :i64) (length :i64)) :i64
+(defn pairs_publish_tag ((arena :i64) (words :i64) (offset :i64) (length :i64) (kind :i64)) :i64
     (let ((owner (+ (word_buffer_get arena 0 words) 1)))
         (let ((slot (* owner 4)))
-            (let ((tag (word_buffer_set arena slot words 19))
+            (let ((tag (word_buffer_set arena slot words kind))
                   (start (word_buffer_set arena (+ slot 1) words offset))
                   (size (word_buffer_set arena (+ slot 2) words length))
                   (reserved (word_buffer_set arena (+ slot 3) words 0)))
@@ -98,6 +98,9 @@
                         (if (= commit_text 0)
                             (if (= (word_buffer_set arena 0 words owner) 0) owner -53) -53))
                     -53)))))
+
+(defn pairs_publish ((arena :i64) (words :i64) (offset :i64) (length :i64)) :i64
+    (pairs_publish_tag arena words offset length 19))
 
 (defn pairs_build ((arena :i64) (words :i64) (pairs :i64) (count :i64)) :i64
     (let ((offset (bit-and (+ (word_buffer_get arena 2 words) 7) -8))
@@ -136,14 +139,17 @@
     (if (= (bit-and table 7) 0) (word_buffer_get table index width)
         (pairs_unaligned_word (+ table (* index 8)) 7 0)))
 
-(defn pairs_width ((arena :i64) (words :i64) (map :i64)) :i64
-    (if (= (cc_kind arena words map) 19)
+(defn pairs_width_tag ((arena :i64) (words :i64) (map :i64) (kind :i64)) :i64
+    (if (= (cc_kind arena words map) kind)
         (if (pairs_text_valid arena words map)
             (let ((bytes (cc_field arena words map 2)))
                 (if (if (< 15 bytes) (= (bit-and bytes 15) 0) 0)
                     (let ((rows (word_div bytes 16)))
                         (if (if (< rows 8193) (= (bit-and rows (- rows 1)) 0) 0)
                             (* rows 2) -52)) -52)) -52) -52))
+
+(defn pairs_width ((arena :i64) (words :i64) (map :i64)) :i64
+    (pairs_width_tag arena words map 19))
 
 (defn pairs_address ((arena :i64) (words :i64) (map :i64)) :i64
     (+ (pairs_text_base arena words) (cc_field arena words map 1)))
