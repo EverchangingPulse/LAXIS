@@ -27,10 +27,11 @@
     (%studio-worker-run-batch owner
         (for/list ((form forms)) (list callback form roots))))
 
-; The run owner belongs to the disposable execution arena, never the main
-; Studio session. Each branch receives a catalogue of the same class roots.
-(defn studio-runtime-execute (source roots)
-    (let ((owner (%studio-worker-owner)) (wiki-request nil))
+; The caller owns the interpreter frame and its runtime services. A Mixed
+; Run uses a disposable owner; Console keeps its own session across requests.
+(defn studio-runtime-open-session (roots hot)
+    (let ((owner (%studio-worker-owner)) (wiki-request nil)
+          (output (studio-runtime-output)))
         (let ((graphical-wiki (fn (args branch)
                 (if branch (error "Graphical Wiki is unavailable inside a parallel branch") unit)
                 (%li-arity args 1)
@@ -38,7 +39,24 @@
                     (if (if (symbol? query) true (string? query))
                         (do (set wiki-request (list query)) unit)
                         (error "Wiki expects a symbol or a search string"))))))
-            (let ((result (studio-runtime-run-source source
+            (let ((frame (laxis-interpreter-environment-with-runtime-services (car output)
                             (cons (list 'g-wiki graphical-wiki) (studio-runtime-worker-bindings owner))
                             (fn (callback forms) (studio-runtime-parallel owner callback forms roots)))))
-                (list (car result) (at result 1) (if (car result) wiki-request nil))))))
+                (laxis-interpreter-set-hot-bytecode! frame hot)
+                (list frame
+                    (fn () (funcall (at output 2)) (set wiki-request nil) unit)
+                    (at output 1)
+                    (fn () wiki-request))))))
+
+(defn studio-runtime-eval-session (session source)
+    (let ((read-output (at session 2)) (read-wiki (at session 3)))
+        (funcall (at session 1))
+        (try
+            (let ((value (studio-runtime-evaluate-input source (car session))))
+                (list true (text+ (funcall read-output) (%native-test-repr value))
+                    (funcall read-wiki)))
+            (catch condition failure
+                (list false (text+ (funcall read-output) "Error: " (ex-message failure)) nil)))))
+
+(defn studio-runtime-execute (source roots)
+    (studio-runtime-eval-session (studio-runtime-open-session roots true) source))

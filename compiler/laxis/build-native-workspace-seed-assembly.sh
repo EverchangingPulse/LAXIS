@@ -2681,7 +2681,11 @@ fi
                         (launch-runtime-export 'studio-runtime-run-source
                             "laxis_aot_studio_runtime_run" (car emitted))
                         (launch-runtime-export 'studio-runtime-execute
-                            "laxis_aot_studio_runtime_execute" (car emitted))))))))
+                            "laxis_aot_studio_runtime_execute" (car emitted))
+                        (launch-runtime-export 'studio-runtime-open-session
+                            "laxis_aot_studio_console_open" (car emitted))
+                        (launch-runtime-export 'studio-runtime-eval-session
+                            "laxis_aot_studio_console_eval" (car emitted))))))))
 
 (defn launch-runtime-route (studio macro-forms)
     (let ((root-names (append (map (fn (form) (at form 1)) (launch-macro-roots macro-forms))
@@ -2702,6 +2706,32 @@ fi
                         (try (funcall %studio-program-run source (studio-runtime-root-bundle))
                             (catch condition failure (list false (ex-message failure) nil))))
                       route selector)))))
+
+(defn launch-console-route (studio)
+    (let ((stock (launch-scalar-definition studio 'record-run)))
+        (let ((projected (launch-rewrite-exact stock '(host-run source reset)
+                            '(studio-console-result source reset))))
+            (arm64-require (not (= projected stock)) "Stock Console evaluation bridge changed")
+            (let ((report (launch-rewrite-exact projected '(open-requested-wiki)
+                            '(if (null? (at result 3)) unit (g-wiki (car (at result 3)))))))
+                (arm64-require (not (= report projected)) "Stock Console Wiki transition changed")
+                (list
+                    '(defn studio-console-result (source reset)
+                        (let ((start (%timer-monotonic-ms)))
+                            (let ((reply (try
+                                            (if reset
+                                                (let ((native (studio-scalar-run-source source)))
+                                                    (list (car native) (at native 1) nil))
+                                                (do
+                                                    (if (null? studio-console-session)
+                                                        (set studio-console-session
+                                                            (funcall %studio-console-open
+                                                                (studio-runtime-root-bundle) false))
+                                                        unit)
+                                                    (funcall %studio-console-eval studio-console-session source)))
+                                            (catch condition failure (list false (ex-message failure) nil)))))
+                                (list (car reply) (at reply 1) (- (%timer-monotonic-ms) start) (at reply 2)))))
+                    report)))))
 
 (defn launch-production-declarations (forms)
     ; Build-owned source only. The ABI wrappers call the deployed functions;
@@ -2762,7 +2792,7 @@ fi
     (text+
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
             '(%studio-worker-owner %studio-worker-limit %studio-worker-configure
-              %studio-worker-stats %studio-worker-run-batch %studio-program-run)))
+              %studio-worker-stats %studio-worker-run-batch %studio-program-run %studio-console-open %studio-console-eval)))
         (arm64-worker-platform-assembly)
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)"))
@@ -2987,6 +3017,7 @@ fi
                                    "Studio worker adapters"))
                            nil)
                        (if production? (append (launch-runtime-route forms macro-forms)
+                                               (launch-console-route forms)
                                                (read (text+ "(" (read-text-file "studio-runtime-test.lxs") "\n)"))
                                                (launch-renderer-declarations forms '(run-tests) "Tests action")
                                                (launch-production-declarations forms))
@@ -2995,6 +3026,7 @@ fi
           (post-seed (append (launch-post-seed-forms forms)
                         (if production? (map (fn (name) (list 'def name nil)) (launch-promise-root-names)) nil)
                         (launch-macro-root-seeds macro-forms)
+                        (if production? '((def studio-console-session nil)) nil)
                         '((def studio-asm-cache nil) (def studio-workspace-plan-cache nil) (def git-history-page-edges nil) (def layout-style-edit-key nil) (def layout-validation-cache nil)))))
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)

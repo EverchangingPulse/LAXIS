@@ -7,7 +7,8 @@
                     (if (> (+ (+ (text-length output) (text-length printed)) 1) 262144)
                         (error "Console output limit exceeded")
                         (do (set output (text+ output printed "\n")) value))))
-              (fn () output))))
+              (fn () output)
+              (fn () (set output "") unit))))
 
 ; Read only the next form after the preceding form has run. The same
 ; guest frame controls lexical reader lookup and evaluation.
