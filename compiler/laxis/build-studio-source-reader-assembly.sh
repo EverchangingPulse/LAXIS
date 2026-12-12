@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if (( $# != 2 )); then echo "Usage: $0 LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+profile=source
+if [[ ${1:-} == --voice-lexer ]]; then profile=voice; shift; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -18,6 +20,18 @@ cd "$work"
         (text+ ".pushsection .data.rel.ro.local,\"aw\",%progbits\n.p2align 3\n"
             ".global " descriptor "\n.hidden " descriptor "\n" descriptor ":\n"
             "    .quad " arity ", 0, laxis_reader_native_guest_read_" lane "\n.popsection\n")))
+
+(defn emit-voice-lexer (src)
+    (list true (arm64-standalone-reader-unit (read src)
+        '((voice_arena 1 "laxis_native_arena")
+          (voice_text_size 2 "laxis_native_text_size")
+          (voice_text_byte 3 "laxis_native_text_byte")
+          (voice_utf8_next 4 "laxis_reader_native_utf8_next")
+          (voice_utf8_valid_tail 4 "laxis_reader_native_utf8_valid_tail")
+          (voice_text_slice 4 "laxis_native_text_copy_slice")
+          (voice_box_word 2 "laxis_native_box_i64")
+          (voice_pair 3 "laxis_native_startup_pair")
+          (voice_reverse 4 "laxis_reader_native_reverse_tail")))))
 
 (defn emit (src)
     (list true (text+
@@ -65,7 +79,12 @@ cd "$work"
           (native_reverse_tail 4 "laxis_reader_native_reverse_tail"))))))
 LXS
 } > compiler.lxs
-"$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/studio-source-reader.lxs" "$root/android-runtime/studio-memory-policy.lxs" "$root/../../lib/laxon-strings.lxs" "$root/../../lib/laxon-numbers.lxs")
+if [[ $profile == voice ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-voice-lexer "($(cat "$root/android-runtime/studio_voice_lexer.lxs")
 )" > generated.S
+else
+    "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/studio-source-reader.lxs" "$root/android-runtime/studio-memory-policy.lxs" "$root/../../lib/laxon-strings.lxs" "$root/../../lib/laxon-numbers.lxs")
+)" > generated.S
+fi
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

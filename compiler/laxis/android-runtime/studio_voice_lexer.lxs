@@ -1,0 +1,132 @@
+; Speech is only data. This byte scanner never enables a reader extension
+; or evaluates text. Rows contain a surface kind and the exact UTF-8 bytes.
+; 1 word, 2 explicit string, 3 opener, 4 closer, 5 prefix, 6 line break,
+; 7 spoken string body (not quoted until the normalization phase).
+; Private failures: -71 limit/UTF-8, -72 control, -73 comment,
+; -74 explicit string, -75 spoken string, -76 token count.
+
+(defn voice_lex_space ((byte :i64)) :i64
+    (if (= byte 32) 1 (if (= byte 9) 1 (if (= byte 10) 1 (= byte 13)))))
+
+(defn voice_lex_kind ((byte :i64)) :i64
+    (if (if (= byte 40) 1 (= byte 91)) 3
+        (if (if (= byte 41) 1 (= byte 93)) 4
+            (if (if (= byte 39) 1 (if (= byte 96) 1 (= byte 44))) 5
+                (if (= byte 10) 6
+                    (if (= byte 34) 2
+                        (if (= byte 59) -73 (if (voice_lex_space byte) 0 1))))))))
+
+(defn voice_lex_boundary ((byte :i64)) :i64
+    (if (< byte 0) 1 (= (= (voice_lex_kind byte) 1) 0)))
+
+(defn voice_lex_validate ((arena :i64) (source :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 0
+        (let ((byte (voice_text_byte arena source at)))
+            (if (if (= byte 127) 1 (if (< byte 32) (= (voice_lex_space byte) 0) 0))
+                -72
+                (let ((next (voice_utf8_next arena source at byte)))
+                    (if (if (< at next) (voice_utf8_valid_tail arena source next end) 0)
+                        (voice_lex_validate arena source next end) -71))))))
+
+(defn voice_lex_fold ((byte :i64)) :i64
+    (if (if (< 64 byte) (< byte 91) 0) (+ byte 32) byte))
+
+(defn voice_lex_literal_byte ((command :i64) (offset :i64)) :i64
+    (if (= command 0) (literal_byte "string" offset)
+        (if (= command 1) (literal_byte "literal" offset)
+            (if (= command 2) (literal_byte "end" offset) (literal_byte "symbol" offset)))))
+
+(defn voice_lex_match ((arena :i64) (source :i64) (at :i64)
+                      (command :i64) (offset :i64) (size :i64)) :i64
+    (if (= offset size) (voice_lex_boundary (voice_text_byte arena source (+ at offset)))
+        (if (= (voice_lex_fold (voice_text_byte arena source (+ at offset)))
+               (voice_lex_literal_byte command offset))
+            (voice_lex_match arena source at command (+ offset 1) size) 0)))
+
+(defn voice_lex_forward_space ((arena :i64) (source :i64) (at :i64)) :i64
+    (if (voice_lex_space (voice_text_byte arena source at))
+        (voice_lex_forward_space arena source (+ at 1)) at))
+
+(defn voice_lex_back_space ((arena :i64) (source :i64) (start :i64) (at :i64)) :i64
+    (if (if (< start at) (voice_lex_space (voice_text_byte arena source (- at 1))) 0)
+        (voice_lex_back_space arena source start (- at 1)) at))
+
+(defn voice_lex_word_end ((arena :i64) (source :i64) (at :i64)) :i64
+    (if (voice_lex_boundary (voice_text_byte arena source at)) at
+        (voice_lex_word_end arena source (+ at 1))))
+
+(defn voice_lex_quoted_end ((arena :i64) (source :i64) (at :i64) (end :i64)) :i64
+    (if (< at end)
+        (let ((byte (voice_text_byte arena source at)))
+            (if (= byte 34) (+ at 1)
+                (voice_lex_quoted_end arena source (+ at (if (= byte 92) 2 1)) end)))
+        -74))
+
+; The previous token must be a word exactly matching "literal symbol"
+; to suppress the spoken-string command. Preserve letter case in payloads.
+(defn voice_lex_prefix_state ((arena :i64) (source :i64) (at :i64) (state :i64)) :i64
+    (if (voice_lex_match arena source at 1 0 7) 1
+        (if (if (= state 1) (voice_lex_match arena source at 3 0 6) 0) 2 0)))
+
+(defn voice_lex_closing_word ((arena :i64) (source :i64) (start :i64) (at :i64)) :i64
+    (if (if (= at start) 1 (voice_lex_space (voice_text_byte arena source (- at 1))))
+        (if (if (voice_lex_match arena source at 2 0 3)
+                (voice_lex_space (voice_text_byte arena source (+ at 3))) 0)
+            (let ((word (voice_lex_forward_space arena source (+ at 3))))
+                (if (voice_lex_match arena source word 0 0 6) word -1))
+            -1)
+        -1))
+
+(defn voice_lex_push ((env :i64) (source :i64) (a :i64) (b :i64)
+                      (kind :i64) (out :i64)) :i64
+    (let ((text (voice_text_slice env source a b)) (tag (voice_box_word env kind)))
+        (if (< text 0) text
+            (if (< tag 0) tag
+                (let ((tail (voice_pair env text 0)))
+                    (if (< tail 0) tail
+                        (let ((row (voice_pair env tag tail)))
+                            (if (< row 0) row (voice_pair env row out)))))))))
+
+(defn voice_lex_spoken ((env :i64) (arena :i64) (source :i64) (start :i64)
+                        (at :i64) (end :i64) (count :i64) (out :i64)) :i64
+    (if (< at end)
+        (let ((closing (voice_lex_closing_word arena source start at)))
+            (if (< closing 0)
+                (voice_lex_spoken env arena source start (+ at 1) end count out)
+                (let ((row (voice_lex_push env source start (voice_lex_back_space arena source start at) 7 out)))
+                    (if (< row 0) row
+                        (voice_lex_scan env arena source (+ closing 6) end (+ count 1) 0 row)))))
+        -75))
+
+(defn voice_lex_scan ((env :i64) (arena :i64) (source :i64) (at :i64)
+                      (end :i64) (count :i64) (state :i64) (out :i64)) :i64
+    (if (= at end) (voice_reverse env arena out 0)
+        (let ((byte (voice_text_byte arena source at)))
+            (let ((kind (voice_lex_kind byte)))
+                (if (= kind 0) (voice_lex_scan env arena source (+ at 1) end count state out)
+                    (if (< kind 0) kind
+                        (if (< 511 count) -76
+                            (if (if (= kind 1) (if (= state 2) 0
+                                    (voice_lex_match arena source at 0 0 6)) 0)
+                                (let ((lead (voice_lex_forward_space arena source (+ at 6))))
+                                    (let ((body (if (voice_lex_match arena source lead 1 0 7)
+                                                  (voice_lex_forward_space arena source (+ lead 7)) lead)))
+                                        (voice_lex_spoken env arena source body body end count out)))
+                                (let ((past (if (= kind 1) (voice_lex_word_end arena source (+ at 1))
+                                             (if (= kind 2) (voice_lex_quoted_end arena source (+ at 1) end)
+                                                 (+ at (if (if (= byte 44)
+                                                    (= (voice_text_byte arena source (+ at 1)) 64) 0) 2 1))))))
+                                    (if (< past 0) past
+                                        (let ((row (voice_lex_push env source at past kind out)))
+                                            (if (< row 0) row
+                                                (voice_lex_scan env arena source past end (+ count 1)
+                                                    (if (= kind 1) (voice_lex_prefix_state arena source at state) 0)
+                                                    row)))))))))))))
+
+(defn native_voice_lex ((env :i64) (source :i64)) :i64
+    (let ((arena (voice_arena env)))
+        (let ((size (voice_text_size arena source)))
+            (if (if (< 0 size) (< size 4097) 0)
+                (let ((status (voice_lex_validate arena source 0 size)))
+                    (if (< status 0) status (voice_lex_scan env arena source 0 size 0 0 0)))
+                -71))))
