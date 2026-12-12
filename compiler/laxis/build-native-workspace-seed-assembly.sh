@@ -540,6 +540,7 @@ fi
     (append
         (launch-renderer-declarations forms '(prompt-action choose-action path-options) "editor request actions")
         (launch-renderer-declarations forms '(open-file) "editor file open")
+        (launch-renderer-declarations forms '(save-buffer save-all) "native editor save")
         (launch-renderer-declarations forms '(project-files project-path) "active project paths")
         '((defn create-file (name)
             (if (studio-create-empty-file name) (open-file name)
@@ -2006,7 +2007,6 @@ fi
         (launch-renderer-declarations forms '(ide-version-row view) "production view")
         (launch-layout-preference-load forms)
         (launch-renderer-declarations forms '(%adaptive-set-dimensions) "window dimensions")
-        (launch-renderer-declarations forms '(save-buffer) "production editor save")
         (launch-editor-actions forms)
         (launch-project-command forms)
         (launch-ui-router forms)

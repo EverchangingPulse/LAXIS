@@ -321,6 +321,11 @@ cat > dispatch.lxs <<'LXS'
         ((eq? event "standalone-native-plan") (studio-project-export-plan argument))
         ((eq? event "standalone-native-inputs") (studio-project-export-inputs argument))
         ((eq? event "project-apk") (do (set project argument) (ps-project-apk) (list build-action status)))
+        ((eq? event "ui-save-all")
+            (do (open-file "projects/planner/src/base.lxs")
+                (open-file "projects/planner/src/main.lxs")
+                (set buffer edited)
+                (save-all) status))
         ((eq? event "ui-new-module")
             (do (switch-project "planner") (new-module argument) (list status active buffer)))
         ((eq? event "ui-new-project")
@@ -530,6 +535,10 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-project-plan-ok
         printf '%s\n' '(+ 2 3)' > "$mode/projects/dependency/src/dep.lxs"
         printf '%s\n' '(* 2 8)' > "$mode/projects/planner/src/base.lxs"
+        printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-save-all
+        grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
+        grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"
         printf '%s\n' '(workspace (projects ("projects/planner/planner.lxp" "projects/dependency/dependency.lxp")))' > "$mode/Workspace.lxw"
         timeout 15 "$qemu" ./launch "$mode" dispatch-workspace-build

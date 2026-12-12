@@ -538,6 +538,18 @@ static int device_capabilities_dispatch(int fd) {
     return 0;
 }
 
+static int save_all_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const int64_t result=laxis_studio_dispatch(&env,fd,str("ui-save-all"),empty,str("(+ 12 30)\n"));
+    CHECK(result>0);
+    const struct text_view message=laxis_arena_text_view(memory,result);
+    CHECK(view_contains(message,"Saved all ") && view_contains(message,"open tabs"));
+    puts("PASS: native Save All saves the pending editor buffer and reports the open tabs");
+    return 0;
+}
+
 static int create_module_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1583,6 +1595,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-git-admin-guarded") ? git_admin_dispatch(fd) :
             !strcmp(argv[2],"dispatch-device-capabilities") ? device_capabilities_dispatch(fd) :
             !strcmp(argv[2],"dispatch-callable-slots") ? callable_slots_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-project") ? create_project_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-source") ? create_source_dispatch(fd) :
