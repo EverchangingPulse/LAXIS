@@ -28,6 +28,15 @@ cd "$work"
         "    add x1, sp, #16\n    mov x2, #" count "\n    bl " target "\n"
         "    ldp x29, x30, [sp], #32\n    ret\n"))
 
+(defn emit-app-reply-abi ()
+    ; Supply two three-word stack descriptors; policy is in app_reply.
+    (text+ ".text\n.p2align 2\n.global laxis_native_app_reply\n"
+        ".type laxis_native_app_reply,%function\nlaxis_native_app_reply:\n"
+        "    stp x29, x30, [sp, #-64]!\n    mov x29, sp\n"
+        "    add x3, sp, #16\n    add x4, sp, #40\n"
+        "    bl laxis_reader_app_reply\n    ldp x29, x30, [sp], #64\n    ret\n"
+        ".size laxis_native_app_reply, .-laxis_native_app_reply\n"))
+
 (defn emit (source view profile)
     (list true (text+
         ".global laxis_studio_json_text_length\n.hidden laxis_studio_json_text_length\n.set laxis_studio_json_text_length,laxis_reader_studio_json_item_length\n"
@@ -44,7 +53,8 @@ cd "$work"
                 (emit-studio-source-call "laxis_studio_voice_call" "laxis_aot_studio_voice_preview" 1)
                 (emit-studio-source-call "laxis_studio_structure_call" "laxis_aot_studio_structural_edit" 2)
                 (emit-studio-source-call "laxis_studio_diagnostic_call" "laxis_aot_studio_live_diagnostics" 2))
-            ".global laxis_reader_studio_json_success\n.hidden laxis_reader_studio_json_success\n.set laxis_reader_studio_json_success,laxis_reader_studio_json_write_reply\n")
+            (text+ ".global laxis_reader_studio_json_success\n.hidden laxis_reader_studio_json_success\n.set laxis_reader_studio_json_success,laxis_reader_studio_json_write_reply\n"
+                (emit-app-reply-abi)))
         (arm64-standalone-reader-unit (read source)
         '((native_buffer_capability 0 "")
           (render_memcpy 3 "memcpy")
@@ -61,6 +71,11 @@ cd "$work"
           (arena_lexeme_byte 3 "laxis_studio_json_text_byte")
           (app_buffer_data 1 "laxis_studio_wire_data")
           (app_buffer_used 1 "laxis_studio_wire_used")
+          (app_wire_capacity 1 "laxis_studio_wire_capacity")
+          (app_wire_clear 1 "laxis_studio_wire_clear")
+          (app_wire_init 3 "laxis_studio_wire_init")
+          (app_scratch_malloc 1 "malloc")
+          (app_scratch_free 1 "free")
           (app_input_peek 1 "laxis_app_input_peek")
           (app_input_take 1 "laxis_app_input_take")
           (app_input_charge 1 "laxis_app_input_charge")

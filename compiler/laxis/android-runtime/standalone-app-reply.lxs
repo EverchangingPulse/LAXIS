@@ -156,3 +156,29 @@
                         (if (wire_ascii out ",\"") -1
                             (studio_json_message out (app_buffer_data state_out) (app_buffer_used state_out) 0))))))
         -1))
+
+; The ABI shim supplies two distinct writable wire descriptors on its stack.
+; The process-owned scratch allocation itself remains a single libc span.
+(defn app_reply_release ((out :i64) (scratch :i64) (status :i64)) :i64
+    (let ((cleared (if (= status 0) 0 (app_wire_clear out)))
+          (released (app_scratch_free scratch)))
+        status))
+
+(defn app_reply_scratch ((arena :i64) (answer :i64) (out :i64)
+                        (state :i64) (node :i64)) :i64
+    (let ((state_limit 65536) (node_limit 262144))
+        (let ((scratch (app_scratch_malloc (+ state_limit node_limit))))
+            (if (= scratch 0) -53
+                (let ((state_ready (app_wire_init state scratch state_limit))
+                      (node_ready (app_wire_init node (+ scratch state_limit) node_limit)))
+                    (app_reply_release out scratch (app_reply_write arena answer state node out)))))))
+
+(defn app_reply ((arena :i64) (answer :i64) (out :i64)
+                 (state :i64) (node :i64)) :i64
+    (if (= out 0) -3
+        (let ((cleared (app_wire_clear out)))
+            (if (if (= arena 0) 0 (if (= (app_buffer_data out) 0) 0
+                    (let ((capacity (app_wire_capacity out)))
+                        (if (< 0 capacity) (= (< 524288 capacity) 0) 0))))
+                (app_reply_scratch arena answer out state node)
+                -3))))

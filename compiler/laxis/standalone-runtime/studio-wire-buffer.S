@@ -78,4 +78,29 @@ laxis_studio_wire_used:
     ldr x0,[x0,#16]
     ret
 .size laxis_studio_wire_used, .-laxis_studio_wire_used
+// Wire metadata only. The caller owns a real writable three-word descriptor.
+.global laxis_studio_wire_capacity
+.hidden laxis_studio_wire_capacity
+.type laxis_studio_wire_capacity,%function
+laxis_studio_wire_capacity:
+    ldr x0,[x0,#8]
+    ret
+.size laxis_studio_wire_capacity, .-laxis_studio_wire_capacity
+.global laxis_studio_wire_clear
+.hidden laxis_studio_wire_clear
+.type laxis_studio_wire_clear,%function
+laxis_studio_wire_clear:
+    str xzr,[x0,#16]
+    mov x0,#0
+    ret
+.size laxis_studio_wire_clear, .-laxis_studio_wire_clear
+.global laxis_studio_wire_init
+.hidden laxis_studio_wire_init
+.type laxis_studio_wire_init,%function
+laxis_studio_wire_init:
+    stp x1,x2,[x0]
+    str xzr,[x0,#16]
+    mov x0,#0
+    ret
+.size laxis_studio_wire_init, .-laxis_studio_wire_init
 .section .note.GNU-stack,"",%progbits

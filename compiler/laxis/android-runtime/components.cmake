@@ -509,7 +509,6 @@ function(laxis_add_standalone_native_reply target)
         VERBATIM)
     add_library("${target}" STATIC "${generated}"
         "${laxis_standalone}/studio-wire-buffer.S"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-reply.c"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-launch.c")
     target_link_libraries("${target}" PRIVATE laxis_android_native_callables laxis_android_loader_frames c)
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)

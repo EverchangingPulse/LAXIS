@@ -88,6 +88,70 @@ static void expect_reply(struct laxis_app_wire *out,int64_t result,const char *e
     CHECK(laxis_native_app_reply(memory,result,out)==0);
     CHECK(out->used==strlen(expected) && !memcmp(out->data,expected,out->used));
 }
+#ifdef LAXIS_STANDALONE_ALLOC_TEST
+/* Test-only linker interception; the installed runtime calls libc directly. */
+extern void *__real_malloc(size_t);
+extern void __real_free(void*);
+static unsigned scratch_allocations,scratch_releases;
+static int force_scratch_failure,observe_scratch;
+static void *live_scratch;
+
+void *__wrap_malloc(size_t size) {
+    if (observe_scratch && size==327680) {
+        ++scratch_allocations;
+        if (force_scratch_failure) return NULL;
+        CHECK(!live_scratch);
+        live_scratch=__real_malloc(size);
+        return live_scratch;
+    }
+    return __real_malloc(size);
+}
+void __wrap_free(void *pointer) {
+    if (observe_scratch && pointer && pointer==live_scratch) {
+        ++scratch_releases;
+        live_scratch=NULL;
+    }
+    __real_free(pointer);
+}
+typedef int64_t (*reply_entry)(const void*,int64_t,struct laxis_app_wire*);
+static void reply_allocation_checks(reply_entry reply_entry_point,int64_t result) {
+    unsigned char storage[256];
+    struct laxis_app_wire out={storage,sizeof storage,99};
+    scratch_allocations=0;
+    scratch_releases=0;
+    observe_scratch=1;
+    CHECK(reply_entry_point(memory,result,NULL)==-3);
+    CHECK(reply_entry_point(NULL,result,&out)==-3 && out.used==0);
+    out=(struct laxis_app_wire){NULL,sizeof storage,99};
+    CHECK(reply_entry_point(memory,result,&out)==-3 && out.used==0);
+    out=(struct laxis_app_wire){storage,0,99};
+    CHECK(reply_entry_point(memory,result,&out)==-3 && out.used==0);
+    out=(struct laxis_app_wire){storage,524289,99};
+    CHECK(reply_entry_point(memory,result,&out)==-3 && out.used==0);
+    out=(struct laxis_app_wire){storage,UINT64_MAX,99};
+    CHECK(reply_entry_point(memory,result,&out)==-3 && out.used==0);
+    CHECK(scratch_allocations==0 && scratch_releases==0);
+    force_scratch_failure=1;
+    out=(struct laxis_app_wire){storage,sizeof storage,99};
+    memset(storage,0xA5,sizeof storage);
+    CHECK(reply_entry_point(memory,result,&out)==-53 && out.used==0);
+    CHECK(scratch_allocations==1 && scratch_releases==0 && !live_scratch);
+    for (size_t i=0;i<sizeof storage;++i) CHECK(storage[i]==0xA5);
+    force_scratch_failure=0;
+    out.used=99;
+    CHECK(reply_entry_point(memory,0,&out)==-1 && out.used==0);
+    CHECK(scratch_allocations==2 && scratch_releases==1 && !live_scratch);
+    out=(struct laxis_app_wire){storage,12,99};
+    CHECK(reply_entry_point(memory,result,&out)==-1 && out.used==0 && storage[0]=='[');
+    CHECK(scratch_allocations==3 && scratch_releases==2 && !live_scratch);
+    out=(struct laxis_app_wire){storage,524288,99};
+    CHECK(reply_entry_point(memory,result,&out)==0);
+    const char expected[]="[true,[\"label\",\"Count: 2\"],\"2\"]";
+    CHECK(scratch_allocations==4 && scratch_releases==3 && !live_scratch);
+    CHECK(out.used==sizeof expected-1 && !memcmp(out.data,expected,out.used));
+    observe_scratch=0;
+}
+#endif
 static void reply_checks(int64_t result) {
     unsigned char bytes[256];
     struct laxis_app_wire out={bytes,sizeof bytes,0};
@@ -167,6 +231,10 @@ int main(void) {
     const int64_t last=laxis_native_app_dispatch(&env,(const int64_t[]){inc,blank,updated});
     take_state(last,2,"Count: 2");
     reply_checks(last);
+#ifdef LAXIS_STANDALONE_ALLOC_TEST
+    reply_allocation_checks(laxis_native_app_reply,last);
+    puts("PASS: standalone reply preserves invalid/malloc/truncated statuses and releases one bounded scratch allocation");
+#endif
     launch_checks();
     puts("PASS: standalone dispatch executes cross-file ARM64 helpers and returns state plus a model");
     return 0;
