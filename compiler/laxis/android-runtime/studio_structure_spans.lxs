@@ -1,0 +1,70 @@
+; Project direct child ranges from the existing non-evaluating reader.
+; Ranges are UTF-8 byte offsets into the original saved or edited buffer.
+; Result: (kind dotted? ((start end) ...)); kinds are atom=0, list=1,
+; quotation=2, whole source=3. A dotted tail remains a separate final child.
+
+(defn structure_result ((env :i64) (kind :i64) (dotted :i64) (children :i64)) :i64
+    (if (< children 0) children
+        (let ((tag (structure_box env kind)) (flag (structure_bool env dotted)))
+            (if (< tag 0) tag
+                (if (< flag 0) flag
+                    (let ((tail (structure_pair env children 0)))
+                        (if (< tail 0) tail
+                            (let ((dotted_cell (structure_pair env flag tail)))
+                                (if (< dotted_cell 0) dotted_cell
+                                    (structure_pair env tag dotted_cell))))))))))
+
+(defn structure_finish ((env :i64) (arena :i64) (kind :i64)
+                        (dotted :i64) (reversed :i64)) :i64
+    (structure_result env kind dotted (structure_reverse env arena reversed 0)))
+
+(defn structure_tail ((env :i64) (arena :i64) (source :i64)
+                      (dot :i64) (limit :i64) (reversed :i64)) :i64
+    (let ((start (structure_skip arena source (+ dot 1))))
+        (let ((past (structure_form arena source start 0)))
+            (if (if (< start past) (= (structure_skip arena source past) limit) 0)
+                (let ((with_tail (structure_prepend_span env start past reversed)))
+                    (if (< with_tail 0) with_tail (structure_finish env arena 1 1 with_tail)))
+                -52))))
+
+(defn structure_walk ((env :i64) (arena :i64) (source :i64) (cursor :i64)
+                      (limit :i64) (kind :i64) (count :i64) (reversed :i64)) :i64
+    (let ((begin (structure_skip arena source cursor)))
+        (if (= begin limit) (structure_finish env arena kind 0 reversed)
+            (if (if (< limit begin) 1 (< 2047 count)) -53
+                (if (if (= kind 1) (structure_dot arena source begin) 0)
+                    (structure_tail env arena source begin limit reversed)
+                    (let ((past (structure_form arena source begin 0)))
+                        (if (if (< begin past) (= (< limit past) 0) 0)
+                            (let ((next (structure_prepend_span env begin past reversed)))
+                                (if (< next 0) next
+                                    (structure_walk env arena source past limit kind (+ count 1) next)))
+                            -52)))))))
+
+(defn structure_child_ranges ((env :i64) (arena :i64) (source :i64)
+                              (begin :i64) (past :i64)) :i64
+    (if (if (= (structure_skip arena source begin) begin)
+            (= (structure_form arena source begin 0) past) 0)
+        (let ((byte (structure_byte arena source begin)))
+            (if (structure_open byte)
+                (structure_walk env arena source (+ begin 1) (- past 1) 1 0 0)
+                (if (structure_prefix byte)
+                    (let ((child (structure_skip arena source (structure_prefix_operand arena source begin byte))))
+                        (structure_result env 2 0 (structure_prepend_span env child past 0)))
+                    (structure_result env 0 0 0))))
+        -52))
+
+(defn native_structural_spans ((env :i64) (source :i64)
+                              (first :i64) (after :i64)) :i64
+    (let ((arena (structure_arena env)))
+        (if (if (= (native_value_kind arena first) 3)
+                (= (native_value_kind arena after) 3) 0)
+            (let ((begin (native_scalar_payload arena first)) (past (native_scalar_payload arena after))
+                  (length (structure_size arena source)))
+                (if (if (< -1 length) (< length 262145) 0)
+                    (if (if (= begin 0) (= past -1) 0)
+                        (structure_walk env arena source 0 length 3 0 0)
+                        (if (if (< -1 begin) (if (< begin past) (= (< length past) 0) 0) 0)
+                            (structure_child_ranges env arena source begin past) -52))
+                    -53))
+            -52)))

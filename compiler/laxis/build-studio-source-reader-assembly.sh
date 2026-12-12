@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 profile=source
-if [[ ${1:-} == --voice-lexer ]]; then profile=voice; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+case ${1:-} in
+    --voice-lexer) profile=voice; shift ;;
+    --structure-spans) profile=structure; shift ;;
+esac
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -32,6 +35,25 @@ cd "$work"
           (voice_box_bool 2 "laxis_native_startup_bool")
           (voice_pair 3 "laxis_native_startup_pair")
           (voice_reverse 4 "laxis_reader_native_reverse_tail")))))
+
+(defn emit-structure-spans (src)
+    (list true (arm64-standalone-reader-unit (read src)
+        '((structure_arena 1 "laxis_native_arena")
+          (structure_size 2 "laxis_native_text_size")
+          (structure_byte 3 "laxis_native_text_byte")
+          (structure_skip 3 "laxis_reader_ss_skip")
+          (structure_form 4 "laxis_reader_ss_form")
+          (structure_dot 3 "laxis_reader_ss_dot")
+          (structure_open 1 "laxis_reader_ss_open")
+          (structure_prefix 1 "laxis_reader_ss_prefix")
+          (structure_prefix_operand 4 "laxis_reader_ss_prefixed_operand")
+          (structure_box 2 "laxis_native_box_i64")
+          (structure_bool 2 "laxis_native_startup_bool")
+          (structure_pair 3 "laxis_native_startup_pair")
+          (structure_reverse 4 "laxis_reader_native_reverse_tail")
+          (structure_prepend_span 4 "laxis_reader_ss_span_prepend")
+          (native_value_kind 2 "laxis_arena_kind")
+          (native_scalar_payload 2 "laxis_arena_scalar_payload")))))
 
 (defn emit (src)
     (list true (text+
@@ -81,6 +103,9 @@ LXS
 } > compiler.lxs
 if [[ $profile == voice ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-voice-lexer "($(cat "$root/android-runtime/studio_voice_lexer.lxs")
+)" > generated.S
+elif [[ $profile == structure ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
 )" > generated.S
 else
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/studio-source-reader.lxs" "$root/android-runtime/studio-memory-policy.lxs" "$root/../../lib/laxon-strings.lxs" "$root/../../lib/laxon-numbers.lxs")
