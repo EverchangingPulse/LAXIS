@@ -38,17 +38,20 @@
         (if (< field 0) -1 (word_buffer_get arena (+ (* handle 4) field) words)) -1))
 
 ; Scratch value constructors publish their slot only after it is initialized.
-(defn cc_box_word ((arena :i64) (words :i64) (value :i64)) :i64
+(defn cc_box_scalar ((arena :i64) (words :i64) (tag :i64) (value :i64)) :i64
     (if (cc_arena_ok arena words)
         (let ((used (word_buffer_get arena 0 words)) (limit (word_buffer_get arena 1 words)))
             (if (< used limit)
                 (let ((next (+ used 1)) (at (* (+ used 1) 4)))
-                    (let ((a (word_buffer_set arena at words 3))
+                    (let ((a (word_buffer_set arena at words tag))
                           (b (word_buffer_set arena (+ at 1) words value))
                           (c (word_buffer_set arena (+ at 2) words 0))
                           (d (word_buffer_set arena (+ at 3) words 0)))
                         (if (if (< a 0) 1 (if (< b 0) 1 (if (< c 0) 1 (< d 0)))) -53
                             (if (< (word_buffer_set arena 0 words next) 0) -53 next)))) -53)) -53))
+(defn cc_box_word ((arena :i64) (words :i64) (value :i64)) :i64
+    (cc_box_scalar arena words 3 value))
+
 (defn cc_cons ((arena :i64) (words :i64) (head :i64) (tail :i64)) :i64
     (if (cc_arena_ok arena words)
         (if (if (cc_handle_ok arena words head) (cc_handle_ok arena words tail) 0)
