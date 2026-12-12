@@ -38,12 +38,20 @@ for case in host recursion forward arity missing timer-value; do
     grep -Fq "$expected" rejected.out
     cmp app.S expected.S
 done
+reply_driver="$root/build-studio-request-json-assembly.sh"
+bash "$reply_driver" --text-view "$bootstrap" json-view.S
+"$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
+    -DLAXIS_STANDALONE_TEXT_VIEW_TEST -I"$root/android-runtime" \
+    "$root/tests-native-standalone-entry.c" json-view.S \
+    "$root"/standalone-runtime/{value-arena.S,studio-aot-byte.S} "$root/standalone-proof/bionic-test-tls.S" \
+    -o native-json-view-test
+timeout 15 "$qemu" ./native-json-view-test
 bash "$root/build-studio-request-json-assembly.sh" --standalone-app "$bootstrap" reply.S
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
     -I"$root/android-runtime" "$root/tests-native-standalone-entry.c" app.S reply.S \
     "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
-    "$root"/android-runtime/{standalone-app-launch.c,standalone-app-reply.c,studio-json-text-view.c} \
-    "$root/standalone-runtime/studio-wire-buffer.S" "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -lm -o native-app-test
+    "$root"/android-runtime/{standalone-app-launch.c,standalone-app-reply.c} \
+    "$root"/standalone-runtime/{studio-wire-buffer.S,value-arena.S,studio-aot-byte.S} "$root/standalone-proof/bionic-test-tls.S" -lm -o native-app-test
 timeout 15 "$qemu" ./native-app-test
 
 # Isolated opt-in native session profile. The default launcher is unchanged.
@@ -90,8 +98,8 @@ bash "$driver" --boxed-app-session "$bootstrap" app-session.S timer-entry.lxs
 session_sources=(
     "$root"/android-runtime/{timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,timer-session.c,event-registry.c,event-registry-generated.S}
     "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c}
-    "$root"/android-runtime/{standalone-app-launch.c,standalone-app-reply.c,studio-json-text-view.c,standalone-app-jni.c}
-    "$root/standalone-runtime/studio-wire-buffer.S" "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S"
+    "$root"/android-runtime/{standalone-app-launch.c,standalone-app-reply.c,standalone-app-jni.c}
+    "$root"/standalone-runtime/{studio-wire-buffer.S,value-arena.S,studio-aot-byte.S} "$root/standalone-proof/bionic-test-tls.S"
 )
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
     -DLAXIS_STANDALONE_SESSION_OWNER -DLAXIS_STANDALONE_FAKE_JNI \

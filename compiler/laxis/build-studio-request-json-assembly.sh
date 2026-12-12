@@ -2,8 +2,11 @@
 # Generation is development-only; the output is linked directly into Studio.
 set -euo pipefail
 profile=studio
-if [[ ${1:-} == --standalone-app ]]; then profile=app; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--standalone-app] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+case ${1:-} in
+    --standalone-app) profile=app; shift ;;
+    --text-view) profile=view; shift ;;
+esac
+if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -25,8 +28,16 @@ cd "$work"
         "    add x1, sp, #16\n    mov x2, #" count "\n    bl " target "\n"
         "    ldp x29, x30, [sp], #32\n    ret\n"))
 
-(defn emit (src profile)
+(defn emit (source view profile)
     (list true (text+
+        ".global laxis_studio_json_text_length\n.hidden laxis_studio_json_text_length\n.set laxis_studio_json_text_length,laxis_reader_studio_json_item_length\n"
+        ".global laxis_studio_json_text_byte\n.hidden laxis_studio_json_text_byte\n.set laxis_studio_json_text_byte,laxis_reader_studio_json_item_byte\n"
+        (arm64-standalone-reader-unit (read view)
+            '((json_view_length 3 "laxis_arena_view_length")
+              (json_text_view 2 "laxis_arena_text_view")
+              (json_symbol_view 2 "laxis_arena_symbol_view")
+              (json_view_octet 2 "laxis_aot_byte")))
+        (if (eq? profile "view") "" (text+
         (if (eq? profile "studio")
             (text+ ".weak laxis_aot_studio_render_view\n.weak laxis_reader_worker_transfer_outcome\n"
                 (emit-studio-source-call "laxis_studio_compile_call" "laxis_aot_studio_compile_selection" 1)
@@ -34,7 +45,7 @@ cd "$work"
                 (emit-studio-source-call "laxis_studio_structure_call" "laxis_aot_studio_structural_edit" 2)
                 (emit-studio-source-call "laxis_studio_diagnostic_call" "laxis_aot_studio_live_diagnostics" 2))
             ".global laxis_reader_studio_json_success\n.hidden laxis_reader_studio_json_success\n.set laxis_reader_studio_json_success,laxis_reader_studio_json_write_reply\n")
-        (arm64-standalone-reader-unit (read src)
+        (arm64-standalone-reader-unit (read source)
         '((native_buffer_capability 0 "")
           (render_memcpy 3 "memcpy")
           (render_mmap 6 "mmap")
@@ -60,7 +71,7 @@ cd "$work"
           (app_reverse 4 "laxis_reader_native_reverse_tail")
           (app_text_sink_new 0 "laxis_native_text_sink_new")
           (app_text_sink_byte 2 "laxis_native_text_sink_byte")
-          (app_text_sink_done 3 "laxis_native_text_sink_done"))))))
+          (app_text_sink_done 3 "laxis_native_text_sink_done"))))))))
 LXS
 } > compiler.lxs
 inputs=("$rt/studio-json-text.lxs" "$rt/studio-json-model.lxs" "$root/android-runtime/studio-request-json.lxs")
@@ -69,7 +80,12 @@ if [[ $profile == app ]]; then
 else
     inputs+=("$root/android-runtime/studio_render_scope.lxs" "$root/android-runtime/studio_query_input.lxs" "$root/android-runtime/studio-init-check.lxs")
 fi
+view=("$root/android-runtime/studio-json-text-view.lxs")
+if [[ $profile == view ]]; then
+    view+=("$root/tests/studio-json-text-view-fixture.lxs")
+fi
 "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "${inputs[@]}")
+)" "($(cat "${view[@]}")
 )" "$profile" > generated.S
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

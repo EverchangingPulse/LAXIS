@@ -1,0 +1,39 @@
+; Byte semantics: byte zero is data, offsets are not Unicode character
+; offsets, and external image text and generated symbols keep their views.
+(defn json_text_view_bytes ((arena :i64) (item :i64)) :i64
+    (if (= (studio_json_item_length arena item) 4)
+        (if (= (studio_json_item_byte arena item -1) -1)
+            (if (= (studio_json_item_byte arena item 0) 0)
+                (if (= (studio_json_item_byte arena item 1) 195)
+                    (if (= (studio_json_item_byte arena item 2) 169)
+                        (if (= (studio_json_item_byte arena item 3) 255)
+                            (if (= (studio_json_item_byte arena item 4) -1)
+                                (= (studio_json_item_byte arena item 9223372036854775807) -1) 0)
+                            0)
+                        0)
+                    0)
+                0)
+            0)
+        0))
+
+(defn json_text_view_reject ((arena :i64) (item :i64)) :i64
+    (if (= (studio_json_item_length arena item) -1)
+        (= (studio_json_item_byte arena item 0) -1) 0))
+
+(defn json_text_view_selftest ((arena :i64) (empty :i64) (text :i64) (linked :i64)
+                             (symbol :i64) (generated :i64) (word :i64) (pair :i64)) :i64
+    (if (if (= (studio_json_item_length arena empty) 0)
+            (= (studio_json_item_byte arena empty 0) -1) 0)
+        (if (if (json_text_view_bytes arena text) (json_text_view_bytes arena linked) 0)
+            (if (if (json_text_view_bytes arena symbol) (json_text_view_bytes arena generated) 0)
+                (if (if (json_text_view_reject arena word) (json_text_view_reject arena pair) 0)
+                    (if (if (json_text_view_reject arena 0) (json_text_view_reject arena (+ pair 1)) 0)
+                        (if (if (json_text_view_reject arena -1) (json_text_view_reject arena -9223372036854775808) 0)
+                            (if (json_text_view_reject arena 9223372036854775807)
+                                (json_text_view_reject 0 text) 0)
+                            0)
+                        0)
+                    0)
+                0)
+            0)
+        0))

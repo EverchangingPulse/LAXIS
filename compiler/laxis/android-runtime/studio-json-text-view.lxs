@@ -1,0 +1,15 @@
+; JSON uses the exact arena string/symbol views, including borrowed text
+; from verified image mappings. A symbol's lexical scope is not serialized.
+(defn studio_json_view_kind ((arena :i64) (item :i64)) :i64
+    (if (= (arena_kind arena item) 7) 7 1))
+
+(defn studio_json_item_length ((arena :i64) (item :i64)) :i64
+    (json_view_length arena item (studio_json_view_kind arena item)))
+
+(defn studio_json_item_byte ((arena :i64) (item :i64) (index :i64)) :i64
+    (if (< index 0) -1
+        (let ((kind (studio_json_view_kind arena item)))
+            (if (< index (json_view_length arena item kind))
+                (let ((base (if (= kind 7) (json_symbol_view arena item) (json_text_view arena item))))
+                    (if (= base 0) -1 (json_view_octet base index)))
+                -1))))

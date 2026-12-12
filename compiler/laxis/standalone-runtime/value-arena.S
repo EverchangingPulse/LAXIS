@@ -341,6 +341,23 @@ laxis_arena_text_view:
     ret
 .size laxis_arena_text_view, .-laxis_arena_text_view
 
+// Scalar adapter for typed LAXIS consumers of the x0/x1 view ABI.
+// The caller selects the expected arena kind; only the second return word
+// is projected, using the exact same storage and invalid-handle checks.
+.global laxis_arena_view_length
+.hidden laxis_arena_view_length
+.type laxis_arena_view_length,%function
+laxis_arena_view_length:
+    stp x29,x30,[sp,#-16]!
+    mov x29,sp
+    mov x14,x2
+    bl .Lname_view
+    cmp x0,#0
+    csinv x0,x1,xzr,ne
+    ldp x29,x30,[sp],#16
+    ret
+.size laxis_arena_view_length, .-laxis_arena_view_length
+
 .global laxis_arena_cons
 .type laxis_arena_cons,%function
 // (arena, first handle, rest handle) -> cons handle. Nil is a valid child.

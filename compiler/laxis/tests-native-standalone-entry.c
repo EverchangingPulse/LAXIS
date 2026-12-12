@@ -8,6 +8,35 @@
 #include <jni.h>
 #endif
 
+#ifdef LAXIS_STANDALONE_TEXT_VIEW_TEST
+extern int64_t laxis_arena_init(void*,size_t,size_t,size_t);
+extern int64_t laxis_arena_scalar(void*,int64_t,int64_t);
+extern int64_t laxis_arena_cons(void*,int64_t,int64_t);
+extern int64_t laxis_arena_text(void*,const void*,size_t);
+extern int64_t laxis_arena_linked_text(void*,const void*,size_t);
+extern int64_t laxis_arena_symbol_allocate(void*,const void*,size_t);
+extern int64_t laxis_arena_generated_symbol(void*,const void*,size_t);
+extern int64_t laxis_reader_json_text_view_selftest(const void*,int64_t,int64_t,int64_t,
+    int64_t,int64_t,int64_t,int64_t);
+
+int main(void) {
+    _Alignas(8) unsigned char memory[32+24*32+256];
+    const unsigned char bytes[]={0,195,169,255};
+    if (laxis_arena_init(memory,sizeof memory,24,256)!=0) return 1;
+    const int64_t empty=laxis_arena_text(memory,NULL,0);
+    const int64_t text=laxis_arena_text(memory,bytes,sizeof bytes);
+    const int64_t linked=laxis_arena_linked_text(memory,bytes,sizeof bytes);
+    const int64_t symbol=laxis_arena_symbol_allocate(memory,bytes,sizeof bytes);
+    const int64_t generated=laxis_arena_generated_symbol(memory,bytes,sizeof bytes);
+    const int64_t word=laxis_arena_scalar(memory,3,7);
+    const int64_t pair=laxis_arena_cons(memory,text,word);
+    if (empty<=0 || text<=0 || linked<=0 || symbol<=0 || generated<=0 || word<=0 || pair<=0 ||
+            laxis_reader_json_text_view_selftest(memory,empty,text,linked,symbol,generated,word,pair)!=1)
+        return 1;
+    puts("PASS: LAXIS standalone JSON views preserve raw byte, linked text, symbol and invalid-handle semantics");
+    return 0;
+}
+#else
 extern int64_t laxis_native_app_dispatch(struct laxis_environment*,const int64_t*);
 extern int64_t laxis_arena_init(void*,size_t,size_t,size_t);
 extern int64_t laxis_arena_text(void*,const void*,size_t);
@@ -311,4 +340,6 @@ int main(void) {
     test_jni_lifecycle();
 #endif
 }
+#endif
+
 #endif
