@@ -2803,6 +2803,7 @@ fi
         (launch-renderer-declarations forms '(%adaptive-set-dimensions) "window dimensions")
         (launch-editor-actions forms)
         (launch-renderer-declarations forms '(adaptive-window adaptive-track) "adaptive window and event routing")
+        (launch-renderer-declarations forms '(layout-panel-resize) "adaptive panel resize")
         (launch-project-command forms)
         (launch-ui-router forms)
         (launch-alien-library)
