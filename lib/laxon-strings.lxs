@@ -61,3 +61,45 @@
                                     (native_text_sink_done env sink (if (< end 0) end 0)) end))))
                     -52))
             -52)))
+
+(defn laxon_hex_ascii ((digit :i64)) :i64
+    (if (< digit 10) (+ 48 digit) (+ 87 digit)))
+
+(defn laxon_write_control_tail ((sink :i64) (byte :i64) (pos :i64)) :i64
+    (if (= pos 6) 0
+        (let ((c (if (< pos 4) (literal_byte "\\u00" pos)
+                     (laxon_hex_ascii (if (= pos 4) (if (< byte 16) 0 1) (bit-and byte 15))))))
+            (let ((status (native_text_sink_byte sink c)))
+                (if (< status 0) status (laxon_write_control_tail sink byte (+ pos 1)))))))
+
+(defn laxon_write_string_step ((arena :i64) (source :i64) (sink :i64)
+                               (pos :i64) (length :i64)) :i64
+    (if (= pos length) (native_text_sink_byte sink 34)
+        (let ((byte (native_text_byte arena source pos)))
+            (if (< byte 0) -52
+                (if (< byte 32)
+                    (let ((status (laxon_write_control_tail sink byte 0)))
+                        (if (< status 0) status
+                            (laxon_write_string_step arena source sink (+ pos 1) length)))
+                    (if (if (= byte 34) 1 (= byte 92))
+                        (let ((prefix (native_text_sink_byte sink 92)))
+                            (if (< prefix 0) prefix
+                                (let ((status (native_text_sink_byte sink byte)))
+                                    (if (< status 0) status
+                                        (laxon_write_string_step arena source sink (+ pos 1) length)))))
+                        (let ((end (ss_utf8_next arena source pos byte)))
+                            (if (< end 0) -52
+                                (let ((status (laxon_copy_utf8 arena source sink pos end)))
+                                    (if (< status 0) status
+                                        (laxon_write_string_step arena source sink end length)))))))))))
+
+(defn native_laxon_write_string ((env :i64) (source :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((length (native_text_size arena source)))
+            (if (< length 0) length
+                (let ((sink (native_text_sink_new)))
+                    (if (= sink 0) -53
+                        (let ((status (native_text_sink_byte sink 34)))
+                            (native_text_sink_done env sink
+                                (if (< status 0) status
+                                    (laxon_write_string_step arena source sink 0 length))))))))))

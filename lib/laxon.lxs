@@ -76,3 +76,39 @@
       (if (= (length matches) 1) (at (car matches) 1) fallback)) fallback))
 (defn laxon-items (value)
   (if (laxon-tag? value 'json-array) (at value 1) nil))
+
+; Accumulate output chunks in reverse and join once per document. No data
+; value is evaluated when writing, including caller-supplied number tokens.
+(defn laxon-write-field (field depth reversed)
+  (if (if (list? field) (if (= (length field) 2) (string? (car field)) false) false)
+    (laxon-write-value (at field 1) depth
+      (cons ":" (cons (laxon-write-string (car field)) reversed)))
+    (laxon-invalid 0)))
+
+(defn laxon-write-collection (items depth object? first reversed)
+  (if (null? items) (cons (if object? "}" "]") reversed)
+    (let ((start (if first reversed (cons "," reversed))))
+      (let ((after (if object? (laxon-write-field (car items) depth start)
+                             (laxon-write-value (car items) depth start))))
+        (laxon-write-collection (cdr items) depth object? false after)))))
+
+(defn laxon-write-value (value depth reversed)
+  (if (> depth 24) (laxon-invalid 0)
+    (cond
+      ((string? value) (cons (laxon-write-string value) reversed))
+      ((eq? value true) (cons "true" reversed))
+      ((eq? value false) (cons "false" reversed))
+      ((eq? value 'json-null) (cons "null" reversed))
+      ((integer? value) (cons (text+ value) reversed))
+      ((laxon-tag? value 'json-number)
+        (let ((token (at value 1)))
+          (let ((checked (laxon-read-number token 0)))
+            (if (= (at checked 2) (text-length token)) (cons token reversed) (laxon-invalid 0)))))
+      ((laxon-tag? value 'json-object)
+        (laxon-write-collection (at value 1) (+ depth 1) true true (cons "{" reversed)))
+      ((laxon-tag? value 'json-array)
+        (laxon-write-collection (at value 1) (+ depth 1) false true (cons "[" reversed)))
+      (else (laxon-invalid 0)))))
+
+(defn laxon-stringify (value)
+  (apply text+ (reverse (laxon-write-value value 0 nil))))

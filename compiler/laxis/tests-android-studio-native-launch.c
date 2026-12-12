@@ -353,6 +353,24 @@ static int view_contains(struct text_view view,const char *needle) {
     return 0;
 }
 
+static int laxon_roundtrip_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const char *input=" {\"quoted\\\"key\":[{},[],-0,1e+90,null,false,\"x\\n\\u0000\\uD83D\\uDE00\\\\\"]} ";
+    const char *expected="{\"quoted\\\"key\":[{},[],-0,1e+90,null,false,\"x\\u000a\\u0000\xf0\x9f\x98\x80\\\\\"]}";
+    int64_t result=laxis_studio_dispatch(&env,fd,str("ui-laxon-roundtrip"),str(input),empty);
+    if (result<0) fprintf(stderr,"LaxON writer returned %lld\n",(long long)result);
+    CHECK(result>0);
+    expect_text(result,expected);
+    result=laxis_studio_dispatch(&env,fd,str("ui-laxon-roundtrip"),str(expected),empty);
+    CHECK(result>0);
+    expect_text(result,expected);
+    CHECK(laxis_studio_dispatch(&env,fd,str("ui-laxon-forged-number"),str("1,\"forged\":true"),empty)<0);
+    puts("PASS: LaxON native writer round-trips typed values and refuses forged number tokens");
+    return 0;
+}
+
 static int laxon_dom_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1312,6 +1330,7 @@ int main(int argc,char **argv) {
             !strncmp(argv[2],"dispatch-git-editor-",20) ? git_editor_dispatch(fd,argv[2]+20) :
             !strcmp(argv[2],"dispatch-git-conflict-confirm") ? git_conflict_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-conflict-stale") ? git_conflict_dispatch(fd,1) :
+            !strcmp(argv[2],"dispatch-laxon-roundtrip") ? laxon_roundtrip_dispatch(fd) :
             !strcmp(argv[2],"dispatch-laxon-dom") ? laxon_dom_dispatch(fd) :
             !strcmp(argv[2],"dispatch-laxon-number") ? laxon_number_dispatch(fd) :
             !strcmp(argv[2],"dispatch-laxon-string") ? laxon_string_dispatch(fd) :

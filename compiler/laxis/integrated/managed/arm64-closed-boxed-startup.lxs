@@ -40,6 +40,7 @@
         ((eq? op 'studio-app-asset-present?) "laxis_native_studio_app_asset_present")
         ((eq? op 'text->codepoints) "laxis_reader_native_text_codepoints")
         ((eq? op 'text-valid-utf8?) "laxis_reader_native_text_valid_utf8")
+        ((eq? op 'laxon-write-string) "laxis_reader_native_laxon_write_string")
         ((eq? op 'studio-git-shell-quote) "laxis_reader_native_git_shell_quote")
         ((eq? op 'studio-git-decode-path) "laxis_reader_native_git_decode_path")
         ((eq? op 'studio-git-editor-number) "laxis_reader_native_git_editor_number")

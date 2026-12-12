@@ -2029,6 +2029,7 @@ fi
             (helpers (launch-helpers definitions bindings
                         (append (launch-scalar-groups)
                             '((laxon-field laxon-value laxon-collection-next laxon-collection)
+                              (laxon-write-field laxon-write-collection laxon-write-value)
                               (ps-order-deps-in ps-visit-in)
                             (studio-project-candidate-read studio-project-candidate-listed-sources
                              studio-project-candidate-source-paths studio-project-candidate-deps
