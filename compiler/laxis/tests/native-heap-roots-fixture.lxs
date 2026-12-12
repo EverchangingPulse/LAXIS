@@ -21,3 +21,14 @@
     (if (= at length) 1
         (if (= (word_buffer_get bitmap at length) 1)
             (heap_cached_fixture bitmap length (+ at 1)) 0)))
+
+; The stopped frame and both nominal class handles are direct owner roots.
+; Instance field records and their payloads are not direct owner roots.
+(defn heap_watch_fixture ((bitmap :i64) (length :i64) (frame :i64)
+                           (frame_type :i64) (macro_type :i64) (field :i64)
+                           (payload :i64)) :i64
+    (if (= (word_buffer_get bitmap frame length) 1)
+        (if (= (word_buffer_get bitmap frame_type length) 1)
+            (if (= (word_buffer_get bitmap macro_type length) 1)
+                (if (= (word_buffer_get bitmap field length) 0)
+                    (= (word_buffer_get bitmap payload length) 0) 0) 0) 0) 0))

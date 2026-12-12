@@ -4,7 +4,7 @@
 ; Use only while holding the owner lock at a quiescent request boundary.
 ; Caller supplies actual arena and scratch bounds. Scratch is disposable on error.
 ; Conservatively retains every committed row (including shadowed rows).
-; Excluded: native activation and debugger payloads,
+; Excluded: native activation chains and interpreter frame liveness,
 ; separate Console/worker owners, and renderer/consumer temporary handles.
 ; Frame parent/head checks are structural, not a tracing policy for frame
 ; liveness. Opaque native callback contexts may hide roots and are rejected.
@@ -167,6 +167,48 @@
                     -50))
             -53)))
 
+(defn heap_root_watch_class_ok ((arena :i64) (aw :i64) (type :i64)) :i64
+    (if (= (cc_kind arena aw type) 16)
+        (let ((name (cc_field arena aw type 1)) (parent (cc_field arena aw type 2))
+              (keys (cc_field arena aw type 3)))
+            (if (= (cc_kind arena aw name) 7)
+                (if (if (= parent 0) 1 (= (cc_kind arena aw parent) 16))
+                    (if (= keys 0) 1 (= (cc_kind arena aw keys) 2)) 0) 0))
+        0))
+
+(defn heap_root_watch_fields_ok ((arena :i64) (aw :i64) (at :i64)
+                                 (last :i64)) :i64
+    (if (< last at) 1
+        (if (= (cc_kind arena aw at) 18)
+            (if (cc_handle_ok arena aw (cc_field arena aw at 1))
+                (heap_root_watch_fields_ok arena aw (+ at 1) last) 0) 0)))
+
+(defn heap_root_watch_frame_ok ((arena :i64) (aw :i64) (frame :i64)
+                                (type :i64)) :i64
+    (if (= (cc_kind arena aw frame) 17)
+        (if (= (cc_field arena aw frame 1) type)
+            (let ((count (cc_field arena aw frame 2)))
+                (if (if (< count 0) 0 (if (< 128 count) 0
+                        (cc_handle_ok arena aw (+ frame count))))
+                    (heap_root_watch_fields_ok arena aw (+ frame 1) (+ frame count)) 0)) 0)
+        0))
+
+(defn heap_root_watch ((env :i64) (arena :i64) (aw :i64)
+                        (out :i64) (ow :i64)) :i64
+    (let ((frame (word_buffer_get env 2070 2310))
+          (type (word_buffer_get env 2071 2310))
+          (macro_type (word_buffer_get env 2072 2310)))
+        (if (if (= frame 0) (if (= type 0) (= macro_type 0) 0) 0) 0
+            ; Matching the publication ABI does not trace the captured
+            ; frame graph. Its record tags still fail closed in heap_mark.
+            (if (if (heap_root_watch_class_ok arena aw type)
+                    (if (heap_root_watch_class_ok arena aw macro_type)
+                        (heap_root_watch_frame_ok arena aw frame type) 0) 0)
+                (if (= (heap_root_put arena aw out ow frame 17) 0)
+                    (if (= (heap_root_put arena aw out ow type 16) 0)
+                        (heap_root_put arena aw out ow macro_type 16) -52) -52)
+                -52))))
+
 (defn heap_root_capture_tables ((env :i64) (arena :i64) (aw :i64)
                                 (out :i64) (ow :i64) (used :i64)) :i64
     (let ((frames (word_buffer_get env 1 2310)) (rows (word_buffer_get env 2 2310))
@@ -185,7 +227,8 @@
                                         (let ((status (heap_root_service env arena aw out ow s)))
                                             (if (< status 0) status
                                                 (if (= (heap_root_cached_owner env arena aw out ow) 0)
-                                                    (+ used 1) -52))) -52)
+                                                    (if (= (heap_root_watch env arena aw out ow) 0)
+                                                        (+ used 1) -52) -52))) -52)
                                     -53) -53)) -52) -53) -53) -50)))
 
 (defn heap_root_services_disjoint ((s :i64) (out :i64) (ow :i64)) :i64
@@ -204,9 +247,6 @@
                 (if (if (= (word_buffer_get env 9 2310) 0)
                         (if (= (word_buffer_get env 2307 2310) 0)
                             (= (word_buffer_get env 2308 2310) 0) 0) 0)
-                    (if (if (= (word_buffer_get env 2070 2310) 0)
-                            (if (= (word_buffer_get env 2071 2310) 0)
-                                (= (word_buffer_get env 2072 2310) 0) 0) 0)
-                        (let ((used (word_buffer_get arena 0 aw)))
-                            (if (< used ow) (heap_root_capture_tables env arena aw out ow used) -53)) -50) -50) -53))
+                    (let ((used (word_buffer_get arena 0 aw)))
+                        (if (< used ow) (heap_root_capture_tables env arena aw out ow used) -53)) -50) -53))
         -53))

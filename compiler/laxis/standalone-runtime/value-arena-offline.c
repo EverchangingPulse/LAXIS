@@ -68,6 +68,8 @@ CHECK_OFFSET(laxis_environment,studio_linked_functions,21);
 CHECK_OFFSET(laxis_environment,studio_car_function,1045);
 CHECK_OFFSET(laxis_environment,studio_literals,1046);
 CHECK_OFFSET(laxis_environment,studio_watch_frame,2070);
+CHECK_OFFSET(laxis_environment,studio_watch_frame_class,2071);
+CHECK_OFFSET(laxis_environment,studio_watch_macro_class,2072);
 CHECK_OFFSET(laxis_environment,boxed_boolean,2073);
 CHECK_OFFSET(laxis_environment,boxed_unit,2075);
 CHECK_OFFSET(laxis_environment,boxed_small_word,2076);
@@ -101,6 +103,9 @@ extern int64_t laxis_arena_symbol_allocate(void*,const unsigned char*,int64_t);
 extern int64_t laxis_native_closure_slot_new(void*,int64_t,int64_t);
 extern int64_t laxis_reader_heap_roots_fixture(int64_t*,int64_t,int64_t);
 extern int64_t laxis_reader_heap_cached_fixture(int64_t*,int64_t,int64_t);
+extern int64_t laxis_reader_heap_watch_fixture(int64_t*,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t);
+extern int64_t laxis_native_class_allocate(void*,int64_t,int64_t,int64_t);
+extern int64_t laxis_native_record_allocate(void*,int64_t,int64_t,const int64_t*);
 extern int64_t laxis_reader_native_heap_mark(void*,int64_t,int64_t*,int64_t,int64_t*,int64_t);
 extern int64_t laxis_arena_linked_text(void*,const unsigned char*,int64_t);
 extern int64_t laxis_arena_scalar(void*,int64_t,int64_t);
@@ -145,7 +150,7 @@ int main(void) {
     CHECK(!memcmp(arena,oldarena,sizeof arena));
     env.open=1; CHECK(snapshot()==-50); env.open=0;
     env.rows_used++; CHECK(snapshot()==-50); env.rows_used--;
-    env.studio_watch_frame_class=tc; CHECK(snapshot()==-50); env.studio_watch_frame_class=0;
+    env.studio_watch_frame_class=tc; CHECK(snapshot()==-52); env.studio_watch_frame_class=0;
     session.events.depth=1; CHECK(snapshot()==-50); session.events.depth=0;
     session.timers.ticking=1; CHECK(snapshot()==-50); session.timers.ticking=0;
     session.events.environment=NULL; CHECK(snapshot()==-50); session.events.environment=&env;
@@ -209,5 +214,40 @@ int main(void) {
     CHECK(!memcmp(&env,&oldenv,sizeof env) && !memcmp(&session,&oldsession,sizeof session));
     CHECK(snapshot()==19 && laxis_reader_heap_cached_fixture(out,19,8)==1);
     puts("PASS heap cache roots: first/last cache entries, stale and invalid metadata, owner and arena unchanged");
+
+    const int64_t frame_name=laxis_arena_symbol_allocate(arena,(const unsigned char*)"%li-frame",9);
+    const int64_t macro_name=laxis_arena_symbol_allocate(arena,(const unsigned char*)"%li-symbol-macro",16);
+    const int64_t key_name=laxis_arena_symbol_allocate(arena,(const unsigned char*)"parent",6);
+    const int64_t keys=laxis_arena_cons(arena,key_name,0);
+    const int64_t frame_type=laxis_native_class_allocate(arena,frame_name,0,keys);
+    const int64_t macro_type=laxis_native_class_allocate(arena,macro_name,0,keys);
+    const int64_t payload=laxis_arena_cons(arena,0,0);
+    const int64_t fields[14]={payload}; /* %li-frame-class currently has 14 slots. */
+    const int64_t frame=laxis_native_record_allocate(arena,frame_type,14,fields);
+    env.studio_watch_frame=frame;
+    env.studio_watch_frame_class=frame_type;
+    env.studio_watch_macro_class=macro_type;
+    oldenv=env;
+    memcpy(oldarena,arena,sizeof arena);
+    const int64_t length=arena[0]+1;
+    CHECK(snapshot()==length);
+    CHECK(laxis_reader_heap_watch_fixture(out,length,frame,frame_type,macro_type,frame+1,payload)==1);
+    // Publication roots may be captured, but unsupported reachable record
+    // layouts still make graph marking fail closed and scratch unusable.
+    CHECK(laxis_reader_native_heap_mark(arena,words(arena),&env.studio_watch_frame,3,
+        mark_scratch,words(mark_scratch))==-52);
+    env.studio_watch_macro_class=0; CHECK(snapshot()==-52); env.studio_watch_macro_class=macro_type;
+    env.studio_watch_macro_class=payload; CHECK(snapshot()==-52); env.studio_watch_macro_class=macro_type;
+    env.studio_watch_frame=999; CHECK(snapshot()==-52); env.studio_watch_frame=frame;
+    env.studio_watch_frame_class=macro_type; CHECK(snapshot()==-52); env.studio_watch_frame_class=frame_type;
+    arena[frame*4+2]=128; CHECK(snapshot()==-52); arena[frame*4+2]=14;
+    arena[(frame+1)*4]=2; CHECK(snapshot()==-52); arena[(frame+1)*4]=18;
+    arena[(frame+1)*4+1]=999; CHECK(snapshot()==-52); arena[(frame+1)*4+1]=payload;
+    env.native_trace_frame=(void*)&env; CHECK(snapshot()==-50); env.native_trace_frame=NULL;
+    env.native_handler_group=(void*)&env; CHECK(snapshot()==-50); env.native_handler_group=NULL;
+    CHECK(!memcmp(&env,&oldenv,sizeof env) && !memcmp(arena,oldarena,sizeof arena));
+    env.studio_watch_frame=env.studio_watch_frame_class=env.studio_watch_macro_class=0;
+    CHECK(snapshot()==length && !out[frame] && !out[frame_type] && !out[macro_type]);
+    puts("PASS stopped Watch roots: owner triplet identity, native record bounds, unsupported reachability, detach and no owner writes");
 }
 #endif
