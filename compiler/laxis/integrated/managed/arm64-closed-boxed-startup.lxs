@@ -1417,6 +1417,24 @@
                 (null? (arm64-boxed-target 'restart-case targets)) false)
                 "Native restart-case is shadowed")
             (arm64-boxed-private-restart-case value visible prior label end depth params targets locals))
+        ((if (= (arm64-startup-binding-op "%studio-runtime-ir-capability" prior) 12)
+                (if (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12) false
+                    (if (arm64-phase-form? value '%guest-native-ir 3)
+                        (if (eq? (at value 1) true) true (eq? (at value 1) false)) false)) false)
+            ; Only the build-owned runtime catalogue can select this bridge.
+            ; The scalar compiler cannot preserve lexical syntax metadata.
+            (arm64-require (if (arm64-boxed-unshadowed? '%guest-native-ir visible prior params locals)
+                (null? (arm64-boxed-target '%guest-native-ir targets)) false)
+                "Native runtime compiler bridge is shadowed")
+            (let ((compiler (if (at value 1) 'arm64-scalar-emit-ir 'arm64-scalar-native-ir)))
+                (arm64-require (not (null? (arm64-boxed-target compiler targets)))
+                    "Native runtime compiler bridge needs the linked scalar backend")
+                (arm64-boxed-startup-value
+                    (list 'let (list (list 'studio-native-ir-input (at value 2)))
+                        (list 'if '(syntax-contextual? studio-native-ir-input)
+                            '(error "Contextual input is not supported by the native scalar compiler")
+                            (list compiler 'studio-native-ir-input)))
+                    visible prior (text+ label "_guest_native_ir") end (+ depth 1) params targets locals)))
         ((if (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12)
                 (if (arm64-phase-form? value '%guest-parallel 3)
                     (arm64-source-head? (at value 1) 'fn) false) false)
