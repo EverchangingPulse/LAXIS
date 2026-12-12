@@ -161,6 +161,7 @@ trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -f -- "$pending"; fi' E
 cd "$work"
 if [[ $assets == true ]]; then
     cp "$root/android-runtime/studio_console_compact_root.lxs" console-compact-root.lxs
+    cp "$root/android-runtime/studio_project_switch_cache.lxs" project-switch-cache.lxs
     cp "$root/android-runtime/studio_canvas_asset_scope.lxs" console-asset-scope.lxs
     cp "$root/android-runtime/studio_console_asset_worker.lxs" console-asset-worker.lxs
     bash "$root/build-standalone-ppm-assembly.sh" --canvas-decoder "$bootstrap" "$work/console-asset-decoder.S"
@@ -1689,8 +1690,28 @@ fi
                         (launch-project-creation-rewrite (cdr form)))))
         form))
 
-(defn launch-project-creation (forms)
-    (map (fn (name) (launch-project-creation-rewrite (launch-scalar-definition forms name)))
+(defn launch-switch-project-cache (stock)
+    (arm64-require (= stock
+        '(defn switch-project (name)
+            (if (eq? name "") (set status "Select a named project")
+                (if (not (host-project-name? name)) (set status "Invalid project name")
+                    (let ((r (ps-read (text+ "projects/" name "/" name ".lxp"))))
+                        (if (car r) (activate-project name (ps-field (at r 1) 'entry ""))
+                            (set status (at r 1))))))))
+        "Stock project activation route changed")
+    '(defn switch-project (name)
+        (let ((selection (studio-switch-entry name studio-project-switch-cache)))
+            (if (car selection)
+                (do (set studio-project-switch-cache (at selection 2))
+                    (activate-project name (at selection 1)))
+                (set status (at selection 1))))))
+
+(defn launch-project-creation (forms assets?)
+    (map (fn (name)
+            (let ((stock (launch-scalar-definition forms name)))
+                (if (if assets? (eq? name 'switch-project) false)
+                    (launch-switch-project-cache stock)
+                    (launch-project-creation-rewrite stock))))
         '(ps-manifest ps-project-doc ps-sync-project-list activate-project switch-project new-project)))
 
 (defn launch-module-creation-rewrite (form)
@@ -3098,7 +3119,14 @@ fi
 
 (defn launch-console-asset-adapters (studio)
     (append
-        (read (text+ "(" (read-text-file "console-asset-scope.lxs") "\n)"))
+        '((defn studio-cached-asset-manifest? (selected snapshot)
+            (studio-switch-cache-asset-proof? selected snapshot studio-project-switch-cache)))
+        (let ((scope (read (text+ "(" (read-text-file "console-asset-scope.lxs") "\n)"))))
+            (let ((cached (launch-rewrite-exact scope
+                        '(studio-verified-asset-project-with-proof selected nil)
+                        '(studio-verified-asset-project-with-proof selected studio-cached-asset-manifest?))))
+                (arm64-require (not (= scope cached)) "Private asset manifest scope changed")
+                cached))
         (list (launch-rewrite-exact
             (car (read (text+ "(" (read-text-file "console-asset-worker.lxs") "\n)")))
             '(studio-runtime-eval-session session source)
@@ -3227,7 +3255,7 @@ fi
                 (set layout-message reason)
                 (view))))))
 
-(defn launch-production-declarations (forms)
+(defn launch-production-declarations (forms assets?)
     ; Build-owned source only. The ABI wrappers call the deployed functions;
     ; they do not supply UI policy or swallow missing native lowerings.
     (append
@@ -3276,7 +3304,7 @@ fi
         (launch-git-production-entry forms)
         (launch-renderer-declarations forms '(build-module build-project ask-chatgpt)
             "production build and editor actions")
-        (read (text+ "(" (read-text-file "active-membership.lxs") "\n)"))
+        (if assets? nil (read (text+ "(" (read-text-file "active-membership.lxs") "\n)")))
         (launch-production-dispatchers forms)
         (read (text+ "(" (read-text-file "refactor-refresh.lxs") "\n)"))
         (read (text+ "(" (read-text-file "voice-words.lxs") "\n"
@@ -3564,12 +3592,16 @@ fi
                        (launch-git-repository-actions forms)
                        (launch-git-compare-actions forms)
                        (launch-project-picker forms)
+                       (if assets?
+                           (read (text+ "(" (read-text-file "active-membership.lxs") "\n"
+                                          (read-text-file "project-switch-cache.lxs") "\n)"))
+                           nil)
                        (launch-project-data-actions forms)
                        (let ((plan (launch-project-plan forms)))
                            (append plan (launch-project-candidate-declarations plan)))
                        (read (text+ "(" (read-text-file "project-dependency.lxs") "\n)"))
                        (launch-project-properties forms)
-                       (launch-project-creation forms)
+                       (launch-project-creation forms assets?)
                        (launch-module-creation forms)
                        (launch-chat-local-actions forms)
                        (launch-chat-router forms)
@@ -3654,7 +3686,7 @@ fi
                            '((defn studio-program-run-buffer (source)
                                (list false "Mixed Run requires the production Studio runtime" nil))))
                        (read (text+ "(" (read-text-file "native-task.lxs") "\n)"))
-                       (if production? (launch-production-declarations forms)
+                       (if production? (launch-production-declarations forms assets?)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))
           (post-seed (append (launch-post-seed-forms forms)
@@ -3662,7 +3694,8 @@ fi
                         (launch-macro-root-seeds macro-forms)
                         (if assets? '((def studio-console-asset-owner nil) (def studio-console-asset-project nil)
                                       (def studio-console-common-prototype nil)
-                                      (def studio-console-runtime-roots nil)) nil)
+                                      (def studio-console-runtime-roots nil)
+                                      (def studio-project-switch-cache nil)) nil)
                         (if production? '((def studio-console-session nil) (def studio-debug-session nil)) nil)
                         '((def studio-asm-cache nil) (def studio-workspace-plan-cache nil) (def git-history-page-edges nil) (def layout-style-edit-key nil) (def layout-validation-cache nil)))))
       (let ((bindings (append '(("%studio-workspace-capability" 12)

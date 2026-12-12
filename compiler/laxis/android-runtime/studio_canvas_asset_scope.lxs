@@ -1,23 +1,28 @@
 ; Invoke in the Studio owner with the selected project from Studio state,
 ; never from an image request or a guest argument. Do not retain the result
 ; across a project transition. The worker must receive it out of band.
-(defn studio-verified-asset-project (selected)
+(defn studio-verified-asset-project-with-proof (selected proof)
     (if (host-project-name? selected)
         (let ((path (text+ "projects/" selected "/" selected ".lxp")))
             (if (host-file-present? path)
                 (let ((snapshot (host-read path)))
                     (if (< 65536 (text-length snapshot)) nil
-                        (let ((parsed (host-layout-read snapshot)))
-                            (if (car parsed)
-                                (let ((doc (at parsed 1)))
-                                    (if (ps-valid-doc? doc)
-                                        (if (if (eq? (car doc) 'project)
-                                                (eq? (ps-field doc 'name nil) selected) false)
-                                            selected nil)
-                                        nil))
-                                nil))))
+                        (if (if (null? proof) false (funcall proof selected snapshot))
+                            selected
+                            (let ((parsed (host-layout-read snapshot)))
+                                (if (car parsed)
+                                    (let ((doc (at parsed 1)))
+                                        (if (ps-valid-doc? doc)
+                                            (if (if (eq? (car doc) 'project)
+                                                    (eq? (ps-field doc 'name nil) selected) false)
+                                                selected nil)
+                                            nil))
+                                    nil)))))
                 nil))
         nil))
+
+(defn studio-verified-asset-project (selected)
+    (studio-verified-asset-project-with-proof selected nil))
 
 ; Both inputs are owner metadata, not request payloads. A worker launched
 ; for an earlier project must not be granted its old scope after a switch.

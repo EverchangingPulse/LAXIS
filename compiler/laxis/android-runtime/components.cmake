@@ -260,6 +260,7 @@ function(laxis_generate_workspace_seed target)
                     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_canvas_ppm.lxs"
                     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_canvas_ppm_asset.lxs"
                     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_compact_root.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_switch_cache.lxs"
                     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_canvas_asset_scope.lxs"
                     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_asset_worker.lxs")
             endif()

@@ -1,0 +1,70 @@
+; Private candidate for the explicit Studio project switch only. Cache
+; rows are (name exact-manifest-bytes entry checked-source-paths declared-name). The
+; action owner decides when to publish the next value. No handles to a
+; parser, file descriptor, or project grant are retained.
+(defn studio-switch-cache-find (name source cache)
+    (if (null? cache) nil
+        (let ((row (car cache)))
+            (if (if (eq? name (car row)) (eq? source (at row 1)) false)
+                row (studio-switch-cache-find name source (cdr cache))))))
+
+(defn studio-switch-cache-other (name cache)
+    (if (null? cache) nil
+        (if (eq? name (car (car cache)))
+            (studio-switch-cache-other name (cdr cache))
+            (list (car cache)))))
+
+(defn studio-switch-cache-save (name source entry paths declared-name cache)
+    ; Text length is byte length here. Limit the total retained path bytes
+    ; too: a row may keep at most 8 KiB of text plus 32 short path strings.
+    (if (if (< 8192 (text-length source)) false
+            (if (< 32 (length paths)) false
+                (not (< 1024 (reduce (fn (size path) (+ size (text-length path))) paths 0)))))
+        (cons (list name source entry paths declared-name) (studio-switch-cache-other name cache))
+        (filter (fn (row) (not (eq? name (car row)))) cache)))
+
+(defn studio-switch-cache-paths (entry sources)
+    (let ((paths (if (eq? sources 'auto) nil sources)))
+        (if (eq? entry "") paths
+            (if (member? entry paths) paths (cons entry paths)))))
+
+(defn studio-switch-paths-still-safe? (paths)
+    (if (null? paths) true
+        (if (host-safe-path? (car paths))
+            (studio-switch-paths-still-safe? (cdr paths)) false)))
+
+(defn studio-switch-cache-asset-proof? (selected source cache)
+    ; A valid switch does not imply a same-name project manifest; only
+    ; the asset scope requires declared-name equality. Reopen current
+    ; bytes before calling here, and keep the live path checks on hits.
+    (let ((row (studio-switch-cache-find selected source cache)))
+        (if (null? row) false
+            (if (eq? selected (at row 4))
+                (studio-switch-paths-still-safe? (at row 3)) false))))
+
+(defn studio-switch-validate-manifest (name path source cache)
+    (let ((parsed (host-layout-read source)))
+        (if (not (car parsed)) (list false (text+ path ": " (at parsed 1)) cache)
+            (let ((doc (at parsed 1)))
+                (if (not (ps-valid-doc? doc))
+                    (list false (text+ "Invalid project/module manifest: " path) cache)
+                    (if (not (eq? (car doc) 'project))
+                        (list false (text+ "Wrong manifest kind: " path) cache)
+                        (let ((entry (ps-field doc 'entry "")))
+                            (list true entry (studio-switch-cache-save name source entry
+                                (studio-switch-cache-paths entry (ps-field doc 'sources nil))
+                                (ps-field doc 'name nil) cache)))))))))
+
+(defn studio-switch-entry (name cache)
+    (if (eq? name "") (list false "Select a named project" cache)
+        (if (not (host-project-name? name)) (list false "Invalid project name" cache)
+            (let ((path (text+ "projects/" name "/" name ".lxp")))
+                (if (if (host-safe-path? path) (studio-active-listed? path) false)
+                    (let ((source (host-read path)))
+                        (let ((hit (studio-switch-cache-find name source cache)))
+                            (if (null? hit)
+                                (studio-switch-validate-manifest name path source cache)
+                                (if (studio-switch-paths-still-safe? (at hit 3))
+                                    (list true (at hit 2) cache)
+                                    (list false (text+ "Invalid project/module manifest: " path) cache)))))
+                    (list false (text+ "Missing manifest: " path) cache))))))
