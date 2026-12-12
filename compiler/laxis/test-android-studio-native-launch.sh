@@ -88,6 +88,19 @@ cat > dispatch.lxs <<'LXS'
                     (if (eq? argument "ready") "Git fixture\nLAXIS-REPO:/tmp/New repository\n[exit 0]"
                         "Git fixture\nLAXIS-REPO:/tmp/Invalid repository\n[output capped]\n[exit 0]"))
                 (list git-ready git-target git-admin-kind git-pending git-file git-patch git-deferred build-action)))
+        ((eq? event "ui-git-comparison")
+            (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
+                (if (eq? argument "valid")
+                    (do (git-compare-command "git-compare-kind" "commits")
+                        (git-compare-command "git-compare-before" "1234")
+                        (git-compare-command "git-compare-after" "abcd")
+                        (git-compare-result "compare-files" "Git fixture\nM\t\"src/🧪 q\\\"uote.lxs\"\n[exit 0]")
+                        (let ((path (at (car git-files) 1)))
+                            (git-file-diff path)
+                            (list path git-pending git-compare-left git-compare-right build-action)))
+                    (do (set git-compare-kind "files") (set build-action nil)
+                        (git-compare-command "git-compare-before" "../escape.lxs")
+                        (list git-compare-left git-output build-action)))))
         ((eq? event "ui-git-routing")
             (do (set project "planner") (set git-target "/tmp/O’Neil's repository")
                 (cond
@@ -222,6 +235,8 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-repository-capped
         test ! -f "$mode/ide/git-target.lisp"
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-repository-ready
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-comparison-valid
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-comparison-unsafe
         grep -Fxq '/tmp/New repository' "$mode/ide/git-target.lisp"
         rm -- "$mode/ide/git-target.lisp"
         grep -Fxq '25000' "$mode/ide/assistant-budget.lisp"

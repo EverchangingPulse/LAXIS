@@ -935,6 +935,17 @@ fi
                     (filter (fn (form) (not (= form write))) body)))))
         (list (launch-scalar-definition forms 'git-repository-result))))
 
+(defn launch-git-compare-actions (forms)
+    (append
+        '((defn git-decode-path (value) (studio-git-decode-path value)))
+        (map (fn (name) (launch-scalar-definition forms name))
+            '(git-branch-ref? git-history-choices git-history git-history-menu
+              git-change-entry git-change-choices git-changes-menu git-diff-flags git-index-diff
+              git-working-diff git-combined-diff git-diff-command git-compare-menu git-compare-start
+              git-compare-choice-list git-compare-pick git-compare-valid? git-compare-revision-args
+              git-compare-status-entry git-compare-path git-compare-refresh git-compare-select
+              git-compare-result git-compare-command git-file-diff git-tab-command git-show-commit))))
+
 (defn launch-project-command (forms)
     (let ((command (launch-scalar-definition forms 'ps-command)))
         (list
@@ -1798,6 +1809,7 @@ fi
                        (launch-memory-report forms)
                        (launch-explorer-leaves forms)
                        (launch-git-repository-actions forms)
+                       (launch-git-compare-actions forms)
                        (launch-project-picker forms)
                        (launch-project-data-actions forms)
                        (let ((plan (launch-project-plan forms)))

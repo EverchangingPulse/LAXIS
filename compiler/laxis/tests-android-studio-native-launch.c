@@ -345,6 +345,40 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int git_comparison_dispatch(int fd,int valid) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-git-comparison"),str(valid ? "valid" : "unsafe"),empty);
+    if(reply<0) fprintf(stderr,"Git comparison returned %lld\n",(long long)reply);
+    CHECK(reply>0);
+    if (valid) {
+        const char *fields[]={"src/🧪 q\"uote.lxs","compare-diff","1234","abcd"};
+        for (size_t i=0;i<sizeof fields/sizeof *fields;i++) {
+            expect_text(laxis_arena_car(memory,reply),fields[i]);
+            reply=laxis_arena_cdr(memory,reply);
+        }
+        const int64_t action=laxis_arena_car(memory,reply);
+        expect_text(laxis_arena_car(memory,action),"git-shell");
+        const int64_t args=laxis_arena_cdr(memory,action);
+        expect_text(laxis_arena_car(memory,args),"planner");
+        expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,args)),
+            "(cd '/tmp/Verified repository' && resolved=$(git rev-parse --show-toplevel) && "
+            "{ [ \"$resolved\" = '/tmp/Verified repository' ] || { printf '%s\\n' "
+            "'Repository root changed. Select the repository again.' >&2; exit 1; }; } && "
+            "{ git --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --no-renames --unified=1000000 "
+            "'1234^{commit}' 'abcd^{commit}' -- 'src/🧪 q\"uote.lxs'; })");
+    } else {
+        expect_text(laxis_arena_car(memory,reply),"");
+        reply=laxis_arena_cdr(memory,reply);
+        expect_text(laxis_arena_car(memory,reply),"Invalid comparison operand.");
+        CHECK(laxis_arena_car(memory,laxis_arena_cdr(memory,reply))==0);
+    }
+    puts(valid ? "PASS: native Git comparison preserves quoted Unicode paths and verified revisions" :
+        "PASS: native Git comparison rejects paths outside the repository");
+    return 0;
+}
+
 static int git_repository_dispatch(int fd,int ready) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -938,6 +972,8 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-git-tabs") ? git_tabs_dispatch(fd) :
             !strcmp(argv[2],"dispatch-git-repository-ready") ? git_repository_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-git-repository-capped") ? git_repository_dispatch(fd,0) :
+            !strcmp(argv[2],"dispatch-git-comparison-valid") ? git_comparison_dispatch(fd,1) :
+            !strcmp(argv[2],"dispatch-git-comparison-unsafe") ? git_comparison_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-export-bad-dispatch") ? export_inputs_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-export-duplicate-dispatch") ? export_inputs_dispatch(fd,2) :
             !strcmp(argv[2],"dispatch-export-symlink") ? export_plan_dispatch(fd,1) :
