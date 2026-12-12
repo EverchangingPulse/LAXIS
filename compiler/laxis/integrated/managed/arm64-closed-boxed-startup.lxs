@@ -926,6 +926,12 @@
         ((eq? name 'deque-set) '("deque_set" 3 "laxis_reader_deque_session_set"))
         ((eq? name 'deque-rotate) '("deque_rotate" 2 "laxis_reader_deque_session_rotate"))
         ((eq? name 'dictionary-from-pairs) '("dictionary_from_pairs" 1 "laxis_reader_dictionary_session_from_pairs"))
+        ((eq? name 'dictionary-items) '("dictionary_items" 1 "laxis_reader_dictionary_session_items"))
+        ((eq? name 'dictionary-keys) '("dictionary_keys" 1 "laxis_reader_dictionary_session_keys"))
+        ((eq? name 'dictionary-values) '("dictionary_values" 1 "laxis_reader_dictionary_session_values"))
+        ((eq? name 'dictionary-size) '("dictionary_size" 1 "laxis_reader_dictionary_session_size"))
+        ((eq? name 'dictionary?) '("dictionary_predicate" 1 "laxis_reader_dictionary_session_predicate"))
+        ((eq? name 'dictionary-remove) '("dictionary_remove" 2 "laxis_reader_dictionary_session_remove"))
         (else nil)))
 
 (defn arm64-boxed-studio-primitive? (name)

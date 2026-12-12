@@ -124,3 +124,147 @@
                         -53)))
             -52)
         -51))
+
+; Older dictionary producers can leave a table at an unaligned byte offset.
+; Read those compatible images as little-endian bytes. New tables are aligned.
+(defn pairs_unaligned_word ((address :i64) (tail :i64) (value :i64)) :i64
+    (if (< tail 0) value
+        (pairs_unaligned_word address (- tail 1)
+            (+ (* value 256) (literal_byte address tail)))))
+
+(defn pairs_row_word ((table :i64) (index :i64) (width :i64)) :i64
+    (if (= (bit-and table 7) 0) (word_buffer_get table index width)
+        (pairs_unaligned_word (+ table (* index 8)) 7 0)))
+
+(defn pairs_width ((arena :i64) (words :i64) (map :i64)) :i64
+    (if (= (cc_kind arena words map) 19)
+        (if (pairs_text_valid arena words map)
+            (let ((bytes (cc_field arena words map 2)))
+                (if (if (< 15 bytes) (= (bit-and bytes 15) 0) 0)
+                    (let ((rows (word_div bytes 16)))
+                        (if (if (< rows 8193) (= (bit-and rows (- rows 1)) 0) 0)
+                            (* rows 2) -52)) -52)) -52) -52))
+
+(defn pairs_address ((arena :i64) (words :i64) (map :i64)) :i64
+    (+ (pairs_text_base arena words) (cc_field arena words map 1)))
+
+(defn pairs_count_rows ((table :i64) (width :i64) (index :i64) (count :i64)) :i64
+    (if (= width index) count
+        (pairs_count_rows table width (+ index 2)
+            (+ count (if (= (pairs_row_word table index width) 0) 0 1)))))
+
+; All three projections traverse the same row order so keys and values align.
+(defn pairs_collect_rows ((arena :i64) (words :i64) (table :i64) (width :i64)
+                          (index :i64) (take_keys :i64) (take_values :i64) (tail :i64)) :i64
+    (if (< index 0) tail
+        (let ((key (pairs_row_word table index width)))
+            (if (= key 0)
+                (pairs_collect_rows arena words table width (- index 2) take_keys take_values tail)
+                (let ((value (pairs_row_word table (+ index 1) width)))
+                    (let ((item (if (= take_keys 0) value
+                                    (if (= take_values 0) key (cc_cons arena words key value)))))
+                        (if (< item 0) item
+                            (let ((next (cc_cons arena words item tail)))
+                                (if (< next 0) next
+                                    (pairs_collect_rows arena words table width (- index 2)
+                                        take_keys take_values next))))))))))
+
+(defn pairs_project ((arena :i64) (words :i64) (map :i64)
+                    (take_keys :i64) (take_values :i64)) :i64
+    (let ((width (pairs_width arena words map)))
+        (if (< width 0) width
+            (let ((table (pairs_address arena words map)))
+                (let ((needed (* (pairs_count_rows table width 0 0)
+                                 (if (= take_keys take_values) 2 1))))
+                    (if (< (- (word_buffer_get arena 1 words) (word_buffer_get arena 0 words)) needed) -53
+                        (pairs_collect_rows arena words table width (- width 2) take_keys take_values 0)))))))
+
+(defn pairs_box_size ((arena :i64) (words :i64) (map :i64)) :i64
+    (let ((width (pairs_width arena words map)))
+        (if (< width 0) width
+            (cc_box_scalar arena words 3 (pairs_count_rows (pairs_address arena words map) width 0 0)))))
+
+(defn pairs_is_dictionary ((arena :i64) (words :i64) (value :i64)) :i64
+    (let ((kind (cc_kind arena words value)))
+        (if (< kind 0) -52 (cc_box_scalar arena words 4 (= kind 19)))))
+
+(defn pairs_copy_others ((arena :i64) (words :i64) (source :i64) (table :i64)
+                         (width :i64) (index :i64) (skip :i64)) :i64
+    (if (= width index) 0
+        (let ((key (pairs_row_word source index width)))
+            (if (if (= key 0) 1 (pairs_key_equal arena words key skip))
+                (pairs_copy_others arena words source table width (+ index 2) skip)
+                (let ((status (pairs_add arena words table width key
+                                  (pairs_row_word source (+ index 1) width))))
+                    (if (< status 0) status
+                        (pairs_copy_others arena words source table width (+ index 2) skip)))))))
+
+(defn pairs_remove ((arena :i64) (words :i64) (map :i64) (key :i64)) :i64
+    (let ((hash (pairs_key_hash arena words key)) (width (pairs_width arena words map)))
+        (if (< hash 0) hash
+            (if (< width 0) width
+                (let ((offset (bit-and (+ (word_buffer_get arena 2 words) 7) -8))
+                      (bytes (* width 8)))
+                    (if (if (< (word_buffer_get arena 0 words) (word_buffer_get arena 1 words))
+                            (= (< (word_buffer_get arena 3 words) (+ offset bytes)) 0) 0)
+                        (let ((table (+ (pairs_text_base arena words) offset)))
+                            (let ((cleared (pairs_table_clear table width 0)))
+                                (if (< cleared 0) cleared
+                                    (let ((copied (pairs_copy_others arena words
+                                                    (pairs_address arena words map) table width 0 key)))
+                                        (if (< copied 0) copied (pairs_publish arena words offset bytes))))))
+                        -53))))))
+
+(defn dictionary_session_items ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (pairs_project arena words (word_buffer_get args 0 count) 1 1) -53)))
+            -52)
+        -51))
+
+(defn dictionary_session_keys ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (pairs_project arena words (word_buffer_get args 0 count) 1 0) -53)))
+            -52)
+        -51))
+
+(defn dictionary_session_values ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (pairs_project arena words (word_buffer_get args 0 count) 0 1) -53)))
+            -52)
+        -51))
+
+(defn dictionary_session_size ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (pairs_box_size arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn dictionary_session_predicate ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (pairs_is_dictionary arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn dictionary_session_remove ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (pairs_remove arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))

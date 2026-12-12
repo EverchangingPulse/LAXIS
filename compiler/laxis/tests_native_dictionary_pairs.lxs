@@ -10,6 +10,21 @@
                         4)
                     3)))))
 
+(defn dp_test_project_and_remove ((arena :i64) (map :i64) (key :i64) (value :i64)) :i64
+    (let ((items (pairs_project arena 384 map 1 1))
+          (keys (pairs_project arena 384 map 1 0))
+          (values (pairs_project arena 384 map 0 1))
+          (empty (pairs_remove arena 384 map key)))
+        (let ((item (cc_field arena 384 items 1)))
+            (if (if (= (cc_field arena 384 item 1) key) (= (cc_field arena 384 item 2) value) 0)
+                (if (if (= (cc_field arena 384 keys 1) key) (= (cc_field arena 384 values 1) value) 0)
+                    (if (= (pairs_project arena 384 empty 1 1) 0)
+                        (let ((size (pairs_box_size arena 384 map)))
+                            (if (= (cc_field arena 384 size 1) 1) 0 13))
+                        12)
+                    11)
+                10))))
+
 (defn dp_test_constructor ((arena :i64) (env :i64) (args :i64)
                            (key :i64) (value :i64)) :i64
     (let ((entry (cc_cons arena 384 key value)))
@@ -22,7 +37,8 @@
                                   (row (bit-and (pairs_key_hash arena 384 key) 1)))
                                 (if (if (= (word_buffer_get base (* row 2) 4) key)
                                         (= (word_buffer_get base (+ (* row 2) 1) 4) value) 0)
-                                    (dp_test_reject_duplicate arena env args entry) 7))
+                                    (+ (dp_test_reject_duplicate arena env args entry)
+                                        (dp_test_project_and_remove arena map key value)) 7))
                             6))
                     8)))))
 
