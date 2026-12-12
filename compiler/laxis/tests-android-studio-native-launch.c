@@ -557,6 +557,27 @@ static int numeric_functions_dispatch(int fd) {
     return 0;
 }
 
+static int native_gensym_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    const struct laxis_studio_text event=str("ui-native-gensym");
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t result=laxis_studio_dispatch(&env,fd,event,empty,empty);
+    if (result<0) fprintf(stderr,"Gensym dispatch returned %lld\n",(long long)result);
+    for (int i=0;i<10;++i) {
+        CHECK(result>0);
+        const int64_t answer=laxis_arena_car(memory,result);
+        CHECK(laxis_arena_kind(memory,answer)==4 && laxis_arena_scalar_payload(memory,answer)==1);
+        result=laxis_arena_cdr(memory,result);
+    }
+    CHECK(result==0);
+    CHECK(laxis_studio_dispatch(&env,fd,event,str("arity"),empty)==-51);
+    expect_text(laxis_studio_dispatch(&env,fd,event,str("next"),empty),"%generated-3");
+    expect_text(laxis_studio_dispatch(&env,fd,event,str("next"),empty),"%generated-4");
+    puts("PASS: native gensym names cannot alias interned spellings or each other");
+    return 0;
+}
+
 static int native_nontail_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     const struct laxis_studio_text event=str("ui-native-nontail");
@@ -2040,6 +2061,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-native-forwarding") ? native_forwarding_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-try-cleanup") ? native_try_cleanup_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-nontail") ? native_nontail_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-native-gensym") ? native_gensym_dispatch(fd) :
             !strcmp(argv[2],"dispatch-compiler-inspector") ? compiler_inspector_dispatch(fd) :
             !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :

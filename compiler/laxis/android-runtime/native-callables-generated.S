@@ -15288,10 +15288,10 @@ laxis_reader_syntax_canonical_symbol:
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    movz x0, #0
+    movz x0, #1
     ldr x9, [sp], #16
     cmp x9, x0
-    cset x0, eq
+    cset x0, lt
     cbz x0, .Llaxis_reader_syntax_canonical_symbol_lf
     sub x9, x29, #32
     ldr x0, [x9]
@@ -15345,29 +15345,24 @@ laxis_reader_native_scoped_symbol_equal:
     bl laxis_native_symbol_scope_data
     add sp, sp, #32
     str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
     sub x9, x29, #64
     ldr x0, [x9]
-    str x0, [sp, #-16]!
-    movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
-    cset x0, eq
+    cset x0, lt
     cbz x0, .Llaxis_reader_native_scoped_symbol_equal_lqf
     movz x0, #0
-    b .Llaxis_reader_native_scoped_symbol_equal_lqj
-.Llaxis_reader_native_scoped_symbol_equal_lqf:
+    str x0, [sp, #-16]!
     sub x9, x29, #80
     ldr x0, [x9]
-    str x0, [sp, #-16]!
-    movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
-    cset x0, eq
-    str x0, [sp, #-16]!
+    cset x0, lt
+    b .Llaxis_reader_native_scoped_symbol_equal_lqj
+.Llaxis_reader_native_scoped_symbol_equal_lqf:
     movz x0, #0
-    ldr x9, [sp], #16
-    cmp x9, x0
-    cset x0, eq
 .Llaxis_reader_native_scoped_symbol_equal_lqj:
     cbz x0, .Llaxis_reader_native_scoped_symbol_equal_lf
     sub x9, x29, #16
@@ -15566,17 +15561,14 @@ laxis_reader_native_syntax_tag:
     bl laxis_native_symbol_scope_data
     add sp, sp, #32
     str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
     sub x9, x29, #80
     ldr x0, [x9]
-    str x0, [sp, #-16]!
-    movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
-    cset x0, eq
+    cset x0, lt
     cbz x0, .Llaxis_reader_native_syntax_tag_ltlqf
-    movz x0, #0
-    b .Llaxis_reader_native_syntax_tag_ltlqj
-.Llaxis_reader_native_syntax_tag_ltlqf:
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -15593,6 +15585,9 @@ laxis_reader_native_syntax_tag:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
+    b .Llaxis_reader_native_syntax_tag_ltlqj
+.Llaxis_reader_native_syntax_tag_ltlqf:
+    movz x0, #0
 .Llaxis_reader_native_syntax_tag_ltlqj:
     cbz x0, .Llaxis_reader_native_syntax_tag_ltlf
     sub x9, x29, #32
@@ -15726,10 +15721,10 @@ laxis_reader_native_syntax_owner:
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    movz x0, #0
+    movz x0, #1
     ldr x9, [sp], #16
     cmp x9, x0
-    cset x0, eq
+    cset x0, lt
     cbz x0, .Llaxis_reader_native_syntax_owner_ltlf
     movz x0, #0
     b .Llaxis_reader_native_syntax_owner_body_return
@@ -15917,10 +15912,10 @@ laxis_reader_syntax_context_walk:
     bl laxis_native_symbol_scope_data
     add sp, sp, #32
     str x0, [sp, #-16]!
-    movz x0, #0
+    movz x0, #1
     ldr x9, [sp], #16
     cmp x9, x0
-    cset x0, eq
+    cset x0, lt
     cbz x0, .Llaxis_reader_syntax_context_walk_eletqf
     sub x9, x29, #16
     ldr x0, [x9]
@@ -16243,6 +16238,87 @@ laxis_reader_native_syntax_datum:
     ldp x29, x30, [sp], #16
     ret
 .size laxis_reader_native_syntax_datum, .-laxis_reader_native_syntax_datum
+.p2align 2
+.global laxis_reader_native_gensym
+.type laxis_reader_native_gensym,%function
+laxis_reader_native_gensym:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_native_gensym_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_gensym_serial
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #32767, lsl #48
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_gensym_lf
+    movz x0, #65483
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_gensym_body_return
+.Llaxis_reader_native_gensym_lf:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_gensym_box
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_gensym_lellf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    b .Llaxis_reader_native_gensym_body_return
+.Llaxis_reader_native_gensym_lellf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_gensym_store
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    b .Llaxis_reader_native_gensym_body_return
+.Llaxis_reader_native_gensym_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_gensym, .-laxis_reader_native_gensym
 .section .note.GNU-stack,"",%progbits
 .text
 .p2align 2
@@ -17029,10 +17105,10 @@ laxis_reader_dictionary_hash:
     bl laxis_native_symbol_scope_data
     add sp, sp, #32
     str x0, [sp, #-16]!
-    movz x0, #0
+    movz x0, #1
     ldr x9, [sp], #16
     cmp x9, x0
-    cset x0, eq
+    cset x0, lt
     cbz x0, .Llaxis_reader_dictionary_hash_ltf
     movz x0, #65535
     movk x0, #32767, lsl #16
@@ -17538,10 +17614,10 @@ laxis_reader_dictionary_data_budget:
     bl laxis_native_symbol_scope_data
     add sp, sp, #32
     str x0, [sp, #-16]!
-    movz x0, #0
+    movz x0, #1
     ldr x9, [sp], #16
     cmp x9, x0
-    cset x0, eq
+    cset x0, lt
     b .Llaxis_reader_dictionary_data_budget_eleqeej
 .Llaxis_reader_dictionary_data_budget_eleqeef:
     sub x9, x29, #80

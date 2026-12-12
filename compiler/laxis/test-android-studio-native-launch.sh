@@ -336,6 +336,23 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-gensym")
+            (let ((fresh gensym))
+                (cond
+                  ((eq? argument "arity") (funcall fresh 1))
+                  ((eq? argument "next") (text+ (funcall fresh)))
+                  (else
+                    (let ((first (gensym)) (second (funcall fresh)))
+                        (let ((names (dictionary first 9 second 10 '%generated-1 11)))
+                            (list (symbol? first) (not (eq? first second))
+                                  (eq? (text+ first) "%generated-1")
+                                  (not (eq? first '%generated-1))
+                                  (not (eq? '%generated-1 first))
+                                  (not (syntax-contextual? first))
+                                  (eq? (syntax->datum first) first)
+                                  (= (dictionary-get names first) 9)
+                                  (= (dictionary-get names second) 10)
+                                  (= (dictionary-get names '%generated-1) 11))))))))
         ((eq? event "ui-native-nontail")
             (cond
               ((eq? argument "limit") (verify-native-nontail 200))
@@ -827,6 +844,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-forwarding
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-try-cleanup
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-nontail
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-gensym
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

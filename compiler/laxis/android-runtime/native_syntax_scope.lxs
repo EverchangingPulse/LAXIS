@@ -2,11 +2,11 @@
 ; Scope-tagged symbols never participate in plain-name interning.
 (defn syntax_canonical_symbol ((arena :i64) (value :i64)) :i64
     (let ((data (symbol_scope_data arena value)))
-        (if (= data 0) value (native_car arena data))))
+        (if (< data 1) value (native_car arena data))))
 
 (defn native_scoped_symbol_equal ((arena :i64) (left :i64) (right :i64)) :i64
     (let ((a (symbol_scope_data arena left)) (b (symbol_scope_data arena right)))
-        (if (if (= a 0) 0 (= (= b 0) 0))
+        (if (if (< 0 a) (< 0 b) 0)
             (if (= (native_car arena a) (native_car arena b))
                 (= (native_cdr arena a) (native_cdr arena b)) 0)
             0)))
@@ -22,7 +22,7 @@
     (let ((arena (native_arena env)))
         (if (if (= (native_kind arena value) 7) (= (native_kind arena scope) 21) 0)
             (let ((previous (symbol_scope_data arena value)))
-                (if (if (= previous 0) 0 (= (native_cdr arena previous) scope)) value
+                (if (if (< 0 previous) (= (native_cdr arena previous) scope) 0) value
                     (let ((plain (syntax_canonical_symbol arena value)))
                         (let ((metadata (native_pair env plain scope)))
                             (if (< metadata 0) metadata
@@ -34,7 +34,7 @@
     (let ((arena (native_arena env)))
         (if (= (native_kind arena value) 7)
             (let ((data (symbol_scope_data arena value)))
-                (if (= data 0) 0 (scope_owner arena (native_cdr arena data))))
+                (if (< data 1) 0 (scope_owner arena (native_cdr arena data))))
             -52)))
 
 ; Non-negative means budget remaining, -2 means lexical syntax was seen.
@@ -45,7 +45,7 @@
                 (let ((head (syntax_context_walk arena (native_car arena value) (+ depth 1) (- budget 1))))
                     (if (< head 0) head (syntax_context_walk arena (native_cdr arena value) depth head)))
                 (if (= kind 7)
-                    (if (if (= (symbol_scope_data arena value) 0)
+                    (if (if (< (symbol_scope_data arena value) 1)
                             (symbol_hygiene_prefix arena value) 1) -2 (- budget 1))
                     (- budget 1))))))
 
@@ -65,3 +65,14 @@
 
 (defn native_syntax_datum ((env :i64) (value :i64)) :i64
     (syntax_datum_tree env (native_arena env) value 0))
+
+
+; Generated names have distinct identity even if ordinary source has
+; the same printed spelling. They are not lexical-owner annotations.
+(defn native_gensym ((env :i64)) :i64
+    (let ((serial (gensym_serial env)))
+        (if (= serial 9223372036854775807) -53
+            (let ((next (+ serial 1)))
+                (let ((value (gensym_box env next)))
+                    (if (< value 0) value
+                        (let ((committed (gensym_store env next))) value)))))))

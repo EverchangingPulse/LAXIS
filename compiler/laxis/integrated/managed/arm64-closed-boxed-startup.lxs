@@ -920,6 +920,7 @@
         ((eq? value 'signal) 48) ((eq? value 'values) 49)
         ((eq? value 'syntax?) 50) ((eq? value 'syntax-location) 51)
         ((eq? value 'function?) 52) ((eq? value 'apply) 53) ((eq? value 'funcall) 54)
+        ((eq? value 'gensym) 55)
         (else nil)))
 
 (defn arm64-boxed-interpreter-root? (symbol prior)
@@ -1311,6 +1312,12 @@
                         (null? (arm64-boxed-target 'studio-memory-values targets)) false) false)
                 "Studio memory provider requires the Studio launch profile")
             (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_studio_memory_values\n"
+                (arm64-boxed-branch-error end)))
+        ((arm64-source-head? value 'gensym)
+            (arm64-require (arm64-phase-form? value 'gensym 1) "Native gensym takes no arguments")
+            (arm64-require (if (arm64-boxed-unshadowed? 'gensym visible prior params locals)
+                (null? (arm64-boxed-target 'gensym targets)) false) "Native gensym is shadowed")
+            (text+ "    ldr x0, [x29, #16]\n    bl laxis_reader_native_gensym\n"
                 (arm64-boxed-branch-error end)))
         ((arm64-source-head? value 'clock-ms)
             (arm64-require (arm64-phase-form? value 'clock-ms 1) "Wrong clock-ms arity")

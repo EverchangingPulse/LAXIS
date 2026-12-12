@@ -118,6 +118,26 @@ laxis_arena_symbol_allocate:
     ret
 .size laxis_arena_symbol_allocate, .-laxis_arena_symbol_allocate
 
+// Fresh, non-interned symbol. The negative marker distinguishes it
+// from both an ordinary symbol and a positive lexical-scope handle.
+.global laxis_arena_generated_symbol
+.hidden laxis_arena_generated_symbol
+.type laxis_arena_generated_symbol,%function
+laxis_arena_generated_symbol:
+    stp x29,x30,[sp,#-32]!
+    mov x29,sp
+    str x0,[sp,#16]
+    bl laxis_arena_symbol_allocate
+    tbnz x0,#63,.Lgenerated_symbol_done
+    ldr x8,[sp,#16]
+    add x8,x8,x0,lsl #5
+    mov x9,#-1
+    str x9,[x8,#24]
+.Lgenerated_symbol_done:
+    ldp x29,x30,[sp],#32
+    ret
+.size laxis_arena_generated_symbol, .-laxis_arena_generated_symbol
+
 // Copy canonical little-endian signed bytes supplied by compiled LAXIS.
 .global laxis_arena_bigint_allocate
 .hidden laxis_arena_bigint_allocate
