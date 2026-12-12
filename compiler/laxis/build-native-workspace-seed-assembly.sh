@@ -2675,7 +2675,9 @@ fi
                         (launch-runtime-export 'laxis-interpreter-eval
                             "laxis_aot_studio_runtime_eval" (car emitted))
                         (launch-runtime-export 'laxis-interpreter-set-hot-bytecode!
-                            "laxis_aot_studio_runtime_hot" (car emitted))))))))
+                            "laxis_aot_studio_runtime_hot" (car emitted))
+                        (launch-runtime-export 'studio-runtime-run-source
+                            "laxis_aot_studio_runtime_run" (car emitted))))))))
 
 (defn launch-production-declarations (forms)
     ; Build-owned source only. The ABI wrappers call the deployed functions;

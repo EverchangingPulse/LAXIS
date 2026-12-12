@@ -8,3 +8,28 @@
                         (error "Console output limit exceeded")
                         (do (set output (text+ output printed "\n")) value))))
               (fn () output))))
+
+; Read only the next form after the preceding form has run. The same
+; guest frame controls lexical reader lookup and evaluation.
+(defn studio-runtime-evaluate-buffer (source frame)
+    (if (text-valid-utf8? source) unit (error "Editor source is not valid UTF-8"))
+    (let ((offset 0) (result nil) (more true)
+          (dispatch (fn (tag operand)
+                        (%li-expand (%li-reader-transformer tag frame) (list operand) frame))))
+        (loop more
+            (let ((next (funcall %guest-read-next source offset dispatch)))
+                (if (null? next) (set more false)
+                    (do (set offset (car next))
+                        (set result (laxis-interpreter-eval (cdr next) frame))))))
+        result))
+
+(defn studio-runtime-run-source (source bindings scheduler)
+    (let ((capture (studio-runtime-output)))
+        (try
+            (let ((frame (laxis-interpreter-environment-with-runtime-services
+                            (car capture) bindings scheduler)))
+                (laxis-interpreter-set-hot-bytecode! frame true)
+                (let ((value (studio-runtime-evaluate-buffer source frame)))
+                    (list true (text+ (funcall (at capture 1)) (%native-test-repr value)))))
+            (catch condition failure
+                (list false (text+ (funcall (at capture 1)) "Error: " (ex-message failure)))))))
