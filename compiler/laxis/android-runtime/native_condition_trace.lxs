@@ -1,0 +1,43 @@
+; First-raise trace capture. Compiler-owned linked records are read only
+; while their frames are live. The returned list is entirely arena-owned.
+(defn trace_fields ((env :i64) (name :i64) (source :i64)
+                    (zero :i64) (kind :i64) (index :i64) (tail :i64)) :i64
+    (if (< tail 0) tail
+        (if (< index 0) tail
+            (let ((field (if (= index 0) name
+                             (if (if (= index 1) 1 (= index 5)) source
+                                 (if (= index 4) kind zero)))))
+                (trace_fields env name source zero kind (- index 1)
+                    (native_pair env field tail))))))
+
+(defn trace_row ((env :i64) (name :i64) (source :i64)
+                 (zero :i64) (kind :i64) (tail :i64)) :i64
+    (if (< tail 0) tail
+        (if (< name 0) name
+            (let ((row (trace_fields env name source zero kind 7 0)))
+                (if (< row 0) row (native_pair env row tail))))))
+
+(defn capture_trace_rows ((env :i64) (frame :i64) (source :i64) (zero :i64)
+                         (kind :i64) (remaining :i64)) :i64
+    (if (= frame 0) 0
+        (if (= remaining 0)
+            (let ((label (trace_label env 3)) (tag (trace_label env 2)))
+                (if (< tag 0) tag (trace_row env label source zero tag 0)))
+            (let ((name (trace_name env frame)))
+                (if (< name 0) name
+                    (trace_row env name source zero kind
+                        (capture_trace_rows env (trace_previous frame) source zero kind
+                            (- remaining 1))))))))
+
+(defn native_condition_capture_trace ((env :i64) (arena :i64) (value :i64)) :i64
+    (let ((frame (trace_current env)))
+        (if (if (= frame 0) 1 (= (= (trace_load arena value) 0) 0)) 0
+            (let ((source (trace_label env 0)) (kind (trace_label env 1))
+                  (zero (native_box_word env 0)))
+                (if (if (< source 0) 1 (if (< kind 0) 1 (< zero 0))) 0
+                    (let ((rows (capture_trace_rows env frame source zero kind 64)))
+                        (if (< rows 0) 0 (trace_save arena value rows))))))))
+
+(defn native_condition_trace ((env :i64) (value :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (native_kind arena value) 13) (trace_load arena value) -52)))

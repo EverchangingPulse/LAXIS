@@ -157,6 +157,39 @@ INTERNAL int64_t laxis_native_startup_literal_text(struct laxis_environment *env
     const int64_t handle=laxis_arena_text(env->arena,bytes,length);
     return handle<0 ? -53 : handle;
 }
+/* Compiler-provided stack storage. No arena allocation on entry or exit. */
+struct laxis_native_trace_frame {
+    struct laxis_native_trace_frame *previous;
+    const unsigned char *name;
+    int64_t length;
+};
+_Static_assert(sizeof(struct laxis_native_trace_frame)==24, "ARM64 trace frame ABI");
+INTERNAL void laxis_native_trace_enter(struct laxis_environment *env,
+        struct laxis_native_trace_frame *frame,const unsigned char *name,int64_t length) {
+    *frame=(struct laxis_native_trace_frame){env->native_trace_frame,name,length};
+    env->native_trace_frame=frame;
+}
+INTERNAL int64_t laxis_native_trace_leave(struct laxis_environment *env,
+        struct laxis_native_trace_frame *frame,int64_t result) {
+    env->native_trace_frame=frame->previous;
+    return result;
+}
+INTERNAL struct laxis_native_trace_frame *laxis_native_trace_current(struct laxis_environment *env) {
+    return env->open ? NULL : env->native_trace_frame;
+}
+INTERNAL struct laxis_native_trace_frame *laxis_native_trace_previous(struct laxis_native_trace_frame *frame) {
+    return frame->previous;
+}
+INTERNAL int64_t laxis_native_trace_name(struct laxis_environment *env,struct laxis_native_trace_frame *frame) {
+    return laxis_native_startup_literal_text(env,frame->name,frame->length);
+}
+INTERNAL int64_t laxis_native_trace_label(struct laxis_environment *env,int64_t index) {
+    static const char *const labels[]={"<unknown>","function","truncated","older frames omitted"};
+    if (index<0 || index>=4) return -52;
+    const char *name=labels[index];
+    return laxis_native_startup_literal_text(env,(const unsigned char *)name,(int64_t)strlen(name));
+}
+
 static int64_t box_immutable_scalar(struct laxis_environment *env,int64_t kind,
         int64_t word,int64_t *committed) {
     if (committed && *committed>0) return *committed;
@@ -585,6 +618,7 @@ STUDIO_UNARY_ADAPTER(ex_message,laxis_native_condition_message)
 STUDIO_UNARY_ADAPTER(ex_data,laxis_native_condition_data)
 STUDIO_UNARY_ADAPTER(ex_cause,laxis_native_condition_cause)
 STUDIO_UNARY_ADAPTER(throw,laxis_reader_native_condition_raise)
+STUDIO_UNARY_ADAPTER(condition_trace,laxis_reader_native_condition_trace)
 #undef STUDIO_UNARY_ADAPTER
 
 extern int64_t laxis_reader_native_raise_error_value(struct laxis_environment*,int64_t,int64_t);
@@ -668,7 +702,7 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {NATIVE_VARIADIC_ARITY,0,studio_primitive_ex_info},
         {1,0,studio_primitive_condition_p},{1,0,studio_primitive_condition_type},
         {1,0,studio_primitive_ex_message},{1,0,studio_primitive_ex_data},{1,0,studio_primitive_ex_cause},
-        {1,0,studio_primitive_throw}
+        {1,0,studio_primitive_throw},{1,0,studio_primitive_condition_trace}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],

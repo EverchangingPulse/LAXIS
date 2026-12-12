@@ -30,6 +30,11 @@ grep -Fq 'Boxed initializer needs an earlier binding: unknown-root-binding' unkn
 test ! -e unknown.S
 cat > dispatch.lxs <<'LXS'
 (defn studio-entry () true)
+(defn verify-trace-leaf () (error "bad input"))
+(defn verify-trace-middle () (verify-trace-leaf))
+(defn verify-trace-normal () 42)
+(defn verify-trace-inner-catch ()
+    (try (verify-trace-middle) (catch error c c)))
 (defn verify-source-picker (kind)
     (do (cond ((eq? kind "open") (choose-file))
               ((eq? kind "entry") (choose-entry))
@@ -327,6 +332,17 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-condition-trace")
+            (cond
+              ((eq? argument "fresh") (condition-trace (condition ':error "unraised")))
+              ((eq? argument "lambda")
+                (try (funcall (fn () (error "lambda error")))
+                     (catch error c (condition-trace c))))
+              (else
+                (do (verify-trace-normal)
+                    (let ((fn-trace condition-trace) (original (verify-trace-inner-catch)))
+                        (try (throw original)
+                             (catch error c (funcall fn-trace c))))))))
         ((eq? event "ui-native-condition-values")
             (let ((make condition) (info ex-info) (raise throw) (is-condition condition?))
                 (let ((cause (funcall make ':error "cause"))
@@ -678,6 +694,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-first-class-error
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-dictionary
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-condition-values
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-condition-trace
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

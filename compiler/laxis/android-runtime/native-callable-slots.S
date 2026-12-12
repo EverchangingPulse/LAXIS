@@ -163,6 +163,24 @@ laxis_native_condition_slot_fields:
     mov x0,x9
     ret
 .size laxis_native_condition_slot_fields, .-laxis_native_condition_slot_fields
+// A checked condition handle has room for its immutable first-raise trace.
+.p2align 2
+.global laxis_native_condition_trace_load
+.hidden laxis_native_condition_trace_load
+laxis_native_condition_trace_load:
+    add x8,x0,x1,lsl #5
+    ldr x0,[x8,#16]
+    ret
+
+.p2align 2
+.global laxis_native_condition_trace_save
+.hidden laxis_native_condition_trace_save
+laxis_native_condition_trace_save:
+    add x8,x0,x1,lsl #5
+    str x2,[x8,#16]
+    mov x0,x2
+    ret
+
 // 16: class (name, parent, flattened slot keys).
 // 17: instance (class, field count); 18: private contiguous mutable field.
 // These storage functions are called only by the validated LAXIS record ABI.

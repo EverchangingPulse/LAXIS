@@ -10,6 +10,7 @@ struct laxis_scope_frame { int64_t parent, head; };
 struct laxis_scope_row { int64_t frame, name, value, previous; };
 struct laxis_native_descriptor;
 struct laxis_timer_session;
+struct laxis_native_trace_frame;
 enum { LAXIS_STUDIO_LITERAL_SLOTS=512, LAXIS_STUDIO_LINKED_FUNCTIONS=1024 };
 struct laxis_studio_literal { const void *site; int64_t value; };
 struct laxis_environment {
@@ -36,7 +37,8 @@ struct laxis_environment {
     int64_t studio_watch_frame, studio_watch_frame_class, studio_watch_macro_class;
     /* Only committed immutable values enter these caches. */
     int64_t boxed_boolean[2], boxed_unit, boxed_small_word[137];
-    int64_t studio_primitive_functions[45];
+    int64_t studio_primitive_functions[46];
+    struct laxis_native_trace_frame *native_trace_frame;
 };
 
 /* Neither table nor arena may alias the environment or each other.

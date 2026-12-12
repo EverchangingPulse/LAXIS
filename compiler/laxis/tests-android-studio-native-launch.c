@@ -557,6 +557,34 @@ static int numeric_functions_dispatch(int fd) {
     return 0;
 }
 
+static int native_condition_trace_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    const struct laxis_studio_text event=str("ui-native-condition-trace");
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    CHECK(laxis_studio_dispatch(&env,fd,event,str("fresh"),empty)==0);
+    for (int repeat=0;repeat<2;++repeat) {
+        int64_t result=laxis_studio_dispatch(&env,fd,event,empty,empty);
+        if (result<0) fprintf(stderr,"Condition trace dispatch returned %lld\n",(long long)result);
+        const char *expected[]={"verify-trace-leaf","verify-trace-middle","verify-trace-inner-catch"};
+        for (int i=0;i<3;++i) {
+            CHECK(result>0);
+            const int64_t row=laxis_arena_car(memory,result);
+            expect_text(laxis_arena_car(memory,row),expected[i]);
+            const int64_t source=laxis_arena_cdr(memory,row);
+            expect_text(laxis_arena_car(memory,source),"<unknown>");
+            result=laxis_arena_cdr(memory,result);
+        }
+        CHECK(env.native_trace_frame==NULL);
+        result=laxis_studio_dispatch(&env,fd,event,str("lambda"),empty);
+        CHECK(result>0);
+        expect_text(laxis_arena_car(memory,laxis_arena_car(memory,result)),"lambda");
+        CHECK(env.native_trace_frame==NULL);
+    }
+    puts("PASS: native traces capture caller order and survive rethrow without leaking frames");
+    return 0;
+}
+
 static int native_condition_values_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     const struct laxis_studio_text event=str("ui-native-condition-values");
@@ -1819,6 +1847,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-first-class-error") ? first_class_error_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-dictionary") ? native_dictionary_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-condition-values") ? native_condition_values_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-native-condition-trace") ? native_condition_trace_dispatch(fd) :
             !strcmp(argv[2],"dispatch-compiler-inspector") ? compiler_inspector_dispatch(fd) :
             !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :

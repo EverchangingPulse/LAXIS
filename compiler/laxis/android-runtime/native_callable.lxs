@@ -570,9 +570,11 @@
             -52)))
 
 (defn native_condition_raise ((env :i64) (value :i64)) :i64
-    (if (native_condition_handle_p (native_arena env) value)
-        (- -1048576 value)
-        -52))
+    (let ((arena (native_arena env)))
+        (if (native_condition_handle_p arena value)
+            (let ((traced (native_condition_capture_trace env arena value)))
+                (- -1048576 value))
+            -52)))
 
 (defn native_condition_from_status ((env :i64) (status :i64)) :i64
     (if (< status -1048576)
