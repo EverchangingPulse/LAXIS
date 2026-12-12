@@ -38,6 +38,7 @@
         ((eq? op 'host-safe-path?) "laxis_native_studio_workspace_safe")
         ((eq? op 'host-file-present?) "laxis_native_studio_workspace_present")
         ((eq? op 'studio-create-empty-file) "laxis_native_studio_workspace_create")
+        ((eq? op 'studio-clear-project-watch) "laxis_native_studio_clear_project_watch")
         ((eq? op 'studio-app-asset-present?) "laxis_native_studio_app_asset_present")
         ((eq? op 'text->codepoints) "laxis_reader_native_text_codepoints")
         ((eq? op 'text-valid-utf8?) "laxis_reader_native_text_valid_utf8")
@@ -1005,7 +1006,7 @@
                     "Boxed unary primitive is shadowed or contextual")
                 (if (if (eq? op 'host-read) true
                         (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-run-scalar-words studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
-                            (if (arm64-control-name-member? op '(host-file-present? host-safe-path? studio-remove-assembly studio-app-asset-present? studio-create-empty-file)) true
+                            (if (arm64-control-name-member? op '(host-file-present? host-safe-path? studio-remove-assembly studio-app-asset-present? studio-create-empty-file studio-clear-project-watch)) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
                                     studio-chat-token-budget studio-chat-optimization studio-layout-preferences
                                     studio-layout-preference-values studio-layout-panel-values

@@ -321,6 +321,10 @@ cat > dispatch.lxs <<'LXS'
         ((eq? event "standalone-native-plan") (studio-project-export-plan argument))
         ((eq? event "standalone-native-inputs") (studio-project-export-inputs argument))
         ((eq? event "project-apk") (do (set project argument) (ps-project-apk) (list build-action status)))
+        ((eq? event "ui-new-project")
+            (do (new-project argument) (list status active project buffer)))
+        ((eq? event "ui-switch-project")
+            (do (switch-project argument) (list status active project buffer)))
         ((eq? event "ui-new-source")
             (do (set project "dependency") (set project-prefix "projects/dependency/")
                 (project-create-file argument) (list status active buffer)))
@@ -535,6 +539,12 @@ LXS
         cp -- original-properties.lxd "$mode/projects/planner/modules/base/base.lxd"
         timeout 15 "$qemu" ./launch "$mode" dispatch-properties-startup
         grep -Fq '(startup-project "planner")' "$mode/Workspace.lxw"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-create-project
+        grep -Fq '(startup-project "planner")' "$mode/Workspace.lxw"
+        grep -Fq '"projects/native-new/native-new.lxp"' "$mode/Workspace.lxw"
+        grep -Fq '(assert-equal 42 (+ 20 22))' "$mode/projects/native-new/tests/check-project.lxs"
+        rm -r -- "$mode/projects/native-new"
+        printf '%s\n' '(workspace (startup-project "planner") (projects ("projects/planner/planner.lxp" "projects/dependency/dependency.lxp")))' > "$mode/Workspace.lxw"
         timeout 15 "$qemu" ./launch "$mode" dispatch-module-build
         artifact="$mode/build-asm/projects/planner/src/base.lxs/module.S"
         untouched="$mode/build-asm/projects/planner/src/main.lxs/module.S"

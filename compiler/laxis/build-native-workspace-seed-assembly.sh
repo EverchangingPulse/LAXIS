@@ -857,6 +857,30 @@ fi
                         (launch-project-property-rewrite (cdr form)))))
         form))
 
+(defn launch-project-creation-rewrite (form)
+    (if (cons? form)
+        (cond
+            ((arm64-source-head? form 'quote) form)
+            ((= form '(host-set-project name)) '(studio-clear-project-watch name))
+            ((= form '(member? build-entry (host-files))) '(host-file-present? build-entry))
+            ((= form '(member? (text+ prefix name ".lxp") (host-files)))
+                '(if (host-file-present? (text+ prefix name ".lxp")) true
+                    (if (host-file-present? (text+ prefix "src/project-entry.lxs")) true
+                        (host-file-present? (text+ prefix "tests/check-project.lxs")))))
+            ((= form '(text+ (ps-project-doc name))) '(studio-project-manifest-text (ps-project-doc name)))
+            ((arm64-phase-form? form 'error 2)
+                (list 'throw (list 'condition '(quote :error) (at form 1))))
+            ((if (arm64-phase-form? form 'text+ 2)
+                 (arm64-phase-form? (at form 1) 'cons 3) false)
+                (list 'studio-data-repr (at form 1)))
+            (else (cons (launch-project-creation-rewrite (car form))
+                        (launch-project-creation-rewrite (cdr form)))))
+        form))
+
+(defn launch-project-creation (forms)
+    (map (fn (name) (launch-project-creation-rewrite (launch-scalar-definition forms name)))
+        '(ps-manifest ps-project-doc ps-sync-project-list activate-project switch-project new-project)))
+
 (defn launch-project-properties (forms)
     (map launch-project-property-rewrite
         (launch-renderer-declarations forms '(ps-replace-field ps-set-field ps-properties
@@ -2066,6 +2090,7 @@ fi
                            (append plan (launch-project-candidate-declarations plan)))
                        (read (text+ "(" (read-text-file "project-dependency.lxs") "\n)"))
                        (launch-project-properties forms)
+                       (launch-project-creation forms)
                        (launch-chat-local-actions forms)
                        (launch-chat-router forms)
                        (launch-git-editor-actions forms)

@@ -368,6 +368,18 @@ static int64_t workspace_write_kind(struct laxis_environment *env,
     return status<0 ? status : yes;
 }
 
+/* The LAXIS project transition invalidates borrowed debugger handles.
+ * This only resets transport references, not Studio's own timer session. */
+INTERNAL int64_t laxis_native_studio_clear_project_watch(struct laxis_environment *env,
+        int64_t project) {
+    if (!env || !env->arena || env->open || !env->studio_entry_fd_plus_one) return -50;
+    if (!laxis_arena_text_view(env->arena,project).data) return -3;
+    env->studio_watch_frame=0;
+    env->studio_watch_frame_class=0;
+    env->studio_watch_macro_class=0;
+    return laxis_native_startup_bool(env,1);
+}
+
 /* Create an empty document without replacing a concurrently created leaf. */
 INTERNAL int64_t laxis_native_studio_workspace_create(struct laxis_environment *env,
         int64_t path) {

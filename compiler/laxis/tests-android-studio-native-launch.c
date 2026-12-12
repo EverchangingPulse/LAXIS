@@ -538,6 +538,34 @@ static int device_capabilities_dispatch(int fd) {
     return 0;
 }
 
+static int create_project_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    env.studio_watch_frame=env.studio_watch_frame_class=env.studio_watch_macro_class=1;
+    int64_t result=laxis_studio_dispatch(&env,fd,str("ui-new-project"),str("native-new"),empty);
+    if (result<0) fprintf(stderr,"New Project returned %lld\n",(long long)result);
+    CHECK(result>0);
+    expect_text(laxis_arena_car(memory,result),"Opened project native-new");
+    result=laxis_arena_cdr(memory,result);
+    expect_text(laxis_arena_car(memory,result),"projects/native-new/src/project-entry.lxs");
+    result=laxis_arena_cdr(memory,result);
+    expect_text(laxis_arena_car(memory,result),"native-new");
+    CHECK(view_contains(laxis_arena_text_view(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,result))),"Hello from LAXIS"));
+    CHECK(!env.studio_watch_frame && !env.studio_watch_frame_class && !env.studio_watch_macro_class);
+    result=laxis_studio_dispatch(&env,fd,str("ui-new-project"),str("native-new"),empty);
+    CHECK(result>0);
+    expect_text(laxis_arena_car(memory,result),"Project already exists");
+    result=laxis_studio_dispatch(&env,fd,str("ui-switch-project"),str("planner"),empty);
+    CHECK(result>0);
+    expect_text(laxis_arena_car(memory,result),"Opened project planner");
+    result=laxis_studio_dispatch(&env,fd,str("ui-switch-project"),str("../native-new"),empty);
+    CHECK(result>0);
+    expect_text(laxis_arena_car(memory,result),"Invalid project name");
+    puts("PASS: native New Project creates a manifest and starter files, syncs its workspace, and safely switches project");
+    return 0;
+}
+
 static int create_source_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1537,6 +1565,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-git-admin-guarded") ? git_admin_dispatch(fd) :
             !strcmp(argv[2],"dispatch-device-capabilities") ? device_capabilities_dispatch(fd) :
             !strcmp(argv[2],"dispatch-callable-slots") ? callable_slots_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-create-project") ? create_project_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-source") ? create_source_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-build-match") ? request_build_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-native-build-mismatch") ? request_build_dispatch(fd,0) :
