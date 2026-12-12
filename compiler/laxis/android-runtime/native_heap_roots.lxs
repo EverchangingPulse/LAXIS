@@ -4,8 +4,7 @@
 ; Use only while holding the owner lock at a quiescent request boundary.
 ; Caller supplies actual arena and scratch bounds. Scratch is disposable on error.
 ; Conservatively retains every committed row (including shadowed rows).
-; Excluded: source handle, linked/car/literal/primitive/scalar caches,
-; timer-session exported functions, native activation and debugger payloads,
+; Excluded: native activation and debugger payloads,
 ; separate Console/worker owners, and renderer/consumer temporary handles.
 ; Frame parent/head checks are structural, not a tracing policy for frame
 ; liveness. Opaque native callback contexts may hide roots and are rejected.
@@ -72,6 +71,81 @@
                             -52))
                     -52)))))
 
+(defn heap_root_cached_callable ((arena :i64) (aw :i64) (out :i64) (ow :i64)
+                                 (handle :i64)) :i64
+    (if (= handle 0) 0
+        ; Capture-free closure backed by a linker descriptor, not a guest
+        ; pointer. Check its slot but do not dereference the descriptor.
+        (if (if (= (cc_kind arena aw handle) 11)
+                (if (= (cc_field arena aw handle 1) 0) 0
+                    (if (= (cc_field arena aw handle 2) 0)
+                        (= (cc_field arena aw handle 3) 0) 0)) 0)
+            (heap_root_put arena aw out ow handle 11) -52)))
+
+(defn heap_root_cached_callables ((arena :i64) (aw :i64) (out :i64) (ow :i64)
+                                  (base :i64) (words :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 0
+        (if (= (heap_root_cached_callable arena aw out ow (word_buffer_get base at words)) 0)
+            (heap_root_cached_callables arena aw out ow base words (+ at 1) end) -52)))
+
+(defn heap_root_cached_literal_sites ((env :i64) (arena :i64) (aw :i64)
+                                      (out :i64) (ow :i64) (at :i64)) :i64
+    (if (= at 2070) 0
+        (let ((site (word_buffer_get env at 2310))
+              (handle (word_buffer_get env (+ at 1) 2310)))
+            (if (if (= site 0) (= handle 0)
+                    (= (heap_root_put arena aw out ow handle 2) 0))
+                (heap_root_cached_literal_sites env arena aw out ow (+ at 2)) -52))))
+
+(defn heap_root_cached_scalar ((arena :i64) (aw :i64) (out :i64) (ow :i64)
+                               (handle :i64) (tag :i64) (payload :i64)) :i64
+    (if (= handle 0) 0
+        (if (if (= (cc_kind arena aw handle) tag)
+                (if (= (cc_field arena aw handle 1) payload)
+                    (if (= (cc_field arena aw handle 2) 0)
+                        (= (cc_field arena aw handle 3) 0) 0) 0) 0)
+            (heap_root_put arena aw out ow handle tag) -52)))
+
+(defn heap_root_cached_words ((env :i64) (arena :i64) (aw :i64)
+                               (out :i64) (ow :i64) (at :i64)) :i64
+    (if (= at 2213) 0
+        (if (= (heap_root_cached_scalar arena aw out ow (word_buffer_get env at 2310) 3 (- at 2084)) 0)
+            (heap_root_cached_words env arena aw out ow (+ at 1)) -52)))
+
+(defn heap_root_cached_source ((env :i64) (arena :i64) (aw :i64)
+                                (out :i64) (ow :i64)) :i64
+    (let ((handle (word_buffer_get env 20 2310))
+          (source (word_buffer_get env 18 2310))
+          (length (word_buffer_get env 19 2310)))
+        (if (= handle 0) 0
+            (if (if (= (cc_kind arena aw handle) 1)
+                    (if (if (< 0 length) (< length 1048577) 0)
+                        (if (= (cc_field arena aw handle 2) length)
+                            (if (= (cc_field arena aw handle 1) 0)
+                                (if (= source 0) 0 (= (cc_field arena aw handle 3) source)) 0) 0) 0) 0)
+                (heap_root_put arena aw out ow handle 1) -52))))
+
+(defn heap_root_cached_scalars ((env :i64) (arena :i64) (aw :i64)
+                                 (out :i64) (ow :i64)) :i64
+    (if (= (heap_root_cached_scalar arena aw out ow (word_buffer_get env 2073 2310) 4 0) 0)
+        (if (= (heap_root_cached_scalar arena aw out ow (word_buffer_get env 2074 2310) 4 1) 0)
+            (if (= (heap_root_cached_scalar arena aw out ow (word_buffer_get env 2075 2310) 14 0) 0)
+                (heap_root_cached_words env arena aw out ow 2076) -52)
+            -52)
+        -52))
+
+(defn heap_root_cached_owner ((env :i64) (arena :i64) (aw :i64)
+                               (out :i64) (ow :i64)) :i64
+    (if (= (heap_root_cached_source env arena aw out ow) 0)
+        ; Linked table (21..1044) followed by the cached car (1045).
+        (if (= (heap_root_cached_callables arena aw out ow env 2310 21 1046) 0)
+            (if (= (heap_root_cached_literal_sites env arena aw out ow 1046) 0)
+                (if (= (heap_root_cached_scalars env arena aw out ow) 0)
+                    (heap_root_cached_callables arena aw out ow env 2310 2213 2307) -52)
+                -52)
+            -52)
+        -52))
+
 (defn heap_root_service ((env :i64) (arena :i64) (aw :i64)
                          (out :i64) (ow :i64) (s :i64)) :i64
     (if (= s 0) 0
@@ -87,7 +161,8 @@
                         (if (if (heap_roots_span timer (* tc 6) out ow)
                                 (heap_roots_span event (* ec 5) out ow) 0)
                             (if (= (heap_root_entries arena aw out ow timer (* tu 6) 6 0) 0)
-                                (heap_root_entries arena aw out ow event (* eu 5) 5 0) -52)
+                                (if (= (heap_root_entries arena aw out ow event (* eu 5) 5 0) 0)
+                                    (heap_root_cached_callables arena aw out ow s 25 16 25) -52) -52)
                             -53) -53)
                     -50))
             -53)))
@@ -108,7 +183,9 @@
                                 (if (= (heap_mark_clear out ow used) 0)
                                     (if (= (heap_root_rows arena aw out ow rows (* ru 4) fu 0) 0)
                                         (let ((status (heap_root_service env arena aw out ow s)))
-                                            (if (< status 0) status (+ used 1))) -52)
+                                            (if (< status 0) status
+                                                (if (= (heap_root_cached_owner env arena aw out ow) 0)
+                                                    (+ used 1) -52))) -52)
                                     -53) -53)) -52) -53) -53) -50)))
 
 (defn heap_root_services_disjoint ((s :i64) (out :i64) (ow :i64)) :i64

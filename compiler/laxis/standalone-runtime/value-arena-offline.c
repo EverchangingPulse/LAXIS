@@ -61,7 +61,23 @@ int main(void) {
 #include "runtime-bindings.h"
 #include "timer-session.h"
 #define CHECK_OFFSET(s,f,w) _Static_assert(offsetof(struct s,f)==8*(w), #f)
+CHECK_OFFSET(laxis_environment,studio_source_bytes,18);
+CHECK_OFFSET(laxis_environment,studio_source_length,19);
+CHECK_OFFSET(laxis_environment,studio_source_handle,20);
+CHECK_OFFSET(laxis_environment,studio_linked_functions,21);
+CHECK_OFFSET(laxis_environment,studio_car_function,1045);
+CHECK_OFFSET(laxis_environment,studio_literals,1046);
 CHECK_OFFSET(laxis_environment,studio_watch_frame,2070);
+CHECK_OFFSET(laxis_environment,boxed_boolean,2073);
+CHECK_OFFSET(laxis_environment,boxed_unit,2075);
+CHECK_OFFSET(laxis_environment,boxed_small_word,2076);
+CHECK_OFFSET(laxis_environment,studio_primitive_functions,2213);
+_Static_assert(LAXIS_STUDIO_LITERAL_SLOTS==512 && sizeof(struct laxis_studio_literal)==16 &&
+    offsetof(struct laxis_studio_literal,value)==8 && LAXIS_STUDIO_LINKED_FUNCTIONS==1024 &&
+    LAXIS_TIMER_FUNCTION_COUNT==9 &&
+    sizeof(((struct laxis_environment*)0)->boxed_boolean)==2*8 &&
+    sizeof(((struct laxis_environment*)0)->boxed_small_word)==137*8 &&
+    sizeof(((struct laxis_environment*)0)->studio_primitive_functions)==94*8,"cache bounds");
 CHECK_OFFSET(laxis_environment,native_trace_frame,2307);
 CHECK_OFFSET(laxis_environment,native_handler_group,2308);
 CHECK_OFFSET(laxis_timer_session,timers,1);
@@ -84,6 +100,10 @@ extern int64_t laxis_reader_native_heap_capture_partial_roots(void*,int64_t,int6
 extern int64_t laxis_arena_symbol_allocate(void*,const unsigned char*,int64_t);
 extern int64_t laxis_native_closure_slot_new(void*,int64_t,int64_t);
 extern int64_t laxis_reader_heap_roots_fixture(int64_t*,int64_t,int64_t);
+extern int64_t laxis_reader_heap_cached_fixture(int64_t*,int64_t,int64_t);
+extern int64_t laxis_reader_native_heap_mark(void*,int64_t,int64_t*,int64_t,int64_t*,int64_t);
+extern int64_t laxis_arena_linked_text(void*,const unsigned char*,int64_t);
+extern int64_t laxis_arena_scalar(void*,int64_t,int64_t);
 #define words(a) (sizeof(a)/sizeof((a)[0]))
 static int64_t arena[4+128*4+32], out[129];
 static struct laxis_environment env;
@@ -115,7 +135,7 @@ int main(void) {
     timers[2]=(struct laxis_timer_entry){.id=3,.function=removed}; /* excluded tail */
     events[0]=(struct laxis_event_entry){.id=2,.name=topic,.function=ec};
     events[1]=(struct laxis_event_entry){.id=3,.name=topic,.function=removed};
-    env.boxed_unit=garbage; // Demonstrate explicitly partial output, not collectible.
+    CHECK(garbage==4);
     struct laxis_environment oldenv=env;
     struct laxis_timer_session oldsession=session;
     int64_t oldarena[words(arena)]; memcpy(oldarena,arena,sizeof arena);
@@ -142,5 +162,52 @@ int main(void) {
     session.events.used=0;
     CHECK(snapshot()==8 && laxis_reader_heap_roots_fixture(out,8,0)==1);
     puts("PASS heap partial roots: actual LP64 owner layouts and slots, bindings, timer/event removal, active/foreign state rejection, aliases and owner unchanged");
+
+    static const unsigned char source[]="(defn x () 0)";
+    env.studio_source_bytes=source;
+    env.studio_source_length=sizeof source-1;
+    const int64_t source_handle=laxis_arena_linked_text(arena,source,env.studio_source_length);
+    env.studio_source_handle=source_handle;
+    const int64_t linked=laxis_native_closure_slot_new(arena,65536,0);
+    env.studio_linked_functions[1023]=linked;
+    env.studio_car_function=laxis_native_closure_slot_new(arena,65536,0);
+    const int64_t literal=laxis_arena_cons(arena,0,0);
+    env.studio_literals[511]=(struct laxis_studio_literal){source,literal};
+    env.boxed_boolean[0]=laxis_arena_scalar(arena,4,0);
+    env.boxed_boolean[1]=laxis_arena_scalar(arena,4,1);
+    env.boxed_unit=laxis_arena_scalar(arena,14,0);
+    const int64_t low=laxis_arena_scalar(arena,3,-8);
+    const int64_t high=laxis_arena_scalar(arena,3,128);
+    env.boxed_small_word[0]=low;
+    env.boxed_small_word[136]=high;
+    env.studio_primitive_functions[93]=laxis_native_closure_slot_new(arena,65536,0);
+    const int64_t service=laxis_native_closure_slot_new(arena,65536,0);
+    session.functions[8]=service;
+    oldenv=env;
+    oldsession=session;
+    memcpy(oldarena,arena,sizeof arena);
+    CHECK(snapshot()==19 && source_handle==8 && laxis_reader_heap_cached_fixture(out,19,8)==1);
+    CHECK(!out[garbage] && !out[removed] && !out[tc] && !out[ec]);
+    int64_t mark_scratch[257];
+    CHECK(laxis_reader_native_heap_mark(arena,words(arena),&env.boxed_unit,1,
+        mark_scratch,words(mark_scratch))==1 && mark_scratch[env.boxed_unit]==1);
+    CHECK(!memcmp(&env,&oldenv,sizeof env) && !memcmp(&session,&oldsession,sizeof session));
+    CHECK(!memcmp(arena,oldarena,sizeof arena));
+    env.studio_source_length--; CHECK(snapshot()==-52); env.studio_source_length++;
+    env.studio_source_bytes=source+1; CHECK(snapshot()==-52); env.studio_source_bytes=source;
+    env.studio_source_handle=999; CHECK(snapshot()==-52); env.studio_source_handle=source_handle;
+    env.studio_linked_functions[1023]=value; CHECK(snapshot()==-52); env.studio_linked_functions[1023]=linked;
+    env.studio_literals[511].site=NULL; CHECK(snapshot()==-52); env.studio_literals[511].site=source;
+    env.studio_literals[511].value=0; CHECK(snapshot()==-52); env.studio_literals[511].value=literal;
+    env.boxed_small_word[0]=high; CHECK(snapshot()==-52); env.boxed_small_word[0]=low;
+    env.boxed_unit=value; CHECK(snapshot()==-52); env.boxed_unit=oldenv.boxed_unit;
+    env.boxed_boolean[0]=oldenv.boxed_boolean[1]; CHECK(snapshot()==-52);
+    env.boxed_boolean[0]=oldenv.boxed_boolean[0];
+    arena[linked*4+2]=value; CHECK(snapshot()==-52); arena[linked*4+2]=0;
+    session.functions[8]=-1; CHECK(snapshot()==-52); session.functions[8]=service;
+    CHECK(!memcmp(arena,oldarena,sizeof arena));
+    CHECK(!memcmp(&env,&oldenv,sizeof env) && !memcmp(&session,&oldsession,sizeof session));
+    CHECK(snapshot()==19 && laxis_reader_heap_cached_fixture(out,19,8)==1);
+    puts("PASS heap cache roots: first/last cache entries, stale and invalid metadata, owner and arena unchanged");
 }
 #endif

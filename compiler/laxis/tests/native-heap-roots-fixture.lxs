@@ -14,3 +14,10 @@
                 (if (= unrelated 0)
                     (if (= timer active) (if (= subscriber active) (= retired 0) 0) 0) 0) 0))
         0))
+
+; The fixture fills the last entries of bounded caches, plus both ends of
+; the canonical integer cache. Every distinct held value must be marked.
+(defn heap_cached_fixture ((bitmap :i64) (length :i64) (at :i64)) :i64
+    (if (= at length) 1
+        (if (= (word_buffer_get bitmap at length) 1)
+            (heap_cached_fixture bitmap length (+ at 1)) 0)))
