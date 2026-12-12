@@ -49,6 +49,26 @@ cat > dispatch.lxs <<'LXS'
           ((eq? kind "choose") (do (studio-profile-choose) build-action))
           ((eq? kind "current") profile)
           (else (do (studio-profile-set kind) profile))))
+(defn verify-build-dispatch (event argument edited)
+    (cond
+        ((eq? event "ui-project-data") (verify-project-data argument))
+        ((eq? event "ui-project-plan") (ps-plan argument))
+        ((eq? event "ui-workspace-build") (do (ps-build-solution) (list output status panel)))
+        ((eq? event "ui-module-build")
+            (list (ps-build "projects/planner/modules/base/base.lxd" (eq? argument "force"))
+                  output status panel))
+        ((eq? event "ui-module-clean")
+            (list (ps-clean "projects/planner/modules/base/base.lxd") status panel))
+        ((eq? event "agent-task") (studio-agent-task-request argument))
+        ((eq? event "ui-project-dependency")
+            (do (if (eq? argument "cycle")
+                    (ps-add-dependency "projects/dependency/dependency.lxp" "projects/planner/planner.lxp")
+                    (ps-add-dependency "projects/planner/modules/base/base.lxd" "projects/dependency/dependency.lxp"))
+                status))
+        ((eq? event "ui-project-run")
+            (do (set project argument) (set project-prefix (text+ "projects/" argument "/"))
+                (let ((success (ps-run-plan))) (list success output status panel))))
+        (else (list event argument edited (host-read "ide/layout-preferences.lxd")))))
 (defn studio-dispatch (event argument edited)
     (if (eq? event "init")
         (if (eq? argument "fail") (car 42)
@@ -78,22 +98,7 @@ cat > dispatch.lxs <<'LXS'
                                                                                 (if (eq? event "ui-pin-chat") (do (set build-action nil) (studio-chat-pin) (list adaptive-chat-pinned chat-opened build-action))
                                                                                     (if (eq? event "ui-scalar-run") (do (set output "") (set buffer argument) (run-selected-mode) (list output status panel))
                                                                                         (if (eq? event "ui-scalar-run-reject-words") (studio-run-scalar-words (list #xd503245f 0 #xd65f03c0))
-                                                                                            (if (eq? event "ui-project-data") (verify-project-data argument)
-                                                                                                (if (eq? event "ui-project-plan") (ps-plan argument)
-                                                                                                    (if (eq? event "ui-workspace-build") (do (ps-build-solution) (list output status panel))
-                                                            (if (eq? event "ui-module-build")
-                                                                (list (ps-build "projects/planner/modules/base/base.lxd" (eq? argument "force"))
-                                                                      output status panel)
-                                                                (if (eq? event "ui-module-clean")
-                                                                    (list (ps-clean "projects/planner/modules/base/base.lxd") status panel)
-                                                                    (if (eq? event "agent-task")
-                                                                        (studio-agent-task-request argument)
-                                                                        (if (eq? event "ui-project-dependency")
-                                                                            (do (if (eq? argument "cycle")
-                                                                                    (ps-add-dependency "projects/dependency/dependency.lxp" "projects/planner/planner.lxp")
-                                                                                    (ps-add-dependency "projects/planner/modules/base/base.lxd" "projects/dependency/dependency.lxp"))
-                                                                                status)
-                                                                            (list event argument edited (host-read "ide/layout-preferences.lxd"))))))))))))))))))))))))))))))))
+                                                                                            (verify-build-dispatch event argument edited))))))))))))))))))))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -173,6 +178,8 @@ LXS
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         rm -- "$artifact"
         timeout 15 "$qemu" ./launch "$mode" dispatch-agent-task
+        timeout 15 "$qemu" ./launch "$mode" dispatch-project-run
+        timeout 15 "$qemu" ./launch "$mode" dispatch-project-run-linked
         cp -- "$mode/projects/dependency/dependency.lxp" dep-before.lxp
         timeout 15 "$qemu" ./launch "$mode" dispatch-dependency-cycle
         cmp -- dep-before.lxp "$mode/projects/dependency/dependency.lxp"

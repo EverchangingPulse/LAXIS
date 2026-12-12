@@ -345,6 +345,25 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int project_run_dispatch(int fd,int needs_linker) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-project-run"),
+        str(needs_linker ? "planner" : "dependency"),empty);
+    if (reply<0) fprintf(stderr,"project run returned %lld\n",(long long)reply);
+    CHECK(reply>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,reply))==!needs_linker);
+    int64_t rows=laxis_arena_cdr(memory,reply);
+    expect_text(laxis_arena_car(memory,rows),needs_linker ?
+        "Project Run needs a linked native image for project dependencies.\n" : "5\n");
+    rows=laxis_arena_cdr(memory,rows);
+    expect_text(laxis_arena_car(memory,rows),needs_linker ? "Project run failed" : "Project run succeeded");
+    expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,rows)),needs_linker ? "Problems" : "Console");
+    puts(needs_linker ? "PASS: project Run refuses to ignore dependencies or interpret the project" :
+        "PASS: project Run reaches and executes the validated native ARM64 entry");
+    return 0;
+}
+
 static int dependency_edit_dispatch(int fd,int cycle) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -615,6 +634,8 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-workspace-build") ? workspace_build_dispatch(fd) :
             !strcmp(argv[2],"dispatch-module-build") ? module_build_dispatch(fd) :
             !strcmp(argv[2],"dispatch-agent-task") ? agent_task_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-project-run") ? project_run_dispatch(fd,0) :
+            !strcmp(argv[2],"dispatch-project-run-linked") ? project_run_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-dependency-cycle") ? dependency_edit_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-dependency-add") ? dependency_edit_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-module-clean") ? module_clean_dispatch(fd,0) :

@@ -18,3 +18,27 @@
         (set problems (if (car result) "No runtime errors in last run." (at result 1)))
         (set status (if (car result) "Native Run succeeded" "Native Run failed"))
         (set panel (if (car result) "Console" "Problems"))))
+
+; Run may enter the scalar native lane only for a complete one-source plan.
+; A dependency or additional source is not ignored or evaluated as text.
+(defn studio-project-run-plan (root)
+    (let ((files (host-files)))
+        (let ((plan (ps-plan-in root files)))
+            (if (car plan)
+                (let ((record (at plan 1)))
+                    (if (= (length record) 1)
+                        (let ((sources (at (car record) 2))
+                              (entry (ps-entry-path root (at (car record) 1))))
+                            (if (if (= (length sources) 1) (eq? entry (car sources)) false)
+                                (studio-scalar-run-source (host-read entry))
+                                (list false "Project Run needs a linked native image for multiple source files.")))
+                        (list false "Project Run needs a linked native image for project dependencies.")))
+                plan))))
+
+(defn ps-run-plan ()
+    (let ((result (studio-project-run-plan (ps-root))))
+        (set output (text+ (at result 1) "\n"))
+        (set status (if (car result) "Project run succeeded" "Project run failed"))
+        (set panel (if (car result) "Console" "Problems"))
+        (set bottom-visible true)
+        (car result)))
