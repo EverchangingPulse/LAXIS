@@ -463,16 +463,28 @@
                         (if (< next 0) next (ss_span_list env arena source length end next)))
                     -52)))))
 
+; Validate raw bytes before exposing any ranges. Report the first byte
+; of the malformed sequence, even inside a comment or literal.
+(defn ss_utf8_problem ((arena :i64) (source :i64) (length :i64) (pos :i64)) :i64
+    (if (= pos length) -1
+        (let ((next (native_utf8_next arena source pos (native_text_byte arena source pos))))
+            (if (if (< pos next) (= (< length next) 0) 0)
+                (ss_utf8_problem arena source length next)
+                pos))))
+
 (defn native_source_spans ((env :i64) (source :i64)) :i64
     (let ((arena (native_arena env)))
         (let ((length (native_text_size arena source)))
             (if (< length 0) length
                 (if (< 1048576 length) -53
-                    (let ((problem (ss_span_problem arena source length 0 0)))
-                        (if (= problem -1)
-                            (ss_span_reply env 1 (ss_span_list env arena source length 0 0))
-                            (if (< problem 0) problem
-                                (ss_span_reply env 0 (native_box_word env problem))))))))))
+                    (let ((utf8 (ss_utf8_problem arena source length 0)))
+                        (if (< utf8 0)
+                            (let ((problem (ss_span_problem arena source length 0 0)))
+                                (if (= problem -1)
+                                    (ss_span_reply env 1 (ss_span_list env arena source length 0 0))
+                                    (if (< problem 0) problem
+                                        (ss_span_reply env 0 (native_box_word env problem)))))
+                            (ss_span_reply env 0 (native_box_word env utf8)))))))))
 
 ; POSIX path component splitting for manifest lookups. Walk raw bytes and
 ; allocate only the final components, not boxed offsets for every byte.

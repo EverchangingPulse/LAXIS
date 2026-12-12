@@ -94,6 +94,17 @@ static void check_source_spans(void) {
         CHECK(value>0 && laxis_arena_scalar_payload(memory,nth(value,0))==0);
         CHECK(laxis_arena_scalar_payload(memory,nth(value,1))==7);
     }
+    const char *bad_utf8[]={
+        "(good)\n\x80", "(good)\n\xc0\xaf", "(good)\n\xe2\x82",
+        "(good)\n\xed\xa0\x80", "(good)\n\xf4\x90\x80\x80",
+        "; valid π\x80", "\"valid π\x80\""
+    };
+    const int64_t bad_utf8_offsets[]={7,7,7,7,7,10,9};
+    for (size_t i=0;i<sizeof bad_utf8/sizeof *bad_utf8;++i) {
+        const int64_t value=laxis_reader_native_source_spans(&env,text_value(bad_utf8[i]));
+        CHECK(value>0 && laxis_arena_scalar_payload(memory,nth(value,0))==0);
+        CHECK(laxis_arena_scalar_payload(memory,nth(value,1))==bad_utf8_offsets[i]);
+    }
     char many[2*1025+1];
     for (size_t i=0;i<(sizeof many-1)/2;++i) { many[i*2]='1'; many[i*2+1]=' '; }
     many[sizeof many-1]='\0';
