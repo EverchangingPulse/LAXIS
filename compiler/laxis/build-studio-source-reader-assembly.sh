@@ -27,9 +27,9 @@ cd "$work"
           (voice_text_size 2 "laxis_native_text_size")
           (voice_text_byte 3 "laxis_native_text_byte")
           (voice_utf8_next 4 "laxis_reader_native_utf8_next")
-          (voice_utf8_valid_tail 4 "laxis_reader_native_utf8_valid_tail")
           (voice_text_slice 4 "laxis_native_text_copy_slice")
           (voice_box_word 2 "laxis_native_box_i64")
+          (voice_box_bool 2 "laxis_native_startup_bool")
           (voice_pair 3 "laxis_native_startup_pair")
           (voice_reverse 4 "laxis_reader_native_reverse_tail")))))
 

@@ -1,0 +1,118 @@
+; Convert the normalized surface into stock planner facts. The source reader
+; validates ranges only: no user forms, macros or reader extensions run.
+
+(defn voice-closer (opener) (if (eq? opener "(") ")" "]"))
+
+(defn voice-form-group (rows expected depth consumed)
+    (if (null? rows) (error "Close each dictated parenthesis or square bracket")
+        (let ((token (car rows)))
+            (let ((kind (car token)) (spelling (at token 1)))
+                (if (= kind 3)
+                    (if (< depth 64)
+                        (voice-form-group (cdr rows) (cons (voice-closer spelling) expected)
+                            (+ depth 1) (cons token consumed))
+                        (error "Dictation nesting exceeds 64 levels"))
+                    (if (= kind 4)
+                        (if (eq? spelling (car expected))
+                            (if (= depth 1)
+                                (list (reverse (cons token consumed)) (cdr rows))
+                                (voice-form-group (cdr rows) (cdr expected) (- depth 1) (cons token consumed)))
+                            (error "Dictated parentheses or square brackets do not match"))
+                        (voice-form-group (cdr rows) expected depth (cons token consumed))))))))
+
+(defn voice-form-part (rows reversed)
+    (if (null? rows) (error "Finish the dictated quotation with a form")
+        (let ((token (car rows)) (rest (cdr rows)))
+            (let ((kind (car token)))
+                (if (= kind 5) (voice-form-part rest (cons token reversed))
+                    (if (= kind 6) (error "Finish the dictated quotation with a form")
+                        (if (= kind 3)
+                            (voice-form-group rest (list (voice-closer (at token 1))) 1 (cons token reversed))
+                            (if (if (= kind 4) true (= kind 8))
+                                (error "Dictated closing delimiter or suffix has no matching form")
+                                (if (if (null? rest) false (= (car (car rest)) 8))
+                                    (list (reverse (cons (car rest) (cons token reversed))) (cdr rest))
+                                    (list (reverse (cons token reversed)) rest))))))))))
+
+(defn voice-indent (depth result)
+    (if (= depth 0) result (voice-indent (- depth 1) (text+ result "  "))))
+
+(defn voice-prepend-space (previous kind depth)
+    (if (= previous 6) (voice-indent depth "")
+        (if (if (= previous 3) true (if (= previous 5) true (= kind 4))) "" " ")))
+
+(defn voice-form-text (rows out previous atom depth)
+    (if (null? rows) out
+        (let ((token (car rows)))
+            (let ((kind (car token)) (word (at token 1)))
+                (if (if (= kind 1) (text-prefix? word "#@") false)
+                    (error "Dictation reader extension unavailable")
+                    (if (= kind 6)
+                        (voice-form-text (cdr rows) (if (eq? out "") out (text+ out word)) 6 "" depth)
+                        (if (= kind 8)
+                            (if (if (= previous 1) true (= previous 2))
+                                (do
+                                    (voice-spelling atom)
+                                    (voice-form-text (cdr rows) (text+ out word) 8 "" depth))
+                                (error "A dictated suffix requires a symbol immediately before it"))
+                            (let ((next (text+ out (voice-prepend-space previous kind depth) word)))
+                                (if (< 8192 (text-length next)) (error "Dictated source exceeds 8192 bytes")
+                                    (voice-form-text (cdr rows) next kind
+                                        (if (if (= kind 1) true (= kind 2)) word "")
+                                        (if (= kind 3) (+ depth 1) (if (= kind 4) (- depth 1) depth))))))))))))
+
+(defn voice-reader-forms (text)
+    (let ((result (studio-source-spans text)))
+        (if (car result) (at result 1)
+            (error "Dictate one complete form or say 'new line' between top-level forms."))))
+
+(defn voice-fact (tokens)
+    (let ((source (voice-form-text tokens "" 6 "" 0)))
+        (if (= (length (voice-reader-forms source)) 1)
+            (let ((name? (voice-plain-name? source))
+                  (keyword (if (null? (cdr tokens)) (voice-row-word tokens) "")))
+                (list 'code source keyword name?
+                      (if name? (not (text-prefix? source "&")) false)))
+            (error "Dictate one complete form or say 'new line' between top-level forms."))))
+
+(defn voice-facts (rows reversed)
+    (if (null? rows) (reverse reversed)
+        (let ((token (car rows)))
+            (if (= (car token) 6)
+                (voice-facts (cdr rows) (cons (list 'line (at token 1) "" false false) reversed))
+                (let ((part (voice-form-part rows nil)))
+                    (voice-facts (at part 1) (cons (voice-fact (car part)) reversed)))))))
+
+(defn voice-top-level-lines? (source spans)
+    (if (null? spans) true
+        (if (null? (cdr spans)) true
+            (let ((breaks (text-slice source (at (car spans) 1) (car (car (cdr spans))))))
+                (if (text-contains? breaks "\n") (voice-top-level-lines? source (cdr spans)) false)))))
+
+(defn voice-input-error (code)
+    (cond
+        ((= code -72) "Dictation contains an unsupported control character")
+        ((= code -73) "Say 'string ... end string' to dictate literal punctuation; comments are not inferred")
+        ((= code -74) "An explicitly quoted string is not closed")
+        ((= code -75) "Finish the literal string with 'end string'")
+        ((= code -76) "Dictation has more than 512 tokens")
+        (else "Dictation needs a nonempty UTF-8 transcript of at most 4096 bytes")))
+
+(defn voice-preview-checked (rows)
+    (let ((planned (rf-native-voice-code (voice-facts (voice-normalize rows nil) nil))))
+        (if (eq? (car planned) 'ok)
+            (let ((code (at planned 1)))
+                (if (< (text-length code) 8193)
+                    (let ((spans (voice-reader-forms code)))
+                        (if (if (null? spans) false (voice-top-level-lines? code spans))
+                            (list true code)
+                            (list false "Dictate one complete form or say 'new line' between top-level forms.")))
+                    (list false "Dictated source exceeds 8192 bytes")))
+            (list false (at planned 1)))))
+
+(defn studio-voice-preview (source)
+    (try
+        (let ((result (studio-voice-lex source)))
+            (if (car result) (voice-preview-checked (at result 1))
+                (list false (voice-input-error (at result 1)))))
+        (catch error failure (list false (ex-message failure)))))

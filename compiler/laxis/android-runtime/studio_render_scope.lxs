@@ -109,24 +109,30 @@
                 (if (< 0 copy) (studio_render_initialize env copy arena) -53))
             -52)))
 
-(defn studio_compile_selection_snapshot ((env :i64) (copy :i64)
-                                        (arena :i64) (source :i64)) :i64
+(defn studio_scoped_source_snapshot ((env :i64) (copy :i64)
+                                        (arena :i64) (source :i64) (mode :i64)) :i64
     (let ((words (studio_render_env_words)))
         (let ((shadow (studio_render_copy env copy arena
                          (word_buffer_get env 1 words) (word_buffer_get env 2 words))))
             (if (< shadow 0) (studio_render_close copy shadow)
-                (let ((result (render_compile copy source)))
+                (let ((result (if (= mode 1) (render_voice copy source) (render_compile copy source))))
                     (studio_render_close copy (studio_render_transfer shadow arena result)))))))
 
 ; A compiler phase returns a data-only report, never a scratch-owned binding.
-(defn studio_compile_selection_scoped ((env :i64) (source :i64)) :i64
+(defn studio_scoped_source ((env :i64) (source :i64) (mode :i64)) :i64
     (let ((arena (word_buffer_get env 0 1)))
         (if (studio_render_checkpoint_valid env arena)
             (if (= (arena_kind arena source) 1)
                 (let ((copy (render_mmap 0 (studio_render_scope_bytes) 3 34 -1 0)))
-                    (if (< 0 copy) (studio_compile_selection_snapshot env copy arena source) -53))
+                    (if (< 0 copy) (studio_scoped_source_snapshot env copy arena source mode) -53))
                 -52)
             -52)))
+
+(defn studio_compile_selection_scoped ((env :i64) (source :i64)) :i64
+    (studio_scoped_source env source 0))
+
+(defn studio_dictation_preview_scoped ((env :i64) (source :i64)) :i64
+    (studio_scoped_source env source 1))
 
 (defn studio_render_reply ((arena :i64) (token :i64) (out :i64)) :i64
     (let ((last (word_buffer_get arena 0 4)))

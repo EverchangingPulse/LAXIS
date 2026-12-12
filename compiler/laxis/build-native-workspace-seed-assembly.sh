@@ -97,6 +97,9 @@ if (( profile>=2 )); then
         cp "$root/android-runtime/studio_macro_worker.lxd" macro-worker.lxd
         cp "$root/android-runtime/studio_macro_inspect.lxs" macro-inspect.lxs
         cp "$root/android-runtime/studio_refactor_refresh.lxs" refactor-refresh.lxs
+        cp "$root/android-runtime/studio_voice_words.lxs" voice-words.lxs
+        cp "$root/android-runtime/studio_voice_preview.lxs" voice-preview.lxs
+        cp "$root/../../android/app/src/main/assets/docs/editor-voice-code-native.lxs" voice-policy.lxs
         cp "$root/../../lib/alien-git.lxs" alien-git.lxs
         cp "$root/../../ide/alien-git-scoped-merge.lxs" alien-git-scoped-merge.lxs
         cp "$root/android-runtime/studio-alien-native.lxs" studio-alien-native.lxs
@@ -2853,6 +2856,9 @@ fi
             "production build and editor actions")
         (launch-production-dispatchers forms)
         (read (text+ "(" (read-text-file "refactor-refresh.lxs") "\n)"))
+        (read (text+ "(" (read-text-file "voice-words.lxs") "\n"
+                        (read-text-file "voice-policy.lxs") "\n"
+                        (read-text-file "voice-preview.lxs") "\n)"))
         (list
             ; The first request renders only after it applies the real init arguments.
             (append '(defn studio-entry ()) (launch-promise-bindings)
@@ -2861,7 +2867,8 @@ fi
                   (studio-layout-initialize) (chat-load-access) unit))
             '(defn studio-dispatch (event argument edited)
                 (if (eq? event "refactor-refresh") (studio-refactor-refresh argument)
-                    (dispatch event argument edited))))))
+                    (if (eq? event "dictation-preview") (studio-dictation-preview-scoped argument)
+                        (dispatch event argument edited)))))))
 
 (defn launch-private-restart ()
     (arm64-standalone-reader-unit
@@ -3194,7 +3201,8 @@ fi
               ".type laxis_aot_studio_entry,%function\n.set laxis_aot_studio_entry,.Llinked_boxed_0\n"
               (if production?
                   (text+ (launch-runtime-export 'studio-render-view "laxis_aot_studio_render_view" targets)
-                         (launch-runtime-export 'studio-compile-selection-source "laxis_aot_studio_compile_selection" targets)) "")
+                         (launch-runtime-export 'studio-compile-selection-source "laxis_aot_studio_compile_selection" targets)
+                         (launch-runtime-export 'studio-voice-preview "laxis_aot_studio_voice_preview" targets)) "")
               (launch-dispatch definitions bindings targets)))))))))
 (defn emit (profile)
     (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))

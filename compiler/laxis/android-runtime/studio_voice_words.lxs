@@ -1,0 +1,230 @@
+; The normalizer consumes lexer rows in source order. Synthetic atoms have
+; no spoken keyword, so a literal spelling can never become template syntax.
+
+(defn voice-row-word (rows)
+    (if (null? rows) ""
+        (if (= (car (car rows)) 1) (studio-wiki-lower (at (car rows) 1)) "")))
+
+(defn voice-word? (rows word) (eq? (voice-row-word rows) word))
+
+(defn voice-skip-command (rows words)
+    (if (null? words) rows (voice-skip-command (cdr rows) (cdr words))))
+
+(defn voice-words-match? (rows words)
+    (if (null? words) true
+        (if (voice-word? rows (car words)) (voice-words-match? (cdr rows) (cdr words)) false)))
+
+(defn voice-command-rule (rows rules)
+    (if (null? rules) nil
+        (let ((rule (car rules)))
+            (if (voice-words-match? rows (car rule)) rule (voice-command-rule rows (cdr rules))))))
+
+(defn voice-command-rules ()
+    '((("open" "square" "bracket") 3 "[") (("close" "square" "bracket") 4 "]")
+      (("left" "square" "bracket") 3 "[") (("right" "square" "bracket") 4 "]")
+      (("open" "parenthesis") 3 "(") (("close" "parenthesis") 4 ")")
+      (("open" "parentheses") 3 "(") (("close" "parentheses") 4 ")")
+      (("left" "parenthesis") 3 "(") (("right" "parenthesis") 4 ")")
+      (("open" "paren") 3 "(") (("close" "paren") 4 ")")
+      (("open" "bracket") 3 "[") (("close" "bracket") 4 "]")
+      (("left" "bracket") 3 "[") (("right" "bracket") 4 "]")
+      (("quasi" "quote") 5 "`") (("back" "tick") 5 "`")
+      (("unquote" "splicing") 5 ",@") (("unquote") 5 ",") (("single" "quote") 5 "'")
+      (("question" "mark") 8 "?") (("exclamation" "mark") 8 "!")
+      (("new" "line") 6 "\n") (("blank" "line") 6 "\n\n")
+      (("divided" "by") 2 "/") (("divide" "sign") 2 "/")
+      (("greater" "than") 2 ">") (("less" "than") 2 "<")
+      (("equals" "sign") 2 "=") (("equal" "sign") 2 "=")
+      (("plus") 2 "+") (("minus") 2 "-") (("times") 2 "*")
+      (("percent" "sign") 2 "%") (("slash") 2 "/") (("underscore") 2 "_") (("dot") 2 ".")))
+
+(defn voice-name-shape? (name)
+    (if (< 0 (text-length name))
+        (if (< (text-length name) 129)
+            (if (eq? name ".") false (not (text-prefix? name ":"))) false)
+        false))
+
+(defn voice-plain-name? (name)
+    (if (voice-name-shape? name) (eq? (studio-debug-watch-name name) name) false))
+
+(defn voice-spelling (name)
+    (if (voice-name-shape? name)
+        (if (voice-plain-name? name) name
+            (error "Dictation names must be Lisp symbols, not numbers or literals"))
+        (error "Dictation names must be single Lisp symbols")))
+
+(defn voice-ascii-digit? (point) (if (< 47 point) (< point 58) false))
+(defn voice-ascii-letter? (point)
+    (if (if (< 64 point) (< point 91) false) true
+        (if (< 96 point) (< point 123) false)))
+(defn voice-ascii-name-tail? (points)
+    (if (null? points) true
+        (if (if (voice-ascii-letter? (car points)) true (voice-ascii-digit? (car points)))
+            (voice-ascii-name-tail? (cdr points)) false)))
+(defn voice-ascii-digit-tail? (points)
+    (if (null? points) true
+        (if (voice-ascii-digit? (car points)) (voice-ascii-digit-tail? (cdr points)) false)))
+
+(defn voice-uppercase-first (word)
+    (let ((point (car (text->codepoints word))))
+        (if (if (< 96 point) (< point 123) false)
+            (text+ (text-slice "ABCDEFGHIJKLMNOPQRSTUVWXYZ" (- point 97) (- point 96))
+                   (text-slice word 1 (text-length word)))
+            word)))
+
+(defn voice-cased-piece (word style first?)
+    (let ((lower (studio-wiki-lower word)))
+        (if (if (eq? style "pascal") true (if (eq? style "camel") (not first?) false))
+            (voice-uppercase-first lower) lower)))
+
+(defn voice-cased-name (rows style name first?)
+    (if (null? rows) (error "Finish the cased name with 'end name'")
+        (if (voice-words-match? rows '("end" "name"))
+            (if first? (error "A cased name needs at least one word")
+                (list (voice-spelling name) (cdr (cdr rows))))
+            (let ((word (voice-row-word rows)))
+                (if (eq? word "") (error "Use ASCII letters and digits in a cased name; say 'end name' to finish it")
+                    (let ((points (text->codepoints word)))
+                        (if (if (voice-ascii-name-tail? points)
+                                (if first? (voice-ascii-letter? (car points)) true) false)
+                            (let ((part (voice-cased-piece word style first?))
+                                  (joiner (if first? "" (if (eq? style "snake") "_" (if (eq? style "kebab") "-" "")))))
+                                (let ((next (text+ name joiner part)))
+                                    (if (< (text-length next) 129)
+                                        (voice-cased-name (cdr rows) style next false)
+                                        (error "A dictated name is too long"))))
+                            (error "Use ASCII letters and digits in a cased name; say 'end name' to finish it"))))))))
+
+(defn voice-label-index (word labels index)
+    (if (null? labels) -1
+        (if (eq? word (car labels)) index (voice-label-index word (cdr labels) (+ index 1)))))
+
+(defn voice-small-number (word)
+    (voice-label-index word '("zero" "one" "two" "three" "four" "five" "six" "seven"
+      "eight" "nine" "ten" "eleven" "twelve" "thirteen" "fourteen" "fifteen"
+      "sixteen" "seventeen" "eighteen" "nineteen") 0))
+
+(defn voice-tens-number (word)
+    (let ((position (voice-label-index word '("twenty" "thirty" "forty" "fifty"
+                   "sixty" "seventy" "eighty" "ninety") 0)))
+        (if (< position 0) -1 (+ 20 (* 10 position)))))
+
+(defn voice-dash-number (rows word dash)
+    (let ((left (voice-tens-number (text-slice word 0 dash)))
+          (right (voice-small-number (text-slice word (+ dash 1) (text-length word)))))
+        (if (if (<= 20 left) (if (< 0 right) (< right 10) false) false)
+            (list (+ left right) (cdr rows)) (list -1 rows))))
+
+(defn voice-under-hundred (rows)
+    (let ((word (voice-row-word rows)))
+        (if (eq? word "") (list -1 rows)
+            (let ((dash (text-find word "-")))
+                (if (< -1 dash) (voice-dash-number rows word dash)
+                    (let ((small (voice-small-number word)))
+                        (if (< -1 small) (list small (cdr rows))
+                            (let ((tens (voice-tens-number word)))
+                                (if (< tens 0) (list -1 rows)
+                                    (let ((one (voice-small-number (voice-row-word (cdr rows)))))
+                                        (if (if (< 0 one) (< one 10) false)
+                                            (list (+ tens one) (cdr (cdr rows)))
+                                            (list tens (cdr rows)))))))))))))
+
+(defn voice-decimal-tail? (points dotted?)
+    (if (null? points) true
+        (if (voice-ascii-digit? (car points)) (voice-decimal-tail? (cdr points) dotted?)
+            (if (if (= (car points) 46) (if dotted? false (not (null? (cdr points)))) false)
+                (voice-decimal-tail? (cdr points) true) false))))
+
+(defn voice-decimal? (word)
+    (let ((points (text->codepoints word)))
+        (if (null? points) false
+            (if (voice-ascii-digit? (car points)) (voice-decimal-tail? (cdr points) false) false))))
+
+(defn voice-hundreds (parts)
+    (let ((value (car parts)) (tail (at parts 1)))
+        (if (if (< 0 value) (if (< value 10) (voice-word? tail "hundred") false) false)
+            (let ((rest (cdr tail)))
+                (let ((after-and (if (voice-word? rest "and") (cdr rest) rest)))
+                    (let ((end (voice-under-hundred after-and)))
+                        (if (< 0 (car end))
+                            (list (+ (* value 100) (car end)) (at end 1))
+                            (list (* value 100) rest)))))
+            parts)))
+
+(defn voice-whole-number (rows negative?)
+    (let ((word (voice-row-word rows)))
+        (if (eq? word "") (error "Say a number after 'number'")
+            (if (voice-decimal? word)
+                (list (text+ (if negative? "-" "") word) (cdr rows))
+                (if (if negative? false
+                        (if (text-prefix? word "-") (voice-decimal? (text-slice word 1 (text-length word))) false))
+                    (list word (cdr rows))
+                    (let ((parsed (voice-hundreds (voice-under-hundred rows))))
+                        (if (< (car parsed) 0)
+                            (error "Say a decimal number, or spell an English number from zero to 999")
+                            (list (text+ (if negative? "-" "") (car parsed)) (at parsed 1)))))))))
+
+(defn voice-fraction (rows digits)
+    (let ((word (voice-row-word rows)))
+        (if (eq? word "") (list digits rows)
+            (let ((digit (voice-small-number word)))
+                (if (if (< -1 digit) (< digit 10) false)
+                    (voice-fraction (cdr rows) (text+ digits digit))
+                    (if (voice-ascii-digit-tail? (text->codepoints word))
+                        (voice-fraction (cdr rows) (text+ digits word))
+                        (list digits rows)))))))
+
+(defn voice-with-fraction (number rest)
+    (if (voice-word? rest "point")
+        (if (text-contains? number ".") (error "A dictated number has two decimal points")
+            (let ((fraction (voice-fraction (cdr rest) "")))
+                (if (eq? (car fraction) "")
+                    (error "Say one or more digits after 'point'")
+                    (list (text+ number "." (car fraction)) (at fraction 1)))))
+        (list number rest)))
+
+(defn voice-large-scale? (word)
+    (if (eq? word "hundred") true
+        (if (eq? word "thousand") true (if (eq? word "million") true
+            (if (eq? word "billion") true (eq? word "trillion"))))))
+
+(defn voice-number (rows)
+    (let ((negative (if (voice-word? rows "negative") true (voice-word? rows "minus"))))
+        (let ((whole (voice-whole-number (if negative (cdr rows) rows) negative)))
+            (let ((result (voice-with-fraction (car whole) (at whole 1))))
+                (let ((remain (at result 1)))
+                    (if (voice-large-scale? (voice-row-word remain))
+                        (error "Say decimal digits for numbers above 999")
+                        (if (< -1 (car (voice-under-hundred remain)))
+                            (error "Separate dictated numbers by saying 'number' again")
+                            (if (< (text-length (car result)) 129) result (error "A dictated number is too long")))))))))
+
+(defn voice-case-style? (word)
+    (if (eq? word "camel") true (if (eq? word "pascal") true
+        (if (eq? word "snake") true (eq? word "kebab")))))
+
+(defn voice-normal-word (rows)
+    (let ((word (voice-row-word rows)))
+        (if (voice-words-match? rows '("literal" "symbol"))
+            (let ((rest (cdr (cdr rows))))
+                (if (eq? (voice-row-word rest) "") (error "Say one symbol after 'literal symbol'")
+                    (list (list 2 (voice-spelling (at (car rest) 1))) (cdr rest))))
+            (if (if (voice-case-style? word) (voice-word? (cdr rows) "case") false)
+                (let ((parsed (voice-cased-name (cdr (cdr rows)) word "" true)))
+                    (list (list 2 (car parsed)) (at parsed 1)))
+                (if (eq? word "number")
+                    (let ((parsed (voice-number (cdr rows))))
+                        (list (list 2 (car parsed)) (at parsed 1)))
+                    (let ((rule (voice-command-rule rows (voice-command-rules))))
+                        (if (null? rule) (list (car rows) (cdr rows))
+                            (list (list (at rule 1) (at rule 2)) (voice-skip-command rows (car rule))))))))))
+
+(defn voice-normalize (rows result)
+    (if (null? rows) (reverse result)
+        (let ((token (car rows)))
+            (if (= (car token) 1)
+                (let ((normalized (voice-normal-word rows)))
+                    (voice-normalize (at normalized 1) (cons (car normalized) result)))
+                (if (= (car token) 7)
+                    (voice-normalize (cdr rows) (cons (list 2 (studio-data-repr (at token 1))) result))
+                    (voice-normalize (cdr rows) (cons token result)))))))

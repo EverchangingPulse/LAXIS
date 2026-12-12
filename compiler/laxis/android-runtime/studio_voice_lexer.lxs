@@ -25,7 +25,7 @@
             (if (if (= byte 127) 1 (if (< byte 32) (= (voice_lex_space byte) 0) 0))
                 -72
                 (let ((next (voice_utf8_next arena source at byte)))
-                    (if (if (< at next) (voice_utf8_valid_tail arena source next end) 0)
+                    (if (if (< at next) (= (< end next) 0) 0)
                         (voice_lex_validate arena source next end) -71))))))
 
 (defn voice_lex_fold ((byte :i64)) :i64
@@ -130,3 +130,18 @@
                 (let ((status (voice_lex_validate arena source 0 size)))
                     (if (< status 0) status (voice_lex_scan env arena source 0 size 0 0 0)))
                 -71))))
+
+; Convert only private syntax statuses into ordinary data. Allocation and ABI
+; failures are still reported by the production request transport.
+(defn voice_lex_result ((env :i64) (ok :i64) (value :i64)) :i64
+    (let ((flag (voice_box_bool env ok)))
+        (if (< flag 0) flag
+            (let ((tail (voice_pair env value 0)))
+                (if (< tail 0) tail (voice_pair env flag tail))))))
+
+(defn native_voice_lex_report ((env :i64) (source :i64)) :i64
+    (let ((result (native_voice_lex env source)))
+        (if (if (< -77 result) (< result -70) 0)
+            (let ((code (voice_box_word env result)))
+                (if (< code 0) code (voice_lex_result env 0 code)))
+            (if (< result 0) result (voice_lex_result env 1 result)))))

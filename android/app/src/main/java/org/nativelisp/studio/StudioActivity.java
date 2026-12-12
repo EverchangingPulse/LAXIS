@@ -369,7 +369,6 @@ public final class StudioActivity extends Activity {
     }
 
     private static final int DICTATE_CODE=921;
-    private static native byte[] nativeDictatedCode(byte[] source,byte[] image,byte[] transcript);
     private String dictatedPath,dictatedBefore;
     private int dictatedStart,dictatedEnd;
 
@@ -417,10 +416,10 @@ public final class StudioActivity extends Activity {
                 String spoken=input.getText().toString();
                 worker.execute(()->{
                     try{
-                        byte[] source=boundedStudioAsset("docs/editor-voice-code-native.lxs",65536);
-                        byte[] image=boundedStudioAsset("compiled/editor-voice-code-native.lxc",4*1024*1024);
-                        byte[] reply=nativeDictatedCode(source,image,utf(spoken));
-                        JSONArray result=new JSONArray(new String(reply,StandardCharsets.UTF_8));
+                        byte[] reply=requestNativeStudio("dictation-preview",spoken,"");
+                        JSONArray envelope=new JSONArray(new String(reply,StandardCharsets.UTF_8));
+                        if(!envelope.getBoolean(0))throw new IOException(envelope.getString(1));
+                        JSONArray result=envelope.getJSONArray(1);
                         if(!result.getBoolean(0))throw new IOException(result.getString(1));
                         String code=result.getString(1);
                         runOnUiThread(()->{
@@ -1765,17 +1764,6 @@ public final class StudioActivity extends Activity {
     }
     private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private byte[] utf(String s){return s.getBytes(StandardCharsets.UTF_8);}
-    private byte[] boundedStudioAsset(String path,int limit) throws IOException {
-        try(InputStream in=getAssets().open(path); ByteArrayOutputStream out=new ByteArrayOutputStream()) {
-            byte[] chunk=new byte[8192];
-            int count;
-            while((count=in.read(chunk))!=-1) {
-                if(count>limit-out.size())throw new IOException("Oversized Studio startup asset: "+path);
-                out.write(chunk,0,count);
-            }
-            return out.toByteArray();
-        }
-    }
     private byte[] requestNativeStudio(String event,String argument,String buffer) throws IOException {
         File workspace=new File(getFilesDir(),"workspace");
         if(event.equals("init")&&requiresNativeStartup()){
