@@ -76,6 +76,66 @@ PYTHON
     timeout 30 "$qemu" "$cli" studio-request "$w" run-mixed '' "$invalid_source" > "$w/mixed-no-location.out"
     ! grep -Fq 'While evaluating a top-level form' "$w/mixed-no-location.out"
     echo "PASS: Mixed Run reports original input line and UTF-8 byte column without labelling parse failures"
+    for ms in 5 6; do
+        virtual_timer="(let ((x 2)) (after-ms 2 (fn (due) (after-ms (+ x due) (fn (next) next)))) (advance-time-ms $ms))"
+        if [[ $ms == 5 ]]; then expected=1; else expected=2; fi
+        printf '%s\n' "$virtual_timer" > "$w/projects/cli/src/virtual-timer.lxs"
+        task run src/virtual-timer.lxs Debug > "$w/timer-task.out"
+        grep -Fxq "$expected" "$w/timer-task.out"
+        timeout 30 "$qemu" "$cli" studio-request "$w" run-mode '' "$virtual_timer" > "$w/timer-editor.out"
+        python3 - "$w/timer-editor.out" "$expected" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+def strings(item):
+    if isinstance(item, str):
+        yield item
+    elif isinstance(item, list):
+        for child in item:
+            yield from strings(child)
+result = [part for line in Path(sys.argv[1]).read_text().splitlines()
+          for part in strings(json.loads(line))]
+assert any("\n"+sys.argv[2]+"\n" in part for part in result), result
+PYTHON
+    done
+    for name in clock event mixed-owner; do
+        case "$name" in
+            clock) source='(clock-ms)';;
+            event) source="(emit-event 'test 1)";;
+            mixed-owner) source="(do (after-ms 1 (fn (due) due)) $restart_source)";;
+        esac
+        printf '%s\n' "$source" > "$w/projects/cli/src/$name.lxs"
+        status=0
+        task run "src/$name.lxs" Debug > "$w/$name.out" || status=$?
+        test "$status" -eq 1
+        grep -Fxq 'FAIL TASK' "$w/$name.out"
+        if [[ $name == mixed-owner ]]; then
+            grep -Fq 'Native Run cannot combine virtual timers with the restart owner.' "$w/$name.out"
+        else
+            grep -Fq 'Native virtual timer Run supports only after-ms, advance-time-ms, and cancel-timer.' "$w/$name.out"
+        fi
+    done
+    echo "PASS: editor and project Native Run use closed virtual timers and reject wall/event and mixed owners"
+    # The Project menu emits a file-command, then displays the result in Console.
+    printf '%s\n' "$virtual_timer" > "$w/projects/cli/src/main.lxs"
+    timeout 90 "$qemu" "$cli" studio-request "$w" switch-project cli '' \
+        file-command run-project-plan "$virtual_timer" panel Console "$virtual_timer" > "$w/timer-project-menu.out"
+    python3 - "$w/timer-project-menu.out" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+def consoles(item):
+    if isinstance(item, list):
+        if len(item) > 3 and item[0] == "console" and isinstance(item[3], str):
+            yield item[3]
+        else:
+            for child in item:
+                yield from consoles(child)
+model = json.loads(Path(sys.argv[1]).read_text().splitlines()[-1])
+assert any(text.strip() == "2" for text in consoles(model)), model
+PYTHON
+    printf '%s\n' '(* 6 7)' > "$w/projects/cli/src/main.lxs"
+    echo "PASS: Project menu runs the closed virtual timer for a single-file project"
     status=0
     task run ../out.lxs Debug > "$w/reject.out" || status=$?
     test "$status" -eq 1

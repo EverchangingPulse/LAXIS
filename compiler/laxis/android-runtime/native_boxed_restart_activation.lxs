@@ -11,29 +11,74 @@
         (let ((words (word_buffer_get canonical 1 n)) (ro (word_buffer_get canonical 2 n))
               (ro_size (word_buffer_get canonical 3 n)))
             (if (boxed_run_layout_ok words ro ro_size)
-                (boxed_run_round_page (+ (boxed_run_ro_targets ro ro_size) 120)) 0))
+                (boxed_run_round_page (+ (boxed_run_ro_targets ro ro_size) 144)) 0))
         0))
 
-(defn boxed_run_child ((parent :i64) (entry :i64)) :i64
-    (let ((child (boxed_run_child_open)))
+; Read only a record which passed the exact canonical/candidate and typed
+; relocation validation. Common numeric/closure imports do not arm an owner.
+; 10..14 remain restart-only; 15..17 are virtual-only. Never arm both.
+(defn boxed_run_import_lane ((record :i64) (n :i64) (at :i64) (bits :i64)) :i64
+    (if (= at n) (if (= bits 3) -52 bits)
+        (let ((kind (word_buffer_get record at n))
+              (id (word_buffer_get record (+ at 2) n)))
+            (boxed_run_import_lane record n (+ at 4)
+                (if (= kind 1)
+                    (if (< 14 id) (bit-or bits 2)
+                        (if (< 9 id) (bit-or bits 1) bits))
+                    bits)))))
+
+(defn boxed_run_virtual_open () :i64
+    (let ((child (boxed_run_bare_child_open)))
         (if (< 0 child)
-            (let ((prepared (boxed_run_restart_open child)))
-                (if (= prepared 0)
-                    (let ((result (boxed_run_entry child entry)))
-                        (boxed_run_retire_result parent child result))
-                    (let ((released (boxed_run_unmap child (boxed_run_child_span))))
-                        (if (< released 0) -53 prepared))))
-            -53)))
+            (let ((capacity 64))
+                (let ((ready (boxed_run_virtual_bind child (boxed_run_child_session child)
+                                (boxed_run_virtual_words capacity) capacity)))
+                    (if (= ready 0) child
+                        (let ((closed (boxed_run_unmap child (boxed_run_child_span))))
+                            (if (= closed 0) ready -53)))))
+            child)))
+
+; The compiler metadata owner only needs pure boxed caches. Neither the
+; historic C timers nor the virtual compiled timers can dispatch here.
+(defn boxed_run_metadata_open () :i64
+    (let ((child (boxed_run_bare_child_open)))
+        (if (< 0 child)
+            (let ((ready (boxed_run_inert_bind child (boxed_run_child_session child))))
+                (if (= ready 0) child
+                    (let ((closed (boxed_run_unmap child (boxed_run_child_span))))
+                        (if (= closed 0) ready -53))))
+            child)))
+
+(defn boxed_run_virtual_child ((parent :i64) (entry :i64)) :i64
+    (let ((child (boxed_run_virtual_open)))
+        (if (< 0 child)
+            (let ((result (boxed_run_copy_result parent child (boxed_run_entry child entry))))
+                (let ((released (boxed_run_unmap child (boxed_run_child_span))))
+                    (if (= released 0) result -53)))
+            child)))
+
+(defn boxed_run_child ((parent :i64) (entry :i64) (lane :i64)) :i64
+    (if (= lane 2)
+        (boxed_run_virtual_child parent entry)
+        (let ((child (boxed_run_child_open)))
+            (if (< 0 child)
+                (let ((prepared (boxed_run_restart_open child)))
+                    (if (= prepared 0)
+                        (let ((result (boxed_run_entry child entry)))
+                            (boxed_run_retire_result parent child result))
+                        (let ((released (boxed_run_unmap child (boxed_run_child_span))))
+                            (if (< released 0) -53 prepared))))
+                -53))))
 
 (defn boxed_run_sealed ((parent :i64) (out :i64) (size :i64)
-                       (ro :i64) (entry :i64)) :i64
+                       (ro :i64) (entry :i64) (lane :i64)) :i64
     ; Protection transition mirrors the existing scalar native path. RO
     ; contains descriptors and import pointers, never code. Prefix/suffix
     ; reserve pages around the aligned image are never executed.
     (if (= (boxed_run_protect (+ out ro) (- size ro) 1) 0)
         (if (= (boxed_run_protect out ro 5) 0)
             (let ((synchronized (boxed_run_cache out (+ out ro))))
-                (boxed_run_child parent (+ out entry)))
+                (boxed_run_child parent (+ out entry) lane))
             -53)
         -53))
 
@@ -43,7 +88,10 @@
           (work (+ base (+ size 16384))))
         (let ((entry (boxed_run_stage canonical candidate n out work out (word_div size 8))))
             (if (< entry 0) entry
-                (boxed_run_sealed parent out size (word_buffer_get work 2 6) entry)))))
+                (let ((start (+ (+ 5 (word_buffer_get canonical 1 n)) (word_buffer_get canonical 3 n))))
+                    (let ((lane (boxed_run_import_lane canonical n start 0)))
+                        (if (< lane 0) lane
+                            (boxed_run_sealed parent out size (word_buffer_get work 2 6) entry lane))))))))
 
 (defn boxed_run_owned_image ((parent :i64) (canonical :i64) (candidate :i64) (n :i64)) :i64
     (if (if (boxed_run_between n 11 180229) (boxed_run_page_mode) 0)

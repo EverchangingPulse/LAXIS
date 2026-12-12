@@ -42,7 +42,7 @@
                 (let ((original (word_buffer_get record (+ 5 (word_div site 4)) n)))
                     (if (= kind 1)
                         (if (if (= original 2483027968)
-                                (if (boxed_full_between arg 0 14)
+                                (if (boxed_full_between arg 0 17)
                                     (= raw (boxed_full_import_arity arg)) 0) 0)
                             (boxed_full_call_word site (+ (* words 4) (* arg 8))) -1)
                         (if (if (= raw original) (boxed_full_between kind 2 4) 0)
@@ -120,7 +120,7 @@
                 -53))))
 
 (defn boxed_full_write_veneers ((id :i64) (text :i64) (slots :i64) (out :i64) (cap :i64)) :i64
-    (if (= id 15) 0
+    (if (= id 18) 0
         (let ((site (+ text (* id 8))) (slot (+ slots (* id 8))))
             (if (if (= (boxed_full_u32 out cap site (boxed_full_veneer_word site slot)) 0)
                     (if (= (boxed_full_u32 out cap (+ site 4) 3592356352) 0)
@@ -152,7 +152,7 @@
                         (if (boxed_full_between entry 0 (- (* words 4) 4))
                             (= (bit-and entry 3) 0) 0) 0) 0) 0)
             (let ((slots (boxed_full_ro_targets ro ro_size)))
-                (let ((size (boxed_full_round_page (+ slots 120))))
+                (let ((size (boxed_full_round_page (+ slots 144))))
                     (if (if (= cap (word_div size 8))
                             (boxed_full_image_layout base (* words 4) ro (+ ro ro_size) size size) 0)
                         (if (if (boxed_full_range record n 5 (+ 5 words) 4294967295)

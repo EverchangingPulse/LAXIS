@@ -2996,7 +2996,9 @@ fi
 
 (defn launch-boxed-selection-group ()
     (append (launch-boxed-selection-names)
-        '(studio-selection-public-restart-form? studio-boxed-restart-preview studio-selection-native-preview)))
+        '(studio-native-run-boxed? studio-native-run-form
+          studio-selection-public-restart-form? studio-boxed-restart-preview
+          studio-selection-virtual-timer-form? studio-boxed-virtual-timer-preview studio-selection-native-preview)))
 
 (defn launch-macro-declarations (forms)
     (append (launch-macro-root-setup forms)

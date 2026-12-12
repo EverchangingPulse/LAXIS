@@ -697,7 +697,18 @@ function(laxis_add_boxed_restart_abi target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/boxed-restart-text-words.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/boxed-restart-link-plan.lxs"
         VERBATIM)
-    add_library("${target}" STATIC "${generated}")
+    set(timer_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-native-timer-queue-assembly.sh")
+    set(timer_generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-virtual-timer.S")
+    add_custom_command(
+        OUTPUT "${timer_generated}"
+        COMMAND "${laxis_restart_bash}" "${timer_driver}" --owned-virtual-runtime
+            "${restart_BOOTSTRAP}" "${timer_generated}"
+        DEPENDS "${timer_driver}" "${restart_BOOTSTRAP}" ${compiler_inputs}
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/timer_queue.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/timer_condition_literals.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_owned_virtual_timer.lxs"
+        VERBATIM)
+    add_library("${target}" STATIC "${generated}" "${timer_generated}")
     laxis_add_boxed_link_prepare("${target}_relocations" BOOTSTRAP "${restart_BOOTSTRAP}")
     target_link_libraries("${target}" PRIVATE "${restart_WORKER_TARGET}" laxis_android_native_callables "${target}_relocations")
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)

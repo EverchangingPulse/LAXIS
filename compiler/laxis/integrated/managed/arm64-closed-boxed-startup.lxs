@@ -1302,6 +1302,22 @@
         ((eq? name 'on-event) 6) ((eq? name 'off-event) 7) ((eq? name 'emit-event) 8)
         (else nil)))
 
+(defn arm64-boxed-public-virtual-timer-lane? (prior)
+    (if (cons? prior)
+        (let ((marker (car prior)))
+            (if (= (length marker) 2)
+                (if (eq? (car marker) "%studio-public-virtual-timer-capability")
+                    (= (at marker 1) 12) false)
+                false))
+        false))
+
+(defn arm64-boxed-public-virtual-timer-spec (name)
+    (cond
+        ((eq? name 'after-ms) '(2 "laxis_reader_owned_timer_after"))
+        ((eq? name 'advance-time-ms) '(1 "laxis_reader_owned_timer_advance"))
+        ((eq? name 'cancel-timer) '(1 "laxis_reader_owned_timer_cancel"))
+        (else nil)))
+
 (defn arm64-boxed-studio-primitive? (name)
     (if (null? (arm64-boxed-circular-primitive name))
         (if (null? (arm64-boxed-timer-primitive-index name))
@@ -1614,6 +1630,10 @@
                     (arm64-boxed-bytes-call bytes
                         (text+ label "_text") "laxis_native_startup_literal_text" end))))
         ((symbol? value)
+            (if (arm64-boxed-public-virtual-timer-lane? prior)
+                (arm64-require (null? (arm64-boxed-timer-primitive-index value))
+                    "Native virtual timer Run requires direct timer calls")
+                unit)
             (arm64-require (if (arm64-startup-name? value) true
                     (if (syntax-contextual? value) false
                         (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
@@ -2140,6 +2160,22 @@
                 "Studio repaint requires the launch capability and no arguments")
             (text+ "    ldr x0, [x29, #16]\n    bl laxis_reader_studio_render_model\n"
                 (arm64-boxed-branch-error end)))
+        ((if (arm64-boxed-public-virtual-timer-lane? prior)
+             (if (cons? value) (not (null? (arm64-boxed-timer-primitive-index (car value)))) false)
+             false)
+            (let ((spec (arm64-boxed-public-virtual-timer-spec (car value))))
+                (arm64-require (not (null? spec))
+                    "Native virtual timer Run supports only after-ms, advance-time-ms, and cancel-timer.")
+                (arm64-require (if (arm64-phase-form? value (car value) (+ (car spec) 1))
+                                (arm64-boxed-unshadowed? (car value) visible prior params locals) false)
+                    "Wrong virtual timer arity, or timer operation is shadowed")
+                (text+ "    sub sp, sp, #16\n"
+                    (arm64-boxed-call-args (cdr value) visible prior (text+ label "_virtual_timer")
+                        end (+ depth 1) 0 params targets locals)
+                    (if (= (car spec) 2) "    ldp x1, x2, [sp], #16\n"
+                        "    ldr x1, [sp], #16\n")
+                    "    ldr x0, [x29, #16]\n    bl " (at spec 1) "\n"
+                    (arm64-boxed-branch-error end))))
         ((arm64-source-head? value 'clock-ms)
             (arm64-require (arm64-phase-form? value 'clock-ms 1) "Wrong clock-ms arity")
             (arm64-require (arm64-boxed-unshadowed? (car value) visible prior params locals)

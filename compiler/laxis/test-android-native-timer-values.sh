@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if (( $# != 3 )); then echo "Usage: $0 LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64" >&2; exit 2; fi
+owned=false
+if [[ ${1:-} == --owned-virtual ]]; then owned=true; shift; fi
+if (( $# != 3 )); then echo "Usage: $0 [--owned-virtual] LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 llvm=$(realpath -- "$2")
 qemu=$(realpath -- "$3")
@@ -8,6 +10,22 @@ root=$(cd -- "$(dirname -- "$0")" && pwd)
 w=$(mktemp -d)
 trap 'rm -rf -- "$w"' EXIT
 cd "$w"
+if $owned; then
+    bash "$root/build-native-timer-queue-assembly.sh" --owned-virtual "$bootstrap" timers.S
+    bash "$root/build-native-timer-queue-assembly.sh" --owned-virtual-fixture "$bootstrap" entry.S
+    bash "$root/build-closed-source-assembly.sh" --boxed-app-session "$bootstrap" callbacks.S \
+        "$root/tests/native-owned-virtual-timer-callbacks.lxs"
+    # The common boxed value/closure ABI is reused. No C timer, test probe,
+    # clock, event registry, or Studio/standalone lifecycle is linked.
+    "$llvm/aarch64-linux-android26-clang" -static -Wl,--no-undefined \
+        timers.S entry.S callbacks.S \
+        "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
+        "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" \
+        -lm -o owned-virtual-timer
+    timeout 15 "$qemu" ./owned-virtual-timer
+    echo "PASS: ARM64 owned virtual timer scheduling, cancellation, reentry and isolation without C timer runtime"
+    exit
+fi
 cat > timers.lxs <<'LXS'
 (defn due-identity (due) due)
 (defn due-fail (due) (car due))

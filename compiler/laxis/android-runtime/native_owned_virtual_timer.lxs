@@ -1,0 +1,148 @@
+; A disposable compiled child supplies a private, zeroed block. Only this
+; environment can use it; no parent timer/session pointer can be inherited.
+; The environment ABI points to an inert 200-byte (25-word) LP64
+; legacy session prefix; exported_api [15] stays zero and no legacy queue,
+; registry, or clock pointers are ever initialized. Common boxed caches
+; only require the session span to exist. The owned queue follows it.
+; Private header: magic, env, capacity, next-id, now, ticking, used, arg.
+; Each private row holds id, due, period and a boxed callback.
+(defn owned_timer_legacy_words () :i64 25)
+(defn owned_timer_magic () :i64 5498704197976141142)
+(defn owned_timer_core_words ((capacity :i64)) :i64 (+ 8 (* capacity 4)))
+(defn owned_timer_words ((capacity :i64)) :i64
+    (+ (owned_timer_legacy_words) (owned_timer_core_words capacity)))
+(defn owned_timer_private ((prefix :i64)) :i64
+    (+ prefix (* 8 (owned_timer_legacy_words))))
+(defn owned_timer_disjoint ((a :i64) (aw :i64) (b :i64) (bw :i64)) :i64
+    (if (< a b) (= (< b (+ a (* aw 8))) 0) (= (< a (+ b (* bw 8))) 0)))
+(defn owned_timer_blank ((block :i64) (words :i64) (at :i64)) :i64
+    (if (= at words) 1
+        (if (= (word_buffer_get block at words) 0)
+            (owned_timer_blank block words (+ at 1)) 0)))
+(defn owned_timer_arena ((env :i64)) :i64 (word_buffer_get env 0 15))
+(defn owned_timer_arena_words ((arena :i64)) :i64
+    (if (word_buffer_valid arena 4)
+        (let ((used (word_buffer_get arena 0 4)) (slots (word_buffer_get arena 1 4))
+              (cursor (word_buffer_get arena 2 4)) (text (word_buffer_get arena 3 4)))
+            (if (if (if (< 0 slots) (< slots 16385) 0)
+                    (if (< used 0) 0 (= (< slots used) 0)) 0)
+                (if (if (if (< text 0) 0 (< text 1048577))
+                        (if (< cursor 0) 0 (= (< text cursor) 0)) 0)
+                    (+ (+ 4 (* 4 slots)) (word_div (+ text 7) 8)) 0)
+                0))
+        0))
+(defn owned_timer_attachable ((env :i64) (prefix :i64) (words :i64)) :i64
+    (if (if (word_buffer_valid env 2311) (word_buffer_valid prefix words) 0)
+        (let ((arena (owned_timer_arena env)))
+            (let ((aw (owned_timer_arena_words arena)))
+                (if (if (< 0 aw)
+                        (if (owned_timer_disjoint prefix words env 2311)
+                            (if (owned_timer_disjoint prefix words arena aw)
+                                (if (= (word_buffer_get env 9 15) 0)
+                                    (= (word_buffer_get env 14 15) 0) 0) 0) 0) 0)
+                    (owned_timer_blank prefix words 0)
+                    0)))
+        0))
+
+(defn owned_timer_bind_inert ((env :i64) (prefix :i64)) :i64
+    ; A compiler metadata worker receives only boxed-cache readiness.
+    ; The following mapped header stays zero, so both concrete timer APIs
+    ; reject, including an accidental direct call to the owned adapter.
+    (if (owned_timer_attachable env prefix (owned_timer_words 1))
+        (word_buffer_set env 14 15 prefix)
+        -52))
+
+(defn owned_timer_bind ((env :i64) (prefix :i64) (words :i64) (capacity :i64)) :i64
+    (if (if (if (< 0 capacity) (< capacity 1025) 0)
+            (if (= words (owned_timer_words capacity)) (owned_timer_attachable env prefix words) 0) 0)
+        (let ((q (owned_timer_private prefix)))
+            (let ((owner (word_buffer_set q 1 8 env))
+                  (cap (word_buffer_set q 2 8 capacity))
+                  (next (word_buffer_set q 3 8 1))
+                  (mark (word_buffer_set q 0 8 (owned_timer_magic))))
+                (word_buffer_set env 14 15 prefix)))
+        -52))
+(defn owned_timer_queue ((env :i64)) :i64
+    (if (word_buffer_valid env 15)
+        (if (= (word_buffer_get env 9 15) 0)
+            (let ((prefix (word_buffer_get env 14 15)))
+                (if (word_buffer_valid prefix (owned_timer_legacy_words))
+                    (if (= (word_buffer_get prefix 15 (owned_timer_legacy_words)) 0)
+                        (let ((q (owned_timer_private prefix)))
+                            (if (= (word_buffer_get q 0 8) (owned_timer_magic))
+                                (if (= (word_buffer_get q 1 8) env) q -3) -3))
+                        -3) -3))
+            -3)
+        -3))
+(defn timer_field ((q :i64) (field :i64)) :i64
+    (word_buffer_get q (+ field 2) 8))
+(defn timer_set ((q :i64) (field :i64) (value :i64)) :i64
+    (word_buffer_set q (+ field 2) 8 value))
+(defn owned_timer_row_base ((i :i64)) :i64 (+ 8 (* i 4)))
+(defn timer_row ((q :i64) (i :i64) (field :i64)) :i64
+    (word_buffer_get q (+ (owned_timer_row_base i) field)
+        (owned_timer_core_words (timer_field q 0))))
+(defn owned_timer_put ((q :i64) (i :i64) (field :i64) (value :i64)) :i64
+    (word_buffer_set q (+ (owned_timer_row_base i) field)
+        (owned_timer_core_words (timer_field q 0)) value))
+(defn timer_box_id ((q :i64) (value :i64)) :i64
+    (owned_timer_box (word_buffer_get q 1 8) value))
+(defn timer_value_arity ((q :i64) (function :i64)) :i64
+    (owned_timer_callable_arity (word_buffer_get q 1 8) function))
+(defn timer_write ((q :i64) (i :i64) (due :i64) (period :i64)
+                   (call :i64) (context :i64) (function :i64)) :i64
+    ; Only the owned boxed wrapper admits registrations; no native callback
+    ; address or external context can be installed in this child.
+    (if (if (= call 0) (= context 0) 0)
+        (let ((id (timer_field q 1)))
+            (let ((due_ok (owned_timer_put q i 1 due))
+                  (period_ok (owned_timer_put q i 2 period))
+                  (fn_ok (owned_timer_put q i 3 function))
+                  (next_ok (timer_set q 1 (+ id 1)))
+                  (visible (owned_timer_put q i 0 id))) id))
+        -52))
+(defn timer_reschedule ((q :i64) (i :i64) (due :i64)) :i64
+    (if (< due 0)
+        (let ((gone (owned_timer_put q i 0 0))
+              (when_zero (owned_timer_put q i 1 0))
+              (period_zero (owned_timer_put q i 2 0)))
+            (owned_timer_put q i 3 0))
+        (owned_timer_put q i 1 due)))
+(defn timer_invoke ((q :i64) (i :i64) (due :i64) (next :i64)) :i64
+    (let ((env (word_buffer_get q 1 8)) (function (timer_row q i 3)))
+        ; Release the active row and set time before invoking: a callback
+        ; can register/cancel another callback against this exact clock.
+        (let ((status (timer_reschedule q i next)) (now (timer_set q 2 due)))
+            (let ((arg (owned_timer_box env due)))
+                (if (< arg 0) arg
+                    (let ((stored (word_buffer_set q 7 8 arg)))
+                        (let ((result (owned_timer_apply env function -1 (+ q 56) 1)))
+                            (let ((cleared (word_buffer_set q 7 8 0)))
+                                (if (< result 0) result 0)))))))))
+; This owned slice has no wall-clock authority. No C fallback.
+(defn timer_wall_now ((q :i64)) :i64 -3)
+(defn timer_wall_sleep ((q :i64) (deadline :i64)) :i64 -3)
+
+(defn owned_timer_after ((env :i64) (delay :i64) (function :i64)) :i64
+    (let ((q (owned_timer_queue env)))
+        (if (< q 0) q
+            (let ((arena (owned_timer_arena env)))
+                (timer_project_status env 0
+                    (if (= (owned_timer_kind arena delay) 3)
+                        (timer_schedule_boxed_value q (owned_timer_word arena delay) 0 function)
+                        -9))))))
+(defn owned_timer_advance ((env :i64) (duration :i64)) :i64
+    (let ((q (owned_timer_queue env)))
+        (if (< q 0) q
+            (let ((arena (owned_timer_arena env)))
+                (let ((status (timer_project_status env 4
+                                (if (= (owned_timer_kind arena duration) 3)
+                                    (timer_advance q (owned_timer_word arena duration) 0) -9))))
+                    (if (< status 0) status (owned_timer_box env status)))))))
+(defn owned_timer_cancel ((env :i64) (id :i64)) :i64
+    (let ((q (owned_timer_queue env)))
+        (if (< q 0) q
+            (let ((arena (owned_timer_arena env)))
+                (if (= (owned_timer_kind arena id) 3)
+                    (owned_timer_bool env (timer_cancel q (owned_timer_word arena id)))
+                    (timer_project_status env 2 -9))))))

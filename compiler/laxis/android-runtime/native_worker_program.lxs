@@ -9,18 +9,26 @@
 (defn worker_program_span () :i64
     (+ (worker_program_session 0) (worker_services_bytes)))
 
-(defn worker_program_open () :i64
+(defn worker_program_bare_open () :i64
     (let ((env (worker_platform_map 0 (worker_program_span) 3 34 -1 0)))
         (if (< 0 env)
             (let ((arena (worker_child_arena env)))
                 (let ((initialized (worker_program_arena_init arena (worker_program_arena_bytes)
                                     (worker_program_slots) (worker_program_text_bytes))))
-                    (let ((header (if (< initialized 0) initialized (worker_child_header env arena))))
-                        (let ((ready (if (< header 0) header (worker_services_attach env (worker_program_session env) 1))))
-                            (if (< ready 0)
-                                (let ((released (worker_platform_unmap env (worker_program_span)))) ready)
-                                env)))))
+                    (let ((ready (if (< initialized 0) initialized (worker_child_header env arena))))
+                        (if (< ready 0)
+                            (let ((released (worker_platform_unmap env (worker_program_span)))) ready)
+                            env))))
             -53)))
+
+(defn worker_program_open () :i64
+    (let ((env (worker_program_bare_open)))
+        (if (< 0 env)
+            (let ((ready (worker_services_attach env (worker_program_session env) 1)))
+                (if (< ready 0)
+                    (let ((released (worker_platform_unmap env (worker_program_span)))) ready)
+                    env))
+            env)))
 
 (defn worker_program_prepare ((owner :i64) (child :i64) (bundle :i64)
                               (memo :i64) (mw :i64)) :i64

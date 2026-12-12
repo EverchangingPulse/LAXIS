@@ -30,7 +30,32 @@
                 "\n.text\n.global laxis_studio_selection_entry\n"
                 ".set laxis_studio_selection_entry,.Llinked_boxed_1\n")))))
 
+(defn studio-selection-virtual-timer-form? (form depth)
+    (if (cons? form)
+        (if (< 128 depth)
+            (throw (condition ':error "Selection exceeds the preview syntax depth limit"))
+            (if (eq? (car form) 'quote) false
+                (if (studio-selection-virtual-timer-form? (car form) (+ depth 1)) true
+                    (studio-selection-virtual-timer-form? (cdr form) (+ depth 1)))))
+        (if (symbol? form) (not (null? (arm64-boxed-timer-primitive-index form))) false)))
+
+(defn studio-boxed-virtual-timer-preview (form)
+    (let ((listing (arm64-boxed-linked-entry-with-state
+                (list 'defn 'studio-selection-entry nil form) 1 nil
+                '(("%studio-public-virtual-timer-capability" 12)))))
+        (if (< 65536 (text-length listing))
+            (list false "ARM64 selection preview exceeds the listing limit" "")
+            (list true nil (text+
+                "// LAXIS unlinked boxed virtual timer assembly\n"
+                "// Requires a verified disposable Studio virtual timer owner.\n"
+                listing
+                "\n.text\n.global laxis_studio_selection_entry\n"
+                ".set laxis_studio_selection_entry,.Llinked_boxed_1\n")))))
+
 (defn studio-selection-native-preview (form)
-    (if (studio-selection-public-restart-form? form 0)
-        (studio-boxed-restart-preview form)
-        (studio-scalar-preview form)))
+    (let ((restart (studio-selection-public-restart-form? form 0)))
+        (if (studio-selection-virtual-timer-form? form 0)
+            (if restart
+                (list false "Native Run cannot combine virtual timers with the restart owner." "")
+                (studio-boxed-virtual-timer-preview form))
+            (if restart (studio-boxed-restart-preview form) (studio-scalar-preview form)))))
