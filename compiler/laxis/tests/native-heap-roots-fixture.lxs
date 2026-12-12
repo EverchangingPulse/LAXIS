@@ -1,0 +1,16 @@
+; IDs come from the offline AAPCS64 harness's real arena constructors.
+; The unreferenced test value and retired callback must not become roots.
+(defn heap_roots_fixture ((bitmap :i64) (length :i64) (active :i64)) :i64
+    (if (= length 8)
+        (let ((nil_mark (word_buffer_get bitmap 0 length))
+              (name (word_buffer_get bitmap 1 length))
+              (topic (word_buffer_get bitmap 2 length))
+              (value (word_buffer_get bitmap 3 length))
+              (unrelated (word_buffer_get bitmap 4 length))
+              (timer (word_buffer_get bitmap 5 length))
+              (subscriber (word_buffer_get bitmap 6 length))
+              (retired (word_buffer_get bitmap 7 length)))
+            (if (if (= nil_mark 0) (if (= name 1) (if (= topic active) (= value 1) 0) 0) 0)
+                (if (= unrelated 0)
+                    (if (= timer active) (if (= subscriber active) (= retired 0) 0) 0) 0) 0))
+        0))

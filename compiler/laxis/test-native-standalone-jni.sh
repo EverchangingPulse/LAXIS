@@ -30,9 +30,9 @@ CMAKE
 "$llvm/llvm-readelf" --dyn-syms --wide "$w/build/liblaxis_app.so" > symbols
 "$llvm/llvm-readelf" -d "$w/build/liblaxis_app.so" > dynamic
 grep -Eq ' GLOBAL .*Java_org_nativelisp_app_LaxisAppActivity_nativeRenderLinked$' symbols
-if grep -Eq 'Java_org_nativelisp_app_LaxisAppActivity_nativeRender(Compiled)?$' symbols ||
+if grep -Eq 'Java_org_nativelisp_app_LaxisAppActivity_native(Render(Compiled)?|(Create|Render|Close)LinkedSession)$' symbols ||
     grep 'NEEDED' dynamic | grep -Eqv '\[(libc|libm|libdl)[.]so\]'; then
-    echo 'Standalone linked library exposes a legacy renderer or non-platform dependency' >&2
+    echo 'Default standalone library exposes a legacy/opt-in renderer or non-platform dependency' >&2
     exit 1
 fi
 
@@ -46,8 +46,8 @@ sed 's/LINKED_ONLY = false/LINKED_ONLY = true/' "$app/StandaloneBuildProfile.jav
 "$java/bin/javap" -p -c -classpath linked org.nativelisp.app.LaxisAppActivity > linked-bytecode
 grep -Eq 'invoke.*StandaloneProgramAssets[.]render' legacy-bytecode
 grep -Eq 'invokestatic.*nativeRenderLinked' linked-bytecode
-if grep -Eq 'invoke.*StandaloneProgramAssets[.](render|load)' linked-bytecode; then
-    echo 'Linked Activity still calls the source-asset renderer' >&2
+if grep -Eq 'invoke.*StandaloneProgramAssets[.](render|load)|native(Create|Render|Close)LinkedSession' linked-bytecode; then
+    echo 'Default linked Activity unexpectedly uses source assets or opt-in session JNI' >&2
     exit 1
 fi
 echo "PASS: ARM64 Android JNI uses the linked runtime and the linked Activity cannot fall back to source"

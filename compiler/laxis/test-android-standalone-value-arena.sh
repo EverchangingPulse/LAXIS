@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if (( $# != 2 )); then echo "Usage: $0 SDK_LLVM_BIN QEMU_AARCH64" >&2; exit 2; fi
+if (( $# < 2 || $# > 3 )); then echo "Usage: $0 SDK_LLVM_BIN QEMU_AARCH64 [LAXIS_BOOTSTRAP]" >&2; exit 2; fi
+bootstrap=
+if (( $# == 3 )); then bootstrap=$(realpath "$3"); fi
 llvm=$(realpath "$1") qemu=$(realpath "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 source="$root/standalone-runtime"
@@ -18,3 +20,11 @@ awk '$1=="LOAD" {found=1; if ($NF!="0x4000") bad=1} END {exit (!found || bad)}' 
     "$root/standalone-proof/bionic-test-tls.S" -o values-test
 timeout 15 "$qemu" ./values-test
 echo 'PASS: standalone ARM64 text and cons arena, with Bionic libc only'
+
+if [[ -n $bootstrap ]]; then
+    bash "$root/build-studio-source-reader-assembly.sh" --heap-roots-test "$bootstrap" heap-roots.S
+    "$cc" -Wall -Wextra -Werror -static -DLAXIS_TEST_HEAP_ROOTS -I"$root/android-runtime" \
+        "$source/value-arena.S" "$source/value-arena-offline.c" heap-roots.S \
+        "$root/android-runtime/native-callable-slots.S" "$root/standalone-proof/bionic-test-tls.S" -o heap-roots-test
+    timeout 15 "$qemu" ./heap-roots-test
+fi

@@ -1,0 +1,135 @@
+; Read-only AArch64 LP64 Studio ownership inventory. Offsets mirror
+; runtime-bindings.h and timer-session.h. Not a complete GC root API:
+; positive result is the bitmap length, never a license to reclaim.
+; Use only while holding the owner lock at a quiescent request boundary.
+; Caller supplies actual arena and scratch bounds. Scratch is disposable on error.
+; Conservatively retains every committed row (including shadowed rows).
+; Excluded: source handle, linked/car/literal/primitive/scalar caches,
+; timer-session exported functions, native activation and debugger payloads,
+; separate Console/worker owners, and renderer/consumer temporary handles.
+; Frame parent/head checks are structural, not a tracing policy for frame
+; liveness. Opaque native callback contexts may hide roots and are rejected.
+
+(defn heap_roots_bounded ((count :i64) (capacity :i64) (limit :i64)) :i64
+    (if (< 0 capacity)
+        (if (< limit capacity) 0 (if (< count 0) 0 (= (< capacity count) 0))) 0))
+
+(defn heap_roots_span ((base :i64) (words :i64) (out :i64) (ow :i64)) :i64
+    (if (word_buffer_valid base words) (heap_mark_disjoint base words out ow) 0))
+
+(defn heap_root_put ((arena :i64) (aw :i64) (out :i64) (ow :i64)
+                    (handle :i64) (kind :i64)) :i64
+    (if (= handle 0) (if (= kind 0) 0 -52)
+        (let ((actual (cc_kind arena aw handle)))
+            (if (< actual 1) -52
+                (if (if (= kind 0) 1 (= kind actual))
+                    (word_buffer_set out handle ow 1) -52)))))
+
+(defn heap_root_frames ((frames :i64) (fw :i64) (rows :i64) (rw :i64)
+                       (count :i64) (at :i64)) :i64
+    (if (= at count) 0
+        (let ((parent (word_buffer_get frames (* at 2) fw))
+              (head (word_buffer_get frames (+ (* at 2) 1) fw)))
+            (if (if (= at 0) (= parent -1) (if (< parent 0) 0 (< parent at)))
+                (if (if (= head -1) 1
+                        (if (< head 0) 0
+                            (if (< head (word_div rw 4))
+                                (= (word_buffer_get rows (* head 4) rw) at) 0)))
+                    (heap_root_frames frames fw rows rw count (+ at 1)) -52)
+                -52))))
+
+(defn heap_root_rows ((arena :i64) (aw :i64) (out :i64) (ow :i64)
+                      (rows :i64) (rw :i64) (frames :i64) (at :i64)) :i64
+    (if (= at rw) 0
+        (let ((frame (word_buffer_get rows at rw))
+              (name (word_buffer_get rows (+ at 1) rw))
+              (value (word_buffer_get rows (+ at 2) rw))
+              (prior (word_buffer_get rows (+ at 3) rw)))
+            (if (if (< frame 0) 0
+                    (if (< frame frames)
+                        (if (= prior -1) 1 (if (< prior 0) 0
+                            (if (< prior (word_div at 4))
+                                (= (word_buffer_get rows (* prior 4) rw) frame) 0))) 0))
+                (if (= (heap_root_put arena aw out ow name 7) 0)
+                    (if (= (heap_root_put arena aw out ow value 0) 0)
+                        (heap_root_rows arena aw out ow rows rw frames (+ at 4)) -52) -52)
+                -52))))
+
+(defn heap_root_entries ((arena :i64) (aw :i64) (out :i64) (ow :i64)
+                         (rows :i64) (words :i64) (stride :i64) (at :i64)) :i64
+    (if (= at words) 0
+        (let ((id (word_buffer_get rows at words))
+              (call (word_buffer_get rows (+ at (- stride 3)) words))
+              (context (word_buffer_get rows (+ at (- stride 2)) words))
+              (handler (word_buffer_get rows (+ at (- stride 1)) words)))
+            (if (if (= stride 6) (= id 0) 0)
+                (heap_root_entries arena aw out ow rows words stride (+ at stride))
+                (if (if (< 0 id) (if (= call 0) (if (= context 0) (< 0 handler) 0) 0) 0)
+                    (let ((topic (if (= stride 5)
+                            (heap_root_put arena aw out ow (word_buffer_get rows (+ at 1) words) 7) 0)))
+                        (if (if (= topic 0) (= (heap_root_put arena aw out ow handler 0) 0) 0)
+                            (heap_root_entries arena aw out ow rows words stride (+ at stride))
+                            -52))
+                    -52)))))
+
+(defn heap_root_service ((env :i64) (arena :i64) (aw :i64)
+                         (out :i64) (ow :i64) (s :i64)) :i64
+    (if (= s 0) 0
+        (if (heap_roots_span s 25 out ow)
+            (let ((timer (word_buffer_get s 1 25)) (event (word_buffer_get s 9 25))
+                  (tc (word_buffer_get s 3 25)) (ec (word_buffer_get s 10 25))
+                  (tu (word_buffer_get s 7 25)) (eu (word_buffer_get s 11 25)))
+                (if (if (= (word_buffer_get s 6 25) 0)
+                        (if (= (word_buffer_get s 13 25) 0)
+                            (if (= (word_buffer_get s 8 25) env)
+                                (= (word_buffer_get s 14 25) env) 0) 0) 0)
+                    (if (if (heap_roots_bounded tu tc 10000) (heap_roots_bounded eu ec 10000) 0)
+                        (if (if (heap_roots_span timer (* tc 6) out ow)
+                                (heap_roots_span event (* ec 5) out ow) 0)
+                            (if (= (heap_root_entries arena aw out ow timer (* tu 6) 6 0) 0)
+                                (heap_root_entries arena aw out ow event (* eu 5) 5 0) -52)
+                            -53) -53)
+                    -50))
+            -53)))
+
+(defn heap_root_capture_tables ((env :i64) (arena :i64) (aw :i64)
+                                (out :i64) (ow :i64) (used :i64)) :i64
+    (let ((frames (word_buffer_get env 1 2310)) (rows (word_buffer_get env 2 2310))
+          (fc (word_buffer_get env 3 2310)) (rc (word_buffer_get env 4 2310))
+          (fu (word_buffer_get env 7 2310)) (ru (word_buffer_get env 8 2310)))
+        (if (if (= fu (word_buffer_get env 5 2310)) (= ru (word_buffer_get env 6 2310)) 0)
+            (if (if (< 0 fu) (if (heap_roots_bounded fu fc 1024) (heap_roots_bounded ru rc 8192) 0) 0)
+                (if (if (heap_roots_span frames (* fc 2) out ow)
+                        (heap_roots_span rows (* rc 4) out ow) 0)
+                    (if (= (heap_root_frames frames (* fu 2) rows (* ru 4) fu 0) 0)
+                        ; Check service-owned spans before writing to scratch.
+                        (let ((s (word_buffer_get env 14 2310)))
+                            (if (= (heap_root_services_disjoint s out ow) 1)
+                                (if (= (heap_mark_clear out ow used) 0)
+                                    (if (= (heap_root_rows arena aw out ow rows (* ru 4) fu 0) 0)
+                                        (let ((status (heap_root_service env arena aw out ow s)))
+                                            (if (< status 0) status (+ used 1))) -52)
+                                    -53) -53)) -52) -53) -53) -50)))
+
+(defn heap_root_services_disjoint ((s :i64) (out :i64) (ow :i64)) :i64
+    (if (= s 0) 1
+        (if (heap_roots_span s 25 out ow)
+            (let ((tc (word_buffer_get s 3 25)) (ec (word_buffer_get s 10 25)))
+                (if (if (heap_roots_bounded 0 tc 10000) (heap_roots_bounded 0 ec 10000) 0)
+                    (if (heap_roots_span (word_buffer_get s 1 25) (* tc 6) out ow)
+                        (heap_roots_span (word_buffer_get s 9 25) (* ec 5) out ow) 0) 0))
+            0)))
+
+(defn native_heap_capture_partial_roots ((env :i64) (aw :i64) (out :i64) (ow :i64)) :i64
+    (if (if (word_buffer_valid out ow) (heap_roots_span env 2310 out ow) 0)
+        (let ((arena (word_buffer_get env 0 2310)))
+            (if (if (cc_arena_ok arena aw) (heap_mark_disjoint arena aw out ow) 0)
+                (if (if (= (word_buffer_get env 9 2310) 0)
+                        (if (= (word_buffer_get env 2307 2310) 0)
+                            (= (word_buffer_get env 2308 2310) 0) 0) 0)
+                    (if (if (= (word_buffer_get env 2070 2310) 0)
+                            (if (= (word_buffer_get env 2071 2310) 0)
+                                (= (word_buffer_get env 2072 2310) 0) 0) 0)
+                        (let ((used (word_buffer_get arena 0 aw)))
+                            (if (< used ow) (heap_root_capture_tables env arena aw out ow used) -53)) -50) -50) -53))
+        -53))

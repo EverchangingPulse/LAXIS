@@ -21,12 +21,13 @@ LXS
 driver="$root/build-closed-source-assembly.sh"
 bash "$driver" --boxed-app "$bootstrap" app.S counter-lib.lxs project-entry.lxs
 cp app.S expected.S
-for case in host recursion forward arity missing; do
+for case in host recursion forward arity missing timer-value; do
     case "$case" in
         host) form='(defn dispatch (event argument state) (host-read "private.lxs"))'; expected='cannot call host-read';;
         recursion) form='(defn dispatch (event argument state) (dispatch event argument state))'; expected='cannot call dispatch';;
         forward) form='(defn dispatch (event argument state) (later)) (defn later () nil)'; expected='cannot call later';;
         arity) form='(defn dispatch (event argument) nil)'; expected='requires three plain parameters';;
+        timer-value) form='(defn dispatch (event argument state) after-ms)'; expected='Standalone timer value needs a session owner: after-ms';;
         missing) form='(defn unrelated (event argument state) nil)'; expected='Missing standalone native dispatch';;
     esac
     printf '%s\n' "$form" > rejected.lxs
@@ -44,3 +45,43 @@ bash "$root/build-studio-request-json-assembly.sh" --standalone-app "$bootstrap"
     "$root"/android-runtime/{standalone-app-launch.c,standalone-app-reply.c,studio-json-text-view.c} \
     "$root/standalone-runtime/studio-wire-buffer.S" "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -lm -o native-app-test
 timeout 15 "$qemu" ./native-app-test
+
+# Isolated opt-in native session profile. The default launcher is unchanged.
+cat > timer-entry.lxs <<'LXS'
+(defn dispatch (event argument state)
+    (if (eq? event "init")
+        (list (clock-ms) (list "label" "Init"))
+        (if (eq? event "register")
+            (let ((captured argument))
+                (list (after-ms 2
+                           (fn (due) (on-event 'fixture (fn (payload) (text+ captured ":" due ":" payload)))))
+                      (list "label" "Register")))
+            (if (eq? event "tick")
+                (list (advance-time-ms 2) (list "label" "Tick"))
+                (list (emit-event 'fixture argument) (list "label" "Result"))))))
+LXS
+if bash "$driver" --boxed-app "$bootstrap" app.S timer-entry.lxs > rejected.out 2>&1; then
+    echo "The default standalone profile unexpectedly accepted timers" >&2
+    exit 1
+fi
+grep -Fq 'Standalone native app cannot call clock-ms' rejected.out
+cmp app.S expected.S
+printf '%s\n' '(defn dispatch (event argument state) (after-ms 1 (fn (due) (host-read "private.lxs"))))' > rejected.lxs
+if bash "$driver" --boxed-app-session "$bootstrap" app.S rejected.lxs > rejected.out 2>&1; then
+    echo "The session profile unexpectedly accepted a Studio capability inside a callback" >&2
+    exit 1
+fi
+grep -Fq 'Standalone native app cannot call host-read' rejected.out
+cmp app.S expected.S
+bash "$driver" --boxed-app-session "$bootstrap" app-session.S timer-entry.lxs
+session_sources=(
+    "$root"/android-runtime/{timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,timer-session.c,event-registry.c,event-registry-generated.S}
+    "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c}
+    "$root"/android-runtime/{standalone-app-launch.c,standalone-app-reply.c,studio-json-text-view.c,standalone-app-jni.c}
+    "$root/standalone-runtime/studio-wire-buffer.S" "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S"
+)
+"$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
+    -DLAXIS_STANDALONE_SESSION_OWNER -DLAXIS_STANDALONE_FAKE_JNI \
+    -I"$root/android-runtime" "$root/tests-native-standalone-entry.c" \
+    app-session.S reply.S "${session_sources[@]}" -lm -o native-app-session-test
+timeout 15 "$qemu" ./native-app-session-test

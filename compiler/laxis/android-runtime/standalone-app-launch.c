@@ -3,14 +3,31 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef LAXIS_STANDALONE_SESSION_OWNER
+#include "timer-session.h"
+#include <stdatomic.h>
+#endif
+
 #define INTERNAL __attribute__((visibility("hidden")))
 enum { STATE_LIMIT=65536, SLOTS=16384, TEXT_LIMIT=1048576 };
+#ifdef LAXIS_STANDALONE_SESSION_OWNER
+enum { SESSION_TIMERS=1024, SESSION_EVENTS=1024 };
+struct laxis_app_services {
+    struct laxis_timer_session session;
+    struct laxis_timer_entry timers[SESSION_TIMERS];
+    struct laxis_event_entry events[SESSION_EVENTS];
+};
+#endif
 struct laxis_app_input { struct laxis_app_bytes bytes; uint64_t position; int remaining; };
 struct laxis_app_owner {
     struct laxis_environment env;
     struct laxis_scope_frame frames[16];
     struct laxis_scope_row rows[32];
     _Alignas(8) unsigned char memory[32+SLOTS*32+TEXT_LIMIT];
+#ifdef LAXIS_STANDALONE_SESSION_OWNER
+    atomic_uint rendering;
+    struct laxis_app_services *services;
+#endif
 };
 
 extern int64_t laxis_reader_app_state_parse(struct laxis_environment*,struct laxis_app_input*);
@@ -49,34 +66,84 @@ static int64_t read_state(struct laxis_app_owner *owner,struct laxis_app_bytes p
     return matches ? value : -52;
 }
 
+static int valid_request(struct laxis_app_bytes event,struct laxis_app_bytes argument,
+        struct laxis_app_bytes previous,struct laxis_app_wire *out) {
+    if (!out) return 0;
+    out->used=0;
+    return event.data && event.length && event.length<=64 &&
+        (argument.data || !argument.length) && argument.length<=4096 &&
+        (previous.data || !previous.length) && previous.length<=STATE_LIMIT &&
+        out->data && out->capacity && out->capacity<=524288;
+}
+
+static int64_t render(struct laxis_app_owner *owner,struct laxis_app_bytes event,
+        struct laxis_app_bytes argument,struct laxis_app_bytes previous,struct laxis_app_wire *out) {
+    const int64_t name=laxis_arena_text(owner->memory,event.data,event.length);
+    const int64_t arg=laxis_arena_text(owner->memory,
+        argument.data ? argument.data : (const unsigned char*)"",argument.length);
+    if (name<0 || arg<0) return -53;
+    const int64_t input=laxis_reader_app_launch_inputs(owner->memory,name,arg);
+    if (input!=0) return input;
+    const int64_t state=read_state(owner,previous);
+    if (state<0) return state;
+    const int64_t model=laxis_native_app_dispatch(&owner->env,(const int64_t[]){name,arg,state});
+    return model<0 ? model : laxis_native_app_reply(owner->memory,model,out);
+}
+
+static int64_t owner_init(struct laxis_app_owner *owner) {
+    const int64_t status=laxis_app_arena_init(owner->memory,sizeof owner->memory,SLOTS,TEXT_LIMIT);
+    return status<0 ? status : laxis_environment_init(&owner->env,owner->memory,owner->frames,16,owner->rows,32);
+}
+
 int64_t laxis_native_app_render(struct laxis_app_bytes event,struct laxis_app_bytes argument,
         struct laxis_app_bytes previous,struct laxis_app_wire *out) {
-    if (!out) return -3;
-    out->used=0;
-    if (!event.data || !event.length || event.length>64 ||
-        (!argument.data && argument.length) || argument.length>4096 ||
-        (!previous.data && previous.length) || previous.length>STATE_LIMIT ||
-        !out->data || !out->capacity || out->capacity>524288) return -3;
+    if (!valid_request(event,argument,previous,out)) return -3;
     struct laxis_app_owner *owner=calloc(1,sizeof *owner);
     if (!owner) return -53;
-    int64_t status=laxis_app_arena_init(owner->memory,sizeof owner->memory,SLOTS,TEXT_LIMIT);
-    if (status>=0) status=laxis_environment_init(&owner->env,owner->memory,owner->frames,16,owner->rows,32);
-    if (status>=0) {
-        const int64_t name=laxis_arena_text(owner->memory,event.data,event.length);
-        const int64_t arg=laxis_arena_text(owner->memory,argument.data ? argument.data : (const unsigned char*)"",argument.length);
-        if (name<0 || arg<0) status=-53;
-        else {
-            status=laxis_reader_app_launch_inputs(owner->memory,name,arg);
-            if (status==0) {
-                const int64_t state=read_state(owner,previous);
-                if (state<0) status=state;
-                else {
-                    const int64_t model=laxis_native_app_dispatch(&owner->env,(const int64_t[]){name,arg,state});
-                    status=model<0 ? model : laxis_native_app_reply(owner->memory,model,out);
-                }
-            }
-        }
-    }
+    int64_t status=owner_init(owner);
+    if (status>=0) status=render(owner,event,argument,previous,out);
     free(owner);
     return status;
 }
+
+#ifdef LAXIS_STANDALONE_SESSION_OWNER
+void laxis_native_app_owner_close(struct laxis_app_owner **owner) {
+    if (!owner || !*owner) return;
+    struct laxis_app_owner *released=*owner;
+    *owner=NULL;
+    free(released->services);
+    free(released);
+}
+
+int64_t laxis_native_app_owner_create(struct laxis_app_owner **out) {
+    if (!out || *out) return -3;
+    struct laxis_app_owner *owner=calloc(1,sizeof *owner);
+    if (!owner) return -53;
+    atomic_init(&owner->rendering,0);
+    int64_t status=owner_init(owner);
+    if (status>=0) {
+        owner->services=calloc(1,sizeof *owner->services);
+        if (!owner->services) status=-53;
+        else {
+            struct laxis_app_services *services=owner->services;
+            status=laxis_timer_session_attach(&owner->env,&services->session,
+                services->timers,SESSION_TIMERS,services->events,SESSION_EVENTS);
+        }
+    }
+    if (status<0) {
+        laxis_native_app_owner_close(&owner);
+        return status;
+    }
+    *out=owner;
+    return 0;
+}
+
+int64_t laxis_native_app_owner_render(struct laxis_app_owner *owner,struct laxis_app_bytes event,
+        struct laxis_app_bytes argument,struct laxis_app_bytes previous,struct laxis_app_wire *out) {
+    if (!valid_request(event,argument,previous,out) || !owner) return -3;
+    if (atomic_exchange_explicit(&owner->rendering,1,memory_order_acquire)) return -50;
+    const int64_t status=render(owner,event,argument,previous,out);
+    atomic_store_explicit(&owner->rendering,0,memory_order_release);
+    return status;
+}
+#endif

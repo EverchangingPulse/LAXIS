@@ -5,8 +5,8 @@ set -euo pipefail
 callbacks='()'
 mode=0
 test_root=
-if [[ ${1:-} == --boxed-app ]]; then
-    mode=5
+if [[ ${1:-} == --boxed-app || ${1:-} == --boxed-app-session ]]; then
+    if [[ $1 == --boxed-app-session ]]; then mode=6; else mode=5; fi
     shift
 elif [[ ${1:-} == --boxed-test ]]; then
     (( $# >= 5 )) || { echo "Usage: $0 --boxed-test PROJECT_ROOT LAXIS_BOOTSTRAP OUTPUT [DEPENDENCY.lxs ...] TEST.lxs" >&2; exit 2; }
@@ -42,9 +42,9 @@ elif [[ ${1:-} == --callbacks || ${1:-} == --native-entries || ${1:-} == --start
     shift 2
 fi
 max_args=34
-if [[ $mode == 5 ]]; then max_args=66; fi
+if [[ $mode == 5 || $mode == 6 ]]; then max_args=66; fi
 if (( $# < 3 || $# > max_args )); then
-    echo "Usage: $0 [--callbacks|--native-entries|--startup-data|--boxed-entries UNIT.lxs:FUNCTION,...|--boxed-app] LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
+    echo "Usage: $0 [--callbacks|--native-entries|--startup-data|--boxed-entries UNIT.lxs:FUNCTION,...|--boxed-app|--boxed-app-session] LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
     exit 2
 fi
 bootstrap=$(realpath -- "$1")
@@ -65,7 +65,7 @@ names='('
 test_paths='('
 index=0
 remaining=1048576
-if [[ $mode == 5 ]]; then remaining=262144; fi
+if [[ $mode == 5 || $mode == 6 ]]; then remaining=262144; fi
 for source in "$@"; do
     name=$(basename -- "$source")
     if [[ $mode == 4 ]]; then
@@ -81,7 +81,7 @@ for source in "$@"; do
         }
         test_paths+="\"$path\" "
         name="source_$index.lxs"
-    elif [[ $mode == 5 ]]; then
+    elif [[ $mode == 5 || $mode == 6 ]]; then
         [[ "$name" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]{0,67}\.lxs$ && -f "$source" && -r "$source" && ! -L "$source" ]] || {
             printf 'Expected a regular standalone app source: %s\n' "$source" >&2
             exit 2
@@ -127,8 +127,8 @@ cd "$work"
 (defn emit (names callbacks mode paths)
     (let ((sources (staged_source_units (read names) 0))
           (descriptors (read callbacks)) (profile (read mode)))
-        (if (= profile 5)
-            (list true (arm64-app-closed-assembly sources))
+        (if (if (= profile 5) true (= profile 6))
+            (list true (arm64-app-closed-assembly sources (= profile 6)))
             (if (= profile 2)
             (let ((units (arm64-closed-source-data-units (arm64-startup-code-units sources))))
                 (list true (text+ (collect_unit_assembly units)

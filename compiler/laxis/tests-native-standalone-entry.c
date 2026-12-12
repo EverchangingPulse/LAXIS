@@ -4,6 +4,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef LAXIS_STANDALONE_FAKE_JNI
+#include <jni.h>
+#endif
+
 extern int64_t laxis_native_app_dispatch(struct laxis_environment*,const int64_t*);
 extern int64_t laxis_arena_init(void*,size_t,size_t,size_t);
 extern int64_t laxis_arena_text(void*,const void*,size_t);
@@ -16,6 +20,11 @@ struct text_view { const unsigned char *data; uint64_t length; };
 extern struct text_view laxis_arena_text_view(void*,int64_t);
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"Standalone entry check failed at %d: %s\n",__LINE__,#x); exit(1); } } while (0)
+static struct laxis_app_bytes slice(const char *text) {
+    return (struct laxis_app_bytes){(const unsigned char*)text,strlen(text)};
+}
+
+#ifndef LAXIS_STANDALONE_SESSION_OWNER
 static _Alignas(8) unsigned char memory[32+4096*32+65536];
 static struct laxis_environment env;
 static struct laxis_scope_frame frames[16];
@@ -73,9 +82,7 @@ static void reply_checks(int64_t result) {
     CHECK(laxis_native_app_reply(memory,result,&out)<0 && out.used==0);
     puts("PASS: standalone wire reply preserves canonical state and rejects malformed models");
 }
-static struct laxis_app_bytes slice(const char *text) {
-    return (struct laxis_app_bytes){(const unsigned char*)text,strlen(text)};
-}
+
 
 static void launch_checks(void) {
     unsigned char bytes[256];
@@ -135,3 +142,164 @@ int main(void) {
     puts("PASS: standalone dispatch executes cross-file ARM64 helpers and returns state plus a model");
     return 0;
 }
+#else
+
+static void expect_session(struct laxis_app_owner *owner,const char *event,
+        const char *argument,const char *state,const char *expected) {
+    unsigned char storage[256];
+    struct laxis_app_wire out={storage,sizeof storage,0};
+    const int64_t status=laxis_native_app_owner_render(owner,slice(event),slice(argument),slice(state),&out);
+    if (status) fprintf(stderr,"Standalone owned %s: %lld\n",event,(long long)status);
+    CHECK(status==0);
+    if (out.used!=strlen(expected) || memcmp(out.data,expected,out.used))
+        fprintf(stderr,"Unexpected %s reply: %.*s\n",event,(int)out.used,out.data);
+    CHECK(out.used==strlen(expected) && !memcmp(out.data,expected,out.used));
+}
+
+#ifdef LAXIS_STANDALONE_FAKE_JNI
+extern jlong Java_org_nativelisp_app_LaxisAppActivity_nativeCreateLinkedSession(JNIEnv*,jclass);
+extern jboolean Java_org_nativelisp_app_LaxisAppActivity_nativeCloseLinkedSession(JNIEnv*,jclass,jlong);
+extern jbyteArray Java_org_nativelisp_app_LaxisAppActivity_nativeRenderLinkedSession(
+    JNIEnv*,jclass,jlong,jbyteArray,jbyteArray,jbyteArray);
+#define jni_create Java_org_nativelisp_app_LaxisAppActivity_nativeCreateLinkedSession
+#define jni_close Java_org_nativelisp_app_LaxisAppActivity_nativeCloseLinkedSession
+#define jni_render Java_org_nativelisp_app_LaxisAppActivity_nativeRenderLinkedSession
+
+struct fake_bytes { jsize length; jbyte bytes[512]; };
+static int fake_exception, retire_on_copy;
+static jlong retiring_token;
+static void check_jni_reply(jbyteArray result,const char *expected) {
+    CHECK(result);
+    struct fake_bytes *array=(void*)result;
+    CHECK(array->length==(jsize)strlen(expected));
+    CHECK(!memcmp(array->bytes,expected,(size_t)array->length));
+    free(array);
+}
+static jboolean fake_exception_check(JNIEnv *env) {
+    (void)env;
+    return fake_exception ? JNI_TRUE : JNI_FALSE;
+}
+static jsize fake_length(JNIEnv *env,jarray value) {
+    (void)env;
+    return ((struct fake_bytes*)(void*)value)->length;
+}
+static jbyteArray fake_new(JNIEnv *env,jsize length) {
+    (void)env;
+    struct fake_bytes *array=calloc(1,sizeof *array);
+    CHECK(array && length>=0 && length<=(jsize)sizeof array->bytes);
+    array->length=length;
+    return (jbyteArray)(void*)array;
+}
+static void fake_set(JNIEnv *env,jbyteArray value,jsize start,jsize length,const jbyte *source) {
+    (void)env;
+    struct fake_bytes *array=(void*)value;
+    CHECK(start==0 && length==array->length);
+    memcpy(array->bytes,source,(size_t)length);
+}
+static void fake_release(JNIEnv *env,jobject value) {
+    (void)env;
+    free((void*)value);
+}
+static void fake_get(JNIEnv *env,jbyteArray value,jsize start,jsize length,jbyte *destination) {
+    struct fake_bytes *array=(void*)value;
+    CHECK(start==0 && length==array->length);
+    if (retire_on_copy) {
+        retire_on_copy=0;
+        check_jni_reply(jni_render(env,NULL,retiring_token,NULL,NULL,NULL),
+            "[false,\"Standalone session is unavailable.\"]");
+        CHECK(jni_close(env,NULL,retiring_token)==JNI_TRUE);
+        CHECK(jni_close(env,NULL,retiring_token)==JNI_FALSE);
+        CHECK(jni_create(env,NULL)==0); /* retired slot still pinned by caller */
+    }
+    memcpy(destination,array->bytes,(size_t)length);
+}
+static struct fake_bytes fake_bytes(const char *text) {
+    struct fake_bytes bytes={.length=(jsize)strlen(text)};
+    CHECK(bytes.length<=(jsize)sizeof bytes.bytes);
+    memcpy(bytes.bytes,text,(size_t)bytes.length);
+    return bytes;
+}
+static void expect_jni(JNIEnv *env,jlong token,const char *event,const char *argument,
+        const char *state,const char *expected) {
+    struct fake_bytes e=fake_bytes(event), a=fake_bytes(argument), s=fake_bytes(state);
+    check_jni_reply(jni_render(env,NULL,token,(jbyteArray)(void*)&e,
+        (jbyteArray)(void*)&a,(jbyteArray)(void*)&s),expected);
+}
+static void test_jni_lifecycle(void) {
+    static const struct JNINativeInterface interface={
+        .ExceptionCheck=fake_exception_check,.GetArrayLength=fake_length,
+        .NewByteArray=fake_new,.GetByteArrayRegion=fake_get,.SetByteArrayRegion=fake_set,
+        .DeleteLocalRef=fake_release
+    };
+    JNIEnv jni=&interface;
+    const char *closed="[false,\"Standalone session is unavailable.\"]";
+    jlong tokens[4]={0};
+    for (size_t i=0;i<4;i++) {
+        tokens[i]=jni_create(&jni,NULL);
+        CHECK(tokens[i]>0 && (!i || tokens[i]>tokens[i-1]));
+    }
+    CHECK(jni_create(&jni,NULL)==0);
+    CHECK(jni_close(&jni,NULL,0)==JNI_FALSE && jni_close(&jni,NULL,-1)==JNI_FALSE);
+    expect_jni(&jni,0,"init","","",closed);
+    expect_jni(&jni,tokens[0],"register","jni","","[true,[\"label\",\"Register\"],\"1\"]");
+    expect_jni(&jni,tokens[1],"tick","","","[true,[\"label\",\"Tick\"],\"0\"]");
+    expect_jni(&jni,tokens[0],"tick","","1","[true,[\"label\",\"Tick\"],\"1\"]");
+    expect_jni(&jni,tokens[0],"fire","value","1","[true,[\"label\",\"Result\"],\"(\\\"jni:2:value\\\")\"]");
+    retiring_token=tokens[0];
+    retire_on_copy=1;
+    expect_jni(&jni,tokens[0],"register","retired","1",closed);
+    const jlong next=jni_create(&jni,NULL);
+    CHECK(next>tokens[3]);
+    expect_jni(&jni,tokens[0],"fire","stale","",closed);
+    expect_jni(&jni,next,"tick","","","[true,[\"label\",\"Tick\"],\"0\"]");
+    expect_jni(&jni,next,"fire","fresh","","[true,[\"label\",\"Result\"],\"()\"]");
+    fake_exception=1;
+    CHECK(jni_create(&jni,NULL)==0 && !jni_render(&jni,NULL,next,NULL,NULL,NULL));
+    fake_exception=0;
+    CHECK(jni_close(&jni,NULL,next)==JNI_TRUE && jni_close(&jni,NULL,next)==JNI_FALSE);
+    for (size_t i=1;i<4;i++) CHECK(jni_close(&jni,NULL,tokens[i])==JNI_TRUE);
+    puts("PASS: ARM64 JNI lifecycle bounds sessions, defers in-flight teardown, and rejects stale tokens");
+}
+#endif
+
+int main(void) {
+    struct laxis_app_owner *a=NULL,*b=NULL;
+    CHECK(laxis_native_app_owner_create(NULL)==-3);
+    CHECK(laxis_native_app_owner_create(&a)==0 && a);
+    CHECK(laxis_native_app_owner_create(&a)==-3);
+    CHECK(laxis_native_app_owner_create(&b)==0 && b && a!=b);
+    expect_session(a,"init","","","[true,[\"label\",\"Init\"],\"0\"]");
+    expect_session(a,"register","first","0","[true,[\"label\",\"Register\"],\"1\"]");
+    expect_session(a,"fire","before","1","[true,[\"label\",\"Result\"],\"()\"]");
+    expect_session(b,"tick","","","[true,[\"label\",\"Tick\"],\"0\"]");
+    unsigned char storage[256];
+    struct laxis_app_wire out={storage,sizeof storage,0};
+    CHECK(laxis_native_app_owner_render(a,slice("tick"),slice(""),slice("invalid"),&out)<0 && out.used==0);
+    expect_session(a,"tick","","1","[true,[\"label\",\"Tick\"],\"1\"]");
+    expect_session(a,"fire","payload","1","[true,[\"label\",\"Result\"],\"(\\\"first:2:payload\\\")\"]");
+    expect_session(b,"fire","other","0","[true,[\"label\",\"Result\"],\"()\"]");
+    expect_session(a,"register","abandon","1","[true,[\"label\",\"Register\"],\"2\"]");
+    laxis_native_app_owner_close(&a);
+    CHECK(!a);
+    laxis_native_app_owner_close(&a);
+    CHECK(laxis_native_app_owner_render(a,slice("tick"),slice(""),slice("1"),&out)==-3 && out.used==0);
+    CHECK(laxis_native_app_owner_create(&a)==0);
+    expect_session(a,"init","","","[true,[\"label\",\"Init\"],\"0\"]");
+    expect_session(a,"tick","","0","[true,[\"label\",\"Tick\"],\"0\"]");
+    expect_session(a,"fire","new","0","[true,[\"label\",\"Result\"],\"()\"]");
+    expect_session(a,"register","fresh","0","[true,[\"label\",\"Register\"],\"1\"]");
+    size_t renders=0;
+    int64_t final=0;
+    for (;renders<16385 && final==0;++renders)
+        final=laxis_native_app_owner_render(a,slice("fire"),slice(""),slice("0"),&out);
+    CHECK(renders>100 && renders<16385 && final==-53 && out.used==0);
+    printf("PASS: owned renderer reports its finite value budget after %zu repeated calls\n",renders);
+    expect_session(b,"fire","other","0","[true,[\"label\",\"Result\"],\"()\"]");
+    laxis_native_app_owner_close(&a);
+    laxis_native_app_owner_close(&b);
+    puts("PASS: real standalone dispatch retains timer closure and subscriptions between renders, isolates peers, and clears on close");
+#ifdef LAXIS_STANDALONE_FAKE_JNI
+    test_jni_lifecycle();
+#endif
+}
+#endif

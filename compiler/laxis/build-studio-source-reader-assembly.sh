@@ -5,8 +5,9 @@ case ${1:-} in
     --voice-lexer) profile=voice; shift ;;
     --structure-spans) profile=structure; shift ;;
     --active-probe) profile=active; shift ;;
+    --heap-roots-test) profile=heap-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --heap-roots-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -68,6 +69,17 @@ cd "$work"
           (native_text_byte 3 "laxis_native_text_byte")
           (native_box_bool 2 "laxis_native_startup_bool")))))
 
+(defn heap-test-support (forms)
+    (if (null? forms) nil
+        (if (arm64-control-name-member? (at (car forms) 1) '(cc_arena_ok cc_handle_ok cc_kind cc_field))
+            (cons (car forms) (heap-test-support (cdr forms)))
+            (heap-test-support (cdr forms)))))
+
+(defn emit-heap-roots-test (support src)
+    (list true (arm64-standalone-reader-unit
+        (append (heap-test-support (read support)) (read src))
+        '((native_buffer_capability 0 "")))))
+
 (defn emit (src)
     (list true (text+
         (emit-guest-reader-descriptor "phase" -2)
@@ -122,6 +134,10 @@ elif [[ $profile == structure ]]; then
 )" > generated.S
 elif [[ $profile == active ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-active-probe "($(cat "$root/android-runtime/studio_workspace_active_probe.lxs")
+)" > generated.S
+elif [[ $profile == heap-test ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-heap-roots-test "($(cat "$root/native_circular_cons.lxs")
+)" "($(cat "$root"/android-runtime/native_heap_{mark,roots}.lxs "$root/tests/native-heap-roots-fixture.lxs")
 )" > generated.S
 else
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/studio-source-reader.lxs" "$root/android-runtime/studio-memory-policy.lxs" "$root/../../lib/laxon-strings.lxs" "$root/../../lib/laxon-numbers.lxs")
