@@ -28,6 +28,7 @@ cd "$work"
         ; Stack arguments are private to the call, including reentrant readers.
         ".text\n.p2align 2\n.hidden laxis_guest_reader_dispatch\nlaxis_guest_reader_dispatch:\n    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    stp x2, x3, [sp, #16]\n    mov x2, #-1\n    add x3, sp, #16\n    mov x4, #2\n    bl laxis_reader_native_apply\n    ldp x29, x30, [sp], #32\n    ret\n"
         ".text\n.p2align 2\n.hidden laxis_guest_read_path\nlaxis_guest_read_path:\n    adrp x1, .Lguest_read_path\n    add x1, x1, :lo12:.Lguest_read_path\n    mov x2, #6\n    b laxis_native_startup_literal_text\n.pushsection .rodata,\"a\",%progbits\n.Lguest_read_path:\n    .ascii \"<read>\"\n.popsection\n"
+        ".text\n.p2align 2\n.global laxis_reader_native_host_symbols\n.hidden laxis_reader_native_host_symbols\n.type laxis_reader_native_host_symbols,%function\nlaxis_reader_native_host_symbols:\n    mov x2, #0\n    b laxis_reader_native_host_scan_symbols\n.size laxis_reader_native_host_symbols, .-laxis_reader_native_host_symbols\n"
         (arm64-standalone-reader-unit (read src)
         '((native_buffer_capability 0 "")
           (native_text_byte 3 "laxis_native_text_byte")
@@ -60,6 +61,7 @@ cd "$work"
           (native_utf8_next 4 "laxis_reader_native_utf8_next")
           (native_utf8_valid_tail 4 "laxis_reader_native_utf8_valid_tail")
           (native_utf8_scalar 5 "laxis_reader_native_utf8_scalar")
+          (native_array_list_add 3 "laxis_reader_array_list_add_value")
           (native_reverse_tail 4 "laxis_reader_native_reverse_tail"))))))
 LXS
 } > compiler.lxs

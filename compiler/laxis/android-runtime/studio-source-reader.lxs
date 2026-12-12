@@ -341,7 +341,8 @@
 
 ; Scan each top-level form before publishing any name from it. Prepending
 ; into the arena and reversing once preserves source order and duplicates.
-(defn ss_maybe_add ((env :i64) (arena :i64) (source :i64) (begin :i64) (out :i64)) :i64
+; Studio can instead append straight into its unshared completion array.
+(defn ss_maybe_add ((env :i64) (arena :i64) (source :i64) (begin :i64) (out :i64) (sink :i64)) :i64
     (if (ss_open (native_text_byte arena source begin))
         (let ((head (ss_skip arena source (+ begin 1))))
             (if (ss_declaration arena source head)
@@ -351,23 +352,27 @@
                             (if (if (ss_symbol arena source second end)
                                     (ss_proper_tail arena source end 1) 0)
                                 (let ((name (native_text_copy_slice env source second end)))
-                                    (if (< name 0) name (native_pair env name out)))
+                                    (if (< name 0) name
+                                        (if (= sink 0) (native_pair env name out)
+                                            (let ((added (native_array_list_add env sink name)))
+                                                (if (< added 0) added out)))))
                                 out))))
                 out))
         out))
 
-(defn ss_names ((env :i64) (arena :i64) (source :i64) (pos :i64) (out :i64)) :i64
+(defn ss_names ((env :i64) (arena :i64) (source :i64) (pos :i64) (out :i64) (sink :i64)) :i64
     (let ((begin (ss_skip arena source pos)))
         (let ((end (ss_form arena source begin 0)))
-            (if (< end 0) (native_reverse_tail env arena out 0)
-                (let ((next (ss_maybe_add env arena source begin out)))
-                    (if (< next 0) next (ss_names env arena source end next)))))))
+            (if (< end 0) (if (= sink 0) (native_reverse_tail env arena out 0) sink)
+                (let ((next (ss_maybe_add env arena source begin out sink)))
+                    (if (< next 0) next (ss_names env arena source end next sink)))))))
 
-(defn native_host_symbols ((env :i64) (source :i64)) :i64
+(defn native_host_scan_symbols ((env :i64) (source :i64) (sink :i64)) :i64
     (let ((arena (native_arena env)))
         (let ((length (native_text_size arena source)))
-            (if (< length 0) length
-                (if (< 8388608 length) -53 (ss_names env arena source 0 0))))))
+            (if (if (= sink 0) 0 (if (= (native_value_kind arena sink) 24) 0 1)) -52
+                (if (< length 0) length
+                    (if (< 8388608 length) -53 (ss_names env arena source 0 0 sink)))))))
 
 ; Watch parameters are data, not guest programs. Return the original text
 ; when it is already a single name; otherwise copy only the verified span.

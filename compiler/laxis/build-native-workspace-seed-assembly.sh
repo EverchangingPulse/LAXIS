@@ -2805,8 +2805,12 @@ fi
     ; Build-owned source only. The ABI wrappers call the deployed functions;
     ; they do not supply UI policy or swallow missing native lowerings.
     (append
-        (launch-renderer-declarations forms
-            '(project-add-symbols project-collect-symbols project-symbols) "production project symbols")
+        (let ((collector (launch-scalar-definition forms 'project-collect-symbols)))
+            (let ((linked (launch-rewrite-exact collector
+                            '(project-add-symbols (host-symbols (host-read (car files))) symbols)
+                            '(studio-scan-symbols-into (host-read (car files)) symbols))))
+                (arm64-require (not (= linked collector)) "Stock project symbol collector changed")
+                (list linked (launch-scalar-definition forms 'project-symbols))))
         (launch-renderer-declarations forms
             '(git-editor-valid-snapshot? git-editor-watch-label git-editor-node)
             "production editor annotations")
