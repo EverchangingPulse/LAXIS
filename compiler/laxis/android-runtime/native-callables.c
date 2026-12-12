@@ -574,6 +574,17 @@ STUDIO_BINARY_ADAPTER(cons,laxis_native_startup_pair)
     }
 STUDIO_UNARY_ADAPTER(not,laxis_reader_native_not)
 STUDIO_UNARY_ADAPTER(cdr,laxis_reader_native_read_cdr)
+STUDIO_UNARY_ADAPTER(pair_p,laxis_reader_native_pred_cons)
+STUDIO_UNARY_ADAPTER(null,laxis_reader_native_pred_null)
+STUDIO_UNARY_ADAPTER(proper_list,laxis_reader_native_pred_list)
+STUDIO_UNARY_ADAPTER(symbol,laxis_native_symbol_predicate)
+STUDIO_UNARY_ADAPTER(number,laxis_reader_native_pred_number)
+STUDIO_UNARY_ADAPTER(integer,laxis_reader_native_pred_integer)
+STUDIO_UNARY_ADAPTER(float,laxis_reader_native_pred_float)
+STUDIO_UNARY_ADAPTER(boolean,laxis_reader_native_pred_boolean)
+STUDIO_UNARY_ADAPTER(string,laxis_reader_native_pred_string)
+STUDIO_UNARY_ADAPTER(unit,laxis_native_unit_predicate)
+STUDIO_UNARY_ADAPTER(bigint,laxis_reader_native_pred_bigint)
 #undef STUDIO_UNARY_ADAPTER
 
 /* A native variadic primitive receives the checked argument vector directly
@@ -593,7 +604,13 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {2,0,studio_primitive_divide},{2,0,studio_primitive_remainder},
         {2,0,studio_primitive_identity},{1,0,studio_primitive_not},
         {2,0,studio_primitive_cons},{1,0,studio_primitive_cdr},
-        {NATIVE_VARIADIC_ARITY,0,studio_primitive_list}
+        {NATIVE_VARIADIC_ARITY,0,studio_primitive_list},
+        {1,0,studio_primitive_pair_p},{1,0,studio_primitive_null},
+        {1,0,studio_primitive_proper_list},{1,0,studio_primitive_symbol},
+        {1,0,studio_primitive_number},{1,0,studio_primitive_integer},
+        {1,0,studio_primitive_float},{1,0,studio_primitive_boolean},
+        {1,0,studio_primitive_string},{1,0,studio_primitive_unit},
+        {1,0,studio_primitive_bigint}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],

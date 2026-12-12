@@ -39,6 +39,7 @@ cd "$work"
               (native_less_raw 5 "laxis_reader_native_less_raw")
               (native_condition_make 5 "laxis_reader_native_condition_make")
               (native_condition_raise 2 "laxis_reader_native_condition_raise")
+              (native_cdr 2 "laxis_arena_cdr")
               (native_mul_real 5 "laxis_native_mul_real")
               (native_div_real 6 "laxis_native_div_real")
               (native_numeric_condition 2 "laxis_native_numeric_condition")

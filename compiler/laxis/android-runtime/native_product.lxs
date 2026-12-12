@@ -197,3 +197,27 @@
 
 (defn native_value_remainder ((env :i64) (left :i64) (right :i64)) :i64
     (native_divide_or_remainder env left right 1))
+
+; Predicates inspect semantic values. Numeric categories remain distinct:
+; integer? accepts the machine word lane, while number? also accepts
+; finite reals and arbitrary-precision integers.
+(defn native_pred_number ((env :i64) (value :i64)) :i64
+    (let ((kind (native_kind (native_arena env) value)))
+        (native_box_bool env (if (= kind 10) 1 (native_add_supported kind)))))
+(defn native_pred_integer ((env :i64) (value :i64)) :i64
+    (native_box_bool env (= (native_kind (native_arena env) value) 3)))
+(defn native_pred_float ((env :i64) (value :i64)) :i64
+    (native_box_bool env (= (native_kind (native_arena env) value) 9)))
+(defn native_pred_bigint ((env :i64) (value :i64)) :i64
+    (native_box_bool env (= (native_kind (native_arena env) value) 10)))
+(defn native_pred_boolean ((env :i64) (value :i64)) :i64
+    (native_box_bool env (= (native_kind (native_arena env) value) 4)))
+(defn native_pred_string ((env :i64) (value :i64)) :i64
+    (native_box_bool env (= (native_kind (native_arena env) value) 1)))
+
+(defn native_proper_list ((arena :i64) (value :i64) (left :i64)) :i64
+    (if (= value 0) 1
+        (if (if (< 0 left) (= (native_kind arena value) 2) 0)
+            (native_proper_list arena (native_cdr arena value) (- left 1)) 0)))
+(defn native_pred_list ((env :i64) (value :i64)) :i64
+    (native_box_bool env (native_proper_list (native_arena env) value 8192)))

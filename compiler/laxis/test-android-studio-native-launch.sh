@@ -327,6 +327,18 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-predicates")
+            (let ((pair-p cons?) (nil-p null?) (list-p list?) (symbol-p symbol?)
+                  (num-p number?) (int-p integer?) (real-p float?) (bool-p boolean?)
+                  (text-p string?) (unit-p unit?) (big-p bigint?))
+                (list (eq? pair-p cons?) (funcall pair-p (cons 1 2)) (funcall nil-p nil)
+                      (funcall list-p (list 1 2)) (not (funcall list-p (cons 1 2)))
+                      (funcall symbol-p 'beta) (not (funcall symbol-p "beta"))
+                      (funcall num-p 3) (funcall num-p 3.75) (funcall num-p 3n)
+                      (funcall int-p 3) (not (funcall int-p 3n)) (funcall real-p 3.75)
+                      (funcall bool-p false) (not (funcall bool-p 0))
+                      (funcall text-p "beta") (funcall unit-p unit) (funcall big-p 3n)
+                      (number? 3n) (float? 3.75) (boolean? false) (bigint? 3n))))
         ((eq? event "ui-variadic-list")
             (let ((build-list list) (fixed (fn (x) x)))
                 (if (eq? argument "fixed-oversize")
@@ -583,6 +595,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-division
         timeout 15 "$qemu" ./launch "$mode" dispatch-fixed-primitives
         timeout 15 "$qemu" ./launch "$mode" dispatch-variadic-list
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-predicates
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"
