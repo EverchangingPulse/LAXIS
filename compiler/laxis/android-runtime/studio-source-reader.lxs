@@ -698,6 +698,15 @@
                                         (ss_value_mode env arena source start 0 dispatch) -52)))
                             -52)))))))
 
+(defn native_setter_name ((env :i64) (source :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((length (native_text_size arena source)))
+            (if (if (< 8 length) (< length 129) 0)
+                (if (if (= (ss_atom_end arena source 0) length)
+                        (< (ss_utf8_problem arena source length 0) 0) 0)
+                    (native_source_symbol env source 0 length) -52)
+                -52))))
+
 (defn native_guest_read_phase ((env :i64) (args :i64) (count :i64)) :i64
     (if (if (= count 1) 1 (= count 2))
         (if (word_buffer_valid args count)

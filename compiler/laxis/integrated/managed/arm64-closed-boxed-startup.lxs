@@ -1449,6 +1449,17 @@
                         (text+ label "_record_list") end (+ depth 1) params targets locals)
                 "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_studio_record_apply\n"
                 (arm64-boxed-branch-error end)))
+        ((if (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12)
+                (if (arm64-phase-form? value 'read 2)
+                    (if (= (at value 1) '(text+ "%setter:" (%li-name name)))
+                        (if (arm64-boxed-unshadowed? 'read visible prior params locals)
+                            (null? (arm64-boxed-target 'read targets)) false) false)
+                    false) false)
+            ; A setter key is a symbol, not a phase executable or reader hook.
+            (text+ (arm64-boxed-startup-value (at value 1) visible prior
+                        (text+ label "_setter_name") end (+ depth 1) params targets locals)
+                "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_reader_native_setter_name\n"
+                (arm64-boxed-branch-error end)))
         ((arm64-source-head? value 'apply)
             (arm64-require (if (list? value) (if (< 2 (length value)) (< (length value) 34) false) false)
                 "Native apply needs a callable and a final argument list")
