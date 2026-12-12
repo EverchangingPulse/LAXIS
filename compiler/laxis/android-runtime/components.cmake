@@ -232,6 +232,7 @@ function(laxis_generate_workspace_seed target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_dependency.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../lib/laxon.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-layout-designer.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-layout-edits.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-device-actions.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_test.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_export.lxs"

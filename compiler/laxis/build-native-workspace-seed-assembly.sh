@@ -42,6 +42,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/studio_project_dependency.lxs" project-dependency.lxs
     cp "$root/../../lib/laxon.lxs" laxon.lxs
     cp "$root/android-runtime/studio-layout-designer.lxs" studio-layout-designer.lxs
+    cp "$root/android-runtime/studio-layout-edits.lxs" studio-layout-edits.lxs
     cp "$root/android-runtime/studio-device-actions.lxs" studio-device-actions.lxs
     if (( profile == 3 )); then
         cp "$root/../../lib/alien-git.lxs" alien-git.lxs
@@ -1075,6 +1076,24 @@ fi
                 '(ld-designer-controls ld-designer layout-style-write
                   layout-style-current-entries layout-style-choice layout-mode-choice)))))
 
+(defn launch-layout-designer-edits (forms)
+    (let ((keys '(def layout-keys '(root files search settings build debug tests console other)))
+          (fragments '(def layout-fragment-keys '(toolbar navigation rail editor-workspace
+                           tool-launcher tool-launcher-wide))))
+        (arm64-require (if (launch-defaults-match? forms keys)
+                          (launch-defaults-match? forms fragments) false)
+            "Studio designer path keys changed")
+        (append
+            (map (fn (name)
+                (launch-rewrite-exact
+                    (launch-rewrite-exact (launch-scalar-definition forms name)
+                        'layout-keys (at keys 2))
+                    'layout-fragment-keys (at fragments 2)))
+                '(layout-size? ld-path? ld-prefix? ld-node-at ld-find))
+            (read (text+ "(" (read-text-file "studio-layout-edits.lxs") "\n)"))
+            (map (fn (name) (launch-scalar-definition forms name))
+                '(ld-conditional-child? ld-drop-target? ld-edit)))))
+
 (defn launch-alien-travel-command (library)
     (let ((form (launch-scalar-definition library 'alien-travel-command)))
         (arm64-require (= (at form 2) '(name old position tip log next before after redo))
@@ -2079,6 +2098,7 @@ fi
                            '(layout-try layout-discard layout-style-menu layout-mode-menu
                              layout-menu layout-command))
                        (launch-layout-designer-actions forms)
+                       (launch-layout-designer-edits forms)
                        (read (text+ "(" (read-text-file "studio-device-actions.lxs") "\n)"))
                        (launch-renderer-declarations forms '(terminal-command) "native terminal routing")
                        (launch-stock-test-action forms)
@@ -2109,6 +2129,8 @@ fi
                               (laxon-write-field laxon-write-collection laxon-write-value)
                               (ld-collect-rows ld-collect-row-children)
                               (ld-canvas ld-canvas-children)
+                              (studio-ld-transform studio-ld-transform-child studio-ld-transform-children)
+                              (studio-ld-move-error ld-conditional-child? ld-drop-target?)
                               (ps-order-deps-in ps-visit-in)
                             (studio-project-candidate-read studio-project-candidate-listed-sources
                              studio-project-candidate-source-paths studio-project-candidate-deps

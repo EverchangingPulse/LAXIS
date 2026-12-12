@@ -267,6 +267,20 @@ cat > dispatch.lxs <<'LXS'
                         (studio-device-event "device-capabilities-result"
                             "(true ((\"camera-photo\" true \"wrong shape\")))")
                         (list request valid build-action)))))
+        ((eq? event "ui-layout-edits")
+            (let ((document '(layout (root (col 1 (label -10 "A")
+                (when sidebar (label -20 "Conditional")) (label -30 "C"))))))
+                (let ((element (ld-find document '(root 2))))
+                    (let ((moved (ld-transform-document (list 'move '(root 2) '(root 4) 'after element) document))
+                          (resized (ld-transform-document '(resize (root 3) -44) document)))
+                        (list (studio-ld-move-error document '(root 2) '(root 4) 'after)
+                            (studio-ld-move-error document '(root 3 2) '(root 4) 'before)
+                            (studio-ld-move-error document '(root 3) '(root 3 2) 'before)
+                            (studio-ld-resize-error document '(root 3) 0)
+                            (at (ld-find moved '(root 3)) 2)
+                            (at (ld-find moved '(root 4)) 2)
+                            (ld-effective-size (ld-find resized '(root 3)))
+                            (ld-effective-size (ld-find document '(root 3))))))))
         ((eq? event "ui-layout-style-route")
             (do (studio-layout-initialize)
                 (if (eq? argument "designer") (do (ld-designer) build-action)
@@ -410,6 +424,7 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-layout-draft-route
         timeout 15 "$qemu" ./launch "$mode" dispatch-layout-style-route
         timeout 15 "$qemu" ./launch "$mode" dispatch-layout-designer-route
+        timeout 15 "$qemu" ./launch "$mode" dispatch-layout-native-edits
         timeout 15 "$qemu" ./launch "$mode" dispatch-callable-slots
         timeout 15 "$qemu" ./launch "$mode" dispatch-device-capabilities
         for project in good-project bad-version unsafe; do

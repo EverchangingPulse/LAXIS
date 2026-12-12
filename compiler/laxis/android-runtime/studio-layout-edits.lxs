@@ -1,0 +1,84 @@
+; The closed Studio designer admits exactly its two build-owned edits.
+; Preserve the stock LayoutMove and LayoutResize guards, with direct native
+; dispatch over immutable edit data rather than a legacy host evaluator.
+(defn ld-parent (document path)
+  (if (null? (cdr path)) nil
+    (ld-find document (reverse (cdr (reverse path))))))
+
+(defn studio-ld-size-rebuild (node wrappers)
+  (if (null? wrappers) node
+    (studio-ld-size-rebuild (with-at (car wrappers) 2 node) (cdr wrappers))))
+
+(defn studio-ld-size-descend (node size wrappers)
+  (if (eq? (car node) 'when)
+    (studio-ld-size-descend (at node 2) size (cons node wrappers))
+    (studio-ld-size-rebuild (with-at node 1 size) wrappers)))
+
+(defn ld-set-size (node size)
+  (studio-ld-size-descend node size nil))
+
+; Move record: (move source target mode element).
+; Resize record: (resize target size).
+(defn studio-ld-edit-target (edit)
+  (if (eq? (car edit) 'move) (at edit 2) (at edit 1)))
+
+(defn studio-ld-transform (edit node path)
+  (let ((target? (studio-data-equal? path (studio-ld-edit-target edit))))
+    (if (if target? (eq? (car edit) 'resize) false)
+      (ld-set-size node (at edit 2))
+      (let ((children (ld-children node)))
+        (let ((updated (if (null? children) node
+                         (append (list (car node) (at node 1))
+                            (studio-ld-transform-children edit children path 0 nil)))))
+          (if (if target? (if (eq? (car edit) 'move) (eq? (at edit 3) 'inside) false) false)
+            (append updated (list (at edit 4)))
+            updated))))))
+
+(defn studio-ld-transform-child (edit node path reversed)
+  (if (if (eq? (car edit) 'move) (studio-data-equal? path (at edit 1)) false)
+    reversed
+    (let ((updated (studio-ld-transform edit node path)))
+      (if (if (eq? (car edit) 'move) (studio-data-equal? path (at edit 2)) false)
+        (let ((mode (at edit 3)) (element (at edit 4)))
+          (if (eq? mode 'before) (cons updated (cons element reversed))
+            (if (eq? mode 'after) (cons element (cons updated reversed)) (cons updated reversed))))
+        (cons updated reversed)))))
+
+(defn studio-ld-transform-children (edit children path index reversed)
+  (if (null? children) (reverse reversed)
+    (let ((child-path (append path (list (+ index 2)))))
+      (studio-ld-transform-children edit (cdr children) path (+ index 1)
+        (studio-ld-transform-child edit (car children) child-path reversed)))))
+
+(defn ld-transform-document (edit document)
+  (cons 'layout (map (fn (section)
+    (if (eq? (car section) 'styles) section
+      (list (car section) (studio-ld-transform edit (at section 1) (list (car section))))))
+    (cdr document))))
+
+(defn studio-ld-move-error (document source target mode)
+  (if (not (if (ld-path? source) (ld-path? target) false)) "Invalid layout paths"
+    (if (if (null? (cdr source)) true
+          (if (null? (ld-find document source)) true
+            (if (null? (ld-find document target)) true (ld-prefix? source target))))
+      "Move rejected: root, missing element or descendant"
+      (if (if (ld-conditional-child? document source) true
+            (not (ld-drop-target? document target mode)))
+        "Move rejected: invalid drop target; move the conditional wrapper as a unit" nil))))
+
+(defn ld-move (document source target mode)
+  (let ((reason (studio-ld-move-error document source target mode)))
+    (if (null? reason)
+      (ld-store (ld-transform-document (list 'move source target mode (ld-find document source)) document))
+      (set layout-message reason))))
+
+(defn studio-ld-resize-error (document target size)
+  (if (if (ld-path? target) (layout-size? size) false)
+    (if (null? (ld-find document target)) "Resize rejected: select a sized node" nil)
+    "Resize rejected: invalid path or size"))
+
+(defn ld-resize (document target size)
+  (let ((reason (studio-ld-resize-error document target size)))
+    (if (null? reason)
+      (ld-store (ld-transform-document (list 'resize target size) document))
+      (set layout-message reason))))

@@ -538,6 +538,30 @@ static int device_capabilities_dispatch(int fd) {
     return 0;
 }
 
+static int layout_edits_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t rows=laxis_studio_dispatch(&env,fd,str("ui-layout-edits"),empty,empty);
+    if (rows<0) fprintf(stderr,"Layout edits returned %lld\n",(long long)rows);
+    CHECK(rows>0);
+    int64_t values[8];
+    for(size_t i=0;i<8;i++) {
+        values[i]=laxis_arena_car(memory,rows);
+        rows=laxis_arena_cdr(memory,rows);
+    }
+    CHECK(values[0]==0);
+    expect_text(values[1],"Move rejected: invalid drop target; move the conditional wrapper as a unit");
+    expect_text(values[2],"Move rejected: root, missing element or descendant");
+    expect_text(values[3],"Resize rejected: invalid path or size");
+    expect_text(values[4],"C");
+    expect_text(values[5],"A");
+    CHECK(laxis_arena_scalar_payload(memory,values[6])==-44);
+    CHECK(laxis_arena_scalar_payload(memory,values[7])==-20);
+    puts("PASS: native Layout edits preserve order, conditional wrappers, and the original source tree");
+    return 0;
+}
+
 static int layout_style_dispatch(int fd,int designer) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1462,6 +1486,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-git-admin-guarded") ? git_admin_dispatch(fd) :
             !strcmp(argv[2],"dispatch-device-capabilities") ? device_capabilities_dispatch(fd) :
             !strcmp(argv[2],"dispatch-callable-slots") ? callable_slots_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-layout-native-edits") ? layout_edits_dispatch(fd) :
             !strcmp(argv[2],"dispatch-layout-style-route") ? layout_style_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-layout-designer-route") ? layout_style_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-layout-draft-route") ? layout_draft_route_dispatch(fd) :
