@@ -68,6 +68,82 @@
                         -53)))
             -52)))
 
+(defn worker_snapshot_class_fields ((dst :i64) (dw :i64) (name :i64)
+                                   (parent :i64) (keys :i64)) :i64
+    (let ((next (+ 1 (word_buffer_get dst 0 dw))))
+        (if (< (word_buffer_get dst 1 dw) next) -53
+            (let ((saved (ordered_store_slot dst dw next 16 name parent keys)))
+                (if (< saved 0) saved
+                    (if (= (word_buffer_set dst 0 dw next) 0) next -53))))))
+
+; A worker gets its own nominal class identity. The transfer memo makes
+; instances of the same original class share precisely one cloned class.
+(defn worker_snapshot_class ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                             (value :i64) (depth :i64) (memo :i64) (mw :i64)) :i64
+    (let ((name (cc_field src sw value 1)) (parent (cc_field src sw value 2))
+          (keys (cc_field src sw value 3)))
+        (if (if (= (cc_kind src sw name) 7)
+                (if (= parent 0) 1 (= (cc_kind src sw parent) 16)) 0)
+            (let ((copy_name (worker_result_walk src sw dst dw name (+ depth 1) memo mw)))
+                (if (< copy_name 0) copy_name
+                    (let ((copy_parent (worker_result_walk src sw dst dw parent (+ depth 1) memo mw)))
+                        (if (< copy_parent 0) copy_parent
+                            (let ((copy_keys (worker_result_walk src sw dst dw keys (+ depth 1) memo mw)))
+                                (if (< copy_keys 0) copy_keys
+                                    (worker_snapshot_class_fields dst dw copy_name copy_parent copy_keys)))))))
+            -52)))
+
+(defn worker_snapshot_record_slots ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                                    (from :i64) (into :i64) (count :i64)) :i64
+    (if (= count 0) 0
+        (if (= (cc_kind src sw from) 18)
+            (let ((saved (ordered_store_slot dst dw into 18 0 0 0)))
+                (if (< saved 0) saved
+                    (worker_snapshot_record_slots src sw dst dw (+ from 1) (+ into 1) (- count 1))))
+            -52)))
+
+; Pack the index and depth for the eight-register reader-kernel ABI.
+; All records have at most 128 fields and the walk depth is bounded.
+(defn worker_snapshot_record_copy ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                                   (source :i64) (cursor :i64) (memo :i64) (mw :i64)) :i64
+    (let ((index (bit-and cursor 255)) (depth (word_div cursor 256))
+          (record (word_buffer_get memo source mw)))
+        (if (= index (cc_field dst dw record 2)) record
+            (let ((value (worker_result_walk src sw dst dw
+                            (cc_field src sw (+ (+ source 1) index) 1) depth memo mw)))
+                (if (< value 0) value
+                    (let ((saved (word_buffer_set dst (+ (* (+ (+ record 1) index) 4) 1) dw value)))
+                        (if (< saved 0) saved
+                            (worker_snapshot_record_copy src sw dst dw source (+ cursor 1) memo mw))))))))
+
+(defn worker_snapshot_record_init ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                                   (source :i64) (type :i64)) :i64
+    (let ((fields (cc_field src sw source 2)) (record (+ 1 (word_buffer_get dst 0 dw))))
+        (if (if (< fields 0) 0 (if (< 128 fields) 0
+                (if (< (word_buffer_get src 0 sw) (+ source fields)) 0
+                    (= (< (word_buffer_get dst 1 dw) (+ record fields)) 0))))
+            (let ((stored (ordered_store_slot dst dw record 17 type fields 0)))
+                (if (< stored 0) stored
+                    (let ((slots (worker_snapshot_record_slots src sw dst dw (+ source 1) (+ record 1) fields)))
+                        (if (< slots 0) slots
+                            (if (= (word_buffer_set dst 0 dw (+ record fields)) 0) record -53)))))
+            -53)))
+
+(defn worker_snapshot_record ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                              (source :i64) (depth :i64) (memo :i64) (mw :i64)) :i64
+    (let ((class (cc_field src sw source 1)))
+        (if (if (= (cc_kind src sw class) 16)
+                (= (cc_count_list src sw (cc_field src sw class 3) 0)
+                   (cc_field src sw source 2)) 0)
+            (let ((type (worker_result_walk src sw dst dw class (+ depth 1) memo mw)))
+                (if (< type 0) type
+                    (let ((record (worker_snapshot_record_init src sw dst dw source type)))
+                        (if (< record 0) record
+                            (if (= (word_buffer_set memo source mw record) 0)
+                                (worker_snapshot_record_copy src sw dst dw source (* (+ depth 1) 256) memo mw)
+                                -53)))))
+            -52)))
+
 (defn worker_result_unmapped ((src :i64) (sw :i64) (dst :i64) (dw :i64)
                               (value :i64) (depth :i64) (memo :i64) (mw :i64)) :i64
     (let ((kind (cc_kind src sw value)))
@@ -84,7 +160,9 @@
                 (if (= (word_buffer_get memo 0 mw) 1)
                     (if (= kind 12) (worker_snapshot_cell src sw dst dw value depth memo mw)
                         (if (= kind 11) (worker_snapshot_closure src sw dst dw value depth memo mw)
-                            (worker_result_scalar src sw dst dw value kind)))
+                            (if (= kind 16) (worker_snapshot_class src sw dst dw value depth memo mw)
+                                (if (= kind 17) (worker_snapshot_record src sw dst dw value depth memo mw)
+                                    (worker_result_scalar src sw dst dw value kind)))))
                     (worker_result_scalar src sw dst dw value kind))))))
 
 (defn worker_result_walk ((src :i64) (sw :i64) (dst :i64) (dw :i64)

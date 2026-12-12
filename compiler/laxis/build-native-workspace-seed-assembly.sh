@@ -2700,6 +2700,7 @@ fi
               (cc_field 4 "laxis_reader_cc_field")
               (cc_handle_ok 3 "laxis_reader_cc_handle_ok")
               (cc_cons 4 "laxis_reader_cc_cons")
+              (cc_count_list 4 "laxis_reader_cc_count_list")
               (cc_box_scalar 4 "laxis_reader_cc_box_scalar")
               (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
               (pairs_text_valid 3 "laxis_reader_pairs_text_valid")
