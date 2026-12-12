@@ -30,7 +30,10 @@ size=$(wc -c < studio.lxs)
 (( size > 0 && size <= 1048576 )) || { echo "Studio seed source size limit" >&2; exit 2; }
 cp "$root/android-runtime/workspace_seed_policy.lxs" policy.lxs
 if (( profile )); then cp "$root/android-runtime/studio_first_stage.lxs" first_stage.lxs; fi
-if (( profile>=2 )); then cp "$root/android-runtime/studio_launch.lxs" launch.lxs; fi
+if (( profile>=2 )); then
+    cp "$root/android-runtime/studio_launch.lxs" launch.lxs
+    cp "$root/android-runtime/studio_owner_storage.lxs" studio-owner-storage.lxs
+fi
 if (( profile>=2 )); then
     { cat "$root/circular_index_policy.lxs"; printf '\n'
       cat "$root/native_circular_cons.lxs"; printf '\n'
@@ -2846,6 +2849,13 @@ fi
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
               (circular_session_words 1 "laxis_reader_circular_session_words")))))
 
+(defn launch-studio-owner-storage ()
+    (arm64-standalone-reader-unit
+        (read (text+ "(" (read-text-file "studio-owner-storage.lxs") "\n)"))
+        '((native_buffer_capability 0 "")
+          (studio_owner_map 6 "mmap")
+          (studio_owner_unmap 2 "munmap"))))
+
 (defn launch-policy (forms production?)
     (arm64-require (launch-defaults-match? forms '(def git-history-page-edges (list "" "")))
         "Studio Git history page-edge default changed")
@@ -3068,6 +3078,7 @@ fi
         (let ((targets (car helpers)))
           (arm64-require (null? (at entry 2)) "studio-entry must take zero arguments")
           (text+
+              (launch-studio-owner-storage)
               (launch-record-apply)
               (launch-private-restart)
               (if production? (launch-worker-runtime) "")

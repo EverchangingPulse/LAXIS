@@ -1,0 +1,28 @@
+; Native storage for Studio's long-lived owner. Bionic heap tags cannot be
+; used as signed word-buffer addresses; map zero-filled untagged storage.
+(defn studio_owner_storage_header () :i64 16)
+(defn studio_owner_storage_marker () :i64 5498704197976141121)
+(defn studio_owner_allocate ((count :i64) (size :i64)) :i64
+    (if (if (= count 1) (if (< 0 size) (< size 8388609) 0) 0)
+        (let ((bytes (+ size (studio_owner_storage_header))))
+            (let ((base (studio_owner_map 0 bytes 3 34 -1 0)))
+                (if (< 0 base)
+                    (let ((size_ok (word_buffer_set base 0 2 bytes))
+                          (marker_ok (word_buffer_set base 1 2 (studio_owner_storage_marker))))
+                        (if (if (= size_ok 0) (= marker_ok 0) 0)
+                            (+ base (studio_owner_storage_header))
+                            (let ((closed (studio_owner_unmap base bytes))) 0)))
+                    0)))
+        0))
+
+(defn studio_owner_release ((owner :i64)) :i64
+    (if (= owner 0) 0
+        (let ((base (- owner (studio_owner_storage_header))))
+            (if (if (word_buffer_valid base 2)
+                    (= (word_buffer_get base 1 2) (studio_owner_storage_marker)) 0)
+                (let ((bytes (word_buffer_get base 0 2)))
+                    (if (if (< (studio_owner_storage_header) bytes)
+                            (< bytes (+ 8388609 (studio_owner_storage_header))) 0)
+                        (studio_owner_unmap base bytes)
+                        -52))
+                -52))))

@@ -241,8 +241,13 @@ function(laxis_generate_workspace_seed target)
         list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-transport.c"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-read.c"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-session-owner.c")
+        # Only the existing owner adapter uses this allocation ABI. Map its
+        # arena in native LAXIS instead of carrying a Bionic heap tag into it.
+        set_source_files_properties("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-session-owner.c"
+            PROPERTIES COMPILE_DEFINITIONS "calloc=laxis_reader_studio_owner_allocate;free=laxis_reader_studio_owner_release")
         list(APPEND stage_policy "${seed_NATIVE_ENTRY}"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_launch.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_owner_storage.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_circular_cons_calls.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_deque.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_linear_sequences.lxs"
