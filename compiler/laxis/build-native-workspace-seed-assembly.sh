@@ -2579,8 +2579,12 @@ fi
                                    '(studio-project-export-plan argument)
                                    (list 'if '(eq? event "standalone-native-inputs")
                                        '(studio-project-export-inputs argument) (at base 3)))))
-                    (cons ui (cons (list 'defn (at base 1) (at base 2) route)
-                                   (cdr (cdr entries)))))))))
+                    ; Run already has a closed native lane. Do not select that lane
+                    ; for Console Eval or Mixed Run, which have different semantics.
+                    (let ((native-run (launch-rewrite-exact ui '(record-run buffer true) '(run-selected-mode))))
+                        (arm64-require (not (= native-run ui)) "Stock Studio Run action changed")
+                        (cons native-run (cons (list 'defn (at base 1) (at base 2) route)
+                                               (cdr (cdr entries))))))))))
 (defn launch-macro-forms ()
     (read (text+ "(" (read-text-file "macro-interpreter.lxs") "\n"
               (read-text-file "macro-phase.lxs") "\n)")))
