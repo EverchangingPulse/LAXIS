@@ -66,3 +66,63 @@
                 -53)
             -52)
         -51))
+
+; The native session passes its environment as the first argument. Its
+; first word is the initialized, independently owned boxed arena. Derive
+; that allocation's length from the trusted header, never from a guest.
+(defn circular_session_arena ((env :i64)) :i64
+    (if (word_buffer_valid env 1) (word_buffer_get env 0 1) 0))
+
+(defn circular_session_words ((arena :i64)) :i64
+    (if (word_buffer_valid arena 4)
+        (let ((slots (word_buffer_get arena 1 4)) (bytes (word_buffer_get arena 3 4)))
+            (if (if (< 0 slots) (if (< slots 16385) (if (< bytes 0) 0 (< bytes 1048577)) 0) 0)
+                (+ (+ 4 (* slots 4)) (word_div (+ bytes 7) 8)) 0))
+        0))
+
+; A descriptor is immutable linker data. Reuse its first-class handle in
+; the same arena, including after a transaction rolls back newer slots.
+; No external cache retains a handle that a transaction can invalidate.
+(defn circular_find_function ((arena :i64) (words :i64)
+                             (descriptor :i64) (handle :i64)) :i64
+    (if (= handle 0) 0
+        (if (if (= (cc_kind arena words handle) 11)
+                (= (cc_field arena words handle 1) descriptor) 0)
+            handle
+            (circular_find_function arena words descriptor (- handle 1)))))
+
+(defn circular_session_function ((env :i64) (descriptor :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words)
+                (let ((used (word_buffer_get arena 0 words)))
+                    (let ((found (circular_find_function arena words descriptor used)))
+                        (if (< 0 found) found
+                            (if (< used (word_buffer_get arena 1 words))
+                                (let ((slot (* (+ used 1) 4)))
+                                    (let ((kind (word_buffer_set arena slot words 11))
+                                          (entry (word_buffer_set arena (+ slot 1) words descriptor))
+                                          (captures (word_buffer_set arena (+ slot 2) words 0))
+                                          (reserved (word_buffer_set arena (+ slot 3) words 0)))
+                                        (if (if (= kind 0) (if (= entry 0) (if (= captures 0) (= reserved 0) 0) 0) 0)
+                                            (if (= (word_buffer_set arena 0 words (+ used 1)) 0)
+                                                (+ used 1) -53)
+                                            -53)))
+                                -53))))
+                -50))))
+
+(defn circular_session_make ((env :i64) (args :i64) (count :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (circular_make_call arena (circular_session_words arena) args count)))
+
+(defn circular_session_from_list ((env :i64) (args :i64) (count :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (circular_from_list_call arena (circular_session_words arena) args count)))
+
+(defn circular_session_to_list ((env :i64) (args :i64) (count :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (circular_to_list_call arena (circular_session_words arena) args count)))
+
+(defn circular_session_ref ((env :i64) (args :i64) (count :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (circular_ref_call arena (circular_session_words arena) args count)))

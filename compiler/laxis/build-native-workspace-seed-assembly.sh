@@ -32,6 +32,9 @@ cp "$root/android-runtime/workspace_seed_policy.lxs" policy.lxs
 if (( profile )); then cp "$root/android-runtime/studio_first_stage.lxs" first_stage.lxs; fi
 if (( profile>=2 )); then cp "$root/android-runtime/studio_launch.lxs" launch.lxs; fi
 if (( profile>=2 )); then
+    { cat "$root/circular_index_policy.lxs"; printf '\n'
+      cat "$root/native_circular_cons.lxs"; printf '\n'
+      cat "$root/android-runtime/native_circular_cons_calls.lxs"; } > circular-cons.lxs
     cat "$managed"/arm64-{control-name-member?,control-syntax-name?,control-global-name?,closed-phase,independent-ir-program,independent-ir-assembly,studio-scalar-tree,studio-scalar-machine}.lxs > scalar-ir.lxs
     cp "$root/android-runtime/studio_scalar_file_build.lxs" scalar-file-build.lxs
     cp "$root/android-runtime/studio_scalar_inspect.lxs" scalar-inspect.lxs
@@ -62,6 +65,22 @@ fi
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
     cat <<'LXS'
+(defn launch-circular-descriptor (spec)
+    (let ((name (car spec)) (arity (at spec 1)))
+        (let ((descriptor (text+ "laxis_circular_descriptor_" name)))
+            (text+ ".pushsection .data.rel.ro.local,\"aw\",%progbits\n.p2align 3\n"
+                ".global " descriptor "\n.hidden " descriptor "\n" descriptor ":\n"
+                "    .quad " arity ", 0, laxis_reader_circular_session_" name "\n.popsection\n"))))
+
+(defn launch-circular-cons ()
+    (text+
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file "circular-cons.lxs") "\n)"))
+            '((native_buffer_capability 0 "")))
+        (apply text+
+            (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
+                '(circular-list list->circular-list circular-list->list circular-list-ref)))))
+
 (defn stage-policy ()
     (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))
         '((stage_session_valid 1 "laxis_studio_first_stage_session_valid")
@@ -2252,7 +2271,7 @@ fi
             (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "policy.lxs") "\n)")) nil)
             (arm64-workspace-seed forms)
             (if (< 0 (read profile)) (text+ (arm64-workspace-first-state forms) (arm64-workspace-companion-assembly forms) (stage-policy)) "")
-            (if (< 1 (read profile)) (launch-policy forms (= (read profile) 3)) "")))))
+            (if (< 1 (read profile)) (text+ (launch-circular-cons) (launch-policy forms (= (read profile) 3))) "")))))
 
 LXS
 } > compiler.lxs

@@ -889,6 +889,29 @@
             "\n    bl laxis_native_studio_literal_put\n" (arm64-boxed-branch-error end)
             done ":\n")))
 
+(defn arm64-boxed-circular-primitive (name)
+    (cond
+        ((eq? name 'circular-list) '("make" -2))
+        ((eq? name 'list->circular-list) '("from_list" 1))
+        ((eq? name 'circular-list->list) '("to_list" 1))
+        ((eq? name 'circular-list-ref) '("ref" 2))
+        (else nil)))
+
+(defn arm64-boxed-studio-primitive? (name)
+    (if (null? (arm64-boxed-circular-primitive name))
+        (not (null? (arm64-boxed-studio-primitive-index name))) true))
+
+(defn arm64-boxed-studio-primitive-value (name end)
+    (let ((circular (arm64-boxed-circular-primitive name)))
+        (text+ "    ldr x0, [x29, #16]\n"
+            (if (null? circular)
+                (text+ "    mov x1, #" (arm64-boxed-studio-primitive-index name)
+                    "\n    bl laxis_native_studio_primitive_function\n")
+                (let ((descriptor (text+ "laxis_circular_descriptor_" (car circular))))
+                    (text+ "    adrp x1, " descriptor "\n    add x1, x1, :lo12:" descriptor
+                        "\n    bl laxis_reader_circular_session_function\n")))
+            (arm64-boxed-branch-error end))))
+
 (defn arm64-boxed-studio-primitive-index (value)
     (cond
         ((eq? value '+) 0) ((eq? value '-) 1) ((eq? value '*) 2)
@@ -1006,8 +1029,8 @@
                     (if (syntax-contextual? value) false
                         (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
                             (if (not (null? (arm64-boxed-target value targets))) true
-                                (if (null? (arm64-boxed-studio-primitive-index value))
-                                    (arm64-boxed-interpreter-root? value prior) true))
+                                (if (arm64-boxed-studio-primitive? value) true
+                                    (arm64-boxed-interpreter-root? value prior)))
                             false)))
                 (text+ "Invalid boxed startup binding name: " value))
             (let ((name (text+ value)) (parameter (arm64-boxed-parameter-index value params 0))
@@ -1029,12 +1052,9 @@
                                         (arm64-boxed-branch-error end))
                                     (if (if (< binding 0)
                                             (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
-                                                (not (null? (arm64-boxed-studio-primitive-index value))) false)
+                                                (arm64-boxed-studio-primitive? value) false)
                                             false)
-                                        (text+ "    ldr x0, [x29, #16]\n    mov x1, #"
-                                            (arm64-boxed-studio-primitive-index value)
-                                            "\n    bl laxis_native_studio_primitive_function\n"
-                                            (arm64-boxed-branch-error end))
+                                        (arm64-boxed-studio-primitive-value value end)
                                         (do
                                             (arm64-require (if (= binding 12) false (not (< binding 0)))
                                                 (text+ "Boxed initializer needs an earlier binding: " name))
@@ -1441,10 +1461,10 @@
         ((if (cons? value)
                 (if (symbol? (car value))
                     (let ((index (arm64-boxed-studio-primitive-index (car value))))
-                        (if (null? index) false
-                            (if (< index 60) false
-                                (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
-                                    (arm64-boxed-unshadowed? (car value) visible prior params locals) false))))
+                        (if (if (null? index) (not (null? (arm64-boxed-circular-primitive (car value))))
+                                (<= 60 index))
+                            (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                                (arm64-boxed-unshadowed? (car value) visible prior params locals) false) false))
                     false) false)
             (arm64-boxed-indirect-call (car value) (cdr value) visible prior label end depth params targets locals))
         ((if (cons? value) (symbol? (car value)) false)
