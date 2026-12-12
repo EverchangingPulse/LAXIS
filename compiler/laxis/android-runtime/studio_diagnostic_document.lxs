@@ -42,7 +42,11 @@
 (defn diagnostic-document-note (path message)
     (list false (list (list path 0 0 "unsupported" message))))
 
-(defn diagnostic-document (path source scopes writes first-local complete?)
+(defn diagnostic-document-incomplete (path)
+    (diagnostic-document-note path
+        "Syntax only: a complete project snapshot is needed to check bindings and types."))
+
+(defn diagnostic-read-document (path source)
     (if (< 65536 (text-length source))
         (diagnostic-document-note path "Live diagnostics support bounded editor source snapshots.")
         (let ((status (studio-structural-source-status source)))
@@ -51,12 +55,18 @@
                 ((= status -82) (diagnostic-document-note path "Live diagnostics do not execute reader extensions."))
                 (else
                     (let ((parsed (studio-source-forms source)))
-                        (if (not (car parsed))
+                        (if (car parsed) parsed
                             (let ((offset (at parsed 1)))
-                                (list false (list (list path offset offset "error" "Invalid or unclosed LAXIS form."))))
-                            (if complete?
-                                (list true (diagnostic-source-findings path source
-                                    (diagnostic-document-forms (at parsed 1) (list scopes writes true) 0 first-local nil)
-                                    nil))
-                                (diagnostic-document-note path
-                                    "Syntax only: a complete project snapshot is needed to check bindings and types.")))))))))
+                                (list false (list (list path offset offset "error" "Invalid or unclosed LAXIS form.")))))))))))
+
+(defn diagnostic-document-checked (path source rows scopes writes first-local)
+    (list true (diagnostic-source-findings path source
+        (diagnostic-document-forms rows (list scopes writes true) 0 first-local nil) nil)))
+
+(defn diagnostic-document (path source scopes writes first-local complete?)
+    (let ((parsed (diagnostic-read-document path source)))
+        (if (car parsed)
+            (if complete?
+                (diagnostic-document-checked path source (at parsed 1) scopes writes first-local)
+                (diagnostic-document-incomplete path))
+            parsed)))

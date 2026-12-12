@@ -1,0 +1,97 @@
+; Assemble facts from exact, non-evaluated snapshots. The workspace supplies
+; the verified file set; the editor's active text replaces its saved bytes.
+
+(defn diagnostic-snapshot-role (row)
+    (if (= (length row) 2) 'library
+        (let ((role (at row 2)))
+            (cond ((eq? role "entry") 'entry) ((eq? role "test") 'test) (else nil)))))
+
+(defn diagnostic-snapshot-row? (row)
+    (if (list? row)
+        (let ((size (length row)))
+            (if (if (= size 2) true (= size 3))
+                (if (string? (car row))
+                    (if (< 0 (text-length (car row)))
+                        (if (< (text-length (car row)) 2049)
+                            (if (string? (at row 1)) (not (null? (diagnostic-snapshot-role row))) false)
+                            false)
+                        false)
+                    false)
+                false))
+        false))
+
+(defn diagnostic-snapshot-form-barrier? (form depth)
+    (cond
+        ((< 64 depth) true)
+        ((not (cons? form)) false)
+        ((not (list? form)) true)
+        ((eq? (car form) 'quote) false)
+        ((diagnostic-has-type?
+            '(set set! setq assign eval load defmacro defoperative defreader defcompiler-macro defsymbol defgeneric defclass)
+            (car form)) true)
+        (else (diagnostic-snapshot-barrier-rows? form (+ depth 1)))))
+
+(defn diagnostic-snapshot-barrier-rows? (forms depth)
+    (if (null? forms) false
+        (if (diagnostic-snapshot-form-barrier? (car forms) depth) true
+            (diagnostic-snapshot-barrier-rows? (cdr forms) depth))))
+
+(defn diagnostic-snapshot-declarations (forms identity globals libraries role)
+    (if (null? forms) (list true identity globals libraries)
+        (let ((form (at (car forms) 2)))
+            (if (diagnostic-snapshot-form-barrier? form 0)
+                (list false "Bindings not checked: dynamic syntax or assignment needs a complete lexical walk.")
+                (let ((entry (diagnostic-root-entry form identity)))
+                    (if (null? entry)
+                        (diagnostic-snapshot-declarations (cdr forms) identity globals libraries role)
+                        (if (if (eq? role 'test) true
+                                (not (null? (diagnostic-binding-in-frame (car entry) globals))))
+                            (list false "Bindings not checked: duplicate or test-local project definition.")
+                            (diagnostic-snapshot-declarations (cdr forms) (+ identity 1) (cons entry globals)
+                                (if (eq? role 'library) (cons entry libraries) libraries) role))))))))
+
+; state: next lexical identity, source globals, library-only test globals,
+; names already collected, entry found, active role, total source bytes.
+(defn diagnostic-snapshot-gather (rows active edited state)
+    (if (null? rows)
+        (if (if (at state 4) (not (null? (at state 5))) false)
+            (list true (car state) (list (if (eq? (at state 5) 'test) (at state 2) (at state 1))))
+            (list false "Bindings not checked: the active file or project entry is missing."))
+        (let ((row (car rows)))
+            (if (not (diagnostic-snapshot-row? row))
+                (list false "Bindings not checked: invalid project source snapshot.")
+                (let ((name (car row)) (role (diagnostic-snapshot-role row)))
+                    (let ((source (if (eq? name active) edited (at row 1))))
+                        (let ((bytes (+ (at state 6) (text-length source))))
+                            (cond
+                                ((< 65536 bytes) (list false "Bindings not checked: project snapshot exceeds the 64 KiB analysis budget."))
+                                ((diagnostic-has-type? (at state 3) name) (list false "Bindings not checked: duplicate project source path."))
+                                ((if (eq? role 'entry) (at state 4) false) (list false "Bindings not checked: duplicate project entry."))
+                                ((not (= (studio-structural-source-status source) 0))
+                                    (list false "Bindings not checked: project source uses oversized tokens or unsupported reader syntax."))
+                                (else
+                                    (let ((parsed (studio-source-forms source)))
+                                        (if (not (car parsed))
+                                            (list false "Bindings not checked: project source contains an invalid form.")
+                                            (let ((facts (diagnostic-snapshot-declarations (at parsed 1)
+                                                            (car state) (at state 1) (at state 2) role)))
+                                                (if (car facts)
+                                                    (diagnostic-snapshot-gather (cdr rows) active edited
+                                                        (list (at facts 1) (at facts 2) (at facts 3)
+                                                            (cons name (at state 3))
+                                                            (if (eq? role 'entry) true (at state 4))
+                                                            (if (eq? name active) role (at state 5))
+                                                            bytes))
+                                                    facts)))))))))))))
+
+(defn diagnostic-project-snapshot (path source rows)
+    (let ((reader (diagnostic-read-document path source)))
+        (if (car reader)
+            (if (if (list? rows) (< (length rows) 9) false)
+                (let ((snapshot (diagnostic-snapshot-gather rows path source '(1 nil nil nil false nil 0))))
+                    (if (car snapshot)
+                        (diagnostic-document-checked path source (at reader 1)
+                            (at snapshot 2) nil (at snapshot 1))
+                        (diagnostic-document-note path (at snapshot 1))))
+                (diagnostic-document-incomplete path))
+            reader)))

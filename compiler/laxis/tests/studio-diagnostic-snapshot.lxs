@@ -1,0 +1,25 @@
+(defn diagnostic-snapshot-check ()
+    (let ((project '(("helper.lxs" "(defn use ((n :i64)) :i64 n)")
+                     ("main.lxs" "(use 4)" "entry")
+                     ("test.lxs" "(use 4)" "test"))))
+        (list
+            (studio-data-equal? (diagnostic-project-snapshot "main.lxs" "(use \"x\")" project)
+                '(true (("main.lxs" 5 8 "error" "use argument 1 expects i64; this expression has type text."))))
+            (studio-data-equal? (diagnostic-project-snapshot "test.lxs" "(use \"x\")" project)
+                '(true (("test.lxs" 5 8 "error" "use argument 1 expects i64; this expression has type text."))))
+            (studio-data-equal? (diagnostic-project-snapshot "test.lxs" "(car 1)"
+                                   '(("main.lxs" "(defn car (x) x)" "entry") ("test.lxs" "" "test")))
+                '(true (("test.lxs" 5 6 "error" "car argument 1 expects pair or nil; this expression has type i64."))))
+            (studio-data-equal? (diagnostic-project-snapshot "main.lxs" "(car 1)"
+                                   '(("helper.lxs" "(defn car (x) x)") ("main.lxs" "" "entry")))
+                '(true nil))
+            (studio-data-equal? (diagnostic-project-snapshot "main.lxs" "(use \"x\")"
+                                   '(("helper.lxs" "(defn use ((n :i64)) n)")
+                                     ("main.lxs" "" "entry") ("same.lxs" "(defn use (x) x)")))
+                '(false (("main.lxs" 0 0 "unsupported" "Bindings not checked: duplicate or test-local project definition."))))
+            (studio-data-equal? (diagnostic-project-snapshot "main.lxs" "(do (set + 1) (+ \"x\" 1))" project)
+                '(false (("main.lxs" 0 0 "unsupported" "Bindings not checked: dynamic syntax or assignment needs a complete lexical walk."))))
+            (studio-data-equal? (diagnostic-project-snapshot "missing.lxs" "(car 1)" project)
+                '(false (("missing.lxs" 0 0 "unsupported" "Bindings not checked: the active file or project entry is missing."))))
+            (studio-data-equal? (diagnostic-project-snapshot "main.lxs" "(use 1" project)
+                '(false (("main.lxs" 0 0 "error" "Invalid or unclosed LAXIS form.")))))))
