@@ -1,0 +1,10 @@
+; The writer and reader close over this run's output only. The interpreter
+; receives the writer explicitly; no other run or compiler phase can drain it.
+(defn studio-runtime-output ()
+    (let ((output ""))
+        (list (fn (value)
+                (let ((printed (%native-test-repr value)))
+                    (if (> (+ (+ (text-length output) (text-length printed)) 1) 262144)
+                        (error "Console output limit exceeded")
+                        (do (set output (text+ output printed "\n")) value))))
+              (fn () output))))

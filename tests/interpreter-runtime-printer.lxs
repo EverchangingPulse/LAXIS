@@ -1,0 +1,20 @@
+(load "interpreter/laxis-interpreter.lxs")
+(def seen-first nil)
+(def seen-second nil)
+(def first-run (laxis-interpreter-environment-with-printer
+  (fn (value) (set seen-first (cons value seen-first)) nil)))
+(def second-run (laxis-interpreter-environment-with-printer
+  (fn (value) (set seen-second (cons value seen-second)) nil)))
+(assert-equal 11 (laxis-interpreter-eval '(print 11) first-run))
+(assert-equal 22 (laxis-interpreter-eval '(print 22) second-run))
+(assert-equal 33 (laxis-interpreter-eval '(print 33) first-run))
+(assert-equal '(33 11) seen-first)
+(assert-equal '(22) seen-second)
+(assert-equal true (laxis-interpreter-eval
+  '(defphase-module runtime-print (syntax ()) (runtime () (print 44))) first-run))
+(assert-equal '(44 33 11) seen-first)
+(assert-equal true (try (laxis-interpreter-eval
+  '(defphase-module syntax-print (syntax () (print 55)) (runtime ())) first-run)
+  (catch error failure (= "print unavailable during compiler or module syntax execution" (ex-message failure)))))
+(assert-equal '(44 33 11) seen-first)
+(assert-equal '(22) seen-second)

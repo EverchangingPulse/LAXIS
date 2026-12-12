@@ -637,16 +637,29 @@
       (%li-frame-access root 'define (car entry) (at entry 1)))
     root))
 
-(defn laxis-interpreter-environment ()
+; Runtime output belongs to the caller. A phase module can create a
+; child root with the same printer, but inherits its own current phase.
+(defn %li-runtime-environment (printer guarded)
   (let ((root (%li-common-environment)))
-    (raw-set-slot (raw-slot root 'phases) 'root-factory laxis-interpreter-environment)
+    (raw-set-slot (raw-slot root 'phases) 'root-factory
+        (fn () (%li-runtime-environment printer guarded)))
     (raw-set-slot root 'events (new %li-event-bus 1 0 nil))
     (raw-set-slot root 'timers (new %li-timer-state 0 1 nil false
         (fn () (%timer-monotonic-ms))
         (fn (deadline) (%timer-wait-until-ms deadline))))
     (for/list ((entry (list
         (list 'native-ir %li-native-ir) (list 'native-emit-ir %li-native-emit-ir)
-        (list 'print print)
+        (list 'print
+            (if guarded
+                (fn (value)
+                    (let ((state (%li-phase-space root)))
+                        (if (raw-slot state 'parallel-branch)
+                            (error "print is not allowed inside parallel branches")
+                            (if (if (raw-slot state 'syntax-phase) true
+                                    (not (null? (raw-slot state 'expansion-budget))))
+                                (error "print unavailable during compiler or module syntax execution")
+                                (do (funcall printer value) value)))))
+                printer))
         (list 'parallel-limit parallel-limit)
         (list 'parallel-stats parallel-stats)
         (list 'worker-id worker-id)
@@ -678,6 +691,13 @@
         (list 'cancel-timer (new %li-timer-entry 'cancel)))))
       (%li-frame-access root 'define (car entry) (at entry 1)))
     root))
+
+(defn laxis-interpreter-environment-with-printer (printer)
+  (if (function? printer) (%li-runtime-environment printer true)
+      (error "expected runtime printer function")))
+
+(defn laxis-interpreter-environment ()
+  (%li-runtime-environment print false))
 
 (defn %li-phase-denied-native-ir (ignored)
     (error "independent native IR unavailable in isolated or compile-time execution"))
