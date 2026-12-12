@@ -1,0 +1,82 @@
+; Owner-only two-phase issuance. Mint and storage are private capabilities.
+; Owner is stable across launches, generation is the live owner session, and
+; digest is from trusted code hashing the exact approved request bytes.
+; The public handle is a lookup key, never publication authority by itself.
+; The hidden attempt ID is separate from the issuance key so the existing
+; composite can retain its own no-replace pending journal reservation.
+
+(defn starter-issuance-binding? (owner generation digest provenance)
+    (if (starter-journal-token? owner 64)
+        (if (starter-journal-token? generation 32)
+            (if (starter-journal-token? digest 64)
+                (starter-journal-token? provenance 64) false)
+            false)
+        false))
+
+(defn starter-issuance-record (id attempt owner generation digest provenance phase)
+    (list 'lxd '(kind studio-starter-issuance) '(version 1)
+        (list 'id id) (list 'attempt attempt) (list 'owner owner)
+        (list 'generation generation) (list 'digest digest)
+        (list 'provenance provenance) (list 'phase phase)))
+
+(defn starter-issuance-field (record slot)
+    (let ((field (at record slot)))
+        (if (if (list? field) (= (length field) 2) false) (at field 1) nil)))
+
+(defn starter-issuance-valid-record? (record id owner provenance)
+    (if (if (list? record) (= (length record) 10) false)
+        (let ((attempt (starter-issuance-field record 4)) (generation (starter-issuance-field record 6))
+              (digest (starter-issuance-field record 7)) (phase (starter-issuance-field record 9)))
+            (if (if (starter-journal-key? id provenance)
+                    (starter-issuance-binding? owner generation digest provenance) false)
+                (if (if (starter-journal-token? attempt 32) (not (eq? id attempt)) false)
+                    (if (if (eq? phase 'issued) true (eq? phase 'claimed))
+                        (studio-data-equal? record (starter-issuance-record
+                            id attempt owner generation digest provenance phase))
+                        false)
+                    false)
+                false))
+        false))
+
+(defn starter-issuance-prepare (journal mint owner generation digest provenance)
+    (if (starter-issuance-binding? owner generation digest provenance)
+        (let ((id (funcall mint)) (attempt (funcall mint)))
+            (if (if (starter-journal-token? id 32)
+                    (if (starter-journal-token? attempt 32) (not (eq? id attempt)) false) false)
+                (if (eq? (funcall journal 'reserve id
+                             (starter-issuance-record id attempt owner generation digest provenance 'issued))
+                         'durable)
+                    (list true id)
+                    (list false 'not-issued))
+                (list false 'not-issued)))
+        (list false 'unauthorized)))
+
+; Execute this entry only after the trusted caller received the prepare reply,
+; retained the issued ID and explicitly authorized one attempt. On failure,
+; the caller must not prepare a replacement as an automatic retry.
+(defn starter-issuance-claim (journal publish id owner generation digest provenance)
+    (if (if (starter-journal-key? id provenance)
+            (starter-issuance-binding? owner generation digest provenance) false)
+        (let ((record (funcall journal 'read id nil)))
+            (if (starter-issuance-valid-record? record id owner provenance)
+                (let ((attempt (starter-issuance-field record 4)))
+                    (if (studio-data-equal? record
+                            (starter-issuance-record id attempt owner generation digest provenance 'issued))
+                        (if (eq? (funcall journal 'finish id
+                                     (list record (starter-issuance-record
+                                         id attempt owner generation digest provenance 'claimed))) 'durable)
+                            (funcall publish attempt)
+                            'outcome-unknown)
+                        'unauthorized))
+                'unauthorized))
+        'unauthorized))
+
+(defn starter-issuance-recover (journal id owner provenance)
+    (if (if (starter-journal-key? id provenance) (starter-journal-token? owner 64) false)
+        (let ((record (funcall journal 'read id nil)))
+            (if (starter-issuance-valid-record? record id owner provenance)
+                (if (eq? (starter-issuance-field record 9) 'issued) 'not-started
+                    (let ((result (starter-journal-recover journal (starter-issuance-field record 4) provenance)))
+                        (if (eq? result 'unavailable) 'outcome-unknown result)))
+                'unavailable))
+        'unavailable))

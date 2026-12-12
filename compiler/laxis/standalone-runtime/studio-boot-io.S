@@ -1800,6 +1800,79 @@ starter_export laxis_starter_bridge_dispatch
 #endif
 #endif
 #ifdef LAXIS_ENABLE_STARTER_JOURNAL_IO
+#ifdef LAXIS_ENABLE_STARTER_INTENT_DIGEST
+// Copies a canonical, already validated owner text into checked word slots,
+// runs the LAXIS-owned SHA kernel and boxes 64 lowercase digest characters.
+// The compiler admits callers only in the explicit trusted profile.
+.p2align 2
+starter_export laxis_native_starter_intent_sha256
+    cbz x0,.Lstarter_bad_arg
+    sub sp,sp,#4096
+    sub sp,sp,#4096
+    sub sp,sp,#4096
+    stp x29,x30,[sp]
+    stp x19,x20,[sp,#16]
+    mov x19,x0
+    ldr x0,[x19]
+    bl laxis_arena_text_view
+    cbz x0,.Lstarter_intent_bad
+    sub x9,x1,#1
+    cmp x9,#1280
+    b.hs .Lstarter_intent_bad
+    mov x20,x1
+    add x9,sp,#112
+    mov x10,xzr
+.Lstarter_intent_copy:
+    ldrb w11,[x0,x10]
+    str x11,[x9,x10,lsl #3]
+    add x10,x10,#1
+    cmp x10,x20
+    b.lo .Lstarter_intent_copy
+    add x0,sp,#112
+    mov x1,x20
+    add x2,sp,#8192
+    add x2,x2,#2160
+    add x3,x2,#640
+    bl laxis_reader_request_sha256_words
+    cbnz x0,.Lstarter_intent_exit
+    add x9,sp,#8192
+    add x9,x9,#2800
+    add x10,sp,#48
+    mov x11,xzr
+.Lstarter_intent_word:
+    ldr x12,[x9,x11,lsl #3]
+    mov x13,#28
+.Lstarter_intent_digit:
+    lsrv x14,x12,x13
+    and w14,w14,#15
+    cmp w14,#9
+    mov w15,#48
+    mov w16,#87
+    csel w15,w15,w16,ls
+    add w14,w14,w15
+    strb w14,[x10],#1
+    subs x13,x13,#4
+    b.pl .Lstarter_intent_digit
+    add x11,x11,#1
+    cmp x11,#8
+    b.lo .Lstarter_intent_word
+    mov x0,x19
+    add x1,sp,#48
+    mov x2,#64
+    bl laxis_native_startup_literal_text
+    b .Lstarter_intent_exit
+.Lstarter_intent_bad:
+    mov x0,#-52
+.Lstarter_intent_exit:
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp]
+    add sp,sp,#4096
+    add sp,sp,#4096
+    add sp,sp,#4096
+    ret
+.size laxis_native_starter_intent_sha256, .-laxis_native_starter_intent_sha256
+
+#endif
 // The trusted owner may mint an operation ID *before* admitting a project
 // effect. No guest input, process ID, time, fallback, or filesystem path
 // participates. Bytes are returned only after all kernel entropy arrives.

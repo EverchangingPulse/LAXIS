@@ -1,0 +1,39 @@
+; Owner-only starter binding. Accept one exact UTF-8 datum: three strings in
+; canonical LAXIS data spelling. The same bytes must be shown/retained on
+; issue and claim; alternative escapes, comments, multiple forms, layout
+; changes, and rewritten bytes are rejected, not silently normalized.
+; Domain: ASCII "laxis-studio/android-counter-issue:v1\n" + the immutable
+; 64-hex companion build provenance + LF + the approved request bytes.
+; This is a digest, not authority: the private owner, active generation
+; and durable issuance CAS are still separately required.
+(defn studio-starter-exact-intent (argument)
+    (if (if (string? argument)
+            (if (< 0 (text-length argument)) (not (< 1024 (text-length argument))) false)
+            false)
+        (let ((parsed (studio-starter-owned-decode argument)))
+            (if (if (car parsed) (eq? argument (studio-data-repr (at parsed 1))) false)
+                (let ((project (studio-starter-native-request argument)))
+                    (if (car project)
+                        (let ((build (studio-starter-build-provenance)))
+                            (if (starter-journal-token? build 64)
+                                (list true (studio-starter-intent-sha256
+                                    (text+ "laxis-studio/android-counter-issue:v1\n" build "\n" argument)))
+                                (list false 'unauthorized)))
+                        project))
+                (list false 'invalid-request)))
+        (list false 'invalid-request)))
+
+(defn studio-starter-issue-exact (journal mint owner generation argument)
+    (let ((bound (studio-starter-exact-intent argument)))
+        (if (car bound)
+            (starter-issuance-prepare journal mint owner generation
+                (at bound 1) (studio-starter-build-provenance))
+            (list false 'invalid-request))))
+
+(defn studio-starter-claim-exact (journal publish id owner generation argument)
+    (let ((bound (studio-starter-exact-intent argument)))
+        (if (car bound)
+            (starter-issuance-claim journal
+                (fn (attempt) (funcall publish attempt argument))
+                id owner generation (at bound 1) (studio-starter-build-provenance))
+            'invalid-request)))

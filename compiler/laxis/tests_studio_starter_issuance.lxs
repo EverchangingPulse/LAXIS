@@ -1,0 +1,27 @@
+; Non-release ARM64 fixture roots. The routes receive trusted owner, live
+; generation and a digest over exact request bytes from the test owner.
+(defn starter-issuance-fixture-store (operation id data)
+    (cond
+        ((eq? operation 'reserve)
+            (starter-journal-fixture-result (starter-journal-fixture-io 0 id "" (studio-data-repr data))))
+        ((eq? operation 'finish)
+            (starter-journal-fixture-result (starter-journal-fixture-io 1 id (studio-data-repr (car data))
+                (studio-data-repr (at data 1)))))
+        (else
+            (let ((parsed (host-layout-read (starter-journal-fixture-io 2 id "" ""))))
+                (if (car parsed) (at parsed 1) nil)))))
+
+(defn check-studio-starter-issuance (action id owner generation digest)
+    (let ((provenance (studio-starter-build-provenance))
+          (journal (fn (operation key data) (starter-issuance-fixture-store operation key data))))
+        (cond
+            ((eq? action "issue")
+                (starter-issuance-prepare journal
+                    (fn () (starter-journal-fixture-io 4 "" "" "")) owner generation digest provenance))
+            ((eq? action "claim")
+                (list (studio-data-repr (starter-issuance-claim journal
+                    (fn (attempt) (starter-journal-fixture-result
+                        (starter-journal-fixture-io 5 attempt "" "")))
+                    id owner generation digest provenance))))
+            (else
+                (list (studio-data-repr (starter-issuance-recover journal id owner provenance)))))))

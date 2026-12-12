@@ -76,11 +76,12 @@ if [[ ${1:-} == --starter-journal-companion ]]; then
         "$work/repo/$entry" "$work/repo/$checks" "$commit" > "$work/provider.lxs"
     for path in lib/sequence.lxs android/app/src/main/assets/studio.lxs ide/project-system.lxs \
         android/app/src/main/assets/docs/standalone-app-plan.lxs \
-        compiler/laxis/studio_starter_companion_source.lxs; do
+        compiler/laxis/studio_starter_companion_source.lxs \
+        compiler/laxis/android-runtime/native_request_sha256.lxs; do
         pin_starter_source "$path"
     done
     for unit in project_dependency project_export android_starter starter_owner_plan starter_owned_request \
-        starter_journal starter_companion; do
+        starter_journal starter_issuance starter_exact_intent starter_companion; do
         pin_starter_source "compiler/laxis/android-runtime/studio_$unit.lxs"
     done
     managed=compiler/laxis/integrated/managed

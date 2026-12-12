@@ -1,0 +1,287 @@
+; Standalone bounded SHA-256 for trusted immutable request bytes.
+; Algorithm: NIST FIPS 180-4, sections 4.1.2, 4.2.2, 5.1.1 and 6.2.
+; Inputs are 0..4096 octets represented in native i64 slots. The caller
+; supplies disjoint, aligned actual backing spans: input[count], scratch[80],
+; and output[8]. Output words are the standard digest in big-endian order
+; (not a host-memory byte representation). No mutable static state.
+; -52 rejects invalid input/span before touching scratch or output.
+; This module has no guest registration, transport, or canonicalization.
+
+(defn request_sha_u32 ((x :i64)) :i64 (bit-and x 4294967295))
+
+(defn request_sha_rotate ((x :i64) (divisor :i64) (upper :i64)) :i64
+    (bit-or (word_div x divisor) (* (bit-and x (- divisor 1)) upper)))
+
+(defn request_sha_s0 ((x :i64)) :i64
+    (bit-xor (bit-xor (request_sha_rotate x 128 33554432) (request_sha_rotate x 262144 16384))
+        (word_div x 8)))
+
+(defn request_sha_s1 ((x :i64)) :i64
+    (bit-xor (bit-xor (request_sha_rotate x 131072 32768) (request_sha_rotate x 524288 8192))
+        (word_div x 1024)))
+
+(defn request_sha_b0 ((x :i64)) :i64
+    (bit-xor (bit-xor (request_sha_rotate x 4 1073741824) (request_sha_rotate x 8192 524288))
+        (request_sha_rotate x 4194304 1024)))
+
+(defn request_sha_b1 ((x :i64)) :i64
+    (bit-xor (bit-xor (request_sha_rotate x 64 67108864) (request_sha_rotate x 2048 2097152))
+        (request_sha_rotate x 33554432 128)))
+
+(defn request_sha_choose ((x :i64) (y :i64) (z :i64)) :i64
+    (bit-xor z (bit-and x (bit-xor y z))))
+
+(defn request_sha_majority ((x :i64) (y :i64) (z :i64)) :i64
+    (bit-xor (bit-and x y) (bit-and z (bit-xor x y))))
+
+(defn request_sha_octets_ok ((input :i64) (count :i64) (at :i64)) :i64
+    (if (= at count) 1
+        (let ((value (word_buffer_get input at count)))
+            (if (if (< value 0) 0 (< value 256))
+                (request_sha_octets_ok input count (+ at 1)) 0))))
+
+(defn request_sha_disjoint ((a :i64) (an :i64) (b :i64) (bn :i64)) :i64
+    (if (< a b) (= (< b (+ a (* 8 an))) 0)
+                (= (< a (+ b (* 8 bn))) 0)))
+
+(defn request_sha_spans_ok ((input :i64) (count :i64) (scratch :i64) (output :i64)) :i64
+    (if (if (< count 0) 0 (< count 4097))
+        (if (if (word_buffer_valid scratch 80) (word_buffer_valid output 8) 0)
+            (if (request_sha_disjoint scratch 80 output 8)
+                (if (= count 0) 1
+                    (if (word_buffer_valid input count)
+                        (if (request_sha_disjoint input count scratch 80)
+                            (if (request_sha_disjoint input count output 8)
+                                (request_sha_octets_ok input count 0) 0) 0) 0))
+                0)
+            0)
+        0))
+
+(defn request_sha_byte ((input :i64) (count :i64) (index :i64) (end :i64)) :i64
+    ; Length is 64-bit big endian; the 4096-octet API bound keeps its
+    ; upper six octets zero and prevents arithmetic overflow.
+    (if (< index count) (word_buffer_get input index count)
+        (if (= index count) 128
+            (if (= index (- end 2)) (word_div (* count 8) 256)
+                (if (= index (- end 1)) (bit-and (* count 8) 255) 0)))))
+
+(defn request_sha_word ((input :i64) (count :i64) (at :i64) (end :i64)) :i64
+    (+ (+ (* (request_sha_byte input count at end) 16777216)
+          (* (request_sha_byte input count (+ at 1) end) 65536))
+       (+ (* (request_sha_byte input count (+ at 2) end) 256)
+          (request_sha_byte input count (+ at 3) end))))
+
+(defn request_sha_seed_schedule ((input :i64) (count :i64) (offset :i64) (end :i64)
+                                 (scratch :i64) (index :i64)) :i64
+    (if (= index 16) 0
+        (let ((saved (word_buffer_set scratch index 80
+                       (request_sha_word input count (+ offset (* index 4)) end))))
+            (request_sha_seed_schedule input count offset end scratch (+ index 1)))))
+
+(defn request_sha_extend_schedule ((scratch :i64) (index :i64)) :i64
+    (if (= index 64) 0
+        (let ((s1 (request_sha_s1 (word_buffer_get scratch (- index 2) 80)))
+              (s0 (request_sha_s0 (word_buffer_get scratch (- index 15) 80))))
+            (let ((saved (word_buffer_set scratch index 80
+                            (request_sha_u32 (+ (+ s1 s0)
+                                (+ (word_buffer_get scratch (- index 7) 80)
+                                   (word_buffer_get scratch (- index 16) 80)))))))
+                (request_sha_extend_schedule scratch (+ index 1))))))
+
+; Immutable FIPS table. The decision tree avoids global mutable storage.
+(defn request_sha_k ((t :i64)) :i64
+    (if (< t 32)
+        (if (< t 16)
+            (if (< t 8)
+                (if (< t 4)
+                    (if (< t 2)
+                        (if (< t 1)
+                            1116352408
+                            1899447441)
+                        (if (< t 3)
+                            3049323471
+                            3921009573))
+                    (if (< t 6)
+                        (if (< t 5)
+                            961987163
+                            1508970993)
+                        (if (< t 7)
+                            2453635748
+                            2870763221)))
+                (if (< t 12)
+                    (if (< t 10)
+                        (if (< t 9)
+                            3624381080
+                            310598401)
+                        (if (< t 11)
+                            607225278
+                            1426881987))
+                    (if (< t 14)
+                        (if (< t 13)
+                            1925078388
+                            2162078206)
+                        (if (< t 15)
+                            2614888103
+                            3248222580))))
+            (if (< t 24)
+                (if (< t 20)
+                    (if (< t 18)
+                        (if (< t 17)
+                            3835390401
+                            4022224774)
+                        (if (< t 19)
+                            264347078
+                            604807628))
+                    (if (< t 22)
+                        (if (< t 21)
+                            770255983
+                            1249150122)
+                        (if (< t 23)
+                            1555081692
+                            1996064986)))
+                (if (< t 28)
+                    (if (< t 26)
+                        (if (< t 25)
+                            2554220882
+                            2821834349)
+                        (if (< t 27)
+                            2952996808
+                            3210313671))
+                    (if (< t 30)
+                        (if (< t 29)
+                            3336571891
+                            3584528711)
+                        (if (< t 31)
+                            113926993
+                            338241895)))))
+        (if (< t 48)
+            (if (< t 40)
+                (if (< t 36)
+                    (if (< t 34)
+                        (if (< t 33)
+                            666307205
+                            773529912)
+                        (if (< t 35)
+                            1294757372
+                            1396182291))
+                    (if (< t 38)
+                        (if (< t 37)
+                            1695183700
+                            1986661051)
+                        (if (< t 39)
+                            2177026350
+                            2456956037)))
+                (if (< t 44)
+                    (if (< t 42)
+                        (if (< t 41)
+                            2730485921
+                            2820302411)
+                        (if (< t 43)
+                            3259730800
+                            3345764771))
+                    (if (< t 46)
+                        (if (< t 45)
+                            3516065817
+                            3600352804)
+                        (if (< t 47)
+                            4094571909
+                            275423344))))
+            (if (< t 56)
+                (if (< t 52)
+                    (if (< t 50)
+                        (if (< t 49)
+                            430227734
+                            506948616)
+                        (if (< t 51)
+                            659060556
+                            883997877))
+                    (if (< t 54)
+                        (if (< t 53)
+                            958139571
+                            1322822218)
+                        (if (< t 55)
+                            1537002063
+                            1747873779)))
+                (if (< t 60)
+                    (if (< t 58)
+                        (if (< t 57)
+                            1955562222
+                            2024104815)
+                        (if (< t 59)
+                            2227730452
+                            2361852424))
+                    (if (< t 62)
+                        (if (< t 61)
+                            2428436474
+                            2756734187)
+                        (if (< t 63)
+                            3204031479
+                            3329325298)))))))
+
+(defn request_sha_initialize ((scratch :i64)) :i64
+    (let ((a (word_buffer_set scratch 64 80 1779033703))
+          (b (word_buffer_set scratch 65 80 3144134277))
+          (c (word_buffer_set scratch 66 80 1013904242))
+          (d (word_buffer_set scratch 67 80 2773480762))
+          (e (word_buffer_set scratch 68 80 1359893119))
+          (f (word_buffer_set scratch 69 80 2600822924))
+          (g (word_buffer_set scratch 70 80 528734635))
+          (h (word_buffer_set scratch 71 80 1541459225))) 0))
+
+(defn request_sha_copy_state ((scratch :i64) (index :i64)) :i64
+    (if (= index 8) 0
+        (let ((saved (word_buffer_set scratch (+ index 72) 80
+                        (word_buffer_get scratch (+ index 64) 80))))
+            (request_sha_copy_state scratch (+ index 1)))))
+
+(defn request_sha_feedforward ((scratch :i64) (index :i64)) :i64
+    (if (= index 8) 0
+        (let ((saved (word_buffer_set scratch (+ index 64) 80
+                        (request_sha_u32 (+ (word_buffer_get scratch (+ index 72) 80)
+                                           (word_buffer_get scratch (+ index 64) 80))))))
+            (request_sha_feedforward scratch (+ index 1)))))
+
+(defn request_sha_t1 ((e :i64) (f :i64) (g :i64) (h :i64) (t :i64) (word :i64)) :i64
+    (request_sha_u32 (+ (+ h (request_sha_b1 e))
+                        (+ (request_sha_choose e f g) (+ (request_sha_k t) word)))))
+
+(defn request_sha_rounds ((scratch :i64) (index :i64)) :i64
+    (if (= index 64) 0
+        (let ((a (word_buffer_get scratch 72 80)) (b (word_buffer_get scratch 73 80))
+              (c (word_buffer_get scratch 74 80)) (d (word_buffer_get scratch 75 80))
+              (e (word_buffer_get scratch 76 80)) (f (word_buffer_get scratch 77 80))
+              (g (word_buffer_get scratch 78 80)) (h (word_buffer_get scratch 79 80)))
+            (let ((t1 (request_sha_t1 e f g h index (word_buffer_get scratch index 80)))
+                  (t2 (request_sha_u32 (+ (request_sha_b0 a) (request_sha_majority a b c)))))
+                (let ((ra (word_buffer_set scratch 72 80 (request_sha_u32 (+ t1 t2))))
+                      (rb (word_buffer_set scratch 73 80 a))
+                      (rc (word_buffer_set scratch 74 80 b))
+                      (rd (word_buffer_set scratch 75 80 c))
+                      (re (word_buffer_set scratch 76 80 (request_sha_u32 (+ d t1))))
+                      (rf (word_buffer_set scratch 77 80 e))
+                      (rg (word_buffer_set scratch 78 80 f))
+                      (rh (word_buffer_set scratch 79 80 g)))
+                    (request_sha_rounds scratch (+ index 1)))))))
+
+(defn request_sha_blocks ((input :i64) (count :i64) (scratch :i64)
+                          (offset :i64) (end :i64)) :i64
+    (if (= offset end) 0
+        (let ((seed (request_sha_seed_schedule input count offset end scratch 0)))
+            (let ((schedule (request_sha_extend_schedule scratch 16)))
+                (let ((copied (request_sha_copy_state scratch 0)))
+                    (let ((compressed (request_sha_rounds scratch 0)))
+                        (let ((fed (request_sha_feedforward scratch 0)))
+                            (request_sha_blocks input count scratch (+ offset 64) end))))))))
+
+(defn request_sha_out ((scratch :i64) (output :i64) (index :i64)) :i64
+    (if (= index 8) 0
+        (let ((saved (word_buffer_set output index 8 (word_buffer_get scratch (+ index 64) 80))))
+            (request_sha_out scratch output (+ index 1)))))
+
+(defn request_sha256_words ((input :i64) (count :i64) (scratch :i64) (output :i64)) :i64
+    (if (request_sha_spans_ok input count scratch output)
+        (let ((started (request_sha_initialize scratch))
+              (end (* (word_div (+ count 72) 64) 64)))
+            (let ((hashed (request_sha_blocks input count scratch 0 end)))
+                (request_sha_out scratch output 0)))
+        -52))

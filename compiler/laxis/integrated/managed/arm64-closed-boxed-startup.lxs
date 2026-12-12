@@ -2059,6 +2059,17 @@
                 "    add sp, sp, #32\n    ldr x0, [x29, #16]\n"
                 "    bl laxis_starter_fs_boxed\n"
                 (arm64-boxed-branch-error end)))
+        ((arm64-source-head? value 'studio-starter-intent-sha256)
+            (arm64-require (arm64-phase-form? value 'studio-starter-intent-sha256 2)
+                "Starter intent digest requires one byte string")
+            (arm64-require (if (= (arm64-startup-binding-op "%studio-starter-intent-capability" prior) 12)
+                (if (arm64-boxed-unshadowed? 'studio-starter-intent-sha256 visible prior params locals)
+                    (null? (arm64-boxed-target 'studio-starter-intent-sha256 targets)) false) false)
+                "Starter intent digest requires the explicit owner companion profile")
+            (text+ (arm64-boxed-startup-value (at value 1) visible prior
+                        (text+ label "_starter_intent") end (+ depth 1) params targets locals)
+                "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_native_starter_intent_sha256\n"
+                (arm64-boxed-branch-error end)))
         ((arm64-source-head? value 'studio-syntax-with-source)
             (arm64-require (arm64-phase-form? value 'studio-syntax-with-source 6)
                 "Native source provenance needs a form, path, source and two byte offsets")
