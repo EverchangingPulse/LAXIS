@@ -925,6 +925,7 @@
         ((eq? name 'deque-popleft) '("deque_popleft" 1 "laxis_reader_deque_session_popleft"))
         ((eq? name 'deque-set) '("deque_set" 3 "laxis_reader_deque_session_set"))
         ((eq? name 'deque-rotate) '("deque_rotate" 2 "laxis_reader_deque_session_rotate"))
+        ((eq? name 'dictionary-from-pairs) '("dictionary_from_pairs" 1 "laxis_reader_dictionary_session_from_pairs"))
         (else nil)))
 
 (defn arm64-boxed-studio-primitive? (name)

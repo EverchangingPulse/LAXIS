@@ -1,0 +1,126 @@
+; Native constructor for the existing tag-19 dictionary ABI. Build an
+; unpublished table in the owner's byte slab and commit its handle last.
+(defn pairs_text_base ((arena :i64) (words :i64)) :i64
+    (+ arena (* 8 (+ 4 (* 4 (word_buffer_get arena 1 words))))))
+
+(defn pairs_text_valid ((arena :i64) (words :i64) (key :i64)) :i64
+    (let ((offset (cc_field arena words key 1)) (size (cc_field arena words key 2))
+          (used (word_buffer_get arena 2 words)))
+        (if (if (< 0 offset) (< used offset) (< offset 0)) 0
+            (if (< size 0) 0 (= (< (- used offset) size) 0)))))
+
+(defn pairs_byte_hash ((address :i64) (index :i64) (size :i64) (hash :i64)) :i64
+    (if (= index size) hash
+        (pairs_byte_hash address (+ index 1) size
+            (bit-and 2147483647 (+ (* hash 65599) (literal_byte address index))))))
+
+(defn pairs_key_hash ((arena :i64) (words :i64) (key :i64)) :i64
+    (let ((kind (cc_kind arena words key)))
+        (if (= kind 7)
+            (if (< (cc_field arena words key 3) 1) (bit-and 2147483647 (* key 2654435761)) -52)
+            (if (= kind 1)
+                (if (pairs_text_valid arena words key)
+                    (pairs_byte_hash (+ (pairs_text_base arena words) (cc_field arena words key 1)) 0
+                        (cc_field arena words key 2) 5381) -52)
+                (if (if (= kind 3) 1 (= kind 4))
+                    (let ((word (cc_field arena words key 1)))
+                        (let ((high (byte-carry (byte-carry (byte-carry (byte-carry word))))))
+                            (bit-and 2147483647 (+ (* kind 65599) (bit-xor word high)))))
+                    -52)))))
+
+(defn pairs_equal_bytes ((a :i64) (b :i64) (index :i64) (length :i64)) :i64
+    (if (= index length) 1
+        (if (= (literal_byte a index) (literal_byte b index))
+            (pairs_equal_bytes a b (+ index 1) length) 0)))
+
+(defn pairs_key_equal ((arena :i64) (words :i64) (stored :i64) (key :i64)) :i64
+    (if (= stored key) 1
+        (let ((kind (cc_kind arena words key)))
+            (if (= kind (cc_kind arena words stored))
+                (if (= kind 1)
+                    (let ((size (cc_field arena words key 2)) (base (pairs_text_base arena words)))
+                        (if (= size (cc_field arena words stored 2))
+                            (pairs_equal_bytes (+ base (cc_field arena words key 1))
+                                (+ base (cc_field arena words stored 1)) 0 size) 0))
+                    (if (if (= kind 3) 1 (= kind 4))
+                        (= (cc_field arena words stored 1) (cc_field arena words key 1)) 0))
+                0))))
+
+(defn pairs_table_capacity ((needed :i64) (capacity :i64)) :i64
+    (if (< capacity needed) (pairs_table_capacity needed (* capacity 2)) capacity))
+
+(defn pairs_table_clear ((table :i64) (words :i64) (index :i64)) :i64
+    (if (= index words) 0
+        (if (= (word_buffer_set table index words 0) 0)
+            (pairs_table_clear table words (+ index 1)) -53)))
+
+(defn pairs_probe_empty ((arena :i64) (words :i64) (table :i64) (width :i64)
+                         (key :i64) (row :i64) (remaining :i64)) :i64
+    (if (= remaining 0) -53
+        (let ((stored (word_buffer_get table (* 2 row) width)))
+            (if (= stored 0) row
+                (if (pairs_key_equal arena words stored key) -52
+                    (pairs_probe_empty arena words table width key
+                        (bit-and (- (word_div width 2) 1) (+ row 1)) (- remaining 1)))))))
+
+(defn pairs_add ((arena :i64) (words :i64) (table :i64) (width :i64)
+                 (key :i64) (value :i64)) :i64
+    (let ((hash (pairs_key_hash arena words key)) (capacity (word_div width 2)))
+        (if (< hash 0) hash
+            (let ((row (pairs_probe_empty arena words table width key (bit-and (- capacity 1) hash) capacity)))
+                (if (< row 0) row
+                    (let ((write_key (word_buffer_set table (* row 2) width key))
+                          (write_value (word_buffer_set table (+ (* row 2) 1) width value)))
+                        (if (if (= write_key 0) (= write_value 0) 0) 0 -53)))))))
+
+(defn pairs_fill ((arena :i64) (words :i64) (table :i64) (width :i64)
+                  (pairs :i64) (budget :i64)) :i64
+    (if (= pairs 0) 0
+        (let ((pair (cc_field arena words pairs 1)))
+            (if (= (cc_kind arena words pair) 2)
+                (let ((value (cc_field arena words pair 2)) (key (cc_field arena words pair 1)))
+                    (let ((next (cc_immutable arena words value 0 budget)))
+                        (if (< next 0) next
+                            (let ((status (pairs_add arena words table width key value)))
+                                (if (< status 0) status
+                                    (pairs_fill arena words table width (cc_field arena words pairs 2) next))))))
+                -52))))
+
+(defn pairs_publish ((arena :i64) (words :i64) (offset :i64) (length :i64)) :i64
+    (let ((owner (+ (word_buffer_get arena 0 words) 1)))
+        (let ((slot (* owner 4)))
+            (let ((tag (word_buffer_set arena slot words 19))
+                  (start (word_buffer_set arena (+ slot 1) words offset))
+                  (size (word_buffer_set arena (+ slot 2) words length))
+                  (reserved (word_buffer_set arena (+ slot 3) words 0)))
+                (if (if (= tag 0) (if (= start 0) (if (= size 0) (= reserved 0) 0) 0) 0)
+                    (let ((commit_text (word_buffer_set arena 2 words (+ offset length))))
+                        (if (= commit_text 0)
+                            (if (= (word_buffer_set arena 0 words owner) 0) owner -53) -53))
+                    -53)))))
+
+(defn pairs_build ((arena :i64) (words :i64) (pairs :i64) (count :i64)) :i64
+    (let ((offset (bit-and (+ (word_buffer_get arena 2 words) 7) -8))
+          (width (* 2 (pairs_table_capacity (* count 2) 1))))
+        (if (if (< (word_buffer_get arena 0 words) (word_buffer_get arena 1 words))
+                (= (< (word_buffer_get arena 3 words) (+ offset (* 8 width))) 0) 0)
+            (let ((table (+ (pairs_text_base arena words) offset)))
+                (let ((cleared (pairs_table_clear table width 0)))
+                    (if (< cleared 0) cleared
+                        (let ((filled (pairs_fill arena words table width pairs 524288)))
+                            (if (< filled 0) filled (pairs_publish arena words offset (* 8 width)))))))
+            -53)))
+
+(defn dictionary_session_from_pairs ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (let ((pairs (word_buffer_get args 0 count)))
+                            (let ((length (cc_count_list arena words pairs 0)))
+                                (if (< length 0) length
+                                    (if (< 4096 length) -53 (pairs_build arena words pairs length)))))
+                        -53)))
+            -52)
+        -51))
