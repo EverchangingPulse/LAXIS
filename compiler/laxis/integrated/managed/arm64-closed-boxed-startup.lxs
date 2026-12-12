@@ -896,6 +896,7 @@
         ((eq? name 'circular-list->list) '("to_list" 1))
         ((eq? name 'circular-list-ref) '("ref" 2))
         ((eq? name 'circular-list-append) '("append" 2))
+        ((eq? name 'circular-list-insert) '("insert" 3))
         ((eq? name 'circular-list-front) '("front" 1))
         ((eq? name 'circular-list-back) '("back" 1))
         ((eq? name 'circular-list-size) '("size" 1))

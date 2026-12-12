@@ -79,7 +79,7 @@ fi
             '((native_buffer_capability 0 "")))
         (apply text+
             (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
-                '(circular-list list->circular-list circular-list->list circular-list-ref circular-list-append
+                '(circular-list list->circular-list circular-list->list circular-list-ref circular-list-append circular-list-insert
                   circular-list-front circular-list-back circular-list-size circular-list-empty? circular-list?)))))
 
 (defn stage-policy ()

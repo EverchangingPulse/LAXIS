@@ -104,6 +104,50 @@
                             19)))
                 18))))
 
+(defn circular_test_insert_call ((env :i64) (args :i64) (ring :i64)
+                               (index :i64) (value :i64)) :i64
+    (let ((a (word_buffer_set args 0 3 ring)) (b (word_buffer_set args 1 3 index))
+          (c (word_buffer_set args 2 3 value)))
+        (if (if (= a 0) (if (= b 0) (= c 0) 0) 0)
+            (circular_session_insert env args 3) -52)))
+
+(defn circular_test_insert_order ((arena :i64) (original :i64) (middle :i64)
+                                (last :i64) (a :i64) (b :i64) (c :i64)) :i64
+    (if (if (= (cc_ring_count arena 256 original) 2)
+            (= (cc_circular_ref arena 256 original 1) b) 0)
+        (if (if (= (cc_ring_count arena 256 middle) 3)
+                (if (= (cc_circular_ref arena 256 middle 0) a)
+                    (if (= (cc_circular_ref arena 256 middle 1) c)
+                        (= (cc_circular_ref arena 256 middle 2) b) 0) 0) 0)
+            (if (if (= (cc_ring_count arena 256 last) 3)
+                    (= (cc_circular_ref arena 256 last -1) c) 0) 0 27)
+            26)
+        25))
+
+(defn circular_test_insert_cases ((arena :i64) (env :i64) (args :i64)
+                                 (a :i64) (b :i64) (c :i64)) :i64
+    (let ((zero (cc_box_word arena 256 0)) (one (cc_box_word arena 256 1))
+          (two (cc_box_word arena 256 2)) (minus_one (cc_box_word arena 256 -1))
+          (empty (cc_list_to_circular arena 256 0)))
+        (let ((bad (circular_test_insert_call env args empty one a))
+              (first (circular_test_insert_call env args empty zero a)))
+            (if (if (= bad -3) (= (cc_circular_ref arena 256 first 0) a) 0)
+                (let ((original (circular_test_insert_call env args first one b)))
+                    (let ((middle (circular_test_insert_call env args original minus_one c))
+                          (last (circular_test_insert_call env args original two c)))
+                        (circular_test_insert_order arena original middle last a b c)))
+                28))))
+
+(defn circular_test_insert () :i64
+    (let ((arena (static_word_buffer 256)) (env (static_word_buffer 1))
+          (args (static_word_buffer 3)))
+        (let ((init (cc_init arena 256 60)) (owner (word_buffer_set env 0 1 arena)))
+            (if (if (= init 0) (= owner 0) 0)
+                (let ((a (cc_box_word arena 256 10)) (b (cc_box_word arena 256 20))
+                      (c (cc_box_word arena 256 30)))
+                    (circular_test_insert_cases arena env args a b c))
+                29))))
+
 (defn test () :i64
     (let ((arena (static_word_buffer 128)) (other (static_word_buffer 128))
           (args (static_word_buffer 2)))
@@ -112,5 +156,5 @@
                 (let ((value (cc_box_word arena 128 42)) (index (cc_box_word arena 128 -1)))
                     (+ (circular_test_make arena other args value index)
                        (+ (circular_test_registered arena other args value)
-                          (+ (circular_test_append arena value) (circular_test_ends)))))
+                          (+ (circular_test_append arena value) (+ (circular_test_ends) (circular_test_insert))))))
                 10))))
