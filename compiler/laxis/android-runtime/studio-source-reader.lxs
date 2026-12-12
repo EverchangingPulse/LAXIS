@@ -707,18 +707,25 @@
                     (native_source_symbol env source 0 length) -52)
                 -52))))
 
-(defn native_guest_read_phase ((env :i64) (args :i64) (count :i64)) :i64
+(defn native_guest_read_entry ((env :i64) (args :i64) (count :i64) (runtime :i64)) :i64
     (if (if (= count 1) 1 (= count 2))
         (if (word_buffer_valid args count)
             (let ((dispatch (word_buffer_get args 0 count)))
                 (if (< (native_callable_arity env dispatch) -2) -52
                     (if (= count 2)
                         (native_guest_read_text env dispatch (word_buffer_get args 1 count))
-                        (let ((message (native_guest_read_no_input env)) (type (native_reader_error_type env)))
+                        (let ((message (native_guest_read_no_input env runtime))
+                              (type (native_reader_error_type env)))
                             (if (< message 0) message
                                 (if (< type 0) type (native_raise_reader_error env message type)))))))
             -52)
         -51))
+
+(defn native_guest_read_phase ((env :i64) (args :i64) (count :i64)) :i64
+    (native_guest_read_entry env args count 0))
+
+(defn native_guest_read_runtime ((env :i64) (args :i64) (count :i64)) :i64
+    (native_guest_read_entry env args count 1))
 
 (defn ss_value_rows ((env :i64) (arena :i64) (source :i64) (length :i64)
                      (pos :i64) (rows :i64)) :i64
