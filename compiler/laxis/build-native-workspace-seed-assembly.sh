@@ -81,6 +81,7 @@ if (( profile>=2 )); then
           cat "$root/android-runtime/native_worker_result.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_call.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_bindings.lxs"; } > worker-runtime.lxs
+        cp "$root/android-runtime/studio_runtime_worker.lxs" studio-runtime-worker.lxs
         cp "$root/../../interpreter/laxis-interpreter.lxs" macro-interpreter.lxs
         cp "$root/phase-expansion.lxs" macro-phase.lxs
         cp "$root/android-runtime/studio_macro_worker.lxd" macro-worker.lxd
@@ -2682,6 +2683,8 @@ fi
 
 (defn launch-worker-runtime ()
     (text+
+        (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
+            '(%studio-worker-owner %studio-worker-limit %studio-worker-configure %studio-worker-stats)))
         (arm64-worker-platform-assembly)
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)"))
@@ -2874,7 +2877,10 @@ fi
                                (read (text+ "(" (read-text-file "lazy-sequences.lxs") "\n)"))
                                (read (text+ "(" (read-text-file "lazy-builder.lxs") "\n)")))
                            nil)
-                       (if production? (launch-macro-declarations macro-forms) nil)
+                       (if production?
+                           (append (launch-macro-declarations macro-forms)
+                               (read (text+ "(" (read-text-file "studio-runtime-worker.lxs") "\n)")))
+                           nil)
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))

@@ -1,0 +1,22 @@
+; Owner is an opaque native coordinator supplied by Studio. Each guest
+; operation is callable through its own interpreter root and reads the
+; same admission counters as the native worker transport.
+(defn studio-runtime-worker-bindings (owner)
+    (list
+        (list 'parallel-limit
+            (fn (arguments branch)
+                (if (null? arguments)
+                    (%studio-worker-limit owner)
+                    (do
+                        (%li-arity arguments 1)
+                        (if branch (error "cannot change parallel limit inside a branch") unit)
+                        (let ((limit (car arguments)))
+                            (if (integer? limit)
+                                (if (if (< limit 1) true (< 32 limit))
+                                    (error "parallel limit must be between 1 and 32")
+                                    (%studio-worker-configure owner limit branch))
+                                (error "expected integer parallel limit")))))))
+        (list 'parallel-stats
+            (fn (arguments branch)
+                (%li-arity arguments 0)
+                (%studio-worker-stats owner)))))

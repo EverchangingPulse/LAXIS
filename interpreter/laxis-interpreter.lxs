@@ -61,6 +61,7 @@
 (def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch hygiene expansion-budget root-factory)))
 (def %li-restart-entry (class '%li-restart-entry nil '(kind)))
 (def %li-file-entry (class '%li-file-entry nil '(kind)))
+(def %li-host-service (class '%li-host-service nil '(entry)))
 (def %li-debug-session (class '%li-debug-session nil '(frame running)))
 (def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases compiler-macros compiler-expansion hot-bytecode expansion-budget)))
 
@@ -114,7 +115,7 @@
   (if (class? candidate)
       (let ((hidden
               (list %li-procedure %li-transformer %li-symbol-macro %li-operative %li-caller-evaluator %li-forwarder %li-sequence-entry
-                %li-eval-entry-class %li-read-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-runtime-only %li-phase-state %li-restart-entry %li-file-entry %li-frame-class %li-debug-session)))
+                %li-eval-entry-class %li-read-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-runtime-only %li-phase-state %li-restart-entry %li-file-entry %li-host-service %li-frame-class %li-debug-session)))
         (loop (if (null? hidden) false (not (eq? candidate (car hidden))))
           (set hidden (cdr hidden)))
         (not (null? hidden)))
@@ -325,6 +326,7 @@
         ((%li-object-of? value %li-macro-entry) true)
         ((%li-object-of? value %li-restart-entry) true)
         ((%li-object-of? value %li-file-entry) true)
+        ((%li-object-of? value %li-host-service) true)
         ((%li-object-of? value %li-object-entry) true)
         ((%li-object-of? value %li-promise-entry) true)
         ((%li-object-of? value %li-lazy-builder-entry) true)
@@ -637,12 +639,32 @@
       (%li-frame-access root 'define (car entry) (at entry 1)))
     root))
 
-; Runtime output belongs to the caller. A phase module can create a
-; child root with the same printer, but inherits its own current phase.
-(defn %li-runtime-environment (printer guarded)
+; Only the legacy host constructor resolves ambient services. A compiled
+; host installs its own named functions before guest code can execute.
+(defn %li-host-runtime-bindings ()
+  (list
+    (list 'parallel-limit parallel-limit)
+    (list 'parallel-stats parallel-stats)
+    (list 'worker-id worker-id)
+    (list 'wiki wiki)
+    (list 'random random)
+    (list 'semaphore semaphore)
+    (list 'semaphore-acquire! semaphore-acquire!)
+    (list 'semaphore-release! semaphore-release!)
+    (list 'checkpoint checkpoint)
+    (list 'checkpoint-arrive! checkpoint-arrive!)
+    (list 'checkpoint-await checkpoint-await)
+    (list 'collect collect)
+    (list 'heap-objects heap-objects)
+    (list 'heap-scopes heap-scopes)
+    (list 'pool-stats pool-stats)))
+
+; Runtime output and platform services belong to the caller. A phase
+; module inherits the provider, not the caller’s lexical bindings.
+(defn %li-runtime-environment (printer guarded bindings)
   (let ((root (%li-common-environment)))
     (raw-set-slot (raw-slot root 'phases) 'root-factory
-        (fn () (%li-runtime-environment printer guarded)))
+        (fn () (%li-runtime-environment printer guarded bindings)))
     (raw-set-slot root 'events (new %li-event-bus 1 0 nil))
     (raw-set-slot root 'timers (new %li-timer-state 0 1 nil false
         (fn () (%timer-monotonic-ms))
@@ -660,23 +682,8 @@
                                 (error "print unavailable during compiler or module syntax execution")
                                 (do (funcall printer value) value)))))
                 printer))
-        (list 'parallel-limit parallel-limit)
-        (list 'parallel-stats parallel-stats)
-        (list 'worker-id worker-id)
-        (list 'wiki wiki)
-        (list 'random random)
         (list 'reload-functions %li-reload-functions)
         (list 'rollback-functions %li-rollback-functions)
-        (list 'semaphore semaphore)
-        (list 'semaphore-acquire! semaphore-acquire!)
-        (list 'semaphore-release! semaphore-release!)
-        (list 'checkpoint checkpoint)
-        (list 'checkpoint-arrive! checkpoint-arrive!)
-        (list 'checkpoint-await checkpoint-await)
-        (list 'collect collect)
-        (list 'heap-objects heap-objects)
-        (list 'heap-scopes heap-scopes)
-        (list 'pool-stats pool-stats)
         (list 'read-text-file (new %li-file-entry 'read-text-file))
         (list 'load-image (new %li-file-entry 'load-image))
         (list 'save-image (new %li-file-entry 'save-image))
@@ -690,14 +697,32 @@
         (list 'every-ms (new %li-timer-entry 'every))
         (list 'cancel-timer (new %li-timer-entry 'cancel)))))
       (%li-frame-access root 'define (car entry) (at entry 1)))
+    (for/list ((entry bindings))
+      (%li-frame-access root 'define (car entry) (at entry 1)))
     root))
 
+; Each trusted entry takes the guest argument list and the caller's
+; isolation flag. Never expose the host entry itself to the guest.
+(defn %li-bind-host-service (binding)
+  (%li-arity binding 2)
+  (let ((name (%li-name (car binding))) (entry (at binding 1)))
+    (if (function? entry)
+        (list name (new %li-host-service entry))
+        (error "expected runtime service function"))))
+
+(defn laxis-interpreter-environment-with-services (printer bindings)
+  (if (function? printer)
+      (%li-runtime-environment printer true
+        (for/list ((binding bindings)) (%li-bind-host-service binding)))
+      (error "expected runtime printer function")))
+
 (defn laxis-interpreter-environment-with-printer (printer)
-  (if (function? printer) (%li-runtime-environment printer true)
+  (if (function? printer)
+      (%li-runtime-environment printer true (%li-host-runtime-bindings))
       (error "expected runtime printer function")))
 
 (defn laxis-interpreter-environment ()
-  (%li-runtime-environment print false))
+  (%li-runtime-environment print false (%li-host-runtime-bindings)))
 
 (defn %li-phase-denied-native-ir (ignored)
     (error "independent native IR unavailable in isolated or compile-time execution"))
@@ -1200,6 +1225,13 @@
       (%li-restart-query (raw-slot function 'kind) arguments caller))
     ((%li-object-of? function %li-file-entry)
       (%li-file-call (raw-slot function 'kind) arguments caller))
+    ((%li-object-of? function %li-host-service)
+      (let ((state (%li-phase-space caller)))
+        (if (if (raw-slot state 'syntax-phase) true
+                (not (null? (raw-slot state 'expansion-budget))))
+            (error "runtime service unavailable during compiler or module syntax execution")
+            (funcall (raw-slot function 'entry) arguments
+                (raw-slot state 'parallel-branch)))))
     ((%li-object-of? function %li-read-entry-class)
       (%li-read arguments caller))
     ((%li-object-of? function %li-eval-entry-class)

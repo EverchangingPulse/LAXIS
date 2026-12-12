@@ -18,3 +18,19 @@
   (catch error failure (= "print unavailable during compiler or module syntax execution" (ex-message failure)))))
 (assert-equal '(44 33 11) seen-first)
 (assert-equal '(22) seen-second)
+
+; Injected host services are first-class guest callables but syntax
+; execution may not call them, even through a module's inherited root.
+(def service-seen nil)
+(def service-root (laxis-interpreter-environment-with-services (fn (value) value)
+  (list (list 'test-service (fn (args branch)
+    (set service-seen (cons (list args branch) service-seen))
+    (car args))))))
+(assert-equal 9 (laxis-interpreter-eval '(funcall test-service 9) service-root))
+(assert-equal true (laxis-interpreter-eval
+  '(defphase-module host-services (syntax ()) (runtime () (test-service 10))) service-root))
+(assert-equal true (try (laxis-interpreter-eval
+  '(defphase-module host-services-syntax (syntax () (test-service 11)) (runtime ())) service-root)
+  (catch error failure
+    (= "runtime service unavailable during compiler or module syntax execution" (ex-message failure)))))
+(assert-equal '(((10) false) ((9) false)) service-seen)
