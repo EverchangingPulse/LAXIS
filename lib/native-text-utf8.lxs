@@ -1,0 +1,19 @@
+; Shared native UTF-8 scalar writer. The caller validates scalar range.
+(defn native_utf8_two ((sink :i64) (prefix :i64) (tail :i64)) :i64
+    (let ((status (native_text_sink_byte sink prefix)))
+        (if (< status 0) status (native_text_sink_byte sink (+ 128 (bit-and tail 63))))))
+
+(defn native_utf8_three ((sink :i64) (prefix :i64) (mid :i64) (tail :i64)) :i64
+    (let ((status (native_text_sink_byte sink prefix)))
+        (if (< status 0) status
+            (native_utf8_two sink (+ 128 (bit-and mid 63)) tail))))
+
+(defn native_utf8_emit ((sink :i64) (scalar :i64)) :i64
+    (if (< scalar 128) (native_text_sink_byte sink scalar)
+        (let ((mid (shift6 scalar)))
+            (if (< scalar 2048) (native_utf8_two sink (+ 192 mid) scalar)
+                (let ((high (shift6 mid)))
+                    (if (< scalar 65536) (native_utf8_three sink (+ 224 high) mid scalar)
+                        (let ((status (native_text_sink_byte sink (+ 240 (shift6 high)))))
+                            (if (< status 0) status
+                                (native_utf8_three sink (+ 128 (bit-and high 63)) mid scalar)))))))))

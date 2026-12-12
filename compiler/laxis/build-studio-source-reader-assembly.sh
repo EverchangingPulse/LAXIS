@@ -24,11 +24,14 @@ cd "$work"
           (native_pair 3 "laxis_native_startup_pair")
           (native_text_sink_new 0 "laxis_native_text_sink_new")
           (native_text_sink_byte 2 "laxis_native_text_sink_byte")
+          (native_value_kind 2 "laxis_arena_kind")
+          (native_scalar_payload 2 "laxis_arena_scalar_payload")
+          (native_utf8_emit 2 "laxis_reader_native_utf8_emit")
           (native_text_sink_done 3 "laxis_native_text_sink_done")
           (native_reverse_tail 4 "laxis_reader_native_reverse_tail")))))
 LXS
 } > compiler.lxs
-"$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/studio-source-reader.lxs" "$root/android-runtime/studio-memory-policy.lxs")
+"$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/studio-source-reader.lxs" "$root/android-runtime/studio-memory-policy.lxs" "$root/../../lib/laxon-strings.lxs")
 )" > generated.S
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

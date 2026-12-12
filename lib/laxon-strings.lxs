@@ -1,0 +1,63 @@
+; LaxON string reader. Walk bytes without materializing a character list,
+; using the runtime text sink and the same scalar decoder as LAXIS source.
+(defn laxon_copy_utf8 ((arena :i64) (source :i64) (sink :i64) (pos :i64) (end :i64)) :i64
+    (if (= pos end) 0
+        (let ((status (native_text_sink_byte sink (native_text_byte arena source pos))))
+            (if (< status 0) status (laxon_copy_utf8 arena source sink (+ pos 1) end)))))
+
+(defn laxon_simple_escape ((byte :i64)) :i64
+    (if (if (= byte 34) 1 (if (= byte 47) 1 (= byte 92))) byte
+        (if (= byte 98) 8 (if (= byte 102) 12 (if (= byte 110) 10
+            (if (= byte 114) 13 (if (= byte 116) 9 -1)))))))
+
+(defn laxon_unicode_scalar ((arena :i64) (source :i64) (pos :i64) (end :i64)) :i64
+    (let ((high (ss_hex_word arena source pos 4 0)))
+        (if (= end (+ pos 4)) high
+            (+ 65536 (+ (* (- high 55296) 1024)
+                (- (ss_hex_word arena source (+ pos 6) 4 0) 56320))))))
+
+(defn laxon_read_string_step ((arena :i64) (source :i64) (sink :i64) (pos :i64)) :i64
+    (let ((byte (native_text_byte arena source pos)))
+        (if (< byte 32) -52
+            (if (= byte 34) (+ pos 1)
+                (if (= byte 92)
+                    (let ((escape (native_text_byte arena source (+ pos 1))))
+                        (if (= escape 117)
+                            (let ((end (ss_unicode_escape arena source (+ pos 2) 4)))
+                                (if (< end 0) -52
+                                    (let ((status (native_utf8_emit sink
+                                            (laxon_unicode_scalar arena source (+ pos 2) end))))
+                                        (if (< status 0) status
+                                            (laxon_read_string_step arena source sink end)))))
+                            (let ((plain (laxon_simple_escape escape)))
+                                (if (< plain 0) -52
+                                    (let ((status (native_text_sink_byte sink plain)))
+                                        (if (< status 0) status
+                                            (laxon_read_string_step arena source sink (+ pos 2))))))))
+                    (let ((end (ss_utf8_next arena source pos byte)))
+                        (if (< end 0) -52
+                            (let ((status (laxon_copy_utf8 arena source sink pos end)))
+                                (if (< status 0) status
+                                    (laxon_read_string_step arena source sink end))))))))))
+
+(defn laxon_string_reply ((env :i64) (text :i64) (end :i64)) :i64
+    (if (< text 0) text
+        (let ((position (native_box_word env end)))
+            (if (< position 0) position
+                (let ((tail (native_pair env position 0)))
+                    (if (< tail 0) tail (native_pair env text tail)))))))
+
+(defn native_laxon_read_string ((env :i64) (source :i64) (position :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (native_value_kind arena position) 3)
+            (let ((start (native_scalar_payload arena position))
+                  (length (native_text_size arena source)))
+                (if (if (< start 0) 0 (if (< start length)
+                        (= (native_text_byte arena source start) 34) 0))
+                    (let ((sink (native_text_sink_new)))
+                        (if (= sink 0) -53
+                            (let ((end (laxon_read_string_step arena source sink (+ start 1))))
+                                (laxon_string_reply env
+                                    (native_text_sink_done env sink (if (< end 0) end 0)) end))))
+                    -52))
+            -52)))

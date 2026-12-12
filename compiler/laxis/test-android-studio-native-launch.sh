@@ -117,6 +117,7 @@ cat > dispatch.lxs <<'LXS'
                 (list git-conflict-active git-conflict-base git-conflict-ours git-conflict-theirs
                     git-conflict-worktree build-action git-admin-command git-output)))
         ((eq? event "ui-valid-utf8") (text-valid-utf8? argument))
+        ((eq? event "ui-laxon-string") (laxon-read-string argument 1))
         ((eq? event "ui-git-admin-guarded")
             (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
                 (git-admin-action "branch-management")
@@ -381,6 +382,7 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-origin-unsafe
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-admin-guarded
         timeout 15 "$qemu" ./launch "$mode" dispatch-text-valid-utf8
+        timeout 15 "$qemu" ./launch "$mode" dispatch-laxon-string
         printf '%s\n' '(+ 1 2)' '(+ 3 4)' > "$mode/src/git-editor-fixture.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-valid
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-stale

@@ -1,30 +1,11 @@
 ; Native transfer of agent config data, not source evaluation. The source
 ; arena contains reader tokens; the destination holds semantic Studio values.
-(defn agent_utf8_two ((sink :i64) (prefix :i64) (tail :i64)) :i64
-    (let ((status (agent_sink_byte sink prefix)))
-        (if (< status 0) status (agent_sink_byte sink (+ 128 (bit-and tail 63))))))
-
-(defn agent_utf8_three ((sink :i64) (prefix :i64) (mid :i64) (tail :i64)) :i64
-    (let ((status (agent_sink_byte sink prefix)))
-        (if (< status 0) status
-            (agent_utf8_two sink (+ 128 (bit-and mid 63)) tail))))
-
-(defn agent_utf8 ((sink :i64) (scalar :i64)) :i64
-    (if (< scalar 128) (agent_sink_byte sink scalar)
-        (let ((mid (shift6 scalar)))
-            (if (< scalar 2048) (agent_utf8_two sink (+ 192 mid) scalar)
-                (let ((high (shift6 mid)))
-                    (if (< scalar 65536) (agent_utf8_three sink (+ 224 high) mid scalar)
-                        (let ((status (agent_sink_byte sink (+ 240 (shift6 high)))))
-                            (if (< status 0) status
-                                (agent_utf8_three sink (+ 128 (bit-and high 63)) mid scalar)))))))))
-
 (defn agent_copy_text_loop ((arena :i64) (node :i64) (sink :i64) (pos :i64) (end :i64)) :i64
     (if (= pos end) 0
         (if (< end pos) -1
             (let ((scalar (layout_text_next arena node pos)))
                 (if (< scalar 0) -1
-                    (let ((status (agent_utf8 sink (bit-and scalar 2097151))))
+                    (let ((status (native_utf8_emit sink (bit-and scalar 2097151))))
                         (if (< status 0) status
                             (agent_copy_text_loop arena node sink (text_scalar_offset scalar) end))))))))
 

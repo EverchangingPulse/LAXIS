@@ -353,6 +353,27 @@ static int view_contains(struct text_view view,const char *needle) {
     return 0;
 }
 
+static int laxon_string_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const char *input=" \"caf\xc3\xa9\\/\\uD83D\\uDE00\\u0000\\n\" :";
+    const unsigned char expected[]="caf\xc3\xa9/\xf0\x9f\x98\x80\0\n";
+    int64_t result=laxis_studio_dispatch(&env,fd,str("ui-laxon-string"),str(input),empty);
+    if (result<0) fprintf(stderr,"LaxON string returned %lld\n",(long long)result);
+    CHECK(result>0);
+    const struct text_view decoded=laxis_arena_text_view(memory,laxis_arena_car(memory,result));
+    CHECK(decoded.data && decoded.length==sizeof(expected)-1 && !memcmp(decoded.data,expected,decoded.length));
+    const int64_t offset=laxis_arena_scalar_payload(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,result)));
+    CHECK(offset==(int64_t)strlen(input)-2);
+    const char *bad[]={" \"\\uD83D\"", " \"\\uDE00\"", " \"\\u00X0\"", " \"\\x10\"",
+        " \"raw\ncontrol\"", " \"\xc0\xaf\"", " \"unterminated", " x"};
+    for (size_t i=0;i<sizeof(bad)/sizeof(bad[0]);i++)
+        CHECK(laxis_studio_dispatch(&env,fd,str("ui-laxon-string"),str(bad[i]),empty)==-52);
+    puts("PASS: LaxON native JSON string decoder validates Unicode, offsets and malformed input");
+    return 0;
+}
+
 static int valid_utf8_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1224,6 +1245,7 @@ int main(int argc,char **argv) {
             !strncmp(argv[2],"dispatch-git-editor-",20) ? git_editor_dispatch(fd,argv[2]+20) :
             !strcmp(argv[2],"dispatch-git-conflict-confirm") ? git_conflict_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-conflict-stale") ? git_conflict_dispatch(fd,1) :
+            !strcmp(argv[2],"dispatch-laxon-string") ? laxon_string_dispatch(fd) :
             !strcmp(argv[2],"dispatch-text-valid-utf8") ? valid_utf8_dispatch(fd) :
             !strcmp(argv[2],"dispatch-git-admin-guarded") ? git_admin_dispatch(fd) :
             !strcmp(argv[2],"dispatch-git-origin-valid") ? git_origin_stash_dispatch(fd,0) :
