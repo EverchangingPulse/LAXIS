@@ -977,6 +977,10 @@
     (reverse results)))
 
 (defn %li-event-dispatch (kind arguments caller)
+  (if (raw-slot (%li-phase-space caller) 'parallel-branch)
+      (do (%li-arity arguments (if (eq? kind 'off) 1 2))
+          (error "events are not allowed in parallel branches"))
+      unit)
   (let ((bus (raw-slot (%li-session-frame caller) 'events)))
     (cond
       ((eq? kind 'on) (%li-event-register arguments bus))
@@ -1080,6 +1084,15 @@
           (finally (raw-set-slot state 'ticking false)))))))
 
 (defn %li-timer-dispatch (kind arguments caller)
+  (if (raw-slot (%li-phase-space caller) 'parallel-branch)
+      (cond
+        ((eq? kind 'clock)
+          (%li-arity arguments 0)
+          (error "clock unavailable inside parallel branch"))
+        (else
+          (%li-arity arguments (if (if (eq? kind 'after) true (eq? kind 'every)) 2 1))
+          (error "timers are not allowed in parallel branches")))
+      unit)
   (let ((state (raw-slot (%li-session-frame caller) 'timers)))
     (cond
       ((eq? kind 'clock) (%li-arity arguments 0) (raw-slot state 'clock))

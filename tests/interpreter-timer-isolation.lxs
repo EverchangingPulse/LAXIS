@@ -1,0 +1,41 @@
+(load "interpreter/laxis-interpreter.lxs")
+(def timer-isolation-first (laxis-interpreter-environment))
+(def timer-isolation-second (laxis-interpreter-environment))
+(defn timer-isolation-eval (program)
+  (laxis-interpreter-read-eval program timer-isolation-first))
+
+(assert-equal '("clock unavailable inside parallel branch"
+                "timers are not allowed in parallel branches"
+                "timers are not allowed in parallel branches"
+                "timers are not allowed in parallel branches"
+                "timers are not allowed in parallel branches"
+                "timers are not allowed in parallel branches"
+                "events are not allowed in parallel branches"
+                "events are not allowed in parallel branches"
+                "events are not allowed in parallel branches")
+  (timer-isolation-eval "(do
+    (defn handler (value) value)
+    (def timer (after-ms 2 handler))
+    (def subscription (on-event 'fixture handler))
+    (list
+      (handler-case (parallel (clock-ms)) (error (c) (ex-message c)))
+      (handler-case (parallel (after-ms 1 handler)) (error (c) (ex-message c)))
+      (handler-case (parallel (every-ms 1 handler)) (error (c) (ex-message c)))
+      (handler-case (parallel (cancel-timer timer)) (error (c) (ex-message c)))
+      (handler-case (parallel (advance-time-ms 1)) (error (c) (ex-message c)))
+      (handler-case (parallel (run-for-ms 1)) (error (c) (ex-message c)))
+      (handler-case (parallel (on-event 'fixture handler)) (error (c) (ex-message c)))
+      (handler-case (parallel (off-event subscription)) (error (c) (ex-message c)))
+      (handler-case (parallel (emit-event 'fixture 42)) (error (c) (ex-message c)))))"))
+
+(assert-equal '(0 1 2 (42) true () 2 2)
+  (timer-isolation-eval "(list (clock-ms) (advance-time-ms 2) (clock-ms)
+    (emit-event 'fixture 42) (off-event subscription) (emit-event 'fixture 42)
+    (after-ms 3 handler) (on-event 'fixture handler))"))
+(assert-equal '(0 0 ())
+  (laxis-interpreter-read-eval "(list (clock-ms) (advance-time-ms 2) (emit-event 'fixture 42))"
+    timer-isolation-second))
+(assert-equal "incorrect argument count"
+  (timer-isolation-eval "(handler-case (parallel (after-ms 1))
+    (error (c) (ex-message c)))"))
+(print "PASS: isolated workers reject all timer/event operations without changing the owner")
