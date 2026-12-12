@@ -1,0 +1,47 @@
+; Build-owned bounded ASCII conditions for the compiled FIFO.
+(defn bounded-queue-literal (label text entry)
+    (let ((bytes (text->codepoints text)) (data (text+ label "_bytes")))
+        (arm64-require (if (< 0 (length bytes)) (< (length bytes) 129) false)
+            "Expected a bounded queue condition literal")
+        (text+ label ":
+    adrp x1, " data "
+    add x1, x1, :lo12:" data
+            "
+    mov x2, #" (length bytes) "
+    b " entry "
+"
+            ".pushsection .rodata
+" data ":
+"
+            (arm64-reader-lexeme-bytes bytes) ".popsection
+")))
+
+(defn bounded-queue-literal-assembly ()
+    (let ((messages '("invalid bounded-queue capacity"
+                      "collection values must contain only immutable data"
+                      "expected bounded-queue" "empty collection" "expected integer"))
+          (index 0))
+        (let ((branches (for/list ((message messages))
+                           (let ((at index))
+                               (set index (+ index 1))
+                               (text+ "    cmp x1, #" at "
+    b.eq .Lbounded_queue_message_" at "
+")))))
+            (set index 0)
+            (text+ ".text
+.p2align 2
+.hidden laxis_bounded_queue_fault_text
+laxis_bounded_queue_fault_text:
+"
+                (apply text+ branches) "    mov x0, #-52
+    ret
+"
+                (apply text+ (for/list ((message messages))
+                    (let ((label (text+ ".Lbounded_queue_message_" index)))
+                        (set index (+ index 1))
+                        (bounded-queue-literal label message "laxis_native_startup_literal_text"))))
+                ".p2align 2
+.hidden laxis_bounded_queue_fault_type
+"
+                (bounded-queue-literal "laxis_bounded_queue_fault_type" "error"
+                    "laxis_native_intern_build_symbol")))))

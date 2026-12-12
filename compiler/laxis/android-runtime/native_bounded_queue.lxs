@@ -1,11 +1,118 @@
-; A fixed-capacity FIFO with stable identity. The session owns the ring;
-; only compiled LAXIS chooses positions, counts, and full/empty behavior.
+; A fixed-capacity, single-owner FIFO. Preserve the native kind-25 row ABI:
+; [25, byte-slab offset, capacity, head * 2^32 + count]. The slab can start
+; at an unaligned byte offset after text. Only these LAXIS checks authorize
+; the scalar memory ABI; neither guest arguments nor transfer data are pointers.
+(defn ring_capacity_ok ((capacity :i64)) :i64
+    (if (< 0 capacity) (< capacity 1000001) 0))
+
+(defn ring_storage_slab ((slots :i64)) :i64 (+ 32 (* slots 32)))
+
+(defn ring_storage_header_ok ((used :i64) (slots :i64) (bytes :i64) (limit :i64)) :i64
+    (if (< 0 slots)
+        (if (< slots 65532)
+            (if (< used 0) 0
+                (if (< slots used) 0
+                    (if (< bytes 0) 0 (if (< limit bytes) 0 (< limit 1048577))))) 0) 0))
+
+(defn ring_storage_publish ((arena :i64) (slot :i64) (bytes :i64) (capacity :i64)) :i64
+    (let ((row (* slot 32)))
+        (let ((tag (ring_store arena row 25))
+              (offset (ring_store arena (+ row 8) bytes))
+              (capacity_word (ring_store arena (+ row 16) capacity))
+              (empty (ring_store arena (+ row 24) 0))
+              (text_cursor (ring_store arena 16 (+ bytes (* capacity 8))))
+              (slot_cursor (ring_store arena 0 slot)))
+            slot)))
+
+(defn ring_storage_new ((env :i64) (capacity :i64)) :i64
+    (if (binding_control env 4) -50
+        (let ((arena (native_arena env)))
+            (if (= arena 0) -53
+                (let ((used (ring_load arena 0)) (slots (ring_load arena 8))
+                      (bytes (ring_load arena 16)) (limit (ring_load arena 24)))
+                    (if (if (ring_capacity_ok capacity) (ring_storage_header_ok used slots bytes limit) 0)
+                        (if (if (< used slots) (= (< (- limit bytes) (* capacity 8)) 0) 0)
+                            (ring_storage_publish arena (+ used 1) bytes capacity)
+                            -53)
+                        -53))))))
+
+(defn ring_storage_metadata_ok ((capacity :i64) (head :i64) (count :i64)
+                               (start :i64) (used :i64)) :i64
+    (if (ring_capacity_ok capacity)
+        (if (< head capacity)
+            (if (< capacity count) 0
+                (if (< start 0) 0 (= (< (- used start) (* capacity 8)) 0)))
+            0)
+        0))
+
+(defn ring_storage_valid ((arena :i64) (queue :i64)) :i64
+    (if (= arena 0) 0
+        (let ((used (ring_load arena 0)) (slots (ring_load arena 8))
+              (bytes (ring_load arena 16)) (limit (ring_load arena 24)))
+            (if (ring_storage_header_ok used slots bytes limit)
+                (if (if (< 0 queue) (= (< used queue) 0) 0)
+                    (let ((row (* queue 32)))
+                        (if (= (ring_load arena row) 25)
+                            (let ((packed (ring_load arena (+ row 24))))
+                                (if (< packed 0) 0
+                                    (ring_storage_metadata_ok (ring_load arena (+ row 16))
+                                        (word_div packed 4294967296) (bit-and packed 4294967295)
+                                        (ring_load arena (+ row 8)) bytes)))
+                            0))
+                    0)
+                0))))
+
+(defn ring_storage_meta ((env :i64) (queue :i64) (field :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (ring_storage_valid arena queue)
+            (let ((row (* queue 32)))
+                (if (= field 0) (ring_load arena (+ row 16))
+                    (let ((packed (ring_load arena (+ row 24))))
+                        (if (= field 1) (bit-and packed 4294967295)
+                            (word_div packed 4294967296)))))
+            -52)))
+
+(defn ring_storage_index_ok ((arena :i64) (queue :i64) (index :i64)) :i64
+    (if (ring_storage_valid arena queue)
+        (if (< index 0) 0 (< index (ring_load arena (+ (* queue 32) 16))))
+        0))
+
+(defn ring_storage_cell ((arena :i64) (queue :i64) (index :i64)) :i64
+    (+ (+ (ring_storage_slab (ring_load arena 8)) (ring_load arena (+ (* queue 32) 8)))
+        (* index 8)))
+
+(defn ring_storage_get ((env :i64) (queue :i64) (index :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (ring_storage_index_ok arena queue index)
+            (ring_load arena (ring_storage_cell arena queue index))
+            -52)))
+
+(defn ring_storage_put ((env :i64) (queue :i64) (index :i64) (item :i64)
+                       (count :i64) (head :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (ring_storage_index_ok arena queue index)
+            (let ((capacity (ring_load arena (+ (* queue 32) 16))))
+                (if (if (< count 0) 0 (if (< capacity count) 0 (if (< head 0) 0 (< head capacity))))
+                    (if (binding_control env 4) -50
+                        (let ((written (ring_store arena (ring_storage_cell arena queue index) item)))
+                            (ring_store arena (+ (* queue 32) 24) (+ (* head 4294967296) count))))
+                    -52))
+            -52)))
+
+(defn queue_fault ((env :i64) (message :i64)) :i64
+    (if (if (< message 0) 0 (< message 5))
+        (let ((type (queue_fault_type env)))
+            (if (< type 0) type
+                (let ((text (queue_fault_text env message)))
+                    (if (< text 0) text (queue_raise env text type)))))
+        -52))
+
 (defn bounded_queue_make_value ((env :i64) (size :i64)) :i64
     (let ((arena (native_arena env)))
         (if (= (arena_kind arena size) 3)
             (let ((capacity (arena_word arena size)))
                 (if (if (< 0 capacity) (< capacity 1000001) 0)
-                    (ring_new env capacity)
+                    (ring_storage_new env capacity)
                     (queue_fault env 0)))
             (queue_fault env 4))))
 
@@ -16,22 +123,22 @@
     (let ((valid (immutable_budget (native_arena env) item 0 524288)))
         (if (= valid -52) (queue_fault env 1)
             (if (< valid 0) valid
-                (let ((capacity (ring_meta env queue 0)) (size (ring_meta env queue 1))
-                      (head (ring_meta env queue 2)))
+                (let ((capacity (ring_storage_meta env queue 0)) (size (ring_storage_meta env queue 1))
+                      (head (ring_storage_meta env queue 2)))
                     (if (< capacity 0) (queue_fault env 2)
                         (if (= size capacity) (box_bool env 0)
                             (let ((accepted (box_bool env 1)))
                                 (if (< accepted 0) accepted
-                                    (let ((result (ring_put env queue (ring_next (+ head size) capacity)
+                                    (let ((result (ring_storage_put env queue (ring_next (+ head size) capacity)
                                                     item (+ size 1) head)))
                                         (if (< result 0) result accepted)))))))))))
 
 (defn bounded_queue_dequeue_value ((env :i64) (queue :i64)) :i64
-    (let ((capacity (ring_meta env queue 0)) (size (ring_meta env queue 1))
-          (head (ring_meta env queue 2)))
+    (let ((capacity (ring_storage_meta env queue 0)) (size (ring_storage_meta env queue 1))
+          (head (ring_storage_meta env queue 2)))
         (if (< capacity 0) (queue_fault env 2)
             (if (= size 0) (queue_fault env 3)
-                (let ((item (ring_get env queue head)))
+                (let ((item (ring_storage_get env queue head)))
                     (if (< item 0) item
-                        (let ((updated (ring_put env queue head 0 (- size 1) (ring_next (+ head 1) capacity))))
+                        (let ((updated (ring_storage_put env queue head 0 (- size 1) (ring_next (+ head 1) capacity))))
                             (if (< updated 0) updated item))))))))

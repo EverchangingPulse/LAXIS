@@ -359,4 +359,21 @@ laxis_native_record_args_tail:
     add x0,x0,#8
     ret
 .size laxis_native_record_args_tail, .-laxis_native_record_args_tail
+// Narrow storage ABI: the LAXIS owner has checked the complete byte span.
+// ARM64 scalar access permits unaligned data in the arena text slab.
+.global laxis_native_arena_load_word_at
+.hidden laxis_native_arena_load_word_at
+.type laxis_native_arena_load_word_at,%function
+laxis_native_arena_load_word_at:
+    ldr x0,[x0,x1]
+    ret
+.size laxis_native_arena_load_word_at, .-laxis_native_arena_load_word_at
+.global laxis_native_arena_store_word_at
+.hidden laxis_native_arena_store_word_at
+.type laxis_native_arena_store_word_at,%function
+laxis_native_arena_store_word_at:
+    str x2,[x0,x1]
+    mov x0,#0
+    ret
+.size laxis_native_arena_store_word_at, .-laxis_native_arena_store_word_at
 .section .note.GNU-stack,"",%progbits

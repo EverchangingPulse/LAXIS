@@ -1419,6 +1419,12 @@
                 false)
             false)))
 
+(defn arm64-boxed-test-queue-primitive? (name prior)
+    (if (= (arm64-startup-binding-op "%native-test-capability" prior) 12)
+        (arm64-control-name-member? name
+            '(bounded-queue bounded-queue-enqueue! bounded-queue-dequeue!))
+        false))
+
 (defn arm64-boxed-startup-value (value visible prior label end depth params targets locals)
     (arm64-require (< depth (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12) 33 13))
         "Boxed startup expression nesting limit")
@@ -1452,7 +1458,7 @@
                                     (if (arm64-boxed-promise-root? value prior) true
                                         (if (not (null? (arm64-boxed-guest-reader-lane value prior))) true
                                             (arm64-boxed-interpreter-root? value prior)))))
-                            false)))
+                            (arm64-boxed-test-queue-primitive? value prior))))
                 (text+ "Invalid boxed startup binding name: " value))
             (let ((name (text+ value)) (parameter (arm64-boxed-parameter-index value params 0))
                   (local (arm64-boxed-local value locals)))
@@ -1477,7 +1483,8 @@
                                             (if (not (null? timer)) (null? target)
                                                 (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
                                                     (if (not (null? (arm64-boxed-guest-reader-lane value prior))) true
-                                                        (arm64-boxed-studio-primitive? value)) false))
+                                                        (arm64-boxed-studio-primitive? value))
+                                                    (arm64-boxed-test-queue-primitive? value prior)))
                                             false)
                                         (if (not (null? (arm64-boxed-guest-reader-lane value prior)))
                                             (let ((descriptor (text+ "laxis_circular_descriptor_guest_read_"
@@ -2011,7 +2018,8 @@
                     (let ((index (arm64-boxed-studio-primitive-index (car value))))
                         (if (if (null? index) (not (null? (arm64-boxed-circular-primitive (car value))))
                                 (< 59 index))
-                            (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                            (if (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12) true
+                                    (arm64-boxed-test-queue-primitive? (car value) prior))
                                 (arm64-boxed-unshadowed? (car value) visible prior params locals) false) false))
                     false) false)
             (arm64-boxed-indirect-call (car value) (cdr value) visible prior label end depth params targets locals))

@@ -85,6 +85,10 @@ test "$(timeout 15 "$qemu" ./tests)" = true
 cp "$root/../../tests/native-timer-conditions.lxs" project/tests/timer-conditions.lxs
 build project/tests/timer-conditions.lxs
 test "$(timeout 15 "$qemu" ./tests)" = true
+cp "$root/../../tests/native-bounded-queue.lxs" project/tests/bounded-queue.lxs
+build project/tests/bounded-queue.lxs
+test "$(timeout 15 "$qemu" ./tests)" = true
+test "$(timeout 15 "$qemu" ./tests)" = true
 for invalid in bad-types bad-return; do
     build "project/tests/$invalid.lxs"
     code=0
