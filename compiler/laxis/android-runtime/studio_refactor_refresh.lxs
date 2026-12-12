@@ -1,0 +1,39 @@
+; The undo transaction is already on disk. This request never saves the
+; previous editor buffer or opens a path that was removed.
+(defn studio-refactor-refresh-error (message)
+    (list "refactor-refresh-error" message))
+
+(defn studio-refactor-refresh-path? (path)
+    (if (string? path)
+        (if (< (text-length path) 241) (host-safe-path? path) false)
+        false))
+
+(defn studio-refactor-refresh-saved (focus removed)
+    (if (not (studio-refactor-refresh-path? focus))
+        (studio-refactor-refresh-error "Invalid undo refresh target")
+        (if (not (host-file-present? focus))
+            (studio-refactor-refresh-error "No saved source to open after the refactor")
+            (if (if (string? removed)
+                    (if (eq? removed "") false
+                        (if (studio-refactor-refresh-path? removed)
+                            (host-file-present? removed) true))
+                    true)
+                (studio-refactor-refresh-error "The removed source changed after undo")
+                (do
+                    (if (eq? removed "") unit
+                        (set tabs (filter (fn (path) (not (eq? path removed))) tabs)))
+                    (open-file focus)
+                    (set build-action nil)
+                    (set observer-dirty false)
+                    (view))))))
+
+(defn studio-refactor-refresh (argument)
+    (if (< 2048 (text-length argument))
+        (studio-refactor-refresh-error "Invalid undo refresh target")
+        (let ((parsed (host-layout-read argument)))
+            (if (car parsed)
+                (let ((paths (at parsed 1)))
+                    (if (if (list? paths) (= (length paths) 2) false)
+                        (studio-refactor-refresh-saved (car paths) (at paths 1))
+                        (studio-refactor-refresh-error "Invalid undo refresh target")))
+                (studio-refactor-refresh-error "Invalid undo refresh target")))))

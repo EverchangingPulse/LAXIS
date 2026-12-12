@@ -1797,7 +1797,6 @@ public final class StudioActivity extends Activity {
     private Runnable pendingDraftWrite;
     private final java.util.Set<String> recoveredDraftPaths=new java.util.HashSet<>();
     private boolean draftProblemReported;
-    private static native byte[] nativeRefreshRefactor(byte[] focus,byte[] removed);
 
     private java.nio.file.Path historyWorkspace(){return new File(getFilesDir(),"workspace").toPath();}
     private boolean historyPath(String p){
@@ -2058,9 +2057,13 @@ public final class StudioActivity extends Activity {
                     if(change.after!=null)localHistory.capture(change.path,change.after);
                 }catch(IOException ignored){}
                 String focus=path.equals(removed)?fallback:path;
-                JSONArray result=new JSONArray(new String(nativeRefreshRefactor(utf(focus),utf(removed)),StandardCharsets.UTF_8));
+                String refresh="("+JSONObject.quote(focus)+" "+JSONObject.quote(removed)+")";
+                byte[] reply=requestNativeStudio("refactor-refresh",refresh,"");
+                JSONArray result=new JSONArray(new String(reply,StandardCharsets.UTF_8));
                 if(!result.getBoolean(0))throw new IOException(result.getString(1));
                 JSONArray model=result.getJSONArray(1);
+                if(model.length()==2&&"refactor-refresh-error".equals(model.optString(0)))
+                    throw new IOException(model.getString(1));
                 runOnUiThread(()->{
                     if(isDestroyed())return;
                     idle();

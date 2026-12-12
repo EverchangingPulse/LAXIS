@@ -96,6 +96,7 @@ if (( profile>=2 )); then
         cp "$root/phase-expansion.lxs" macro-phase.lxs
         cp "$root/android-runtime/studio_macro_worker.lxd" macro-worker.lxd
         cp "$root/android-runtime/studio_macro_inspect.lxs" macro-inspect.lxs
+        cp "$root/android-runtime/studio_refactor_refresh.lxs" refactor-refresh.lxs
         cp "$root/../../lib/alien-git.lxs" alien-git.lxs
         cp "$root/../../ide/alien-git-scoped-merge.lxs" alien-git-scoped-merge.lxs
         cp "$root/android-runtime/studio-alien-native.lxs" studio-alien-native.lxs
@@ -2851,13 +2852,16 @@ fi
         (launch-renderer-declarations forms '(build-module build-project ask-chatgpt)
             "production build and editor actions")
         (launch-production-dispatchers forms)
+        (read (text+ "(" (read-text-file "refactor-refresh.lxs") "\n)"))
         (list
             ; The first request renders only after it applies the real init arguments.
             (append '(defn studio-entry ()) (launch-promise-bindings)
                 '((studio-macro-roots-first) (studio-macro-roots-second)
                   (set git-history-page-edges (list "" "")) (set layout-style-edit-key 'button-radius)
                   (studio-layout-initialize) (chat-load-access) unit))
-            '(defn studio-dispatch (event argument edited) (dispatch event argument edited)))))
+            '(defn studio-dispatch (event argument edited)
+                (if (eq? event "refactor-refresh") (studio-refactor-refresh argument)
+                    (dispatch event argument edited))))))
 
 (defn launch-private-restart ()
     (arm64-standalone-reader-unit
