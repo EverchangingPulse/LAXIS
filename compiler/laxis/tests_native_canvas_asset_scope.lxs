@@ -1,0 +1,4 @@
+; Run against a real descriptor-confined project fixture. Expected is the
+; verified project name or nil; no source is evaluated by this probe.
+(defn studio-canvas-asset-scope-test (owner-project worker-project expected)
+    (eq? (studio-asset-project-for-request owner-project worker-project) expected))
