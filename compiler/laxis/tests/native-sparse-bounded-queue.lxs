@@ -1,0 +1,112 @@
+; Native tests exercise the owner API, not a synthetic change to FIFO count.
+(defn sparse_test_enqueue_series ((owner :i64) (token :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 0
+        (if (= (sparse_owner_enqueue owner token at) 1)
+            (sparse_test_enqueue_series owner token (+ at 1) end)
+            -52)))
+
+(defn sparse_test_open_series ((owner :i64) (count :i64)) :i64
+    (if (= count 0) 0
+        (if (< 0 (sparse_owner_open owner 1))
+            (sparse_test_open_series owner (- count 1)) -52)))
+
+(defn sparse_test_full_tail ((owner :i64) (token :i64)) :i64
+    (if (= (sparse_owner_size owner token) 999999)
+        (if (= (sparse_owner_at owner token 999998) 999998)
+            (if (= (sparse_owner_enqueue owner token 999999) 1)
+                (if (= (sparse_owner_enqueue owner token 1000000) 0)
+                    (if (= (sparse_owner_size owner token) 1000000)
+                        (if (= (sparse_owner_dequeue owner token) 0)
+                            (if (= (sparse_owner_enqueue owner token 1000000) 1)
+                                (if (= (sparse_owner_at owner token 999999) 1000000)
+                                    (= (sparse_owner_dequeue owner token) 1) 0) 0) 0) 0) 0) 0) 0) 0))
+
+(defn sparse_test_laziness ((owner :i64) (token :i64)) :i64
+    (let ((address (sparse_meta owner (sparse_lookup owner token) 1)))
+        (if (= (sparse_test_resident address 8000000) 0)
+            (if (= (sparse_owner_at owner token 0) -52)
+                (if (= (sparse_owner_enqueue owner token 0) 1)
+                    (if (= (sparse_test_resident address 8000000) 1)
+                        (if (= (sparse_test_enqueue_series owner token 1 999999) 0)
+                            (if (sparse_test_full_tail owner token)
+                                (< 1 (sparse_test_resident address 8000000)) 0)
+                            0) 0) 0) 0) 0)))
+
+(defn sparse_test_release_retry ((owner :i64) (token :i64)) :i64
+    (let ((old (sparse_meta owner (sparse_lookup owner token) 1))
+          (injected (sparse_test_unmap_fail)))
+        (if (= (sparse_owner_close owner) -1)
+            (if (= (sparse_meta owner 0 2) 8000000)
+                (if (= (sparse_owner_size owner token) 999999)
+                    (if (= (sparse_owner_open owner 1) -53)
+                        (if (= (sparse_owner_reset owner) 0)
+                            (if (sparse_test_unmapped old)
+                                (if (= (sparse_owner_enqueue owner token 7) -52)
+                                    (= (sparse_meta owner 0 2) 0) 0)
+                                0) 0) 0) 0) 0) 0)))
+
+(defn sparse_test_retry_open ((owner :i64)) :i64
+    (let ((injected (sparse_test_map_fail)))
+        (if (= (sparse_owner_open owner 1) -53)
+            (if (= (sparse_meta owner 0 2) 0)
+                (let ((token (sparse_owner_open owner 2)))
+                    (if (= token 1)
+                        (if (= (sparse_owner_enqueue owner token 7) 1)
+                            (if (= (sparse_owner_at owner token 0) 7)
+                                (= (sparse_owner_release owner token) 0) 0) 0) 0))
+                0) 0)))
+
+(defn sparse_test_exact_budget ((owner :i64)) :i64
+    (let ((almost (sparse_owner_open owner 999999)) (last (sparse_owner_open owner 1)))
+        (if (if (= almost 3) (= last 4) 0)
+            (if (if (= (sparse_meta owner 0 2) 8000000)
+                    (= (sparse_owner_size owner 2) -52) 0)
+                (if (= (sparse_owner_open owner 1) -53)
+                    (= (sparse_owner_reset owner) 0) 0) 0) 0)))
+
+(defn sparse_test_owner_limits ((owner :i64)) :i64
+    (if (if (= (sparse_owner_open owner 0) -52) (= (sparse_owner_open owner 1000001) -52) 0)
+        (if (= (sparse_test_open_series owner 8) 0)
+            (if (= (sparse_owner_open owner 1) -53)
+                (if (= (sparse_owner_reset owner) 0)
+                    (if (= (sparse_owner_close owner) 0)
+                        (if (= (sparse_owner_close owner) 0)
+                            (if (= (sparse_owner_open owner 1) -52)
+                                (= (sparse_owner_init owner) -52) 0) 0) 0) 0) 0) 0) 0))
+
+(defn sparse_test_finalize ((owner :i64) (peer :i64) (token :i64)) :i64
+    (if (sparse_test_release_retry owner token)
+        (if (sparse_test_exact_budget owner)
+            (if (sparse_test_owner_limits owner)
+                (if (= (sparse_owner_close peer) 0) 0 13)
+                9)
+            8)
+        7))
+
+(defn sparse_test_big_stage ((owner :i64) (peer :i64) (token :i64) (peer_token :i64)) :i64
+    (if (if (= token 2) (= peer_token 1) 0)
+        (if (if (= (sparse_owner_open owner 1) -53)
+                (= (sparse_owner_capacity owner token) 1000000) 0)
+            (if (= (sparse_owner_at owner token 0) -52)
+                (if (sparse_test_laziness owner token)
+                    (if (= (sparse_owner_size peer peer_token) 0)
+                        (if (= (sparse_test_resident
+                                 (sparse_meta peer (sparse_lookup peer peer_token) 1) 8000000) 0)
+                            (sparse_test_finalize owner peer token)
+                            6)
+                        5)
+                    4)
+                3)
+            2)
+        1))
+
+(defn sparse_owner_selftest ((owner :i64) (peer :i64)) :i64
+    (if (= (sparse_owner_init owner) 0)
+        (if (= (sparse_owner_init peer) 0)
+            (if (sparse_test_retry_open owner)
+                (let ((token (sparse_owner_open owner 1000000))
+                      (peer_token (sparse_owner_open peer 1000000)))
+                    (sparse_test_big_stage owner peer token peer_token))
+                10)
+            11)
+        12))

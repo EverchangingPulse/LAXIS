@@ -1,3 +1,71 @@
+#ifdef LAXIS_SPARSE_QUEUE_FIXTURE
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+/* Offline-only OS probes and one-shot faults. Queue assertions and policy
+ * are compiled from the LAXIS fixture, never linked into the app. */
+extern int64_t laxis_reader_sparse_owner_selftest(void*,void*);
+static int fail_map,fail_unmap;
+static size_t open_maps;
+
+void *laxis_test_sparse_mmap(void *address,size_t size,int prot,int flags,int fd,off_t offset) {
+    if (fail_map) {
+        fail_map=0;
+        errno=ENOMEM;
+        return MAP_FAILED;
+    }
+    void *result=mmap(address,size,prot,flags,fd,offset);
+    if (result!=MAP_FAILED) ++open_maps;
+    return result;
+}
+
+int laxis_test_sparse_munmap(void *address,size_t size) {
+    if (fail_unmap) {
+        fail_unmap=0;
+        errno=EAGAIN;
+        return -1;
+    }
+    const int result=munmap(address,size);
+    if (result==0) --open_maps;
+    return result;
+}
+
+int64_t laxis_test_sparse_map_fail(void) { fail_map=1; return 0; }
+int64_t laxis_test_sparse_unmap_fail(void) { fail_unmap=1; return 0; }
+int64_t laxis_test_sparse_unmapped(void *address) {
+    unsigned char state=0;
+    errno=0;
+    return mincore(address,(size_t)sysconf(_SC_PAGESIZE),&state)<0 && errno==ENOMEM;
+}
+
+int64_t laxis_test_sparse_resident(void *address,size_t bytes) {
+    unsigned char state[2048];
+    const long raw_page=sysconf(_SC_PAGESIZE);
+    if (raw_page<=0) return -1;
+    const size_t page=(size_t)raw_page,pages=(bytes+page-1)/page;
+    if (pages>sizeof state || mincore(address,bytes,state)!=0) return -1;
+    int64_t resident=0;
+    for (size_t i=0;i<pages;++i) resident+=(state[i]&1)!=0;
+    printf("Sparse backing %zu logical bytes, %zu-byte pages: %lld resident\n",
+           bytes,page,(long long)resident);
+    return resident;
+}
+
+int main(void) {
+    _Alignas(8) uint64_t owner[44]={0}, peer[44]={0};
+    const int64_t outcome=laxis_reader_sparse_owner_selftest(owner,peer);
+    if (outcome!=0 || open_maps || fail_map || fail_unmap) {
+        fprintf(stderr,"Sparse fixture failed at LAXIS checkpoint %lld; mappings remaining %zu\n",
+                (long long)outcome,open_maps);
+        return 1;
+    }
+    puts("PASS: native sparse FIFO reaches 1,000,000 cells, wraps, enforces exact limits and retires all owner mappings");
+    return 0;
+}
+#else
 #include "timer-session.h"
 #include "native-callables.h"
 #include <stdio.h>
@@ -553,3 +621,5 @@ int main(void) {
     check_render_shadow();
     check_registration_exhaustion();
 }
+
+#endif

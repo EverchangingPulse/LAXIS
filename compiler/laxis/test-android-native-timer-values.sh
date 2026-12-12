@@ -71,3 +71,12 @@ LXS
     "$root"/android-runtime/{timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,timer-session.c,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
     "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -lm -o timer-values-test
 timeout 15 "$qemu" ./timer-values-test
+
+# Module-only stage: this does not widen or replace the linked kind-25 ABI.
+bash "$root/build-native-callables-assembly.sh" --sparse-fixture "$bootstrap" sparse.S
+"$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static \
+    -Wl,--no-undefined -DLAXIS_SPARSE_QUEUE_FIXTURE -ffunction-sections \
+    -Wl,--gc-sections "$root/tests-android-native-timer-values.c" sparse.S \
+    "$root/android-runtime/native-callable-slots.S" "$root/standalone-runtime/value-arena.S" \
+    "$root/standalone-proof/bionic-test-tls.S" -o sparse-queue-test
+timeout 90 "$qemu" ./sparse-queue-test
