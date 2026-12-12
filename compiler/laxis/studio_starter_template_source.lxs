@@ -12,12 +12,13 @@
                 false))
         false))
 
-(defn emit-starter-template-source (counter-blob test-blob)
+(defn emit-starter-template-source (counter-blob test-blob build-revision)
     (let ((counter (read-text-file counter-blob))
           (tests (read-text-file test-blob)))
         (if (if (starter-template-source-ok? counter)
-                (starter-template-source-ok? tests) false)
+                (if (starter-template-source-ok? tests) (= (text-length build-revision) 64) false) false)
             (list true
                 (text+ (starter-template-emit-definition 'studio-starter-counter-source counter)
-                       (starter-template-emit-definition 'studio-starter-counter-tests tests)))
+                       (starter-template-emit-definition 'studio-starter-counter-tests tests)
+                       (starter-template-emit-definition 'studio-starter-build-provenance build-revision)))
             (list false "Invalid build-owned Counter template blobs."))))

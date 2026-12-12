@@ -1564,6 +1564,15 @@ starter_export laxis_starter_owner_scope
 // effects. The compiled operation plan never escapes this function.
 // Negative compiler/transport status is preserved through cleanup.
 starter_export laxis_starter_bridge_dispatch
+    mov x5,xzr
+    b .Lstarter_bridge_entry
+#ifdef LAXIS_ENABLE_STARTER_JOURNAL_COMPOSITE
+.Lstarter_bridge_packet:
+    mov x5,#1
+.Lstarter_bridge_entry:
+#else
+.Lstarter_bridge_entry:
+#endif
     cbz x3,.Lowner_bad
     cbz x4,.Lowner_bad
     stp xzr,xzr,[x3]
@@ -1585,7 +1594,12 @@ starter_export laxis_starter_bridge_dispatch
     ldr x20,[x0]
     mov x21,x3
     mov x22,x4
+    cbnz x5,.Lstarter_bridge_use_packet
     bl laxis_aot_starter_native_request
+    b .Lstarter_bridge_have_packet
+.Lstarter_bridge_use_packet:
+    mov x0,x1
+.Lstarter_bridge_have_packet:
     mov x23,x0
     tbnz x0,#63,.Lstarter_bridge_finish
     mov x1,x23
@@ -2074,6 +2088,237 @@ starter_export laxis_starter_journal_io
 .Lsj_dot:
     .asciz "."
 .size laxis_starter_journal_io, .-laxis_starter_journal_io
+#endif
+#if defined(LAXIS_ENABLE_STARTER_OWNER) && defined(LAXIS_ENABLE_STARTER_OWNER_BRIDGE) && defined(LAXIS_ENABLE_STARTER_JOURNAL_IO) && defined(LAXIS_ENABLE_STARTER_JOURNAL_COMPOSITE)
+// Opt-in bridge: env, two boxed arguments (metadata, operation ID), count,
+// trusted pinned journal (fd/dev/ino), native receipt, outcome words.
+// Outcome words are (reserve result, owner result, final CAS result).
+// -125 means not attempted; no raw pointers or filename hints are returned
+// as boxed guest values. The name-scoped receipt remains caller-owned.
+.equ sc_ws, 112
+.equ sc_pinned, 240
+.equ sc_bytes, 272
+.equ sc_key, 352
+.equ sc_table, 392
+.equ sc_data, 448
+.equ sc_frame, 5568
+
+.p2align 2
+starter_export laxis_starter_journal_dispatch
+    cbz x5,.Lstarter_bad_arg
+    mov x9,#-125
+    stp x9,x9,[x5]
+    str x9,[x5,#16]
+    cbz x4,.Lstarter_bad_arg
+    stp xzr,xzr,[x4]
+    stp xzr,xzr,[x4,#16]
+    cbz x3,.Lstarter_bad_arg
+    cbz x0,.Lstarter_bad_arg
+    cbz x1,.Lstarter_bad_arg
+    cmp x2,#2
+    b.ne .Lstarter_bad_arg
+    sub sp,sp,#4096
+    sub sp,sp,#sc_frame-4096
+    stp x29,x30,[sp]
+    stp x19,x20,[sp,#16]
+    stp x21,x22,[sp,#32]
+    stp x23,x24,[sp,#48]
+    stp x25,x26,[sp,#64]
+    stp x27,x28,[sp,#80]
+    stp x1,x2,[sp,#96]
+    mov x19,x0
+    ldr x20,[x0]
+    mov x21,x4
+    mov x22,x5
+    ldp x9,x10,[x3]
+    ldr x11,[x3,#16]
+    stp x9,x10,[sp,#sc_pinned]
+    str x11,[sp,#sc_pinned+16]
+    ldr w9,[x19,#starter_env_dispatch]
+    cmp w9,#2
+    b.ne .Lsc_stale
+    ldr w9,[x19,#starter_env_fd]
+    cbz w9,.Lsc_stale
+    sub w0,w9,#1
+    add x1,sp,#sc_ws
+    mov w8,#80                  // fstat the actual borrowed workspace
+    svc #0
+    cbnz x0,.Lsc_stale
+    ldp x9,x10,[sp,#sc_ws]
+    ldr x11,[x19,#starter_env_device]
+    ldr x12,[x19,#starter_env_inode]
+    cmp x9,x11
+    ccmp x10,x12,#0,eq
+    b.ne .Lsc_stale
+    ldp x11,x12,[sp,#sc_pinned+8]
+    cmp x9,x11
+    ccmp x10,x12,#0,eq
+    b.eq .Lsc_stale             // never accept workspace as the journal
+    mov x0,x19
+    ldp x1,x2,[sp,#96]
+    bl laxis_aot_starter_journal_job
+    tbnz x0,#63,.Lsc_return
+    mov x23,x0
+    mov x1,x23
+    mov x0,x20
+    bl laxis_arena_car
+    mov x1,x0
+    mov x0,x20
+    bl laxis_arena_scalar_payload
+    cmp x0,#1
+    b.ne .Lsc_declined
+    mov x0,x20
+    mov x1,x23
+    bl laxis_arena_cdr
+    mov x25,x0
+.macro sc_pop
+    mov x0,x20
+    mov x1,x25
+    bl laxis_arena_car
+    tbnz x0,#63,.Lsc_malformed
+    mov x28,x0
+    mov x0,x20
+    mov x1,x25
+    bl laxis_arena_cdr
+    tbnz x0,#63,.Lsc_malformed
+    mov x25,x0
+.endm
+    sc_pop
+    mov x23,x28                // prevalidated project packet
+    sc_pop
+    mov x0,x20
+    mov x1,x28
+    bl laxis_arena_text_view
+    cbz x0,.Lsc_malformed
+    cmp x1,#32
+    b.ne .Lsc_malformed
+    mov x1,x0
+    add x0,sp,#sc_key
+    mov x2,#32
+    bl memcpy
+    sc_pop
+    mov x0,x20
+    mov x1,x28
+    bl laxis_arena_text_view
+    cbz x0,.Lsc_malformed
+    cmp x1,#48
+    b.ne .Lsc_malformed
+    mov x1,x0
+    add x0,sp,#sc_table
+    mov x2,#48
+    bl memcpy
+    add x9,sp,#sc_table
+    mov x10,#48
+.Lsc_check_table:
+    ldrb w11,[x9],#1
+    sub w11,w11,#48
+    cmp w11,#4
+    b.hi .Lsc_malformed
+    subs x10,x10,#1
+    b.ne .Lsc_check_table
+    sc_pop
+    cbnz x25,.Lsc_malformed
+    mov x25,x28
+    mov x26,xzr
+.Lsc_copy_bytes:
+    sc_pop
+    mov x0,x20
+    mov x1,x28
+    bl laxis_arena_text_view
+    cbz x0,.Lsc_malformed
+    sub x9,x1,#1
+    cmp x9,#1024
+    b.hs .Lsc_malformed
+    add x9,sp,#sc_data
+    add x9,x9,x26,lsl #10
+    add x10,sp,#sc_bytes
+    add x10,x10,x26,lsl #4
+    stp x9,x1,[x10]
+    mov x2,x1
+    mov x1,x0
+    mov x0,x9
+    bl memcpy
+    add x26,x26,#1
+    cmp x26,#5
+    b.lo .Lsc_copy_bytes
+    cbnz x25,.Lsc_malformed
+    // First possible write: durable reserve before any project work.
+    add x0,sp,#sc_pinned
+    mov x1,#1
+    add x2,sp,#sc_key
+    mov x3,#32
+    mov x4,xzr
+    mov x5,xzr
+    ldp x6,x7,[sp,#sc_bytes]
+    bl laxis_starter_journal_io
+    str x0,[x22]
+    cbnz x0,.Lsc_no_effect
+    mov x0,x19
+    mov x1,x23
+    mov x2,#1
+    mov x3,x21
+    add x4,x22,#8
+    bl .Lstarter_bridge_packet
+    cbnz x0,.Lsc_no_effect      // retain pending on malformed/unknown
+    // Select precompiled bytes by raw numeric ABI category. No policy names,
+    // parser, arena or LAXIS re-entry after native publication.
+    ldr x9,[x21,#8]
+    cmp x9,#3
+    b.hi .Lsc_no_effect
+    add x9,x9,x9,lsl #1
+    ldr x10,[x21]
+    cmp x10,#0
+    cset x11,ge
+    cset x10,gt
+    add x9,x9,x11
+    add x9,x9,x10
+    ldr x10,[x22,#8]
+    mov x11,#3
+    cmp x10,#1
+    b.gt .Lsc_status_index
+    cmp x10,#0
+    cset x11,ge
+    cset x10,gt
+    add x11,x11,x10
+.Lsc_status_index:
+    add x9,x11,x9,lsl #2
+    add x10,sp,#sc_table
+    ldrb w9,[x10,x9]
+    sub w9,w9,#48
+    cbz w9,.Lsc_no_effect       // unknown stays pending
+    add x0,sp,#sc_pinned
+    mov x1,#2
+    add x2,sp,#sc_key
+    mov x3,#32
+    ldp x4,x5,[sp,#sc_bytes]
+    add x10,sp,#sc_bytes
+    add x10,x10,x9,lsl #4
+    ldp x6,x7,[x10]
+    bl laxis_starter_journal_io
+    str x0,[x22,#16]
+.Lsc_no_effect:
+    mov x0,xzr
+    b .Lsc_return
+.Lsc_stale:
+    mov x0,#-50
+    b .Lsc_return
+.Lsc_declined:
+    mov x0,x23
+    b .Lsc_return
+.Lsc_malformed:
+    mov x0,#-22
+.Lsc_return:
+    ldp x27,x28,[sp,#80]
+    ldp x25,x26,[sp,#64]
+    ldp x23,x24,[sp,#48]
+    ldp x21,x22,[sp,#32]
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp]
+    add sp,sp,#sc_frame-4096
+    add sp,sp,#4096
+    ret
+.purgem sc_pop
+.size laxis_starter_journal_dispatch, .-laxis_starter_journal_dispatch
 #endif
 .purgem starter_export
 #endif

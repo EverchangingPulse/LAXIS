@@ -89,3 +89,45 @@
             "A durable receipt could not be reserved. This request did not start publication.")
         ((eq? status 'invalid-request) "Invalid starter receipt identity.")
         (else "No verified starter receipt is available.")))
+
+; Finite native ABI classifications. All receipt meanings and serialized
+; records are fixed by LAXIS before reserve. No arena call is needed later.
+(defn starter-journal-slot (state)
+    (cond ((eq? state 'committed) "1")
+          ((eq? state 'committed-unsynced) "2")
+          ((eq? state 'not-published) "3")
+          ((eq? state 'cleanup-incomplete) "4")
+          (else "0")))
+
+(defn starter-journal-lut-statuses (state cleanup statuses)
+    (if (null? statuses) ""
+        (text+ (starter-journal-slot
+                   (starter-journal-native-state (list (car statuses) state cleanup)))
+            (starter-journal-lut-statuses state cleanup (cdr statuses)))))
+
+(defn starter-journal-lut-cleanups (state cleanups statuses)
+    (if (null? cleanups) ""
+        (text+ (starter-journal-lut-statuses state (car cleanups) statuses)
+            (starter-journal-lut-cleanups state (cdr cleanups) statuses))))
+
+(defn starter-journal-lut (states cleanups statuses)
+    (if (null? states) ""
+        (text+ (starter-journal-lut-cleanups (car states) cleanups statuses)
+            (starter-journal-lut (cdr states) cleanups statuses))))
+
+(defn starter-journal-lut-bytes ()
+    (starter-journal-lut '(0 1 2 3) '(-1 0 1) '(-1 0 1 2)))
+
+(defn starter-journal-serialized (id provenance)
+    (map (fn (state) (studio-data-repr (starter-journal-record id provenance state)))
+        '(pending committed committed-unsynced not-published cleanup-incomplete)))
+
+(defn studio-starter-journal-job (argument id)
+    (let ((provenance (studio-starter-build-provenance)))
+        (if (starter-journal-key? id provenance)
+            (let ((project (studio-starter-native-request argument)))
+                (if (car project)
+                    (list true project id (starter-journal-lut-bytes)
+                        (starter-journal-serialized id provenance))
+                    project))
+            (list false "Invalid starter receipt identity."))))

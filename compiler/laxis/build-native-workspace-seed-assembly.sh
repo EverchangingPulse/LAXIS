@@ -8,6 +8,7 @@ if [[ ${1:-} == --starter-template-source ]]; then
     root=$(cd -- "$(dirname -- "$0")" && pwd)
     repo=$(git -C "$root" rev-parse --show-toplevel)
     commit=$(git -C "$repo" rev-parse --verify HEAD^{commit})
+    [[ "$commit" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid starter build provenance" >&2; exit 2; }
     bootstrap=$(realpath -- "$2")
     out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
     [[ "$out" == *.lxs && ! -L "$out" && ( ! -e "$out" || -f "$out" ) ]] || exit 2
@@ -32,7 +33,7 @@ if [[ ${1:-} == --starter-template-source ]]; then
     capture examples/standalone-counter/tests/counter-tests.lxs "$work/tests.lxs"
     pending=$(mktemp --tmpdir="$(dirname -- "$out")" .laxis-starter-provider-XXXXXXXX.lxs)
     "$bootstrap" call-task "$root/studio_starter_template_source.lxs" emit-starter-template-source \
-        "$work/counter.lxs" "$work/tests.lxs" > "$pending"
+        "$work/counter.lxs" "$work/tests.lxs" "$commit" > "$pending"
     mv -T -- "$pending" "$out"
     pending=
     exit
