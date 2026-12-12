@@ -9,6 +9,14 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
+{
+    cat "$root/lib/sequence.lxs"
+    grep '^(defn member?' "$root/android/app/src/main/assets/studio.lxs"
+    grep '^(defn ps-unique ' "$root/ide/project-system.lxs"
+    cat "$root/compiler/laxis/android-runtime/studio_project_export.lxs" \
+        "$root/compiler/laxis/tests_studio_export_declarations.lxs"
+} > "$work/export-declarations.lxs"
+"$bootstrap" call-task "$work/export-declarations.lxs" check-studio-export-declarations
 python3 - <<'PY'
 import json
 from pathlib import Path
