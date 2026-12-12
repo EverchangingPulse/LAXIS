@@ -881,6 +881,26 @@ fi
     (map (fn (name) (launch-project-creation-rewrite (launch-scalar-definition forms name)))
         '(ps-manifest ps-project-doc ps-sync-project-list activate-project switch-project new-project)))
 
+(defn launch-module-creation-rewrite (form)
+    (if (cons? form)
+        (cond
+            ((arm64-source-head? form 'quote) form)
+            ((= form '(if (member? source (host-files)) unit (host-write source "")))
+                '(studio-create-empty-file source))
+            ((= form '(member? manifest (host-files))) '(host-file-present? manifest))
+            ((= form '(ps-manifest-text (ps-module-doc name)))
+                '(studio-project-manifest-text (ps-module-doc name)))
+            ((= form '(text+ next)) '(studio-project-manifest-text next))
+            ((= form '(text+ (list 'load (text+ "src/lib/" name ".lxs"))))
+                '(studio-data-repr (list 'load (text+ "src/lib/" name ".lxs"))))
+            (else (cons (launch-module-creation-rewrite (car form))
+                        (launch-module-creation-rewrite (cdr form)))))
+        form))
+
+(defn launch-module-creation (forms)
+    (map (fn (name) (launch-module-creation-rewrite (launch-scalar-definition forms name)))
+        '(ps-module-path ps-module-doc ps-create-module new-module)))
+
 (defn launch-project-properties (forms)
     (map launch-project-property-rewrite
         (launch-renderer-declarations forms '(ps-replace-field ps-set-field ps-properties
@@ -2091,6 +2111,7 @@ fi
                        (read (text+ "(" (read-text-file "project-dependency.lxs") "\n)"))
                        (launch-project-properties forms)
                        (launch-project-creation forms)
+                       (launch-module-creation forms)
                        (launch-chat-local-actions forms)
                        (launch-chat-router forms)
                        (launch-git-editor-actions forms)

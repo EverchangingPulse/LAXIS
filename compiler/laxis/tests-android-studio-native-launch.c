@@ -538,6 +538,24 @@ static int device_capabilities_dispatch(int fd) {
     return 0;
 }
 
+static int create_module_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t result=laxis_studio_dispatch(&env,fd,str("ui-new-module"),str("native-lib"),empty);
+    if (result<0) fprintf(stderr,"New Module returned %lld\n",(long long)result);
+    CHECK(result>0);
+    expect_text(laxis_arena_car(memory,result),"Created module: projects/planner/modules/native-lib/native-lib.lxd");
+    result=laxis_arena_cdr(memory,result);
+    expect_text(laxis_arena_car(memory,result),"projects/planner/src/lib/native-lib.lxs");
+    expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,result)),"(defn existing () 42)\n");
+    result=laxis_studio_dispatch(&env,fd,str("ui-new-module"),str("native-lib"),empty);
+    CHECK(result>0);
+    expect_text(laxis_arena_car(memory,result),"Module already declared");
+    puts("PASS: native New Module updates its project, opens existing source unchanged, and rejects duplicates");
+    return 0;
+}
+
 static int create_project_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1565,6 +1583,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-git-admin-guarded") ? git_admin_dispatch(fd) :
             !strcmp(argv[2],"dispatch-device-capabilities") ? device_capabilities_dispatch(fd) :
             !strcmp(argv[2],"dispatch-callable-slots") ? callable_slots_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-project") ? create_project_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-source") ? create_source_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-build-match") ? request_build_dispatch(fd,1) :

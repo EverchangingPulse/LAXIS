@@ -321,6 +321,8 @@ cat > dispatch.lxs <<'LXS'
         ((eq? event "standalone-native-plan") (studio-project-export-plan argument))
         ((eq? event "standalone-native-inputs") (studio-project-export-inputs argument))
         ((eq? event "project-apk") (do (set project argument) (ps-project-apk) (list build-action status)))
+        ((eq? event "ui-new-module")
+            (do (switch-project "planner") (new-module argument) (list status active buffer)))
         ((eq? event "ui-new-project")
             (do (new-project argument) (list status active project buffer)))
         ((eq? event "ui-switch-project")
@@ -540,6 +542,16 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-properties-startup
         grep -Fq '(startup-project "planner")' "$mode/Workspace.lxw"
         timeout 15 "$qemu" ./launch "$mode" dispatch-create-project
+        cp -- "$mode/projects/planner/planner.lxp" before-module.lxp
+        mkdir -p "$mode/projects/planner/src/lib"
+        printf '%s\n' '(defn existing () 42)' > "$mode/projects/planner/src/lib/native-lib.lxs"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-create-module
+        grep -Fq '(modules ("base" "native-lib"))' "$mode/projects/planner/planner.lxp"
+        grep -Fq '(kind module)' "$mode/projects/planner/modules/native-lib/native-lib.lxd"
+        grep -Fxq '(load "src/lib/native-lib.lxs")' "$mode/projects/planner/modules/native-lib/tests/core.lxs"
+        grep -Fxq '(defn existing () 42)' "$mode/projects/planner/src/lib/native-lib.lxs"
+        cp -- before-module.lxp "$mode/projects/planner/planner.lxp"
+        rm -r -- "$mode/projects/planner/modules/native-lib" "$mode/projects/planner/src/lib"
         grep -Fq '(startup-project "planner")' "$mode/Workspace.lxw"
         grep -Fq '"projects/native-new/native-new.lxp"' "$mode/Workspace.lxw"
         grep -Fq '(assert-equal 42 (+ 20 22))' "$mode/projects/native-new/tests/check-project.lxs"
