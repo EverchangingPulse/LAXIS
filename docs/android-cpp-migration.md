@@ -1,5 +1,24 @@
 # C++ and Java boundaries in LAXIS Studio
 
+## Verify the linked Android Studio library
+
+Android's CMake project can link the actual Studio JNI library before the
+remaining release targets are ready. The host bootstrap runs the LAXIS
+compiler during the build; it is not linked into Studio.
+
+```sh
+cmake -S android/app/src/main/cpp -B /tmp/laxis-studio-jni -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
+  -DLAXIS_VERIFY_STUDIO_JNI=ON -DLAXIS_STUDIO_BOOTSTRAP="/absolute/path/to/host-bootstrap"
+cmake --build /tmp/laxis-studio-jni --target lisp_studio
+```
+
+This checks the ARM64 shared-library link, not APK installation or a real
+Android activity. Verification mode does not provide the release executable
+or standalone app launcher, and the normal configuration still requires
+both. The inventory and milestones below are historical.
+
 The [per-file inventory](android-cpp-usage.tsv) covers 322 C++ sources, headers
 and generated-header templates at baseline 288e7c8. It follows Ninja target
 dependencies and runs the compiler preprocessor with the configured flags,
