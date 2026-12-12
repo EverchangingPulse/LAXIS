@@ -36,7 +36,7 @@ struct laxis_environment {
     int64_t studio_watch_frame, studio_watch_frame_class, studio_watch_macro_class;
     /* Only committed immutable values enter these caches. */
     int64_t boxed_boolean[2], boxed_unit, boxed_small_word[137];
-    int64_t studio_primitive_functions[37];
+    int64_t studio_primitive_functions[45];
 };
 
 /* Neither table nor arena may alias the environment or each other.

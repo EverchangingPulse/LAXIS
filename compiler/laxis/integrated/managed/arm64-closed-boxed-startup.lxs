@@ -69,6 +69,7 @@
         ((eq? op 'object?) "laxis_reader_native_object_p")
         ((eq? op 'class-of) "laxis_reader_native_class_of")
         ((eq? op 'throw) "laxis_reader_native_condition_raise")
+        ((eq? op 'condition?) "laxis_reader_native_condition_p")
         ((eq? op 'condition-type) "laxis_native_condition_type")
         ((eq? op 'ex-message) "laxis_native_condition_message")
         ((eq? op 'ex-data) "laxis_native_condition_data")
@@ -748,6 +749,10 @@
         ((eq? value 'error) 32)
         ((eq? value 'dictionary) 33) ((eq? value 'dictionary-get) 34)
         ((eq? value 'dictionary-set) 35) ((eq? value 'dictionary-contains?) 36)
+        ((eq? value 'condition) 37) ((eq? value 'ex-info) 38)
+        ((eq? value 'condition?) 39) ((eq? value 'condition-type) 40)
+        ((eq? value 'ex-message) 41) ((eq? value 'ex-data) 42)
+        ((eq? value 'ex-cause) 43) ((eq? value 'throw) 44)
         (else nil)))
 
 (defn arm64-boxed-interpreter-root? (symbol prior)
@@ -890,6 +895,20 @@
                 "    mov x2, x0\n    ldr x1, [sp], #16\n    ldr x0, [x29, #16]\n"
                 "    bl laxis_reader_native_raise_error_value\n"
                 (arm64-boxed-branch-error end)))
+        ((arm64-source-head? value 'ex-info)
+            (arm64-require (if (list? value)
+                (if (< 2 (length value)) (< (length value) 5) false) false)
+                "Native ex-info requires message, data and optional cause")
+            (arm64-require (if (arm64-boxed-unshadowed? 'ex-info visible prior params locals)
+                (null? (arm64-boxed-target 'ex-info targets)) false)
+                "Native ex-info is shadowed or contextual")
+            (let ((args (if (= (length value) 3) (append (cdr value) '(nil)) (cdr value))))
+                (text+ "    sub sp, sp, #32\n"
+                    (arm64-boxed-call-args args visible prior (text+ label "_ex_info")
+                        end (+ depth 1) 0 params targets locals)
+                    "    ldp x1, x2, [sp]\n    ldr x3, [sp, #16]\n    add sp, sp, #32\n"
+                    "    ldr x0, [x29, #16]\n    bl laxis_native_make_ex_info\n"
+                    (arm64-boxed-branch-error end))))
         ((arm64-source-head? value 'condition)
             (let ((op (car value)))
                 (arm64-require (if (list? value)

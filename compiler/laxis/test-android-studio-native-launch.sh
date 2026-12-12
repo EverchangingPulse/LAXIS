@@ -327,6 +327,25 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-condition-values")
+            (let ((make condition) (info ex-info) (raise throw) (is-condition condition?))
+                (let ((cause (funcall make ':error "cause"))
+                      (type-of condition-type) (msg ex-message) (data ex-data) (cause-of ex-cause))
+                    (cond
+                      ((eq? argument "arity") (funcall make ':error))
+                      ((eq? argument "bad-cause") (funcall info "invalid" nil 42))
+                      (else
+                        (let ((outer (funcall info "outer" '(one two) cause))
+                              (other (ex-info "direct" 'payload)))
+                            (list (eq? make condition) (eq? info ex-info)
+                                  (funcall is-condition outer) (not (funcall is-condition "text"))
+                                  (eq? (funcall type-of outer) ':exception-info)
+                                  (eq? (funcall msg outer) "outer")
+                                  (eq? (car (funcall data outer)) 'one)
+                                  (eq? (funcall cause-of outer) cause)
+                                  (null? (funcall cause-of other))
+                                  (try (funcall raise other)
+                                       (catch exception-info c (eq? c other))))))))))
         ((eq? event "ui-native-dictionary")
             (let ((make dictionary) (lookup dictionary-get) (update dictionary-set)
                   (has dictionary-contains?))
@@ -658,6 +677,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-bigint
         timeout 15 "$qemu" ./launch "$mode" dispatch-first-class-error
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-dictionary
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-condition-values
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

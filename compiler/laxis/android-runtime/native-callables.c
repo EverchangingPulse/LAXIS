@@ -579,6 +579,12 @@ STUDIO_UNARY_ADAPTER(bigint,laxis_reader_native_pred_bigint)
 STUDIO_UNARY_ADAPTER(length,laxis_reader_native_list_length)
 STUDIO_UNARY_ADAPTER(reverse,laxis_reader_native_reverse_list)
 STUDIO_UNARY_ADAPTER(to_bigint,laxis_reader_native_bigint)
+STUDIO_UNARY_ADAPTER(condition_p,laxis_reader_native_condition_p)
+STUDIO_UNARY_ADAPTER(condition_type,laxis_native_condition_type)
+STUDIO_UNARY_ADAPTER(ex_message,laxis_native_condition_message)
+STUDIO_UNARY_ADAPTER(ex_data,laxis_native_condition_data)
+STUDIO_UNARY_ADAPTER(ex_cause,laxis_native_condition_cause)
+STUDIO_UNARY_ADAPTER(throw,laxis_reader_native_condition_raise)
 #undef STUDIO_UNARY_ADAPTER
 
 extern int64_t laxis_reader_native_raise_error_value(struct laxis_environment*,int64_t,int64_t);
@@ -617,6 +623,25 @@ static int64_t studio_primitive_dictionary_set(struct laxis_environment *env,
     return count==3 && args ? laxis_reader_native_dictionary_set(env,args[0],args[1],args[2]) : -51;
 }
 
+INTERNAL int64_t laxis_native_make_ex_info(struct laxis_environment *env,
+        int64_t message,int64_t data,int64_t cause) {
+    static const unsigned char name[]=":exception-info";
+    const int64_t type=laxis_native_intern_build_symbol(env,name,sizeof name-1);
+    return type<0 ? type : laxis_reader_native_condition_make(env,type,message,data,cause);
+}
+static int64_t studio_primitive_condition(struct laxis_environment *env,
+        const int64_t *args,int64_t count) {
+    return count>=2 && count<=4 && args
+        ? laxis_reader_native_condition_make(env,args[0],args[1],count>=3 ? args[2] : 0,count==4 ? args[3] : 0)
+        : -51;
+}
+static int64_t studio_primitive_ex_info(struct laxis_environment *env,
+        const int64_t *args,int64_t count) {
+    return (count==2 || count==3) && args
+        ? laxis_native_make_ex_info(env,args[0],args[1],count==3 ? args[2] : 0)
+        : -51;
+}
+
 INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment *env,int64_t op) {
     static const struct laxis_closure_descriptor code[]={
         {2,0,studio_primitive_add},{2,0,studio_primitive_sub},{2,0,studio_primitive_product},
@@ -638,7 +663,12 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {1,0,studio_primitive_to_bigint},{1,0,studio_primitive_error},
         {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_dictionary_from_args},
         {NATIVE_VARIADIC_ARITY,0,studio_primitive_dictionary_get},
-        {3,0,studio_primitive_dictionary_set},{2,0,studio_primitive_dictionary_contains}
+        {3,0,studio_primitive_dictionary_set},{2,0,studio_primitive_dictionary_contains},
+        {NATIVE_VARIADIC_ARITY,0,studio_primitive_condition},
+        {NATIVE_VARIADIC_ARITY,0,studio_primitive_ex_info},
+        {1,0,studio_primitive_condition_p},{1,0,studio_primitive_condition_type},
+        {1,0,studio_primitive_ex_message},{1,0,studio_primitive_ex_data},{1,0,studio_primitive_ex_cause},
+        {1,0,studio_primitive_throw}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],

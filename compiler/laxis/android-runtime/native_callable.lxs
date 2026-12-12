@@ -547,6 +547,9 @@
 (defn native_condition_handle_p ((arena :i64) (value :i64)) :i64
     (= (native_kind arena value) 13))
 
+(defn native_condition_p ((env :i64) (value :i64)) :i64
+    (native_box_bool env (native_condition_handle_p (native_arena env) value)))
+
 (defn native_condition_make ((env :i64) (type :i64) (message :i64)
                              (data :i64) (cause :i64)) :i64
     (let ((arena (native_arena env)))

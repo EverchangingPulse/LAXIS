@@ -8546,6 +8546,43 @@ laxis_reader_native_condition_handle_p:
     ret
 .size laxis_reader_native_condition_handle_p, .-laxis_reader_native_condition_handle_p
 .p2align 2
+.global laxis_reader_native_condition_p
+.type laxis_reader_native_condition_p,%function
+laxis_reader_native_condition_p:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_native_condition_p_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_native_condition_handle_p
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_startup_bool
+    add sp, sp, #32
+    b .Llaxis_reader_native_condition_p_body_return
+.Llaxis_reader_native_condition_p_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_condition_p, .-laxis_reader_native_condition_p
+.p2align 2
 .global laxis_reader_native_condition_make
 .type laxis_reader_native_condition_make,%function
 laxis_reader_native_condition_make:

@@ -557,6 +557,26 @@ static int numeric_functions_dispatch(int fd) {
     return 0;
 }
 
+static int native_condition_values_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    const struct laxis_studio_text event=str("ui-native-condition-values");
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t result=laxis_studio_dispatch(&env,fd,event,empty,empty);
+    if (result<0) fprintf(stderr,"Condition values dispatch returned %lld\n",(long long)result);
+    for (int i=0;i<10;++i) {
+        CHECK(result>0);
+        const int64_t answer=laxis_arena_car(memory,result);
+        CHECK(laxis_arena_kind(memory,answer)==4 && laxis_arena_scalar_payload(memory,answer)==1);
+        result=laxis_arena_cdr(memory,result);
+    }
+    CHECK(result==0);
+    CHECK(laxis_studio_dispatch(&env,fd,event,str("arity"),empty)==-51);
+    CHECK(laxis_studio_dispatch(&env,fd,event,str("bad-cause"),empty)==-52);
+    puts("PASS: native condition function values share construction, typed catches, and accessors");
+    return 0;
+}
+
 static int native_dictionary_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     const struct laxis_studio_text event=str("ui-native-dictionary");
@@ -1798,6 +1818,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-native-bigint") ? native_bigint_dispatch(fd) :
             !strcmp(argv[2],"dispatch-first-class-error") ? first_class_error_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-dictionary") ? native_dictionary_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-native-condition-values") ? native_condition_values_dispatch(fd) :
             !strcmp(argv[2],"dispatch-compiler-inspector") ? compiler_inspector_dispatch(fd) :
             !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :
