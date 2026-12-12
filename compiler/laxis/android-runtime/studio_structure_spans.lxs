@@ -63,8 +63,94 @@
                   (length (structure_size arena source)))
                 (if (if (< -1 length) (< length 262145) 0)
                     (if (if (= begin 0) (= past -1) 0)
-                        (structure_walk env arena source 0 length 3 0 0)
+                        (if (< (structure_utf8_problem arena source length 0) 0)
+                            (structure_walk env arena source 0 length 3 0 0) -52)
                         (if (if (< -1 begin) (if (< begin past) (= (< length past) 0) 0) 0)
                             (structure_child_ranges env arena source begin past) -52))
                     -53))
             -52)))
+
+(defn structure_space ((byte :i64)) :i64
+    (if (= byte 32) 1 (if (< 8 byte) (< byte 14) 0)))
+
+(defn structure_boundary ((arena :i64) (source :i64) (at :i64) (length :i64)) :i64
+    (if (= at length) 1
+        (if (if (< -1 at) (< at length) 0)
+            (let ((byte (structure_byte arena source at)))
+                (if (< byte 128) 1 (< 191 byte)))
+            0)))
+
+; state: ordinary, comment, string, or escaped string.
+(defn structure_lex_state ((state :i64) (byte :i64)) :i64
+    (if (= state 1) (if (= byte 10) 0 1)
+        (if (= state 2) (if (= byte 92) 3 (if (= byte 34) 0 2))
+            (if (= state 3) 2
+                (if (= byte 59) 1 (if (= byte 34) 2 0))))))
+
+(defn structure_caret_state ((arena :i64) (source :i64) (at :i64)
+                             (end :i64) (state :i64)) :i64
+    (if (= at end)
+        (if (= state 1) 1
+            (if (= state 0) (= (structure_byte arena source at) 59) 0))
+        (structure_caret_state arena source (+ at 1) end
+            (structure_lex_state state (structure_byte arena source at)))))
+
+(defn structure_trim_start ((arena :i64) (source :i64) (at :i64) (end :i64)) :i64
+    (if (if (< at end) (structure_space (structure_byte arena source at)) 0)
+        (structure_trim_start arena source (+ at 1) end) at))
+
+(defn structure_trim_end ((arena :i64) (source :i64) (begin :i64) (at :i64)) :i64
+    (if (if (< begin at) (structure_space (structure_byte arena source (- at 1))) 0)
+        (structure_trim_end arena source begin (- at 1)) at))
+
+(defn structure_range_result ((env :i64) (first :i64) (past :i64) (comment :i64)) :i64
+    (let ((start (structure_box env first)) (stop (structure_box env past))
+          (in_comment (structure_bool env comment)))
+        (if (< start 0) start
+            (if (< stop 0) stop
+                (if (< in_comment 0) in_comment
+                    (let ((tail (structure_pair env in_comment 0)))
+                        (if (< tail 0) tail
+                            (let ((middle (structure_pair env stop tail)))
+                                (if (< middle 0) middle (structure_pair env start middle))))))))))
+
+(defn native_structural_range ((env :i64) (source :i64)
+                              (first :i64) (after :i64)) :i64
+    (let ((arena (structure_arena env)))
+        (let ((length (structure_size arena source)))
+            (if (if (= (native_value_kind arena first) 3)
+                    (if (= (native_value_kind arena after) 3) (< -1 length) 0) 0)
+                (let ((begin (native_scalar_payload arena first)) (past (native_scalar_payload arena after)))
+                    (if (if (structure_boundary arena source begin length)
+                            (if (structure_boundary arena source past length) (= (< past begin) 0) 0) 0)
+                        (if (= begin past)
+                            (structure_range_result env begin past (structure_caret_state arena source 0 begin 0))
+                            (let ((start (structure_trim_start arena source begin past)))
+                                (structure_range_result env start (structure_trim_end arena source start past) 0)))
+                        (structure_range_result env -1 -1 0)))
+                (structure_range_result env -1 -1 0)))))
+
+(defn structure_token_boundary ((byte :i64)) :i64
+    (if (structure_space byte) 1
+        (if (structure_open byte) 1
+            (if (if (= byte 41) 1 (= byte 93)) 1
+                (if (structure_prefix byte) 1 (if (= byte 34) 1 (= byte 59)))))))
+
+(defn structure_lex_guard ((arena :i64) (source :i64) (at :i64)
+                           (limit :i64) (state :i64) (token :i64)) :i64
+    (if (= at limit) 0
+        (let ((byte (structure_byte arena source at)))
+            (if (if (= state 0)
+                    (if (= token 0) (if (= byte 35)
+                        (= (structure_byte arena source (+ at 1)) 64) 0) 0) 0)
+                -82
+                (let ((next (if (= state 0) (if (structure_token_boundary byte) 0 (+ token 1)) 0)))
+                    (if (< 4096 next) -81
+                        (structure_lex_guard arena source (+ at 1) limit (structure_lex_state state byte) next)))))))
+
+(defn native_structural_source_status ((env :i64) (source :i64)) :i64
+    (let ((arena (structure_arena env)))
+        (let ((length (structure_size arena source)))
+            (if (if (< -1 length) (< length 262145) 0)
+                (structure_box env (structure_lex_guard arena source 0 length 0 0))
+                -52))))

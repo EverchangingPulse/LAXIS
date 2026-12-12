@@ -1,0 +1,66 @@
+; Follow only the selected ancestry. Keep source byte ranges intact instead
+; of expanding the document into a second editor heap or interpreting it.
+
+(defn structure-contains? (span first after limit)
+    (if (<= (car span) first)
+        (let ((past (at span 1)))
+            (if (= first after)
+                (if (< first past) true (if (= first past) (= first limit) false))
+                (<= after past)))
+        false))
+
+(defn structure-containing-child (rows first after limit)
+    (if (null? rows) nil
+        (let ((span (car rows)))
+            (if (structure-contains? span first after limit) span
+                (if (< first (car span)) nil
+                    (structure-containing-child (cdr rows) first after limit))))))
+
+(defn structure-selection-path (source path first after limit)
+    (let ((span (car path)))
+        (let ((rows (at (studio-structural-spans source (car span) (at span 1)) 2)))
+            (let ((child (structure-containing-child rows first after limit)))
+                (if (null? child) path
+                    (structure-selection-path source (cons child path) first after limit))))))
+
+(defn structure-exact? (span first after)
+    (if (= (car span) first) (= (at span 1) after) false))
+
+(defn structure-selection-result (span)
+    (list 'ok (car span) (at span 1) nil))
+
+(defn structure-selection-target (path first after comment?)
+    (if comment? (list false "No code at this cursor")
+        (if (null? (cdr path)) (list false "Select one complete form or symbol")
+            (let ((span (car path)))
+                (if (if (= first after) true (structure-exact? span first after))
+                    (list true (structure-selection-result span))
+                    (list false "Select one complete form or symbol"))))))
+
+(defn structure-selection-enclosing (path first after)
+    (let ((candidate (if (if (null? (cdr path)) false
+                            (structure-exact? (car path) first after)) (cdr path) path)))
+        (if (null? (cdr candidate)) (list false "No larger enclosing form")
+            (list true (structure-selection-result (car candidate))))))
+
+(defn structure-read-only-range (source begin end action)
+    (let ((range (studio-structural-range source begin end)))
+        (let ((first (car range)) (after (at range 1)))
+            (if (< first 0) (list false "Invalid editor source range")
+                (if (if (= begin end) false (= first after))
+                    (list false "Select an expression, not whitespace")
+                    (let ((path (structure-selection-path source (list (list 0 -1))
+                                      first after (text-length source))))
+                        (if (eq? action "identify-action-target")
+                            (structure-selection-target path first after (at range 2))
+                            (if (eq? action "select-enclosing")
+                                (structure-selection-enclosing path first after)
+                                (list false "Unknown structural editor action")))))))))
+
+(defn structure-read-only-action (source begin end action)
+    (if (< 262144 (text-length source))
+        (list false "Structural editing is limited to 256 KiB source files")
+        (let ((status (studio-structural-source-status source)))
+            (if (= status -81) (list false "Structural editing found a token over 4096 bytes")
+                (if (= status -82) (list false "Structural editing: reader extension unavailable")
+                    (structure-read-only-range source begin end action))))))

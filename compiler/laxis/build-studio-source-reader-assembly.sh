@@ -43,6 +43,7 @@ cd "$work"
           (structure_byte 3 "laxis_native_text_byte")
           (structure_skip 3 "laxis_reader_ss_skip")
           (structure_form 4 "laxis_reader_ss_form")
+          (structure_utf8_problem 4 "laxis_reader_ss_utf8_problem")
           (structure_dot 3 "laxis_reader_ss_dot")
           (structure_open 1 "laxis_reader_ss_open")
           (structure_prefix 1 "laxis_reader_ss_prefix")

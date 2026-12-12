@@ -24,6 +24,7 @@
         ((eq? op 'studio-chat-optimization) "laxis_native_chat_optimization")
         ((arm64-control-name-member? op '(host-layout-read host-layout-document-read)) "laxis_native_studio_layout_read")
         ((eq? op 'host-read) "laxis_native_studio_workspace_read")
+        ((eq? op 'studio-structural-source-status) "laxis_reader_native_structural_source_status")
         ((eq? op 'studio-voice-lex) "laxis_reader_native_voice_lex_report")
         ((eq? op 'studio-dictation-preview-scoped) "laxis_reader_studio_dictation_preview_scoped")
         ((eq? op 'studio-compile-selection-scoped) "laxis_reader_studio_compile_selection_scoped")
@@ -1712,6 +1713,20 @@
                         "Invalid Unicode scalar literal"))
                 (arm64-boxed-startup-value (codepoints->text (cdr points))
                     visible prior (text+ label "_unicode") end (+ depth 1) params targets locals)))
+        ((if (arm64-source-head? value 'studio-structural-spans) true
+                (arm64-source-head? value 'studio-structural-range))
+            (let ((op (car value)))
+                (arm64-require (arm64-phase-form? value op 4) "Wrong structural reader arity")
+                (arm64-require (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                    (if (arm64-boxed-unshadowed? op visible prior params locals)
+                        (null? (arm64-boxed-target op targets)) false) false)
+                    "Structural reader requires the Studio launch profile")
+                (text+ "    sub sp, sp, #32\n"
+                    (arm64-boxed-call-args (cdr value) visible prior (text+ label "_structural_arg")
+                        end (+ depth 1) 0 params targets locals)
+                    "    ldp x1, x2, [sp]\n    ldr x3, [sp, #16]\n    add sp, sp, #32\n    ldr x0, [x29, #16]\n"
+                    "    bl " (if (eq? op 'studio-structural-spans) "laxis_reader_native_structural_spans"
+                        "laxis_reader_native_structural_range") "\n" (arm64-boxed-branch-error end))))
         ((if (arm64-source-head? value 'text-slice) true
                 (arm64-source-head? value 'text-codepoint-slice))
             (let ((op (car value)))
@@ -1823,7 +1838,7 @@
                 (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
                     "Boxed unary primitive is shadowed or contextual")
                 (if (if (eq? op 'host-read) true
-                        (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read studio-compile-selection-scoped studio-voice-lex studio-dictation-preview-scoped host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-source-forms function-info studio-run-scalar-words studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
+                        (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read studio-compile-selection-scoped studio-voice-lex studio-dictation-preview-scoped studio-structural-source-status host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-source-forms function-info studio-run-scalar-words studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
                             (if (arm64-control-name-member? op '(host-file-present? host-safe-path? studio-remove-assembly studio-app-asset-present? studio-create-empty-file studio-clear-project-watch)) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
                                     studio-chat-token-budget studio-chat-optimization studio-layout-preferences
