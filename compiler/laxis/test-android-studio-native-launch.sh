@@ -117,6 +117,26 @@ cat > dispatch.lxs <<'LXS'
                 (list git-conflict-active git-conflict-base git-conflict-ours git-conflict-theirs
                     git-conflict-worktree build-action git-admin-command git-output)))
         ((eq? event "ui-valid-utf8") (text-valid-utf8? argument))
+        ((eq? event "ui-git-dependencies")
+            (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
+                (git-worktree-action "remove")
+                (git-worktree-result "worktree-list" (text+
+                    "Git fixture\nLAXIS-WORKTREES:0123456789abcdef\n"
+                    "worktree /tmp/Verified repository\nworktree /tmp/Other worktree\nworktree relative\n[exit 0]"))
+                (let ((worktrees git-admin-choices))
+                    (git-worktree-selected "/tmp/Other worktree")
+                    (let ((worktree-confirm build-action) (worktree-command git-admin-command))
+                        (git-submodule-action "update")
+                        (git-submodule-result (text+
+                            "Git fixture\n160000 abcdef0123456789 0\tdeps/valid\n"
+                            "160000 abcdef0123456789 0\t../outside\n"
+                            "160000 abcdef0123456789 1\tdeps/unmerged\n[exit 0]"))
+                        (let ((submodules git-admin-choices))
+                            (set build-action nil)
+                            (if (eq? argument "stale") (set git-target "/tmp/Other repository") unit)
+                            (git-submodule-selected "deps/valid")
+                            (list worktrees worktree-confirm worktree-command
+                                submodules build-action git-admin-command))))))
         ((eq? event "ui-git-sequencer")
             (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
                 (git-rebase-start)
@@ -323,6 +343,8 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-history-report
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-sequencer-current
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-sequencer-stale
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-dependencies-current
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-dependencies-stale
         timeout 15 "$qemu" ./launch "$mode" dispatch-text-valid-utf8
         printf '%s\n' '(+ 1 2)' '(+ 3 4)' > "$mode/src/git-editor-fixture.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-valid

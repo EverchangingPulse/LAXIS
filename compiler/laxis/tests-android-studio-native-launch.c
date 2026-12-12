@@ -369,6 +369,40 @@ static int valid_utf8_dispatch(int fd) {
     return 0;
 }
 
+static int git_dependencies_dispatch(int fd,int stale) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t rows=laxis_studio_dispatch(&env,fd,str("ui-git-dependencies"),str(stale?"stale":"current"),empty);
+    if (rows<0) fprintf(stderr,"Git dependency routing returned %lld\n",(long long)rows);
+    CHECK(rows>0);
+    int64_t values[6];
+    for(size_t i=0;i<6;i++) {
+        values[i]=laxis_arena_car(memory,rows);
+        rows=laxis_arena_cdr(memory,rows);
+    }
+    expect_text(laxis_arena_car(memory,values[0]),"/tmp/Other worktree");
+    CHECK(laxis_arena_cdr(memory,values[0])==0);
+    expect_text(laxis_arena_car(memory,values[1]),"choose");
+    const struct text_view worktree=laxis_arena_text_view(memory,values[2]);
+    CHECK(view_contains(worktree,"0123456789abcdef") && view_contains(worktree,"worktree remove --"));
+    CHECK(!view_contains(worktree,"--force"));
+    expect_text(laxis_arena_car(memory,laxis_arena_car(memory,values[3])),"deps/valid");
+    CHECK(laxis_arena_cdr(memory,values[3])==0);
+    if (stale) {
+        CHECK(values[4]==0);
+        expect_text(values[5],"");
+    } else {
+        expect_text(laxis_arena_car(memory,values[4]),"choose");
+        const struct text_view module=laxis_arena_text_view(memory,values[5]);
+        CHECK(view_contains(module,"abcdef0123456789") && view_contains(module,"GIT_ALLOW_PROTOCOL=https"));
+        CHECK(view_contains(module,"laxis/recovery-$subhead"));
+    }
+    puts(stale ? "PASS: native submodule confirmation refuses a changed repository"
+        : "PASS: native worktree and submodule retain guards and reject unsafe entries");
+    return 0;
+}
+
 static int git_sequencer_dispatch(int fd,int stale) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1143,6 +1177,8 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-git-conflict-confirm") ? git_conflict_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-conflict-stale") ? git_conflict_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-text-valid-utf8") ? valid_utf8_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-git-dependencies-current") ? git_dependencies_dispatch(fd,0) :
+            !strcmp(argv[2],"dispatch-git-dependencies-stale") ? git_dependencies_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-git-sequencer-current") ? git_sequencer_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-sequencer-stale") ? git_sequencer_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-git-history-report") ? git_history_report_dispatch(fd) :
