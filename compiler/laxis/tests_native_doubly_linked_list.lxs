@@ -1,0 +1,39 @@
+(defn dll_test_links ((arena :i64) (list :i64) (a :i64) (b :i64)) :i64
+    (let ((head (cc_field arena 384 list 1)) (tail (cc_field arena 384 list 2)))
+        (if (if (= (word_buffer_get head 3 4) tail) (= (word_buffer_get tail 2 4) head) 0)
+            (if (if (= (word_buffer_get head 2 4) 0) (= (word_buffer_get tail 3 4) 0) 0)
+                (if (if (= (word_buffer_get head 1 4) a) (= (word_buffer_get tail 1 4) b) 0)
+                    0 3) 2) 1)))
+
+(defn dll_test_edits ((arena :i64) (list :i64) (a :i64) (b :i64) (c :i64)) :i64
+    (let ((one (cc_box_scalar arena 384 3 1)) (negative (cc_box_scalar arena 384 3 -1)))
+        (let ((insert (dll_edit_index arena 384 list one c 1))
+              (updated (dll_edit_index arena 384 list one c 0))
+              (reversed (dll_reverse arena 384 list))
+              (shorter (dll_edit_index arena 384 list one 0 -1))
+              (invalid (dll_ref arena 384 list negative)))
+            (if (if (= (dll_size arena 384 insert) 3) (= (dll_ref arena 384 insert one) c) 0)
+                (if (if (= (dll_end arena 384 updated 2) c) (= invalid -1) 0)
+                    (if (if (= (dll_size arena 384 shorter) 1) (= (dll_end arena 384 shorter 1) a) 0)
+                        (+ (dll_test_links arena list a b) (dll_test_links arena reversed b a))
+                        8)
+                    7)
+                6))))
+
+(defn dll_test_calls ((arena :i64) (env :i64) (args :i64) (a :i64) (b :i64) (c :i64)) :i64
+    (let ((write_a (word_buffer_set args 0 2 a)) (write_b (word_buffer_set args 1 2 b)))
+        (if (if (= write_a 0) (= write_b 0) 0)
+            (let ((list (dll_session_make env args 2)) (empty (dll_session_make env 0 0)))
+                (if (= (dll_pop arena 384 empty 0) -3)
+                    (let ((roundtrip (dll_from_list arena 384 (dll_to_list arena 384 list))))
+                        (+ (dll_test_links arena roundtrip a b) (dll_test_edits arena list a b c)))
+                    5))
+            4)))
+
+(defn test () :i64
+    (let ((arena (static_word_buffer 384)) (env (static_word_buffer 1)) (args (static_word_buffer 2)))
+        (let ((init (cc_init arena 384 80)) (owner (word_buffer_set env 0 1 arena)))
+            (if (if (= init 0) (= owner 0) 0)
+                (let ((a (cc_box_scalar arena 384 3 10)) (b (cc_box_scalar arena 384 3 20))
+                      (c (cc_box_scalar arena 384 3 30)))
+                    (dll_test_calls arena env args a b c)) 9))))

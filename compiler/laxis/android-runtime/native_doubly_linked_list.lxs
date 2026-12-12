@@ -1,0 +1,329 @@
+; Persistent doubly-linked list in the session arena.
+; Descriptor [29, head pointer, tail pointer, length].
+; Private node [30, value handle, previous pointer, next pointer].
+; Nodes follow their descriptor contiguously. Each end link is null.
+(defn dll_size ((arena :i64) (words :i64) (list :i64)) :i64
+    (if (= (cc_kind arena words list) 29) (cc_field arena words list 3) -52))
+
+(defn dll_node ((arena :i64) (owner :i64) (index :i64)) :i64
+    (+ arena (* 32 (+ (+ owner 1) index))))
+
+(defn dll_store ((arena :i64) (owner :i64) (index :i64)
+                 (count :i64) (value :i64)) :i64
+    (let ((node (dll_node arena owner index)))
+        (let ((prev (if (= index 0) 0 (- node 32)))
+              (next (if (= (+ index 1) count) 0 (+ node 32))))
+            (let ((tag (word_buffer_set node 0 4 30))
+                  (item (word_buffer_set node 1 4 value))
+                  (prev_ok (word_buffer_set node 2 4 prev))
+                  (next_ok (word_buffer_set node 3 4 next)))
+                (if (if (= tag 0) (if (= item 0) (if (= prev_ok 0) (= next_ok 0) 0) 0) 0)
+                    0 -53)))))
+
+(defn dll_publish ((arena :i64) (words :i64) (owner :i64) (count :i64)) :i64
+    (let ((slot (* owner 4)) (head (if (= count 0) 0 (dll_node arena owner 0)))
+          (tail (if (= count 0) 0 (dll_node arena owner (- count 1)))))
+        (let ((tag (word_buffer_set arena slot words 29))
+              (first (word_buffer_set arena (+ slot 1) words head))
+              (last (word_buffer_set arena (+ slot 2) words tail))
+              (size (word_buffer_set arena (+ slot 3) words count)))
+            (if (if (= tag 0) (if (= first 0) (if (= last 0) (= size 0) 0) 0) 0)
+                (if (= (word_buffer_set arena 0 words (+ owner count)) 0) owner -53)
+                -53))))
+
+(defn dll_room ((arena :i64) (words :i64) (owner :i64) (size :i64)) :i64
+    (= (< (word_buffer_get arena 1 words) (+ owner size)) 0))
+
+(defn dll_store_args ((arena :i64) (owner :i64) (args :i64)
+                      (index :i64) (count :i64)) :i64
+    (if (= index count) 0
+        (let ((status (dll_store arena owner index count (word_buffer_get args index count))))
+            (if (< status 0) status (dll_store_args arena owner args (+ index 1) count)))))
+
+(defn dll_make ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (let ((valid (circular_check_arguments arena words args count 0 524288))
+          (owner (+ (word_buffer_get arena 0 words) 1)))
+        (if (< valid 0) valid
+            (if (dll_room arena words owner count)
+                (let ((status (dll_store_args arena owner args 0 count)))
+                    (if (< status 0) status (dll_publish arena words owner count)))
+                -53))))
+
+(defn dll_store_cons ((arena :i64) (words :i64) (owner :i64) (list :i64)
+                      (index :i64) (count :i64)) :i64
+    (if (= index count) 0
+        (let ((status (dll_store arena owner index count (cc_field arena words list 1))))
+            (if (< status 0) status
+                (dll_store_cons arena words owner (cc_field arena words list 2) (+ index 1) count)))))
+
+(defn dll_from_list ((arena :i64) (words :i64) (list :i64)) :i64
+    (let ((count (cc_count_list arena words list 0)))
+        (if (< count 0) count
+            (let ((valid (cc_validate_items arena words list 524288))
+                  (owner (+ (word_buffer_get arena 0 words) 1)))
+                (if (< valid 0) valid
+                    (if (dll_room arena words owner count)
+                        (let ((status (dll_store_cons arena words owner list 0 count)))
+                            (if (< status 0) status (dll_publish arena words owner count)))
+                        -53))))))
+
+(defn dll_walk ((node :i64) (steps :i64) (link :i64)) :i64
+    (if (= steps 0) node
+        (dll_walk (word_buffer_get node link 4) (- steps 1) link)))
+
+(defn dll_cons_backwards ((arena :i64) (words :i64) (node :i64)
+                          (remaining :i64) (tail :i64)) :i64
+    (if (= remaining 0) tail
+        (let ((next (cc_cons arena words (word_buffer_get node 1 4) tail)))
+            (if (< next 0) next
+                (dll_cons_backwards arena words (word_buffer_get node 2 4) (- remaining 1) next)))))
+
+(defn dll_to_list ((arena :i64) (words :i64) (list :i64)) :i64
+    (let ((count (dll_size arena words list)))
+        (if (< count 0) count
+            (if (dll_room arena words (word_buffer_get arena 0 words) count)
+                (dll_cons_backwards arena words (cc_field arena words list 2) count 0) -53))))
+
+(defn dll_box_size ((arena :i64) (words :i64) (list :i64)) :i64
+    (let ((count (dll_size arena words list)))
+        (if (< count 0) count (cc_box_scalar arena words 3 count))))
+
+(defn dll_empty ((arena :i64) (words :i64) (list :i64)) :i64
+    (let ((count (dll_size arena words list)))
+        (if (< count 0) count (cc_box_scalar arena words 4 (= count 0)))))
+
+(defn dll_predicate ((arena :i64) (words :i64) (list :i64)) :i64
+    (let ((kind (cc_kind arena words list)))
+        (if (< kind 0) -52 (cc_box_scalar arena words 4 (= kind 29)))))
+
+(defn dll_end ((arena :i64) (words :i64) (list :i64) (field :i64)) :i64
+    (let ((count (dll_size arena words list)))
+        (if (< count 1) (if (= count 0) -3 count)
+            (word_buffer_get (cc_field arena words list field) 1 4))))
+
+(defn dll_index ((arena :i64) (words :i64) (index :i64) (bound :i64)) :i64
+    (if (= (cc_kind arena words index) 3)
+        (let ((offset (cc_field arena words index 1)))
+            (if (if (< offset 0) 0 (< offset bound)) offset -1)) -52))
+
+(defn dll_ref ((arena :i64) (words :i64) (list :i64) (index :i64)) :i64
+    (let ((count (dll_size arena words list)))
+        (if (< count 0) count
+            (let ((offset (dll_index arena words index count)))
+                (if (< offset 0) offset
+                    (let ((backwards (- (- count 1) offset)))
+                        (word_buffer_get (if (< backwards offset)
+                            (dll_walk (cc_field arena words list 2) backwards 2)
+                            (dll_walk (cc_field arena words list 1) offset 3)) 1 4)))))))
+
+; The output selects from the immutable source or the single edited value.
+; delta is the change in length: +1 insert, 0 replace, -1 remove.
+(defn dll_edited_item ((arena :i64) (list :i64) (output :i64)
+                      (position :i64) (value :i64) (delta :i64)) :i64
+    (if (if (= output position) (= delta -1) 1)
+        (let ((source (if (< output position) output (- output delta))))
+            (word_buffer_get (dll_node arena list source) 1 4))
+        value))
+
+(defn dll_copy_edit ((arena :i64) (list :i64) (owner :i64) (output :i64)
+                    (count :i64) (position :i64) (value :i64) (delta :i64)) :i64
+    (if (= count output) 0
+        (let ((item (dll_edited_item arena list output position value delta)))
+            (let ((status (dll_store arena owner output count item)))
+                (if (< status 0) status
+                    (dll_copy_edit arena list owner (+ output 1) count position value delta))))))
+
+(defn dll_edit_at ((arena :i64) (words :i64) (list :i64) (old_size :i64)
+                  (position :i64) (value :i64) (delta :i64)) :i64
+    (let ((owner (+ (word_buffer_get arena 0 words) 1)) (count (+ old_size delta)))
+        (if (dll_room arena words owner count)
+            (let ((status (dll_copy_edit arena list owner 0 count position value delta)))
+                (if (< status 0) status (dll_publish arena words owner count)))
+            -53)))
+
+(defn dll_edit_index ((arena :i64) (words :i64) (list :i64) (index :i64)
+                      (value :i64) (delta :i64)) :i64
+    (let ((valid (cc_immutable arena words value 0 524288)))
+        (if (< valid 0) valid
+            (let ((size (dll_size arena words list)))
+                (if (< size 0) size
+                    (let ((bound (if (= delta 1) (+ size 1) size)))
+                        (let ((position (dll_index arena words index bound)))
+                            (if (< position 0) position
+                                (dll_edit_at arena words list size position value delta)))))))))
+
+(defn dll_grow ((arena :i64) (words :i64) (list :i64) (value :i64) (right :i64)) :i64
+    (let ((valid (cc_immutable arena words value 0 524288)))
+        (if (< valid 0) valid
+            (let ((size (dll_size arena words list)))
+                (if (< size 0) size
+                    (dll_edit_at arena words list size (if (= right 0) 0 size) value 1))))))
+
+(defn dll_pop ((arena :i64) (words :i64) (list :i64) (right :i64)) :i64
+    (let ((size (dll_size arena words list)))
+        (if (< size 1) (if (= size 0) -3 size)
+            (dll_edit_at arena words list size (if (= right 0) 0 (- size 1)) 0 -1))))
+
+(defn dll_reverse_nodes ((arena :i64) (owner :i64) (node :i64)
+                         (index :i64) (size :i64)) :i64
+    (if (= index size) 0
+        (let ((status (dll_store arena owner index size (word_buffer_get node 1 4))))
+            (if (< status 0) status
+                (dll_reverse_nodes arena owner (word_buffer_get node 2 4) (+ index 1) size)))))
+
+(defn dll_reverse ((arena :i64) (words :i64) (list :i64)) :i64
+    (let ((size (dll_size arena words list)) (owner (+ (word_buffer_get arena 0 words) 1)))
+        (if (< size 0) size
+            (if (dll_room arena words owner size)
+                (let ((status (dll_reverse_nodes arena owner (cc_field arena words list 2) 0 size)))
+                    (if (< status 0) status (dll_publish arena words owner size))) -53))))
+
+(defn dll_session_make ((env :i64) (args :i64) (count :i64)) :i64
+    (if (circular_arguments_ok args count)
+        (let ((arena (circular_session_arena env)))
+            (let ((words (circular_session_words arena)))
+                (if (cc_arena_ok arena words) (dll_make arena words args count) -53))) -51))
+
+(defn dll_session_from_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_from_list arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn dll_session_to_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_to_list arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn dll_session_predicate ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_predicate arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn dll_session_size ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_box_size arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn dll_session_empty ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_empty arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn dll_session_front ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_end arena words (word_buffer_get args 0 count) 1) -53)))
+            -52)
+        -51))
+
+(defn dll_session_back ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_end arena words (word_buffer_get args 0 count) 2) -53)))
+            -52)
+        -51))
+
+(defn dll_session_ref ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_ref arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))
+
+(defn dll_session_set ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 3)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_edit_index arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) (word_buffer_get args 2 count) 0) -53)))
+            -52)
+        -51))
+
+(defn dll_session_append ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_grow arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 1) -53)))
+            -52)
+        -51))
+
+(defn dll_session_prepend ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_grow arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 0) -53)))
+            -52)
+        -51))
+
+(defn dll_session_pop_back ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_pop arena words (word_buffer_get args 0 count) 1) -53)))
+            -52)
+        -51))
+
+(defn dll_session_pop_front ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_pop arena words (word_buffer_get args 0 count) 0) -53)))
+            -52)
+        -51))
+
+(defn dll_session_insert ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 3)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_edit_index arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) (word_buffer_get args 2 count) 1) -53)))
+            -52)
+        -51))
+
+(defn dll_session_remove ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_edit_index arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 0 -1) -53)))
+            -52)
+        -51))
+
+(defn dll_session_reverse ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (dll_reverse arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
