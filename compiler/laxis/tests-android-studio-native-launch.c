@@ -557,6 +557,26 @@ static int numeric_functions_dispatch(int fd) {
     return 0;
 }
 
+static int fixed_primitives_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    for (int repeat=0;repeat<2;++repeat) {
+        int64_t result=laxis_studio_dispatch(&env,fd,str("ui-fixed-primitives"),empty,empty);
+        for (int i=0;i<9;++i) {
+            CHECK(result>0);
+            const int64_t answer=laxis_arena_car(memory,result);
+            if (laxis_arena_kind(memory,answer)!=4 || laxis_arena_scalar_payload(memory,answer)!=1)
+                fprintf(stderr,"Fixed callable primitive check %d returned false\n", i+1);
+            CHECK(laxis_arena_kind(memory,answer)==4 && laxis_arena_scalar_payload(memory,answer)==1);
+            result=laxis_arena_cdr(memory,result);
+        }
+        CHECK(result==0);
+    }
+    puts("PASS: fixed native primitives share direct-call semantics and stable identity");
+    return 0;
+}
+
 static int native_division_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1659,6 +1679,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-callable-slots") ? callable_slots_dispatch(fd) :
             !strcmp(argv[2],"dispatch-numeric-functions") ? numeric_functions_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-division") ? native_division_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-fixed-primitives") ? fixed_primitives_dispatch(fd) :
             !strcmp(argv[2],"dispatch-compiler-inspector") ? compiler_inspector_dispatch(fd) :
             !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :

@@ -544,36 +544,53 @@ INTERNAL int64_t laxis_native_studio_car_function(struct laxis_environment *env)
     return value;
 }
 
-/* Canonical callable descriptors. All numeric semantics live in compiled
- * LAXIS; these entries only unpack the standard closure call ABI. */
-#define STUDIO_NUMERIC_ADAPTER(name,primitive) \
+/* Canonical fixed-arity values reuse the direct-call primitives.
+ * These adapters only unpack the standard closure call ABI. */
+#define STUDIO_BINARY_ADAPTER(name,primitive) \
     extern int64_t primitive(struct laxis_environment*,int64_t,int64_t); \
-    static int64_t studio_numeric_##name(struct laxis_environment *env, \
+    static int64_t studio_primitive_##name(struct laxis_environment *env, \
             const int64_t *args,int64_t count) { \
         return count==2 && args ? primitive(env,args[0],args[1]) : -51; \
     }
-STUDIO_NUMERIC_ADAPTER(add,laxis_reader_native_value_add)
-STUDIO_NUMERIC_ADAPTER(sub,laxis_reader_native_value_sub)
-STUDIO_NUMERIC_ADAPTER(product,laxis_reader_native_value_product)
-STUDIO_NUMERIC_ADAPTER(less,laxis_reader_native_less)
-STUDIO_NUMERIC_ADAPTER(greater,laxis_reader_native_greater)
-STUDIO_NUMERIC_ADAPTER(at_most,laxis_reader_native_at_most)
-STUDIO_NUMERIC_ADAPTER(at_least,laxis_reader_native_at_least)
-STUDIO_NUMERIC_ADAPTER(equal,laxis_reader_native_numeric_equal)
-STUDIO_NUMERIC_ADAPTER(divide,laxis_reader_native_value_divide)
-STUDIO_NUMERIC_ADAPTER(remainder,laxis_reader_native_value_remainder)
-#undef STUDIO_NUMERIC_ADAPTER
+STUDIO_BINARY_ADAPTER(add,laxis_reader_native_value_add)
+STUDIO_BINARY_ADAPTER(sub,laxis_reader_native_value_sub)
+STUDIO_BINARY_ADAPTER(product,laxis_reader_native_value_product)
+STUDIO_BINARY_ADAPTER(less,laxis_reader_native_less)
+STUDIO_BINARY_ADAPTER(greater,laxis_reader_native_greater)
+STUDIO_BINARY_ADAPTER(at_most,laxis_reader_native_at_most)
+STUDIO_BINARY_ADAPTER(at_least,laxis_reader_native_at_least)
+STUDIO_BINARY_ADAPTER(equal,laxis_reader_native_numeric_equal)
+STUDIO_BINARY_ADAPTER(divide,laxis_reader_native_value_divide)
+STUDIO_BINARY_ADAPTER(remainder,laxis_reader_native_value_remainder)
+STUDIO_BINARY_ADAPTER(identity,laxis_reader_native_value_eq)
+STUDIO_BINARY_ADAPTER(cons,laxis_native_startup_pair)
+#undef STUDIO_BINARY_ADAPTER
 
-INTERNAL int64_t laxis_native_studio_numeric_function(struct laxis_environment *env,int64_t op) {
+#define STUDIO_UNARY_ADAPTER(name,primitive) \
+    extern int64_t primitive(struct laxis_environment*,int64_t); \
+    static int64_t studio_primitive_##name(struct laxis_environment *env, \
+            const int64_t *args,int64_t count) { \
+        return count==1 && args ? primitive(env,args[0]) : -51; \
+    }
+STUDIO_UNARY_ADAPTER(not,laxis_reader_native_not)
+STUDIO_UNARY_ADAPTER(cdr,laxis_reader_native_read_cdr)
+#undef STUDIO_UNARY_ADAPTER
+
+INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment *env,int64_t op) {
     static const struct laxis_closure_descriptor code[]={
-        {2,0,studio_numeric_add},{2,0,studio_numeric_sub},{2,0,studio_numeric_product},
-        {2,0,studio_numeric_less},{2,0,studio_numeric_greater},{2,0,studio_numeric_at_most},
-        {2,0,studio_numeric_at_least},{2,0,studio_numeric_equal},
-        {2,0,studio_numeric_divide},{2,0,studio_numeric_remainder}
+        {2,0,studio_primitive_add},{2,0,studio_primitive_sub},{2,0,studio_primitive_product},
+        {2,0,studio_primitive_less},{2,0,studio_primitive_greater},{2,0,studio_primitive_at_most},
+        {2,0,studio_primitive_at_least},{2,0,studio_primitive_equal},
+        {2,0,studio_primitive_divide},{2,0,studio_primitive_remainder},
+        {2,0,studio_primitive_identity},{1,0,studio_primitive_not},
+        {2,0,studio_primitive_cons},{1,0,studio_primitive_cdr}
     };
+    _Static_assert(sizeof code/sizeof code[0] ==
+        sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],
+        "Studio primitive cache and ABI registry disagree");
     if (!env || !env->arena || env->open || !env->timer_session ||
         op<0 || (uint64_t)op>=sizeof code/sizeof code[0]) return -50;
-    int64_t *slot=&env->studio_numeric_functions[op];
+    int64_t *slot=&env->studio_primitive_functions[op];
     if (*slot>0) return *slot;
     const int64_t value=laxis_native_closure_new(env,&code[op],0);
     if (value>0) *slot=value;

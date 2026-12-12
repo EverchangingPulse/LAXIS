@@ -327,6 +327,14 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-fixed-primitives")
+            (let ((identity eq?) (negate not) (pair cons) (tail cdr) (head car))
+                (let ((made (funcall pair 5 (funcall pair 9 nil))))
+                    (list (eq? identity eq?) (eq? negate not) (eq? pair cons) (eq? tail cdr)
+                          (funcall identity made made)
+                          (funcall negate (funcall identity made (funcall pair 5 (funcall pair 9 nil))))
+                          (= (funcall head made) 5) (= (funcall head (funcall tail made)) 9)
+                          (null? (funcall tail nil))))))
         ((eq? event "ui-native-division")
             (let ((quotient /) (remainder %))
                 (list (eq? quotient /) (eq? remainder %)
@@ -564,6 +572,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-compiler-inspector
         timeout 15 "$qemu" ./launch "$mode" dispatch-numeric-functions
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-division
+        timeout 15 "$qemu" ./launch "$mode" dispatch-fixed-primitives
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"
