@@ -345,6 +345,31 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int git_tabs_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-git-tabs"),empty,empty);
+    if(reply<0) fprintf(stderr,"Git tabs returned %lld\n",(long long)reply);
+    CHECK(reply>0);
+    int64_t first=laxis_arena_car(memory,reply);
+    const char *one[]={"first.lxs","first patch","staged"};
+    for (size_t i=0;i<sizeof one/sizeof *one;i++) {
+        expect_text(laxis_arena_car(memory,first),one[i]);
+        first=laxis_arena_cdr(memory,first);
+    }
+    CHECK(first==0);
+    const char *two[]={"second.lxs","second patch","unstaged","2"};
+    reply=laxis_arena_cdr(memory,reply);
+    for (size_t i=0;i<sizeof two/sizeof *two;i++) {
+        expect_text(laxis_arena_car(memory,reply),two[i]);
+        reply=laxis_arena_cdr(memory,reply);
+    }
+    CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,reply))==1);
+    puts("PASS: native Git diff tabs preserve distinct file/patch/filter state without eval");
+    return 0;
+}
+
 static int git_routing_dispatch(int fd,const char *kind) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -878,6 +903,7 @@ int main(int argc,char **argv) {
             !strncmp(argv[2],"dispatch-chat-router-",21) ? chat_router_dispatch(fd,argv[2]+21) :
             !strncmp(argv[2],"dispatch-terminal-routing-",26) ? terminal_routing_dispatch(fd,argv[2]+26) :
             !strncmp(argv[2],"dispatch-git-routing-",21) ? git_routing_dispatch(fd,argv[2]+21) :
+            !strcmp(argv[2],"dispatch-git-tabs") ? git_tabs_dispatch(fd) :
             !strcmp(argv[2],"dispatch-export-bad-dispatch") ? export_inputs_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-export-duplicate-dispatch") ? export_inputs_dispatch(fd,2) :
             !strcmp(argv[2],"dispatch-export-symlink") ? export_plan_dispatch(fd,1) :

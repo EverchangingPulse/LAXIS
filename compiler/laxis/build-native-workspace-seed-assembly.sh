@@ -225,8 +225,8 @@ fi
           (bool-roots '(observer-dirty layout-preview debug-active debug-paused adaptive-chat-pinned git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
                         %g-wiki-show-markup git-files-visible git-change-view git-history-more
                         git-editor-enabled git-editor-mapped git-editor-blame-enabled chat-opened chat-shell))
-          (nil-roots '(git-deferred chat-models property-key editor-undo-list editor-redo-list %wiki-tables git-editor-status debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
-          (word-roots '(editor-find-offset debug-index window-width window-height git-history-page))
+          (nil-roots '(git-deferred git-compare-options chat-models property-key editor-undo-list editor-redo-list %wiki-tables git-editor-status debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
+          (word-roots '(editor-find-offset debug-index window-width window-height git-history-page git-diff-next))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
             (for/list ((form forms))
@@ -888,6 +888,32 @@ fi
         (let ((stock (launch-chat-router-rewrite (launch-scalar-definition forms 'chat-command))))
             (list (cons 'defn (cons 'chat-command (cons (at stock 2)
                 (launch-chat-router-body (cdr (cdr (cdr stock)))))))))))
+
+(defn launch-git-tab-actions (forms)
+    (let ((keys '(git-file git-files git-files-visible git-change-view git-diff-mode git-diff-style
+                  git-patch git-output git-compare-kind git-compare-left git-compare-right
+                  git-compare-options git-file-filter git-operation-notice)))
+        (arm64-require (launch-defaults-match? forms (list 'def 'git-diff-state-keys (list 'quote keys)))
+            "Stock Git diff tab fields changed")
+        (append
+            (list
+                (list 'defn 'studio-git-tab-state nil
+                    (cons 'list (map (fn (key) (list 'list (list 'quote key) key)) keys)))
+                (list 'defn 'studio-git-tab-restore-field '(entry)
+                    (list 'let '((key (car entry)))
+                        (cons 'cond
+                            (append (map (fn (key)
+                                (list (list 'eq? 'key (list 'quote key)) (list 'set key '(at entry 1)))) keys)
+                                '((else unit)))))))
+            (list
+                (launch-rewrite-exact (launch-scalar-definition forms 'git-tab-save)
+                    '(map (fn (key) (list key (eval key))) git-diff-state-keys) '(studio-git-tab-state))
+                (launch-rewrite-exact (launch-scalar-definition forms 'git-tab-restore)
+                    '(map (fn (entry) (eval (list 'set (car entry) (list 'quote (at entry 1))))) (at (car matches) 2))
+                    '(map (fn (entry) (studio-git-tab-restore-field entry)) (at (car matches) 2))))
+            (let ((tabs (launch-renderer-declarations forms
+                    '(git-tab-reset git-tab-new git-tabs-clear git-tab-close git-tab-back) "native Git tab actions")))
+                (list (at tabs 0) (at tabs 1) (at tabs 2) (at tabs 4) (at tabs 3))))))
 
 (defn launch-project-command (forms)
     (let ((command (launch-scalar-definition forms 'ps-command)))
@@ -1717,6 +1743,7 @@ fi
                        (launch-renderer-declarations forms
                            '(git-shell-run git-probe git-scan git-discover git-select-target git-status-command
                              git-read git-write git-submit git-network) "native Git action preparation")
+                       (launch-git-tab-actions forms)
                        (launch-renderer-declarations forms
                            '(git-watch-command git-watch-visible? git-watch-row git-diff-workspace
                              git-file-fingerprint-command) "Git diff workspace")

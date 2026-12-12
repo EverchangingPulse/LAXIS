@@ -70,6 +70,16 @@ cat > dispatch.lxs <<'LXS'
                 (ps-properties-command "property-version" argument)
                 (list build-action status)))
         ((eq? event "ui-workspace-startup") (do (ps-properties-command "set-startup" argument) status))
+        ((eq? event "ui-git-tabs")
+            (do (git-tab-new)
+                (set git-file "first.lxs") (set git-patch "first patch") (set git-file-filter "staged")
+                (git-tab-new)
+                (set git-file "second.lxs") (set git-patch "second patch") (set git-file-filter "unstaged")
+                (git-tab-save)
+                (git-tab-restore "1")
+                (let ((first (list git-file git-patch git-file-filter)))
+                    (git-tab-close)
+                    (list first git-file git-patch git-file-filter git-diff-tab (length git-diff-tabs)))))
         ((eq? event "ui-git-routing")
             (do (set project "planner") (set git-target "/tmp/O’Neil's repository")
                 (cond
@@ -200,6 +210,7 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-routing-quote
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-routing-unready
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-routing-ready
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-tabs
         grep -Fxq '25000' "$mode/ide/assistant-budget.lisp"
         rm -- "$mode/ide/assistant-budget.lisp"
         grep -Fq '(payload ())' "$mode/ide/assistant-access.lxd"
