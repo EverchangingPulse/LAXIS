@@ -62,6 +62,7 @@ cat > dispatch.lxs <<'LXS'
         ((eq? event "agent-task") (studio-agent-task-request argument))
         ((eq? event "standalone-native-plan") (studio-project-export-plan argument))
         ((eq? event "standalone-native-inputs") (studio-project-export-inputs argument))
+        ((eq? event "project-apk") (do (set project argument) (ps-project-apk) (list build-action status)))
         ((eq? event "ui-project-dependency")
             (do (if (eq? argument "cycle")
                     (ps-add-dependency "projects/dependency/dependency.lxp" "projects/planner/planner.lxp")
@@ -208,6 +209,7 @@ LXS
         mv -- "$mode/help.txt" "$mode/projects/dependency/assets/help.txt"
         printf '%s\n' '; comment retained' '(defn dispatch (event argument state) (throw (condition :error "Never evaluated by capture")))' > "$mode/projects/dependency/src/dep.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-export-inputs
+        timeout 15 "$qemu" ./launch "$mode" dispatch-export-handoff
         printf '%s\n' '(defn dispatch (event event state) nil)' > "$mode/projects/dependency/src/dep.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-export-bad-dispatch
         printf '%s\n' '(defn dispatch (event argument state) nil)' '(defn dispatch (event argument state) nil)' > "$mode/projects/dependency/src/dep.lxs"

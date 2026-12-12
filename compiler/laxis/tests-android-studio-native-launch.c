@@ -345,6 +345,25 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int export_handoff_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const int64_t reply=laxis_studio_dispatch(&env,fd,str("project-apk"),str("dependency"),empty);
+    if (reply<0) fprintf(stderr,"Standalone APK handoff returned %lld\n",(long long)reply);
+    CHECK(reply>0);
+    const int64_t action=laxis_arena_car(memory,reply);
+    expect_text(laxis_arena_car(memory,action),"save-native-build-inputs");
+    int64_t fields=laxis_arena_cdr(memory,action);
+    expect_text(laxis_arena_car(memory,fields),"dependency-native-apk-inputs.json");
+    fields=laxis_arena_cdr(memory,fields);
+    expect_text(laxis_arena_car(memory,laxis_arena_car(memory,fields)),"LAXIS-STANDALONE-INPUTS");
+    expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,reply)),
+        "Native APK build inputs ready to save. No APK has been built.");
+    puts("PASS: native Project APK command hands off validated source inputs, not an interpreted app");
+    return 0;
+}
+
 static int export_inputs_dispatch(int fd,int invalid) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -716,6 +735,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-project-test-linked") ? project_test_dispatch(fd,2) :
             !strcmp(argv[2],"dispatch-export-plan") ? export_plan_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-export-inputs") ? export_inputs_dispatch(fd,0) :
+            !strcmp(argv[2],"dispatch-export-handoff") ? export_handoff_dispatch(fd) :
             !strcmp(argv[2],"dispatch-export-bad-dispatch") ? export_inputs_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-export-duplicate-dispatch") ? export_inputs_dispatch(fd,2) :
             !strcmp(argv[2],"dispatch-export-symlink") ? export_plan_dispatch(fd,1) :

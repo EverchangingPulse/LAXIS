@@ -1485,6 +1485,21 @@ public final class StudioActivity extends Activity {
             case "save-document": {
                 pendingSource=action.getString(2);Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT);save.addCategory(Intent.CATEGORY_OPENABLE);save.setType("text/plain");save.putExtra(Intent.EXTRA_TITLE,action.getString(1));startActivityForResult(save,SAVE_SOURCE);return;
             }
+            case "save-native-build-inputs": {
+                String filename=action.getString(1);
+                if(!filename.matches("[A-Za-z0-9_-]{1,40}-native-apk-inputs[.]json"))
+                    throw new JSONException("Invalid native build inputs filename");
+                String snapshot=action.getJSONArray(2).toString();
+                if(utf(snapshot).length>2*1024*1024)
+                    throw new JSONException("Native build inputs exceed 2 MiB");
+                pendingSource=snapshot;
+                Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                save.addCategory(Intent.CATEGORY_OPENABLE);
+                save.setType("application/json");
+                save.putExtra(Intent.EXTRA_TITLE,filename);
+                startActivityForResult(save,SAVE_SOURCE);
+                return;
+            }
             default: exportApk(action);
         }
     }
@@ -1633,6 +1648,10 @@ public final class StudioActivity extends Activity {
             @Override public void report(String text){refactorNotice(text);}
         });
         return standaloneExporter;
+    }
+    private void requestStandaloneBuild(){
+        if(requiresNativeStartup())request("project-apk","");
+        else standalone().showBuild();
     }
     private boolean hasStandaloneProject(){
         String[] parts=activeFile.split("/",3);
@@ -2267,7 +2286,7 @@ public final class StudioActivity extends Activity {
     private void dispatchChoice(String event,String choice){
         switch(choice){
             case "@standalone-new":standalone().newCounter();return;
-            case "@standalone-build":standalone().showBuild();return;
+            case "@standalone-build":requestStandaloneBuild();return;
             case "@source-debugger":openSourceDebugger();return;
             case "@remote-compute":StudioRemoteJobsDialog.show(this);return;
             case "@language-server":showLanguageServer();return;
@@ -2277,7 +2296,7 @@ public final class StudioActivity extends Activity {
             case "@editor-options":showEditorOptions();return;
             case "@editor-enclosing":structuralEdit("select-enclosing");return;
             case "@editor-compile":request("compile-menu","$selection");return;
-            case "project-apk":if(hasStandaloneProject()){standalone().showBuild();return;}break;
+            case "project-apk":if(hasStandaloneProject()){requestStandaloneBuild();return;}break;
             default:break;
         }
         request(event,choice);
@@ -2474,7 +2493,7 @@ public final class StudioActivity extends Activity {
             b.setEnabled(false);b.setClickable(false);b.setFocusable(false);return b;
         }
         if(value.length()<=3)b.setTextSize(19);applyStudioActionIcon(b,value,role);b.setMaxLines(2);b.setEllipsize(TextUtils.TruncateAt.END);b.setTooltipText(value);b.setClickable(true);b.setFocusable(true);b.setContentDescription(accessibleButton(value,event,arg));b.setTooltipText(accessibleButton(value,event,arg));b.setOnClickListener(v->{if(event.equals("debug-start")&&requiresNativeStartup())openSourceDebugger();
-            else if(event.equals("build")&&hasStandaloneProject())standalone().showBuild();
+            else if(event.equals("build")&&hasStandaloneProject())requestStandaloneBuild();
             else if(event.equals("git-history-copy")&&role.equals("history-link")){
                 if(!arg.matches("(?:[0-9a-f]{40}|[0-9a-f]{64})"))return;
                 ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);

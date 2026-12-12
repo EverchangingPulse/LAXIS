@@ -83,3 +83,18 @@
             (let ((captured (studio-project-export-capture (at plan 9) nil 0 false)))
                 (if (car captured) (list true plan (at captured 1)) captured))
             plan)))
+
+; Studio can publish verified inputs to the user-selected document. A
+; source-free Android library is produced by the SDK side of this handoff,
+; never by running project text in Studio's process.
+(defn ps-project-apk ()
+    (set build-action nil)
+    (let ((inputs (studio-project-export-inputs project)))
+        (if (car inputs)
+            (do (set panel "Build")
+                (set build-entry (at (at inputs 1) 8))
+                (set build-report "Native APK build inputs ready to save. No APK has been built.")
+                (set status build-report)
+                (set build-action (list "save-native-build-inputs" (text+ project "-native-apk-inputs.json")
+                    (list "LAXIS-STANDALONE-INPUTS" 1 (at inputs 1) (at inputs 2)))))
+            (do (set build-report (at inputs 1)) (set status build-report)))))
