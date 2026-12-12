@@ -353,6 +353,40 @@ static int view_contains(struct text_view view,const char *needle) {
     return 0;
 }
 
+static int git_partial_dispatch(int fd,int stale) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t rows=laxis_studio_dispatch(&env,fd,str("ui-git-partial"),str(stale ? "stale" : "guarded"),empty);
+    if(rows<0) fprintf(stderr,"Git partial returned %lld\n",(long long)rows);
+    CHECK(rows>0);
+    const int64_t confirm=laxis_arena_car(memory,rows);
+    rows=laxis_arena_cdr(memory,rows);
+    const int64_t patch=laxis_arena_car(memory,rows);
+    rows=laxis_arena_cdr(memory,rows);
+    const int64_t action=laxis_arena_car(memory,rows);
+    if (stale) {
+        CHECK(confirm==0 && action==0);
+        expect_text(patch,"");
+        expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,rows)),"Selection changed. Reopen Partial.");
+    } else {
+        expect_text(laxis_arena_car(memory,confirm),"choose");
+        expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,laxis_arena_cdr(memory,confirm))),
+            "git-partial-confirm");
+        expect_text(patch,"diff --git a/src/fixture.lxs b/src/fixture.lxs\n--- a/src/fixture.lxs\n"
+            "+++ b/src/fixture.lxs\n@@ -1,2 +1,2 @@\n old\n+new\n context\n");
+        expect_text(laxis_arena_car(memory,action),"git-shell");
+        const int64_t command=laxis_arena_car(memory,laxis_arena_cdr(memory,laxis_arena_cdr(memory,action)));
+        const struct text_view prepared=laxis_arena_text_view(memory,command);
+        CHECK(view_contains(prepared,"0123456789abcdef0123456789abcdef01234567"));
+        CHECK(view_contains(prepared," --check -"));
+        CHECK(view_contains(prepared,"git apply"));
+    }
+    puts(stale ? "PASS: native Git partial selection rejects a changed tab" :
+        "PASS: native Git partial changes retain only the selected line and guard every discard");
+    return 0;
+}
+
 static int git_conflict_dispatch(int fd,int stale) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1035,6 +1069,8 @@ int main(int argc,char **argv) {
             !strncmp(argv[2],"dispatch-git-editor-",20) ? git_editor_dispatch(fd,argv[2]+20) :
             !strcmp(argv[2],"dispatch-git-conflict-confirm") ? git_conflict_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-conflict-stale") ? git_conflict_dispatch(fd,1) :
+            !strcmp(argv[2],"dispatch-git-partial-guarded") ? git_partial_dispatch(fd,0) :
+            !strcmp(argv[2],"dispatch-git-partial-stale") ? git_partial_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-export-bad-dispatch") ? export_inputs_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-export-duplicate-dispatch") ? export_inputs_dispatch(fd,2) :
             !strcmp(argv[2],"dispatch-export-symlink") ? export_plan_dispatch(fd,1) :

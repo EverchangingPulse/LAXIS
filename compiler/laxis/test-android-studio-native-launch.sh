@@ -116,6 +116,22 @@ cat > dispatch.lxs <<'LXS'
                 (git-conflict-event "git-conflict-resolve" "ours")
                 (list git-conflict-active git-conflict-base git-conflict-ours git-conflict-theirs
                     git-conflict-worktree build-action git-admin-command git-output)))
+        ((eq? event "ui-git-partial")
+            (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
+                (set git-diff-tab "1") (set git-file "src/fixture.lxs")
+                (set git-files (list (list " M src/fixture.lxs" "src/fixture.lxs")))
+                (git-partial-start "revert")
+                (git-partial-result "partial-source" (text+
+                    "Git fixture\nLAXIS-PATCH-HASH:0123456789abcdef0123456789abcdef01234567\n"
+                    "diff --git a/src/fixture.lxs b/src/fixture.lxs\nindex 12345..abcd0 100644\n"
+                    "--- a/src/fixture.lxs\n+++ b/src/fixture.lxs\n@@ -1,2 +1,2 @@\n-old\n+new\n context\n[exit 0]"))
+                (git-partial-command "git-partial-hunk-selected" "0")
+                (set build-action nil)
+                (if (eq? argument "stale") (set git-diff-tab "2") unit)
+                (git-partial-command "git-partial-line-selected" "1")
+                (let ((confirm build-action))
+                    (if (eq? argument "stale") unit (git-partial-command "git-partial-confirm" "yes"))
+                    (list confirm git-partial-selected build-action git-output))))
         ((eq? event "ui-git-comparison")
             (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
                 (if (eq? argument "valid")
@@ -267,6 +283,8 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-comparison-unsafe
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-conflict-confirm
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-conflict-stale
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-partial-guarded
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-partial-stale
         printf '%s\n' '(+ 1 2)' '(+ 3 4)' > "$mode/src/git-editor-fixture.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-valid
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-stale

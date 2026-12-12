@@ -225,13 +225,15 @@ fi
                        git-conflict-hash git-admin-kind git-admin-source git-admin-root git-admin-command
                        git-admin-description git-admin-target git-history-ref git-history-filter git-history-filter-value
                        git-history-latest git-rebase-base git-rebase-head git-rebase-branch git-bisect-head
+                       git-partial-op git-partial-path git-partial-root git-partial-tab git-partial-hash
+                       git-partial-selected git-partial-whole-command
                        git-bisect-branch git-bisect-fingerprint git-bisect-good git-stash-selected-ref
                        git-stash-selected-sha github-repository github-mode github-request github-selected github-head
                        github-active-request)))
           (bool-roots '(observer-dirty layout-preview debug-active debug-paused adaptive-chat-pinned git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
                         %g-wiki-show-markup git-files-visible git-change-view git-history-more
                         git-editor-enabled git-editor-mapped git-editor-blame-enabled chat-opened chat-shell))
-          (nil-roots '(git-deferred git-compare-options chat-models property-key editor-undo-list editor-redo-list %wiki-tables git-editor-status git-admin-choices git-conflict-stages git-rebase-rows git-stash-entries github-entries github-draft github-confirmation debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
+          (nil-roots '(git-deferred git-compare-options chat-models property-key editor-undo-list editor-redo-list %wiki-tables git-editor-status git-admin-choices git-partial-header git-partial-hunks git-partial-hunk git-conflict-stages git-rebase-rows git-stash-entries github-entries github-draft github-confirmation debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
           (word-roots '(editor-find-offset debug-index window-width window-height git-history-page git-diff-next git-rebase-selected github-page github-request-sequence))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
@@ -1760,6 +1762,7 @@ fi
       (let ((definitions (append (launch-ui-declarations forms) (launch-ui-request-declarations forms) (list member)
                        (launch-stock-companion-declarations companions "math.lxs" '(min max))
                        (launch-stock-companion-declarations companions "sequence.lxs" '(sequence-any? sequence-all?))
+                       (launch-stock-companion-declarations companions "sequence.lxs" '(enumerate-step enumerate))
                        (if production?
                            (launch-editor-library companions)
                            nil)
@@ -1841,6 +1844,22 @@ fi
                              git-conflict-load-stage git-shell-body git-conflict-snapshot-result
                              git-conflict-load-worktree git-conflict-result git-conflict-guard
                              git-conflict-resolve git-conflict-manual git-conflict-event))
+                       '((defn studio-git-partial-prefix-step (lines saved)
+                            (if (null? lines) (reverse saved)
+                                (if (text-prefix? (car lines) "@@ ") (reverse saved)
+                                    (studio-git-partial-prefix-step (cdr lines) (cons (car lines) saved)))))
+                         (defn git-partial-prefix-lines (lines)
+                            (studio-git-partial-prefix-step lines nil)))
+                       (map (fn (name) (launch-scalar-definition forms name))
+                           '(git-selected-entry git-partial-ready? git-partial-refuse git-partial-menu
+                             git-partial-reset git-partial-capture-target git-partial-target-current?
+                             git-partial-flags git-partial-diff-command git-revert-file-menu git-partial-start
+                             git-partial-body-line? git-partial-hunks-step git-partial-is-header?
+                             git-partial-regular-metadata? git-partial-changed-line? git-partial-load
+                             git-partial-find-number git-partial-pick-hunk git-partial-transform-line
+                             git-partial-line-header git-partial-build-patch git-partial-guard git-partial-apply
+                             git-partial-select git-revert-file-start git-revert-file-confirmation
+                             git-revert-file-apply git-partial-result git-partial-command))
                        (launch-renderer-declarations forms '(terminal-command) "native terminal routing")
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)
