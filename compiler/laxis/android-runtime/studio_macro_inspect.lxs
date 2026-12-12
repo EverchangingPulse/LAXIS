@@ -15,3 +15,28 @@
                         (list false (at result 1))))
                 (list false (text+ "Invalid macro source at byte " (at parsed 1)))))
         (catch error failure (list false (ex-message failure)))))
+
+; The selection action uses the packaged macro phase, not the historical
+; host preview. Only one expanded form enters the scalar ARM64 emitter.
+(defn studio-compile-selection-source (source)
+    (try
+        (let ((parsed (studio-source-forms source)))
+            (if (car parsed)
+                (let ((expanded (laxis-compiler-expand-source-forms
+                                    (list (list "<editor>" (at parsed 1))) 100000)))
+                    (if (car expanded)
+                        (let ((rows (at expanded 1)))
+                            (if (= (length rows) 1)
+                                (studio-scalar-preview (at (car rows) 3))
+                                (list false "Native compiler accepts exactly one expression or typed defn" "")))
+                        (list false (at expanded 1) "")))
+                (list false (text+ "Invalid source at byte " (at parsed 1)) "")))
+        (catch error failure (list false (ex-message failure) ""))))
+
+(defn bootstrap-compile-buffer (selection)
+    (let ((result (studio-compile-selection-source (if (eq? selection "") buffer selection))))
+        (if (car result)
+            (do (set output (at result 2))
+                (set status "ARM64 assembly generated")
+                (set panel "Output"))
+            (do (set problems (at result 1)) (set panel "Problems")))))
