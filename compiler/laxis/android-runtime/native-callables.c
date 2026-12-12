@@ -349,6 +349,33 @@ INTERNAL int64_t laxis_native_mul_real(struct laxis_environment *env,
     return laxis_native_box_f64(env,bits);
 }
 
+/* Condition construction uses the same canonical symbol and condition ABI
+ * as a raise from compiled source. */
+extern int64_t laxis_native_intern_build_symbol(struct laxis_environment*,const unsigned char*,int64_t);
+extern int64_t laxis_reader_native_condition_make(struct laxis_environment*,int64_t,int64_t,int64_t,int64_t);
+extern int64_t laxis_reader_native_condition_raise(struct laxis_environment*,int64_t);
+INTERNAL int64_t laxis_native_numeric_condition(struct laxis_environment *env,int64_t overflow) {
+    const char *type=overflow ? ":arithmetic-error" : ":division-by-zero";
+    const char *message=overflow ? "floating result out of range" : "division by zero";
+    const int64_t symbol=laxis_native_intern_build_symbol(env,(const unsigned char*)type,(int64_t)strlen(type));
+    if (symbol<0) return symbol;
+    const int64_t text=laxis_native_startup_literal_text(env,(const unsigned char*)message,(int64_t)strlen(message));
+    if (text<0) return text;
+    const int64_t condition=laxis_reader_native_condition_make(env,symbol,text,0,0);
+    return condition<0 ? condition : laxis_reader_native_condition_raise(env,condition);
+}
+INTERNAL int64_t laxis_native_div_real(struct laxis_environment *env,
+        int64_t left,int64_t right,int64_t left_real,int64_t right_real,int64_t remainder) {
+    const long double a=left_real ? (long double)f64_from_bits(left) : (long double)left;
+    const long double b=right_real ? (long double)f64_from_bits(right) : (long double)right;
+    if (b==0) return laxis_native_numeric_condition(env,0);
+    const double result=(double)(remainder ? fmodl(a,b) : a/b);
+    if (!isfinite(result)) return laxis_native_numeric_condition(env,1);
+    int64_t bits;
+    memcpy(&bits,&result,sizeof bits);
+    return laxis_native_box_f64(env,bits);
+}
+
 extern struct laxis_native_text_view laxis_arena_bigint_view(void*,int64_t);
 extern int64_t laxis_arena_bigint_allocate(void*,const unsigned char*,int64_t);
 
@@ -363,6 +390,17 @@ INTERNAL int64_t laxis_native_box_bigint(struct laxis_environment *env,
     }
     const int64_t handle=laxis_arena_bigint_allocate(env->arena,bytes,length);
     return handle<0 ? -53 : handle;
+}
+/* The kernel has already normalized the signed little-endian result. */
+INTERNAL int64_t laxis_native_division_box(struct laxis_environment *env,
+        const unsigned char *bytes,int64_t length) {
+    if (length<1 || !bytes) return -53;
+    if (length>8) return laxis_native_box_bigint(env,bytes,length);
+    uint64_t bits=bytes[length-1]>=128 ? UINT64_MAX : UINT64_C(0);
+    for (int64_t i=length;i>0;--i) bits=(bits<<8)|bytes[i-1];
+    int64_t word;
+    memcpy(&word,&bits,sizeof word);
+    return laxis_native_box_i64(env,word);
 }
 INTERNAL int64_t laxis_native_bigint_equal(void *arena,int64_t left,int64_t right) {
     const struct laxis_native_text_view a=laxis_arena_bigint_view(arena,left);
@@ -522,13 +560,16 @@ STUDIO_NUMERIC_ADAPTER(greater,laxis_reader_native_greater)
 STUDIO_NUMERIC_ADAPTER(at_most,laxis_reader_native_at_most)
 STUDIO_NUMERIC_ADAPTER(at_least,laxis_reader_native_at_least)
 STUDIO_NUMERIC_ADAPTER(equal,laxis_reader_native_numeric_equal)
+STUDIO_NUMERIC_ADAPTER(divide,laxis_reader_native_value_divide)
+STUDIO_NUMERIC_ADAPTER(remainder,laxis_reader_native_value_remainder)
 #undef STUDIO_NUMERIC_ADAPTER
 
 INTERNAL int64_t laxis_native_studio_numeric_function(struct laxis_environment *env,int64_t op) {
     static const struct laxis_closure_descriptor code[]={
         {2,0,studio_numeric_add},{2,0,studio_numeric_sub},{2,0,studio_numeric_product},
         {2,0,studio_numeric_less},{2,0,studio_numeric_greater},{2,0,studio_numeric_at_most},
-        {2,0,studio_numeric_at_least},{2,0,studio_numeric_equal}
+        {2,0,studio_numeric_at_least},{2,0,studio_numeric_equal},
+        {2,0,studio_numeric_divide},{2,0,studio_numeric_remainder}
     };
     if (!env || !env->arena || env->open || !env->timer_session ||
         op<0 || (uint64_t)op>=sizeof code/sizeof code[0]) return -50;

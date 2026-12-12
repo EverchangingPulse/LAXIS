@@ -41,7 +41,7 @@ add_library(laxis_android_native_callables STATIC
     "${CMAKE_CURRENT_LIST_DIR}/native-callables-generated.S"
     "${CMAKE_CURRENT_LIST_DIR}/native-callable-slots.S"
     "${CMAKE_CURRENT_LIST_DIR}/native-callables.c")
-target_link_libraries(laxis_android_native_callables PRIVATE laxis_android_runtime_bindings)
+target_link_libraries(laxis_android_native_callables PRIVATE laxis_android_runtime_bindings m)
 set_target_properties(laxis_android_native_callables PROPERTIES
     LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 

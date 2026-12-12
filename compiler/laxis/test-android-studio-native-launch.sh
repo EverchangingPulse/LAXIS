@@ -327,6 +327,23 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-division")
+            (let ((quotient /) (remainder %))
+                (list (eq? quotient /) (eq? remainder %)
+                      (= (funcall quotient -19 5) -3) (= (funcall remainder -19 5) -4)
+                      (= (/ -9223372036854775808 -1) -9223372036854775808)
+                      (= (% -9223372036854775808 -1) 0)
+                      (= (/ 5 2.0) 2.5) (= (% -5.5 2) -1.5)
+                      (= (% 9007199254740993 2.0) 1.0)
+                      (= (/ 36893488147419103233n 2) 18446744073709551616n)
+                      (= (funcall quotient -36893488147419103233n 2) -18446744073709551616n)
+                      (= (% -36893488147419103233n 2) -1)
+                      (= (/ 18446744073709551617n 18446744073709551616n) 1)
+                      (= (% 14 18446744073709551616n) 14)
+                      (try (funcall quotient 1 0) (catch division-by-zero c (eq? (ex-message c) "division by zero")))
+                      (try (% 1.0 -0.0) (catch division-by-zero c true))
+                      (try (% 1 0n) (catch division-by-zero c true))
+                      (try (/ 1e307 1e-10) (catch arithmetic-error c true)))))
         ((eq? event "ui-compiler-inspector") (host-meta-inspect argument "src/native.lxs" edited))
         ((eq? event "ui-save-all")
             (do (open-file "projects/planner/src/base.lxs")
@@ -442,7 +459,7 @@ for mode in good fail dispatch; do
     "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
         -DLAXIS_STOCK_NATIVE_TEST=1 -Dlisp_entry=laxis_studio_preference_lex_entry -I"$root/android-runtime" "$root/tests-android-studio-native-launch.c" "$mode.S" preferences.S source-reader.S stock-test.S \
         "$root"/android-runtime/{native-test-session.c,studio-stock-test-transport.c,studio-launch-transport.c,studio-scalar-execution.c,studio-memory-transport.c,studio-workspace-read.c,layout-preferences-transport.c,studio-first-stage-transport.c,workspace-seed-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c,activation-data-generated.S,activation-data-transport.c,linked-calls-generated.S,linked-calls-transport.c,linked-function-slots.S} \
-        "$root"/standalone-runtime/{value-arena.S,layout-lex-driver.S,studio-layout-lex-generated.S,layout-lexeme.S,layout-token-cursor.S,layout-token-buffer.S} "$root/standalone-proof/bionic-test-tls.S" -o launch
+        "$root"/standalone-runtime/{value-arena.S,layout-lex-driver.S,studio-layout-lex-generated.S,layout-lexeme.S,layout-token-cursor.S,layout-token-buffer.S} "$root/standalone-proof/bionic-test-tls.S" -lm -o launch
     timeout 15 "$qemu" ./launch "$mode" "$mode"
     if [[ $mode == dispatch ]]; then
         cp -- "$(dirname "$studio")/layout.lxd" "$mode/ide/stock-layout.lxd"
@@ -546,6 +563,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-save-all
         timeout 15 "$qemu" ./launch "$mode" dispatch-compiler-inspector
         timeout 15 "$qemu" ./launch "$mode" dispatch-numeric-functions
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-division
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

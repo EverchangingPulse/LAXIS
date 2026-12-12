@@ -48,6 +48,8 @@
         ((eq? op 'bit-xor) "    eor x0, x9, x0\n")
         ((eq? op 'bit-and) "    and x0, x9, x0\n")
         ((eq? op '*) "    mul x0, x9, x0\n")
+        ((eq? op 'word_div) "    sdiv x0, x9, x0\n")
+        ((eq? op 'word_rem) "    sdiv x10, x9, x0\n    msub x0, x10, x0, x9\n")
         (true nil)))
 
 (defn arm64-reader-call-args (args bindings entries stack depth label)

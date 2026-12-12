@@ -75,7 +75,7 @@ link_test() {
     "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
         -I"$root/android-runtime" "$root/android-runtime/native-test-main.c" program.S \
         "$root"/android-runtime/{native-test-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,timer-session.c,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
-        "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -o tests
+        "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -lm -o tests
 }
 build project/tests/check.lxs
 test "$(timeout 15 "$qemu" ./tests)" = $'42\ntrue'

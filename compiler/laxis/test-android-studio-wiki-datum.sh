@@ -15,5 +15,5 @@ bash "$root/build-studio-source-reader-assembly.sh" "$bootstrap" source-reader.S
     "$root/tests-android-studio-wiki-datum.c" preferences.S source-reader.S \
     "$root"/android-runtime/{layout-preferences-transport.c,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
     "$root"/standalone-runtime/{value-arena.S,layout-lex-driver.S,studio-layout-lex-generated.S,layout-lexeme.S,layout-token-cursor.S,layout-token-buffer.S} \
-    "$root/standalone-proof/bionic-test-tls.S" -o wiki-datum
+    "$root/standalone-proof/bionic-test-tls.S" -lm -o wiki-datum
 timeout 15 "$qemu" ./wiki-datum "$root/../../lib/wiki-entries.lxd" "$root/../../lib/wiki-terms.lxd"

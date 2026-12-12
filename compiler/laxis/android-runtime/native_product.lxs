@@ -107,3 +107,93 @@
                 (let ((condition (native_condition_make env error_type value 0 0)))
                     (if (< condition 0) condition (native_condition_raise env condition)))
                 -52))))
+
+; Unsigned restoring division on little-endian magnitude buffers. All
+; scratch buffers have a spare high byte for the shifted remainder.
+(defn division_compare ((left :i64) (right :i64) (i :i64)) :i64
+    (if (< i 0) 0
+        (let ((a (native_big_load left i)) (b (native_big_load right i)))
+            (if (= a b) (division_compare left right (- i 1)) (- a b)))))
+
+(defn division_shift ((buffer :i64) (i :i64) (width :i64) (carry :i64)) :i64
+    (if (= i width) 0
+        (let ((digit (+ (* 2 (native_big_load buffer i)) carry)))
+            (let ((saved (native_big_store buffer i (bit-and digit 255))))
+                (division_shift buffer (+ i 1) width (byte-carry digit))))))
+
+(defn division_subtract ((left :i64) (right :i64) (i :i64)
+                          (width :i64) (borrow :i64)) :i64
+    (if (= i width) 0
+        (let ((difference (- (- (native_big_load left i) (native_big_load right i)) borrow)))
+            (let ((saved (native_big_store left i (bit-and difference 255))))
+                (division_subtract left right (+ i 1) width (< difference 0))))))
+
+(defn division_byte ((remainder :i64) (divisor :i64) (width :i64)
+                      (input :i64) (bits :i64) (quotient :i64)) :i64
+    (if (= bits 0) quotient
+        (let ((shifted (division_shift remainder 0 width (< 127 input))))
+            (let ((take_bit (< -1 (division_compare remainder divisor (- width 1)))))
+                (let ((subtracted (if take_bit (division_subtract remainder divisor 0 width 0) 0)))
+                    (division_byte remainder divisor width (bit-and (* input 2) 255)
+                        (- bits 1) (+ (* quotient 2) take_bit)))))))
+
+(defn division_digits ((dividend :i64) (divisor :i64) (remainder :i64)
+                        (width :i64) (i :i64)) :i64
+    (if (< i 0) 0
+        (let ((digit (division_byte remainder divisor width (native_big_load dividend i) 8 0)))
+            (let ((saved (native_big_store dividend i digit)))
+                (division_digits dividend divisor remainder width (- i 1))))))
+
+(defn division_result ((env :i64) (a :i64) (b :i64) (rest :i64)
+                         (width :i64) (mode :i64) (negative_a :i64) (negative_b :i64)) :i64
+    (let ((cleared (product_clear rest 0 width)))
+        (if (= (division_compare b rest (- width 1)) 0)
+            (native_numeric_condition env 0)
+            (let ((computed (division_digits a b rest width (- width 1))))
+                (let ((result (if mode rest a))
+                      (negative (if mode negative_a (bit-xor negative_a negative_b))))
+                    (let ((signed (if negative (product_negate result 0 width 1) 0)))
+                        (native_division_box env result (native_big_normal_width result width))))))))
+
+(defn division_load ((env :i64) (left :i64) (right :i64) (lw :i64)
+                      (rw :i64) (kinds :i64) (width :i64) (mode :i64)) :i64
+    (let ((a (native_big_buffer width)) (b (native_big_buffer width)) (rest (native_big_buffer width)))
+        (native_big_release a (native_big_release b (native_big_release rest
+            (if (if (= a 0) 0 (if (= b 0) 0 rest))
+                (let ((arena (native_arena env)) (left_word (bit-and kinds 1))
+                      (right_word (< 1 kinds)))
+                    (let ((na (< 127 (native_big_digit arena left left_word (- lw 1))))
+                          (nb (< 127 (native_big_digit arena right right_word (- rw 1)))))
+                        (let ((loaded_a (product_magnitude arena left left_word a 0 width na na))
+                              (loaded_b (product_magnitude arena right right_word b 0 width nb nb)))
+                            (division_result env a b rest width mode na nb))))
+                -53))))))
+
+(defn division_big ((env :i64) (arena :i64) (left :i64) (right :i64)
+                     (left_word :i64) (right_word :i64) (mode :i64)) :i64
+    (let ((lw (if left_word 8 (native_big_width arena left)))
+          (rw (if right_word 8 (native_big_width arena right))))
+        (let ((width (+ 1 (if (< lw rw) rw lw))))
+            ; Bound quadratic work and native stack use, as for product.
+            (if (if (< 0 lw) (if (< 0 rw) (< width 513) 0) 0)
+                (division_load env left right lw rw (+ left_word (* right_word 2)) width mode)
+                -53))))
+
+(defn native_divide_or_remainder ((env :i64) (left :i64) (right :i64) (mode :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((lk (native_kind arena left)) (rk (native_kind arena right)))
+            (if (if (= lk 10) (if (= rk 3) 1 (= rk 10)) (if (= rk 10) (= lk 3) 0))
+                (division_big env arena left right (= lk 3) (= rk 3) mode)
+                (if (if (native_add_supported lk) (native_add_supported rk) 0)
+                    (let ((a (native_bool_payload arena left)) (b (native_bool_payload arena right)))
+                        (if (if (= lk 3) (= rk 3) 0)
+                            (if (= b 0) (native_numeric_condition env 0)
+                                (native_box_word env (if mode (word_rem a b) (word_div a b))))
+                            (native_div_real env a b (= lk 9) (= rk 9) mode)))
+                    -52)))))
+
+(defn native_value_divide ((env :i64) (left :i64) (right :i64)) :i64
+    (native_divide_or_remainder env left right 0))
+
+(defn native_value_remainder ((env :i64) (left :i64) (right :i64)) :i64
+    (native_divide_or_remainder env left right 1))

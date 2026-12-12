@@ -17,7 +17,7 @@ cd "$w"
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
     -I"$root/android-runtime" "$root/tests-android-studio-no-bytecode.c" startup.S \
     "$root"/android-runtime/{studio-first-stage-transport.c,workspace-seed-transport.c,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c,activation-data-generated.S,activation-data-transport.c,linked-calls-generated.S,linked-calls-transport.c,linked-function-slots.S} \
-    "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -o startup-test
+    "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -lm -o startup-test
 mkdir -p pristine custom/src/lib
 printf '; customized\n' > custom/src/lib/bytecode.lxs
 timeout 15 "$qemu" ./startup-test pristine shipped

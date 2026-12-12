@@ -557,6 +557,25 @@ static int numeric_functions_dispatch(int fd) {
     return 0;
 }
 
+static int native_division_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t result=laxis_studio_dispatch(&env,fd,str("ui-native-division"),empty,empty);
+    if (result<0) fprintf(stderr,"Native division dispatch returned %lld\n",(long long)result);
+    for (int i=0;i<18;++i) {
+        CHECK(result>0);
+        const int64_t answer=laxis_arena_car(memory,result);
+        if (laxis_arena_kind(memory,answer)!=4 || laxis_arena_scalar_payload(memory,answer)!=1)
+            fprintf(stderr,"Native division check %d returned false\n", i+1);
+        CHECK(laxis_arena_kind(memory,answer)==4 && laxis_arena_scalar_payload(memory,answer)==1);
+        result=laxis_arena_cdr(memory,result);
+    }
+    CHECK(result==0);
+    puts("PASS: native division and remainder preserve signs, numeric lanes and typed conditions");
+    return 0;
+}
+
 static int compiler_inspector_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1639,6 +1658,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-device-capabilities") ? device_capabilities_dispatch(fd) :
             !strcmp(argv[2],"dispatch-callable-slots") ? callable_slots_dispatch(fd) :
             !strcmp(argv[2],"dispatch-numeric-functions") ? numeric_functions_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-native-division") ? native_division_dispatch(fd) :
             !strcmp(argv[2],"dispatch-compiler-inspector") ? compiler_inspector_dispatch(fd) :
             !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :

@@ -116,6 +116,8 @@
         ((eq? op '+) "laxis_reader_native_value_add")
         ((eq? op '-) "laxis_reader_native_value_sub")
         ((eq? op '*) "laxis_reader_native_value_product")
+        ((eq? op '/) "laxis_reader_native_value_divide")
+        ((eq? op '%) "laxis_reader_native_value_remainder")
         (true nil)))
 
 (defn arm64-boxed-primitive-name? (name)
@@ -718,6 +720,7 @@
         ((eq? value '+) 0) ((eq? value '-) 1) ((eq? value '*) 2)
         ((eq? value '<) 3) ((eq? value '>) 4) ((eq? value '<=) 5)
         ((eq? value '>=) 6) ((eq? value '=) 7)
+        ((eq? value '/) 8) ((eq? value '%) 9)
         (else nil)))
 
 (defn arm64-boxed-interpreter-root? (symbol prior)

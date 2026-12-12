@@ -42,5 +42,5 @@ bash "$root/build-studio-request-json-assembly.sh" --standalone-app "$bootstrap"
     -I"$root/android-runtime" "$root/tests-native-standalone-entry.c" app.S reply.S \
     "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
     "$root"/android-runtime/{standalone-app-launch.c,standalone-app-reply.c,studio-json-text-view.c} \
-    "$root/standalone-runtime/studio-wire-buffer.S" "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -o native-app-test
+    "$root/standalone-runtime/studio-wire-buffer.S" "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -lm -o native-app-test
 timeout 15 "$qemu" ./native-app-test

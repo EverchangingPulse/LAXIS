@@ -90,5 +90,5 @@ done
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
     -I"$root/android-runtime" "$root/tests-boxed-tail-loop.c" tailrec.S \
     "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
-    "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -o tailtest
+    "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -lm -o tailtest
 timeout 15 "$qemu" ./tailtest

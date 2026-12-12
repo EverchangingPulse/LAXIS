@@ -37,5 +37,5 @@ cat "$root/android-runtime/native_test.lxs" assertions.lxs > test_program.lxs
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
     -I"$root/android-runtime" "$root/tests-android-native-assertions.c" program.S \
     "$root"/android-runtime/{native-test-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,timer-session.c,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
-    "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -o test-assertions
+    "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -lm -o test-assertions
 timeout 15 "$qemu" ./test-assertions
