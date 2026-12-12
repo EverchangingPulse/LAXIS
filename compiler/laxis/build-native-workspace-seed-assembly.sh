@@ -37,6 +37,7 @@ if (( profile>=2 )); then
       cat "$root/android-runtime/native_circular_cons_calls.lxs"; printf '\n'
       cat "$root/android-runtime/native_deque.lxs"; } > circular-cons.lxs
     cp "$root/android-runtime/native_linear_sequences.lxs" linear-sequences.lxs
+    cp "$root/android-runtime/native_priority_queue.lxs" priority-queue.lxs
     cp "$root/android-runtime/native_ordered_tree.lxs" ordered-tree.lxs
     cp "$root/android-runtime/native_set.lxs" set.lxs
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
@@ -168,6 +169,20 @@ fi
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
               (circular_session_words 1 "laxis_reader_circular_session_words")
               ))
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file "priority-queue.lxs") "\n)"))
+            '((native_buffer_capability 0 "")
+              (cc_field 4 "laxis_reader_cc_field")
+              (cc_kind 3 "laxis_reader_cc_kind")
+              (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+              (cc_box_scalar 4 "laxis_reader_cc_box_scalar")
+              (cc_immutable 5 "laxis_reader_cc_immutable")
+              (cc_cons 4 "laxis_reader_cc_cons")
+              (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
+              (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
+              (circular_session_arena 1 "laxis_reader_circular_session_arena")
+              (circular_session_words 1 "laxis_reader_circular_session_words")
+              ))
         (apply text+
             (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
                 '(circular-list list->circular-list circular-list->list circular-list-ref circular-list-append circular-list-insert
@@ -192,7 +207,9 @@ fi
                   sorted-set list->sorted-set sorted-set? sorted-set-size sorted-set-empty? sorted-set-valid? sorted-set-min
                   sorted-set-max sorted-set-contains? sorted-set-remove sorted-set->list sorted-set-add sorted-dictionary sorted-dictionary-from-pairs
                   sorted-dictionary? sorted-dictionary-size sorted-dictionary-empty? sorted-dictionary-valid? sorted-dictionary-min sorted-dictionary-max sorted-dictionary-contains?
-                  sorted-dictionary-remove sorted-dictionary-get sorted-dictionary-set sorted-dictionary-items sorted-dictionary-keys sorted-dictionary-values)))))
+                  sorted-dictionary-remove sorted-dictionary-get sorted-dictionary-set sorted-dictionary-items sorted-dictionary-keys sorted-dictionary-values
+                  priority-queue priority-queue-push priority-queue-peek priority-queue-pop priority-queue->list priority-queue? priority-queue-size
+                  priority-queue-empty?)))))
 
 (defn stage-policy ()
     (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))

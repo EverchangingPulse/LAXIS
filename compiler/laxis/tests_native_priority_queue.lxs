@@ -1,0 +1,28 @@
+(defn priority_test_order ((arena :i64) (heap :i64) (p1 :i64) (p2 :i64)
+                           (first :i64) (second :i64) (third :i64)) :i64
+    (let ((a (priority_push arena 384 heap p2 third)))
+        (let ((b (priority_push arena 384 a p1 first)))
+            (let ((c (priority_push arena 384 b p1 second)))
+                (let ((head (priority_peek arena 384 c)) (list (priority_to_list arena 384 c)))
+                    (if (if (= (cc_field arena 384 head 1) p1)
+                            (= (cc_field arena 384 head 2) first) 0)
+                        (let ((rest (cc_field arena 384 list 2)))
+                            (if (if (= (cc_field arena 384 (cc_field arena 384 rest 1) 2) second)
+                                    (= (cc_field arena 384 (cc_field arena 384
+                                         (cc_field arena 384 rest 2) 1) 2) third) 0)
+                                (let ((popped (priority_pop arena 384 c)))
+                                    (if (if (= (cc_field arena 384 (priority_peek arena 384 popped) 2) second)
+                                            (= (priority_size arena 384 c) 3) 0) 0 3))
+                                2))
+                        1))))))
+
+(defn test () :i64
+    (let ((arena (static_word_buffer 384)) (env (static_word_buffer 1)))
+        (let ((init (cc_init arena 384 80)) (owner (word_buffer_set env 0 1 arena)))
+            (if (if (= init 0) (= owner 0) 0)
+                (let ((first (cc_box_scalar arena 384 3 10)) (second (cc_box_scalar arena 384 3 20))
+                      (third (cc_box_scalar arena 384 3 30)) (min (cc_box_scalar arena 384 3 -2))
+                      (max (cc_box_scalar arena 384 3 7)) (empty (priority_session_make env 0 0)))
+                    (if (= (priority_peek arena 384 empty) -3)
+                        (priority_test_order arena empty min max first second third) 4))
+                5))))
