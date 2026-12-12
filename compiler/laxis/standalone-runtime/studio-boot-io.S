@@ -466,6 +466,8 @@ starter_export laxis_starter_fs_rmdir
     mov w4,#4
     b .Lstarter_entry
 .size laxis_starter_fs_rmdir, .-laxis_starter_fs_rmdir
+.Lstarter_open_identity:
+    mov w4,#5
 .Lstarter_entry:
     lsr x9,x0,#31
     cbnz x9,.Lstarter_bad_arg
@@ -477,10 +479,16 @@ starter_export laxis_starter_fs_rmdir
     mov x1,x3
     cmp w4,#2
     b.eq .Lstarter_mkdir
+    cmp w4,#5
+    b.eq .Lstarter_identity
+    cmp w4,#2
     b.hi .Lstarter_unlink
     mov w2,#0x8000                 // O_NOFOLLOW
     movk w2,#8,lsl #16             // O_CLOEXEC
     cbnz w4,.Lstarter_directory
+.Lstarter_identity:
+    mov w2,#0x8000
+    movk w2,#8,lsl #16
     orr x2,x2,#0x200000            // O_PATH opens the symlink itself
     b .Lstarter_open
 .Lstarter_directory:
@@ -532,19 +540,22 @@ starter_export laxis_starter_fs_rmdir
 // file sync. A failed operation can leave a partial private staging leaf;
 // the transaction owner decides how to discard it.
 starter_export laxis_starter_fs_write
+    mov x5,xzr
+.Lstarter_write_tracked:
     lsr x9,x0,#31
     cbnz x9,.Lstarter_bad_arg
     cbz x3,.Lstarter_bad_arg
     sub x9,x4,#1
     cmp x9,#0x10000
     b.hs .Lstarter_bad_arg
-    stp x29,x30,[sp,#-112]!
+    stp x29,x30,[sp,#-256]!
     stp x19,x20,[sp,#16]
     stp x21,x22,[sp,#32]
+    str x5,[sp,#48]
     mov x19,x3
     mov x20,x4
     mov x21,x0
-    add x3,sp,#48
+    add x3,sp,#64
     bl .Lstarter_leaf
     cbnz x9,.Lstarter_write_bad
     mov x1,x3
@@ -559,6 +570,20 @@ starter_export laxis_starter_fs_write
     b.eq .Lstarter_create_file
     tbnz x0,#63,.Lstarter_write_exit
     mov x21,x0
+    ldr x9,[sp,#48]
+    cbz x9,.Lstarter_write_more
+    mov x10,#1                     // Exclusive create succeeded; identity pending.
+    str x10,[x9]
+    str x21,[x9,#24]               // Keep the inode pinned until owner drain.
+    add x1,sp,#128
+    mov w8,#80                     // fstat the actual file descriptor
+    svc #0
+    cbnz x0,.Lstarter_write_close
+    ldr x9,[sp,#48]
+    ldp x10,x11,[sp,#128]
+    stp x10,x11,[x9,#8]
+    mov x10,#2
+    str x10,[x9]
 .Lstarter_write_more:
     mov x0,x21
     mov x1,x19
@@ -578,11 +603,20 @@ starter_export laxis_starter_fs_write
 .Lstarter_write_zero:
     mov x0,#-5
 .Lstarter_write_close:
+    ldr x9,[sp,#48]
+    cbnz x9,.Lstarter_write_owned
     mov x22,x0
     mov x0,x21
     mov w8,#57
     svc #0
-    cbz x22,.Lstarter_write_exit
+    cbnz x22,.Lstarter_write_primary
+    b .Lstarter_write_exit
+.Lstarter_write_owned:
+    cbnz x0,.Lstarter_write_exit
+    mov x10,#3                     // Complete write and file durability.
+    str x10,[x9]
+    b .Lstarter_write_exit
+.Lstarter_write_primary:
     mov x0,x22
     b .Lstarter_write_exit
 .Lstarter_write_bad:
@@ -590,7 +624,7 @@ starter_export laxis_starter_fs_write
 .Lstarter_write_exit:
     ldp x21,x22,[sp,#32]
     ldp x19,x20,[sp,#16]
-    ldp x29,x30,[sp],#112
+    ldp x29,x30,[sp],#256
     ret
 .size laxis_starter_fs_write, .-laxis_starter_fs_write
 
@@ -621,38 +655,51 @@ starter_export laxis_starter_fs_close
 // Both names have the same parent. A negative result means no rename; 0 means
 // committed and synced; 1 means committed but parent fsync failed.
 starter_export laxis_starter_fs_publish
+    mov x5,xzr
+.Lstarter_publish_tracked:
     lsr x9,x0,#31
     cbnz x9,.Lstarter_bad_arg
-    stp x29,x30,[sp,#-160]!
+    stp x29,x30,[sp,#-176]!
     stp x19,x20,[sp,#16]
+    str x5,[sp,#40]
     mov x19,x0
     mov x20,x3
-    add x3,sp,#32
+    add x3,sp,#48
     bl .Lstarter_leaf
     cbnz x9,.Lstarter_publish_bad
     mov x1,x20
     mov x2,x4
-    add x3,sp,#96
+    add x3,sp,#112
     bl .Lstarter_leaf
     cbnz x9,.Lstarter_publish_bad
     mov x0,x19
-    add x1,sp,#32
+    add x1,sp,#48
     mov x2,x19
-    add x3,sp,#96
+    add x3,sp,#112
     mov w4,#1                      // RENAME_NOREPLACE
     mov w8,#276                    // renameat2 on ARM64 Linux
     svc #0
     cbnz x0,.Lstarter_publish_exit
+    ldr x9,[sp,#40]
+    cbz x9,.Lstarter_publish_sync
+    mov x10,#2                   // Rename committed: destructor must not unlink the stage name.
+    str x10,[x9]
+.Lstarter_publish_sync:
     mov x0,x19
     bl laxis_starter_fs_sync
     cmp x0,#0
     cset x0,ne
+    cbnz x0,.Lstarter_publish_exit
+    ldr x9,[sp,#40]
+    cbz x9,.Lstarter_publish_exit
+    mov x10,#3                   // Commit and parent sync are confirmed.
+    str x10,[x9]
     b .Lstarter_publish_exit
 .Lstarter_publish_bad:
     mov x0,x9
 .Lstarter_publish_exit:
     ldp x19,x20,[sp,#16]
-    ldp x29,x30,[sp],#160
+    ldp x29,x30,[sp],#176
     ret
 .size laxis_starter_fs_publish, .-laxis_starter_fs_publish
 // Private compiled transport: (environment, boxed op, boxed fd, a, b).
@@ -787,6 +834,662 @@ starter_export laxis_starter_fs_boxed
     mov x0,#-52
     ret
 .size laxis_starter_fs_boxed, .-laxis_starter_fs_boxed
+#ifdef LAXIS_ENABLE_STARTER_OWNER
+// Stable prefix offsets of laxis_environment; native fixture asserts them.
+.equ starter_env_fd,120
+.equ starter_env_dispatch,124
+.equ starter_env_device,128
+.equ starter_env_inode,136
+// The entire copied cleanup plan and journal live outside the Lisp arena.
+.equ so_env,0
+.equ so_workspace,8
+.equ so_parent_fd,16
+.equ so_stage_fd,24
+.equ so_state,32                 // 0 none; 1 owned; 2 renamed; 3 synced
+.equ so_stage_len,40
+.equ so_name_len,48
+.equ so_parent_len,56
+.equ so_folders_count,64
+.equ so_rows_count,72
+.equ so_stage,80
+.equ so_name,144
+.equ so_parent,208
+.equ so_folders,272
+.equ so_rows,624
+.equ sf_stride,88
+.equ sf_length,0
+.equ sf_fd,8
+.equ sf_owned,16
+.equ sf_name,24
+.equ sr_stride,112
+.equ sr_folder,0
+.equ sr_length,8
+.equ sr_state,16                // 0 not created; 1 uncertain; 2 identified; 3 durable
+.equ sr_device,24
+.equ sr_inode,32
+.equ sr_fd,40
+.equ sr_name,48
+.section .text.laxis_starter_owner,"ax",%progbits
+.p2align 2
+
+// (parent fd, component span, pinned fd). The app-owned lock must exclude
+// cooperating writers. This check is not authentication against a same-UID
+// process racing between the identity check and the filesystem operation.
+.Lowner_dir_identity:
+    tbnz x3,#63,.Lowner_stale
+    stp x29,x30,[sp,#-304]!
+    stp x19,x20,[sp,#16]
+    mov x19,x3
+    bl laxis_starter_fs_open_dir
+    tbnz x0,#63,.Lowner_dir_stale
+    mov x20,x0
+    add x1,sp,#48
+    mov w8,#80
+    svc #0
+    cbnz x0,.Lowner_dir_close_stale
+    mov x0,x19
+    add x1,sp,#176
+    mov w8,#80
+    svc #0
+    cbnz x0,.Lowner_dir_close_stale
+    ldp x9,x10,[sp,#48]
+    ldp x11,x12,[sp,#176]
+    cmp x9,x11
+    ccmp x10,x12,#0,eq
+    b.ne .Lowner_dir_close_stale
+    mov x0,x20
+    bl laxis_starter_fs_close
+    mov x0,xzr
+    b .Lowner_dir_exit
+.Lowner_dir_close_stale:
+    mov x0,x20
+    bl laxis_starter_fs_close
+.Lowner_dir_stale:
+    mov x0,#-50
+.Lowner_dir_exit:
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp],#304
+    ret
+
+.Lowner_stale:
+    mov x0,#-50
+    ret
+.Lowner_bad:
+    mov x0,#-22
+    ret
+
+starter_export laxis_starter_owner_current
+    cbz x0,.Lowner_stale
+    stp x29,x30,[sp,#-160]!
+    stp x19,x20,[sp,#16]
+    mov x19,x0
+    ldr x20,[x19,#so_env]
+    ldr w9,[x20,#starter_env_dispatch]
+    cmp w9,#2
+    b.ne .Lowner_current_stale
+    ldr x0,[x19,#so_workspace]
+    ldr w9,[x20,#starter_env_fd]
+    sub w9,w9,#1
+    cmp x9,x0
+    b.ne .Lowner_current_stale
+    add x1,sp,#32
+    mov w8,#80
+    svc #0
+    cbnz x0,.Lowner_current_stale
+    ldp x9,x10,[sp,#32]
+    ldp x11,x12,[x20,#starter_env_device]
+    cmp x9,x11
+    ccmp x10,x12,#0,eq
+    b.ne .Lowner_current_stale
+    ldr x0,[x19,#so_workspace]
+    add x1,x19,#so_parent
+    ldr x2,[x19,#so_parent_len]
+    ldr x3,[x19,#so_parent_fd]
+    bl .Lowner_dir_identity
+    b .Lowner_current_exit
+.Lowner_current_stale:
+    mov x0,#-50
+.Lowner_current_exit:
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp],#160
+    ret
+.size laxis_starter_owner_current, .-laxis_starter_owner_current
+
+starter_export laxis_starter_owner_parent_fd
+    ldr x0,[x0,#so_parent_fd]
+    ret
+.size laxis_starter_owner_parent_fd, .-laxis_starter_owner_parent_fd
+
+// The stage is owned immediately after exclusive mkdir, before opening it.
+starter_export laxis_starter_owner_begin
+    stp x29,x30,[sp,#-32]!
+    str x19,[sp,#16]
+    mov x19,x0
+    ldr x9,[x19,#so_state]
+    cbnz x9,.Lowner_begin_busy
+    bl laxis_starter_owner_current
+    cbnz x0,.Lowner_begin_exit
+    ldr x0,[x19,#so_parent_fd]
+    add x1,x19,#so_stage
+    ldr x2,[x19,#so_stage_len]
+    bl laxis_starter_fs_mkdir
+    cbnz x0,.Lowner_begin_exit
+    mov x9,#1
+    str x9,[x19,#so_state]
+    ldr x0,[x19,#so_parent_fd]
+    add x1,x19,#so_stage
+    ldr x2,[x19,#so_stage_len]
+    bl laxis_starter_fs_open_dir
+    tbnz x0,#63,.Lowner_begin_exit
+    str x0,[x19,#so_stage_fd]
+    b .Lowner_begin_exit
+.Lowner_begin_busy:
+    mov x0,#-50
+.Lowner_begin_exit:
+    ldr x19,[sp,#16]
+    ldp x29,x30,[sp],#32
+    ret
+.size laxis_starter_owner_begin, .-laxis_starter_owner_begin
+
+.Lowner_stage_current:
+    mov x9,x0
+    ldr x0,[x9,#so_parent_fd]
+    add x1,x9,#so_stage
+    ldr x2,[x9,#so_stage_len]
+    ldr x3,[x9,#so_stage_fd]
+    b .Lowner_dir_identity
+
+// (stage fd, folder-record). Verify the held folder and return its fd.
+.Lowner_verify_folder:
+    stp x29,x30,[sp,#-32]!
+    str x19,[sp,#16]
+    mov x19,x1
+    ldr x3,[x19,#sf_fd]
+    ldr x2,[x19,#sf_length]
+    add x1,x19,#sf_name
+    bl .Lowner_dir_identity
+    cbnz x0,.Lowner_verify_folder_exit
+    ldr x0,[x19,#sf_fd]
+.Lowner_verify_folder_exit:
+    ldr x19,[sp,#16]
+    ldp x29,x30,[sp],#32
+    ret
+
+// (scope, row-record) -> pinned parent or failure. Does not create anything.
+.Lowner_row_parent:
+    ldr x9,[x1,#sr_folder]
+    mov x11,x0
+    ldr x0,[x11,#so_stage_fd]
+    tbnz x9,#63,.Lowner_row_root
+    add x1,x11,#so_folders
+    mov x10,#sf_stride
+    madd x1,x9,x10,x1
+    b .Lowner_verify_folder
+.Lowner_row_root:
+    ret
+
+// (scope, row index, bytes, byte count). The raw exclusive write records
+// actual creation and the opened inode before calling write or fsync.
+starter_export laxis_starter_owner_write_row
+    stp x29,x30,[sp,#-80]!
+    stp x19,x20,[sp,#16]
+    stp x21,x22,[sp,#32]
+    stp x23,x24,[sp,#48]
+    mov x19,x0
+    mov x22,x2
+    mov x23,x3
+    ldr x9,[x19,#so_state]
+    cmp x9,#1
+    b.ne .Lowner_write_bad
+    ldr x9,[x19,#so_rows_count]
+    cmp x1,x9
+    b.hs .Lowner_write_bad
+    add x20,x19,#so_rows
+    mov x9,#sr_stride
+    madd x20,x1,x9,x20
+    ldr x9,[x20,#sr_state]
+    cbnz x9,.Lowner_write_bad
+    bl laxis_starter_owner_current
+    cbnz x0,.Lowner_write_exit
+    mov x0,x19
+    bl .Lowner_stage_current
+    cbnz x0,.Lowner_write_exit
+    ldr x24,[x19,#so_stage_fd]
+    ldr x9,[x20,#sr_folder]
+    tbnz x9,#63,.Lowner_write_leaf
+    add x21,x19,#so_folders
+    mov x10,#sf_stride
+    madd x21,x9,x10,x21
+    ldr x9,[x21,#sf_owned]
+    cbnz x9,.Lowner_write_check_folder
+    mov x0,x24
+    add x1,x21,#sf_name
+    ldr x2,[x21,#sf_length]
+    bl laxis_starter_fs_mkdir
+    cbnz x0,.Lowner_write_exit
+    mov x9,#1
+    str x9,[x21,#sf_owned]
+    mov x0,x24
+    add x1,x21,#sf_name
+    ldr x2,[x21,#sf_length]
+    bl laxis_starter_fs_open_dir
+    tbnz x0,#63,.Lowner_write_exit
+    str x0,[x21,#sf_fd]
+.Lowner_write_check_folder:
+    mov x0,x24
+    mov x1,x21
+    bl .Lowner_verify_folder
+    tbnz x0,#63,.Lowner_write_exit
+    mov x24,x0
+.Lowner_write_leaf:
+    mov x0,x24
+    add x1,x20,#sr_name
+    ldr x2,[x20,#sr_length]
+    mov x3,x22
+    mov x4,x23
+    add x5,x20,#sr_state
+    bl .Lstarter_write_tracked
+    b .Lowner_write_exit
+.Lowner_write_bad:
+    mov x0,#-50
+.Lowner_write_exit:
+    ldp x23,x24,[sp,#48]
+    ldp x21,x22,[sp,#32]
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp],#80
+    ret
+.size laxis_starter_owner_write_row, .-laxis_starter_owner_write_row
+
+// (parent fd, row-record). Refuse a recreated or otherwise unverified leaf.
+.Lowner_file_identity:
+    stp x29,x30,[sp,#-176]!
+    stp x19,x20,[sp,#16]
+    mov x19,x1
+    ldr x9,[x19,#sr_state]
+    cmp x9,#2
+    b.lo .Lowner_file_stale
+    add x1,x19,#sr_name
+    ldr x2,[x19,#sr_length]
+    bl .Lstarter_open_identity
+    tbnz x0,#63,.Lowner_file_exit
+    mov x20,x0
+    add x1,sp,#48
+    mov w8,#80
+    svc #0
+    cbnz x0,.Lowner_file_close_stale
+    ldp x9,x10,[sp,#48]
+    ldp x11,x12,[x19,#sr_device]
+    cmp x9,x11
+    ccmp x10,x12,#0,eq
+    b.ne .Lowner_file_close_stale
+    mov x0,x20
+    bl laxis_starter_fs_close
+    mov x0,xzr
+    b .Lowner_file_exit
+.Lowner_file_close_stale:
+    mov x0,x20
+    bl laxis_starter_fs_close
+.Lowner_file_stale:
+    mov x0,#-50
+.Lowner_file_exit:
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp],#176
+    ret
+
+starter_export laxis_starter_owner_publish
+    stp x29,x30,[sp,#-64]!
+    stp x19,x20,[sp,#16]
+    stp x21,x22,[sp,#32]
+    mov x19,x0
+    ldr x9,[x19,#so_state]
+    cmp x9,#1
+    b.ne .Lowner_publish_stale
+    bl laxis_starter_owner_current
+    cbnz x0,.Lowner_publish_exit
+    mov x0,x19
+    bl .Lowner_stage_current
+    cbnz x0,.Lowner_publish_exit
+    add x20,x19,#so_rows
+    ldr x21,[x19,#so_rows_count]
+.Lowner_check_commit_row:
+    ldr x9,[x20,#sr_state]
+    cmp x9,#3
+    b.ne .Lowner_publish_stale
+    mov x0,x19
+    mov x1,x20
+    bl .Lowner_row_parent
+    tbnz x0,#63,.Lowner_publish_exit
+    mov x22,x0
+    mov x1,x20
+    bl .Lowner_file_identity
+    cbnz x0,.Lowner_publish_exit
+    mov x0,x22
+    bl laxis_starter_fs_sync
+    cbnz x0,.Lowner_publish_exit
+    add x20,x20,#sr_stride
+    subs x21,x21,#1
+    b.ne .Lowner_check_commit_row
+    ldr x0,[x19,#so_stage_fd]
+    bl laxis_starter_fs_sync
+    cbnz x0,.Lowner_publish_exit
+    mov x0,x19
+    bl laxis_starter_owner_current
+    cbnz x0,.Lowner_publish_exit
+    mov x0,x19
+    bl .Lowner_stage_current
+    cbnz x0,.Lowner_publish_exit
+    ldr x0,[x19,#so_parent_fd]
+    add x1,x19,#so_stage
+    ldr x2,[x19,#so_stage_len]
+    add x3,x19,#so_name
+    ldr x4,[x19,#so_name_len]
+    add x5,x19,#so_state
+    bl .Lstarter_publish_tracked
+    b .Lowner_publish_exit
+.Lowner_publish_stale:
+    mov x0,#-50
+.Lowner_publish_exit:
+    ldp x21,x22,[sp,#32]
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp],#64
+    ret
+.size laxis_starter_owner_publish, .-laxis_starter_owner_publish
+
+.macro owner_note_error
+    cmn x0,#2
+    csel x0,xzr,x0,eq
+    cmp x22,#0
+    csel x22,x0,x22,eq
+.endm
+.Lowner_discard:
+    ldr x9,[x0,#so_state]
+    cmp x9,#1
+    b.ne .Lowner_discard_skip
+    stp x29,x30,[sp,#-64]!
+    stp x19,x20,[sp,#16]
+    stp x21,x22,[sp,#32]
+    str x23,[sp,#48]
+    mov x19,x0
+    mov x22,xzr
+    bl .Lowner_stage_current
+    cbnz x0,.Lowner_discard_exit
+    add x20,x19,#so_rows
+    ldr x21,[x19,#so_rows_count]
+.Lowner_remove_owned_file:
+    ldr x9,[x20,#sr_state]
+    cbz x9,.Lowner_cleanup_next_file
+    mov x0,x19
+    mov x1,x20
+    bl .Lowner_row_parent
+    tbnz x0,#63,.Lowner_cleanup_note_file
+    mov x23,x0
+    mov x1,x20
+    bl .Lowner_file_identity
+    cbnz x0,.Lowner_cleanup_note_file
+    mov x0,x23
+    add x1,x20,#sr_name
+    ldr x2,[x20,#sr_length]
+    bl laxis_starter_fs_unlink
+.Lowner_cleanup_note_file:
+    owner_note_error
+.Lowner_cleanup_next_file:
+    add x20,x20,#sr_stride
+    subs x21,x21,#1
+    b.ne .Lowner_remove_owned_file
+    add x20,x19,#so_folders
+    ldr x21,[x19,#so_folders_count]
+    cbz x21,.Lowner_cleanup_stage
+.Lowner_cleanup_owned_folder:
+    ldr x9,[x20,#sf_owned]
+    cbz x9,.Lowner_cleanup_next_folder
+    ldr x0,[x19,#so_stage_fd]
+    mov x1,x20
+    bl .Lowner_verify_folder
+    tbnz x0,#63,.Lowner_cleanup_note_folder
+    ldr x0,[x19,#so_stage_fd]
+    add x1,x20,#sf_name
+    ldr x2,[x20,#sf_length]
+    bl laxis_starter_fs_rmdir
+.Lowner_cleanup_note_folder:
+    owner_note_error
+.Lowner_cleanup_next_folder:
+    add x20,x20,#sf_stride
+    subs x21,x21,#1
+    b.ne .Lowner_cleanup_owned_folder
+.Lowner_cleanup_stage:
+    mov x0,x19
+    bl .Lowner_stage_current
+    owner_note_error
+    cbnz x0,.Lowner_discard_note
+    ldr x0,[x19,#so_parent_fd]
+    add x1,x19,#so_stage
+    ldr x2,[x19,#so_stage_len]
+    bl laxis_starter_fs_rmdir
+    owner_note_error
+.Lowner_discard_note:
+    mov x0,x22
+.Lowner_discard_exit:
+    ldr x23,[sp,#48]
+    ldp x21,x22,[sp,#32]
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp],#64
+    ret
+.Lowner_discard_skip:
+    mov x0,xzr
+    ret
+.purgem owner_note_error
+
+// (scope, build-owned plan). Layout: parent byte span, folder count, row
+// count, four folder byte spans, four (folder index, leaf byte span) rows.
+// Each span is (const void* bytes, int64_t length). Index -1 means root.
+// The compiled LAXIS caller validates the plan first; copy every bounded
+// component into the stack journal before opening or modifying anything.
+.Lowner_snapshot:
+    cbz x1,.Lowner_bad
+    stp x29,x30,[sp,#-64]!
+    stp x19,x20,[sp,#16]
+    stp x21,x22,[sp,#32]
+    str x23,[sp,#48]
+    mov x19,x0
+    mov x20,x1
+    ldp x21,x22,[x20,#16]
+    cmp x21,#4
+    b.hi .Lowner_snapshot_bad
+    sub x9,x22,#1
+    cmp x9,#3
+    b.hi .Lowner_snapshot_bad
+    stp x21,x22,[x19,#so_folders_count]
+    ldp x1,x2,[x20]
+    add x3,x19,#so_parent
+    bl .Lstarter_leaf
+    cbnz x9,.Lowner_snapshot_bad
+    str x2,[x19,#so_parent_len]
+    add x20,x20,#32
+    add x23,x19,#so_folders
+    cbz x21,.Lowner_snapshot_rows
+.Lowner_snapshot_folder:
+    ldp x1,x2,[x20],#16
+    add x3,x23,#sf_name
+    bl .Lstarter_leaf
+    cbnz x9,.Lowner_snapshot_bad
+    mov x9,#-1
+    stp x2,x9,[x23,#sf_length]
+    str xzr,[x23,#sf_owned]
+    add x23,x23,#sf_stride
+    subs x21,x21,#1
+    b.ne .Lowner_snapshot_folder
+.Lowner_snapshot_rows:
+    ldr x21,[x19,#so_folders_count]
+    // input points immediately after used folders; skip to the fixed row array.
+    mov x9,#4
+    sub x9,x9,x21
+    add x20,x20,x9,lsl #4
+    add x23,x19,#so_rows
+.Lowner_snapshot_row:
+    ldr x9,[x20],#8
+    cmn x9,#1
+    b.eq .Lowner_snapshot_row_valid
+    cmp x9,x21
+    b.hs .Lowner_snapshot_bad
+.Lowner_snapshot_row_valid:
+    str x9,[x23,#sr_folder]
+    ldp x1,x2,[x20],#16
+    add x3,x23,#sr_name
+    bl .Lstarter_leaf
+    cbnz x9,.Lowner_snapshot_bad
+    stp x2,xzr,[x23,#sr_length]
+    stp xzr,xzr,[x23,#sr_device]
+    mov x9,#-1
+    str x9,[x23,#sr_fd]
+    add x23,x23,#sr_stride
+    subs x22,x22,#1
+    b.ne .Lowner_snapshot_row
+    mov x0,xzr
+    b .Lowner_snapshot_exit
+.Lowner_snapshot_bad:
+    mov x0,#-22
+.Lowner_snapshot_exit:
+    ldr x23,[sp,#48]
+    ldp x21,x22,[sp,#32]
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp],#64
+    ret
+
+// (env, stage bytes, stage length, destination bytes, destination length,
+// build-owned callback(scope,opaque), opaque, receipt, build-owned plan).
+// Receipt (88 bytes): cleanup errno, publication state, retained stage length,
+// 64 bytes for retained stage name. Receipt survives arena exhaustion, not
+// process death. Preserve it for authorized inspection, never delete by name.
+starter_export laxis_starter_owner_scope
+    cbz x7,.Lowner_bad
+    stp xzr,xzr,[x7]
+    stp xzr,xzr,[x7,#16]
+    cbz x0,.Lowner_bad
+    cbz x5,.Lowner_bad
+    ldr x11,[sp]                  // ninth AAPCS64 argument
+    sub sp,sp,#1168
+    stp x29,x30,[sp]
+    stp x19,x20,[sp,#16]
+    stp x21,x22,[sp,#32]
+    stp x23,x24,[sp,#48]
+    stp x25,x26,[sp,#64]
+    str x11,[sp,#80]
+    add x19,sp,#96
+    mov x20,x5
+    mov x21,x6
+    mov x22,x7
+    mov x23,x3
+    mov x24,x4
+    str x0,[x19,#so_env]
+    ldr w9,[x0,#starter_env_fd]
+    cbz w9,.Lowner_scope_stale
+    sub w9,w9,#1
+    str x9,[x19,#so_workspace]
+    mov x9,#-1
+    str x9,[x19,#so_stage_fd]
+    str xzr,[x19,#so_state]
+    str x2,[x19,#so_stage_len]
+    str x24,[x19,#so_name_len]
+    add x3,x19,#so_stage
+    bl .Lstarter_leaf
+    cbnz x9,.Lowner_scope_bad
+    mov x1,x23
+    mov x2,x24
+    add x3,x19,#so_name
+    bl .Lstarter_leaf
+    cbnz x9,.Lowner_scope_bad
+    ldr x9,[x19,#so_stage_len]
+    cmp x9,x24
+    b.ne .Lowner_scope_snapshot
+    add x0,x19,#so_stage
+    mov x1,x3
+    mov x2,x24
+    bl memcmp
+    cbz w0,.Lowner_scope_bad       // Never stage under the target name.
+.Lowner_scope_snapshot:
+    mov x0,x19
+    ldr x1,[sp,#80]
+    bl .Lowner_snapshot
+    cbnz x0,.Lowner_scope_exit
+    ldr x0,[x19,#so_workspace]
+    add x1,x19,#so_parent
+    ldr x2,[x19,#so_parent_len]
+    bl laxis_starter_fs_open_dir
+    tbnz x0,#63,.Lowner_scope_exit
+    str x0,[x19,#so_parent_fd]
+    mov x0,x19
+    bl laxis_starter_owner_current
+    mov x23,x0
+    cbnz x0,.Lowner_scope_close_parent
+    mov x0,x19
+    mov x1,x21
+    blr x20
+    mov x23,x0
+    mov x0,x19
+    bl .Lowner_discard
+    str x0,[x22]
+    cbz x0,.Lowner_scope_set_receipt_state
+    ldr x9,[x19,#so_stage_len]
+    str x9,[x22,#16]
+    mov x10,xzr
+    add x11,x19,#so_stage
+    add x12,x22,#24
+.Lowner_retained_name:
+    ldrb w13,[x11,x10]
+    strb w13,[x12,x10]
+    add x10,x10,#1
+    cmp x10,x9
+    b.ls .Lowner_retained_name
+.Lowner_scope_set_receipt_state:
+    ldr x9,[x19,#so_state]
+    cmp x9,#2
+    csel x9,x9,xzr,hs
+    str x9,[x22,#8]
+    ldr x25,[x19,#so_rows_count]
+    add x26,x19,#so_rows
+.Lowner_close_row_fd:
+    ldr x0,[x26,#sr_fd]
+    tbnz x0,#63,.Lowner_close_next_row
+    bl laxis_starter_fs_close
+.Lowner_close_next_row:
+    add x26,x26,#sr_stride
+    subs x25,x25,#1
+    b.ne .Lowner_close_row_fd
+    ldr x25,[x19,#so_folders_count]
+    add x26,x19,#so_folders
+    cbz x25,.Lowner_close_stage_fd
+.Lowner_close_folder_fd:
+    ldr x0,[x26,#sf_fd]
+    tbnz x0,#63,.Lowner_close_next_fd
+    bl laxis_starter_fs_close
+.Lowner_close_next_fd:
+    add x26,x26,#sf_stride
+    subs x25,x25,#1
+    b.ne .Lowner_close_folder_fd
+.Lowner_close_stage_fd:
+    ldr x0,[x19,#so_stage_fd]
+    tbnz x0,#63,.Lowner_scope_close_parent
+    bl laxis_starter_fs_close
+.Lowner_scope_close_parent:
+    ldr x0,[x19,#so_parent_fd]
+    bl laxis_starter_fs_close
+    mov x0,x23
+    b .Lowner_scope_exit
+.Lowner_scope_stale:
+    mov x0,#-50
+    b .Lowner_scope_exit
+.Lowner_scope_bad:
+    mov x0,#-22
+.Lowner_scope_exit:
+    ldp x25,x26,[sp,#64]
+    ldp x23,x24,[sp,#48]
+    ldp x21,x22,[sp,#32]
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp]
+    add sp,sp,#1168
+    ret
+.size laxis_starter_owner_scope, .-laxis_starter_owner_scope
+#endif
 .purgem starter_export
 #endif
 

@@ -1,0 +1,71 @@
+; Private descriptor-independent plan for a locked native owner. The kernel
+; bridge copies these bounded path components before opening or staging.
+(defn starter-owner-leaf-chars? (codes)
+    (if (null? codes) true
+        (if (sa-path-char? (car codes) false)
+            (starter-owner-leaf-chars? (cdr codes)) false)))
+
+(defn starter-owner-leaf? (leaf)
+    (if (string? leaf)
+        (if (sa-between? (text-length leaf) 1 63)
+            (if (if (eq? leaf ".") false (not (eq? leaf "..")))
+                (starter-owner-leaf-chars? (text->codepoints leaf)) false)
+            false)
+        false))
+
+(defn starter-owner-folder-index (name folders index)
+    (if (null? folders) nil
+        (if (eq? (car folders) name) index
+            (starter-owner-folder-index name (cdr folders) (+ index 1)))))
+
+(defn starter-owner-known-row? (folder leaf rows)
+    (if (null? rows) false
+        (let ((row (car rows)))
+            (if (if (= (car row) folder) (eq? (at row 1) leaf) false)
+                true (starter-owner-known-row? folder leaf (cdr rows))))))
+
+(defn starter-owner-root-collision? (folders rows)
+    (if (null? folders) false
+        (if (starter-owner-known-row? -1 (car folders) rows)
+            true (starter-owner-root-collision? (cdr folders) rows))))
+
+(defn starter-owner-plan-row (path prefix)
+    (if (if (string? path) (text-prefix? path prefix) false)
+        (let ((parts (sa-parts (text-utf8-slice path (text-length prefix) (text-length path)))))
+            (cond
+                ((= (length parts) 1)
+                    (if (starter-owner-leaf? (car parts)) (list nil (car parts)) nil))
+                ((= (length parts) 2)
+                    (if (if (starter-owner-leaf? (car parts))
+                            (starter-owner-leaf? (at parts 1)) false) parts nil))
+                (else nil)))
+        nil))
+
+(defn starter-owner-plan-rows (paths prefix folders reversed)
+    (if (null? paths)
+        (if (starter-owner-root-collision? folders reversed)
+            (list false "A starter output is both a file and directory.")
+            (list true folders (reverse reversed)))
+        (let ((row (starter-owner-plan-row (car paths) prefix)))
+            (if (null? row) (list false "Invalid starter output path.")
+                (let ((folder (car row)) (leaf (at row 1)))
+                    (let ((slot (if folder (starter-owner-folder-index folder folders 0) -1)))
+                        (if (null? slot)
+                            (starter-owner-plan-rows (cdr paths) prefix (append folders (list folder))
+                                (cons (list (length folders) leaf) reversed))
+                            (if (starter-owner-known-row? slot leaf reversed)
+                                (list false "Duplicate starter output path.")
+                                (starter-owner-plan-rows (cdr paths) prefix folders
+                                    (cons (list slot leaf) reversed))))))))))
+
+(defn studio-starter-owner-plan (parent stage target paths)
+    (if (if (starter-owner-leaf? parent)
+            (if (starter-owner-leaf? stage) (starter-owner-leaf? target) false) false)
+        (if (eq? stage target) (list false "Stage and target names must differ.")
+            (if (if (list? paths) (sa-between? (length paths) 1 4) false)
+                (let ((plan (starter-owner-plan-rows paths (text+ parent "/" target "/") nil nil)))
+                    (if (car plan)
+                        (list true parent stage target (at plan 1) (at plan 2))
+                        plan))
+                (list false "Expected one to four starter output paths.")))
+        (list false "Invalid workspace parent, stage or target component.")))

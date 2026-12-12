@@ -1,0 +1,32 @@
+; Native disposable test supplies two distinct layouts to the same assembly.
+(defn check-studio-starter-owner-plan (mode)
+    (cond
+        ((eq? mode "alternate")
+            (studio-starter-owner-plan "applications" ".private-pear" "orchard"
+                '("applications/orchard/index.lxd"
+                  "applications/orchard/code/bootstrap.lxs"
+                  "applications/orchard/code/self-check.lxs"
+                  "applications/orchard/identity.lxd")))
+        ((eq? mode "validation")
+            (list
+                (studio-data-equal? '(false "Duplicate starter output path.")
+                    (studio-starter-owner-plan "projects" ".private" "counter"
+                        '("projects/counter/a" "projects/counter/a")))
+                (studio-data-equal? '(false "A starter output is both a file and directory.")
+                    (studio-starter-owner-plan "projects" ".private" "counter"
+                        '("projects/counter/a" "projects/counter/a/file")))
+                (studio-data-equal? '(false "Invalid starter output path.")
+                    (studio-starter-owner-plan "projects" ".private" "counter"
+                        '("projects/counter/../outside")))
+                (studio-data-equal? '(false "Stage and target names must differ.")
+                    (studio-starter-owner-plan "projects" "counter" "counter"
+                        '("projects/counter/a")))
+                (studio-data-equal? '(false "Expected one to four starter output paths.")
+                    (studio-starter-owner-plan "projects" ".private" "counter"
+                        '("a" "b" "c" "d" "e")))))
+        (else
+            (studio-starter-owner-plan "projects" ".laxis-starter-owner-proof" "counter"
+                '("projects/counter/counter.lxp"
+                  "projects/counter/src/project-entry.lxs"
+                  "projects/counter/tests/check-project.lxs"
+                  "projects/counter/app.lxd")))))
