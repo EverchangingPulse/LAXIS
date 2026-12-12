@@ -713,6 +713,13 @@
             "\n    bl laxis_native_studio_literal_put\n" (arm64-boxed-branch-error end)
             done ":\n")))
 
+(defn arm64-boxed-studio-numeric-index (value)
+    (cond
+        ((eq? value '+) 0) ((eq? value '-) 1) ((eq? value '*) 2)
+        ((eq? value '<) 3) ((eq? value '>) 4) ((eq? value '<=) 5)
+        ((eq? value '>=) 6) ((eq? value '=) 7)
+        (else nil)))
+
 (defn arm64-boxed-interpreter-root? (symbol prior)
     ; Private values are accepted only from build-owned, already committed slots.
     (let ((name (text+ symbol)))
@@ -753,7 +760,8 @@
                     (if (syntax-contextual? value) false
                         (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
                             (if (not (null? (arm64-boxed-target value targets))) true
-                                (arm64-boxed-interpreter-root? value prior))
+                                (if (null? (arm64-boxed-studio-numeric-index value))
+                                    (arm64-boxed-interpreter-root? value prior) true))
                             false)))
                 (text+ "Invalid boxed startup binding name: " value))
             (let ((name (text+ value)) (parameter (arm64-boxed-parameter-index value params 0))
@@ -773,11 +781,19 @@
                                         false)
                                     (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_studio_car_function\n"
                                         (arm64-boxed-branch-error end))
-                                    (do
-                                        (arm64-require (if (= binding 12) false (not (< binding 0)))
-                                            (text+ "Boxed initializer needs an earlier binding: " name))
+                                    (if (if (< binding 0)
+                                            (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                                                (not (null? (arm64-boxed-studio-numeric-index value))) false)
+                                            false)
+                                        (text+ "    ldr x0, [x29, #16]\n    mov x1, #"
+                                            (arm64-boxed-studio-numeric-index value)
+                                            "\n    bl laxis_native_studio_numeric_function\n"
+                                            (arm64-boxed-branch-error end))
+                                        (do
+                                            (arm64-require (if (= binding 12) false (not (< binding 0)))
+                                                (text+ "Boxed initializer needs an earlier binding: " name))
                                         (arm64-boxed-bytes-call (text->codepoints name) (text+ label "_ref")
-                                            (if (= binding 11) "laxis_native_committed_read" "laxis_native_startup_read") end)))))
+                                            (if (= binding 11) "laxis_native_committed_read" "laxis_native_startup_read") end))))))
                         (arm64-boxed-slot-read (arm64-boxed-param-slot parameter) locals end))
                     (arm64-boxed-slot-read (arm64-boxed-slot (at local 1)) locals end))))
         ((arm64-source-head? value 'quote)

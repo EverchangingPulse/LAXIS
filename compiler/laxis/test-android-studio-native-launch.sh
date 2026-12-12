@@ -321,6 +321,12 @@ cat > dispatch.lxs <<'LXS'
         ((eq? event "standalone-native-plan") (studio-project-export-plan argument))
         ((eq? event "standalone-native-inputs") (studio-project-export-inputs argument))
         ((eq? event "project-apk") (do (set project argument) (ps-project-apk) (list build-action status)))
+        ((eq? event "ui-numeric-functions")
+            (let ((add +) (subtract -) (product *) (lt <) (gt >) (le <=) (ge >=) (equal =))
+                (list (eq? add +) (funcall add 6 7) (funcall subtract 3 8)
+                      (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
+                      (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
+                      (funcall equal 42 42))))
         ((eq? event "ui-compiler-inspector") (host-meta-inspect argument "src/native.lxs" edited))
         ((eq? event "ui-save-all")
             (do (open-file "projects/planner/src/base.lxs")
@@ -539,6 +545,7 @@ LXS
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-save-all
         timeout 15 "$qemu" ./launch "$mode" dispatch-compiler-inspector
+        timeout 15 "$qemu" ./launch "$mode" dispatch-numeric-functions
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"
