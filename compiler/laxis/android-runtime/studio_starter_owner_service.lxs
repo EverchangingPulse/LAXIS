@@ -1,0 +1,38 @@
+; Native companion-only launcher. Mode dispatch is reached via a trusted
+; platform permit and a lease, not ordinary Studio dispatch or guest calls.
+; The owner and generation are copied from that permit. The route takes
+; only the approved metadata and public issued ID as request data.
+(defn starter-owner-storage-result (result)
+    (cond ((= result 0) 'durable) ((= result 1) 'exists) (else 'failed)))
+
+(defn starter-owner-journal (action id value)
+    (cond
+        ((eq? action 'reserve)
+            (starter-owner-storage-result (studio-starter-owner-io 1 id "" (studio-data-repr value))))
+        ((eq? action 'finish)
+            (starter-owner-storage-result (studio-starter-owner-io 2 id
+                (studio-data-repr (car value)) (studio-data-repr (at value 1)))))
+        (else
+            (let ((parsed (host-layout-read (studio-starter-owner-io 0 id "" ""))))
+                (if (car parsed) (at parsed 1) nil)))))
+
+(defn studio-starter-owner-serve (mode argument id owner generation)
+    (let ((journal (fn (action key data) (starter-owner-journal action key data))))
+        (cond
+            ((= mode 0)
+                (studio-starter-issue-exact journal
+                    (fn () (studio-starter-owner-io 3 "" "" "")) owner generation argument))
+            ((= mode 1)
+                (let ((status (studio-starter-claim-exact journal
+                        (fn (attempt request)
+                            (let ((native (studio-starter-owner-io 4 attempt request "")))
+                                (if (= native 0) 'attempted 'outcome-unknown)))
+                        id owner generation argument)))
+                    (if (eq? status 'attempted)
+                        (let ((resolved (starter-issuance-recover journal id owner (studio-starter-build-provenance))))
+                            (list (studio-data-repr resolved) (starter-journal-status-message resolved)))
+                        (list (studio-data-repr status) (starter-journal-status-message status)))))
+            ((= mode 2)
+                (let ((state (starter-issuance-recover journal id owner (studio-starter-build-provenance))))
+                    (list (studio-data-repr state) (starter-journal-status-message state))))
+            (else (list false 'unauthorized)))))

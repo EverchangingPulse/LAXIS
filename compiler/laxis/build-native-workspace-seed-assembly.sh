@@ -81,7 +81,7 @@ if [[ ${1:-} == --starter-journal-companion ]]; then
         pin_starter_source "$path"
     done
     for unit in project_dependency project_export android_starter starter_owner_plan starter_owned_request \
-        starter_journal starter_issuance starter_exact_intent starter_companion; do
+        starter_journal starter_issuance starter_exact_intent starter_owner_service starter_companion; do
         pin_starter_source "compiler/laxis/android-runtime/studio_$unit.lxs"
     done
     managed=compiler/laxis/integrated/managed

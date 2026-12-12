@@ -2601,6 +2601,295 @@ starter_export laxis_starter_journal_dispatch
 .purgem sc_pop
 .size laxis_starter_journal_dispatch, .-laxis_starter_journal_dispatch
 #endif
+#ifdef LAXIS_ENABLE_STARTER_OWNER_SERVICE
+// Verification companion owner capability. Native platform, never a guest,
+// supplies an immutable permit with workspace/journal fd+device+inode,
+// allowed-mode mask, stable owner[64], and live generation[32].
+// No path, owner, digest, or generation argument is accepted from a request.
+// Normal JNI/IDE do not call this entry. The workspace must be dedicated;
+// the old stock writer does not participate in this exclusion contract.
+.equ ss_state, 64
+.equ ss_env, 0
+.equ ss_mode, 8
+.equ ss_argument, 16
+.equ ss_id, 24
+.equ ss_journal, 32
+.equ ss_args, 48
+.equ ss_status, 88
+.equ ss_permit, 128
+.equ ss_workspace, 288
+.equ ss_frame, 512
+
+.pushsection .bss.laxis_starter_service,"aw",%nobits
+.p2align 3
+.Lstarter_service_gate:
+    .zero 8
+.popsection
+
+.p2align 2
+starter_export laxis_starter_companion_request
+    cbz x0,.Lstarter_bad_arg
+    cbz x4,.Lstarter_bad_arg
+    cmp x1,#2
+    b.hi .Lstarter_bad_arg
+    // A stock dispatch or a nested companion must never mount this service.
+    ldr w9,[x0,#starter_env_fd]
+    cbnz w9,.Lstarter_service_busy
+    ldr w9,[x0,#starter_env_dispatch]
+    cbnz w9,.Lstarter_service_busy
+    sub sp,sp,#ss_frame
+    stp x29,x30,[sp]
+    stp x19,x20,[sp,#16]
+    add x19,sp,#ss_state
+    stp x0,x1,[x19,#ss_env]
+    stp x2,x3,[x19,#ss_argument]
+    add x0,x19,#ss_permit
+    mov x1,x4
+    mov x2,#152
+    bl memcpy
+    ldr x9,[x19,#ss_permit+48]
+    ldr x10,[x19,#ss_mode]
+    lsr x9,x9,x10
+    tbz x9,#0,.Lstarter_service_unauthorized
+    adrp x20,.Lstarter_service_gate
+    add x20,x20,:lo12:.Lstarter_service_gate
+.Lstarter_service_take:
+    ldaxr x9,[x20]
+    cbnz x9,.Lstarter_service_taken
+    stxr w9,x19,[x20]
+    cbnz w9,.Lstarter_service_take
+    ldp x0,x1,[x19,#ss_permit]
+    adr x2,.Lstarter_service_enter
+    mov x3,x19
+    bl laxis_starter_companion_owner_scope
+    stlr xzr,[x20]
+    b .Lstarter_service_unwind
+.Lstarter_service_taken:
+    clrex
+    mov x0,#-50
+    b .Lstarter_service_unwind
+.Lstarter_service_unauthorized:
+    mov x0,#-13
+.Lstarter_service_unwind:
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp]
+    add sp,sp,#ss_frame
+    ret
+.Lstarter_service_busy:
+    mov x0,#-50
+    ret
+.size laxis_starter_companion_request, .-laxis_starter_companion_request
+
+.Lstarter_service_enter:
+    sub sp,sp,#80
+    stp x29,x30,[sp]
+    stp x19,x20,[sp,#16]
+    stp x21,x22,[sp,#32]
+    stp x23,x24,[sp,#48]
+    mov x21,x0
+    mov x22,x1
+    mov x19,x2
+    ldr x20,[x19,#ss_env]
+    add x23,x19,#ss_permit
+    ldp x9,x10,[x22,#8]
+    ldp x11,x12,[x23,#32]
+    cmp x9,x11
+    ccmp x10,x12,#0,eq
+    b.ne .Lstarter_service_stale
+    add x1,x19,#ss_workspace
+    mov w8,#80                     // verify the actual leased workspace fd
+    svc #0
+    cbnz x0,.Lstarter_service_stale
+    ldp x9,x10,[x19,#ss_workspace]
+    ldp x11,x12,[x23,#16]
+    cmp x9,x11
+    ccmp x10,x12,#0,eq
+    b.ne .Lstarter_service_stale
+    // The permit and successful lease, not request data, open the bridge.
+    str x22,[x19,#ss_journal]
+    ldp x9,x10,[x20,#starter_env_device]
+    stp x9,x10,[sp,#64]
+    stp x11,x12,[x20,#starter_env_device]
+    add w9,w21,#1
+    str w9,[x20,#starter_env_fd]
+    mov w9,#2
+    str w9,[x20,#starter_env_dispatch]
+    ldr x0,[x20]
+    mov x1,#3
+    ldr x2,[x19,#ss_mode]
+    bl laxis_arena_scalar
+    tbnz x0,#63,.Lstarter_service_clear
+    str x0,[x19,#ss_args]
+    ldp x9,x10,[x19,#ss_argument]
+    stp x9,x10,[x19,#ss_args+8]
+    mov x0,x20
+    add x1,x23,#56
+    mov x2,#64
+    bl laxis_native_startup_literal_text
+    tbnz x0,#63,.Lstarter_service_clear
+    str x0,[x19,#ss_args+24]
+    mov x0,x20
+    add x1,x23,#120
+    mov x2,#32
+    bl laxis_native_startup_literal_text
+    tbnz x0,#63,.Lstarter_service_clear
+    str x0,[x19,#ss_args+32]
+    mov x0,x20
+    add x1,x19,#ss_args
+    mov x2,#5
+    bl laxis_aot_starter_owner_serve
+.Lstarter_service_clear:
+    str xzr,[x19,#ss_journal]
+    str wzr,[x20,#starter_env_dispatch]
+    str wzr,[x20,#starter_env_fd]
+    ldp x9,x10,[sp,#64]
+    stp x9,x10,[x20,#starter_env_device]
+    b .Lstarter_service_leave
+.Lstarter_service_stale:
+    mov x0,#-116
+.Lstarter_service_leave:
+    ldp x23,x24,[sp,#48]
+    ldp x21,x22,[sp,#32]
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp]
+    add sp,sp,#80
+    ret
+
+// Scoped trusted compiler primitive: read, reserve, exact CAS, mint, or
+// execute the once-claimed publication. No descriptor is ever boxed.
+starter_export laxis_native_starter_owner_io
+    adrp x9,.Lstarter_service_gate
+    add x9,x9,:lo12:.Lstarter_service_gate
+    ldar x9,[x9]
+    cbz x9,.Lstarter_service_busy
+    ldr x10,[x9,#ss_env]
+    cmp x10,x0
+    b.ne .Lstarter_service_busy
+    ldr x10,[x9,#ss_journal]
+    cbz x10,.Lstarter_service_busy
+    sub sp,sp,#1184
+    stp x29,x30,[sp]
+    stp x19,x20,[sp,#16]
+    stp x21,x22,[sp,#32]
+    stp x23,x24,[sp,#48]
+    stp x25,x26,[sp,#64]
+    mov x19,x0
+    ldr x20,[x0]
+    mov x21,x10
+    mov x22,x2
+    mov x23,x3
+    mov x24,x4
+    mov x25,x9
+    mov x0,x20
+    bl laxis_arena_scalar_payload
+    cmp x0,#4
+    b.hi .Lstarter_service_io_bad
+    mov x26,x0
+    // Each operation also checks the authenticated route mode. Recovery
+    // cannot reserve, finish, mint, or publish even if policy is changed.
+    ldr x9,[x25,#ss_mode]
+    cmp x26,#0
+    b.eq .Lstarter_service_io_read
+    cmp x26,#1
+    b.eq .Lstarter_service_io_reserve
+    cmp x26,#3
+    b.eq .Lstarter_service_io_mint
+    cmp x9,#1
+    b.ne .Lstarter_service_io_denied
+    cmp x26,#4
+    b.eq .Lstarter_service_io_publish
+    b .Lstarter_service_io_write
+.Lstarter_service_io_reserve:
+    cbnz x9,.Lstarter_service_io_denied
+    b .Lstarter_service_io_write
+.Lstarter_service_io_mint:
+    cbnz x9,.Lstarter_service_io_denied
+    add x0,sp,#112
+    mov x1,#32
+    bl laxis_starter_journal_mint_id
+    cbnz x0,.Lstarter_service_io_exit
+    mov x0,x19
+    add x1,sp,#112
+    mov x2,#32
+    bl laxis_native_startup_literal_text
+    b .Lstarter_service_io_exit
+.Lstarter_service_io_publish:
+    stp x23,x22,[sp,#80]        // exact hashed argument, hidden attempt ID
+    mov x0,x19
+    add x1,sp,#80
+    mov x2,#2
+    mov x3,x21
+    add x4,sp,#112             // scoped native receipt, no arena references
+    add x5,sp,#208             // raw status
+    bl laxis_starter_journal_dispatch
+    tbnz x0,#63,.Lstarter_service_io_exit
+    cbnz x0,.Lstarter_service_io_bad
+    ldr x0,[sp,#208]           // reserve succeeded iff the attempt started
+    b .Lstarter_service_io_box
+.Lstarter_service_io_write:
+    mov x0,x20
+    mov x1,x22
+    bl laxis_arena_text_view
+    cbz x0,.Lstarter_service_io_bad
+    stp x0,x1,[sp,#80]
+    mov x0,x20
+    mov x1,x23
+    bl laxis_arena_text_view
+    cbz x0,.Lstarter_service_io_bad
+    stp x0,x1,[sp,#96]
+    mov x0,x20
+    mov x1,x24
+    bl laxis_arena_text_view
+    cbz x0,.Lstarter_service_io_bad
+    mov x6,x0
+    mov x7,x1
+    ldp x2,x3,[sp,#80]
+    ldp x4,x5,[sp,#96]
+    mov x0,x21
+    mov x1,x26
+    bl laxis_starter_journal_io
+    b .Lstarter_service_io_box
+.Lstarter_service_io_read:
+    mov x0,x20
+    mov x1,x22
+    bl laxis_arena_text_view
+    cbz x0,.Lstarter_service_io_bad
+    mov x2,x0
+    mov x3,x1
+    mov x0,x21
+    mov x1,xzr
+    mov x4,xzr
+    mov x5,xzr
+    add x6,sp,#112
+    mov x7,#1024
+    bl laxis_starter_journal_io
+    cmp x0,#0
+    csel x2,x0,xzr,gt
+    add x1,sp,#112
+    mov x0,x19
+    bl laxis_native_startup_literal_text
+    b .Lstarter_service_io_exit
+.Lstarter_service_io_box:
+    mov x2,x0
+    mov x0,x20
+    mov x1,#3
+    bl laxis_arena_scalar
+    b .Lstarter_service_io_exit
+.Lstarter_service_io_denied:
+    mov x0,#-13
+    b .Lstarter_service_io_exit
+.Lstarter_service_io_bad:
+    mov x0,#-22
+.Lstarter_service_io_exit:
+    ldp x25,x26,[sp,#64]
+    ldp x23,x24,[sp,#48]
+    ldp x21,x22,[sp,#32]
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp]
+    add sp,sp,#1184
+    ret
+.size laxis_native_starter_owner_io, .-laxis_native_starter_owner_io
+#endif
 .purgem starter_export
 #endif
 

@@ -28,6 +28,7 @@
         (starter-companion-forms "repo/compiler/laxis/android-runtime/studio_starter_journal.lxs")
         (starter-companion-forms "repo/compiler/laxis/android-runtime/studio_starter_issuance.lxs")
         (starter-companion-forms "repo/compiler/laxis/android-runtime/studio_starter_exact_intent.lxs")
+        (starter-companion-forms "repo/compiler/laxis/android-runtime/studio_starter_owner_service.lxs")
         (starter-companion-forms "repo/compiler/laxis/android-runtime/studio_starter_companion.lxs")))
 
 (defn starter-companion-export (alias name rows)
@@ -36,7 +37,7 @@
 
 (defn emit-starter-companion ()
     (let ((forms (starter-companion-module))
-          (bindings '(("%studio-workspace-capability" 12) ("%studio-starter-intent-capability" 12)))
+          (bindings '(("%studio-workspace-capability" 12) ("%studio-starter-intent-capability" 12) ("%studio-starter-owner-capability" 12)))
           (index 5000))
         (let ((rows (for/list ((def forms))
                         (do (set index (+ index 1))
@@ -57,6 +58,8 @@
                         'studio-starter-issue-exact rows)
                     (starter-companion-export "laxis_aot_starter_claim_exact"
                         'studio-starter-claim-exact rows)
+                    (starter-companion-export "laxis_aot_starter_owner_serve"
+                        'studio-starter-owner-serve rows)
                     (arm64-standalone-reader-unit
                         (starter-companion-forms "repo/compiler/laxis/android-runtime/native_request_sha256.lxs")
                         '((native_buffer_capability 0 "")))))))))

@@ -2070,6 +2070,19 @@
                         (text+ label "_starter_intent") end (+ depth 1) params targets locals)
                 "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_native_starter_intent_sha256\n"
                 (arm64-boxed-branch-error end)))
+        ((arm64-source-head? value 'studio-starter-owner-io)
+            (arm64-require (arm64-phase-form? value 'studio-starter-owner-io 5)
+                "Starter owner transport requires four operands")
+            (arm64-require (if (= (arm64-startup-binding-op "%studio-starter-owner-capability" prior) 12)
+                (if (arm64-boxed-unshadowed? 'studio-starter-owner-io visible prior params locals)
+                    (null? (arm64-boxed-target 'studio-starter-owner-io targets)) false) false)
+                "Starter owner transport requires the explicit leased companion profile")
+            (text+ "    sub sp, sp, #32\n"
+                (arm64-boxed-call-args (cdr value) visible prior (text+ label "_starter_owner_io")
+                    end (+ depth 1) 0 params targets locals)
+                "    ldp x1, x2, [sp]\n    ldp x3, x4, [sp, #16]\n"
+                "    add sp, sp, #32\n    ldr x0, [x29, #16]\n    bl laxis_native_starter_owner_io\n"
+                (arm64-boxed-branch-error end)))
         ((arm64-source-head? value 'studio-syntax-with-source)
             (arm64-require (arm64-phase-form? value 'studio-syntax-with-source 6)
                 "Native source provenance needs a form, path, source and two byte offsets")
