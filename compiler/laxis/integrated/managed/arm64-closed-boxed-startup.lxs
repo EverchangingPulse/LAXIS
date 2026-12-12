@@ -744,6 +744,35 @@
                     ".pushsection .rodata,\"a\",%progbits\n" literal ":\n"
                     (arm64-startup-emit-bytes bytes) ".popsection\n")))))
 
+; A canonical eq? of a text literal compares the exact UTF-8 bytes.
+; The literal lives in read-only machine data and needs no arena handle.
+(defn arm64-boxed-literal-text-eq (left text visible prior label end depth params targets locals)
+    (let ((bytes (arm64-startup-text-bytes (text->codepoints text)))
+          (literal (text+ label "_literal_text"))
+          (unequal (text+ label "_literal_unequal"))
+          (boxed (text+ label "_literal_boxed"))
+          (invalid (text+ label "_literal_invalid")))
+        (text+ (arm64-boxed-startup-value left visible prior
+                    (text+ label "_compared") end (+ depth 1) params targets locals)
+            "    str x0, [sp, #-16]!\n"
+            "    mov x1, x0\n    ldr x0, [x29, #16]\n    ldr x0, [x0]\n"
+            "    bl laxis_arena_kind\n    ldr x1, [sp], #16\n"
+            "    cmp x0, #0\n    b.lt " invalid "\n"
+            "    cmp x0, #1\n    b.ne " unequal "\n"
+            "    ldr x0, [x29, #16]\n    ldr x0, [x0]\n    bl laxis_arena_text_view\n"
+            "    cmp x1, #" (length bytes) "\n    b.ne " unequal "\n"
+            (if (null? bytes) "    mov x1, #1\n"
+                (text+ "    adrp x1, " literal "\n    add x1, x1, :lo12:" literal "\n"
+                    "    mov x2, #" (length bytes) "\n    bl memcmp\n"
+                    "    cmp w0, #0\n    cset x1, eq\n"))
+            "    b " boxed "\n" invalid ":\n    mov x0, #-52\n    b " end "\n"
+            unequal ":\n    mov x1, #0\n" boxed ":\n"
+            "    ldr x0, [x29, #16]\n    bl laxis_native_startup_bool\n"
+            (arm64-boxed-branch-error end)
+            (if (null? bytes) ""
+                (text+ ".pushsection .rodata,\"a\",%progbits\n" literal ":\n"
+                    (arm64-startup-emit-bytes bytes) ".popsection\n")))))
+
 (defn arm64-boxed-binary (value visible prior label end depth params targets locals)
     (let ((op (car value)))
         (arm64-require (arm64-phase-form? value op 3) "Wrong boxed binary primitive arity")
@@ -753,18 +782,24 @@
             (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
                 "Workspace I/O requires the Studio launch profile")
             unit)
-        (if (if (eq? op 'eq?)
-                (if (arm64-phase-form? (at value 2) 'quote 2) (symbol? (at (at value 2) 1)) false)
-                false)
-            (arm64-boxed-quote-symbol-eq value visible prior label end depth params targets locals)
-            (text+ (arm64-boxed-startup-value (at value 1) visible prior
+        (cond
+            ((if (eq? op 'eq?)
+                 (if (string? (at value 2)) (< (text-length (at value 2)) 1025) false)
+                 false)
+                (arm64-boxed-literal-text-eq (at value 1) (at value 2)
+                    visible prior label end depth params targets locals))
+            ((if (eq? op 'eq?)
+                 (if (arm64-phase-form? (at value 2) 'quote 2) (symbol? (at (at value 2) 1)) false)
+                 false)
+                (arm64-boxed-quote-symbol-eq value visible prior label end depth params targets locals))
+            (else (text+ (arm64-boxed-startup-value (at value 1) visible prior
                         (text+ label "_left") end (+ depth 1) params targets locals)
                 "    str x0, [sp, #-16]!\n"
                 (arm64-boxed-startup-value (at value 2) visible prior
                     (text+ label "_right") end (+ depth 1) params targets locals)
                 "    mov x2, x0\n    ldr x1, [sp], #16\n    ldr x0, [x29, #16]\n"
                 "    bl " (arm64-boxed-line-symbol op prior (arm64-boxed-binary-primitive op)) "\n"
-                (arm64-boxed-branch-error end)))))
+                (arm64-boxed-branch-error end))))))
 
 (defn arm64-boxed-float-spelling? (points)
     (if (null? points) true

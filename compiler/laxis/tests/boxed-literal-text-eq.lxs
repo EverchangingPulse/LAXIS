@@ -1,0 +1,12 @@
+(defn literal-eq-test ()
+    (list
+        (eq? "abc" "abc")
+        (not (eq? "abd" "abc"))
+        (not (eq? "abc!" "abc"))
+        (eq? "" "")
+        (not (eq? "x" ""))
+        (not (eq? nil ""))
+        (not (eq? 'abc "abc"))
+        (not (eq? 17 "17"))
+        (eq? "🍋 café" "🍋 café")
+        (not (eq? "🍊 café" "🍋 café"))))
