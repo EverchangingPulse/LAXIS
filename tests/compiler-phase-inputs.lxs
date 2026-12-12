@@ -34,4 +34,22 @@
         '(("runtime.lxs" ((0 20 (defn hidden () 42))
                            (21 39 (defmacro probe () (hidden)))
                            (40 47 (probe))))) 200))
+(let ((compiler (laxis-interpreter-compiler-environment 1000))
+      (runtime (laxis-interpreter-environment)))
+  (assert-equal nil (raw-slot compiler 'events))
+  (assert-equal nil (raw-slot compiler 'timers))
+  (for/list ((name '(print wiki random parallel-limit parallel-stats worker-id collect heap-objects
+                     heap-scopes pool-stats semaphore semaphore-acquire! semaphore-release!
+                     checkpoint checkpoint-arrive! checkpoint-await read-text-file load-image
+                     save-image clock-ms advance-time-ms run-for-ms after-ms every-ms cancel-timer
+                     on-event off-event emit-event reload-functions rollback-functions)))
+    (assert-equal nil (%li-find-cell (raw-slot compiler 'bindings) name))
+    (assert-equal false (null? (%li-find-cell (raw-slot runtime 'bindings) name))))
+  (assert-equal 3 (laxis-interpreter-eval '(+ 1 2) compiler))
+  (assert-equal 0 (laxis-interpreter-eval '(clock-ms) runtime))
+  (laxis-interpreter-eval '(after-ms 2 (fn (clock) clock)) runtime)
+  (laxis-interpreter-eval '(advance-time-ms 2) runtime)
+  (assert-equal 2 (laxis-interpreter-eval '(clock-ms) runtime))
+  (laxis-interpreter-eval '(on-event 'check (fn (payload) payload)) runtime)
+  (assert-equal '(42) (laxis-interpreter-eval '(emit-event 'check 42) runtime)))
 (print "PASS: compiler phase input expands ordered forms in a private bounded session")

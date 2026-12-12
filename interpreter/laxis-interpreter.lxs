@@ -68,10 +68,7 @@
 ; primitive accepts only immutable data, so it cannot store these values.
 (defn %li-frame (parent)
   (new %li-frame-class parent nil nil nil nil nil
-    (if (null? parent) (new %li-event-bus 1 0 nil) nil)
-    (if (null? parent) (new %li-timer-state 0 1 nil false
-        (fn () (%timer-monotonic-ms))
-        (fn (deadline) (%timer-wait-until-ms deadline))) nil) nil
+    nil nil nil
     (if (null? parent) (new %li-phase-state nil false nil nil false nil nil) nil) nil
     (if parent (raw-slot parent 'compiler-expansion) false) false
     (if parent (raw-slot parent 'expansion-budget) nil)))
@@ -553,7 +550,7 @@
 (defn %li-native-ir (source) (%guest-native-ir false source))
 (defn %li-native-emit-ir (ir) (%guest-native-ir true ir))
 
-(defn laxis-interpreter-environment ()
+(defn %li-common-environment ()
   (let ((root (%li-frame nil)))
     (for/list ((entry (list
         (list '+ +) (list '- -) (list '* *) (list '/ /) (list '% %)
@@ -564,7 +561,7 @@
         (list 'integer? integer?) (list 'float? float?) (list 'boolean? boolean?)
         (list 'string? string?) (list 'unit? unit?) (list 'text+ text+)
         (list 'length length) (list 'reverse reverse) (list 'append append)
-        (list 'at at) (list 'bigint bigint) (list 'print print) (list 'error error)
+        (list 'at at) (list 'bigint bigint) (list 'error error)
         (list 'dictionary dictionary) (list 'dictionary-get dictionary-get)
         (list 'dictionary-set dictionary-set) (list 'dictionary-contains? dictionary-contains?)
         (list 'condition condition) (list 'ex-info ex-info)
@@ -572,32 +569,20 @@
         (list 'ex-message ex-message) (list 'ex-data ex-data)
         (list 'ex-cause ex-cause) (list 'condition-trace condition-trace)
         (list 'throw throw)
-        (list 'parallel-limit parallel-limit) (list 'parallel-stats parallel-stats)
-        (list 'worker-id worker-id)
         (list 'signal signal)
         (list 'compute-restarts (new %li-restart-entry 'compute))
         (list 'find-restart (new %li-restart-entry 'find))
         (list 'invoke-restart (new %li-restart-entry 'invoke))
         (list 'values values) (list 'function? %li-function?)
-        (list 'laxis-cond-expand %li-cond-expand) (list 'wiki wiki)
-        (list 'random random) (list 'socket? socket?) (list 'window? window?)
+        (list 'laxis-cond-expand %li-cond-expand)
+        (list 'socket? socket?) (list 'window? window?)
         (list 'function-info %li-function-info)
-        (list 'reload-functions %li-reload-functions)
-        (list 'rollback-functions %li-rollback-functions)
         (list 'make-promise %li-make-promise-entry) (list 'force force)
         (list 'force-with-budget force-with-budget)
         (list 'lazy-vector lazy-vector) (list 'lazy-tuple lazy-tuple)
         (list 'lazy-builder %li-make-lazy-builder-entry)
         (list 'lazy-contribute! lazy-contribute!) (list 'lazy-seal! lazy-seal!)
         (list 'shared-lazy-array shared-lazy-array)
-        (list 'semaphore semaphore) (list 'semaphore-acquire! semaphore-acquire!)
-        (list 'semaphore-release! semaphore-release!)
-        (list 'checkpoint checkpoint) (list 'checkpoint-arrive! checkpoint-arrive!)
-        (list 'checkpoint-await checkpoint-await)
-        ; Guest closures and objects live in the managed runtime heap. These
-        ; primitives observe/collect that heap without evaluating guest forms.
-        (list 'collect collect) (list 'heap-objects heap-objects)
-        (list 'heap-scopes heap-scopes) (list 'pool-stats pool-stats)
         ; The software canvas is a value; these operations do not open a
         ; window, read files, or run the platform display/event loop.
         (list 'canvas canvas) (list 'canvas? canvas?) (list 'canvas-size canvas-size)
@@ -605,19 +590,7 @@
         (list 'draw-pixel draw-pixel) (list 'draw-line draw-line)
         (list 'draw-rect draw-rect) (list 'draw-circle draw-circle)
         (list 'draw-image draw-image)
-        (list 'read-text-file (new %li-file-entry 'read-text-file))
-        (list 'load-image (new %li-file-entry 'load-image))
-        (list 'save-image (new %li-file-entry 'save-image))
         (list 'anchor anchor) (list 'center center) (list 'graphics-capabilities graphics-capabilities)
-        (list 'on-event (new %li-event-entry 'on))
-        (list 'off-event (new %li-event-entry 'off))
-        (list 'emit-event (new %li-event-entry 'emit))
-        (list 'clock-ms (new %li-timer-entry 'clock))
-        (list 'advance-time-ms (new %li-timer-entry 'advance))
-        (list 'run-for-ms (new %li-timer-entry 'wall))
-        (list 'after-ms (new %li-timer-entry 'after))
-        (list 'every-ms (new %li-timer-entry 'every))
-        (list 'cancel-timer (new %li-timer-entry 'cancel))
         (list 'sqrt sqrt) (list 'real-pow real-pow)
         (list 'bit-and bit-and) (list 'bit-or bit-or)
         (list 'bit-xor bit-xor) (list 'bit-not bit-not)
@@ -665,27 +638,54 @@
       (%li-frame-access root 'define (car entry) (at entry 1)))
     root))
 
-(defn %li-restrict-expansion-base (root budget)
-  (raw-set-slot root 'expansion-budget budget)
-  (raw-set-slot root 'bindings
-    (filter (fn (binding)
-      (not (%li-expansion-name? (car binding)
-        '(print wiki random parallel-limit parallel-stats worker-id collect heap-objects
-          heap-scopes pool-stats semaphore semaphore-acquire! semaphore-release!
-          checkpoint checkpoint-arrive! checkpoint-await read-text-file load-image
-          save-image clock-ms advance-time-ms run-for-ms after-ms every-ms cancel-timer
-          on-event off-event emit-event reload-functions rollback-functions))))
-      (raw-slot root 'bindings)))
-  root)
+(defn laxis-interpreter-environment ()
+  (let ((root (%li-common-environment)))
+    (raw-set-slot root 'events (new %li-event-bus 1 0 nil))
+    (raw-set-slot root 'timers (new %li-timer-state 0 1 nil false
+        (fn () (%timer-monotonic-ms))
+        (fn (deadline) (%timer-wait-until-ms deadline))))
+    (for/list ((entry (list
+        (list 'print print)
+        (list 'parallel-limit parallel-limit)
+        (list 'parallel-stats parallel-stats)
+        (list 'worker-id worker-id)
+        (list 'wiki wiki)
+        (list 'random random)
+        (list 'reload-functions %li-reload-functions)
+        (list 'rollback-functions %li-rollback-functions)
+        (list 'semaphore semaphore)
+        (list 'semaphore-acquire! semaphore-acquire!)
+        (list 'semaphore-release! semaphore-release!)
+        (list 'checkpoint checkpoint)
+        (list 'checkpoint-arrive! checkpoint-arrive!)
+        (list 'checkpoint-await checkpoint-await)
+        (list 'collect collect)
+        (list 'heap-objects heap-objects)
+        (list 'heap-scopes heap-scopes)
+        (list 'pool-stats pool-stats)
+        (list 'read-text-file (new %li-file-entry 'read-text-file))
+        (list 'load-image (new %li-file-entry 'load-image))
+        (list 'save-image (new %li-file-entry 'save-image))
+        (list 'on-event (new %li-event-entry 'on))
+        (list 'off-event (new %li-event-entry 'off))
+        (list 'emit-event (new %li-event-entry 'emit))
+        (list 'clock-ms (new %li-timer-entry 'clock))
+        (list 'advance-time-ms (new %li-timer-entry 'advance))
+        (list 'run-for-ms (new %li-timer-entry 'wall))
+        (list 'after-ms (new %li-timer-entry 'after))
+        (list 'every-ms (new %li-timer-entry 'every))
+        (list 'cancel-timer (new %li-timer-entry 'cancel)))))
+      (%li-frame-access root 'define (car entry) (at entry 1)))
+    root))
 
 ; The auxiliary compiler phase runs LAXIS transformers in a fresh bounded
-; environment. It has neither Studio host bindings nor the runtime's I/O,
-; wait, or parallel-work capabilities. The ordinary interpreter is unchanged.
+; environment. Runtime services and their bindings are never constructed.
 (defn laxis-interpreter-compiler-environment (fuel)
   (if (if (integer? fuel) (if (> fuel 0) (<= fuel 1000000) false) false)
-      (let ((root (laxis-interpreter-environment)) (budget (new %li-cell fuel)))
+      (let ((root (%li-common-environment)) (budget (new %li-cell fuel)))
         (raw-set-slot (raw-slot root 'phases) 'expansion-budget budget)
-        (%li-restrict-expansion-base root budget))
+        (raw-set-slot root 'expansion-budget budget)
+        root)
       (error "invalid compiler expansion work limit")))
 
 ; Trusted callers may provide individual file operations scoped to their
@@ -1988,11 +1988,11 @@
             (cons name (raw-slot binding 'value)))))))
 
 (defn %li-phase-scope (state)
-  (let ((base (laxis-interpreter-environment)))
-    (raw-set-slot base 'phases state)
-    (let ((budget (raw-slot state 'expansion-budget)))
-      (if (null? budget) unit (%li-restrict-expansion-base base budget)))
-    (%li-frame base)))
+  (let ((budget (raw-slot state 'expansion-budget)))
+    (let ((base (if (null? budget) (laxis-interpreter-environment) (%li-common-environment))))
+      (raw-set-slot base 'phases state)
+      (raw-set-slot base 'expansion-budget budget)
+      (%li-frame base))))
 
 (defn %li-define-phase-module (args frame)
   (%li-arity args 3)
