@@ -1,0 +1,72 @@
+; Inspect checked syntax, not running code. The caller supplies the lexical
+; frames and reachable writes. Paths are zero-based child indices into the
+; reader's tree; a quoted datum is never walked as executable syntax.
+
+(defn diagnostic-merge-types (left right result)
+    (if (null? left) result
+        (let ((type (car left)))
+            (diagnostic-merge-types (cdr left) right
+                (if (diagnostic-has-type? right type) result (cons type result))))))
+
+(defn diagnostic-branch-type (left right)
+    (if (if (null? left) true (null? right)) nil
+        (diagnostic-merge-types left right right)))
+
+(defn diagnostic-path-findings (findings path reversed)
+    (if (null? findings) (reverse reversed)
+        (let ((finding (car findings)))
+            (let ((location (if (= (car finding) 0) path (cons (car finding) path))))
+                (diagnostic-path-findings (cdr findings) path
+                    (cons (list (reverse location) (at finding 1) (at finding 2)) reversed))))))
+
+(defn diagnostic-walk-children (children context path index depth types findings)
+    (if (null? children) (list (reverse types) findings)
+        (let ((row (diagnostic-walk-expression (car children) context (cons index path) depth)))
+            (diagnostic-walk-children (cdr children) context path (+ index 1) depth
+                (cons (car row) types) (append findings (at row 1))))))
+
+(defn diagnostic-last-type (types)
+    (if (null? types) '(unit)
+        (if (null? (cdr types)) (car types) (diagnostic-last-type (cdr types)))))
+
+(defn diagnostic-walk-if (form context path depth)
+    (let ((condition (at form 1)))
+        (let ((test (diagnostic-walk-expression condition context (cons 1 path) depth)))
+            (if (if (boolean? condition) true (null? condition))
+                (let ((index (if condition 2 3)))
+                    (let ((branch (diagnostic-walk-expression (at form index) context (cons index path) depth)))
+                        (list (car branch) (append (at test 1) (at branch 1)))))
+                (let ((yes (diagnostic-walk-expression (at form 2) context (cons 2 path) depth))
+                      (no (diagnostic-walk-expression (at form 3) context (cons 3 path) depth)))
+                    (list (diagnostic-branch-type (car yes) (car no))
+                          (append (at test 1) (at yes 1) (at no 1))))))))
+
+(defn diagnostic-walk-call (head args context path depth)
+    (let ((scopes (car context)) (writes (at context 1)) (stock? (at context 2)))
+        ; Unknown targets can be macros or operatives. Never assume that they
+        ; evaluate their operands or that an unproven stock name is canonical.
+        (if (null? (diagnostic-call-arity head scopes writes stock?)) (list nil nil)
+            (let ((children (diagnostic-walk-children args context path 1 depth nil nil)))
+                (let ((call (diagnostic-application-facts head (car children) scopes writes stock?)))
+                    (list (car call)
+                          (append (diagnostic-path-findings (at call 1) path nil) (at children 1))))))))
+
+(defn diagnostic-walk-expression (form context path depth)
+    (cond
+        ((< 64 depth) (list nil nil))
+        ((symbol? form)
+            (list (diagnostic-binding-type (diagnostic-binding-resolve form (car context)) (at context 1)) nil))
+        ((not (cons? form)) (list (diagnostic-datum-type form) nil))
+        ((not (list? form)) (list nil nil))
+        (else
+            (let ((head (car form)) (next (+ depth 1)))
+                (cond
+                    ((eq? head 'quote)
+                        (list (if (= (length form) 2) (diagnostic-datum-type (at form 1)) nil) nil))
+                    ((eq? head 'if)
+                        (if (= (length form) 4) (diagnostic-walk-if form context path next) (list nil nil)))
+                    ((eq? head 'do)
+                        (let ((children (diagnostic-walk-children (cdr form) context path 1 next nil nil)))
+                            (list (diagnostic-last-type (car children)) (at children 1))))
+                    ((symbol? head) (diagnostic-walk-call head (cdr form) context path next))
+                    (else (list nil nil)))))))

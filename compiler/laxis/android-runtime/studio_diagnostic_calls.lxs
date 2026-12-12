@@ -1,0 +1,59 @@
+; Check an application after resolving its operator and inferring its operands.
+; A finding carries its one-based operand slot (zero for the whole call).
+; Unknown facts and unions containing a legal type are not hard errors.
+
+(defn diagnostic-argument-finding (name index actual expected)
+    (if (eq? (diagnostic-type-conclusion actual expected) 'impossible)
+        (list index 'type
+            (text+ name " argument " index " expects " (diagnostic-type-label expected)
+                   "; this expression has type " (diagnostic-type-label actual) "."))
+        nil))
+
+(defn diagnostic-check-arguments (name actual expected index findings)
+    (if (null? actual) (reverse findings)
+        (let ((wanted (if (null? expected) nil (car expected))))
+            (let ((finding (diagnostic-argument-finding name index (car actual) wanted)))
+                (diagnostic-check-arguments name (cdr actual)
+                    (if (null? expected) nil (cdr expected))
+                    (+ index 1) (if (null? finding) findings (cons finding findings)))))))
+
+(defn diagnostic-stock-expected (rule count index reversed)
+    (if (< count index) (reverse reversed)
+        (let ((each (at rule 2)))
+            (let ((wanted (if (null? each)
+                              (if (= index 1) (car rule) (if (= index 2) (at rule 1) nil))
+                              each)))
+                (diagnostic-stock-expected rule count (+ index 1) (cons wanted reversed))))))
+
+(defn diagnostic-stock-call-facts (name actual count)
+    (let ((rule (diagnostic-primitive-rule name true)))
+        (if (null? rule) (list nil nil)
+            (let ((findings (diagnostic-check-arguments name actual
+                                (diagnostic-stock-expected rule count 1 nil) 1 nil))
+                  (mode (at rule 4)))
+                (cond
+                    ((not (null? findings)) (list nil findings))
+                    ((if (= count 2)
+                         (if (eq? mode 'arithmetic) true (eq? mode 'comparable)) false)
+                        (let ((lhs (car actual)) (rhs (at actual 1)))
+                            (if (if (diagnostic-float-bigint? lhs rhs) true
+                                    (diagnostic-float-bigint? rhs lhs))
+                                (list nil (list (list 0 'type
+                                    (text+ name " mixes bigint and f64 operands. This requires an explicit conversion."))))
+                                (list (if (eq? mode 'arithmetic) (diagnostic-arithmetic-result lhs rhs)
+                                          (at rule 3)) nil))))
+                    (else (list (at rule 3) nil)))))))
+
+(defn diagnostic-application-facts (name actual scopes writes stock?)
+    (let ((binding (diagnostic-binding-resolve name scopes))
+          (arity (diagnostic-call-arity name scopes writes stock?))
+          (count (length actual)))
+        (cond
+            ((null? arity) (list nil nil))
+            ((not (diagnostic-arity-accepts? arity count))
+                (list nil (list (list 0 'arity (diagnostic-arity-message name arity count)))))
+            ((null? binding) (diagnostic-stock-call-facts name actual count))
+            (else
+                (let ((signature (diagnostic-binding-signature binding writes)))
+                    (let ((findings (diagnostic-check-arguments name actual (car signature) 1 nil)))
+                        (list (if (null? findings) (at signature 1) nil) findings)))))))
