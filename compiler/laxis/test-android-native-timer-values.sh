@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-owned=false
-if [[ ${1:-} == --owned-virtual ]]; then owned=true; shift; fi
-if (( $# != 3 )); then echo "Usage: $0 [--owned-virtual] LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64" >&2; exit 2; fi
+mode=stock
+if [[ ${1:-} == --owned-virtual ]]; then mode=virtual; shift
+elif [[ ${1:-} == --live-owned-services ]]; then mode=live; shift; fi
+if (( $# != 3 )); then echo "Usage: $0 [--owned-virtual | --live-owned-services] LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 llvm=$(realpath -- "$2")
 qemu=$(realpath -- "$3")
@@ -10,7 +11,32 @@ root=$(cd -- "$(dirname -- "$0")" && pwd)
 w=$(mktemp -d)
 trap 'rm -rf -- "$w"' EXIT
 cd "$w"
-if $owned; then
+if [[ $mode == live ]]; then
+    fixture="$root/tests/boxed-live-studio-services.lxs"
+    cat "$root"/integrated/managed/arm64-*.lxs "$fixture" > compiler.lxs
+    for profile in stock compatibility disposable shadow; do
+        "$bootstrap" call-task compiler.lxs live-service-fixture "$profile" > "$profile.S"
+    done
+    test "$(grep -c 'bl laxis_reader_live_service_call' stock.S)" -eq 9
+    test "$(grep -c 'bl laxis_reader_live_service_value' stock.S)" -eq 9
+    for profile in compatibility disposable shadow; do
+        ! grep -Fq 'bl laxis_reader_live_service_' "$profile.S"
+    done
+    status=0
+    "$bootstrap" call-task compiler.lxs live-service-fixture wrong-arity > /dev/null 2> wrong-arity.log || status=$?
+    test "$status" -ne 0
+    grep -Fq 'arity' wrong-arity.log
+    "$bootstrap" call-task compiler.lxs live-service-persistence-assembly > persistence.S
+    "$bootstrap" call-task compiler.lxs emit-live-test "($(cat "$fixture"))" > entry.S
+    "$bootstrap" call-task compiler.lxs emit-live-test-support "($(cat "$root"/native_circular_cons.lxs         "$root"/android-runtime/{native_circular_cons_calls,native_stack_trace,native_function_metadata}.lxs))" > support.S
+    "$bootstrap" call-task compiler.lxs emit-owned-event-runtime "($(cat         "$root"/android-runtime/{event_registry,native_timer_event_layout,native_owned_event,native_owned_event_activation}.lxs))" > events.S
+    bash "$root/build-native-timer-queue-assembly.sh" --live-owned-services-abi "$bootstrap" timers.S
+    "$llvm/aarch64-linux-android26-clang" -static -Wl,--no-undefined         persistence.S entry.S support.S events.S timers.S         "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c}         "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S"         -lm -o live-services
+    timeout 20 "$qemu" ./live-services
+    echo "PASS: ARM64 stock Studio calls share a live LAXIS timer/event owner across requests without the legacy attachment"
+    exit
+fi
+if [[ $mode == virtual ]]; then
     bash "$root/build-native-timer-queue-assembly.sh" --owned-virtual "$bootstrap" timers.S
     bash "$root/build-native-timer-queue-assembly.sh" --owned-virtual-fixture "$bootstrap" entry.S
     bash "$root/build-closed-source-assembly.sh" --boxed-app-session "$bootstrap" callbacks.S \

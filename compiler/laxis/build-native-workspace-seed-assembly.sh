@@ -113,6 +113,7 @@ profile=0
 assets=false
 sparse_queue=false
 sparse_audit=false
+owned_services=false
 if [[ ${1:-} == --native-launch ]]; then
     profile=2
     [[ $# == 5 ]] || { echo "Native launch requires an explicit build-owned entry source" >&2; exit 2; }
@@ -141,6 +142,10 @@ elif [[ ${1:-} == --production-sparse-queue ]]; then
     profile=3
     sparse_queue=true
     shift
+elif [[ ${1:-} == --production-owned-services ]]; then
+    profile=3
+    owned_services=true
+    shift
 elif [[ ${1:-} == --production-launch ]]; then
     profile=3
     shift
@@ -148,7 +153,7 @@ elif [[ ${1:-} == --first-stage ]]; then
     profile=1
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 source=$(realpath -- "$2")
 out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
@@ -295,6 +300,11 @@ fi
     done
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
+    if [[ $owned_services == true ]]; then
+        printf '%s\n' '(defn launch-owned-service-bindings () (quote (("%studio-live-owned-services-capability" 12))))'
+    else
+        printf '%s\n' '(defn launch-owned-service-bindings () nil)'
+    fi
     cat <<'LXS'
 (defn launch-grapheme-range-table (key rows)
     (let ((entry (text+ "laxis_text_" key "_address"))
@@ -3011,6 +3021,7 @@ fi
               ("%studio-runtime-ir-capability" 12)
               ("%studio-interpreter-clock-capability" 12)
               ("%studio-interpreter-owned-clock-capability" 12))
+        (launch-owned-service-bindings)
         (launch-bindings (launch-macro-root-seeds macro-forms))
         (map (fn (name) (list (text+ name) 11)) (launch-promise-root-names))))
 
@@ -3707,6 +3718,7 @@ fi
                                ("studio-entry" 11) ("adaptive-keys" 11) ("builtins" 11) ("chat-budget-expanded" 11) ("chat-token-budget" 11) ("chat-optimization-profile" 11) ("chat-agents" 11) ("chat-agent" 11) ("profile" 11) ("expanded-folders" 11) ("adaptive-destinations" 11) ("git-target" 11) ("layout-style-default" 11))
                     (if production? '(("%studio-phase-reader-capability" 12)
                                       ("%studio-interpreter-owned-clock-capability" 12)) nil)
+                    (launch-owned-service-bindings)
                     (launch-bindings (arm64-workspace-first-defs forms))
                     (launch-bindings post-seed)
                     '(("layout-embedded-source" 11)))))

@@ -5,10 +5,11 @@ case ${1:-} in
     --voice-lexer) profile=voice; shift ;;
     --structure-spans) profile=structure; shift ;;
     --active-probe) profile=active; shift ;;
+    --heap-live-owner-test) profile=heap-live-test; shift ;;
     --heap-roots-test) profile=heap-test; shift ;;
     --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --heap-roots-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --heap-roots-test | --heap-live-owner-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -81,6 +82,13 @@ cd "$work"
         (append (heap-test-support (read support)) (read src))
         '((native_buffer_capability 0 "")))))
 
+(defn emit-heap-live-test (support src)
+    (list true (text+ (arm64-standalone-reader-unit
+        (append (heap-test-support (read support)) (read src))
+        '((native_buffer_capability 0 "")
+          (fixture_map 6 "mmap") (fixture_unmap 2 "munmap")))
+        "\n.text\n.global main\n.set main,laxis_reader_heap_live_fixture\n")))
+
 (defn emit-heap-sparse-test (support src)
     (list true (arm64-standalone-reader-unit
         (append (heap-test-support (read support)) (read src))
@@ -147,6 +155,10 @@ elif [[ $profile == structure ]]; then
 )" > generated.S
 elif [[ $profile == active ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-active-probe "($(cat "$root/android-runtime/studio_workspace_active_probe.lxs")
+)" > generated.S
+elif [[ $profile == heap-live-test ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-heap-live-test "($(cat "$root/native_circular_cons.lxs")
+)" "($(cat "$root"/android-runtime/native_heap_{mark,roots}.lxs "$root/tests/native-heap-live-owner-fixture.lxs")
 )" > generated.S
 elif [[ $profile == heap-test ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-heap-roots-test "($(cat "$root/native_circular_cons.lxs")

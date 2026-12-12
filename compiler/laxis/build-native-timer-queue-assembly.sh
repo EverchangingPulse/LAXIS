@@ -4,10 +4,11 @@ set -euo pipefail
 mode=stock
 if [[ ${1:-} == --owned-virtual ]]; then mode=owned; shift
 elif [[ ${1:-} == --owned-virtual-runtime ]]; then mode=runtime; shift
+elif [[ ${1:-} == --live-owned-services-abi ]]; then mode=live; shift
 elif [[ ${1:-} == --owned-virtual-fixture ]]; then mode=fixture; shift
 elif [[ ${1:-} == --owned-wall-clock-mock ]]; then mode=wall-mock; shift
 elif [[ ${1:-} == --owned-wall-clock-real ]]; then mode=wall-real; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--owned-virtual | --owned-virtual-runtime | --owned-virtual-fixture | --owned-wall-clock-mock | --owned-wall-clock-real] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--owned-virtual | --owned-virtual-runtime | --live-owned-services-abi | --owned-virtual-fixture | --owned-wall-clock-mock | --owned-wall-clock-real] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -52,7 +53,7 @@ LXS
 (defn emit-real (src)
     (emit-wall src "clock_gettime" "clock_nanosleep" "laxis_reader_test_wall_main_real"))
 LXS
-    elif [[ $mode == owned || $mode == runtime ]]; then
+    elif [[ $mode == owned || $mode == runtime || $mode == live ]]; then
         cat <<'LXS'
 (defn virtual-timer-symbols (node)
     ; Namespace shared scheduler definitions without copying their policy.
@@ -70,7 +71,7 @@ LXS
 (defn emit (src)
     (list true (text+
         (arm64-standalone-reader-unit (virtual-timer-source src)
-            '((native_buffer_capability 0 "")
+            (append (studio-live-imports) '((native_buffer_capability 0 "")
               (owned_wall_gettime 2 "clock_gettime")
               (owned_wall_clock_nanosleep 4 "clock_nanosleep")
               (owned_timer_callable_arity 2 "laxis_native_callable_arity")
@@ -82,7 +83,8 @@ LXS
               (interpreter_wall_unit 1 "laxis_native_box_unit")
               (virtual_core_timer_condition_text 2 "laxis_timer_condition_message")
               (virtual_core_timer_condition_type 1 "laxis_timer_condition_type")
-              (virtual_core_timer_condition_raise 3 "laxis_reader_native_raise_error_value")))
+              (virtual_core_timer_condition_raise 3 "laxis_reader_native_raise_error_value"))))
+        (studio-live-thunks)
         (timer-condition-assembly)
         (interpreter-wall-thunk "laxis_reader_interpreter_wall_now" "laxis_reader_interpreter_wall_now_with" "x1")
         (interpreter-wall-thunk "laxis_reader_interpreter_wall_wait" "laxis_reader_interpreter_wall_wait_with" "x2"))))
@@ -100,6 +102,40 @@ LXS
         ".global laxis_native_timer_now\n.hidden laxis_native_timer_now\n.set laxis_native_timer_now,laxis_reader_owned_timer_clock\n"
         ".global laxis_native_timer_run\n.hidden laxis_native_timer_run\n.set laxis_native_timer_run,laxis_reader_owned_timer_run\n")))
 LXS
+        if [[ $mode == live ]]; then
+            cat <<'LXS'
+(defn studio-live-imports ()
+    '((studio_live_event_bind 2 "laxis_reader_owned_event_live_bind")
+      (studio_live_event_on 5 "laxis_reader_owned_event_on")
+      (studio_live_event_off 4 "laxis_reader_owned_event_off")
+      (studio_live_event_emit 4 "laxis_reader_owned_event_live_emit")
+      (studio_live_make_closure 2 "laxis_studio_live_make_closure")))
+(defn studio-live-thunk (op arity)
+    (let ((label (text+ ".Lstudiolive" op)))
+        (text+ ".p2align 2\n" label ":\n"
+            "    cmp x2, #" arity "\n    b.ne .Lstudiolivearity\n"
+            (if (< 0 arity) "    cbz x1, .Lstudiolivearity\n    ldr x2, [x1]\n" "    mov x2, #0\n")
+            (if (= arity 2) "    ldr x3, [x1, #8]\n" "    mov x3, #0\n")
+            "    mov x1, #" op "\n    b laxis_reader_live_service_call\n"
+            ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n"
+            "    .quad " arity ", 0, " label "\n.popsection\n")))
+(defn studio-live-thunks ()
+    (text+ ".text\n.p2align 2\n.global __wrap_laxis_studio_launch_services\n"
+           ".hidden __wrap_laxis_studio_launch_services\n"
+           ".set __wrap_laxis_studio_launch_services,laxis_reader_studio_launch_owned_services\n"
+           ".hidden laxis_studio_live_make_closure\n"
+           "laxis_studio_live_make_closure:\n"
+           "    adrp x9, .Lstudiolivedescriptors\n    add x9, x9, :lo12:.Lstudiolivedescriptors\n"
+           "    mov x10, #24\n    madd x1, x1, x10, x9\n    mov x2, #0\n    b laxis_native_closure_new\n"
+           ".Lstudiolivearity:\n    mov x0, #-51\n    ret\n"
+           ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n.Lstudiolivedescriptors:\n.popsection\n"
+           (studio-live-thunk 0 2) (studio-live-thunk 1 2) (studio-live-thunk 2 1)
+           (studio-live-thunk 3 0) (studio-live-thunk 4 1) (studio-live-thunk 5 1)
+           (studio-live-thunk 6 2) (studio-live-thunk 7 1) (studio-live-thunk 8 2)))
+LXS
+        else
+            printf '%s\n' '(defn studio-live-imports () nil)' '(defn studio-live-thunks () "")'
+        fi
     else
     cat <<'LXS'
 (defn emit (src)
@@ -118,7 +154,7 @@ LXS
     fi
 } > compiler.lxs
 src=("$root/android-runtime/timer_queue.lxs")
-if [[ $mode == owned || $mode == runtime ]]; then
+if [[ $mode == owned || $mode == runtime || $mode == live ]]; then
     src+=("$root/android-runtime/native_timer_event_layout.lxs"
         "$root/android-runtime/native_owned_wall_clock.lxs" "$root/android-runtime/native_owned_virtual_timer.lxs"
         "$root/android-runtime/timer_clock_policy.lxs" "$root/android-runtime/native_interpreter_wall_clock.lxs")
@@ -126,6 +162,7 @@ elif [[ $mode == fixture ]]; then src=("$root/tests/native-owned-virtual-timer-o
 elif [[ $mode == wall-mock || $mode == wall-real ]]; then
     src=("$root/android-runtime/native_owned_wall_clock.lxs" "$root/tests/native-owned-wall-clock.lxs")
 fi
+if [[ $mode == live ]]; then src+=("$root/android-runtime/native_studio_live_services.lxs"); fi
 entry=emit
 if [[ $mode == wall-* ]]; then entry=emit-${mode#wall-}; fi
 "$bootstrap" call-task "$work/compiler.lxs" "$entry" "($(cat "${src[@]}")

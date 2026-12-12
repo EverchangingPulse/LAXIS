@@ -1324,6 +1324,34 @@
         ((eq? name 'emit-event) '(2 "laxis_reader_owned_event_session_emit"))
         (else nil)))
 
+(defn arm64-boxed-live-services? (prior)
+    ; Private build metadata; the public disposable timer lane always wins.
+    (if (arm64-boxed-public-virtual-timer-lane? prior) false
+        (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+            (= (arm64-startup-binding-op "%studio-live-owned-services-capability" prior) 12)
+            false)))
+
+(defn arm64-boxed-live-service-call (value visible prior label end depth params targets locals)
+    (let ((op (car value)))
+        (if (arm64-boxed-unshadowed? op visible prior params locals)
+            (let ((target (arm64-boxed-target op targets)))
+                (if (null? target)
+                    (let ((arity (car (arm64-boxed-public-virtual-timer-spec op))))
+                        (arm64-require (arm64-phase-form? value op (+ arity 1))
+                            (text+ "Wrong native Studio service arity for " op))
+                        (text+ (if (= arity 0)
+                                    "    mov x2, #0\n    mov x3, #0\n"
+                                    (text+ "    sub sp, sp, #16\n"
+                                        (arm64-boxed-call-args (cdr value) visible prior
+                                            (text+ label "_live_service") end (+ depth 1) 0 params targets locals)
+                                        (if (= arity 2) "    ldp x2, x3, [sp], #16\n"
+                                            "    ldr x2, [sp], #16\n    mov x3, #0\n")))
+                            "    ldr x0, [x29, #16]\n    mov x1, #" (arm64-boxed-timer-primitive-index op)
+                            "\n    bl laxis_reader_live_service_call\n"
+                            (arm64-boxed-branch-error end)))
+                    (arm64-boxed-direct-call value target visible prior label end depth params targets locals)))
+            (arm64-boxed-indirect-call op (cdr value) visible prior label end depth params targets locals))))
+
 (defn arm64-boxed-studio-primitive? (name)
     (if (null? (arm64-boxed-circular-primitive name))
         (if (null? (arm64-boxed-timer-primitive-index name))
@@ -1343,7 +1371,7 @@
             (if (if (eq? name '%guest-read-next) (if phase false runtime) false)
                 "runtime_next" nil))))
 
-(defn arm64-boxed-studio-primitive-value (name end)
+(defn arm64-boxed-studio-primitive-value (name prior end)
     (let ((circular (arm64-boxed-circular-primitive name))
           (timer (arm64-boxed-timer-primitive-index name)))
         (text+ "    ldr x0, [x29, #16]\n"
@@ -1353,7 +1381,9 @@
                         (text+ "    adrp x1, " descriptor "\n    add x1, x1, :lo12:" descriptor
                             "\n    bl laxis_reader_circular_session_function\n")))
                 ((not (null? timer))
-                    (text+ "    mov x1, #" timer "\n    bl laxis_native_timer_session_function\n"))
+                    (text+ "    mov x1, #" timer "\n    bl "
+                        (if (arm64-boxed-live-services? prior) "laxis_reader_live_service_value"
+                            "laxis_native_timer_session_function") "\n"))
                 (else (text+ "    mov x1, #" (arm64-boxed-studio-primitive-index name)
                             "\n    bl laxis_native_studio_primitive_function\n")))
             (arm64-boxed-branch-error end))))
@@ -1684,7 +1714,7 @@
                                                     "    add x1, x1, :lo12:" descriptor "\n"
                                                     "    bl laxis_reader_circular_session_function\n"
                                                     (arm64-boxed-branch-error end)))
-                                            (arm64-boxed-studio-primitive-value value end))
+                                            (arm64-boxed-studio-primitive-value value prior end))
                                         (do
                                             (arm64-require (if (= binding 12) false (not (< binding 0)))
                                                 (text+ "Boxed initializer needs an earlier binding: " name))
@@ -2185,6 +2215,10 @@
                                 "    ldr x1, [sp], #16\n")))
                     "    ldr x0, [x29, #16]\n    bl " (at spec 1) "\n"
                     (arm64-boxed-branch-error end))))
+        ((if (arm64-boxed-live-services? prior)
+                (if (cons? value) (not (null? (arm64-boxed-timer-primitive-index (car value)))) false)
+                false)
+            (arm64-boxed-live-service-call value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'clock-ms)
             (arm64-require (arm64-phase-form? value 'clock-ms 1) "Wrong clock-ms arity")
             (arm64-require (arm64-boxed-unshadowed? (car value) visible prior params locals)

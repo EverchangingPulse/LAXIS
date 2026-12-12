@@ -101,6 +101,19 @@
                         36)
                     35))
             40)))
+(defn own_private_wall_live_owner ((env :i64) (prefix :i64)
+                                     (start :i64) (origin :i64)) :i64
+    ; A role-3 owner reads only word 3, not the legacy origin or backlinks.
+    (let ((role (word_buffer_set prefix 15 25 3))
+          (owner (word_buffer_set prefix 2 25 env))
+          (epoch (word_buffer_set prefix 3 25 origin))
+          (not_an_epoch (word_buffer_set prefix 0 25 -1)))
+        (let ((tests (own_private_wall_calls env start origin)))
+            (if (= tests 0)
+                (let ((foreign (word_buffer_set prefix 2 25 (+ env 16))))
+                    (if (= (test_private_now env) -3) 0 45))
+                tests))))
+
 (defn own_private_wall_owner ((env :i64)) :i64
     (let ((prefix (word_buffer_get env 14 15))
           (start (test_clock_capture (+ env 218000))))
@@ -122,7 +135,8 @@
                                         (let ((tests (own_private_wall_calls env start origin))
                                               (foreign (word_buffer_set prefix 8 25 (+ env 16))))
                                             (if (= tests 0)
-                                                (if (= (test_private_now env) -3) 0 44)
+                                                (if (= (test_private_now env) -3)
+                                                    (own_private_wall_live_owner env prefix start origin) 44)
                                                 tests))
                                         43)))
                             42)))

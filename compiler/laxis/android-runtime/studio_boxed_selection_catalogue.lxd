@@ -92,6 +92,8 @@
   arm64-boxed-circular-primitive
   arm64-boxed-public-virtual-timer-lane?
   arm64-boxed-public-virtual-timer-spec
+  arm64-boxed-live-services?
+  arm64-boxed-live-service-call
   arm64-boxed-timer-primitive-index
   arm64-boxed-studio-primitive?
   arm64-boxed-interpreter-transport-capable?

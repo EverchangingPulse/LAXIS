@@ -214,10 +214,13 @@ endfunction()
 # Separate build-owned seed routine. Call only during authoritative startup
 # with the Android-owned workspace descriptor, never during source preview.
 function(laxis_generate_workspace_seed target)
-    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
+    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
     if(seed_UNPARSED_ARGUMENTS OR seed_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${seed_BOOTSTRAP}" OR NOT IS_ABSOLUTE "${seed_STUDIO_SOURCE}")
         message(FATAL_ERROR "Workspace seed requires absolute build-owned BOOTSTRAP and STUDIO_SOURCE paths")
+    endif()
+    if(seed_OWNED_SERVICES AND (NOT seed_PRODUCTION OR seed_CONSOLE_ASSETS OR seed_SPARSE_QUEUE))
+        message(FATAL_ERROR "OWNED_SERVICES requires the standard PRODUCTION profile")
     endif()
     if(seed_SPARSE_QUEUE_SILENT AND NOT seed_SPARSE_QUEUE_RETIRE)
         message(FATAL_ERROR "SPARSE_QUEUE_SILENT requires explicit SPARSE_QUEUE_RETIRE")
@@ -252,6 +255,9 @@ function(laxis_generate_workspace_seed target)
         endif()
         if(seed_PRODUCTION)
             set(profile --production-launch)
+            if(seed_OWNED_SERVICES)
+                set(profile --production-owned-services)
+            endif()
             if(seed_CONSOLE_ASSETS)
                 set(profile --production-console-assets)
                 list(APPEND stage_policy
@@ -518,9 +524,14 @@ function(laxis_generate_workspace_seed target)
         endforeach()
     endif()
     if(seed_PRODUCTION)
+        set(services_profile)
+        if(seed_OWNED_SERVICES)
+            set(services_profile OWNED_SERVICES)
+            target_link_options("${target}" INTERFACE "LINKER:--wrap=laxis_studio_launch_services")
+        endif()
         target_compile_definitions("${target}" PRIVATE LAXIS_STOCK_NATIVE_TEST=1)
         laxis_add_boxed_restart_abi("${target}_boxed_restart_abi"
-            BOOTSTRAP "${seed_BOOTSTRAP}" WORKER_TARGET "${target}")
+            ${services_profile} BOOTSTRAP "${seed_BOOTSTRAP}" WORKER_TARGET "${target}")
         target_link_libraries("${target}" PRIVATE laxis_android_native_test_session "${target}_boxed_restart_abi")
     endif()
     if(seed_FIRST_STAGE)
@@ -668,7 +679,7 @@ endfunction()
 # Explicit boxed restart ABI companion. The supplied worker target owns
 # the disposable constructor and services. Nothing links this by default.
 function(laxis_add_boxed_restart_abi target)
-    cmake_parse_arguments(PARSE_ARGV 1 restart "" "BOOTSTRAP;WORKER_TARGET" "")
+    cmake_parse_arguments(PARSE_ARGV 1 restart "OWNED_SERVICES" "BOOTSTRAP;WORKER_TARGET" "")
     if(restart_UNPARSED_ARGUMENTS OR restart_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${restart_BOOTSTRAP}" OR NOT EXISTS "${restart_BOOTSTRAP}" OR
             NOT TARGET "${restart_WORKER_TARGET}")
@@ -703,9 +714,13 @@ function(laxis_add_boxed_restart_abi target)
         VERBATIM)
     set(timer_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-native-timer-queue-assembly.sh")
     set(timer_generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-virtual-timer.S")
+    set(timer_profile --owned-virtual-runtime)
+    if(restart_OWNED_SERVICES)
+        set(timer_profile --live-owned-services-abi)
+    endif()
     add_custom_command(
         OUTPUT "${timer_generated}"
-        COMMAND "${laxis_restart_bash}" "${timer_driver}" --owned-virtual-runtime
+        COMMAND "${laxis_restart_bash}" "${timer_driver}" ${timer_profile}
             "${restart_BOOTSTRAP}" "${timer_generated}"
         DEPENDS "${timer_driver}" "${restart_BOOTSTRAP}" ${compiler_inputs}
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/timer_queue.lxs"
@@ -715,6 +730,7 @@ function(laxis_add_boxed_restart_abi target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_owned_wall_clock.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/timer_clock_policy.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_interpreter_wall_clock.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_studio_live_services.lxs"
         VERBATIM)
     add_library("${target}" STATIC "${generated}" "${timer_generated}")
     laxis_add_boxed_link_prepare("${target}_relocations" BOOTSTRAP "${restart_BOOTSTRAP}")

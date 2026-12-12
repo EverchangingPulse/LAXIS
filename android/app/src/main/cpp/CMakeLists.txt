@@ -22,7 +22,7 @@ if(LAXIS_VERIFY_STUDIO_JNI)
     if(NOT IS_ABSOLUTE "${LAXIS_STUDIO_BOOTSTRAP}" OR NOT EXISTS "${LAXIS_STUDIO_BOOTSTRAP}")
         message(FATAL_ERROR "Studio JNI verification needs LAXIS_STUDIO_BOOTSTRAP set to an absolute, build-owned compiler path")
     endif()
-    laxis_generate_workspace_seed(laxis_studio_seed FIRST_STAGE PRODUCTION
+    laxis_generate_workspace_seed(laxis_studio_seed FIRST_STAGE PRODUCTION OWNED_SERVICES
         BOOTSTRAP "${LAXIS_STUDIO_BOOTSTRAP}"
         STUDIO_SOURCE "${laxis_root}/android/app/src/main/assets/studio.lxs")
     add_library(lisp_studio SHARED)

@@ -164,7 +164,85 @@
             -52)
         -52))
 
-(defn heap_root_service ((env :i64) (arena :i64) (aw :i64)
+; A live Studio owner borrows three separate native buffers. Only a
+; quiescent owner with a coherent header may publish roots. Temporary event
+; scratch is per emission and therefore never a quiescent root.
+(defn heap_live_timer_words () :i64 4107)
+(defn heap_live_event_words () :i64 3080)
+
+(defn heap_root_live_spans ((s :i64) (other :i64) (ow :i64)) :i64
+    (let ((timer (word_buffer_get s 0 25)) (event (word_buffer_get s 1 25))
+          (tw (heap_live_timer_words)) (ew (heap_live_event_words)))
+        (if (heap_roots_span timer tw other ow)
+            (if (heap_roots_span event ew other ow)
+                (if (heap_mark_disjoint timer tw event ew)
+                    (if (heap_mark_disjoint timer tw s 25)
+                        (heap_mark_disjoint event ew s 25) 0) 0) 0) 0)))
+
+(defn heap_live_timer_quiescent ((timer :i64) (env :i64)) :i64
+    (if (= (word_buffer_get timer 0 8) 5498704197976141142)
+        (if (= (word_buffer_get timer 1 8) env)
+            (if (= (word_buffer_get timer 2 8) 1024)
+                (if (< 0 (word_buffer_get timer 3 8))
+                    (if (< (word_buffer_get timer 4 8) 0) 0
+                        (if (= (word_buffer_get timer 5 8) 0)
+                            (if (= (word_buffer_get timer 7 8) 0)
+                                (heap_roots_bounded (word_buffer_get timer 6 8) 1024 1024) 0) 0)) 0) 0) 0) 0))
+
+(defn heap_live_event_quiescent ((event :i64) (env :i64)) :i64
+    (if (= (word_buffer_get event 0 8) 5498704197976141143)
+        (if (= (word_buffer_get event 1 8) env)
+            (if (= (word_buffer_get event 2 8) 1024)
+                (if (= (word_buffer_get event 3 8) 64)
+                    (if (< 0 (word_buffer_get event 5 8))
+                        (if (= (word_buffer_get event 6 8) 0)
+                            (if (= (word_buffer_get event 7 8) 0)
+                                (heap_roots_bounded (word_buffer_get event 4 8) 1024 1024) 0) 0) 0) 0) 0) 0) 0))
+
+(defn heap_root_live_callable ((arena :i64) (aw :i64) (out :i64) (ow :i64)
+                               (handle :i64)) :i64
+    (let ((kind (cc_kind arena aw handle)))
+        (if (if (= kind 6) 1 (= kind 11))
+            (heap_root_put arena aw out ow handle kind) -52)))
+
+(defn heap_root_live_timers ((arena :i64) (aw :i64) (out :i64) (ow :i64)
+                             (q :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 0
+        (let ((id (word_buffer_get q at end)) (due (word_buffer_get q (+ at 1) end))
+              (period (word_buffer_get q (+ at 2) end))
+              (callback (word_buffer_get q (+ at 3) end)))
+            (if (= id 0)
+                (heap_root_live_timers arena aw out ow q (+ at 4) end)
+                (if (if (< 0 id) (< id (word_buffer_get q 3 end)) 0)
+                    (if (< due 0) -52
+                        (if (< period 0) -52
+                            (if (= (heap_root_live_callable arena aw out ow callback) 0)
+                                (heap_root_live_timers arena aw out ow q (+ at 4) end) -52))) -52)))))
+
+(defn heap_root_live_events ((arena :i64) (aw :i64) (out :i64) (ow :i64)
+                             (q :i64) (at :i64) (end :i64) (prior :i64)) :i64
+    (if (= at end) 0
+        (let ((id (word_buffer_get q at end)) (topic (word_buffer_get q (+ at 1) end))
+              (callback (word_buffer_get q (+ at 2) end)))
+            (if (if (< prior id) (< id (word_buffer_get q 5 end)) 0)
+                (if (= (heap_root_put arena aw out ow topic 7) 0)
+                    (if (= (heap_root_live_callable arena aw out ow callback) 0)
+                        (heap_root_live_events arena aw out ow q (+ at 3) end id) -52) -52) -52))))
+
+(defn heap_root_live_owner ((env :i64) (arena :i64) (aw :i64)
+                            (out :i64) (ow :i64) (s :i64)) :i64
+    (if (if (= (word_buffer_get s 2 25) env) (= (< (word_buffer_get s 3 25) 0) 0) 0)
+        (if (if (heap_roots_span s 25 env 2311) (heap_roots_span s 25 arena aw) 0)
+            (if (if (heap_root_live_spans s env 2311) (heap_root_live_spans s arena aw) 0)
+                (let ((timer (word_buffer_get s 0 25)) (event (word_buffer_get s 1 25)))
+                    (if (if (heap_live_timer_quiescent timer env) (heap_live_event_quiescent event env) 0)
+                        (if (= (heap_root_live_timers arena aw out ow timer 8
+                                (+ 8 (* 4 (word_buffer_get timer 6 8)))) 0)
+                            (if (= (heap_root_live_events arena aw out ow event 8
+                                    (+ 8 (* 3 (word_buffer_get event 4 8))) 0) 0)
+                                (heap_root_cached_callables arena aw out ow s 25 16 25) -52) -52) -50)) -53) -53) -50))
+
+(defn heap_root_legacy_service ((env :i64) (arena :i64) (aw :i64)
                          (out :i64) (ow :i64) (s :i64)) :i64
     (if (= s 0) 0
         (if (heap_roots_span s 25 out ow)
@@ -183,6 +261,18 @@
                                     (heap_root_cached_callables arena aw out ow s 25 16 25) -52) -52)
                             -53) -53)
                     -50))
+            -53)))
+
+(defn heap_root_service ((env :i64) (arena :i64) (aw :i64)
+                         (out :i64) (ow :i64) (s :i64)) :i64
+    (if (= s 0) 0
+        (if (heap_roots_span s 25 out ow)
+            (let ((role (word_buffer_get s 15 25)))
+                (if (= role 3)
+                    (if (heap_root_live_spans s out ow)
+                        (heap_root_live_owner env arena aw out ow s) -53)
+                    (if (heap_roots_bounded role 2 2)
+                        (heap_root_legacy_service env arena aw out ow s) -50)))
             -53)))
 
 (defn heap_root_watch ((env :i64) (arena :i64) (aw :i64)
@@ -226,10 +316,13 @@
 (defn heap_root_services_disjoint ((s :i64) (out :i64) (ow :i64)) :i64
     (if (= s 0) 1
         (if (heap_roots_span s 25 out ow)
-            (let ((tc (word_buffer_get s 3 25)) (ec (word_buffer_get s 10 25)))
-                (if (if (heap_roots_bounded 0 tc 10000) (heap_roots_bounded 0 ec 10000) 0)
-                    (if (heap_roots_span (word_buffer_get s 1 25) (* tc 6) out ow)
-                        (heap_roots_span (word_buffer_get s 9 25) (* ec 5) out ow) 0) 0))
+            (let ((role (word_buffer_get s 15 25)))
+                (if (= role 3) (heap_root_live_spans s out ow)
+                    (if (heap_roots_bounded role 2 2)
+                        (let ((tc (word_buffer_get s 3 25)) (ec (word_buffer_get s 10 25)))
+                            (if (if (heap_roots_bounded 0 tc 10000) (heap_roots_bounded 0 ec 10000) 0)
+                                (if (heap_roots_span (word_buffer_get s 1 25) (* tc 6) out ow)
+                                    (heap_roots_span (word_buffer_get s 9 25) (* ec 5) out ow) 0) 0)) 0)))
             0)))
 
 (defn native_heap_capture_partial_roots ((env :i64) (aw :i64) (out :i64) (ow :i64)) :i64

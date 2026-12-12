@@ -18,4 +18,5 @@
           (owned_event_bool 2 "laxis_native_startup_bool")
           (owned_event_arity 2 "laxis_native_callable_arity")
           (owned_event_apply 5 "laxis_reader_native_apply")
-          (owned_event_pair 3 "laxis_native_startup_pair")))))
+          (owned_event_pair 3 "laxis_native_startup_pair")
+          (owned_event_map 6 "mmap") (owned_event_unmap 2 "munmap")))))

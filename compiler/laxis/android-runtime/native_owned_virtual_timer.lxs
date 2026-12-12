@@ -79,6 +79,14 @@
         (if (= magic (owned_timer_magic)) 1
             (if (= magic (event_timer_owner_magic))
                 (= (word_buffer_get q 2 8) (event_timer_owner_capacity)) 0))))
+(defn owned_timer_live_q ((env :i64) (prefix :i64)) :i64
+    (let ((q (word_buffer_get prefix 0 25)))
+        (if (if (= (word_buffer_get prefix 2 25) env)
+                (word_buffer_valid q (owned_timer_core_words 1024)) 0)
+            (if (= (word_buffer_get q 0 8) (owned_timer_magic))
+                (if (= (word_buffer_get q 1 8) env)
+                    (if (= (word_buffer_get q 2 8) 1024) q -3) -3) -3)
+            -3)))
 (defn owned_timer_queue ((env :i64)) :i64
     (if (word_buffer_valid env 15)
         (if (= (word_buffer_get env 9 15) 0)
@@ -88,7 +96,8 @@
                         (let ((q (owned_timer_private prefix)))
                             (if (owned_timer_marker_ok q)
                                 (if (= (word_buffer_get q 1 8) env) q -3) -3))
-                        -3) -3))
+                        (if (= (word_buffer_get prefix 15 (owned_timer_legacy_words)) 3)
+                            (owned_timer_live_q env prefix) -3)) -3))
             -3)
         -3))
 (defn timer_field ((q :i64) (field :i64)) :i64
@@ -136,8 +145,10 @@
                         (let ((result (owned_timer_apply env function -1 (+ q 56) 1)))
                             (let ((cleared (word_buffer_set q 7 8 0)))
                                 (if (< result 0) result 0)))))))))
+(defn owned_timer_wall_state_for_capacity ((q :i64) (capacity :i64)) :i64
+    (+ q (* 8 (owned_timer_rows_end capacity))))
 (defn owned_timer_wall_state ((q :i64)) :i64
-    (+ q (* 8 (owned_timer_rows_end (timer_field q 0)))))
+    (owned_timer_wall_state_for_capacity q (timer_field q 0)))
 (defn timer_wall_now ((q :i64)) :i64
     (owned_wall_capture (owned_timer_wall_state q)))
 (defn timer_wall_sleep ((q :i64) (deadline :i64)) :i64
