@@ -103,27 +103,32 @@
                     (if (if (< a 0) 1 (if (< b 0) 1 (if (< c 0) 1 (< d 0)))) -53
                         (cc_fill_ring arena words (cc_field arena words source 2) owner head_ptr next_index count)))))))
 
+(defn cc_publish_ring ((arena :i64) (words :i64) (owner :i64)
+                       (head :i64) (count :i64)) :i64
+    (let ((slot (* owner 4)))
+        (let ((tag_ok (word_buffer_set arena slot words 26))
+              (head_ok (word_buffer_set arena (+ slot 1) words head))
+              (size_ok (word_buffer_set arena (+ slot 2) words count))
+              (reserved_ok (word_buffer_set arena (+ slot 3) words 0)))
+            (if (if (= tag_ok 0) (if (= head_ok 0) (if (= size_ok 0) (= reserved_ok 0) 0) 0) 0)
+                (if (= (word_buffer_set arena 0 words (+ owner count)) 0) owner -53)
+                -53))))
+
 (defn cc_list_to_circular ((arena :i64) (words :i64) (source :i64)) :i64
     (if (cc_arena_ok arena words)
         (let ((count (cc_count_list arena words source 0)))
             (if (< count 0) count
                 (let ((valid (cc_validate_items arena words source 524288)))
                     (if (< valid 0) valid
-                        (let ((used (word_buffer_get arena 0 words)) (limit (word_buffer_get arena 1 words)))
-                            (if (< limit (+ (+ used count) 1)) -53
-                        (let ((owner (+ used 1)) (head_ptr (if (= count 0) 0 (+ arena (* (+ used 2) 32)))))
-                            (let ((status (cc_fill_ring arena words source owner head_ptr 0 count)))
-                                (if (< status 0) status
-                                    (let ((at (* owner 4)))
-                                        (let ((a (word_buffer_set arena at words 26))
-                                              (b (word_buffer_set arena (+ at 1) words head_ptr))
-                                              (c (word_buffer_set arena (+ at 2) words count))
-                                              (d (word_buffer_set arena (+ at 3) words 0)))
-                                            (if (if (< a 0) 1 (if (< b 0) 1 (if (< c 0) 1 (< d 0)))) -53
-                                                (if (< (word_buffer_set arena 0 words (+ owner count)) 0) -53 owner))))))))))))) -53))
+                        (let ((owner (+ (word_buffer_get arena 0 words) 1)))
+                            (if (< (word_buffer_get arena 1 words) (+ owner count)) -53
+                                (let ((head (if (= count 0) 0 (+ arena (* (+ owner 1) 32)))))
+                                    (let ((status (cc_fill_ring arena words source owner head 0 count)))
+                                        (if (< status 0) status
+                                            (cc_publish_ring arena words owner head count))))))))))
+        -53))
 
-; The future variadic entry collects its arguments as an ordinary proper
-; list, then uses exactly the same conversion and validation path.
+; For callers that already own an ordinary argument list.
 (defn cc_circular_from_arguments ((arena :i64) (words :i64) (arguments :i64)) :i64
     (cc_list_to_circular arena words arguments))
 

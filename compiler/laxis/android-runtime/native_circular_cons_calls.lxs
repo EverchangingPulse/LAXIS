@@ -1,0 +1,68 @@
+; Native entries for a session-owned boxed arena. The runtime supplies the
+; actual arena and argument spans, not lengths from LAXIS program input.
+; Only boxed handles are returned. The ring never owns the session arena.
+;
+; Call these named entries from the native callable catalogue. The distinct
+; signatures preserve arity and allow the same functions on both call paths.
+(defn circular_arguments_ok ((args :i64) (count :i64)) :i64
+    (if (= count 0) 1
+        (if (if (< 0 count) (< count 33) 0)
+            (word_buffer_valid args count) 0)))
+
+(defn circular_check_arguments ((arena :i64) (words :i64) (args :i64)
+                               (count :i64) (index :i64) (budget :i64)) :i64
+    (if (= index count) budget
+        (let ((value (word_buffer_get args index count)))
+            (let ((remaining (cc_immutable arena words value 0 budget)))
+                (if (< remaining 0) remaining
+                    (circular_check_arguments arena words args count (+ index 1) remaining))))))
+
+(defn circular_write_argument_nodes ((args :i64) (count :i64) (owner :i64)
+                                    (head :i64) (index :i64)) :i64
+    (if (= index count) 0
+        (let ((node (+ head (* index 32))) (following (+ index 1)))
+            (let ((next (if (= following count) head (+ node 32))))
+                (let ((tag_ok (word_buffer_set node 0 4 27))
+                      (car_ok (word_buffer_set node 1 4 (word_buffer_get args index count)))
+                      (cdr_ok (word_buffer_set node 2 4 next))
+                      (owner_ok (word_buffer_set node 3 4 owner)))
+                    (if (if (= tag_ok 0) (if (= car_ok 0) (if (= cdr_ok 0) (= owner_ok 0) 0) 0) 0)
+                        (circular_write_argument_nodes args count owner head following)
+                        -53))))))
+
+(defn circular_make_call ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (if (circular_arguments_ok args count)
+        (if (cc_arena_ok arena words)
+            (let ((valid (circular_check_arguments arena words args count 0 524288)))
+                (if (< valid 0) valid
+                    (let ((owner (+ (word_buffer_get arena 0 words) 1)))
+                        (if (< (word_buffer_get arena 1 words) (+ owner count)) -53
+                            (let ((head (if (= count 0) 0 (+ arena (* (+ owner 1) 32)))))
+                                (let ((status (circular_write_argument_nodes args count owner head 0)))
+                                    (if (< status 0) status
+                                        (cc_publish_ring arena words owner head count))))))))
+            -53)
+        -51))
+
+(defn circular_from_list_call ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (cc_list_to_circular arena words (word_buffer_get args 0 count)) -52)
+        -51))
+
+(defn circular_to_list_call ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (cc_circular_to_list arena words (word_buffer_get args 0 count)) -52)
+        -51))
+
+(defn circular_ref_call ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (if (cc_arena_ok arena words)
+                (let ((ring (word_buffer_get args 0 count)) (index (word_buffer_get args 1 count)))
+                    (if (= (cc_kind arena words index) 3)
+                        (cc_circular_ref arena words ring (cc_field arena words index 1)) -52))
+                -53)
+            -52)
+        -51))
