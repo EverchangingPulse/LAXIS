@@ -1,11 +1,71 @@
 #!/usr/bin/env bash
 set -euo pipefail
+root=$(cd -- "$(dirname -- "$0")" && pwd)
+studio="$root/../../android/app/src/main/assets/studio.lxs"
+
+if [[ ${1:-} == --production-cli ]]; then
+    if (( $# != 3 )); then echo "Usage: $0 --production-cli LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; fi
+    cli=$(realpath -- "$2")
+    qemu=$(realpath -- "$3")
+    w=$(mktemp -d)
+    trap 'rm -rf -- "$w"' EXIT
+    mkdir -p "$w/projects/cli/src" "$w/projects/cli/tests"
+    cat > "$w/projects/cli/cli.lxp" <<'LXS'
+(project (name "cli") (version "1.0.0") (entry "src/main.lxs")
+  (sources ("src/main.lxs")) (dependencies nil) (modules nil)
+  (profiles ((Debug mixed) (Release interpreted))) (exports nil) (tests ("tests/core.lxs")))
+LXS
+    printf '%s\n' '(* 6 7)' > "$w/projects/cli/src/main.lxs"
+    printf '%s\n' '(assert-equal 42 (* 6 7))' > "$w/projects/cli/tests/core.lxs"
+    printf '%s\n' '(text+ "mixed " "interpreter")' > "$w/projects/cli/src/mixed.lxs"
+    task() { timeout 30 "$qemu" "$cli" ide-task "$w" "$studio" cli "$@"; }
+    task build '' Debug > "$w/build.out"
+    test -f "$w/build-asm/projects/cli/src/main.lxs/module.S"
+    task test '' Debug > "$w/test.out"
+    grep -Fxq '1 native assertions passed' "$w/test.out"
+    task clean '' Debug > "$w/clean.out"
+    test ! -e "$w/build-asm/projects/cli/src/main.lxs/module.S"
+    task run src/main.lxs Debug > "$w/run.out"
+    grep -Fxq 42 "$w/run.out"
+    task log '' Debug > "$w/log.out"
+    cmp -- "$w/run.out" "$w/log.out"
+    task run-mixed src/mixed.lxs Debug > "$w/mixed.out"
+    grep -Fxq '"mixed interpreter"' "$w/mixed.out"
+    status=0
+    task run src/mixed.lxs Debug > "$w/reject.out" || status=$?
+    test "$status" -eq 1
+    grep -Fxq 'FAIL TASK' "$w/reject.out"
+    status=0
+    task run ../out.lxs Debug > "$w/reject.out" || status=$?
+    test "$status" -eq 1
+    grep -Fxq 'FAIL Invalid project-relative path' "$w/reject.out"
+    status=0
+    task run 'src/evil") (host-write "pwn" "oops") ("suffix.lxs' Debug > "$w/reject.out" || status=$?
+    test "$status" -eq 1
+    test ! -e "$w/pwn"
+    printf '%s\n' '(host-write "pwn" "bad")' > "$w/other.lxs"
+    ln -s "$studio" "$w/symlink.lxs"
+    mkdir "$w/rejected-workspace"
+    for candidate in "$w/other.lxs" "$w/symlink.lxs"; do
+        status=0
+        timeout 30 "$qemu" "$cli" ide-task "$w/rejected-workspace" "$candidate" cli run src/main.lxs Debug \
+            > "$w/reject.out" 2> "$w/reject.err" || status=$?
+        test "$status" -eq 1
+        test ! -s "$w/reject.out"
+        test -z "$(ls -A -- "$w/rejected-workspace")"
+        grep -Fxq 'IDE source does not match the linked Studio build' "$w/reject.err"
+    done
+    test ! -e "$w/pwn"
+    timeout 30 "$qemu" "$cli" studio-request "$w" > "$w/request.out"
+    grep -Fq '[true,' "$w/request.out"
+    echo "PASS: production CLI uses compiled Studio for Build/Test/Clean/Run/Mixed Run/Log and rejects untrusted input"
+    exit 0
+fi
+
 if (( $# != 3 )); then echo "Usage: $0 LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 llvm=$(realpath -- "$2")
 qemu=$(realpath -- "$3")
-root=$(cd -- "$(dirname -- "$0")" && pwd)
-studio="$root/../../android/app/src/main/assets/studio.lxs"
 w=$(mktemp -d)
 trap 'rm -rf -- "$w"' EXIT
 cd "$w"

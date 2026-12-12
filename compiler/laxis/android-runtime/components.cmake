@@ -426,9 +426,8 @@ function(laxis_link_studio_jni target seed_target)
     target_link_libraries("${target}" PRIVATE "${seed_target}" c)
 endfunction()
 
-# Link the Studio request command to the same compiled seed as Android.
-# Release CLI selection still needs the remaining public commands (Run/Test,
-# compiler and the existing export-plan command).
+# Link Studio requests and project-task transport to the same compiled seed
+# as Android. Standalone compiler, library and export commands are separate.
 function(laxis_add_studio_request_cli target seed_target)
     if(NOT TARGET "${seed_target}")
         message(FATAL_ERROR "Studio CLI requests require a linked Studio seed")

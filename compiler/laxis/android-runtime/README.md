@@ -404,7 +404,17 @@ unresolved dependency. `NATIVE_ENTRY` is for explicit compile checks only,
 not a substitute for production. The `laxis_add_studio_request_cli` component
 routes `studio-request WORKSPACE [EVENT ARGUMENT EDITED ...]` to the same
 entry as JNI. All requests in one invocation share a session. This component
-is not yet the release CLI and does not provide Run/Test or user compilation.
+also accepts `ide-task WORKSPACE LINKED_STUDIO_SOURCE PROJECT ACTION TARGET
+PROFILE` for Terminal project tasks. It authenticates the source argument
+against the linked Studio bytes, forwards data-only arguments to compiled
+Studio, and emits the text report and its success/failure exit code. Mixed
+Run uses the disposable interpreter worker; the ordinary Run command uses
+the current native scalar execution lane. This is not a full release CLI:
+standalone commands such as `run-compiled`, `git-run` and `call-task` still
+need independent entry points, and project Build emits unlinked assembly.
+Run `test-android-studio-native-launch.sh --production-cli CLI QEMU_AARCH64`
+against a statically linked ARM64 test executable with the production seed
+to exercise this route under user-mode emulation.
 
 ### Isolated linked test execution
 

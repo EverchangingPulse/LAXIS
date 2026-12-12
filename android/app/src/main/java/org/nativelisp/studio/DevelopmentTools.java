@@ -72,8 +72,10 @@ final class DevelopmentTools {
     static String quote(String s){return "'"+s.replace("'","'\\''")+"'";}
     static String taskCommand(Path cli,Path workspace,Path program,String name,String action,String target,String profile)throws IOException {
         if(!Arrays.asList("build","rebuild","clean","build-file","test","test-file","run","run-mixed","log").contains(action)||!Arrays.asList("Debug","Release").contains(profile))throw new IOException("Invalid task or profile");
-        if(target.length()>240||(!target.isEmpty()&&!target.matches("(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.lisp")))throw new IOException("Use a project-relative .lisp path");
-        if(Arrays.asList("run","run-mixed","test-file","build-file").contains(action)&&target.isEmpty())throw new IOException("Source path required");
+        boolean source=Arrays.asList("run","run-mixed","test-file","build-file").contains(action);
+        if(source&&target.isEmpty())throw new IOException("Source path required");
+        String pathSuffix=source?"lxs":"(?:lxs|lxp|lxd)";
+        if(target.length()>240||(!target.isEmpty()&&!target.matches("(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\\."+pathSuffix)))throw new IOException(source?"Use a project-relative .lxs path":"Use a project-relative source or manifest path");
         return "(cd "+quote(workspace.toString())+" && "+quote(cli.toString())+" ide-task "+quote(workspace.toString())+" "+quote(program.toString())+" "+quote(name)+" "+quote(action)+" "+quote(target)+" "+quote(profile)+")";
     }
     static String page(String text,int start,int count)throws IOException {

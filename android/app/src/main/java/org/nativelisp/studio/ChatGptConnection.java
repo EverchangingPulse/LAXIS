@@ -395,11 +395,9 @@ final class ChatGptConnection implements AutoCloseable {
     private String ideTask(String project,String action,String target,String profile)throws Exception {
         java.nio.file.Path workspace=new File(activity.getFilesDir(),"workspace").toPath();
         java.nio.file.Path cli=new File(activity.getApplicationInfo().nativeLibraryDir,"libnativelisp_cli.so").toPath();
-        java.nio.file.Path program=java.nio.file.Files.createTempFile(activity.getCacheDir().toPath(),"agent-program-",".lisp");
+        java.nio.file.Path program=java.nio.file.Files.createTempFile(activity.getCacheDir().toPath(),"agent-program-",".lxs");
         try{
-            java.nio.file.Path activeProgram=workspace.resolve("ide/studio-active-v239.lisp");
-            if(java.nio.file.Files.isRegularFile(activeProgram,java.nio.file.LinkOption.NOFOLLOW_LINKS))java.nio.file.Files.copy(activeProgram,program,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            else try(InputStream in=activity.getAssets().open("studio.lxs")){java.nio.file.Files.copy(in,program,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
+            try(InputStream in=activity.getAssets().open("studio.lxs")){java.nio.file.Files.copy(in,program,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
             String result=terminals.executeOwned(project,DevelopmentTools.taskCommand(cli,workspace,program,project,action,target,profile),120,PersistentShell.DEFAULT_CAPTURE_LIMIT,partial->post("terminal-replace",project+"\n"+partial),this,()->cancelled||closed);
             post("terminal-replace",project+"\n"+terminals.display(project));return result;
         }finally{java.nio.file.Files.deleteIfExists(program);}
