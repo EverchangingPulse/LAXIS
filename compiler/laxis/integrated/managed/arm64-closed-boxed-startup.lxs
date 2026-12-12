@@ -497,8 +497,11 @@
 
 ; Preserve either the protected value or its encoded failure. Restoring
 ; sp drops spills from a failed call. A cleanup failure supersedes it.
-(defn arm64-boxed-cleanup (protected forms visible prior label end depth params targets locals)
-    (let ((first (at locals 1)) (cleanup (text+ label "_cleanup")))
+; Only try/finally attaches a pending condition as the implicit cause.
+(defn arm64-boxed-cleanup (protected forms visible prior label end depth params targets locals chain-cause?)
+    (let ((first (at locals 1)) (cleanup (text+ label "_cleanup"))
+          (failed (if chain-cause? (text+ label "_cleanup_failed") end))
+          (done (text+ label "_cleanup_done")))
         (arm64-require (< (+ first 2) 17) "Native cleanup local slot limit")
         (let ((saved-sp (arm64-boxed-slot first)) (outcome (arm64-boxed-slot (+ first 1)))
               (reserved (list (car locals) (+ first 2) (arm64-boxed-cell-mode? locals))))
@@ -507,8 +510,15 @@
                 cleanup ":\n    ldr x9, [x29, #" saved-sp "]\n    mov sp, x9\n"
                 "    str x0, [x29, #" outcome "]\n"
                 (arm64-boxed-body forms visible prior (text+ label "_ensure")
-                    end (+ depth 1) 0 params targets reserved nil)
-                "    ldr x0, [x29, #" outcome "]\n" (arm64-boxed-branch-error end)))))
+                    failed (+ depth 1) 0 params targets reserved nil)
+                "    ldr x0, [x29, #" outcome "]\n" (arm64-boxed-branch-error end)
+                (if chain-cause?
+                    (text+ "    b " done "\n" failed ":\n    mov x1, x0\n"
+                        "    ldr x9, [x29, #" saved-sp "]\n    mov sp, x9\n"
+                        "    ldr x2, [x29, #" outcome "]\n    ldr x0, [x29, #16]\n"
+                        "    bl laxis_reader_native_condition_with_cleanup_cause\n"
+                        "    b " end "\n" done ":\n")
+                    "")))))
 
 (defn arm64-boxed-unwind-protect (form visible prior label end depth params targets locals)
     (arm64-require (if (list? form) (if (< 2 (length form)) (< (length form) 35) false) false)
@@ -520,7 +530,7 @@
         (fn (stop reserved)
             (arm64-boxed-startup-value (at form 1) visible prior (text+ label "_protected")
                 stop (+ depth 1) params targets reserved))
-        (cdr (cdr form)) visible prior label end depth params targets locals))
+        (cdr (cdr form)) visible prior label end depth params targets locals false))
 
 (defn arm64-boxed-handler-bind (form visible prior label end depth params targets locals)
     (arm64-require (if (list? form) (if (< 2 (length form)) (< (length form) 35) false) false)
@@ -644,7 +654,7 @@
             (arm64-boxed-cleanup
                 (fn (stop reserved)
                     (arm64-boxed-protect (car plan) (at plan 1) visible prior label stop depth params targets reserved))
-                (at plan 2) visible prior label end depth params targets locals))))
+                (at plan 2) visible prior label end depth params targets locals true))))
 
 (defn arm64-boxed-private-restart-binding (status position slot cells end)
     (text+ "    ldr x0, [x29, #16]\n    ldr x1, [x29, #" status "]\n"

@@ -963,7 +963,15 @@ static int native_condition_values_dispatch(int fd) {
     CHECK(result==0);
     CHECK(laxis_studio_dispatch(&env,fd,event,str("arity"),empty)==-51);
     CHECK(laxis_studio_dispatch(&env,fd,event,str("bad-cause"),empty)==-52);
-    puts("PASS: native condition function values share construction, typed catches, and accessors");
+    result=laxis_studio_dispatch(&env,fd,str("ui-native-condition-cleanup"),empty,empty);
+    for (int i=0;i<8;++i) {
+        CHECK(result>0);
+        const int64_t answer=laxis_arena_car(memory,result);
+        CHECK(laxis_arena_kind(memory,answer)==4 && laxis_arena_scalar_payload(memory,answer)==1);
+        result=laxis_arena_cdr(memory,result);
+    }
+    CHECK(result==0);
+    puts("PASS: native condition function values share construction, typed catches, accessors, and finally causes");
     return 0;
 }
 

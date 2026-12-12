@@ -41,3 +41,21 @@
 (defn native_condition_trace ((env :i64) (value :i64)) :i64
     (let ((arena (native_arena env)))
         (if (= (native_kind arena value) 13) (trace_load arena value) -52)))
+
+; The failing finally clause wins. Only an uncaught condition from the
+; protected body becomes its implicit cause. Clone rather than modifying
+; the object already observed by dynamic handlers.
+(defn native_condition_with_cleanup_cause ((env :i64) (cleanup :i64)
+                                           (pending :i64)) :i64
+    (let ((failure (native_condition_from_status env cleanup))
+          (cause (native_condition_from_status env pending)))
+        (if (if (= failure 0) 0 (if (= cause 0) 0 (= (native_condition_field env failure 3) 0)))
+            (let ((arena (native_arena env)))
+                (let ((joined (native_condition_make env
+                                (native_condition_field env failure 0)
+                                (native_condition_field env failure 1)
+                                (native_condition_field env failure 2) cause)))
+                    (if (< joined 0) cleanup
+                        (let ((ignored (trace_save arena joined (trace_load arena failure))))
+                            (- -1048576 joined)))))
+            cleanup)))
