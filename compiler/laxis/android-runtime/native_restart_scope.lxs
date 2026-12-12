@@ -97,3 +97,19 @@
                     (if (eq? target identity)
                         (apply (cdr clause) supplied)
                         (restart-scope-transfer target clause supplied)))))))
+
+; Only compiler-owned numeric entries can call these bridges in the public
+; lane. A symbol provided as data cannot request the private transport.
+(defn restart-scope-public-name (name)
+    (let ((key (restart-scope-name name)))
+        (if (eq? key "%li-restart-transport") (restart-scope-failure "private restart name")
+            name)))
+
+(defn restart-scope-public-names (owner)
+    (restart-scope-names (restart-scope-current owner)))
+
+(defn restart-scope-public-find (owner name)
+    (restart-scope-find (restart-scope-current owner) (restart-scope-public-name name)))
+
+(defn restart-scope-public-invoke (owner name values)
+    (restart-scope-invoke owner (restart-scope-public-name name) values))

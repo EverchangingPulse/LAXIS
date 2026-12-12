@@ -110,3 +110,171 @@
             (null? (restart-scope-current owner))
             (try (restart-scope-invoke owner 'missing nil)
                  (catch runtime-error c (eq? (ex-message c) "no active restart: missing"))))))
+
+; The fixture compiler links these entries in the PUBLIC owner lane only.
+; The restart-scope implementation and the scope-installing driver below
+; are separately compiled in the build-owned private transport lane.
+(defn native-restart-public-query (name)
+    (list (compute-restarts) (find-restart name)))
+
+(defn native-restart-public-dispatch (name a b)
+    (try (invoke-restart name a b)
+        (catch condition c (list 'unexpected-condition (ex-message c)))))
+
+(defn native-restart-public-one (name a)
+    (invoke-restart name a))
+
+(defn native-restart-public-zero (name)
+    (invoke-restart name))
+
+(defn native-restart-public-order (mark)
+    (invoke-restart (funcall mark 'retry) (funcall mark 10) (funcall mark 20)))
+
+(defn native-restart-public-shadow ()
+    (let ((compute-restarts (fn () 67)) (find-restart (fn (x) x)))
+        (list (compute-restarts) (find-restart 91))))
+
+; This getter is never callable by public source. The fixture owner is
+; initialized once in the same native environment as all subsequent calls.
+(defn %studio-native-restart-owner ()
+    native-restart-fixture-owner)
+
+(defn native-restart-public-installed (owner)
+    (restart-scope-run owner
+        (list (list 'retry 1 (fn (x) (list x (native-restart-public-query ':retry)))))
+        (fn ()
+            (restart-scope-run owner
+                (list (list ':retry 2
+                      (fn (x y) (list (+ x y) (native-restart-public-query ':retry)))))
+                (fn () (native-restart-public-dispatch 'retry 10 20))))))
+
+(defn native-restart-public-mask (owner)
+    (restart-scope-run owner (list (list 'retry 1 (fn (x) x)))
+        (fn ()
+            (try
+                (restart-scope-run owner (list (list ':retry 2 (fn (x y) (+ x y))))
+                    (fn () (native-restart-public-one 'retry 33)))
+                (catch runtime-error c
+                    (list (ex-message c) (native-restart-public-query ':retry)))))))
+
+(defn native-restart-public-operand-effects (owner)
+    (let ((seen nil))
+        (restart-scope-run owner (list (list ':retry 2 (fn (x y) (list (+ x y) (reverse seen)))))
+            (fn ()
+                (native-restart-public-order
+                    (fn (value) (do (set seen (cons value seen)) value)))))))
+
+(defn native-restart-public-list (owner)
+    (restart-scope-run owner
+        (list (list 'retry 1 (fn (x) x)) (list 'reset 0 (fn () 0)))
+        (fn ()
+            (restart-scope-run owner (list (list ':retry 2 (fn (x y) (+ x y))))
+                (fn () (native-restart-public-query 'retry))))))
+
+(defn native-restart-public-check ()
+    (let ((owner (%studio-native-restart-owner)))
+        (list
+            (studio-data-equal? (native-restart-public-query 'retry) '(nil nil))
+            (studio-data-equal? (native-restart-public-list owner) '((:retry retry reset) :retry))
+            (studio-data-equal? (native-restart-public-installed owner) '(30 ((retry) retry)))
+            (studio-data-equal? (native-restart-public-mask owner)
+                '("incorrect restart argument count" ((retry) retry)))
+            (studio-data-equal? (native-restart-public-operand-effects owner) '(30 (retry 10 20)))
+            (studio-data-equal?
+                (restart-scope-run owner (list (list ':reset 0 (fn () 88)))
+                    (fn () (native-restart-public-zero 'reset))) 88)
+            (studio-data-equal? (native-restart-public-shadow) '(67 91))
+            (try (native-restart-public-query 42)
+                (catch type-error c (eq? (ex-message c) "expected symbol")))
+            (try (native-restart-public-zero '%li-restart-transport)
+                (catch runtime-error c (eq? (ex-message c) "private restart name")))
+            (try (native-restart-public-one 'absent 7)
+                (catch runtime-error c (eq? (ex-message c) "no active restart: absent")))
+            (try (restart-scope-run owner (list (list 'retry 0 (fn () 98)) (list ':retry 0 (fn () 99)))
+                    (fn () (native-restart-public-query ':retry)))
+                (catch runtime-error c (eq? (ex-message c) "duplicate restart")))
+            (studio-data-equal? (native-restart-public-query 'retry) '(nil nil)))))
+
+; Compile the functions in this section in the public owner lane.
+(defn native-restart-case-cells (seed)
+    (let ((seen seed))
+        (let ((result (restart-case
+                         (do (set seen (+ seen 1)) (invoke-restart 'use (+ seen 2)))
+                         (skip () (set seen 99))
+                         (:use (value) (do (set seen (+ seen value)) seen)))))
+            (list result seen))))
+
+(defn native-restart-case-nested ()
+    (restart-case
+        (restart-case (list (compute-restarts) (find-restart 'retry))
+          (:retry (a b) (+ a b)))
+      (retry (x) x)
+      (reset () 0)))
+
+(defn native-restart-case-unwind ()
+    (let ((seen nil))
+        (let ((result (restart-case
+                        (restart-case
+                          (unwind-protect (invoke-restart 'outer 19)
+                            (set seen (cons 'cleanup seen)))
+                          (inner () (set seen (cons 'wrong seen))))
+                        (outer (value)
+                          (do (set seen (cons 'clause seen)) value)))))
+            (list result (reverse seen) (compute-restarts)))))
+
+(defn native-restart-case-condition ()
+    (let ((effect 0) (failure (condition ':error "protected failure")))
+        (let ((out (try
+                     (restart-case
+                       (unwind-protect (throw failure) (set effect (+ effect 1)))
+                       (unused () (set effect 99)))
+                     (catch error c (list (eq? c failure) (compute-restarts))))))
+            (list out effect))))
+
+(defn native-restart-case-escaped ()
+    (let ((escaped (restart-case
+                    (invoke-restart 'keep)
+                    (keep () (fn () (list (compute-restarts) (find-restart 'keep))))
+                    (ignored () nil))))
+        (funcall escaped)))
+
+(defn native-restart-case-escaped-invoke ()
+    (let ((escaped (restart-case
+                    (invoke-restart 'keep)
+                    (keep () (fn () (invoke-restart 'keep)))
+                    (ignored () nil))))
+        (try (funcall escaped)
+             (catch runtime-error c (ex-message c)))))
+
+(defn native-restart-case-confirm-normal ()
+    (let ((effect 0))
+        (let ((out (restart-case (do (set effect (+ effect 1)) 42)
+                     (unused () (set effect 99))
+                     (cancel () (set effect 100)))))
+            (list out effect (compute-restarts)))))
+
+(defn native-restart-case-later-outer ()
+    (restart-case
+      (restart-case (invoke-restart 'inner 21)
+        (inner (value) (invoke-restart 'outer (+ value 1))))
+      (outer (value) (list value (compute-restarts)))))
+
+(defn native-restart-case-cleanup-failure ()
+    (let ((failure (condition ':error "cleanup replaced transfer")))
+        (try (restart-case
+               (unwind-protect (invoke-restart 'use 18) (throw failure))
+               (use (value) value))
+             (catch error c (list (eq? c failure) (compute-restarts))))))
+
+(defn native-restart-case-check ()
+    (list
+        (studio-data-equal? (native-restart-case-cells 10) '(24 24))
+        (studio-data-equal? (native-restart-case-nested) '((:retry retry reset) :retry))
+        (studio-data-equal? (native-restart-case-unwind) '(19 (cleanup clause) nil))
+        (studio-data-equal? (native-restart-case-condition) '((true nil) 1))
+        (studio-data-equal? (native-restart-case-escaped) '(nil nil))
+        (eq? (native-restart-case-escaped-invoke) "no active restart: keep")
+        (studio-data-equal? (native-restart-case-confirm-normal) '(42 1 nil))
+        (studio-data-equal? (native-restart-case-later-outer) '(22 nil))
+        (studio-data-equal? (native-restart-case-cleanup-failure) '(true nil))
+        (studio-data-equal? (native-restart-public-query 'keep) '(nil nil))))

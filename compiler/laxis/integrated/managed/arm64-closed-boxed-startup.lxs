@@ -1425,7 +1425,150 @@
             '(bounded-queue bounded-queue-enqueue! bounded-queue-dequeue!))
         false))
 
+; A compiled public query may enter an explicitly installed restart owner.
+; This lane grants no access to the interpreter's private transport or helper
+; symbols; calls below use only the trusted linked rows' numeric entry slots.
+(defn arm64-boxed-public-restart-lane? (prior)
+    ; A build profile must explicitly prefix its capability, not accidentally
+    ; acquire it from a later program binding.
+    (if (cons? prior)
+        (let ((marker (car prior)))
+            (if (= (length marker) 2)
+                (if (eq? (car marker) "%studio-public-restart-capability") (= (at marker 1) 12) false)
+                false))
+        false))
+
+(defn arm64-boxed-private-restart-name? (name)
+    (if (symbol? name)
+        (let ((text (text+ name)))
+            (if (text-prefix? text "restart-scope-") true
+                (if (eq? text "%studio-native-restart-owner") true
+                    (eq? text "%li-restart-transport"))))
+        false))
+
+(defn arm64-boxed-public-restart-protect (value prior)
+    (if (arm64-boxed-public-restart-lane? prior)
+        (do
+            (arm64-require (not (arm64-boxed-interpreter-transport-capable? prior))
+                "Public restart compilation cannot share private interpreter transport")
+            (arm64-require
+                (not (arm64-boxed-private-restart-name? (if (cons? value) (car value) value)))
+                "Private native restart helper is not a public binding"))
+        unit))
+
+(defn arm64-boxed-public-restart-name? (op)
+    (if (eq? op 'compute-restarts) true
+        (if (eq? op 'find-restart) true (eq? op 'invoke-restart))))
+
+(defn arm64-boxed-public-restart-callee (name arity targets)
+    (let ((row (arm64-boxed-target name targets)))
+        (arm64-require (if (null? row) false (= (at row 1) arity))
+            "Public native restart lane requires verified owner and helper rows")
+        (at row 2)))
+
+(defn arm64-boxed-public-restart-call (value visible prior label end depth params targets locals)
+    (arm64-require (list? value) "Improper native restart call")
+    (let ((op (car value)) (args (cdr value)))
+        (let ((size (length args))
+              (count (if (eq? op 'compute-restarts) 1 (if (eq? op 'find-restart) 2 3)))
+              (owner (arm64-boxed-public-restart-callee '%studio-native-restart-owner 0 targets)))
+            (arm64-require (if (= count 3) (if (< 0 size) (< size 33) false)
+                               (= size (- count 1))) "Wrong native restart call arity")
+            (if (< 1 count)
+                (let ((name (car args)))
+                    (if (arm64-phase-form? name 'quote 2)
+                        (arm64-require (not (arm64-boxed-private-restart-name? (at name 1)))
+                            "Private native restart helper is not a public binding")
+                        unit))
+                unit)
+            (let ((helper (if (= count 1) 'restart-scope-public-names
+                              (if (= count 2) 'restart-scope-public-find 'restart-scope-public-invoke)))
+                  (bytes (if (= count 3) 32 16)))
+                (text+ "    ldr x0, [x29, #16]\n    mov x1, #0\n    mov x2, #0\n"
+                    "    bl .Llinked_boxed_" owner "\n" (arm64-boxed-branch-error end)
+                    "    sub sp, sp, #" bytes "\n    str x0, [sp]\n"
+                    (if (= count 1) ""
+                        (text+ (arm64-boxed-startup-value (car args) visible prior
+                                    (text+ label "_restart_name") end (+ depth 1) params targets locals)
+                               "    str x0, [sp, #8]\n"))
+                    (if (= count 3)
+                        (text+ (arm64-boxed-startup-arguments (cdr args) visible prior
+                                    (text+ label "_restart_operand") end (+ depth 1) 0 params targets locals)
+                               "    mov x0, #0\n" (arm64-boxed-startup-list-tail (- size 1) end)
+                               "    str x0, [sp, #16]\n")
+                        "")
+                    "    ldr x0, [x29, #16]\n    mov x1, sp\n    mov x2, #" count "\n"
+                    "    bl .Llinked_boxed_" (arm64-boxed-public-restart-callee helper count targets) "\n"
+                    "    add sp, sp, #" bytes "\n" (arm64-boxed-branch-error end))))))
+
+; Validate the whole restart-case before lowering any expression. Clause
+; descriptors retain the original parameter and body syntax, not source text
+; or evaluator callbacks.
+(defn arm64-boxed-public-restart-clauses (clauses seen)
+    (if (null? clauses) unit
+        (let ((clause (car clauses)))
+            (arm64-require (if (list? clause) (< 2 (length clause)) false)
+                "Malformed native restart clause")
+            (let ((name (car clause)) (formals (at clause 1)))
+                (arm64-require (if (symbol? name) (not (syntax-contextual? name)) false)
+                    "Native restart clause needs a plain symbol")
+                (let ((spelling (text+ name)))
+                    (let ((key (if (text-prefix? spelling ":")
+                                   (text-slice spelling 1 (text-length spelling)) spelling)))
+                        (arm64-require (if (eq? key "%li-restart-transport") false
+                                (not (arm64-boxed-private-restart-name? name)))
+                            "Private restart transport cannot be declared in public code")
+                        (arm64-require (not (arm64-control-name-member? key seen))
+                            "Duplicate native restart name")
+                        (arm64-require (if (list? formals) (< (length formals) 9) false)
+                            "Native restart clause needs a proper parameter list of at most eight names")
+                        (arm64-boxed-entry-params formals nil)
+                        (arm64-require (< (length (cdr (cdr clause))) 33)
+                            "Native restart clause body limit is 32 forms")
+                        (arm64-boxed-public-restart-clauses (cdr clauses) (cons key seen))))))))
+
+(defn arm64-boxed-public-restart-clause (clause index visible prior label end depth params targets locals)
+    (let ((here (text+ label "_restart_clause_" index)) (formals (at clause 1)))
+        (text+ (arm64-boxed-quote-symbol (car clause) (text+ here "_name") end)
+           "    str x0, [sp, #-16]!\n"
+           (arm64-boxed-startup-value (length formals) visible prior
+               (text+ here "_arity") end (+ depth 1) params targets locals)
+           "    str x0, [sp, #-16]!\n"
+           (arm64-boxed-fn (cons 'fn (cdr clause)) visible prior
+               (text+ here "_handler") end (+ depth 1) params targets locals)
+           "    str x0, [sp, #-16]!\n    mov x0, #0\n"
+           (arm64-boxed-startup-list-tail 3 end)
+           "    str x0, [sp, #-16]!\n")))
+
+(defn arm64-boxed-public-restart-case (form visible prior label end depth params targets locals)
+    (arm64-require (if (list? form) (if (< 2 (length form)) (< (length form) 35) false) false)
+        "Native restart-case needs a protected expression and 1..32 clauses")
+    (arm64-require (if (arm64-boxed-unshadowed? 'restart-case visible prior params locals)
+                      (null? (arm64-boxed-target 'restart-case targets)) false)
+        "Native restart-case is shadowed or contextual")
+    (let ((clauses (cdr (cdr form)))
+          (owner (arm64-boxed-public-restart-callee '%studio-native-restart-owner 0 targets))
+          (run (arm64-boxed-public-restart-callee 'restart-scope-run 3 targets)))
+        (arm64-boxed-public-restart-clauses clauses nil)
+        (let ((index 0))
+            (text+ "    ldr x0, [x29, #16]\n    mov x1, #0\n    mov x2, #0\n"
+                "    bl .Llinked_boxed_" owner "\n" (arm64-boxed-branch-error end)
+                "    sub sp, sp, #32\n    str x0, [sp]\n"
+                (apply text+ (for/list ((clause clauses))
+                    (let ((position index))
+                        (set index (+ index 1))
+                        (arm64-boxed-public-restart-clause clause position visible prior label end depth params targets locals))))
+                "    mov x0, #0\n" (arm64-boxed-startup-list-tail (length clauses) end)
+                "    str x0, [sp, #8]\n"
+                (arm64-boxed-fn (list 'fn nil (at form 1)) visible prior
+                    (text+ label "_restart_body") end (+ depth 1) params targets locals)
+                "    str x0, [sp, #16]\n"
+                "    ldr x0, [x29, #16]\n    mov x1, sp\n    mov x2, #3\n"
+                "    bl .Llinked_boxed_" run "\n"
+                "    add sp, sp, #32\n" (arm64-boxed-branch-error end)))))
+
 (defn arm64-boxed-startup-value (value visible prior label end depth params targets locals)
+    (arm64-boxed-public-restart-protect value prior)
     (arm64-require (< depth (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12) 33 13))
         "Boxed startup expression nesting limit")
     (cond
@@ -1533,6 +1676,18 @@
             (arm64-boxed-handler-bind value visible prior label end depth params targets locals))
         ((if (arm64-source-head? value 'try) true (arm64-source-head? value 'handler-case))
             (arm64-boxed-try-catch value visible prior label end depth params targets locals))
+        ((if (arm64-source-head? value 'restart-case)
+                (arm64-boxed-public-restart-lane? prior) false)
+            (arm64-boxed-public-restart-case value visible prior label end depth params targets locals))
+        ((if (cons? value)
+                (if (arm64-boxed-public-restart-name? (car value))
+                    (arm64-boxed-public-restart-lane? prior) false) false)
+            (if (arm64-boxed-unshadowed? (car value) visible prior params locals)
+                (let ((target (arm64-boxed-target (car value) targets)))
+                    (if (null? target)
+                        (arm64-boxed-public-restart-call value visible prior label end depth params targets locals)
+                        (arm64-boxed-direct-call value target visible prior label end depth params targets locals)))
+                (arm64-boxed-indirect-call (car value) (cdr value) visible prior label end depth params targets locals)))
         ((if (arm64-boxed-interpreter-transport-capable? prior)
                 (if (arm64-phase-form? value 'invoke-restart 5)
                     (= (at value 1) '(quote %li-restart-transport)) false) false)
@@ -2105,6 +2260,10 @@
     (arm64-require (if (list? form) (if (arm64-source-head? form 'defn)
         (< 3 (length form)) false) false)
         "Boxed entry needs 1..32 body expressions")
+    (if (arm64-boxed-public-restart-lane? prior)
+        (arm64-require (not (arm64-boxed-private-restart-name? (at form 1)))
+            "Private native restart helper cannot be declared in public code")
+        unit)
     (let ((raw (at form 2)) (label (text+ ".Llinked_boxed_" index))
           (return-and-body (arm64-boxed-entry-body (cdr (cdr (cdr form))))))
         (arm64-require (if (list? raw) (< (length raw) 9) false) "Invalid boxed entry arity")
@@ -2115,7 +2274,10 @@
                 "Boxed entry needs 1..32 body expressions")
             (let ((params (map car specs)) (arity (length specs))
                   (cells (if (arm64-boxed-tree-has? body 'fn true) true
-                            (arm64-boxed-tree-has? body 'for/list true))))
+                            (if (arm64-boxed-public-restart-lane? prior)
+                                (if (arm64-boxed-tree-has? body 'restart-case true) true
+                                    (arm64-boxed-tree-has? body 'for/list true))
+                                (arm64-boxed-tree-has? body 'for/list true)))))
                 (arm64-boxed-entry-params params nil)
                 (let ((self (list (at form 1) arity index (arm64-boxed-current-slot (at form 1) targets) true)))
                     (text+ ".text\n.p2align 2\n" label ":\n"
