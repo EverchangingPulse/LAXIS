@@ -557,6 +557,28 @@ static int numeric_functions_dispatch(int fd) {
     return 0;
 }
 
+static int native_bounded_queue_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    const struct laxis_studio_text event=str("ui-native-bounded-queue");
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t result=laxis_studio_dispatch(&env,fd,event,empty,empty);
+    if (result<0) fprintf(stderr,"Bounded queue dispatch returned %lld\n",(long long)result);
+    for (int i=0;i<11;++i) {
+        CHECK(result>0);
+        const int64_t answer=laxis_arena_car(memory,result);
+        CHECK(laxis_arena_kind(memory,answer)==4 && laxis_arena_scalar_payload(memory,answer)==1);
+        result=laxis_arena_cdr(memory,result);
+    }
+    CHECK(result==0);
+    expect_text(laxis_studio_dispatch(&env,fd,event,str("capacity"),empty),"invalid bounded-queue capacity");
+    expect_text(laxis_studio_dispatch(&env,fd,event,str("size"),empty),"invalid bounded-queue capacity");
+    expect_text(laxis_studio_dispatch(&env,fd,event,str("capacity-type"),empty),"expected integer");
+    expect_text(laxis_studio_dispatch(&env,fd,event,str("type"),empty),"expected bounded-queue");
+    puts("PASS: native bounded FIFO preserves order, wraps, returns backpressure and signals typed errors");
+    return 0;
+}
+
 static int native_array_list_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     const struct laxis_studio_text event=str("ui-native-array-list");
@@ -2200,6 +2222,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-native-codepoints") ? native_codepoints_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-indexed") ? native_indexed_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-array-list") ? native_array_list_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-native-bounded-queue") ? native_bounded_queue_dispatch(fd) :
             !strcmp(argv[2],"dispatch-compiler-inspector") ? compiler_inspector_dispatch(fd) :
             !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :

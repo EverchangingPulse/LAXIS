@@ -17888,6 +17888,556 @@ laxis_reader_array_list_from_list:
 .section .note.GNU-stack,"",%progbits
 .text
 .p2align 2
+.global laxis_reader_bounded_queue_make_value
+.type laxis_reader_bounded_queue_make_value,%function
+laxis_reader_bounded_queue_make_value:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_bounded_queue_make_value_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_kind
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #3
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_bounded_queue_make_value_lf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_scalar_payload
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_bounded_queue_make_value_ltlqf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #16961
+    movk x0, #15, lsl #16
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    b .Llaxis_reader_bounded_queue_make_value_ltlqj
+.Llaxis_reader_bounded_queue_make_value_ltlqf:
+    movz x0, #0
+.Llaxis_reader_bounded_queue_make_value_ltlqj:
+    cbz x0, .Llaxis_reader_bounded_queue_make_value_ltlf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_ring_new
+    add sp, sp, #32
+    b .Llaxis_reader_bounded_queue_make_value_body_return
+.Llaxis_reader_bounded_queue_make_value_ltlf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_ring_fault
+    add sp, sp, #32
+    b .Llaxis_reader_bounded_queue_make_value_body_return
+.Llaxis_reader_bounded_queue_make_value_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_ring_fault
+    add sp, sp, #32
+    b .Llaxis_reader_bounded_queue_make_value_body_return
+.Llaxis_reader_bounded_queue_make_value_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_bounded_queue_make_value, .-laxis_reader_bounded_queue_make_value
+.p2align 2
+.global laxis_reader_ring_next
+.type laxis_reader_ring_next,%function
+laxis_reader_ring_next:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_ring_next_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_ring_next_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    b .Llaxis_reader_ring_next_body_return
+.Llaxis_reader_ring_next_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    b .Llaxis_reader_ring_next_body_return
+.Llaxis_reader_ring_next_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_ring_next, .-laxis_reader_ring_next
+.p2align 2
+.global laxis_reader_bounded_queue_enqueue_value
+.type laxis_reader_bounded_queue_enqueue_value,%function
+laxis_reader_bounded_queue_enqueue_value:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_bounded_queue_enqueue_value_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    movk x0, #8, lsl #16
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_dictionary_data_budget
+    add sp, sp, #64
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_bounded_queue_enqueue_value_lf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_ring_fault
+    add sp, sp, #32
+    b .Llaxis_reader_bounded_queue_enqueue_value_body_return
+.Llaxis_reader_bounded_queue_enqueue_value_lf:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_bounded_queue_enqueue_value_lef
+    sub x9, x29, #64
+    ldr x0, [x9]
+    b .Llaxis_reader_bounded_queue_enqueue_value_body_return
+.Llaxis_reader_bounded_queue_enqueue_value_lef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_ring_meta
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_ring_meta
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_ring_meta
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_bounded_queue_enqueue_value_leelf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_ring_fault
+    add sp, sp, #32
+    b .Llaxis_reader_bounded_queue_enqueue_value_body_return
+.Llaxis_reader_bounded_queue_enqueue_value_leelf:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_bounded_queue_enqueue_value_leelef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_startup_bool
+    add sp, sp, #32
+    b .Llaxis_reader_bounded_queue_enqueue_value_body_return
+.Llaxis_reader_bounded_queue_enqueue_value_leelef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_startup_bool
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_bounded_queue_enqueue_value_leeleelf
+    sub x9, x29, #128
+    ldr x0, [x9]
+    b .Llaxis_reader_bounded_queue_enqueue_value_body_return
+.Llaxis_reader_bounded_queue_enqueue_value_leeleelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_ring_next
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #80]
+    ldr x1, [sp, #64]
+    ldr x2, [sp, #48]
+    ldr x3, [sp, #32]
+    ldr x4, [sp, #16]
+    ldr x5, [sp, #0]
+    bl laxis_native_ring_put
+    add sp, sp, #96
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_bounded_queue_enqueue_value_leeleelelf
+    sub x9, x29, #144
+    ldr x0, [x9]
+    b .Llaxis_reader_bounded_queue_enqueue_value_body_return
+.Llaxis_reader_bounded_queue_enqueue_value_leeleelelf:
+    sub x9, x29, #128
+    ldr x0, [x9]
+    b .Llaxis_reader_bounded_queue_enqueue_value_body_return
+.Llaxis_reader_bounded_queue_enqueue_value_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_bounded_queue_enqueue_value, .-laxis_reader_bounded_queue_enqueue_value
+.p2align 2
+.global laxis_reader_bounded_queue_dequeue_value
+.type laxis_reader_bounded_queue_dequeue_value,%function
+laxis_reader_bounded_queue_dequeue_value:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_bounded_queue_dequeue_value_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_ring_meta
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_ring_meta
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_ring_meta
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_bounded_queue_dequeue_value_lf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_ring_fault
+    add sp, sp, #32
+    b .Llaxis_reader_bounded_queue_dequeue_value_body_return
+.Llaxis_reader_bounded_queue_dequeue_value_lf:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_bounded_queue_dequeue_value_lef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_ring_fault
+    add sp, sp, #32
+    b .Llaxis_reader_bounded_queue_dequeue_value_body_return
+.Llaxis_reader_bounded_queue_dequeue_value_lef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_ring_get
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_bounded_queue_dequeue_value_leelf
+    sub x9, x29, #96
+    ldr x0, [x9]
+    b .Llaxis_reader_bounded_queue_dequeue_value_body_return
+.Llaxis_reader_bounded_queue_dequeue_value_leelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_ring_next
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #80]
+    ldr x1, [sp, #64]
+    ldr x2, [sp, #48]
+    ldr x3, [sp, #32]
+    ldr x4, [sp, #16]
+    ldr x5, [sp, #0]
+    bl laxis_native_ring_put
+    add sp, sp, #96
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_bounded_queue_dequeue_value_leelelf
+    sub x9, x29, #112
+    ldr x0, [x9]
+    b .Llaxis_reader_bounded_queue_dequeue_value_body_return
+.Llaxis_reader_bounded_queue_dequeue_value_leelelf:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    b .Llaxis_reader_bounded_queue_dequeue_value_body_return
+.Llaxis_reader_bounded_queue_dequeue_value_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_bounded_queue_dequeue_value, .-laxis_reader_bounded_queue_dequeue_value
+.section .note.GNU-stack,"",%progbits
+.text
+.p2align 2
 .global laxis_reader_native_function_p
 .type laxis_reader_native_function_p,%function
 laxis_reader_native_function_p:

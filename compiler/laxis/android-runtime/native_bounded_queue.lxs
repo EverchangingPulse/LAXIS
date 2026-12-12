@@ -1,0 +1,37 @@
+; A fixed-capacity FIFO with stable identity. The session owns the ring;
+; only compiled LAXIS chooses positions, counts, and full/empty behavior.
+(defn bounded_queue_make_value ((env :i64) (size :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (arena_kind arena size) 3)
+            (let ((capacity (arena_word arena size)))
+                (if (if (< 0 capacity) (< capacity 1000001) 0)
+                    (ring_new env capacity)
+                    (queue_fault env 0)))
+            (queue_fault env 4))))
+
+(defn ring_next ((value :i64) (capacity :i64)) :i64
+    (if (< value capacity) value (- value capacity)))
+
+(defn bounded_queue_enqueue_value ((env :i64) (queue :i64) (item :i64)) :i64
+    (let ((valid (immutable_budget (native_arena env) item 0 524288)))
+        (if (= valid -52) (queue_fault env 1)
+            (if (< valid 0) valid
+                (let ((capacity (ring_meta env queue 0)) (size (ring_meta env queue 1))
+                      (head (ring_meta env queue 2)))
+                    (if (< capacity 0) (queue_fault env 2)
+                        (if (= size capacity) (box_bool env 0)
+                            (let ((accepted (box_bool env 1)))
+                                (if (< accepted 0) accepted
+                                    (let ((result (ring_put env queue (ring_next (+ head size) capacity)
+                                                    item (+ size 1) head)))
+                                        (if (< result 0) result accepted)))))))))))
+
+(defn bounded_queue_dequeue_value ((env :i64) (queue :i64)) :i64
+    (let ((capacity (ring_meta env queue 0)) (size (ring_meta env queue 1))
+          (head (ring_meta env queue 2)))
+        (if (< capacity 0) (queue_fault env 2)
+            (if (= size 0) (queue_fault env 3)
+                (let ((item (ring_get env queue head)))
+                    (if (< item 0) item
+                        (let ((updated (ring_put env queue head 0 (- size 1) (ring_next (+ head 1) capacity))))
+                            (if (< updated 0) updated item))))))))

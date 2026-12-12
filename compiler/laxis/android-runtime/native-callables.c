@@ -1025,6 +1025,73 @@ static int64_t studio_primitive_array_list_reserve(struct laxis_environment *env
     return count==2 ? laxis_reader_array_list_reserve_value(env,args[0],args[1]) : -51;
 }
 
+/* Ring layout: tag, backing byte offset, capacity, packed head and count. */
+static uint64_t *native_ring_slot(struct laxis_environment *env,int64_t value) {
+    if (!env || !env->arena || value<=0) return NULL;
+    uint64_t *header=env->arena;
+    if ((uint64_t)value>header[0]) return NULL;
+    uint64_t *slot=header+4*(size_t)value;
+    return slot[0]==25 ? slot : NULL;
+}
+INTERNAL int64_t laxis_native_ring_new(struct laxis_environment *env,int64_t capacity) {
+    if (env->open) return -50;
+    uint64_t *header=env->arena;
+    if (capacity<=0 || header[0]>=header[1] || header[2]>header[3] ||
+        (uint64_t)capacity>(header[3]-header[2])/sizeof(int64_t)) return -53;
+    uint64_t *slot=header+4*(size_t)(header[0]+1);
+    slot[0]=25;
+    slot[1]=header[2];
+    slot[2]=(uint64_t)capacity;
+    slot[3]=0;
+    header[2]+=(uint64_t)capacity*sizeof(int64_t);
+    return (int64_t)++header[0];
+}
+INTERNAL int64_t laxis_native_ring_meta(struct laxis_environment *env,int64_t value,int64_t field) {
+    const uint64_t *slot=native_ring_slot(env,value);
+    if (!slot) return -52;
+    return (int64_t)(field==0 ? slot[2] : field==1 ? (uint32_t)slot[3] : slot[3]>>32);
+}
+INTERNAL int64_t laxis_native_ring_get(struct laxis_environment *env,int64_t value,int64_t i) {
+    const uint64_t *slot=native_ring_slot(env,value);
+    if (!slot || i<0 || (uint64_t)i>=slot[2]) return -52;
+    int64_t item;
+    memcpy(&item,native_array_list_bytes(env,slot[1])+(size_t)i*sizeof item,sizeof item);
+    return item;
+}
+INTERNAL int64_t laxis_native_ring_put(struct laxis_environment *env,int64_t value,
+        int64_t i,int64_t item,int64_t count,int64_t head) {
+    uint64_t *slot=native_ring_slot(env,value);
+    if (!slot || i<0 || (uint64_t)i>=slot[2] || count<0 || (uint64_t)count>slot[2] ||
+        head<0 || (uint64_t)head>=slot[2]) return -52;
+    if (env->open) return -50;
+    memcpy(native_array_list_bytes(env,slot[1])+(size_t)i*sizeof item,&item,sizeof item);
+    slot[3]=((uint64_t)head<<32)|(uint32_t)count;
+    return 0;
+}
+INTERNAL int64_t laxis_native_ring_fault(struct laxis_environment *env,int64_t message) {
+    static const char *const text[]={
+        "invalid bounded-queue capacity","collection values must contain only immutable data",
+        "expected bounded-queue","empty collection","expected integer"
+    };
+    if (message<0 || (uint64_t)message>=sizeof text/sizeof text[0]) return -52;
+    const int64_t type=laxis_native_intern_build_symbol(env,(const unsigned char*)"error",5);
+    if (type<0) return type;
+    const int64_t boxed=laxis_native_startup_literal_text(env,(const unsigned char*)text[message],strlen(text[message]));
+    return boxed<0 ? boxed : laxis_reader_native_raise_error_value(env,boxed,type);
+}
+extern int64_t laxis_reader_bounded_queue_make_value(struct laxis_environment*,int64_t);
+extern int64_t laxis_reader_bounded_queue_enqueue_value(struct laxis_environment*,int64_t,int64_t);
+extern int64_t laxis_reader_bounded_queue_dequeue_value(struct laxis_environment*,int64_t);
+static int64_t studio_primitive_bounded_queue(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_bounded_queue_make_value(env,args[0]) : -51;
+}
+static int64_t studio_primitive_bounded_queue_enqueue(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==2 ? laxis_reader_bounded_queue_enqueue_value(env,args[0],args[1]) : -51;
+}
+static int64_t studio_primitive_bounded_queue_dequeue(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_bounded_queue_dequeue_value(env,args[0]) : -51;
+}
+
 INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment *env,int64_t op) {
     static const struct laxis_closure_descriptor code[]={
         {2,0,studio_primitive_add},{2,0,studio_primitive_sub},{2,0,studio_primitive_product},
@@ -1075,7 +1142,9 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {1,0,studio_primitive_array_list_to_list},{1,0,studio_primitive_array_list_p},
         {1,0,studio_primitive_array_list_size},{2,0,studio_primitive_array_list_ref},
         {3,0,studio_primitive_array_list_set},{2,0,studio_primitive_array_list_add},
-        {1,0,studio_primitive_array_list_pop},{2,0,studio_primitive_array_list_reserve}
+        {1,0,studio_primitive_array_list_pop},{2,0,studio_primitive_array_list_reserve},
+        {1,0,studio_primitive_bounded_queue},{2,0,studio_primitive_bounded_queue_enqueue},
+        {1,0,studio_primitive_bounded_queue_dequeue}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],

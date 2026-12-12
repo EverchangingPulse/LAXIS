@@ -16,7 +16,7 @@ cd "$work"
     done
     echo '(defn emit-core (src) (list true (arm64-standalone-reader-unit (read src) (quote ((native_installed 1 "laxis_native_installed") (native_pristine 1 "laxis_native_pristine") (native_store 3 "laxis_native_store_catalogue") (native_descriptor_arity 2 "laxis_native_descriptor_arity") (native_arity 2 "laxis_native_arity") (native_arena 1 "laxis_native_arena") (native_arg_kind 3 "laxis_native_arg_kind") (native_dispatch 4 "laxis_native_dispatch") (native_closure_arity 2 "laxis_native_closure_arity") (native_closure_dispatch 4 "laxis_native_closure_dispatch") (native_slot_new 2 "laxis_native_slot_new") (native_slot_index 2 "laxis_native_slot_index") (native_kind 2 "laxis_arena_kind") (native_bool_payload 2 "laxis_arena_scalar_payload") (native_car 2 "laxis_arena_car") (native_cdr 2 "laxis_arena_cdr") (native_pair 3 "laxis_native_startup_pair") (native_condition_new 2 "laxis_native_condition_slot_new") (native_signal 2 "laxis_reader_native_signal") (native_condition_fields 2 "laxis_native_condition_slot_fields") (native_box_bool 2 "laxis_native_startup_bool") (native_box_word 2 "laxis_native_box_i64") (native_text_eq 3 "laxis_native_text_equal") (native_text_search 4 "laxis_native_text_search") (native_text_find_offset 3 "laxis_native_text_find") (native_text_size 2 "laxis_native_text_size") (native_text_next_lf 3 "laxis_native_text_next_lf") (native_text_byte 3 "laxis_native_text_byte") (native_text_copy_slice 4 "laxis_native_text_copy_slice") (native_line_buffer 1 "laxis_native_line_buffer") (native_line_store 3 "laxis_native_line_store") (native_line_finish 3 "laxis_native_line_finish") (native_line_words 2 "laxis_native_line_words") (native_line_load 3 "laxis_native_line_load") (native_f64_eq 2 "laxis_native_f64_eq") (native_scoped_symbol_equal 3 "laxis_reader_native_scoped_symbol_equal") (native_word_float_eq 2 "laxis_native_word_float_eq") (native_float_order 4 "laxis_native_float_order") (native_word_div10 1 "laxis_native_word_div10") (native_text_sink_new 0 "laxis_native_text_sink_new") (native_text_sink_byte 2 "laxis_native_text_sink_byte") (native_text_sink_value 4 "laxis_native_text_sink_value") (native_text_sink_done 3 "laxis_native_text_sink_done") (native_text_arg 2 "laxis_native_text_arg") (native_map_unary_call 3 "laxis_native_map_unary_call") (native_reduce_call 5 "laxis_native_reduce_call") (native_map_store 3 "laxis_native_map_store") (native_map_storage 4 "laxis_native_map_storage") (native_filter_storage 4 "laxis_native_filter_storage") (native_append_storage 4 "laxis_native_append_storage") (native_add_real 6 "laxis_native_add_real") (native_big_equal 3 "laxis_native_bigint_equal") (native_big_width 2 "laxis_native_bigint_width") (native_big_byte 3 "laxis_native_bigint_byte") (native_word_byte 3 "laxis_native_word_byte") (native_big_buffer 1 "laxis_native_bigint_buffer") (native_big_store 3 "laxis_native_bigint_store") (native_big_load 2 "laxis_native_bigint_load") (native_big_release 2 "laxis_native_bigint_release") (native_big_box 3 "laxis_native_box_bigint") (record_room 2 "laxis_native_record_room") (record_meta 3 "laxis_native_record_meta") (record_allocate 4 "laxis_native_record_allocate") (record_class_allocate 4 "laxis_native_class_allocate") (record_args_tail 1 "laxis_native_record_args_tail") (record_read 3 "laxis_native_record_read") (record_write 4 "laxis_native_record_write") (dictionary_find_slot 3 "laxis_reader_dictionary_find_slot") (dictionary_read 4 "laxis_native_dictionary_read"))))))'
     cat <<'LXS'
-(defn emit (src product utf8 dictionary trace syntax handlers origins forwarding codepoints indexed array-list)
+(defn emit (src product utf8 dictionary trace syntax handlers origins forwarding codepoints indexed array-list bounded-queue)
     (list true (text+ (at (emit-core src) 1)
         (arm64-standalone-reader-unit (read utf8)
             '((native_text_sink_byte 2 "laxis_native_text_sink_byte")))
@@ -67,6 +67,17 @@ cd "$work"
               (buffer_put 4 "laxis_native_array_list_put")
               (buffer_count 3 "laxis_native_array_list_count")
               (buffer_grow 3 "laxis_native_array_list_grow")))
+        (arm64-standalone-reader-unit (read bounded-queue)
+            '((native_arena 1 "laxis_native_arena")
+              (arena_kind 2 "laxis_arena_kind")
+              (arena_word 2 "laxis_arena_scalar_payload")
+              (box_bool 2 "laxis_native_startup_bool")
+              (immutable_budget 4 "laxis_reader_dictionary_data_budget")
+              (ring_new 2 "laxis_native_ring_new")
+              (ring_get 3 "laxis_native_ring_get")
+              (ring_put 6 "laxis_native_ring_put")
+              (ring_meta 3 "laxis_native_ring_meta")
+              (queue_fault 2 "laxis_native_ring_fault")))
         (arm64-standalone-reader-unit (read forwarding)
             '((native_arena 1 "laxis_native_arena")
               (native_car 2 "laxis_arena_car")
@@ -194,6 +205,7 @@ LXS
 )" "($(cat "$root/android-runtime/native_text_codepoints.lxs")
 )" "($(cat "$root/android-runtime/native_indexed.lxs")
 )" "($(cat "$root/android-runtime/native_array_list.lxs")
+)" "($(cat "$root/android-runtime/native_bounded_queue.lxs")
 )" > generated.S
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

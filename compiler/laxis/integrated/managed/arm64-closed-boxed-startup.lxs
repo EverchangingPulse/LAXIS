@@ -959,6 +959,9 @@
         ((eq? value 'array-list-add!) 88)
         ((eq? value 'array-list-pop!) 89)
         ((eq? value 'array-list-reserve!) 90)
+        ((eq? value 'bounded-queue) 91)
+        ((eq? value 'bounded-queue-enqueue!) 92)
+        ((eq? value 'bounded-queue-dequeue!) 93)
         ((eq? value 'vector-length) 64)
         (else nil)))
 

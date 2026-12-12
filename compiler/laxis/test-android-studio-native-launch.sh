@@ -336,6 +336,33 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-bounded-queue")
+            (let ((new-queue bounded-queue) (push bounded-queue-enqueue!)
+                  (pop-item bounded-queue-dequeue!))
+                (cond
+                  ((eq? argument "capacity")
+                    (try (funcall new-queue 0) (catch error c (ex-message c))))
+                  ((eq? argument "capacity-type")
+                    (try (funcall new-queue "2") (catch error c (ex-message c))))
+                  ((eq? argument "type")
+                    (try (funcall pop-item (array 1)) (catch error c (ex-message c))))
+                  ((eq? argument "size")
+                    (try (funcall new-queue 1000001) (catch error c (ex-message c))))
+                  (else
+                    (let ((queue (funcall new-queue 2)))
+                        (list (funcall push queue 'a)
+                              (bounded-queue-enqueue! queue 'b)
+                              (not (funcall push queue 'c))
+                              (eq? (funcall pop-item queue) 'a)
+                              (funcall push queue 'c)
+                              (eq? (bounded-queue-dequeue! queue) 'b)
+                              (eq? (funcall pop-item queue) 'c)
+                              (try (funcall pop-item queue) (catch error c
+                                  (eq? (ex-message c) "empty collection")))
+                              (funcall push queue nil)
+                              (null? (funcall pop-item queue))
+                              (try (funcall push queue (list (array-list 1))) (catch error c
+                                  (eq? (ex-message c) "collection values must contain only immutable data")))))))))
         ((eq? event "ui-native-array-list")
             (let ((new-buffer array-list) (add array-list-add!) (reserve array-list-reserve!))
                 (cond
@@ -951,6 +978,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-codepoints
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-indexed
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-array-list
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-bounded-queue
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"
