@@ -19,7 +19,8 @@
 (defn bounded-queue-literal-assembly ()
     (let ((messages '("invalid bounded-queue capacity"
                       "collection values must contain only immutable data"
-                      "expected bounded-queue" "empty collection" "expected integer"))
+                      "expected bounded-queue" "empty collection" "expected integer"
+                      "parallel results must contain only immutable data or synchronization handles"))
           (index 0))
         (let ((branches (for/list ((message messages))
                            (let ((at index))

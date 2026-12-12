@@ -87,8 +87,9 @@ build project/tests/timer-conditions.lxs
 test "$(timeout 15 "$qemu" ./tests)" = true
 cp "$root/../../tests/native-bounded-queue.lxs" project/tests/bounded-queue.lxs
 build project/tests/bounded-queue.lxs
-test "$(timeout 15 "$qemu" ./tests)" = true
-test "$(timeout 15 "$qemu" ./tests)" = true
+test "$(timeout 15 "$qemu" ./tests)" = $'<bounded-queue 0>\n<bounded-queue 1>\ntrue'
+test "$(timeout 15 "$qemu" ./tests)" = $'<bounded-queue 0>\n<bounded-queue 1>\ntrue'
+echo 'PASS: boxed native FIFO wrap, type/fault precedence, and count formatting'
 for invalid in bad-types bad-return; do
     build "project/tests/$invalid.lxs"
     code=0

@@ -745,6 +745,20 @@
                                     (let ((status (datum_write_value arena sink value (+ depth 1) preview)))
                                         (if (< status 0) status (native_text_sink_byte sink 41))))))))))))
 
+(defn datum_queue_prefix ((sink :i64) (index :i64)) :i64
+    (let ((byte (literal_byte "<bounded-queue " index)))
+        (if (< byte 0) 0
+            (let ((written (native_text_sink_byte sink byte)))
+                (if (< written 0) written (datum_queue_prefix sink (+ index 1)))))))
+
+(defn datum_write_queue_preview ((arena :i64) (sink :i64) (value :i64)) :i64
+    (let ((count (native_queue_count arena value)))
+        (if (< count 0) count
+            (let ((prefix (datum_queue_prefix sink 0)))
+                (if (< prefix 0) prefix
+                    (let ((digits (native_text_word sink count)))
+                        (if (< digits 0) digits (native_text_sink_byte sink 62))))))))
+
 (defn datum_write_value ((arena :i64) (sink :i64) (value :i64) (depth :i64) (preview :i64)) :i64
     (if (< 128 depth) -53
         (let ((kind (native_kind arena value)))
@@ -758,7 +772,9 @@
                         (if (= kind 14) (debug_literal sink 7 0)
                             (if (if (= kind 8) 1 (= kind 11)) (if preview (debug_literal sink 8 0) -52)
                                 (if (if (= kind 3) 1 (= kind 7))
-                                    (native_text_append_value arena sink value) -52)))))))))
+                                    (native_text_append_value arena sink value)
+                                    (if (if preview (= kind 25) 0)
+                                        (datum_write_queue_preview arena sink value) -52))))))))))
 
 (defn native_studio_data_repr ((env :i64) (value :i64)) :i64
     (let ((sink (native_text_sink_new)))

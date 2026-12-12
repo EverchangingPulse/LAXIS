@@ -73,6 +73,7 @@
 (defn worker_program_guest_run ((env :i64) (args :i64) (count :i64)) :i64
     (if (= count 2)
         (if (word_buffer_valid args 2)
-            (worker_program_run env (word_buffer_get args 0 2) (word_buffer_get args 1 2))
+            (let ((result (worker_program_run env (word_buffer_get args 0 2) (word_buffer_get args 1 2))))
+                (if (= result -291) -52 result))
             -52)
         -51))

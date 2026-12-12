@@ -5,17 +5,28 @@
     (if (< src dst) (= (< dst (+ src (* sw 8))) 0)
         (= (< src (+ dst (* dw 8))) 0)))
 
+(defn worker_result_linked_text ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                                 (value :i64)) :i64
+    ; A linked source owner may borrow verified mapped bytes. The worker
+    ; materializes them; no image pointer is published in the destination.
+    (let ((address (cc_field src sw value 3)) (size (cc_field src sw value 2)))
+        (if (if (< 0 address) (if (< 0 size) (< address (+ address size)) 0) 0)
+            (if (< 1048576 size) -53 (stack_trace_box_text dst dw address size))
+            -52)))
+
 (defn worker_result_bytes ((src :i64) (sw :i64) (dst :i64) (dw :i64)
                           (value :i64) (symbol :i64)) :i64
-    (if (pairs_text_valid src sw value)
-        (let ((data (+ (pairs_text_base src sw) (cc_field src sw value 1)))
-              (size (cc_field src sw value 2)))
-            (if symbol
-                (if (if (= (cc_field src sw value 3) 0)
-                        (if (< 0 size) (< size 129) 0) 0)
-                    (introspect_intern dst dw data size) -52)
-                (stack_trace_box_text dst dw data size)))
-        -52))
+    (if (if symbol 0 (if (= (cc_field src sw value 3) 0) 0 1))
+        (worker_result_linked_text src sw dst dw value)
+        (if (pairs_text_valid src sw value)
+            (let ((data (+ (pairs_text_base src sw) (cc_field src sw value 1)))
+                  (size (cc_field src sw value 2)))
+                (if symbol
+                    (if (if (= (cc_field src sw value 3) 0)
+                            (if (< 0 size) (< size 129) 0) 0)
+                        (introspect_intern dst dw data size) -52)
+                    (stack_trace_box_text dst dw data size)))
+            -52)))
 
 (defn worker_result_scalar ((src :i64) (sw :i64) (dst :i64) (dw :i64)
                            (value :i64) (kind :i64)) :i64
@@ -257,6 +268,76 @@
                                     (worker_pair_finish src sw dst dw cursor tail memo mw)))
                             -53))))))))
 
+(defn worker_transfer_leaf_bigint ((src :i64) (sw :i64) (dst :i64) (value :i64)) :i64
+    (let ((size (cc_field src sw value 2)))
+        (if (if (pairs_text_valid src sw value) (< 0 size) 0)
+            (let ((copied (worker_queue_bigint dst (+ (pairs_text_base src sw) (cc_field src sw value 1)) size)))
+                (if (< copied 0) -53 copied))
+            -52)))
+
+(defn worker_transfer_indexed_cells ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                                     (source :i64) (cursor :i64) (memo :i64) (mw :i64)) :i64
+    (let ((index (word_div cursor 256)) (depth (bit-and cursor 255))
+          (target (- -1 (word_buffer_get memo source mw))))
+        (let ((offset (* index 8)))
+            (if (= offset (cc_field src sw source 2)) target
+                (let ((item (worker_queue_load src
+                        (+ (- (pairs_text_base src sw) src) (+ (cc_field src sw source 1) offset)))))
+                    (let ((checked (worker_queue_validate_payload src item 0 524288)))
+                        (if (< checked 0) checked
+                            (let ((copy (worker_result_walk src sw dst dw item depth memo mw)))
+                                (if (< copy 0) copy
+                                    (let ((saved (worker_queue_store dst
+                                            (+ (- (pairs_text_base dst dw) dst)
+                                               (+ (cc_field dst dw target 1) offset)) copy)))
+                                        (if (< saved 0) -53
+                                            (worker_transfer_indexed_cells src sw dst dw source
+                                                (+ cursor 256) memo mw))))))))))))
+
+(defn worker_transfer_indexed ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                                (source :i64) (depth :i64) (memo :i64) (mw :i64)) :i64
+    (let ((size (cc_field src sw source 2)))
+        (if (if (pairs_text_valid src sw source)
+                (if (= (bit-and size 7) 0) (= (cc_field src sw source 3) 0) 0) 0)
+            (let ((target (worker_queue_indexed dst (+ (pairs_text_base src sw) (cc_field src sw source 1))
+                            size (cc_kind src sw source))))
+                (if (< target 0) -53
+                    (if (= (word_buffer_set memo source mw (- -1 target)) 0)
+                        (worker_transfer_indexed_cells src sw dst dw source (+ depth 1) memo mw) -53)))
+            -52)))
+
+; Only worker snapshots clone mutable FIFOs. A result containing one still
+; fails closed. Copy live handles through the same cross-arena memo rather
+; than assuming source handles or unoccupied backing bytes are transferable.
+(defn worker_snapshot_queue_cells ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                                   (queue :i64) (cursor :i64) (memo :i64) (mw :i64)) :i64
+    (let ((index (word_div cursor 256)) (depth (bit-and cursor 255))
+          (target (- -1 (word_buffer_get memo queue mw))) (packed (cc_field src sw queue 3)))
+        (let ((count (bit-and packed 4294967295)) (head (word_div packed 4294967296))
+              (capacity (cc_field src sw queue 2)))
+            (if (= index count) target
+                (let ((offset (+ head index)))
+                    (let ((cell (if (< offset capacity) offset (- offset capacity))))
+                        (let ((item (worker_queue_read src queue cell)))
+                            (if (< item 0) item
+                                (let ((checked (worker_queue_validate_payload src item 0 524288)))
+                                    (if (< checked 0) checked
+                                        (let ((value (worker_result_walk src sw dst dw item depth memo mw)))
+                                            (if (< value 0) value
+                                                (let ((stored (worker_queue_write dst target cell value count head)))
+                                                    (if (< stored 0) stored
+                                                        (worker_snapshot_queue_cells src sw dst dw queue (+ cursor 256)
+                                                            memo mw)))))))))))))))
+
+(defn worker_snapshot_queue ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                             (queue :i64) (depth :i64) (memo :i64) (mw :i64)) :i64
+    (if (worker_queue_valid src queue)
+        (let ((target (worker_queue_claim dst (cc_field src sw queue 2))))
+            (if (< target 0) target
+                (if (= (word_buffer_set memo queue mw (- -1 target)) 0)
+                    (worker_snapshot_queue_cells src sw dst dw queue (+ depth 1) memo mw) -53)))
+        -52))
+
 (defn worker_result_unmapped ((src :i64) (sw :i64) (dst :i64) (dw :i64)
                               (value :i64) (depth :i64) (memo :i64) (mw :i64)) :i64
     (let ((kind (cc_kind src sw value)))
@@ -265,15 +346,22 @@
                 (if (< first 0) first
                     (worker_pair_copy src sw dst dw (+ (* value 32768) value) depth memo mw)))
             (if (= kind 13) (worker_result_condition src sw dst dw value depth memo mw)
-                (if (= (word_buffer_get memo 0 mw) 1)
-                    (if (= kind 12) (worker_snapshot_cell src sw dst dw value depth memo mw)
-                        (if (= kind 11) (worker_snapshot_closure src sw dst dw value depth memo mw)
-                            (if (= kind 16) (worker_snapshot_class src sw dst dw value depth memo mw)
-                                (if (= kind 17) (worker_snapshot_record src sw dst dw value depth memo mw)
-                                    (if (= kind 19) (worker_snapshot_dict src sw dst dw value depth memo mw)
-                                        (if (= kind 54) (worker_binding_snapshot src sw dst dw value)
-                                            (worker_result_scalar src sw dst dw value kind)))))))
-                    (worker_result_scalar src sw dst dw value kind))))))
+                ; These immutable payloads may move in either direction.
+                (if (= kind 10) (worker_transfer_leaf_bigint src sw dst value)
+                    (if (if (= kind 22) 1 (= kind 23))
+                        (worker_transfer_indexed src sw dst dw value depth memo mw)
+                        (if (= kind 19) (worker_snapshot_dict src sw dst dw value depth memo mw)
+                            (if (= (word_buffer_get memo 0 mw) 1)
+                                (if (= kind 12) (worker_snapshot_cell src sw dst dw value depth memo mw)
+                                    (if (= kind 11) (worker_snapshot_closure src sw dst dw value depth memo mw)
+                                        (if (= kind 16) (worker_snapshot_class src sw dst dw value depth memo mw)
+                                            (if (= kind 17) (worker_snapshot_record src sw dst dw value depth memo mw)
+                                                (if (= kind 25) (worker_snapshot_queue src sw dst dw value depth memo mw)
+                                                    (if (= kind 54) (worker_binding_snapshot src sw dst dw value)
+                                                        (worker_result_scalar src sw dst dw value kind)))))))
+                                ; Private marker: the batch parent raises only
+                                ; after workers close; malformed values stay -52.
+                                (if (= kind 25) -291 (worker_result_scalar src sw dst dw value kind))))))))))
 
 (defn worker_result_walk ((src :i64) (sw :i64) (dst :i64) (dw :i64)
                           (value :i64) (depth :i64) (memo :i64) (mw :i64)) :i64

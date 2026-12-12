@@ -27,3 +27,8 @@
     (assert-equal "empty collection" (pull-fault queue))
     (assert-equal 77 (funcall take peer))
     (assert-equal "empty collection" (pull-fault peer)))
+(let ((queue (bounded-queue 1)))
+    (print queue)
+    (assert-equal true (bounded-queue-enqueue! queue 83))
+    (print queue)
+    (assert-equal 83 (bounded-queue-dequeue! queue)))
