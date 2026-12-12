@@ -44,11 +44,13 @@ public final class LaxisAppActivity extends Activity {
     });
 
     private static volatile boolean nativeLoaded;
+    private static native byte[] nativeRenderLinked(byte[] event, byte[] argument, byte[] previousState);
     private static native byte[] nativeRender(byte[] source, byte[] event, byte[] argument, byte[] previousState);
     private static native byte[] nativeRenderCompiled(byte[] source, byte[] image, byte[] event, byte[] argument,
                                                        byte[] previousState);
 
-    private static final StandaloneProgramAssets.Renderer RUNTIME = new StandaloneProgramAssets.Renderer() {
+    private static final StandaloneProgramAssets.Renderer RUNTIME =
+        StandaloneBuildProfile.LINKED_ONLY ? null : new StandaloneProgramAssets.Renderer() {
         public byte[] source(byte[] code, byte[] event, byte[] argument, byte[] state) {
             return nativeRender(code,event,argument,state);
         }
@@ -152,17 +154,26 @@ public final class LaxisAppActivity extends Activity {
                     System.loadLibrary("laxis_app");
                     nativeLoaded = true;
                 }
-                StandaloneProgramAssets source = programSnapshot != null ? programSnapshot :
-                    StandaloneProgramAssets.load(new File(context.getApplicationInfo().sourceDir));
+                final StandaloneProgramAssets source;
+                if (StandaloneBuildProfile.LINKED_ONLY) {
+                    source = null;
+                } else {
+                    source = programSnapshot != null ? programSnapshot :
+                        StandaloneProgramAssets.load(new File(context.getApplicationInfo().sourceDir));
+                }
                 Path files = context.getFilesDir().toPath();
                 StandaloneStateStore store = new StandaloneStateStore(files,LaxisAppActivity::syncDirectory);
                 byte[] saved = store.read();
                 boolean stale = pressed != null && !Arrays.equals(saved, stateSnapshot);
                 String event = pressed == null || stale ? BOOT : pressed.event;
                 String argument = pressed == null || stale ? "" : pressed.argument;
-                StandaloneModel next = StandaloneModel.decode(source.render(RUNTIME,
-                    StandaloneModel.bytes(event, 64), StandaloneModel.bytes(argument, 4096),
-                    saved == null ? new byte[0] : saved));
+                byte[] eventBytes = StandaloneModel.bytes(event, 64);
+                byte[] argumentBytes = StandaloneModel.bytes(argument, 4096);
+                byte[] previousState = saved == null ? new byte[0] : saved;
+                byte[] response = StandaloneBuildProfile.LINKED_ONLY
+                    ? nativeRenderLinked(eventBytes, argumentBytes, previousState)
+                    : source.render(RUNTIME,eventBytes,argumentBytes,previousState);
+                StandaloneModel next = StandaloneModel.decode(response);
                 StandaloneStateStore.Save outcome = store.save(saved, next.state);
                 String notice = stale ? "App state changed in another window. This action was not applied." : "";
                 if (outcome == StandaloneStateStore.Save.RENAMED_NOT_SYNCED)

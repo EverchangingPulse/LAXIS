@@ -407,3 +407,22 @@ function(laxis_add_standalone_native_reply target)
     target_link_libraries("${target}" PRIVATE laxis_android_native_callables c)
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 endfunction()
+
+# Separate build-owned Android launcher. No legacy JNI symbols or source
+# assets are required. The packaging caller chooses the app source inputs.
+function(laxis_add_standalone_linked_app_library target)
+    cmake_parse_arguments(PARSE_ARGV 1 app "" "BOOTSTRAP" "SOURCES")
+    if(app_UNPARSED_ARGUMENTS OR app_KEYWORDS_MISSING_VALUES OR
+            NOT IS_ABSOLUTE "${app_BOOTSTRAP}" OR NOT app_SOURCES)
+        message(FATAL_ERROR "Linked app library requires an absolute BOOTSTRAP and explicit SOURCES")
+    endif()
+    if(NOT ANDROID OR NOT ANDROID_ABI STREQUAL "arm64-v8a")
+        message(FATAL_ERROR "Linked app launcher requires ARM64 Android")
+    endif()
+    laxis_add_standalone_native_entry("${target}_entry" BOOTSTRAP "${app_BOOTSTRAP}" SOURCES ${app_SOURCES})
+    laxis_add_standalone_native_reply("${target}_reply" BOOTSTRAP "${app_BOOTSTRAP}")
+    add_library("${target}" SHARED "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-jni.c")
+    target_link_libraries("${target}" PRIVATE "${target}_reply" "${target}_entry" c)
+    target_link_options("${target}" PRIVATE -Wl,--no-undefined,--exclude-libs,ALL,-z,max-page-size=16384)
+    set_target_properties("${target}" PROPERTIES OUTPUT_NAME laxis_app C_VISIBILITY_PRESET hidden)
+endfunction()
