@@ -1,0 +1,98 @@
+; Growable array lists are single-owner mutable values; immutable arrays and
+; vectors use separate tags. The byte slab owns storage for the whole session.
+
+(defn array_list_size_value ((env :i64) (value :i64)) :i64
+    (let ((size (buffer_meta env value 0)))
+        (if (< size 0) size (box_word env size))))
+
+(defn array_list_p_value ((env :i64) (value :i64)) :i64
+    (box_bool env (= (arena_kind (native_arena env) value) 24)))
+
+(defn array_list_at ((env :i64) (value :i64) (index :i64)) :i64
+    (let ((size (buffer_meta env value 0)))
+        (index_position (native_arena env) index size)))
+
+(defn array_list_ref_value ((env :i64) (value :i64) (index :i64)) :i64
+    (let ((i (array_list_at env value index)))
+        (if (< i 0) i (buffer_get env value i))))
+
+(defn array_list_tail ((env :i64) (value :i64) (size :i64) (out :i64)) :i64
+    (if (= size 0) out
+        (let ((head (buffer_get env value (- size 1))))
+            (if (< head 0) head
+                (let ((next (make_pair env head out)))
+                    (if (< next 0) next (array_list_tail env value (- size 1) next)))))))
+
+(defn array_list_to_list_value ((env :i64) (value :i64)) :i64
+    (let ((size (buffer_meta env value 0)))
+        (if (< size 0) size (array_list_tail env value size 0))))
+
+(defn array_list_set_value ((env :i64) (value :i64) (index :i64) (item :i64)) :i64
+    (let ((valid (immutable_budget (native_arena env) item 0 524288))
+          (i (array_list_at env value index)))
+        (if (< valid 0) valid
+            (if (< i 0) i
+                (let ((result_unit (box_unit env)))
+                    (if (< result_unit 0) result_unit
+                        (let ((status (buffer_put env value i item)))
+                            (if (< status 0) status result_unit))))))))
+
+(defn array_list_pop_value ((env :i64) (value :i64)) :i64
+    (let ((size (buffer_meta env value 0)))
+        (if (< 0 size)
+            (let ((item (buffer_get env value (- size 1))))
+                (if (< item 0) item
+                    (let ((status (buffer_count env value (- size 1))))
+                        (if (< status 0) status item))))
+            -52)))
+
+(defn array_list_reserve_value ((env :i64) (value :i64) (requested :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (arena_kind arena requested) 3)
+            (let ((cap (buffer_meta env value 1)) (target (arena_word arena requested)))
+                (if (if (< cap 0) 1 (if (< target 0) 1 (< 1000000 target))) -52
+                    (let ((result_unit (box_unit env)))
+                        (if (< result_unit 0) result_unit
+                            (if (< cap target)
+                                (let ((status (buffer_grow env value target)))
+                                    (if (< status 0) status result_unit))
+                                result_unit)))))
+            -52)))
+
+(defn array_list_ensure_append ((env :i64) (value :i64) (size :i64) (cap :i64)) :i64
+    (if (if (< cap 0) 1 (< 999999 size)) -53
+        (if (< size cap) 0
+            (let ((doubled (if (< cap 4) 4 (* cap 2))))
+                (let ((preferred (if (< 1000000 doubled) 1000000 doubled)))
+                    (let ((status (buffer_grow env value preferred)))
+                        (if (if (= status -53) (< (+ size 1) preferred) 0)
+                            (buffer_grow env value (+ size 1)) status)))))))
+
+(defn array_list_add_value ((env :i64) (value :i64) (item :i64)) :i64
+    (let ((size (buffer_meta env value 0))
+          (valid (immutable_budget (native_arena env) item 0 524288)))
+        (if (< valid 0) valid
+            (if (< size 0) size
+                (let ((result_unit (box_unit env)))
+                    (if (< result_unit 0) result_unit
+                        (let ((room (array_list_ensure_append env value size (buffer_meta env value 1))))
+                            (if (< room 0) room
+                                (let ((written (buffer_put env value size item)))
+                                    (if (< written 0) written
+                                        (let ((updated (buffer_count env value (+ size 1))))
+                                            (if (< updated 0) updated result_unit))))))))))))
+
+(defn array_list_from_values ((env :i64) (args :i64) (size :i64)) :i64
+    (let ((buffer (indexed_buffer size)))
+        (if (= buffer 0) -53
+            (buffer_finish env buffer size
+                (indexed_values_fill (native_arena env) args buffer 0 size 524288)))))
+
+(defn array_list_from_list ((env :i64) (items :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((size (native_list_size arena items 0)))
+            (if (< size 0) size
+                (let ((buffer (indexed_buffer size)))
+                    (if (= buffer 0) -53
+                        (buffer_finish env buffer size
+                            (indexed_list_fill arena items buffer 0 524288))))))))

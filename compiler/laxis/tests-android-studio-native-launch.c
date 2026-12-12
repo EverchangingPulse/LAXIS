@@ -557,6 +557,30 @@ static int numeric_functions_dispatch(int fd) {
     return 0;
 }
 
+static int native_array_list_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    const struct laxis_studio_text event=str("ui-native-array-list");
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    for (int attempt=0;attempt<2;++attempt) {
+        int64_t result=laxis_studio_dispatch(&env,fd,event,attempt ? str("growth") : empty,empty);
+        if (result<0) fprintf(stderr,"Array-list dispatch returned %lld\n",(long long)result);
+        for (int i=0;i<(attempt ? 4 : 10);++i) {
+            CHECK(result>0);
+            const int64_t answer=laxis_arena_car(memory,result);
+            CHECK(laxis_arena_kind(memory,answer)==4 && laxis_arena_scalar_payload(memory,answer)==1);
+            result=laxis_arena_cdr(memory,result);
+        }
+        CHECK(result==0);
+    }
+    const char *checks[]={"bounds","pop","kind","mutable","reserve"};
+    for (size_t i=0;i<sizeof checks/sizeof checks[0];++i)
+        CHECK(laxis_studio_dispatch(&env,fd,event,str(checks[i]),empty)==-52);
+    CHECK(laxis_studio_dispatch(&env,fd,event,str("improper"),empty)==-57);
+    puts("PASS: native array-list grows in place, shares aliases, snapshots and rejects managed items");
+    return 0;
+}
+
 static int native_indexed_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     const struct laxis_studio_text event=str("ui-native-indexed");
@@ -2175,6 +2199,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-native-gensym") ? native_gensym_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-codepoints") ? native_codepoints_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-indexed") ? native_indexed_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-native-array-list") ? native_array_list_dispatch(fd) :
             !strcmp(argv[2],"dispatch-compiler-inspector") ? compiler_inspector_dispatch(fd) :
             !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :

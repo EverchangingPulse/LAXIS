@@ -336,6 +336,36 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-array-list")
+            (let ((new-buffer array-list) (add array-list-add!) (reserve array-list-reserve!))
+                (cond
+                  ((eq? argument "bounds") (array-list-ref (array-list 1) 1))
+                  ((eq? argument "pop") (array-list-pop! (array-list)))
+                  ((eq? argument "kind") (array-list-size (array 1)))
+                  ((eq? argument "mutable") (array (array-list 1)))
+                  ((eq? argument "improper") (list->array-list (cons 1 2)))
+                  ((eq? argument "reserve") (array-list-reserve! (array-list) -1))
+                  ((eq? argument "growth")
+                    (let ((buffer (array-list)) (counter 0))
+                        (loop (< counter 1024) (array-list-add! buffer counter) (set counter (+ counter 1)))
+                        (list (= (array-list-size buffer) 1024)
+                              (= (array-list-ref buffer 511) 511)
+                              (= (array-list-pop! buffer) 1023)
+                              (= (array-list-size buffer) 1023))))
+                  (else
+                    (let ((buffer (funcall new-buffer 3 nil)))
+                        (let ((alias buffer))
+                            (let ((reserved (funcall reserve buffer 16))
+                                  (copied (list->array-list (array-list->list buffer))))
+                                (let ((added (funcall add alias 9))
+                                      (changed (array-list-set! buffer 0 42)))
+                                    (list (unit? reserved) (unit? added) (unit? changed)
+                                          (array-list? buffer) (not (array-list? (array 1)))
+                                          (= (array-list-size alias) 3)
+                                          (= (array-list-ref alias 0) 42)
+                                          (= (array-list-ref copied 0) 3)
+                                          (null? (array-list-ref buffer 1))
+                                          (= (at (array-list->list alias) 2) 9))))))))))
         ((eq? event "ui-native-indexed")
             (let ((make-array array) (make-list-vector list->vector) (access vector-ref))
                 (cond
@@ -920,6 +950,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-gensym
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-codepoints
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-indexed
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-array-list
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

@@ -912,6 +912,119 @@ static int64_t studio_primitive_array_pop(struct laxis_environment *env,const in
     return count==1 ? laxis_reader_indexed_array_remove(env,args[0],0,1) : -51;
 }
 
+/* Raw arena transport for single-owner mutable array lists (tag 24).
+ * Fields are backing byte offset, live count, and reserved capacity. */
+static uint64_t *native_array_list_slot(struct laxis_environment *env,int64_t value) {
+    if (!env || !env->arena || value<=0) return NULL;
+    uint64_t *header=env->arena;
+    if ((uint64_t)value>header[0]) return NULL;
+    uint64_t *slot=header+4*(size_t)value;
+    return slot[0]==24 ? slot : NULL;
+}
+static unsigned char *native_array_list_bytes(const struct laxis_environment *env,uint64_t offset) {
+    const uint64_t *header=env->arena;
+    return (unsigned char*)env->arena+32+32*(size_t)header[1]+(size_t)offset;
+}
+INTERNAL int64_t laxis_native_array_list_finish(struct laxis_environment *env,
+        int64_t *buffer,int64_t size,int64_t status) {
+    int64_t result=status;
+    if (status>=0) {
+        if (env->open) result=-50;
+        else {
+            const int64_t value=laxis_arena_text(env->arena,(const unsigned char*)buffer,size*(int64_t)sizeof *buffer);
+            if (value<0) result=-53;
+            else {
+                uint64_t *slot=(uint64_t*)env->arena+4*(size_t)value;
+                slot[0]=24;
+                slot[2]=(uint64_t)size;
+                slot[3]=(uint64_t)size;
+                result=value;
+            }
+        }
+    }
+    free(buffer);
+    return result;
+}
+INTERNAL int64_t laxis_native_array_list_meta(struct laxis_environment *env,int64_t value,int64_t capacity) {
+    const uint64_t *slot=native_array_list_slot(env,value);
+    return slot ? (int64_t)slot[capacity ? 3 : 2] : -52;
+}
+INTERNAL int64_t laxis_native_array_list_get(struct laxis_environment *env,int64_t value,int64_t i) {
+    const uint64_t *slot=native_array_list_slot(env,value);
+    if (!slot || i<0 || (uint64_t)i>=slot[2]) return -52;
+    int64_t item;
+    memcpy(&item,native_array_list_bytes(env,slot[1])+(size_t)i*sizeof item,sizeof item);
+    return item;
+}
+INTERNAL int64_t laxis_native_array_list_put(struct laxis_environment *env,int64_t value,int64_t i,int64_t item) {
+    const uint64_t *slot=native_array_list_slot(env,value);
+    if (!slot || i<0 || (uint64_t)i>=slot[3]) return -52;
+    if (env->open) return -50;
+    memcpy(native_array_list_bytes(env,slot[1])+(size_t)i*sizeof item,&item,sizeof item);
+    return 0;
+}
+INTERNAL int64_t laxis_native_array_list_count(struct laxis_environment *env,int64_t value,int64_t size) {
+    uint64_t *slot=native_array_list_slot(env,value);
+    if (!slot || size<0 || (uint64_t)size>slot[3]) return -52;
+    if (env->open) return -50;
+    slot[2]=(uint64_t)size;
+    return 0;
+}
+INTERNAL int64_t laxis_native_array_list_grow(struct laxis_environment *env,int64_t value,int64_t requested) {
+    uint64_t *slot=native_array_list_slot(env,value);
+    if (!slot || requested<0 || (uint64_t)requested<slot[2]) return -52;
+    if (env->open) return -50;
+    uint64_t *header=env->arena;
+    if (header[2]>header[3] || (uint64_t)requested>(header[3]-header[2])/sizeof(int64_t)) return -53;
+    const uint64_t offset=header[2];
+    memmove(native_array_list_bytes(env,offset),native_array_list_bytes(env,slot[1]),
+        (size_t)slot[2]*sizeof(int64_t));
+    header[2]=offset+(uint64_t)requested*sizeof(int64_t);
+    slot[1]=offset;
+    slot[3]=(uint64_t)requested;
+    return 0;
+}
+extern int64_t laxis_reader_array_list_from_values(struct laxis_environment*,const int64_t*,int64_t);
+static int64_t studio_primitive_array_list(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return laxis_reader_array_list_from_values(env,args,count);
+}
+extern int64_t laxis_reader_array_list_from_list(struct laxis_environment*,int64_t);
+static int64_t studio_primitive_list_to_array_list(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_array_list_from_list(env,args[0]) : -51;
+}
+extern int64_t laxis_reader_array_list_to_list_value(struct laxis_environment*,int64_t);
+static int64_t studio_primitive_array_list_to_list(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_array_list_to_list_value(env,args[0]) : -51;
+}
+extern int64_t laxis_reader_array_list_p_value(struct laxis_environment*,int64_t);
+static int64_t studio_primitive_array_list_p(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_array_list_p_value(env,args[0]) : -51;
+}
+extern int64_t laxis_reader_array_list_size_value(struct laxis_environment*,int64_t);
+static int64_t studio_primitive_array_list_size(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_array_list_size_value(env,args[0]) : -51;
+}
+extern int64_t laxis_reader_array_list_ref_value(struct laxis_environment*,int64_t,int64_t);
+static int64_t studio_primitive_array_list_ref(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==2 ? laxis_reader_array_list_ref_value(env,args[0],args[1]) : -51;
+}
+extern int64_t laxis_reader_array_list_set_value(struct laxis_environment*,int64_t,int64_t,int64_t);
+static int64_t studio_primitive_array_list_set(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==3 ? laxis_reader_array_list_set_value(env,args[0],args[1],args[2]) : -51;
+}
+extern int64_t laxis_reader_array_list_add_value(struct laxis_environment*,int64_t,int64_t);
+static int64_t studio_primitive_array_list_add(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==2 ? laxis_reader_array_list_add_value(env,args[0],args[1]) : -51;
+}
+extern int64_t laxis_reader_array_list_pop_value(struct laxis_environment*,int64_t);
+static int64_t studio_primitive_array_list_pop(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_array_list_pop_value(env,args[0]) : -51;
+}
+extern int64_t laxis_reader_array_list_reserve_value(struct laxis_environment*,int64_t,int64_t);
+static int64_t studio_primitive_array_list_reserve(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==2 ? laxis_reader_array_list_reserve_value(env,args[0],args[1]) : -51;
+}
+
 INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment *env,int64_t op) {
     static const struct laxis_closure_descriptor code[]={
         {2,0,studio_primitive_add},{2,0,studio_primitive_sub},{2,0,studio_primitive_product},
@@ -957,7 +1070,12 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {2,0,studio_primitive_array_ref},{3,0,studio_primitive_array_set},
         {NATIVE_VARIADIC_ARITY,0,studio_primitive_make_vector},
         {2,0,studio_primitive_array_append},{3,0,studio_primitive_array_insert},
-        {2,0,studio_primitive_array_remove},{1,0,studio_primitive_array_pop}
+        {2,0,studio_primitive_array_remove},{1,0,studio_primitive_array_pop},
+        {NATIVE_VARIADIC_ARITY,0,studio_primitive_array_list},{1,0,studio_primitive_list_to_array_list},
+        {1,0,studio_primitive_array_list_to_list},{1,0,studio_primitive_array_list_p},
+        {1,0,studio_primitive_array_list_size},{2,0,studio_primitive_array_list_ref},
+        {3,0,studio_primitive_array_list_set},{2,0,studio_primitive_array_list_add},
+        {1,0,studio_primitive_array_list_pop},{2,0,studio_primitive_array_list_reserve}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],
