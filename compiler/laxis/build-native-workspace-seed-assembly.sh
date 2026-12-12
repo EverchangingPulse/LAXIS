@@ -2023,6 +2023,9 @@ fi
                        (launch-git-admin-actions forms)
                        (read (text+ "(" (read-text-file "laxon.lxs") "\n)"))
                        (launch-github-api-actions forms)
+                       (map (fn (name) (launch-scalar-definition forms name))
+                           '(layout-try layout-discard layout-style-menu layout-mode-menu
+                             layout-menu layout-command))
                        (launch-renderer-declarations forms '(terminal-command) "native terminal routing")
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)

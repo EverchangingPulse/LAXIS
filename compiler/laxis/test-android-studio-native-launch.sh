@@ -252,6 +252,22 @@ cat > dispatch.lxs <<'LXS'
         (else (list event argument edited (host-read "ide/layout-preferences.lxd")))))
 (defn verify-build-dispatch (event argument edited)
     (cond
+        ((eq? event "ui-layout-draft-route")
+            (do (studio-layout-initialize)
+                (let ((active-layout (host-read layout-active-path))
+                      (draft (text+ "; Draft fixture only\n" (host-read layout-path))))
+                    (host-write layout-path draft)
+                    (layout-command "layout-preview")
+                    (let ((preview layout-preview)
+                          (kept (eq? active-layout (host-read layout-active-path))))
+                        (host-write layout-path "(")
+                        (layout-command "layout-apply")
+                        (let ((invalid layout-message)
+                              (still-kept (eq? active-layout (host-read layout-active-path))))
+                            (host-write layout-path draft)
+                            (layout-command "layout-apply")
+                            (list preview kept still-kept invalid layout-preview
+                                (eq? draft (host-read layout-active-path))))))))
         ((eq? event "ui-project-data") (verify-project-data argument))
         ((eq? event "ui-project-plan") (ps-plan argument))
         ((eq? event "ui-workspace-build") (do (ps-build-solution) (list output status panel)))
@@ -364,6 +380,7 @@ for mode in good fail dispatch; do
     if [[ $mode == dispatch ]]; then
         cp -- "$(dirname "$studio")/layout.lxd" "$mode/ide/stock-layout.lxd"
         timeout 15 "$qemu" ./launch "$mode" dispatch-layout
+        timeout 15 "$qemu" ./launch "$mode" dispatch-layout-draft-route
         for project in good-project bad-version unsafe; do
             mkdir -p "$mode/projects/$project"
             version=1.2.3

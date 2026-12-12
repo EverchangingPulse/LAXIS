@@ -497,6 +497,26 @@ static int git_admin_dispatch(int fd) {
     return 0;
 }
 
+static int layout_draft_route_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t rows=laxis_studio_dispatch(&env,fd,str("ui-layout-draft-route"),empty,empty);
+    if (rows<0) fprintf(stderr,"Layout draft routing returned %lld\n",(long long)rows);
+    CHECK(rows>0);
+    int64_t values[6];
+    for(size_t i=0;i<6;i++) {
+        values[i]=laxis_arena_car(memory,rows);
+        rows=laxis_arena_cdr(memory,rows);
+    }
+    for(size_t i=0;i<3;i++) CHECK(laxis_arena_scalar_payload(memory,values[i])==1);
+    CHECK(view_contains(laxis_arena_text_view(memory,values[3]),"Layout rejected:"));
+    CHECK(laxis_arena_scalar_payload(memory,values[4])==0);
+    CHECK(laxis_arena_scalar_payload(memory,values[5])==1);
+    puts("PASS: native Layout preview does not save and invalid apply preserves active source");
+    return 0;
+}
+
 static int github_response_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1363,6 +1383,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-laxon-string") ? laxon_string_dispatch(fd) :
             !strcmp(argv[2],"dispatch-text-valid-utf8") ? valid_utf8_dispatch(fd) :
             !strcmp(argv[2],"dispatch-git-admin-guarded") ? git_admin_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-layout-draft-route") ? layout_draft_route_dispatch(fd) :
             !strcmp(argv[2],"dispatch-github-response") ? github_response_dispatch(fd) :
             !strcmp(argv[2],"dispatch-git-origin-valid") ? git_origin_stash_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-origin-unsafe") ? git_origin_stash_dispatch(fd,1) :
