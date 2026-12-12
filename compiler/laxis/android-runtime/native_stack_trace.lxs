@@ -1,0 +1,116 @@
+; Native Studio ABI words 0..2309 are the currently linked environment.
+; The frame head is word 2307 (byte 18456), and the transaction flag is
+; word 9 (byte 72). Both match the ARM64 environment layout. Frames are
+; compiler-owned 4-word records, live only until the matching leave.
+(defn trace_env_words () :i64 2310)
+(defn trace_env_head_slot () :i64 2307)
+
+(defn stack_trace_frame ((env :i64)) :i64
+    (if (word_buffer_valid env (trace_env_words))
+        (word_buffer_get env (trace_env_head_slot) (trace_env_words)) 0))
+
+(defn stack_trace_enter ((env :i64) (frame :i64) (name :i64) (length :i64)) :i64
+    (if (if (word_buffer_valid env (trace_env_words)) (word_buffer_valid frame 4) 0)
+        (let ((previous (stack_trace_frame env)))
+            (let ((depth (if (= previous 0) 1 (+ 1 (bit-and (word_buffer_get previous 3 4) 4294967295)))))
+                (if (if (< 96 depth) 1 (if (< length 1) 1 (< 512 length))) -53
+                    (let ((a (word_buffer_set frame 0 4 previous)) (b (word_buffer_set frame 1 4 name))
+                          (c (word_buffer_set frame 2 4 length)) (d (word_buffer_set frame 3 4 depth)))
+                        (if (if (= a 0) (if (= b 0) (if (= c 0) (= d 0) 0) 0) 0)
+                            (if (= (word_buffer_set env (trace_env_head_slot) (trace_env_words) frame) 0) 0 -53)
+                            -53)))))
+        -50))
+
+(defn stack_trace_leave ((env :i64) (frame :i64) (result :i64)) :i64
+    (if (= (stack_trace_frame env) frame)
+        (if (word_buffer_valid frame 4)
+            (if (= (word_buffer_set env (trace_env_head_slot) (trace_env_words)
+                       (word_buffer_get frame 0 4)) 0) result -50) -50)
+        -50))
+
+(defn stack_trace_word ((address :i64) (first :i64) (index :i64) (word :i64)) :i64
+    (if (< index first) word
+        (stack_trace_word address first (- index 1) (+ (* word 256) (literal_byte address index)))))
+
+(defn stack_trace_copy_words ((address :i64) (length :i64) (target :i64)
+                             (width :i64) (word :i64)) :i64
+    (if (= word width) 0
+        (let ((first (* word 8)))
+            (let ((last (if (< length (+ first 8)) (- length 1) (+ first 7))))
+                (if (= (word_buffer_set target word width (stack_trace_word address first last 0)) 0)
+                    (stack_trace_copy_words address length target width (+ word 1)) -53)))))
+
+(defn stack_trace_box_text ((arena :i64) (words :i64) (address :i64) (length :i64)) :i64
+    (let ((offset (bit-and (+ (word_buffer_get arena 2 words) 7) -8))
+          (width (word_div (+ length 7) 8)) (slot (+ 1 (word_buffer_get arena 0 words))))
+        (if (if (< (word_buffer_get arena 1 words) slot) 1
+                (< (word_buffer_get arena 3 words) (+ offset (* width 8)))) -53
+            (let ((copied (stack_trace_copy_words address length
+                           (+ (pairs_text_base arena words) offset) width 0)))
+                (if (< copied 0) copied
+                    (let ((boxed (ordered_store_slot arena words slot 1 offset length 0)))
+                        (if (< boxed 0) boxed
+                            (let ((bytes (word_buffer_set arena 2 words (+ offset (* width 8)))))
+                                (if (< bytes 0) -53
+                                    (if (= (word_buffer_set arena 0 words slot) 0) slot -53))))))))))
+
+(defn stack_trace_fields ((arena :i64) (words :i64) (name :i64) (unknown :i64)
+                         (zero :i64) (kind :i64) (index :i64) (tail :i64)) :i64
+    (if (< tail 0) tail
+        (if (< index 0) tail
+            (let ((item (if (= index 0) name
+                          (if (if (= index 1) 1 (= index 5)) unknown (if (= index 4) kind zero)))))
+                (stack_trace_fields arena words name unknown zero kind (- index 1)
+                    (cc_cons arena words item tail))))))
+
+(defn stack_trace_row ((arena :i64) (words :i64) (name :i64) (unknown :i64)
+                       (zero :i64) (kind :i64) (tail :i64)) :i64
+    (if (< tail 0) tail
+        (let ((row (stack_trace_fields arena words name unknown zero kind 7 0)))
+            (if (< row 0) row (cc_cons arena words row tail)))))
+
+(defn stack_trace_rows ((arena :i64) (words :i64) (frame :i64) (unknown :i64)
+                        (zero :i64) (kind :i64) (remaining :i64)) :i64
+    (if (= frame 0) 0
+        (if (= remaining 0)
+            (let ((omission (stack_trace_box_text arena words (trace_omission_address) 20))
+                  (truncated (stack_trace_box_text arena words (trace_truncated_address) 9)))
+                (if (< omission 0) omission
+                    (if (< truncated 0) truncated
+                        (stack_trace_row arena words omission unknown zero truncated 0))))
+            (let ((name (stack_trace_box_text arena words (word_buffer_get frame 1 4)
+                                           (word_buffer_get frame 2 4))))
+                (if (< name 0) name
+                    (stack_trace_row arena words name unknown zero kind
+                        (stack_trace_rows arena words (word_buffer_get frame 0 4)
+                            unknown zero kind (- remaining 1))))))))
+
+(defn stack_trace_in_arena ((arena :i64) (words :i64) (frame :i64)) :i64
+    (let ((used (word_buffer_get arena 0 words)) (text (word_buffer_get arena 2 words)))
+        (let ((unknown (stack_trace_box_text arena words (trace_unknown_address) 9))
+              (kind (stack_trace_box_text arena words (trace_function_address) 8))
+              (zero (cc_box_scalar arena words 3 0)))
+            (let ((result (if (< unknown 0) unknown
+                           (if (< kind 0) kind
+                               (if (< zero 0) zero (stack_trace_rows arena words frame unknown zero kind 64))))))
+                (if (< result 0)
+                    (let ((a (word_buffer_set arena 0 words used)) (b (word_buffer_set arena 2 words text)))
+                        (if (if (= a 0) (= b 0) 0) result -53))
+                    result)))))
+
+(defn stack_trace_current ((env :i64) (arena :i64) (words :i64)) :i64
+    (let ((frame (stack_trace_frame env)))
+        (if (= frame 0) 0 (stack_trace_in_arena arena words frame))))
+
+(defn stack_trace_session ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= count 0) 1 (= count 1))
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (if (= count 0) (stack_trace_current env arena words)
+                            (let ((condition (word_buffer_get args 0 count)))
+                                (if (= (cc_kind arena words condition) 13)
+                                    (cc_field arena words condition 2) -52))) -53)))
+            -52)
+        -51))

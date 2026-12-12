@@ -40,6 +40,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/native_priority_queue.lxs" priority-queue.lxs
     cp "$root/android-runtime/native_ordered_tree.lxs" ordered-tree.lxs
     cp "$root/android-runtime/native_set.lxs" set.lxs
+    cp "$root/android-runtime/native_stack_trace.lxs" stack-trace.lxs
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
     cp "$root/android-runtime/native_doubly_linked_list.lxs" doubly-linked.lxs
     cp "$root/android-runtime/native_dictionary_pairs.lxs" dictionary-pairs.lxs
@@ -81,6 +82,14 @@ fi
                 "    .quad " arity ", 0, "
                 (if (= (length spec) 3) (at spec 2) (text+ "laxis_reader_circular_session_" name))
                 "\n.popsection\n"))))
+
+(defn launch-trace-label (label data)
+    (let ((entry (text+ "laxis_stack_trace_" label "_address"))
+          (bytes (text+ ".Lstack_trace_" label)))
+        (text+ ".text\n.p2align 2\n.hidden " entry "\n" entry ":\n"
+            "    adrp x0, " bytes "\n    add x0, x0, :lo12:" bytes "\n    ret\n"
+            ".pushsection .rodata,\"a\",%progbits\n" bytes ":\n"
+            (arm64-reader-lexeme-bytes (text->codepoints data)) ".popsection\n")))
 
 (defn launch-circular-cons ()
     (text+
@@ -183,6 +192,28 @@ fi
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
               (circular_session_words 1 "laxis_reader_circular_session_words")
               ))
+        (launch-trace-label "omission" "older frames omitted")
+        (launch-trace-label "truncated" "truncated")
+        (launch-trace-label "unknown" "<unknown>")
+        (launch-trace-label "function" "function")
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file "stack-trace.lxs") "\n)"))
+            '((native_buffer_capability 0 "")
+              (cc_field 4 "laxis_reader_cc_field")
+              (cc_kind 3 "laxis_reader_cc_kind")
+              (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+              (cc_box_scalar 4 "laxis_reader_cc_box_scalar")
+              (cc_cons 4 "laxis_reader_cc_cons")
+              (pairs_text_base 2 "laxis_reader_pairs_text_base")
+              (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
+              (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
+              (circular_session_arena 1 "laxis_reader_circular_session_arena")
+              (circular_session_words 1 "laxis_reader_circular_session_words")
+              (trace_omission_address 0 "laxis_stack_trace_omission_address")
+              (trace_truncated_address 0 "laxis_stack_trace_truncated_address")
+              (trace_unknown_address 0 "laxis_stack_trace_unknown_address")
+              (trace_function_address 0 "laxis_stack_trace_function_address")
+              ))
         (apply text+
             (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
                 '(circular-list list->circular-list circular-list->list circular-list-ref circular-list-append circular-list-insert
@@ -209,7 +240,7 @@ fi
                   sorted-dictionary? sorted-dictionary-size sorted-dictionary-empty? sorted-dictionary-valid? sorted-dictionary-min sorted-dictionary-max sorted-dictionary-contains?
                   sorted-dictionary-remove sorted-dictionary-get sorted-dictionary-set sorted-dictionary-items sorted-dictionary-keys sorted-dictionary-values
                   priority-queue priority-queue-push priority-queue-peek priority-queue-pop priority-queue->list priority-queue? priority-queue-size
-                  priority-queue-empty?)))))
+                  priority-queue-empty? stack-trace)))))
 
 (defn stage-policy ()
     (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))
