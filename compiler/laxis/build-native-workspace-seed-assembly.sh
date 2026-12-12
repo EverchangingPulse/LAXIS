@@ -35,6 +35,7 @@ if (( profile>=2 )); then
     cat "$managed"/arm64-{control-name-member?,control-syntax-name?,control-global-name?,closed-phase,independent-ir-program,independent-ir-assembly,studio-scalar-tree,studio-scalar-machine}.lxs > scalar-ir.lxs
     cp "$root/android-runtime/studio_scalar_file_build.lxs" scalar-file-build.lxs
     cp "$root/android-runtime/studio_scalar_run.lxs" scalar-run.lxs
+    cp "$root/android-runtime/studio_native_task.lxs" native-task.lxs
 fi
 if (( profile==2 )); then
     head -c 262145 -- "$entry" > entry.lxs
@@ -1472,7 +1473,10 @@ fi
                     '(%adaptive-set-dimensions (take 2 args))
                     '(%adaptive-set-dimensions (list (car args) (at args 1))))))
             (arm64-require (not (= ui (car entries))) "Stock init dimension projection changed")
-            (cons ui (cdr entries)))))
+            (let ((base (launch-rewrite-exact (at entries 1)
+                        '(apply agent-task (read argument)) '(studio-agent-task-request argument))))
+                (arm64-require (not (= base (at entries 1))) "Stock task request bridge changed")
+                (cons ui (cons base (cdr (cdr entries))))))))
 (defn launch-production-declarations (forms)
     ; Build-owned source only. The ABI wrappers call the deployed functions;
     ; they do not supply UI policy or swallow missing native lowerings.
@@ -1595,6 +1599,7 @@ fi
                        (launch-scalar-ir forms)
                        (read (text+ "(" (read-text-file "scalar-file-build.lxs") "\n)"))
                        (read (text+ "(" (read-text-file "scalar-run.lxs") "\n)"))
+                       (read (text+ "(" (read-text-file "native-task.lxs") "\n)"))
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))

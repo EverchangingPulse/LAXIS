@@ -345,6 +345,32 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int agent_task_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const char *request[]={
+        "(\"planner\" \"build-file\" \"src/base.lxs\" \"Release\")",
+        "(\"planner\" \"build-file\" \"../dependency/src/dep.lxs\" \"Debug\")",
+        "(\"planner\" \"log\" \"\" \"Debug\")",
+        "(\"planner\" \"test\" \"\" \"Debug\")"};
+    const char *expected[]={
+        "PHASE build-file [Release]\n  PASS projects/planner/src/base.lxs -> build-asm/projects/planner/src/base.lxs/module.S\n\nPASS TASK\n",
+        "FAIL Invalid project-relative path",
+        "PHASE build-file [Release]\n  PASS projects/planner/src/base.lxs -> build-asm/projects/planner/src/base.lxs/module.S\n\nPASS TASK\n",
+        "PHASE test [Debug]\nFAIL No linked native image for this project test.\nFAIL TASK\n"};
+    for (size_t j=0;j<sizeof request/sizeof *request;j++) {
+        const int64_t reply=laxis_studio_dispatch(&env,fd,str("agent-task"),str(request[j]),empty);
+        if (reply<0) fprintf(stderr,"agent task %zu returned %lld\n",j,(long long)reply);
+        CHECK(reply>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,reply))==(j==0 || j==2));
+        expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,reply)),expected[j]);
+    }
+    const int64_t profile=laxis_studio_dispatch(&env,fd,str("ui-project-data"),str("current"),empty);
+    expect_symbol(profile,"Debug");
+    puts("PASS: native agent task validates its input, builds and persists its report without changing the Studio profile");
+    return 0;
+}
+
 static int module_clean_dispatch(int fd,int protected_leaf) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -569,6 +595,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-pin-chat") ? pin_chat_dispatch(fd) :
             !strcmp(argv[2],"dispatch-workspace-build") ? workspace_build_dispatch(fd) :
             !strcmp(argv[2],"dispatch-module-build") ? module_build_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-agent-task") ? agent_task_dispatch(fd) :
             !strcmp(argv[2],"dispatch-module-clean") ? module_clean_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-module-clean-protected") ? module_clean_dispatch(fd,1) :
             !strncmp(argv[2],"dispatch-project-profile-",25) ? project_profile_dispatch(fd,!strcmp(argv[2],"dispatch-project-profile-read")) :

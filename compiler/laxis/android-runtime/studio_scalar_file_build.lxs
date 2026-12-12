@@ -33,36 +33,36 @@
                         (studio-asm-source-next source spans 1 nil))))
             (list false (text+ "Invalid source form at byte " (at scanned 1))))))
 
-(defn studio-asm-cache-find (path source items)
+(defn studio-asm-cache-find (path source chosen items)
     (if (null? items) nil
         (let ((row (car items)))
-            (if (if (eq? path (car row)) (if (eq? profile (at row 1))
+            (if (if (eq? path (car row)) (if (eq? chosen (at row 1))
                     (eq? source (at row 2)) false) false)
-                row (studio-asm-cache-find path source (cdr items))))))
+                row (studio-asm-cache-find path source chosen (cdr items))))))
 
 (defn studio-asm-cache-tail (items room chosen)
     (if (if (null? items) true (= room 0)) (reverse chosen)
         (studio-asm-cache-tail (cdr items) (- room 1) (cons (car items) chosen))))
 
-(defn studio-asm-cache-store (path source assembly)
+(defn studio-asm-cache-store (path source assembly chosen)
     (let ((rest (filter (fn (row) (not (eq? (car row) path))) studio-asm-cache)))
         (set studio-asm-cache
             (if (if (< 8192 (text-length source)) false (not (< 8192 (text-length assembly))))
-                (cons (list path profile source assembly) (studio-asm-cache-tail rest 11 nil)) rest))))
+                (cons (list path chosen source assembly) (studio-asm-cache-tail rest 11 nil)) rest))))
 
-(defn studio-asm-file-record (path files force)
+(defn studio-asm-file-record (path files force chosen)
     (if (if (member? path files) (text-suffix? path ".lxs") false)
         (if (< 216 (text-length path))
             (list false path "Source path is too long for the assembly output")
             (let ((source (host-read path)) (assembly-path (text+ "build-asm/" path "/module.S")))
-                (let ((cache (studio-asm-cache-find path source studio-asm-cache)))
+                (let ((cache (studio-asm-cache-find path source chosen studio-asm-cache)))
                     (if (if force false (if (null? cache) false (studio-assembly-matches? assembly-path (at cache 3))))
                         (list true path assembly-path 'cached)
                         (let ((result (studio-asm-source source)))
                             (if (car result)
                                 (if (eq? source (host-read path))
                                     (do (studio-write-assembly assembly-path (at result 1))
-                                        (studio-asm-cache-store path source (at result 1))
+                                        (studio-asm-cache-store path source (at result 1) chosen)
                                         (list true path assembly-path))
                                     (list false path "Source changed during compilation; no output written"))
                                 (list false path (at result 1))))))))
@@ -75,8 +75,8 @@
         (if (car record) " -> " " — ")
         (at record 2) "\n"))
 
-(defn studio-asm-build-files (paths files heading complete force)
-    (let ((records (map (fn (path) (studio-asm-file-record path files force)) paths)))
+(defn studio-asm-build-files (paths files heading complete force chosen)
+    (let ((records (map (fn (path) (studio-asm-file-record path files force chosen)) paths)))
         (set output (text+ heading (apply text+ (map studio-asm-report-row records))))
         (set status (if (null? records) "No source files selected"
             (if (sequence-all? car records) complete "Native assembly incomplete")))
@@ -85,14 +85,14 @@
 
 (defn build-files (paths)
     (studio-asm-build-files paths (project-files) "Native ARM64 assembly preview (not linked).\n"
-        "ARM64 assembly written (unlinked)" false))
+        "ARM64 assembly written (unlinked)" false profile))
 
 (defn studio-asm-plan-paths (records)
     (ps-unique (reduce append (map (fn (row) (at row 2)) records) nil)))
 
 ; Production project/module commands share the exact manifest validation.
 ; Force applies only to the dependency-ordered files in this invocation.
-(defn ps-build (path force)
+(defn studio-build-plan (path force chosen)
     (let ((files (host-files)))
         (set panel "Output")
         (set bottom-visible true)
@@ -100,10 +100,12 @@
             (if (car plan)
                 (studio-asm-build-files (studio-asm-plan-paths (at plan 1)) files
                     "Native ARM64 project/module assembly preview (not linked).\n"
-                    "ARM64 project/module assembly written (unlinked)" force)
+                    "ARM64 project/module assembly written (unlinked)" force chosen)
                 (do (set output (text+ "FAIL " (at plan 1) "\n"))
                     (set status "Build rejected")
                     false)))))
+
+(defn ps-build (path force) (studio-build-plan path force profile))
 
 (defn studio-asm-clean-next (paths)
     (if (null? paths) true
@@ -180,6 +182,6 @@
         (let ((plan (studio-workspace-plan-cached files)))
             (if (car plan)
                 (do (studio-asm-build-files (at plan 1) files "Native ARM64 workspace assembly preview (not linked).\n"
-                        "ARM64 workspace assembly written (unlinked)" false)
+                        "ARM64 workspace assembly written (unlinked)" false profile)
                     (set bottom-visible true))
                 (set status (at plan 1))))))

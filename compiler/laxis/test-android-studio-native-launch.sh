@@ -86,7 +86,9 @@ cat > dispatch.lxs <<'LXS'
                                                                       output status panel)
                                                                 (if (eq? event "ui-module-clean")
                                                                     (list (ps-clean "projects/planner/modules/base/base.lxd") status panel)
-                                                                    (list event argument edited (host-read "ide/layout-preferences.lxd"))))))))))))))))))))))))))))))
+                                                                    (if (eq? event "agent-task")
+                                                                        (studio-agent-task-request argument)
+                                                                        (list event argument edited (host-read "ide/layout-preferences.lxd")))))))))))))))))))))))))))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -165,6 +167,7 @@ LXS
         test -L "$artifact" && test -f "$untouched"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         rm -- "$artifact"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-agent-task
         rm -- "$mode/Workspace.lxw"
         plan_dep 2.0.0 nil
         timeout 15 "$qemu" ./launch "$mode" dispatch-project-plan-version
