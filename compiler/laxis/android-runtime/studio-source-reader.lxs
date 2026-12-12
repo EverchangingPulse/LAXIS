@@ -607,20 +607,62 @@
                                         (if (< next 0) next
                                             (ss_value_list env arena source end close depth next dispatch))))))))))))
 
-(defn ss_value_mode ((env :i64) (arena :i64) (source :i64) (pos :i64) (depth :i64) (dispatch :i64)) :i64
+(defn ss_guest_form_origin ((env :i64) (arena :i64) (value :i64)
+                           (source :i64) (begin :i64) (end :i64)) :i64
+    (if (= (native_value_kind arena value) 2)
+        (let ((existing (native_syntax_location env value)))
+            (if (< 0 existing) value
+                (let ((path (native_guest_read_path env))
+                      (first (native_box_word env begin)) (past (native_box_word env end)))
+                    (if (if (< path 0) 1 (if (< first 0) 1 (< past 0))) -53
+                        (native_syntax_with_source env value path source first past)))))
+        value))
+
+(defn ss_value_mode ((env :i64) (arena :i64) (source :i64) (pos :i64)
+                    (depth :i64) (dispatch :i64)) :i64
     (if (< depth 128)
         (let ((begin (ss_skip arena source pos)))
-            (let ((byte (native_text_byte arena source begin)))
-                (let ((end (ss_form_mode arena source begin depth dispatch)))
-                    (if (< end 0) -52
-                        (let ((close (ss_open byte)))
-                            (if close (ss_value_list env arena source (+ begin 1) close (+ depth 1) 0 dispatch)
-                                (if (= byte 34) (native_source_string env source begin end)
-                                    (if (ss_prefix byte) (ss_value_prefix env arena source begin depth dispatch)
-                                        (if (ss_reader_dispatch_head arena source begin)
-                                            (ss_value_dispatch env arena source begin depth dispatch)
-                                            (ss_value_atom env arena source begin end))))))))))
+            (let ((byte (native_text_byte arena source begin))
+                  (end (ss_form_mode arena source begin depth dispatch)))
+                (if (< end 0) -52
+                    (let ((close (ss_open byte)))
+                        (let ((result (if close (ss_value_list env arena source (+ begin 1) close (+ depth 1) 0 dispatch)
+                            (if (= byte 34) (native_source_string env source begin end)
+                                (if (ss_prefix byte) (ss_value_prefix env arena source begin depth dispatch)
+                                    (if (ss_reader_dispatch_head arena source begin)
+                                        (ss_value_dispatch env arena source begin depth dispatch)
+                                        (ss_value_atom env arena source begin end)))))))
+                            (if (if (< 0 dispatch) (< 0 result) 0)
+                                (ss_guest_form_origin env arena result source begin end) result))))))
         -53))
+
+; Preserve the operand's physical coordinates and previous location.
+; The new record names the transformer independently of lexical scope.
+(defn ss_guest_origin_prefix ((env :i64) (arena :i64) (origin :i64)
+                              (count :i64) (tail :i64)) :i64
+    (if (= count 0) tail
+        (if (= (native_value_kind arena origin) 2)
+            (let ((next (ss_guest_origin_prefix env arena
+                            (native_datum_cdr arena origin) (- count 1) tail)))
+                (if (< next 0) next (native_pair env (native_datum_car arena origin) next)))
+            -52)))
+
+(defn ss_guest_transform_origin ((env :i64) (arena :i64) (result :i64)
+                                 (operand :i64) (site :i64)) :i64
+    (if (= (native_value_kind arena result) 2)
+        (let ((origin (native_syntax_location env operand)))
+            (if (< 0 origin)
+                (let ((definition (native_pair env 0 0)))
+                    (if (< definition 0) definition
+                        (let ((previous (native_pair env origin definition)))
+                            (if (< previous 0) previous
+                                (let ((tail (native_pair env site previous)))
+                                    (if (< tail 0) tail
+                                        (let ((record (ss_guest_origin_prefix env arena origin 5 tail)))
+                                            (if (< record 0) record
+                                                (native_pair_with_origin arena result record)))))))))
+                result))
+        result))
 
 (defn ss_value_dispatch ((env :i64) (arena :i64) (source :i64)
                          (begin :i64) (depth :i64) (dispatch :i64)) :i64
@@ -629,7 +671,14 @@
             (if (< tag 0) tag
                 (let ((operand (ss_value_mode env arena source tag_end (+ depth 1) dispatch)))
                     (if (< operand 0) operand
-                        (native_reader_dispatch env dispatch tag operand)))))))
+                        (let ((value (native_reader_dispatch env dispatch tag operand)))
+                            (if (< value 0) value
+                                (if (if (= (native_value_kind arena value) 2)
+                                        (< 0 (native_syntax_location env operand)) 0)
+                                    (let ((site (native_text_copy_slice env source begin tag_end)))
+                                        (if (< site 0) site
+                                            (ss_guest_transform_origin env arena value operand site)))
+                                    value)))))))))
 
 (defn ss_value ((env :i64) (arena :i64) (source :i64) (pos :i64) (depth :i64)) :i64
     (ss_value_mode env arena source pos depth 0))
