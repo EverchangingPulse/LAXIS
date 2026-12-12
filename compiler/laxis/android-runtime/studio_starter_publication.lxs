@@ -1,0 +1,58 @@
+; Private cap takes (operation args) and returns (true value) or (false reason).
+; lease pins the workspace and its selection generation.
+; probe(lease root) -> vacant|occupied; begin(lease root) -> private stage;
+; put(stage path bytes) exclusively writes one declared workspace-relative
+; path into that stage, checking type, complete write and file durability.
+; recheck(lease root stage) verifies selection and completeness; returns vacant
+; or occupied from a no-follow destination lookup.
+; publish(lease root stage) must repeat the lease check under the workspace
+; selection lock, then perform the single atomic no-replace rename. Failures
+; mean not committed; after rename return committed or committed-unsynced,
+; never failure even if parent-directory sync fails. discard(stage) owns only
+; the private stage, is idempotent and can never unlink the destination.
+; Mandatory adapter contract: clean stages on owner teardown/nonlocal abort,
+; including failures allocating a Lisp result; preallocate commit receipts.
+
+(defn studio-starter-platform (cap operation args)
+    (try (funcall cap operation args)
+        (catch condition failure (list false (ex-message failure)))))
+
+(defn studio-starter-put-rows (cap stage rows)
+    (if (null? rows) (list true unit)
+        (let ((row (car rows)))
+            (let ((result (studio-starter-platform cap 'put (list stage (car row) (at row 1)))))
+                (if (car result) (studio-starter-put-rows cap stage (cdr rows)) result)))))
+
+(defn studio-starter-finish-stage (cap lease plan stage)
+    (let ((written (studio-starter-put-rows cap stage (at plan 3))))
+        (if (car written)
+            (let ((args (list lease (at plan 1) stage)))
+                (let ((checked (studio-starter-platform cap 'recheck args)))
+                    (if (car checked)
+                        (if (eq? (at checked 1) 'vacant)
+                            (studio-starter-platform cap 'publish args)
+                            (list false "Project directory is no longer verified vacant."))
+                        checked)))
+            written)))
+
+(defn studio-starter-discard (cap stage failure)
+    (let ((cleanup (studio-starter-platform cap 'discard (list stage))))
+        (if (car cleanup) failure (list false (at failure 1) (at cleanup 1)))))
+
+(defn studio-starter-publish-plan (cap lease plan)
+    (let ((opened (studio-starter-platform cap 'begin (list lease (at plan 1)))))
+        (if (car opened)
+            (let ((stage (at opened 1)))
+                (let ((result (try (studio-starter-finish-stage cap lease plan stage)
+                                  (catch condition failure (list false (ex-message failure))))))
+                    (if (car result) result (studio-starter-discard cap stage result))))
+            opened)))
+
+(defn studio-android-starter-publish (cap lease name label id source tests)
+    (if (studio-starter-slug? name)
+        (let ((checked (studio-starter-platform cap 'probe (list lease (text+ "projects/" name "/")))))
+            (if (car checked)
+                (let ((plan (studio-android-starter-plan name label id source tests (at checked 1))))
+                    (if (car plan) (studio-starter-publish-plan cap lease plan) plan))
+                checked))
+        (list false "Use a lowercase project slug with letters, digits or hyphens.")))
