@@ -378,6 +378,55 @@ static void check_render_shadow(void) {
     puts("PASS: zeroed 256-byte render timer shadows preserve unavailable status and canary");
 }
 
+/* Exercise row capacity without allocating 20,000 boxed return IDs;
+ * the same LAXIS queue/registry policy runs through the public wrappers. */
+enum { LEGACY_ROWS=10000 };
+static void check_capacity(int64_t identity) {
+    struct laxis_timer_queue q, peer;
+    struct laxis_event_registry events;
+    struct laxis_timer_entry one;
+    struct laxis_timer_entry *timers=malloc(LEGACY_ROWS*sizeof(*timers));
+    struct laxis_event_entry *subscriptions=malloc(LEGACY_ROWS*sizeof(*subscriptions));
+    CHECK(timers && subscriptions);
+    memset(timers,0x5a,LEGACY_ROWS*sizeof(*timers));
+    CHECK(laxis_timer_queue_init_for_environment(&q,timers,LEGACY_ROWS,NULL,&env)==0);
+    CHECK(laxis_timer_queue_init_for_environment(&peer,&one,1,NULL,&env)==0);
+    CHECK(laxis_event_init_for_environment(&events,subscriptions,LEGACY_ROWS,&env)==0);
+    CHECK(laxis_environment_begin(&env)==0);
+    const int64_t topic=laxis_environment_intern(&env,(const unsigned char*)"capacity",8);
+    CHECK(topic>0 && laxis_environment_commit(&env)==0);
+    CHECK(((unsigned char*)timers)[0]==0x5a && q.used==0);
+    CHECK(laxis_timer_advance(&q,1,0)==0);
+    CHECK(laxis_timer_schedule_value(&peer,1,0,identity)==1);
+    for (int64_t n=1;n<=LEGACY_ROWS;++n) {
+        CHECK(laxis_timer_schedule_value(&q,10,0,identity)==n);
+        CHECK(laxis_event_on_value(&events,topic,identity)==n);
+    }
+    CHECK(q.used==LEGACY_ROWS && peer.used==1);
+    CHECK(laxis_timer_schedule_value(&q,10,0,identity)==-4);
+    CHECK(laxis_event_on_value(&events,topic,identity)==-4);
+    CHECK(laxis_timer_cancel(&q,2)==1 && q.used==LEGACY_ROWS);
+    CHECK(laxis_timer_cancel(&q,LEGACY_ROWS)==1 && q.used==LEGACY_ROWS-1);
+    CHECK(laxis_event_off(&events,LEGACY_ROWS)==1);
+    CHECK(laxis_timer_schedule_value(&q,10,0,identity)==LEGACY_ROWS+1);
+    CHECK(q.used==LEGACY_ROWS-1 && timers[1].id==LEGACY_ROWS+1);
+    CHECK(laxis_timer_schedule_value(&q,10,0,identity)==LEGACY_ROWS+2);
+    CHECK(q.used==LEGACY_ROWS && timers[LEGACY_ROWS-1].id==LEGACY_ROWS+2);
+    CHECK(laxis_event_on_value(&events,topic,identity)==LEGACY_ROWS+1);
+    CHECK(laxis_timer_cancel(&peer,1)==1 && peer.used==0);
+    CHECK(laxis_timer_cancel(&peer,LEGACY_ROWS+2)==0);
+    CHECK(laxis_timer_queue_init_for_environment(&q,timers,LEGACY_ROWS,NULL,&env)==0);
+    CHECK(laxis_event_init_for_environment(&events,subscriptions,LEGACY_ROWS,&env)==0);
+    CHECK(q.used==0 && laxis_timer_clock_value(&q)==0 && laxis_timer_cancel(&q,1)==0);
+    CHECK(laxis_timer_advance(&q,0,0)==0);
+    CHECK(laxis_timer_schedule_value(&q,1,0,identity)==1);
+    CHECK(laxis_timer_advance(&q,1,0)==1 && q.used==0);
+    CHECK(laxis_event_on_value(&events,topic,identity)==1);
+    free(subscriptions);
+    free(timers);
+    puts("PASS: native timer and event policy handle 10,000 rows, overflow, reuse, and owner reset");
+}
+
 int main(void) {
     CHECK(laxis_arena_init(memory,sizeof memory,FIXTURE_SLOTS,FIXTURE_TEXT)==0);
     CHECK(laxis_environment_init(&env,memory,frames,8,rows,16)==0);
@@ -424,6 +473,7 @@ int main(void) {
     CHECK(laxis_timer_cancel(&q,wrong_periodic)==1);
     CHECK(laxis_timer_advance(&q,0,0)==0);
     puts("PASS: native timer delivers due times, propagates errors, and cancels periodic callbacks");
+    check_capacity(identity);
     check_events(identity,failing,binary);
     check_compiled_session(identity);
     check_first_class_session(0);

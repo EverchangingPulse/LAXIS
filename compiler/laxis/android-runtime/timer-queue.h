@@ -16,7 +16,7 @@ struct laxis_timer_entry {
 struct laxis_timer_queue {
     struct laxis_timer_entry *entries;
     const struct laxis_timer_clock *wall;
-    int64_t capacity,next,now,ticking;
+    int64_t capacity,next,now,ticking,used;
     struct laxis_environment *environment;
 };
 int64_t laxis_timer_queue_init(struct laxis_timer_queue*,struct laxis_timer_entry*,

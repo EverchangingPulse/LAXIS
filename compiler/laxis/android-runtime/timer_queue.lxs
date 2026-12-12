@@ -3,6 +3,8 @@
 ; -2 invalid interval, -3 invalid state/input, -4 capacity, -5 budget,
 ; -6 clock overflow, -7 nested advancement, -8 ID exhaustion,
 ; -12 invalid advance duration. Other platform/callback errors propagate.
+; Untouched backing is never read. The live scan prefix is bounded by the
+; last occupied row, not by the size of the owner's reservation.
 (defn timer_add ((base :i64) (offset :i64)) :i64
     (if (< (- 9223372036854775807 base) offset) -6 (+ base offset)))
 
@@ -11,14 +13,26 @@
         (if (= (timer_row q i 0) id) i (timer_find q (+ i 1) limit id))
         -1))
 
+(defn timer_free_row ((q :i64) (used :i64)) :i64
+    (let ((hole (timer_find q 0 used 0)))
+        (if (< hole 0) (if (< used (timer_field q 0)) used -1) hole)))
+
+(defn timer_record ((q :i64) (i :i64) (used :i64) (due :i64) (period :i64)
+                   (call :i64) (context :i64) (function :i64)) :i64
+    (let ((id (timer_write q i due period call context function)))
+        (if (if (= i used) (< 0 id) 0)
+            (let ((saved (timer_set q 4 (+ i 1)))) id)
+            id)))
+
 (defn timer_schedule ((q :i64) (delay :i64) (periodic :i64) (call :i64) (context :i64) (function :i64)) :i64
     (if (if (< delay 1) 1 (< 3600000 delay)) -2
         (if (= (timer_field q 1) 9223372036854775807) -8
-            (let ((i (timer_find q 0 (timer_field q 0) 0))
-                  (due (timer_add (timer_field q 2) delay)))
-                (if (< i 0) -4
-                    (if (< due 0) due
-                        (timer_write q i due (if periodic delay 0) call context function)))))))
+            (let ((used (timer_field q 4)))
+                (let ((i (timer_free_row q used))
+                      (due (timer_add (timer_field q 2) delay)))
+                    (if (< i 0) -4
+                        (if (< due 0) due
+                            (timer_record q i used due (if periodic delay 0) call context function))))))))
 
 (defn timer_schedule_value ((q :i64) (delay :i64) (periodic :i64) (function :i64)) :i64
     (if (if (< delay 1) 1 (< 3600000 delay)) -2
@@ -27,10 +41,21 @@
             (if (if (= arity -2) 0 (< arity 0)) arity
                 (timer_schedule q delay periodic 0 0 function)))))
 
+(defn timer_trimmed_end ((q :i64) (end :i64)) :i64
+    (if (< 0 end)
+        (let ((last (- end 1)))
+            (if (= (timer_row q last 0) 0) (timer_trimmed_end q last) end))
+        0))
+
+(defn timer_trim ((q :i64) (i :i64)) :i64
+    (let ((used (timer_field q 4)))
+        (if (= (+ i 1) used) (timer_set q 4 (timer_trimmed_end q used)) 0)))
+
 (defn timer_cancel ((q :i64) (id :i64)) :i64
     (if (< id 1) 0
-        (let ((i (timer_find q 0 (timer_field q 0) id)))
-            (if (< i 0) 0 (let ((cleared (timer_reschedule q i -1))) 1)))))
+        (let ((i (timer_find q 0 (timer_field q 4) id)))
+            (if (< i 0) 0
+                (let ((cleared (timer_reschedule q i -1)) (trimmed (timer_trim q i))) 1)))))
 
 ; Equal deadlines use original registration order even if a slot was reused.
 (defn timer_next ((q :i64) (i :i64) (limit :i64) (target :i64) (best :i64)) :i64
@@ -51,7 +76,7 @@
             (if (< deadline 0) deadline (timer_wall_sleep q deadline)))))
 
 (defn timer_drain ((q :i64) (origin :i64) (target :i64) (wall_start :i64) (count :i64)) :i64
-    (let ((i (timer_next q 0 (timer_field q 0) target -1)))
+    (let ((i (timer_next q 0 (timer_field q 4) target -1)))
         (if (< i 0)
             (let ((waited (timer_wait q wall_start (- target origin))))
                 (if (< waited 0) waited (let ((saved (timer_set q 2 target))) count)))
@@ -61,7 +86,8 @@
                         (if (< next -1) next
                             (let ((waited (timer_wait q wall_start (- due origin))))
                                 (if (< waited 0) waited
-                                    (let ((result (timer_invoke q i due next)))
+                                    (let ((result (timer_invoke q i due next))
+                                          (trimmed (if (< next 0) (timer_trim q i) 0)))
                                         (if (< result 0) result
                                             (timer_drain q origin target wall_start (+ count 1)))))))))
                 -5))))

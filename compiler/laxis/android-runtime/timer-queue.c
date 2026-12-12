@@ -13,8 +13,7 @@ extern int64_t laxis_reader_timer_advance(struct laxis_timer_queue*,int64_t,int6
 int64_t laxis_timer_queue_init(struct laxis_timer_queue *q,struct laxis_timer_entry *entries,
         int64_t capacity,const struct laxis_timer_clock *wall) {
     if (!q || !entries || capacity < 1 || capacity > 10000) return -3;
-    for (int64_t i=0;i<capacity;++i) entries[i]=(struct laxis_timer_entry){0};
-    *q=(struct laxis_timer_queue){entries,wall,capacity,1,0,0,NULL};
+    *q=(struct laxis_timer_queue){.entries=entries,.wall=wall,.capacity=capacity,.next=1};
     return 0;
 }
 int64_t laxis_timer_queue_init_for_environment(struct laxis_timer_queue *q,
@@ -52,11 +51,13 @@ INTERNAL int64_t laxis_timer_field(const struct laxis_timer_queue *q,int64_t fie
         case 0: return q->capacity;
         case 1: return q->next;
         case 2: return q->now;
+        case 4: return q->used;
         default: return q->ticking;
     }
 }
 INTERNAL int64_t laxis_timer_set(struct laxis_timer_queue *q,int64_t field,int64_t value) {
     if (field==2) q->now=value;
+    else if (field==4) q->used=value;
     else q->ticking=value;
     return 0;
 }

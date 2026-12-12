@@ -125,6 +125,171 @@ laxis_reader_timer_find:
     ret
 .size laxis_reader_timer_find, .-laxis_reader_timer_find
 .p2align 2
+.global laxis_reader_timer_free_row
+.type laxis_reader_timer_free_row,%function
+laxis_reader_timer_free_row:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_timer_free_row_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_timer_find
+    add sp, sp, #64
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_timer_free_row_lf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_timer_field
+    add sp, sp, #32
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_timer_free_row_ltf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    b .Llaxis_reader_timer_free_row_body_return
+.Llaxis_reader_timer_free_row_ltf:
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_timer_free_row_body_return
+.Llaxis_reader_timer_free_row_lf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_timer_free_row_body_return
+.Llaxis_reader_timer_free_row_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_timer_free_row, .-laxis_reader_timer_free_row
+.p2align 2
+.global laxis_reader_timer_record
+.type laxis_reader_timer_record,%function
+laxis_reader_timer_record:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
+    str x6, [sp, #-16]!
+    str x7, [sp, #-16]!
+.Llaxis_reader_timer_record_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #96]
+    ldr x1, [sp, #80]
+    ldr x2, [sp, #64]
+    ldr x3, [sp, #48]
+    ldr x4, [sp, #32]
+    ldr x5, [sp, #16]
+    ldr x6, [sp, #0]
+    bl laxis_timer_write
+    add sp, sp, #112
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_timer_record_lqf
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    b .Llaxis_reader_timer_record_lqj
+.Llaxis_reader_timer_record_lqf:
+    movz x0, #0
+.Llaxis_reader_timer_record_lqj:
+    cbz x0, .Llaxis_reader_timer_record_lf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_timer_set
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    b .Llaxis_reader_timer_record_body_return
+.Llaxis_reader_timer_record_lf:
+    sub x9, x29, #144
+    ldr x0, [x9]
+    b .Llaxis_reader_timer_record_body_return
+.Llaxis_reader_timer_record_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_timer_record, .-laxis_reader_timer_record
+.p2align 2
 .global laxis_reader_timer_schedule
 .type laxis_reader_timer_schedule,%function
 laxis_reader_timer_schedule:
@@ -191,26 +356,23 @@ laxis_reader_timer_schedule:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    movz x0, #0
-    str x0, [sp, #-16]!
-    sub x9, x29, #16
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
-    movz x0, #0
+    movz x0, #4
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
     ldr x1, [sp, #0]
     bl laxis_timer_field
     add sp, sp, #32
     str x0, [sp, #-16]!
-    movz x0, #0
+    sub x9, x29, #16
+    ldr x0, [x9]
     str x0, [sp, #-16]!
-    ldr x0, [sp, #48]
-    ldr x1, [sp, #32]
-    ldr x2, [sp, #16]
-    ldr x3, [sp, #0]
-    bl laxis_reader_timer_find
-    add sp, sp, #64
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_timer_free_row
+    add sp, sp, #32
     str x0, [sp, #-16]!
     sub x9, x29, #16
     ldr x0, [x9]
@@ -230,50 +392,53 @@ laxis_reader_timer_schedule:
     bl laxis_reader_timer_add
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #112
+    sub x9, x29, #128
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_timer_schedule_eelf
+    cbz x0, .Llaxis_reader_timer_schedule_eellf
     movz x0, #65532
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32
     movk x0, #65535, lsl #48
     b .Llaxis_reader_timer_schedule_body_return
-.Llaxis_reader_timer_schedule_eelf:
-    sub x9, x29, #128
+.Llaxis_reader_timer_schedule_eellf:
+    sub x9, x29, #144
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_timer_schedule_eelef
-    sub x9, x29, #128
+    cbz x0, .Llaxis_reader_timer_schedule_eellef
+    sub x9, x29, #144
     ldr x0, [x9]
     b .Llaxis_reader_timer_schedule_body_return
-.Llaxis_reader_timer_schedule_eelef:
+.Llaxis_reader_timer_schedule_eellef:
     sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
     ldr x0, [x9]
     str x0, [sp, #-16]!
     sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #128
+    sub x9, x29, #144
     ldr x0, [x9]
     str x0, [sp, #-16]!
     sub x9, x29, #48
     ldr x0, [x9]
-    cbz x0, .Llaxis_reader_timer_schedule_eeleecbbbaf
+    cbz x0, .Llaxis_reader_timer_schedule_eelleecbbbbaf
     sub x9, x29, #32
     ldr x0, [x9]
-    b .Llaxis_reader_timer_schedule_eeleecbbbaj
-.Llaxis_reader_timer_schedule_eeleecbbbaf:
+    b .Llaxis_reader_timer_schedule_eelleecbbbbaj
+.Llaxis_reader_timer_schedule_eelleecbbbbaf:
     movz x0, #0
-.Llaxis_reader_timer_schedule_eeleecbbbaj:
+.Llaxis_reader_timer_schedule_eelleecbbbbaj:
     str x0, [sp, #-16]!
     sub x9, x29, #64
     ldr x0, [x9]
@@ -284,15 +449,16 @@ laxis_reader_timer_schedule:
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    ldr x0, [sp, #96]
-    ldr x1, [sp, #80]
-    ldr x2, [sp, #64]
-    ldr x3, [sp, #48]
-    ldr x4, [sp, #32]
-    ldr x5, [sp, #16]
-    ldr x6, [sp, #0]
-    bl laxis_timer_write
-    add sp, sp, #112
+    ldr x0, [sp, #112]
+    ldr x1, [sp, #96]
+    ldr x2, [sp, #80]
+    ldr x3, [sp, #64]
+    ldr x4, [sp, #48]
+    ldr x5, [sp, #32]
+    ldr x6, [sp, #16]
+    ldr x7, [sp, #0]
+    bl laxis_reader_timer_record
+    add sp, sp, #128
     b .Llaxis_reader_timer_schedule_body_return
 .Llaxis_reader_timer_schedule_body_return:
     mov sp, x29
@@ -406,6 +572,135 @@ laxis_reader_timer_schedule_value:
     ret
 .size laxis_reader_timer_schedule_value, .-laxis_reader_timer_schedule_value
 .p2align 2
+.global laxis_reader_timer_trimmed_end
+.type laxis_reader_timer_trimmed_end,%function
+laxis_reader_timer_trimmed_end:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_timer_trimmed_end_body:
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_timer_trimmed_end_f
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_timer_row
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_timer_trimmed_end_tlf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    stur x0, [x29, #-16]
+    stur x1, [x29, #-32]
+    sub sp, x29, #32
+    b .Llaxis_reader_timer_trimmed_end_body
+.Llaxis_reader_timer_trimmed_end_tlf:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    b .Llaxis_reader_timer_trimmed_end_body_return
+.Llaxis_reader_timer_trimmed_end_f:
+    movz x0, #0
+    b .Llaxis_reader_timer_trimmed_end_body_return
+.Llaxis_reader_timer_trimmed_end_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_timer_trimmed_end, .-laxis_reader_timer_trimmed_end
+.p2align 2
+.global laxis_reader_timer_trim
+.type laxis_reader_timer_trim,%function
+laxis_reader_timer_trim:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_timer_trim_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_timer_field
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_timer_trim_lf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_timer_trimmed_end
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_timer_set
+    add sp, sp, #48
+    b .Llaxis_reader_timer_trim_body_return
+.Llaxis_reader_timer_trim_lf:
+    movz x0, #0
+    b .Llaxis_reader_timer_trim_body_return
+.Llaxis_reader_timer_trim_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_timer_trim, .-laxis_reader_timer_trim
+.p2align 2
 .global laxis_reader_timer_cancel
 .type laxis_reader_timer_cancel,%function
 laxis_reader_timer_cancel:
@@ -433,7 +728,7 @@ laxis_reader_timer_cancel:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    movz x0, #0
+    movz x0, #4
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
     ldr x1, [sp, #0]
@@ -477,6 +772,17 @@ laxis_reader_timer_cancel:
     ldr x2, [sp, #0]
     bl laxis_timer_reschedule
     add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_timer_trim
+    add sp, sp, #32
     str x0, [sp, #-16]!
     movz x0, #1
     b .Llaxis_reader_timer_cancel_body_return
@@ -765,7 +1071,7 @@ laxis_reader_timer_drain:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    movz x0, #0
+    movz x0, #4
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
     ldr x1, [sp, #0]
@@ -974,6 +1280,29 @@ laxis_reader_timer_drain:
     ldr x3, [sp, #0]
     bl laxis_timer_invoke
     add sp, sp, #64
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_timer_drain_letllelevnf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_timer_trim
+    add sp, sp, #32
+    b .Llaxis_reader_timer_drain_letllelevnj
+.Llaxis_reader_timer_drain_letllelevnf:
+    movz x0, #0
+.Llaxis_reader_timer_drain_letllelevnj:
     str x0, [sp, #-16]!
     sub x9, x29, #176
     ldr x0, [x9]
