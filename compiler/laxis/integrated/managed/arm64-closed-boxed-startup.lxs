@@ -902,6 +902,13 @@
         ((eq? name 'circular-list-size) '("size" 1))
         ((eq? name 'circular-list-empty?) '("empty" 1))
         ((eq? name 'circular-list?) '("predicate" 1))
+        ((eq? name 'circular-list-pop-back) '("pop_back" 1))
+        ((eq? name 'circular-list-pop-front) '("pop_front" 1))
+        ((eq? name 'circular-list-prepend) '("prepend" 2))
+        ((eq? name 'circular-list-remove) '("remove" 2))
+        ((eq? name 'circular-list-reverse) '("reverse" 1))
+        ((eq? name 'circular-list-rotate) '("rotate" 2))
+        ((eq? name 'circular-list-set) '("set" 3))
         (else nil)))
 
 (defn arm64-boxed-studio-primitive? (name)

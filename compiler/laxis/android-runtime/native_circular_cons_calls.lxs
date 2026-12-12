@@ -245,3 +245,189 @@
                         -53)))
             -52)
         -51))
+
+; The old head remains valid until publication. Destination nodes never
+; alias the old ring. Copying in reverse writes destination slots backwards
+; while following the source's cdr pointers forwards.
+(defn circular_copy_nodes ((node :i64) (head :i64) (owner :i64)
+                          (destination :i64) (size :i64) (stride :i64)) :i64
+    (if (if (< destination 0) 1 (= destination size)) 0
+        (let ((status (circular_store_node head owner destination size (word_buffer_get node 1 4))))
+            (if (< status 0) status
+                (circular_copy_nodes (word_buffer_get node 2 4) head owner
+                    (+ destination stride) size stride)))))
+
+(defn circular_copy_ring ((arena :i64) (words :i64) (ring :i64)
+                         (size :i64) (start :i64) (stride :i64)) :i64
+    (let ((source (cc_field arena words ring 1)) (owner (+ (word_buffer_get arena 0 words) 1)))
+        (if (cc_verify_ring arena words ring source source 0 size)
+            (if (< (word_buffer_get arena 1 words) (+ owner size)) -53
+                (let ((head (if (= size 0) 0 (+ arena (* (+ owner 1) 32)))))
+                    (let ((node (if (= size 0) 0 (circular_advance_node source start)))
+                          (first (if (< stride 0) (- size 1) 0)))
+                        (let ((status (circular_copy_nodes node head owner first size stride)))
+                            (if (< status 0) status (cc_publish_ring arena words owner head size))))))
+            -52)))
+
+(defn circular_advance_node ((node :i64) (remaining :i64)) :i64
+    (if (= remaining 0) node
+        (circular_advance_node (word_buffer_get node 2 4) (- remaining 1))))
+
+(defn circular_remove_nodes ((node :i64) (head :i64) (owner :i64)
+                             (output :i64) (size :i64) (skip :i64)) :i64
+    (if (= size output) 0
+        (if (= skip output)
+            (circular_remove_nodes (word_buffer_get node 2 4) head owner output size -1)
+            (let ((status (circular_store_node head owner output size (word_buffer_get node 1 4))))
+                (if (< status 0) status
+                    (circular_remove_nodes (word_buffer_get node 2 4) head owner (+ output 1) size skip))))))
+
+(defn circular_copy_removing ((arena :i64) (words :i64) (ring :i64)
+                              (size :i64) (skip :i64)) :i64
+    (let ((source (cc_field arena words ring 1)) (owner (+ (word_buffer_get arena 0 words) 1))
+          (count (- size 1)))
+        (if (cc_verify_ring arena words ring source source 0 size)
+            (if (< (word_buffer_get arena 1 words) (+ owner count)) -53
+                (let ((head (if (= count 0) 0 (+ arena (* (+ owner 1) 32)))))
+                    (let ((status (circular_remove_nodes source head owner 0 count skip)))
+                        (if (< status 0) status (cc_publish_ring arena words owner head count)))))
+            -52)))
+
+(defn circular_set_nodes ((node :i64) (head :i64) (owner :i64) (output :i64)
+                          (size :i64) (position :i64) (value :i64)) :i64
+    (if (= size output) 0
+        (let ((item (if (= position output) value (word_buffer_get node 1 4))))
+            (let ((status (circular_store_node head owner output size item)))
+                (if (< status 0) status
+                    (circular_set_nodes (word_buffer_get node 2 4) head owner
+                        (+ output 1) size position value))))))
+
+(defn circular_copy_setting ((arena :i64) (words :i64) (ring :i64) (size :i64)
+                             (position :i64) (value :i64)) :i64
+    (let ((source (cc_field arena words ring 1)) (owner (+ (word_buffer_get arena 0 words) 1)))
+        (if (cc_verify_ring arena words ring source source 0 size)
+            (if (< (word_buffer_get arena 1 words) (+ owner size)) -53
+                (let ((head (+ arena (* (+ owner 1) 32))))
+                    (let ((status (circular_set_nodes source head owner 0 size position value)))
+                        (if (< status 0) status (cc_publish_ring arena words owner head size)))))
+            -52)))
+
+(defn circular_pop_end ((arena :i64) (words :i64) (ring :i64) (last :i64)) :i64
+    (let ((size (cc_ring_count arena words ring)))
+        (if (< size 1) (if (= size 0) -3 size)
+            (circular_copy_removing arena words ring size (if (= last 0) 0 (- size 1))))))
+
+(defn circular_remove_value ((arena :i64) (words :i64) (ring :i64) (index :i64)) :i64
+    (let ((size (cc_ring_count arena words ring)))
+        (if (< size 0) size
+            (if (= (cc_kind arena words index) 3)
+                (let ((position (circular_wrapped_index (cc_field arena words index 1) size)))
+                    (if (< position 0) position (circular_copy_removing arena words ring size position)))
+                -52))))
+
+(defn circular_rotate_value ((arena :i64) (words :i64) (ring :i64) (index :i64)) :i64
+    (let ((size (cc_ring_count arena words ring)))
+        (if (< size 0) size
+            (if (= (cc_kind arena words index) 3)
+                (let ((position (circular_rotation_index (cc_field arena words index 1) size)))
+                    (if (< position 0) position (circular_copy_ring arena words ring size position 1)))
+                -52))))
+
+(defn circular_set_value ((arena :i64) (words :i64) (ring :i64)
+                         (index :i64) (value :i64)) :i64
+    (let ((valid (cc_immutable arena words value 0 524288)))
+        (if (< valid 0) valid
+            (let ((size (cc_ring_count arena words ring)))
+                (if (< size 0) size
+                    (if (= (cc_kind arena words index) 3)
+                        (let ((position (circular_wrapped_index (cc_field arena words index 1) size)))
+                            (if (< position 0) position
+                                (circular_copy_setting arena words ring size position value)))
+                        -52))))))
+
+(defn circular_prepend_value ((arena :i64) (words :i64) (ring :i64) (value :i64)) :i64
+    (let ((valid (cc_immutable arena words value 0 524288)))
+        (if (< valid 0) valid
+            (let ((size (cc_ring_count arena words ring)))
+                (if (< size 0) size (circular_copy_inserting arena words ring size 0 value))))))
+
+(defn circular_reverse_value ((arena :i64) (words :i64) (ring :i64)) :i64
+    (let ((size (cc_ring_count arena words ring)))
+        (if (< size 0) size (circular_copy_ring arena words ring size 0 -1))))
+
+(defn circular_session_pop_back ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (circular_pop_end arena words (word_buffer_get args 0 count) 1)
+                        -53)))
+            -52)
+        -51))
+
+(defn circular_session_pop_front ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (circular_pop_end arena words (word_buffer_get args 0 count) 0)
+                        -53)))
+            -52)
+        -51))
+
+(defn circular_session_prepend ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (circular_prepend_value arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count))
+                        -53)))
+            -52)
+        -51))
+
+(defn circular_session_remove ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (circular_remove_value arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count))
+                        -53)))
+            -52)
+        -51))
+
+(defn circular_session_reverse ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (circular_reverse_value arena words (word_buffer_get args 0 count))
+                        -53)))
+            -52)
+        -51))
+
+(defn circular_session_rotate ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (circular_rotate_value arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count))
+                        -53)))
+            -52)
+        -51))
+
+(defn circular_session_set ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 3)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (circular_set_value arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) (word_buffer_get args 2 count))
+                        -53)))
+            -52)
+        -51))
