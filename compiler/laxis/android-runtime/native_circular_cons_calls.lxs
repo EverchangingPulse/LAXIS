@@ -17,18 +17,23 @@
                 (if (< remaining 0) remaining
                     (circular_check_arguments arena words args count (+ index 1) remaining))))))
 
+(defn circular_store_node ((head :i64) (owner :i64) (index :i64)
+                          (count :i64) (value :i64)) :i64
+    (let ((node (+ head (* index 32))))
+        (let ((next (if (= (+ index 1) count) head (+ node 32))))
+            (let ((tag_ok (word_buffer_set node 0 4 27))
+                  (car_ok (word_buffer_set node 1 4 value))
+                  (cdr_ok (word_buffer_set node 2 4 next))
+                  (owner_ok (word_buffer_set node 3 4 owner)))
+                (if (if (= tag_ok 0) (if (= car_ok 0) (if (= cdr_ok 0) (= owner_ok 0) 0) 0) 0)
+                    0 -53)))))
+
 (defn circular_write_argument_nodes ((args :i64) (count :i64) (owner :i64)
                                     (head :i64) (index :i64)) :i64
     (if (= index count) 0
-        (let ((node (+ head (* index 32))) (following (+ index 1)))
-            (let ((next (if (= following count) head (+ node 32))))
-                (let ((tag_ok (word_buffer_set node 0 4 27))
-                      (car_ok (word_buffer_set node 1 4 (word_buffer_get args index count)))
-                      (cdr_ok (word_buffer_set node 2 4 next))
-                      (owner_ok (word_buffer_set node 3 4 owner)))
-                    (if (if (= tag_ok 0) (if (= car_ok 0) (if (= cdr_ok 0) (= owner_ok 0) 0) 0) 0)
-                        (circular_write_argument_nodes args count owner head following)
-                        -53))))))
+        (let ((status (circular_store_node head owner index count (word_buffer_get args index count))))
+            (if (< status 0) status
+                (circular_write_argument_nodes args count owner head (+ index 1))))))
 
 (defn circular_make_call ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
     (if (circular_arguments_ok args count)
@@ -126,3 +131,39 @@
 (defn circular_session_ref ((env :i64) (args :i64) (count :i64)) :i64
     (let ((arena (circular_session_arena env)))
         (circular_ref_call arena (circular_session_words arena) args count)))
+; Copy an already validated ring in order, writing the new final link last.
+(defn circular_append_nodes ((node :i64) (head :i64) (owner :i64) (index :i64)
+                            (size :i64) (value :i64)) :i64
+    (if (= index size)
+        (circular_store_node head owner index (+ size 1) value)
+        (let ((status (circular_store_node head owner index (+ size 1) (word_buffer_get node 1 4))))
+            (if (< status 0) status
+                (circular_append_nodes (word_buffer_get node 2 4) head owner (+ index 1) size value)))))
+
+(defn circular_append ((arena :i64) (words :i64) (ring :i64) (value :i64)) :i64
+    (let ((size (cc_ring_count arena words ring)))
+        (if (< size 0) size
+            (let ((valid (cc_immutable arena words value 0 524288)))
+                (if (< valid 0) valid
+                    (let ((source (cc_field arena words ring 1))
+                          (owner (+ (word_buffer_get arena 0 words) 1)))
+                        (if (cc_verify_ring arena words ring source source 0 size)
+                            (let ((count (+ size 1)))
+                                (if (< (word_buffer_get arena 1 words) (+ owner count)) -53
+                                    (let ((head (+ arena (* (+ owner 1) 32))))
+                                        (let ((status (circular_append_nodes source head owner 0 size value)))
+                                            (if (< status 0) status
+                                                (cc_publish_ring arena words owner head count))))))
+                            -52)))))))
+
+(defn circular_session_append ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (circular_append arena words (word_buffer_get args 0 count)
+                            (word_buffer_get args 1 count))
+                        -53)))
+            -52)
+        -51))

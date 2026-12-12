@@ -52,6 +52,26 @@
                         10))
                 9))))
 
+(defn circular_test_append ((arena :i64) (value :i64)) :i64
+    (let ((env (static_word_buffer 1)) (args (static_word_buffer 2)))
+        (let ((empty (cc_list_to_circular arena 128 0)) (second (cc_box_word arena 128 77))
+              (bind_owner (word_buffer_set env 0 1 arena)))
+            (let ((first (circular_test_append_call env args empty value)))
+                (if (if (= bind_owner 0) (< 0 first) 0)
+                    (let ((both (circular_test_append_call env args first second)))
+                        (if (if (= (cc_ring_count arena 128 empty) 0)
+                                (if (= (cc_ring_count arena 128 first) 1)
+                                    (= (cc_ring_count arena 128 both) 2) 0) 0)
+                            (if (if (= (cc_circular_ref arena 128 both 0) value)
+                                    (= (cc_circular_ref arena 128 both -1) second) 0) 0 17)
+                            16))
+                    15)))))
+
+(defn circular_test_append_call ((env :i64) (args :i64) (ring :i64) (value :i64)) :i64
+    (let ((set_ring (word_buffer_set args 0 2 ring)) (set_value (word_buffer_set args 1 2 value)))
+        (if (if (= set_ring 0) (= set_value 0) 0)
+            (circular_session_append env args 2) -52)))
+
 (defn test () :i64
     (let ((arena (static_word_buffer 128)) (other (static_word_buffer 128))
           (args (static_word_buffer 2)))
@@ -59,5 +79,6 @@
             (if (if (= init 0) (= init_other 0) 0)
                 (let ((value (cc_box_word arena 128 42)) (index (cc_box_word arena 128 -1)))
                     (+ (circular_test_make arena other args value index)
-                       (circular_test_registered arena other args value)))
+                       (+ (circular_test_registered arena other args value)
+                          (circular_test_append arena value))))
                 10))))

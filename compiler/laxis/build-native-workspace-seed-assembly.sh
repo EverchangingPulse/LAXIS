@@ -79,7 +79,7 @@ fi
             '((native_buffer_capability 0 "")))
         (apply text+
             (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
-                '(circular-list list->circular-list circular-list->list circular-list-ref)))))
+                '(circular-list list->circular-list circular-list->list circular-list-ref circular-list-append)))))
 
 (defn stage-policy ()
     (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))

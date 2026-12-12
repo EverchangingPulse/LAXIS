@@ -895,6 +895,7 @@
         ((eq? name 'list->circular-list) '("from_list" 1))
         ((eq? name 'circular-list->list) '("to_list" 1))
         ((eq? name 'circular-list-ref) '("ref" 2))
+        ((eq? name 'circular-list-append) '("append" 2))
         (else nil)))
 
 (defn arm64-boxed-studio-primitive? (name)
