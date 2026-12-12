@@ -332,6 +332,23 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-forwarding")
+            (let ((forward apply) (invoke funcall) (pred function?) (order 0) (offset 10))
+                (let ((add-offset (fn (x y) (+ offset (+ x y)))))
+                    (cond
+                      ((eq? argument "improper") (apply add-offset (cons 1 2)))
+                      ((eq? argument "overflow") (apply values (range 33)))
+                      ((eq? argument "wrong-arity") (funcall forward add-offset nil))
+                      ((eq? argument "callee") (apply 9 nil))
+                      (else
+                        (let ((sum (apply add-offset (do (set order (+ (* order 10) 1)) 2)
+                                            (do (set order (+ (* order 10) 2)) '(3)))))
+                            (list sum order (funcall invoke + 3 4)
+                                  (apply apply (list + '(8 9)))
+                                  (apply (fn () 77) nil)
+                                  (funcall pred add-offset) (function? forward)
+                                  (not (function? '(+)))
+                                  (eq? forward apply) (eq? invoke funcall))))))))
         ((eq? event "ui-native-syntax-origin")
             (let ((data (list 'list 42)) (syntax-p syntax?) (location syntax-location))
                 (cond
@@ -775,6 +792,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-condition-handlers
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-values
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-syntax-origin
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-forwarding
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

@@ -1,0 +1,28 @@
+; Native forwarding follows ordinary argument order. The final apply list
+; is checked in full before invoking a target; no guest evaluator is used.
+(defn native_function_p ((env :i64) (value :i64)) :i64
+    (native_box_bool env (= (< (native_callable_arity env value) -2) 0)))
+
+(defn forward_copy_prefix ((arguments :i64) (out :i64) (i :i64) (count :i64)) :i64
+    (if (= i count) 0
+        (let ((stored (native_store_argument out i (native_get_argument arguments (+ i 1)))))
+            (forward_copy_prefix arguments out (+ i 1) count))))
+
+(defn forward_copy_tail ((arena :i64) (tail :i64) (out :i64) (i :i64)) :i64
+    (if (= tail 0) 0
+        (let ((stored (native_store_argument out i (native_car arena tail))))
+            (forward_copy_tail arena (native_cdr arena tail) out (+ i 1)))))
+
+(defn native_forward_apply_into ((env :i64) (arguments :i64) (count :i64) (out :i64)) :i64
+    (if (if (< count 2) 1 (if (< 32 count) 1 (= arguments 0))) -51
+        (let ((arena (native_arena env)) (tail (native_get_argument arguments (- count 1))))
+            (let ((tail_count (native_map_list_size arena tail 0)) (prefix (- count 2)))
+                (if (< tail_count 0) tail_count
+                    (if (< 32 (+ prefix tail_count)) -51
+                        (let ((p (forward_copy_prefix arguments out 0 prefix))
+                              (t (forward_copy_tail arena tail out prefix)))
+                            (native_call env (native_get_argument arguments 0) -1 out (+ prefix tail_count)))))))))
+
+(defn native_forward_funcall ((env :i64) (arguments :i64) (count :i64)) :i64
+    (if (if (< count 1) 1 (if (< 32 count) 1 (= arguments 0))) -51
+        (native_call env (native_get_argument arguments 0) -1 (+ arguments 8) (- count 1))))

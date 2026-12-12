@@ -70,6 +70,7 @@
         ((eq? op 'class-of) "laxis_reader_native_class_of")
         ((eq? op 'throw) "laxis_reader_native_condition_raise")
         ((eq? op 'signal) "laxis_reader_native_signal")
+        ((eq? op 'function?) "laxis_reader_native_function_p")
         ((eq? op 'syntax?) "laxis_reader_native_syntax_p")
         ((eq? op 'syntax-location) "laxis_reader_native_syntax_location")
         ((eq? op 'syntax-contextual?) "laxis_reader_native_syntax_contextual")
@@ -871,6 +872,7 @@
         ((eq? value 'syntax-contextual?) 46) ((eq? value 'syntax->datum) 47)
         ((eq? value 'signal) 48) ((eq? value 'values) 49)
         ((eq? value 'syntax?) 50) ((eq? value 'syntax-location) 51)
+        ((eq? value 'function?) 52) ((eq? value 'apply) 53) ((eq? value 'funcall) 54)
         (else nil)))
 
 (defn arm64-boxed-interpreter-root? (symbol prior)
@@ -1048,6 +1050,19 @@
                         "    ldp x1, x2, [sp]\n    ldp x3, x4, [sp, #16]\n"
                         "    add sp, sp, #32\n    ldr x0, [x29, #16]\n"
                         "    bl laxis_reader_native_condition_make\n"
+                        (arm64-boxed-branch-error end)))))
+        ((arm64-source-head? value 'apply)
+            (arm64-require (if (list? value) (if (< 2 (length value)) (< (length value) 34) false) false)
+                "Native apply needs a callable and a final argument list")
+            (arm64-require (if (arm64-boxed-unshadowed? 'apply visible prior params locals)
+                (null? (arm64-boxed-target 'apply targets)) false) "Native apply is shadowed")
+            (let ((count (length (cdr value))))
+                (let ((bytes (* 16 (/ (+ count 1) 2))))
+                    (text+ "    sub sp, sp, #" bytes "\n"
+                        (arm64-boxed-call-args (cdr value) visible prior (text+ label "_apply")
+                            end (+ depth 1) 0 params targets locals)
+                        "    ldr x0, [x29, #16]\n    mov x1, sp\n    mov x2, #" count
+                        "\n    bl laxis_native_forward_apply\n    add sp, sp, #" bytes "\n"
                         (arm64-boxed-branch-error end)))))
         ((arm64-source-head? value 'funcall)
             (arm64-require (if (list? value) (< 1 (length value)) false)

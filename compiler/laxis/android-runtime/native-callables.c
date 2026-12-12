@@ -668,6 +668,7 @@ STUDIO_UNARY_ADAPTER(syntax_contextual,laxis_reader_native_syntax_contextual)
 STUDIO_UNARY_ADAPTER(syntax_datum,laxis_reader_native_syntax_datum)
 STUDIO_UNARY_ADAPTER(syntax_p,laxis_reader_native_syntax_p)
 STUDIO_UNARY_ADAPTER(syntax_location,laxis_reader_native_syntax_location)
+STUDIO_UNARY_ADAPTER(function_p,laxis_reader_native_function_p)
 STUDIO_UNARY_ADAPTER(signal,laxis_reader_native_signal)
 #undef STUDIO_UNARY_ADAPTER
 
@@ -726,6 +727,14 @@ static int64_t studio_primitive_ex_info(struct laxis_environment *env,
         : -51;
 }
 
+extern int64_t laxis_reader_native_forward_apply_into(struct laxis_environment*,const int64_t*,int64_t,int64_t*);
+extern int64_t laxis_reader_native_forward_funcall(struct laxis_environment*,const int64_t*,int64_t);
+INTERNAL int64_t laxis_native_forward_apply(struct laxis_environment *env,
+        const int64_t *args,int64_t count) {
+    int64_t forwarded[32];
+    return laxis_reader_native_forward_apply_into(env,args,count,forwarded);
+}
+
 INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment *env,int64_t op) {
     static const struct laxis_closure_descriptor code[]={
         {2,0,studio_primitive_add},{2,0,studio_primitive_sub},{2,0,studio_primitive_product},
@@ -755,7 +764,10 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {1,0,studio_primitive_throw},{1,0,studio_primitive_condition_trace},
         {1,0,studio_primitive_syntax_contextual},{1,0,studio_primitive_syntax_datum},
         {1,0,studio_primitive_signal},{NATIVE_VARIADIC_ARITY,0,studio_primitive_list},
-        {1,0,studio_primitive_syntax_p},{1,0,studio_primitive_syntax_location}
+        {1,0,studio_primitive_syntax_p},{1,0,studio_primitive_syntax_location},
+        {1,0,studio_primitive_function_p},
+        {NATIVE_VARIADIC_ARITY,0,laxis_native_forward_apply},
+        {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_forward_funcall}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],
