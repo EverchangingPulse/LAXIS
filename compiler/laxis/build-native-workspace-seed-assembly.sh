@@ -95,7 +95,19 @@ fi
                     '(%adaptive-set-dimensions %layout-lxd-read %g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view
                       %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-check-term %wiki-load! %wiki-lower %wiki-bounded-keys %wiki-visit %wiki-unique %wiki-words %wiki-join %wiki-intersect %wiki-root-keys)))
             false)))
-(defn launch-helper-plan (definitions bindings)
+; Only the build-owned phase unit may request private interpreter names.
+; The caller must give an exact allowlist and a Studio capability; overlay
+; helpers continue to use the original name policy.
+(defn launch-private-helper-name? (name bindings private)
+    (if (symbol? name)
+        (if (syntax-contextual? name) false
+            (if (= (arm64-startup-binding-op "%studio-workspace-capability" bindings) 12)
+                (if (arm64-startup-symbol-in? name private)
+                    (arm64-boxed-interpreter-root? name (list (list (text+ name) 11))) false)
+                false))
+        false))
+
+(defn launch-helper-plan-with-private (definitions bindings private)
     ; Helper labels 2..2047 are distinct from the fixed startup labels.
     ; Direct calls never reserve runtime slots. A function used as a value
     ; receives one lazy, canonical slot during assembly emission.
@@ -107,7 +119,8 @@ fi
                     (if (arm64-source-head? form 'defn) (< 3 (length form)) false) false)
                 "Native launch unit requires function declarations")
             (let ((name (at form 1)) (params (at form 2)))
-                (arm64-require (if (launch-helper-name? name)
+                (arm64-require (if (if (launch-helper-name? name) true
+                        (launch-private-helper-name? name bindings private))
                     (if (< (text-length (text+ name)) 129)
                         (not (arm64-boxed-primitive-name? name)) false) false)
                     "Invalid or reserved native launch function name")
@@ -133,8 +146,10 @@ fi
                             (set index (+ index 1))))
                     unit)))
         (reverse plan)))
-(defn launch-helpers (definitions bindings groups)
-    (let ((plan (launch-helper-plan definitions bindings)) (grouped nil)
+(defn launch-helper-plan (definitions bindings)
+    (launch-helper-plan-with-private definitions bindings nil))
+(defn launch-helpers-with-private (definitions bindings groups private)
+    (let ((plan (launch-helper-plan-with-private definitions bindings private)) (grouped nil)
           (targets nil) (chunks nil))
         (let ((catalogue (map car plan)))
             (for/list ((group groups))
@@ -163,6 +178,8 @@ fi
                                     "    .quad " (length params) ", 0, .Llinked_boxed_" index "\n.popsection\n") chunks))
                                 (set targets (cons target targets)))))))
         (list targets (apply text+ (reverse chunks))))))
+(defn launch-helpers (definitions bindings groups)
+    (launch-helpers-with-private definitions bindings groups nil))
 
 (defn launch-dispatch (definitions bindings targets)
     (if (launch-has-dispatch? definitions)
