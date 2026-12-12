@@ -25,6 +25,19 @@
                 (if (if (= kind 3) 1 (if (= kind 4) 1 (if (= kind 9) 1 (= kind 14))))
                     (cc_box_scalar dst dw kind (cc_field src sw value 1)) -52)))))
 
+(defn worker_result_condition ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                               (value :i64) (depth :i64) (memo :i64) (mw :i64)) :i64
+    (let ((fields (worker_result_walk src sw dst dw (cc_field src sw value 1) (+ depth 1) memo mw)))
+        (if (< fields 0) fields
+            (if (= (cc_kind dst dw fields) 2)
+                (let ((trace (worker_result_walk src sw dst dw (cc_field src sw value 2) (+ depth 1) memo mw)))
+                    (if (< trace 0) trace
+                        (let ((condition (cc_box_scalar dst dw 13 fields)))
+                            (if (< condition 0) condition
+                                (if (= (word_buffer_set dst (+ (* condition 4) 2) dw trace) 0)
+                                    condition -53)))))
+                -52))))
+
 ; Workers in the same process can share immutable linker descriptors, but
 ; never a capturing cell. Publish the clone's handle in the scratch map
 ; before following its references so recursive closures stay recursive.
@@ -67,11 +80,12 @@
                         (let ((tail (worker_result_walk src sw dst dw (cc_field src sw value 2) (+ depth 1) memo mw)))
                             (if (< tail 0) tail (cc_cons dst dw head tail)))))
                 -52)
-            (if (= (word_buffer_get memo 0 mw) 1)
-                (if (= kind 12) (worker_snapshot_cell src sw dst dw value depth memo mw)
-                    (if (= kind 11) (worker_snapshot_closure src sw dst dw value depth memo mw)
-                        (worker_result_scalar src sw dst dw value kind)))
-                (worker_result_scalar src sw dst dw value kind)))))
+            (if (= kind 13) (worker_result_condition src sw dst dw value depth memo mw)
+                (if (= (word_buffer_get memo 0 mw) 1)
+                    (if (= kind 12) (worker_snapshot_cell src sw dst dw value depth memo mw)
+                        (if (= kind 11) (worker_snapshot_closure src sw dst dw value depth memo mw)
+                            (worker_result_scalar src sw dst dw value kind)))
+                    (worker_result_scalar src sw dst dw value kind))))))
 
 (defn worker_result_walk ((src :i64) (sw :i64) (dst :i64) (dw :i64)
                           (value :i64) (depth :i64) (memo :i64) (mw :i64)) :i64
@@ -122,3 +136,14 @@
 (defn worker_snapshot_copy ((src :i64) (sw :i64) (dst :i64) (dw :i64)
                             (value :i64) (memo :i64) (mw :i64)) :i64
     (worker_transfer_start src sw dst dw value memo mw 1))
+
+(defn worker_transfer_outcome ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                               (result :i64) (memo :i64) (mw :i64)) :i64
+    (if (< result -1048576)
+        (let ((condition (- -1048576 result)))
+            (if (if (cc_arena_ok src sw) (= (cc_kind src sw condition) 13) 0)
+                (let ((copied (worker_result_copy src sw dst dw condition memo mw)))
+                    (if (< copied 0) copied (- -1048576 copied)))
+                -56))
+        (if (< result 0) result
+            (worker_result_copy src sw dst dw result memo mw))))
