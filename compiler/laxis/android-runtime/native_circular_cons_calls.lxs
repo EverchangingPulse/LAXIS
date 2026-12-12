@@ -440,7 +440,7 @@
         (if (= kind 23) 1 ; array
             (if (= kind 24) 1 ; array list
                 (if (= kind 25) 1 ; bounded queue
-                    (if (= kind 26) 1 (if (= kind 28) 1 (= kind 29)))))))) ; descriptors, not private nodes
+                    (if (= kind 26) 1 (if (= kind 28) 1 (if (= kind 29) 1 (= kind 31))))))))) ; descriptors, not private nodes
 
 (defn circular_session_collection_predicate ((env :i64) (args :i64) (count :i64)) :i64
     (if (= count 1)

@@ -949,6 +949,10 @@
         ((eq? name 'doubly-linked-list-insert) '("dll_insert" 3 "laxis_reader_dll_session_insert"))
         ((eq? name 'doubly-linked-list-remove) '("dll_remove" 2 "laxis_reader_dll_session_remove"))
         ((eq? name 'doubly-linked-list-reverse) '("dll_reverse" 1 "laxis_reader_dll_session_reverse"))
+        ((eq? name 'graph) '("graph_make" 0 "laxis_reader_graph_session_make"))
+        ((eq? name 'graph-add-vertex) '("graph_add_vertex" 2 "laxis_reader_graph_session_add_vertex"))
+        ((eq? name 'graph-add-edge) '("graph_add_edge" 3 "laxis_reader_graph_session_add_edge"))
+        ((eq? name 'graph-neighbors) '("graph_neighbors" 2 "laxis_reader_graph_session_neighbors"))
         (else nil)))
 
 (defn arm64-boxed-studio-primitive? (name)

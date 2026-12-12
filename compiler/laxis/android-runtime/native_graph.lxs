@@ -1,0 +1,135 @@
+; Persistent directed graph [31, canonical vertex list, edge list, 0].
+; An edge is a cons pair of canonical vertex handles. The newest edge is
+; first internally; the public neighbor list is in insertion order.
+(defn graph_publish ((arena :i64) (words :i64) (vertices :i64) (edges :i64)) :i64
+    (let ((owner (+ (word_buffer_get arena 0 words) 1)))
+        (if (< (word_buffer_get arena 1 words) owner) -53
+            (let ((slot (* owner 4)))
+                (let ((tag (word_buffer_set arena slot words 31))
+                      (vs (word_buffer_set arena (+ slot 1) words vertices))
+                      (es (word_buffer_set arena (+ slot 2) words edges))
+                      (reserved (word_buffer_set arena (+ slot 3) words 0)))
+                    (if (if (= tag 0) (if (= vs 0) (if (= es 0) (= reserved 0) 0) 0) 0)
+                        (if (= (word_buffer_set arena 0 words owner) 0) owner -53) -53))))))
+
+(defn graph_room ((arena :i64) (words :i64) (slots :i64)) :i64
+    (= (< (- (word_buffer_get arena 1 words) (word_buffer_get arena 0 words)) slots) 0))
+
+(defn graph_find_vertex ((arena :i64) (words :i64) (vertices :i64) (key :i64)) :i64
+    (if (= vertices 0) 0
+        (let ((candidate (cc_field arena words vertices 1)))
+            (if (pairs_key_equal arena words candidate key) candidate
+                (graph_find_vertex arena words (cc_field arena words vertices 2) key)))))
+
+(defn graph_edge_present ((arena :i64) (words :i64) (edges :i64) (from :i64) (to :i64)) :i64
+    (if (= edges 0) 0
+        (let ((edge (cc_field arena words edges 1)))
+            (if (if (= from (cc_field arena words edge 1)) (= to (cc_field arena words edge 2)) 0)
+                1 (graph_edge_present arena words (cc_field arena words edges 2) from to)))))
+
+(defn graph_add_vertex ((arena :i64) (words :i64) (graph :i64) (key :i64)) :i64
+    (let ((valid (pairs_key_hash arena words key)))
+        (if (< valid 0) valid
+            (if (= (cc_kind arena words graph) 31)
+                (let ((vertices (cc_field arena words graph 1)) (edges (cc_field arena words graph 2)))
+                    (if (= (graph_find_vertex arena words vertices key) 0)
+                        (if (graph_room arena words 2)
+                            (let ((with_key (cc_cons arena words key vertices)))
+                                (if (< with_key 0) with_key (graph_publish arena words with_key edges))) -53)
+                        (graph_publish arena words vertices edges)))
+                -52))))
+
+(defn graph_add_edge_slots ((arena :i64) (words :i64) (vertices :i64)
+                            (edges :i64) (from :i64) (to :i64)
+                            (add_from :i64) (add_to :i64)) :i64
+    (if (graph_room arena words (+ 3 (+ add_from add_to)))
+        (let ((left (if (= add_from 0) vertices (cc_cons arena words from vertices))))
+            (if (< left 0) left
+                (let ((both (if (= add_to 0) left (cc_cons arena words to left))))
+                    (if (< both 0) both
+                        (let ((edge (cc_cons arena words from to)))
+                            (if (< edge 0) edge
+                                (let ((all (cc_cons arena words edge edges)))
+                                    (if (< all 0) all (graph_publish arena words both all)))))))))
+        -53))
+
+(defn graph_add_edge ((arena :i64) (words :i64) (graph :i64)
+                      (from :i64) (to :i64)) :i64
+    (let ((valid_from (pairs_key_hash arena words from))
+          (valid_to (pairs_key_hash arena words to)))
+        (if (< valid_from 0) valid_from
+            (if (< valid_to 0) valid_to
+                (if (= (cc_kind arena words graph) 31)
+                    (let ((vertices (cc_field arena words graph 1)) (edges (cc_field arena words graph 2)))
+                        (let ((found_from (graph_find_vertex arena words vertices from))
+                              (found_to (graph_find_vertex arena words vertices to)))
+                            (let ((first (if (= found_from 0) from found_from))
+                                  (same (pairs_key_equal arena words from to)))
+                                (let ((second (if same first (if (= found_to 0) to found_to))))
+                                    (if (graph_edge_present arena words edges first second)
+                                        (graph_publish arena words vertices edges)
+                                        (graph_add_edge_slots arena words vertices edges first second
+                                            (= found_from 0) (if same 0 (= found_to 0))))))))
+                    -52)))))
+
+(defn graph_count_outgoing ((arena :i64) (words :i64) (edges :i64)
+                            (key :i64) (count :i64)) :i64
+    (if (= edges 0) count
+        (let ((edge (cc_field arena words edges 1)))
+            (graph_count_outgoing arena words (cc_field arena words edges 2)
+                key (+ count (= key (cc_field arena words edge 1)))))))
+
+(defn graph_outgoing_list ((arena :i64) (words :i64) (edges :i64)
+                           (key :i64) (result :i64)) :i64
+    (if (= edges 0) result
+        (let ((edge (cc_field arena words edges 1)) (rest (cc_field arena words edges 2)))
+            (if (= key (cc_field arena words edge 1))
+                (let ((next (cc_cons arena words (cc_field arena words edge 2) result)))
+                    (if (< next 0) next (graph_outgoing_list arena words rest key next)))
+                (graph_outgoing_list arena words rest key result)))))
+
+(defn graph_neighbors ((arena :i64) (words :i64) (graph :i64) (key :i64)) :i64
+    (let ((valid (pairs_key_hash arena words key)))
+        (if (< valid 0) valid
+            (if (= (cc_kind arena words graph) 31)
+                (let ((vertex (graph_find_vertex arena words (cc_field arena words graph 1) key))
+                      (edges (cc_field arena words graph 2)))
+                    (if (= vertex 0) 0
+                        (let ((needed (graph_count_outgoing arena words edges vertex 0)))
+                            (if (graph_room arena words needed)
+                                (graph_outgoing_list arena words edges vertex 0) -53))))
+                -52))))
+
+(defn graph_session_make ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 0)
+        (let ((arena (circular_session_arena env)))
+            (let ((words (circular_session_words arena)))
+                (if (cc_arena_ok arena words) (graph_publish arena words 0 0) -53)))
+        -51))
+
+(defn graph_session_add_vertex ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (graph_add_vertex arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))
+
+(defn graph_session_add_edge ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 3)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (graph_add_edge arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) (word_buffer_get args 2 count)) -53)))
+            -52)
+        -51))
+
+(defn graph_session_neighbors ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (graph_neighbors arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))
