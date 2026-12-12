@@ -1035,6 +1035,31 @@
             "\n    bl laxis_native_studio_literal_put\n" (arm64-boxed-branch-error end)
             done ":\n")))
 
+(defn arm64-boxed-app-owned-text (bytes label end)
+    ; Text is immutable and equal by bytes. Keep the existing arena root
+    ; format (a pair) internal: app code only sees its text payload. Cache
+    ; unavailability, including a full table, uses the ordinary literal path.
+    (let ((site (text+ label "_app_text_site")) (cached (text+ label "_app_text_cached"))
+          (uncached (text+ label "_app_text_uncached")) (keep (text+ label "_app_text_keep"))
+          (done (text+ label "_app_text_done")))
+        (text+ ".pushsection .rodata.laxis_quote,\"a\",%progbits\n.p2align 2\n"
+            site ":\n    .byte 0\n.popsection\n"
+            "    ldr x0, [x29, #16]\n    adrp x1, " site "\n    add x1, x1, :lo12:" site
+            "\n    bl laxis_native_studio_literal_get\n    cmp x0, #0\n"
+            "    b.gt " cached "\n    b.lt " uncached "\n"
+            (arm64-boxed-bytes-call bytes (text+ label "_owned_text") "laxis_native_startup_literal_text" end)
+            "    str x0, [sp, #-16]!\n"
+            "    mov x1, x0\n    mov x2, #0\n    ldr x0, [x29, #16]\n    bl laxis_native_startup_pair\n"
+            "    cmp x0, #0\n    b.le " keep "\n"
+            "    mov x2, x0\n    ldr x0, [x29, #16]\n    adrp x1, " site
+            "\n    add x1, x1, :lo12:" site "\n    bl laxis_native_studio_literal_put\n"
+            keep ":\n    ldr x0, [sp], #16\n    b " done "\n"
+            cached ":\n    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_reader_native_read_car\n"
+            (arm64-boxed-branch-error end)
+            "    b " done "\n" uncached ":\n"
+            (arm64-boxed-bytes-call bytes (text+ label "_uncached_text") "laxis_native_startup_literal_text" end)
+            done ":\n")))
+
 (defn arm64-boxed-circular-primitive (name)
     (cond
         ((eq? name '%studio-worker-owner) '("worker_owner" 0 "laxis_reader_worker_binding_guest_owner"))
@@ -1413,8 +1438,11 @@
         ((bigint? value) (arm64-boxed-big value label end))
         ((string? value)
             (arm64-require (< (text-length value) 1025) "Boxed startup literal text limit")
-            (arm64-boxed-bytes-call (arm64-startup-text-bytes (text->codepoints value))
-                (text+ label "_text") "laxis_native_startup_literal_text" end))
+            (let ((bytes (arm64-startup-text-bytes (text->codepoints value))))
+                (if (= (arm64-startup-binding-op "%standalone-owned-text-literals" prior) 12)
+                    (arm64-boxed-app-owned-text bytes label end)
+                    (arm64-boxed-bytes-call bytes
+                        (text+ label "_text") "laxis_native_startup_literal_text" end))))
         ((symbol? value)
             (arm64-require (if (arm64-startup-name? value) true
                     (if (syntax-contextual? value) false

@@ -99,7 +99,8 @@
                     unit)
                 (let ((body (at (arm64-boxed-entry-body (cdr (cdr (cdr form)))) 1)))
                     (let ((work (arm64-app-expression-list body classes 0 session)))
-                        (set assembly (cons (arm64-boxed-linked-entry-with-state form index targets nil) assembly))
+                        (set assembly (cons (arm64-boxed-linked-entry-with-state form index targets
+                            (if session '(("%standalone-owned-text-literals" 12)) nil)) assembly))
                         (set classes (cons (list name (length params) (car work) (at work 1)) classes))
                         (set targets (cons (list name (length params) index nil) targets))
                         (set index (+ index 1))))))

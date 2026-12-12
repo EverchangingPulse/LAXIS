@@ -270,7 +270,8 @@ int main(void) {
     CHECK(laxis_native_app_owner_create(&b)==0 && b && a!=b);
     expect_session(a,"init","","","[true,[\"label\",\"Init\"],\"0\"]");
     expect_session(a,"register","first","0","[true,[\"label\",\"Register\"],\"1\"]");
-    expect_session(a,"fire","before","1","[true,[\"label\",\"Result\"],\"()\"]");
+    for (size_t i=0;i<256;i++)
+        expect_session(a,"fire","before","1","[true,[\"label\",\"Result\"],\"()\"]");
     expect_session(b,"tick","","","[true,[\"label\",\"Tick\"],\"0\"]");
     unsigned char storage[256];
     struct laxis_app_wire out={storage,sizeof storage,0};
@@ -292,9 +293,17 @@ int main(void) {
     int64_t final=0;
     for (;renders<16385 && final==0;++renders)
         final=laxis_native_app_owner_render(a,slice("fire"),slice(""),slice("0"),&out);
-    CHECK(renders>100 && renders<16385 && final==-53 && out.used==0);
+    CHECK(renders>1600 && renders<16385 && final==-53 && out.used==0);
     printf("PASS: owned renderer reports its finite value budget after %zu repeated calls\n",renders);
     expect_session(b,"fire","other","0","[true,[\"label\",\"Result\"],\"()\"]");
+    laxis_native_app_owner_close(&a);
+    CHECK(laxis_native_app_owner_create(&a)==0);
+    expect_session(a,"fill","","","[true,[\"label\",\"Full cache\"],\"0\"]");
+    expect_session(a,"init","","0","[true,[\"label\",\"Init\"],\"0\"]");
+    expect_session(a,"register","full","0","[true,[\"label\",\"Register\"],\"1\"]");
+    expect_session(a,"tick","","1","[true,[\"label\",\"Tick\"],\"1\"]");
+    expect_session(a,"fire","payload","1","[true,[\"label\",\"Result\"],\"(\\\"full:2:payload\\\")\"]");
+    puts("PASS: standalone literal table saturation falls back without dropping callbacks");
     laxis_native_app_owner_close(&a);
     laxis_native_app_owner_close(&b);
     puts("PASS: real standalone dispatch retains timer closure and subscriptions between renders, isolates peers, and clears on close");

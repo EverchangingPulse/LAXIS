@@ -47,7 +47,18 @@ bash "$root/build-studio-request-json-assembly.sh" --standalone-app "$bootstrap"
 timeout 15 "$qemu" ./native-app-test
 
 # Isolated opt-in native session profile. The default launcher is unchanged.
-cat > timer-entry.lxs <<'LXS'
+# Traverse more unique literal sites than the 512-entry owner cache.
+{
+    for group in {1..18}; do
+        printf '(defn fill-%s () (do' "$group"
+        for index in {1..30}; do printf ' "%s-%s"' "$group" "$index"; done
+        printf ' nil))\n'
+    done
+    printf '(defn fill () (do'
+    for group in {1..18}; do printf ' (fill-%s)' "$group"; done
+    printf ' nil))\n'
+} > timer-entry.lxs
+cat >> timer-entry.lxs <<'LXS'
 (defn dispatch (event argument state)
     (if (eq? event "init")
         (list (clock-ms) (list "label" "Init"))
@@ -58,7 +69,9 @@ cat > timer-entry.lxs <<'LXS'
                       (list "label" "Register")))
             (if (eq? event "tick")
                 (list (advance-time-ms 2) (list "label" "Tick"))
-                (list (emit-event 'fixture argument) (list "label" "Result"))))))
+                (if (eq? event "fill")
+                    (do (fill) (list 0 (list "label" "Full cache")))
+                    (list (emit-event 'fixture argument) (list "label" "Result")))))))
 LXS
 if bash "$driver" --boxed-app "$bootstrap" app.S timer-entry.lxs > rejected.out 2>&1; then
     echo "The default standalone profile unexpectedly accepted timers" >&2
