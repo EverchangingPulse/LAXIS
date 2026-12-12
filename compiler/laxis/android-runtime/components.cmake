@@ -466,9 +466,13 @@ function(laxis_generate_workspace_seed target)
         if(seed_PRODUCTION)
             set(stock_test "${CMAKE_CURRENT_BINARY_DIR}/${target}-stock-test.S")
             set(stock_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-stock-test-assembly.sh")
+            set(stock_test_profile)
+            if(seed_OWNED_SERVICES)
+                set(stock_test_profile --owned-services)
+            endif()
             add_custom_command(
                 OUTPUT "${stock_test}"
-                COMMAND "${laxis_seed_bash}" "${stock_driver}" "${seed_BOOTSTRAP}"
+                COMMAND "${laxis_seed_bash}" "${stock_driver}" ${stock_test_profile} "${seed_BOOTSTRAP}"
                     "${seed_STUDIO_SOURCE}" "${stock_test}"
                 DEPENDS "${stock_driver}" "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" ${seed_compiler_inputs}
                     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-closed-source-assembly.sh"
@@ -532,7 +536,10 @@ function(laxis_generate_workspace_seed target)
         target_compile_definitions("${target}" PRIVATE LAXIS_STOCK_NATIVE_TEST=1)
         laxis_add_boxed_restart_abi("${target}_boxed_restart_abi"
             ${services_profile} BOOTSTRAP "${seed_BOOTSTRAP}" WORKER_TARGET "${target}")
-        target_link_libraries("${target}" PRIVATE laxis_android_native_test_session "${target}_boxed_restart_abi")
+        target_link_libraries("${target}" PRIVATE "${target}_boxed_restart_abi")
+        if(NOT seed_OWNED_SERVICES)
+            target_link_libraries("${target}" PRIVATE laxis_android_native_test_session)
+        endif()
     endif()
     if(seed_FIRST_STAGE)
         target_link_libraries("${target}" PRIVATE laxis_android_data_activation)
@@ -731,6 +738,7 @@ function(laxis_add_boxed_restart_abi target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/timer_clock_policy.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_interpreter_wall_clock.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_studio_live_services.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_studio_test_owner.lxs"
         VERBATIM)
     add_library("${target}" STATIC "${generated}" "${timer_generated}")
     laxis_add_boxed_link_prepare("${target}_relocations" BOOTSTRAP "${restart_BOOTSTRAP}")

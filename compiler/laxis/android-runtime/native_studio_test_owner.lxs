@@ -1,0 +1,147 @@
+; Isolated linked Test process. Workspace Studio never borrows this arena.
+; An anonymous mapping keeps native addresses in the typed reader's range
+; without modifying Bionic pointer tags or the process allocator policy.
+(defn studio_test_prefix_offset () :i64 20480)
+(defn studio_test_frames_offset () :i64 24576)
+(defn studio_test_rows_offset () :i64 40960)
+(defn studio_test_timers_offset () :i64 303104)
+(defn studio_test_events_offset () :i64 352256)
+(defn studio_test_arena_offset () :i64 393216)
+(defn studio_test_log_offset () :i64 1708032)
+(defn studio_test_text_limit () :i64 1048576)
+(defn studio_test_owner_bytes () :i64 (+ (studio_test_log_offset) (studio_test_text_limit)))
+(defn studio_test_magic () :i64 5498704197976141147)
+(defn studio_test_scratch ((owner :i64)) :i64 (+ owner 20864))
+
+(defn studio_test_zero_result ((result :i64)) :i64
+    (let ((a (word_buffer_set result 0 4 0))
+          (b (word_buffer_set result 1 4 0))
+          (c (word_buffer_set result 2 4 0)))
+        (word_buffer_set result 3 4 0)))
+
+(defn studio_native_test_result_dispose ((result :i64)) :i64
+    (if (word_buffer_valid result 4)
+        ; malloc/free retain the original output pointer, including its tag.
+        (let ((released (studio_test_free (word_buffer_get result 0 4))))
+            (studio_test_zero_result result))
+        0))
+
+(defn studio_test_log_span ((env :i64)) :i64
+    (let ((prefix (studio_live_services_prefix env)))
+        (if (< prefix 0) -50
+            (if (if (= prefix (+ env (studio_test_prefix_offset)))
+                    (= (word_buffer_get prefix 4 25) (studio_test_magic)) 0)
+                prefix -50))))
+
+(defn studio_native_test_append ((env :i64) (value :i64)) :i64
+    (let ((prefix (studio_test_log_span env)))
+        (if (< prefix 0) prefix
+            (let ((scratch (studio_test_scratch env))
+                  (used (word_buffer_get prefix 5 25)))
+                (let ((view (studio_test_text_view (owned_timer_arena env) value scratch)))
+                    (let ((source (word_buffer_get scratch 0 2))
+                          (length (word_buffer_get scratch 1 2)))
+                        (if (if (= source 0) 0 (= (< length 0) 0))
+                            (if (if (< used 0) 0 (= (< (- (studio_test_text_limit) used) length) 0))
+                                (let ((copied (studio_test_copy (+ (+ env (studio_test_log_offset)) used)
+                                                  source length)))
+                                    (let ((saved (word_buffer_set prefix 5 25 (+ used length)))) value))
+                                -53)
+                            -52)))))))
+
+(defn studio_test_result_write ((owner :i64) (result :i64) (message :i64)
+                                (elapsed :i64) (passed :i64)) :i64
+    (let ((scratch (studio_test_scratch owner))
+          (prefix (+ owner (studio_test_prefix_offset))))
+        (let ((view (studio_test_text_view (owned_timer_arena owner) message scratch)))
+            (let ((source (word_buffer_get scratch 0 2))
+                  (size (word_buffer_get scratch 1 2))
+                  (used (word_buffer_get prefix 5 25)))
+                (if (if (= source 0) 0 (if (< size 0) 0 (= (< (studio_test_text_limit) size) 0)))
+                    (if (< (- (studio_test_text_limit) used) size) -53
+                        (let ((total (+ size used)))
+                            (let ((output (studio_test_malloc (+ total 1))))
+                                (if (= output 0) -53
+                                    (let ((log_done (studio_test_copy output (+ owner (studio_test_log_offset)) used))
+                                          (message_done (studio_test_copy (+ output used) source size))
+                                          (nul (studio_test_fill (+ output total) 0 1))
+                                          (a (word_buffer_set result 1 4 total))
+                                          (b (word_buffer_set result 2 4 elapsed))
+                                          (c (word_buffer_set result 3 4 passed)))
+                                        (word_buffer_set result 0 4 output))))))
+                    -52)))))
+
+(defn studio_test_result_value ((owner :i64) (value :i64) (elapsed :i64)
+                                (result :i64)) :i64
+    (let ((arena (owned_timer_arena owner)))
+        (if (= (owned_timer_kind arena value) 2)
+            (let ((flag (studio_test_car arena value)) (tail (studio_test_cdr arena value)))
+                (if (if (= (owned_timer_kind arena flag) 4)
+                        (if (= (owned_timer_kind arena tail) 2)
+                            (= (studio_test_cdr arena tail) 0) 0) 0)
+                    (let ((passed (owned_timer_word arena flag)))
+                        (if (if (= passed 0) 1 (= passed 1))
+                            (studio_test_result_write owner result (studio_test_car arena tail) elapsed passed)
+                            -52))
+                    -52))
+            -52)))
+
+(defn studio_test_invoke ((owner :i64) (bridge :i64) (entry :i64)
+                          (origin :i64) (result :i64)) :i64
+    (if (if (= (owned_timer_callable_arity owner bridge) 1)
+            (= (owned_timer_callable_arity owner entry) 0) 0)
+        (let ((prefix (+ owner (studio_test_prefix_offset)))
+              (scratch (studio_test_scratch owner)))
+            (let ((argv (word_buffer_set scratch 0 1 entry))
+                  (active (word_buffer_set prefix 4 25 (studio_test_magic))))
+                (let ((value (owned_timer_apply owner bridge -1 scratch 1)))
+                    (let ((inactive (word_buffer_set prefix 4 25 0)))
+                        (if (< value 0) value
+                            (let ((sample (owned_wall_capture scratch)))
+                                (let ((elapsed (if (< sample 0) -1 (timer_clock_elapsed sample origin))))
+                                    (if (< elapsed 0) elapsed
+                                        (studio_test_result_value owner value elapsed result)))))))))
+        -51))
+
+(defn studio_test_entries ((owner :i64) (installer :i64) (bridge :i64)
+                           (entry :i64) (origin :i64) (result :i64)) :i64
+    (let ((installed (studio_test_install installer owner)))
+        (if (< installed 0) installed
+            (let ((bridge_value (studio_test_callable owner bridge))
+                  (entry_value (studio_test_callable owner entry)))
+                (if (< bridge_value 0) bridge_value
+                    (if (< entry_value 0) entry_value
+                        (studio_test_invoke owner bridge_value entry_value origin result)))))))
+
+(defn studio_test_session ((owner :i64) (installer :i64) (bridge :i64)
+                           (entry :i64) (result :i64)) :i64
+    (let ((origin (owned_wall_capture (studio_test_scratch owner)))
+          (arena (+ owner (studio_test_arena_offset))))
+        (if (< origin 0) -1
+            (let ((arena_status (studio_test_arena_init arena 1310752 8192 (studio_test_text_limit))))
+                (if (< arena_status 0) arena_status
+                    (let ((env_status (studio_test_env_init owner arena
+                                        (+ owner (studio_test_frames_offset)) 1024
+                                        (+ owner (studio_test_rows_offset)) 8192)))
+                        (if (< env_status 0) env_status
+                            (let ((services (studio_launch_owned_services owner
+                                    (+ owner (studio_test_prefix_offset))
+                                    (+ owner (studio_test_timers_offset)) 1024
+                                    (+ owner (studio_test_events_offset)) 1024)))
+                                (if (< services 0) services
+                                    (studio_test_entries owner installer bridge entry origin result))))))))))
+
+(defn studio_native_test_execute ((installer :i64) (bridge :i64) (entry :i64)
+                                   (result :i64)) :i64
+    (if (if (word_buffer_valid result 4) (= (word_buffer_get result 0 4) 0) 0)
+        (if (if (= installer 0) 0 (if (< bridge 0) 0 (if (< entry 0) 0 (= (= bridge entry) 0))))
+            (let ((zero (studio_test_zero_result result)))
+                (let ((owner (studio_test_map 0 (studio_test_owner_bytes) 3 34 -1 0)))
+                    (if (< 0 owner)
+                        (let ((status (studio_test_session owner installer bridge entry result)))
+                            (let ((retired (studio_test_unmap owner (studio_test_owner_bytes))))
+                                (if (= retired 0) status
+                                    (let ((disposed (studio_native_test_result_dispose result))) -53))))
+                        -53)))
+            -3)
+        -3))

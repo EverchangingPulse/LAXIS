@@ -310,6 +310,28 @@ PYTHON
     grep -Fxq 'IDE check requires the linked Studio source; custom candidates are not supported' "$w/reject.err"
     test "$(ls -A -- "$w/check-workspace")" = user.lxs
     grep -Fxq 'existing workspace contents' "$w/check-workspace/user.lxs"
+    mkdir -p "$w/stock-workspace"
+    timeout 30 "$qemu" "$cli" studio-request "$w/stock-workspace" \
+        test-selected tests/core.lxs '' test-selected tests/core.lxs '' > "$w/stock-tests.out"
+    python3 - "$w/stock-tests.out" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for child in value:
+            yield from strings(child)
+models = [json.loads(row) for row in Path(sys.argv[1]).read_text().splitlines()]
+assert len(models) == 2, models
+assert all("PASS tests/core.lxs\ntrue" in strings(model) for model in models), models
+PYTHON
+    printf '\n; stale dependency for bundled Test verification\n' >> "$w/stock-workspace/src/native.lxs"
+    timeout 30 "$qemu" "$cli" studio-request "$w/stock-workspace" \
+        test-selected tests/core.lxs '' > "$w/stale-stock-test.out"
+    grep -Fq 'Bundled native test image is unavailable or out of date.' "$w/stale-stock-test.out"
+    echo "PASS: Studio runs the bundled native Test twice and rejects a changed dependency"
     echo "PASS: production CLI uses compiled Studio for Build/Test/Clean/Run/Mixed Run/Log and rejects untrusted input"
     echo "PASS: production IDE smoke check validates the linked startup view and leaves the workspace unchanged"
     exit 0

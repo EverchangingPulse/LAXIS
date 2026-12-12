@@ -1327,8 +1327,9 @@
 (defn arm64-boxed-live-services? (prior)
     ; Private build metadata; the public disposable timer lane always wins.
     (if (arm64-boxed-public-virtual-timer-lane? prior) false
-        (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
-            (= (arm64-startup-binding-op "%studio-live-owned-services-capability" prior) 12)
+        (if (= (arm64-startup-binding-op "%studio-live-owned-services-capability" prior) 12)
+            (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                true (= (arm64-startup-binding-op "%native-test-capability" prior) 12))
             false)))
 
 (defn arm64-boxed-live-service-call (value visible prior label end depth params targets locals)

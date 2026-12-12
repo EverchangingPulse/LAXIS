@@ -109,7 +109,16 @@ LXS
       (studio_live_event_on 5 "laxis_reader_owned_event_on")
       (studio_live_event_off 4 "laxis_reader_owned_event_off")
       (studio_live_event_emit 4 "laxis_reader_owned_event_live_emit")
-      (studio_live_make_closure 2 "laxis_studio_live_make_closure")))
+      (studio_live_make_closure 2 "laxis_studio_live_make_closure")
+      (studio_test_map 6 "mmap") (studio_test_unmap 2 "munmap")
+      (studio_test_malloc 1 "malloc") (studio_test_free 1 "free")
+      (studio_test_copy 3 "memcpy") (studio_test_fill 3 "memset")
+      (studio_test_arena_init 4 "laxis_arena_init")
+      (studio_test_env_init 6 "laxis_environment_init")
+      (studio_test_callable 2 "laxis_native_function_new")
+      (studio_test_car 2 "laxis_arena_car") (studio_test_cdr 2 "laxis_arena_cdr")
+      (studio_test_install 2 "laxis_studio_test_install_thunk")
+      (studio_test_text_view 3 "laxis_studio_test_text_view_thunk")))
 (defn studio-live-thunk (op arity)
     (let ((label (text+ ".Lstudiolive" op)))
         (text+ ".p2align 2\n" label ":\n"
@@ -119,6 +128,22 @@ LXS
             "    mov x1, #" op "\n    b laxis_reader_live_service_call\n"
             ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n"
             "    .quad " arity ", 0, " label "\n.popsection\n")))
+(defn studio-test-abi ()
+    (text+
+        ".text\n.p2align 2\n.hidden laxis_studio_test_install_thunk\n"
+        "laxis_studio_test_install_thunk:\n"
+        "    mov x16, x0\n    mov x0, x1\n    br x16\n"
+        ".p2align 2\n.hidden laxis_studio_test_text_view_thunk\n"
+        "laxis_studio_test_text_view_thunk:\n"
+        "    stp x29, x30, [sp, #-32]!\n    str x2, [sp, #16]\n"
+        "    bl laxis_arena_text_view\n    ldr x2, [sp, #16]\n"
+        "    stp x0, x1, [x2]\n    ldp x29, x30, [sp], #32\n    ret\n"
+        ".global laxis_native_test_execute\n"
+        ".set laxis_native_test_execute,laxis_reader_studio_native_test_execute\n"
+        ".global laxis_native_test_result_dispose\n"
+        ".set laxis_native_test_result_dispose,laxis_reader_studio_native_test_result_dispose\n"
+        ".global laxis_native_test_append\n.hidden laxis_native_test_append\n"
+        ".set laxis_native_test_append,laxis_reader_studio_native_test_append\n"))
 (defn studio-live-thunks ()
     (text+ ".text\n.p2align 2\n.global __wrap_laxis_studio_launch_services\n"
            ".hidden __wrap_laxis_studio_launch_services\n"
@@ -129,6 +154,7 @@ LXS
            "    mov x10, #24\n    madd x1, x1, x10, x9\n    mov x2, #0\n    b laxis_native_closure_new\n"
            ".Lstudiolivearity:\n    mov x0, #-51\n    ret\n"
            ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n.Lstudiolivedescriptors:\n.popsection\n"
+           (studio-test-abi)
            (studio-live-thunk 0 2) (studio-live-thunk 1 2) (studio-live-thunk 2 1)
            (studio-live-thunk 3 0) (studio-live-thunk 4 1) (studio-live-thunk 5 1)
            (studio-live-thunk 6 2) (studio-live-thunk 7 1) (studio-live-thunk 8 2)))
@@ -162,7 +188,8 @@ elif [[ $mode == fixture ]]; then src=("$root/tests/native-owned-virtual-timer-o
 elif [[ $mode == wall-mock || $mode == wall-real ]]; then
     src=("$root/android-runtime/native_owned_wall_clock.lxs" "$root/tests/native-owned-wall-clock.lxs")
 fi
-if [[ $mode == live ]]; then src+=("$root/android-runtime/native_studio_live_services.lxs"); fi
+if [[ $mode == live ]]; then src+=("$root/android-runtime/native_studio_live_services.lxs"
+    "$root/android-runtime/native_studio_test_owner.lxs"); fi
 entry=emit
 if [[ $mode == wall-* ]]; then entry=emit-${mode#wall-}; fi
 "$bootstrap" call-task "$work/compiler.lxs" "$entry" "($(cat "${src[@]}")

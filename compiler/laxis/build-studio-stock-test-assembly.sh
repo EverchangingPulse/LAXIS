@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Build-owned source and ARM64 entry for the bundled Studio core test.
 set -euo pipefail
-if (( $# != 3 )); then echo "Usage: $0 LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+test_profile=--boxed-test
+if [[ ${1:-} == --owned-services ]]; then test_profile=--boxed-owned-test; shift; fi
+if (( $# != 3 )); then echo "Usage: $0 [--owned-services] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -e -- "$1")
 studio=$(realpath -e -- "$2")
 out=$(realpath -m -- "$3")
@@ -14,7 +16,7 @@ cp -- "$studio" studio.lxs
 mkdir -p project/src project/tests
 "$bootstrap" call-task "$root/android-runtime/studio_stock_test_source.lxs" extract src/native.lxs | head -c -1 > project/src/native.lxs
 "$bootstrap" call-task "$root/android-runtime/studio_stock_test_source.lxs" extract tests/core.lxs | head -c -1 > project/tests/core.lxs
-"$root/build-closed-source-assembly.sh" --boxed-test project "$bootstrap" program.S \
+"$root/build-closed-source-assembly.sh" "$test_profile" project "$bootstrap" program.S \
     project/src/native.lxs project/tests/core.lxs
 
 emit_bytes() {

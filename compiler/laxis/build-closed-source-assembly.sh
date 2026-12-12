@@ -5,11 +5,13 @@ set -euo pipefail
 callbacks='()'
 mode=0
 test_root=
+owned_test=false
 if [[ ${1:-} == --boxed-app || ${1:-} == --boxed-app-session ]]; then
     if [[ $1 == --boxed-app-session ]]; then mode=6; else mode=5; fi
     shift
-elif [[ ${1:-} == --boxed-test ]]; then
-    (( $# >= 5 )) || { echo "Usage: $0 --boxed-test PROJECT_ROOT LAXIS_BOOTSTRAP OUTPUT [DEPENDENCY.lxs ...] TEST.lxs" >&2; exit 2; }
+elif [[ ${1:-} == --boxed-test || ${1:-} == --boxed-owned-test ]]; then
+    if [[ $1 == --boxed-owned-test ]]; then owned_test=true; fi
+    (( $# >= 5 )) || { echo "Usage: $0 [--boxed-test|--boxed-owned-test] PROJECT_ROOT LAXIS_BOOTSTRAP OUTPUT [DEPENDENCY.lxs ...] TEST.lxs" >&2; exit 2; }
     test_root=$(realpath -e -- "$2")
     [[ -d "$test_root" && "$test_root" != / ]] || { echo "Expected a specific project directory" >&2; exit 2; }
     mode=4
@@ -124,7 +126,7 @@ cd "$work"
                 (staged_source_units (cdr names) (+ index 1))))))
 (defn collect_unit_assembly (units)
     (if (null? units) "" (text+ (at (car units) 2) (collect_unit_assembly (cdr units)))))
-(defn emit (names callbacks mode paths)
+(defn emit (names callbacks mode paths owned-test)
     (let ((sources (staged_source_units (read names) 0))
           (descriptors (read callbacks)) (profile (read mode)))
         (if (if (= profile 5) true (= profile 6))
@@ -135,7 +137,7 @@ cd "$work"
                     (arm64-closed-startup sources units descriptors))))
             (if (= profile 4)
                 (list true (arm64-test-catalogue sources (read paths)
-                    (read (text+ "(" (read-text-file "native_test.lxs") "\n)"))))
+                    (read (text+ "(" (read-text-file "native_test.lxs") "\n)")) (read owned-test)))
                 (if (= profile 3)
                     (list true (arm64-boxed-linked-catalogue sources descriptors))
                     (let ((units (arm64-closed-source-units sources)))
@@ -146,7 +148,7 @@ LXS
 } > compiler.lxs
 
 pending=$(mktemp -- "$out_dir/.laxis-assembly.XXXXXXXX")
-"$bootstrap" call-task "$work/compiler.lxs" emit "$names" "$callbacks" "$mode" "$test_paths" > emitted.S
+"$bootstrap" call-task "$work/compiler.lxs" emit "$names" "$callbacks" "$mode" "$test_paths" "$owned_test" > emitted.S
 sed '$ {/^[[:space:]]*$/d;}' emitted.S > "$pending"
 test -s "$pending"
 mv -fT -- "$pending" "$out"

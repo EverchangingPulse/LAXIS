@@ -1,6 +1,6 @@
 ; Offline native test-image producer. All dependencies are supplied and
 ; parsed as source; no input is evaluated or loaded by the bootstrap.
-(defn arm64-test-catalogue (sources paths prelude)
+(defn arm64-test-catalogue (sources paths prelude owned?)
     (arm64-require (if (cons? sources) (= (length paths) (length sources)) false)
         "Native test image requires one path for each source unit")
     (arm64-require (= (map (fn (form) (at form 1)) prelude) '(assert-equal print native-test-run))
@@ -40,7 +40,9 @@
             (let ((name "test_program.lxs"))
                 (text+ (arm64-boxed-linked-catalogue-with-state (list (list name forms))
                            (map (fn (form) (list name (text+ (at form 1)))) forms)
-                           '(("%native-test-capability" 12)))
+                           (if owned?
+                               '(("%native-test-capability" 12) ("%studio-live-owned-services-capability" 12))
+                               '(("%native-test-capability" 12))))
                     ".pushsection .rodata.laxis_test,\"a\",%progbits\n.p2align 3\n"
                     ".global laxis_aot_test_bridge_index\n.hidden laxis_aot_test_bridge_index\nlaxis_aot_test_bridge_index:\n.quad 2\n"
                     ".global laxis_aot_test_entry_index\n.hidden laxis_aot_test_entry_index\nlaxis_aot_test_entry_index:\n.quad "
