@@ -748,7 +748,7 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {1,0,studio_primitive_ex_message},{1,0,studio_primitive_ex_data},{1,0,studio_primitive_ex_cause},
         {1,0,studio_primitive_throw},{1,0,studio_primitive_condition_trace},
         {1,0,studio_primitive_syntax_contextual},{1,0,studio_primitive_syntax_datum},
-        {1,0,studio_primitive_signal}
+        {1,0,studio_primitive_signal},{NATIVE_VARIADIC_ARITY,0,studio_primitive_list}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],

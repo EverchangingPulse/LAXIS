@@ -332,6 +332,22 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-values")
+            (let ((x 99) (build-values values) (order 0))
+                (cond
+                  ((eq? argument "too-many") (let-values (((a) (values 1 2))) a))
+                  ((eq? argument "too-few") (let-values (((a b) (values 1))) a))
+                  ((eq? argument "improper") (let-values (((a) (cons 1 2))) a))
+                  (else
+                    (let-values (((x z) (funcall build-values
+                                  (do (set order (+ (* order 10) 1)) 2)
+                                  (do (set order (+ (* order 10) 2)) 3)))
+                                 ((y) (values (do (set order (+ (* order 10) 3)) x)))
+                                 (() (values)))
+                      (let ((reader (fn () z)))
+                        (list x (funcall reader) y order
+                              (eq? build-values values) (not (eq? build-values list))
+                              (null? (funcall build-values)))))))))
         ((eq? event "ui-native-condition-handlers")
             (cond
               ((eq? argument "invalid") (handler-bind ((condition 7)) 0))
@@ -741,6 +757,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-condition-trace
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-syntax-scope
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-condition-handlers
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-values
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

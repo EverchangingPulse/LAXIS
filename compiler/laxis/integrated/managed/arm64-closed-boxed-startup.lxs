@@ -134,7 +134,7 @@
         (true nil)))
 
 (defn arm64-boxed-primitive-name? (name)
-    (if (arm64-control-name-member? name '(list host-files host-ide-source text+ class new raw-set-slot error dictionary)) true
+    (if (arm64-control-name-member? name '(list values host-files host-ide-source text+ class new raw-set-slot error dictionary)) true
         (if (if (eq? name 'cons) true (if (eq? name 'map) true (if (eq? name 'append) true (eq? name 'reduce)))) true
             (if (null? (arm64-boxed-binary-primitive name))
                 (not (null? (arm64-boxed-unary-primitive name))) true))))
@@ -246,6 +246,58 @@
                     (arm64-boxed-body body visible prior label end (+ depth 1) 0 params targets
                         (list (append (at plan 1) (car locals)) reserved (arm64-boxed-cell-mode? locals)) self))))))
 
+(defn arm64-boxed-values-plan (bindings next)
+    (let ((seen nil) (slot next))
+        (let ((rows (for/list ((binding bindings))
+            (arm64-require (if (list? binding) (if (= (length binding) 2)
+                (list? (car binding)) false) false) "Invalid native let-values binding")
+            (let ((destinations (for/list ((name (car binding)))
+                (arm64-require (arm64-startup-name? name) "Invalid native let-values name")
+                (arm64-require (null? (arm64-boxed-local name (list seen 0)))
+                    "Duplicate native let-values binding")
+                (let ((entry (list name slot)))
+                    (set slot (+ slot 1))
+                    (set seen (cons entry seen))
+                    entry))))
+                (list destinations (at binding 1))))))
+            (list rows seen slot))))
+
+(defn arm64-boxed-store-values (destinations locals end)
+    (apply text+ (for/list ((entry destinations))
+        (text+ "    ldr x1, [sp]\n    ldr x0, [x29, #16]\n    bl laxis_reader_native_read_car\n"
+            (arm64-boxed-branch-error end)
+            (if (arm64-boxed-cell-mode? locals) (arm64-boxed-cell-new end) "")
+            "    str x0, [x29, #" (arm64-boxed-slot (at entry 1)) "]\n"
+            "    ldr x1, [sp]\n    ldr x0, [x29, #16]\n    bl laxis_reader_native_read_cdr\n"
+            (arm64-boxed-branch-error end) "    str x0, [sp]\n"))))
+
+(defn arm64-boxed-let-values (expr visible prior label end depth params targets locals self)
+    (arm64-require (if (list? expr) (if (< 2 (length expr)) (< (length expr) 35) false) false)
+        "Native let-values needs bindings and 1..32 body expressions")
+    (arm64-require (if (arm64-boxed-unshadowed? 'let-values visible prior params locals)
+        (null? (arm64-boxed-target 'let-values targets)) false) "Native let-values is shadowed")
+    (let ((bindings (at expr 1)) (next (at locals 1)) (position 0))
+        (arm64-require (if (list? bindings) (< (length bindings) 33) false)
+            "Native let-values binding limit")
+        (let ((plan (arm64-boxed-values-plan bindings next)))
+            (let ((reserved (at plan 2)) (cells (arm64-boxed-cell-mode? locals)))
+                (arm64-require (< reserved 17) "Native let-values local slot limit")
+                (let ((outer (list (car locals) reserved cells)))
+                    (text+ (apply text+ (for/list ((row (car plan)))
+                        (let ((here (text+ label "_values_" position)) (destinations (car row)))
+                            (set position (+ position 1))
+                            (text+ (arm64-boxed-startup-value (at row 1) visible prior
+                                    here end (+ depth 1) params targets outer)
+                                "    mov x1, x0\n    ldr x0, [x29, #16]\n    mov x2, #" (length destinations)
+                                "\n    bl laxis_reader_native_require_values\n"
+                                (arm64-boxed-branch-error end)
+                                (if (null? destinations) ""
+                                    (text+ "    str x0, [sp, #-16]!\n"
+                                        (arm64-boxed-store-values destinations outer end)
+                                        "    add sp, sp, #16\n"))))))
+                        (arm64-boxed-body (cdr (cdr expr)) visible prior label end (+ depth 1) 0 params
+                            targets (list (append (at plan 1) (car locals)) reserved cells) self)))))))
+
 (defn arm64-boxed-target (name catalogue)
     (if (null? catalogue) nil
         (if (eq? (text+ name) (text+ (car (car catalogue)))) (car catalogue)
@@ -348,6 +400,8 @@
             (arm64-boxed-if value visible prior label end depth params targets locals self))
         ((arm64-source-head? value 'cond)
             (arm64-boxed-cond value visible prior label end depth params targets locals self))
+        ((arm64-source-head? value 'let-values)
+            (arm64-boxed-let-values value visible prior label end depth params targets locals self))
         ((arm64-source-head? value 'let)
             (arm64-boxed-let value visible prior label end depth params targets locals self))
         ((arm64-source-head? value 'do)
@@ -812,7 +866,7 @@
         ((eq? value 'ex-cause) 43) ((eq? value 'throw) 44)
         ((eq? value 'condition-trace) 45)
         ((eq? value 'syntax-contextual?) 46) ((eq? value 'syntax->datum) 47)
-        ((eq? value 'signal) 48)
+        ((eq? value 'signal) 48) ((eq? value 'values) 49)
         (else nil)))
 
 (defn arm64-boxed-interpreter-root? (symbol prior)
@@ -903,6 +957,8 @@
                             "Native quoted pairs require a persistent native data session")
                         (arm64-boxed-studio-quote data label end))
                     (arm64-boxed-quoted-data data label end 0))))
+        ((arm64-source-head? value 'let-values)
+            (arm64-boxed-let-values value visible prior label end depth params targets locals nil))
         ((arm64-source-head? value 'let)
             (arm64-boxed-let value visible prior label end depth params targets locals nil))
         ((arm64-source-head? value 'do)
@@ -1230,7 +1286,7 @@
             (arm64-boxed-binary value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'if)
             (arm64-boxed-if value visible prior label end depth params targets locals nil))
-        ((arm64-boxed-startup-constructor? value)
+        ((if (arm64-source-head? value 'values) true (arm64-boxed-startup-constructor? value))
             (arm64-require (list? value) "Improper boxed startup constructor call")
             (let ((op (car value)) (n (length (cdr value))))
                 (arm64-require (if (not (syntax-contextual? op)) (< (arm64-boxed-parameter-index op params 0) 0) false) "Contextual boxed startup constructor")
@@ -1238,13 +1294,13 @@
                         (if (null? (arm64-reader-lookup op visible))
                             (< (arm64-startup-binding-op (text+ op) prior) 0) false) false)
                     "Boxed startup constructor is shadowed")
-                (arm64-require (if (eq? op 'list) (< n 257) (= n 2)) "Wrong boxed startup constructor arity")
+                (arm64-require (if (eq? op 'cons) (= n 2) (< n 257)) "Wrong boxed startup constructor arity")
                 (text+ (arm64-boxed-startup-arguments (cdr value) visible prior label end (+ depth 1) 0 params targets locals)
-                    (if (eq? op 'list)
-                        (text+ "    mov x0, #0\n" (arm64-boxed-startup-list-tail n end))
+                    (if (eq? op 'cons)
                         (text+ "    ldr x2, [sp], #16\n    ldr x1, [sp], #16\n"
                             "    ldr x0, [x29, #16]\n    bl laxis_native_startup_pair\n"
-                            (arm64-boxed-branch-error end))))))
+                            (arm64-boxed-branch-error end))
+                        (text+ "    mov x0, #0\n" (arm64-boxed-startup-list-tail n end))))))
         ((if (cons? value) (if (symbol? (car value))
             (not (null? (arm64-boxed-target (car value) targets))) false) false)
             (arm64-boxed-direct-call value (arm64-boxed-target (car value) targets)

@@ -557,6 +557,29 @@ static int numeric_functions_dispatch(int fd) {
     return 0;
 }
 
+static int native_values_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    const struct laxis_studio_text event=str("ui-native-values");
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t result=laxis_studio_dispatch(&env,fd,event,empty,empty);
+    if (result<0) fprintf(stderr,"Values dispatch returned %lld\n",(long long)result);
+    const int64_t expected[]={2,3,99,123,1,1,1};
+    for (int i=0;i<7;++i) {
+        CHECK(result>0);
+        const int64_t answer=laxis_arena_car(memory,result);
+        CHECK(laxis_arena_kind(memory,answer)==(i<4 ? 3 : 4));
+        CHECK(laxis_arena_scalar_payload(memory,answer)==expected[i]);
+        result=laxis_arena_cdr(memory,result);
+    }
+    CHECK(result==0);
+    CHECK(laxis_studio_dispatch(&env,fd,event,str("too-many"),empty)==-51);
+    CHECK(laxis_studio_dispatch(&env,fd,event,str("too-few"),empty)==-51);
+    CHECK(laxis_studio_dispatch(&env,fd,event,str("improper"),empty)==-57);
+    puts("PASS: native values and let-values preserve ordering, lexical bindings and list checks");
+    return 0;
+}
+
 static int native_condition_handlers_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     const struct laxis_studio_text event=str("ui-native-condition-handlers");
@@ -1899,6 +1922,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-native-condition-trace") ? native_condition_trace_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-syntax-scope") ? native_syntax_scope_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-condition-handlers") ? native_condition_handlers_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-native-values") ? native_values_dispatch(fd) :
             !strcmp(argv[2],"dispatch-compiler-inspector") ? compiler_inspector_dispatch(fd) :
             !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :

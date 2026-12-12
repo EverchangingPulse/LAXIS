@@ -383,6 +383,10 @@
                         (if (= sink 0) -53
                             (native_text_sink_done env sink (native_text_append_list arena sink items)))))))))
 
+(defn native_require_values ((env :i64) (values :i64) (expected :i64)) :i64
+    (let ((count (native_map_list_size (native_arena env) values 0)))
+        (if (< count 0) count (if (= count expected) values -51))))
+
 (defn native_map_values ((env :i64) (arena :i64) (fn_value :i64)
                          (list_value :i64) (results :i64) (index :i64)) :i64
     (if (= list_value 0) 0
