@@ -45,6 +45,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/native_trie.lxs" trie.lxs
     cp "$root/android-runtime/native_value_introspection.lxs" value-introspection.lxs
     cp "$root/android-runtime/native_resource_types.lxs" resource-types.lxs
+    cp "$root/../../lib/collections.lxs" promise-library.lxs
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
     cp "$root/android-runtime/native_doubly_linked_list.lxs" doubly-linked.lxs
     cp "$root/android-runtime/native_dictionary_pairs.lxs" dictionary-pairs.lxs
@@ -325,7 +326,7 @@ fi
                   priority-queue priority-queue-push priority-queue-peek priority-queue-pop priority-queue->list priority-queue? priority-queue-size
                   priority-queue-empty? stack-trace
                   text-line-index text-line-index? text-line-count text-line-at
-                  trie trie-insert trie-lookup trie-prefix type-of value-size socket? window?)))))
+                  trie trie-insert trie-lookup trie-prefix type-of value-size socket? window? %shared-lazy-array?)))))
 
 (defn stage-policy ()
     (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))
@@ -352,12 +353,34 @@ fi
             (launch-has-dispatch? (cdr definitions)))))
 ; Only the launcher may select a closed group from the deployed source.
 ; Ordinary overlay helpers still see earlier definitions only.
+(defn launch-promise-root-names ()
+    '(%promise-class %lazy-builder-class))
+
+(defn launch-promise-helpers ()
+    '(make-promise %forward-next %forward-cycle? %force-promise force))
+
+(defn launch-promise-library ()
+    (read (text+ "(" (read-text-file "promise-library.lxs") "\n)")))
+
+(defn launch-promise-root-declarations ()
+    (let ((roots (filter
+                    (fn (form) (if (arm64-phase-form? form 'def 3)
+                        (arm64-startup-symbol-in? (at form 1) (launch-promise-root-names)) false))
+                    (launch-promise-library))))
+        (arm64-require (= (map (fn (form) (at form 1)) roots) (launch-promise-root-names))
+            "Missing or out-of-order stock promise classes")
+        roots))
+
+(defn launch-promise-bindings ()
+    (map (fn (form) (list 'set (at form 1) (at form 2)))
+        (launch-promise-root-declarations)))
+
 (defn launch-helper-name? (name)
     (if (arm64-independent-ir-typed-name? name) true
         (if (symbol? name)
             (if (syntax-contextual? name) false
                 (arm64-control-name-member? name
-                    '(%adaptive-set-dimensions %layout-lxd-read %g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view
+                    '(%forward-next %forward-cycle? %force-promise %adaptive-set-dimensions %layout-lxd-read %g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view
                       %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-check-term %wiki-load! %wiki-lower %wiki-bounded-keys %wiki-visit %wiki-unique %wiki-words %wiki-join %wiki-intersect %wiki-root-keys)))
             false)))
 ; Only the build-owned phase unit may request private interpreter names.
@@ -593,7 +616,9 @@ fi
                             (let ((bytes (arm64-startup-text-bytes (text->codepoints (at form 2)))))
                                 (arm64-require (< (length bytes) 32769) "Oversized layout source")
                                 (list (text+ (at form 1)) 5 0 bytes ""))
-                            (arm64-startup-row form nil 0 nil))) forms)
+                            (if (arm64-startup-symbol-in? (at form 1) (launch-promise-root-names))
+                                (list (text+ (at form 1)) 2 0 nil "")
+                                (arm64-startup-row form nil 0 nil)))) forms)
                     (list (list "layout-embedded-source" 6 0 (text->codepoints "layout-default-source") ""))))
           (label "laxis_aot_activate_studio_post_seed"))
         (text+ ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
@@ -2298,8 +2323,11 @@ fi
         (launch-alien-studio forms)
         (launch-git-production-entry forms)
         (launch-production-dispatchers forms)
-        '((defn studio-entry () (set git-history-page-edges (list "" "")) (set layout-style-edit-key 'button-radius) (studio-layout-initialize) (chat-load-access) (view))
-          (defn studio-dispatch (event argument edited) (dispatch event argument edited)))))
+        (list
+            (append '(defn studio-entry ()) (launch-promise-bindings)
+                '((set git-history-page-edges (list "" "")) (set layout-style-edit-key 'button-radius)
+                  (studio-layout-initialize) (chat-load-access) (view)))
+            '(defn studio-dispatch (event argument edited) (dispatch event argument edited)))))
 
 (defn launch-policy (forms production?)
     (arm64-require (launch-defaults-match? forms '(def git-history-page-edges (list "" "")))
@@ -2448,10 +2476,16 @@ fi
                        (read (text+ "(" (read-text-file "native-task.lxs") "\n)"))
                        (launch-app-policy)
                        (read (text+ "(" (read-text-file "project-export.lxs") "\n)"))
+                       (if production?
+                           (launch-renderer-declarations (launch-promise-library)
+                               (launch-promise-helpers) "stock promise library")
+                           nil)
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))
-          (post-seed (append (launch-post-seed-forms forms) '((def studio-asm-cache nil) (def studio-workspace-plan-cache nil) (def git-history-page-edges nil) (def layout-style-edit-key nil) (def layout-validation-cache nil)))))
+          (post-seed (append (launch-post-seed-forms forms)
+                        (if production? (map (fn (name) (list 'def name nil)) (launch-promise-root-names)) nil)
+                        '((def studio-asm-cache nil) (def studio-workspace-plan-cache nil) (def git-history-page-edges nil) (def layout-style-edit-key nil) (def layout-validation-cache nil)))))
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
                                ("layout-mode-override" 11) ("layout-accessory-enabled" 11)

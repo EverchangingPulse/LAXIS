@@ -40,3 +40,7 @@
 
 (defn resource_session_window_p ((env :i64) (args :i64) (count :i64)) :i64
     (resource_predicate env args count 47))
+
+; Existing force returns this exact handle, without touching any element.
+(defn resource_session_shared_lazy_array_p ((env :i64) (args :i64) (count :i64)) :i64
+    (resource_predicate env args count 48))
