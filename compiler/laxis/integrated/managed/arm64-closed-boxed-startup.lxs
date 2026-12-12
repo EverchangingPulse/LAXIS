@@ -100,6 +100,7 @@
 
 (defn arm64-boxed-binary-primitive (op)
     (cond
+        ((eq? op '%studio-shared-lazy-array-ref) "laxis_reader_shared_native_ref")
         ((eq? op '%studio-eager-array-ref) "laxis_reader_resource_eager_array_ref")
         ((eq? op '%studio-eager-vector-ref) "laxis_reader_resource_eager_vector_ref")
         ((eq? op '%studio-eager-tuple-ref) "laxis_reader_resource_eager_tuple_ref")
@@ -1079,6 +1080,7 @@
         ((eq? name 'semaphore) '("semaphore" 1 "laxis_reader_semaphore_session_make"))
         ((eq? name 'semaphore-acquire!) '("semaphore_acquire" 2 "laxis_reader_semaphore_session_acquire"))
         ((eq? name 'semaphore-release!) '("semaphore_release" 1 "laxis_reader_semaphore_session_release"))
+        ((eq? name 'shared-lazy-array) '("shared_lazy_array" 1 "laxis_reader_shared_session_make"))
         (else nil)))
 
 (defn arm64-boxed-studio-primitive? (name)

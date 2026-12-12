@@ -1,0 +1,53 @@
+(defn shared_test_symbol ((arena :i64) (name :i64) (length :i64)) :i64
+    (let ((text (stack_trace_box_text arena 640 name length)))
+        (if (< text 0) text
+            (if (= (word_buffer_set arena (* 4 text) 640 7) 0) text -53))))
+
+(defn shared_test_descriptor ((arena :i64) (op :i64) (value :i64)) :i64
+    (let ((tail (cc_cons arena 640 value 0)))
+        (if (< tail 0) tail (cc_cons arena 640 op tail))))
+
+(defn shared_test_slots ((arena :i64) (array :i64) (zero :i64) (one :i64)
+                         (two :i64) (bound :i64)) :i64
+    (let ((first_state (+ array 2)) (second_state (+ array 4)))
+        (if (if (= (cc_field arena 640 first_state 1) 0)
+                (= (cc_field arena 640 second_state 1) 0) 0)
+            (if (= (shared_ref arena 640 array two) -52)
+                (if (= (shared_ref arena 640 array zero) 0)
+                    (if (if (= (cc_field arena 640 first_state 1) 2)
+                            (= (cc_field arena 640 second_state 1) 0) 0)
+                        (let ((draw (shared_ref arena 640 array one)))
+                            (if (if (= (cc_kind arena 640 draw) 10)
+                                    (= (shared_ref arena 640 array one) draw) 0)
+                                (let ((base (pairs_text_base arena 640)))
+                                    (if (shared_big_less (+ base (cc_field arena 640 draw 1))
+                                            (+ base (cc_field arena 640 bound 1)) 8) 0 7))
+                                6))
+                        5)
+                    4)
+                3)
+            2)))
+
+(defn shared_test_array ((arena :i64) (literal :i64) (random :i64) (bound :i64)) :i64
+    (let ((first (shared_test_descriptor arena literal 0))
+          (second (shared_test_descriptor arena random bound))
+          (zero (cc_box_scalar arena 640 3 0)) (one (cc_box_scalar arena 640 3 1))
+          (two (cc_box_scalar arena 640 3 2)))
+        (let ((tail (cc_cons arena 640 second 0)))
+            (let ((entries (cc_cons arena 640 first tail)))
+                (let ((array (shared_make arena 640 entries)))
+                    (if (= (cc_kind arena 640 array) 48)
+                        (shared_test_slots arena array zero one two bound) 1))))))
+
+(defn test () :i64
+    (let ((arena (static_word_buffer 640)) (limit (static_word_buffer 2)))
+        (let ((init (cc_init arena 640 100)) (span (word_buffer_set arena 3 640 1024))
+              (low (word_buffer_set limit 0 2 7)) (high (word_buffer_set limit 1 2 64)))
+            (if (if (= init 0) (if (= span 0) (if (= low 0) (= high 0) 0) 0) 0)
+                (let ((literal (shared_test_symbol arena (shared_literal_address) 7))
+                      (random (shared_test_symbol arena (shared_random_address) 6))
+                      (bound (stack_trace_box_text arena 640 limit 9)))
+                    (if (= (word_buffer_set arena (* bound 4) 640 10) 0)
+                        (shared_test_array arena literal random bound)
+                        8))
+                9))))

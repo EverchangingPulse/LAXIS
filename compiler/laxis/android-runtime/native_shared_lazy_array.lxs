@@ -1,0 +1,164 @@
+; Native shared lazy array [48, count, 0, 0]. The contiguous slot pairs are
+; [50, operation, input handle, reserved result handle] and
+; [51, atomic pending/running/ready state, 0, 0].
+; Reserving output storage does not evaluate any slot. A successful read
+; publishes once with release ordering and does not allocate shared data.
+(defn shared_scalar_ok ((arena :i64) (words :i64) (value :i64)) :i64
+    (let ((kind (cc_kind arena words value)))
+        (if (< kind 0) 0
+            (if (if (= kind 0) 1 (= kind 14)) 1
+                (if (if (= kind 1) 1 (= kind 3)) 1
+                    (if (if (= kind 4) 1 (= kind 9)) 1
+                        (if (= kind 10) 1
+                            (if (= kind 7) (< (cc_field arena words value 3) 1) 0))))))))
+
+(defn shared_opcode ((arena :i64) (words :i64) (symbol :i64)) :i64
+    (if (if (= (cc_kind arena words symbol) 7)
+            (if (< (cc_field arena words symbol 3) 1) (pairs_text_valid arena words symbol) 0) 0)
+        (let ((address (+ (pairs_text_base arena words) (cc_field arena words symbol 1)))
+              (length (cc_field arena words symbol 2)))
+            (if (if (= length 7) (pairs_equal_bytes address (shared_literal_address) 0 7) 0) 0
+                (if (if (= length 6) (pairs_equal_bytes address (shared_random_address) 0 6) 0) 1 -52)))
+        -52))
+
+(defn shared_big_top ((base :i64) (index :i64)) :i64
+    (if (< index 0) -1
+        (if (= (literal_byte base index) 0) (shared_big_top base (- index 1)) index)))
+
+(defn shared_random_bound ((arena :i64) (words :i64) (input :i64)) :i64
+    (let ((kind (cc_kind arena words input)))
+        (if (= kind 3) (if (< 0 (cc_field arena words input 1)) kind -52)
+            (if (= kind 9) (if (< 0 (cc_field arena words input 1)) kind -52)
+                (if (if (= kind 10) (pairs_text_valid arena words input) 0)
+                    (let ((base (+ (pairs_text_base arena words) (cc_field arena words input 1)))
+                          (length (cc_field arena words input 2)))
+                        (if (if (< 0 length) (< (literal_byte base (- length 1)) 128) 0)
+                            (if (< -1 (shared_big_top base (- length 1))) kind -52) -52)) -52)))))
+
+(defn shared_reserved_bigint ((arena :i64) (words :i64) (input :i64)) :i64
+    (let ((offset (word_buffer_get arena 2 words)) (length (cc_field arena words input 2))
+          (slot (+ (word_buffer_get arena 0 words) 1)))
+        (if (if (< (word_buffer_get arena 1 words) slot) 1
+                (< (word_buffer_get arena 3 words) (+ offset length))) -53
+            (let ((boxed (ordered_store_slot arena words slot 10 offset length 0)))
+                (if (< boxed 0) boxed
+                    (let ((allocated (word_buffer_set arena 2 words (+ offset length))))
+                        (if (< allocated 0) -53
+                            (if (= (word_buffer_set arena 0 words slot) 0) slot -53))))))))
+
+(defn shared_reserved_result ((arena :i64) (words :i64) (input :i64) (op :i64)) :i64
+    (if (= op 0) input
+        (let ((kind (shared_random_bound arena words input)))
+            (if (< kind 0) kind
+                (if (= kind 10) (shared_reserved_bigint arena words input)
+                    (cc_box_scalar arena words kind 0))))))
+
+(defn shared_parse_entry ((arena :i64) (words :i64) (entry :i64) (slot :i64)) :i64
+    (if (= (cc_count_list arena words entry 0) 2)
+        (let ((op (shared_opcode arena words (cc_field arena words entry 1)))
+              (input (cc_field arena words (cc_field arena words entry 2) 1)))
+            (if (< op 0) op
+                (if (shared_scalar_ok arena words input)
+                    (let ((memo (shared_reserved_result arena words input op)))
+                        (if (< memo 0) memo
+                            (let ((data (ordered_store_slot arena words slot 50 op input memo))
+                                  (state (ordered_store_slot arena words (+ slot 1) 51 0 0 0)))
+                                (if (< data 0) data state)))) -52)))
+        -52))
+
+(defn shared_write_entries ((arena :i64) (words :i64) (entries :i64) (slot :i64)) :i64
+    (if (= entries 0) 0
+        (let ((written (shared_parse_entry arena words (cc_field arena words entries 1) slot)))
+            (if (< written 0) written
+                (shared_write_entries arena words (cc_field arena words entries 2) (+ slot 2))))))
+
+(defn shared_restore ((arena :i64) (words :i64) (value_mark :i64) (byte_mark :i64) (status :i64)) :i64
+    (let ((value (word_buffer_set arena 0 words value_mark))
+          (text (word_buffer_set arena 2 words byte_mark)))
+        (if (if (= value 0) (= text 0) 0) status -53)))
+
+(defn shared_make ((arena :i64) (words :i64) (entries :i64)) :i64
+    (let ((count (cc_count_list arena words entries 0))
+          (mark (word_buffer_get arena 0 words)) (text (word_buffer_get arena 2 words)))
+        (if (< count 0) count
+            (let ((owner (+ mark 1)))
+                (let ((end (+ owner (* count 2))))
+                    (if (< (word_buffer_get arena 1 words) end) -53
+                        (let ((reserved (word_buffer_set arena 0 words end)))
+                            (if (< reserved 0) -53
+                                (let ((written (shared_write_entries arena words entries (+ owner 1))))
+                                    (if (< written 0) (shared_restore arena words mark text written)
+                                        (let ((published (ordered_store_slot arena words owner 48 count 0 0)))
+                                            (if (< published 0) (shared_restore arena words mark text published)
+                                                owner))))))))))))
+
+(defn shared_big_mask ((byte :i64) (mask :i64)) :i64
+    (if (< byte mask) mask (shared_big_mask byte (+ (* mask 2) 1))))
+
+(defn shared_big_less ((draw :i64) (limit :i64) (index :i64)) :i64
+    (if (< index 0) 0
+        (let ((a (literal_byte draw index)) (b (literal_byte limit index)))
+            (if (= a b) (shared_big_less draw limit (- index 1)) (< a b)))))
+
+(defn shared_draw_big ((draw :i64) (limit :i64) (top :i64) (mask :i64)) :i64
+    (let ((done (shared_fill_random draw (+ top 1))))
+        (if (< done 0) done
+            (let ((masked (shared_mask_byte draw top mask)))
+                (if (< masked 0) masked
+                    (if (shared_big_less draw limit top) 0 (shared_draw_big draw limit top mask)))))))
+
+(defn shared_big_result ((arena :i64) (words :i64) (input :i64) (memo :i64)) :i64
+    (let ((base (pairs_text_base arena words)) (length (cc_field arena words input 2)))
+        (let ((limit (+ base (cc_field arena words input 1))) (draw (+ base (cc_field arena words memo 1))))
+            (let ((top (shared_big_top limit (- length 1))))
+                (let ((done (shared_draw_big draw limit top (shared_big_mask (literal_byte limit top) 1))))
+                    (if (< done 0) done
+                        (let ((high (shared_big_top draw top)))
+                            (let ((used (if (< high 0) 1
+                                          (if (< (literal_byte draw high) 128) (+ high 1) (+ high 2)))))
+                                (let ((terminator (if (if (< high 0) 0 (= used (+ high 2)))
+                                                      (shared_mask_byte draw (+ high 1) 0) 0)))
+                                    (if (< terminator 0) terminator
+                                        (if (= (word_buffer_set arena (+ (* memo 4) 2) words used) 0)
+                                            0 -53)))))))))))
+
+(defn shared_random_result ((arena :i64) (words :i64) (input :i64) (memo :i64)) :i64
+    (let ((kind (cc_kind arena words input)))
+        (if (= kind 10) (shared_big_result arena words input memo)
+            (let ((status (shared_draw_word (+ (+ arena (* memo 32)) 8)
+                                           (cc_field arena words input 1) kind)))
+                (if (< status 0) status 0)))))
+
+(defn shared_compute ((arena :i64) (words :i64) (slot :i64) (state :i64) (memo :i64)) :i64
+    (let ((claim (shared_claim_state state)))
+        (if (< claim 0) claim
+            (if (= claim 0) memo
+                (let ((status (if (= (cc_field arena words slot 1) 0) 0
+                                (shared_random_result arena words (cc_field arena words slot 2) memo))))
+                    (let ((released (shared_publish_state state (if (< status 0) 0 2))))
+                        (if (< released 0) released (if (< status 0) status memo))))))))
+
+(defn shared_ref ((arena :i64) (words :i64) (array :i64) (index :i64)) :i64
+    (if (if (= (cc_kind arena words array) 48) (= (cc_kind arena words index) 3) 0)
+        (let ((offset (cc_field arena words index 1)) (size (cc_field arena words array 1)))
+            (if (if (< offset 0) 0 (< offset size))
+                (let ((slot (+ (+ array 1) (* 2 offset))))
+                    (if (if (= (cc_kind arena words slot) 50) (= (cc_kind arena words (+ slot 1)) 51) 0)
+                        (shared_compute arena words slot (+ (+ arena (* (+ slot 1) 32)) 8)
+                            (cc_field arena words slot 3)) -52)) -52))
+        -52))
+
+(defn shared_session_make ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (shared_make arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn shared_native_ref ((env :i64) (array :i64) (index :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words) (shared_ref arena words array index) -53))))

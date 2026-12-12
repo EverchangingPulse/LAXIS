@@ -90,6 +90,8 @@
             (error "lazy-builder is not sealed"))))
 
 (defn array-ref (array index)
-    (if (studio-lazy-builder? array)
-        (studio-lazy-builder-ref array index)
-        (%studio-eager-array-ref array index)))
+    (if (%shared-lazy-array? array)
+        (%studio-shared-lazy-array-ref array index)
+        (if (studio-lazy-builder? array)
+            (studio-lazy-builder-ref array index)
+            (%studio-eager-array-ref array index))))

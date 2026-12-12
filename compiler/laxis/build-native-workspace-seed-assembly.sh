@@ -49,6 +49,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/native_semaphore.lxs" semaphore.lxs
     cp "$root/android-runtime/studio_lazy_builder.lxs" lazy-builder.lxs
     cp "$root/android-runtime/studio_lazy_sequences.lxs" lazy-sequences.lxs
+    cp "$root/android-runtime/native_shared_lazy_array.lxs" shared-lazy-array.lxs
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
     cp "$root/android-runtime/native_doubly_linked_list.lxs" doubly-linked.lxs
     cp "$root/android-runtime/native_dictionary_pairs.lxs" dictionary-pairs.lxs
@@ -150,6 +151,46 @@ fi
         "    add w9, w9, #1\n    stlxr w10, w9, [x0]\n    cbnz w10, .Lsem_release\n"
         "    mov x1, #129\n    mov x2, #1\n    mov x8, #98\n    svc #0\n    mov x0, #0\n    ret\n"
         ".Lsem_full:\n    clrex\n    mov x0, #-52\n    ret\n"))
+
+(defn launch-shared-lazy-kernel ()
+    (text+
+        (launch-trace-label "literal" "literal")
+        (launch-trace-label "random" "random")
+        ".text\n.p2align 2\n.hidden laxis_shared_fill_random\nlaxis_shared_fill_random:\n"
+        "    mov x3, x0\n    mov x4, x1\n.Lshared_random_fill:\n    cbz x4, .Lshared_fill_ok\n"
+        "    mov x0, x3\n    mov x1, x4\n    mov x2, #0\n    mov x8, #278\n    svc #0\n"
+        "    cmn x0, #4\n    b.eq .Lshared_random_fill\n    cmp x0, #0\n    b.le .Lshared_random_fail\n"
+        "    add x3, x3, x0\n    sub x4, x4, x0\n    b .Lshared_random_fill\n"
+        ".Lshared_fill_ok:\n    mov x0, #0\n    ret\n.Lshared_random_fail:\n    mov x0, #-50\n    ret\n"
+        ".p2align 2\n.hidden laxis_shared_mask_byte\nlaxis_shared_mask_byte:\n"
+        "    ldrb w9, [x0, x1]\n    and w9, w9, w2\n    strb w9, [x0, x1]\n    mov x0, #0\n    ret\n"
+        ".p2align 2\n.hidden laxis_shared_draw_word\nlaxis_shared_draw_word:\n"
+        "    stp x19, x20, [sp, #-48]!\n    stp x21, x30, [sp, #16]\n"
+        "    mov x19, x0\n    mov x20, x1\n    mov x21, x2\n"
+        ".Lshared_word_draw:\n    add x0, sp, #32\n    mov x1, #8\n    bl laxis_shared_fill_random\n"
+        "    tbnz x0, #63, .Lshared_word_end\n    ldr x9, [sp, #32]\n    cmp x21, #9\n    b.eq .Lshared_real\n"
+        "    neg x10, x20\n    udiv x11, x10, x20\n    msub x10, x11, x20, x10\n"
+        "    cmp x9, x10\n    b.lo .Lshared_word_draw\n"
+        "    udiv x11, x9, x20\n    msub x9, x11, x20, x9\n    b .Lshared_word_store\n"
+        ".Lshared_real:\n    lsr x9, x9, #11\n    ucvtf d0, x9\n"
+        "    movz x10, #0x3ca0, lsl #48\n    fmov d1, x10\n    fmov d2, x20\n"
+        "    fmul d0, d0, d1\n    fmul d0, d0, d2\n    fcmp d0, d2\n"
+        "    fmov x9, d0\n    b.lt .Lshared_word_store\n    sub x9, x20, #1\n"
+        ".Lshared_word_store:\n    str x9, [x19]\n    mov x0, #0\n"
+        ".Lshared_word_end:\n    ldp x21, x30, [sp, #16]\n    ldp x19, x20, [sp], #48\n    ret\n"
+        ".p2align 2\n.hidden laxis_shared_claim_state\nlaxis_shared_claim_state:\n"
+        "    mov x3, x0\n.Lshared_claim_retry:\n    ldaxr w9, [x3]\n    cbnz w9, .Lshared_claim_busy\n"
+        "    mov w9, #1\n    stlxr w10, w9, [x3]\n    cbnz w10, .Lshared_claim_retry\n"
+        "    mov x0, #1\n    ret\n.Lshared_claim_busy:\n    clrex\n    cmp w9, #2\n    b.eq .Lshared_claim_cached\n"
+        "    cmp w9, #1\n    b.ne .Lshared_claim_bad\n"
+        "    stp x3, xzr, [sp, #-16]!\n    mov x0, x3\n    mov x1, #128\n    mov x2, #1\n"
+        "    mov x3, #0\n    mov x4, #0\n    mov x5, #0\n    mov x8, #98\n    svc #0\n"
+        "    ldp x3, xzr, [sp], #16\n    cbz x0, .Lshared_claim_retry\n"
+        "    cmn x0, #11\n    b.eq .Lshared_claim_retry\n    cmn x0, #4\n    b.eq .Lshared_claim_retry\n"
+        ".Lshared_claim_bad:\n    mov x0, #-50\n    ret\n.Lshared_claim_cached:\n    mov x0, #0\n    ret\n"
+        ".p2align 2\n.hidden laxis_shared_publish_state\nlaxis_shared_publish_state:\n"
+        "    stlr w1, [x0]\n    mov x1, #129\n    mov w2, #0x7fffffff\n    mov x8, #98\n    svc #0\n"
+        "    mov x0, #0\n    ret\n"))
 
 (defn launch-circular-cons ()
     (text+
@@ -349,6 +390,30 @@ fi
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
               (circular_session_words 1 "laxis_reader_circular_session_words")
               ))
+        (launch-shared-lazy-kernel)
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file "shared-lazy-array.lxs") "\n)"))
+            '((native_buffer_capability 0 "")
+              (shared_literal_address 0 "laxis_stack_trace_literal_address")
+              (shared_random_address 0 "laxis_stack_trace_random_address")
+              (cc_kind 3 "laxis_reader_cc_kind")
+              (cc_field 4 "laxis_reader_cc_field")
+              (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+              (cc_box_scalar 4 "laxis_reader_cc_box_scalar")
+              (cc_count_list 4 "laxis_reader_cc_count_list")
+              (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
+              (pairs_text_base 2 "laxis_reader_pairs_text_base")
+              (pairs_text_valid 3 "laxis_reader_pairs_text_valid")
+              (pairs_equal_bytes 4 "laxis_reader_pairs_equal_bytes")
+              (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
+              (circular_session_arena 1 "laxis_reader_circular_session_arena")
+              (circular_session_words 1 "laxis_reader_circular_session_words")
+              (shared_mask_byte 3 "laxis_shared_mask_byte")
+              (shared_fill_random 2 "laxis_shared_fill_random")
+              (shared_draw_word 3 "laxis_shared_draw_word")
+              (shared_claim_state 1 "laxis_shared_claim_state")
+              (shared_publish_state 2 "laxis_shared_publish_state")
+              ))
         (apply text+
             (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
                 '(circular-list list->circular-list circular-list->list circular-list-ref circular-list-append circular-list-insert
@@ -377,7 +442,7 @@ fi
                   priority-queue priority-queue-push priority-queue-peek priority-queue-pop priority-queue->list priority-queue? priority-queue-size
                   priority-queue-empty? stack-trace
                   text-line-index text-line-index? text-line-count text-line-at
-                  trie trie-insert trie-lookup trie-prefix type-of value-size socket? window? %shared-lazy-array? semaphore semaphore-acquire! semaphore-release!)))))
+                  trie trie-insert trie-lookup trie-prefix type-of value-size socket? window? %shared-lazy-array? semaphore semaphore-acquire! semaphore-release! shared-lazy-array)))))
 
 (defn stage-policy ()
     (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))
