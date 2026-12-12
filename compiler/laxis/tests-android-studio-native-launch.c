@@ -353,6 +353,32 @@ static int view_contains(struct text_view view,const char *needle) {
     return 0;
 }
 
+static int git_history_report_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t rows=laxis_studio_dispatch(&env,fd,str("ui-git-history-report"),empty,empty);
+    if (rows<0) fprintf(stderr,"Git history returned %lld\n",(long long)rows);
+    CHECK(rows>0);
+    expect_text(laxis_arena_car(memory,rows),"abcdef0123456789");
+    rows=laxis_arena_cdr(memory,rows);
+    const int64_t selection=laxis_arena_car(memory,rows);
+    expect_text(laxis_arena_car(memory,selection),"1234567890abcdef");
+    CHECK(laxis_arena_cdr(memory,selection)==0);
+    rows=laxis_arena_cdr(memory,rows);
+    const int64_t targets=laxis_arena_car(memory,rows);
+    expect_text(laxis_arena_car(memory,targets),"");
+    expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,targets)),"abcdef0123456789");
+    rows=laxis_arena_cdr(memory,rows);
+    expect_text(laxis_arena_car(memory,rows),"1234567890abcdef");
+    rows=laxis_arena_cdr(memory,rows);
+    expect_text(laxis_arena_car(memory,rows),"abcdef0123456789");
+    rows=laxis_arena_cdr(memory,rows);
+    expect_text(laxis_arena_car(memory,laxis_arena_car(memory,rows)),"git-shell");
+    puts("PASS: native Git history rejects duplicate and unknown selections and compares with latest");
+    return 0;
+}
+
 static int git_partial_dispatch(int fd,int stale) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1069,6 +1095,7 @@ int main(int argc,char **argv) {
             !strncmp(argv[2],"dispatch-git-editor-",20) ? git_editor_dispatch(fd,argv[2]+20) :
             !strcmp(argv[2],"dispatch-git-conflict-confirm") ? git_conflict_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-conflict-stale") ? git_conflict_dispatch(fd,1) :
+            !strcmp(argv[2],"dispatch-git-history-report") ? git_history_report_dispatch(fd) :
             !strcmp(argv[2],"dispatch-git-partial-guarded") ? git_partial_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-partial-stale") ? git_partial_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-export-bad-dispatch") ? export_inputs_dispatch(fd,1) :

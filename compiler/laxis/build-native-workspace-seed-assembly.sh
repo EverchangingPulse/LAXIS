@@ -40,6 +40,9 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/studio_project_export.lxs" project-export.lxs
     cp "$root/../../android/app/src/main/assets/docs/standalone-app-plan.lxs" standalone-app-plan.lxs
     cp "$root/android-runtime/studio_project_dependency.lxs" project-dependency.lxs
+    if (( profile == 3 )); then
+        cp "$root/../../lib/alien-git.lxs" alien-git.lxs
+    fi
 fi
 if (( profile==2 )); then
     head -c 262145 -- "$entry" > entry.lxs
@@ -210,7 +213,10 @@ fi
                     (list 'payload (list layout-mode-override layout-accessory-enabled)))) "\n"))))))
 
 (defn launch-post-seed-forms (forms)
-    (let ((text-roots (append (launch-layout-text-roots) '(alien-session-conflict adaptive-destination adaptive-prefer chat-model git-target-path git-diff-tab git-watch-notice git-operation-notice git-pending
+    (let ((text-roots (append (launch-layout-text-roots) '(alien-session-conflict alien-session-root alien-session-project alien-session-name
+                       alien-session-base alien-session-expected alien-session-position alien-session-tip
+                       alien-session-base-oid alien-session-file-path alien-session-reading
+                       alien-session-kind alien-session-command adaptive-destination adaptive-prefer chat-model git-target-path git-diff-tab git-watch-notice git-operation-notice git-pending
                        ide-live-entry ide-live-modules ide-live-active ide-live-previous
                        ide-release runtime-identity layout-message
                        storage-state chat-state chat-usage chat-draft chat-attachment-label ps-build-profile-path selected-module property-owner chat-access-path chat-answer chat-agent-edit chat-agent-new chat-agent-command-name
@@ -233,7 +239,12 @@ fi
           (bool-roots '(observer-dirty layout-preview debug-active debug-paused adaptive-chat-pinned git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
                         %g-wiki-show-markup git-files-visible git-change-view git-history-more
                         git-editor-enabled git-editor-mapped git-editor-blame-enabled chat-opened chat-shell))
-          (nil-roots '(git-deferred git-compare-options chat-models property-key editor-undo-list editor-redo-list %wiki-tables git-editor-status git-admin-choices git-partial-header git-partial-hunks git-partial-hunk git-conflict-stages git-rebase-rows git-stash-entries github-entries github-draft github-confirmation debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
+          (nil-roots '(alien-session-edits alien-session-edit-ids alien-session-paths
+                       alien-session-selected alien-session-queue alien-session-graph alien-session-scopes
+                       alien-session-scope-queue alien-session-scope-current alien-session-scope-bases
+                       alien-session-scope-side-queue alien-session-scope-side-current alien-session-scope-sides
+                       alien-session-scope-entries alien-session-scope-comparison alien-session-scope-preview
+                       alien-session-files alien-session-projected git-deferred git-compare-options chat-models property-key editor-undo-list editor-redo-list %wiki-tables git-editor-status git-admin-choices git-partial-header git-partial-hunks git-partial-hunk git-conflict-stages git-rebase-rows git-stash-entries github-entries github-draft github-confirmation debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
           (word-roots '(editor-find-offset debug-index window-width window-height git-history-page git-diff-next git-rebase-selected github-page github-request-sequence))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
@@ -947,6 +958,36 @@ fi
               git-compare-choice-list git-compare-pick git-compare-valid? git-compare-revision-args
               git-compare-status-entry git-compare-path git-compare-refresh git-compare-select
               git-compare-result git-compare-command git-file-diff git-tab-command git-show-commit))))
+
+(defn launch-git-history-actions (forms)
+    (map (fn (name) (launch-scalar-definition forms name))
+        '(git-report-commit git-history-page-size git-history-visible-commit?
+          git-history-index git-history-neighbors git-history-select git-history-diff
+          git-history-compare git-history-page-options git-history-browser-command
+          git-history-file-command git-reflog-command git-history-load-page
+          git-history-browser git-history-page-event git-history-search git-history-filter-select
+          git-history-filter-value-event git-history-file git-report-entries git-report-page-step
+          git-report-page-result git-reflog-browser git-report-select git-admin-divergence
+          git-admin-name? git-admin-short-ref git-admin-ref-list git-admin-result git-file-write
+          git-actions git-advanced-menu)))
+
+(defn launch-alien-travel-command (library)
+    (let ((form (launch-scalar-definition library 'alien-travel-command)))
+        (arm64-require (= (at form 2) '(name old position tip log next before after redo))
+            "Unexpected Alien travel command argument order")
+        ; The native entry has eight parameter slots. Group the two immutable
+        ; commit identities without rewriting the validated command body.
+        (list 'defn 'studio-alien-travel-command '(name old position tip log next commits redo)
+            (cons 'let (cons '((before (car commits)) (after (at commits 1)))
+                (cdr (cdr (cdr form))))))))
+
+(defn launch-git-production-entry (forms)
+    (let ((command (launch-scalar-definition forms 'git-command)))
+        (list (launch-scalar-definition forms 'git-result)
+              ; Keep every original dispatch branch, in order, within the
+              ; native body size bound. Missing handlers remain build errors.
+              (append (list 'defn 'git-command (at command 2))
+                      (launch-chat-router-body (cdr (cdr (cdr command))))))))
 
 (defn launch-git-editor-actions (forms)
     (append
@@ -1738,11 +1779,25 @@ fi
         (launch-editor-actions forms)
         (launch-project-command forms)
         (launch-ui-router forms)
+        (let ((library (read (text+ "(" (read-text-file "alien-git.lxs") "\n)"))))
+            (append
+                '((defn alien-shell-quote (value) (git-shell-quote value)))
+                (map (fn (name) (launch-scalar-definition library name))
+                    '(alien-all? alien-name? alien-path? alien-text-suffix? alien-workspace-name?
+                      alien-workspace-prefix alien-travel-query))
+                (list (launch-alien-travel-command library))))
+        (map (fn (name) (launch-scalar-definition forms name))
+            '(alien-studio-focus alien-studio-output alien-session-valid? alien-session-reset
+              alien-session-start alien-session-fail alien-session-read alien-session-confirm
+              alien-session-source-leases alien-session-workspace-query alien-session-travel alien-session-ai))
+        (launch-git-production-entry forms)
         (launch-production-dispatchers forms)
-        '((defn studio-entry () (studio-layout-initialize) (chat-load-access) (view))
+        '((defn studio-entry () (set git-history-page-edges (list "" "")) (studio-layout-initialize) (chat-load-access) (view))
           (defn studio-dispatch (event argument edited) (dispatch event argument edited)))))
 
 (defn launch-policy (forms production?)
+    (arm64-require (launch-defaults-match? forms '(def git-history-page-edges (list "" "")))
+        "Studio Git history page-edge default changed")
     (arm64-require (launch-defaults-match? forms '(def layout-mode-override (quote auto)))
         "Studio layout-mode default changed")
     (arm64-require (launch-defaults-match? forms '(def layout-accessory-enabled true))
@@ -1860,6 +1915,7 @@ fi
                              git-partial-line-header git-partial-build-patch git-partial-guard git-partial-apply
                              git-partial-select git-revert-file-start git-revert-file-confirmation
                              git-revert-file-apply git-partial-result git-partial-command))
+                       (launch-git-history-actions forms)
                        (launch-renderer-declarations forms '(terminal-command) "native terminal routing")
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)
@@ -1874,7 +1930,7 @@ fi
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))
-          (post-seed (append (launch-post-seed-forms forms) '((def studio-asm-cache nil) (def studio-workspace-plan-cache nil)))))
+          (post-seed (append (launch-post-seed-forms forms) '((def studio-asm-cache nil) (def studio-workspace-plan-cache nil) (def git-history-page-edges nil)))))
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
                                ("layout-mode-override" 11) ("layout-accessory-enabled" 11)

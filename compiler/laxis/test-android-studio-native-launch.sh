@@ -116,6 +116,18 @@ cat > dispatch.lxs <<'LXS'
                 (git-conflict-event "git-conflict-resolve" "ours")
                 (list git-conflict-active git-conflict-base git-conflict-ours git-conflict-theirs
                     git-conflict-worktree build-action git-admin-command git-output)))
+        ((eq? event "ui-git-history-report")
+            (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
+                (git-history-browser)
+                (git-admin-result "history-browser" (text+
+                    "Git fixture\n* LAXIS-COMMIT:abcdef0123456789 Newest\n"
+                    "* LAXIS-COMMIT:1234567890abcdef Previous\n[exit 0]"))
+                (git-history-select "1234567890abcdef")
+                (git-history-select "unknown")
+                (git-history-select "1234567890abcdef")
+                (let ((targets git-history-targets) (selection git-history-selection))
+                    (git-history-compare "latest")
+                    (list git-history-latest selection targets git-compare-left git-compare-right build-action))))
         ((eq? event "ui-git-partial")
             (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
                 (set git-diff-tab "1") (set git-file "src/fixture.lxs")
@@ -285,6 +297,7 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-conflict-stale
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-partial-guarded
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-partial-stale
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-history-report
         printf '%s\n' '(+ 1 2)' '(+ 3 4)' > "$mode/src/git-editor-fixture.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-valid
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-stale
