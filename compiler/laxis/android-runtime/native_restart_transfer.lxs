@@ -1,0 +1,27 @@
+; A restart is a control transfer, not a condition. The distinct signed
+; status travels through cleanup but ordinary condition handlers cannot catch
+; it. The private boxed slot carries values owned by this invocation's arena.
+(defn restart_transport_make ((env :i64) (target :i64) (clause :i64) (values :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words)
+                (if (if (= (cc_kind arena words target) 7)
+                        (if (= (cc_kind arena words clause) 2)
+                            (if (= values 0) 1 (= (cc_kind arena words values) 2)) 0) 0)
+                    (let ((slot (+ (word_buffer_get arena 0 words) 1)))
+                        (if (< (word_buffer_get arena 1 words) slot) -53
+                            (let ((written (ordered_store_slot arena words slot 53 target clause values)))
+                                (if (< written 0) written
+                                    (if (= (word_buffer_set arena 0 words slot) 0)
+                                        (- -2097152 slot) -53)))))
+                    -52)
+                -53))))
+
+(defn restart_transport_field ((env :i64) (status :i64) (field :i64)) :i64
+    (if (if (< status -2097152) (if (< 0 field) (< field 4) 0) 0)
+        (let ((arena (circular_session_arena env)) (slot (- -2097152 status)))
+            (let ((words (circular_session_words arena)))
+                (if (cc_arena_ok arena words)
+                    (if (= (cc_kind arena words slot) 53) (cc_field arena words slot field) -52)
+                    -53)))
+        -52))

@@ -56,6 +56,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/native_text_values.lxs" text-values.lxs
     cp "$root/android-runtime/native_function_metadata.lxs" function-metadata.lxs
     cp "$root/android-runtime/native_record_apply.lxs" record-apply.lxs
+    cp "$root/android-runtime/native_restart_transfer.lxs" restart-transfer.lxs
     cp "$root/android-runtime/native_test.lxs" native-test.lxs
     cp "$root/android-runtime/native_grapheme_ranges.lxd" grapheme-ranges.lxd
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
@@ -2616,6 +2617,17 @@ fi
                   (studio-layout-initialize) (chat-load-access) (view)))
             '(defn studio-dispatch (event argument edited) (dispatch event argument edited)))))
 
+(defn launch-private-restart ()
+    (arm64-standalone-reader-unit
+        (read (text+ "(" (read-text-file "restart-transfer.lxs") "\n)"))
+        '((native_buffer_capability 0 "")
+          (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+          (cc_kind 3 "laxis_reader_cc_kind")
+          (cc_field 4 "laxis_reader_cc_field")
+          (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
+          (circular_session_arena 1 "laxis_reader_circular_session_arena")
+          (circular_session_words 1 "laxis_reader_circular_session_words"))))
+
 (defn launch-record-apply ()
     (text+
         (launch-circular-descriptor '("record_new" -2 "laxis_reader_native_record_new"))
@@ -2826,6 +2838,7 @@ fi
           (arm64-require (null? (at entry 2)) "studio-entry must take zero arguments")
           (text+
               (launch-record-apply)
+              (launch-private-restart)
               (launch-post-seed-assembly post-seed)
               (launch-origin-assembly forms bindings)
               (launch-git-target-assembly forms bindings)

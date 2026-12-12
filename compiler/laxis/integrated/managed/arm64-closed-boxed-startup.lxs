@@ -638,6 +638,42 @@
                     (arm64-boxed-protect (car plan) (at plan 1) visible prior label stop depth params targets reserved))
                 (at plan 2) visible prior label end depth params targets locals))))
 
+(defn arm64-boxed-private-restart-binding (status position slot cells end)
+    (text+ "    ldr x0, [x29, #16]\n    ldr x1, [x29, #" status "]\n"
+        "    mov x2, #" position "\n    bl laxis_reader_restart_transport_field\n"
+        (arm64-boxed-branch-error end)
+        (if cells (arm64-boxed-cell-new end) "")
+        "    str x0, [x29, #" (arm64-boxed-slot slot) "]\n"))
+
+(defn arm64-boxed-private-restart-case (form visible prior label end depth params targets locals)
+    (let ((clause (at form 2)) (first (at locals 1)) (cells (arm64-boxed-cell-mode? locals)))
+        (arm64-require (if (list? clause) (if (< 2 (length clause))
+                    (if (eq? (car clause) '%li-restart-transport) (not (syntax-contextual? (car clause))) false)
+                    false) false)
+            "Native compiler restart-case requires the private interpreter transport clause")
+        (let ((names (at clause 1)) (caught (text+ label "_restart_caught"))
+              (rethrow (text+ label "_restart_rethrow")) (done (text+ label "_restart_done")))
+            (arm64-require (if (list? names) (= 3 (length names)) false) "Invalid native restart bindings")
+            (arm64-boxed-entry-params names nil)
+            (arm64-require (< (+ first 5) 17) "Native restart local slot limit")
+            (let ((saved-sp (arm64-boxed-slot first)) (status (arm64-boxed-slot (+ first 1)))
+                  (protected (list (car locals) (+ first 2) cells))
+                  (context (list (append (list (list (car names) (+ first 2))
+                                           (list (at names 1) (+ first 3))
+                                           (list (at names 2) (+ first 4))) (car locals))
+                               (+ first 5) cells)))
+                (text+ "    mov x9, sp\n    str x9, [x29, #" saved-sp "]\n"
+                    (arm64-boxed-startup-value (at form 1) visible prior (text+ label "_restart_protected")
+                        caught (+ depth 1) params targets protected)
+                    "    b " done "\n" caught ":\n    ldr x9, [x29, #" saved-sp "]\n    mov sp, x9\n"
+                    "    str x0, [x29, #" status "]\n"
+                    (arm64-boxed-private-restart-binding status 1 (+ first 2) cells rethrow)
+                    (arm64-boxed-private-restart-binding status 2 (+ first 3) cells end)
+                    (arm64-boxed-private-restart-binding status 3 (+ first 4) cells end)
+                    (arm64-boxed-body (cdr (cdr clause)) visible prior (text+ label "_restart_handler")
+                        end (+ depth 1) 0 params targets context nil)
+                    "    b " done "\n" rethrow ":\n    ldr x0, [x29, #" status "]\n    b " end "\n" done ":\n")))))
+
 (defn arm64-boxed-startup-arguments (args visible prior label end depth index params targets locals)
     (let ((cursor index))
         (apply text+ (for/list ((arg args))
@@ -1361,6 +1397,24 @@
             (arm64-boxed-handler-bind value visible prior label end depth params targets locals))
         ((if (arm64-source-head? value 'try) true (arm64-source-head? value 'handler-case))
             (arm64-boxed-try-catch value visible prior label end depth params targets locals))
+        ((if (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12)
+                (if (arm64-phase-form? value 'invoke-restart 5)
+                    (= (at value 1) '(quote %li-restart-transport)) false) false)
+            (arm64-require (if (arm64-boxed-unshadowed? 'invoke-restart visible prior params locals)
+                (null? (arm64-boxed-target 'invoke-restart targets)) false)
+                "Native restart transfer is shadowed")
+            (text+ "    sub sp, sp, #32\n"
+                (arm64-boxed-call-args (cdr (cdr value)) visible prior (text+ label "_restart_args")
+                    end (+ depth 1) 0 params targets locals)
+                "    ldp x1, x2, [sp]\n    ldr x3, [sp, #16]\n    add sp, sp, #32\n"
+                "    ldr x0, [x29, #16]\n    bl laxis_reader_restart_transport_make\n"
+                (arm64-boxed-branch-error end)))
+        ((if (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12)
+                (arm64-phase-form? value 'restart-case 3) false)
+            (arm64-require (if (arm64-boxed-unshadowed? 'restart-case visible prior params locals)
+                (null? (arm64-boxed-target 'restart-case targets)) false)
+                "Native restart-case is shadowed")
+            (arm64-boxed-private-restart-case value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'unwind-protect)
             (arm64-boxed-unwind-protect value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'fn)
