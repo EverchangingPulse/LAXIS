@@ -538,6 +538,30 @@ static int device_capabilities_dispatch(int fd) {
     return 0;
 }
 
+static int compiler_inspector_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const struct laxis_studio_text sample=str("; é\n(+ 4 5)\n(- 8 2)");
+    int64_t result=laxis_studio_dispatch(&env,fd,str("ui-compiler-inspector"),str("ir"),sample);
+    if (result<0) fprintf(stderr,"Compiler inspector returned %lld\n",(long long)result);
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,result))==1);
+    struct text_view message=laxis_arena_text_view(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,result)));
+    CHECK(view_contains(message,"native-ir-v1") && view_contains(message,":i64"));
+    result=laxis_studio_dispatch(&env,fd,str("ui-compiler-inspector"),str("origins"),sample);
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,result))==1);
+    message=laxis_arena_text_view(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,result)));
+    CHECK(view_contains(message,"(source-span \"src/native.lxs\" 5 12)"));
+    CHECK(view_contains(message,"(source-span \"src/native.lxs\" 13 20)"));
+    result=laxis_studio_dispatch(&env,fd,str("ui-compiler-inspector"),str("origins"),
+        str("(defmacro dangerous () (throw (condition :error \"Body ran\")))\n(dangerous)"));
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,result))==0);
+    message=laxis_arena_text_view(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,result)));
+    CHECK(view_contains(message,"outside the native scalar inspector") && !view_contains(message,"Body ran"));
+    puts("PASS: native scalar inspector returns real IR and UTF-8 byte spans, without executing macros");
+    return 0;
+}
+
 static int save_all_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1595,6 +1619,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-git-admin-guarded") ? git_admin_dispatch(fd) :
             !strcmp(argv[2],"dispatch-device-capabilities") ? device_capabilities_dispatch(fd) :
             !strcmp(argv[2],"dispatch-callable-slots") ? callable_slots_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-compiler-inspector") ? compiler_inspector_dispatch(fd) :
             !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-project") ? create_project_dispatch(fd) :

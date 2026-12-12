@@ -1,0 +1,45 @@
+; Inspection of the linked native scalar compiler lane. The original source
+; span is evidence for an unexpanded input, not a fabricated macro origin.
+; No forms are evaluated and no assembly or project file is written.
+
+(defn studio-scalar-inspection-row (mode path source span)
+    (let ((first-byte (car span)) (end-byte (at span 1)))
+        (let ((parsed (host-layout-read (text-slice source first-byte end-byte))))
+            (if (car parsed)
+                (let ((form (at parsed 1)))
+                    (try
+                        (let ((ir (arm64-scalar-native-ir form)))
+                            (list true
+                                (text+ (studio-data-repr
+                                    (if (eq? mode "ir") ir
+                                        (list form (list 'source-span path first-byte end-byte))))
+                                    "\n")))
+                        (catch error c
+                            (list false
+                                (text+ "Form at byte " first-byte
+                                    " is outside the native scalar inspector: " (ex-message c))))))
+                (list false (text+ "Cannot read source form at byte " first-byte))))))
+
+(defn studio-scalar-inspection-rows (mode path source spans rows bytes)
+    (if (null? spans)
+        (list true (apply text+ (reverse rows)))
+        (let ((row (studio-scalar-inspection-row mode path source (car spans))))
+            (if (car row)
+                (let ((next (+ bytes (text-length (at row 1)))))
+                    (if (> next 262144) (list false "Inspection output limit exceeded")
+                        (studio-scalar-inspection-rows mode path source (cdr spans)
+                            (cons (at row 1) rows) next)))
+                row))))
+
+(defn host-meta-inspect (mode path source)
+    (if (member? mode '("ir" "origins"))
+        (if (> (text-length source) 1048576) (list false "Inspection source limit exceeded")
+            (let ((scanned (studio-source-spans source)))
+                (if (car scanned)
+                    (let ((spans (at scanned 1)))
+                        (if (null? spans) (list false "No source forms")
+                            (if (> (length spans) 32)
+                                (list false "Scalar inspection is limited to 32 forms")
+                                (studio-scalar-inspection-rows mode path source spans nil 0))))
+                    (list false (text+ "Invalid source form at byte " (at scanned 1))))))
+        (list false "Unknown compiler inspector")))

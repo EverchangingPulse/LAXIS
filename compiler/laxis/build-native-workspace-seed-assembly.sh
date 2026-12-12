@@ -34,6 +34,7 @@ if (( profile>=2 )); then cp "$root/android-runtime/studio_launch.lxs" launch.lx
 if (( profile>=2 )); then
     cat "$managed"/arm64-{control-name-member?,control-syntax-name?,control-global-name?,closed-phase,independent-ir-program,independent-ir-assembly,studio-scalar-tree,studio-scalar-machine}.lxs > scalar-ir.lxs
     cp "$root/android-runtime/studio_scalar_file_build.lxs" scalar-file-build.lxs
+    cp "$root/android-runtime/studio_scalar_inspect.lxs" scalar-inspect.lxs
     cp "$root/android-runtime/studio_scalar_run.lxs" scalar-run.lxs
     cp "$root/android-runtime/studio_native_task.lxs" native-task.lxs
     cp "$root/android-runtime/studio_project_test.lxs" project-test.lxs
@@ -2156,6 +2157,7 @@ fi
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)
                        (launch-scalar-ir forms)
+                       (read (text+ "(" (read-text-file "scalar-inspect.lxs") "\n)"))
                        (read (text+ "(" (read-text-file "scalar-file-build.lxs") "\n)"))
                        (read (text+ "(" (read-text-file "scalar-run.lxs") "\n)"))
                        (launch-renderer-declarations forms '(ps-test-path ps-test-paths) "project test paths")

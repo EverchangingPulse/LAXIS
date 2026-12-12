@@ -227,6 +227,7 @@ function(laxis_generate_workspace_seed target)
         list(APPEND stage_policy "${seed_NATIVE_ENTRY}"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_launch.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_file_build.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_inspect.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_run.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_native_task.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_dependency.lxs"
