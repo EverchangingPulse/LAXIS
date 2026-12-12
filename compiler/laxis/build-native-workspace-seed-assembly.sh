@@ -1162,6 +1162,7 @@ fi
     (append
         (launch-renderer-declarations forms '(prompt-action choose-action path-options) "editor request actions")
         (launch-renderer-declarations forms '(open-file) "editor file open")
+        (launch-renderer-declarations forms '(close-tab) "editor tab close")
         (launch-renderer-declarations forms '(save-buffer save-all) "native editor save")
         (launch-renderer-declarations forms '(project-files project-path) "active project paths")
         '((defn create-file (name)
