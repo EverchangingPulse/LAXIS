@@ -228,6 +228,11 @@ if (( profile>=2 )); then
         cp "$root/phase-expansion.lxs" macro-phase.lxs
         cp "$root/android-runtime/studio_macro_worker.lxd" macro-worker.lxd
         cp "$root/android-runtime/studio_macro_inspect.lxs" macro-inspect.lxs
+        cp "$root/android-runtime/studio_boxed_selection_preview.lxs" boxed-selection.lxs
+        cp "$root/android-runtime/studio_boxed_selection_catalogue.lxd" boxed-selection.lxd
+        for unit in bits lane standalone-reader-backend closed-source-units closed-startup closed-boxed-startup; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done > boxed-selection-backend.lxs
         cp "$root/android-runtime/studio_refactor_refresh.lxs" refactor-refresh.lxs
         cp "$root/android-runtime/studio_voice_words.lxs" voice-words.lxs
         cp "$root/android-runtime/studio_voice_preview.lxs" voice-preview.lxs
@@ -2813,6 +2818,132 @@ fi
         (list (append '(defn studio-macro-roots-first ()) (reverse first))
               (append '(defn studio-macro-roots-second ()) (reverse second)))))
 
+(defn launch-boxed-selection-names ()
+    (read (read-text-file "boxed-selection.lxd")))
+
+; Wide helpers are used directly by the offline compiler. For Studio's
+; boxed call ABI, keep seven arguments and put the rest in one list.
+; Only build-owned compiler definitions are transformed, never guest forms.
+(defn launch-boxed-selection-prefix (values count)
+    (if (= count 0) nil
+        (cons (car values) (launch-boxed-selection-prefix (cdr values) (- count 1)))))
+
+(defn launch-boxed-selection-suffix (values count)
+    (if (= count 0) values
+        (launch-boxed-selection-suffix (cdr values) (- count 1))))
+
+(defn launch-boxed-selection-pack-loop (form wide)
+    ; Compiler helpers iterate proper lists. Lower their one-binding
+    ; comprehensions to native loops to avoid capturing the whole emitter
+    ; context in a closure. Guest for/list remains unchanged.
+    (let ((bindings (at form 1)) (body (cdr (cdr form))))
+        (arm64-require (if (list? bindings)
+                            (if (= (length bindings) 1)
+                                (if (list? (car bindings)) (= (length (car bindings)) 2) false)
+                                false)
+                            false)
+            "Boxed preview helper comprehension needs one binding")
+        (let ((name (car (car bindings))) (source (at (car bindings) 1)))
+            (list 'let
+                (list (list 'studio-preview-loop-sequence
+                            (launch-boxed-selection-pack-calls source wide))
+                      '(studio-preview-loop-result nil))
+                '(arm64-require (list? studio-preview-loop-sequence)
+                     "Boxed preview helper expects a proper list")
+                (list 'loop '(not (null? studio-preview-loop-sequence))
+                    (list 'let (list (list name '(car studio-preview-loop-sequence)))
+                        (list 'set 'studio-preview-loop-result
+                            (list 'cons
+                                (cons 'do (launch-boxed-selection-pack-calls body wide))
+                                'studio-preview-loop-result)))
+                    '(set studio-preview-loop-sequence (cdr studio-preview-loop-sequence)))
+                '(reverse studio-preview-loop-result)))))
+
+(defn launch-boxed-selection-text-chunks (parts)
+    (if (< (length parts) 13) (list (cons 'text+ parts))
+        (cons (cons 'text+ (launch-boxed-selection-prefix parts 12))
+              (launch-boxed-selection-text-chunks (launch-boxed-selection-suffix parts 12)))))
+
+(defn launch-boxed-selection-cond-blocks (clauses)
+    (if (< (length clauses) 65) (cons 'cond clauses)
+        (cons 'cond
+            (append (launch-boxed-selection-prefix clauses 64)
+                (list (list 'else
+                    (launch-boxed-selection-cond-blocks
+                        (launch-boxed-selection-suffix clauses 64))))))))
+
+(defn launch-boxed-selection-pack-calls (form wide)
+    (if (cons? form)
+        (cond
+            ((arm64-source-head? form 'quote) form)
+            ((arm64-source-head? form 'for/list) (launch-boxed-selection-pack-loop form wide))
+            ((arm64-phase-form? form 'codepoints->text 2)
+                ; The normal direct form folds literal lists. This trusted
+                ; compiler code needs the existing checked runtime callable.
+                (list 'funcall 'codepoints->text
+                    (launch-boxed-selection-pack-calls (at form 1) wide)))
+            ((if (arm64-source-head? form 'cond) (> (length form) 65) false)
+                (launch-boxed-selection-cond-blocks
+                    (launch-boxed-selection-pack-calls (cdr form) wide)))
+            ((if (arm64-source-head? form 'text+) (> (length form) 13) false)
+                (cons 'text+
+                    (launch-boxed-selection-text-chunks
+                        (launch-boxed-selection-pack-calls (cdr form) wide))))
+            (else
+                (let ((head (car form)))
+                    (let ((callee (if (symbol? head) (arm64-boxed-target head wide) nil)))
+                        (if (null? callee)
+                            (cons (launch-boxed-selection-pack-calls head wide)
+                                  (launch-boxed-selection-pack-calls (cdr form) wide))
+                            (do
+                                (arm64-require (if (list? form) (= (length (cdr form)) (at callee 1)) false)
+                                    (text+ "Invalid wide boxed preview call: " head))
+                                (let ((args (launch-boxed-selection-pack-calls (cdr form) wide)))
+                                    (cons head
+                                        (append (launch-boxed-selection-prefix args 7)
+                                            (list (cons 'list (launch-boxed-selection-suffix args 7))))))))))))
+        (do
+            (if (symbol? form)
+                (arm64-require (null? (arm64-boxed-target form wide))
+                    (text+ "Wide boxed preview helper needs a direct call: " form))
+                unit)
+            form)))
+
+(defn launch-boxed-selection-packed-bindings (names index)
+    (if (null? names) nil
+        (cons (list (car names) (list 'at 'studio-preview-extra-arguments index))
+              (launch-boxed-selection-packed-bindings (cdr names) (+ index 1)))))
+
+(defn launch-boxed-selection-pack-definition (form wide)
+    (let ((name (at form 1)) (args (at form 2)) (body (cdr (cdr (cdr form)))))
+        (let ((rewritten (launch-boxed-selection-pack-calls body wide)))
+            (if (null? (arm64-boxed-target name wide))
+                (append (list 'defn name args) rewritten)
+                (list 'defn name
+                    (append (launch-boxed-selection-prefix args 7) '(studio-preview-extra-arguments))
+                    (list 'let
+                        (launch-boxed-selection-packed-bindings (launch-boxed-selection-suffix args 7) 0)
+                        (cons 'do rewritten)))))))
+
+(defn launch-boxed-selection-declarations ()
+    (let ((forms (read (text+ "(" (read-text-file "boxed-selection-backend.lxs") "\n)"))))
+        (let ((selected (append
+                (map (fn (name)
+                        ; Preview grants no worker, platform, or collection
+                        ; service catalogue. The owner symbols above are fixed.
+                        (if (eq? name 'arm64-boxed-circular-primitive)
+                            '(defn arm64-boxed-circular-primitive (name) nil)
+                            (launch-scalar-rewrite (launch-scalar-definition forms name))))
+                    (launch-boxed-selection-names))
+                (read (text+ "(" (read-text-file "boxed-selection.lxs") "\n)")))))
+            (let ((wide (map (fn (form) (list (at form 1) (length (at form 2))))
+                            (filter (fn (form) (< 8 (length (at form 2)))) selected))))
+                (map (fn (form) (launch-boxed-selection-pack-definition form wide)) selected)))))
+
+(defn launch-boxed-selection-group ()
+    (append (launch-boxed-selection-names)
+        '(studio-selection-public-restart-form? studio-boxed-restart-preview studio-selection-native-preview)))
+
 (defn launch-macro-declarations (forms)
     (append (launch-macro-root-setup forms)
         (launch-renderer-declarations forms (launch-macro-names) "compiler macro worker")
@@ -3439,7 +3570,8 @@ fi
                                (read (text+ "(" (read-text-file "lazy-builder.lxs") "\n)")))
                            nil)
                        (if production?
-                           (append (launch-macro-declarations macro-forms)
+                           (append (launch-boxed-selection-declarations)
+                               (launch-macro-declarations macro-forms)
                                (launch-renderer-declarations
                                    (read (text+ "(" (read-text-file "studio-runtime-worker.lxs") "\n)"))
                                    '(studio-runtime-worker-bindings studio-runtime-parallel)
@@ -3496,6 +3628,7 @@ fi
                                     '(diagnostic-snapshot-form-barrier? diagnostic-snapshot-barrier-rows?)
                                     (launch-production-renderer-group)
                                     (launch-macro-names)
+                                    (launch-boxed-selection-group)
                                     (map (fn (decl) (at decl 1))
                                         (filter (fn (decl)
                                             (let ((name (text+ (at decl 1))))

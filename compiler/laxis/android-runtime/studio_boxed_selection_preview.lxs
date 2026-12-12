@@ -1,0 +1,36 @@
+; Route only expanded expressions with ordinary public restart forms.
+; Quoted data never changes the selection's compiler backend.
+(defn studio-selection-public-restart-form? (form depth)
+    (if (cons? form)
+        (if (< 128 depth)
+            (throw (condition ':error "Selection exceeds the preview syntax depth limit"))
+            (let ((head (car form)))
+                (if (eq? head 'quote) false
+                    (if (if (eq? head 'restart-case) true (arm64-boxed-public-restart-name? head))
+                        true
+                        (if (studio-selection-public-restart-form? head (+ depth 1)) true
+                            (studio-selection-public-restart-form? (cdr form) (+ depth 1)))))))
+        false))
+
+(defn studio-boxed-restart-preview (form)
+    (let ((listing (arm64-boxed-linked-entry-with-state
+                (list 'defn 'studio-selection-entry nil form) 1
+                '((%studio-native-restart-owner 0 studio-unlinked-restart-preview nil)
+                  (restart-scope-public-names 1 studio-unlinked-restart-preview nil)
+                  (restart-scope-public-find 2 studio-unlinked-restart-preview nil)
+                  (restart-scope-public-invoke 3 studio-unlinked-restart-preview nil)
+                  (restart-scope-run 3 studio-unlinked-restart-preview nil))
+                '(("%studio-public-restart-capability" 12)))))
+        (if (< 65536 (text-length listing))
+            (list false "ARM64 selection preview exceeds the listing limit" "")
+            (list true nil (text+
+                "// LAXIS unlinked boxed restart assembly\n"
+                "// Requires the verified Studio boxed restart runtime ABI.\n"
+                listing
+                "\n.text\n.global laxis_studio_selection_entry\n"
+                ".set laxis_studio_selection_entry,.Llinked_boxed_1\n")))))
+
+(defn studio-selection-native-preview (form)
+    (if (studio-selection-public-restart-form? form 0)
+        (studio-boxed-restart-preview form)
+        (studio-scalar-preview form)))

@@ -527,11 +527,13 @@
     (arm64-require (if (arm64-boxed-unshadowed? (car form) visible prior params locals)
         (null? (arm64-boxed-target (car form) targets)) false)
         "Native unwind-protect is shadowed or contextual")
-    (arm64-boxed-cleanup
-        (fn (stop reserved)
-            (arm64-boxed-startup-value (at form 1) visible prior (text+ label "_protected")
-                stop (+ depth 1) params targets reserved))
-        (cdr (cdr form)) visible prior label end depth params targets locals false))
+    (let ((context (list (at form 1) visible prior label depth params targets)))
+        (arm64-boxed-cleanup
+            (fn (stop reserved)
+                (arm64-boxed-startup-value (at context 0) (at context 1) (at context 2)
+                    (text+ (at context 3) "_protected") stop (+ (at context 4) 1)
+                    (at context 5) (at context 6) reserved))
+            (cdr (cdr form)) visible prior label end depth params targets locals false)))
 
 (defn arm64-boxed-handler-bind (form visible prior label end depth params targets locals)
     (arm64-require (if (list? form) (if (< 2 (length form)) (< (length form) 35) false) false)
@@ -652,10 +654,13 @@
     (let ((plan (arm64-boxed-try-plan (cdr form) (eq? (car form) 'handler-case))))
         (if (null? (at plan 2))
             (arm64-boxed-protect (car plan) (at plan 1) visible prior label end depth params targets locals)
-            (arm64-boxed-cleanup
-                (fn (stop reserved)
-                    (arm64-boxed-protect (car plan) (at plan 1) visible prior label stop depth params targets reserved))
-                (at plan 2) visible prior label end depth params targets locals true))))
+            (let ((context (list (car plan) (at plan 1) visible prior label depth params targets)))
+                (arm64-boxed-cleanup
+                    (fn (stop reserved)
+                        (arm64-boxed-protect (at context 0) (at context 1) (at context 2)
+                            (at context 3) (at context 4) stop (at context 5)
+                            (at context 6) (at context 7) reserved))
+                    (at plan 2) visible prior label end depth params targets locals true)))))
 
 (defn arm64-boxed-private-restart-binding (status position slot cells end)
     (text+ "    ldr x0, [x29, #16]\n    ldr x1, [x29, #" status "]\n"
@@ -821,11 +826,17 @@
             ".pushsection .rodata,\"a\",%progbits\n    .p2align 3\n"
             literal ":\n    .double " spelling "\n.popsection\n")))
 
+(defn arm64-boxed-big-byte-value (digits value)
+    (if (null? digits) value
+        (let ((digit (- (car digits) 48)))
+            (arm64-require (if (< digit 0) false (< digit 10)) "Invalid boxed bigint byte")
+            (arm64-boxed-big-byte-value (cdr digits) (+ (* value 10) digit)))))
+
 (defn arm64-boxed-big-bytes (value reversed)
     (let ((remainder (% value 256n)))
         (let ((raw (if (< remainder 0n) (+ remainder 256n) remainder)))
             (let ((spelling (text+ raw)) (upper (/ (- value raw) 256n)))
-                (let ((byte (read (text-slice spelling 0 (- (text-length spelling) 1)))))
+                (let ((byte (arm64-boxed-big-byte-value (text->codepoints (text-slice spelling 0 (- (text-length spelling) 1))) 0)))
                     (let ((bytes (cons byte reversed)))
                         (if (if (= upper 0n) (< byte 128)
                                 (if (= upper -1n) (not (< byte 128)) false))
@@ -1464,7 +1475,15 @@
     (let ((row (arm64-boxed-target name targets)))
         (arm64-require (if (null? row) false (= (at row 1) arity))
             "Public native restart lane requires verified owner and helper rows")
-        (at row 2)))
+        (if (eq? (at row 2) 'studio-unlinked-restart-preview)
+            (cond
+                ((eq? name '%studio-native-restart-owner) "laxis_studio_public_restart_owner")
+                ((eq? name 'restart-scope-public-names) "laxis_studio_public_restart_names")
+                ((eq? name 'restart-scope-public-find) "laxis_studio_public_restart_find")
+                ((eq? name 'restart-scope-public-invoke) "laxis_studio_public_restart_invoke")
+                ((eq? name 'restart-scope-run) "laxis_studio_public_restart_run")
+                (else (do (arm64-require false "Unknown native restart preview import") "")))
+            (text+ ".Llinked_boxed_" (at row 2)))))
 
 (defn arm64-boxed-public-restart-call (value visible prior label end depth params targets locals)
     (arm64-require (list? value) "Improper native restart call")
@@ -1485,7 +1504,7 @@
                               (if (= count 2) 'restart-scope-public-find 'restart-scope-public-invoke)))
                   (bytes (if (= count 3) 32 16)))
                 (text+ "    ldr x0, [x29, #16]\n    mov x1, #0\n    mov x2, #0\n"
-                    "    bl .Llinked_boxed_" owner "\n" (arm64-boxed-branch-error end)
+                    "    bl " owner "\n" (arm64-boxed-branch-error end)
                     "    sub sp, sp, #" bytes "\n    str x0, [sp]\n"
                     (if (= count 1) ""
                         (text+ (arm64-boxed-startup-value (car args) visible prior
@@ -1498,7 +1517,7 @@
                                "    str x0, [sp, #16]\n")
                         "")
                     "    ldr x0, [x29, #16]\n    mov x1, sp\n    mov x2, #" count "\n"
-                    "    bl .Llinked_boxed_" (arm64-boxed-public-restart-callee helper count targets) "\n"
+                    "    bl " (arm64-boxed-public-restart-callee helper count targets) "\n"
                     "    add sp, sp, #" bytes "\n" (arm64-boxed-branch-error end))))))
 
 ; Validate the whole restart-case before lowering any expression. Clause
@@ -1552,7 +1571,7 @@
         (arm64-boxed-public-restart-clauses clauses nil)
         (let ((index 0))
             (text+ "    ldr x0, [x29, #16]\n    mov x1, #0\n    mov x2, #0\n"
-                "    bl .Llinked_boxed_" owner "\n" (arm64-boxed-branch-error end)
+                "    bl " owner "\n" (arm64-boxed-branch-error end)
                 "    sub sp, sp, #32\n    str x0, [sp]\n"
                 (apply text+ (for/list ((clause clauses))
                     (let ((position index))
@@ -1564,7 +1583,7 @@
                     (text+ label "_restart_body") end (+ depth 1) params targets locals)
                 "    str x0, [sp, #16]\n"
                 "    ldr x0, [x29, #16]\n    mov x1, sp\n    mov x2, #3\n"
-                "    bl .Llinked_boxed_" run "\n"
+                "    bl " run "\n"
                 "    add sp, sp, #32\n" (arm64-boxed-branch-error end)))))
 
 (defn arm64-boxed-startup-value (value visible prior label end depth params targets locals)

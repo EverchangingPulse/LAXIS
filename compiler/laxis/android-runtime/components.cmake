@@ -246,6 +246,8 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_runtime_debug.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/arm64_worker_platform.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_macro_inspect.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_boxed_selection_preview.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_boxed_selection_catalogue.lxd"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_refactor_refresh.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_voice_words.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_voice_preview.lxs"
