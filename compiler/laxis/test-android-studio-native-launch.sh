@@ -70,6 +70,17 @@ cat > dispatch.lxs <<'LXS'
                 (ps-properties-command "property-version" argument)
                 (list build-action status)))
         ((eq? event "ui-workspace-startup") (do (ps-properties-command "set-startup" argument) status))
+        ((eq? event "ui-chat-local")
+            (cond
+                ((eq? argument "catalog")
+                    (do (chat-accept-models "((\"Beta\" \"beta\"))") (list chat-models chat-state)))
+                ((eq? argument "history")
+                    (do (chat-observe "chat-delta" "partial answer") (chat-observe "chat-segment" "") (list chat-history chat-draft)))
+                ((eq? argument "remember")
+                    (do (set project "fixture") (chat-save-access "remember") (set chat-shell false) (chat-load-access) chat-shell))
+                (else (do (set project "fixture") (chat-load-access)
+                    (let ((before chat-shell)) (chat-save-access "read") (chat-load-access) (list before chat-shell))))))
+
         ((eq? event "ui-project-dependency")
             (do (if (eq? argument "cycle")
                     (ps-add-dependency "projects/dependency/dependency.lxp" "projects/planner/planner.lxp")
@@ -148,6 +159,13 @@ for mode in good fail dispatch; do
         touch "$mode/src/lib/picker-module.lxs" "$mode/tests/picker-test.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-ui-actions
         timeout 15 "$qemu" ./launch "$mode" dispatch-pin-chat
+        timeout 15 "$qemu" ./launch "$mode" dispatch-chat-local-catalog
+        timeout 15 "$qemu" ./launch "$mode" dispatch-chat-local-history
+        timeout 15 "$qemu" ./launch "$mode" dispatch-chat-local-remember
+        grep -Fq '(payload ("fixture"))' "$mode/ide/assistant-access.lxd"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-chat-local-revoke
+        grep -Fq '(payload ())' "$mode/ide/assistant-access.lxd"
+        rm -- "$mode/ide/assistant-access.lxd"
         printf '%s\n' '(workspace (projects ("projects/good-project/good-project.lxp")))' > "$mode/Workspace.lxw"
         timeout 15 "$qemu" ./launch "$mode" dispatch-project-profile-create
         grep -Fxq '(lxd (kind build-profile) (name "build-profile") (payload Release))' "$mode/ide/build-profile.lxd"

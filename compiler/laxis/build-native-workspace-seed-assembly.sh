@@ -213,7 +213,7 @@ fi
     (let ((text-roots (append (launch-layout-text-roots) '(alien-session-conflict adaptive-destination adaptive-prefer chat-model git-target-path git-diff-tab git-watch-notice git-operation-notice
                        ide-live-entry ide-live-modules ide-live-active ide-live-previous
                        ide-release runtime-identity layout-message
-                       storage-state chat-state chat-usage chat-draft chat-attachment-label ps-build-profile-path selected-module property-owner
+                       storage-state chat-state chat-usage chat-draft chat-attachment-label ps-build-profile-path selected-module property-owner chat-access-path chat-answer
                        editor-last-find editor-find-path editor-replace-needle
                        terminal-output changes-output debug-log layout-preferences-path layout-panel-sizes-path
                        git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
@@ -224,7 +224,7 @@ fi
           (bool-roots '(observer-dirty layout-preview debug-active debug-paused adaptive-chat-pinned git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
                         %g-wiki-show-markup git-files-visible git-change-view git-history-more
                         git-editor-enabled git-editor-mapped git-editor-blame-enabled chat-opened chat-shell))
-          (nil-roots '(property-key editor-undo-list editor-redo-list %wiki-tables git-editor-status debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
+          (nil-roots '(chat-models property-key editor-undo-list editor-redo-list %wiki-tables git-editor-status debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
           (word-roots '(editor-find-offset debug-index window-width window-height git-history-page))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
@@ -811,6 +811,30 @@ fi
         (launch-renderer-declarations forms '(ps-replace-field ps-set-field ps-properties
             ps-profile-set ps-property-deps ps-update-pin ps-startup-set ps-properties-command)
             "native project properties")))
+
+(defn launch-chat-local-rewrite (form)
+    (if (cons? form)
+        (cond
+            ((arm64-source-head? form 'quote) form)
+            ((= form '(sequence-all? string? v)) '(sequence-all? (fn (value) (string? value)) v))
+            ((= form '(drop (- (length chat-history) 120) chat-history))
+                '(studio-chat-drop (- (length chat-history) 120) chat-history))
+            ((= form '(text+ (chat-access-document (if (eq? mode "remember") (cons project others) others))))
+                '(studio-data-repr (chat-access-document (if (eq? mode "remember") (cons project others) others))))
+            (else (cons (launch-chat-local-rewrite (car form))
+                        (launch-chat-local-rewrite (cdr form)))))
+        form))
+
+(defn launch-chat-local-actions (forms)
+    (append
+        '((defn studio-chat-drop (count items)
+            (if (if (= count 0) true (null? items)) items
+                (studio-chat-drop (- count 1) (cdr items)))))
+        (map launch-chat-local-rewrite
+            (launch-renderer-declarations forms '(chat-access-document chat-remembered
+                chat-load-access chat-save-access chat-add chat-flush chat-observe chat-open
+                chat-model-entry? chat-accept-models)
+                "local chat actions"))))
 
 (defn launch-project-command (forms)
     (let ((command (launch-scalar-definition forms 'ps-command)))
@@ -1589,7 +1613,7 @@ fi
         (launch-project-command forms)
         (launch-ui-router forms)
         (launch-production-dispatchers forms)
-        '((defn studio-entry () (studio-layout-initialize) (view))
+        '((defn studio-entry () (studio-layout-initialize) (chat-load-access) (view))
           (defn studio-dispatch (event argument edited) (dispatch event argument edited)))))
 
 (defn launch-policy (forms production?)
@@ -1675,6 +1699,7 @@ fi
                            (append plan (launch-project-candidate-declarations plan)))
                        (read (text+ "(" (read-text-file "project-dependency.lxs") "\n)"))
                        (launch-project-properties forms)
+                       (launch-chat-local-actions forms)
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)
                        (launch-scalar-ir forms)
