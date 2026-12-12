@@ -1,0 +1,45 @@
+; Native introspection returns the same type keywords for public values;
+; private record fields, graph nodes, and scheduler internals have no type.
+(defn introspect_find_symbol ((arena :i64) (words :i64) (address :i64)
+                             (length :i64) (slot :i64)) :i64
+    (if (= slot 0) 0
+        (if (if (= (cc_kind arena words slot) 7)
+                (if (= (cc_field arena words slot 3) 0) (= (cc_field arena words slot 2) length) 0) 0)
+            (if (pairs_equal_bytes address (+ (pairs_text_base arena words) (cc_field arena words slot 1))
+                    0 length)
+                slot (introspect_find_symbol arena words address length (- slot 1)))
+            (introspect_find_symbol arena words address length (- slot 1)))))
+
+(defn introspect_intern ((arena :i64) (words :i64) (address :i64) (length :i64)) :i64
+    (let ((existing (introspect_find_symbol arena words address length (word_buffer_get arena 0 words))))
+        (if (< 0 existing) existing
+            (let ((created (stack_trace_box_text arena words address length)))
+                (if (< created 0) created
+                    (if (= (word_buffer_set arena (* created 4) words 7) 0) created -53))))))
+
+(defn introspect_type ((arena :i64) (words :i64) (value :i64)) :i64
+    (let ((kind (cc_kind arena words value)))
+        (if (< kind 0) -52
+            (let ((record (introspect_name_record kind)))
+                (if (= record 0) -52
+                    (let ((length (word_buffer_get record 0 2)))
+                        (if (< 0 length)
+                            (introspect_intern arena words (word_buffer_get record 1 2) length) -52)))))))
+
+(defn introspect_session_type ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (introspect_type arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn introspect_session_size ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 0)
+        (let ((arena (circular_session_arena env)))
+            (let ((words (circular_session_words arena)))
+                ; Size of one boxed value slot, not the C++ variant and not
+                ; the transitive memory allocated by a particular value.
+                (if (cc_arena_ok arena words) (cc_box_scalar arena words 3 32) -53)))
+        -51))

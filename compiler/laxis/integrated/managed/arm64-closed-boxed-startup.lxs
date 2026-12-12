@@ -1066,6 +1066,8 @@
         ((eq? name 'trie-insert) '("trie_insert" 3 "laxis_reader_trie_session_insert"))
         ((eq? name 'trie-lookup) '("trie_lookup" -2 "laxis_reader_trie_session_lookup"))
         ((eq? name 'trie-prefix) '("trie_prefix" 2 "laxis_reader_trie_session_prefix"))
+        ((eq? name 'type-of) '("type_of" 1 "laxis_reader_introspect_session_type"))
+        ((eq? name 'value-size) '("value_size" 0 "laxis_reader_introspect_session_size"))
         (else nil)))
 
 (defn arm64-boxed-studio-primitive? (name)

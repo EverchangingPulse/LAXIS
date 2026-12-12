@@ -1,0 +1,23 @@
+(defn introspect_test_value ((arena :i64) (env :i64) (args :i64)) :i64
+    (let ((value (cc_box_scalar arena 384 3 -8)))
+        (let ((write (word_buffer_set args 0 1 value)))
+            (if (= write 0)
+                (let ((first (introspect_session_type env args 1))
+                      (second (introspect_session_type env args 1))
+                      (size (introspect_session_size env 0 0)))
+                    (if (if (= (cc_kind arena 384 first) 7) (= first second) 0)
+                        (let ((name (+ (pairs_text_base arena 384) (cc_field arena 384 first 1))))
+                            (if (if (= (cc_field arena 384 first 2) 4)
+                                    (if (= (literal_byte name 0) 58) (= (literal_byte name 1) 105) 0) 0)
+                                (if (= (cc_field arena 384 size 1) 32) 0 4)
+                                3))
+                        2))
+                1))))
+
+(defn test () :i64
+    (let ((arena (static_word_buffer 384)) (env (static_word_buffer 1))
+          (args (static_word_buffer 1)))
+        (let ((init (cc_init arena 384 40)) (owner (word_buffer_set env 0 1 arena))
+              (span (word_buffer_set arena 3 384 1024)))
+            (if (if (= init 0) (if (= owner 0) (= span 0) 0) 0)
+                (introspect_test_value arena env args) 5))))
