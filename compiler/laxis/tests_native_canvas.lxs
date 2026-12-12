@@ -26,11 +26,28 @@
                 3)
             2)))
 
+(defn canvas_test_coordinate ((arena :i64) (value :i64) (expected :i64)) :i64
+    (let ((boxed (cc_box_scalar arena 640 3 value)))
+        (if (< 0 boxed) (= (canvas_coordinate_ok arena 640 boxed) expected) 0)))
+
+(defn canvas_test_bounds ((arena :i64)) :i64
+    (* (canvas_test_coordinate arena -9223372036854775808 0)
+       (* (canvas_test_coordinate arena 9223372036854775807 0)
+          (* (canvas_test_coordinate arena -1000001 0)
+             (* (canvas_test_coordinate arena -1000000 1)
+                (* (canvas_test_coordinate arena 1000000 1)
+                   (* (canvas_test_coordinate arena 1000001 0)
+                      (* (canvas_dimensions_ok 4096 4096)
+                         (* (= (canvas_make arena 640 4097 1 0) -52)
+                            (* (= (canvas_make arena 640 1 4097 0) -52)
+                               (* (= (canvas_make arena 640 0 1 0) -52)
+                                  (= (canvas_make arena 640 1 -1 0) -52))))))))))))
+
 (defn test () :i64
     (let ((arena (static_word_buffer 640)))
         (let ((init (cc_init arena 640 100)) (span (word_buffer_set arena 3 640 1024)))
             (if (if (= init 0) (= span 0) 0)
                 (let ((canvas (canvas_make arena 640 4 4 0)))
                     (if (= (cc_kind arena 640 canvas) 52)
-                        (canvas_test_shapes arena canvas) 1))
+                        (if (canvas_test_bounds arena) (canvas_test_shapes arena canvas) 10) 1))
                 9))))

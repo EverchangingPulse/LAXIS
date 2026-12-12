@@ -6,7 +6,8 @@
 (defn canvas_abs ((a :i64)) :i64 (if (< a 0) (- 0 a) a))
 (defn canvas_coordinate_ok ((arena :i64) (words :i64) (value :i64)) :i64
     (if (= (cc_kind arena words value) 3)
-        (let ((n (cc_field arena words value 1))) (< (canvas_abs n) 1000001)) 0))
+        (let ((n (cc_field arena words value 1)))
+            (if (< -1000001 n) (< n 1000001) 0)) 0))
 (defn canvas_color_ok ((arena :i64) (words :i64) (value :i64)) :i64
     (if (= (cc_kind arena words value) 3)
         (let ((n (cc_field arena words value 1))) (if (< n 0) 0 (< n 16777216))) 0))
@@ -25,11 +26,15 @@
     (word_div (+ (* (canvas_width arena words canvas) (canvas_height arena words canvas)) 1) 2))
 (defn canvas_base ((arena :i64) (words :i64) (canvas :i64)) :i64
     (+ (pairs_text_base arena words) (cc_field arena words canvas 3)))
+(defn canvas_dimensions_ok ((w :i64) (h :i64)) :i64
+    (if (if (< 0 w) (< w 4097) 0)
+        (if (< 0 h) (< h 4097) 0) 0))
+
 (defn canvas_valid ((arena :i64) (words :i64) (canvas :i64)) :i64
     (if (= (cc_kind arena words canvas) 52)
         (let ((offset (cc_field arena words canvas 3)) (w (canvas_width arena words canvas))
               (h (canvas_height arena words canvas)) (used (word_buffer_get arena 2 words)))
-            (if (if (< 0 w) (if (< w 8193) (if (< 0 h) (< h 8193) 0) 0) 0)
+            (if (canvas_dimensions_ok w h)
                 (if (if (< offset 0) 0 (= (bit-and offset 7) 0))
                     (= (< used (+ offset (* 8 (word_div (+ (* w h) 1) 2)))) 0) 0) 0))
         0))
@@ -40,7 +45,7 @@
             (canvas_fill_words base width (+ index 1) both) -53)))
 
 (defn canvas_make ((arena :i64) (words :i64) (w :i64) (h :i64) (color :i64)) :i64
-    (if (if (< 0 w) (if (< w 8193) (if (< 0 h) (< h 8193) 0) 0) 0)
+    (if (canvas_dimensions_ok w h)
         (let ((width (word_div (+ (* w h) 1) 2))
               (offset (bit-and (+ (word_buffer_get arena 2 words) 7) -8))
               (slot (+ (word_buffer_get arena 0 words) 1)))
