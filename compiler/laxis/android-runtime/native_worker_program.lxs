@@ -1,0 +1,80 @@
+; A complete editor run has separate value, binding, clock and event storage.
+; Map it independently of both Studio's long-lived state and worker jobs.
+(defn worker_program_slots () :i64 16384)
+(defn worker_program_text_bytes () :i64 1048576)
+(defn worker_program_arena_bytes () :i64
+    (+ (+ 32 (* (worker_program_slots) 32)) (worker_program_text_bytes)))
+(defn worker_program_session_bytes () :i64 256)
+(defn worker_program_timers_bytes () :i64 3072)
+(defn worker_program_events_bytes () :i64 2560)
+(defn worker_program_session ((env :i64)) :i64
+    (+ (worker_child_arena env) (worker_program_arena_bytes)))
+(defn worker_program_span () :i64
+    (+ (+ (worker_program_session 0) (worker_program_session_bytes))
+       (+ (worker_program_timers_bytes) (worker_program_events_bytes))))
+
+(defn worker_program_attach ((env :i64)) :i64
+    (let ((session (worker_program_session env)))
+        (let ((timers (+ session (worker_program_session_bytes))))
+            (worker_program_attach_session env session timers 64
+                (+ timers (worker_program_timers_bytes)) 64))))
+
+(defn worker_program_open () :i64
+    (let ((env (worker_platform_map 0 (worker_program_span) 3 34 -1 0)))
+        (if (< 0 env)
+            (let ((arena (worker_child_arena env)))
+                (let ((initialized (worker_program_arena_init arena (worker_program_arena_bytes)
+                                    (worker_program_slots) (worker_program_text_bytes))))
+                    (let ((header (if (< initialized 0) initialized (worker_child_header env arena))))
+                        (let ((ready (if (< header 0) header (worker_program_attach env))))
+                            (if (< ready 0)
+                                (let ((released (worker_platform_unmap env (worker_program_span)))) ready)
+                                env)))))
+            -53)))
+
+(defn worker_program_prepare ((owner :i64) (child :i64) (bundle :i64)
+                              (memo :i64) (mw :i64)) :i64
+    (let ((begun (worker_bindings_begin child)))
+        (if (< begun 0) begun
+            (let ((copied (worker_scope_atomic_copy owner child bundle memo mw)))
+                (if (< copied 0) (worker_scope_abort child copied)
+                    (let ((arena (circular_session_arena child)))
+                        (let ((words (circular_session_words arena)))
+                            (let ((installed (worker_scope_install child arena words
+                                                (cc_field arena words copied 2) 64)))
+                                (if (< installed 0) (worker_scope_abort child installed)
+                                    (let ((committed (worker_bindings_commit child)))
+                                        (if (< committed 0) (worker_scope_abort child committed)
+                                            copied)))))))))))
+
+(defn worker_program_execute_into ((owner :i64) (child :i64) (bundle :i64)
+                                   (memo :i64) (mw :i64)) :i64
+    (let ((prepared (worker_program_prepare owner child bundle memo mw)))
+        (if (< prepared 0) prepared
+            (let ((src (circular_session_arena child)) (dst (circular_session_arena owner)))
+                (let ((words (circular_session_words src)))
+                    (let ((returned (worker_program_invoke child
+                                        (cc_field src words prepared 1)
+                                        (cc_field src words prepared 2))))
+                        (worker_transfer_outcome src words dst (circular_session_words dst)
+                            returned memo mw)))))))
+
+(defn worker_program_run ((owner :i64) (source :i64) (roots :i64)) :i64
+    (let ((arena (circular_session_arena owner)))
+        (let ((words (circular_session_words arena)))
+            (if (if (cc_arena_ok arena words) (= (cc_kind arena words source) 1) 0)
+                (let ((bundle (cc_cons arena words source roots)))
+                    (if (< bundle 0) bundle
+                        (let ((child (worker_program_open)))
+                            (if (< child 0) child
+                                (let ((bytes (* 8 (worker_batch_memo_words))))
+                                    (let ((memo (worker_platform_map 0 bytes 3 34 -1 0)))
+                                        (let ((result (if (< 0 memo)
+                                                        (let ((copied (worker_program_execute_into owner child bundle memo
+                                                                        (worker_batch_memo_words))))
+                                                            (let ((cleared (worker_platform_unmap memo bytes)))
+                                                                (if (< cleared 0) cleared copied)))
+                                                        -53)))
+                                            (let ((released (worker_platform_unmap child (worker_program_span))))
+                                                (if (< released 0) released result)))))))))
+                -52))))

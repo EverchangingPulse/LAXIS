@@ -9,4 +9,8 @@
         ".p2align 2\n.hidden laxis_worker_runtime_invoke\nlaxis_worker_runtime_invoke:\n"
         "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    str x2, [sp, #16]\n"
         "    mov x2, #-1\n    add x3, sp, #16\n    mov x4, #1\n    bl laxis_reader_native_apply\n"
+        "    ldp x29, x30, [sp], #32\n    ret\n"
+        ".p2align 2\n.hidden laxis_worker_program_invoke\nlaxis_worker_program_invoke:\n"
+        "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    stp x1, x2, [sp, #16]\n"
+        "    add x1, sp, #16\n    mov x2, #2\n    bl laxis_aot_studio_runtime_execute\n"
         "    ldp x29, x30, [sp], #32\n    ret\n"))

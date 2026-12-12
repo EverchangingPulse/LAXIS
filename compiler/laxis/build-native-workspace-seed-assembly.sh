@@ -82,7 +82,8 @@ if (( profile>=2 )); then
           cat "$root/android-runtime/native_worker_call.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_bindings.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_environment.lxs"; printf '\n'
-          cat "$root/android-runtime/native_worker_batch.lxs"; } > worker-runtime.lxs
+          cat "$root/android-runtime/native_worker_batch.lxs"; printf '\n'
+          cat "$root/android-runtime/native_worker_program.lxs"; } > worker-runtime.lxs
         cp "$root/android-runtime/studio_runtime_worker.lxs" studio-runtime-worker.lxs
         cp "$root/android-runtime/studio_runtime_worker.lxd" studio-runtime-worker.lxd
         cp "$root/android-runtime/studio_runtime_output.lxs" studio-runtime-output.lxs
@@ -2677,7 +2678,9 @@ fi
                         (launch-runtime-export 'laxis-interpreter-set-hot-bytecode!
                             "laxis_aot_studio_runtime_hot" (car emitted))
                         (launch-runtime-export 'studio-runtime-run-source
-                            "laxis_aot_studio_runtime_run" (car emitted))))))))
+                            "laxis_aot_studio_runtime_run" (car emitted))
+                        (launch-runtime-export 'studio-runtime-execute
+                            "laxis_aot_studio_runtime_execute" (car emitted))))))))
 
 (defn launch-production-declarations (forms)
     ; Build-owned source only. The ABI wrappers call the deployed functions;
@@ -2748,6 +2751,9 @@ fi
               (worker_platform_map 6 "mmap")
               (worker_platform_unmap 2 "munmap")
               (worker_arena_init 4 "laxis_arena_init")
+              (worker_program_arena_init 4 "laxis_app_arena_init")
+              (worker_program_attach_session 6 "laxis_timer_session_attach")
+              (worker_program_invoke 3 "laxis_worker_program_invoke")
               (worker_call_entry_address 0 "laxis_worker_call_entry_address")
               (worker_runtime_invoke 3 "laxis_worker_runtime_invoke")
               (worker_bindings_begin 1 "laxis_reader_bindings_begin")
@@ -2947,7 +2953,10 @@ fi
                            nil)
                        (if production?
                            (append (launch-macro-declarations macro-forms)
-                               (read (text+ "(" (read-text-file "studio-runtime-worker.lxs") "\n)")))
+                               (launch-renderer-declarations
+                                   (read (text+ "(" (read-text-file "studio-runtime-worker.lxs") "\n)"))
+                                   '(studio-runtime-worker-bindings studio-runtime-parallel)
+                                   "Studio worker adapters"))
                            nil)
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))

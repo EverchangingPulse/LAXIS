@@ -220,6 +220,7 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_call.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_environment.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_batch.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_program.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_bindings.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_runtime_worker.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_runtime_worker.lxd"
