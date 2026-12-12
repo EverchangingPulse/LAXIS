@@ -2,3 +2,27 @@
 ; verified project name or nil; no source is evaluated by this probe.
 (defn studio-canvas-asset-scope-test (owner-project worker-project expected)
     (eq? (studio-asset-project-for-request owner-project worker-project) expected))
+
+(defn studio-canvas-asset-gate-test (a b)
+    (let ((gate (studio-console-asset-gate)) (new-owner (studio-console-asset-gate))
+          (first nil) (second nil) (third nil))
+        (let ((first-result (funcall gate a a
+                      (fn (lease) (set first lease) (funcall lease))))
+              (failed (try
+                        (funcall gate b b (fn (lease) (set second lease) (error "stop native request")))
+                        (catch error c (ex-message c)))))
+            (let ((another-owner (funcall new-owner a a
+                      (fn (lease)
+                          (if (null? (funcall first)) (funcall lease) nil))))
+                  (same-name (funcall gate a a
+                      (fn (lease)
+                          (set third lease)
+                          (if (if (null? (funcall first)) (null? (funcall second)) false)
+                              (funcall lease) nil)))))
+                (let ((recursive (try
+                    (funcall gate a a (fn (lease) (funcall gate a a (fn (inner) (funcall inner)))))
+                    (catch error c (ex-message c)))))
+                    (if (if (eq? first-result a) (eq? failed "stop native request") false)
+                        (if (if (eq? another-owner a) (eq? same-name a) false)
+                            (if (eq? recursive "Console asset requests are not re-entrant")
+                                (null? (funcall third)) false) false) false))))))

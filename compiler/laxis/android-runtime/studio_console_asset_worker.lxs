@@ -1,0 +1,23 @@
+; Private Console-only entry. Do not install on the shared runtime-session
+; constructor used by disposable Run. The two project fields and loader
+; are out-of-band owner metadata, never guest arguments. The loader must
+; use the current native environment's descriptor rather than capture it.
+
+(defn studio-console-eval-with-assets (gate session source owner-project worker-project loader)
+    (funcall gate owner-project worker-project
+        (fn (authorize)
+            (let ((space (%li-phase-space (car session))) (current-loader loader))
+                (let ((prior (raw-slot space 'files)))
+                    (let ((provider (fn (path)
+                        (if (null? current-loader) (error "Console asset request ended")
+                            (let ((grant (funcall authorize)))
+                                (if (null? grant) (error "Console asset project is not selected")
+                                    (funcall current-loader grant path)))))))
+                        (raw-set-slot space 'files
+                            (list (if (null? prior) nil (car prior))
+                                  provider
+                                  (if (null? prior) nil (at prior 2))))
+                        (try (studio-runtime-eval-session session source)
+                            (finally
+                                (set current-loader nil)
+                                (raw-set-slot space 'files prior)))))))))

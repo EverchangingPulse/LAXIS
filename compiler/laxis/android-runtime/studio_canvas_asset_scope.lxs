@@ -25,3 +25,18 @@
     (if (eq? owner-project worker-project)
         (studio-verified-asset-project owner-project)
         nil))
+
+; One gate belongs to one Console owner. Its per-request lease may be
+; inspected later, but can never reopen the workspace after teardown.
+(defn studio-console-asset-gate ()
+    (let ((busy false))
+        (fn (owner-project worker-project body)
+            (if busy (error "Console asset requests are not re-entrant")
+                (let ((active true))
+                    (let ((authorize (fn ()
+                            (if active
+                                (studio-asset-project-for-request owner-project worker-project)
+                                nil))))
+                        (set busy true)
+                        (try (funcall body authorize)
+                            (finally (set active false) (set busy false)))))))))
