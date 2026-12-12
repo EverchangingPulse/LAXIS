@@ -189,10 +189,13 @@ endfunction()
 # Separate build-owned seed routine. Call only during authoritative startup
 # with the Android-owned workspace descriptor, never during source preview.
 function(laxis_generate_workspace_seed target)
-    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;CONSOLE_ASSETS" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
+    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;CONSOLE_ASSETS;SPARSE_QUEUE" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
     if(seed_UNPARSED_ARGUMENTS OR seed_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${seed_BOOTSTRAP}" OR NOT IS_ABSOLUTE "${seed_STUDIO_SOURCE}")
         message(FATAL_ERROR "Workspace seed requires absolute build-owned BOOTSTRAP and STUDIO_SOURCE paths")
+    endif()
+    if(seed_SPARSE_QUEUE AND (NOT seed_PRODUCTION OR seed_CONSOLE_ASSETS))
+        message(FATAL_ERROR "SPARSE_QUEUE is currently an explicit stock-Console PRODUCTION profile")
     endif()
     if(seed_CONSOLE_ASSETS AND NOT seed_PRODUCTION)
         message(FATAL_ERROR "CONSOLE_ASSETS requires FIRST_STAGE PRODUCTION")
@@ -274,8 +277,24 @@ function(laxis_generate_workspace_seed target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-session-owner.c")
         # Only the existing owner adapter uses this allocation ABI. Map its
         # arena in native LAXIS instead of carrying a Bionic heap tag into it.
+        set(studio_allocator "studio_owner")
+        if(seed_SPARSE_QUEUE)
+            set(profile --production-sparse-queue)
+            set(studio_allocator "studio_sparse_owner")
+            foreach(unit IN ITEMS owner_storage queue_ranges queue_boxes worker_transfer worker_graph live_owner)
+                list(APPEND stage_policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_sparse_${unit}.lxs")
+            endforeach()
+        endif()
+        list(APPEND stage_policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_sparse_runtime_disabled.lxs")
+        # A CMake source property is shared inside this directory, so
+        # never silently reuse the other owner allocator in a mixed build.
+        get_property(owner_allocator DIRECTORY PROPERTY LAXIS_STUDIO_OWNER_ALLOCATOR)
+        if(owner_allocator AND NOT owner_allocator STREQUAL studio_allocator)
+            message(FATAL_ERROR "Use a separate build directory for the sparse Studio owner profile")
+        endif()
+        set_property(DIRECTORY PROPERTY LAXIS_STUDIO_OWNER_ALLOCATOR "${studio_allocator}")
         set_source_files_properties("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-session-owner.c"
-            PROPERTIES COMPILE_DEFINITIONS "calloc=laxis_reader_studio_owner_allocate;free=laxis_reader_studio_owner_release")
+            PROPERTIES COMPILE_DEFINITIONS "calloc=laxis_reader_${studio_allocator}_allocate;free=laxis_reader_${studio_allocator}_release")
         list(APPEND stage_policy "${seed_NATIVE_ENTRY}"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_launch.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_owner_storage.lxs"
@@ -435,6 +454,12 @@ function(laxis_generate_workspace_seed target)
         DEPENDS "${driver}" "${policy}" ${stage_policy} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" ${seed_compiler_inputs}
         VERBATIM)
     add_library("${target}" STATIC "${generated}" ${seed_sources})
+    if(seed_SPARSE_QUEUE)
+        foreach(symbol IN ITEMS laxis_studio_launch_services laxis_reader_bounded_queue_make_value
+                laxis_reader_bounded_queue_enqueue_value laxis_reader_bounded_queue_dequeue_value)
+            target_link_options("${target}" INTERFACE "LINKER:--wrap=${symbol}")
+        endforeach()
+    endif()
     if(seed_PRODUCTION)
         target_compile_definitions("${target}" PRIVATE LAXIS_STOCK_NATIVE_TEST=1)
         target_link_libraries("${target}" PRIVATE laxis_android_native_test_session)

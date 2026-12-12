@@ -1,0 +1,11 @@
+; Stock production profiles do not hold sparse capabilities or perform
+; sparse operations even if an arbitrary boxed record has kind 55.
+(defn studio_sparse_env_owner ((env :i64)) :i64 0)
+(defn studio_sparse_env_provenance ((env :i64)) :i64 0)
+(defn studio_sparse_env_attach ((owner :i64) (env :i64)) :i64 -52)
+(defn studio_sparse_owner_allocate ((count :i64) (size :i64)) :i64 0)
+(defn studio_sparse_owner_release ((owner :i64)) :i64 -52)
+(defn worker_scope_prepare_sparse ((env :i64) (child :i64) (record :i64)
+                                   (bundle :i64) (tx :i64) (tw :i64)) :i64 -52)
+(defn studio_worker_sparse_stage_graph ((tx :i64) (tw :i64) (q :i64)) :i64 -52)
+(defn studio_worker_sparse_mutable_result ((owner :i64) (arena :i64) (box :i64)) :i64 -52)

@@ -3,17 +3,25 @@
 ; One owner lane is always available, including at a configured limit of one.
 (defn worker_batch_words () :i64 289)
 (defn worker_batch_memo_words () :i64 16385)
-(defn worker_batch_span_bytes () :i64 (* 8 (+ (worker_batch_words) (worker_batch_memo_words))))
-(defn worker_batch_memo ((batch :i64)) :i64 (+ batch (* 8 (worker_batch_words))))
+(defn worker_batch_private_sidecar_words () :i64 26)
+(defn worker_batch_private_sidecar ((batch :i64)) :i64 (+ batch (* 8 (worker_batch_words))))
+(defn worker_batch_span_bytes () :i64
+    (* 8 (+ (+ (worker_batch_words) (worker_batch_private_sidecar_words)) (worker_batch_memo_words))))
+(defn worker_batch_memo ((batch :i64)) :i64
+    (+ (worker_batch_private_sidecar batch) (* 8 (worker_batch_private_sidecar_words))))
 (defn worker_batch_job ((batch :i64) (index :i64)) :i64 (+ batch (* 72 index)))
 (defn worker_batch_record ((job :i64)) :i64 (+ job 32))
 
 (defn worker_batch_prepare ((owner :i64) (batch :i64) (job :i64) (bundle :i64)) :i64
-    (let ((child (worker_child_open)))
+    (let ((child (worker_child_open_for owner)))
         (if (< child 0) child
             (let ((record (worker_batch_record job)))
-                (let ((prepared (worker_scope_prepare owner child record bundle
-                                    (worker_batch_memo batch) (worker_batch_memo_words))))
+                (let ((prepared (if (< 0 (studio_sparse_env_owner child))
+                                    (worker_scope_prepare_sparse owner child record bundle
+                                        (worker_batch_private_sidecar batch)
+                                        (+ (worker_batch_private_sidecar_words) (worker_batch_memo_words)))
+                                    (worker_scope_prepare owner child record bundle
+                                        (worker_batch_memo batch) (worker_batch_memo_words)))))
                     (if (< prepared 0)
                         (let ((closed (worker_child_close child record)))
                             (if (< closed 0) closed prepared))

@@ -1,0 +1,18 @@
+; Run from the real Studio Console in the explicit SPARSE_QUEUE profile.
+; One overlapping scope covers legacy inline and owner-reserved queues.
+(let ((small (bounded-queue 2)) (large (bounded-queue 1000000)))
+  (parallel-limit 2)
+  (assert-equal true (bounded-queue-enqueue! small 23))
+  (assert-equal true (bounded-queue-enqueue! large (vector (dictionary 'item 88))))
+  (assert-equal (list (list 23 88) (list 23 88))
+    (parallel
+      (list (bounded-queue-dequeue! small)
+        (dictionary-get (vector-ref (bounded-queue-dequeue! large) 0) 'item 0))
+      (list (bounded-queue-dequeue! small)
+        (dictionary-get (vector-ref (bounded-queue-dequeue! large) 0) 'item 0))))
+  (assert-equal (list 2 2 1) (parallel-stats))
+  (assert-equal "parallel results must contain only immutable data or synchronization handles"
+    (try (parallel (list large)) (catch error c (ex-message c))))
+  (assert-equal 23 (bounded-queue-dequeue! small))
+  (assert-equal 88 (dictionary-get (vector-ref (bounded-queue-dequeue! large) 0) 'item 0))
+  true)

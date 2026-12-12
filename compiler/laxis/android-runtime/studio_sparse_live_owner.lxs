@@ -1,0 +1,116 @@
+; Native, private ABI only. The tail word mirrors the explicitly declared
+; field of laxis_environment; it is not in guest lexicals, boxed storage
+; or a process-global registry. The verified allocator/launcher passes the
+; actual allocation base. A generic env never guesses its owner's address.
+(defn studio_sparse_env_words () :i64 2311)
+(defn studio_sparse_env_slot () :i64 2310)
+(defn studio_sparse_env_attach ((owner :i64) (env :i64)) :i64
+    (if (if (= owner env) (word_buffer_valid env (studio_sparse_env_words)) 0)
+        (let ((arena (word_buffer_get env 0 (studio_sparse_env_words))))
+            (let ((checked (studio_box_attach owner arena)))
+                (if (< checked 0) checked
+                    (word_buffer_set env (studio_sparse_env_slot) (studio_sparse_env_words) owner))))
+        -52))
+(defn studio_sparse_env_provenance ((env :i64)) :i64
+    (if (word_buffer_valid env (studio_sparse_env_words))
+        (let ((owner (word_buffer_get env (studio_sparse_env_slot) (studio_sparse_env_words))))
+            (if (= owner env) owner 0))
+        0))
+(defn studio_sparse_env_owner ((env :i64)) :i64
+    (let ((owner (studio_sparse_env_provenance env)))
+        (if (if (< 0 owner) (studio_box_attached owner (word_buffer_get env 0 (studio_sparse_env_words))) 0)
+            owner 0)))
+
+; This symbol is substituted for launch_services only in the opt-in
+; Studio link where the existing owner adapter's calloc/free point at the
+; verified sparse allocator and env is its first field.
+(defn studio_sparse_launch_services ((env :i64) (session :i64) (timers :i64)
+                                    (nt :i64) (events :i64) (ne :i64)) :i64
+    (let ((base (studio_sparse_env_attach env env)))
+        (if (< base 0) base
+            (stock_launch_services env session timers nt events ne))))
+
+(defn worker_sparse_scope_abort ((child :i64) (tx :i64) (tw :i64) (status :i64)) :i64
+    (let ((retired (studio_worker_sparse_abort tx tw status)))
+        ; A failed cleanup stays quarantined. The real batch owner closes
+        ; its disposable single child mapping without cursor rewind.
+        (if (= (studio_worker_sparse_get tx tw 0) 3)
+            (worker_scope_abort child retired)
+            retired)))
+
+(defn worker_sparse_scope_install ((child :i64) (record :i64) (copied :i64)
+                                  (tx :i64) (tw :i64)) :i64
+    (let ((phase (word_buffer_get record 3 5)))
+        (let ((ready (worker_scope_prepare_copied child record copied)))
+            (if (< ready 0) (worker_sparse_scope_abort child tx tw ready)
+                (let ((committed (worker_bindings_commit child)))
+                    (if (< committed 0)
+                        (let ((cleared (word_buffer_set record 3 5 phase)))
+                            (worker_sparse_scope_abort child tx tw committed))
+                        (let ((sealed (studio_worker_sparse_commit tx tw)))
+                            (if (< sealed 0) sealed ready))))))))
+
+(defn worker_scope_prepare_sparse ((env :i64) (child :i64) (record :i64)
+                                   (bundle :i64) (tx :i64) (tw :i64)) :i64
+    (let ((source (studio_sparse_env_owner env)) (target (studio_sparse_env_owner child)))
+        (if (if (word_buffer_valid record 5) (if (< 0 source) (< 0 target) 0) 0)
+            (let ((phase (word_buffer_get record 3 5)))
+                (if (if (= phase 0) 1 (= phase 3))
+                    (let ((sa (circular_session_arena env)) (da (circular_session_arena child)))
+                        (let ((scratch (studio_worker_sparse_put tx tw 0 0)))
+                            (if (< scratch 0) scratch
+                                (let ((begun (studio_worker_sparse_begin tx tw source sa target da)))
+                                    (if (< begun 0) begun
+                                        (let ((opened (worker_bindings_begin child)))
+                                            (if (< opened 0) (studio_worker_sparse_abort tx tw opened)
+                                                (let ((memo (+ tx 208)))
+                                                    (let ((mode (word_buffer_set memo 0 (- tw 26) 2)))
+                                                        (let ((copy (worker_result_walk sa (circular_session_words sa)
+                                                                        da (circular_session_words da)
+                                                                        bundle 0 memo (- tw 26))))
+                                                            (if (< copy 0) (worker_sparse_scope_abort child tx tw copy)
+                                                                (worker_sparse_scope_install child record copy tx tw))))))))))))
+                    -52))
+            -52)))
+
+; The opt-in linker redirects only these three established public host
+; entrypoints. Small FIFOs keep the original inline object and ABI.
+(defn studio_sparse_make ((env :i64) (size :i64)) :i64
+    (let ((owner (studio_sparse_env_owner env)) (arena (circular_session_arena env)))
+        (if (if (< 0 owner) (= (cc_kind arena (circular_session_words arena) size) 3) 0)
+            (let ((capacity (cc_field arena (circular_session_words arena) size 1)))
+                (if (if (< (word_div (studio_box_load arena 24) 8) capacity)
+                        (studio_range_cells_ok capacity) 0)
+                    (if (sparse_binding_control env 4) -50
+                        (studio_box_open owner arena capacity))
+                    (stock_queue_make env size)))
+            (stock_queue_make env size))))
+(defn studio_sparse_kind_for ((owner :i64) (arena :i64) (queue :i64)) :i64
+    (if (< 0 owner)
+        (= (cc_kind arena (circular_session_words arena) queue) (studio_box_kind))
+        0))
+(defn studio_sparse_enqueue ((env :i64) (queue :i64) (item :i64)) :i64
+    (let ((owner (studio_sparse_env_owner env)) (arena (circular_session_arena env)))
+        (if (studio_sparse_kind_for owner arena queue)
+            (let ((valid (studio_graph_budget arena (circular_session_words arena) item 0 524288)))
+                (if (= valid -52) (worker_queue_result_error env 1)
+                    (if (< valid 0) valid
+                        (let ((size (studio_box_size owner arena queue)))
+                            (if (< size 0) (worker_queue_result_error env 2)
+                                (if (= size (cc_field arena (circular_session_words arena) queue 2))
+                                    (sparse_box_bool env 0)
+                                    (let ((accepted (sparse_box_bool env 1)))
+                                        (if (< accepted 0) accepted
+                                            (if (sparse_binding_control env 4) -50
+                                                (let ((wrote (studio_box_enqueue_checked owner arena queue item 1)))
+                                                    (if (= wrote 1) accepted wrote)))))))))))
+            (stock_queue_enqueue env queue item))))
+(defn studio_sparse_dequeue ((env :i64) (queue :i64)) :i64
+    (let ((owner (studio_sparse_env_owner env)) (arena (circular_session_arena env)))
+        (if (studio_sparse_kind_for owner arena queue)
+            (let ((size (studio_box_size owner arena queue)))
+                (if (< size 0) (worker_queue_result_error env 2)
+                    (if (= size 0) (worker_queue_result_error env 3)
+                        (if (sparse_binding_control env 4) -50
+                            (studio_box_dequeue_checked owner arena queue 1)))))
+            (stock_queue_dequeue env queue))))

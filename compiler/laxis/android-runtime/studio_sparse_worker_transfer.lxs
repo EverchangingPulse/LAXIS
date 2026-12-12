@@ -1,0 +1,167 @@
+; Opt-in serialized worker snapshot sidecar. Unlinked from the default
+; worker walker. Borrow neither parent's owner nor its mutable extent.
+; Header: [phase, src-owner, src-arena, dst-owner, dst-arena, dst-slots,
+; dst-text, staged-count, rollback-cause, src-used].
+; Eight [source box, private cloned box] rows; then scalar forwarding
+; array indexed by source slot. Only trusted worker transport sees this.
+(defn studio_worker_sparse_memo_offset () :i64 26)
+(defn studio_worker_sparse_get ((tx :i64) (tw :i64) (field :i64)) :i64
+    (word_buffer_get tx field tw))
+(defn studio_worker_sparse_put ((tx :i64) (tw :i64) (field :i64) (value :i64)) :i64
+    (word_buffer_set tx field tw value))
+(defn studio_worker_sparse_separate ((start :i64) (end :i64) (other :i64) (last :i64)) :i64
+    (if (< start end) (if (< other last) (if (< start last) (= (< other end) 0) 1) 0) 0))
+(defn studio_worker_sparse_spans ((tx :i64) (tw :i64) (source :i64) (target :i64)) :i64
+    (let ((src (studio_box_owner_base source)) (dst (studio_box_owner_base target)))
+        (let ((src_bytes (studio_owner_mapping_bytes src))
+              (dst_bytes (studio_owner_mapping_bytes dst))
+              (last (+ tx (* tw 8))))
+            (if (if (< 0 src_bytes) (< 0 dst_bytes) 0)
+                (if (studio_worker_sparse_separate src (+ src src_bytes) dst (+ dst dst_bytes))
+                    (if (studio_worker_sparse_separate tx last src (+ src src_bytes))
+                        (studio_worker_sparse_separate tx last dst (+ dst dst_bytes)) 0) 0) 0))))
+(defn studio_worker_sparse_zero ((tx :i64) (tw :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 0
+        (if (= (studio_worker_sparse_put tx tw at 0) 0)
+            (studio_worker_sparse_zero tx tw (+ at 1) end) -52)))
+(defn studio_worker_sparse_begin ((tx :i64) (tw :i64) (source :i64) (sa :i64)
+                                 (target :i64) (da :i64)) :i64
+    (if (if (word_buffer_valid tx tw)
+            (if (studio_box_attached source sa)
+                (if (studio_box_attached target da)
+                    (studio_worker_sparse_spans tx tw source target) 0) 0) 0)
+        (let ((source_slots (studio_box_load sa 0)))
+            (if (< tw (+ (+ (studio_worker_sparse_memo_offset) source_slots) 1)) -53
+                (if (= (studio_worker_sparse_get tx tw 0) 0)
+                    (let ((cleared (studio_worker_sparse_zero tx tw 0
+                                      (+ (+ (studio_worker_sparse_memo_offset) source_slots) 1))))
+                        (if (< cleared 0) cleared
+                            (let ((sp (studio_worker_sparse_put tx tw 1 source))
+                                  (ar (studio_worker_sparse_put tx tw 2 sa))
+                                  (dp (studio_worker_sparse_put tx tw 3 target))
+                                  (dr (studio_worker_sparse_put tx tw 4 da))
+                                  (slots (studio_worker_sparse_put tx tw 5 (studio_box_load da 0)))
+                                  (text (studio_worker_sparse_put tx tw 6 (studio_box_load da 16)))
+                                  (used (studio_worker_sparse_put tx tw 9 source_slots)))
+                                (studio_worker_sparse_put tx tw 0 1))))
+                    -50)))
+        -52))
+(defn studio_worker_sparse_valid ((tx :i64) (tw :i64)) :i64
+    (if (if (word_buffer_valid tx tw) (< 26 tw) 0)
+        (let ((phase (studio_worker_sparse_get tx tw 0)) (rows (studio_worker_sparse_get tx tw 7))
+              (used (studio_worker_sparse_get tx tw 9)))
+            (if (if (= phase 1) 1 (= phase 4))
+                (if (if (< rows 0) 0 (< rows 9))
+                    (if (if (< used 0) 0 (< (+ used (studio_worker_sparse_memo_offset)) tw))
+                        (if (studio_box_attached (studio_worker_sparse_get tx tw 1) (studio_worker_sparse_get tx tw 2))
+                            (studio_box_attached (studio_worker_sparse_get tx tw 3)
+                                (studio_worker_sparse_get tx tw 4)) 0)
+                        0) 0) 0))
+        0))
+(defn studio_worker_sparse_row ((i :i64)) :i64 (+ 10 (* i 2)))
+(defn studio_worker_sparse_alias ((tx :i64) (tw :i64) (q :i64) (i :i64) (rows :i64)) :i64
+    (if (= i rows) 0
+        (let ((row (studio_worker_sparse_row i)))
+            (if (= (studio_worker_sparse_get tx tw row) q)
+                (studio_worker_sparse_get tx tw (+ row 1))
+                (studio_worker_sparse_alias tx tw q (+ i 1) rows)))))
+(defn studio_worker_sparse_scalar ((tx :i64) (tw :i64) (item :i64)) :i64
+    (if (= item 0) 0
+        (if (if (< item 0) 1 (< (studio_worker_sparse_get tx tw 9) item)) -52
+            (let ((memo (+ (studio_worker_sparse_memo_offset) item)))
+                (let ((saved (studio_worker_sparse_get tx tw memo)))
+                    (if (< 0 saved) saved
+                        (let ((sa (studio_worker_sparse_get tx tw 2))
+                              (da (studio_worker_sparse_get tx tw 4))
+                              (word (* 32 item)))
+                            (let ((kind (studio_box_load sa word)) (bits (studio_box_load sa (+ word 8))))
+                                (if (if (= kind 3) 1
+                                        (if (= kind 4) (if (= bits 0) 1 (= bits 1)) 0))
+                                    (let ((value (studio_worker_scalar_box da kind bits)))
+                                        (if (< value 0) -53
+                                            (let ((cached (studio_worker_sparse_put tx tw memo value))) value)))
+                                    -52)))))))))
+(defn studio_worker_sparse_cells ((tx :i64) (tw :i64) (q :i64) (copy :i64)
+                                 (i :i64) (count :i64)) :i64
+    (if (= i count) copy
+        (let ((item (studio_box_at (studio_worker_sparse_get tx tw 1)
+                        (studio_worker_sparse_get tx tw 2) q i)))
+            (if (< item 0) item
+                (let ((moved (studio_worker_sparse_scalar tx tw item)))
+                    (if (< moved 0) moved
+                        (let ((stored (studio_box_enqueue (studio_worker_sparse_get tx tw 3)
+                                        (studio_worker_sparse_get tx tw 4) copy moved)))
+                            (if (= stored 1) (studio_worker_sparse_cells tx tw q copy (+ i 1) count)
+                                (if (< stored 0) stored -52)))))))))
+(defn studio_worker_sparse_fail ((tx :i64) (tw :i64) (cause :i64)) :i64
+    (let ((saved (studio_worker_sparse_put tx tw 8 cause))
+          (quarantined (studio_worker_sparse_put tx tw 0 4)))
+        cause))
+(defn studio_worker_sparse_source_current ((tx :i64) (tw :i64)) :i64
+    (= (studio_box_load (studio_worker_sparse_get tx tw 2) 0)
+        (studio_worker_sparse_get tx tw 9)))
+(defn studio_worker_sparse_claim ((tx :i64) (tw :i64) (q :i64) (capacity :i64)
+                                 (rows :i64)) :i64
+    ; A new child extent is logged before either snapshot path fills cells.
+    (if (< 7 rows) (studio_worker_sparse_fail tx tw -53)
+        (let ((copy (studio_box_open (studio_worker_sparse_get tx tw 3)
+                        (studio_worker_sparse_get tx tw 4) capacity)))
+            (if (< copy 0) (studio_worker_sparse_fail tx tw copy)
+                (let ((row (studio_worker_sparse_row rows)))
+                    (let ((src (studio_worker_sparse_put tx tw row q))
+                          (dst (studio_worker_sparse_put tx tw (+ row 1) copy))
+                          (published (studio_worker_sparse_put tx tw 7 (+ rows 1)))) copy))))))
+(defn studio_worker_sparse_stage ((tx :i64) (tw :i64) (q :i64)) :i64
+    (if (if (studio_worker_sparse_valid tx tw) (= (studio_worker_sparse_get tx tw 0) 1) 0)
+        (let ((owner (studio_worker_sparse_get tx tw 1)) (arena (studio_worker_sparse_get tx tw 2))
+              (rows (studio_worker_sparse_get tx tw 7)))
+            (let ((count (if (studio_worker_sparse_source_current tx tw)
+                            (studio_box_size owner arena q) -52)))
+                (if (< count 0) (studio_worker_sparse_fail tx tw count)
+                    (let ((existing (studio_worker_sparse_alias tx tw q 0 rows)))
+                        (if (< 0 existing) existing
+                            (let ((copy (studio_worker_sparse_claim tx tw q
+                                            (studio_box_load arena (+ (* 32 q) 16)) rows)))
+                                (if (< copy 0) copy
+                                    (let ((moved (studio_worker_sparse_cells tx tw q copy 0 count)))
+                                        (if (< moved 0) (studio_worker_sparse_fail tx tw moved)
+                                            moved)))))))))
+        -52))
+(defn studio_worker_sparse_commit ((tx :i64) (tw :i64)) :i64
+    ; Call only after all isolated child bindings are installed successfully.
+    (if (if (studio_worker_sparse_valid tx tw) (= (studio_worker_sparse_get tx tw 0) 1) 0)
+        (if (studio_worker_sparse_source_current tx tw)
+            (studio_worker_sparse_put tx tw 0 2)
+            (studio_worker_sparse_fail tx tw -52))
+        -52))
+(defn studio_worker_sparse_restore ((tx :i64) (tw :i64)) :i64
+    (let ((da (studio_worker_sparse_get tx tw 4)))
+        (let ((slots (studio_box_store da 0 (studio_worker_sparse_get tx tw 5)))
+              (bytes (studio_box_store da 16 (studio_worker_sparse_get tx tw 6)))
+              (done (studio_worker_sparse_put tx tw 0 3)))
+            (studio_worker_sparse_get tx tw 8))))
+(defn studio_worker_sparse_revert ((tx :i64) (tw :i64) (rows :i64)) :i64
+    (if (= rows 0) (studio_worker_sparse_restore tx tw)
+        (let ((row (studio_worker_sparse_row (- rows 1))))
+            (let ((copy (studio_worker_sparse_get tx tw (+ row 1))))
+                (let ((closed (studio_box_release (studio_worker_sparse_get tx tw 3)
+                                (studio_worker_sparse_get tx tw 4) copy)))
+                    (if (< closed 0) closed
+                        (let ((a (studio_worker_sparse_put tx tw row 0))
+                              (b (studio_worker_sparse_put tx tw (+ row 1) 0))
+                              (n (studio_worker_sparse_put tx tw 7 (- rows 1))))
+                            (studio_worker_sparse_revert tx tw (- rows 1)))))))))
+(defn studio_worker_sparse_abort ((tx :i64) (tw :i64) (cause :i64)) :i64
+    ; Failure to discard leaves phase 4 with the exact remaining live box
+    ; and original cause. Retry before rewinding or destroy child wholesale.
+    (if (if (< cause 0) (studio_worker_sparse_valid tx tw) 0)
+        (let ((saved (if (= (studio_worker_sparse_get tx tw 0) 1)
+                        (studio_worker_sparse_fail tx tw cause)
+                        (studio_worker_sparse_get tx tw 8))))
+            (studio_worker_sparse_revert tx tw (studio_worker_sparse_get tx tw 7)))
+        -52))
+(defn studio_worker_sparse_mutable_result ((owner :i64) (arena :i64) (box :i64)) :i64
+    ; Exactly the existing worker result marker for a recognized mutable
+    ; queue. The production batch adapter turns -291 into the existing
+    ; typed parallel condition *after* joining/retiring private workers.
+    (if (< (studio_box_size owner arena box) 0) -52 -291))

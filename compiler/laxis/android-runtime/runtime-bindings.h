@@ -1,5 +1,6 @@
 #ifndef LAXIS_ANDROID_RUNTIME_BINDINGS_H
 #define LAXIS_ANDROID_RUNTIME_BINDINGS_H
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -42,7 +43,21 @@ struct laxis_environment {
     struct laxis_native_trace_frame *native_trace_frame;
     struct laxis_native_handler_group *native_handler_group;
     int64_t native_gensym_serial;
+    /* Private compiled Studio service capability. Zero in stock/borrowed
+     * environments; never published as a LAXIS arena value. */
+    void *studio_sparse_queue_owner;
 };
+#if defined(__aarch64__)
+#if defined(__cplusplus)
+static_assert(offsetof(struct laxis_environment, studio_sparse_queue_owner) == 18480,
+              "native sparse owner capability offset");
+static_assert(sizeof(struct laxis_environment) == 18488, "native Studio environment span");
+#else
+_Static_assert(offsetof(struct laxis_environment, studio_sparse_queue_owner) == 18480,
+               "native sparse owner capability offset");
+_Static_assert(sizeof(struct laxis_environment) == 18488, "native Studio environment span");
+#endif
+#endif
 
 /* Neither table nor arena may alias the environment or each other.
  * No sharing, resetting the value arena, or mutating older slots while

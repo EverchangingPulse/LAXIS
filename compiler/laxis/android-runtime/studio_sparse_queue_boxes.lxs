@@ -9,7 +9,7 @@
 (defn studio_box_load ((arena :i64) (byte :i64)) :i64 (sparse_load arena byte))
 (defn studio_box_store ((arena :i64) (byte :i64) (value :i64)) :i64
     (sparse_store arena byte value))
-(defn studio_box_owner_base ((owner :i64)) :i64 (- owner (studio_owner_storage_header)))
+(defn studio_box_owner_base ((owner :i64)) :i64 (- owner (studio_sparse_owner_header)))
 (defn studio_box_arena_span ((owner :i64) (arena :i64)) :i64
     (let ((base (studio_box_owner_base owner)))
         (if (if (< 0 (studio_owner_mapping_bytes base))
@@ -98,10 +98,13 @@
 (defn studio_box_cell ((owner :i64) (meta :i64) (row :i64) (index :i64)) :i64
     (+ (+ (studio_owner_sparse_backing owner) (studio_range_field meta row 1))
         (* index 8)))
-(defn studio_box_enqueue ((owner :i64) (arena :i64) (handle :i64) (item :i64)) :i64
+; Only an internal caller holding prior payload validation may opt
+; into non-scalar slots. All paths verify the item is a live local handle.
+(defn studio_box_enqueue_checked ((owner :i64) (arena :i64) (handle :i64)
+                                 (item :i64) (graph :i64)) :i64
     (let ((row (studio_box_range_row owner arena handle)))
         (if (< row 0) row
-            (if (studio_box_scalar arena item)
+            (if (if graph (if (= item 0) 1 (studio_box_live_handle arena item)) (studio_box_scalar arena item))
                 (let ((meta (studio_owner_sparse_descriptor owner)))
                     (let ((capacity (studio_range_field meta row 2))
                           (head (studio_range_field meta row 3))
@@ -113,7 +116,10 @@
                                         (let ((published (studio_range_set meta row 4 (+ count 1)))) 1)
                                         -52))))))
                 -52))))
-(defn studio_box_at ((owner :i64) (arena :i64) (handle :i64) (index :i64)) :i64
+(defn studio_box_enqueue ((owner :i64) (arena :i64) (handle :i64) (item :i64)) :i64
+    (studio_box_enqueue_checked owner arena handle item 0))
+(defn studio_box_at_checked ((owner :i64) (arena :i64) (handle :i64)
+                            (index :i64) (graph :i64)) :i64
     (let ((row (studio_box_range_row owner arena handle)))
         (if (< row 0) row
             (let ((meta (studio_owner_sparse_descriptor owner)))
@@ -121,9 +127,12 @@
                     (let ((at (studio_box_index (+ (studio_range_field meta row 3) index)
                                                 (studio_range_field meta row 2))))
                         (let ((item (sparse_load (studio_box_cell owner meta row at) 0)))
-                            (if (studio_box_scalar arena item) item -52)))
+                            (if (if graph (if (= item 0) 1 (studio_box_live_handle arena item)) (studio_box_scalar arena item)) item -52)))
                     -52)))))
-(defn studio_box_dequeue ((owner :i64) (arena :i64) (handle :i64)) :i64
+(defn studio_box_at ((owner :i64) (arena :i64) (handle :i64) (index :i64)) :i64
+    (studio_box_at_checked owner arena handle index 0))
+(defn studio_box_dequeue_checked ((owner :i64) (arena :i64) (handle :i64)
+                                 (graph :i64)) :i64
     (let ((row (studio_box_range_row owner arena handle)))
         (if (< row 0) row
             (let ((meta (studio_owner_sparse_descriptor owner)))
@@ -133,13 +142,15 @@
                     (if (= count 0) -3
                         (let ((addr (studio_box_cell owner meta row head)))
                             (let ((item (sparse_load addr 0)))
-                                (if (studio_box_scalar arena item)
+                                (if (if graph (if (= item 0) 1 (studio_box_live_handle arena item)) (studio_box_scalar arena item))
                                     (let ((cleared (sparse_store addr 0 0))
                                           (advanced (studio_range_set meta row 3
                                                        (studio_box_index (+ head 1) capacity)))
                                           (shortened (studio_range_set meta row 4 (- count 1))))
                                         item)
                                     -52)))))))))
+(defn studio_box_dequeue ((owner :i64) (arena :i64) (handle :i64)) :i64
+    (studio_box_dequeue_checked owner arena handle 0))
 (defn studio_box_release ((owner :i64) (arena :i64) (handle :i64)) :i64
     (let ((row (studio_box_range_row owner arena handle)))
         (if (< row 0) row

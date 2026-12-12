@@ -4,7 +4,7 @@
 ; Only the native reply consumer admits a render handle; it never becomes a
 ; public Lisp collection. A normal command result keeps its original path.
 
-(defn studio_render_env_words () :i64 2310)
+(defn studio_render_env_words () :i64 2311)
 (defn studio_render_timer_shadow () :i64 (* 8 (studio_render_env_words)))
 (defn studio_render_frames_offset () :i64 (+ (studio_render_timer_shadow) 256))
 (defn studio_render_rows_offset () :i64 (+ (studio_render_frames_offset) 16384))
@@ -35,10 +35,11 @@
                       (set_rows (word_buffer_set copy 2 words shadow_rows))
                       (set_timer (word_buffer_set copy 14 words (+ copy (studio_render_timer_shadow))))
                       (trace (word_buffer_set copy 2307 words 0))
-                      (handler (word_buffer_set copy 2308 words 0)))
+                      (handler (word_buffer_set copy 2308 words 0))
+                      (sparse (word_buffer_set copy 2310 words 0)))
                     (if (if (= set_arena 0) (if (= set_frames 0)
                             (if (= set_rows 0) (if (= set_timer 0)
-                              (if (= trace 0) (= handler 0) 0) 0) 0) 0) 0)
+                              (if (= trace 0) (if (= handler 0) (= sparse 0) 0) 0) 0) 0) 0) 0)
                         shadow_arena -53))))))
 
 (defn studio_render_fits ((used :i64) (limit :i64) (maximum :i64)) :i64

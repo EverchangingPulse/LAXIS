@@ -111,6 +111,7 @@ fi
 
 profile=0
 assets=false
+sparse_queue=false
 if [[ ${1:-} == --native-launch ]]; then
     profile=2
     [[ $# == 5 ]] || { echo "Native launch requires an explicit build-owned entry source" >&2; exit 2; }
@@ -120,6 +121,10 @@ elif [[ ${1:-} == --production-console-assets ]]; then
     profile=3
     assets=true
     shift
+elif [[ ${1:-} == --production-sparse-queue ]]; then
+    profile=3
+    sparse_queue=true
+    shift
 elif [[ ${1:-} == --production-launch ]]; then
     profile=3
     shift
@@ -127,7 +132,7 @@ elif [[ ${1:-} == --first-stage ]]; then
     profile=1
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-console-assets] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-console-assets | --production-sparse-queue] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 source=$(realpath -- "$2")
 out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
@@ -206,7 +211,14 @@ if (( profile>=2 )); then
           cat "$root/android-runtime/native_worker_bindings.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_environment.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_batch.lxs"; printf '\n'
-          cat "$root/android-runtime/native_worker_program.lxs"; } > worker-runtime.lxs
+          cat "$root/android-runtime/native_worker_program.lxs"; printf '\n'
+          if [[ $sparse_queue == true ]]; then
+              for unit in owner_storage queue_ranges queue_boxes worker_transfer worker_graph live_owner; do
+                  cat "$root/android-runtime/studio_sparse_${unit}.lxs"; printf '\n'
+              done
+          else
+              cat "$root/android-runtime/studio_sparse_runtime_disabled.lxs"
+          fi; } > worker-runtime.lxs
         cp "$root/android-runtime/studio_runtime_worker.lxs" studio-runtime-worker.lxs
         cp "$root/android-runtime/studio_runtime_worker.lxd" studio-runtime-worker.lxd
         cp "$root/android-runtime/studio_runtime_output.lxs" studio-runtime-output.lxs
@@ -3140,16 +3152,62 @@ fi
           (circular_session_arena 1 "laxis_reader_circular_session_arena")
           (circular_session_words 1 "laxis_reader_circular_session_words"))))
 
-(defn launch-worker-runtime ()
+(defn launch-worker-sparse-imports ()
+    '((studio_owner_map 6 "mmap") (studio_owner_unmap 2 "munmap")
+      (studio_range_discard 3 "madvise")
+      (sparse_load 2 "laxis_native_arena_load_word_at") (sparse_store 3 "laxis_native_arena_store_word_at")
+      (studio_worker_scalar_box 3 "laxis_arena_scalar")
+      (graph_worker_walk 8 "laxis_reader_worker_result_walk")
+      (graph_cc_kind 3 "laxis_reader_cc_kind") (graph_cc_field 4 "laxis_reader_cc_field")
+      (graph_arena_words 1 "laxis_reader_circular_session_words")
+      (graph_pairs_text_base 2 "laxis_reader_pairs_text_base")
+      (graph_pairs_text_valid 3 "laxis_reader_pairs_text_valid")
+      (graph_pairs_width_tag 4 "laxis_reader_pairs_width_tag")
+      (graph_pairs_row_word 3 "laxis_reader_pairs_row_word")
+      (graph_dictionary_budget 4 "laxis_reader_dictionary_data_budget")
+      (sparse_binding_control 2 "laxis_binding_control")
+      (sparse_box_bool 2 "laxis_native_startup_bool")
+      (stock_launch_services 6 "__real_laxis_studio_launch_services")
+      (stock_queue_make 2 "__real_laxis_reader_bounded_queue_make_value")
+      (stock_queue_enqueue 3 "__real_laxis_reader_bounded_queue_enqueue_value")
+      (stock_queue_dequeue 2 "__real_laxis_reader_bounded_queue_dequeue_value")))
+
+(defn launch-worker-sparse-symbols ()
+    (apply text+ (map (fn (pair)
+        (text+ ".text\n.global __wrap_" (car pair) "\n.hidden __wrap_" (car pair)
+                "\n.set __wrap_" (car pair) ",laxis_reader_" (at pair 1) "\n"))
+        '(("laxis_studio_launch_services" "studio_sparse_launch_services")
+          ("laxis_reader_bounded_queue_make_value" "studio_sparse_make")
+          ("laxis_reader_bounded_queue_enqueue_value" "studio_sparse_enqueue")
+          ("laxis_reader_bounded_queue_dequeue_value" "studio_sparse_dequeue")))))
+
+(defn launch-worker-prefix (n forms)
+    (if (if (= n 0) true (null? forms)) nil
+        (cons (car forms) (launch-worker-prefix (- n 1) (cdr forms)))))
+
+(defn launch-worker-suffix (n forms)
+    (if (if (= n 0) true (null? forms)) forms
+        (launch-worker-suffix (- n 1) (cdr forms))))
+
+(defn launch-worker-typed-block (forms preceding imports)
+    ; Preserve the typed reader's hard bound. Cross-unit calls are built
+    ; from the same checked defn declarations and checked by the backend.
+    (if (null? forms) ""
+        (let ((chunk (launch-worker-prefix 96 forms)) (rest (launch-worker-suffix 96 forms)))
+            (text+ (arm64-standalone-reader-unit chunk
+                    (arm64-reader-entry-catalog (append preceding rest) imports))
+                (launch-worker-typed-block rest (append preceding chunk) imports)))))
+
+(defn launch-worker-runtime (sparse?)
     (text+
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
             '(%studio-worker-owner %studio-worker-limit %studio-worker-configure
               %studio-worker-stats %studio-worker-run-batch %studio-program-run %studio-console-open %studio-console-eval
               %studio-debug-watch-frame %studio-debug-expand-frame)))
         (arm64-worker-platform-assembly)
-        (arm64-standalone-reader-unit
-            (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)"))
-            '((native_buffer_capability 0 "")
+        (launch-worker-typed-block
+            (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)")) nil
+            (append (if sparse? (launch-worker-sparse-imports) nil) '((native_buffer_capability 0 "")
               (worker_platform_start 3 "laxis_worker_platform_start")
               (worker_platform_join 2 "pthread_join")
               (worker_platform_map 6 "mmap")
@@ -3194,7 +3252,8 @@ fi
               (pairs_row_word 3 "laxis_reader_pairs_row_word")
               (pairs_add 6 "laxis_reader_pairs_add")
               (stack_trace_box_text 4 "laxis_reader_stack_trace_box_text")
-              (introspect_intern 4 "laxis_reader_introspect_intern")))))
+              (introspect_intern 4 "laxis_reader_introspect_intern"))))
+        (if sparse? (launch-worker-sparse-symbols) "")))
 
 (defn launch-record-apply ()
     (text+
@@ -3217,7 +3276,7 @@ fi
           (studio_owner_map 6 "mmap")
           (studio_owner_unmap 2 "munmap"))))
 
-(defn launch-policy (forms production? assets?)
+(defn launch-policy (forms production? assets? sparse?)
     (arm64-require (launch-defaults-match? forms '(def git-history-page-edges (list "" "")))
         "Studio Git history page-edge default changed")
     (arm64-require (launch-defaults-match? forms '(def layout-mode-override (quote auto)))
@@ -3453,7 +3512,7 @@ fi
               (launch-studio-owner-storage)
               (launch-record-apply)
               (launch-private-restart)
-              (if production? (launch-worker-runtime) "")
+              (if production? (launch-worker-runtime sparse?) "")
               (if assets? (launch-console-asset-trampoline) "")
               runtime
               (launch-post-seed-assembly post-seed)
@@ -3487,17 +3546,17 @@ fi
                          (launch-runtime-export 'studio-structural-edit "laxis_aot_studio_structural_edit" targets)
                          (launch-runtime-export 'studio-live-diagnostics-request "laxis_aot_studio_live_diagnostics" targets)) "")
               (launch-dispatch definitions bindings targets)))))))))
-(defn emit (profile asset-mode)
+(defn emit (profile asset-mode sparse-queue-mode)
     (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))
         (list true (text+
             (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "policy.lxs") "\n)")) nil)
             (arm64-workspace-seed forms)
             (if (< 0 (read profile)) (text+ (arm64-workspace-first-state forms) (arm64-workspace-companion-assembly forms) (stage-policy)) "")
-            (if (< 1 (read profile)) (text+ (launch-circular-cons) (launch-policy forms (= (read profile) 3) (eq? (read asset-mode) true))) "")))))
+            (if (< 1 (read profile)) (text+ (launch-circular-cons) (launch-policy forms (= (read profile) 3) (eq? (read asset-mode) true) (eq? (read sparse-queue-mode) true))) "")))))
 
 LXS
 } > compiler.lxs
-"$bootstrap" call-task "$work/compiler.lxs" emit "$profile" "$assets" > generated.S
+"$bootstrap" call-task "$work/compiler.lxs" emit "$profile" "$assets" "$sparse_queue" > generated.S
 test -s generated.S
 pending=$(mktemp -- "$(dirname -- "$out")/.laxis-seed-assembly.XXXXXXXX")
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$pending"

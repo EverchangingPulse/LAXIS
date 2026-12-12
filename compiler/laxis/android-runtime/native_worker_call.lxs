@@ -42,12 +42,17 @@
 
 (defn worker_call_transfer ((record :i64) (owner :i64) (memo :i64) (mw :i64)) :i64
     (let ((returned (word_buffer_get record 4 5))
+          (child (word_buffer_get record 0 5))
           (src (circular_session_arena (word_buffer_get record 0 5)))
           (dst (circular_session_arena owner))
           (completed (word_buffer_set record 3 5 3)))
         (if (< completed 0) completed
-            (worker_transfer_outcome src (circular_session_words src)
-                dst (circular_session_words dst) returned memo mw))))
+            (let ((sparse (studio_sparse_env_owner child)))
+                (if (< 0 sparse)
+                    (worker_sparse_transfer_outcome src (circular_session_words src)
+                        dst (circular_session_words dst) returned memo mw sparse)
+                    (worker_transfer_outcome src (circular_session_words src)
+                        dst (circular_session_words dst) returned memo mw))))))
 
 (defn worker_call_collect ((state :i64) (job :i64) (record :i64)
                            (owner :i64) (memo :i64) (mw :i64)) :i64

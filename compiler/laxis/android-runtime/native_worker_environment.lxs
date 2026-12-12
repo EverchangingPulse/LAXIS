@@ -60,21 +60,30 @@
 (defn worker_child_unmap ((env :i64)) :i64
     (worker_platform_unmap env (worker_child_span_bytes)))
 
-(defn worker_child_open () :i64
-    (let ((env (worker_child_map)))
-        (if (< 0 env)
-            (let ((arena (worker_child_arena env)))
-                (let ((status (worker_arena_init arena (worker_child_arena_bytes)
-                                (worker_child_arena_slots) (worker_child_arena_text_bytes))))
-                    (if (< status 0)
-                        (let ((disposed (worker_child_unmap env))) status)
-                        (let ((header (worker_child_header env arena)))
-                            (let ((ready (if (< header 0) header
-                                            (worker_services_attach env (+ arena (worker_child_arena_bytes)) 0))))
-                                (if (< ready 0)
-                                    (let ((disposed (worker_child_unmap env))) ready)
-                                    env))))))
-            -53)))
+(defn worker_child_dispose ((env :i64) (sparse :i64)) :i64
+    (if sparse (studio_sparse_owner_release env) (worker_child_unmap env)))
+
+(defn worker_child_open_for ((parent :i64)) :i64
+    (let ((sparse (< 0 (studio_sparse_env_owner parent))))
+        (let ((env (if sparse (studio_sparse_owner_allocate 1 (worker_child_span_bytes))
+                        (worker_child_map))))
+            (if (< 0 env)
+                (let ((arena (worker_child_arena env)))
+                    (let ((status (worker_arena_init arena (worker_child_arena_bytes)
+                                    (worker_child_arena_slots) (worker_child_arena_text_bytes))))
+                        (if (< status 0)
+                            (let ((disposed (worker_child_dispose env sparse))) status)
+                            (let ((header (worker_child_header env arena)))
+                                (let ((ready (if (< header 0) header
+                                                (worker_services_attach env (+ arena (worker_child_arena_bytes)) 0))))
+                                    (let ((owned (if (if sparse (= ready 0) 0)
+                                                    (studio_sparse_env_attach env env) ready)))
+                                        (if (< owned 0)
+                                            (let ((disposed (worker_child_dispose env sparse))) owned)
+                                            env)))))))
+                -53))))
+
+(defn worker_child_open () :i64 (worker_child_open_for 0))
 
 ; The owner must join before disposing a running child's backing storage.
 ; A prepared-but-not-started call may safely be discarded.
@@ -86,6 +95,6 @@
                         (= (word_buffer_get record 0 5) child) 0))
                 (let ((cleared (worker_result_clear_memo record 5 5)))
                     (if (< cleared 0) cleared
-                        (worker_child_unmap child)))
+                        (worker_child_dispose child (< 0 (studio_sparse_env_provenance child)))))
                 -50))
         -52))

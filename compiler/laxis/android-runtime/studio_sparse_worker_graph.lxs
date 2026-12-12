@@ -1,0 +1,116 @@
+; Opt-in immutable graph payloads. Validate reachable source structure
+; before copying; dictionary_data_budget alone is shallow for slot tables.
+; No guest address or borrowed foreign text is admitted to this bridge.
+(defn studio_graph_atomic ((arena :i64) (words :i64) (value :i64)
+                           (kind :i64) (budget :i64)) :i64
+    (if (= kind 0) (if (= value 0) (- budget 1) -52)
+        (if (if (= kind 1) 1 (if (= kind 7) 1 (= kind 10)))
+            (if (if (= (graph_cc_field arena words value 3) 0)
+                    (graph_pairs_text_valid arena words value) 0)
+                (graph_dictionary_budget arena value 0 budget) -52)
+            (if (if (= kind 3) 1 (if (= kind 4) 1 (if (= kind 9) 1 (= kind 14))))
+                (let ((bits (graph_cc_field arena words value 1)))
+                    (if (if (= kind 3) 1
+                            (if (= kind 4) (if (= bits 0) 1 (= bits 1))
+                                (if (= kind 9)
+                                    (= (= (bit-and bits 9218868437227405312) 9218868437227405312) 0)
+                                    (= bits 0))))
+                        (- budget 1) -52))
+                -52))))
+(defn studio_graph_data_base ((arena :i64) (words :i64) (node :i64)) :i64
+    (+ (graph_pairs_text_base arena words) (graph_cc_field arena words node 1)))
+(defn studio_graph_vector ((arena :i64) (words :i64) (base :i64) (bytes :i64)
+                           (at :i64) (depth :i64) (budget :i64)) :i64
+    (if (= at bytes) budget
+        (let ((remaining (studio_graph_budget arena words (sparse_load base at) depth budget)))
+            (if (< remaining 0) remaining
+                (studio_graph_vector arena words base bytes (+ at 8) depth remaining)))))
+(defn studio_graph_dictionary ((arena :i64) (words :i64) (base :i64) (width :i64)
+                               (at :i64) (depth :i64) (budget :i64)) :i64
+    (if (= at width) budget
+        (let ((key (graph_pairs_row_word base at width))
+              (value (graph_pairs_row_word base (+ at 1) width)))
+            (if (= key 0)
+                (if (= value 0) (studio_graph_dictionary arena words base width (+ at 2) depth budget) -52)
+                (let ((kind (graph_cc_kind arena words key)))
+                    (if (if (= kind 1) 1 (if (= kind 3) 1 (if (= kind 4) 1 (= kind 7))))
+                        (let ((remaining (studio_graph_budget arena words key depth budget)))
+                            (if (< remaining 0) remaining
+                                (let ((next (studio_graph_budget arena words value depth remaining)))
+                                    (if (< next 0) next
+                                        (studio_graph_dictionary arena words base width (+ at 2) depth next)))))
+                        -52))))))
+(defn studio_graph_budget ((arena :i64) (words :i64) (value :i64)
+                           (depth :i64) (budget :i64)) :i64
+    (if (if (< 128 depth) 1 (< budget 1)) -53
+        (if (if (= value 0) 1 (studio_box_live_handle arena value))
+            (let ((kind (graph_cc_kind arena words value)))
+                (if (= kind 2)
+                    (if (= (graph_cc_field arena words value 3) 0)
+                        (let ((remaining (studio_graph_budget arena words
+                                            (graph_cc_field arena words value 1) (+ depth 1) (- budget 1))))
+                            (if (< remaining 0) remaining
+                                (studio_graph_budget arena words (graph_cc_field arena words value 2)
+                                    depth remaining)))
+                        -52)
+                    (if (if (= kind 22) 1 (= kind 23))
+                        (let ((bytes (graph_cc_field arena words value 2)))
+                            (if (if (= (bit-and bytes 7) 0)
+                                    (if (= (graph_cc_field arena words value 3) 0)
+                                        (graph_pairs_text_valid arena words value) 0) 0)
+                                (studio_graph_vector arena words (studio_graph_data_base arena words value)
+                                    bytes 0 (+ depth 1) (- budget 1)) -52))
+                        (if (= kind 19)
+                            (let ((width (graph_pairs_width_tag arena words value 19)))
+                                (if (if (< 0 width) (= (graph_cc_field arena words value 3) 0) 0)
+                                    (studio_graph_dictionary arena words (studio_graph_data_base arena words value)
+                                        width 0 (+ depth 1) (- budget 1)) -52))
+                            (studio_graph_atomic arena words value kind budget)))))
+            -52)))
+(defn studio_box_enqueue_graph ((owner :i64) (arena :i64) (queue :i64) (item :i64)) :i64
+    (if (studio_box_attached owner arena)
+        (let ((valid (studio_graph_budget arena (graph_arena_words arena) item 0 524288)))
+            (if (< valid 0) valid
+                (studio_box_enqueue_checked owner arena queue item 1))) -52))
+(defn studio_worker_graph_check ((owner :i64) (arena :i64) (queue :i64)
+                                 (index :i64) (count :i64)) :i64
+    (if (= index count) 0
+        (let ((item (studio_box_at_checked owner arena queue index 1)))
+            (if (< item 0) item
+                (let ((valid (studio_graph_budget arena (graph_arena_words arena) item 0 524288)))
+                    (if (< valid 0) valid
+                        (studio_worker_graph_check owner arena queue (+ index 1) count)))))))
+(defn studio_worker_graph_copy ((tx :i64) (tw :i64) (q :i64) (copy :i64)
+                                (index :i64) (count :i64)) :i64
+    (if (= index count) copy
+        (let ((source (studio_worker_sparse_get tx tw 1)) (sa (studio_worker_sparse_get tx tw 2))
+              (target (studio_worker_sparse_get tx tw 3)) (da (studio_worker_sparse_get tx tw 4))
+              (base (studio_worker_sparse_memo_offset)))
+            (let ((item (studio_box_at_checked source sa q index 1)))
+                (if (< item 0) item
+                    ; Memo field 0 starts zero and stays in immutable result
+                    ; mode, not the general mutable snapshot mode.
+                    (let ((cloned (graph_worker_walk sa (graph_arena_words sa) da (graph_arena_words da)
+                                     item 0 (+ tx (* 8 base)) (- tw base))))
+                        (if (< cloned 0) cloned
+                            (let ((put (studio_box_enqueue_checked target da copy cloned 1)))
+                                (if (= put 1) (studio_worker_graph_copy tx tw q copy (+ index 1) count)
+                                    (if (< put 0) put -52))))))))))
+(defn studio_worker_sparse_stage_graph ((tx :i64) (tw :i64) (q :i64)) :i64
+    (if (if (studio_worker_sparse_valid tx tw) (= (studio_worker_sparse_get tx tw 0) 1) 0)
+        (let ((owner (studio_worker_sparse_get tx tw 1)) (arena (studio_worker_sparse_get tx tw 2))
+              (rows (studio_worker_sparse_get tx tw 7)))
+            (let ((count (if (studio_worker_sparse_source_current tx tw)
+                            (studio_box_size owner arena q) -52)))
+                (if (< count 0) (studio_worker_sparse_fail tx tw count)
+                    (let ((alias (studio_worker_sparse_alias tx tw q 0 rows)))
+                        (if (< 0 alias) alias
+                            (let ((valid (studio_worker_graph_check owner arena q 0 count)))
+                                (if (< valid 0) (studio_worker_sparse_fail tx tw valid)
+                                    (let ((copy (studio_worker_sparse_claim tx tw q
+                                                    (studio_box_load arena (+ (* 32 q) 16)) rows)))
+                                        (if (< copy 0) copy
+                                            (let ((result (studio_worker_graph_copy tx tw q copy 0 count)))
+                                                (if (< result 0) (studio_worker_sparse_fail tx tw result)
+                                                    result)))))))))))
+        -52))
