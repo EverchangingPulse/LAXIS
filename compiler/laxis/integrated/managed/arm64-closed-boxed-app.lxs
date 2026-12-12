@@ -1,0 +1,92 @@
+; Build-owned standalone entry producer. Only bounded, pure calls to earlier
+; declarations can reach the boxed ARM64 emitter. No Studio capabilities,
+; dynamic calls or interpreter are part of this target.
+(defn arm64-app-stock-call? (name)
+    (arm64-control-name-member? name
+        '(% * + - / < = > append at boolean? car cdr cons cons? eq? float? integer? length
+          list list? not null? number? reverse sqrt string? symbol? text+ text-length unit? values with-at)))
+
+(defn arm64-app-add-work (left right)
+    (let ((cost (+ (car left) (car right)))
+          (depth (if (< (at left 1) (at right 1)) (at right 1) (at left 1))))
+        (arm64-require (if (< cost 100001) (< depth 33) false)
+            "Standalone native app exceeds its static work bound")
+        (list cost depth)))
+
+(defn arm64-app-expression (form classes depth)
+    (arm64-require (< depth 97) "Standalone native app syntax depth limit")
+    (if (cons? form)
+        (let ((op (car form)) (args (cdr form)))
+            (arm64-require (if (symbol? op) (list? args) false)
+                "Standalone native app needs named direct calls")
+            (cond
+                ((eq? op 'quote)
+                    (arm64-require (= (length args) 1) "Malformed standalone literal")
+                    (list 1 0))
+                ((eq? op 'let)
+                    (arm64-require (if (cons? args) (list? (car args)) false)
+                        "Malformed standalone let")
+                    (let ((initial (map (fn (binding)
+                                (arm64-require (if (list? binding) (= (length binding) 2) false)
+                                    "Malformed standalone let binding")
+                                (at binding 1)) (car args))))
+                        (arm64-app-add-work (list 1 0)
+                            (arm64-app-expression-list (append initial (cdr args)) classes (+ depth 1)))))
+                ((arm64-control-name-member? op '(if do))
+                    (arm64-app-add-work (list 1 0) (arm64-app-expression-list args classes (+ depth 1))))
+                (else
+                    (let ((target (arm64-app-class op classes)))
+                        (if (null? target)
+                            (arm64-require (arm64-app-stock-call? op)
+                                (text+ "Standalone native app cannot call " op))
+                            (arm64-require (= (length args) (at target 1))
+                                (text+ "Wrong standalone native call arity: " op)))
+                        (arm64-app-add-work
+                            (if (null? target) (list 1 0) (list (+ 1 (at target 2)) (+ 1 (at target 3))))
+                            (arm64-app-expression-list args classes (+ depth 1)))))))
+        (do (arm64-require (not (bigint? form)) "Standalone native app uses machine-size literals only")
+            (list 1 0))))
+
+(defn arm64-app-expression-list (forms classes depth)
+    (let ((work (list 0 0)))
+        (for/list ((datum forms)) (set work (arm64-app-add-work work (arm64-app-expression datum classes depth))))
+        work))
+
+(defn arm64-app-class (name classes)
+    (if (null? classes) nil
+        (if (eq? name (car (car classes))) (car classes) (arm64-app-class name (cdr classes)))))
+
+(defn arm64-app-dispatch-symbol (index)
+    (text+ ".global laxis_native_app_dispatch\n.hidden laxis_native_app_dispatch\n"
+           ".type laxis_native_app_dispatch,%function\n"
+           ".set laxis_native_app_dispatch,.Llinked_boxed_" index "\n"))
+
+(defn arm64-app-closed-assembly (sources)
+    (let ((forms (reduce (fn (all item) (append all (at item 1))) sources nil))
+          (classes nil) (targets nil) (assembly nil) (dispatch -1) (index 0))
+        (arm64-require (if (cons? forms) (< (length forms) 257) false)
+            "Standalone native app needs 1..256 definitions")
+        (for/list ((form forms))
+            (arm64-require (if (list? form) (if (< 3 (length form))
+                    (eq? (car form) 'defn) false) false) "Standalone native app expects defn declarations")
+            (let ((name (at form 1)) (params (at form 2)))
+                (arm64-require (if (arm64-independent-ir-typed-name? name)
+                    (if (list? params) (< (length params) 9) false) false)
+                    "Malformed standalone native declaration")
+                (arm64-require (if (null? (arm64-app-class name classes))
+                        (if (arm64-app-stock-call? name) false (not (arm64-boxed-primitive-name? name))) false)
+                    (text+ "Duplicate or reserved standalone native declaration: " name))
+                (if (eq? name 'dispatch)
+                    (do (arm64-require (if (= (length params) 3)
+                                (reduce (fn (prior param) (if prior (symbol? param) false)) params true) false)
+                            "Standalone dispatch requires three plain parameters")
+                        (set dispatch index))
+                    unit)
+                (let ((body (at (arm64-boxed-entry-body (cdr (cdr (cdr form)))) 1)))
+                    (let ((work (arm64-app-expression-list body classes 0)))
+                        (set assembly (cons (arm64-boxed-linked-entry-with-state form index targets nil) assembly))
+                        (set classes (cons (list name (length params) (car work) (at work 1)) classes))
+                        (set targets (cons (list name (length params) index nil) targets))
+                        (set index (+ index 1))))))
+        (arm64-require (not (< dispatch 0)) "Missing standalone native dispatch")
+        (text+ (apply text+ (reverse assembly)) (arm64-app-dispatch-symbol dispatch))))

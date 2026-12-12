@@ -347,3 +347,32 @@ function(laxis_add_studio_request_cli target seed_target)
     target_link_libraries("${target}" PRIVATE "${seed_target}" c)
     target_link_options("${target}" PRIVATE -Wl,--no-undefined,-z,max-page-size=16384)
 endfunction()
+
+# Build-owned native application entry, not an APK or a dynamic workspace
+# compiler. The Android launcher must supply the arena and platform ABI.
+function(laxis_add_standalone_native_entry target)
+    cmake_parse_arguments(PARSE_ARGV 1 app "" "BOOTSTRAP" "SOURCES")
+    if(app_UNPARSED_ARGUMENTS OR app_KEYWORDS_MISSING_VALUES OR
+            NOT IS_ABSOLUTE "${app_BOOTSTRAP}" OR NOT app_SOURCES)
+        message(FATAL_ERROR "Standalone native entry requires an absolute BOOTSTRAP and explicit SOURCES")
+    endif()
+    foreach(source IN LISTS app_SOURCES)
+        if(NOT IS_ABSOLUTE "${source}")
+            message(FATAL_ERROR "Standalone app sources require absolute build-owned paths")
+        endif()
+    endforeach()
+    find_program(laxis_app_bash bash REQUIRED)
+    set(driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-closed-source-assembly.sh")
+    file(GLOB compiler_inputs CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")
+    set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-standalone-entry.S")
+    add_custom_command(
+        OUTPUT "${generated}"
+        COMMAND "${laxis_app_bash}" "${driver}" --boxed-app
+            "${app_BOOTSTRAP}" "${generated}" ${app_SOURCES}
+        DEPENDS "${driver}" "${app_BOOTSTRAP}" ${compiler_inputs} ${app_SOURCES}
+        VERBATIM)
+    add_library("${target}" STATIC "${generated}")
+    target_link_libraries("${target}" PRIVATE laxis_android_native_callables)
+    set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+endfunction()
