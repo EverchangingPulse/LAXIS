@@ -23,11 +23,22 @@ cd "$work"
         '((arena_lexeme_length 2 "laxis_studio_json_text_length")
           (arena_lexeme_byte 3 "laxis_studio_json_text_byte")
           (app_buffer_data 1 "laxis_studio_wire_data")
-          (app_buffer_used 1 "laxis_studio_wire_used")))))
+          (app_buffer_used 1 "laxis_studio_wire_used")
+          (app_input_peek 1 "laxis_app_input_peek")
+          (app_input_take 1 "laxis_app_input_take")
+          (app_input_charge 1 "laxis_app_input_charge")
+          (app_box_word 2 "laxis_native_box_i64")
+          (app_box_bool 2 "laxis_native_startup_bool")
+          (app_pair 3 "laxis_native_startup_pair")
+          (app_arena 1 "laxis_native_arena")
+          (app_reverse 4 "laxis_reader_native_reverse_tail")
+          (app_text_sink_new 0 "laxis_native_text_sink_new")
+          (app_text_sink_byte 2 "laxis_native_text_sink_byte")
+          (app_text_sink_done 3 "laxis_native_text_sink_done")))))
 LXS
 } > compiler.lxs
 inputs=("$rt/studio-json-text.lxs" "$rt/studio-json-model.lxs" "$root/android-runtime/studio-request-json.lxs")
-if [[ $profile == app ]]; then inputs+=("$root/android-runtime/standalone-app-reply.lxs"); fi
+if [[ $profile == app ]]; then inputs+=("$root/android-runtime/standalone-app-reply.lxs" "$root/android-runtime/standalone-app-state.lxs"); fi
 "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "${inputs[@]}")
 )" > generated.S
 test -s generated.S

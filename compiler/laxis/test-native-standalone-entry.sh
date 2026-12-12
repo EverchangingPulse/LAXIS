@@ -14,8 +14,9 @@ cat > counter-lib.lxs <<'LXS'
 LXS
 cat > project-entry.lxs <<'LXS'
 (defn dispatch (event argument state)
-    (let ((next (if (eq? event "init") 0 (increment state))))
-        (list next (list "label" (text+ "Count: " next)))))
+    (if (eq? event "echo") (list state (list "label" "Echo"))
+        (let ((next (if (eq? event "init") 0 (increment state))))
+            (list next (list "label" (text+ "Count: " next))))))
 LXS
 driver="$root/build-closed-source-assembly.sh"
 bash "$driver" --boxed-app "$bootstrap" app.S counter-lib.lxs project-entry.lxs
@@ -40,6 +41,6 @@ bash "$root/build-studio-request-json-assembly.sh" --standalone-app "$bootstrap"
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
     -I"$root/android-runtime" "$root/tests-native-standalone-entry.c" app.S reply.S \
     "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
-    "$root"/android-runtime/{standalone-app-reply.c,studio-json-text-view.c} \
+    "$root"/android-runtime/{standalone-app-launch.c,standalone-app-reply.c,studio-json-text-view.c} \
     "$root/standalone-runtime/studio-wire-buffer.S" "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -o native-app-test
 timeout 15 "$qemu" ./native-app-test

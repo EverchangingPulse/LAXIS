@@ -1,5 +1,5 @@
 #include "runtime-bindings.h"
-#include "standalone-app-reply.h"
+#include "standalone-app-launch.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -73,6 +73,53 @@ static void reply_checks(int64_t result) {
     CHECK(laxis_native_app_reply(memory,result,&out)<0 && out.used==0);
     puts("PASS: standalone wire reply preserves canonical state and rejects malformed models");
 }
+static struct laxis_app_bytes slice(const char *text) {
+    return (struct laxis_app_bytes){(const unsigned char*)text,strlen(text)};
+}
+
+static void launch_checks(void) {
+    unsigned char bytes[256];
+    struct laxis_app_wire out={bytes,sizeof bytes,0};
+    const char *input[]={"", "0", "1", "(-9223372036854775808 true ())"};
+    const char *event[]={"init", "increment", "increment", "echo"};
+    const char *reply[]={"[true,[\"label\",\"Count: 0\"],\"0\"]","[true,[\"label\",\"Count: 1\"],\"1\"]",
+        "[true,[\"label\",\"Count: 2\"],\"2\"]","[true,[\"label\",\"Echo\"],\"(-9223372036854775808 true ())\"]"};
+    for (size_t i=0;i<sizeof input/sizeof *input;i++) {
+        const int64_t status=laxis_native_app_render(slice(event[i]),slice(""),slice(input[i]),&out);
+        if (status) fprintf(stderr,"Standalone launch test %zu returned %lld\n",i,(long long)status);
+        CHECK(status==0);
+        CHECK(out.used==strlen(reply[i]) && !memcmp(out.data,reply[i],out.used));
+    }
+    const char *bad[]={"-0", "00", "9223372036854775808", "-9223372036854775809", "(1  2)",
+        "(nil)", "nil", "#@eval", "(1 . 2)", "1 2", "(true", "\"\\x\"", "\"\xc0\x80\""};
+    for (size_t i=0;i<sizeof bad/sizeof *bad;i++) {
+        CHECK(laxis_native_app_render(slice("echo"),slice(""),slice(bad[i]),&out)<0 && out.used==0);
+    }
+    CHECK(laxis_native_app_render(slice("init"),slice("nonempty"),slice(""),&out)<0 && out.used==0);
+    CHECK(laxis_native_app_render(slice("Invalid"),slice(""),slice(""),&out)<0 && out.used==0);
+    unsigned char *large=malloc(65536), *reply_data=malloc(65536);
+    CHECK(large && reply_data);
+    const char item[]="16777219";
+    size_t written=0;
+    large[written++]='(';
+    for (size_t i=0;i<4095;i++) {
+        if (i) large[written++]=' ';
+        memcpy(large+written,item,sizeof item-1);
+        written+=sizeof item-1;
+    }
+    large[written++]=')';
+    struct laxis_app_wire large_reply={reply_data,65536,0};
+    CHECK(laxis_native_app_render(slice("echo"),slice(""),
+        (struct laxis_app_bytes){large,written},&large_reply)==0);
+    const char prefix[]="[true,[\"label\",\"Echo\"],\"";
+    CHECK(large_reply.used==sizeof prefix-1+written+2);
+    CHECK(!memcmp(reply_data,prefix,sizeof prefix-1));
+    CHECK(!memcmp(reply_data+sizeof prefix-1,large,written));
+    free(reply_data);
+    free(large);
+    puts("PASS: standalone launcher restores canonical data into a fresh native runtime on each request");
+}
+
 int main(void) {
     CHECK(laxis_arena_init(memory,sizeof memory,4096,65536)==0);
     CHECK(laxis_environment_init(&env,memory,frames,16,rows,32)==0);
@@ -84,6 +131,7 @@ int main(void) {
     const int64_t last=laxis_native_app_dispatch(&env,(const int64_t[]){inc,blank,updated});
     take_state(last,2,"Count: 2");
     reply_checks(last);
+    launch_checks();
     puts("PASS: standalone dispatch executes cross-file ARM64 helpers and returns state plus a model");
     return 0;
 }

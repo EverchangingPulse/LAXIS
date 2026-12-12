@@ -14,6 +14,16 @@ laxis_arena_init:
     b .Linit_shared
 .size laxis_arena_init, .-laxis_arena_init
 
+// Dedicated standalone app requests may need a temporary and final cons
+// spine for canonical state. The Studio/common arena limit stays unchanged.
+.global laxis_app_arena_init
+.hidden laxis_app_arena_init
+.type laxis_app_arena_init,%function
+laxis_app_arena_init:
+    mov x10,#16384
+    b .Linit_shared
+.size laxis_app_arena_init, .-laxis_app_arena_init
+
 .global laxis_layout_arena_init
 .hidden laxis_layout_arena_init
 .type laxis_layout_arena_init,%function

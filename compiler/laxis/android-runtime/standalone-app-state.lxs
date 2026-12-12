@@ -1,0 +1,73 @@
+; A data-only read of the standalone canonical state grammar. The caller
+; re-encodes and compares the state before any app code is invoked.
+(defn app_state_expect ((in :i64) (truth :i64) (pos :i64)) :i64
+    (let ((wanted (if truth (literal_byte "true" pos) (literal_byte "false" pos))))
+        (if (< wanted 0) 0
+            (if (= (app_input_take in) wanted) (app_state_expect in truth (+ pos 1)) -52))))
+
+(defn app_state_integer ((env :i64) (in :i64) (negative :i64)
+                         (number :i64) (saw_digit :i64)) :i64
+    (let ((byte (app_input_peek in)))
+        (if (if (< 47 byte) (< byte 58) 0)
+            (let ((digit (- byte 48)))
+                (if (if (< number -922337203685477580) 1
+                        (if (= number -922337203685477580) (< (if negative 8 7) digit) 0))
+                    -52
+                    (let ((read_digit (app_input_take in)))
+                        (app_state_integer env in negative (- (* number 10) (- read_digit 48)) 1))))
+            (if saw_digit (app_box_word env (if negative number (- 0 number))) -52))))
+
+(defn app_state_unescape ((byte :i64)) :i64
+    (if (= byte 34) 34 (if (= byte 92) 92 (if (= byte 110) 10
+        (if (= byte 114) 13 (if (= byte 116) 9 (if (= byte 98) 8
+            (if (= byte 102) 12 -52))))))))
+
+(defn app_state_string_bytes ((in :i64) (sink :i64)) :i64
+    (let ((byte (app_input_take in)))
+        (if (= byte 34) 0
+            (let ((value (if (= byte 92) (app_state_unescape (app_input_take in)) byte)))
+                (if (< value 1) -52
+                    (let ((written (app_text_sink_byte sink value)))
+                        (if (< written 0) written (app_state_string_bytes in sink))))))))
+
+(defn app_state_read_list ((env :i64) (in :i64) (depth :i64) (rev :i64)) :i64
+    (let ((value (app_state_read env in depth)))
+        (if (< value 0) value
+            (let ((next (app_pair env value rev)))
+                (if (< next 0) next
+                    (let ((separator (app_input_take in)))
+                        (if (= separator 41) (app_reverse env (app_arena env) next 0)
+                            (if (= separator 32) (app_state_read_list env in depth next) -52))))))))
+
+(defn app_state_read ((env :i64) (in :i64) (depth :i64)) :i64
+    (if (if (< 32 depth) 1 (app_input_charge in)) -52
+        (let ((tag (app_input_peek in)))
+            (if (= tag 40)
+                (let ((mark (app_input_take in)))
+                    (if (= (app_input_peek in) 41)
+                        (let ((close (app_input_take in))) 0)
+                        (app_state_read_list env in (+ depth 1) 0)))
+                (if (= tag 34)
+                    (let ((quote_mark (app_input_take in)) (sink (app_text_sink_new)))
+                        (if (= sink 0) -53 (app_text_sink_done env sink (app_state_string_bytes in sink))))
+                    (if (if (= tag 116) 1 (= tag 102))
+                        (let ((truth (= tag 116)))
+                            (if (< (app_state_expect in truth 0) 0) -52 (app_box_bool env truth)))
+                        (if (= tag 45)
+                            (let ((minus (app_input_take in))) (app_state_integer env in 1 0 0))
+                            (app_state_integer env in 0 0 0))))))))
+
+(defn app_state_parse ((env :i64) (in :i64)) :i64
+    (if (= (app_input_peek in) -1) 0
+        (let ((state (app_state_read env in 0)))
+            (if (< state 0) state (if (= (app_input_peek in) -1) state -52)))))
+
+(defn app_launch_inputs ((arena :i64) (event :i64) (argument :i64)) :i64
+    (if (if (app_check_text arena event 64) (app_check_text arena argument 4096) 0)
+        (let ((length (arena_lexeme_length arena event)))
+            (if (= length 0) -52
+                (if (app_event_key arena event 0 length)
+                    (if (app_text_is arena event 0 4 0)
+                        (if (= (arena_lexeme_length arena argument) 0) 0 -52) 0)
+                    -52)))
+        -52))

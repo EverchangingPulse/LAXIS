@@ -397,11 +397,13 @@ function(laxis_add_standalone_native_reply target)
             "${laxis_standalone}/studio-json-model.lxs" "${laxis_standalone}/studio-json-text.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-request-json.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-reply.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-state.lxs"
         VERBATIM)
     add_library("${target}" STATIC "${generated}"
         "${laxis_standalone}/studio-wire-buffer.S"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-json-text-view.c"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-reply.c")
-    target_link_libraries("${target}" PRIVATE laxis_android_runtime_bindings c)
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-reply.c"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-launch.c")
+    target_link_libraries("${target}" PRIVATE laxis_android_native_callables c)
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 endfunction()
