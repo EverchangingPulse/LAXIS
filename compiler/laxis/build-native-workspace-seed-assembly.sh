@@ -2585,6 +2585,16 @@ fi
             (arm64-require (not (= form native)) "Studio device capability branch changed")
             native)))
 
+(defn launch-production-cold-dispatch (stock)
+    ; The launcher has verified and entered the native Studio image already.
+    ; The legacy startup tries to activate editable workspace source, which
+    ; must never substitute for the linked entry at cold launch.
+    (let ((native (launch-rewrite-exact stock
+                '(ide-live-start (dispatch-base event argument edited))
+                '(dispatch-base event argument edited))))
+        (arm64-require (not (= native stock)) "Stock live startup transition changed")
+        native))
+
 (defn launch-production-dispatchers (forms)
     (let ((entries (launch-renderer-declarations forms '(dispatch-ui dispatch-base dispatch-unsafe dispatch)
                         "production dispatcher")))
@@ -2616,8 +2626,9 @@ fi
                                             '(if (eq? event "debug-stop") (set debug-active false) unit)
                                             '(if (eq? event "debug-stop") (studio-debug-stop-frame) unit))))
                                     (arm64-require (not (= stopped expand)) "Stock Debug stop changed")
-                                    (cons stopped (cons (list 'defn (at base 1) (at base 2) route)
-                                                       (cdr (cdr entries)))))))))))))
+                                    (list stopped (list 'defn (at base 1) (at base 2) route)
+                                        (launch-production-cold-dispatch (at entries 2))
+                                        (at entries 3)))))))))))
 (defn launch-macro-forms ()
     (read (text+ "(" (read-text-file "macro-interpreter.lxs") "\n"
               (read-text-file "macro-phase.lxs") "\n)")))
