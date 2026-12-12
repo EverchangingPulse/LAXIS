@@ -2,7 +2,9 @@
 ; calls this module yet. Owner regions are serialized, and metadata stores
 ; byte offsets, never backing addresses or foreign owner capabilities.
 ; Header [phase=3, next token, logical bytes, negated cursor check].
-; Eight [token, offset, logical cells, head, count] rows.
+; Eight [token, offset, logical cells, head, count] rows, followed
+; by eight private boxed-slot backlinks. Zero means no arena box (raw
+; tests/storage claims only); a positive slot may own exactly one extent.
 (defn studio_range_rows () :i64 8)
 (defn studio_range_row ((i :i64)) :i64 (+ 4 (* i 5)))
 (defn studio_range_budget () :i64 8000000)
@@ -10,6 +12,14 @@
     (word_buffer_get meta (+ row field) (studio_owner_sparse_descriptor_words)))
 (defn studio_range_set ((meta :i64) (row :i64) (field :i64) (value :i64)) :i64
     (word_buffer_set meta (+ row field) (studio_owner_sparse_descriptor_words) value))
+(defn studio_range_box_index ((row :i64)) :i64
+    (+ 44 (word_div (- row 4) 5)))
+(defn studio_range_box_slot ((meta :i64) (row :i64)) :i64
+    (studio_range_field meta 0 (studio_range_box_index row)))
+(defn studio_range_box_valid ((slot :i64)) :i64
+    (if (< slot 0) 0 (< slot 16385)))
+(defn studio_range_set_box ((meta :i64) (row :i64) (slot :i64)) :i64
+    (studio_range_set meta 0 (studio_range_box_index row) slot))
 (defn studio_range_empty ((meta :i64) (at :i64) (end :i64)) :i64
     (if (= at end) 1
         (if (= (studio_range_field meta 0 at) 0) (studio_range_empty meta (+ at 1) end) 0)))
@@ -36,25 +46,25 @@
                     (if (if (< head 0) 0 (< head cells))
                         (if (< count 0) 0 (= (< cells count) 0)) 0) 0) 0) 0)))
 (defn studio_range_pairwise ((meta :i64) (i :i64) (end :i64)
-                           (token :i64) (offset :i64) (limit :i64)) :i64
+                           (token :i64) (offset :i64) (limit :i64) (slot :i64)) :i64
     (if (= i end) 1
         (let ((row (studio_range_row i)))
             (let ((key (studio_range_field meta row 0)) (candidate (studio_range_field meta row 1)))
-                (if (= key 0) (studio_range_pairwise meta (+ i 1) end token offset limit)
-                    (if (= key token) 0
+                (if (= key 0) (studio_range_pairwise meta (+ i 1) end token offset limit slot)
+                    (if (if (= key token) 1 (if (= slot 0) 0 (= slot (studio_range_box_slot meta row)))) 0
                         (let ((last (+ candidate (studio_range_round (* 8 (studio_range_field meta row 2))))))
                             (if (if (< candidate limit) (< offset last) 0) 0
-                                (studio_range_pairwise meta (+ i 1) end token offset limit)))))))))
+                                (studio_range_pairwise meta (+ i 1) end token offset limit slot)))))))))
 (defn studio_range_sum ((meta :i64) (i :i64) (total :i64)) :i64
     (if (= i (studio_range_rows)) total
         (let ((row (studio_range_row i)))
             (let ((key (studio_range_field meta row 0)) (cells (studio_range_field meta row 2))
-                  (offset (studio_range_field meta row 1)))
+                  (offset (studio_range_field meta row 1)) (slot (studio_range_box_slot meta row)))
                 (if (= key 0)
-                    (if (studio_range_empty meta row (+ row 5))
+                    (if (if (= slot 0) (studio_range_empty meta row (+ row 5)) 0)
                         (studio_range_sum meta (+ i 1) total) -52)
-                    (if (studio_range_active_valid meta row cells)
-                        (if (studio_range_pairwise meta 0 i key offset (+ offset (studio_range_round (* cells 8))))
+                    (if (if (studio_range_box_valid slot) (studio_range_active_valid meta row cells) 0)
+                        (if (studio_range_pairwise meta 0 i key offset (+ offset (studio_range_round (* cells 8))) slot)
                             (studio_range_sum meta (+ i 1) (+ total (* cells 8))) -52)
                         -52))))))
 (defn studio_range_validate ((meta :i64)) :i64
@@ -85,28 +95,38 @@
         (let ((next (studio_range_obstruction meta 0 offset (+ offset extent) offset)))
             (if (= next offset) offset (studio_range_fit meta next extent (- attempts 1))))
         -53))
-(defn studio_range_publish ((meta :i64) (row :i64) (offset :i64) (cells :i64)) :i64
+(defn studio_range_publish ((meta :i64) (row :i64) (offset :i64) (cells :i64) (slot :i64)) :i64
     (let ((key (studio_range_field meta 0 1)) (used (studio_range_field meta 0 2)))
         ; Fixed verified offsets and unique empty row make stores infallible
         ; under the serialized owner ABI. Publish the token last.
         (let ((stored (studio_range_set meta row 1 offset))
               (counted (studio_range_set meta row 2 cells))
+              (bound (studio_range_set_box meta row slot))
               (charged (studio_range_set meta 0 2 (+ used (* 8 cells))))
               (advanced (studio_range_set meta 0 1 (+ key 1)))
               (check (studio_range_set meta 0 3 (- 0 (+ key 1))))
               (published (studio_range_set meta row 0 key))) key)))
-(defn studio_range_open ((owner :i64) (cells :i64)) :i64
+(defn studio_range_box_available ((meta :i64) (slot :i64) (i :i64)) :i64
+    (if (= slot 0) 1
+        (if (= i (studio_range_rows)) 1
+            (if (= slot (studio_range_box_slot meta (studio_range_row i))) 0
+                (studio_range_box_available meta slot (+ i 1))))))
+(defn studio_range_open_bound ((owner :i64) (cells :i64) (slot :i64)) :i64
     (let ((meta (studio_owner_sparse_descriptor owner)))
-        (if (if (studio_range_cells_ok cells) (studio_range_validate meta) 0)
+        (if (if (studio_range_cells_ok cells)
+                (if (studio_range_box_valid slot)
+                    (if (studio_range_validate meta) (studio_range_box_available meta slot 0) 0) 0) 0)
             (let ((used (studio_range_field meta 0 2)) (row (studio_range_find meta 0 0))
                   (bytes (* cells 8)))
                 (if (if (< 0 row) (< (studio_range_field meta 0 1) 9223372036854775807) 0)
                     (if (< (- (studio_range_budget) used) bytes) -53
                         (let ((offset (studio_range_fit meta 0 (studio_range_round bytes)
                                       (+ (studio_range_rows) 1))))
-                            (if (< offset 0) offset (studio_range_publish meta row offset cells))))
+                            (if (< offset 0) offset (studio_range_publish meta row offset cells slot))))
                     -53))
             -52)))
+(defn studio_range_open ((owner :i64) (cells :i64)) :i64
+    (studio_range_open_bound owner cells 0))
 (defn studio_range_lookup ((meta :i64) (token :i64)) :i64
     (if (if (< 0 token) (studio_range_validate meta) 0)
         (let ((row (studio_range_find meta token 0))) (if (< row 0) -52 row)) -52))
@@ -128,6 +148,7 @@
                               (offset (studio_range_set meta row 1 0))
                               (length (studio_range_set meta row 2 0))
                               (head (studio_range_set meta row 3 0))
-                              (count (studio_range_set meta row 4 0)))
+                              (count (studio_range_set meta row 4 0))
+                              (unbound (studio_range_set_box meta row 0)))
                             (studio_range_set meta 0 2 (- (studio_range_field meta 0 2) bytes)))
                         -1))))))

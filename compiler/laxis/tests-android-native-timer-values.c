@@ -17,6 +17,7 @@ static size_t last_map_size;
 static int64_t boot_status;
 extern int64_t laxis_reader_studio_owner_reserve_selftest(void);
 extern int64_t laxis_reader_studio_range_selftest(void);
+extern int64_t laxis_reader_studio_box_selftest(void);
 int64_t laxis_test_fail_discard(void) { fail_discard=1; return 0; }
 int laxis_test_studio_discard(void *address,size_t size,int advice) {
     if (fail_discard) { fail_discard=0; errno=EAGAIN; return -1; }
@@ -150,6 +151,13 @@ int main(void) {
         return 3;
     }
     puts("PASS: native Studio reserve has checked bounded reuse, lazy zero pages, rollback and owner isolation");
+    const int64_t boxes=laxis_reader_studio_box_selftest();
+    if (boxes || open_maps || fail_map || fail_unmap || fail_discard) {
+        fprintf(stderr,"Studio reserve boxed bridge failed at LAXIS checkpoint %lld; mappings remaining %zu\n",
+            (long long)boxes,open_maps);
+        return 4;
+    }
+    puts("PASS: real boxed arena handles own native sparse queues without sharing backing or publishing failed objects");
     return 0;
 }
 #else

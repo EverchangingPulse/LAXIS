@@ -6,8 +6,9 @@ case ${1:-} in
     --sparse-backing) profile=sparse; shift ;;
     --sparse-fixture) profile=fixture; shift ;;
     --studio-reserve) profile=reserve; shift ;;
+    --studio-sparse-boxes) profile=boxes; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--sparse-backing|--sparse-fixture|--studio-reserve] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--sparse-backing|--sparse-fixture|--studio-reserve|--studio-sparse-boxes] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -33,8 +34,10 @@ cd "$work"
           (studio_owner_unmap 2 "laxis_test_sparse_munmap")
           (sparse_test_fail_releases 1 "laxis_test_sparse_fail_releases")
           (studio_range_discard 3 "laxis_test_studio_discard")
-          (studio_test_fail_discard 0 "laxis_test_fail_discard"))
-        (if (eq? profile "reserve")
+          (studio_test_fail_discard 0 "laxis_test_fail_discard")
+          (studio_box_test_arena_init 4 "laxis_app_arena_init")
+          (studio_box_test_scalar 3 "laxis_arena_scalar"))
+        (if (if (eq? profile "reserve") true (eq? profile "boxes"))
             '((studio_owner_map 6 "mmap") (studio_owner_unmap 2 "munmap")
               (studio_range_discard 3 "madvise"))
             '((sparse_map 6 "mmap") (sparse_unmap 2 "munmap")))))
@@ -235,14 +238,19 @@ LXS
 } > compiler.lxs
 if [[ $profile != default ]]; then
     inputs=("$root/android-runtime/native_sparse_bounded_queue.lxs")
-    if [[ $profile == reserve ]]; then
+    if [[ $profile == reserve || $profile == boxes ]]; then
         inputs=("$root/android-runtime/studio_sparse_owner_storage.lxs"
             "$root/android-runtime/studio_sparse_queue_ranges.lxs")
+        if [[ $profile == boxes ]]; then
+            inputs+=("$root/android-runtime/studio_sparse_queue_boxes.lxs")
+        fi
     elif [[ $profile == fixture ]]; then
         inputs+=("$root/android-runtime/studio_sparse_owner_storage.lxs"
             "$root/android-runtime/studio_sparse_queue_ranges.lxs"
             "$root/tests/native-sparse-bounded-queue.lxs"
-            "$root/tests/studio-sparse-queue-ranges.lxs")
+            "$root/android-runtime/studio_sparse_queue_boxes.lxs"
+            "$root/tests/studio-sparse-queue-ranges.lxs"
+            "$root/tests/studio-sparse-queue-boxes.lxs")
     fi
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "${inputs[@]}")
 )" "$profile" > generated.S

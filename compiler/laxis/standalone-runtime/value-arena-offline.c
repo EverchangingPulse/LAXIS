@@ -13,7 +13,7 @@ long laxis_arena_cons(void *,size_t,size_t);
 long laxis_arena_car(void *,size_t);
 long laxis_arena_cdr(void *,size_t);
 #define CHECK(condition) do { if (!(condition)) { fprintf(stderr,"case at line %d failed\n",__LINE__);return 1; } } while (0)
-#ifndef LAXIS_TEST_HEAP_ROOTS
+#if !defined(LAXIS_TEST_HEAP_ROOTS) && !defined(LAXIS_TEST_HEAP_SPARSE)
 int main(void) {
     _Alignas(8) unsigned char memory[32+7*32+16], snapshot[sizeof memory];
     memset(memory,0x71,sizeof memory);
@@ -56,7 +56,7 @@ int main(void) {
     CHECK(laxis_arena_car(memory,7)==-1 && laxis_arena_text_view(memory,6).data==NULL);
     return 0;
 }
-#else
+#elif defined(LAXIS_TEST_HEAP_ROOTS)
 /* Test-only ABI oracle; assertions run against the real native LAXIS code. */
 #include "runtime-bindings.h"
 #include "timer-session.h"
@@ -357,5 +357,129 @@ int main(void) {
     puts("PASS stopped Watch roots: owner triplet identity, native record bounds, cycle/alias traversal, raw-field rejection, detach and no owner writes");
     CHECK(check_queue_graph()==0);
     CHECK(check_queue_budget()==0);
+}
+#else
+/* Only the opt-in test runner links these native LAXIS entry points. */
+#include <stdlib.h>
+extern void *laxis_reader_studio_sparse_owner_allocate(int64_t,int64_t);
+extern void laxis_reader_studio_sparse_owner_release(void*);
+extern int64_t *laxis_reader_studio_box_owner_base(void*);
+extern int64_t laxis_reader_studio_owner_mapping_bytes(int64_t*);
+extern int64_t *laxis_reader_studio_owner_sparse_backing(void*);
+extern int64_t *laxis_reader_studio_owner_sparse_descriptor(void*);
+extern int64_t laxis_reader_studio_box_attach(void*,int64_t*);
+extern int64_t laxis_reader_studio_box_open(void*,int64_t*,int64_t);
+extern int64_t laxis_reader_studio_box_enqueue(void*,int64_t*,int64_t,int64_t);
+extern int64_t laxis_reader_studio_box_dequeue(void*,int64_t*,int64_t);
+extern int64_t laxis_reader_studio_box_release(void*,int64_t*,int64_t);
+extern int64_t laxis_reader_native_heap_mark(void*,int64_t,int64_t*,int64_t,int64_t*,int64_t);
+extern int64_t laxis_reader_native_heap_mark_sparse_owner(void*,int64_t*,int64_t,
+    int64_t*,int64_t,int64_t*,int64_t);
+extern int64_t laxis_arena_scalar(void*,int64_t,int64_t);
+#define WORDS(a) (sizeof(a)/sizeof((a)[0]))
+static int cleared(const int64_t *scratch,int64_t used) {
+    for (int64_t i=0;i<1+2*used;++i) if (scratch[i]) return 0;
+    return 1;
+}
+int main(void) {
+    enum { SLOTS=64, ARENA_WORDS=4+SLOTS*4+32 };
+    int64_t *owner=laxis_reader_studio_sparse_owner_allocate(1,ARENA_WORDS*8);
+    int64_t *foreign=laxis_reader_studio_sparse_owner_allocate(1,ARENA_WORDS*8);
+    int64_t *arena=owner;
+    CHECK(owner && foreign);
+    CHECK(laxis_arena_init(arena,ARENA_WORDS*8,SLOTS,256)==0);
+    CHECK(laxis_arena_init(foreign,ARENA_WORDS*8,SLOTS,256)==0);
+    CHECK(laxis_reader_studio_box_attach(owner,arena)==0);
+    CHECK(laxis_reader_studio_box_attach(foreign,foreign)==0);
+    int64_t *base=laxis_reader_studio_box_owner_base(owner);
+    int64_t *meta=laxis_reader_studio_owner_sparse_descriptor(owner);
+    int64_t *backing=laxis_reader_studio_owner_sparse_backing(owner);
+    const int64_t bytes=laxis_reader_studio_owner_mapping_bytes(base);
+    CHECK(bytes>0 && backing>base && meta>base);
+    void *saved=malloc((size_t)bytes);
+    CHECK(saved);
+    const int64_t displaced=laxis_arena_scalar(arena,3,111);
+    const int64_t sample=laxis_arena_scalar(arena,3,222);
+    const int64_t yes=laxis_arena_scalar(arena,4,1);
+    const int64_t queue=laxis_reader_studio_box_open(owner,arena,4);
+    CHECK(queue>0);
+    CHECK(laxis_reader_studio_box_enqueue(owner,arena,queue,displaced)==1);
+    CHECK(laxis_reader_studio_box_enqueue(owner,arena,queue,sample)==1);
+    CHECK(laxis_reader_studio_box_enqueue(owner,arena,queue,yes)==1);
+    CHECK(laxis_reader_studio_box_enqueue(owner,arena,queue,0)==1);
+    CHECK(laxis_reader_studio_box_dequeue(owner,arena,queue)==displaced);
+    CHECK(laxis_reader_studio_box_enqueue(owner,arena,queue,sample)==1); // wraps
+    CHECK(laxis_reader_studio_box_dequeue(owner,arena,queue)==sample);
+    // Head=2; [bool, nil, sample] occupied. Poison retired row 1.
+    backing[1]=INT64_MAX;
+    CHECK(meta[7]==2 && meta[8]==3);
+    int64_t roots[]={queue,queue}, scratch[1+2*SLOTS];
+#define mark_sparse(o,out,words) laxis_reader_native_heap_mark_sparse_owner( \
+        o,arena,ARENA_WORDS,roots,2,out,words)
+    memcpy(saved,base,(size_t)bytes);
+    CHECK(laxis_reader_native_heap_mark(arena,ARENA_WORDS,roots,2,scratch,WORDS(scratch))==-52);
+    CHECK(mark_sparse(owner,scratch,WORDS(scratch))==3 && !scratch[0]);
+    CHECK(scratch[queue] && scratch[sample] && scratch[yes] && !scratch[displaced]);
+    CHECK(memcmp(saved,base,(size_t)bytes)==0);
+    scratch[0]=77;
+    CHECK(mark_sparse(foreign,scratch,WORDS(scratch))==-52 && scratch[0]==77);
+    CHECK(mark_sparse(owner,backing,24)==-52 && backing[1]==INT64_MAX);
+    CHECK(mark_sparse(owner,meta,24)==-52 && meta[7]==2);
+    CHECK(memcmp(saved,base,(size_t)bytes)==0);
+    const int64_t cookie=meta[3];
+    meta[3]=0;
+    CHECK(mark_sparse(owner,scratch,WORDS(scratch))==-52 && scratch[0]==77);
+    meta[3]=cookie;
+    CHECK(memcmp(saved,base,(size_t)bytes)==0);
+
+    const int64_t token=arena[queue*4+1];
+    const int64_t stale=token+10000;
+    arena[queue*4+1]=stale;
+    CHECK(mark_sparse(owner,scratch,WORDS(scratch))==-52 && cleared(scratch,arena[0]));
+    arena[queue*4+1]=token;
+    arena[queue*4+2]=5;
+    CHECK(mark_sparse(owner,scratch,WORDS(scratch))==-52 && cleared(scratch,arena[0]));
+    arena[queue*4+2]=4;
+    arena[queue*4+3]=1;
+    CHECK(mark_sparse(owner,scratch,WORDS(scratch))==-52 && cleared(scratch,arena[0]));
+    arena[queue*4+3]=0;
+    backing[0]=9999;
+    CHECK(mark_sparse(owner,scratch,WORDS(scratch))==-52 && cleared(scratch,arena[0]));
+    backing[0]=sample;
+    const int64_t duplicate=laxis_arena_cons(arena,0,0);
+    CHECK(duplicate>0);
+    memcpy(arena+duplicate*4,arena+queue*4,32);
+    CHECK(mark_sparse(owner,scratch,WORDS(scratch))==-52 && cleared(scratch,arena[0]));
+    // Hiding the original makes the claimed token unique in the arena.
+    // The provider must still reject the forged row by its private backlink.
+    arena[queue*4]=0;
+    roots[0]=roots[1]=duplicate;
+    for (size_t i=0;i<WORDS(scratch);++i) scratch[i]=77;
+    CHECK(mark_sparse(owner,scratch,WORDS(scratch))==-52 && cleared(scratch,arena[0]));
+    CHECK(scratch[1+2*arena[0]]==77);
+    CHECK(arena[queue*4]==0 && arena[duplicate*4]==55 &&
+        arena[duplicate*4+1]==token && arena[duplicate*4+2]==4);
+    arena[queue*4]=55;
+    roots[0]=roots[1]=queue;
+    // Restore the exact previous owner/arena before checking read-only proof.
+    arena[0]--;
+    memcpy(arena+duplicate*4,(int64_t*)saved+(arena-base)+duplicate*4,32);
+    CHECK(mark_sparse(owner,scratch,WORDS(scratch))==3);
+    CHECK(memcmp(saved,base,(size_t)bytes)==0);
+
+    CHECK(laxis_reader_studio_box_release(owner,arena,queue)==0);
+    arena[queue*4]=55; arena[queue*4+1]=token; arena[queue*4+2]=4;
+    CHECK(mark_sparse(owner,scratch,WORDS(scratch))==-52 && cleared(scratch,arena[0]));
+    free(saved);
+    memset(arena+queue*4,0,32);
+    const int64_t large=laxis_reader_studio_box_open(owner,arena,20000);
+    CHECK(large>0);
+    roots[0]=roots[1]=large;
+    meta[8]=17000; // occupied nil cells exceed this bounded proof's work cap
+    CHECK(mark_sparse(owner,scratch,WORDS(scratch))==-53 && cleared(scratch,arena[0]));
+    laxis_reader_studio_sparse_owner_release(foreign);
+    laxis_reader_studio_sparse_owner_release(owner);
+    puts("PASS opt-in sparse mark: pinned owner, wrapped nil/positive cells, retired poison, aliases, duplicate/stale tokens, original-slot backlink, owner bytes unchanged");
+    return 0;
 }
 #endif

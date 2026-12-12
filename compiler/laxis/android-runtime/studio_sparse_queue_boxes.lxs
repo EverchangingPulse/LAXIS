@@ -1,0 +1,152 @@
+; Opt-in arena bridge. Only trusted, serialized native owners pass pointers.
+; Prefix word 3 pins the confirmed arena's relative offset plus one. Neither
+; the owner address nor the slot's backing address is a guest value.
+; Boxed row [kind, owner-local token, capacity, reserved zero]. The
+; owner range also stores the exact arena slot that owns that token.
+; This prototype only accepts nil/word/bool cells; the full immutable graph,
+; condition adapter, collector, and worker clone are not connected here.
+(defn studio_box_kind () :i64 55)
+(defn studio_box_load ((arena :i64) (byte :i64)) :i64 (sparse_load arena byte))
+(defn studio_box_store ((arena :i64) (byte :i64) (value :i64)) :i64
+    (sparse_store arena byte value))
+(defn studio_box_owner_base ((owner :i64)) :i64 (- owner (studio_owner_storage_header)))
+(defn studio_box_arena_span ((owner :i64) (arena :i64)) :i64
+    (let ((base (studio_box_owner_base owner)))
+        (if (if (< 0 (studio_owner_mapping_bytes base))
+                (if (< arena owner) 0 (= (bit-and arena 7) 0)) 0)
+            (let ((offset (- arena base))
+                  (end (word_buffer_get base 2 (studio_owner_storage_prefix_words))))
+                (if (< (- end offset) 32) 0
+                    (let ((slots (studio_box_load arena 8))
+                          (used (studio_box_load arena 0))
+                          (text (studio_box_load arena 24))
+                          (cursor (studio_box_load arena 16)))
+                        (if (if (< 0 slots) (< slots 16385) 0)
+                            (if (if (< used 0) 0 (= (< slots used) 0))
+                                (if (if (< text 0) 0 (< text 1048577))
+                                    (if (if (< cursor 0) 0 (= (< text cursor) 0))
+                                        (if (< (- end offset) (+ 32 (+ (* 32 slots) text))) 0 offset)
+                                        0)
+                                    0)
+                                0)
+                            0))))
+            0)))
+(defn studio_box_attach ((owner :i64) (arena :i64)) :i64
+    (let ((offset (studio_box_arena_span owner arena))
+          (base (studio_box_owner_base owner)))
+        (if (< 0 offset)
+            (let ((bound (word_buffer_get base 3 (studio_owner_storage_prefix_words))))
+                (if (= bound 0)
+                    (let ((initialized (studio_range_init owner)))
+                        (if (= initialized 0)
+                            (word_buffer_set base 3 (studio_owner_storage_prefix_words) (+ offset 1))
+                            initialized))
+                    (if (= bound (+ offset 1))
+                        (if (studio_range_validate (studio_owner_sparse_descriptor owner)) 0 -52)
+                        -52)))
+            -52)))
+(defn studio_box_attached ((owner :i64) (arena :i64)) :i64
+    (let ((offset (studio_box_arena_span owner arena)))
+        (if (< 0 offset)
+            (= (word_buffer_get (studio_box_owner_base owner) 3 (studio_owner_storage_prefix_words))
+                (+ offset 1))
+            0)))
+(defn studio_box_publish ((arena :i64) (slot :i64) (token :i64) (capacity :i64)) :i64
+    (let ((row (* slot 32)))
+        (let ((kind (studio_box_store arena row (studio_box_kind)))
+              (identity (studio_box_store arena (+ row 8) token))
+              (size (studio_box_store arena (+ row 16) capacity))
+              (reserved (studio_box_store arena (+ row 24) 0))
+              (publish (studio_box_store arena 0 slot))) slot)))
+(defn studio_box_open ((owner :i64) (arena :i64) (capacity :i64)) :i64
+    (if (if (studio_box_attached owner arena) (studio_range_cells_ok capacity) 0)
+        (let ((used (studio_box_load arena 0)))
+            ; Preflight the box before allocating an extent. No cursor or
+            ; token changes on exhaustion or invalid owner/capacity.
+            (if (< used (studio_box_load arena 8))
+                (let ((token (studio_range_open_bound owner capacity (+ used 1))))
+                    (if (< token 0) token (studio_box_publish arena (+ used 1) token capacity)))
+                -53))
+        -52))
+(defn studio_box_live_handle ((arena :i64) (handle :i64)) :i64
+    (if (< 0 handle) (= (< (studio_box_load arena 0) handle) 0) 0))
+(defn studio_box_range_row ((owner :i64) (arena :i64) (handle :i64)) :i64
+    (if (studio_box_attached owner arena)
+        (if (studio_box_live_handle arena handle)
+            (let ((slot (* handle 32)) (meta (studio_owner_sparse_descriptor owner)))
+                (if (if (= (studio_box_load arena slot) (studio_box_kind))
+                        (= (studio_box_load arena (+ slot 24)) 0) 0)
+                    (let ((row (studio_range_lookup meta (studio_box_load arena (+ slot 8)))))
+                        (if (< row 0) row
+                            (if (if (= (studio_range_box_slot meta row) handle)
+                                    (= (studio_range_field meta row 2) (studio_box_load arena (+ slot 16))) 0)
+                                row -52)))
+                    -52))
+            -52)
+        -52))
+(defn studio_box_size ((owner :i64) (arena :i64) (handle :i64)) :i64
+    (let ((row (studio_box_range_row owner arena handle)))
+        (if (< row 0) row (studio_range_field (studio_owner_sparse_descriptor owner) row 4))))
+(defn studio_box_scalar ((arena :i64) (value :i64)) :i64
+    (if (= value 0) 1
+        (if (studio_box_live_handle arena value)
+            (let ((tag (studio_box_load arena (* value 32))))
+                (if (= tag 3) 1 (= tag 4)))
+            0)))
+(defn studio_box_index ((index :i64) (capacity :i64)) :i64
+    (if (< index capacity) index (- index capacity)))
+(defn studio_box_cell ((owner :i64) (meta :i64) (row :i64) (index :i64)) :i64
+    (+ (+ (studio_owner_sparse_backing owner) (studio_range_field meta row 1))
+        (* index 8)))
+(defn studio_box_enqueue ((owner :i64) (arena :i64) (handle :i64) (item :i64)) :i64
+    (let ((row (studio_box_range_row owner arena handle)))
+        (if (< row 0) row
+            (if (studio_box_scalar arena item)
+                (let ((meta (studio_owner_sparse_descriptor owner)))
+                    (let ((capacity (studio_range_field meta row 2))
+                          (head (studio_range_field meta row 3))
+                          (count (studio_range_field meta row 4)))
+                        (if (= capacity count) 0
+                            (let ((at (studio_box_index (+ head count) capacity)))
+                                (let ((written (sparse_store (studio_box_cell owner meta row at) 0 item)))
+                                    (if (= written 0)
+                                        (let ((published (studio_range_set meta row 4 (+ count 1)))) 1)
+                                        -52))))))
+                -52))))
+(defn studio_box_at ((owner :i64) (arena :i64) (handle :i64) (index :i64)) :i64
+    (let ((row (studio_box_range_row owner arena handle)))
+        (if (< row 0) row
+            (let ((meta (studio_owner_sparse_descriptor owner)))
+                (if (if (< index 0) 0 (< index (studio_range_field meta row 4)))
+                    (let ((at (studio_box_index (+ (studio_range_field meta row 3) index)
+                                                (studio_range_field meta row 2))))
+                        (let ((item (sparse_load (studio_box_cell owner meta row at) 0)))
+                            (if (studio_box_scalar arena item) item -52)))
+                    -52)))))
+(defn studio_box_dequeue ((owner :i64) (arena :i64) (handle :i64)) :i64
+    (let ((row (studio_box_range_row owner arena handle)))
+        (if (< row 0) row
+            (let ((meta (studio_owner_sparse_descriptor owner)))
+                (let ((count (studio_range_field meta row 4))
+                      (head (studio_range_field meta row 3))
+                      (capacity (studio_range_field meta row 2)))
+                    (if (= count 0) -3
+                        (let ((addr (studio_box_cell owner meta row head)))
+                            (let ((item (sparse_load addr 0)))
+                                (if (studio_box_scalar arena item)
+                                    (let ((cleared (sparse_store addr 0 0))
+                                          (advanced (studio_range_set meta row 3
+                                                       (studio_box_index (+ head 1) capacity)))
+                                          (shortened (studio_range_set meta row 4 (- count 1))))
+                                        item)
+                                    -52)))))))))
+(defn studio_box_release ((owner :i64) (arena :i64) (handle :i64)) :i64
+    (let ((row (studio_box_range_row owner arena handle)))
+        (if (< row 0) row
+            (let ((slot (* handle 32)) (meta (studio_owner_sparse_descriptor owner)))
+                (let ((released (studio_range_release owner (studio_range_field meta row 0))))
+                    (if (< released 0) released
+                        (let ((kind (studio_box_store arena slot 0))
+                              (token (studio_box_store arena (+ slot 8) 0))
+                              (capacity (studio_box_store arena (+ slot 16) 0)))
+                            (studio_box_store arena (+ slot 24) 0))))))))

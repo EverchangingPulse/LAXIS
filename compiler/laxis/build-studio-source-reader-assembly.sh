@@ -6,8 +6,9 @@ case ${1:-} in
     --structure-spans) profile=structure; shift ;;
     --active-probe) profile=active; shift ;;
     --heap-roots-test) profile=heap-test; shift ;;
+    --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --heap-roots-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --heap-roots-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -80,6 +81,18 @@ cd "$work"
         (append (heap-test-support (read support)) (read src))
         '((native_buffer_capability 0 "")))))
 
+(defn emit-heap-sparse-test (support src)
+    (list true (arm64-standalone-reader-unit
+        (append (heap-test-support (read support)) (read src))
+        '((native_buffer_capability 0 "")
+          (studio_box_owner_base 1 "laxis_reader_studio_box_owner_base")
+          (studio_owner_mapping_bytes 1 "laxis_reader_studio_owner_mapping_bytes")
+          (studio_owner_sparse_descriptor 1 "laxis_reader_studio_owner_sparse_descriptor")
+          (studio_range_validate 1 "laxis_reader_studio_range_validate")
+          (studio_box_attached 2 "laxis_reader_studio_box_attached")
+          (studio_box_size 3 "laxis_reader_studio_box_size")
+          (studio_box_at 4 "laxis_reader_studio_box_at")))))
+
 (defn emit (src)
     (list true (text+
         (emit-guest-reader-descriptor "phase" -2)
@@ -138,6 +151,10 @@ elif [[ $profile == active ]]; then
 elif [[ $profile == heap-test ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-heap-roots-test "($(cat "$root/native_circular_cons.lxs")
 )" "($(cat "$root"/android-runtime/native_heap_{mark,roots}.lxs "$root/tests/native-heap-roots-fixture.lxs")
+)" > generated.S
+elif [[ $profile == heap-sparse-test ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-heap-sparse-test "($(cat "$root/native_circular_cons.lxs")
+)" "($(cat "$root"/android-runtime/native_heap_{mark,sparse_mark}.lxs)
 )" > generated.S
 else
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/studio-source-reader.lxs" "$root/android-runtime/studio-memory-policy.lxs" "$root/../../lib/laxon-strings.lxs" "$root/../../lib/laxon-numbers.lxs")

@@ -2,12 +2,12 @@
 ; unchanged until heap traversal and worker owner lifetimes are connected.
 ; The native owner struct keeps its existing alignment and layout. Its
 ; enclosing mapping owns a private descriptor and a zero-filled reserve:
-; [size, marker, payload-end, reserved] [44 descriptor words] [owner struct]
+; [size, marker, payload-end, reserved] [52 descriptor words] [owner struct]
 ; [alignment padding] [queue reserve]. The descriptor and backing never
 ; enter the boxed arena or a guest binding. Sparse queue operations remain
 ; disconnected until the collector and workers carry explicit owners.
 (defn studio_owner_storage_prefix_words () :i64 4)
-(defn studio_owner_sparse_descriptor_words () :i64 44)
+(defn studio_owner_sparse_descriptor_words () :i64 52)
 (defn studio_owner_storage_header () :i64
     (* 8 (+ (studio_owner_storage_prefix_words) (studio_owner_sparse_descriptor_words))))
 ; Align against Android/Linux ARM64 4K, 16K and 64K pages. Reserve one

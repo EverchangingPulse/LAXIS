@@ -1,0 +1,97 @@
+; Explicit opt-in owner capability; no legacy marker or default Studio path
+; calls this entry. The caller must pass a live trusted native owner and
+; hold its exclusive lock throughout. The mapping limit prevents scratch
+; from writing into any owner metadata, arena, or sparse extent.
+; The box provider authenticates the exact original slot via its private
+; token backlink, not merely a matching arena descriptor.
+; Supported sparse items are exactly nil/word/bool. Failed traversal clears
+; every scratch word used by the pass; failed preflight writes nothing.
+
+(defn heap_sparse_owner_ok ((owner :i64) (arena :i64) (aw :i64)
+                             (scratch :i64) (sw :i64)) :i64
+    (let ((base (studio_box_owner_base owner)))
+        (if (< 0 base)
+            (let ((bytes (studio_owner_mapping_bytes base)))
+                (if (< 0 bytes)
+                    (let ((end (+ base bytes)) (arena_end (+ arena (* aw 8)))
+                          (payload_end (+ base (word_buffer_get base 2 4)))
+                          (scratch_end (+ scratch (* sw 8))))
+                        (if (if (< arena_end arena) 0 (if (< base end)
+                                (= (< payload_end arena_end) 0) 0))
+                            (if (if (< scratch base) (= (< base scratch_end) 0)
+                                    (= (< scratch end) 0))
+                                (if (studio_box_attached owner arena)
+                                    (studio_range_validate (studio_owner_sparse_descriptor owner)) 0) 0) 0)) 0)) 0)))
+
+(defn heap_sparse_token_unique ((arena :i64) (aw :i64) (handle :i64)
+                                 (token :i64) (other :i64)) :i64
+    (if (= other 0) 1
+        (if (if (= other handle) 0
+                (if (= (cc_kind arena aw other) 55)
+                    (= (cc_field arena aw other 1) token) 0))
+            0 (heap_sparse_token_unique arena aw handle token (- other 1)))))
+
+; Fit the two loop counters into one word to stay within the eight-word
+; native ABI. No queue memory address or value is stored in this state.
+(defn heap_sparse_rows ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
+                        (owner :i64) (handle :i64) (index :i64) (state :i64)) :i64
+    (let ((end (word_div state 16385)) (next (word_rem state 16385)))
+        (if (= index end) next
+            (let ((item (studio_box_at owner arena handle index)))
+                (if (if (= item 0) 1
+                        (let ((kind (cc_kind arena aw item)))
+                            (if (= kind 3) 1 (= kind 4))))
+                    (let ((queued (heap_mark_enqueue scratch sw (word_buffer_get arena 0 aw) next item)))
+                        (if (< queued 0) queued
+                            (heap_sparse_rows arena aw scratch sw owner handle (+ index 1)
+                                (+ (* end 16385) queued)))) -52)))))
+
+(defn heap_sparse_edges ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
+                         (owner :i64) (used :i64) (next :i64) (handle :i64)) :i64
+    (let ((token (cc_field arena aw handle 1)) (capacity (cc_field arena aw handle 2)))
+        (if (if (< 0 token) (if (< 0 capacity) (if (< capacity 1000001)
+                (= (cc_field arena aw handle 3) 0) 0) 0) 0)
+            (let ((count (studio_box_size owner arena handle)))
+                (if (if (< count 0) 0 (= (< capacity count) 0))
+                    ; Each accessor validates the bounded owner table.
+                    ; Conservative combined cap shared with inline FIFO
+                    ; scans: 2^20 work credits, 64 per occupied sparse row.
+                    (let ((cost (+ (+ used (* 64 count)) (word_buffer_get scratch 0 sw))))
+                        (if (< 1048576 cost) -53
+                            (if (= (word_buffer_set scratch 0 sw cost) 0)
+                                (if (heap_sparse_token_unique arena aw handle token used)
+                                    (heap_sparse_rows arena aw scratch sw owner handle 0
+                                        (+ (* count 16385) next)) -52) -53))) -52))
+            -52)))
+
+(defn heap_sparse_drain ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
+                         (owner :i64) (used :i64) (index :i64) (next :i64)) :i64
+    (if (< next 0) next
+        (if (= index next) next
+            (let ((handle (word_buffer_get scratch (+ (+ used 1) index) sw)))
+                (heap_sparse_drain arena aw scratch sw owner used (+ index 1)
+                    (if (= (cc_kind arena aw handle) 55)
+                        (heap_sparse_edges arena aw scratch sw owner used next handle)
+                        (heap_mark_edges arena aw scratch sw used next handle)))))))
+
+(defn native_heap_mark_sparse_owner ((owner :i64) (arena :i64) (aw :i64)
+                                     (roots :i64) (rw :i64) (scratch :i64) (sw :i64)) :i64
+    (if (if (word_buffer_valid scratch sw)
+            (if (word_buffer_valid arena aw)
+                (if (heap_sparse_owner_ok owner arena aw scratch sw)
+                    (if (= rw 0) 1
+                        (if (word_buffer_valid roots rw)
+                            (heap_mark_disjoint roots rw scratch sw) 0)) 0) 0) 0)
+        (if (cc_arena_ok arena aw)
+            (let ((used (word_buffer_get arena 0 aw)))
+                (if (< sw (+ 1 (* used 2))) -53
+                    (if (= (heap_mark_clear scratch sw (* used 2)) 0)
+                        (let ((status (heap_mark_finish scratch sw used
+                                (heap_sparse_drain arena aw scratch sw owner used 0
+                                    (heap_mark_roots roots rw scratch sw used 0 0)))))
+                            (if (< status 0)
+                                (if (= (heap_mark_clear scratch sw (* used 2)) 0) status -53)
+                                status))
+                        -53)))
+            -53)
+        -52))

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if (( $# < 2 || $# > 3 )); then echo "Usage: $0 SDK_LLVM_BIN QEMU_AARCH64 [LAXIS_BOOTSTRAP]" >&2; exit 2; fi
+if (( $# < 2 || $# > 4 )) || [[ $# == 4 && $4 != --sparse ]]; then
+    echo "Usage: $0 SDK_LLVM_BIN QEMU_AARCH64 [LAXIS_BOOTSTRAP [--sparse]]" >&2; exit 2
+fi
 bootstrap=
-if (( $# == 3 )); then bootstrap=$(realpath "$3"); fi
+if (( $# >= 3 )); then bootstrap=$(realpath "$3"); fi
 llvm=$(realpath "$1") qemu=$(realpath "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 source="$root/standalone-runtime"
@@ -27,4 +29,15 @@ if [[ -n $bootstrap ]]; then
         "$source/value-arena.S" "$source/value-arena-offline.c" heap-roots.S \
         "$root/android-runtime/native-callable-slots.S" "$root/standalone-proof/bionic-test-tls.S" -o heap-roots-test
     timeout 15 "$qemu" ./heap-roots-test
+fi
+
+
+# Sparse hooks are opt-in and not part of the production marker or arena test.
+if (( $# == 4 )); then
+    bash "$root/build-studio-source-reader-assembly.sh" --heap-sparse-test "$bootstrap" sparse-mark.S
+    bash "$root/build-native-callables-assembly.sh" --studio-sparse-boxes "$bootstrap" sparse-boxes.S
+    "$cc" -Wall -Wextra -Werror -static -DLAXIS_TEST_HEAP_SPARSE \
+        "$source/value-arena.S" "$source/value-arena-offline.c" sparse-mark.S sparse-boxes.S \
+        "$root/android-runtime/native-callable-slots.S" "$root/standalone-proof/bionic-test-tls.S" -o sparse-mark-test
+    timeout 15 "$qemu" ./sparse-mark-test
 fi
