@@ -2845,10 +2845,11 @@ fi
             "production build and editor actions")
         (launch-production-dispatchers forms)
         (list
+            ; The first request renders only after it applies the real init arguments.
             (append '(defn studio-entry ()) (launch-promise-bindings)
                 '((studio-macro-roots-first) (studio-macro-roots-second)
                   (set git-history-page-edges (list "" "")) (set layout-style-edit-key 'button-radius)
-                  (studio-layout-initialize) (chat-load-access) (view)))
+                  (studio-layout-initialize) (chat-load-access) unit))
             '(defn studio-dispatch (event argument edited) (dispatch event argument edited)))))
 
 (defn launch-private-restart ()
