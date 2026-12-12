@@ -1,0 +1,31 @@
+(defn linear_test_removal ((arena :i64) (queue :i64) (stack :i64)
+                           (a :i64) (b :i64) (c :i64)) :i64
+    (let ((queued (linear_append arena 256 queue c 32)) (stacked (linear_append arena 256 stack c 33)))
+        (if (if (= (linear_peek arena 256 queued 32 0) a) (= (linear_peek arena 256 stacked 33 1) c) 0)
+            (let ((dequeued (linear_pop arena 256 queued 32 0)) (popped (linear_pop arena 256 stacked 33 1)))
+                (if (if (= (linear_peek arena 256 dequeued 32 0) b)
+                        (= (linear_peek arena 256 popped 33 1) b) 0)
+                    (if (if (= (linear_size arena 256 queue 32) 2)
+                            (= (linear_size arena 256 stack 33) 2) 0) 0 3) 2))
+            1)))
+
+(defn linear_test_calls ((arena :i64) (env :i64) (args :i64)
+                         (a :i64) (b :i64) (c :i64)) :i64
+    (let ((write_a (word_buffer_set args 0 2 a)) (write_b (word_buffer_set args 1 2 b)))
+        (if (if (= write_a 0) (= write_b 0) 0)
+            (let ((queue (linear_session_queue_make env args 2))
+                  (stack (linear_session_stack_make env args 2))
+                  (tuple (linear_session_tuple_make env args 2))
+                  (index (cc_box_scalar arena 256 3 1)))
+                (if (if (= (linear_size arena 256 queue 33) -52)
+                        (= (linear_tuple_ref arena 256 tuple index) b) 0)
+                    (linear_test_removal arena queue stack a b c) 5))
+            4)))
+
+(defn test () :i64
+    (let ((arena (static_word_buffer 256)) (env (static_word_buffer 1)) (args (static_word_buffer 2)))
+        (let ((init (cc_init arena 256 60)) (owner (word_buffer_set env 0 1 arena)))
+            (if (if (= init 0) (= owner 0) 0)
+                (let ((a (cc_box_scalar arena 256 3 7)) (b (cc_box_scalar arena 256 3 8))
+                      (c (cc_box_scalar arena 256 3 9)))
+                    (linear_test_calls arena env args a b c)) 6))))

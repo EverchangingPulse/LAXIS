@@ -78,7 +78,7 @@
                     (if (< (cc_field arena words value 3) 1) (- budget 1) -52)
                     (if (if (< kind 0) 0 (if (< kind 5) 1
                             (if (= kind 9) 1 (if (= kind 10) 1 (if (= kind 14) 1
-                                (if (= kind 19) 1 (if (= kind 22) 1 (if (= kind 23) 1 (if (= kind 26) 1 (if (= kind 28) 1 (if (= kind 29) 1 (= kind 31))))))))))))
+                                (if (= kind 19) 1 (if (= kind 22) 1 (if (= kind 23) 1 (if (= kind 26) 1 (if (= kind 28) 1 (if (= kind 29) 1 (if (= kind 31) 1 (if (= kind 32) 1 (if (= kind 33) 1 (= kind 34)))))))))))))))
                         (- budget 1) -52))))))
 
  ; The legacy operation validates the whole source spine before examining

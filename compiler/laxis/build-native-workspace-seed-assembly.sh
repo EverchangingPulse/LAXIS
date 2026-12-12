@@ -36,6 +36,7 @@ if (( profile>=2 )); then
       cat "$root/native_circular_cons.lxs"; printf '\n'
       cat "$root/android-runtime/native_circular_cons_calls.lxs"; printf '\n'
       cat "$root/android-runtime/native_deque.lxs"; } > circular-cons.lxs
+    cp "$root/android-runtime/native_linear_sequences.lxs" linear-sequences.lxs
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
     cp "$root/android-runtime/native_doubly_linked_list.lxs" doubly-linked.lxs
     cp "$root/android-runtime/native_dictionary_pairs.lxs" dictionary-pairs.lxs
@@ -112,6 +113,20 @@ fi
               (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
               (circular_session_words 1 "laxis_reader_circular_session_words")))
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file "linear-sequences.lxs") "\n)"))
+            '((native_buffer_capability 0 "")
+              (cc_field 4 "laxis_reader_cc_field") (cc_cons 4 "laxis_reader_cc_cons")
+              (cc_kind 3 "laxis_reader_cc_kind") (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+              (cc_box_scalar 4 "laxis_reader_cc_box_scalar") (cc_count_list 4 "laxis_reader_cc_count_list")
+              (cc_validate_items 4 "laxis_reader_cc_validate_items") (cc_immutable 5 "laxis_reader_cc_immutable")
+              (deque_room 3 "laxis_reader_deque_room") (deque_cons_arguments 5 "laxis_reader_deque_cons_arguments")
+              (deque_drop 4 "laxis_reader_deque_drop") (deque_copy_prefix 5 "laxis_reader_deque_copy_prefix")
+              (deque_get_valid_index 4 "laxis_reader_deque_get_valid_index")
+              (circular_check_arguments 6 "laxis_reader_circular_check_arguments")
+              (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
+              (circular_session_arena 1 "laxis_reader_circular_session_arena")
+              (circular_session_words 1 "laxis_reader_circular_session_words")))
         (apply text+
             (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
                 '(circular-list list->circular-list circular-list->list circular-list-ref circular-list-append circular-list-insert
@@ -125,7 +140,11 @@ fi
                   doubly-linked-list list->doubly-linked-list doubly-linked-list->list doubly-linked-list? doubly-linked-list-size
                   doubly-linked-list-empty? doubly-linked-list-front doubly-linked-list-back doubly-linked-list-ref doubly-linked-list-set
                   doubly-linked-list-append doubly-linked-list-prepend doubly-linked-list-pop-back doubly-linked-list-pop-front doubly-linked-list-insert doubly-linked-list-remove doubly-linked-list-reverse
-                  graph graph-add-vertex graph-add-edge graph-neighbors)))))
+                  graph graph-add-vertex graph-add-edge graph-neighbors
+                  queue list->queue queue->list queue? queue-size queue-empty? queue-peek
+                  queue-enqueue queue-dequeue stack list->stack stack->list stack? stack-size
+                  stack-empty? stack-peek stack-push stack-pop tuple list->tuple tuple->list
+                  tuple? tuple-size tuple-empty? tuple-ref)))))
 
 (defn stage-policy ()
     (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))

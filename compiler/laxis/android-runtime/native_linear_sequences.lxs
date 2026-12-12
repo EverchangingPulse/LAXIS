@@ -1,0 +1,300 @@
+; Unbounded immutable queue, stack, and tuple. The descriptor stores the
+; ordinary cons spine and its length. Queue removes from the head, stack
+; removes from the tail, and tuple admits no edits.
+(defn linear_size ((arena :i64) (words :i64) (collection :i64) (tag :i64)) :i64
+    (if (= (cc_kind arena words collection) tag) (cc_field arena words collection 2) -52))
+
+(defn linear_close ((arena :i64) (words :i64) (tag :i64) (head :i64) (size :i64)) :i64
+    (if (deque_room arena words 1)
+        (let ((next (+ (word_buffer_get arena 0 words) 1)))
+            (let ((slot (* next 4)))
+                (let ((tag_ok (word_buffer_set arena slot words tag))
+                      (list (word_buffer_set arena (+ slot 1) words head))
+                      (count (word_buffer_set arena (+ slot 2) words size))
+                      (reserved (word_buffer_set arena (+ slot 3) words 0)))
+                    (if (if (= tag_ok 0) (if (= list 0) (if (= count 0) (= reserved 0) 0) 0) 0)
+                        (if (= (word_buffer_set arena 0 words next) 0) next -53) -53))))
+        -53))
+
+(defn linear_make ((arena :i64) (words :i64) (args :i64) (count :i64) (tag :i64)) :i64
+    (let ((valid (circular_check_arguments arena words args count 0 524288)))
+        (if (< valid 0) valid
+            (if (deque_room arena words (+ count 1))
+                (let ((head (deque_cons_arguments arena words args count 0)))
+                    (if (< head 0) head (linear_close arena words tag head count)))
+                -53))))
+
+(defn linear_from_list ((arena :i64) (words :i64) (head :i64) (tag :i64)) :i64
+    (let ((count (cc_count_list arena words head 0)))
+        (if (< count 0) count
+            (let ((valid (cc_validate_items arena words head 524288)))
+                (if (< valid 0) valid (linear_close arena words tag head count))))))
+
+(defn linear_to_list ((arena :i64) (words :i64) (collection :i64) (tag :i64)) :i64
+    (let ((size (linear_size arena words collection tag)))
+        (if (< size 0) size (cc_field arena words collection 1))))
+
+(defn linear_box_size ((arena :i64) (words :i64) (collection :i64) (tag :i64)) :i64
+    (let ((size (linear_size arena words collection tag)))
+        (if (< size 0) size (cc_box_scalar arena words 3 size))))
+
+(defn linear_empty ((arena :i64) (words :i64) (collection :i64) (tag :i64)) :i64
+    (let ((size (linear_size arena words collection tag)))
+        (if (< size 0) size (cc_box_scalar arena words 4 (= size 0)))))
+
+(defn linear_predicate ((arena :i64) (words :i64) (collection :i64) (tag :i64)) :i64
+    (let ((actual (cc_kind arena words collection)))
+        (if (< actual 0) -52 (cc_box_scalar arena words 4 (= actual tag)))))
+
+(defn linear_peek ((arena :i64) (words :i64) (collection :i64) (tag :i64) (right :i64)) :i64
+    (let ((size (linear_size arena words collection tag)))
+        (if (< size 1) (if (= size 0) -3 size)
+            (let ((head (cc_field arena words collection 1)))
+                (cc_field arena words (if (= right 0) head
+                    (deque_drop arena words head (- size 1))) 1)))))
+
+(defn linear_append ((arena :i64) (words :i64) (collection :i64)
+                     (value :i64) (tag :i64)) :i64
+    (let ((valid (cc_immutable arena words value 0 524288)))
+        (if (< valid 0) valid
+            (let ((size (linear_size arena words collection tag)))
+                (if (< size 0) size
+                    (if (deque_room arena words (+ size 2))
+                        (let ((last (cc_cons arena words value 0)))
+                            (if (< last 0) last
+                                (let ((head (deque_copy_prefix arena words
+                                              (cc_field arena words collection 1) size last)))
+                                    (if (< head 0) head (linear_close arena words tag head (+ size 1))))))
+                        -53))))))
+
+(defn linear_pop ((arena :i64) (words :i64) (collection :i64) (tag :i64) (right :i64)) :i64
+    (let ((size (linear_size arena words collection tag)))
+        (if (< size 1) (if (= size 0) -3 size)
+            (if (deque_room arena words (if (= right 0) 1 size))
+                (let ((head (cc_field arena words collection 1)) (remaining (- size 1)))
+                    (let ((next (if (= right 0) (cc_field arena words head 2)
+                                    (deque_copy_prefix arena words head remaining 0))))
+                        (if (< next 0) next (linear_close arena words tag next remaining))))
+                -53))))
+
+(defn linear_tuple_ref ((arena :i64) (words :i64) (collection :i64) (index :i64)) :i64
+    (let ((size (linear_size arena words collection 34)))
+        (if (< size 0) size
+            (let ((offset (deque_get_valid_index arena words index size)))
+                (if (< offset 0) offset
+                    (cc_field arena words
+                        (deque_drop arena words (cc_field arena words collection 1) offset) 1))))))
+
+(defn linear_session_make ((env :i64) (args :i64) (count :i64) (tag :i64)) :i64
+    (if (circular_arguments_ok args count)
+        (let ((arena (circular_session_arena env)))
+            (let ((words (circular_session_words arena)))
+                (if (cc_arena_ok arena words) (linear_make arena words args count tag) -53)))
+        -51))
+
+(defn linear_session_queue_make ((env :i64) (args :i64) (count :i64)) :i64
+    (linear_session_make env args count 32))
+
+(defn linear_session_queue_from_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_from_list arena words (word_buffer_get args 0 count) 32) -53)))
+            -52)
+        -51))
+
+(defn linear_session_queue_to_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_to_list arena words (word_buffer_get args 0 count) 32) -53)))
+            -52)
+        -51))
+
+(defn linear_session_queue_predicate ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_predicate arena words (word_buffer_get args 0 count) 32) -53)))
+            -52)
+        -51))
+
+(defn linear_session_queue_size ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_box_size arena words (word_buffer_get args 0 count) 32) -53)))
+            -52)
+        -51))
+
+(defn linear_session_queue_empty ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_empty arena words (word_buffer_get args 0 count) 32) -53)))
+            -52)
+        -51))
+
+(defn linear_session_queue_peek ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_peek arena words (word_buffer_get args 0 count) 32 0) -53)))
+            -52)
+        -51))
+
+(defn linear_session_queue_push ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_append arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 32) -53)))
+            -52)
+        -51))
+
+(defn linear_session_queue_pop ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_pop arena words (word_buffer_get args 0 count) 32 0) -53)))
+            -52)
+        -51))
+
+(defn linear_session_stack_make ((env :i64) (args :i64) (count :i64)) :i64
+    (linear_session_make env args count 33))
+
+(defn linear_session_stack_from_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_from_list arena words (word_buffer_get args 0 count) 33) -53)))
+            -52)
+        -51))
+
+(defn linear_session_stack_to_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_to_list arena words (word_buffer_get args 0 count) 33) -53)))
+            -52)
+        -51))
+
+(defn linear_session_stack_predicate ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_predicate arena words (word_buffer_get args 0 count) 33) -53)))
+            -52)
+        -51))
+
+(defn linear_session_stack_size ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_box_size arena words (word_buffer_get args 0 count) 33) -53)))
+            -52)
+        -51))
+
+(defn linear_session_stack_empty ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_empty arena words (word_buffer_get args 0 count) 33) -53)))
+            -52)
+        -51))
+
+(defn linear_session_stack_peek ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_peek arena words (word_buffer_get args 0 count) 33 1) -53)))
+            -52)
+        -51))
+
+(defn linear_session_stack_push ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_append arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 33) -53)))
+            -52)
+        -51))
+
+(defn linear_session_stack_pop ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_pop arena words (word_buffer_get args 0 count) 33 1) -53)))
+            -52)
+        -51))
+
+(defn linear_session_tuple_make ((env :i64) (args :i64) (count :i64)) :i64
+    (linear_session_make env args count 34))
+
+(defn linear_session_tuple_from_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_from_list arena words (word_buffer_get args 0 count) 34) -53)))
+            -52)
+        -51))
+
+(defn linear_session_tuple_to_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_to_list arena words (word_buffer_get args 0 count) 34) -53)))
+            -52)
+        -51))
+
+(defn linear_session_tuple_predicate ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_predicate arena words (word_buffer_get args 0 count) 34) -53)))
+            -52)
+        -51))
+
+(defn linear_session_tuple_size ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_box_size arena words (word_buffer_get args 0 count) 34) -53)))
+            -52)
+        -51))
+
+(defn linear_session_tuple_empty ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_empty arena words (word_buffer_get args 0 count) 34) -53)))
+            -52)
+        -51))
+
+(defn linear_session_tuple_ref ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (linear_tuple_ref arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))
