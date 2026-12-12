@@ -1,0 +1,133 @@
+; Private LAXIS reserve allocator. No public queue operation or boxed tag
+; calls this module yet. Owner regions are serialized, and metadata stores
+; byte offsets, never backing addresses or foreign owner capabilities.
+; Header [phase=3, next token, logical bytes, negated cursor check].
+; Eight [token, offset, logical cells, head, count] rows.
+(defn studio_range_rows () :i64 8)
+(defn studio_range_row ((i :i64)) :i64 (+ 4 (* i 5)))
+(defn studio_range_budget () :i64 8000000)
+(defn studio_range_field ((meta :i64) (row :i64) (field :i64)) :i64
+    (word_buffer_get meta (+ row field) (studio_owner_sparse_descriptor_words)))
+(defn studio_range_set ((meta :i64) (row :i64) (field :i64) (value :i64)) :i64
+    (word_buffer_set meta (+ row field) (studio_owner_sparse_descriptor_words) value))
+(defn studio_range_empty ((meta :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 1
+        (if (= (studio_range_field meta 0 at) 0) (studio_range_empty meta (+ at 1) end) 0)))
+(defn studio_range_init ((owner :i64)) :i64
+    (let ((meta (studio_owner_sparse_descriptor owner)))
+        (if (if (< 0 meta) (studio_range_empty meta 0 (studio_owner_sparse_descriptor_words)) 0)
+            (let ((next (studio_range_set meta 0 1 1))
+                  (check (studio_range_set meta 0 3 -1)))
+                (studio_range_set meta 0 0 3))
+            -52)))
+(defn studio_range_round ((bytes :i64)) :i64
+    (bit-and (+ bytes (- (studio_owner_sparse_alignment) 1)) (- 0 (studio_owner_sparse_alignment))))
+(defn studio_range_cells_ok ((cells :i64)) :i64
+    (if (< 0 cells) (< cells 1000001) 0))
+(defn studio_range_extent_ok ((offset :i64) (extent :i64)) :i64
+    (if (if (< offset 0) 0 (= (bit-and offset (- (studio_owner_sparse_alignment) 1)) 0))
+        (= (< (- (studio_owner_sparse_reserve) extent) offset) 0) 0))
+(defn studio_range_active_valid ((meta :i64) (row :i64) (cells :i64)) :i64
+    (let ((key (studio_range_field meta row 0)) (offset (studio_range_field meta row 1))
+          (head (studio_range_field meta row 3)) (count (studio_range_field meta row 4)))
+        (if (if (< 0 key) (< key (studio_range_field meta 0 1)) 0)
+            (if (studio_range_cells_ok cells)
+                (if (studio_range_extent_ok offset (studio_range_round (* cells 8)))
+                    (if (if (< head 0) 0 (< head cells))
+                        (if (< count 0) 0 (= (< cells count) 0)) 0) 0) 0) 0)))
+(defn studio_range_pairwise ((meta :i64) (i :i64) (end :i64)
+                           (token :i64) (offset :i64) (limit :i64)) :i64
+    (if (= i end) 1
+        (let ((row (studio_range_row i)))
+            (let ((key (studio_range_field meta row 0)) (candidate (studio_range_field meta row 1)))
+                (if (= key 0) (studio_range_pairwise meta (+ i 1) end token offset limit)
+                    (if (= key token) 0
+                        (let ((last (+ candidate (studio_range_round (* 8 (studio_range_field meta row 2))))))
+                            (if (if (< candidate limit) (< offset last) 0) 0
+                                (studio_range_pairwise meta (+ i 1) end token offset limit)))))))))
+(defn studio_range_sum ((meta :i64) (i :i64) (total :i64)) :i64
+    (if (= i (studio_range_rows)) total
+        (let ((row (studio_range_row i)))
+            (let ((key (studio_range_field meta row 0)) (cells (studio_range_field meta row 2))
+                  (offset (studio_range_field meta row 1)))
+                (if (= key 0)
+                    (if (studio_range_empty meta row (+ row 5))
+                        (studio_range_sum meta (+ i 1) total) -52)
+                    (if (studio_range_active_valid meta row cells)
+                        (if (studio_range_pairwise meta 0 i key offset (+ offset (studio_range_round (* cells 8))))
+                            (studio_range_sum meta (+ i 1) (+ total (* cells 8))) -52)
+                        -52))))))
+(defn studio_range_validate ((meta :i64)) :i64
+    (if (if (< 0 meta) (= (studio_range_field meta 0 0) 3) 0)
+        (let ((used (studio_range_field meta 0 2)))
+            (if (if (< 0 (studio_range_field meta 0 1))
+                    (if (< used 0) 0 (= (< (studio_range_budget) used) 0)) 0)
+                (if (= (studio_range_field meta 0 3) (- 0 (studio_range_field meta 0 1)))
+                    (= used (studio_range_sum meta 0 0)) 0) 0))
+        0))
+(defn studio_range_find ((meta :i64) (token :i64) (i :i64)) :i64
+    (if (= i (studio_range_rows)) -1
+        (let ((row (studio_range_row i)))
+            (if (= (studio_range_field meta row 0) token) row
+                (studio_range_find meta token (+ i 1))))))
+(defn studio_range_obstruction ((meta :i64) (i :i64) (offset :i64) (end :i64) (next :i64)) :i64
+    (if (= i (studio_range_rows)) next
+        (let ((row (studio_range_row i)))
+            (if (= (studio_range_field meta row 0) 0)
+                (studio_range_obstruction meta (+ i 1) offset end next)
+                (let ((first (studio_range_field meta row 1)))
+                    (let ((last (+ first (studio_range_round (* 8 (studio_range_field meta row 2))))))
+                        (studio_range_obstruction meta (+ i 1) offset end
+                            (if (if (< first end) (< offset last) 0)
+                                (if (< next last) last next) next))))))))
+(defn studio_range_fit ((meta :i64) (offset :i64) (extent :i64) (attempts :i64)) :i64
+    (if (if (< 0 attempts) (studio_range_extent_ok offset extent) 0)
+        (let ((next (studio_range_obstruction meta 0 offset (+ offset extent) offset)))
+            (if (= next offset) offset (studio_range_fit meta next extent (- attempts 1))))
+        -53))
+(defn studio_range_publish ((meta :i64) (row :i64) (offset :i64) (cells :i64)) :i64
+    (let ((key (studio_range_field meta 0 1)) (used (studio_range_field meta 0 2)))
+        ; Fixed verified offsets and unique empty row make stores infallible
+        ; under the serialized owner ABI. Publish the token last.
+        (let ((stored (studio_range_set meta row 1 offset))
+              (counted (studio_range_set meta row 2 cells))
+              (charged (studio_range_set meta 0 2 (+ used (* 8 cells))))
+              (advanced (studio_range_set meta 0 1 (+ key 1)))
+              (check (studio_range_set meta 0 3 (- 0 (+ key 1))))
+              (published (studio_range_set meta row 0 key))) key)))
+(defn studio_range_open ((owner :i64) (cells :i64)) :i64
+    (let ((meta (studio_owner_sparse_descriptor owner)))
+        (if (if (studio_range_cells_ok cells) (studio_range_validate meta) 0)
+            (let ((used (studio_range_field meta 0 2)) (row (studio_range_find meta 0 0))
+                  (bytes (* cells 8)))
+                (if (if (< 0 row) (< (studio_range_field meta 0 1) 9223372036854775807) 0)
+                    (if (< (- (studio_range_budget) used) bytes) -53
+                        (let ((offset (studio_range_fit meta 0 (studio_range_round bytes)
+                                      (+ (studio_range_rows) 1))))
+                            (if (< offset 0) offset (studio_range_publish meta row offset cells))))
+                    -53))
+            -52)))
+(defn studio_range_lookup ((meta :i64) (token :i64)) :i64
+    (if (if (< 0 token) (studio_range_validate meta) 0)
+        (let ((row (studio_range_find meta token 0))) (if (< row 0) -52 row)) -52))
+(defn studio_range_storage ((owner :i64) (token :i64)) :i64
+    (let ((meta (studio_owner_sparse_descriptor owner)))
+        (let ((row (studio_range_lookup meta token)))
+            (if (< row 0) row (+ (studio_owner_sparse_backing owner) (studio_range_field meta row 1))))))
+(defn studio_range_release ((owner :i64) (token :i64)) :i64
+    (let ((meta (studio_owner_sparse_descriptor owner)))
+        (let ((row (studio_range_lookup meta token)))
+            (if (< row 0) row
+                (let ((address (+ (studio_owner_sparse_backing owner) (studio_range_field meta row 1)))
+                      (bytes (* 8 (studio_range_field meta row 2))))
+                    ; MADV_DONTNEED on private anonymous pages discards old
+                    ; contents. It does not open/close a mapping or commit
+                    ; fresh resident zero pages. Compare the C int with zero.
+                    (if (= (studio_range_discard address (studio_range_round bytes) 4) 0)
+                        (let ((key (studio_range_set meta row 0 0))
+                              (offset (studio_range_set meta row 1 0))
+                              (length (studio_range_set meta row 2 0))
+                              (head (studio_range_set meta row 3 0))
+                              (count (studio_range_set meta row 4 0)))
+                            (studio_range_set meta 0 2 (- (studio_range_field meta 0 2) bytes)))
+                        -1))))))

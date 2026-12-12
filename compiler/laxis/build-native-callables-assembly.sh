@@ -5,8 +5,9 @@ profile=default
 case ${1:-} in
     --sparse-backing) profile=sparse; shift ;;
     --sparse-fixture) profile=fixture; shift ;;
+    --studio-reserve) profile=reserve; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--sparse-backing|--sparse-fixture] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--sparse-backing|--sparse-fixture|--studio-reserve] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -30,8 +31,13 @@ cd "$work"
           (sparse_test_unmapped 1 "laxis_test_sparse_unmapped")
           (studio_owner_map 6 "laxis_test_sparse_mmap")
           (studio_owner_unmap 2 "laxis_test_sparse_munmap")
-          (sparse_test_fail_releases 1 "laxis_test_sparse_fail_releases"))
-        '((sparse_map 6 "mmap") (sparse_unmap 2 "munmap"))))
+          (sparse_test_fail_releases 1 "laxis_test_sparse_fail_releases")
+          (studio_range_discard 3 "laxis_test_studio_discard")
+          (studio_test_fail_discard 0 "laxis_test_fail_discard"))
+        (if (eq? profile "reserve")
+            '((studio_owner_map 6 "mmap") (studio_owner_unmap 2 "munmap")
+              (studio_range_discard 3 "madvise"))
+            '((sparse_map 6 "mmap") (sparse_unmap 2 "munmap")))))
 
 (defn emit (src profile)
     (list true (arm64-standalone-reader-unit (read src)
@@ -229,9 +235,14 @@ LXS
 } > compiler.lxs
 if [[ $profile != default ]]; then
     inputs=("$root/android-runtime/native_sparse_bounded_queue.lxs")
-    if [[ $profile == fixture ]]; then
+    if [[ $profile == reserve ]]; then
+        inputs=("$root/android-runtime/studio_sparse_owner_storage.lxs"
+            "$root/android-runtime/studio_sparse_queue_ranges.lxs")
+    elif [[ $profile == fixture ]]; then
         inputs+=("$root/android-runtime/studio_sparse_owner_storage.lxs"
-            "$root/tests/native-sparse-bounded-queue.lxs")
+            "$root/android-runtime/studio_sparse_queue_ranges.lxs"
+            "$root/tests/native-sparse-bounded-queue.lxs"
+            "$root/tests/studio-sparse-queue-ranges.lxs")
     fi
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "${inputs[@]}")
 )" "$profile" > generated.S

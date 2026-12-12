@@ -10,12 +10,18 @@
 /* Offline-only OS probes and one-shot faults. Queue assertions and policy
  * are compiled from the LAXIS fixture, never linked into the app. */
 extern int64_t laxis_reader_sparse_owner_selftest(void*,void*);
-static int fail_map,fail_unmap;
+static int fail_map,fail_unmap,fail_discard;
 static size_t open_maps;
 static void *last_map;
 static size_t last_map_size;
 static int64_t boot_status;
 extern int64_t laxis_reader_studio_owner_reserve_selftest(void);
+extern int64_t laxis_reader_studio_range_selftest(void);
+int64_t laxis_test_fail_discard(void) { fail_discard=1; return 0; }
+int laxis_test_studio_discard(void *address,size_t size,int advice) {
+    if (fail_discard) { fail_discard=0; errno=EAGAIN; return -1; }
+    return madvise(address,size,advice);
+}
 /* Only the already-shipping owner transport is under test here. The real
  * boot and renderer do not consume queues yet; simulate their return values. */
 int64_t laxis_environment_init(struct laxis_environment *env,void *arena,
@@ -137,6 +143,13 @@ int main(void) {
         return 2;
     }
     puts("PASS: Studio reserve is lazy and isolated; native owner close and startup failures retire one mapping");
+    const int64_t range=laxis_reader_studio_range_selftest();
+    if (range || open_maps || fail_map || fail_unmap || fail_discard) {
+        fprintf(stderr,"Studio reserve suballocator failed at LAXIS checkpoint %lld; mappings remaining %zu\n",
+            (long long)range,open_maps);
+        return 3;
+    }
+    puts("PASS: native Studio reserve has checked bounded reuse, lazy zero pages, rollback and owner isolation");
     return 0;
 }
 #else
