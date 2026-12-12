@@ -232,12 +232,11 @@
 ; Production compiles bounded chunks in fresh owner arenas so integer and
 ; text temporaries from one scan do not exhaust the compiler across chunks.
 ; The caller transfers the already verified immutable layout to each child.
-(defn arm64-restart-text-chunk (listing metadata first count)
+(defn arm64-restart-indexed-text-chunk (layout metadata first count)
     (arm64-require (if (integer? first) (not (< first 0)) false) "Invalid boxed ARM64 chunk offset")
     (arm64-require (if (integer? count) (if (< 0 count) (< count 65) false) false)
         "Invalid boxed ARM64 chunk length")
-    (let ((layout (arm64-restart-text-layout listing)) (site 0) (out (array-list))
-          (relocs (at (car metadata) 4)))
+    (let ((site 0) (out (array-list)) (relocs (at (car metadata) 4)))
         (let ((labels (car layout)) (lines (at layout 1)) (limit (at layout 2))
               (start (* first 4)) (stop (* (+ first count) 4)))
             (arm64-require (if (= limit (at (car metadata) 1)) (not (< limit stop)) false)
@@ -255,6 +254,13 @@
                 (set site (+ site 4))
                 (set lines (cdr lines)))
             (array-list->list out))))
+
+(defn arm64-restart-text-chunk (listing metadata first count)
+    (arm64-restart-indexed-text-chunk (arm64-restart-text-layout listing) metadata first count))
+
+; Director passes only its own layout/index, never guest-provided records.
+(defn arm64-restart-prepared-text-chunk (prepared first count)
+    (arm64-restart-indexed-text-chunk (cdr prepared) (car prepared) first count))
 
 (defn arm64-restart-stage-layout-record (metadata)
     (let ((plan (car metadata)) (octets (at metadata 2)) (out (array-list)))

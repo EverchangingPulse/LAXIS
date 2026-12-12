@@ -294,6 +294,16 @@ PYTHON
         grep -Fxq 'FAIL TASK' "$w/bad-alias.out"
     done
     echo "PASS: Studio Run invokes all nine first-class timer/event aliases and rejects arity, escape, and improper apply"
+    printf -v clock_padding ' (clock-ms)%.0s' {1..16}
+    timeout 30 "$qemu" "$cli" studio-request "$w" run-mode '' "(do${clock_padding} $alias_source)" > "$w/service-alias-long.out"
+    grep -Fq '(3 3 (42) ())' "$w/service-alias-long.out"
+    printf -v clock_padding ' (clock-ms)%.0s' {1..40}
+    oversized_source="(do${clock_padding} $alias_source)"
+    timeout 30 "$qemu" "$cli" studio-request "$w" run-mode '' "$oversized_source" > "$w/service-alias-limit-run.out"
+    timeout 30 "$qemu" "$cli" studio-request "$w" compile "$oversized_source" '' > "$w/service-alias-limit-compile.out"
+    grep -Fq 'Boxed do needs 1..32 expressions, got 41' "$w/service-alias-limit-run.out"
+    grep -Fq 'Boxed do needs 1..32 expressions, got 41' "$w/service-alias-limit-compile.out"
+    echo "PASS: longer native Editor Run succeeds and over-limit Run and Compile Selection report the same diagnostic"
     # Open Project commands, select its offered file-command, then render the Console.
     for case_name in one-shot periodic event wall combined aliases; do
         case "$case_name" in

@@ -169,8 +169,10 @@
                 (arm64-restart-abi-boxed-target rows 'arm64-restart-finalize-collected))
             (arm64-restart-abi-alias "laxis_boxed_producer_tail_entry"
                 (arm64-restart-abi-boxed-target rows 'arm64-restart-stage-layout-record))
+            (arm64-restart-abi-alias "laxis_boxed_producer_text_layout_entry"
+                (arm64-restart-abi-boxed-target rows 'arm64-restart-text-layout))
             (arm64-restart-abi-alias "laxis_boxed_producer_chunk_entry"
-                (arm64-restart-abi-boxed-target rows 'arm64-restart-text-chunk)))))
+                (arm64-restart-abi-boxed-target rows 'arm64-restart-prepared-text-chunk)))))
 
 (defn arm64-restart-abi-producer (source)
     (text+ ".weak laxis_aot_studio_emit_selection\n"
@@ -187,6 +189,7 @@
           (boxed_producer_scan_entry 3 "laxis_boxed_producer_scan_entry")
           (boxed_producer_meta_entry 3 "laxis_boxed_producer_meta_entry")
           (boxed_producer_tail_entry 3 "laxis_boxed_producer_tail_entry")
+          (boxed_producer_text_layout_entry 3 "laxis_boxed_producer_text_layout_entry")
           (boxed_producer_chunk_entry 3 "laxis_boxed_producer_chunk_entry")
           (boxed_producer_layout_ok 3 "laxis_reader_boxed_import_layout_ok")
           (boxed_producer_between 3 "laxis_reader_boxed_import_between")
