@@ -883,7 +883,7 @@ fi
           (bool-roots '(observer-dirty layout-preview debug-active debug-paused adaptive-chat-pinned git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
                         %g-wiki-show-markup git-files-visible git-change-view git-history-more
                         git-editor-enabled git-editor-mapped git-editor-blame-enabled chat-opened chat-shell))
-          (nil-roots '(alien-session-edits alien-session-edit-ids alien-session-paths
+          (nil-roots '(ide-last-condition alien-session-edits alien-session-edit-ids alien-session-paths
                        alien-session-selected alien-session-queue alien-session-graph alien-session-scopes
                        alien-session-scope-queue alien-session-scope-current alien-session-scope-bases
                        alien-session-scope-side-queue alien-session-scope-side-current alien-session-scope-sides
