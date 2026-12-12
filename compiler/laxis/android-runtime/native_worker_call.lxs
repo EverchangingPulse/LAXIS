@@ -40,6 +40,15 @@
                             (if (< rolled_back 0) rolled_back lease))))))
         -52))
 
+(defn worker_call_transfer ((record :i64) (owner :i64) (memo :i64) (mw :i64)) :i64
+    (let ((returned (word_buffer_get record 4 5))
+          (src (circular_session_arena (word_buffer_get record 0 5)))
+          (dst (circular_session_arena owner))
+          (completed (word_buffer_set record 3 5 3)))
+        (if (< completed 0) completed
+            (worker_transfer_outcome src (circular_session_words src)
+                dst (circular_session_words dst) returned memo mw))))
+
 (defn worker_call_collect ((state :i64) (job :i64) (record :i64)
                            (owner :i64) (memo :i64) (mw :i64)) :i64
     (if (if (word_buffer_valid record 5)
@@ -48,14 +57,23 @@
         (let ((joined (worker_transport_join state job)))
             (if (< joined 0) joined
                 (if (= (word_buffer_get job 3 4) record)
-                    (let ((returned (word_buffer_get record 4 5))
-                          (src (circular_session_arena (word_buffer_get record 0 5)))
-                          (dst (circular_session_arena owner))
-                          (completed (word_buffer_set record 3 5 3)))
-                        (if (< completed 0) completed
-                            (worker_transfer_outcome src (circular_session_words src)
-                                dst (circular_session_words dst) returned memo mw)))
+                    (worker_call_transfer record owner memo mw)
                     -50)))
+        -52))
+
+; An owner-lane branch still executes in a separate arena, with the
+; same transfer rules. It never acquires a thread lease or counts as a
+; worker launch, and is complete before its outcome is copied.
+(defn worker_call_inline ((record :i64) (owner :i64) (memo :i64) (mw :i64)) :i64
+    (if (if (word_buffer_valid record 5)
+            (if (= (word_buffer_get record 3 5) 1)
+                (= (= (word_buffer_get record 0 5) owner) 0) 0) 0)
+        (let ((running (word_buffer_set record 3 5 2)))
+            (if (< running 0) running
+                (let ((executed (worker_call_execute record)))
+                    (if (= executed record)
+                        (worker_call_transfer record owner memo mw)
+                        (let ((closed (word_buffer_set record 3 5 3))) -53)))))
         -52))
 
 (defn worker_runtime_root_read ((env :i64) (name :i64) (length :i64)) :i64
