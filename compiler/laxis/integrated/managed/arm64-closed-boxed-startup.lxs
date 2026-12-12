@@ -1415,6 +1415,19 @@
                 (null? (arm64-boxed-target 'restart-case targets)) false)
                 "Native restart-case is shadowed")
             (arm64-boxed-private-restart-case value visible prior label end depth params targets locals))
+        ((if (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12)
+                (if (arm64-phase-form? value '%guest-parallel 3)
+                    (arm64-source-head? (at value 1) 'fn) false) false)
+            ; This is the stock interpreter bridge in the isolated compiler
+            ; only. Evaluate the original arguments in order, then raise the
+            ; historical typed error instead of starting or faking a worker.
+            (arm64-require (if (arm64-boxed-unshadowed? '%guest-parallel visible prior params locals)
+                (null? (arm64-boxed-target '%guest-parallel targets)) false)
+                "Native compiler parallel bridge is shadowed")
+            (arm64-boxed-startup-value
+                (list 'do (at value 1) (at value 2)
+                    '(error "parallel execution unavailable during compile-time or candidate validation"))
+                visible prior (text+ label "_phase_parallel") end (+ depth 1) params targets locals))
         ((arm64-source-head? value 'unwind-protect)
             (arm64-boxed-unwind-protect value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'fn)
