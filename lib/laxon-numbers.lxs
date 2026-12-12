@@ -1,0 +1,78 @@
+; Reply: exact token, signed machine integer or nil, next byte offset.
+(defn laxon_number_initial_end ((arena :i64) (source :i64) (pos :i64)) :i64
+    (let ((byte (native_text_byte arena source pos)))
+        (if (= byte 48) (+ pos 1)
+            (if (if (< 48 byte) (< byte 58) 0)
+                (ss_digits arena source (+ pos 1)) -52))))
+
+(defn laxon_fraction_end ((arena :i64) (source :i64) (pos :i64)) :i64
+    (if (= (native_text_byte arena source pos) 46)
+        (let ((end (ss_digits arena source (+ pos 1))))
+            (if (< (+ pos 1) end) end -52))
+        pos))
+
+(defn laxon_exponent_end ((arena :i64) (source :i64) (pos :i64)) :i64
+    (let ((byte (native_text_byte arena source pos)))
+        (if (if (= byte 69) 1 (= byte 101))
+            (let ((from (+ (+ pos 1) (ss_sign (native_text_byte arena source (+ pos 1))))))
+                (let ((end (ss_digits arena source from)))
+                    (if (< from end) end -52)))
+            pos)))
+
+(defn laxon_space ((byte :i64)) :i64
+    (if (= byte 32) 1 (if (= byte 9) 1 (if (= byte 10) 1 (= byte 13)))))
+
+(defn laxon_number_delimiter ((byte :i64)) :i64
+    (if (laxon_space byte) 1 (if (= byte 44) 1 (if (= byte 93) 1 (= byte 125)))))
+
+(defn laxon_int_fold ((arena :i64) (source :i64) (pos :i64) (end :i64) (total :i64)) :i64
+    (if (= pos end) total
+        (laxon_int_fold arena source (+ pos 1) end
+            (- (* total 10) (- (native_text_byte arena source pos) 48)))))
+
+(defn laxon_integer_value ((env :i64) (arena :i64) (source :i64)
+                           (first :i64) (end :i64) (negative :i64)) :i64
+    (if (ss_integer_fits arena source first end 10 negative 0)
+        (let ((negative_value (laxon_int_fold arena source first end 0)))
+            (native_box_word env (if negative negative_value (- 0 negative_value))))
+        0))
+
+(defn laxon_number_reply ((env :i64) (token :i64) (integer :i64) (end :i64)) :i64
+    (if (< token 0) token
+        (if (< integer 0) integer
+            (let ((position (native_box_word env end)))
+                (if (< position 0) position
+                    (let ((tail (native_pair env position 0)))
+                        (if (< tail 0) tail
+                            (let ((rest (native_pair env integer tail)))
+                                (if (< rest 0) rest (native_pair env token rest))))))))))
+
+(defn laxon_read_number_from ((env :i64) (arena :i64) (source :i64)
+                              (start :i64) (length :i64)) :i64
+    (let ((negative (= (native_text_byte arena source start) 45)))
+        (let ((first (+ start negative)))
+            (let ((integer_end (laxon_number_initial_end arena source first)))
+                (if (< integer_end 0) integer_end
+                    (let ((fraction_end (laxon_fraction_end arena source integer_end)))
+                        (if (< fraction_end 0) fraction_end
+                            (let ((end (laxon_exponent_end arena source fraction_end)))
+                                (if (< end 0) end
+                                    (if (if (= end length) 1
+                                            (if (< length end) 0
+                                                (laxon_number_delimiter (native_text_byte arena source end))))
+                                        (laxon_number_reply env
+                                            (native_text_copy_slice env source start end)
+                                            (if (= end integer_end)
+                                                (laxon_integer_value env arena source first end negative) 0)
+                                            end)
+                                        -52))))))))))
+
+(defn native_laxon_read_number ((env :i64) (source :i64) (position :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (native_value_kind arena position) 3)
+            (let ((start (native_scalar_payload arena position))
+                  (length (native_text_size arena source)))
+                (if (if (< start 0) 0 (< start length))
+                    (laxon_read_number_from env arena source start length)
+                    -52))
+            -52)))

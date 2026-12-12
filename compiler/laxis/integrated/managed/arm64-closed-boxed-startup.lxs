@@ -101,6 +101,7 @@
         ((eq? op '=) "laxis_reader_native_numeric_equal")
         ((eq? op 'at) "laxis_reader_native_value_at")
         ((eq? op 'laxon-read-string) "laxis_reader_native_laxon_read_string")
+        ((eq? op 'laxon-read-number) "laxis_reader_native_laxon_read_number")
         ((eq? op 'instance?) "laxis_reader_native_instance_p")
         ((eq? op 'raw-slot) "laxis_reader_native_raw_slot")
         ((eq? op 'dictionary-contains?) "laxis_reader_native_dictionary_contains")

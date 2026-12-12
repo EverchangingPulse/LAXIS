@@ -353,6 +353,36 @@ static int view_contains(struct text_view view,const char *needle) {
     return 0;
 }
 
+static int laxon_number_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const struct { const char *input; const char *token; int has_word; int64_t word; } cases[]={
+        {" -9223372036854775808,", "-9223372036854775808", 1, INT64_MIN},
+        {" 9223372036854775807}", "9223372036854775807", 1, INT64_MAX},
+        {" -9223372036854775809", "-9223372036854775809", 0, 0},
+        {" 9223372036854775808", "9223372036854775808", 0, 0},
+        {" 0.123456789012345678e+99 ", "0.123456789012345678e+99", 0, 0},
+        {" -0]", "-0", 1, 0}
+    };
+    for (size_t i=0;i<sizeof(cases)/sizeof(cases[0]);i++) {
+        const int64_t result=laxis_studio_dispatch(&env,fd,str("ui-laxon-number"),str(cases[i].input),empty);
+        if (result<0) fprintf(stderr,"LaxON number returned %lld for %s\n",(long long)result,cases[i].input);
+        CHECK(result>0);
+        expect_text(laxis_arena_car(memory,result),cases[i].token);
+        const int64_t rest=laxis_arena_cdr(memory,result), word=laxis_arena_car(memory,rest);
+        if (cases[i].has_word) CHECK(word>0 && laxis_arena_scalar_payload(memory,word)==cases[i].word);
+        else CHECK(word==0);
+        CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,rest)))
+            ==(int64_t)strlen(cases[i].token)+1);
+    }
+    const char *bad[]={" +1"," 01"," -01"," -.1"," 1."," 1E+"," 1x"," 1\v"," 1\f"};
+    for (size_t i=0;i<sizeof(bad)/sizeof(bad[0]);i++)
+        CHECK(laxis_studio_dispatch(&env,fd,str("ui-laxon-number"),str(bad[i]),empty)==-52);
+    puts("PASS: LaxON native JSON number decoder preserves exact digits and rejects invalid grammar");
+    return 0;
+}
+
 static int laxon_string_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1245,6 +1275,7 @@ int main(int argc,char **argv) {
             !strncmp(argv[2],"dispatch-git-editor-",20) ? git_editor_dispatch(fd,argv[2]+20) :
             !strcmp(argv[2],"dispatch-git-conflict-confirm") ? git_conflict_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-conflict-stale") ? git_conflict_dispatch(fd,1) :
+            !strcmp(argv[2],"dispatch-laxon-number") ? laxon_number_dispatch(fd) :
             !strcmp(argv[2],"dispatch-laxon-string") ? laxon_string_dispatch(fd) :
             !strcmp(argv[2],"dispatch-text-valid-utf8") ? valid_utf8_dispatch(fd) :
             !strcmp(argv[2],"dispatch-git-admin-guarded") ? git_admin_dispatch(fd) :
