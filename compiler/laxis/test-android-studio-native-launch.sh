@@ -327,6 +327,17 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-first-class-error")
+            (let ((raise error) (original (condition (quote :error) "original" 'payload)))
+                (cond
+                  ((eq? argument "arity") (funcall raise))
+                  ((eq? argument "type") (funcall raise 42))
+                  (else (list (eq? raise error)
+                              (try (funcall raise "native text")
+                                   (catch error c (eq? (ex-message c) "native text")))
+                              (try (funcall raise original)
+                                   (catch error c
+                                       (if (eq? c original) (eq? (ex-data c) 'payload) false))))))))
         ((eq? event "ui-native-bigint")
             (let ((wide bigint))
                 (cond
@@ -624,6 +635,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-predicates
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-sequences
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-bigint
+        timeout 15 "$qemu" ./launch "$mode" dispatch-first-class-error
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

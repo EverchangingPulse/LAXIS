@@ -580,6 +580,15 @@ STUDIO_UNARY_ADAPTER(reverse,laxis_reader_native_reverse_list)
 STUDIO_UNARY_ADAPTER(to_bigint,laxis_reader_native_bigint)
 #undef STUDIO_UNARY_ADAPTER
 
+extern int64_t laxis_reader_native_raise_error_value(struct laxis_environment*,int64_t,int64_t);
+static int64_t studio_primitive_error(struct laxis_environment *env,
+        const int64_t *args,int64_t count) {
+    if (count!=1 || !args) return -51;
+    static const unsigned char name[]=":error";
+    const int64_t type=laxis_native_intern_build_symbol(env,name,sizeof name-1);
+    return type<0 ? type : laxis_reader_native_raise_error_value(env,args[0],type);
+}
+
 /* A native variadic primitive receives the checked argument vector directly
  * rather than copying it into the fixed eight-slot capture frame. */
 enum { NATIVE_VARIADIC_ARITY=-2, NATIVE_VARIADIC_LIMIT=32 };
@@ -610,7 +619,7 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_text_concat},
         {1,0,studio_primitive_length},{1,0,studio_primitive_reverse},
         {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_append},{2,0,studio_primitive_at},
-        {1,0,studio_primitive_to_bigint}
+        {1,0,studio_primitive_to_bigint},{1,0,studio_primitive_error}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],
