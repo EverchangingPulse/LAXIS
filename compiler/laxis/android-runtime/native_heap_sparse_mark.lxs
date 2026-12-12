@@ -4,7 +4,7 @@
 ; from writing into any owner metadata, arena, or sparse extent.
 ; The box provider authenticates the exact original slot via its private
 ; token backlink, not merely a matching arena descriptor.
-; Supported sparse items are exactly nil/word/bool. Failed traversal clears
+; Supported items are validated immutable local graphs. Failed traversal clears
 ; every scratch word used by the pass; failed preflight writes nothing.
 
 (defn heap_sparse_owner_ok ((owner :i64) (arena :i64) (aw :i64)
@@ -31,20 +31,119 @@
                     (= (cc_field arena aw other 1) token) 0))
             0 (heap_sparse_token_unique arena aw handle token (- other 1)))))
 
+(defn heap_sparse_slab_width ((arena :i64) (aw :i64) (handle :i64)) :i64
+    (let ((offset (cc_field arena aw handle 1)) (length (cc_field arena aw handle 2))
+          (live (word_buffer_get arena 2 aw)))
+        (if (if (= (cc_field arena aw handle 3) 0)
+                (if (< offset 0) 0 (if (< live offset) 0
+                    (if (< length 0) 0 (= (< (- live offset) length) 0)))) 0)
+            length -52)))
+
+(defn heap_sparse_slab_base ((arena :i64) (aw :i64) (handle :i64)) :i64
+    (+ (+ arena (* 8 (+ 4 (* 4 (word_buffer_get arena 1 aw)))))
+       (cc_field arena aw handle 1)))
+
+(defn heap_sparse_table_width ((arena :i64) (aw :i64) (handle :i64) (kind :i64)) :i64
+    (let ((length (heap_sparse_slab_width arena aw handle)))
+        (if (< length 0) length
+            (if (= kind 19)
+                (if (if (< length 16) 0 (= (bit-and length 15) 0))
+                    (let ((buckets (word_div length 16)))
+                        (if (if (< buckets 8193) (= (bit-and buckets (- buckets 1)) 0) 0)
+                            length -52)) -52)
+                (if (= (bit-and length 7) 0) length -52)))))
+
+(defn heap_sparse_immutable_scalar ((arena :i64) (aw :i64) (value :i64)
+                                    (kind :i64)) :i64
+    (if (= value 0) 1
+        (if (if (= kind 1) 1 (if (= kind 7) 1 (= kind 10)))
+            (< -1 (heap_sparse_slab_width arena aw value))
+            (let ((bits (cc_field arena aw value 1)))
+                (if (if (= (cc_field arena aw value 2) 0)
+                        (= (cc_field arena aw value 3) 0) 0)
+                    (if (= kind 3) 1
+                        (if (= kind 4) (if (= bits 0) 1 (= bits 1))
+                            (if (= kind 9)
+                                (= (= (bit-and bits 9218868437227405312) 9218868437227405312) 0)
+                                (if (= kind 14) (= bits 0) 0)))) 0)))))
+
+(defn heap_sparse_immutable_table ((arena :i64) (aw :i64) (base :i64)
+                                   (bytes :i64) (at :i64) (depth :i64)
+                                   (budget :i64) (kind :i64)) :i64
+    (if (= at bytes) budget
+        (if (< budget 1) -53
+            (let ((item (heap_mark_queue_word (+ base at) 7 0)))
+                (if (= kind 19)
+                    (let ((value (heap_mark_queue_word (+ base (+ at 8)) 7 0))
+                          (key_kind (cc_kind arena aw item)))
+                        (if (= item 0)
+                            (if (= value 0)
+                                (heap_sparse_immutable_table arena aw base bytes (+ at 16) depth (- budget 1) kind) -52)
+                            (if (if (= key_kind 1) 1 (if (= key_kind 3) 1 (if (= key_kind 4) 1 (= key_kind 7))))
+                                (let ((remaining (heap_sparse_immutable arena aw item depth (- budget 1))))
+                                    (if (< remaining 0) remaining
+                                        (let ((after (heap_sparse_immutable arena aw value depth remaining)))
+                                            (if (< after 0) after
+                                                (heap_sparse_immutable_table arena aw base bytes (+ at 16) depth after kind)))))
+                                -52)))
+                    (let ((after (heap_sparse_immutable arena aw item depth (- budget 1))))
+                        (if (< after 0) after
+                            (heap_sparse_immutable_table arena aw base bytes (+ at 8) depth after kind))))))))
+
+(defn heap_sparse_immutable ((arena :i64) (aw :i64) (value :i64)
+                              (depth :i64) (budget :i64)) :i64
+    (if (if (< 128 depth) 1 (< budget 1)) -53
+        (let ((kind (cc_kind arena aw value)))
+            (if (= kind 2)
+                (if (= (cc_field arena aw value 3) 0)
+                    (let ((rest (heap_sparse_immutable arena aw (cc_field arena aw value 1)
+                                    (+ depth 1) (- budget 1))))
+                        (if (< rest 0) rest
+                            (heap_sparse_immutable arena aw (cc_field arena aw value 2) depth rest))) -52)
+                (if (if (= kind 19) 1 (if (= kind 22) 1 (= kind 23)))
+                    (let ((bytes (heap_sparse_table_width arena aw value kind)))
+                        (if (< bytes 0) bytes
+                            (heap_sparse_immutable_table arena aw (heap_sparse_slab_base arena aw value)
+                                bytes 0 (+ depth 1) (- budget 1) kind)))
+                    (if (heap_sparse_immutable_scalar arena aw value kind) (- budget 1) -52))))))
+
+; Share one work budget across queue probes, immutable validation and the
+; ordinary inline queue marker. No partial proof survives exhausted credits.
+(defn heap_sparse_validate ((arena :i64) (aw :i64) (scratch :i64)
+                             (sw :i64) (item :i64)) :i64
+    (let ((remaining (heap_sparse_immutable arena aw item 0
+                        (- 1048576 (word_buffer_get scratch 0 sw)))))
+        (if (< remaining 0) remaining
+            (if (= (word_buffer_set scratch 0 sw (- 1048576 remaining)) 0) 0 -53))))
+
+(defn heap_sparse_table_edges_walk ((base :i64) (bytes :i64) (at :i64)
+                                    (scratch :i64) (sw :i64) (used :i64) (next :i64)) :i64
+    (if (< next 0) next
+        (if (= at bytes) next
+            (heap_sparse_table_edges_walk base bytes (+ at 8) scratch sw used
+                (heap_mark_enqueue scratch sw used next (heap_mark_queue_word (+ base at) 7 0))))))
+
+(defn heap_sparse_table_edges ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
+                               (used :i64) (next :i64) (handle :i64) (kind :i64)) :i64
+    (let ((status (heap_sparse_validate arena aw scratch sw handle)))
+        (if (< status 0) status
+            (heap_sparse_table_edges_walk (heap_sparse_slab_base arena aw handle)
+                (heap_sparse_table_width arena aw handle kind) 0 scratch sw used next))))
+
 ; Fit the two loop counters into one word to stay within the eight-word
 ; native ABI. No queue memory address or value is stored in this state.
 (defn heap_sparse_rows ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
                         (owner :i64) (handle :i64) (index :i64) (state :i64)) :i64
     (let ((end (word_div state 16385)) (next (word_rem state 16385)))
         (if (= index end) next
-            (let ((item (studio_box_at owner arena handle index)))
-                (if (if (= item 0) 1
-                        (let ((kind (cc_kind arena aw item)))
-                            (if (= kind 3) 1 (= kind 4))))
-                    (let ((queued (heap_mark_enqueue scratch sw (word_buffer_get arena 0 aw) next item)))
-                        (if (< queued 0) queued
-                            (heap_sparse_rows arena aw scratch sw owner handle (+ index 1)
-                                (+ (* end 16385) queued)))) -52)))))
+            (let ((item (studio_box_at_checked owner arena handle index 1)))
+                (if (< item 0) item
+                    (let ((status (heap_sparse_validate arena aw scratch sw item)))
+                        (if (< status 0) status
+                            (let ((queued (heap_mark_enqueue scratch sw (word_buffer_get arena 0 aw) next item)))
+                                (if (< queued 0) queued
+                                    (heap_sparse_rows arena aw scratch sw owner handle (+ index 1)
+                                        (+ (* end 16385) queued)))))))))))
 
 (defn heap_sparse_edges ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
                          (owner :i64) (used :i64) (next :i64) (handle :i64)) :i64
@@ -69,10 +168,13 @@
     (if (< next 0) next
         (if (= index next) next
             (let ((handle (word_buffer_get scratch (+ (+ used 1) index) sw)))
-                (heap_sparse_drain arena aw scratch sw owner used (+ index 1)
-                    (if (= (cc_kind arena aw handle) 55)
-                        (heap_sparse_edges arena aw scratch sw owner used next handle)
-                        (heap_mark_edges arena aw scratch sw used next handle)))))))
+                (let ((kind (cc_kind arena aw handle)))
+                    (heap_sparse_drain arena aw scratch sw owner used (+ index 1)
+                        (if (= kind 55)
+                            (heap_sparse_edges arena aw scratch sw owner used next handle)
+                            (if (if (= kind 19) 1 (if (= kind 22) 1 (= kind 23)))
+                                (heap_sparse_table_edges arena aw scratch sw used next handle kind)
+                                (heap_mark_edges arena aw scratch sw used next handle)))))))))
 
 (defn native_heap_mark_sparse_owner ((owner :i64) (arena :i64) (aw :i64)
                                      (roots :i64) (rw :i64) (scratch :i64) (sw :i64)) :i64

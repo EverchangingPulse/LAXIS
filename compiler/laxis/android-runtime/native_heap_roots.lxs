@@ -88,6 +88,24 @@
         (if (= (heap_root_cached_callable arena aw out ow (word_buffer_get base at words)) 0)
             (heap_root_cached_callables arena aw out ow base words (+ at 1) end) -52)))
 
+; Studio's linked callable slots are capture-free, but the native compiler
+; may attach a code address in field 3 for function-info. It is not a
+; boxed edge. Require the exact tag and empty captures, keep the closure
+; handle, and never dereference either native code address.
+(defn heap_root_linked_callable ((arena :i64) (aw :i64) (out :i64) (ow :i64)
+                                 (handle :i64)) :i64
+    (if (= handle 0) 0
+        (if (if (= (cc_kind arena aw handle) 11)
+                (if (< 0 (cc_field arena aw handle 1))
+                    (if (= (cc_field arena aw handle 2) 0)
+                        (= (< (cc_field arena aw handle 3) 0) 0) 0) 0) 0)
+            (heap_root_put arena aw out ow handle 11) -52)))
+(defn heap_root_linked_callables ((arena :i64) (aw :i64) (out :i64) (ow :i64)
+                                  (env :i64) (at :i64)) :i64
+    (if (= at 1046) 0
+        (if (= (heap_root_linked_callable arena aw out ow (word_buffer_get env at 2310)) 0)
+            (heap_root_linked_callables arena aw out ow env (+ at 1)) -52)))
+
 (defn heap_root_cached_literal_sites ((env :i64) (arena :i64) (aw :i64)
                                       (out :i64) (ow :i64) (at :i64)) :i64
     (if (= at 2070) 0
@@ -138,7 +156,7 @@
                                (out :i64) (ow :i64)) :i64
     (if (= (heap_root_cached_source env arena aw out ow) 0)
         ; Linked table (21..1044) followed by the cached car (1045).
-        (if (= (heap_root_cached_callables arena aw out ow env 2310 21 1046) 0)
+        (if (= (heap_root_linked_callables arena aw out ow env 21) 0)
             (if (= (heap_root_cached_literal_sites env arena aw out ow 1046) 0)
                 (if (= (heap_root_cached_scalars env arena aw out ow) 0)
                     (heap_root_cached_callables arena aw out ow env 2310 2213 2307) -52)
@@ -215,7 +233,7 @@
             0)))
 
 (defn native_heap_capture_partial_roots ((env :i64) (aw :i64) (out :i64) (ow :i64)) :i64
-    (if (if (word_buffer_valid out ow) (heap_roots_span env 2310 out ow) 0)
+    (if (if (word_buffer_valid out ow) (heap_roots_span env 2311 out ow) 0)
         (let ((arena (word_buffer_get env 0 2310)))
             (if (if (cc_arena_ok arena aw) (heap_mark_disjoint arena aw out ow) 0)
                 (if (if (= (word_buffer_get env 9 2310) 0)

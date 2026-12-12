@@ -153,6 +153,11 @@
                 -52)
             -52)))
 
+; libc returns a 32-bit int for munmap; test equality to zero instead
+; of treating a zero-extended -1 as success at the reader's i64 boundary.
+(defn studio_render_reply_close ((copy :i64) (result :i64)) :i64
+    (if (= (render_munmap copy (studio_render_scope_bytes)) 0) result -53))
+
 (defn studio_render_reply ((arena :i64) (token :i64) (out :i64)) :i64
     (let ((last (word_buffer_get arena 0 4)))
         (if (= token last)
@@ -161,7 +166,7 @@
                       (value (word_buffer_get arena (+ i 2) words)))
                     (let ((serialized (studio_json_write_reply (+ copy (studio_render_arena_offset)) value out)))
                         (let ((released (word_buffer_set arena 0 words (- token 1))))
-                            (studio_render_close copy (if (< released 0) -53 serialized))))))
+                            (studio_render_reply_close copy (if (< released 0) -53 serialized))))))
             -52)))
 
 (defn studio_json_success ((arena :i64) (model :i64) (out :i64)) :i64

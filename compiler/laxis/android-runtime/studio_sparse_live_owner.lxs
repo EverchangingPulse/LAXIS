@@ -89,6 +89,11 @@
     (if (< 0 owner)
         (= (cc_kind arena (circular_session_words arena) queue) (studio_box_kind))
         0))
+(defn studio_sparse_observe_queue ((env :i64) (queue :i64)) :i64
+    (let ((owner (studio_sparse_env_owner env)) (arena (circular_session_arena env)))
+        (if (studio_sparse_kind_for owner arena queue)
+            (studio_box_size owner arena queue)
+            -52)))
 (defn studio_sparse_enqueue ((env :i64) (queue :i64) (item :i64)) :i64
     (let ((owner (studio_sparse_env_owner env)) (arena (circular_session_arena env)))
         (if (studio_sparse_kind_for owner arena queue)

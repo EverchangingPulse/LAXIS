@@ -1,0 +1,447 @@
+; Only the verified synchronous JSON consumer runs under the Studio owner
+; gate. Mode 0 is read-only audit; mode 1 additionally retires one validated
+; whole extent using the successful strict bitmap; mode 2 uses only that
+; strict path without stderr or a diagnostic frontier. Neither a partial
+; observation nor an unhandled live tag ever authorizes retirement.
+(defn sparse_audit_root_words () :i64 16385)
+(defn sparse_audit_mark_words () :i64 32769)
+(defn sparse_audit_tag_words () :i64 256)
+(defn sparse_audit_wire_words () :i64 515)
+(defn sparse_audit_mark ((base :i64)) :i64
+    (+ base (* 8 (sparse_audit_root_words))))
+(defn sparse_audit_tags ((base :i64)) :i64
+    (+ (sparse_audit_mark base) (* 8 (sparse_audit_mark_words))))
+(defn sparse_audit_staged_roots ((base :i64)) :i64
+    (+ (sparse_audit_tags base) (* 8 (sparse_audit_tag_words))))
+(defn sparse_audit_status_words () :i64 12)
+(defn sparse_audit_status ((base :i64)) :i64
+    (+ (sparse_audit_staged_roots base) (* 8 (sparse_audit_root_words))))
+(defn sparse_audit_wire ((base :i64)) :i64
+    (+ (sparse_audit_status base) (* 8 (sparse_audit_status_words))))
+(defn sparse_audit_strict_scratch ((base :i64)) :i64
+    (+ (sparse_audit_wire base) (* 8 (sparse_audit_wire_words))))
+(defn sparse_audit_bytes () :i64
+    (+ (sparse_audit_strict_scratch 0) (* 8 (sparse_audit_mark_words))))
+(defn sparse_audit_note ((tags :i64) (tag :i64) (next :i64)) :i64
+    (let ((at (if (if (< 0 tag) (< tag 256) 0) tag 0)))
+        (let ((increment (word_buffer_set tags at (sparse_audit_tag_words)
+                            (+ (word_buffer_get tags at (sparse_audit_tag_words)) 1)))) next)))
+(defn sparse_audit_bootstrap_roots ((bits :i64) (end :i64) (scratch :i64)
+                                   (used :i64) (at :i64) (next :i64)) :i64
+    (if (< next 0) next
+        (if (= at end) next
+            (if (= (word_buffer_get bits at (sparse_audit_root_words)) 1)
+                (sparse_audit_bootstrap_roots bits end scratch used (+ at 1)
+                    (heap_mark_enqueue scratch (sparse_audit_mark_words) used next at))
+                (sparse_audit_bootstrap_roots bits end scratch used (+ at 1) next)))))
+(defn sparse_audit_legacy_tag ((tag :i64)) :i64
+    (if (< tag 8)
+        (if (= tag 1) 1 (if (= tag 2) 1 (if (= tag 3) 1 (if (= tag 4) 1 (if (= tag 6) 1 (= tag 7))))))
+        (if (< tag 15)
+            (if (= tag 8) 0 1)
+            (if (if (= tag 16) 1 (= tag 17)) 1 (if (= tag 25) 1 (= tag 54))))))
+(defn sparse_audit_sparse_edges ((owner :i64) (arena :i64) (slot :i64) (count :i64)
+                                 (scratch :i64) (used :i64) (index :i64) (next :i64)) :i64
+    (if (< next 0) next
+        (if (= index count) next
+            (let ((item (studio_box_at_checked owner arena slot index 1)))
+                (if (< item 0) item
+                    (sparse_audit_sparse_edges owner arena slot count scratch used (+ index 1)
+                        (heap_mark_enqueue scratch (sparse_audit_mark_words) used next item)))))))
+(defn sparse_audit_table_words ((arena :i64) (aw :i64) (slot :i64) (tag :i64)) :i64
+    (if (= tag 19) (graph_pairs_width_tag arena aw slot 19)
+        (let ((size (cc_field arena aw slot 2)))
+            (if (if (= (bit-and size 7) 0)
+                    (if (= (cc_field arena aw slot 3) 0)
+                        (graph_pairs_text_valid arena aw slot) 0) 0)
+                (word_div size 8) -52))))
+(defn sparse_audit_table_edges ((table :i64) (width :i64) (scratch :i64)
+                                (used :i64) (index :i64) (next :i64)) :i64
+    (if (< next 0) next
+        (if (= index width) next
+            (sparse_audit_table_edges table width scratch used (+ index 1)
+                (heap_mark_enqueue scratch (sparse_audit_mark_words) used next
+                    (graph_pairs_row_word table index width))))))
+(defn sparse_audit_decide ((owner :i64) (arena :i64) (aw :i64) (base :i64)
+                           (used :i64) (next :i64) (handle :i64) (tag :i64)) :i64
+    (let ((scratch (sparse_audit_mark base)))
+        (if (= tag 55)
+            (let ((count (studio_box_size owner arena handle)))
+                (if (< count 0) count
+                    (let ((cost (+ (word_buffer_get scratch 0 (sparse_audit_mark_words)) (* 64 count))))
+                        (if (< 1048576 cost) -53
+                            (let ((charged (word_buffer_set scratch 0 (sparse_audit_mark_words) cost)))
+                                (sparse_audit_sparse_edges owner arena handle count scratch used 0 next))))))
+            (if (if (= tag 19) 1 (if (= tag 22) 1 (= tag 23)))
+                (let ((len (sparse_audit_table_words arena aw handle tag)))
+                    (if (< len 0) len
+                        (let ((cost (+ (word_buffer_get scratch 0 (sparse_audit_mark_words)) len)))
+                            (if (< 1048576 cost) -53
+                                (let ((charged (word_buffer_set scratch 0 (sparse_audit_mark_words) cost)))
+                                    (sparse_audit_table_edges (+ (graph_pairs_text_base arena aw)
+                                          (cc_field arena aw handle 1)) len scratch used 0 next))))))
+                (if (sparse_audit_legacy_tag tag)
+                    (heap_mark_edges arena aw scratch (sparse_audit_mark_words) used next handle)
+                    (sparse_audit_note (sparse_audit_tags base) tag next))))))
+(defn sparse_audit_drain ((owner :i64) (arena :i64) (aw :i64) (base :i64)
+                          (used :i64) (index :i64) (next :i64)) :i64
+    (if (< next 0) next
+        (if (= index next) next
+            (let ((handle (word_buffer_get (sparse_audit_mark base) (+ (+ used 1) index)
+                                           (sparse_audit_mark_words))))
+                (let ((tag (cc_kind arena aw handle)))
+                    (sparse_audit_drain owner arena aw base used (+ index 1)
+                        (sparse_audit_decide owner arena aw base used next handle tag)))))))
+(defn sparse_audit_report_tags ((wire :i64) (tags :i64) (tag :i64)) :i64
+    (if (= tag (sparse_audit_tag_words)) 0
+        (let ((count (word_buffer_get tags tag (sparse_audit_tag_words))))
+            (if (< 0 count)
+                (let ((sep (wire_ascii wire " "))
+                      (kind (audit_integer wire tag))
+                      (split (wire_ascii wire ":"))
+                      (num (audit_integer wire count)))
+                    (sparse_audit_report_tags wire tags (+ tag 1)))
+                (sparse_audit_report_tags wire tags (+ tag 1))))))
+(defn sparse_audit_report_ranges ((wire :i64) (meta :i64) (scratch :i64) (i :i64)) :i64
+    (if (= i (studio_range_rows)) 0
+        (let ((slot (studio_range_box_slot meta (studio_range_row i))))
+            (if (< 0 slot)
+                (let ((state (word_buffer_get scratch slot (sparse_audit_mark_words))))
+                    (let ((sep (wire_ascii wire " ")) (printed (audit_integer wire slot))
+                          (split (wire_ascii wire ":")) (seen (audit_integer wire state)))
+                        (sparse_audit_report_ranges wire meta scratch (+ i 1))))
+                (sparse_audit_report_ranges wire meta scratch (+ i 1))))))
+(defn sparse_audit_rows ((env :i64) (arena :i64) (aw :i64)
+                           (out :i64) (ow :i64)) :i64
+    (let ((frames (word_buffer_get env 1 2310)) (rows (word_buffer_get env 2 2310))
+          (fc (word_buffer_get env 3 2310)) (rc (word_buffer_get env 4 2310))
+          (fu (word_buffer_get env 7 2310)) (ru (word_buffer_get env 8 2310)))
+        (if (if (= fu (word_buffer_get env 5 2310)) (= ru (word_buffer_get env 6 2310)) 0)
+            (if (if (< 0 fu) (if (heap_roots_bounded fu fc 1024) (heap_roots_bounded ru rc 8192) 0) 0)
+                (if (if (heap_roots_span frames (* fc 2) out ow)
+                        (heap_roots_span rows (* rc 4) out ow) 0)
+                    (if (= (heap_root_frames frames (* fu 2) rows (* ru 4) fu 0) 0)
+                        (heap_root_rows arena aw out ow rows (* ru 4) fu 0) -52)
+                    -53)
+                -53)
+            -50)))
+(defn sparse_audit_named_root ((env :i64) (arena :i64) (aw :i64)
+                                 (base :i64) (out :i64) (category :i64)) :i64
+    ; Look up a build-owned native lexical root, not a string or handle
+    ; supplied by Console input. The transport buffer is disposable.
+    (let ((wire (sparse_audit_wire base)))
+        (let ((data (word_buffer_set wire 0 3 (+ wire 24)))
+              (size (word_buffer_set wire 1 3 4096))
+              (reset (word_buffer_set wire 2 3 0))
+              (name (if (= category 8) (wire_ascii wire "studio-console-session")
+                        (wire_ascii wire "studio-debug-session"))))
+            (let ((found (worker_runtime_root_read env (+ wire 24) (word_buffer_get wire 2 3)))
+                  (blank (word_buffer_set wire 2 3 0)))
+                (if (< found 0) found
+                    (heap_root_put arena aw out (sparse_audit_root_words) found 0))))))
+; Report category order: rows, native timers/events, source text, linked
+; callable cache, literal cache, scalar cache, primitive cache, native
+; Watch, Console interpreter root, and Debug interpreter root.
+(defn sparse_audit_capture_category ((env :i64) (arena :i64) (aw :i64)
+                                    (base :i64) (category :i64)) :i64
+    (let ((out (sparse_audit_staged_roots base)) (ow (sparse_audit_root_words)))
+        (if (= category 0) (sparse_audit_rows env arena aw out ow)
+            (if (= category 1)
+                (let ((session (word_buffer_get env 14 2310)))
+                    (if (heap_root_services_disjoint session out ow)
+                        (heap_root_service env arena aw out ow session) -52))
+                (if (= category 2) (heap_root_cached_source env arena aw out ow)
+                    (if (= category 3) (heap_root_linked_callables arena aw out ow env 21)
+                        (if (= category 4) (heap_root_cached_literal_sites env arena aw out ow 1046)
+                            (if (= category 5) (heap_root_cached_scalars env arena aw out ow)
+                                (if (= category 6) (heap_root_cached_callables arena aw out ow env 2310 2213 2307)
+                                    (if (= category 7) (heap_root_watch env arena aw out ow)
+                                        (sparse_audit_named_root env arena aw base out category)))))))))))
+(defn sparse_audit_categories ((env :i64) (arena :i64) (aw :i64) (base :i64)
+                               (used :i64) (category :i64) (next :i64)) :i64
+    (if (< next 0) next
+        (if (= category 10) next
+            (let ((staged (sparse_audit_staged_roots base)))
+                (let ((clear (heap_mark_clear staged (sparse_audit_root_words) used)))
+                    (if (< clear 0) clear
+                        (let ((status (sparse_audit_capture_category env arena aw base category)))
+                            (let ((recorded (word_buffer_set (sparse_audit_status base) category
+                                                (sparse_audit_status_words) status)))
+                                (sparse_audit_categories env arena aw base used (+ category 1)
+                                    (if (< status 0) next
+                                        (sparse_audit_bootstrap_roots staged (+ used 1)
+                                            (sparse_audit_mark base) used 1 next)))))))))))
+(defn sparse_audit_category_log ((wire :i64) (base :i64) (at :i64)) :i64
+    (if (= at 10) 0
+        (let ((sep (wire_ascii wire " "))
+              (name (audit_integer wire at))
+              (colon (wire_ascii wire ":"))
+              (status (audit_integer wire (word_buffer_get (sparse_audit_status base) at
+                                              (sparse_audit_status_words)))))
+            (sparse_audit_category_log wire base (+ at 1)))))
+(defn sparse_audit_bad_cache ((env :i64) (arena :i64) (aw :i64)
+                               (base :i64) (at :i64)) :i64
+    (if (= at 1046) 0
+        (let ((handle (word_buffer_get env at 2310)))
+            (if (= (heap_root_linked_callable arena aw (sparse_audit_staged_roots base)
+                       (sparse_audit_root_words) handle) 0)
+                (sparse_audit_bad_cache env arena aw base (+ at 1)) at))))
+(defn sparse_audit_cache_log ((wire :i64) (env :i64) (base :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((aw (circular_session_words arena)))
+            (let ((at (sparse_audit_bad_cache env arena aw base 21)))
+                (if (< 0 at)
+                    (let ((handle (word_buffer_get env at 2310)))
+                        (let ((start (wire_ascii wire " cache_block(index:handle:tag:aux)="))
+                              (index (audit_integer wire at))
+                              (sep0 (wire_ascii wire ":"))
+                              (slot (audit_integer wire handle))
+                              (sep1 (wire_ascii wire ":"))
+                              (tag (audit_integer wire (cc_kind arena aw handle)))
+                              (sep2 (wire_ascii wire ":"))
+                              (aux (audit_integer wire
+                                     (if (= (cc_kind arena aw handle) 11)
+                                         (+ (if (= (cc_field arena aw handle 1) 0) 1 0)
+                                            (+ (if (= (cc_field arena aw handle 2) 0) 0 2)
+                                               (if (= (cc_field arena aw handle 3) 0) 0 4)))
+                                         0)))) 0))
+                    0)))))
+(defn sparse_audit_copy_seed_roots ((from :i64) (sw :i64) (to :i64) (tw :i64)
+                                   (used :i64) (end :i64) (i :i64)) :i64
+    (if (= i end) 0
+        (if (= (word_buffer_set to i tw (word_buffer_get from (+ (+ used 1) i) sw)) 0)
+            (sparse_audit_copy_seed_roots from sw to tw used end (+ i 1)) -53)))
+(defn sparse_audit_check_strict ((owner :i64) (arena :i64) (aw :i64) (base :i64)
+                                 (capture :i64) (roots :i64)) :i64
+    (if (if (< 0 capture) (= (< roots 0) 0) 0)
+        (let ((saved (sparse_audit_staged_roots base)))
+            (let ((copied (sparse_audit_copy_seed_roots (sparse_audit_mark base)
+                            (sparse_audit_mark_words) saved (sparse_audit_root_words) (- capture 1) roots 0)))
+                (if (< copied 0) copied
+                    (native_heap_mark_sparse_owner owner arena aw saved roots
+                        (sparse_audit_strict_scratch base) (sparse_audit_mark_words)))))
+        -50))
+; Only the strict bitmap authorizes a decision. Validate every live row,
+; including unseen rows, before selecting the first whole extent. A retired
+; boxed slot stays allocated and its monotonic token is never reissued.
+(defn sparse_retire_candidate ((owner :i64) (arena :i64) (meta :i64)
+                               (mark :i64) (mw :i64) (index :i64) (token :i64)) :i64
+    (if (= index (studio_range_rows)) token
+        (let ((row (studio_range_row index)))
+            (let ((key (studio_range_field meta row 0)))
+                (if (= key 0)
+                    (sparse_retire_candidate owner arena meta mark mw (+ index 1) token)
+                    (let ((slot (studio_range_box_slot meta row)))
+                        (if (= (studio_box_range_row owner arena slot) row)
+                            (let ((state (word_buffer_get mark slot mw)))
+                                (if (if (= state 1) 1 (= state 0))
+                                    (sparse_retire_candidate owner arena meta mark mw (+ index 1)
+                                        (if (if (= state 0) (= token 0) 0) key token))
+                                    -52))
+                            -52)))))))
+(defn sparse_retire_gate ((env :i64) (owner :i64) (reply_popped :i64)) :i64
+    (if (= reply_popped 1)
+        ; LP64 slot 15 = dispatch stage 2 in high 32 bits and
+        ; cleared borrowed entry fd in low 32 bits.
+        (if (= (word_buffer_get env 15 (studio_sparse_env_words)) 8589934592)
+            (= owner (studio_sparse_env_owner env)) 0) 0))
+(defn sparse_retire_after_strict ((owner :i64) (arena :i64) (mark :i64) (mw :i64)
+                                  (strict :i64)) :i64
+    (if (< 0 strict)
+        (let ((meta (studio_owner_sparse_descriptor owner)))
+            (if (studio_range_validate meta)
+                (let ((token (sparse_retire_candidate owner arena meta mark mw 0 0)))
+                    (if (< 0 token)
+                        (let ((released (studio_range_release owner token)))
+                            (if (= released 0) token released))
+                        token))
+                -52))
+        0))
+
+; In-place compaction: read at least one slot ahead of the writer. Slot 0
+; is not a guest root. Capture must succeed before any root is interpreted.
+(defn sparse_pack_bitmap ((bits :i64) (words :i64) (read_at :i64) (write_at :i64)) :i64
+    (if (= read_at words) write_at
+        (let ((bit (word_buffer_get bits read_at words)))
+            (if (= bit 0)
+                (sparse_pack_bitmap bits words (+ read_at 1) write_at)
+                (if (if (= bit 1) (= (word_buffer_set bits write_at words read_at) 0) 0)
+                    (sparse_pack_bitmap bits words (+ read_at 1) (+ write_at 1))
+                    -52)))))
+(defn sparse_retire_compact ((env :i64) (owner :i64) (arena :i64) (aw :i64)
+                             (tmp :i64) (used :i64)) :i64
+    (let ((roots_words (+ 1 used)) (mark_words (+ 1 (* used 2))))
+        (let ((capture (native_heap_capture_partial_roots env aw tmp roots_words)))
+            (if (= capture roots_words)
+                (let ((count (sparse_pack_bitmap tmp roots_words 1 0)))
+                    (if (< 0 count)
+                        (let ((mark (+ tmp (* 8 roots_words))))
+                            (let ((strict (native_heap_mark_sparse_owner owner arena aw tmp count mark mark_words)))
+                                (sparse_retire_after_strict owner arena mark mark_words strict)))
+                        0))
+                0))))
+(defn sparse_retire_silent ((env :i64) (owner :i64) (popped :i64)) :i64
+    (if (sparse_retire_gate env owner popped)
+        (let ((meta (studio_owner_sparse_descriptor owner)))
+            ; Fresh, empty, and previously retired owners take no snapshot.
+            (if (if (studio_range_validate meta) (< 0 (studio_range_field meta 0 2)) 0)
+                (let ((arena (circular_session_arena env)))
+                    (let ((aw (circular_session_words arena)))
+                        (if (cc_arena_ok arena aw)
+                            (let ((used (studio_box_load arena 0)))
+                                (if (< 0 used)
+                                    (let ((bytes (* 8 (+ 2 (* 3 used)))))
+                                        (let ((tmp (audit_map 0 bytes 3 34 -1 0)))
+                                            (if (< 0 tmp)
+                                                (let ((retired (sparse_retire_compact env owner arena aw tmp used)))
+                                                    (audit_unmap tmp bytes))
+                                                0)))
+                                    0))
+                            0)))
+                0))
+        0))
+
+(defn sparse_audit_report ((env :i64) (owner :i64) (base :i64) (capture :i64)
+                           (roots :i64) (reached :i64) (reply :i64)
+                           (render_retired :i64)) :i64
+    (let ((wire (sparse_audit_wire base)))
+        (let ((data (word_buffer_set wire 0 3 (+ wire 24)))
+              (space (word_buffer_set wire 1 3 4096))
+              (start (wire_ascii wire "LAXIS sparse reachability partial_roots="))
+              (cap (audit_integer wire capture))
+              (prefix (wire_ascii wire " roots=")) (r (audit_integer wire roots))
+              (w (wire_ascii wire " visited=")) (v (audit_integer wire reached))
+              (strict_prefix (wire_ascii wire " strict="))
+              (strict_status (audit_integer wire (word_buffer_get (sparse_audit_status base) 10
+                                                    (sparse_audit_status_words))))
+              (cat_prefix (wire_ascii wire " categories="))
+              (cat_counts (if (= capture -52) (sparse_audit_category_log wire base 0) 0))
+              (cache (if (if (= capture -52)
+                            (< (word_buffer_get (sparse_audit_status base) 3 (sparse_audit_status_words)) 0) 0)
+                         (sparse_audit_cache_log wire env base) 0))
+              (ret (wire_ascii wire " reply=")) (rv (audit_integer wire reply))
+              (gate (wire_ascii wire " render_retired=")) (rr (audit_integer wire render_retired))
+              (u (wire_ascii wire " frontier="))
+              (tags (sparse_audit_report_tags wire (sparse_audit_tags base) 0))
+              (e (wire_ascii wire " extents(slot:seen)="))
+              (ranges (sparse_audit_report_ranges wire (studio_owner_sparse_descriptor owner)
+                         (sparse_audit_mark base) 0))
+              (retire_prefix (if (= (audit_retirement_profile) 1) (wire_ascii wire " retired=") 0))
+              (retire_status (if (= (audit_retirement_profile) 1)
+                                  (audit_integer wire (word_buffer_get (sparse_audit_status base) 11
+                                                         (sparse_audit_status_words))) 0))
+              (end (wire_ascii wire "\n")))
+            (audit_write 2 (+ wire 24) (word_buffer_get wire 2 3)))))
+(defn sparse_audit_frame ((env :i64) (owner :i64) (base :i64) (reply :i64)
+                          (render_retired :i64)) :i64
+    (let ((arena (circular_session_arena env)) (scratch (sparse_audit_mark base)))
+        (let ((aw (circular_session_words arena)) (used (studio_box_load arena 0)))
+            (let ((capture (native_heap_capture_partial_roots env aw base (sparse_audit_root_words))))
+                (let ((packed (if (< capture 0)
+                                (if (= capture -52) (sparse_audit_categories env arena aw base used 0 0) 0)
+                                (sparse_audit_bootstrap_roots base capture scratch used 1 0))))
+                    ; Never use a partially populated bitmap from any
+                    ; failed inventory category. A safe-point rejection
+                    ; never authorizes tracing the native owner roots.
+                    (let ((roots (if (if (< 0 reply) (= (< used reply) 0) 0)
+                                    (heap_mark_enqueue scratch (sparse_audit_mark_words) used packed reply)
+                                    packed)))
+                        (let ((strict (sparse_audit_check_strict owner arena aw base capture roots)))
+                            (let ((recorded (word_buffer_set (sparse_audit_status base) 10 (sparse_audit_status_words) strict))
+                                  (visited (sparse_audit_drain owner arena aw base used 0 roots)))
+                                (let ((retired (if (if (= (audit_retirement_profile) 1)
+                                                         (sparse_retire_gate env owner render_retired) 0)
+                                                    (sparse_retire_after_strict owner arena (sparse_audit_strict_scratch base)
+                                                        (sparse_audit_mark_words) strict) 0)))
+                                    (let ((report_status (word_buffer_set (sparse_audit_status base) 11
+                                                                (sparse_audit_status_words) retired)))
+                                        (sparse_audit_report env owner base capture roots visited reply render_retired)))))))))))
+(defn sparse_audit_skipped ((base :i64) (reply :i64)) :i64
+    (let ((wire (sparse_audit_wire base)))
+        (let ((data (word_buffer_set wire 0 3 (+ wire 24)))
+              (space (word_buffer_set wire 1 3 4096))
+              (start (wire_ascii wire "LAXIS sparse reachability skipped_failed_request="))
+              (rv (audit_integer wire reply))
+              (end (wire_ascii wire "\n")))
+            (audit_write 2 (+ wire 24) (word_buffer_get wire 2 3)))))
+(defn sparse_audit_after_json ((env :i64) (owner :i64) (reply :i64) (popped :i64)) :i64
+    (if (= (audit_retirement_profile) 2)
+        (sparse_retire_silent env owner popped)
+        (let ((tmp (audit_map 0 (sparse_audit_bytes) 3 34 -1 0)))
+            (if (< 0 tmp)
+                (let ((observed (sparse_audit_frame env owner tmp reply popped)))
+                    (audit_unmap tmp (sparse_audit_bytes)))
+                -53))))
+
+(defn studio_sparse_audit_consume ((arena :i64) (model :i64) (cookie :i64)) :i64
+    ; Only the ABI thunk makes this two-word stack cookie and installs the
+    ; callback. The existing native owner still has its request gate held.
+    (if (word_buffer_valid cookie 2)
+        (let ((env (word_buffer_get cookie 0 2)) (out (word_buffer_get cookie 1 2)))
+            (let ((owner (studio_sparse_env_owner env)))
+                (if (if (< 0 owner) (= arena (circular_session_arena env)) 0)
+                    (let ((kind (cc_kind arena (circular_session_words arena) model))
+                          (before (studio_box_load arena 0)))
+                        (let ((status (audit_json_consume arena model out)))
+                            (if (< status 0) status
+                                (if (= kind 250)
+                                    ; The stock serializer succeeded (including
+                                    ; unmap) and removed precisely its former
+                                    ; terminal token. Never trace its old slot.
+                                    (if (if (= model before)
+                                            (= (studio_box_load arena 0) (- before 1)) 0)
+                                        (let ((observed (sparse_audit_after_json env owner 0 1))) status)
+                                        status)
+                                    (let ((observed (sparse_audit_after_json env owner model 0))) status)))))
+                    (audit_json_consume arena model out))))
+        -3))
+
+(defn sparse_json_start_abort ((out :i64) (owner_out :i64) (diagnostic :i64)
+                               (owner :i64) (status :i64)) :i64
+    (let ((cleared_owner (word_buffer_set owner_out 0 1 0))
+          (cleared_reply (word_buffer_set out 2 3 0))
+          (closed (audit_owner_destroy owner)))
+        (if (= diagnostic 0) status
+            ; Preserve the stock first-stage diagnostic and unrelated fields.
+            (let ((phase (word_buffer_set diagnostic 0 3 2))
+                  (failure (word_buffer_set diagnostic 1 3 status))
+                  (value (word_buffer_set diagnostic 2 3 0))) status))))
+(defn studio_sparse_json_start ((fd :i64) (arg :i64) (arg_len :i64)
+                                (edited :i64) (edited_len :i64) (out :i64)
+                                (owner_out :i64) (diagnostic :i64)) :i64
+    (let ((result (audit_stock_start fd arg arg_len edited edited_len out owner_out diagnostic)))
+        (if (if (= (audit_retirement_profile) 2) (= result 0) 0)
+            ; Existing JSON start succeeded, the first reply is already
+            ; copied, and the owner is unpublished to other threads.
+            ; Services deliberately did not attach sparse authority on
+            ; this profile. Raw consumers cannot create this capability.
+            (let ((owner (word_buffer_get owner_out 0 1)))
+                (if (< 0 owner)
+                    (let ((ready (if (= (word_buffer_get owner 15 (studio_sparse_env_words)) 8589934592)
+                                    (studio_sparse_env_attach owner owner)
+                                    -50)))
+                        (if (= ready 0) result
+                            (sparse_json_start_abort out owner_out diagnostic owner ready)))
+                    (sparse_json_start_abort out owner_out diagnostic 0 -52)))
+            result)))
+
+(defn sparse_audit_valid_output ((out :i64)) :i64
+    (if (word_buffer_valid out 3)
+        (let ((reset (word_buffer_set out 2 3 0))
+              (bytes (word_buffer_get out 0 3)) (limit (word_buffer_get out 1 3)))
+            (if (= bytes 0) 0 (if (< 0 limit) (< limit 16777217) 0)))
+        0))
+
+(defn studio_sparse_audit_request ((owner :i64) (event :i64) (event_len :i64)
+                                  (arg :i64) (arg_len :i64) (edited :i64) (edited_len :i64)
+                                  (out :i64)) :i64
+    (if (sparse_audit_valid_output out)
+        (let ((result (audit_request_thunk owner event event_len arg arg_len edited edited_len out)))
+            (if (if (= (audit_retirement_profile) 2) 0 (< result 0))
+                (let ((tmp (audit_map 0 (sparse_audit_bytes) 3 34 -1 0)))
+                    (if (< 0 tmp)
+                        (let ((reported (sparse_audit_skipped tmp result))
+                              (closed (audit_unmap tmp (sparse_audit_bytes)))) result)
+                        result))
+                result))
+        (audit_stock_request owner event event_len arg arg_len edited edited_len out)))

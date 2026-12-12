@@ -112,6 +112,7 @@ fi
 profile=0
 assets=false
 sparse_queue=false
+sparse_audit=false
 if [[ ${1:-} == --native-launch ]]; then
     profile=2
     [[ $# == 5 ]] || { echo "Native launch requires an explicit build-owned entry source" >&2; exit 2; }
@@ -120,6 +121,21 @@ if [[ ${1:-} == --native-launch ]]; then
 elif [[ ${1:-} == --production-console-assets ]]; then
     profile=3
     assets=true
+    shift
+elif [[ ${1:-} == --production-sparse-queue-silent ]]; then
+    profile=3
+    sparse_queue=true
+    sparse_audit=3
+    shift
+elif [[ ${1:-} == --production-sparse-queue-retire ]]; then
+    profile=3
+    sparse_queue=true
+    sparse_audit=2
+    shift
+elif [[ ${1:-} == --production-sparse-queue-audit ]]; then
+    profile=3
+    sparse_queue=true
+    sparse_audit=true
     shift
 elif [[ ${1:-} == --production-sparse-queue ]]; then
     profile=3
@@ -132,7 +148,7 @@ elif [[ ${1:-} == --first-stage ]]; then
     profile=1
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-console-assets | --production-sparse-queue] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 source=$(realpath -- "$2")
 out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
@@ -216,6 +232,11 @@ if (( profile>=2 )); then
               for unit in owner_storage queue_ranges queue_boxes worker_transfer worker_graph live_owner; do
                   cat "$root/android-runtime/studio_sparse_${unit}.lxs"; printf '\n'
               done
+              if [[ $sparse_audit != false ]]; then
+                  for unit in native_heap_mark native_heap_roots native_heap_sparse_mark studio_sparse_reachability; do
+                      cat "$root/android-runtime/${unit}.lxs"; printf '\n'
+                  done
+              fi
           else
               cat "$root/android-runtime/studio_sparse_runtime_disabled.lxs"
           fi; } > worker-runtime.lxs
@@ -401,7 +422,7 @@ fi
     (text+
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file "circular-cons.lxs") "\n)"))
-            '((native_buffer_capability 0 "")))
+            '((native_buffer_capability 0 "") (native_sparse_queue_observe 2 "laxis_native_sparse_queue_observe")))
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file "dictionary-pairs.lxs") "\n)"))
             '((native_buffer_capability 0 "")
@@ -554,7 +575,7 @@ fi
         (launch-type-names)
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file "value-introspection.lxs") "\n)"))
-            '((native_buffer_capability 0 "") (introspect_name_record 1 "laxis_introspect_name_record")
+            '((native_buffer_capability 0 "") (native_sparse_queue_observe 2 "laxis_native_sparse_queue_observe") (introspect_name_record 1 "laxis_introspect_name_record")
               (cc_field 4 "laxis_reader_cc_field")
               (cc_kind 3 "laxis_reader_cc_kind")
               (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
@@ -3283,7 +3304,8 @@ fi
           (circular_session_arena 1 "laxis_reader_circular_session_arena")
           (circular_session_words 1 "laxis_reader_circular_session_words"))))
 
-(defn launch-worker-sparse-imports ()
+(defn launch-worker-sparse-imports (json-only?)
+    (append (list (list 'stock_launch_services 6 (if json-only? "laxis_studio_launch_services" "__real_laxis_studio_launch_services")))
     '((studio_owner_map 6 "mmap") (studio_owner_unmap 2 "munmap")
       (studio_range_discard 3 "madvise")
       (sparse_load 2 "laxis_native_arena_load_word_at") (sparse_store 3 "laxis_native_arena_store_word_at")
@@ -3298,19 +3320,51 @@ fi
       (graph_dictionary_budget 4 "laxis_reader_dictionary_data_budget")
       (sparse_binding_control 2 "laxis_binding_control")
       (sparse_box_bool 2 "laxis_native_startup_bool")
-      (stock_launch_services 6 "__real_laxis_studio_launch_services")
       (stock_queue_make 2 "__real_laxis_reader_bounded_queue_make_value")
       (stock_queue_enqueue 3 "__real_laxis_reader_bounded_queue_enqueue_value")
-      (stock_queue_dequeue 2 "__real_laxis_reader_bounded_queue_dequeue_value")))
+      (stock_queue_dequeue 2 "__real_laxis_reader_bounded_queue_dequeue_value"))))
 
-(defn launch-worker-sparse-symbols ()
+(defn launch-worker-audit-imports ()
+    '((audit_retirement_profile 0 "laxis_sparse_retirement_profile") (audit_map 6 "mmap") (audit_unmap 2 "munmap") (audit_write 3 "write")
+      (audit_integer 2 "laxis_reader_studio_json_integer")
+      (audit_json_consume 3 "laxis_studio_json_consume")
+      (audit_owner_destroy 1 "laxis_studio_owner_destroy")
+      (audit_stock_start 8 "__real_laxis_studio_owner_start_json")
+      (audit_request_thunk 8 "laxis_sparse_audit_request_with_consumer")
+      (audit_stock_request 8 "__real_laxis_studio_owner_request_json")))
+
+(defn launch-worker-audit-symbols (mode)
+    ; The C adapter receives owner + three pointer/length pairs + callback
+    ; in x0..x7 and its ninth (context) argument on the stack. Marshal the
+    ; existing ABI only; all selection and auditing policy stays in LAXIS.
+    (text+
+        ".text\n.p2align 2\n.hidden laxis_sparse_retirement_profile\n"
+        "laxis_sparse_retirement_profile:\n    mov x0, #"
+        (if (eq? mode 3) "2" (if (eq? mode 2) "1" "0")) "\n    ret\n"
+        ".p2align 2\n.hidden laxis_sparse_audit_request_with_consumer\n"
+        ".hidden laxis_reader_studio_sparse_audit_consume\n"
+        ".type laxis_sparse_audit_request_with_consumer,%function\n"
+        "laxis_sparse_audit_request_with_consumer:\n"
+        "    stp x29, x30, [sp, #-16]!\n    mov x29, sp\n    sub sp, sp, #32\n"
+        "    stp x0, x7, [sp, #16]\n    add x9, sp, #16\n    str x9, [sp]\n"
+        "    adrp x7, laxis_reader_studio_sparse_audit_consume\n"
+        "    add x7, x7, :lo12:laxis_reader_studio_sparse_audit_consume\n"
+        "    bl laxis_studio_owner_request\n    mov sp, x29\n"
+        "    ldp x29, x30, [sp], #16\n    ret\n"
+        ".size laxis_sparse_audit_request_with_consumer, .-laxis_sparse_audit_request_with_consumer\n"
+        ".global __wrap_laxis_studio_owner_request_json\n.hidden __wrap_laxis_studio_owner_request_json\n"
+        ".set __wrap_laxis_studio_owner_request_json,laxis_reader_studio_sparse_audit_request\n"
+        ".global __wrap_laxis_studio_owner_start_json\n.hidden __wrap_laxis_studio_owner_start_json\n"
+        ".set __wrap_laxis_studio_owner_start_json,laxis_reader_studio_sparse_json_start\n"))
+
+(defn launch-worker-sparse-symbols (json-only?)
     (apply text+ (map (fn (pair)
         (text+ ".text\n.global __wrap_" (car pair) "\n.hidden __wrap_" (car pair)
                 "\n.set __wrap_" (car pair) ",laxis_reader_" (at pair 1) "\n"))
-        '(("laxis_studio_launch_services" "studio_sparse_launch_services")
-          ("laxis_reader_bounded_queue_make_value" "studio_sparse_make")
-          ("laxis_reader_bounded_queue_enqueue_value" "studio_sparse_enqueue")
-          ("laxis_reader_bounded_queue_dequeue_value" "studio_sparse_dequeue")))))
+        (append (if json-only? nil '(("laxis_studio_launch_services" "studio_sparse_launch_services")))
+            '(("laxis_reader_bounded_queue_make_value" "studio_sparse_make")
+              ("laxis_reader_bounded_queue_enqueue_value" "studio_sparse_enqueue")
+              ("laxis_reader_bounded_queue_dequeue_value" "studio_sparse_dequeue"))))))
 
 (defn launch-worker-prefix (n forms)
     (if (if (= n 0) true (null? forms)) nil
@@ -3329,7 +3383,7 @@ fi
                     (arm64-reader-entry-catalog (append preceding rest) imports))
                 (launch-worker-typed-block rest (append preceding chunk) imports)))))
 
-(defn launch-worker-runtime (sparse?)
+(defn launch-worker-runtime (sparse? audit?)
     (text+
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
             '(%studio-worker-owner %studio-worker-limit %studio-worker-configure
@@ -3338,7 +3392,8 @@ fi
         (arm64-worker-platform-assembly)
         (launch-worker-typed-block
             (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)")) nil
-            (append (if sparse? (launch-worker-sparse-imports) nil) '((native_buffer_capability 0 "")
+            (append (if audit? (launch-worker-audit-imports) nil)
+                    (if sparse? (launch-worker-sparse-imports (eq? audit? 3)) nil) '((native_buffer_capability 0 "")
               (worker_platform_start 3 "laxis_worker_platform_start")
               (worker_platform_join 2 "pthread_join")
               (worker_platform_map 6 "mmap")
@@ -3384,7 +3439,8 @@ fi
               (pairs_add 6 "laxis_reader_pairs_add")
               (stack_trace_box_text 4 "laxis_reader_stack_trace_box_text")
               (introspect_intern 4 "laxis_reader_introspect_intern"))))
-        (if sparse? (launch-worker-sparse-symbols) "")))
+        (if sparse? (launch-worker-sparse-symbols (eq? audit? 3)) "")
+        (if audit? (launch-worker-audit-symbols audit?) "")))
 
 (defn launch-record-apply ()
     (text+
@@ -3407,7 +3463,7 @@ fi
           (studio_owner_map 6 "mmap")
           (studio_owner_unmap 2 "munmap"))))
 
-(defn launch-policy (forms production? assets? sparse?)
+(defn launch-policy (forms production? assets? sparse? audit?)
     (arm64-require (launch-defaults-match? forms '(def git-history-page-edges (list "" "")))
         "Studio Git history page-edge default changed")
     (arm64-require (launch-defaults-match? forms '(def layout-mode-override (quote auto)))
@@ -3645,7 +3701,7 @@ fi
               (launch-studio-owner-storage)
               (launch-record-apply)
               (launch-private-restart)
-              (if production? (launch-worker-runtime sparse?) "")
+              (if production? (launch-worker-runtime sparse? audit?) "")
               (if assets? (launch-console-asset-trampoline) "")
               runtime
               (launch-post-seed-assembly post-seed)
@@ -3679,17 +3735,17 @@ fi
                          (launch-runtime-export 'studio-structural-edit "laxis_aot_studio_structural_edit" targets)
                          (launch-runtime-export 'studio-live-diagnostics-request "laxis_aot_studio_live_diagnostics" targets)) "")
               (launch-dispatch definitions bindings targets)))))))))
-(defn emit (profile asset-mode sparse-queue-mode)
+(defn emit (profile asset-mode sparse-queue-mode sparse-audit-mode)
     (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))
         (list true (text+
             (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "policy.lxs") "\n)")) nil)
             (arm64-workspace-seed forms)
             (if (< 0 (read profile)) (text+ (arm64-workspace-first-state forms) (arm64-workspace-companion-assembly forms) (stage-policy)) "")
-            (if (< 1 (read profile)) (text+ (launch-circular-cons) (launch-policy forms (= (read profile) 3) (eq? (read asset-mode) true) (eq? (read sparse-queue-mode) true))) "")))))
+            (if (< 1 (read profile)) (text+ (launch-circular-cons) (launch-policy forms (= (read profile) 3) (eq? (read asset-mode) true) (eq? (read sparse-queue-mode) true) (read sparse-audit-mode))) "")))))
 
 LXS
 } > compiler.lxs
-"$bootstrap" call-task "$work/compiler.lxs" emit "$profile" "$assets" "$sparse_queue" > generated.S
+"$bootstrap" call-task "$work/compiler.lxs" emit "$profile" "$assets" "$sparse_queue" "$sparse_audit" > generated.S
 test -s generated.S
 pending=$(mktemp -- "$(dirname -- "$out")/.laxis-seed-assembly.XXXXXXXX")
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$pending"

@@ -1,5 +1,20 @@
 .text
 .p2align 2
+.weak laxis_reader_studio_sparse_observe_queue
+.global laxis_native_sparse_queue_observe
+.hidden laxis_native_sparse_queue_observe
+.type laxis_native_sparse_queue_observe,%function
+laxis_native_sparse_queue_observe:
+    adrp x9, :got:laxis_reader_studio_sparse_observe_queue
+    ldr x9, [x9, :got_lo12:laxis_reader_studio_sparse_observe_queue]
+    cbz x9, 1f
+    br x9
+1:
+    mov x0, #-52
+    ret
+.size laxis_native_sparse_queue_observe, .-laxis_native_sparse_queue_observe
+.text
+.p2align 2
 .global laxis_reader_native_scan
 .type laxis_reader_native_scan,%function
 laxis_reader_native_scan:
@@ -11389,8 +11404,9 @@ laxis_reader_datum_write_pair:
     str x3, [sp, #-16]!
     str x4, [sp, #-16]!
     str x5, [sp, #-16]!
+    str x6, [sp, #-16]!
 .Llaxis_reader_datum_write_pair_body:
-    sub x9, x29, #48
+    sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -11398,7 +11414,7 @@ laxis_reader_datum_write_pair:
     cmp x9, x0
     cset x0, eq
     cbz x0, .Llaxis_reader_datum_write_pair_f
-    sub x9, x29, #32
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #41
@@ -11409,10 +11425,10 @@ laxis_reader_datum_write_pair:
     add sp, sp, #32
     b .Llaxis_reader_datum_write_pair_body_return
 .Llaxis_reader_datum_write_pair_f:
-    sub x9, x29, #16
+    sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #48
+    sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
@@ -11425,13 +11441,13 @@ laxis_reader_datum_write_pair:
     cmp x9, x0
     cset x0, eq
     cbz x0, .Llaxis_reader_datum_write_pair_ef
-    sub x9, x29, #80
+    sub x9, x29, #96
     ldr x0, [x9]
     cbz x0, .Llaxis_reader_datum_write_pair_etvf
     movz x0, #0
     b .Llaxis_reader_datum_write_pair_etvj
 .Llaxis_reader_datum_write_pair_etvf:
-    sub x9, x29, #32
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #32
@@ -11442,7 +11458,7 @@ laxis_reader_datum_write_pair:
     add sp, sp, #32
 .Llaxis_reader_datum_write_pair_etvj:
     str x0, [sp, #-16]!
-    sub x9, x29, #112
+    sub x9, x29, #128
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -11450,7 +11466,7 @@ laxis_reader_datum_write_pair:
     cmp x9, x0
     cset x0, lt
     cbz x0, .Llaxis_reader_datum_write_pair_etlf
-    sub x9, x29, #112
+    sub x9, x29, #128
     ldr x0, [x9]
     b .Llaxis_reader_datum_write_pair_body_return
 .Llaxis_reader_datum_write_pair_etlf:
@@ -11460,10 +11476,13 @@ laxis_reader_datum_write_pair:
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #16
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #48
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
@@ -11471,25 +11490,26 @@ laxis_reader_datum_write_pair:
     bl laxis_arena_car
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #64
+    sub x9, x29, #80
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #1
     ldr x9, [sp], #16
     add x0, x9, x0
     str x0, [sp, #-16]!
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    ldr x0, [sp, #64]
-    ldr x1, [sp, #48]
-    ldr x2, [sp, #32]
-    ldr x3, [sp, #16]
-    ldr x4, [sp, #0]
+    ldr x0, [sp, #80]
+    ldr x1, [sp, #64]
+    ldr x2, [sp, #48]
+    ldr x3, [sp, #32]
+    ldr x4, [sp, #16]
+    ldr x5, [sp, #0]
     bl laxis_reader_datum_write_value
-    add sp, sp, #80
+    add sp, sp, #96
     str x0, [sp, #-16]!
-    sub x9, x29, #128
+    sub x9, x29, #144
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -11497,7 +11517,7 @@ laxis_reader_datum_write_pair:
     cmp x9, x0
     cset x0, lt
     cbz x0, .Llaxis_reader_datum_write_pair_etlelf
-    sub x9, x29, #128
+    sub x9, x29, #144
     ldr x0, [x9]
     b .Llaxis_reader_datum_write_pair_body_return
 .Llaxis_reader_datum_write_pair_etlelf:
@@ -11507,10 +11527,13 @@ laxis_reader_datum_write_pair:
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #16
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #48
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
@@ -11518,30 +11541,32 @@ laxis_reader_datum_write_pair:
     bl laxis_arena_cdr
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #64
+    sub x9, x29, #80
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
     str x0, [sp, #-16]!
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    ldr x0, [sp, #80]
-    ldr x1, [sp, #64]
-    ldr x2, [sp, #48]
-    ldr x3, [sp, #32]
-    ldr x4, [sp, #16]
-    ldr x5, [sp, #0]
+    ldr x0, [sp, #96]
+    ldr x1, [sp, #80]
+    ldr x2, [sp, #64]
+    ldr x3, [sp, #48]
+    ldr x4, [sp, #32]
+    ldr x5, [sp, #16]
+    ldr x6, [sp, #0]
     stur x0, [x29, #-16]
     stur x1, [x29, #-32]
     stur x2, [x29, #-48]
     stur x3, [x29, #-64]
     stur x4, [x29, #-80]
     stur x5, [x29, #-96]
-    sub sp, x29, #96
+    stur x6, [x29, #-112]
+    sub sp, x29, #112
     b .Llaxis_reader_datum_write_pair_body
 .Llaxis_reader_datum_write_pair_ef:
-    sub x9, x29, #32
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #32
@@ -11551,7 +11576,7 @@ laxis_reader_datum_write_pair:
     bl laxis_native_text_sink_byte
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #112
+    sub x9, x29, #128
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -11559,11 +11584,11 @@ laxis_reader_datum_write_pair:
     cmp x9, x0
     cset x0, lt
     cbz x0, .Llaxis_reader_datum_write_pair_eelf
-    sub x9, x29, #112
+    sub x9, x29, #128
     ldr x0, [x9]
     b .Llaxis_reader_datum_write_pair_body_return
 .Llaxis_reader_datum_write_pair_eelf:
-    sub x9, x29, #32
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #46
@@ -11573,7 +11598,7 @@ laxis_reader_datum_write_pair:
     bl laxis_native_text_sink_byte
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #128
+    sub x9, x29, #144
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -11581,11 +11606,11 @@ laxis_reader_datum_write_pair:
     cmp x9, x0
     cset x0, lt
     cbz x0, .Llaxis_reader_datum_write_pair_eelelf
-    sub x9, x29, #128
+    sub x9, x29, #144
     ldr x0, [x9]
     b .Llaxis_reader_datum_write_pair_body_return
 .Llaxis_reader_datum_write_pair_eelelf:
-    sub x9, x29, #32
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #32
@@ -11595,7 +11620,7 @@ laxis_reader_datum_write_pair:
     bl laxis_native_text_sink_byte
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #144
+    sub x9, x29, #160
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -11603,7 +11628,7 @@ laxis_reader_datum_write_pair:
     cmp x9, x0
     cset x0, lt
     cbz x0, .Llaxis_reader_datum_write_pair_eelelelf
-    sub x9, x29, #144
+    sub x9, x29, #160
     ldr x0, [x9]
     b .Llaxis_reader_datum_write_pair_body_return
 .Llaxis_reader_datum_write_pair_eelelelf:
@@ -11619,22 +11644,26 @@ laxis_reader_datum_write_pair:
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
     movz x0, #1
     ldr x9, [sp], #16
     add x0, x9, x0
     str x0, [sp, #-16]!
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    ldr x0, [sp, #64]
-    ldr x1, [sp, #48]
-    ldr x2, [sp, #32]
-    ldr x3, [sp, #16]
-    ldr x4, [sp, #0]
+    ldr x0, [sp, #80]
+    ldr x1, [sp, #64]
+    ldr x2, [sp, #48]
+    ldr x3, [sp, #32]
+    ldr x4, [sp, #16]
+    ldr x5, [sp, #0]
     bl laxis_reader_datum_write_value
-    add sp, sp, #80
+    add sp, sp, #96
     str x0, [sp, #-16]!
-    sub x9, x29, #160
+    sub x9, x29, #176
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -11642,11 +11671,11 @@ laxis_reader_datum_write_pair:
     cmp x9, x0
     cset x0, lt
     cbz x0, .Llaxis_reader_datum_write_pair_eelelelelf
-    sub x9, x29, #160
+    sub x9, x29, #176
     ldr x0, [x9]
     b .Llaxis_reader_datum_write_pair_body_return
 .Llaxis_reader_datum_write_pair_eelelelelf:
-    sub x9, x29, #32
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #41
@@ -11764,19 +11793,42 @@ laxis_reader_datum_write_queue_preview:
     str x0, [sp, #-16]!
     str x1, [sp, #-16]!
     str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
 .Llaxis_reader_datum_write_queue_preview_body:
-    sub x9, x29, #16
+    sub x9, x29, #80
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #48
+    movz x0, #25
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_datum_write_queue_preview_vf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
     ldr x1, [sp, #0]
     bl laxis_reader_ring_storage_count
     add sp, sp, #32
+    b .Llaxis_reader_datum_write_queue_preview_vj
+.Llaxis_reader_datum_write_queue_preview_vf:
+    sub x9, x29, #16
+    ldr x0, [x9]
     str x0, [sp, #-16]!
     sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_sparse_queue_observe
+    add sp, sp, #32
+.Llaxis_reader_datum_write_queue_preview_vj:
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -11784,11 +11836,11 @@ laxis_reader_datum_write_queue_preview:
     cmp x9, x0
     cset x0, lt
     cbz x0, .Llaxis_reader_datum_write_queue_preview_lf
-    sub x9, x29, #64
+    sub x9, x29, #96
     ldr x0, [x9]
     b .Llaxis_reader_datum_write_queue_preview_body_return
 .Llaxis_reader_datum_write_queue_preview_lf:
-    sub x9, x29, #32
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -11798,7 +11850,7 @@ laxis_reader_datum_write_queue_preview:
     bl laxis_reader_datum_queue_prefix
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #80
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -11806,14 +11858,14 @@ laxis_reader_datum_write_queue_preview:
     cmp x9, x0
     cset x0, lt
     cbz x0, .Llaxis_reader_datum_write_queue_preview_lelf
-    sub x9, x29, #80
+    sub x9, x29, #112
     ldr x0, [x9]
     b .Llaxis_reader_datum_write_queue_preview_body_return
 .Llaxis_reader_datum_write_queue_preview_lelf:
-    sub x9, x29, #32
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #64
+    sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
@@ -11821,7 +11873,7 @@ laxis_reader_datum_write_queue_preview:
     bl laxis_reader_native_text_word
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #96
+    sub x9, x29, #128
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -11829,11 +11881,11 @@ laxis_reader_datum_write_queue_preview:
     cmp x9, x0
     cset x0, lt
     cbz x0, .Llaxis_reader_datum_write_queue_preview_lelelf
-    sub x9, x29, #96
+    sub x9, x29, #128
     ldr x0, [x9]
     b .Llaxis_reader_datum_write_queue_preview_body_return
 .Llaxis_reader_datum_write_queue_preview_lelelf:
-    sub x9, x29, #32
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #62
@@ -11859,10 +11911,11 @@ laxis_reader_datum_write_value:
     str x2, [sp, #-16]!
     str x3, [sp, #-16]!
     str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
 .Llaxis_reader_datum_write_value_body:
     movz x0, #128
     str x0, [sp, #-16]!
-    sub x9, x29, #64
+    sub x9, x29, #80
     ldr x0, [x9]
     ldr x9, [sp], #16
     cmp x9, x0
@@ -11874,10 +11927,10 @@ laxis_reader_datum_write_value:
     movk x0, #65535, lsl #48
     b .Llaxis_reader_datum_write_value_body_return
 .Llaxis_reader_datum_write_value_f:
-    sub x9, x29, #16
+    sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #48
+    sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
@@ -11885,7 +11938,7 @@ laxis_reader_datum_write_value:
     bl laxis_arena_kind
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #48
+    sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -11896,7 +11949,7 @@ laxis_reader_datum_write_value:
     movz x0, #1
     b .Llaxis_reader_datum_write_value_elqj
 .Llaxis_reader_datum_write_value_elqf:
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #2
@@ -11905,7 +11958,7 @@ laxis_reader_datum_write_value:
     cset x0, eq
 .Llaxis_reader_datum_write_value_elqj:
     cbz x0, .Llaxis_reader_datum_write_value_elf
-    sub x9, x29, #32
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #40
@@ -11915,7 +11968,7 @@ laxis_reader_datum_write_value:
     bl laxis_native_text_sink_byte
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #112
+    sub x9, x29, #128
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -11923,7 +11976,7 @@ laxis_reader_datum_write_value:
     cmp x9, x0
     cset x0, lt
     cbz x0, .Llaxis_reader_datum_write_value_eltlf
-    sub x9, x29, #112
+    sub x9, x29, #128
     ldr x0, [x9]
     b .Llaxis_reader_datum_write_value_body_return
 .Llaxis_reader_datum_write_value_eltlf:
@@ -11939,22 +11992,26 @@ laxis_reader_datum_write_value:
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    movz x0, #1
-    str x0, [sp, #-16]!
     sub x9, x29, #80
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    ldr x0, [sp, #80]
-    ldr x1, [sp, #64]
-    ldr x2, [sp, #48]
-    ldr x3, [sp, #32]
-    ldr x4, [sp, #16]
-    ldr x5, [sp, #0]
+    movz x0, #1
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #96]
+    ldr x1, [sp, #80]
+    ldr x2, [sp, #64]
+    ldr x3, [sp, #48]
+    ldr x4, [sp, #32]
+    ldr x5, [sp, #16]
+    ldr x6, [sp, #0]
     bl laxis_reader_datum_write_pair
-    add sp, sp, #96
+    add sp, sp, #112
     b .Llaxis_reader_datum_write_value_body_return
 .Llaxis_reader_datum_write_value_elf:
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #1
@@ -11962,7 +12019,7 @@ laxis_reader_datum_write_value:
     cmp x9, x0
     cset x0, eq
     cbz x0, .Llaxis_reader_datum_write_value_elef
-    sub x9, x29, #32
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #34
@@ -11972,7 +12029,7 @@ laxis_reader_datum_write_value:
     bl laxis_native_text_sink_byte
     add sp, sp, #32
     str x0, [sp, #-16]!
-    sub x9, x29, #112
+    sub x9, x29, #128
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -11980,23 +12037,23 @@ laxis_reader_datum_write_value:
     cmp x9, x0
     cset x0, lt
     cbz x0, .Llaxis_reader_datum_write_value_eletlf
-    sub x9, x29, #112
+    sub x9, x29, #128
     ldr x0, [x9]
     b .Llaxis_reader_datum_write_value_body_return
 .Llaxis_reader_datum_write_value_eletlf:
-    sub x9, x29, #16
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #16
+    sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #48
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
@@ -12015,7 +12072,7 @@ laxis_reader_datum_write_value:
     add sp, sp, #80
     b .Llaxis_reader_datum_write_value_body_return
 .Llaxis_reader_datum_write_value_elef:
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #4
@@ -12023,13 +12080,13 @@ laxis_reader_datum_write_value:
     cmp x9, x0
     cset x0, eq
     cbz x0, .Llaxis_reader_datum_write_value_eleef
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #16
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
-    sub x9, x29, #48
+    sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
@@ -12052,7 +12109,7 @@ laxis_reader_datum_write_value:
     add sp, sp, #48
     b .Llaxis_reader_datum_write_value_body_return
 .Llaxis_reader_datum_write_value_eleef:
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #14
@@ -12060,7 +12117,7 @@ laxis_reader_datum_write_value:
     cmp x9, x0
     cset x0, eq
     cbz x0, .Llaxis_reader_datum_write_value_eleeef
-    sub x9, x29, #32
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #7
@@ -12074,7 +12131,7 @@ laxis_reader_datum_write_value:
     add sp, sp, #48
     b .Llaxis_reader_datum_write_value_body_return
 .Llaxis_reader_datum_write_value_eleeef:
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #8
@@ -12085,7 +12142,7 @@ laxis_reader_datum_write_value:
     movz x0, #1
     b .Llaxis_reader_datum_write_value_eleeeeqj
 .Llaxis_reader_datum_write_value_eleeeeqf:
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #11
@@ -12094,10 +12151,10 @@ laxis_reader_datum_write_value:
     cset x0, eq
 .Llaxis_reader_datum_write_value_eleeeeqj:
     cbz x0, .Llaxis_reader_datum_write_value_eleeeef
-    sub x9, x29, #80
+    sub x9, x29, #96
     ldr x0, [x9]
     cbz x0, .Llaxis_reader_datum_write_value_eleeeetf
-    sub x9, x29, #32
+    sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #8
@@ -12117,7 +12174,7 @@ laxis_reader_datum_write_value:
     movk x0, #65535, lsl #48
     b .Llaxis_reader_datum_write_value_body_return
 .Llaxis_reader_datum_write_value_eleeeef:
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #3
@@ -12128,7 +12185,7 @@ laxis_reader_datum_write_value:
     movz x0, #1
     b .Llaxis_reader_datum_write_value_eleeeeeqj
 .Llaxis_reader_datum_write_value_eleeeeeqf:
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #7
@@ -12137,13 +12194,13 @@ laxis_reader_datum_write_value:
     cset x0, eq
 .Llaxis_reader_datum_write_value_eleeeeeqj:
     cbz x0, .Llaxis_reader_datum_write_value_eleeeeef
-    sub x9, x29, #16
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
     sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #32]
@@ -12153,16 +12210,28 @@ laxis_reader_datum_write_value:
     add sp, sp, #48
     b .Llaxis_reader_datum_write_value_body_return
 .Llaxis_reader_datum_write_value_eleeeeef:
-    sub x9, x29, #80
+    sub x9, x29, #96
     ldr x0, [x9]
     cbz x0, .Llaxis_reader_datum_write_value_eleeeeeeqf
-    sub x9, x29, #96
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #25
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
+    cbz x0, .Llaxis_reader_datum_write_value_eleeeeeeqtf
+    movz x0, #1
+    b .Llaxis_reader_datum_write_value_eleeeeeeqtj
+.Llaxis_reader_datum_write_value_eleeeeeeqtf:
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #55
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+.Llaxis_reader_datum_write_value_eleeeeeeqtj:
     b .Llaxis_reader_datum_write_value_eleeeeeeqj
 .Llaxis_reader_datum_write_value_eleeeeeeqf:
     movz x0, #0
@@ -12177,11 +12246,19 @@ laxis_reader_datum_write_value:
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    ldr x0, [sp, #32]
-    ldr x1, [sp, #16]
-    ldr x2, [sp, #0]
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
     bl laxis_reader_datum_write_queue_preview
-    add sp, sp, #48
+    add sp, sp, #80
     b .Llaxis_reader_datum_write_value_body_return
 .Llaxis_reader_datum_write_value_eleeeeeef:
     movz x0, #65484
@@ -12228,6 +12305,9 @@ laxis_reader_native_studio_data_repr:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
     ldr x0, [sp, #0]
     bl laxis_native_arena
     add sp, sp, #16
@@ -12242,13 +12322,14 @@ laxis_reader_native_studio_data_repr:
     str x0, [sp, #-16]!
     movz x0, #0
     str x0, [sp, #-16]!
-    ldr x0, [sp, #64]
-    ldr x1, [sp, #48]
-    ldr x2, [sp, #32]
-    ldr x3, [sp, #16]
-    ldr x4, [sp, #0]
+    ldr x0, [sp, #80]
+    ldr x1, [sp, #64]
+    ldr x2, [sp, #48]
+    ldr x3, [sp, #32]
+    ldr x4, [sp, #16]
+    ldr x5, [sp, #0]
     bl laxis_reader_datum_write_value
-    add sp, sp, #80
+    add sp, sp, #96
     str x0, [sp, #-16]!
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
@@ -12444,6 +12525,9 @@ laxis_reader_native_test_repr:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
     ldr x0, [sp, #0]
     bl laxis_native_arena
     add sp, sp, #16
@@ -12458,13 +12542,14 @@ laxis_reader_native_test_repr:
     str x0, [sp, #-16]!
     movz x0, #1
     str x0, [sp, #-16]!
-    ldr x0, [sp, #64]
-    ldr x1, [sp, #48]
-    ldr x2, [sp, #32]
-    ldr x3, [sp, #16]
-    ldr x4, [sp, #0]
+    ldr x0, [sp, #80]
+    ldr x1, [sp, #64]
+    ldr x2, [sp, #48]
+    ldr x3, [sp, #32]
+    ldr x4, [sp, #16]
+    ldr x5, [sp, #0]
     bl laxis_reader_datum_write_value
-    add sp, sp, #80
+    add sp, sp, #96
     str x0, [sp, #-16]!
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
@@ -12681,6 +12766,9 @@ laxis_reader_native_debug_watch_reply:
     add sp, sp, #48
     b .Llaxis_reader_native_debug_watch_reply_lelevj
 .Llaxis_reader_native_debug_watch_reply_lelevf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -12710,13 +12798,14 @@ laxis_reader_native_debug_watch_reply:
     str x0, [sp, #-16]!
     movz x0, #1
     str x0, [sp, #-16]!
-    ldr x0, [sp, #64]
-    ldr x1, [sp, #48]
-    ldr x2, [sp, #32]
-    ldr x3, [sp, #16]
-    ldr x4, [sp, #0]
+    ldr x0, [sp, #80]
+    ldr x1, [sp, #64]
+    ldr x2, [sp, #48]
+    ldr x3, [sp, #32]
+    ldr x4, [sp, #16]
+    ldr x5, [sp, #0]
     bl laxis_reader_datum_write_value
-    add sp, sp, #80
+    add sp, sp, #96
 .Llaxis_reader_native_debug_watch_reply_lelevj:
     str x0, [sp, #-16]!
     sub x9, x29, #16

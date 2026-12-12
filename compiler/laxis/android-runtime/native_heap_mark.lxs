@@ -187,6 +187,39 @@
                     -52))
             -52)))
 
+; Tag 54 owns a raw 40-word worker coordinator in the local slab, not
+; guest references. Never infer joined worker lifetimes from a successful
+; mark: the caller still owns the quiescent request-boundary contract.
+(defn heap_mark_worker_lanes_clear ((state :i64) (lane :i64)) :i64
+    (if (= lane 32) 1
+        (if (= (word_buffer_get state (+ 8 lane) 40) 0)
+            (heap_mark_worker_lanes_clear state (+ lane 1)) 0)))
+
+(defn heap_mark_worker_idle ((state :i64) (next :i64)) :i64
+    (let ((limit (word_buffer_get state 0 40)) (active (word_buffer_get state 1 40))
+          (peak (word_buffer_get state 2 40)) (spawned (word_buffer_get state 3 40))
+          (generation (word_buffer_get state 4 40)) (isolated (word_buffer_get state 5 40)))
+        (if (if (if (< 0 limit) (< limit 33) 0)
+                (if (if (< 0 active) (= (< limit active) 0) 0)
+                    (if (if (< peak active) 0 (= (< limit peak) 0))
+                        (if (if (< spawned 0) 0
+                                (if (= isolated 1) (= generation 0) (= (< generation spawned) 0)))
+                            (if (< generation 288230376151711744)
+                                (if (= isolated 0) 1 (= isolated 1)) 0) 0) 0) 0) 0)
+            (if (if (= active 1) (= isolated 0) 0)
+                (if (heap_mark_worker_lanes_clear state 1) next -52) -50)
+            -52)))
+
+(defn heap_mark_worker_leaf ((arena :i64) (aw :i64) (offset :i64)
+                              (bytes :i64) (reserved :i64) (next :i64)) :i64
+    (if (if (= bytes 320)
+            (if (= reserved 0)
+                (if (< offset 0) 0
+                    (if (= (bit-and offset 7) 0)
+                        (= (< (- (word_buffer_get arena 2 aw) bytes) offset) 0) 0)) 0) 0)
+        (let ((state (+ (+ arena (* 8 (+ 4 (* 4 (word_buffer_get arena 1 aw))))) offset)))
+            (if (word_buffer_valid state 40) (heap_mark_worker_idle state next) -52)) -52))
+
 ; Only publish public 0/1 marks after the whole graph validates.
 (defn heap_mark_finish ((scratch :i64) (sw :i64) (at :i64) (total :i64)) :i64
     (if (< total 0) total
@@ -212,7 +245,8 @@
                         (if (= kind 7) (heap_mark_enqueue scratch sw used next c)
                             (if (= kind 25)
                                 (heap_mark_queue_edges arena aw scratch sw used next handle)
-                                (heap_mark_record_edges arena aw scratch sw used next handle kind))))))))))
+                                (if (= kind 54) (heap_mark_worker_leaf arena aw a b c next)
+                                    (heap_mark_record_edges arena aw scratch sw used next handle kind)))))))))))
 
 (defn heap_mark_drain ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
                        (used :i64) (index :i64) (next :i64)) :i64

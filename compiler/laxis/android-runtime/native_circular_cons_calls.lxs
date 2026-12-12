@@ -450,7 +450,10 @@
                     (if (cc_arena_ok arena words)
                         (let ((kind (cc_kind arena words (word_buffer_get args 0 count))))
                             (if (< kind 0) -52
-                                (cc_box_scalar arena words 4 (native_advanced_collection_kind kind))))
+                                (cc_box_scalar arena words 4
+                                    (if (= kind 55)
+                                        (< -1 (native_sparse_queue_observe env (word_buffer_get args 0 count)))
+                                        (native_advanced_collection_kind kind)))))
                         -53)))
             -52)
         -51))
