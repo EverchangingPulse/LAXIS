@@ -411,6 +411,23 @@ cat > dispatch.lxs <<'LXS'
                                   (funcall pred add-offset) (function? forward)
                                   (not (function? '(+)))
                                   (eq? forward apply) (eq? invoke funcall))))))))
+        ((eq? event "ui-native-syntax-map")
+            (let ((map-syntax syntax-map))
+                (cond
+                  ((eq? argument "plain") (syntax-map '(plain (nested))))
+                  ((eq? argument "arity") (funcall map-syntax))
+                  ((eq? argument "limit")
+                    (syntax-map (studio-syntax-with-source (range 512) "large.lxs" "x" 0 1)))
+                  ((eq? argument "depth")
+                    (let ((remaining 128) (form 'leaf))
+                        (loop (> remaining 0)
+                            (set form (list form))
+                            (set remaining (- remaining 1)))
+                        (syntax-map form)))
+                  (else
+                    (let ((child (studio-syntax-with-source (cons 7 8) "child.lxs" "(7 . 8)" 0 7)))
+                        (funcall map-syntax (studio-syntax-with-source (list 'root child)
+                            "root.lxs" "(root x)" 0 8)))))))
         ((eq? event "ui-native-syntax-origin")
             (let ((data (list 'list 42)) (syntax-p syntax?) (location syntax-location))
                 (cond
@@ -854,6 +871,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-condition-handlers
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-values
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-syntax-origin
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-syntax-map
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-forwarding
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-try-cleanup
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-nontail

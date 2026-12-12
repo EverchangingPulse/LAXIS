@@ -73,6 +73,7 @@
         ((eq? op 'signal) "laxis_reader_native_signal")
         ((eq? op 'function?) "laxis_reader_native_function_p")
         ((eq? op 'syntax?) "laxis_reader_native_syntax_p")
+        ((eq? op 'syntax-map) "laxis_native_syntax_map")
         ((eq? op 'syntax-location) "laxis_reader_native_syntax_location")
         ((eq? op 'syntax-contextual?) "laxis_reader_native_syntax_contextual")
         ((eq? op 'syntax->datum) "laxis_reader_native_syntax_datum")
@@ -926,6 +927,7 @@
         ((eq? value 'text-codepoint-length) 56)
         ((eq? value 'text-codepoint-ref) 57)
         ((eq? value 'text-codepoint-slice) 58)
+        ((eq? value 'syntax-map) 59)
         (else nil)))
 
 (defn arm64-boxed-interpreter-root? (symbol prior)

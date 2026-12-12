@@ -683,6 +683,53 @@ static int native_forwarding_dispatch(int fd) {
     return 0;
 }
 
+static int native_syntax_map_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    const struct laxis_studio_text event=str("ui-native-syntax-map");
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t result=laxis_studio_dispatch(&env,fd,event,empty,empty);
+    if (result<0) fprintf(stderr,"Syntax map dispatch returned %lld\n",(long long)result);
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,result))==1);
+    int64_t rows=laxis_arena_car(memory,laxis_arena_cdr(memory,result));
+    for (int i=0;i<5;++i) {
+        CHECK(rows>0);
+        const int64_t row=laxis_arena_car(memory,rows);
+        const int64_t fields=laxis_arena_cdr(memory,row);
+        const int64_t origin=laxis_arena_car(memory,fields);
+        expect_text(laxis_arena_car(memory,origin),i<2 ? "root.lxs" : "child.lxs");
+        CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,fields)))==
+              (i==0 || i==2));
+        int64_t path=laxis_arena_car(memory,row);
+        if (i>0) {
+            CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,path))==(i>1));
+            path=laxis_arena_cdr(memory,path);
+        }
+        if (i>=3) {
+            expect_symbol(laxis_arena_car(memory,path),i==3 ? "car" : "cdr");
+            path=laxis_arena_cdr(memory,path);
+        }
+        CHECK(path==0);
+        rows=laxis_arena_cdr(memory,rows);
+    }
+    CHECK(rows==0);
+    result=laxis_studio_dispatch(&env,fd,event,str("plain"),empty);
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,result))==1);
+    CHECK(laxis_arena_car(memory,laxis_arena_cdr(memory,result))==0);
+    CHECK(laxis_studio_dispatch(&env,fd,event,str("arity"),empty)==-51);
+    result=laxis_studio_dispatch(&env,fd,event,str("depth"),empty);
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,result))==0);
+    CHECK(laxis_arena_car(memory,laxis_arena_cdr(memory,result))==0);
+    result=laxis_studio_dispatch(&env,fd,event,str("limit"),empty);
+    if (result<0) fprintf(stderr,"Syntax map limit returned %lld\n",(long long)result);
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,result))==0);
+    rows=laxis_arena_car(memory,laxis_arena_cdr(memory,result));
+    for (int i=0;i<512;++i) { CHECK(rows>0); rows=laxis_arena_cdr(memory,rows); }
+    CHECK(rows==0);
+    puts("PASS: native syntax map distinguishes inherited spans, orders dotted paths and reports truncation");
+    return 0;
+}
+
 static int native_syntax_origin_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     const struct laxis_studio_text event=str("ui-native-syntax-origin");
@@ -2085,6 +2132,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-native-condition-handlers") ? native_condition_handlers_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-values") ? native_values_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-syntax-origin") ? native_syntax_origin_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-native-syntax-map") ? native_syntax_map_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-forwarding") ? native_forwarding_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-try-cleanup") ? native_try_cleanup_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-nontail") ? native_nontail_dispatch(fd) :

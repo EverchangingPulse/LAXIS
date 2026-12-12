@@ -71,3 +71,71 @@
                                     (if (< origin 0) origin (syntax_replace_origin arena value origin))))
                             -52))))
             -52)))
+
+; Accumulate rows in preorder, then reverse once. Paths are reversed
+; during traversal so siblings share their inherited prefix.
+(defn syntax_map_record ((env :i64) (state :i64) (path :i64)
+                         (origin :i64) (explicit :i64)) :i64
+    (let ((forward (native_reverse_tail env (native_arena env) path 0)))
+        (if (< forward 0) forward
+            (let ((row (source_origin_field env forward
+                          (source_origin_field env origin
+                              (source_origin_field env (native_box_bool env explicit) 0)))))
+                (if (< row 0) row
+                    (let ((next (native_pair env row (syntax_map_load state 0))))
+                        (if (< next 0) next
+                            (let ((saved (syntax_map_store state 0 next)))
+                                (if (< saved 0) saved
+                                    (syntax_map_store state 1 (+ (syntax_map_load state 1) 1)))))))))))
+
+(defn syntax_map_proper ((arena :i64) (node :i64)) :i64
+    (if (= node 0) 1
+        (if (= (native_kind arena node) 2)
+            (syntax_map_proper arena (native_cdr arena node)) 0)))
+
+(defn syntax_map_list ((env :i64) (state :i64) (nodes :i64) (path :i64)
+                       (inherited :i64) (depth :i64) (index :i64)) :i64
+    (if (= nodes 0) 0
+        (if (if (< 511 (syntax_map_load state 1)) 1 (< 127 depth)) 1
+            (let ((arena (native_arena env))
+                  (next (source_origin_field env (native_box_word env index) path)))
+                (if (< next 0) next
+                    (let ((status (syntax_map_visit env state (native_car arena nodes) next inherited depth)))
+                        (if (= status 0)
+                            (syntax_map_list env state (native_cdr arena nodes) path inherited depth (+ index 1))
+                            status)))))))
+
+(defn syntax_map_dotted_child ((env :i64) (state :i64) (node :i64) (path :i64)
+                               (inherited :i64) (depth :i64) (tail :i64)) :i64
+    (if (if (< 511 (syntax_map_load state 1)) 1 (< 127 depth)) 1
+        (let ((next (source_origin_field env (syntax_map_pair_label env tail) path)))
+            (if (< next 0) next
+                (syntax_map_visit env state node next inherited depth)))))
+
+(defn syntax_map_visit ((env :i64) (state :i64) (node :i64) (path :i64)
+                        (inherited :i64) (depth :i64)) :i64
+    (if (if (< 511 (syntax_map_load state 1)) 1 (< 127 depth)) 1
+        (let ((arena (native_arena env)))
+            (let ((origin (syntax_origin_of arena node)))
+                (let ((effective (if (= origin 0) inherited origin)))
+                    (let ((status (if (= effective 0) 0
+                                    (syntax_map_record env state path effective (< 0 origin)))))
+                        (if (< status 0) status
+                            (if (= (native_kind arena node) 2)
+                                (if (syntax_map_proper arena node)
+                                    (syntax_map_list env state node path effective (+ depth 1) 0)
+                                    (let ((first (syntax_map_dotted_child env state (native_car arena node)
+                                                    path effective (+ depth 1) 0)))
+                                        (if (= first 0)
+                                            (syntax_map_dotted_child env state (native_cdr arena node)
+                                                path effective (+ depth 1) 1)
+                                            first)))
+                                0))))))))
+
+(defn native_syntax_map_into ((env :i64) (value :i64) (state :i64)) :i64
+    (if (< (native_kind (native_arena env) value) 0) -52
+        (let ((status (syntax_map_visit env state value 0 0 0)))
+            (if (< status 0) status
+                (let ((rows (native_reverse_tail env (native_arena env) (syntax_map_load state 0) 0)))
+                    (source_origin_field env (native_box_bool env (= status 0))
+                        (source_origin_field env rows 0)))))))
