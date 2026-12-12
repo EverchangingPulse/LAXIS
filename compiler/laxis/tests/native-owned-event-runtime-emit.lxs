@@ -1,0 +1,24 @@
+; Append after arm64-owned-event-emitter.lxs for the isolated fixture.
+; ---- Test-only link aliases for the old emitter's call symbols ----
+; Not used for production or included in the reusable runtime above.
+(defn emit-owned-event-link-aliases ()
+    (list true (text+
+        ".text\n"
+        ".global laxis_native_event_subscribe\n.hidden laxis_native_event_subscribe\n"
+        ".set laxis_native_event_subscribe,laxis_reader_owned_event_session_on\n"
+        ".global laxis_native_event_unsubscribe\n.hidden laxis_native_event_unsubscribe\n"
+        ".set laxis_native_event_unsubscribe,laxis_reader_owned_event_session_off\n"
+        ".global laxis_native_event_list\n.hidden laxis_native_event_list\n"
+        ".set laxis_native_event_list,laxis_reader_owned_event_session_emit\n")))
+
+(defn emit-owned-event-real-test (src)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")
+          (test_init 4 "laxis_app_arena_init")
+          (test_box 2 "laxis_native_box_i64")
+          (test_dispatch 3 "laxis_native_app_dispatch")
+          (test_attach 5 "laxis_reader_owned_event_attach")
+          (test_kind 2 "laxis_arena_kind")
+          (test_word 2 "laxis_arena_scalar_payload")
+          (test_condition_from 2 "laxis_reader_native_condition_from_status")))
+        ".text\n.global main\n.set main,laxis_reader_test\n")))

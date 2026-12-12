@@ -23,7 +23,13 @@
       ("laxis_reader_owned_timer_advance" 2 16)
       ("laxis_reader_owned_timer_cancel" 2 17)
       ("laxis_reader_owned_timer_every" 3 18)
-      ("laxis_reader_owned_timer_clock" 1 19)))
+      ("laxis_reader_owned_timer_clock" 1 19)
+      ("laxis_reader_owned_event_session_on" 3 20)
+      ("laxis_reader_owned_event_session_off" 2 21)
+      ("laxis_reader_owned_event_session_emit" 3 22)
+      ("laxis_reader_owned_timer_run" 2 23)
+      ("laxis_native_startup_bool" 2 24)
+      ("laxis_reader_native_value_truth" 2 25)))
 
 (defn arm64-restart-find-import (name remaining)
     (if (null? remaining) nil

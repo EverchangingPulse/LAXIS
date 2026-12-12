@@ -1,0 +1,65 @@
+; Clock-only proofs. Mock leaves check POSIX arguments and force an EINTR;
+; the real smoke uses system symbols and only asserts a lower time bound.
+(defn test_map_clock () :i64 (test_wall_map 0 4096 3 34 -1 0))
+
+(defn test_wall_mock_gettime ((clock :i64) (address :i64)) :i64
+    (if (= clock 1)
+        (if (= (word_buffer_get (+ address 32) 0 1) 0)
+            (let ((a (word_buffer_set address 0 2 123))
+                  (b (word_buffer_set address 1 2 456789123)))
+                0)
+            -1)
+        -1))
+
+(defn test_wall_mock_sleep ((clock :i64) (flags :i64) (address :i64) (result :i64)) :i64
+    (if (if (= clock 1) (if (= flags 1) (= result 0) 0) 0)
+        (let ((state (- address 8)))
+            (if (if (= (word_buffer_get state 1 7) 123)
+                    (= (word_buffer_get state 2 7) 463789123) 0)
+                (let ((visits (word_buffer_get state 3 7)))
+                    (let ((saved (word_buffer_set state 3 7 (+ visits 1))))
+                        (if (= visits 0) 4 (word_buffer_get state 4 7))))
+                22))
+        22))
+
+(defn test_wall_mock_run ((state :i64)) :i64
+    (if (= (owned_wall_wait state 123463) -13)
+        (if (= (owned_wall_capture state) 123456)
+            (if (if (= (owned_wall_wait state 123463) 0) (= (word_buffer_get state 3 7) 2) 0)
+                (let ((invalid (word_buffer_set state 4 7 22)))
+                    (if (= (owned_wall_wait state 123463) -13)
+                        (let ((fail_clock (word_buffer_set state 5 7 1)))
+                            (if (if (= (owned_wall_capture state) -13)
+                                    (= (owned_wall_wait state 123463) -13) 0)
+                                (if (if (= (owned_wall_milliseconds 9223372036854775 807999999) 9223372036854775807)
+                                        (= (owned_wall_milliseconds 9223372036854775 808000000) -6) 0)
+                                    (if (if (= (owned_wall_milliseconds -1 5) -13)
+                                            (= (owned_wall_milliseconds 1 1000000000) -13) 0) 0 7)
+                                    6)
+                                5))
+                        4))
+                3)
+            2)
+        1))
+
+(defn test_wall_real_run ((state :i64)) :i64
+    (let ((before (owned_wall_capture state)))
+        (if (< 0 before)
+            (if (= (owned_wall_wait state (+ before 20)) 0)
+                (let ((after (owned_wall_capture state)))
+                    (if (< after (+ before 20)) 12
+                        ; An absolute deadline that is already past is valid.
+                        (if (= (owned_wall_wait state before) 0) 0 13)))
+                11)
+            10)))
+
+(defn test_wall_main ((real :i64)) :i64
+    (let ((state (test_map_clock)))
+        (if (< 0 state)
+            (let ((cold (word_buffer_set state 0 7 -1)))
+                (let ((status (if real (test_wall_real_run state) (test_wall_mock_run state))))
+                    (let ((released (test_wall_unmap state 4096))) status)))
+            9)))
+
+(defn test_wall_main_mock () :i64 (test_wall_main 0))
+(defn test_wall_main_real () :i64 (test_wall_main 1))

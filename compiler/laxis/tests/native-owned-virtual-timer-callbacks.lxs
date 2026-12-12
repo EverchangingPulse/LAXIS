@@ -22,7 +22,7 @@
                                             (after-ms 4 (fn (due) (advance-time-ms 1)))
                                             (advance-time-ms duration))
                                         (advance-time-ms duration))))))))
-(defn dispatch (mode duration ignored)
+(defn dispatch-existing (mode duration ignored)
     (if (= mode 0)
         (let ((x 2))
             (after-ms 2 (fn (due) (after-ms (+ x due) (fn (next) next))))
@@ -40,3 +40,12 @@
                     (after-ms 3 (fn (due) (advance-time-ms 1)))
                     (advance-time-ms duration))
                 (dispatch-periodic mode duration)))))
+
+(defn dispatch-wall (mode duration)
+    (if (= mode 10)
+        (do (after-ms 2 (fn (due) due)) (run-for-ms duration))
+        (do (after-ms 2 (fn (due) (advance-time-ms 1))) (run-for-ms duration))))
+
+(defn dispatch (mode duration ignored)
+    (if (if (= mode 10) true (= mode 11)) (dispatch-wall mode duration)
+        (dispatch-existing mode duration ignored)))

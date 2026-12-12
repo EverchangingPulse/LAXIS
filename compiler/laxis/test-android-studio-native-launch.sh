@@ -89,6 +89,29 @@ PYTHON
     ! sed -n '6,7p' "$w/debug-origin.out" | grep -Fq 'Debug snapshot line 3, byte column 8.'
     ! grep -Fq '=> Error: changed-editor-not-snapshot' "$w/debug-origin.out"
     echo "PASS: Debug reports the original snapshot location and clears stale Watch on failed Start"
+    register="(do (def seen 0) (every-ms 2 (fn (due) (set seen (+ seen due)))) (on-event 'pulse (fn (x) (+ x seen))) (clock-ms))"
+    tick="(list (advance-time-ms 5) (clock-ms) seen (emit-event 'pulse 10))"
+    wall="(do (cancel-timer 1) (after-ms 4 (fn (due) (set seen (+ seen due)))) (list (run-for-ms 20) (clock-ms) seen))"
+    timeout 90 "$qemu" "$cli" studio-request "$w" panel Console '' \
+        eval "$register" '' eval "$tick" '' eval "$wall" '' > "$w/interpreter-wall.out"
+    python3 - "$w/interpreter-wall.out" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+def consoles(item):
+    if isinstance(item, list):
+        if len(item) > 3 and item[0] == "console" and isinstance(item[3], str):
+            yield item[3]
+        else:
+            for child in item:
+                yield from consoles(child)
+models = [json.loads(row) for row in Path(sys.argv[1]).read_text().splitlines()]
+assert len(models) == 4, models
+for model, expected in zip(models[1:], ("0", "(2 5 6 (16))", "(1 25 15)")):
+    assert any(value.rstrip().splitlines()[-1] == expected
+               for value in consoles(model) if value.strip()), model
+PYTHON
+    echo "PASS: Console persists LAXIS timers/events and waits using the private relative wall clock"
     for ms in 5 6; do
         virtual_timer="(let ((x 2)) (after-ms 2 (fn (due) (after-ms (+ x due) (fn (next) next)))) (advance-time-ms $ms))"
         if [[ $ms == 5 ]]; then expected=1; else expected=2; fi
@@ -130,10 +153,78 @@ result = [part for line in Path(sys.argv[1]).read_text().splitlines()
           for part in strings(json.loads(line))]
 assert any("\n306\n" in part for part in result), result
 PYTHON
-    for name in wall event mixed-owner; do
+    event_source="(do (on-event 'tick (fn (x) (do (off-event 2) (on-event 'tick (fn (y) (+ y 10))) (+ x 1)))) (on-event 'tick (fn (x) (+ x 100))) (list (emit-event 'tick 2) (emit-event 'tick 3)))"
+    printf '%s\n' "$event_source" > "$w/projects/cli/src/owned-event.lxs"
+    task run src/owned-event.lxs Debug > "$w/event-task.out"
+    grep -Fxq '((3) (4 13))' "$w/event-task.out"
+    printf '%s\n' '(off-event 1)' > "$w/projects/cli/src/owned-event-bool.lxs"
+    task run src/owned-event-bool.lxs Debug > "$w/event-task-bool.out"
+    grep -Fxq false "$w/event-task-bool.out"
+    timeout 30 "$qemu" "$cli" studio-request "$w" run-mode '' "$event_source" > "$w/event-editor.out"
+    python3 - "$w/event-editor.out" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+def strings(item):
+    if isinstance(item, str):
+        yield item
+    elif isinstance(item, list):
+        for child in item:
+            yield from strings(child)
+result = [part for line in Path(sys.argv[1]).read_text().splitlines()
+          for part in strings(json.loads(line))]
+assert any("\n((3) (4 13))\n" in part for part in result), result
+PYTHON
+    wall_source='(let ((x 2)) (after-ms 2 (fn (due) (after-ms (+ x due) (fn (next) next)))) (let ((count (run-for-ms 20))) (+ (* count 100) (clock-ms))))'
+    printf '%s\n' "$wall_source" > "$w/projects/cli/src/owned-wall.lxs"
+    task run src/owned-wall.lxs Debug > "$w/wall-task.out"
+    grep -Fxq '220' "$w/wall-task.out"
+    timeout 30 "$qemu" "$cli" studio-request "$w" run-mode '' "$wall_source" > "$w/wall-editor.out"
+    python3 - "$w/wall-editor.out" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+def consoles(item):
+    if isinstance(item, list):
+        if len(item) > 3 and item[0] == "console" and isinstance(item[3], str):
+            yield item[3]
+        else:
+            for child in item:
+                yield from consoles(child)
+model = json.loads(Path(sys.argv[1]).read_text().splitlines()[-1])
+assert any("\n220\n" in text for text in consoles(model)), model
+PYTHON
+    combined_source="(let ((extra 1)) (on-event 'from-timer (fn (v) (do (off-event 1) (cancel-timer 2) (after-ms (+ extra v) (fn (when) when))))) (after-ms 2 (fn (due) (emit-event 'from-timer due))) (after-ms 3 (fn (due) due)) (list (advance-time-ms 2) (advance-time-ms 3) (clock-ms) (cancel-timer 2) (emit-event 'from-timer 2)))"
+    printf '%s\n' "$combined_source" > "$w/projects/cli/src/owned-combined.lxs"
+    task run src/owned-combined.lxs Debug > "$w/combined-task.out"
+    grep -Fxq '(1 1 5 false ())' "$w/combined-task.out"
+    timeout 30 "$qemu" "$cli" studio-request "$w" run-mode '' "$combined_source" > "$w/combined-editor.out"
+    python3 - "$w/combined-editor.out" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+def consoles(item):
+    if isinstance(item, list):
+        if len(item) > 3 and item[0] == "console" and isinstance(item[3], str):
+            yield item[3]
+        else:
+            for child in item:
+                yield from consoles(child)
+model = json.loads(Path(sys.argv[1]).read_text().splitlines()[-1])
+assert any("\n(1 1 5 false ())\n" in text for text in consoles(model)), model
+PYTHON
+    decision_source="(do (on-event 'tick (fn (x) x)) (after-ms 2 (fn (due) (emit-event 'tick due))) (advance-time-ms 2) (if (cancel-timer 1) 7 (if true 115 8)))"
+    printf '%s\n' "$decision_source" > "$w/projects/cli/src/owned-decision.lxs"
+    task run src/owned-decision.lxs Debug > "$w/owned-decision.out"
+    grep -Fxq '115' "$w/owned-decision.out"
+    for name in invalid-wall mixed-owner wrong-event-arity wrong-event-topic nested-event-limit cross-callback-arity nested-timer-from-event; do
         case "$name" in
-            wall) source='(run-for-ms 1)';;
-            event) source="(emit-event 'test 1)";;
+            invalid-wall) source='(run-for-ms -1)';;
+            wrong-event-arity) source="(do (on-event 'tick (fn (x y) y)) (emit-event 'tick 1))";;
+            wrong-event-topic) source="(emit-event 1 1)";;
+            cross-callback-arity) source="(do (on-event 'tick (fn (x y) y)) (after-ms 2 (fn (due) (emit-event 'tick due))) (advance-time-ms 5))";;
+            nested-timer-from-event) source="(do (on-event 'tick (fn (x) (advance-time-ms 1))) (after-ms 2 (fn (due) (emit-event 'tick due))) (advance-time-ms 5))";;
+            nested-event-limit) source="(do (on-event 'deep (fn (x) (emit-event 'deep x))) (emit-event 'deep 1))";;
             mixed-owner) source="(do (after-ms 1 (fn (due) due)) $restart_source)";;
         esac
         printf '%s\n' "$source" > "$w/projects/cli/src/$name.lxs"
@@ -143,14 +234,20 @@ PYTHON
         grep -Fxq 'FAIL TASK' "$w/$name.out"
         if [[ $name == mixed-owner ]]; then
             grep -Fq 'Native Run cannot combine virtual timers with the restart owner.' "$w/$name.out"
-        else
-            grep -Fq 'Native virtual timer Run supports only after-ms, every-ms, cancel-timer, clock-ms, and advance-time-ms.' "$w/$name.out"
         fi
     done
-    echo "PASS: editor and project Native Run use closed virtual timers and reject wall/event and mixed owners"
+    task run src/owned-combined.lxs Debug > "$w/combined-fresh.out"
+    grep -Fxq '(1 1 5 false ())' "$w/combined-fresh.out"
+    echo "PASS: Native Run owns timer/event cross-callbacks together, rejects nested advancement and protects restart ownership"
     # Open Project commands, select its offered file-command, then render the Console.
-    for expected in 2 306; do
-        if [[ $expected == 2 ]]; then menu_source=$virtual_timer; else menu_source=$periodic_source; fi
+    for case_name in one-shot periodic event wall combined; do
+        case "$case_name" in
+            one-shot) menu_source=$virtual_timer; expected=2;;
+            periodic) menu_source=$periodic_source; expected=306;;
+            event) menu_source=$event_source; expected='((3) (4 13))';;
+            wall) menu_source=$wall_source; expected=220;;
+            combined) menu_source=$combined_source; expected='(1 1 5 false ())';;
+        esac
         printf '%s\n' "$menu_source" > "$w/projects/cli/src/main.lxs"
         timeout 90 "$qemu" "$cli" studio-request "$w" switch-project cli '' \
             project-menu '' "$menu_source" file-command run-project-plan "$menu_source" \
@@ -174,7 +271,7 @@ assert any(text.strip() == sys.argv[2] for text in consoles(models[-1])), models
 PYTHON
     done
     printf '%s\n' '(* 6 7)' > "$w/projects/cli/src/main.lxs"
-    echo "PASS: Project menu runs one-shot and periodic virtual timers for a single-file project"
+    echo "PASS: Project menu runs one-shot, periodic, event, wall-clock and combined flows in a single-file project"
     status=0
     task run ../out.lxs Debug > "$w/reject.out" || status=$?
     test "$status" -eq 1

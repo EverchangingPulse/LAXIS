@@ -11,20 +11,26 @@
         (let ((words (word_buffer_get canonical 1 n)) (ro (word_buffer_get canonical 2 n))
               (ro_size (word_buffer_get canonical 3 n)))
             (if (boxed_run_layout_ok words ro ro_size)
-                (boxed_run_round_page (+ (boxed_run_ro_targets ro ro_size) 160)) 0))
+                (boxed_run_round_page (+ (boxed_run_ro_targets ro ro_size) (* (boxed_run_import_count) 8))) 0))
         0))
 
 ; Read only a record which passed the exact canonical/candidate and typed
 ; relocation validation. Common numeric/closure imports do not arm an owner.
-; 10..14 remain restart-only; 15..19 are virtual-only. Never arm both.
+; 10..14 remain restart-only; 15..19 plus 23 are owned time, 20..22 events.
+; 24..25 are pure Boolean boxing and truth, with no scheduler capability.
+; Only the bounded timer/event pair may share an owner. Restart mixes reject.
 (defn boxed_run_import_lane ((record :i64) (n :i64) (at :i64) (bits :i64)) :i64
-    (if (= at n) (if (= bits 3) -52 bits)
+    (if (= at n)
+        (if (if (= bits 0) 1 (if (= bits 1) 1 (if (= bits 2) 1 (if (= bits 4) 1 (= bits 6))))) bits -52)
         (let ((kind (word_buffer_get record at n))
               (id (word_buffer_get record (+ at 2) n)))
             (boxed_run_import_lane record n (+ at 4)
                 (if (= kind 1)
-                    (if (< 14 id) (bit-or bits 2)
-                        (if (< 9 id) (bit-or bits 1) bits))
+                    (if (< 23 id) bits
+                    (if (= id 23) (bit-or bits 2)
+                        (if (< 19 id) (bit-or bits 4)
+                            (if (< 14 id) (bit-or bits 2)
+                                (if (< 9 id) (bit-or bits 1) bits)))))
                     bits)))))
 
 (defn boxed_run_virtual_open () :i64
@@ -57,8 +63,34 @@
                     (if (= released 0) result -53)))
             child)))
 
+(defn boxed_run_event_block_words () :i64
+    ; One bounded 64-row table, 64 disjoint 66-word nested lanes, inert prefix.
+    (+ 25 (+ (+ 8 (* 64 3)) (* 64 66))))
+(defn boxed_run_timer_event_ready ((child :i64) (storage :i64) (words :i64)) :i64
+    (let ((events (boxed_run_event_prepare_combined child storage words)))
+        (if (= events 0)
+            (boxed_run_virtual_bind_combined child storage (boxed_run_virtual_words 64))
+            events)))
+(defn boxed_run_event_child ((parent :i64) (entry :i64) (mixed :i64)) :i64
+    (let ((child (boxed_run_bare_child_open)))
+        (if (< 0 child)
+            (let ((words (if mixed (boxed_run_event_combined_words) (boxed_run_event_block_words))))
+                (let ((storage (boxed_run_map 0 (* words 8) 3 34 -1 0)))
+                    (if (< 0 storage)
+                        (let ((ready (if mixed (boxed_run_timer_event_ready child storage words)
+                                                (boxed_run_event_attach child storage words 64 64))))
+                            (let ((result (if (= ready 0)
+                                            (boxed_run_copy_result parent child (boxed_run_entry child entry)) ready)))
+                                (let ((disposed (boxed_run_unmap storage (* words 8)))
+                                      (released (boxed_run_unmap child (boxed_run_child_span))))
+                                    (if (if (= disposed 0) (= released 0) 0) result -53))))
+                        (let ((closed (boxed_run_unmap child (boxed_run_child_span)))) -53))))
+            child)))
+
 (defn boxed_run_child ((parent :i64) (entry :i64) (lane :i64)) :i64
-    (if (= lane 2)
+    (if (= lane 6) (boxed_run_event_child parent entry 1)
+    (if (= lane 4) (boxed_run_event_child parent entry 0)
+        (if (= lane 2)
         (boxed_run_virtual_child parent entry)
         (let ((child (boxed_run_child_open)))
             (if (< 0 child)
@@ -68,7 +100,7 @@
                             (boxed_run_retire_result parent child result))
                         (let ((released (boxed_run_unmap child (boxed_run_child_span))))
                             (if (< released 0) -53 prepared))))
-                -53))))
+                -53))))))
 
 (defn boxed_run_sealed ((parent :i64) (out :i64) (size :i64)
                        (ro :i64) (entry :i64) (lane :i64)) :i64

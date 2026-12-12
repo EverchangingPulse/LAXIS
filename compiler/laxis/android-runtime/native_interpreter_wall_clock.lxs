@@ -1,0 +1,41 @@
+; Private interpreter wall ABI. The public Studio owner currently supplies
+; a legacy LP64 attachment. Borrow only its immutable origin and check both
+; owner backlinks; the timer queue/event rows never participate here.
+(defn interpreter_wall_origin ((env :i64)) :i64
+    (if (word_buffer_valid env 15)
+        (let ((session (word_buffer_get env 14 15)))
+            (if (if (= (word_buffer_get env 9 15) 0)
+                    (if (< 0 (word_buffer_get env 0 15)) (word_buffer_valid session 25) 0) 0)
+                (if (if (= (word_buffer_get session 15 25) 1)
+                        (if (= (word_buffer_get session 8 25) env)
+                            (= (word_buffer_get session 14 25) env) 0) 0)
+                    (let ((origin (word_buffer_get session 0 25)))
+                        (if (< origin 0) -3 origin))
+                    -3)
+                -3))
+        -3))
+
+; Use the absolute clock's integer millisecond sample, not the native Run
+; fraction. The old interpreter deadline ABI is relative to the owner
+; origin; its fractional target was always rounded down to milliseconds.
+(defn interpreter_wall_now_with ((env :i64) (scratch :i64)) :i64
+    (let ((origin (interpreter_wall_origin env)))
+        (if (< origin 0) origin
+            (let ((now (owned_wall_capture scratch)))
+                (if (< now 0) -1
+                    (let ((elapsed (timer_clock_elapsed now origin)))
+                        (if (< elapsed 0) elapsed (owned_timer_box env elapsed))))))))
+
+(defn interpreter_wall_wait_with ((env :i64) (value :i64) (scratch :i64)) :i64
+    (let ((origin (interpreter_wall_origin env)))
+        (if (< origin 0) origin
+            (let ((arena (word_buffer_get env 0 15)))
+                (if (= (owned_timer_kind arena value) 3)
+                    (let ((now (owned_wall_capture scratch)))
+                        (if (< now 0) -1
+                            (let ((target (timer_clock_deadline now origin (owned_timer_word arena value))))
+                                (if (< target 0) target
+                                    (if (= target now) (interpreter_wall_unit env)
+                                        (let ((status (owned_wall_deadline scratch target 0)))
+                                            (if (< status 0) -1 (interpreter_wall_unit env))))))))
+                    -52)))))

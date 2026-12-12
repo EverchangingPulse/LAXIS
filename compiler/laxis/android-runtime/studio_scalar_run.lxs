@@ -12,9 +12,15 @@
 (defn studio-scalar-run-source (source)
     (studio-native-run-source source))
 
+; Native Run returns a typed value. Text is already a display string;
+; render all other values with the bounded native datum printer instead
+; of the restricted text+ scalar/flat-word-list conversion.
+(defn studio-native-run-display (value)
+    (if (string? value) value (studio-data-repr value)))
+
 (defn run-selected-mode ()
     (let ((result (studio-scalar-run-source buffer)))
-        (set output (text+ output "\n> " active "\n" (at result 1) "\n"))
+        (set output (text+ output "\n> " active "\n" (studio-native-run-display (at result 1)) "\n"))
         (set problems (if (car result) "No runtime errors in last run." (at result 1)))
         (set status (if (car result) "Native Run succeeded" "Native Run failed"))
         (set panel (if (car result) "Console" "Problems"))))
@@ -37,7 +43,7 @@
 
 (defn ps-run-plan ()
     (let ((result (studio-project-run-plan (ps-root))))
-        (set output (text+ (at result 1) "\n"))
+        (set output (text+ (studio-native-run-display (at result 1)) "\n"))
         (set status (if (car result) "Project run succeeded" "Project run failed"))
         (set panel (if (car result) "Console" "Problems"))
         (set bottom-visible true)

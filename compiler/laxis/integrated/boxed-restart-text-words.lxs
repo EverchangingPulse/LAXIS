@@ -122,6 +122,13 @@
               (+ (* (% bit 32) 524288)
                  (+ (* (arm64-bits (arm64-restart-scaled delta 1 -8192 8191) 16384) 32) reg))))))
 
+(defn arm64-restart-compare-branch (op args labels site limit)
+    (arm64-require (= (length args) 2) "Wrong boxed ARM64 compare branch arity")
+    (let ((reg (arm64-restart-reg (car args)))
+          (delta (arm64-restart-branch-site labels (at args 1) site limit)))
+        (+ (if (eq? op "cbz") #xb4000000 #xb5000000)
+            (+ (* 32 (arm64-bits (arm64-restart-scaled delta 1 -262144 262143) 524288)) reg))))
+
 (defn arm64-restart-encode-text-word (line labels site limit reloc)
     (let ((op (arm64-restart-token line 4)))
         (if reloc
@@ -138,6 +145,8 @@
                             (arm64-require (= (length args) 1) "Wrong boxed ARM64 branch arity")
                             (+ (arm64-relative 'jump (arm64-restart-branch-site labels (car args) site limit))
                                (if (eq? op "bl") #x80000000 0)))
+                        ((if (eq? op "cbz") true (eq? op "cbnz"))
+                            (arm64-restart-compare-branch op args labels site limit))
                         ((if (eq? op "tbz") true (eq? op "tbnz"))
                             (arm64-restart-test-branch op args labels site limit))
                         ((if (eq? op "add") true (eq? op "sub"))

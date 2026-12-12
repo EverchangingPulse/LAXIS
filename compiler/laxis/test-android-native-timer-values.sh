@@ -23,7 +23,13 @@ if $owned; then
         "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" \
         -lm -o owned-virtual-timer
     timeout 15 "$qemu" ./owned-virtual-timer
-    echo "PASS: ARM64 owned virtual clock, once/periodic scheduling, cancellation, reentry and isolation without C timer runtime"
+    for clock_mode in mock real; do
+        bash "$root/build-native-timer-queue-assembly.sh" "--owned-wall-clock-$clock_mode" "$bootstrap" "$clock_mode.S"
+        "$llvm/aarch64-linux-android26-clang" -static -Wl,--no-undefined \
+            "$clock_mode.S" "$root/standalone-proof/bionic-test-tls.S" -o "$clock_mode"
+        timeout 15 "$qemu" "./$clock_mode"
+    done
+    echo "PASS: ARM64 owned clocks, virtual/wall scheduling, cancellation, reentry and isolation without C timer runtime"
     exit
 fi
 cat > timers.lxs <<'LXS'

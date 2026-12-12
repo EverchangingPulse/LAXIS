@@ -1,0 +1,8 @@
+; Shared private layout for combined compiled timer and event ownership.
+; The legacy 25-word prefix stays completely zero; the mode is the timer
+; header magic, not a legacy callback-cache field. Timer/event rows disjoint.
+(defn event_timer_owner_capacity () :i64 64)
+(defn event_timer_owner_levels () :i64 64)
+(defn event_timer_owner_magic () :i64 5498704197976141145)
+(defn event_timer_owner_timer_words () :i64
+    (+ 25 (+ (+ 8 (* (event_timer_owner_capacity) 4)) 3)))

@@ -16,7 +16,8 @@
       "events are not allowed in parallel branches"
       "expected timer callback"
       "expected event callback"
-      "incorrect argument count"))
+      "incorrect argument count"
+      "monotonic clock sample or wait failed"))
 
 (defn timer-condition-load-literal (label literal target)
     (let ((bytes (text->codepoints literal)) (data (text+ label "_bytes")))

@@ -2,7 +2,8 @@
 ; entries, not bytecode records and not interpreter fallbacks.
 ; -2 invalid interval, -3 invalid state/input, -4 capacity, -5 budget,
 ; -6 clock overflow, -7 nested advancement, -8 ID exhaustion,
-; -12 invalid advance duration. Other platform/callback errors propagate.
+; -12 invalid advance duration, -13 owned monotonic clock failure.
+; Other platform/callback errors propagate.
 ; Untouched backing is never read. The live scan prefix is bounded by the
 ; last occupied row, not by the size of the owner's reservation.
 (defn timer_add ((base :i64) (offset :i64)) :i64
@@ -144,10 +145,11 @@
 (defn timer_condition_reason ((operation :i64) (status :i64)) :i64
     (if (= status -9) 9
     (if (= status -10) 10
+    (if (if (= operation 5) (= status -13) 0) 17
     (if (= status -11) (if (= operation 3) 11 (if (< operation 6) 12 13))
     (if (< operation 2) (timer_schedule_reason status)
     (if (if (= operation 4) 1 (= operation 5)) (timer_advance_reason status)
-        (timer_event_reason operation status)))))))
+        (timer_event_reason operation status))))))))
 
 (defn timer_project_status ((env :i64) (operation :i64) (status :i64)) :i64
     (if (if (< operation 0) 1 (< 8 operation)) status

@@ -692,6 +692,10 @@ function(laxis_add_boxed_restart_abi target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_boxed_restart_imports.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_boxed_restart_image.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_boxed_restart_activation.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/event_registry.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_timer_event_layout.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_owned_event.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_owned_event_activation.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_boxed_restart_scan.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_boxed_restart_producer.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/boxed-restart-text-words.lxs"
@@ -706,7 +710,11 @@ function(laxis_add_boxed_restart_abi target)
         DEPENDS "${timer_driver}" "${restart_BOOTSTRAP}" ${compiler_inputs}
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/timer_queue.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/timer_condition_literals.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_timer_event_layout.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_owned_virtual_timer.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_owned_wall_clock.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/timer_clock_policy.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_interpreter_wall_clock.lxs"
         VERBATIM)
     add_library("${target}" STATIC "${generated}" "${timer_generated}")
     laxis_add_boxed_link_prepare("${target}_relocations" BOOTSTRAP "${restart_BOOTSTRAP}")

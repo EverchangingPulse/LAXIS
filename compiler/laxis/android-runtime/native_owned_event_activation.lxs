@@ -1,0 +1,85 @@
+; Native event-only activation. The child supplies one exclusive zeroed
+; span. A 25-word inert boxed-cache prefix precedes the event state. It has
+; no legacy queue/clock and is never published as a Lisp handle. The last
+; two words pin this private mode and bound the typed state after it.
+; Combined activation uses a distinct private timer marker and does not
+; write into the legacy prefix. Neither case is the public Studio owner.
+(defn owned_event_prefix_words () :i64 25)
+(defn owned_event_prefix_magic () :i64 5498704197976141144)
+(defn owned_event_attach ((env :i64) (prefix :i64) (words :i64)
+                          (capacity :i64) (levels :i64)) :i64
+    (if (if (owned_event_params capacity levels)
+            (if (owned_event_owner_ok prefix words env) (= (word_buffer_get env 14 2311) 0) 0) 0)
+        (let ((sw (owned_event_span capacity levels)))
+            (if (if (= words (+ sw (owned_event_prefix_words)))
+                    (owned_event_blank prefix words 0) 0)
+                (let ((status (owned_event_bind (+ prefix (* 8 (owned_event_prefix_words))) sw env capacity levels)))
+                    (if (< status 0) status
+                        (let ((size (word_buffer_set prefix 23 (owned_event_prefix_words) sw))
+                              (kind (word_buffer_set prefix 24 (owned_event_prefix_words) (owned_event_prefix_magic))))
+                            (word_buffer_set env 14 2311 prefix))))
+                -52))
+        -52))
+(defn owned_event_combined_prefix ((prefix :i64) (env :i64)) :i64
+    ; The combined prefix has no legacy/cache metadata at all. The
+    ; launcher supplies a private timer span before the event storage.
+    (if (owned_event_blank prefix (owned_event_prefix_words) 0)
+        (let ((q (+ prefix (* 8 (owned_event_prefix_words)))))
+            (if (= (word_buffer_get q 0 8) (event_timer_owner_magic))
+                (if (= (word_buffer_get q 1 8) env)
+                    (= (word_buffer_get q 2 8) (event_timer_owner_capacity)) 0) 0))
+        0))
+
+(defn owned_event_combined_words () :i64
+    (+ (event_timer_owner_timer_words)
+        (owned_event_span (event_timer_owner_capacity) (event_timer_owner_levels))))
+(defn owned_event_prepare_combined ((env :i64) (prefix :i64) (words :i64)) :i64
+    (if (if (= words (owned_event_combined_words)) (owned_event_owner_ok prefix words env) 0)
+        (if (if (= (word_buffer_get env 14 2311) 0) (owned_event_blank prefix words 0) 0)
+            (let ((timer_words (event_timer_owner_timer_words)))
+                (owned_event_bind (+ prefix (* timer_words 8)) (- words timer_words) env
+                    (event_timer_owner_capacity) (event_timer_owner_levels)))
+            -52)
+        -52))
+
+(defn owned_event_solo_prefix ((prefix :i64)) :i64
+    (= (word_buffer_get prefix 24 (owned_event_prefix_words)) (owned_event_prefix_magic)))
+(defn owned_event_session ((env :i64)) :i64
+    (if (word_buffer_valid env 2311)
+        (if (= (word_buffer_get env 9 2311) 0)
+            (let ((prefix (word_buffer_get env 14 2311)))
+                (if (word_buffer_valid prefix (owned_event_prefix_words))
+                    (if (= (word_buffer_get prefix 15 (owned_event_prefix_words)) 0)
+                        (if (owned_event_solo_prefix prefix)
+                            (let ((sw (word_buffer_get prefix 23 (owned_event_prefix_words))))
+                                (if (if (< 7 sw) (< sw 671000) 0)
+                                    (if (owned_event_owner_ok prefix (+ sw (owned_event_prefix_words)) env) prefix -52)
+                                    -52))
+                            (if (owned_event_combined_prefix prefix env)
+                                (if (owned_event_owner_ok prefix (owned_event_combined_words) env) prefix -52) -52))
+                        -52)
+                    -52))
+            -50)
+        -52))
+(defn owned_event_session_base ((prefix :i64)) :i64
+    (+ prefix (* 8 (if (owned_event_solo_prefix prefix)
+        (owned_event_prefix_words) (event_timer_owner_timer_words)))))
+(defn owned_event_session_words ((prefix :i64)) :i64
+    (if (owned_event_solo_prefix prefix) (word_buffer_get prefix 23 (owned_event_prefix_words))
+        (owned_event_span (event_timer_owner_capacity) (event_timer_owner_levels))))
+(defn owned_event_session_on ((env :i64) (topic :i64) (callback :i64)) :i64
+    (let ((prefix (owned_event_session env)))
+        (if (< prefix 0) prefix
+            (owned_event_on (owned_event_session_base prefix) (owned_event_session_words prefix) env topic callback))))
+(defn owned_event_session_off ((env :i64) (id :i64)) :i64
+    (let ((prefix (owned_event_session env)))
+        (if (< prefix 0) prefix
+            (let ((arena (word_buffer_get env 0 2311)))
+                (if (= (owned_event_kind arena id) 3)
+                    (let ((status (owned_event_off (owned_event_session_base prefix)
+                                    (owned_event_session_words prefix) env (owned_event_word arena id))))
+                        (if (< status 0) status (owned_event_bool env status))) -52)))))
+(defn owned_event_session_emit ((env :i64) (topic :i64) (value :i64)) :i64
+    (let ((prefix (owned_event_session env)))
+        (if (< prefix 0) prefix
+            (owned_event_emit (owned_event_session_base prefix) (owned_event_session_words prefix) env topic value))))

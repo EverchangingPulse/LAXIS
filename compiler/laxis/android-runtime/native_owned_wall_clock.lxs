@@ -1,0 +1,48 @@
+; Private LP64 monotonic wait storage owned by one active outer scheduler.
+; Word 0 is the captured sub-millisecond remainder (or -1 when not ready).
+; Words 1–2 form an Android timespec. Never borrow this span from guest data.
+; All deadline/retry policy is LAXIS; the two transport leaves are POSIX calls.
+(defn owned_wall_words () :i64 3)
+(defn owned_wall_milliseconds ((seconds :i64) (nanos :i64)) :i64
+    (if (if (< seconds 0) 0 (if (< nanos 0) 0 (< nanos 1000000000)))
+        (if (< 9223372036854775 seconds) -6
+            (let ((whole (* seconds 1000)) (part (word_div nanos 1000000)))
+                (if (< (- 9223372036854775807 whole) part) -6 (+ whole part))))
+        -13))
+
+(defn owned_wall_sample ((state :i64)) :i64
+    (let ((sample (owned_wall_gettime 1 (+ state 8))))
+        (if (= sample 0)
+            (let ((seconds (word_buffer_get state 1 (owned_wall_words)))
+                  (nanos (word_buffer_get state 2 (owned_wall_words))))
+                (let ((milliseconds (owned_wall_milliseconds seconds nanos)))
+                    (if (< milliseconds 0) milliseconds
+                        (if (= (word_buffer_set state 0 (owned_wall_words) (word_rem nanos 1000000)) 0)
+                            milliseconds -13))))
+            -13)))
+
+(defn owned_wall_capture ((state :i64)) :i64
+    (if (word_buffer_valid state (owned_wall_words))
+        (if (= (word_buffer_set state 0 (owned_wall_words) -1) 0)
+            (owned_wall_sample state) -13)
+        -3))
+
+(defn owned_wall_absolute_sleep ((address :i64)) :i64
+    (let ((status (owned_wall_clock_nanosleep 1 1 address 0)))
+        (if (= status 0) 0
+            ; POSIX clock_nanosleep returns positive errno, not -errno.
+            (if (= status 4) (owned_wall_absolute_sleep address) -13))))
+
+(defn owned_wall_deadline ((state :i64) (deadline :i64) (fraction :i64)) :i64
+    (if (if (= (word_buffer_set state 1 (owned_wall_words) (word_div deadline 1000)) 0)
+            (= (word_buffer_set state 2 (owned_wall_words)
+                (+ (* (word_rem deadline 1000) 1000000) fraction)) 0) 0)
+        (owned_wall_absolute_sleep (+ state 8))
+        -13))
+
+(defn owned_wall_wait ((state :i64) (deadline :i64)) :i64
+    (if (if (< deadline 0) 0 (word_buffer_valid state (owned_wall_words)))
+        (let ((fraction (word_buffer_get state 0 (owned_wall_words))))
+            (if (if (< fraction 0) 0 (< fraction 1000000))
+                (owned_wall_deadline state deadline fraction) -13))
+        -3))

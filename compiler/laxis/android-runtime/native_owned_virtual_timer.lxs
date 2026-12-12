@@ -8,7 +8,9 @@
 ; Each private row holds id, due, period and a boxed callback.
 (defn owned_timer_legacy_words () :i64 25)
 (defn owned_timer_magic () :i64 5498704197976141142)
-(defn owned_timer_core_words ((capacity :i64)) :i64 (+ 8 (* capacity 4)))
+(defn owned_timer_rows_end ((capacity :i64)) :i64 (+ 8 (* capacity 4)))
+(defn owned_timer_core_words ((capacity :i64)) :i64
+    (+ (owned_timer_rows_end capacity) (owned_wall_words)))
 (defn owned_timer_words ((capacity :i64)) :i64
     (+ (owned_timer_legacy_words) (owned_timer_core_words capacity)))
 (defn owned_timer_private ((prefix :i64)) :i64
@@ -52,16 +54,31 @@
         (word_buffer_set env 14 15 prefix)
         -52))
 
-(defn owned_timer_bind ((env :i64) (prefix :i64) (words :i64) (capacity :i64)) :i64
+(defn owned_timer_bind_mode ((env :i64) (prefix :i64) (words :i64)
+                             (capacity :i64) (magic :i64)) :i64
     (if (if (if (< 0 capacity) (< capacity 1025) 0)
             (if (= words (owned_timer_words capacity)) (owned_timer_attachable env prefix words) 0) 0)
         (let ((q (owned_timer_private prefix)))
             (let ((owner (word_buffer_set q 1 8 env))
                   (cap (word_buffer_set q 2 8 capacity))
                   (next (word_buffer_set q 3 8 1))
-                  (mark (word_buffer_set q 0 8 (owned_timer_magic))))
+                  (mark (word_buffer_set q 0 8 magic)))
                 (word_buffer_set env 14 15 prefix)))
         -52))
+(defn owned_timer_bind ((env :i64) (prefix :i64) (words :i64) (capacity :i64)) :i64
+    (owned_timer_bind_mode env prefix words capacity (owned_timer_magic)))
+
+; Launcher calls this only after binding the disjoint private event span.
+; The regular timer binder validates the entire still-blank timer prefix
+; and publishes only when both sides are ready.
+(defn owned_timer_bind_combined ((env :i64) (prefix :i64) (words :i64)) :i64
+    (owned_timer_bind_mode env prefix words
+        (event_timer_owner_capacity) (event_timer_owner_magic)))
+(defn owned_timer_marker_ok ((q :i64)) :i64
+    (let ((magic (word_buffer_get q 0 8)))
+        (if (= magic (owned_timer_magic)) 1
+            (if (= magic (event_timer_owner_magic))
+                (= (word_buffer_get q 2 8) (event_timer_owner_capacity)) 0))))
 (defn owned_timer_queue ((env :i64)) :i64
     (if (word_buffer_valid env 15)
         (if (= (word_buffer_get env 9 15) 0)
@@ -69,7 +86,7 @@
                 (if (word_buffer_valid prefix (owned_timer_legacy_words))
                     (if (= (word_buffer_get prefix 15 (owned_timer_legacy_words)) 0)
                         (let ((q (owned_timer_private prefix)))
-                            (if (= (word_buffer_get q 0 8) (owned_timer_magic))
+                            (if (owned_timer_marker_ok q)
                                 (if (= (word_buffer_get q 1 8) env) q -3) -3))
                         -3) -3))
             -3)
@@ -119,9 +136,21 @@
                         (let ((result (owned_timer_apply env function -1 (+ q 56) 1)))
                             (let ((cleared (word_buffer_set q 7 8 0)))
                                 (if (< result 0) result 0)))))))))
-; This owned slice has no wall-clock authority. No C fallback.
-(defn timer_wall_now ((q :i64)) :i64 -3)
-(defn timer_wall_sleep ((q :i64) (deadline :i64)) :i64 -3)
+(defn owned_timer_wall_state ((q :i64)) :i64
+    (+ q (* 8 (owned_timer_rows_end (timer_field q 0)))))
+(defn timer_wall_now ((q :i64)) :i64
+    (owned_wall_capture (owned_timer_wall_state q)))
+(defn timer_wall_sleep ((q :i64) (deadline :i64)) :i64
+    (owned_wall_wait (owned_timer_wall_state q) deadline))
+
+(defn owned_timer_run ((env :i64) (duration :i64)) :i64
+    (let ((q (owned_timer_queue env)))
+        (if (< q 0) q
+            (let ((arena (owned_timer_arena env)))
+                (let ((status (timer_project_status env 5
+                                (if (= (owned_timer_kind arena duration) 3)
+                                    (timer_advance q (owned_timer_word arena duration) 1) -9))))
+                    (if (< status 0) status (owned_timer_box env status)))))))
 
 (defn owned_timer_schedule ((env :i64) (delay :i64) (function :i64) (periodic :i64)) :i64
     (let ((q (owned_timer_queue env)))

@@ -1,0 +1,21 @@
+; Runtime emitter shared by the boxed activation image and focused proof.
+; Shared policy functions/transport leaves are renamed together, never copied.
+(defn owned-event-namespace (node)
+    (if (cons? node)
+        (cons (owned-event-namespace (car node)) (owned-event-namespace (cdr node)))
+        (if (symbol? node)
+            (let ((name (text+ node)))
+                (if (text-prefix? name "event_") (read (text+ "owned_core_" name)) node))
+            node)))
+
+(defn emit-owned-event-runtime (src)
+    (list true (arm64-standalone-reader-unit (map owned-event-namespace (read src))
+        '((native_buffer_capability 0 "")
+          (unsigned-half 0 "")
+          (owned_event_kind 2 "laxis_arena_kind")
+          (owned_event_word 2 "laxis_arena_scalar_payload")
+          (owned_event_box 2 "laxis_native_box_i64")
+          (owned_event_bool 2 "laxis_native_startup_bool")
+          (owned_event_arity 2 "laxis_native_callable_arity")
+          (owned_event_apply 5 "laxis_reader_native_apply")
+          (owned_event_pair 3 "laxis_native_startup_pair")))))

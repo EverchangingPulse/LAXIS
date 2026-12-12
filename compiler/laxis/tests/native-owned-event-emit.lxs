@@ -1,0 +1,15 @@
+; Native fixture generator, concatenate after the standalone ARM64 reader
+; emitter support units. 'emit' takes event_registry.lxs, native_owned_event.lxs
+; and native-owned-event-owner.lxs as one parenthesized source string.
+; Link against value-arena.S, native-callable-slots.S and Bionic tester TLS;
+; set main=laxis_reader_test. No event-registry C or C test harness is used.
+(defn emit (src)
+    (list true (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")
+          (unsigned-half 0 "")
+          (owned_event_kind 2 "laxis_arena_kind")
+          (test_word 2 "laxis_arena_scalar_payload")
+          (test_init 4 "laxis_arena_init")
+          (test_scalar 3 "laxis_arena_scalar")
+          (test_symbol 3 "laxis_arena_symbol_allocate")
+          (test_closure 3 "laxis_native_closure_slot_new")))))

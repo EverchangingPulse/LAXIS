@@ -1,0 +1,77 @@
+; Real boxed assembly callbacks. No simulated invocation dispatcher.
+(defn real_event_run ((env :i64) (argv :i64) (mode :i64) (input :i64)) :i64
+    (let ((m (test_box env mode)) (v (test_box env input)))
+        (if (if (< 0 m) (< 0 v) 0)
+            (let ((a (word_buffer_set argv 0 3 m))
+                  (b (word_buffer_set argv 1 3 v)))
+                (test_dispatch env argv 3)) -53)))
+(defn real_event_equal ((env :i64) (value :i64) (expected :i64)) :i64
+    (let ((arena (word_buffer_get env 0 2311)))
+        (if (= (test_kind arena value) 3) (= (test_word arena value) expected) 0)))
+(defn real_event_single ((env :i64) (value :i64) (expected :i64)) :i64
+    (let ((arena (word_buffer_get env 0 2311)))
+        (if (= (test_kind arena value) 2)
+            (if (real_event_equal env (arena_car arena value) expected)
+                (= (arena_cdr arena value) 0) 0) 0)))
+(defn real_event_sample ((env :i64) (arg :i64)) :i64
+    (let ((result (real_event_run env arg 0 0)) (arena (word_buffer_get env 0 2311)))
+        (if (= (test_kind arena result) 2)
+            (let ((first (arena_car arena result)) (tail (arena_cdr arena result)))
+                (if (real_event_single env first 3)
+                    (if (if (= (test_kind arena tail) 2) (= (arena_cdr arena tail) 0) 0)
+                        (let ((second (arena_car arena tail)))
+                            (if (= (test_kind arena second) 2)
+                                (if (real_event_equal env (arena_car arena second) 4)
+                                    (real_event_single env (arena_cdr arena second) 13) 0) 0)) 0) 0)) 0)))
+(defn real_event_nested ((env :i64) (arg :i64)) :i64
+    (let ((result (real_event_run env arg 5 2)) (arena (word_buffer_get env 0 2311)))
+        (if (if (= (test_kind arena result) 2) (= (arena_cdr arena result) 0) 0)
+            (real_event_single env (arena_car arena result) 33) 0)))
+(defn real_event_nil ((env :i64) (arg :i64)) :i64
+    (let ((result (real_event_run env arg 6 19)) (arena (word_buffer_get env 0 2311)))
+        (if (= (test_kind arena result) 2)
+            (if (= (arena_car arena result) 0) (= (arena_cdr arena result) 0) 0) 0)))
+(defn real_event_depth_fail ((env :i64) (arg :i64)) :i64
+    (= (real_event_run env arg 7 2) -5))
+(defn real_event_callback_fail ((env :i64) (arg :i64)) :i64
+    (let ((result (real_event_run env arg 9 2)))
+        (if (< result 0)
+            (if (< 0 (test_condition_from env result)) 1 (= result -52)) 0)))
+(defn real_event_scratch_clear ((prefix :i64) (at :i64)) :i64
+    (if (= at 195) 1
+        (if (= (word_buffer_get prefix at 195) 0)
+            (real_event_scratch_clear prefix (+ at 1)) 0)))
+(defn real_event_isolation ((a :i64) (b :i64) (arg :i64)) :i64
+    (if (real_event_sample a arg)
+        (if (= (real_event_run b arg 4 19) 0)
+            (if (real_event_sample b arg)
+                (let ((id (real_event_run a arg 1 0)))
+                    (if (real_event_equal a id 5)
+                        (let ((failure (real_event_run a arg 2 99)))
+                            (if (= failure -51)
+                                (let ((removed (real_event_run a arg 3 5)) (arena (word_buffer_get a 0 2311)))
+                                    (if (if (= (test_kind arena removed) 4)
+                                            (= (test_word arena removed) 1) 0)
+                                        (if (= (real_event_run a arg 2 99) 0) 0 10) 9)) 8)) 7))
+                6) 5) 4))
+(defn real_event_ready ((env :i64) (arena :i64) (prefix :i64)) :i64
+    (if (= (test_init arena 98336 1024 65536) 0)
+        (let ((saved (word_buffer_set env 0 2311 arena)))
+            (test_attach env prefix 195 12 9)) -53))
+(defn test () :i64
+    (let ((a (static_word_buffer 2311)) (b (static_word_buffer 2311))
+          (aa (static_word_buffer 12292)) (ba (static_word_buffer 12292))
+          (ap (static_word_buffer 195)) (bp (static_word_buffer 195))
+          (arg (static_word_buffer 3)))
+        (if (= (real_event_ready a aa ap) 0)
+            (if (= (real_event_ready b ba bp) 0)
+                (let ((proof (real_event_isolation a b arg)))
+                    (if (= proof 0)
+                        (if (real_event_nested a arg)
+                            (if (real_event_nil a arg)
+                                (if (real_event_depth_fail a arg)
+                                    (if (real_event_callback_fail a arg)
+                                        (if (= (real_event_run a arg 8 9) 0)
+                                            (if (real_event_scratch_clear ap 69)
+                                                (if (real_event_scratch_clear bp 69) 0 17) 16) 15) 14) 13) 12) 11)
+                        proof)) 2) 1)))

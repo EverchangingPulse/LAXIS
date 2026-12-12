@@ -4,8 +4,10 @@ set -euo pipefail
 mode=stock
 if [[ ${1:-} == --owned-virtual ]]; then mode=owned; shift
 elif [[ ${1:-} == --owned-virtual-runtime ]]; then mode=runtime; shift
-elif [[ ${1:-} == --owned-virtual-fixture ]]; then mode=fixture; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--owned-virtual | --owned-virtual-runtime | --owned-virtual-fixture] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+elif [[ ${1:-} == --owned-virtual-fixture ]]; then mode=fixture; shift
+elif [[ ${1:-} == --owned-wall-clock-mock ]]; then mode=wall-mock; shift
+elif [[ ${1:-} == --owned-wall-clock-real ]]; then mode=wall-real; shift; fi
+if (( $# != 2 )); then echo "Usage: $0 [--owned-virtual | --owned-virtual-runtime | --owned-virtual-fixture | --owned-wall-clock-mock | --owned-wall-clock-real] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -32,8 +34,23 @@ cd "$work"
           (test_condition_from 2 "laxis_reader_native_condition_from_status")
           (test_condition_field 3 "laxis_reader_native_condition_field")
           (test_text_size 2 "laxis_native_text_size") (test_text_byte 3 "laxis_native_text_byte")
-          (owned_timer_bind 4 "laxis_reader_owned_timer_bind")))
+          (owned_timer_bind 4 "laxis_reader_owned_timer_bind")
+          (test_private_now 1 "laxis_reader_interpreter_wall_now")
+          (test_private_wait 2 "laxis_reader_interpreter_wall_wait")
+          (test_clock_capture 1 "laxis_reader_owned_wall_capture")))
         ".text\n.global main\n.set main,laxis_reader_test\n")))
+LXS
+    elif [[ $mode == wall-mock || $mode == wall-real ]]; then
+        cat <<'LXS'
+(defn emit-wall (src gettime sleep entry)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        (append '((native_buffer_capability 0 "") (test_wall_map 6 "mmap") (test_wall_unmap 2 "munmap"))
+            (list (list 'owned_wall_gettime 2 gettime) (list 'owned_wall_clock_nanosleep 4 sleep))))
+        "\n.text\n.global main\n.set main," entry "\n")))
+(defn emit-mock (src)
+    (emit-wall src "laxis_reader_test_wall_mock_gettime" "laxis_reader_test_wall_mock_sleep" "laxis_reader_test_wall_main_mock"))
+(defn emit-real (src)
+    (emit-wall src "clock_gettime" "clock_nanosleep" "laxis_reader_test_wall_main_real"))
 LXS
     elif [[ $mode == owned || $mode == runtime ]]; then
         cat <<'LXS'
@@ -54,22 +71,34 @@ LXS
     (list true (text+
         (arm64-standalone-reader-unit (virtual-timer-source src)
             '((native_buffer_capability 0 "")
+              (owned_wall_gettime 2 "clock_gettime")
+              (owned_wall_clock_nanosleep 4 "clock_nanosleep")
               (owned_timer_callable_arity 2 "laxis_native_callable_arity")
               (owned_timer_apply 5 "laxis_reader_native_apply")
               (owned_timer_box 2 "laxis_native_box_i64")
               (owned_timer_bool 2 "laxis_native_startup_bool")
               (owned_timer_kind 2 "laxis_arena_kind")
               (owned_timer_word 2 "laxis_arena_scalar_payload")
+              (interpreter_wall_unit 1 "laxis_native_box_unit")
               (virtual_core_timer_condition_text 2 "laxis_timer_condition_message")
               (virtual_core_timer_condition_type 1 "laxis_timer_condition_type")
               (virtual_core_timer_condition_raise 3 "laxis_reader_native_raise_error_value")))
-        (timer-condition-assembly))))
+        (timer-condition-assembly)
+        (interpreter-wall-thunk "laxis_reader_interpreter_wall_now" "laxis_reader_interpreter_wall_now_with" "x1")
+        (interpreter-wall-thunk "laxis_reader_interpreter_wall_wait" "laxis_reader_interpreter_wall_wait_with" "x2"))))
+; 24 bytes of writable LP64 timespec bookkeeping on this invocation's
+; aligned stack. Not shared with a queue, guest callback or render owner.
+(defn interpreter-wall-thunk (entry policy scratch)
+    (text+ ".text\n.p2align 2\n.global " entry "\n.hidden " entry "\n" entry ":\n"
+        "    stp x29, x30, [sp, #-48]!\n    mov x29, sp\n    add " scratch ", sp, #16\n"
+        "    bl " policy "\n    ldp x29, x30, [sp], #48\n    ret\n"))
 (defn emit-owned-fixture-aliases () (list true (text+
         ".text\n.global laxis_native_timer_after\n.hidden laxis_native_timer_after\n.set laxis_native_timer_after,laxis_reader_owned_timer_after\n"
         ".global laxis_native_timer_advance\n.hidden laxis_native_timer_advance\n.set laxis_native_timer_advance,laxis_reader_owned_timer_advance\n"
         ".global laxis_native_timer_cancel\n.hidden laxis_native_timer_cancel\n.set laxis_native_timer_cancel,laxis_reader_owned_timer_cancel\n"
         ".global laxis_native_timer_every\n.hidden laxis_native_timer_every\n.set laxis_native_timer_every,laxis_reader_owned_timer_every\n"
-        ".global laxis_native_timer_now\n.hidden laxis_native_timer_now\n.set laxis_native_timer_now,laxis_reader_owned_timer_clock\n")))
+        ".global laxis_native_timer_now\n.hidden laxis_native_timer_now\n.set laxis_native_timer_now,laxis_reader_owned_timer_clock\n"
+        ".global laxis_native_timer_run\n.hidden laxis_native_timer_run\n.set laxis_native_timer_run,laxis_reader_owned_timer_run\n")))
 LXS
     else
     cat <<'LXS'
@@ -89,9 +118,17 @@ LXS
     fi
 } > compiler.lxs
 src=("$root/android-runtime/timer_queue.lxs")
-if [[ $mode == owned || $mode == runtime ]]; then src+=("$root/android-runtime/native_owned_virtual_timer.lxs")
-elif [[ $mode == fixture ]]; then src=("$root/tests/native-owned-virtual-timer-owner.lxs"); fi
-"$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "${src[@]}")
+if [[ $mode == owned || $mode == runtime ]]; then
+    src+=("$root/android-runtime/native_timer_event_layout.lxs"
+        "$root/android-runtime/native_owned_wall_clock.lxs" "$root/android-runtime/native_owned_virtual_timer.lxs"
+        "$root/android-runtime/timer_clock_policy.lxs" "$root/android-runtime/native_interpreter_wall_clock.lxs")
+elif [[ $mode == fixture ]]; then src=("$root/tests/native-owned-virtual-timer-owner.lxs");
+elif [[ $mode == wall-mock || $mode == wall-real ]]; then
+    src=("$root/android-runtime/native_owned_wall_clock.lxs" "$root/tests/native-owned-wall-clock.lxs")
+fi
+entry=emit
+if [[ $mode == wall-* ]]; then entry=emit-${mode#wall-}; fi
+"$bootstrap" call-task "$work/compiler.lxs" "$entry" "($(cat "${src[@]}")
 )" > generated.S
 if [[ $mode == owned ]]; then "$bootstrap" call-task "$work/compiler.lxs" emit-owned-fixture-aliases >> generated.S; fi
 test -s generated.S
