@@ -1,0 +1,17 @@
+; Keep the Studio reply contract: (success? report). Expand source forms
+; in a fresh bounded compiler phase, never evaluate application forms.
+(defn studio-macro-report (forms report)
+    (if (null? forms) report
+        (studio-macro-report (cdr forms)
+            (text+ report (studio-data-repr (at (car forms) 3)) "\n"))))
+
+(defn host-expand-macros (source)
+    (try
+        (let ((parsed (studio-source-forms source)))
+            (if (car parsed)
+                (let ((result (laxis-compiler-expand-source-forms
+                                (list (list "<editor>" (at parsed 1))) 100000)))
+                    (if (car result) (list true (studio-macro-report (at result 1) ""))
+                        (list false (at result 1))))
+                (list false (text+ "Invalid macro source at byte " (at parsed 1)))))
+        (catch error failure (list false (ex-message failure)))))

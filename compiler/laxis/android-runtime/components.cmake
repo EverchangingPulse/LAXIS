@@ -213,6 +213,10 @@ function(laxis_generate_workspace_seed target)
         if(seed_PRODUCTION)
             set(profile --production-launch)
             list(APPEND stage_policy
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_macro_worker.lxd"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_macro_inspect.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../phase-expansion.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../interpreter/laxis-interpreter.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-alien-native.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../lib/alien-git.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../ide/alien-git-scoped-merge.lxs")

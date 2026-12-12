@@ -1,0 +1,40 @@
+; Build-owned reachability inventory from laxis-compiler-expand-source-forms.
+(
+  %li-object-of? %li-name %li-list %li-arity %li-minimum
+  %li-find-cell %li-frame %li-expansion-charge %li-frame-access %li-private-class?
+  %li-guest-object? %li-guest-class? %li-require-guest-object %li-require-guest-class %li-session-frame
+  %li-guest-class %li-guest-instance? %li-guest-slot-read %li-guest-slot-write %li-require-policy
+  %li-register-slot-policy %li-slot-policy-at %li-inherited-slot-policy %li-guest-slot %li-guest-set-slot
+  %li-register-dispatch-policy %li-make-generic %li-same-specializers? %li-add-method %li-class-parent
+  %li-class-distance %li-method-ranks %li-ranks-before? %li-applicable-methods %li-choose-ranked-method
+  %li-selection-applicable? %li-select-method %li-defgeneric %li-defmethod %li-function?
+  laxis-interpreter-bind! laxis-interpreter-reserve-runtime! %li-data-primitives %li-keep-original %li-common-environment
+  %li-phase-denied-native-ir %li-compiler-phase-root laxis-interpreter-compiler-environment %li-file-call %li-type?
+  %li-check %li-parameters %li-nonempty-body %li-make-procedure %li-resolve-procedure
+  %li-function-info %li-sequence %li-operands %li-bind-parameters %li-spread
+  %li-event-name %li-event-register %li-event-remove %li-event-emit %li-event-dispatch
+  %li-timer-number %li-timer-add-time %li-timer-before? %li-timer-insert %li-timer-schedule
+  %li-timer-cancel %li-timer-wall-now %li-timer-wall-wait %li-timer-due? %li-timer-advance
+  %li-timer-dispatch %li-lazy-transform %li-build-lazy-array %li-reader-transformer %li-define-reader
+  %li-read %li-hot-param-index %li-hot-compile-form %li-hot-run %li-hot-session-eligible?
+  %li-hot-arguments-safe? %li-hot-plan %li-procedure-body %li-call %li-map-placeholder-plan
+  %li-map-placeholder %li-map %li-map-lists %li-filter %li-reduce
+  %li-let %li-let-values %li-cond-else? %li-cond-expand %li-cond
+  %li-loop %li-comprehension %li-iterations %li-make-transformer %li-bind-transformer
+  %li-expand %li-run-transformer %li-identifier-frame %li-identifier-key %li-lookup-identifier
+  %li-operative-at %li-define-operative %li-resolve-syntax-override %li-with-syntax-override %li-expansion-context
+  %li-transformer-at %li-expansion-name? %li-inert-expansion-head? %li-call-transformer %li-symbol-macro-at
+  %li-setter-name %li-define-compiler-macro %li-compiler-macro-at %li-compiler-syntax=? %li-compiler-macro-expand
+  laxis-interpreter-compiler-expand %li-place-expander %li-expansion-task %li-expand-task %li-expand-head
+  %li-expand-forms %li-expand-function-tree %li-expand-let-tree %li-expand-tree %li-macro-query
+  %li-macro-value %li-macro-expand-query %li-headed? %li-prepend %li-quasiquote
+  %li-quoted-symbol %li-hygiene-owner %li-hygienic-body %li-hygienic-binder %li-hygienic-let
+  %li-hygienic-fn %li-hygienic-items %li-hygienic-template %li-hygienic-quote %li-condition-name
+  %li-runtime-condition? %li-condition-matches? %li-catch-record %li-try-plan %li-handle-condition
+  %li-protected-guest-body %li-try %li-notify %li-handler-bind %li-restart-plan
+  %li-restart-transfer %li-restart-bind-parameters %li-restart-case %li-restart-select %li-restart-names
+  %li-restart-query %li-phase-space %li-phase-run %li-phase-exports %li-phase-scope
+  %li-define-phase-module %li-find-export %li-import-phase %li-parallel %li-eval-list
+  %li-eval laxis-interpreter-eval lx-phase-directive? lx-phase-reserve-runtime-name lx-phase-row
+  lx-phase-forms lx-phase-sources laxis-compiler-expand-source-forms
+)

@@ -788,7 +788,9 @@
     (arm64-require (not (syntax-contextual? (car form))) "Contextual boxed set")
     (let ((name (at form 1)))
         (arm64-require (if (arm64-startup-name? name) true
-                      (arm64-boxed-promise-root? name prior)) "Invalid boxed set binding")
+                      (if (arm64-boxed-promise-root? name prior) true
+                          (if (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12)
+                              (arm64-boxed-interpreter-root? name prior) false))) "Invalid boxed set binding")
         (let ((local (arm64-boxed-local name locals))
               (parameter (arm64-boxed-parameter-index name params 0)))
             (if (if (null? local) (< parameter 0) false)
@@ -1827,7 +1829,7 @@
                 (if (symbol? (car value))
                     (let ((index (arm64-boxed-studio-primitive-index (car value))))
                         (if (if (null? index) (not (null? (arm64-boxed-circular-primitive (car value))))
-                                (<= 60 index))
+                                (< 59 index))
                             (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
                                 (arm64-boxed-unshadowed? (car value) visible prior params locals) false) false))
                     false) false)

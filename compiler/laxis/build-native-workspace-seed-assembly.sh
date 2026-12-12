@@ -76,6 +76,10 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/studio-layout-edits.lxs" studio-layout-edits.lxs
     cp "$root/android-runtime/studio-device-actions.lxs" studio-device-actions.lxs
     if (( profile == 3 )); then
+        cp "$root/../../interpreter/laxis-interpreter.lxs" macro-interpreter.lxs
+        cp "$root/phase-expansion.lxs" macro-phase.lxs
+        cp "$root/android-runtime/studio_macro_worker.lxd" macro-worker.lxd
+        cp "$root/android-runtime/studio_macro_inspect.lxs" macro-inspect.lxs
         cp "$root/../../lib/alien-git.lxs" alien-git.lxs
         cp "$root/../../ide/alien-git-scoped-merge.lxs" alien-git-scoped-merge.lxs
         cp "$root/android-runtime/studio-alien-native.lxs" studio-alien-native.lxs
@@ -584,8 +588,7 @@ fi
           (stage_companions 1 "laxis_aot_seed_companions")
           (stage_report 4 "laxis_studio_first_stage_report"))))
 (defn launch-bindings (defs)
-    (if (null? defs) nil
-        (cons (list (text+ (at (car defs) 1)) 11) (launch-bindings (cdr defs)))))
+    (map (fn (definition) (list (text+ (at definition 1)) 11)) defs))
 (defn launch-defaults-match? (forms expected)
     (if (null? forms) false
         (let ((form (car forms)))
@@ -904,8 +907,10 @@ fi
                             (let ((bytes (arm64-startup-text-bytes (text->codepoints (at form 2)))))
                                 (arm64-require (< (length bytes) 32769) "Oversized layout source")
                                 (list (text+ (at form 1)) 5 0 bytes ""))
-                            (if (arm64-startup-symbol-in? (at form 1) (launch-promise-root-names))
-                                (list (text+ (at form 1)) 2 0 nil "")
+                            (if (if (arm64-startup-symbol-in? (at form 1) (launch-promise-root-names)) true
+                                    (arm64-boxed-interpreter-root? (at form 1) (launch-bindings (list form))))
+                                (do (arm64-require (null? (at form 2)) "Expected reserved native root")
+                                    (list (text+ (at form 1)) 2 0 nil ""))
                                 (arm64-startup-row form nil 0 nil)))) forms)
                     (list (list "layout-embedded-source" 6 0 (text->codepoints "layout-default-source") ""))))
           (label "laxis_aot_activate_studio_post_seed"))
@@ -2576,6 +2581,40 @@ fi
                                        '(studio-project-export-inputs argument) (at base 3)))))
                     (cons ui (cons (list 'defn (at base 1) (at base 2) route)
                                    (cdr (cdr entries)))))))))
+(defn launch-macro-forms ()
+    (read (text+ "(" (read-text-file "macro-interpreter.lxs") "\n"
+              (read-text-file "macro-phase.lxs") "\n)")))
+
+(defn launch-macro-names ()
+    (read (read-text-file "macro-worker.lxd")))
+
+(defn launch-macro-roots (forms)
+    (filter (fn (form) (arm64-phase-form? form 'def 3)) forms))
+
+(defn launch-macro-root-seeds (forms)
+    (map (fn (form) (list 'def (at form 1) nil)) (launch-macro-roots forms)))
+
+(defn launch-macro-root-setup (forms)
+    (let ((first nil) (second nil) (count 0))
+        (for/list ((form (launch-macro-roots forms)))
+            (let ((name (at form 1)) (value (at form 2)))
+                (arm64-require (arm64-boxed-interpreter-root? name (list (list (text+ name) 11)))
+                    "Invalid compiler-worker root")
+                (arm64-require (if (arm64-phase-form? value 'class 4) true
+                                    (arm64-source-head? value 'new))
+                    "Unexpected compiler-worker root initializer")
+                (if (< count 20) (set first (cons (list 'set name value) first))
+                    (set second (cons (list 'set name value) second)))
+                (set count (+ count 1))))
+        (arm64-require (if (< 20 count) (< count 53) false) "Unexpected compiler-worker root count")
+        (list (append '(defn studio-macro-roots-first ()) (reverse first))
+              (append '(defn studio-macro-roots-second ()) (reverse second)))))
+
+(defn launch-macro-declarations (forms)
+    (append (launch-macro-root-setup forms)
+        (launch-renderer-declarations forms (launch-macro-names) "compiler macro worker")
+        (read (text+ "(" (read-text-file "macro-inspect.lxs") "\n)"))))
+
 (defn launch-production-declarations (forms)
     ; Build-owned source only. The ABI wrappers call the deployed functions;
     ; they do not supply UI policy or swallow missing native lowerings.
@@ -2613,7 +2652,8 @@ fi
         (launch-production-dispatchers forms)
         (list
             (append '(defn studio-entry ()) (launch-promise-bindings)
-                '((set git-history-page-edges (list "" "")) (set layout-style-edit-key 'button-radius)
+                '((studio-macro-roots-first) (studio-macro-roots-second)
+                  (set git-history-page-edges (list "" "")) (set layout-style-edit-key 'button-radius)
                   (studio-layout-initialize) (chat-load-access) (view)))
             '(defn studio-dispatch (event argument edited) (dispatch event argument edited)))))
 
@@ -2651,7 +2691,8 @@ fi
         "Studio layout-accessory default changed")
     (arm64-require (launch-defaults-match? forms '(def layout-preferences-path "ide/layout-preferences.lxd"))
         "Studio layout preferences path changed")
-    (let ((member (car (launch-renderer-declarations forms '(member?) "shared list")))
+    (let ((macro-forms (if production? (launch-macro-forms) nil))
+          (member (car (launch-renderer-declarations forms '(member?) "shared list")))
           (companions (arm64-workspace-verified-companion-rows forms)))
       (let ((layout-adaptive (launch-renderer-declarations forms
                        '(tab-style layout-variant-keys adaptive-enabled? adaptive-variant
@@ -2797,21 +2838,24 @@ fi
                                (read (text+ "(" (read-text-file "lazy-sequences.lxs") "\n)"))
                                (read (text+ "(" (read-text-file "lazy-builder.lxs") "\n)")))
                            nil)
+                       (if production? (launch-macro-declarations macro-forms) nil)
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))
           (post-seed (append (launch-post-seed-forms forms)
                         (if production? (map (fn (name) (list 'def name nil)) (launch-promise-root-names)) nil)
+                        (launch-macro-root-seeds macro-forms)
                         '((def studio-asm-cache nil) (def studio-workspace-plan-cache nil) (def git-history-page-edges nil) (def layout-style-edit-key nil) (def layout-validation-cache nil)))))
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
                                ("layout-mode-override" 11) ("layout-accessory-enabled" 11)
                                ("studio-entry" 11) ("adaptive-keys" 11) ("builtins" 11) ("chat-budget-expanded" 11) ("chat-token-budget" 11) ("chat-optimization-profile" 11) ("chat-agents" 11) ("chat-agent" 11) ("profile" 11) ("expanded-folders" 11) ("adaptive-destinations" 11) ("git-target" 11) ("layout-style-default" 11))
+                    (if production? '(("%studio-phase-reader-capability" 12)) nil)
                     (launch-bindings (arm64-workspace-first-defs forms))
                     (launch-bindings post-seed)
                     '(("layout-embedded-source" 11)))))
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
-            (helpers (launch-helpers definitions bindings
+            (helpers (launch-helpers-with-private definitions bindings
                         (append (launch-scalar-groups)
                             '((laxon-field laxon-value laxon-collection-next laxon-collection)
                               (laxon-write-field laxon-write-collection laxon-write-value)
@@ -2827,13 +2871,17 @@ fi
                             (if production?
                                 (list '(git-watch-command git-file-fingerprint-command) '(ps-tree-entry ps-tree) '(g-wiki %g-wiki-open-resolved)
                                     (launch-production-renderer-group)
+                                    (launch-macro-names)
                                     (map (fn (decl) (at decl 1))
                                         (filter (fn (decl)
                                             (let ((name (text+ (at decl 1))))
                                                 (if (text-prefix? name "alien-") true
                                                     (text-prefix? name "studio-alien-"))))
                                             definitions)))
-                                '((git-watch-command git-file-fingerprint-command) (g-wiki %g-wiki-open-resolved)))))))
+                                '((git-watch-command git-file-fingerprint-command) (g-wiki %g-wiki-open-resolved))))
+                        (if production?
+                            (filter (fn (name) (text-prefix? (text+ name) "%li-")) (launch-macro-names))
+                            nil))))
         (let ((targets (car helpers)))
           (arm64-require (null? (at entry 2)) "studio-entry must take zero arguments")
           (text+
