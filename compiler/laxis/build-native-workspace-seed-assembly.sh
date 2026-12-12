@@ -54,6 +54,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/native_scalar_math.lxs" scalar-math.lxs
     cp "$root/android-runtime/native_sequence_primitives.lxs" sequence-primitives.lxs
     cp "$root/android-runtime/native_text_values.lxs" text-values.lxs
+    cp "$root/android-runtime/native_test.lxs" native-test.lxs
     cp "$root/android-runtime/native_grapheme_ranges.lxd" grapheme-ranges.lxd
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
     cp "$root/android-runtime/native_doubly_linked_list.lxs" doubly-linked.lxs
@@ -399,6 +400,8 @@ fi
               (cc_kind 3 "laxis_reader_cc_kind")
               (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
               (cc_box_scalar 4 "laxis_reader_cc_box_scalar")
+              (cc_cons 4 "laxis_reader_cc_cons")
+              (cc_count_list 4 "laxis_reader_cc_count_list")
               (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
               (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
@@ -548,7 +551,7 @@ fi
                   priority-queue priority-queue-push priority-queue-peek priority-queue-pop priority-queue->list priority-queue? priority-queue-size
                   priority-queue-empty? stack-trace
                   text-line-index text-line-index? text-line-count text-line-at
-                  trie trie-insert trie-lookup trie-prefix type-of value-size socket? window? %shared-lazy-array? semaphore semaphore-acquire! semaphore-release! shared-lazy-array
+                  trie trie-insert trie-lookup trie-prefix type-of value-size class-info socket? window? %shared-lazy-array? semaphore semaphore-acquire! semaphore-release! shared-lazy-array
                   canvas canvas? canvas-size rgb pixel clear draw-pixel draw-rect draw-line draw-circle draw-image anchor center graphics-capabilities sqrt bit-not bit-and bit-or bit-xor real-pow range with-at
                   text-length text-prefix? text-contains? text-find text-slice text-utf8-slice text-valid-utf8? text-codepoint-length text-codepoint-ref text-codepoint-slice text->codepoints codepoints->text
                   text-grapheme-length text-grapheme-slice)))))
@@ -578,6 +581,13 @@ fi
             (launch-has-dispatch? (cdr definitions)))))
 ; Only the launcher may select a closed group from the deployed source.
 ; Ordinary overlay helpers still see earlier definitions only.
+(defn launch-native-assertion ()
+    ; Use the existing LAXIS implementation so a first-class reference reports
+    ; the same typed condition and original operands as the native Test runner.
+    (launch-renderer-declarations
+        (read (text+ "(" (read-text-file "native-test.lxs") "\n)"))
+        '(assert-equal) "native assertions"))
+
 (defn launch-promise-root-names ()
     '(%promise-class %lazy-builder-class %lazy-vector-class %lazy-tuple-class))
 
@@ -2735,7 +2745,8 @@ fi
                        (launch-app-policy)
                        (read (text+ "(" (read-text-file "project-export.lxs") "\n)"))
                        (if production?
-                           (append (launch-renderer-declarations (launch-promise-library)
+                           (append (launch-native-assertion)
+                               (launch-renderer-declarations (launch-promise-library)
                                (launch-promise-helpers) "stock promise library")
                                (list (launch-promise-budget-declaration))
                                (read (text+ "(" (read-text-file "lazy-sequences.lxs") "\n)"))

@@ -84,3 +84,38 @@
             (if (cc_arena_ok arena words)
                 (cc_box_scalar arena words 4 (= (< (cc_immutable arena words value 0 524288) 0) 0))
                 -53))))
+
+; Return the historical (name parent-name slots) shape. Copy the ordered slot
+; spine so class inspection never hands out internal record storage.
+(defn resource_copy_class_slots ((arena :i64) (words :i64) (keys :i64)) :i64
+    (if (= keys 0) 0
+        (let ((tail (resource_copy_class_slots arena words (cc_field arena words keys 2))))
+            (if (< tail 0) tail (cc_cons arena words (cc_field arena words keys 1) tail)))))
+
+(defn resource_class_info ((arena :i64) (words :i64) (value :i64)) :i64
+    (if (= (cc_kind arena words value) 16)
+        (let ((parent (cc_field arena words value 2)) (keys (cc_field arena words value 3)))
+            (let ((count (cc_count_list arena words keys 0)))
+                (if (< count 0) count
+                    (if (< (- (word_buffer_get arena 1 words) (word_buffer_get arena 0 words)) (+ count 3)) -53
+                        (let ((copy (resource_copy_class_slots arena words keys))
+                              (name (cc_field arena words value 1))
+                              (parent_name (if (= parent 0) 0 (cc_field arena words parent 1))))
+                            (if (< copy 0) copy
+                                (let ((tail (cc_cons arena words copy 0)))
+                                    (if (< tail 0) tail
+                                        (let ((middle (cc_cons arena words parent_name tail)))
+                                            (if (< middle 0) middle
+                                                (cc_cons arena words name middle)))))))))))
+        -52))
+
+(defn resource_runtime_class_info ((env :i64) (value :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words) (resource_class_info arena words value) -53))))
+
+(defn resource_session_class_info ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (resource_runtime_class_info env (word_buffer_get args 0 count)) -52)
+        -51))

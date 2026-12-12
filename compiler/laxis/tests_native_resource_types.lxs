@@ -8,7 +8,7 @@
                             (= (cc_field arena 128 w 1) window) 0) 0 3) 2))
             1)))
 
-(defn test () :i64
+(defn resource_test_existing () :i64
     (let ((arena (static_word_buffer 128)) (env (static_word_buffer 1)) (args (static_word_buffer 1)))
         (let ((init (cc_init arena 128 30)) (owner (word_buffer_set env 0 1 arena)))
             (if (if (= init 0) (= owner 0) 0)
@@ -19,3 +19,37 @@
                         (+ (resource_test_predicates arena env args window 0 1)
                            (resource_test_predicates arena env args integer 0 0))))
                 4))))
+
+(defn resource_test_class ((arena :i64) (name :i64) (parent :i64) (fields :i64)) :i64
+    (let ((slot (+ (word_buffer_get arena 0 128) 1)))
+        (if (= (ordered_store_slot arena 128 slot 16 name parent fields) 0)
+            (if (= (word_buffer_set arena 0 128 slot) 0) slot -53)
+            -53)))
+
+(defn resource_check_class_info ((arena :i64) (parent_name :i64) (child_name :i64)
+                                (first :i64) (last :i64)) :i64
+    (let ((parent (resource_test_class arena parent_name 0 (cc_cons arena 128 first 0)))
+          (slots (cc_cons arena 128 first (cc_cons arena 128 last 0))))
+        (let ((child (resource_test_class arena child_name parent slots)))
+            (let ((info (resource_class_info arena 128 child)))
+                (if (= (cc_field arena 128 info 1) child_name)
+                    (let ((rest (cc_field arena 128 info 2)))
+                        (if (= (cc_field arena 128 rest 1) parent_name)
+                            (let ((returned (cc_field arena 128 (cc_field arena 128 rest 2) 1)))
+                                (if (= returned slots) 7
+                                    (if (if (= (cc_field arena 128 returned 1) first)
+                                            (= (cc_field arena 128 (cc_field arena 128 returned 2) 1) last) 0)
+                                        (if (= (resource_class_info arena 128 child_name) -52) 0 9)
+                                        8))) 6)) 5)))))
+
+(defn test () :i64
+    (let ((prior (resource_test_existing)) (arena (static_word_buffer 128)))
+        (if (= prior 0)
+            (if (= (cc_init arena 128 30) 0)
+                (let ((parent (cc_box_scalar arena 128 7 11))
+                      (child (cc_box_scalar arena 128 7 12))
+                      (first (cc_box_scalar arena 128 7 13))
+                      (last (cc_box_scalar arena 128 7 14)))
+                    (resource_check_class_info arena parent child first last))
+                10)
+            prior)))
