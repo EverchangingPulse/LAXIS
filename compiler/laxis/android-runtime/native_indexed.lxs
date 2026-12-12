@@ -1,0 +1,137 @@
+; Arena-resident eager vectors and arrays. Both store immutable handles in a
+; contiguous buffer, with different value tags and constant-time indexing.
+; Lazy collections have different owners; these routines never force them.
+
+(defn indexed_checked_size ((arena :i64) (value :i64) (kind :i64)) :i64
+    (if (= (native_kind arena value) kind) (indexed_size arena value kind) -52))
+
+(defn indexed_list_fill ((arena :i64) (items :i64) (buffer :i64)
+                         (index :i64) (budget :i64)) :i64
+    (if (= items 0) 0
+        (let ((item (native_car arena items)))
+            (let ((remaining (immutable_budget arena item 0 budget)))
+                (if (< remaining 0) remaining
+                    (let ((status (indexed_store buffer index item)))
+                        (if (< status 0) status
+                            (indexed_list_fill arena (native_cdr arena items) buffer (+ index 1) remaining))))))))
+
+(defn indexed_values_fill ((arena :i64) (args :i64) (buffer :i64)
+                           (index :i64) (size :i64) (budget :i64)) :i64
+    (if (= index size) 0
+        (let ((value (indexed_arg args index)))
+            (let ((remaining (immutable_budget arena value 0 budget)))
+                (if (< remaining 0) remaining
+                    (let ((status (indexed_store buffer index value)))
+                        (if (< status 0) status
+                            (indexed_values_fill arena args buffer (+ index 1) size remaining))))))))
+
+(defn indexed_repeat_fill ((buffer :i64) (index :i64) (size :i64) (value :i64)) :i64
+    (if (= index size) 0
+        (let ((status (indexed_store buffer index value)))
+            (if (< status 0) status (indexed_repeat_fill buffer (+ index 1) size value)))))
+
+(defn indexed_list ((env :i64) (items :i64) (kind :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((size (native_list_size arena items 0)))
+            (if (< size 0) size
+                (let ((buffer (indexed_buffer size)))
+                    (if (= buffer 0) -53
+                        (indexed_finish env buffer size kind (indexed_list_fill arena items buffer 0 524288))))))))
+
+(defn indexed_values ((env :i64) (args :i64) (size :i64) (kind :i64)) :i64
+    (let ((buffer (indexed_buffer size)))
+        (if (= buffer 0) -53
+            (indexed_finish env buffer size kind
+                (indexed_values_fill (native_arena env) args buffer 0 size 524288)))))
+
+(defn indexed_make_vector ((env :i64) (size_value :i64) (fill :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (native_kind arena size_value) 3)
+            (let ((size (native_word arena size_value))
+                  (valid (immutable_budget arena fill 0 524288)))
+                (if (< valid 0) valid
+                    (if (< size 0) -52
+                        (let ((buffer (indexed_buffer size)))
+                            (if (= buffer 0) -53
+                                (indexed_finish env buffer size 22 (indexed_repeat_fill buffer 0 size fill)))))))
+            -52)))
+
+(defn indexed_count_value ((env :i64) (value :i64) (kind :i64) (empty :i64)) :i64
+    (let ((size (indexed_checked_size (native_arena env) value kind)))
+        (if (< size 0) size (if empty (native_box_bool env (= size 0)) (native_box_word env size)))))
+
+(defn indexed_predicate ((env :i64) (value :i64) (kind :i64)) :i64
+    (native_box_bool env (= (native_kind (native_arena env) value) kind)))
+
+(defn indexed_checked_index ((arena :i64) (index :i64) (size :i64)) :i64
+    (if (if (< size 0) 0 (= (native_kind arena index) 3))
+        (let ((i (native_word arena index)))
+            (if (if (< i 0) 0 (< i size)) i -52))
+        -52))
+
+(defn indexed_ref ((env :i64) (value :i64) (index :i64) (kind :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((i (indexed_checked_index arena index (indexed_checked_size arena value kind))))
+            (if (< i 0) i (indexed_read arena value i kind)))))
+
+(defn indexed_set ((env :i64) (value :i64) (index :i64) (item :i64) (kind :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((size (indexed_checked_size arena value kind))
+              (valid (immutable_budget arena item 0 524288)))
+            (let ((i (indexed_checked_index arena index size)))
+                (if (< valid 0) valid
+                    (if (< i 0) i
+                        (indexed_copy_replace env value i item kind)))))))
+
+(defn indexed_to_list_tail ((env :i64) (value :i64) (kind :i64) (end :i64) (tail :i64)) :i64
+    (if (= end 0) tail
+        (let ((item (indexed_read (native_arena env) value (- end 1) kind)))
+            (if (< item 0) item
+                (let ((next (native_pair env item tail)))
+                    (if (< next 0) next (indexed_to_list_tail env value kind (- end 1) next)))))))
+
+(defn indexed_to_list ((env :i64) (value :i64) (kind :i64)) :i64
+    (let ((size (indexed_checked_size (native_arena env) value kind)))
+        (if (< size 0) size (indexed_to_list_tail env value kind size 0))))
+
+; Use the edit position to select the old slot for each new slot.
+; An insertion consumes the new item at that position, a deletion skips it.
+(defn indexed_array_edit_fill ((arena :i64) (source :i64) (buffer :i64)
+                               (index :i64) (size :i64) (position :i64)
+                               (item :i64) (insert :i64)) :i64
+    (if (= index size) 0
+        (let ((value (if insert
+                        (if (= index position) item
+                            (indexed_read arena source (if (< position index) (- index 1) index) 23))
+                        (indexed_read arena source (if (< index position) index (+ index 1)) 23))))
+            (if (< value 0) value
+                (let ((status (indexed_store buffer index value)))
+                    (if (< status 0) status
+                        (indexed_array_edit_fill arena source buffer (+ index 1) size position item insert)))))))
+
+(defn indexed_array_edit ((env :i64) (source :i64) (position :i64)
+                          (size :i64) (item :i64) (insert :i64)) :i64
+    (let ((buffer (indexed_buffer size)))
+        (if (= buffer 0) -53
+            (indexed_finish env buffer size 23
+                (indexed_array_edit_fill (native_arena env) source buffer 0 size position item insert)))))
+
+(defn indexed_array_insert ((env :i64) (source :i64) (index :i64)
+                            (item :i64) (append :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((size (indexed_checked_size arena source 23))
+              (valid (immutable_budget arena item 0 524288)))
+            (if (< valid 0) valid
+                (if (< size 0) size
+                    (let ((position (if append size (indexed_checked_index arena index (+ size 1)))))
+                        (if (< position 0) position
+                            (indexed_array_edit env source position (+ size 1) item 1))))))))
+
+(defn indexed_array_remove ((env :i64) (source :i64) (index :i64) (pop :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((size (indexed_checked_size arena source 23)))
+            (if (< 0 size)
+                (let ((position (if pop (- size 1) (indexed_checked_index arena index size))))
+                    (if (< position 0) position
+                        (indexed_array_edit env source position (- size 1) 0 0)))
+                -52))))

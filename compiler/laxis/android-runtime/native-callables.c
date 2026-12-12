@@ -795,6 +795,123 @@ static int64_t studio_primitive_syntax_map(struct laxis_environment *env,
     return count==1 ? laxis_native_syntax_map(env,args[0]) : -51;
 }
 
+/* Contiguous indexed storage. Arena ownership, input policy and size
+ * semantics are decided by the compiled LAXIS caller. */
+extern int64_t laxis_arena_indexed_allocate(void*,const unsigned char*,int64_t,int64_t);
+extern struct laxis_native_text_view laxis_arena_indexed_view(void*,int64_t,int64_t);
+
+INTERNAL int64_t *laxis_native_indexed_buffer(int64_t size) {
+    if (size<0 || size>131072) return NULL;
+    return malloc((size_t)(size ? size : 1)*sizeof(int64_t));
+}
+INTERNAL int64_t laxis_native_indexed_finish(struct laxis_environment *env,
+        int64_t *buffer,int64_t size,int64_t kind,int64_t status) {
+    int64_t value=status;
+    if (status>=0) {
+        const int64_t handle=laxis_arena_indexed_allocate(env->arena,
+            (const unsigned char*)buffer,size*(int64_t)sizeof *buffer,kind);
+        value=handle<0 ? -53 : handle;
+    }
+    free(buffer);
+    return value;
+}
+INTERNAL int64_t laxis_native_indexed_size(void *arena,int64_t value,int64_t kind) {
+    const struct laxis_native_text_view view=laxis_arena_indexed_view(arena,value,kind);
+    return view.data && (view.length%sizeof(int64_t))==0 ? (int64_t)(view.length/sizeof(int64_t)) : -52;
+}
+INTERNAL int64_t laxis_native_indexed_read(void *arena,int64_t value,int64_t i,int64_t kind) {
+    const struct laxis_native_text_view view=laxis_arena_indexed_view(arena,value,kind);
+    if (!view.data || i<0 || (uint64_t)i>=view.length/sizeof(int64_t)) return -52;
+    int64_t item;
+    memcpy(&item,view.data+(size_t)i*sizeof item,sizeof item);
+    return item;
+}
+INTERNAL int64_t laxis_native_indexed_copy_replace(struct laxis_environment *env,
+        int64_t value,int64_t i,int64_t item,int64_t kind) {
+    const struct laxis_native_text_view view=laxis_arena_indexed_view(env->arena,value,kind);
+    if (!view.data || i<0 || (uint64_t)i>=view.length/sizeof item) return -52;
+    const int64_t size=(int64_t)(view.length/sizeof item);
+    int64_t *buffer=laxis_native_indexed_buffer(size);
+    if (!buffer) return -53;
+    memcpy(buffer,view.data,(size_t)view.length);
+    buffer[i]=item;
+    return laxis_native_indexed_finish(env,buffer,size,kind,0);
+}
+extern int64_t laxis_reader_indexed_values(struct laxis_environment*,const int64_t*,int64_t,int64_t);
+extern int64_t laxis_reader_indexed_list(struct laxis_environment*,int64_t,int64_t);
+extern int64_t laxis_reader_indexed_make_vector(struct laxis_environment*,int64_t,int64_t);
+extern int64_t laxis_reader_indexed_count_value(struct laxis_environment*,int64_t,int64_t,int64_t);
+extern int64_t laxis_reader_indexed_predicate(struct laxis_environment*,int64_t,int64_t);
+extern int64_t laxis_reader_indexed_ref(struct laxis_environment*,int64_t,int64_t,int64_t);
+extern int64_t laxis_reader_indexed_set(struct laxis_environment*,int64_t,int64_t,int64_t,int64_t);
+extern int64_t laxis_reader_indexed_to_list(struct laxis_environment*,int64_t,int64_t);
+static int64_t studio_primitive_vector(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return laxis_reader_indexed_values(env,args,count,22);
+}
+static int64_t studio_primitive_list_to_vector(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_indexed_list(env,args[0],22) : -51;
+}
+static int64_t studio_primitive_vector_to_list(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_indexed_to_list(env,args[0],22) : -51;
+}
+static int64_t studio_primitive_vector_p(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_indexed_predicate(env,args[0],22) : -51;
+}
+static int64_t studio_primitive_vector_size(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_indexed_count_value(env,args[0],22,0) : -51;
+}
+static int64_t studio_primitive_vector_empty(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_indexed_count_value(env,args[0],22,1) : -51;
+}
+static int64_t studio_primitive_vector_ref(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==2 ? laxis_reader_indexed_ref(env,args[0],args[1],22) : -51;
+}
+static int64_t studio_primitive_vector_set(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==3 ? laxis_reader_indexed_set(env,args[0],args[1],args[2],22) : -51;
+}
+static int64_t studio_primitive_array(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return laxis_reader_indexed_values(env,args,count,23);
+}
+static int64_t studio_primitive_list_to_array(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_indexed_list(env,args[0],23) : -51;
+}
+static int64_t studio_primitive_array_to_list(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_indexed_to_list(env,args[0],23) : -51;
+}
+static int64_t studio_primitive_array_p(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_indexed_predicate(env,args[0],23) : -51;
+}
+static int64_t studio_primitive_array_size(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_indexed_count_value(env,args[0],23,0) : -51;
+}
+static int64_t studio_primitive_array_empty(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_indexed_count_value(env,args[0],23,1) : -51;
+}
+static int64_t studio_primitive_array_ref(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==2 ? laxis_reader_indexed_ref(env,args[0],args[1],23) : -51;
+}
+static int64_t studio_primitive_array_set(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==3 ? laxis_reader_indexed_set(env,args[0],args[1],args[2],23) : -51;
+}
+static int64_t studio_primitive_make_vector(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return (count==1 || count==2) ? laxis_reader_indexed_make_vector(env,args[0],count==2 ? args[1] : 0) : -51;
+}
+
+extern int64_t laxis_reader_indexed_array_insert(struct laxis_environment*,int64_t,int64_t,int64_t,int64_t);
+extern int64_t laxis_reader_indexed_array_remove(struct laxis_environment*,int64_t,int64_t,int64_t);
+static int64_t studio_primitive_array_append(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==2 ? laxis_reader_indexed_array_insert(env,args[0],0,args[1],1) : -51;
+}
+static int64_t studio_primitive_array_insert(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==3 ? laxis_reader_indexed_array_insert(env,args[0],args[1],args[2],0) : -51;
+}
+static int64_t studio_primitive_array_remove(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==2 ? laxis_reader_indexed_array_remove(env,args[0],args[1],0) : -51;
+}
+static int64_t studio_primitive_array_pop(struct laxis_environment *env,const int64_t *args,int64_t count) {
+    return count==1 ? laxis_reader_indexed_array_remove(env,args[0],0,1) : -51;
+}
+
 INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment *env,int64_t op) {
     static const struct laxis_closure_descriptor code[]={
         {2,0,studio_primitive_add},{2,0,studio_primitive_sub},{2,0,studio_primitive_product},
@@ -829,7 +946,18 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {NATIVE_VARIADIC_ARITY,0,laxis_native_forward_apply},
         {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_forward_funcall},{0,0,studio_primitive_gensym},
         {1,0,studio_primitive_codepoint_length},{2,0,studio_primitive_codepoint_ref},
-        {3,0,studio_primitive_codepoint_slice},{1,0,studio_primitive_syntax_map}
+        {3,0,studio_primitive_codepoint_slice},{1,0,studio_primitive_syntax_map},
+        {NATIVE_VARIADIC_ARITY,0,studio_primitive_vector},{1,0,studio_primitive_list_to_vector},
+        {1,0,studio_primitive_vector_to_list},{1,0,studio_primitive_vector_p},
+        {1,0,studio_primitive_vector_size},{1,0,studio_primitive_vector_empty},
+        {2,0,studio_primitive_vector_ref},{3,0,studio_primitive_vector_set},
+        {NATIVE_VARIADIC_ARITY,0,studio_primitive_array},{1,0,studio_primitive_list_to_array},
+        {1,0,studio_primitive_array_to_list},{1,0,studio_primitive_array_p},
+        {1,0,studio_primitive_array_size},{1,0,studio_primitive_array_empty},
+        {2,0,studio_primitive_array_ref},{3,0,studio_primitive_array_set},
+        {NATIVE_VARIADIC_ARITY,0,studio_primitive_make_vector},
+        {2,0,studio_primitive_array_append},{3,0,studio_primitive_array_insert},
+        {2,0,studio_primitive_array_remove},{1,0,studio_primitive_array_pop}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],

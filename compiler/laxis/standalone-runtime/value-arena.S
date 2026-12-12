@@ -212,6 +212,41 @@ laxis_arena_dictionary_view:
     b .Lname_view
 .size laxis_arena_dictionary_view, .-laxis_arena_dictionary_view
 
+// Immutable indexed values share the byte slab, but not the text tag.
+// (arena, bytes, byte count, internal kind 22 or 23) -> handle.
+.global laxis_arena_indexed_allocate
+.hidden laxis_arena_indexed_allocate
+.type laxis_arena_indexed_allocate,%function
+laxis_arena_indexed_allocate:
+    tst x2,#7
+    b.ne .Lbad
+    sub x9,x3,#22
+    cmp x9,#1
+    b.hi .Lbad
+    stp x29,x30,[sp,#-32]!
+    mov x29,sp
+    stp x0,x3,[sp,#16]
+    bl laxis_arena_text
+    tbnz x0,#63,.Lindexed_allocate_done
+    ldp x9,x10,[sp,#16]
+    add x9,x9,x0,lsl #5
+    str x10,[x9]
+.Lindexed_allocate_done:
+    ldp x29,x30,[sp],#32
+    ret
+.size laxis_arena_indexed_allocate, .-laxis_arena_indexed_allocate
+
+.global laxis_arena_indexed_view
+.hidden laxis_arena_indexed_view
+.type laxis_arena_indexed_view,%function
+laxis_arena_indexed_view:
+    sub x9,x2,#22
+    cmp x9,#1
+    b.hi .Lbad_view
+    mov x14,x2
+    b .Lname_view
+.size laxis_arena_indexed_view, .-laxis_arena_indexed_view
+
 .p2align 2
 .global laxis_native_symbol_scope_data
 .hidden laxis_native_symbol_scope_data

@@ -336,6 +336,48 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-indexed")
+            (let ((make-array array) (make-list-vector list->vector) (access vector-ref))
+                (cond
+                  ((eq? argument "bounds") (vector-ref (vector 1) 1))
+                  ((eq? argument "negative") (array-ref (array 1) -1))
+                  ((eq? argument "kind") (vector-ref (array 1) 0))
+                  ((eq? argument "improper") (funcall make-list-vector (cons 1 2)))
+                  ((eq? argument "managed") (vector (list (fn () 1))))
+                  ((eq? argument "arity") (make-vector))
+                  ((eq? argument "overflow") (make-vector 1000001))
+                  ((eq? argument "empty-pop") (array-pop (array)))
+                  ((eq? argument "edit-bounds") (array-insert (array 1) 2 3))
+                  ((eq? argument "edits")
+                    (let ((original (array 1 4)) (append-item array-append))
+                        (let ((inserted (array-insert original 1 3))
+                              (extended (funcall append-item original 6)))
+                            (list (= (array-ref inserted 0) 1) (= (array-ref inserted 1) 3)
+                                  (= (array-ref inserted 2) 4) (= (array-ref extended 2) 6)
+                                  (= (array-ref (array-remove inserted 0) 0) 3)
+                                  (= (array-ref (array-remove inserted 1) 1) 4)
+                                  (= (array-ref (array-insert original 2 8) 2) 8)
+                                  (array-empty? (array-pop (array 1)))
+                                  (= (array-size (array-pop extended)) 2)
+                                  (= (array-size original) 2)))))
+
+                  (else
+                    (let ((original (funcall make-list-vector (list 7 nil 9)))
+                          (items (funcall make-array 4 5))
+                          (filled (make-vector 1024 31)))
+                        (let ((changed (vector-set original 0 42))
+                              (other (array-set items 1 11)))
+                            (list (vector? original) (array? items) (not (array? original))
+                                  (not (vector? items)) (eq? vector-size vector-length)
+                                  (= (vector-size original) 3) (vector-empty? (vector))
+                                  (array-empty? (list->array nil))
+                                  (null? (funcall access original 1))
+                                  (= (vector-ref original 0) 7) (= (vector-ref changed 0) 42)
+                                  (= (at (vector->list changed) 2) 9)
+                                  (= (at (array->list other) 1) 11) (= (array-ref items 1) 5)
+                                  (null? (vector-ref (make-vector 1) 0))
+                                  (= (vector-size filled) 1024) (= (vector-ref filled 1023) 31)
+                                  (eq? (dictionary-get (dictionary 'array items) 'array) items))))))))
         ((eq? event "ui-native-codepoints")
             (let ((count text-codepoint-length) (ref text-codepoint-ref) (slice text-codepoint-slice))
                 (cond
@@ -877,6 +919,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-nontail
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-gensym
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-codepoints
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-indexed
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

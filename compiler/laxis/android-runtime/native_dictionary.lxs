@@ -38,7 +38,7 @@
                 (if (if (< kind 0) 0
                         (if (< kind 5) 1
                             (if (= kind 7) (< (symbol_scope_data arena value) 1) (if (= kind 9) 1 (if (= kind 10) 1
-                                (if (= kind 14) 1 (= kind 19)))))))
+                                (if (= kind 14) 1 (if (= kind 19) 1 (if (= kind 22) 1 (= kind 23)))))))))
                     (- budget 1) -52)))))
 
 (defn dictionary_probe ((arena :i64) (table :i64) (scratch :i64) (key :i64)
