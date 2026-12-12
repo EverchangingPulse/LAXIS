@@ -1,0 +1,45 @@
+; Closure metadata lives in the fourth word of a trusted tag-11 slot. The
+; entry point comes only from compiler-generated code, never a guest value.
+(defn function_meta_attach ((env :i64) (value :i64) (entry :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words)
+                (if (if (= (cc_kind arena words value) 11) (< 0 entry) 0)
+                    (let ((existing (cc_field arena words value 3)))
+                        (if (= existing entry) value
+                            (if (= existing 0)
+                                (if (= (word_buffer_set arena (+ (* value 4) 3) words entry) 0) value -53)
+                                -50)))
+                    -52)
+                -53))))
+
+(defn function_meta_native ((arena :i64) (words :i64)) :i64
+    (let ((kind (introspect_intern arena words (function_meta_native_label) 6))
+          (tag (stack_trace_box_text arena words (function_meta_native_label) 0)))
+        (if (< kind 0) kind
+            (if (< tag 0) tag
+                (let ((body (cc_cons arena words 0 0)))
+                    (if (< body 0) body
+                        (let ((typed (cc_cons arena words tag body)))
+                            (if (< typed 0) typed
+                                (let ((params (cc_cons arena words 0 typed)))
+                                    (if (< params 0) params (cc_cons arena words kind params)))))))))))
+
+(defn function_meta_info ((env :i64) (value :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words)
+                (let ((kind (cc_kind arena words value)))
+                    (if (= kind 11)
+                        (let ((entry (cc_field arena words value 3)))
+                            (if (< 0 entry)
+                                (function_meta_materialize env entry)
+                                (function_meta_native arena words)))
+                        (if (= kind 8) (function_meta_native arena words) -52)))
+                -53))))
+
+(defn function_meta_session_info ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (function_meta_info env (word_buffer_get args 0 count)) -52)
+        -51))

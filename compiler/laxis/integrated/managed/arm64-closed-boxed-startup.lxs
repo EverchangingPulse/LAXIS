@@ -70,6 +70,7 @@
         ((eq? op 'dictionary-from-pairs) "laxis_reader_native_dictionary_from_pairs")
         ((eq? op 'symbol?) "laxis_native_symbol_predicate")
         ((eq? op 'object?) "laxis_reader_native_object_p")
+        ((eq? op 'function-info) "laxis_reader_function_meta_info")
         ((eq? op 'class-info) "laxis_reader_resource_runtime_class_info")
         ((eq? op 'class-of) "laxis_reader_native_class_of")
         ((eq? op 'throw) "laxis_reader_native_condition_raise")
@@ -831,6 +832,29 @@
         "    add x1, x29, #224\n    bl " (arm64-boxed-trace-symbol prior "leave") "\n"
         unentered ":\n    ldp x29, x30, [sp], #256\n    ret\n"))
 
+(defn arm64-boxed-info-enabled? (prior)
+    (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12))
+
+(defn arm64-boxed-info-attach (label end)
+    (text+ "    mov x1, x0\n    ldr x0, [x29, #16]\n"
+        "    adrp x2, " label "\n    add x2, x2, :lo12:" label "\n"
+        "    bl laxis_reader_function_meta_attach\n" (arm64-boxed-branch-error end)))
+
+; Metadata is emitted as a separate pure datum builder, called only when
+; function-info is requested. It neither evaluates the body nor calls it.
+(defn arm64-boxed-info-thunk (label parameters result body)
+    (let ((end (text+ label "_end")))
+        (text+ ".text\n.p2align 2\n" label ":\n"
+            "    stp x29, x30, [sp, #-256]!\n    mov x29, sp\n    str x0, [sp, #16]\n"
+            (arm64-boxed-quoted-data (list 'function parameters result body) (text+ label "_data") end 0)
+            end ":\n    mov sp, x29\n    ldp x29, x30, [sp], #256\n    ret\n")))
+
+(defn arm64-boxed-named-info (form index)
+    (let ((forms (cdr (cdr (cdr form)))))
+        (let ((typed (not (= (arm64-boxed-scalar-kind (car forms)) 0))))
+            (arm64-boxed-info-thunk (text+ ".Lstudiocall_" index "_info")
+                (at form 2) (if typed (text+ (car forms)) "") (if typed (cdr forms) forms)))))
+
 (defn arm64-boxed-fn (expr visible prior label end depth params targets locals)
     (arm64-require (not (syntax-contextual? (car expr))) "Contextual boxed fn")
     (arm64-require (arm64-boxed-cell-mode? locals) "Boxed fn missing lexical cell mode")
@@ -849,7 +873,9 @@
                     "    mov x0, #0\n" (arm64-boxed-startup-list-tail (length captures) end)
                     "    mov x2, x0\n    ldr x0, [x29, #16]\n    adrp x1, " desc
                     "\n    add x1, x1, :lo12:" desc "\n    bl laxis_native_closure_new\n"
-                    (arm64-boxed-branch-error end) "    b " finish "\n"
+                    (arm64-boxed-branch-error end)
+                    (if (arm64-boxed-info-enabled? prior) (arm64-boxed-info-attach (text+ child "_info") end) "")
+                    "    b " finish "\n"
                     ".p2align 2\n" child ":\n"
                     "    stp x29, x30, [sp, #-256]!\n    mov x29, sp\n    str x0, [sp, #16]\n"
                     (arm64-boxed-save-params "x1" 0 (length actual))
@@ -860,7 +886,10 @@
                     child "_done:\n" (arm64-boxed-trace-return (text+ child "_unentered") prior)
                     ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n"
                     desc ":\n    .quad " (length formals) ", " (length captures) ", " child
-                    "\n.popsection\n" finish ":\n")))))
+                    "\n.popsection\n"
+                    (if (arm64-boxed-info-enabled? prior)
+                        (arm64-boxed-info-thunk (text+ child "_info") formals "" body) "")
+                    finish ":\n")))))
 
 (defn arm64-boxed-studio-function-value (target end)
     (let ((index (at target 2)) (assign (at target 3)))
@@ -869,7 +898,8 @@
         (let ((slot (funcall assign)))
             (text+ "    ldr x0, [x29, #16]\n    adrp x1, .Lstudiocall_" index
                 "\n    add x1, x1, :lo12:.Lstudiocall_" index "\n    mov x2, #" slot
-                "\n    bl laxis_native_studio_function\n" (arm64-boxed-branch-error end)))))
+                "\n    bl laxis_native_studio_function\n" (arm64-boxed-branch-error end)
+                (arm64-boxed-info-attach (text+ ".Lstudiocall_" index "_info") end)))))
 
 (defn arm64-boxed-quote-symbol (symbol label end)
     (arm64-require (not (syntax-contextual? symbol)) "Contextual native quoted symbol")
@@ -1075,6 +1105,7 @@
         ((eq? name 'trie-prefix) '("trie_prefix" 2 "laxis_reader_trie_session_prefix"))
         ((eq? name 'type-of) '("type_of" 1 "laxis_reader_introspect_session_type"))
         ((eq? name 'value-size) '("value_size" 0 "laxis_reader_introspect_session_size"))
+        ((eq? name 'function-info) '("function_meta_info" 1 "laxis_reader_function_meta_session_info"))
         ((eq? name 'class-info) '("resource_class_info" 1 "laxis_reader_resource_session_class_info"))
         ((eq? name 'socket?) '("socket_p" 1 "laxis_reader_resource_session_socket_p"))
         ((eq? name 'window?) '("window_p" 1 "laxis_reader_resource_session_window_p"))
@@ -1628,7 +1659,7 @@
                 (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
                     "Boxed unary primitive is shadowed or contextual")
                 (if (if (eq? op 'host-read) true
-                        (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-source-forms studio-run-scalar-words studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
+                        (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-source-forms function-info studio-run-scalar-words studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
                             (if (arm64-control-name-member? op '(host-file-present? host-safe-path? studio-remove-assembly studio-app-asset-present? studio-create-empty-file studio-clear-project-watch)) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
                                     studio-chat-token-budget studio-chat-optimization studio-layout-preferences

@@ -54,6 +54,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/native_scalar_math.lxs" scalar-math.lxs
     cp "$root/android-runtime/native_sequence_primitives.lxs" sequence-primitives.lxs
     cp "$root/android-runtime/native_text_values.lxs" text-values.lxs
+    cp "$root/android-runtime/native_function_metadata.lxs" function-metadata.lxs
     cp "$root/android-runtime/native_test.lxs" native-test.lxs
     cp "$root/android-runtime/native_grapheme_ranges.lxd" grapheme-ranges.lxd
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
@@ -499,6 +500,22 @@ fi
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
               (circular_session_words 1 "laxis_reader_circular_session_words")
               ))
+        (launch-trace-label "native_fn_kind" "native")
+        ".text\n.p2align 2\n.hidden laxis_function_meta_materialize\nlaxis_function_meta_materialize:\n    br x1\n"
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file "function-metadata.lxs") "\n)"))
+            '((native_buffer_capability 0 "")
+              (introspect_intern 4 "laxis_reader_introspect_intern")
+              (stack_trace_box_text 4 "laxis_reader_stack_trace_box_text")
+              (function_meta_native_label 0 "laxis_stack_trace_native_fn_kind_address")
+              (function_meta_materialize 2 "laxis_function_meta_materialize")
+              (cc_kind 3 "laxis_reader_cc_kind")
+              (cc_field 4 "laxis_reader_cc_field")
+              (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+              (cc_cons 4 "laxis_reader_cc_cons")
+              (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
+              (circular_session_arena 1 "laxis_reader_circular_session_arena")
+              (circular_session_words 1 "laxis_reader_circular_session_words")))
         (launch-grapheme-ranges)
         ".text\n.p2align 2\n.hidden laxis_text_put_byte\nlaxis_text_put_byte:\n    strb w2, [x0, x1]\n    mov x0, #0\n    ret\n"
         (arm64-standalone-reader-unit
@@ -551,7 +568,7 @@ fi
                   priority-queue priority-queue-push priority-queue-peek priority-queue-pop priority-queue->list priority-queue? priority-queue-size
                   priority-queue-empty? stack-trace
                   text-line-index text-line-index? text-line-count text-line-at
-                  trie trie-insert trie-lookup trie-prefix type-of value-size class-info socket? window? %shared-lazy-array? semaphore semaphore-acquire! semaphore-release! shared-lazy-array
+                  trie trie-insert trie-lookup trie-prefix type-of value-size class-info function-info socket? window? %shared-lazy-array? semaphore semaphore-acquire! semaphore-release! shared-lazy-array
                   canvas canvas? canvas-size rgb pixel clear draw-pixel draw-rect draw-line draw-circle draw-image anchor center graphics-capabilities sqrt bit-not bit-and bit-or bit-xor real-pow range with-at
                   text-length text-prefix? text-contains? text-find text-slice text-utf8-slice text-valid-utf8? text-codepoint-length text-codepoint-ref text-codepoint-slice text->codepoints codepoints->text
                   text-grapheme-length text-grapheme-slice)))))
@@ -730,6 +747,7 @@ fi
                                 (set chunks (cons (text+
                                     (arm64-boxed-linked-entry-with-state form index
                                         (cons target (append future targets)) bindings)
+                                    (arm64-boxed-named-info form index)
                                     ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n"
                                     ".Lstudiocall_" index ":\n"
                                     "    .quad " (length params) ", 0, .Llinked_boxed_" index "\n.popsection\n") chunks))
