@@ -220,7 +220,15 @@ function(laxis_generate_workspace_seed target)
         list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-transport.c"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-read.c"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-session-owner.c")
-        list(APPEND stage_policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_launch.lxs" "${seed_NATIVE_ENTRY}")
+        list(APPEND stage_policy "${seed_NATIVE_ENTRY}"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_launch.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_file_build.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_run.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_native_task.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_dependency.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_test.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_export.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../android/app/src/main/assets/docs/standalone-app-plan.lxs")
         set(reply "${CMAKE_CURRENT_BINARY_DIR}/${target}-reply.S")
         set(reply_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-request-json-assembly.sh")
         add_custom_command(
@@ -302,8 +310,6 @@ function(laxis_generate_workspace_seed target)
         OUTPUT "${generated}"
         COMMAND "${laxis_seed_bash}" "${driver}" ${profile} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" "${generated}"
         DEPENDS "${driver}" "${policy}" ${stage_policy} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" ${seed_compiler_inputs}
-            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_file_build.lxs"
-            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_run.lxs"
         VERBATIM)
     add_library("${target}" STATIC "${generated}" ${seed_sources})
     if(seed_PRODUCTION)

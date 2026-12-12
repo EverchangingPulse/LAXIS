@@ -60,6 +60,7 @@ cat > dispatch.lxs <<'LXS'
         ((eq? event "ui-module-clean")
             (list (ps-clean "projects/planner/modules/base/base.lxd") status panel))
         ((eq? event "agent-task") (studio-agent-task-request argument))
+        ((eq? event "standalone-native-plan") (studio-project-export-plan argument))
         ((eq? event "ui-project-dependency")
             (do (if (eq? argument "cycle")
                     (ps-add-dependency "projects/dependency/dependency.lxp" "projects/planner/planner.lxp")
@@ -190,6 +191,20 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-project-test-fail
         printf '%s\n' '(assert-equal 5 (+ 2 3))' > "$mode/projects/dependency/tests/check.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-project-test-linked
+        mkdir -p "$mode/projects/dependency/assets"
+        printf '%s\n' 'Asset content is not read during preflight.' > "$mode/projects/dependency/assets/help.txt"
+        printf '%s\n' '(throw (condition :error "Must not run during export planning"))' > "$mode/projects/dependency/src/dep.lxs"
+        cat > "$mode/projects/dependency/app.lxd" <<'LXS'
+(lxd (kind app) (name "dependency") (payload
+  (standalone-app (id "org.example.dependency") (name "Contatore 🌱")
+    (version "1.0") (version-code 1) (assets ("assets/help.txt")))))
+LXS
+        timeout 15 "$qemu" ./launch "$mode" dispatch-export-plan
+        mv -- "$mode/projects/dependency/assets/help.txt" "$mode/help.txt"
+        ln -s "$PWD/$mode/help.txt" "$mode/projects/dependency/assets/help.txt"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-export-symlink
+        rm -- "$mode/help.txt"
+        printf '%s\n' '(+ 2 3)' > "$mode/projects/dependency/src/dep.lxs"
         cp -- "$mode/projects/dependency/dependency.lxp" dep-before.lxp
         timeout 15 "$qemu" ./launch "$mode" dispatch-dependency-cycle
         cmp -- dep-before.lxp "$mode/projects/dependency/dependency.lxp"

@@ -345,6 +345,31 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int export_plan_dispatch(int fd,int symlink) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const int64_t reply=laxis_studio_dispatch(&env,fd,str("standalone-native-plan"),str("dependency"),empty);
+    if (reply<0) fprintf(stderr,"Standalone export plan returned %lld\n",(long long)reply);
+    CHECK(reply>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,reply))==!symlink);
+    int64_t rows=laxis_arena_cdr(memory,reply);
+    if (symlink) {
+        expect_text(laxis_arena_car(memory,rows),
+            "Assets must be distinct existing files under this project's assets/, using supported data or media extensions.");
+        puts("PASS: standalone native preflight refuses a symlink asset");
+    } else {
+        expect_text(laxis_arena_car(memory,rows),"org.example.dependency");
+        rows=laxis_arena_cdr(memory,rows);
+        expect_text(laxis_arena_car(memory,rows),"Contatore 🌱");
+        for (int i=0;i<5;i++) rows=laxis_arena_cdr(memory,rows);
+        expect_text(laxis_arena_car(memory,rows),"projects/dependency/");
+        rows=laxis_arena_cdr(memory,rows);
+        expect_text(laxis_arena_car(memory,rows),"projects/dependency/src/dep.lxs");
+        puts("PASS: standalone export preflight checks real app metadata without evaluating source");
+    }
+    return 0;
+}
+
 static int project_test_dispatch(int fd,int kind) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -662,6 +687,8 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-project-test-pass") ? project_test_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-project-test-fail") ? project_test_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-project-test-linked") ? project_test_dispatch(fd,2) :
+            !strcmp(argv[2],"dispatch-export-plan") ? export_plan_dispatch(fd,0) :
+            !strcmp(argv[2],"dispatch-export-symlink") ? export_plan_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-project-run-linked") ? project_run_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-dependency-cycle") ? dependency_edit_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-dependency-add") ? dependency_edit_dispatch(fd,0) :

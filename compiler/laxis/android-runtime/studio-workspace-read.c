@@ -40,8 +40,13 @@ static int workspace_path_kind(struct laxis_environment *env,int64_t name,
     local[path.length]='\0';
     const char *suffix=strrchr(local+start,'.');
     if (!suffix || suffix==local+start) return WORKSPACE_PATH;
-    if (assembly)
+    if (assembly==1)
         return !strncmp(local,"build-asm/",10) && !strcmp(suffix,".S") ? 0 : WORKSPACE_PATH;
+    if (assembly==2) {
+        if (strncmp(local,"projects/",9)) return WORKSPACE_PATH;
+        const char *project_end=strchr(local+9,'/');
+        return project_end && !strncmp(project_end,"/assets/",8) ? 0 : WORKSPACE_PATH;
+    }
     if (strcmp(suffix,".lisp") && strcmp(suffix,".lxs") && strcmp(suffix,".lxp") &&
         strcmp(suffix,".lxw") && strcmp(suffix,".lxd")) return WORKSPACE_PATH;
     return 0;
@@ -87,6 +92,15 @@ INTERNAL int64_t laxis_native_studio_workspace_present(struct laxis_environment 
     if (fd>=0) close(fd);
     return laxis_native_startup_bool(env,fd>=0);
 }
+/* The standalone LAXIS policy validates asset types and names first;
+ * this capability answers only whether the confined leaf is regular. */
+INTERNAL int64_t laxis_native_studio_app_asset_present(struct laxis_environment *env,int64_t name) {
+    if (!env || !env->arena || env->open || !env->studio_entry_fd_plus_one) return -50;
+    const int fd=workspace_open_kind(env,name,2);
+    if (fd>=0) close(fd);
+    return laxis_native_startup_bool(env,fd>=0);
+}
+
 /* A valid source path need not exist yet. Never follow existing symlinks,
  * and do not open the leaf (it may be special). */
 INTERNAL int64_t laxis_native_studio_workspace_safe(struct laxis_environment *env,int64_t name) {

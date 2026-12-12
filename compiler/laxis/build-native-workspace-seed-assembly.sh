@@ -37,6 +37,8 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/studio_scalar_run.lxs" scalar-run.lxs
     cp "$root/android-runtime/studio_native_task.lxs" native-task.lxs
     cp "$root/android-runtime/studio_project_test.lxs" project-test.lxs
+    cp "$root/android-runtime/studio_project_export.lxs" project-export.lxs
+    cp "$root/../../android/app/src/main/assets/docs/standalone-app-plan.lxs" standalone-app-plan.lxs
     cp "$root/android-runtime/studio_project_dependency.lxs" project-dependency.lxs
 fi
 if (( profile==2 )); then
@@ -769,6 +771,26 @@ fi
                 (cons (append (at form 2) '(candidate-doc))
                     (map launch-project-candidate-rewrite (cdr (cdr (cdr form))))))))
         (filter (fn (form) (launch-project-candidate-name (at form 1))) plan)))
+
+(defn launch-app-policy-rewrite (form)
+    (if (cons? form)
+        (cond
+            ((arm64-source-head? form 'quote) form)
+            ((= form '(sa-member? (text+ project-root path) files))
+                '(studio-app-asset-present? (text+ project-root path)))
+            (else (cons (launch-app-policy-rewrite (car form))
+                        (launch-app-policy-rewrite (cdr form)))))
+        form))
+
+(defn launch-app-policy ()
+    (map (fn (form)
+        (cond
+            ((eq? (at form 1) 'sa-suffix?)
+                '(defn sa-suffix? (source suffix) (text-suffix? source suffix)))
+            ((eq? (at form 1) 'sa-parts)
+                '(defn sa-parts (path) (host-path-parts path)))
+            (else (launch-app-policy-rewrite form))))
+        (read (text+ "(" (read-text-file "standalone-app-plan.lxs") "\n)"))))
 
 (defn launch-project-command (forms)
     (let ((command (launch-scalar-definition forms 'ps-command)))
@@ -1507,7 +1529,10 @@ fi
             (let ((base (launch-rewrite-exact (at entries 1)
                         '(apply agent-task (read argument)) '(studio-agent-task-request argument))))
                 (arm64-require (not (= base (at entries 1))) "Stock task request bridge changed")
-                (cons ui (cons base (cdr (cdr entries))))))))
+                (let ((route (list 'if '(eq? event "standalone-native-plan")
+                                   '(studio-project-export-plan argument) (at base 3))))
+                    (cons ui (cons (list 'defn (at base 1) (at base 2) route)
+                                   (cdr (cdr entries)))))))))
 (defn launch-production-declarations (forms)
     ; Build-owned source only. The ABI wrappers call the deployed functions;
     ; they do not supply UI policy or swallow missing native lowerings.
@@ -1635,6 +1660,8 @@ fi
                        (launch-renderer-declarations forms '(ps-test-path ps-test-paths) "project test paths")
                        (read (text+ "(" (read-text-file "project-test.lxs") "\n)"))
                        (read (text+ "(" (read-text-file "native-task.lxs") "\n)"))
+                       (launch-app-policy)
+                       (read (text+ "(" (read-text-file "project-export.lxs") "\n)"))
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))
