@@ -1156,6 +1156,10 @@
     (if (null? (arm64-boxed-circular-primitive name))
         (not (null? (arm64-boxed-studio-primitive-index name))) true))
 
+(defn arm64-boxed-phase-reader? (name prior)
+    (if (eq? name '%guest-read)
+        (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12) false))
+
 (defn arm64-boxed-studio-primitive-value (name end)
     (let ((circular (arm64-boxed-circular-primitive name)))
         (text+ "    ldr x0, [x29, #16]\n"
@@ -1290,7 +1294,8 @@
                             (if (not (null? (arm64-boxed-target value targets))) true
                                 (if (arm64-boxed-studio-primitive? value) true
                                     (if (arm64-boxed-promise-root? value prior) true
-                                        (arm64-boxed-interpreter-root? value prior))))
+                                        (if (arm64-boxed-phase-reader? value prior) true
+                                            (arm64-boxed-interpreter-root? value prior)))))
                             false)))
                 (text+ "Invalid boxed startup binding name: " value))
             (let ((name (text+ value)) (parameter (arm64-boxed-parameter-index value params 0))
@@ -1312,9 +1317,16 @@
                                         (arm64-boxed-branch-error end))
                                     (if (if (< binding 0)
                                             (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
-                                                (arm64-boxed-studio-primitive? value) false)
+                                                (if (arm64-boxed-phase-reader? value prior) true
+                                                    (arm64-boxed-studio-primitive? value)) false)
                                             false)
-                                        (arm64-boxed-studio-primitive-value value end)
+                                        (if (arm64-boxed-phase-reader? value prior)
+                                            (text+ "    ldr x0, [x29, #16]\n"
+                                                "    adrp x1, laxis_circular_descriptor_guest_read_phase\n"
+                                                "    add x1, x1, :lo12:laxis_circular_descriptor_guest_read_phase\n"
+                                                "    bl laxis_reader_circular_session_function\n"
+                                                (arm64-boxed-branch-error end))
+                                            (arm64-boxed-studio-primitive-value value end))
                                         (do
                                             (arm64-require (if (= binding 12) false (not (< binding 0)))
                                                 (text+ "Boxed initializer needs an earlier binding: " name))
