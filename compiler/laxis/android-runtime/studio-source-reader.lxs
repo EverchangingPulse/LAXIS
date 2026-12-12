@@ -67,19 +67,19 @@
                     -1)
                 -1))))
 
-(defn ss_plain_escape ((byte :i64)) :i64
-    (if (= byte 110) 1
-        (if (= byte 114) 1
-            (if (= byte 116) 1
-                (if (= byte 98) 1
-                    (if (= byte 102) 1
-                        (if (= byte 92) 1 (= byte 34))))))))
+(defn ss_escape_byte ((byte :i64)) :i64
+    (if (= byte 110) 10
+        (if (= byte 114) 13
+            (if (= byte 116) 9
+                (if (= byte 98) 8
+                    (if (= byte 102) 12
+                        (if (if (= byte 92) 1 (= byte 34)) byte -1)))))))
 
 (defn ss_escape ((arena :i64) (source :i64) (pos :i64)) :i64
     (let ((byte (native_text_byte arena source pos)))
         (if (= byte 117) (ss_unicode_escape arena source (+ pos 1) 4)
             (if (= byte 85) (ss_unicode_escape arena source (+ pos 1) 8)
-                (if (ss_plain_escape byte) (+ pos 1) -1)))))
+                (if (< (ss_escape_byte byte) 0) -1 (+ pos 1))))))
 
 (defn ss_string ((arena :i64) (source :i64) (pos :i64)) :i64
     (let ((byte (native_text_byte arena source pos)))
@@ -88,6 +88,52 @@
                 (let ((next (if (= byte 92) (ss_escape arena source (+ pos 1))
                                 (native_utf8_next arena source pos byte))))
                     (if (< next 0) -1 (ss_string arena source next)))))))
+
+(defn ss_unicode_value ((arena :i64) (source :i64) (pos :i64) (digits :i64) (end :i64)) :i64
+    (let ((high (ss_hex_word arena source pos digits 0)))
+        (if (= end (+ pos digits)) high
+            (+ 65536 (+ (* (- high 55296) 1024)
+                        (- (ss_hex_word arena source (+ pos 6) 4 0) 56320))))))
+
+; Materialize a validated source string range, not a JSON string.
+; The sink is temporary and publishes only on complete success.
+(defn ss_decode_string ((arena :i64) (source :i64) (sink :i64)
+                        (pos :i64) (last :i64)) :i64
+    (if (= pos last) 0
+        (let ((byte (native_text_byte arena source pos)))
+            (if (if (< byte 0) 1 (= byte 34)) -52
+                (let ((next (if (= byte 92)
+                                (ss_escape arena source (+ pos 1))
+                                (native_utf8_next arena source pos byte))))
+                    (if (if (< pos next) (= (< last next) 0) 0)
+                        (let ((scalar (if (= byte 92)
+                                          (let ((esc (native_text_byte arena source (+ pos 1))))
+                                              (if (= esc 117)
+                                                  (ss_unicode_value arena source (+ pos 2) 4 next)
+                                                  (if (= esc 85)
+                                                      (ss_unicode_value arena source (+ pos 2) 8 next)
+                                                      (ss_escape_byte esc))))
+                                          (let ((width (- next pos)))
+                                              (native_utf8_scalar arena source (+ pos 1) next
+                                                  (if (= width 1) byte
+                                                      (- byte (if (= width 2) 192 (if (= width 3) 224 240)))))))))
+                            (let ((status (native_utf8_emit sink scalar)))
+                                (if (< status 0) status (ss_decode_string arena source sink next last))))
+                        -52))))))
+
+(defn native_source_string ((env :i64) (source :i64) (start :i64) (end :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((limit (native_text_size arena source)) (last (if (< end 1) -1 (- end 1))))
+            (if (if (< start 0) 0
+                    (if (< limit end) 0
+                        (if (< start last)
+                            (if (= (native_text_byte arena source start) 34)
+                                (= (native_text_byte arena source last) 34) 0) 0)))
+                (let ((sink (native_text_sink_new)))
+                    (if (= sink 0) -53
+                        (native_text_sink_done env sink
+                            (ss_decode_string arena source sink (+ start 1) last))))
+                -52))))
 
 (defn ss_dot ((arena :i64) (source :i64) (pos :i64)) :i64
     (if (= (native_text_byte arena source pos) 46)

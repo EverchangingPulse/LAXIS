@@ -12,6 +12,7 @@ extern int64_t laxis_arena_car(void *,int64_t);
 extern int64_t laxis_arena_cdr(void *,int64_t);
 extern int64_t laxis_arena_kind(void *,int64_t);
 extern int64_t laxis_native_wiki_read_data(struct laxis_environment *,int64_t);
+extern int64_t laxis_reader_native_source_string(struct laxis_environment *,int64_t,int64_t,int64_t);
 extern int64_t laxis_reader_native_source_spans(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_wiki_lower(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_wiki_words(struct laxis_environment *,int64_t);
@@ -72,6 +73,34 @@ static int64_t text_value(const char *text) {
     return value;
 }
 
+static void check_source_strings(void) {
+    const char *input=";before \"line\nπ 🌍\\b\\r\\t\\f\\n\\\"\\\\\\u2603\\uD83C\\uDF0D\\U0001f600\\u0000\" after";
+    const char expected[]="line\nπ 🌍\b\r\t\f\n\"\\☃🌍😀\0";
+    const int64_t begin=(int64_t)(strchr(input,'"')-input);
+    const int64_t end=(int64_t)(strrchr(input,'"')-input)+1;
+    const int64_t source=text_value(input);
+    const int64_t decoded=laxis_reader_native_source_string(&env,source,begin,end);
+    const struct text_view result=laxis_arena_text_view(memory,decoded);
+    CHECK(decoded>0 && result.data && result.length==sizeof expected-1);
+    CHECK(memcmp(result.data,expected,sizeof expected-1)==0);
+    CHECK(laxis_reader_native_source_string(&env,source,-1,end)==-52);
+    CHECK(laxis_reader_native_source_string(&env,source,begin,INT64_MIN)==-52);
+    CHECK(laxis_reader_native_source_string(&env,source,begin,end+7)==-52);
+    CHECK(laxis_reader_native_source_string(&env,source,begin,end-1)==-52);
+    const int64_t empty=laxis_reader_native_source_string(&env,text_value("\"\""),0,2);
+    CHECK(empty>0 && laxis_arena_text_view(memory,empty).length==0);
+    const char *invalid[]={"\"\\/\"", "\"\\uD800\"", "\"\\uDC00\"",
+        "\"\\U00110000\"", "\"\\uD800\\u2603\"", "\"\xc0\xaf\"", "\"one\" \"two\"",
+        "\"\\\""};
+    for (size_t i=0;i<sizeof invalid/sizeof *invalid;++i) {
+        const int64_t value=text_value(invalid[i]);
+        const uint64_t before=((const uint64_t *)memory)[0];
+        CHECK(laxis_reader_native_source_string(&env,value,0,(int64_t)strlen(invalid[i]))==-52);
+        CHECK(((const uint64_t *)memory)[0]==before);
+    }
+    puts("PASS: compiler strings decode LAXIS escapes and publish only complete values");
+}
+
 static void check_source_spans(void) {
     const char *input="; comment \r\n(defn π (x) x)\n'(1 . two)\n[false \"a\\u2603\"]\n";
     const char *forms[]={"(defn π (x) x)","'(1 . two)","[false \"a\\u2603\"]"};
@@ -117,6 +146,7 @@ int main(int argc,char **argv) {
     CHECK(laxis_arena_init(memory,sizeof memory,8192,1048576)==0);
     CHECK(laxis_environment_init(&env,memory,frames,16,rows,256)==0);
     check_source_spans();
+    check_source_strings();
     for (int i=1;i<argc;++i) {
         const int64_t source=file_value(argv[i]);
         CHECK(i!=1 || laxis_arena_text_view(memory,source).length>32768);
