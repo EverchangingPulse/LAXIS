@@ -369,6 +369,28 @@ static int valid_utf8_dispatch(int fd) {
     return 0;
 }
 
+static int git_admin_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t rows=laxis_studio_dispatch(&env,fd,str("ui-git-admin-guarded"),empty,empty);
+    if (rows<0) fprintf(stderr,"Git administration returned %lld\n",(long long)rows);
+    CHECK(rows>0);
+    int64_t values[7];
+    for(size_t i=0;i<7;i++) {
+        values[i]=laxis_arena_car(memory,rows);
+        rows=laxis_arena_cdr(memory,rows);
+    }
+    expect_text(laxis_arena_car(memory,values[0]),"choose");
+    expect_text(values[1],"git branch -d -- 'topic'");
+    CHECK(values[2]==0 && values[3]==0);
+    expect_text(values[4],"Use an HTTPS URL without embedded credentials.");
+    expect_text(laxis_arena_car(memory,values[5]),"choose");
+    expect_text(values[6],"git remote add 'origin' 'https://github.com/account/repo.git'");
+    puts("PASS: native Git administration cancels cleanly and rejects remotes with embedded credentials");
+    return 0;
+}
+
 static int git_origin_stash_dispatch(int fd,int unsafe) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1203,6 +1225,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-git-conflict-confirm") ? git_conflict_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-conflict-stale") ? git_conflict_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-text-valid-utf8") ? valid_utf8_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-git-admin-guarded") ? git_admin_dispatch(fd) :
             !strcmp(argv[2],"dispatch-git-origin-valid") ? git_origin_stash_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-origin-unsafe") ? git_origin_stash_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-git-dependencies-current") ? git_dependencies_dispatch(fd,0) :

@@ -1002,6 +1002,16 @@ fi
           git-stash-menu git-stash-list-result git-stash-guard git-stash-selection git-stash-path-selected
           git-stash-save-menu git-stash-save-mode git-stash-save-message git-stash-management-action)))
 
+(defn launch-git-admin-actions (forms)
+    (map (fn (name) (launch-scalar-definition forms name))
+        '(git-admin-branch-list git-admin-branch-menu git-admin-branch-action git-admin-branch-selected
+          git-admin-upstream git-admin-remote-menu git-admin-remote-action git-admin-remote-selected
+          git-admin-url git-admin-tag-menu git-admin-tag-action git-admin-tag-selected git-admin-name
+          git-admin-integration-menu git-admin-integration git-admin-integrate-branch
+          git-admin-commit-sha git-admin-amend git-admin-patch-menu git-admin-patch-action
+          git-admin-patch-path git-admin-ignore git-report-operation git-admin-action git-history-event
+          git-admin-dependency-events git-action git-watch-result)))
+
 (defn launch-alien-travel-command (library)
     (let ((form (launch-scalar-definition library 'alien-travel-command)))
         (arm64-require (= (at form 2) '(name old position tip log next before after redo))
@@ -1061,6 +1071,9 @@ fi
 (defn launch-git-production-entry (forms)
     (let ((command (launch-scalar-definition forms 'git-command)))
         (list (launch-scalar-definition forms 'git-result)
+              (let ((admin (launch-scalar-definition forms 'git-admin-event)))
+                  (append (list 'defn 'git-admin-event (at admin 2))
+                      (launch-chat-router-body (cdr (cdr (cdr admin))))))
               ; Keep every original dispatch branch, in order, within the
               ; native body size bound. Missing handlers remain build errors.
               (append (list 'defn 'git-command (at command 2))
@@ -1987,6 +2000,7 @@ fi
                        (launch-git-sequencer-actions forms)
                        (launch-git-dependency-actions forms)
                        (launch-git-origin-stash-actions forms)
+                       (launch-git-admin-actions forms)
                        (launch-renderer-declarations forms '(terminal-command) "native terminal routing")
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)
