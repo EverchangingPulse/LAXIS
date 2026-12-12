@@ -1754,6 +1754,7 @@ fi
                        (launch-project-properties forms)
                        (launch-chat-local-actions forms)
                        (launch-chat-router forms)
+                       (launch-renderer-declarations forms '(terminal-command) "native terminal routing")
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)
                        (launch-scalar-ir forms)

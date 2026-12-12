@@ -70,6 +70,13 @@ cat > dispatch.lxs <<'LXS'
                 (ps-properties-command "property-version" argument)
                 (list build-action status)))
         ((eq? event "ui-workspace-startup") (do (ps-properties-command "set-startup" argument) status))
+        ((eq? event "ui-terminal-routing")
+            (do (set project "planner")
+                (cond
+                    ((eq? argument "show") (do (terminal-command "show-terminal" "") (list build-action panel)))
+                    ((eq? argument "run") (do (terminal-command "terminal-run" "echo fixture") (list build-action panel)))
+                    (else (do (terminal-command "terminal-replace" "planner\nLocal output")
+                        (terminal-command "terminal-replace" "unrelated\nWrong output") terminal-output)))))
         ((eq? event "ui-chat-router")
             (cond
                 ((eq? argument "send")
@@ -178,6 +185,9 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-chat-router-send
         timeout 15 "$qemu" ./launch "$mode" dispatch-chat-router-local
         timeout 15 "$qemu" ./launch "$mode" dispatch-chat-router-budget
+        timeout 15 "$qemu" ./launch "$mode" dispatch-terminal-routing-show
+        timeout 15 "$qemu" ./launch "$mode" dispatch-terminal-routing-run
+        timeout 15 "$qemu" ./launch "$mode" dispatch-terminal-routing-output
         grep -Fxq '25000' "$mode/ide/assistant-budget.lisp"
         rm -- "$mode/ide/assistant-budget.lisp"
         grep -Fq '(payload ())' "$mode/ide/assistant-access.lxd"
