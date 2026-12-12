@@ -34,7 +34,7 @@
         (catch error failure (list false (ex-message failure) ""))))
 
 (defn bootstrap-compile-buffer (selection)
-    (let ((result (studio-compile-selection-source (if (eq? selection "") buffer selection))))
+    (let ((result (studio-compile-selection-scoped (if (eq? selection "") buffer selection))))
         (if (car result)
             (do (set output (at result 2))
                 (set status "ARM64 assembly generated")

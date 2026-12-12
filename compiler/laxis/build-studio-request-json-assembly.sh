@@ -20,7 +20,12 @@ cd "$work"
     cat <<'LXS'
 (defn emit (src profile)
     (list true (text+
-        (if (eq? profile "studio") ".weak laxis_aot_studio_render_view\n.weak laxis_reader_worker_transfer_outcome\n"
+        (if (eq? profile "studio")
+            (text+ ".weak laxis_aot_studio_render_view\n.weak laxis_aot_studio_compile_selection\n.weak laxis_reader_worker_transfer_outcome\n"
+                ".text\n.p2align 2\n.hidden laxis_studio_compile_call\nlaxis_studio_compile_call:\n"
+                "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    str x1, [sp, #16]\n"
+                "    add x1, sp, #16\n    mov x2, #1\n    bl laxis_aot_studio_compile_selection\n"
+                "    ldp x29, x30, [sp], #32\n    ret\n")
             ".global laxis_reader_studio_json_success\n.hidden laxis_reader_studio_json_success\n.set laxis_reader_studio_json_success,laxis_reader_studio_json_write_reply\n")
         (arm64-standalone-reader-unit (read src)
         '((native_buffer_capability 0 "")
@@ -28,6 +33,7 @@ cd "$work"
           (render_mmap 6 "mmap")
           (render_munmap 2 "munmap")
           (render_invoke 3 "laxis_aot_studio_render_view")
+          (render_compile 2 "laxis_studio_compile_call")
           (render_transfer_outcome 7 "laxis_reader_worker_transfer_outcome")
           (arena_lexeme_length 2 "laxis_studio_json_text_length")
           (arena_lexeme_byte 3 "laxis_studio_json_text_byte")
