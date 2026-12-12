@@ -1,10 +1,10 @@
 ; Workspace-side snapshot acquisition. This does not save the editor buffer
 ; or use an unverified project graph as evidence for semantic diagnostics.
 
-(defn diagnostic-workspace-flat? (name folder)
+(defn diagnostic-workspace-source? (name folder)
     (if (host-safe-path? name)
         (let ((leaf (file-name name)))
-            (if (eq? name (text+ folder leaf))
+            (if (text-prefix? name folder)
                 (if (text-suffix? leaf ".lxs")
                     (if (< 4 (text-length leaf)) (< (text-length leaf) 69) false)
                     false)
@@ -14,7 +14,7 @@
 (defn diagnostic-workspace-capture (paths folder entry test? known result)
     (if (null? paths) (list true (reverse result))
         (let ((name (car paths)))
-            (if (if (diagnostic-workspace-flat? name folder)
+            (if (if (diagnostic-workspace-source? name folder)
                     (if (member? name known) (host-file-present? name) false)
                     false)
                 (let ((row (cond ((eq? name entry) (list name (host-read name) "entry"))
