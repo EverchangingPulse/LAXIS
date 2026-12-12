@@ -1,0 +1,68 @@
+; Arena-owned coordinator value. The public guest receives bound operations,
+; not the tag or backing pointer. The worker-only transfer rules reject it.
+(defn worker_binding_allocate ((env :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words)
+                (let ((offset (bit-and (+ (word_buffer_get arena 2 words) 7) -8))
+                      (handle (+ (word_buffer_get arena 0 words) 1)))
+                    (if (if (< (word_buffer_get arena 1 words) handle) 1
+                            (< (word_buffer_get arena 3 words) (+ offset 320))) -53
+                        (let ((state (+ (pairs_text_base arena words) offset)))
+                            (let ((initialized (worker_state_init state)))
+                                (if (< initialized 0) initialized
+                                    (let ((stored (ordered_store_slot arena words handle 54 offset 320 0)))
+                                        (if (< stored 0) stored
+                                            (let ((bytes (word_buffer_set arena 2 words (+ offset 320))))
+                                                (if (< bytes 0) -53
+                                                    (if (= (word_buffer_set arena 0 words handle) 0) handle -53))))))))))
+                -53))))
+
+(defn worker_binding_address ((arena :i64) (words :i64) (handle :i64)) :i64
+    (if (if (= (cc_kind arena words handle) 54)
+            (if (= (cc_field arena words handle 2) 320) (pairs_text_valid arena words handle) 0) 0)
+        (let ((state (+ (pairs_text_base arena words) (cc_field arena words handle 1))))
+            (if (worker_state_ok state) state 0))
+        0))
+
+(defn worker_binding_limit ((env :i64) (handle :i64) (args :i64)
+                            (count :i64) (branch :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words)
+                (let ((state (worker_binding_address arena words handle)))
+                    (if (< 0 state)
+                        (if (= count 0)
+                            (cc_box_scalar arena words 3 (worker_state_limit state))
+                            (if (= count 1)
+                                (if (word_buffer_valid args 1)
+                                    (let ((value (word_buffer_get args 0 1)))
+                                        (if (= (cc_kind arena words value) 3)
+                                            (let ((status (worker_state_configure state (cc_field arena words value 1) branch)))
+                                                (if (< status 0) status value))
+                                            -52))
+                                    -52)
+                                -51))
+                        -52))
+                -53))))
+
+(defn worker_binding_stats_items ((arena :i64) (words :i64) (state :i64)
+                                  (index :i64) (tail :i64)) :i64
+    (if (< index 0) tail
+        (let ((value (cc_box_scalar arena words 3
+                        (if (= index 0) (worker_state_limit state)
+                            (worker_state_counter state (+ index 1))))))
+            (if (< value 0) value
+                (let ((next (cc_cons arena words value tail)))
+                    (if (< next 0) next (worker_binding_stats_items arena words state (- index 1) next)))))))
+
+(defn worker_binding_stats ((env :i64) (handle :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words)
+                (let ((state (worker_binding_address arena words handle)))
+                    (if (< 0 state)
+                        (if (< (- (word_buffer_get arena 1 words) (word_buffer_get arena 0 words)) 6)
+                            -53 (worker_binding_stats_items arena words state 2 0))
+                        -52))
+                -53))))

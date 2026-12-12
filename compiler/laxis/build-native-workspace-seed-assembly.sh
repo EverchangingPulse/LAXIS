@@ -79,7 +79,8 @@ if (( profile>=2 )); then
         { cat "$root/android-runtime/native_worker_coordinator.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_transport.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_result.lxs"; printf '\n'
-          cat "$root/android-runtime/native_worker_call.lxs"; } > worker-runtime.lxs
+          cat "$root/android-runtime/native_worker_call.lxs"; printf '\n'
+          cat "$root/android-runtime/native_worker_bindings.lxs"; } > worker-runtime.lxs
         cp "$root/../../interpreter/laxis-interpreter.lxs" macro-interpreter.lxs
         cp "$root/phase-expansion.lxs" macro-phase.lxs
         cp "$root/android-runtime/studio_macro_worker.lxd" macro-worker.lxd
@@ -2697,6 +2698,7 @@ fi
               (cc_handle_ok 3 "laxis_reader_cc_handle_ok")
               (cc_cons 4 "laxis_reader_cc_cons")
               (cc_box_scalar 4 "laxis_reader_cc_box_scalar")
+              (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
               (pairs_text_valid 3 "laxis_reader_pairs_text_valid")
               (pairs_text_base 2 "laxis_reader_pairs_text_base")
               (stack_trace_box_text 4 "laxis_reader_stack_trace_box_text")
