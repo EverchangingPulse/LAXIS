@@ -31,6 +31,7 @@
 
 (defn diagnostic-type-name (type)
     (cond
+        ((null? type) "nil") ((unit? type) "unit")
         ((eq? type 'boolean) "Boolean") ((eq? type 'proper) "nonempty list")
         ((eq? type 'dotted) "dotted pair") (else (text+ type))))
 

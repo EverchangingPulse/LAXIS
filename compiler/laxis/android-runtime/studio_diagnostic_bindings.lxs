@@ -1,0 +1,116 @@
+; A frame stores lexical binding identities separately from printed names.
+; A reachable assignment invalidates a fact about that identity only.
+; Entries are (name identity kind types signature); unknown definitions
+; still shadow primitives and must never inherit their stock arity.
+
+(defn diagnostic-binding-in-frame (name frame)
+    (if (null? frame) nil
+        (if (eq? name (car (car frame))) (car frame)
+            (diagnostic-binding-in-frame name (cdr frame)))))
+
+(defn diagnostic-binding-resolve (name scopes)
+    (if (null? scopes) nil
+        (let ((binding (diagnostic-binding-in-frame name (car scopes))))
+            (if (null? binding) (diagnostic-binding-resolve name (cdr scopes)) binding))))
+
+(defn diagnostic-reassigned? (identity writes)
+    (if (null? writes) false
+        (if (= identity (car writes)) true (diagnostic-reassigned? identity (cdr writes)))))
+
+(defn diagnostic-binding-type (binding writes)
+    (if (null? binding) nil
+        (if (diagnostic-reassigned? (at binding 1) writes) nil (at binding 3))))
+
+(defn diagnostic-binding-signature (binding writes)
+    (if (null? binding) nil
+        (if (diagnostic-reassigned? (at binding 1) writes) nil (at binding 4))))
+
+(defn diagnostic-call-arity (name scopes writes stock?)
+    (let ((binding (diagnostic-binding-resolve name scopes)))
+        (if (null? binding) (diagnostic-stock-arity name stock?)
+            (let ((signature (diagnostic-binding-signature binding writes)))
+                (if (null? signature) nil
+                    (let ((count (length (car signature)))) (list count count)))))))
+
+(defn diagnostic-parameter-name? (name)
+    (if (symbol? name)
+        (let ((spelling (text+ name)))
+            (if (text-prefix? spelling "&") false (not (text-prefix? spelling ":"))))
+        false))
+
+(defn diagnostic-parameter (item)
+    (if (diagnostic-parameter-name? item) (list item nil)
+        (if (if (list? item) (= (length item) 2) false)
+            (if (diagnostic-parameter-name? (car item))
+                (let ((type (diagnostic-annotation (at item 1))))
+                    (if (null? type) nil (list (car item) type)))
+                nil)
+            nil)))
+
+(defn diagnostic-parameter-rows (items seen reversed)
+    (if (null? items) (list true (reverse reversed))
+        (let ((parameter (diagnostic-parameter (car items))))
+            (if (if (null? parameter) true (diagnostic-has-type? seen (car parameter)))
+                (list false nil)
+                (diagnostic-parameter-rows (cdr items)
+                    (cons (car parameter) seen) (cons parameter reversed))))))
+
+(defn diagnostic-parameter-types (rows reversed)
+    (if (null? rows) (reverse reversed)
+        (diagnostic-parameter-types (cdr rows) (cons (at (car rows) 1) reversed))))
+
+(defn diagnostic-callable-result-type (body)
+    (if (null? body) nil (diagnostic-annotation (car body))))
+
+(defn diagnostic-function-facts (form named?)
+    (if (list? form)
+        (let ((index (if named? 2 1)))
+            (if (< (+ index 1) (length form))
+                (let ((parameters (at form index)))
+                    (if (list? parameters)
+                        (let ((rows (diagnostic-parameter-rows parameters nil nil)))
+                            (if (car rows)
+                                (let ((parameters (at rows 1))
+                                      (body (if named? (cdr (cdr (cdr form))) (cdr (cdr form)))))
+                                    (let ((returns (diagnostic-callable-result-type body)))
+                                        (if (if (null? returns) false (null? (cdr body))) nil
+                                            (list parameters (list (diagnostic-parameter-types parameters nil) returns)))))
+                                nil))
+                        nil))
+                nil))
+        nil))
+
+(defn diagnostic-parameter-frame (rows identity reversed)
+    (if (null? rows) (list (reverse reversed) identity)
+        (let ((row (car rows)))
+            (diagnostic-parameter-frame (cdr rows) (+ identity 1)
+                (cons (list (car row) identity 'parameter (at row 1) nil) reversed)))))
+
+(defn diagnostic-root-entry (form identity)
+    (if (if (list? form) (if (< 2 (length form)) (symbol? (at form 1)) false) false)
+        (let ((head (car form)) (name (at form 1)))
+            (cond
+                ((eq? head 'defn)
+                    (let ((facts (diagnostic-function-facts form true)))
+                        (list name identity 'function '(function)
+                            (if (null? facts) nil (at facts 1)))))
+                ((eq? head 'def)
+                    (let ((value (at form 2)))
+                        (let ((facts (if (if (cons? value) (eq? (car value) 'fn) false)
+                                         (diagnostic-function-facts value false) nil)))
+                            (list name identity 'value
+                                (if (null? facts)
+                                    (if (if (symbol? value) true (cons? value)) nil (diagnostic-datum-type value))
+                                    '(function))
+                                (if (null? facts) nil (at facts 1))))))
+                ((diagnostic-has-type? '(defmacro defoperative defreader defcompiler-macro defsymbol defgeneric defclass) head)
+                    (list name identity 'opaque nil nil))
+                (else nil)))
+        nil))
+
+(defn diagnostic-root-bindings (forms identity reversed)
+    (if (null? forms) (list reversed identity)
+        (let ((entry (diagnostic-root-entry (car forms) identity)))
+            (if (null? entry)
+                (diagnostic-root-bindings (cdr forms) identity reversed)
+                (diagnostic-root-bindings (cdr forms) (+ identity 1) (cons entry reversed))))))
