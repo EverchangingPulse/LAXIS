@@ -76,6 +76,19 @@ PYTHON
     timeout 30 "$qemu" "$cli" studio-request "$w" run-mixed '' "$invalid_source" > "$w/mixed-no-location.out"
     ! grep -Fq 'While evaluating a top-level form' "$w/mixed-no-location.out"
     echo "PASS: Mixed Run reports original input line and UTF-8 byte column without labelling parse failures"
+    debug_source=$(printf '; comment\r\n(def debug-probe 11)\r\n"é"   (error "debug-location")')
+    replacement='(error "changed-editor-not-snapshot")'
+    timeout 90 "$qemu" "$cli" studio-request "$w" debug-start '' "$debug_source" \
+        debug-step '' "$replacement" debug-watch debug-probe "$replacement" \
+        debug-step '' "$replacement" debug-step '' "$replacement" \
+        debug-start '' '(' debug-step '' "$replacement" > "$w/debug-origin.out"
+    sed -n '3p' "$w/debug-origin.out" | grep -Fq 'debug-probe = 11'
+    sed -n '5p' "$w/debug-origin.out" | grep -Fq 'Debug snapshot line 3, byte column 8.'
+    sed -n '5p' "$w/debug-origin.out" | grep -Fq 'Error: debug-location'
+    sed -n '6p' "$w/debug-origin.out" | grep -Fq 'debug-probe = No debug session'
+    ! sed -n '6,7p' "$w/debug-origin.out" | grep -Fq 'Debug snapshot line 3, byte column 8.'
+    ! grep -Fq '=> Error: changed-editor-not-snapshot' "$w/debug-origin.out"
+    echo "PASS: Debug reports the original snapshot location and clears stale Watch on failed Start"
     for ms in 5 6; do
         virtual_timer="(let ((x 2)) (after-ms 2 (fn (due) (after-ms (+ x due) (fn (next) next)))) (advance-time-ms $ms))"
         if [[ $ms == 5 ]]; then expected=1; else expected=2; fi

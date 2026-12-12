@@ -1,23 +1,48 @@
 ; Native projection of the editor's existing top-level debugger. One
 ; debugger frame is retained independently from the Console and Mixed Run.
-(defn studio-debug-source-forms (source)
-    (let ((parsed (studio-source-spans source)))
-        (if (car parsed)
-            (list true (map (fn (span) (text-slice source (car span) (at span 1))) (at parsed 1)))
-            (list false (text+ "Invalid debug source at byte " (at parsed 1))))))
-
-(defn studio-debug-reset-frame ()
-    (set studio-debug-session (funcall %studio-console-open (studio-runtime-root-bundle) false)))
-
 (defn studio-debug-stop-frame ()
     (set debug-active false)
     (set debug-paused false)
+    (set studio-debug-origin nil)
     (set studio-debug-session nil))
 
-(defn studio-debug-step-form (source)
+(defn studio-debug-source-forms (source)
+    ; Invalidate the previous session before reading or opening a new one.
+    (studio-debug-stop-frame)
+    (let ((parsed (studio-source-spans source)))
+        (if (car parsed)
+            (let ((spans (at parsed 1)))
+                (list true (map (fn (span) (text-slice source (car span) (at span 1))) spans)
+                    (list source spans)))
+            (list false (text+ "Invalid debug source at byte " (at parsed 1))))))
+
+(defn studio-debug-reset-frame (snapshot)
+    (if (null? (at snapshot 1)) unit
+        (let ((session (funcall %studio-console-open (studio-runtime-root-bundle) false)))
+            (set studio-debug-session session)
+            (set studio-debug-origin snapshot))))
+
+(defn studio-debug-failure-location (index)
+    (if (null? studio-debug-origin) ""
+        (let ((spans (at studio-debug-origin 1)))
+            (if (if (< index 0) false (< index (length spans)))
+                (let ((span (at spans index)))
+                    ; Request the existing provenance scanner for this known
+                    ; original byte range. The marker is never a guest form.
+                    (let ((marked (studio-syntax-with-source (list nil) "<debug-snapshot>"
+                                     (car studio-debug-origin) (car span) (at span 1))))
+                        (let ((origin (syntax-location marked)))
+                            (text+ (text+ "\nWhile evaluating a top-level form at Debug snapshot line "
+                                         (at origin 1)) ", byte column " (at origin 2) "."))))
+                ""))))
+
+(defn studio-debug-step-form (source index)
     (let ((start (%timer-monotonic-ms)))
         (let ((reply (funcall %studio-console-eval studio-debug-session source)))
-            (list (car reply) (at reply 1) (* 1000 (- (%timer-monotonic-ms) start))))))
+            (let ((ok (car reply)) (elapsed (* 1000 (- (%timer-monotonic-ms) start))))
+                (let ((message (at reply 1)))
+                    (list ok (if ok message (text+ message (studio-debug-failure-location index)))
+                        elapsed))))))
 
 (defn studio-debug-expand-form (source)
     (if (null? studio-debug-session)
