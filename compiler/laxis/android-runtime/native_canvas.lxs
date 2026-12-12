@@ -1,0 +1,423 @@
+; Arena-owned software canvas [52, width, height, byte offset].
+; 2 RGB24 pixels per word, each in a zero-extended u32 lane. The surface
+; is independent of display, files, Android views, and the window event loop.
+(defn canvas_min ((a :i64) (b :i64)) :i64 (if (< a b) a b))
+(defn canvas_max ((a :i64) (b :i64)) :i64 (if (< a b) b a))
+(defn canvas_abs ((a :i64)) :i64 (if (< a 0) (- 0 a) a))
+(defn canvas_coordinate_ok ((arena :i64) (words :i64) (value :i64)) :i64
+    (if (= (cc_kind arena words value) 3)
+        (let ((n (cc_field arena words value 1))) (< (canvas_abs n) 1000001)) 0))
+(defn canvas_color_ok ((arena :i64) (words :i64) (value :i64)) :i64
+    (if (= (cc_kind arena words value) 3)
+        (let ((n (cc_field arena words value 1))) (if (< n 0) 0 (< n 16777216))) 0))
+(defn canvas_args_coordinate ((arena :i64) (words :i64) (args :i64)
+                             (count :i64) (index :i64) (to :i64)) :i64
+    (if (= index to) 1
+        (if (canvas_coordinate_ok arena words (word_buffer_get args index count))
+            (canvas_args_coordinate arena words args count (+ index 1) to) 0)))
+(defn canvas_arg ((arena :i64) (words :i64) (args :i64) (count :i64) (index :i64)) :i64
+    (cc_field arena words (word_buffer_get args index count) 1))
+(defn canvas_width ((arena :i64) (words :i64) (canvas :i64)) :i64
+    (cc_field arena words canvas 1))
+(defn canvas_height ((arena :i64) (words :i64) (canvas :i64)) :i64
+    (cc_field arena words canvas 2))
+(defn canvas_packed_width ((arena :i64) (words :i64) (canvas :i64)) :i64
+    (word_div (+ (* (canvas_width arena words canvas) (canvas_height arena words canvas)) 1) 2))
+(defn canvas_base ((arena :i64) (words :i64) (canvas :i64)) :i64
+    (+ (pairs_text_base arena words) (cc_field arena words canvas 3)))
+(defn canvas_valid ((arena :i64) (words :i64) (canvas :i64)) :i64
+    (if (= (cc_kind arena words canvas) 52)
+        (let ((offset (cc_field arena words canvas 3)) (w (canvas_width arena words canvas))
+              (h (canvas_height arena words canvas)) (used (word_buffer_get arena 2 words)))
+            (if (if (< 0 w) (if (< w 8193) (if (< 0 h) (< h 8193) 0) 0) 0)
+                (if (if (< offset 0) 0 (= (bit-and offset 7) 0))
+                    (= (< used (+ offset (* 8 (word_div (+ (* w h) 1) 2)))) 0) 0) 0))
+        0))
+
+(defn canvas_fill_words ((base :i64) (width :i64) (index :i64) (both :i64)) :i64
+    (if (= index width) 0
+        (if (= (word_buffer_set base index width both) 0)
+            (canvas_fill_words base width (+ index 1) both) -53)))
+
+(defn canvas_make ((arena :i64) (words :i64) (w :i64) (h :i64) (color :i64)) :i64
+    (if (if (< 0 w) (if (< w 8193) (if (< 0 h) (< h 8193) 0) 0) 0)
+        (let ((width (word_div (+ (* w h) 1) 2))
+              (offset (bit-and (+ (word_buffer_get arena 2 words) 7) -8))
+              (slot (+ (word_buffer_get arena 0 words) 1)))
+            (let ((end (+ offset (* width 8))))
+                (if (if (< (word_buffer_get arena 1 words) slot) 1 (< (word_buffer_get arena 3 words) end))
+                    -53
+                    (let ((filled (canvas_fill_words (+ (pairs_text_base arena words) offset) width 0
+                                      (+ color (* color 4294967296)))))
+                        (if (< filled 0) filled
+                            (let ((value (ordered_store_slot arena words slot 52 w h offset)))
+                                (if (< value 0) value
+                                    (let ((bytes (word_buffer_set arena 2 words end)))
+                                        (if (< bytes 0) -53
+                                            (if (= (word_buffer_set arena 0 words slot) 0) slot -53))))))))))
+        -52))
+
+(defn canvas_inside ((arena :i64) (words :i64) (canvas :i64) (x :i64) (y :i64)) :i64
+    (if (if (< x 0) 1 (< y 0)) 0
+        (if (< x (canvas_width arena words canvas)) (< y (canvas_height arena words canvas)) 0)))
+
+(defn canvas_pixel_read ((arena :i64) (words :i64) (canvas :i64) (x :i64) (y :i64)) :i64
+    (let ((index (+ x (* y (canvas_width arena words canvas)))))
+        (let ((word (word_buffer_get (canvas_base arena words canvas)
+                       (word_div index 2) (canvas_packed_width arena words canvas))))
+            (if (= (bit-and index 1) 0) (bit-and word 16777215)
+                (word_div word 4294967296)))))
+
+(defn canvas_pixel_write ((arena :i64) (words :i64) (canvas :i64)
+                         (x :i64) (y :i64) (color :i64)) :i64
+    (if (canvas_inside arena words canvas x y)
+        (let ((index (+ x (* y (canvas_width arena words canvas))))
+              (base (canvas_base arena words canvas)) (width (canvas_packed_width arena words canvas)))
+            (let ((word (word_div index 2)))
+                (let ((old (word_buffer_get base word width)))
+                    (word_buffer_set base word width
+                        (if (= (bit-and index 1) 0) (+ (bit-and old -4294967296) color)
+                            (+ (bit-and old 16777215) (* color 4294967296)))))))
+        0))
+
+(defn canvas_read_size ((arena :i64) (words :i64) (canvas :i64)) :i64
+    (if (canvas_valid arena words canvas)
+        (if (< (- (word_buffer_get arena 1 words) (word_buffer_get arena 0 words)) 4) -53
+            (let ((w (cc_box_scalar arena words 3 (canvas_width arena words canvas)))
+                  (h (cc_box_scalar arena words 3 (canvas_height arena words canvas))))
+                (let ((tail (cc_cons arena words h 0)))
+                    (if (< tail 0) tail (cc_cons arena words w tail)))))
+        -52))
+
+(defn canvas_predicate ((arena :i64) (words :i64) (canvas :i64)) :i64
+    (let ((kind (cc_kind arena words canvas)))
+        (if (< kind 0) -52 (cc_box_scalar arena words 4 (= kind 52)))))
+
+(defn canvas_clear ((arena :i64) (words :i64) (canvas :i64) (value :i64)) :i64
+    (if (if (canvas_valid arena words canvas) (canvas_color_ok arena words value) 0)
+        (let ((color (cc_field arena words value 1)))
+            (let ((filled (canvas_fill_words (canvas_base arena words canvas)
+                            (canvas_packed_width arena words canvas) 0 (+ color (* color 4294967296)))))
+                (if (< filled 0) filled canvas))) -52))
+
+(defn canvas_paint_row ((arena :i64) (words :i64) (canvas :i64)
+                       (left :i64) (right :i64) (y :i64) (color :i64)) :i64
+    (if (< left right)
+        (let ((drawn (canvas_pixel_write arena words canvas left y color)))
+            (if (< drawn 0) drawn (canvas_paint_row arena words canvas (+ left 1) right y color)))
+        0))
+
+(defn canvas_paint_rect ((arena :i64) (words :i64) (canvas :i64)
+                        (left :i64) (right :i64) (top :i64) (bottom :i64) (color :i64)) :i64
+    (if (< top bottom)
+        (let ((drawn (canvas_paint_row arena words canvas left right top color)))
+            (if (< drawn 0) drawn
+                (canvas_paint_rect arena words canvas left right (+ top 1) bottom color)))
+        0))
+
+(defn canvas_sqrt ((n :i64) (left :i64) (right :i64)) :i64
+    (if (< right (+ left 2)) left
+        (let ((middle (word_div (+ left right) 2)))
+            (if (< n (* middle middle)) (canvas_sqrt n left middle) (canvas_sqrt n middle right)))))
+
+(defn canvas_paint_circle ((arena :i64) (words :i64) (canvas :i64)
+                          (cx :i64) (cy :i64) (radius :i64) (row :i64) (color :i64)) :i64
+    (if (if (< row (canvas_height arena words canvas)) (= (< (+ cy radius) row) 0) 0)
+        (let ((dy (- row cy)))
+            (let ((dx (canvas_sqrt (- (* radius radius) (* dy dy)) 0 (+ radius 1))))
+                (let ((drawn (canvas_paint_row arena words canvas (canvas_max 0 (- cx dx))
+                               (canvas_min (canvas_width arena words canvas) (+ (+ cx dx) 1)) row color)))
+                    (if (< drawn 0) drawn
+                        (canvas_paint_circle arena words canvas cx cy radius (+ row 1) color)))))
+        0))
+
+; A 6-word private drawing plan is stored after the existing byte slab
+; watermark for the duration of a call; drawing never allocates.
+(defn canvas_paint_line ((arena :i64) (words :i64) (canvas :i64)
+                        (plan :i64) (x :i64) (y :i64) (error :i64)) :i64
+    (let ((x1 (word_buffer_get plan 0 7)) (y1 (word_buffer_get plan 1 7))
+          (dx (word_buffer_get plan 2 7)) (dy (word_buffer_get plan 3 7))
+          (sx (word_buffer_get plan 4 7)) (sy (word_buffer_get plan 5 7))
+          (color (word_buffer_get plan 6 7)))
+        (let ((drawn (canvas_pixel_write arena words canvas x y color)))
+            (if (< drawn 0) drawn
+                (if (if (= x x1) (= y y1) 0) 0
+                    (let ((twice (* error 2)))
+                        (let ((move_x (= (< twice dy) 0)) (move_y (= (< dx twice) 0)))
+                            (canvas_paint_line arena words canvas plan (+ x (* move_x sx)) (+ y (* move_y sy))
+                                (+ error (+ (* move_x dy) (* move_y dx)))))))))))
+
+(defn canvas_line_plan ((plan :i64) (x :i64) (y :i64) (x1 :i64) (y1 :i64) (color :i64)) :i64
+    (let ((a (word_buffer_set plan 0 7 x1)) (b (word_buffer_set plan 1 7 y1))
+          (c (word_buffer_set plan 2 7 (canvas_abs (- x1 x))))
+          (d (word_buffer_set plan 3 7 (- 0 (canvas_abs (- y1 y)))))
+          (e (word_buffer_set plan 4 7 (if (< x x1) 1 -1)))
+          (f (word_buffer_set plan 5 7 (if (< y y1) 1 -1)))
+          (g (word_buffer_set plan 6 7 color)))
+        (if (if (= a 0) (if (= b 0) (if (= c 0) (if (= d 0)
+                (if (= e 0) (if (= f 0) (= g 0) 0) 0) 0) 0) 0) 0) 0 -53)))
+
+(defn canvas_line ((arena :i64) (words :i64) (canvas :i64)
+                  (x :i64) (y :i64) (x1 :i64) (y1 :i64) (color :i64)) :i64
+    (let ((offset (bit-and (+ (word_buffer_get arena 2 words) 7) -8)))
+        (if (< (word_buffer_get arena 3 words) (+ offset 56)) -53
+            (let ((plan (+ (pairs_text_base arena words) offset)))
+                (let ((setup (canvas_line_plan plan x y x1 y1 color)))
+                    (if (< setup 0) setup
+                        (canvas_paint_line arena words canvas plan x y
+                            (+ (word_buffer_get plan 2 7) (word_buffer_get plan 3 7)))))))))
+
+(defn canvas_make_args ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (if (canvas_args_coordinate arena words args count 0 2)
+        (if (if (= count 2) 1 (canvas_color_ok arena words (word_buffer_get args 2 count)))
+            (canvas_make arena words (canvas_arg arena words args count 0)
+                (canvas_arg arena words args count 1)
+                (if (= count 2) 0 (canvas_arg arena words args count 2))) -52) -52))
+
+(defn canvas_read_args ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (let ((canvas (word_buffer_get args 0 count)))
+        (if (if (canvas_valid arena words canvas) (canvas_args_coordinate arena words args count 1 3) 0)
+            (let ((x (canvas_arg arena words args count 1)) (y (canvas_arg arena words args count 2)))
+                (if (canvas_inside arena words canvas x y)
+                    (cc_box_scalar arena words 3 (canvas_pixel_read arena words canvas x y)) -52)) -52)))
+
+(defn canvas_draw_args_ok ((arena :i64) (words :i64) (args :i64) (count :i64) (canvas :i64)) :i64
+    (if (canvas_valid arena words canvas)
+        (if (canvas_args_coordinate arena words args count 1 (- count 1))
+            (canvas_color_ok arena words (word_buffer_get args (- count 1) count)) 0) 0))
+
+(defn canvas_draw_pixel_args ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (let ((canvas (word_buffer_get args 0 count)))
+        (if (canvas_draw_args_ok arena words args count canvas)
+            (let ((drawn (canvas_pixel_write arena words canvas (canvas_arg arena words args count 1)
+                           (canvas_arg arena words args count 2) (canvas_arg arena words args count 3))))
+                (if (< drawn 0) drawn canvas)) -52)))
+
+(defn canvas_draw_rect_args ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (let ((canvas (word_buffer_get args 0 count)))
+        (if (canvas_draw_args_ok arena words args count canvas)
+            (let ((x (canvas_arg arena words args count 1)) (y (canvas_arg arena words args count 2))
+                  (w (canvas_arg arena words args count 3)) (h (canvas_arg arena words args count 4)))
+                (if (if (< w 0) 1 (< h 0)) -52
+                    (let ((drawn (canvas_paint_rect arena words canvas
+                                   (canvas_max 0 x) (canvas_min (canvas_width arena words canvas) (+ x w))
+                                   (canvas_max 0 y) (canvas_min (canvas_height arena words canvas) (+ y h))
+                                   (canvas_arg arena words args count 5))))
+                        (if (< drawn 0) drawn canvas)))) -52)))
+
+(defn canvas_draw_line_args ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (let ((canvas (word_buffer_get args 0 count)))
+        (if (canvas_draw_args_ok arena words args count canvas)
+            (let ((drawn (canvas_line arena words canvas
+                           (canvas_arg arena words args count 1) (canvas_arg arena words args count 2)
+                           (canvas_arg arena words args count 3) (canvas_arg arena words args count 4)
+                           (canvas_arg arena words args count 5))))
+                (if (< drawn 0) drawn canvas)) -52)))
+
+(defn canvas_draw_circle_args ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (let ((canvas (word_buffer_get args 0 count)))
+        (if (canvas_draw_args_ok arena words args count canvas)
+            (let ((x (canvas_arg arena words args count 1)) (y (canvas_arg arena words args count 2))
+                  (radius (canvas_arg arena words args count 3)) (color (canvas_arg arena words args count 4)))
+                (if (if (< radius 0) 1 (< 8192 radius)) -52
+                    (let ((drawn (canvas_paint_circle arena words canvas x y radius
+                                   (canvas_max 0 (- y radius)) color)))
+                        (if (< drawn 0) drawn canvas)))) -52)))
+
+(defn canvas_rgb_args ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (if (canvas_args_coordinate arena words args count 0 3)
+        (let ((r (canvas_arg arena words args count 0)) (g (canvas_arg arena words args count 1))
+              (b (canvas_arg arena words args count 2)))
+            (if (if (< r 0) 0 (if (< g 0) 0 (if (< b 0) 0
+                    (if (< 255 r) 0 (if (< 255 g) 0 (< b 256))))))
+                (cc_box_scalar arena words 3 (+ (+ (* r 65536) (* g 256)) b)) -52)) -52))
+
+(defn canvas_anchor_args ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (if (canvas_args_coordinate arena words args count 0 4)
+        (let ((extent (canvas_arg arena words args count 0)) (numerator (canvas_arg arena words args count 1))
+              (denominator (canvas_arg arena words args count 2)) (offset (canvas_arg arena words args count 3)))
+            (if (if (< extent 0) 0 (< 0 denominator))
+                (cc_box_scalar arena words 3 (+ (word_div (* extent numerator) denominator) offset)) -52)) -52))
+
+(defn canvas_center_args ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (if (canvas_args_coordinate arena words args count 0 2)
+        (cc_box_scalar arena words 3 (word_div (- (canvas_arg arena words args count 0)
+                                                 (canvas_arg arena words args count 1)) 2)) -52))
+
+; Visit in a memmove-safe order for self-blits (no image-sized scratch).
+(defn canvas_blit_row ((arena :i64) (words :i64) (dest :i64) (source :i64)
+                      (plan :i64) (sx :i64) (sy :i64)) :i64
+    (if (= sx (word_buffer_get plan 3 7)) 0
+        (let ((color (canvas_pixel_read arena words source sx sy))
+              (x (+ sx (word_buffer_get plan 0 7))) (y (+ sy (word_buffer_get plan 1 7))))
+            (let ((drawn (canvas_pixel_write arena words dest x y color)))
+                (if (< drawn 0) drawn
+                    (canvas_blit_row arena words dest source plan (+ sx (word_buffer_get plan 4 7)) sy))))))
+
+(defn canvas_blit_rows ((arena :i64) (words :i64) (dest :i64) (source :i64)
+                       (plan :i64) (sy :i64)) :i64
+    (if (= sy (word_buffer_get plan 5 7)) 0
+        (let ((drawn (canvas_blit_row arena words dest source plan (word_buffer_get plan 2 7) sy)))
+            (if (< drawn 0) drawn
+                (canvas_blit_rows arena words dest source plan (+ sy (word_buffer_get plan 6 7)))))))
+
+(defn canvas_blit_plan ((plan :i64) (dx :i64) (dy :i64)
+                        (left :i64) (right :i64) (top :i64) (bottom :i64)) :i64
+    (let ((a (word_buffer_set plan 0 7 dx)) (b (word_buffer_set plan 1 7 dy))
+          (c (word_buffer_set plan 2 7 (if (< 0 dx) (- right 1) left)))
+          (d (word_buffer_set plan 3 7 (if (< 0 dx) (- left 1) right)))
+          (e (word_buffer_set plan 4 7 (if (< 0 dx) -1 1)))
+          (f (word_buffer_set plan 5 7 (if (< 0 dy) (- top 1) bottom)))
+          (g (word_buffer_set plan 6 7 (if (< 0 dy) -1 1))))
+        (if (if (= a 0) (if (= b 0) (if (= c 0) (if (= d 0)
+                (if (= e 0) (if (= f 0) (= g 0) 0) 0) 0) 0) 0) 0) 0 -53)))
+
+(defn canvas_blit ((arena :i64) (words :i64) (dest :i64) (source :i64) (dx :i64) (dy :i64)) :i64
+    (let ((left (canvas_max 0 (- 0 dx))) (top (canvas_max 0 (- 0 dy)))
+          (right (canvas_min (canvas_width arena words source) (- (canvas_width arena words dest) dx)))
+          (bottom (canvas_min (canvas_height arena words source) (- (canvas_height arena words dest) dy)))
+          (offset (bit-and (+ (word_buffer_get arena 2 words) 7) -8)))
+        (if (if (< left right) (< top bottom) 0)
+            (if (< (word_buffer_get arena 3 words) (+ offset 56)) -53
+                (let ((plan (+ (pairs_text_base arena words) offset)))
+                    (let ((setup (canvas_blit_plan plan dx dy left right top bottom)))
+                        (if (< setup 0) setup
+                            (canvas_blit_rows arena words dest source plan (if (< 0 dy) (- bottom 1) top))))))
+            0)))
+
+(defn canvas_draw_image_args ((arena :i64) (words :i64) (args :i64) (count :i64)) :i64
+    (let ((dest (word_buffer_get args 0 count)) (source (word_buffer_get args 1 count)))
+        (if (if (canvas_valid arena words dest) (if (canvas_valid arena words source)
+                (canvas_args_coordinate arena words args count 2 4) 0) 0)
+            (let ((drawn (canvas_blit arena words dest source (canvas_arg arena words args count 2)
+                           (canvas_arg arena words args count 3))))
+                (if (< drawn 0) drawn dest)) -52)))
+
+(defn canvas_session_make ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= count 2) 1 (= count 3))
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (canvas_make_args arena words args count) -53)))
+            -52)
+        -51))
+
+(defn canvas_session_predicate ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (canvas_predicate arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn canvas_session_size ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (canvas_read_size arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn canvas_session_rgb ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 3)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (canvas_rgb_args arena words args count) -53)))
+            -52)
+        -51))
+
+(defn canvas_session_pixel ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 3)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (canvas_read_args arena words args count) -53)))
+            -52)
+        -51))
+
+(defn canvas_session_clear ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (canvas_clear arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))
+
+(defn canvas_session_draw_pixel ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 4)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (canvas_draw_pixel_args arena words args count) -53)))
+            -52)
+        -51))
+
+(defn canvas_session_draw_rect ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 6)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (canvas_draw_rect_args arena words args count) -53)))
+            -52)
+        -51))
+
+(defn canvas_session_draw_line ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 6)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (canvas_draw_line_args arena words args count) -53)))
+            -52)
+        -51))
+
+(defn canvas_session_draw_circle ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 5)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (canvas_draw_circle_args arena words args count) -53)))
+            -52)
+        -51))
+
+(defn canvas_session_draw_image ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 4)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (canvas_draw_image_args arena words args count) -53)))
+            -52)
+        -51))
+
+(defn canvas_session_anchor ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 4)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (canvas_anchor_args arena words args count) -53)))
+            -52)
+        -51))
+
+(defn canvas_session_center ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words) (canvas_center_args arena words args count) -53)))
+            -52)
+        -51))
+
+; This capability belongs to the headless renderer, not to the app's
+; window or image-I/O integrations, which are independently negotiated.
+(defn canvas_session_capabilities ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 0)
+        (let ((arena (circular_session_arena env)))
+            (let ((words (circular_session_words arena)))
+                (if (cc_arena_ok arena words)
+                    (let ((software (introspect_intern arena words (canvas_software_address) 8)))
+                        (if (< software 0) software (cc_cons arena words software 0)))
+                    -53)))
+        -51))
