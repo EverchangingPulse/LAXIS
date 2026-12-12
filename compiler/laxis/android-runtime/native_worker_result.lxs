@@ -192,18 +192,67 @@
                         (worker_snapshot_dict_copy src sw dst dw map (* (+ depth 1) 32768) memo mw)
                         -53))))))
 
+(defn worker_pair_pending ((dst :i64) (dw :i64) (source :i64) (memo :i64) (mw :i64)) :i64
+    (let ((pair (cc_cons dst dw 0 0)))
+        (if (< pair 0) pair
+            ; -1 is the general walk marker; values below -1 are unpublished
+            ; pair handles, visible only to this spine walk.
+            (if (= (word_buffer_set memo source mw (- -1 pair)) 0) pair -53))))
+
+(defn worker_pair_publish ((src :i64) (sw :i64) (value :i64) (memo :i64) (mw :i64)) :i64
+    (if (= (cc_kind src sw value) 2)
+        (let ((marker (word_buffer_get memo value mw)))
+            (if (< marker -1)
+                (if (= (word_buffer_set memo value mw (- -1 marker)) 0)
+                    (worker_pair_publish src sw (cc_field src sw value 2) memo mw) -53)
+                0))
+        0))
+
+(defn worker_pair_finish ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                          (cursor :i64) (tail :i64) (memo :i64) (mw :i64)) :i64
+    (if (< tail 0) tail
+        (let ((source (bit-and cursor 32767)) (root (word_div cursor 32768)))
+            (let ((pair (- -1 (word_buffer_get memo source mw))))
+                (if (= (word_buffer_set dst (+ (* pair 4) 2) dw tail) 0)
+                    (let ((published (worker_pair_publish src sw root memo mw)))
+                        (if (< published 0) published (word_buffer_get memo root mw)))
+                    -53)))))
+
+; Do not spend one nesting level per CDR. Keep the pending spine private
+; until all its elements have copied; a CDR cycle still fails closed.
+(defn worker_pair_copy ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                        (cursor :i64) (depth :i64) (memo :i64) (mw :i64)) :i64
+    (let ((source (bit-and cursor 32767)))
+        (if (= (cc_field src sw source 3) 0)
+            (let ((head (worker_result_walk src sw dst dw (cc_field src sw source 1)
+                            (+ depth 1) memo mw)))
+                (if (< head 0) head
+                    (let ((pair (- -1 (word_buffer_get memo source mw)))
+                          (next (cc_field src sw source 2)))
+                        (if (= (word_buffer_set dst (+ (* pair 4) 1) dw head) 0)
+                            (if (= (cc_kind src sw next) 2)
+                                (let ((cached (word_buffer_get memo next mw)))
+                                    (if (= cached 0)
+                                        (let ((target (worker_pair_pending dst dw next memo mw)))
+                                            (if (< target 0) target
+                                                (if (= (word_buffer_set dst (+ (* pair 4) 2) dw target) 0)
+                                                    (worker_pair_copy src sw dst dw (+ (- cursor source) next)
+                                                        depth memo mw) -53)))
+                                        (if (< cached 0) -52
+                                            (worker_pair_finish src sw dst dw cursor cached memo mw))))
+                                (let ((tail (if (= next 0) 0
+                                                (worker_result_walk src sw dst dw next (+ depth 1) memo mw))))
+                                    (worker_pair_finish src sw dst dw cursor tail memo mw)))
+                            -53))))
+            -52)))
+
 (defn worker_result_unmapped ((src :i64) (sw :i64) (dst :i64) (dw :i64)
                               (value :i64) (depth :i64) (memo :i64) (mw :i64)) :i64
     (let ((kind (cc_kind src sw value)))
         (if (= kind 2)
-            ; Plain conses contain handles. Provenance is arena-local and
-            ; is not admitted on a worker result; never copy it as data.
-            (if (= (cc_field src sw value 3) 0)
-                (let ((head (worker_result_walk src sw dst dw (cc_field src sw value 1) (+ depth 1) memo mw)))
-                    (if (< head 0) head
-                        (let ((tail (worker_result_walk src sw dst dw (cc_field src sw value 2) (+ depth 1) memo mw)))
-                            (if (< tail 0) tail (cc_cons dst dw head tail)))))
-                -52)
+            (let ((first (worker_pair_pending dst dw value memo mw)))
+                (if (< first 0) first
+                    (worker_pair_copy src sw dst dw (+ (* value 32768) value) depth memo mw)))
             (if (= kind 13) (worker_result_condition src sw dst dw value depth memo mw)
                 (if (= (word_buffer_get memo 0 mw) 1)
                     (if (= kind 12) (worker_snapshot_cell src sw dst dw value depth memo mw)
