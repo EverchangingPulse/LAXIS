@@ -909,6 +909,7 @@
         ((eq? name 'circular-list-reverse) '("reverse" 1))
         ((eq? name 'circular-list-rotate) '("rotate" 2))
         ((eq? name 'circular-list-set) '("set" 3))
+        ((eq? name 'collection?) '("collection_predicate" 1))
         (else nil)))
 
 (defn arm64-boxed-studio-primitive? (name)

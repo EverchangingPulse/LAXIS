@@ -216,6 +216,28 @@
                             43)))
                 44))))
 
+(defn circular_test_collection_result ((arena :i64) (env :i64) (args :i64)
+                                       (item :i64) (expected :i64)) :i64
+    (let ((write (word_buffer_set args 0 1 item)))
+        (if (= write 0)
+            (let ((result (circular_session_collection_predicate env args 1)))
+                (if (= (cc_kind arena 128 result) 4)
+                    (if (= (cc_field arena 128 result 1) expected) 0 46) 45))
+            47)))
+
+(defn circular_test_collection () :i64
+    (let ((arena (static_word_buffer 128)) (env (static_word_buffer 1))
+          (args (static_word_buffer 1)))
+        (let ((init (cc_init arena 128 30)) (owner (word_buffer_set env 0 1 arena)))
+            (if (if (= init 0) (= owner 0) 0)
+                (let ((ring (cc_list_to_circular arena 128 0)) (pair (cc_cons arena 128 0 0))
+                      (dictionary (cc_box_scalar arena 128 19 0)))
+                    (+ (circular_test_collection_result arena env args ring 1)
+                        (+ (circular_test_collection_result arena env args pair 0)
+                            (+ (circular_test_collection_result arena env args dictionary 0)
+                                (circular_test_collection_result arena env args 0 0)))))
+                48))))
+
 (defn test () :i64
     (let ((arena (static_word_buffer 128)) (other (static_word_buffer 128))
           (args (static_word_buffer 2)))
@@ -224,5 +246,5 @@
                 (let ((value (cc_box_word arena 128 42)) (index (cc_box_word arena 128 -1)))
                     (+ (circular_test_make arena other args value index)
                        (+ (circular_test_registered arena other args value)
-                          (+ (circular_test_append arena value) (+ (circular_test_ends) (+ (circular_test_insert) (circular_test_edits)))))))
+                          (+ (circular_test_append arena value) (+ (circular_test_ends) (+ (circular_test_insert) (+ (circular_test_edits) (circular_test_collection))))))))
                 10))))

@@ -82,7 +82,7 @@ fi
                 '(circular-list list->circular-list circular-list->list circular-list-ref circular-list-append circular-list-insert
                   circular-list-front circular-list-back circular-list-size circular-list-empty? circular-list?
                   circular-list-pop-back circular-list-pop-front circular-list-prepend circular-list-remove
-                  circular-list-reverse circular-list-rotate circular-list-set)))))
+                  circular-list-reverse circular-list-rotate circular-list-set collection?)))))
 
 (defn stage-policy ()
     (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))

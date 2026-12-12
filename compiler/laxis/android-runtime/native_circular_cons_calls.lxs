@@ -431,3 +431,26 @@
                         -53)))
             -52)
         -51))
+
+; The language predicate recognizes advanced collections, not every
+; aggregate. In particular nil, cons, text, and ordinary dictionaries are
+; not advanced collections. Register future collection representations here.
+(defn native_advanced_collection_kind ((kind :i64)) :i64
+    (if (= kind 22) 1 ; vector
+        (if (= kind 23) 1 ; array
+            (if (= kind 24) 1 ; array list
+                (if (= kind 25) 1 ; bounded queue
+                    (= kind 26)))))) ; circular cons descriptor, not its private nodes
+
+(defn circular_session_collection_predicate ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (let ((kind (cc_kind arena words (word_buffer_get args 0 count))))
+                            (if (< kind 0) -52
+                                (cc_box_scalar arena words 4 (native_advanced_collection_kind kind))))
+                        -53)))
+            -52)
+        -51))
