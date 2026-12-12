@@ -36,8 +36,8 @@
             (let ((ok (ps-clean (if (eq? path "") root path)))) (list ok status)))
         ((eq? action "build-file") (studio-task-build-file path chosen))
         ((member? action '("run" "run-mixed")) (studio-task-run-file path))
-        ((member? action '("test" "test-file"))
-            (list false "FAIL No linked native image for this project test."))
+        ((eq? action "test") (studio-project-test-task (if (eq? path "") root path) ""))
+        ((eq? action "test-file") (studio-project-test-task root path))
         (else (list false "FAIL Unknown IDE task"))))
 
 (defn studio-task-dispatch (name action target selected-profile)

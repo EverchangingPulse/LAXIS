@@ -36,6 +36,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/studio_scalar_file_build.lxs" scalar-file-build.lxs
     cp "$root/android-runtime/studio_scalar_run.lxs" scalar-run.lxs
     cp "$root/android-runtime/studio_native_task.lxs" native-task.lxs
+    cp "$root/android-runtime/studio_project_test.lxs" project-test.lxs
     cp "$root/android-runtime/studio_project_dependency.lxs" project-dependency.lxs
 fi
 if (( profile==2 )); then
@@ -1631,6 +1632,8 @@ fi
                        (launch-scalar-ir forms)
                        (read (text+ "(" (read-text-file "scalar-file-build.lxs") "\n)"))
                        (read (text+ "(" (read-text-file "scalar-run.lxs") "\n)"))
+                       (launch-renderer-declarations forms '(ps-test-path ps-test-paths) "project test paths")
+                       (read (text+ "(" (read-text-file "project-test.lxs") "\n)"))
                        (read (text+ "(" (read-text-file "native-task.lxs") "\n)"))
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))

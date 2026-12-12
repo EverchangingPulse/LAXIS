@@ -1,15 +1,18 @@
 ; Run only a closed scalar expression as executable ARM64. A general
 ; workspace run needs the module linker and is not sent to an interpreter.
+(defn studio-scalar-run-form (form)
+    (try
+        (let ((ir (arm64-scalar-native-ir form)))
+            (let ((value (studio-run-scalar-words (arm64-scalar-machine-ir ir))))
+                (if (null? value)
+                    (list false "Executable ARM64 memory is unavailable on this device.")
+                    (list true value))))
+        (catch condition failure (list false (ex-message failure)))))
+
 (defn studio-scalar-run-source (source)
     (let ((parsed (host-layout-read source)))
         (if (car parsed)
-            (try
-                (let ((ir (arm64-scalar-native-ir (at parsed 1))))
-                    (let ((value (studio-run-scalar-words (arm64-scalar-machine-ir ir))))
-                        (if (null? value)
-                            (list false "Executable ARM64 memory is unavailable on this device.")
-                            (list true value))))
-                (catch condition failure (list false (ex-message failure))))
+            (studio-scalar-run-form (at parsed 1))
             (list false "Native Run expects one plain scalar expression."))))
 
 (defn run-selected-mode ()

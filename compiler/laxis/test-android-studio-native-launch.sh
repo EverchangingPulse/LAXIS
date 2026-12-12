@@ -68,6 +68,8 @@ cat > dispatch.lxs <<'LXS'
         ((eq? event "ui-project-run")
             (do (set project argument) (set project-prefix (text+ "projects/" argument "/"))
                 (let ((success (ps-run-plan))) (list success output status panel))))
+        ((eq? event "ui-project-test")
+            (let ((success (ps-test-plan argument))) (list success test-output status panel)))
         (else (list event argument edited (host-read "ide/layout-preferences.lxd")))))
 (defn studio-dispatch (event argument edited)
     (if (eq? event "init")
@@ -180,6 +182,14 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-agent-task
         timeout 15 "$qemu" ./launch "$mode" dispatch-project-run
         timeout 15 "$qemu" ./launch "$mode" dispatch-project-run-linked
+        sed -i 's/(tests nil)/(tests ("tests\/check.lxs"))/' "$mode/projects/dependency/dependency.lxp"
+        mkdir -p "$mode/projects/dependency/tests"
+        printf '%s\n' '(assert-equal 5 (+ 2 3))' > "$mode/projects/dependency/tests/check.lxs"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-project-test-pass
+        printf '%s\n' '(assert-equal 6 (+ 2 3))' > "$mode/projects/dependency/tests/check.lxs"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-project-test-fail
+        printf '%s\n' '(assert-equal 5 (+ 2 3))' > "$mode/projects/dependency/tests/check.lxs"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-project-test-linked
         cp -- "$mode/projects/dependency/dependency.lxp" dep-before.lxp
         timeout 15 "$qemu" ./launch "$mode" dispatch-dependency-cycle
         cmp -- dep-before.lxp "$mode/projects/dependency/dependency.lxp"

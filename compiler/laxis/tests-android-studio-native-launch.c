@@ -345,6 +345,30 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int project_test_dispatch(int fd,int kind) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-project-test"),
+        str(kind==2 ? "projects/planner/planner.lxp" : "projects/dependency/dependency.lxp"),empty);
+    if (reply<0) fprintf(stderr,"project test %d returned %lld\n",kind,(long long)reply);
+    CHECK(reply>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,reply))==(kind==0));
+    int64_t rows=laxis_arena_cdr(memory,reply);
+    const char *report[]={
+        "PASS projects/dependency/tests/check.lxs\n1 native assertions passed\n",
+        "FAIL projects/dependency/tests/check.lxs\nAssertion 1 at byte 0: Expected 6, got 5\n",
+        "FAIL No linked native image for this project test."};
+    expect_text(laxis_arena_car(memory,rows),report[kind]);
+    rows=laxis_arena_cdr(memory,rows);
+    expect_text(laxis_arena_car(memory,rows),kind==0 ?
+        "1/1 configured tests passed" : (kind==1 ? "0/1 configured tests passed" : "0/0 configured tests passed"));
+    expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,rows)),"Tests");
+    puts(kind==0 ? "PASS: project Test executes a declared closed native assertion" :
+        (kind==1 ? "PASS: project Test reports the exact failed native assertion" :
+            "PASS: project Test rejects a dependency prelude that needs a linked image"));
+    return 0;
+}
+
 static int project_run_dispatch(int fd,int needs_linker) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -635,6 +659,9 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-module-build") ? module_build_dispatch(fd) :
             !strcmp(argv[2],"dispatch-agent-task") ? agent_task_dispatch(fd) :
             !strcmp(argv[2],"dispatch-project-run") ? project_run_dispatch(fd,0) :
+            !strcmp(argv[2],"dispatch-project-test-pass") ? project_test_dispatch(fd,0) :
+            !strcmp(argv[2],"dispatch-project-test-fail") ? project_test_dispatch(fd,1) :
+            !strcmp(argv[2],"dispatch-project-test-linked") ? project_test_dispatch(fd,2) :
             !strcmp(argv[2],"dispatch-project-run-linked") ? project_run_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-dependency-cycle") ? dependency_edit_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-dependency-add") ? dependency_edit_dispatch(fd,0) :
