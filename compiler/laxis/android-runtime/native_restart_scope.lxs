@@ -1,0 +1,59 @@
+; Restart metadata for the native dynamic scope. Each clause contains its
+; source name, fixed arity, and linked handler, never a body to evaluate.
+; Groups are listed innermost first. Installation/unwind stay in the caller.
+
+(defn restart-scope-name (name)
+    (if (symbol? name)
+        (let ((text (text+ name)))
+            (if (text-prefix? text ":") (text-slice text 1 (text-length text)) text))
+        (error "expected restart name symbol")))
+
+(defn restart-scope-find-row (rows key)
+    (if (null? rows) nil
+        (let ((row (car rows)))
+            (if (eq? (at row 1) key) row
+                (restart-scope-find-row (cdr rows) key)))))
+
+(defn restart-scope-rows (clauses reversed)
+    (if (null? clauses) (reverse reversed)
+        (let ((clause (car clauses)))
+            (if (if (list? clause) (= (length clause) 3) false)
+                (let ((name (car clause)) (arity (at clause 1)) (handler (at clause 2)))
+                    (let ((key (restart-scope-name name)))
+                        (if (restart-scope-find-row reversed key) (error "duplicate restart")
+                            (if (if (integer? arity) (if (< arity 0) false (function? handler)) false)
+                                (restart-scope-rows (cdr clauses)
+                                    (cons (list name key arity handler) reversed))
+                                (error "invalid compiled restart clause")))))
+                (error "invalid restart clause")))))
+
+(defn restart-scope-group (identity clauses)
+    (if (if (list? clauses) (cons? clauses) false)
+        (cons identity (restart-scope-rows clauses nil))
+        (error "restart-case requires an expression and clauses")))
+
+(defn restart-scope-select (groups key)
+    (if (null? groups) nil
+        (let ((group (car groups)))
+            (let ((entry (restart-scope-find-row (cdr group) key)))
+                (if (null? entry) (restart-scope-select (cdr groups) key)
+                    (cons (car group) entry))))))
+
+(defn restart-scope-names (groups)
+    (if (null? groups) nil
+        (append (map car (cdr (car groups))) (restart-scope-names (cdr groups)))))
+
+(defn restart-scope-find (groups name)
+    (let ((selected (restart-scope-select groups (restart-scope-name name))))
+        (if (null? selected) nil (at selected 1))))
+
+(defn restart-scope-invocation (groups name values)
+    (let ((key (restart-scope-name name)))
+        (if (list? values)
+            (let ((selected (restart-scope-select groups key)))
+                (if (null? selected) (list 'missing key)
+                    (let ((expected (at selected 3)) (count (length values)))
+                        (if (= count expected)
+                            (list 'found (car selected) (at selected 1) (at selected 4) values)
+                            (list 'arity expected count)))))
+            (error "expected restart argument list"))))

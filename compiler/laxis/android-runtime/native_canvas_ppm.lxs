@@ -1,0 +1,71 @@
+; Native adapter for the existing P6 reader and RGB decoder. A trusted
+; owner supplies a private non-aliasing six-word scratch span and an arena
+; handle to already-authorized immutable bytes. This never opens a path.
+; Scratch layout: arena, arena words, input handle, byte count, cursor, canvas.
+
+(defn canvas_ppm_peek ((plan :i64)) :i64
+    (let ((at (word_buffer_get plan 4 6)) (count (word_buffer_get plan 3 6)))
+        (if (if (< -1 at) (< at count) 0)
+            (native_text_byte (word_buffer_get plan 0 6) (word_buffer_get plan 2 6) at)
+            -1)))
+
+(defn canvas_ppm_get ((plan :i64)) :i64
+    (let ((byte (canvas_ppm_peek plan)))
+        (if (< byte 0) byte
+            (if (= (word_buffer_set plan 4 6 (+ (word_buffer_get plan 4 6) 1)) 0)
+                byte -1))))
+
+(defn canvas_ppm_byte ((plan :i64) (offset :i64)) :i64
+    (let ((cursor (word_buffer_get plan 4 6)) (length (word_buffer_get plan 3 6)))
+        (if (if (< -1 offset) (< offset (- length cursor)) 0)
+            (native_text_byte (word_buffer_get plan 0 6) (word_buffer_get plan 2 6) (+ cursor offset))
+            -1)))
+
+(defn canvas_ppm_store_color ((plan :i64) (index :i64) (color :i64)) :i64
+    (let ((arena (word_buffer_get plan 0 6)) (words (word_buffer_get plan 1 6))
+          (canvas (word_buffer_get plan 5 6)))
+        (let ((width (canvas_width arena words canvas)))
+            (if (if (< -1 index) (< index (* width (canvas_height arena words canvas))) 0)
+                (canvas_pixel_write arena words canvas (word_rem index width) (word_div index width) color)
+                -8))))
+
+(defn canvas_ppm_plan ((plan :i64) (arena :i64) (words :i64) (bytes :i64) (length :i64)) :i64
+    (let ((a (word_buffer_set plan 0 6 arena)) (b (word_buffer_set plan 1 6 words))
+          (c (word_buffer_set plan 2 6 bytes)) (d (word_buffer_set plan 3 6 length))
+          (e (word_buffer_set plan 4 6 0)) (f (word_buffer_set plan 5 6 0)))
+        (+ (+ a b) (+ (+ c d) (+ e f)))))
+
+(defn canvas_ppm_decode ((arena :i64) (words :i64) (plan :i64)
+                         (width :i64) (height :i64) (pixels :i64)) :i64
+    (let ((old_slots (word_buffer_get arena 0 words)) (old_bytes (word_buffer_get arena 2 words)))
+        (let ((canvas (canvas_make arena words width height 0)))
+            (if (< canvas 0) canvas
+                (let ((decoded (if (= (word_buffer_set plan 5 6 canvas) 0)
+                                   (ppm_decode_rgb plan plan 0 pixels) -8)))
+                    (if (= decoded 0) canvas
+                        (let ((slots (word_buffer_set arena 0 words old_slots))
+                              (bytes (word_buffer_set arena 2 words old_bytes)))
+                            (if (= (+ slots bytes) 0) decoded -53))))))))
+
+(defn canvas_ppm_scratch_ok ((arena :i64) (words :i64) (plan :i64)) :i64
+    (if (if (word_buffer_valid plan 6) (cc_arena_ok arena words) 0)
+        (if (< plan arena)
+            (= (< arena (+ plan 48)) 0)
+            (= (< plan (+ arena (* words 8))) 0))
+        0))
+
+(defn canvas_from_ppm ((arena :i64) (words :i64) (bytes :i64) (plan :i64)) :i64
+    (if (canvas_ppm_scratch_ok arena words plan)
+        (let ((length (native_text_size arena bytes)))
+            (if (< length 0) length
+                (if (< 1048576 length) -53
+                    (if (< (canvas_ppm_plan plan arena words bytes length) 0) -53
+                        (let ((size (ppm_header_size plan)))
+                            (if (< size 0) size
+                                (let ((width (word_div size 8192)) (height (word_rem size 8192)))
+                                    (let ((pixels (* width height)))
+                                        ; The historical reader allows bytes after one complete raster.
+                                        (if (< (- length (word_buffer_get plan 4 6)) (* pixels 3))
+                                            -1
+                                            (canvas_ppm_decode arena words plan width height pixels))))))))))
+        -52))
