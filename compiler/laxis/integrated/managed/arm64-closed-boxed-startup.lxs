@@ -739,6 +739,9 @@
         ((eq? value 'string?) 23)
         ((eq? value 'unit?) 24)
         ((eq? value 'bigint?) 25)
+        ((eq? value 'text+) 26) ((eq? value 'length) 27)
+        ((eq? value 'reverse) 28) ((eq? value 'append) 29)
+        ((eq? value 'at) 30)
         (else nil)))
 
 (defn arm64-boxed-interpreter-root? (symbol prior)

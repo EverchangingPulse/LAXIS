@@ -564,6 +564,7 @@ STUDIO_BINARY_ADAPTER(divide,laxis_reader_native_value_divide)
 STUDIO_BINARY_ADAPTER(remainder,laxis_reader_native_value_remainder)
 STUDIO_BINARY_ADAPTER(identity,laxis_reader_native_value_eq)
 STUDIO_BINARY_ADAPTER(cons,laxis_native_startup_pair)
+STUDIO_BINARY_ADAPTER(at,laxis_reader_native_value_at)
 #undef STUDIO_BINARY_ADAPTER
 
 #define STUDIO_UNARY_ADAPTER(name,primitive) \
@@ -585,6 +586,8 @@ STUDIO_UNARY_ADAPTER(boolean,laxis_reader_native_pred_boolean)
 STUDIO_UNARY_ADAPTER(string,laxis_reader_native_pred_string)
 STUDIO_UNARY_ADAPTER(unit,laxis_native_unit_predicate)
 STUDIO_UNARY_ADAPTER(bigint,laxis_reader_native_pred_bigint)
+STUDIO_UNARY_ADAPTER(length,laxis_reader_native_list_length)
+STUDIO_UNARY_ADAPTER(reverse,laxis_reader_native_reverse_list)
 #undef STUDIO_UNARY_ADAPTER
 
 /* A native variadic primitive receives the checked argument vector directly
@@ -595,6 +598,9 @@ static int64_t studio_primitive_list(struct laxis_environment *env,
         const int64_t *args,int64_t count) {
     return laxis_reader_native_map_cons_results(env,args,count,0);
 }
+
+extern int64_t laxis_reader_native_text_concat(struct laxis_environment*,const int64_t*,int64_t);
+extern int64_t laxis_reader_native_append(struct laxis_environment*,const int64_t*,int64_t);
 
 INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment *env,int64_t op) {
     static const struct laxis_closure_descriptor code[]={
@@ -610,7 +616,10 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {1,0,studio_primitive_number},{1,0,studio_primitive_integer},
         {1,0,studio_primitive_float},{1,0,studio_primitive_boolean},
         {1,0,studio_primitive_string},{1,0,studio_primitive_unit},
-        {1,0,studio_primitive_bigint}
+        {1,0,studio_primitive_bigint},
+        {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_text_concat},
+        {1,0,studio_primitive_length},{1,0,studio_primitive_reverse},
+        {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_append},{2,0,studio_primitive_at}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],

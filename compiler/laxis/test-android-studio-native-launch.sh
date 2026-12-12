@@ -327,6 +327,16 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-sequences")
+            (let ((text-f text+) (length-f length) (reverse-f reverse) (append-f append) (at-f at))
+                (if (eq? argument "improper") (funcall length-f (cons 1 2))
+                    (let ((joined (funcall append-f (list 1 2) nil (list 3 4))))
+                        (list (eq? text-f text+) (eq? (funcall text-f) "")
+                              (eq? (funcall text-f "é" 'file -3) "éfile-3")
+                              (null? (funcall append-f)) (= (funcall length-f joined) 4)
+                              (= (funcall at-f joined 1) 2)
+                              (= (funcall at-f (funcall reverse-f joined) 1) 3)
+                              (= (car joined) 1))))))
         ((eq? event "ui-native-predicates")
             (let ((pair-p cons?) (nil-p null?) (list-p list?) (symbol-p symbol?)
                   (num-p number?) (int-p integer?) (real-p float?) (bool-p boolean?)
@@ -596,6 +606,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-fixed-primitives
         timeout 15 "$qemu" ./launch "$mode" dispatch-variadic-list
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-predicates
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-sequences
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

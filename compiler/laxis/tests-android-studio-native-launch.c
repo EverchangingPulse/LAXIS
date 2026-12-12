@@ -557,6 +557,23 @@ static int numeric_functions_dispatch(int fd) {
     return 0;
 }
 
+static int native_sequences_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t result=laxis_studio_dispatch(&env,fd,str("ui-native-sequences"),empty,empty);
+    for (int i=0;i<8;++i) {
+        CHECK(result>0);
+        const int64_t answer=laxis_arena_car(memory,result);
+        CHECK(laxis_arena_kind(memory,answer)==4 && laxis_arena_scalar_payload(memory,answer)==1);
+        result=laxis_arena_cdr(memory,result);
+    }
+    CHECK(result==0);
+    CHECK(laxis_studio_dispatch(&env,fd,str("ui-native-sequences"),str("improper"),empty)==-57);
+    puts("PASS: native callable text and list functions preserve order and input checks");
+    return 0;
+}
+
 static int native_predicates_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1715,6 +1732,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-fixed-primitives") ? fixed_primitives_dispatch(fd) :
             !strcmp(argv[2],"dispatch-variadic-list") ? variadic_list_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-predicates") ? native_predicates_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-native-sequences") ? native_sequences_dispatch(fd) :
             !strcmp(argv[2],"dispatch-compiler-inspector") ? compiler_inspector_dispatch(fd) :
             !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :
