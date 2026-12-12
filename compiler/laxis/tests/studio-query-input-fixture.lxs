@@ -1,0 +1,9 @@
+; Stub entry at the same ABI boundary as a built-in read-only query.
+; It intentionally fails before serializing when the first argument is "!".
+(defn query_test_dispatch ((env :i64) (path :i64) (source :i64)) :i64
+    (let ((arena (app_arena env)))
+        (if (if (= (arena_lexeme_length arena path) 1)
+                (= (arena_lexeme_byte arena path 0) 33) 0)
+            -1048578
+            (let ((tail (app_pair env source 0)))
+                (if (< tail 1) tail (app_pair env path tail))))))

@@ -42,3 +42,12 @@ int64_t laxis_studio_owner_request_json(struct laxis_studio_owner *owner,
     if (!valid(out)) return -3;
     return laxis_studio_owner_request(owner,event,argument,edited,laxis_studio_json_consume,out);
 }
+
+int64_t laxis_studio_owner_query_json(struct laxis_studio_owner *owner,
+        struct laxis_studio_text first,struct laxis_studio_text second,
+        struct laxis_studio_json_buffer *out) {
+    if (!valid(out)) return -3;
+    const int64_t status=laxis_studio_owner_query(owner,first,second,out);
+    if (status<0) out->used=0;
+    return status;
+}

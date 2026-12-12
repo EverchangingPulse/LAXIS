@@ -24,6 +24,11 @@ int64_t laxis_studio_owner_request(struct laxis_studio_owner*,
     struct laxis_studio_text event,struct laxis_studio_text argument,struct laxis_studio_text edited,
     laxis_studio_consume consume,void *context);
 
+/* The read-only query uses the same lock but never stores incoming strings
+ * or output as owner handles. Output is written synchronously in out. */
+int64_t laxis_studio_owner_query(struct laxis_studio_owner*,
+    struct laxis_studio_text first,struct laxis_studio_text second,void *out);
+
 /* The adapter must stop and join request producers before destroying.
  * No outstanding handles survive destruction. NULL is accepted. */
 void laxis_studio_owner_destroy(struct laxis_studio_owner*);

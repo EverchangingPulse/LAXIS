@@ -1,0 +1,40 @@
+; A separate ABI for build-owned read-only Studio queries. The caller holds
+; the owner lock and supplies two validated byte spans, not persistent handles.
+; This path never runs the general dispatcher or copies a value back.
+(defn studio_query_span_valid ((bytes :i64) (size :i64)) :i64
+    (if (if (< -1 size) (< size 1048577) 0)
+        (if (= size 0) 1 (if (= bytes 0) 0 1))
+        0))
+
+(defn studio_query_response ((copy :i64) (shadow :i64) (request :i64) (out :i64)) :i64
+    (let ((first (query_box copy (word_buffer_get request 0 4) (word_buffer_get request 1 4))))
+        (if (< first 1) first
+            (let ((second (query_box copy (word_buffer_get request 2 4) (word_buffer_get request 3 4))))
+                (if (< second 1) second
+                    (let ((answer (query_readonly_call copy first second)))
+                        (if (< answer 0)
+                            ; Encoded conditions contain a shadow-local handle.
+                            (if (< answer -1048576) -52 answer)
+                            (if (= (arena_kind shadow answer) 2)
+                                (studio_json_write_reply shadow answer out) -52))))))))
+
+(defn studio_query_shadow ((env :i64) (copy :i64) (arena :i64)
+                           (request :i64) (out :i64)) :i64
+    (let ((words (studio_render_env_words)))
+        (let ((shadow (studio_render_copy env copy arena
+                         (word_buffer_get env 1 words) (word_buffer_get env 2 words))))
+            (studio_render_close copy
+                (if (< shadow 0) shadow (studio_query_response copy shadow request out))))))
+
+(defn studio_query_input ((env :i64) (request :i64) (out :i64)) :i64
+    (if (if (word_buffer_valid env (studio_render_env_words))
+            (if (word_buffer_valid request 4) (word_buffer_valid out 3) 0) 0)
+        (if (if (studio_query_span_valid (word_buffer_get request 0 4) (word_buffer_get request 1 4))
+                (studio_query_span_valid (word_buffer_get request 2 4) (word_buffer_get request 3 4)) 0)
+            (let ((arena (word_buffer_get env 0 1)))
+                (if (studio_render_checkpoint_valid env arena)
+                    (let ((copy (render_mmap 0 (studio_render_scope_bytes) 3 34 -1 0)))
+                        (if (< 0 copy) (studio_query_shadow env copy arena request out) -53))
+                    -52))
+            -3)
+        -3))

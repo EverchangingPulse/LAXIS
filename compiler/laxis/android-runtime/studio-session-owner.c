@@ -80,3 +80,12 @@ int64_t laxis_studio_owner_request(struct laxis_studio_owner *owner,
     atomic_store_explicit(&owner->busy,0,memory_order_release);
     return value;
 }
+
+int64_t laxis_studio_owner_query(struct laxis_studio_owner *owner,
+        struct laxis_studio_text first,struct laxis_studio_text second,void *out) {
+    if (!owner || !out) return -3;
+    if (atomic_exchange_explicit(&owner->busy,1,memory_order_acquire)) return -50;
+    const int64_t status=laxis_studio_query(&owner->env,owner->fd,first,second,out);
+    atomic_store_explicit(&owner->busy,0,memory_order_release);
+    return status;
+}

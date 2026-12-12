@@ -17,4 +17,9 @@ int64_t laxis_studio_owner_start_json(int workspace_fd,
 int64_t laxis_studio_owner_request_json(struct laxis_studio_owner*,
     struct laxis_studio_text event,struct laxis_studio_text argument,struct laxis_studio_text edited,
     struct laxis_studio_json_buffer*);
+/* Dedicated synchronous query. No mutation opcode or arena handle crosses
+ * this boundary; on error, any partially serialized bytes are discarded. */
+int64_t laxis_studio_owner_query_json(struct laxis_studio_owner*,
+    struct laxis_studio_text first,struct laxis_studio_text second,
+    struct laxis_studio_json_buffer*);
 #endif

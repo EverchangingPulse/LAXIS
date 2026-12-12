@@ -23,10 +23,7 @@ final class EditorLiveDiagnostics {
     private EditorLiveDiagnostics(List<Finding> findings,boolean completeProject){
         this.findings=findings;this.completeProject=completeProject;
     }
-    private static native byte[] nativeAnalyze(byte[] path,byte[] source);
-
-    static EditorLiveDiagnostics analyze(String path,String source)throws Exception {
-        byte[] response=nativeAnalyze(path.getBytes(StandardCharsets.UTF_8),source.getBytes(StandardCharsets.UTF_8));
+    static EditorLiveDiagnostics decode(String path,String source,byte[] response)throws Exception {
         if(response==null)throw new IOException("Live source diagnostics are unavailable.");
         JSONArray envelope=new JSONArray(new String(response,StandardCharsets.UTF_8));
         if(!envelope.getBoolean(0))throw new IOException(envelope.getString(1));

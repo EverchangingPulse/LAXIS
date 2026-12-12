@@ -257,3 +257,25 @@ int64_t laxis_studio_dispatch(struct laxis_environment *env,int fd,
     if (event.data && event.length==4 && memcmp(event.data,"init",4)==0) return -3;
     return studio_request(env,fd,2,event,argument,edited);
 }
+
+/* Same verified owner and workspace as a normal request, but only the
+ * statically linked read-only entry is reachable. Pass borrowed text down
+ * unchanged so no request value can be allocated in the owner here. */
+extern int64_t laxis_reader_studio_query_input(struct laxis_environment*,
+    const uint64_t*,void*) __attribute__((weak,visibility("hidden")));
+
+int64_t laxis_studio_query(struct laxis_environment *env,int fd,
+        struct laxis_studio_text first,struct laxis_studio_text second,void *out) {
+    struct stat identity;
+    if (!env || !env->timer_session || env->open || env->studio_entry_fd_plus_one ||
+        env->studio_dispatch_stage!=2 || !laxis_reader_studio_query_input ||
+        !workspace_identity(fd,&identity) || (uint64_t)identity.st_dev!=env->studio_workspace_device ||
+        (uint64_t)identity.st_ino!=env->studio_workspace_inode) return -50;
+    if (!out || !valid_text(first,1048576) || !valid_text(second,1048576)) return -3;
+    const uint64_t spans[]={(uintptr_t)first.data,(uint64_t)first.length,
+        (uintptr_t)second.data,(uint64_t)second.length};
+    env->studio_entry_fd_plus_one=fd+1;
+    const int64_t status=laxis_reader_studio_query_input(env,spans,out);
+    env->studio_entry_fd_plus_one=0;
+    return status;
+}

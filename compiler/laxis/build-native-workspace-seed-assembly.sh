@@ -102,6 +102,9 @@ if (( profile>=2 )); then
         cp "$root/android-runtime/studio_structure_selection.lxs" structure-selection.lxs
         cp "$root/android-runtime/studio_structure_wrap.lxs" structure-wrap.lxs
         cp "$root/android-runtime/studio_structure_move.lxs" structure-move.lxs
+        for unit in facts bindings calls expressions ranges document snapshot route; do
+            cp "$root/android-runtime/studio_diagnostic_$unit.lxs" "diagnostic-$unit.lxs"
+        done
         cp "$root/../../android/app/src/main/assets/docs/editor-voice-code-native.lxs" voice-policy.lxs
         cp "$root/../../lib/alien-git.lxs" alien-git.lxs
         cp "$root/../../ide/alien-git-scoped-merge.lxs" alien-git-scoped-merge.lxs
@@ -2865,6 +2868,14 @@ fi
         (read (text+ "(" (read-text-file "structure-selection.lxs") "\n"
                         (read-text-file "structure-wrap.lxs") "\n"
                         (read-text-file "structure-move.lxs") "\n)"))
+        (read (text+ "(" (read-text-file "diagnostic-facts.lxs") "\n"
+                        (read-text-file "diagnostic-bindings.lxs") "\n"
+                        (read-text-file "diagnostic-calls.lxs") "\n"
+                        (read-text-file "diagnostic-expressions.lxs") "\n"
+                        (read-text-file "diagnostic-ranges.lxs") "\n"
+                        (read-text-file "diagnostic-document.lxs") "\n"
+                        (read-text-file "diagnostic-snapshot.lxs") "\n"
+                        (read-text-file "diagnostic-route.lxs") "\n)"))
         (list
             ; The first request renders only after it applies the real init arguments.
             (append '(defn studio-entry ()) (launch-promise-bindings)
@@ -3164,6 +3175,9 @@ fi
                              studio-project-candidate-visit studio-project-candidate-plan))
                             (if production?
                                 (list '(git-watch-command git-file-fingerprint-command) '(ps-tree-entry ps-tree) '(g-wiki %g-wiki-open-resolved)
+                                    '(diagnostic-walk-expression diagnostic-walk-children diagnostic-walk-if
+                                      diagnostic-walk-call diagnostic-let-entries diagnostic-walk-let)
+                                    '(diagnostic-snapshot-form-barrier? diagnostic-snapshot-barrier-rows?)
                                     (launch-production-renderer-group)
                                     (launch-macro-names)
                                     (map (fn (decl) (at decl 1))
@@ -3212,7 +3226,8 @@ fi
                   (text+ (launch-runtime-export 'studio-render-view "laxis_aot_studio_render_view" targets)
                          (launch-runtime-export 'studio-compile-selection-source "laxis_aot_studio_compile_selection" targets)
                          (launch-runtime-export 'studio-voice-preview "laxis_aot_studio_voice_preview" targets)
-                         (launch-runtime-export 'studio-structural-edit "laxis_aot_studio_structural_edit" targets)) "")
+                         (launch-runtime-export 'studio-structural-edit "laxis_aot_studio_structural_edit" targets)
+                         (launch-runtime-export 'studio-live-diagnostics-request "laxis_aot_studio_live_diagnostics" targets)) "")
               (launch-dispatch definitions bindings targets)))))))))
 (defn emit (profile)
     (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))

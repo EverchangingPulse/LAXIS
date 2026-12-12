@@ -33,4 +33,8 @@ int64_t laxis_studio_launch_with_init(struct laxis_environment*,int workspace_fd
     struct laxis_studio_launch_result*);
 int64_t laxis_studio_dispatch(struct laxis_environment*,int workspace_fd,
     struct laxis_studio_text event,struct laxis_studio_text argument,struct laxis_studio_text edited);
+/* Only the build-owned read-only query entry is reachable. Inputs and
+ * the synchronous encoder buffer must not alias owner storage. */
+int64_t laxis_studio_query(struct laxis_environment*,int workspace_fd,
+    struct laxis_studio_text first,struct laxis_studio_text second,void *out);
 #endif

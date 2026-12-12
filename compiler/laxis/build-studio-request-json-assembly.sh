@@ -31,7 +31,8 @@ cd "$work"
             (text+ ".weak laxis_aot_studio_render_view\n.weak laxis_reader_worker_transfer_outcome\n"
                 (emit-studio-source-call "laxis_studio_compile_call" "laxis_aot_studio_compile_selection" 1)
                 (emit-studio-source-call "laxis_studio_voice_call" "laxis_aot_studio_voice_preview" 1)
-                (emit-studio-source-call "laxis_studio_structure_call" "laxis_aot_studio_structural_edit" 2))
+                (emit-studio-source-call "laxis_studio_structure_call" "laxis_aot_studio_structural_edit" 2)
+                (emit-studio-source-call "laxis_studio_diagnostic_call" "laxis_aot_studio_live_diagnostics" 2))
             ".global laxis_reader_studio_json_success\n.hidden laxis_reader_studio_json_success\n.set laxis_reader_studio_json_success,laxis_reader_studio_json_write_reply\n")
         (arm64-standalone-reader-unit (read src)
         '((native_buffer_capability 0 "")
@@ -42,6 +43,8 @@ cd "$work"
           (render_compile 2 "laxis_studio_compile_call")
           (render_voice 2 "laxis_studio_voice_call")
           (render_structure 3 "laxis_studio_structure_call")
+          (query_readonly_call 3 "laxis_studio_diagnostic_call")
+          (query_box 3 "laxis_native_startup_literal_text")
           (render_transfer_outcome 7 "laxis_reader_worker_transfer_outcome")
           (arena_lexeme_length 2 "laxis_studio_json_text_length")
           (arena_lexeme_byte 3 "laxis_studio_json_text_byte")
@@ -64,7 +67,7 @@ inputs=("$rt/studio-json-text.lxs" "$rt/studio-json-model.lxs" "$root/android-ru
 if [[ $profile == app ]]; then
     inputs+=("$root/android-runtime/standalone-app-reply.lxs" "$root/android-runtime/standalone-app-state.lxs")
 else
-    inputs+=("$root/android-runtime/studio_render_scope.lxs")
+    inputs+=("$root/android-runtime/studio_render_scope.lxs" "$root/android-runtime/studio_query_input.lxs")
 fi
 "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "${inputs[@]}")
 )" "$profile" > generated.S

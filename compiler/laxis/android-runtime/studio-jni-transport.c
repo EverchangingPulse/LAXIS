@@ -176,3 +176,36 @@ JNIEXPORT void JNICALL Java_org_nativelisp_studio_StudioActivity_nativeCloseLink
     pthread_mutex_unlock(&session_gate);
     laxis_studio_owner_destroy(owner);
 }
+
+JNIEXPORT jbyteArray JNICALL Java_org_nativelisp_studio_StudioActivity_nativeReadDiagnosticsLinked(
+        JNIEnv *jni,jclass type,jlong token,jbyteArray path,jbyteArray source) {
+    (void)type;
+    struct laxis_studio_text file={0},text={0};
+    struct laxis_studio_json_buffer out={0};
+    int64_t status=-3;
+    int locked=0;
+    jbyteArray reply=NULL;
+    if (token<=0) goto done;
+    if ((status=read_bytes(jni,path,PATH_LIMIT,&file))<0 ||
+        (status=read_bytes(jni,source,65536,&text))<0) goto done;
+    if (pthread_mutex_trylock(&session_gate)!=0) { status=-50; goto done; }
+    locked=1;
+    struct laxis_studio_owner *owner=NULL;
+    for (size_t i=0;i<SESSIONS;++i) {
+        if (slots[i].token==token) { owner=slots[i].owner; break; }
+    }
+    if (!owner) { status=-50; goto done; }
+    out=(struct laxis_studio_json_buffer){malloc(REPLY_LIMIT),REPLY_LIMIT,0};
+    if (!out.data) { status=-53; goto done; }
+    status=laxis_studio_owner_query_json(owner,file,text,&out);
+    if (status>=0) {
+        reply=java_reply(jni,&out);
+        if (!reply) status=-53;
+    }
+ done:
+    if (locked) pthread_mutex_unlock(&session_gate);
+    free(out.data);
+    release_bytes(text);
+    release_bytes(file);
+    return status<0 ? error_reply(jni,LAXIS_STUDIO_LAUNCH_RUNNING,status) : reply;
+}

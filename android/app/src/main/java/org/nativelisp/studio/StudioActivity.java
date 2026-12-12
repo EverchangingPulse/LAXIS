@@ -45,6 +45,7 @@ public final class StudioActivity extends Activity {
     private static native byte[] nativeStartLinked(byte[] root,byte[] argument,byte[] buffer,long[] token);
     private static native byte[] nativeRequestLinked(long token,byte[] event,byte[] argument,byte[] buffer);
     private static native void nativeCloseLinked(long token);
+    private static native byte[] nativeReadDiagnosticsLinked(long token,byte[] path,byte[] source);
     // Owned by the existing Studio worker and closed after queued requests.
     private final long[] linkedSession={0};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -2786,7 +2787,8 @@ public final class StudioActivity extends Activity {
             if(source.length()>65536)return;
             worker.execute(()->{
                 try{
-                    EditorLiveDiagnostics diagnostics=EditorLiveDiagnostics.analyze(path,source);
+                    byte[] report=nativeReadDiagnosticsLinked(linkedSession[0],utf(path),utf(source));
+                    EditorLiveDiagnostics diagnostics=EditorLiveDiagnostics.decode(path,source,report);
                     runOnUiThread(()->{
                         if(refactorSourceCurrent(edit,path,source)&&EditorOptions.liveDiagnostics(this))
                             edit.displayDiagnostics(diagnostics);
