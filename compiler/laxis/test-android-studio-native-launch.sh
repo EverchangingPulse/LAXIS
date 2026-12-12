@@ -258,6 +258,15 @@ cat > dispatch.lxs <<'LXS'
             (list (eq? fixture-callback-a fixture-callback-a)
                   (eq? fixture-callback-a fixture-callback-b)
                   (funcall fixture-callback-a) (funcall fixture-callback-b)))
+        ((eq? event "ui-device-capabilities")
+            (do (studio-device-event "device-list" "")
+                (let ((request build-action))
+                    (studio-device-event "device-capabilities-result"
+                        "(true ((\"camera-photo\" \"permission-required\" \"JPEG snapshot\")))")
+                    (let ((valid build-action))
+                        (studio-device-event "device-capabilities-result"
+                            "(true ((\"camera-photo\" true \"wrong shape\")))")
+                        (list request valid build-action)))))
         ((eq? event "ui-layout-style-route")
             (do (studio-layout-initialize)
                 (if (eq? argument "designer") (do (ld-designer) build-action)
@@ -402,6 +411,7 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-layout-style-route
         timeout 15 "$qemu" ./launch "$mode" dispatch-layout-designer-route
         timeout 15 "$qemu" ./launch "$mode" dispatch-callable-slots
+        timeout 15 "$qemu" ./launch "$mode" dispatch-device-capabilities
         for project in good-project bad-version unsafe; do
             mkdir -p "$mode/projects/$project"
             version=1.2.3

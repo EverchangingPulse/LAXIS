@@ -515,6 +515,29 @@ static int callable_slots_dispatch(int fd) {
     return 0;
 }
 
+static int device_capabilities_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t rows=laxis_studio_dispatch(&env,fd,str("ui-device-capabilities"),empty,empty);
+    if (rows<0) fprintf(stderr,"Device report returned %lld\n",(long long)rows);
+    CHECK(rows>0);
+    const int64_t request=laxis_arena_car(memory,rows);
+    expect_text(laxis_arena_car(memory,request),"device-capabilities");
+    CHECK(laxis_arena_cdr(memory,request)==0);
+    rows=laxis_arena_cdr(memory,rows);
+    const int64_t notice=laxis_arena_car(memory,rows);
+    expect_text(laxis_arena_car(memory,notice),"layout-notice");
+    const struct text_view valid=laxis_arena_text_view(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,notice)));
+    CHECK(view_contains(valid,"time — available") && view_contains(valid,"camera-photo — permission-required"));
+    rows=laxis_arena_cdr(memory,rows);
+    const int64_t invalid=laxis_arena_car(memory,rows);
+    const struct text_view report=laxis_arena_text_view(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,invalid)));
+    CHECK(view_contains(report,"report was invalid") && !view_contains(report,"camera-photo"));
+    puts("PASS: native Device capabilities validates the platform report without granting access");
+    return 0;
+}
+
 static int layout_style_dispatch(int fd,int designer) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1437,6 +1460,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-laxon-string") ? laxon_string_dispatch(fd) :
             !strcmp(argv[2],"dispatch-text-valid-utf8") ? valid_utf8_dispatch(fd) :
             !strcmp(argv[2],"dispatch-git-admin-guarded") ? git_admin_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-device-capabilities") ? device_capabilities_dispatch(fd) :
             !strcmp(argv[2],"dispatch-callable-slots") ? callable_slots_dispatch(fd) :
             !strcmp(argv[2],"dispatch-layout-style-route") ? layout_style_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-layout-designer-route") ? layout_style_dispatch(fd,1) :

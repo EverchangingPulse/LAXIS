@@ -1410,6 +1410,8 @@ public final class StudioActivity extends Activity {
             case "layout-notice": new AlertDialog.Builder(this).setTitle("LAXIS Studio "+installedVersion()).setMessage(nativeLayoutInfo()+"\n"+action.getString(1)).setPositiveButton("OK",null).show();return;
             case "keyboard-accessory": accessoryEnabled=!accessoryEnabled;getPreferences(MODE_PRIVATE).edit().putBoolean("lispKeys",accessoryEnabled).apply();updateKeyboardChrome();return;
             case "device-permissions": devices.settings();return;
+            case "device-capabilities":
+                chatResult("device-capabilities-result",new String(devices.studioCapabilitiesResult(),StandardCharsets.UTF_8));return;
             case "storage-settings": sharedStorageSettings();return;
             case "storage-status": reportSharedStorage();return;
             case "git-run": runGit(action.getString(1),action.length()>3?action.getString(2):"",action.getString(action.length()>3?3:2));return;

@@ -114,6 +114,13 @@ final class DevicePlatform {
             .setNeutralButton("Android settings",(d,w)->activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+activity.getPackageName()))))
             .setNegativeButton("Cancel",null).show();
     }
+    byte[] studioCapabilitiesResult(){
+        try{return form(row(true,capabilities())).getBytes(StandardCharsets.UTF_8);}
+        catch(RuntimeException failure){
+            String message=failure.getMessage();
+            return form(row(false,message==null?failure.getClass().getSimpleName():message)).getBytes(StandardCharsets.UTF_8);
+        }
+    }
     byte[] request(byte[] bytes){try{JSONArray a=new JSONArray(new String(bytes,StandardCharsets.UTF_8));Object value=execute(a);return form(row(true,value)).getBytes(StandardCharsets.UTF_8);}catch(Exception ex){String message=ex.getMessage();return form(row(false,message==null?ex.getClass().getSimpleName():message)).getBytes(StandardCharsets.UTF_8);}}
     private static String form(Object value){if(value instanceof String){String s=(String)value;StringBuilder b=new StringBuilder("\"");for(int i=0;i<s.length();i++){char c=s.charAt(i);switch(c){case '\\':b.append("\\\\");break;case '"':b.append("\\\"");break;case '\n':b.append("\\n");break;case '\r':b.append("\\r");break;case '\t':b.append("\\t");break;default:if(c>=32)b.append(c);}}return b.append('"').toString();}if(value instanceof Boolean||value instanceof Integer||value instanceof Long)return value.toString();if(value instanceof Number){double d=((Number)value).doubleValue();return Double.isFinite(d)?Double.toString(d):"nil";}if(value instanceof List){StringBuilder b=new StringBuilder("(");for(Object item:(List<?>)value)b.append(form(item)).append(' ');return b.append(')').toString();}throw new IllegalArgumentException("Unsupported device value");}
     private static void arity(JSONArray a,int n)throws IOException{if(a.length()!=n+1)throw new IOException("Incorrect device argument count");}

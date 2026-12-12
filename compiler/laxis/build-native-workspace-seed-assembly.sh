@@ -42,6 +42,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/studio_project_dependency.lxs" project-dependency.lxs
     cp "$root/../../lib/laxon.lxs" laxon.lxs
     cp "$root/android-runtime/studio-layout-designer.lxs" studio-layout-designer.lxs
+    cp "$root/android-runtime/studio-device-actions.lxs" studio-device-actions.lxs
     if (( profile == 3 )); then
         cp "$root/../../lib/alien-git.lxs" alien-git.lxs
         cp "$root/../../ide/alien-git-scoped-merge.lxs" alien-git-scoped-merge.lxs
@@ -1881,14 +1882,23 @@ fi
                 (list (list 'defn 'ui-command (at form 2)
                     (launch-rewrite-exact (cons 'do body) pin
                         (list 'if (at pin 1) '(studio-chat-pin) (at pin 3)))))))))
+(defn launch-device-dispatch (form)
+    (let ((stock '(if (eq? event "device-list")
+        (set build-action (list "layout-notice"
+          (reduce (fn (text entry) (text+ text (car entry) " — " (at entry 1) "\n" (at entry 2) "\n\n"))
+                  (device-capabilities) ""))) unit)))
+        (let ((native (launch-rewrite-exact form stock '(studio-device-event event argument))))
+            (arm64-require (not (= form native)) "Studio device capability branch changed")
+            native)))
+
 (defn launch-production-dispatchers (forms)
     (let ((entries (launch-renderer-declarations forms '(dispatch-ui dispatch-base dispatch-unsafe dispatch)
                         "production dispatcher")))
         ; The stock init branch has already checked that args is a proper list
         ; of exactly three values. This deliberately does not lower lazy take.
-        (let ((ui (launch-rewrite-exact (car entries)
+        (let ((ui (launch-device-dispatch (launch-rewrite-exact (car entries)
                     '(%adaptive-set-dimensions (take 2 args))
-                    '(%adaptive-set-dimensions (list (car args) (at args 1))))))
+                    '(%adaptive-set-dimensions (list (car args) (at args 1)))))))
             (arm64-require (not (= ui (car entries))) "Stock init dimension projection changed")
             (let ((base (launch-rewrite-exact (at entries 1)
                         '(apply agent-task (read argument)) '(studio-agent-task-request argument))))
@@ -2069,6 +2079,7 @@ fi
                            '(layout-try layout-discard layout-style-menu layout-mode-menu
                              layout-menu layout-command))
                        (launch-layout-designer-actions forms)
+                       (read (text+ "(" (read-text-file "studio-device-actions.lxs") "\n)"))
                        (launch-renderer-declarations forms '(terminal-command) "native terminal routing")
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)

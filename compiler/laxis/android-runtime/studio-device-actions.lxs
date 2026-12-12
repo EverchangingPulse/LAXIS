@@ -1,0 +1,25 @@
+; Android supplies the existing hardware/permission report. The native
+; dispatcher validates the data and owns the IDE action and presentation.
+(defn studio-device-capability-row? (entry)
+  (if (list? entry)
+    (if (= (length entry) 3)
+      (if (string? (car entry))
+        (if (string? (at entry 1)) (string? (at entry 2)) false) false) false) false))
+
+(defn studio-device-capability-result (argument)
+  (let ((parsed (host-layout-read argument)))
+    (let ((report (if (car parsed) (at parsed 1) nil)))
+      (let ((rows (if (if (list? report) (= (length report) 2) false)
+                    (if (eq? (car report) true) (at report 1) false) false)))
+        (set build-action (list "layout-notice"
+          (text+ "time — available\nUnix epoch milliseconds\n\n"
+            (if (if (list? rows) (< (length rows) 129) false)
+              (if (sequence-all? studio-device-capability-row? rows)
+                (reduce (fn (text entry)
+                  (text+ text (car entry) " — " (at entry 1) "\n" (at entry 2) "\n\n")) rows "")
+                "Android capability report was invalid.")
+              "Android capability report unavailable."))))))))
+
+(defn studio-device-event (event argument)
+  (if (eq? event "device-list") (set build-action (list "device-capabilities"))
+      (if (eq? event "device-capabilities-result") (studio-device-capability-result argument) unit)))
