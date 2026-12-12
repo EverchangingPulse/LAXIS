@@ -1,0 +1,23 @@
+; Convert expression paths to the exact UTF-8 byte ranges of the verified
+; buffer. Never substitute a parent range for a path that cannot be mapped.
+
+(defn diagnostic-range-at-path (source path span)
+    (if (null? path) span
+        (let ((children (at (studio-structural-spans source (car span) (at span 1)) 2))
+              (index (car path)))
+            (if (if (< -1 index) (< index (length children)) false)
+                (diagnostic-range-at-path source (cdr path) (at children index))
+                nil))))
+
+(defn diagnostic-source-finding (path source finding)
+    (let ((span (diagnostic-range-at-path source (car finding) '(0 -1))))
+        (if (null? span) nil
+            (if (< (car span) (at span 1))
+                (list path (car span) (at span 1) "error" (at finding 2))
+                nil))))
+
+(defn diagnostic-source-findings (path source findings reversed)
+    (if (null? findings) (reverse reversed)
+        (let ((row (diagnostic-source-finding path source (car findings))))
+            (diagnostic-source-findings path source (cdr findings)
+                (if (null? row) reversed (cons row reversed))))))

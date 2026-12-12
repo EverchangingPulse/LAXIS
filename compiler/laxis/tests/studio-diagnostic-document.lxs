@@ -1,0 +1,20 @@
+(defn diagnostic-document-check ()
+    (list
+        (studio-data-equal?
+            (diagnostic-document "main.lxs" "(defn f ((n :i64)) :bool (+ n 2))" nil nil 1 true)
+            '(true (("main.lxs" 25 32 "error" "f declares return type Boolean; this expression has type i64."))))
+        (studio-data-equal?
+            (diagnostic-document "main.lxs" "; comment\r\n(sqrt \"🍋\")" nil nil 1 true)
+            '(true (("main.lxs" 17 23 "error" "sqrt argument 1 expects i64 or f64; this expression has type text."))))
+        (studio-data-equal?
+            (diagnostic-document "main.lxs" "(car 1)" nil nil 1 false)
+            '(false (("main.lxs" 0 0 "unsupported" "Syntax only: a complete project snapshot is needed to check bindings and types."))))
+        (studio-data-equal?
+            (diagnostic-document "main.lxs" "(car 1" nil nil 1 false)
+            '(false (("main.lxs" 0 0 "error" "Invalid or unclosed LAXIS form."))))
+        (studio-data-equal?
+            (diagnostic-document "main.lxs" "#@(unknown)" nil nil 1 true)
+            '(false (("main.lxs" 0 0 "unsupported" "Live diagnostics do not execute reader extensions."))))
+        (studio-data-equal?
+            (diagnostic-document "main.lxs" "(quote (car 1)) (if false (car 1) nil)" nil nil 1 true)
+            '(true nil))))

@@ -1,0 +1,62 @@
+; Inspect a single buffer against a caller-supplied, verified project scope.
+; An incomplete snapshot gets Reader diagnostics only; never assume that an
+; unexamined companion file leaves a primitive unshadowed.
+
+(defn diagnostic-document-function (form facts context path identity)
+    (let ((parameters (car facts)) (signature (at facts 1)))
+        (let ((frame (car (diagnostic-parameter-frame parameters identity nil)))
+              (declared (at signature 1)))
+            (let ((context (list (cons frame (car context)) (at context 1) (at context 2)))
+                  (body (cdr (cdr (cdr form)))))
+                (let ((forms (if (null? declared) body (cdr body)))
+                      (offset (if (null? declared) 3 4)))
+                    (let ((result (diagnostic-walk-children forms context path offset 0 nil nil)))
+                        (let ((actual (diagnostic-last-type (car result))))
+                            (if (eq? (diagnostic-type-conclusion actual declared) 'impossible)
+                                (append (at result 1) (list (list
+                                    (reverse (cons (- (length form) 1) path)) 'type
+                                    (text+ (at form 1) " declares return type " (diagnostic-type-label declared)
+                                           "; this expression has type " (diagnostic-type-label actual) "."))))
+                                (at result 1)))))))))
+
+(defn diagnostic-document-form (form context path identity)
+    (if (if (cons? form) (list? form) false)
+        (let ((head (car form)))
+            (cond
+                ((eq? head 'defn)
+                    (let ((facts (diagnostic-function-facts form true)))
+                        (if (null? facts) nil (diagnostic-document-function form facts context path identity))))
+                ((eq? head 'def)
+                    (if (= (length form) 3)
+                        (at (diagnostic-walk-expression (at form 2) context (cons 2 path) 0) 1)
+                        nil))
+                (else (at (diagnostic-walk-expression form context path 0) 1))))
+        nil))
+
+(defn diagnostic-document-forms (rows context index identity findings)
+    (if (null? rows) findings
+        (let ((form (at (car rows) 2)))
+            (diagnostic-document-forms (cdr rows) context (+ index 1) (+ identity 4096)
+                (append findings (diagnostic-document-form form context (list index) identity))))))
+
+(defn diagnostic-document-note (path message)
+    (list false (list (list path 0 0 "unsupported" message))))
+
+(defn diagnostic-document (path source scopes writes first-local complete?)
+    (if (< 65536 (text-length source))
+        (diagnostic-document-note path "Live diagnostics support bounded editor source snapshots.")
+        (let ((status (studio-structural-source-status source)))
+            (cond
+                ((= status -81) (diagnostic-document-note path "Live diagnostics skip tokens longer than 4096 bytes."))
+                ((= status -82) (diagnostic-document-note path "Live diagnostics do not execute reader extensions."))
+                (else
+                    (let ((parsed (studio-source-forms source)))
+                        (if (not (car parsed))
+                            (let ((offset (at parsed 1)))
+                                (list false (list (list path offset offset "error" "Invalid or unclosed LAXIS form."))))
+                            (if complete?
+                                (list true (diagnostic-source-findings path source
+                                    (diagnostic-document-forms (at parsed 1) (list scopes writes true) 0 first-local nil)
+                                    nil))
+                                (diagnostic-document-note path
+                                    "Syntax only: a complete project snapshot is needed to check bindings and types.")))))))))
