@@ -345,6 +345,37 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int chat_router_dispatch(int fd,const char *kind) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-chat-router"),str(kind),empty);
+    if(reply<0) fprintf(stderr,"Chat router %s returned %lld\n",kind,(long long)reply);
+    CHECK(reply>0);
+    if(!strcmp(kind,"budget")) {
+        CHECK(laxis_arena_kind(memory,reply)==3 && laxis_arena_scalar_payload(memory,reply)==25000);
+    } else {
+        const int64_t action=laxis_arena_car(memory,reply);
+        if(!strcmp(kind,"send")) {
+            expect_text(laxis_arena_car(memory,action),"chat-send");
+            const int64_t args=laxis_arena_cdr(memory,action);
+            expect_text(laxis_arena_car(memory,args),"beta");
+            expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,args)),"Count this");
+            const int64_t rows=laxis_arena_cdr(memory,reply);
+            expect_text(laxis_arena_car(memory,rows),"Working with @assistant…");
+            const int64_t working=laxis_arena_car(memory,laxis_arena_cdr(memory,rows));
+            CHECK(laxis_arena_kind(memory,working)==4 && laxis_arena_scalar_payload(memory,working)==1);
+        } else {
+            expect_text(laxis_arena_car(memory,action),"chat-composer-clear");
+            const int64_t history=laxis_arena_car(memory,laxis_arena_cdr(memory,reply));
+            expect_text(laxis_arena_car(memory,laxis_arena_car(memory,history)),"user");
+            expect_text(laxis_arena_car(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,history))),"activity");
+        }
+    }
+    printf("PASS: native chat router %s creates the expected action without network access\n",kind);
+    return 0;
+}
+
 static int chat_local_dispatch(int fd,const char *kind) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -794,6 +825,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-properties-version") ? project_properties_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-properties-startup") ? project_properties_dispatch(fd,2) :
             !strncmp(argv[2],"dispatch-chat-local-",20) ? chat_local_dispatch(fd,argv[2]+20) :
+            !strncmp(argv[2],"dispatch-chat-router-",21) ? chat_router_dispatch(fd,argv[2]+21) :
             !strcmp(argv[2],"dispatch-export-bad-dispatch") ? export_inputs_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-export-duplicate-dispatch") ? export_inputs_dispatch(fd,2) :
             !strcmp(argv[2],"dispatch-export-symlink") ? export_plan_dispatch(fd,1) :

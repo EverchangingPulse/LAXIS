@@ -213,7 +213,8 @@ fi
     (let ((text-roots (append (launch-layout-text-roots) '(alien-session-conflict adaptive-destination adaptive-prefer chat-model git-target-path git-diff-tab git-watch-notice git-operation-notice
                        ide-live-entry ide-live-modules ide-live-active ide-live-previous
                        ide-release runtime-identity layout-message
-                       storage-state chat-state chat-usage chat-draft chat-attachment-label ps-build-profile-path selected-module property-owner chat-access-path chat-answer
+                       storage-state chat-state chat-usage chat-draft chat-attachment-label ps-build-profile-path selected-module property-owner chat-access-path chat-answer chat-agent-edit chat-agent-new chat-agent-command-name
+                       chat-agents-path chat-agent-selection-path chat-budget-path chat-optimization-path chat-budget-expanded-path
                        editor-last-find editor-find-path editor-replace-needle
                        terminal-output changes-output debug-log layout-preferences-path layout-panel-sizes-path
                        git-conflict-path git-conflict-base git-conflict-ours git-conflict-theirs
@@ -835,6 +836,58 @@ fi
                 chat-load-access chat-save-access chat-add chat-flush chat-observe chat-open
                 chat-model-entry? chat-accept-models)
                 "local chat actions"))))
+
+(defn launch-chat-router-rewrite (form)
+    (if (cons? form)
+        (cond
+            ((arm64-source-head? form 'quote) form)
+            ((= form '(read arg)) '(studio-chat-budget-choice arg))
+            ((= form '(/ n 2)) '(studio-chat-grid-row n 0))
+            ((= form '(% n 2)) '(- n (* 2 (studio-chat-grid-row n 0))))
+            ((= form '(text+ chat-agents)) '(studio-data-repr chat-agents))
+            ((= form '(text+ (chat-access-document nil))) '(studio-data-repr (chat-access-document nil)))
+            ((= form '(reduce text+ (cons "" pieces)))
+                '(reduce (fn (left right) (text+ left right)) (cons "" pieces)))
+            ((if (arm64-phase-form? form 'text+ 2)
+                (let ((data (at form 1)))
+                    (if (arm64-source-head? data 'list) (= (at data 1) '(quote lxd)) false)) false)
+                (list 'studio-data-repr (at form 1)))
+            (else (cons (launch-chat-router-rewrite (car form))
+                        (launch-chat-router-rewrite (cdr form)))))
+        form))
+
+(defn launch-chat-chunk (pending count taken)
+    (if (if (= count 0) true (null? pending))
+        (list (reverse taken) pending)
+        (launch-chat-chunk (cdr pending) (- count 1) (cons (car pending) taken))))
+
+(defn launch-chat-router-body (pending)
+    (let ((parts (launch-chat-chunk pending 16 nil)))
+        (if (null? (at parts 1)) (car parts)
+            (append (car parts) (list (cons 'do (launch-chat-router-body (at parts 1))))))))
+
+(defn launch-chat-router (forms)
+    (append
+        '((defn studio-ag-take-step (n xs saved)
+            (if (if (= n 0) true (null? xs)) (reverse saved)
+                (studio-ag-take-step (- n 1) (cdr xs) (cons (car xs) saved))))
+          (defn ag-take (n xs) (studio-ag-take-step n xs nil))
+          (defn studio-chat-grid-row (n row)
+            (if (< n 2) row (studio-chat-grid-row (- n 2) (+ row 1))))
+          (defn studio-chat-budget-choice (arg)
+            (cond ((eq? arg "25000") 25000) ((eq? arg "100000") 100000)
+                  ((eq? arg "250000") 250000) ((eq? arg "500000") 500000) (else 0))))
+        (map launch-chat-router-rewrite
+            (launch-renderer-declarations forms '(ag-with-profile ag-with-edge ag-without-edge
+                ag-without-profile ag-model ag-whitespace? ag-next-token ag-find-mentions ag-address
+                ag-command ag-with-commands ag-with-command ag-without-command ag-tail ag-skip-space ag-trim-start
+                ag-split-first ag-chat-route ag-move chat-agent-select-id chat-agent-save
+                chat-agent-selector chat-agent-flow chat-agent-menu chat-agent-update-field chat-agent-command-menu
+                chat-agent-config-result chat-agent-save-report chat-agent-local-command chat-agent-propose chat-agent-command)
+                "native chat agent routing"))
+        (let ((stock (launch-chat-router-rewrite (launch-scalar-definition forms 'chat-command))))
+            (list (cons 'defn (cons 'chat-command (cons (at stock 2)
+                (launch-chat-router-body (cdr (cdr (cdr stock)))))))))))
 
 (defn launch-project-command (forms)
     (let ((command (launch-scalar-definition forms 'ps-command)))
@@ -1700,6 +1753,7 @@ fi
                        (read (text+ "(" (read-text-file "project-dependency.lxs") "\n)"))
                        (launch-project-properties forms)
                        (launch-chat-local-actions forms)
+                       (launch-chat-router forms)
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)
                        (launch-scalar-ir forms)

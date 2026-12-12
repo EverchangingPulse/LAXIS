@@ -70,6 +70,17 @@ cat > dispatch.lxs <<'LXS'
                 (ps-properties-command "property-version" argument)
                 (list build-action status)))
         ((eq? event "ui-workspace-startup") (do (ps-properties-command "set-startup" argument) status))
+        ((eq? event "ui-chat-router")
+            (cond
+                ((eq? argument "send")
+                    (do (chat-command "chat-models-result" "((\"Beta\" \"beta\"))")
+                        (chat-command "chat-model-selected" "beta")
+                        (chat-command "chat-prompt" "@assistant Count this")
+                        (list build-action chat-state chat-working)))
+                ((eq? argument "local")
+                    (do (chat-command "chat-prompt" "#commands")
+                        (list build-action chat-history)))
+                (else (do (chat-command "chat-budget-selected" "25000") chat-token-budget))))
         ((eq? event "ui-chat-local")
             (cond
                 ((eq? argument "catalog")
@@ -164,6 +175,11 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-chat-local-remember
         grep -Fq '(payload ("fixture"))' "$mode/ide/assistant-access.lxd"
         timeout 15 "$qemu" ./launch "$mode" dispatch-chat-local-revoke
+        timeout 15 "$qemu" ./launch "$mode" dispatch-chat-router-send
+        timeout 15 "$qemu" ./launch "$mode" dispatch-chat-router-local
+        timeout 15 "$qemu" ./launch "$mode" dispatch-chat-router-budget
+        grep -Fxq '25000' "$mode/ide/assistant-budget.lisp"
+        rm -- "$mode/ide/assistant-budget.lisp"
         grep -Fq '(payload ())' "$mode/ide/assistant-access.lxd"
         rm -- "$mode/ide/assistant-access.lxd"
         printf '%s\n' '(workspace (projects ("projects/good-project/good-project.lxp")))' > "$mode/Workspace.lxw"
