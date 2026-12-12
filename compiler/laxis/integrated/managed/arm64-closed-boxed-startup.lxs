@@ -692,6 +692,20 @@
             "\n    bl laxis_native_studio_literal_put\n" (arm64-boxed-branch-error end)
             done ":\n")))
 
+(defn arm64-boxed-interpreter-root? (symbol prior)
+    ; Private values are accepted only from build-owned, already committed slots.
+    (let ((name (text+ symbol)))
+        (if (text-prefix? name "%li-")
+            (if (= (arm64-startup-binding-op name prior) 11)
+                (let ((size (text-length name)))
+                    (if (if (< 4 size) (< size 129) false)
+                        (let ((points (text->codepoints (text-slice name 4 size))))
+                            (if (arm64-reader-name-byte? (car points) false)
+                                (arm64-startup-dashed-name-tail? (cdr points)) false))
+                        false))
+                false)
+            false)))
+
 (defn arm64-boxed-startup-value (value visible prior label end depth params targets locals)
     (arm64-require (< depth (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12) 33 13))
         "Boxed startup expression nesting limit")
@@ -717,7 +731,9 @@
             (arm64-require (if (arm64-startup-name? value) true
                     (if (syntax-contextual? value) false
                         (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
-                            (not (null? (arm64-boxed-target value targets))) false)))
+                            (if (not (null? (arm64-boxed-target value targets))) true
+                                (arm64-boxed-interpreter-root? value prior))
+                            false)))
                 (text+ "Invalid boxed startup binding name: " value))
             (let ((name (text+ value)) (parameter (arm64-boxed-parameter-index value params 0))
                   (local (arm64-boxed-local value locals)))
