@@ -99,6 +99,8 @@
 
 (defn arm64-boxed-binary-primitive (op)
     (cond
+        ((eq? op '%studio-eager-vector-ref) "laxis_reader_resource_eager_vector_ref")
+        ((eq? op '%studio-eager-tuple-ref) "laxis_reader_resource_eager_tuple_ref")
         ((eq? op 'text-codepoint-ref) "laxis_reader_native_text_codepoint_ref")
         ((eq? op 'text-line-at) "laxis_reader_native_text_line_at")
         ((eq? op 'filter) "laxis_reader_native_filter_list")
@@ -1170,7 +1172,7 @@
         (else nil)))
 
 (defn arm64-boxed-promise-root? (name prior)
-    (if (arm64-startup-symbol-in? name '(%promise-class %lazy-builder-class))
+    (if (arm64-startup-symbol-in? name '(%promise-class %lazy-builder-class %lazy-vector-class %lazy-tuple-class))
         (= (arm64-startup-binding-op (text+ name) prior) 11) false))
 
 (defn arm64-boxed-interpreter-root? (symbol prior)

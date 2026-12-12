@@ -44,3 +44,23 @@
 ; Existing force returns this exact handle, without touching any element.
 (defn resource_session_shared_lazy_array_p ((env :i64) (args :i64) (count :i64)) :i64
     (resource_predicate env args count 48))
+
+; The eager vectors use the stock packed arena representation (tag 22).
+; Slots can point into an unaligned byte slab written by older producers.
+(defn resource_eager_vector_ref ((env :i64) (vector :i64) (index :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words)
+                (if (if (= (cc_kind arena words vector) 22) (pairs_text_valid arena words vector) 0)
+                    (if (= (cc_kind arena words index) 3)
+                        (let ((offset (cc_field arena words index 1))
+                              (width (word_div (cc_field arena words vector 2) 8)))
+                            (if (if (< offset 0) 0 (< offset width))
+                                (pairs_row_word (pairs_address arena words vector) offset width) -52)) -52)
+                    -52)
+                -53))))
+
+(defn resource_eager_tuple_ref ((env :i64) (tuple :i64) (index :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words) (linear_tuple_ref arena words tuple index) -53))))

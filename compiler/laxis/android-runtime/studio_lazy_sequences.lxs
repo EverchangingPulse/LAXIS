@@ -1,0 +1,38 @@
+; Native Studio's lazy containers use the stock promise and lazy sequence
+; classes. The extra private field holds the finite input spine unchanged.
+(defn studio-lazy-sequence-promises? (items)
+    (if (null? items) true
+        (if (if (object? (car items)) (eq? (class-of (car items)) %promise-class) false)
+            (studio-lazy-sequence-promises? (cdr items))
+            false)))
+
+(defn studio-lazy-sequence (items kind failure)
+    (if (if (list? items) (studio-lazy-sequence-promises? items) false)
+        (new kind (length items) force items)
+        (error failure)))
+
+(defn lazy-vector (items)
+    (studio-lazy-sequence items %lazy-vector-class "lazy-vector expects promises"))
+
+(defn lazy-tuple (items)
+    (studio-lazy-sequence items %lazy-tuple-class "lazy-tuple expects promises"))
+
+(defn studio-lazy-sequence-of? (sequence kind)
+    (if (object? sequence) (eq? (class-of sequence) kind) false))
+
+(defn studio-lazy-sequence-ref (sequence index)
+    (if (integer? index)
+        (if (if (< index 0) false (< index (raw-slot sequence 'size)))
+            ((raw-slot sequence 'force) (at (raw-slot sequence 'promises) index))
+            (error "collection index out of bounds"))
+        (error "expected i64")))
+
+(defn vector-ref (sequence index)
+    (if (studio-lazy-sequence-of? sequence %lazy-vector-class)
+        (studio-lazy-sequence-ref sequence index)
+        (%studio-eager-vector-ref sequence index)))
+
+(defn tuple-ref (sequence index)
+    (if (studio-lazy-sequence-of? sequence %lazy-tuple-class)
+        (studio-lazy-sequence-ref sequence index)
+        (%studio-eager-tuple-ref sequence index)))
