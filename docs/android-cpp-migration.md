@@ -234,6 +234,15 @@ Scratch compilation requires an absolute, trusted temporary directory
 (`TMPDIR`, or `/tmp` when available), distinct from the invocation directory.
 The new Studio CLI does not implement `compile-library` or build a release APK.
 
+The offline compiler has a separate `--closed-library ENTRY.lxs` assembly
+profile for build-owned, typed function units. Pass all required source
+files explicitly, in any order. Literal `(load "dependency.lxs")` forms at
+the start of each file determine the link graph. Each file exposes only its
+own declarations to direct dependents; imports are not implicitly
+re-exported. The compiler rejects missing, unrelated and cyclic units.
+This provides native cross-file linking, not a runnable multi-file
+`.lxc` or the missing Studio `compile-library` command.
+
 ## Android binary PPM codec
 
 The ARM64 Android AOT build without PNG excludes `src/image.cpp`. Compiled

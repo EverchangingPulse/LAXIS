@@ -1,6 +1,90 @@
 #!/usr/bin/env bash
 # Accept a command prefix such as qemu-aarch64 followed by the Android CLI.
 set -euo pipefail
+if [[ ${1:-} == --verify-closed-library ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-closed-library LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cd "$work"
+    cat > base.lxs <<'LXS'
+(defn bump ((n :i64)) :i64 (+ n 1))
+LXS
+    cat > left.lxs <<'LXS'
+(load "base.lxs")
+(defn left ((n :i64)) :i64 (bump n))
+LXS
+    cat > right.lxs <<'LXS'
+(load "base.lxs")
+(defn right ((n :i64)) :i64 (+ 1 (bump n)))
+LXS
+    cat > entry.lxs <<'LXS'
+(load "left.lxs")
+(load "right.lxs")
+(defn answer () :i64 (+ (left 4) (right 2)))
+LXS
+    driver="$root/build-closed-source-assembly.sh"
+    deps=(left.lxs right.lxs base.lxs)
+    emit() { bash "$driver" --closed-library entry.lxs "$bootstrap" library.S "$@"; }
+    emit entry.lxs "${deps[@]}"
+    cp library.S expected.S
+    cp entry.lxs original.lxs
+    cp base.lxs exported.lxs
+    emit base.lxs right.lxs entry.lxs left.lxs
+    cmp library.S expected.S
+    [[ $(grep -c '^laxis_unit_0_bump:$' library.S) == 1 ]]
+    cat > probe.S <<'ASM'
+.text
+.global _start
+_start:
+    bl laxis_unit_3_answer
+    cmp x0,#9
+    cset w0,ne
+    mov x8,#93
+    svc #0
+.section .note.GNU-stack,"",%progbits
+ASM
+    "$llvm/aarch64-linux-android26-clang" -static -nostdlib -Wl,--no-undefined,-e,_start library.S probe.S -o proof
+    timeout 10 "$qemu" ./proof
+    reject() {
+        local expected="$1"; shift
+        if emit "$@" > rejected 2>&1; then
+            echo "Unexpected acceptance: $expected" >&2; exit 1
+        fi
+        grep -Fq "$expected" rejected
+        cmp library.S expected.S
+    }
+    reject 'Missing native library unit base.lxs' entry.lxs left.lxs right.lxs
+    reject 'Duplicate native library unit' entry.lxs "${deps[@]}" base.lxs
+    reject 'Unreferenced native library unit' entry.lxs "${deps[@]}" original.lxs
+    printf '(load "entry.lxs")\n' > base.lxs
+    reject 'Circular native library dependency at entry.lxs' entry.lxs "${deps[@]}"
+    mv exported.lxs base.lxs
+    printf '(load "left.lxs") (load "left.lxs") (defn answer () :i64 0)\n' > entry.lxs
+    reject 'Duplicate native library dependency' entry.lxs "${deps[@]}"
+    printf '(load "../base.lxs") (defn answer () :i64 0)\n' > entry.lxs
+    reject 'Invalid native library dependency name' entry.lxs "${deps[@]}"
+    printf '(load "left.lxs") (defn answer () :i64 (bump 2))\n' > entry.lxs
+    reject 'Unknown closed source call' entry.lxs left.lxs base.lxs
+    printf '(load "left.lxs") (defn answer () :i64 (left))\n' > entry.lxs
+    reject 'arity' entry.lxs left.lxs base.lxs
+    fresh='(defn answer () :i64 0) (load "left.lxs")'
+    printf '%s\n' "$fresh" > entry.lxs
+    reject 'Native library loads must precede declarations' entry.lxs left.lxs base.lxs
+    mv original.lxs entry.lxs
+    cp right.lxs backup.lxs
+    printf '(defn left ((n :i64)) :i64 n) (defn right ((n :i64)) :i64 n)\n' > right.lxs
+    reject 'Ambiguous closed source import' entry.lxs "${deps[@]}"
+    mv backup.lxs right.lxs
+    rm base.lxs
+    ln -s entry.lxs base.lxs
+    reject 'inputs may not be symlinks' entry.lxs "${deps[@]}"
+    echo 'PASS: dependency-ordered native library links a diamond across real ARM64 units; invalid graphs and undeclared names are refused'
+    exit
+fi
 if [[ ${1:-} == --verify-compile-native ]]; then
     (( $# == 6 )) || { echo 'Usage: --verify-compile-native CLI QEMU SOURCE.lxs CANONICAL.lxc EXPECTED_JSON' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

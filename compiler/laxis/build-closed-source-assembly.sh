@@ -3,10 +3,19 @@
 set -euo pipefail
 
 callbacks='()'
+library_entry=''
 mode=0
 test_root=
 owned_test=false
-if [[ ${1:-} == --boxed-app || ${1:-} == --boxed-app-session ]]; then
+if [[ ${1:-} == --closed-library ]]; then
+    (( $# >= 2 )) || exit 2
+    library_entry="$2"
+    [[ "$library_entry" =~ ^[a-z0-9_]{1,68}[.]lxs$ ]] || {
+        echo "Expected a closed library entry basename (.lxs)" >&2; exit 2;
+    }
+    mode=7
+    shift 2
+elif [[ ${1:-} == --boxed-app || ${1:-} == --boxed-app-session ]]; then
     if [[ $1 == --boxed-app-session ]]; then mode=6; else mode=5; fi
     shift
 elif [[ ${1:-} == --boxed-test || ${1:-} == --boxed-owned-test ]]; then
@@ -46,7 +55,7 @@ fi
 max_args=34
 if [[ $mode == 5 || $mode == 6 ]]; then max_args=66; fi
 if (( $# < 3 || $# > max_args )); then
-    echo "Usage: $0 [--callbacks|--native-entries|--startup-data|--boxed-entries UNIT.lxs:FUNCTION,...|--boxed-app|--boxed-app-session] LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
+    echo "Usage: $0 [--callbacks|--native-entries|--startup-data|--boxed-entries UNIT.lxs:FUNCTION,...|--boxed-app|--boxed-app-session|--closed-library ENTRY.lxs] LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
     exit 2
 fi
 bootstrap=$(realpath -- "$1")
@@ -89,6 +98,9 @@ for source in "$@"; do
             exit 2
         }
         name="app_$index.lxs"
+    elif [[ $mode == 7 && -L "$source" ]]; then
+        printf 'Closed library inputs may not be symlinks: %s\n' "$name" >&2
+        exit 2
     elif ! [[ "$name" =~ ^[abcdefghijklmnopqrstuvwxyz0123456789_]{1,68}\.lxs$ && -f "$source" && -r "$source" ]]; then
         printf 'Expected a readable closed source unit: %s\n' "$source" >&2
         exit 2
@@ -115,7 +127,7 @@ cd "$work"
 {
     for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
-        standalone-reader-backend closed-source-units closed-callbacks closed-startup closed-boxed-startup closed-boxed-test closed-boxed-app; do
+        standalone-reader-backend closed-source-units closed-library-set closed-callbacks closed-startup closed-boxed-startup closed-boxed-test closed-boxed-app; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
     cat <<'LXS'
@@ -126,10 +138,12 @@ cd "$work"
                 (staged_source_units (cdr names) (+ index 1))))))
 (defn collect_unit_assembly (units)
     (if (null? units) "" (text+ (at (car units) 2) (collect_unit_assembly (cdr units)))))
-(defn emit (names callbacks mode paths owned-test)
+(defn emit (names callbacks mode paths owned-test library-entry)
     (let ((sources (staged_source_units (read names) 0))
           (descriptors (read callbacks)) (profile (read mode)))
-        (if (if (= profile 5) true (= profile 6))
+        (if (= profile 7)
+            (list true (collect_unit_assembly (arm64-closed-library-set library-entry sources)))
+            (if (if (= profile 5) true (= profile 6))
             (list true (arm64-app-closed-assembly sources (= profile 6)))
             (if (= profile 2)
             (let ((units (arm64-closed-source-data-units (arm64-startup-code-units sources))))
@@ -142,13 +156,13 @@ cd "$work"
                     (list true (arm64-boxed-linked-catalogue sources descriptors))
                     (let ((units (arm64-closed-source-units sources)))
                         (list true (text+ (collect_unit_assembly units)
-                            (arm64-closed-callbacks units descriptors profile))))))))))
+                            (arm64-closed-callbacks units descriptors profile)))))))))))
 
 LXS
 } > compiler.lxs
 
 pending=$(mktemp -- "$out_dir/.laxis-assembly.XXXXXXXX")
-"$bootstrap" call-task "$work/compiler.lxs" emit "$names" "$callbacks" "$mode" "$test_paths" "$owned_test" > emitted.S
+"$bootstrap" call-task "$work/compiler.lxs" emit "$names" "$callbacks" "$mode" "$test_paths" "$owned_test" "$library_entry" > emitted.S
 sed '$ {/^[[:space:]]*$/d;}' emitted.S > "$pending"
 test -s "$pending"
 mv -fT -- "$pending" "$out"

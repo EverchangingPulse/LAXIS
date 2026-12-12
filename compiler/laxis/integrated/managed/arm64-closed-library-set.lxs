@@ -1,0 +1,54 @@
+; Plan a rooted library from an explicit set of staged source snapshots.
+; Canonical order follows the dependency declarations, not argv order.
+; No implicit filesystem traversal and no evaluation during planning.
+
+(defn arm64-library-catalogue (units seen)
+    (if (null? units) seen
+        (let ((source-unit (car units)))
+            (arm64-require (if (list? source-unit) (= (length source-unit) 2) false) "Malformed native library unit")
+            (let ((name (car source-unit)) (forms (at source-unit 1)))
+                (arm64-require (arm64-source-basename? name) "Invalid native library unit name")
+                (arm64-require (null? (arm64-source-unit-entry name seen)) "Duplicate native library unit")
+                (arm64-require (if (list? forms) (< (length forms) 161) false) "Native library form limit")
+                (arm64-library-catalogue (cdr units) (cons source-unit seen))))))
+
+(defn arm64-library-reject-late-loads (forms)
+    (if (null? forms) nil
+        (do
+            (arm64-require (not (arm64-source-head? (car forms) 'load))
+                "Native library loads must precede declarations")
+            (arm64-library-reject-late-loads (cdr forms)))))
+
+(defn arm64-library-dependencies (forms seen)
+    (if (if (null? forms) false (arm64-source-head? (car forms) 'load))
+        (let ((form (car forms)))
+            (arm64-require (arm64-phase-form? form 'load 2) "Expected a literal native library load")
+            (arm64-require (not (syntax-contextual? (car form))) "Contextual native library load")
+            (let ((name (at form 1)))
+                (arm64-require (arm64-source-basename? name) "Invalid native library dependency name")
+                (arm64-require (not (arm64-control-name-member? name seen)) "Duplicate native library dependency")
+                (cons name (arm64-library-dependencies (cdr forms) (cons name seen)))))
+        (arm64-library-reject-late-loads forms)))
+
+(defn arm64-library-order-dependencies (dependencies catalogue active ordered)
+    (if (null? dependencies) ordered
+        (let ((next (arm64-library-order (car dependencies) catalogue active ordered)))
+            (arm64-library-order-dependencies (cdr dependencies) catalogue active next))))
+
+(defn arm64-library-order (name catalogue active ordered)
+    (arm64-require (not (arm64-control-name-member? name active))
+        (text+ "Circular native library dependency at " name))
+    (if (arm64-source-unit-entry name ordered) ordered
+        (let ((source-unit (arm64-source-unit-entry name catalogue)))
+            (arm64-require (not (null? source-unit)) (text+ "Missing native library unit " name))
+            (let ((dependencies (arm64-library-dependencies (at source-unit 1) nil)))
+                (cons source-unit (arm64-library-order-dependencies dependencies catalogue (cons name active) ordered))))))
+
+(defn arm64-closed-library-set (entry units)
+    (arm64-require (arm64-source-basename? entry) "Invalid native library entry name")
+    (arm64-require (if (cons? units) (if (list? units) (< (length units) 33) false) false)
+        "Expected a bounded nonempty native library set")
+    (let ((catalogue (arm64-library-catalogue units nil)))
+        (let ((ordered (arm64-library-order entry catalogue nil nil)))
+            (arm64-require (= (length catalogue) (length ordered)) "Unreferenced native library unit")
+            (arm64-closed-source-units (reverse ordered)))))
