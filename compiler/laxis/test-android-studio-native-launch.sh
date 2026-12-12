@@ -117,6 +117,21 @@ cat > dispatch.lxs <<'LXS'
                 (list git-conflict-active git-conflict-base git-conflict-ours git-conflict-theirs
                     git-conflict-worktree build-action git-admin-command git-output)))
         ((eq? event "ui-valid-utf8") (text-valid-utf8? argument))
+        ((eq? event "ui-git-origin-stash")
+            (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
+                (github-open)
+                (set build-action nil)
+                (github-origin-result (text+ "Git fixture\n"
+                    (if (eq? argument "unsafe") "https://github.com/account/repo.git?token=placeholder"
+                        "https://github.com/account/repo.git") "\n[exit 0]"))
+                (let ((repository github-repository) (origin-action build-action))
+                    (git-stash-menu "stash-pop")
+                    (git-stash-list-result (text+
+                        "Git fixture\nstash@{0} 0123456789abcdef Saved work\n"
+                        "stash@{wrong} abcdef0123456789 Invalid ref\n[exit 0]"))
+                    (set build-action nil)
+                    (git-stash-selection "pop" "stash@{0}")
+                    (list repository origin-action git-stash-entries build-action git-admin-command))))
         ((eq? event "ui-git-dependencies")
             (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
                 (git-worktree-action "remove")
@@ -345,6 +360,8 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-sequencer-stale
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-dependencies-current
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-dependencies-stale
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-origin-valid
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-origin-unsafe
         timeout 15 "$qemu" ./launch "$mode" dispatch-text-valid-utf8
         printf '%s\n' '(+ 1 2)' '(+ 3 4)' > "$mode/src/git-editor-fixture.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-valid

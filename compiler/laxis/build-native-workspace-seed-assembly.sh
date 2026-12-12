@@ -995,6 +995,13 @@ fi
           git-submodule-backup-guard git-submodule-clean-guard git-submodule-command
           git-submodule-selected git-submodule-url git-submodule-add-path)))
 
+(defn launch-git-origin-stash-actions (forms)
+    (map (fn (name) (launch-scalar-definition forms name))
+        '(github-repo-component? github-origin-repository github-current? github-open github-menu
+          github-origin-result git-stash-ref? git-stash-entry git-stash-management git-stash-current?
+          git-stash-menu git-stash-list-result git-stash-guard git-stash-selection git-stash-path-selected
+          git-stash-save-menu git-stash-save-mode git-stash-save-message git-stash-management-action)))
+
 (defn launch-alien-travel-command (library)
     (let ((form (launch-scalar-definition library 'alien-travel-command)))
         (arm64-require (= (at form 2) '(name old position tip log next before after redo))
@@ -1979,6 +1986,7 @@ fi
                        (launch-git-history-actions forms)
                        (launch-git-sequencer-actions forms)
                        (launch-git-dependency-actions forms)
+                       (launch-git-origin-stash-actions forms)
                        (launch-renderer-declarations forms '(terminal-command) "native terminal routing")
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)

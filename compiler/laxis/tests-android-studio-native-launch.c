@@ -369,6 +369,32 @@ static int valid_utf8_dispatch(int fd) {
     return 0;
 }
 
+static int git_origin_stash_dispatch(int fd,int unsafe) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t rows=laxis_studio_dispatch(&env,fd,str("ui-git-origin-stash"),str(unsafe?"unsafe":"valid"),empty);
+    if (rows<0) fprintf(stderr,"Git origin and stash returned %lld\n",(long long)rows);
+    CHECK(rows>0);
+    int64_t values[5];
+    for(size_t i=0;i<5;i++) {
+        values[i]=laxis_arena_car(memory,rows);
+        rows=laxis_arena_cdr(memory,rows);
+    }
+    expect_text(values[0],unsafe?"":"account/repo");
+    if (unsafe) CHECK(values[1]==0);
+    else expect_text(laxis_arena_car(memory,values[1]),"choose");
+    CHECK(laxis_arena_cdr(memory,values[2])==0);
+    expect_text(laxis_arena_car(memory,laxis_arena_car(memory,values[2])),"stash@{0}");
+    expect_text(laxis_arena_car(memory,values[3]),"choose");
+    const struct text_view stash=laxis_arena_text_view(memory,values[4]);
+    CHECK(view_contains(stash,"0123456789abcdef") && view_contains(stash,"git stash pop"));
+    CHECK(view_contains(stash,"Stash list changed") && view_contains(stash,"Working tree or index is not clean"));
+    puts(unsafe ? "PASS: native GitHub origin rejects an unexpected URL suffix"
+        : "PASS: native GitHub origin and stash keep repository and object guards");
+    return 0;
+}
+
 static int git_dependencies_dispatch(int fd,int stale) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1177,6 +1203,8 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-git-conflict-confirm") ? git_conflict_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-conflict-stale") ? git_conflict_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-text-valid-utf8") ? valid_utf8_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-git-origin-valid") ? git_origin_stash_dispatch(fd,0) :
+            !strcmp(argv[2],"dispatch-git-origin-unsafe") ? git_origin_stash_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-git-dependencies-current") ? git_dependencies_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-dependencies-stale") ? git_dependencies_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-git-sequencer-current") ? git_sequencer_dispatch(fd,0) :
