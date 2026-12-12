@@ -44,6 +44,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/native_stack_trace.lxs" stack-trace.lxs
     cp "$root/android-runtime/native_trie.lxs" trie.lxs
     cp "$root/android-runtime/native_value_introspection.lxs" value-introspection.lxs
+    cp "$root/android-runtime/native_resource_types.lxs" resource-types.lxs
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
     cp "$root/android-runtime/native_doubly_linked_list.lxs" doubly-linked.lxs
     cp "$root/android-runtime/native_dictionary_pairs.lxs" dictionary-pairs.lxs
@@ -108,7 +109,7 @@ fi
                    ":function" ":f64" ":bigint" ":function" "" ":cons" ":unit" ":text-line-index"
                    ":class" ":object" "" ":dictionary" "" "" ":vector" ":array" ":array-list" ":bounded-queue"
                    ":circular-list" "" ":deque" ":doubly-linked-list" "" ":graph" ":queue" ":stack" ":tuple"
-                   ":set" ":sorted-set" ":sorted-dictionary" "" "" ":priority-queue" "" "" ":trie")))
+                   ":set" ":sorted-set" ":sorted-dictionary" "" "" ":priority-queue" "" "" ":trie" "" "" ":socket" ":window")))
         (text+ ".text\n.p2align 2\n.hidden laxis_introspect_name_record\nlaxis_introspect_name_record:\n"
             "    cmp x0, #" (length names) "\n    b.hs 1f\n"
             "    adrp x9, .Lintrospect_type_names\n    add x9, x9, :lo12:.Lintrospect_type_names\n"
@@ -285,6 +286,17 @@ fi
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
               (circular_session_words 1 "laxis_reader_circular_session_words")
               ))
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file "resource-types.lxs") "\n)"))
+            '((native_buffer_capability 0 "")
+              (cc_kind 3 "laxis_reader_cc_kind")
+              (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+              (cc_box_scalar 4 "laxis_reader_cc_box_scalar")
+              (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
+              (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
+              (circular_session_arena 1 "laxis_reader_circular_session_arena")
+              (circular_session_words 1 "laxis_reader_circular_session_words")
+              ))
         (apply text+
             (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
                 '(circular-list list->circular-list circular-list->list circular-list-ref circular-list-append circular-list-insert
@@ -313,7 +325,7 @@ fi
                   priority-queue priority-queue-push priority-queue-peek priority-queue-pop priority-queue->list priority-queue? priority-queue-size
                   priority-queue-empty? stack-trace
                   text-line-index text-line-index? text-line-count text-line-at
-                  trie trie-insert trie-lookup trie-prefix type-of value-size)))))
+                  trie trie-insert trie-lookup trie-prefix type-of value-size socket? window?)))))
 
 (defn stage-policy ()
     (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))

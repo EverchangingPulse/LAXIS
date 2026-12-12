@@ -1068,6 +1068,8 @@
         ((eq? name 'trie-prefix) '("trie_prefix" 2 "laxis_reader_trie_session_prefix"))
         ((eq? name 'type-of) '("type_of" 1 "laxis_reader_introspect_session_type"))
         ((eq? name 'value-size) '("value_size" 0 "laxis_reader_introspect_session_size"))
+        ((eq? name 'socket?) '("socket_p" 1 "laxis_reader_resource_session_socket_p"))
+        ((eq? name 'window?) '("window_p" 1 "laxis_reader_resource_session_window_p"))
         (else nil)))
 
 (defn arm64-boxed-studio-primitive? (name)

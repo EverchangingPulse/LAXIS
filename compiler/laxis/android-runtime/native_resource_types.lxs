@@ -1,0 +1,42 @@
+; Opaque platform resource values in the session arena. A platform adapter
+; may wrap an already-admitted identity and generation; no resource is
+; created or queried by these functions. User data cannot construct tags.
+; [46 socket or 47 window, platform token, generation, 0].
+(defn resource_box ((env :i64) (token :i64) (generation :i64) (kind :i64)) :i64
+    (if (if (< 0 token) (if (< 0 generation) (if (= kind 46) 1 (= kind 47)) 0) 0)
+        (let ((arena (circular_session_arena env)))
+            (let ((words (circular_session_words arena)))
+                (if (cc_arena_ok arena words)
+                    (let ((slot (+ (word_buffer_get arena 0 words) 1)))
+                        (if (< (word_buffer_get arena 1 words) slot) -53
+                            (let ((stored (ordered_store_slot arena words slot kind token generation 0)))
+                                (if (< stored 0) stored
+                                    (if (= (word_buffer_set arena 0 words slot) 0) slot -53)))))
+                    -53)))
+        -52))
+
+(defn resource_box_socket ((env :i64) (token :i64) (generation :i64)) :i64
+    (resource_box env token generation 46))
+
+(defn resource_box_window ((env :i64) (token :i64) (generation :i64)) :i64
+    (resource_box env token generation 47))
+
+(defn resource_predicate ((env :i64) (args :i64) (count :i64) (expected :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (let ((handle (word_buffer_get args 0 count)))
+                            (let ((actual (cc_kind arena words handle)))
+                                (if (< actual 0) -52
+                                    (cc_box_scalar arena words 4 (= expected actual)))))
+                        -53)))
+            -52)
+        -51))
+
+(defn resource_session_socket_p ((env :i64) (args :i64) (count :i64)) :i64
+    (resource_predicate env args count 46))
+
+(defn resource_session_window_p ((env :i64) (args :i64) (count :i64)) :i64
+    (resource_predicate env args count 47))
