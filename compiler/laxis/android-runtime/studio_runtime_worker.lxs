@@ -60,3 +60,20 @@
 
 (defn studio-runtime-execute (source roots)
     (studio-runtime-eval-session (studio-runtime-open-session roots true) source))
+
+; The stopped frame can be inspected without evaluating a watch expression.
+(defn studio-runtime-watch-session (session name)
+    (let ((parsed (host-layout-read name)))
+        (if (car parsed)
+            (let ((watched (laxis-interpreter-debug-watch (car session) (at parsed 1))))
+                (if (car watched)
+                    (list true (%native-test-repr (at watched 1)))
+                    watched))
+            (list false "Watch must be a variable name"))))
+
+(defn studio-runtime-expand-session (session source)
+    (try
+        (let ((frame (car session)))
+            (let ((parsed (%li-read (list source) frame)))
+                (list true (%native-test-repr (%li-macro-query 'macroexpand-all (list parsed) frame)))))
+        (catch condition failure (list false (ex-message failure)))))

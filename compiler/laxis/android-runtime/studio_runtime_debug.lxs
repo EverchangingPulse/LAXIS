@@ -1,0 +1,30 @@
+; Native projection of the editor's existing top-level debugger. One
+; debugger frame is retained independently from the Console and Mixed Run.
+(defn studio-debug-source-forms (source)
+    (let ((parsed (studio-source-spans source)))
+        (if (car parsed)
+            (list true (map (fn (span) (text-slice source (car span) (at span 1))) (at parsed 1)))
+            (list false (text+ "Invalid debug source at byte " (at parsed 1))))))
+
+(defn studio-debug-reset-frame ()
+    (set studio-debug-session (funcall %studio-console-open (studio-runtime-root-bundle) false)))
+
+(defn studio-debug-stop-frame ()
+    (set debug-active false)
+    (set debug-paused false)
+    (set studio-debug-session nil))
+
+(defn studio-debug-step-form (source)
+    (let ((start (%timer-monotonic-ms)))
+        (let ((reply (funcall %studio-console-eval studio-debug-session source)))
+            (list (car reply) (at reply 1) (* 1000 (- (%timer-monotonic-ms) start))))))
+
+(defn studio-debug-expand-form (source)
+    (if (null? studio-debug-session)
+        (list false "No debug session")
+        (funcall %studio-debug-expand-frame studio-debug-session source)))
+
+(defn studio-debug-watch-value (name)
+    (if (null? studio-debug-session)
+        (list false "No debug session")
+        (funcall %studio-debug-watch-frame studio-debug-session name)))

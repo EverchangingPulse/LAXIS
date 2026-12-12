@@ -991,6 +991,8 @@
         ((eq? name '%studio-program-run) '("program_run" 2 "laxis_reader_worker_program_guest_run"))
         ((eq? name '%studio-console-open) '("console_open" 2 "laxis_aot_studio_console_open"))
         ((eq? name '%studio-console-eval) '("console_eval" 2 "laxis_aot_studio_console_eval"))
+        ((eq? name '%studio-debug-watch-frame) '("debug_watch_frame" 2 "laxis_aot_studio_debug_watch_frame"))
+        ((eq? name '%studio-debug-expand-frame) '("debug_expand_frame" 2 "laxis_aot_studio_debug_expand_frame"))
         ((eq? name 'circular-list) '("make" -2))
         ((eq? name 'list->circular-list) '("from_list" 1))
         ((eq? name 'circular-list->list) '("to_list" 1))

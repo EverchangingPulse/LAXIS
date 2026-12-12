@@ -91,6 +91,7 @@ if (( profile>=2 )); then
         cp "$root/android-runtime/studio_runtime_worker.lxd" studio-runtime-worker.lxd
         cp "$root/android-runtime/studio_runtime_output.lxs" studio-runtime-output.lxs
         cp "$root/android-runtime/studio_runtime_test.lxs" studio-runtime-test.lxs
+        cp "$root/android-runtime/studio_runtime_debug.lxs" studio-runtime-debug.lxs
         cp "$root/../../interpreter/laxis-interpreter.lxs" macro-interpreter.lxs
         cp "$root/phase-expansion.lxs" macro-phase.lxs
         cp "$root/android-runtime/studio_macro_worker.lxd" macro-worker.lxd
@@ -2604,8 +2605,16 @@ fi
                     ; for Console Eval or Mixed Run, which have different semantics.
                     (let ((native-run (launch-rewrite-exact ui '(record-run buffer true) '(run-selected-mode))))
                         (arm64-require (not (= native-run ui)) "Stock Studio Run action changed")
-                        (cons native-run (cons (list 'defn (at base 1) (at base 2) route)
-                                               (cdr (cdr entries))))))))))
+                        (let ((expand (launch-rewrite-exact native-run
+                                        '(host-debug-expand (at debug-forms debug-index))
+                                        '(studio-debug-expand-form (at debug-forms debug-index)))))
+                            (arm64-require (not (= expand native-run)) "Stock Debug expansion changed")
+                            (let ((stopped (launch-rewrite-exact expand
+                                        '(if (eq? event "debug-stop") (set debug-active false) unit)
+                                        '(if (eq? event "debug-stop") (studio-debug-stop-frame) unit))))
+                                (arm64-require (not (= stopped expand)) "Stock Debug stop changed")
+                                (cons stopped (cons (list 'defn (at base 1) (at base 2) route)
+                                                   (cdr (cdr entries))))))))))))
 (defn launch-macro-forms ()
     (read (text+ "(" (read-text-file "macro-interpreter.lxs") "\n"
               (read-text-file "macro-phase.lxs") "\n)")))
@@ -2689,7 +2698,11 @@ fi
                         (launch-runtime-export 'studio-runtime-open-session
                             "laxis_aot_studio_console_open" (car emitted))
                         (launch-runtime-export 'studio-runtime-eval-session
-                            "laxis_aot_studio_console_eval" (car emitted))))))))
+                            "laxis_aot_studio_console_eval" (car emitted))
+                        (launch-runtime-export 'studio-runtime-watch-session
+                            "laxis_aot_studio_debug_watch_frame" (car emitted))
+                        (launch-runtime-export 'studio-runtime-expand-session
+                            "laxis_aot_studio_debug_expand_frame" (car emitted))))))))
 
 (defn launch-runtime-route (studio macro-forms)
     (let ((root-names (append (map (fn (form) (at form 1)) (launch-macro-roots macro-forms))
@@ -2737,6 +2750,24 @@ fi
                                 (list (car reply) (at reply 1) (- (%timer-monotonic-ms) start) (at reply 2)))))
                     report)))))
 
+(defn launch-runtime-debug (studio)
+    (let ((start (launch-scalar-definition studio 'debug-start))
+          (step (launch-scalar-definition studio 'debug-step)))
+        (let ((source-stage (launch-rewrite-exact start '(host-forms buffer) '(studio-debug-source-forms buffer)))
+              (step-stage (launch-rewrite-exact step '(host-debug-eval form) '(studio-debug-step-form form))))
+            (arm64-require (not (= source-stage start)) "Stock Debug source parsing changed")
+            (arm64-require (not (= step-stage step)) "Stock Debug evaluation bridge changed")
+            (let ((start-stage (launch-rewrite-exact source-stage '(host-debug-reset) '(studio-debug-reset-frame))))
+                (arm64-require (not (= start-stage source-stage)) "Stock Debug session reset changed")
+                (let ((checked (launch-rewrite-exact start-stage
+                                '(do (set debug-active false) (set debug-log (at parsed 1)))
+                                '(do (studio-debug-stop-frame) (set debug-log (at parsed 1))))))
+                    (arm64-require (not (= checked start-stage)) "Stock Debug parse failure changed")
+                    (append (read (text+ "(" (read-text-file "studio-runtime-debug.lxs") "\n)"))
+                        (list checked step-stage)
+                        (launch-renderer-declarations studio '(debug-continue debug-break debug-watch)
+                            "Debug navigation")))))))
+
 (defn launch-production-declarations (forms)
     ; Build-owned source only. The ABI wrappers call the deployed functions;
     ; they do not supply UI policy or swallow missing native lowerings.
@@ -2746,7 +2777,9 @@ fi
             '(git-editor-valid-snapshot? git-editor-watch-label git-editor-node)
             "production editor annotations")
         (launch-renderer-declarations forms '(chat-text) "production chat status")
-        (launch-renderer-declarations forms '(debug-report profile-report panel-text) "production execution panel")
+        (list (launch-rewrite-exact (launch-scalar-definition forms 'debug-report)
+                    '(host-debug-watch w) '(studio-debug-watch-value w)))
+        (launch-renderer-declarations forms '(profile-report panel-text) "production execution panel")
         (launch-chat-budget-digits forms)
         (launch-chat-budget-lines forms)
         (launch-renderer-declarations forms '(chat-budget-percent) "chat budget percentage")
@@ -2796,7 +2829,8 @@ fi
     (text+
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
             '(%studio-worker-owner %studio-worker-limit %studio-worker-configure
-              %studio-worker-stats %studio-worker-run-batch %studio-program-run %studio-console-open %studio-console-eval)))
+              %studio-worker-stats %studio-worker-run-batch %studio-program-run %studio-console-open %studio-console-eval
+              %studio-debug-watch-frame %studio-debug-expand-frame)))
         (arm64-worker-platform-assembly)
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)"))
@@ -3029,6 +3063,7 @@ fi
                            nil)
                        (if production? (append (launch-runtime-route forms macro-forms)
                                                (launch-console-route forms)
+                                               (launch-runtime-debug forms)
                                                (read (text+ "(" (read-text-file "studio-runtime-test.lxs") "\n)"))
                                                (launch-renderer-declarations forms '(run-tests) "Tests action")
                                                (launch-production-declarations forms))
@@ -3037,7 +3072,7 @@ fi
           (post-seed (append (launch-post-seed-forms forms)
                         (if production? (map (fn (name) (list 'def name nil)) (launch-promise-root-names)) nil)
                         (launch-macro-root-seeds macro-forms)
-                        (if production? '((def studio-console-session nil)) nil)
+                        (if production? '((def studio-console-session nil) (def studio-debug-session nil)) nil)
                         '((def studio-asm-cache nil) (def studio-workspace-plan-cache nil) (def git-history-page-edges nil) (def layout-style-edit-key nil) (def layout-validation-cache nil)))))
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
