@@ -62,6 +62,17 @@ This tier does not serialize bytecode or use Studio, native Build, or
 the ARM64 compiler. Studio does not enable it yet. Run the focused
 interpreter test with `interpreter/test-hot-bytecode.sh /path/to/lisp`.
 
+## Compiler expansion session
+
+The compiler's phase driver in `compiler/laxis/phase-expansion.lxs` accepts
+already parsed forms with byte ranges. It expands inputs in source order in
+a fresh compiler-only session and returns ordinary application forms without
+evaluating them. Macro work shares a bounded counter; the session has no file,
+timer, wait, or parallel-work capability. This is separate from the interpreter's
+hot bytecode tier. The driver isn't connected to Studio's native macro inspector
+yet; reader and module phase installation and nested macro origin maps remain
+separate work.
+
 ## Coverage and remaining work
 
 Implemented: lexical frames with mutable bindings, fixed-arity functions

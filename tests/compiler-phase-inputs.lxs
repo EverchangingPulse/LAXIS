@@ -1,0 +1,37 @@
+; Concatenate with interpreter/laxis-interpreter.lxs and
+; compiler/laxis/phase-expansion.lxs for the offline bootstrap fixture.
+(defn phase-message (result) (at result 1))
+
+(assert-equal
+    '(true (("lib.lxs" 50 70 (throw (condition :error "Not evaluated")))
+            ("main.lxs" 3 12 (+ 40 2))) 2)
+    (laxis-compiler-expand-source-forms
+        '(("lib.lxs" ((0 23 (compile-time (def boost 2)))
+                      (24 49 (defmacro bump (x) (quasiquote (+ (unquote x) (unquote boost)))))
+                      (50 70 (throw (condition :error "Not evaluated")))))
+          ("main.lxs" ((3 12 (bump 40)))))
+        1000))
+(assert-equal '(true (("main.lxs" 3 12 (bump 40))) 0)
+    (laxis-compiler-expand-source-forms '(("main.lxs" ((3 12 (bump 40))))) 100))
+(assert-equal '(false "stuck.lxs:10: compiler expansion work limit exceeded")
+    (laxis-compiler-expand-source-forms
+        '(("stuck.lxs" ((0 9 (defmacro exhaust () (loop true 1))) (10 20 (exhaust))))) 80))
+(assert-equal '(false "wait.lxs:0: unbound symbol: run-for-ms")
+    (laxis-compiler-expand-source-forms
+        '(("wait.lxs" ((0 30 (compile-time (run-for-ms 999999)))))) 100))
+(assert-equal '(false "bad.lxs: Invalid source-form byte range")
+    (laxis-compiler-expand-source-forms '(("bad.lxs" ((0 0 42)))) 100))
+(assert-equal '(false "parallel.lxs:0: parallel unavailable during compiler expansion")
+    (laxis-compiler-expand-source-forms
+        '(("parallel.lxs" ((0 30 (compile-time (parallel (1))))))) 100))
+(assert-equal
+    '(true (("shadow.lxs" 24 55 (defn bump (x) x)) ("shadow.lxs" 56 65 (bump 40))) 1)
+    (laxis-compiler-expand-source-forms
+        '(("shadow.lxs" ((0 23 (defmacro bump (x) (quasiquote (+ (unquote x) 2))))
+                         (24 55 (defn bump (x) x)) (56 65 (bump 40))))) 100))
+(assert-equal '(false "runtime.lxs:40: Runtime definition unavailable at compile time: hidden")
+    (laxis-compiler-expand-source-forms
+        '(("runtime.lxs" ((0 20 (defn hidden () 42))
+                           (21 39 (defmacro probe () (hidden)))
+                           (40 47 (probe))))) 200))
+(print "PASS: compiler phase input expands ordered forms in a private bounded session")

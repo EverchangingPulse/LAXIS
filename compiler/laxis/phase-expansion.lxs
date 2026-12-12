@@ -1,0 +1,60 @@
+; Compiler-only front end. The caller supplies parsed forms with source
+; ranges from the reader. A phase frame never becomes an app or REPL frame.
+; Each source is (path ((start-byte end-byte datum) ...)); return source
+; ranges attached to expanded forms, not invented nested macro origins.
+
+(defn lx-phase-directive? (head)
+    (if (symbol? head)
+        (%li-expansion-name? head
+            '(defmacro defcompiler-macro defsymbol defsetter defoperative compile-time))
+        false))
+
+(defn lx-phase-reserve-runtime-name (head form frame)
+    (if (if (%li-expansion-name? head '(def defn defclass defgeneric))
+            (if (cons? (cdr form)) (symbol? (at form 1)) false) false)
+        (laxis-interpreter-reserve-runtime! frame (at form 1))
+        unit))
+
+(defn lx-phase-row (path row frame)
+    (if (if (list? row) (= (length row) 3) false)
+        (let ((start (car row)) (end (at row 1)))
+            (if (if (integer? start) (if (>= start 0) (if (integer? end) (> end start) false) false) false)
+                (try
+                    (let ((form (laxis-interpreter-compiler-expand (at row 2) frame)))
+                        (let ((head (if (cons? form) (car form) nil)))
+                            (cond
+                                ((lx-phase-directive? head)
+                                    (do (laxis-interpreter-eval form frame) (list true nil)))
+                                ((%li-expansion-name? head '(defreader defphase-module import-phase))
+                                    (list false
+                                        (text+ path ":" start ": Reader and module phase installation is not wired")))
+                                (else
+                                    (do (lx-phase-reserve-runtime-name head form frame)
+                                        (list true (list path start end form)))))))
+                    (catch error c (list false (text+ path ":" start ": " (ex-message c)))))
+                (list false (text+ path ": Invalid source-form byte range"))))
+        (list false (text+ path ": Invalid source-form record"))))
+
+(defn lx-phase-forms (path rows frame results declarations)
+    (if (null? rows) (list true results declarations)
+        (let ((next (lx-phase-row path (car rows) frame)))
+            (if (car next)
+                (if (null? (at next 1))
+                    (lx-phase-forms path (cdr rows) frame results (+ declarations 1))
+                    (lx-phase-forms path (cdr rows) frame (cons (at next 1) results) declarations))
+                next))))
+
+(defn lx-phase-sources (sources frame results declarations)
+    (if (null? sources) (list true (reverse results) declarations)
+        (let ((file (car sources)))
+            (if (if (list? file)
+                    (if (= (length file) 2)
+                        (if (string? (car file)) (list? (at file 1)) false) false) false)
+                (let ((next (lx-phase-forms (car file) (at file 1) frame results declarations)))
+                    (if (car next) (lx-phase-sources (cdr sources) frame (at next 1) (at next 2)) next))
+                (list false "Invalid compile-time source record")))))
+
+(defn laxis-compiler-expand-source-forms (sources fuel)
+    (if (list? sources)
+        (lx-phase-sources sources (laxis-interpreter-compiler-environment fuel) nil 0)
+        (list false "Invalid compile-time source list")))

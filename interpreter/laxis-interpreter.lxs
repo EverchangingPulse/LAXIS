@@ -57,11 +57,12 @@
         (if (eq? (car binding) name) (cdr binding)
             (%li-find-cell (cdr bindings) name)))))
 
-(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch hygiene)))
+(def %li-runtime-only (class '%li-runtime-only nil nil))
+(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch hygiene expansion-budget)))
 (def %li-restart-entry (class '%li-restart-entry nil '(kind)))
 (def %li-file-entry (class '%li-file-entry nil '(kind)))
 (def %li-debug-session (class '%li-debug-session nil '(frame running)))
-(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases compiler-macros compiler-expansion hot-bytecode)))
+(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases compiler-macros compiler-expansion hot-bytecode expansion-budget)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
 ; primitive accepts only immutable data, so it cannot store these values.
@@ -71,8 +72,16 @@
     (if (null? parent) (new %li-timer-state 0 1 nil false
         (fn () (%timer-monotonic-ms))
         (fn (deadline) (%timer-wait-until-ms deadline))) nil) nil
-    (if (null? parent) (new %li-phase-state nil false nil nil false nil) nil) nil
-    (if parent (raw-slot parent 'compiler-expansion) false) false))
+    (if (null? parent) (new %li-phase-state nil false nil nil false nil nil) nil) nil
+    (if parent (raw-slot parent 'compiler-expansion) false) false
+    (if parent (raw-slot parent 'expansion-budget) nil)))
+
+(defn %li-expansion-charge (frame)
+  (let ((budget (raw-slot frame 'expansion-budget)))
+    (if (null? budget) unit
+        (let ((remaining (raw-slot budget 'value)))
+          (if (= remaining 0) (error "compiler expansion work limit exceeded")
+              (do (raw-set-slot budget 'value (- remaining 1)) unit))))))
 
 (defn %li-frame-access (frame operation name value)
   (let ((bindings (raw-slot frame 'bindings)))
@@ -108,7 +117,7 @@
   (if (class? candidate)
       (let ((hidden
               (list %li-procedure %li-transformer %li-symbol-macro %li-operative %li-caller-evaluator %li-forwarder %li-sequence-entry
-                %li-eval-entry-class %li-read-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-phase-state %li-restart-entry %li-file-entry %li-frame-class %li-debug-session)))
+                %li-eval-entry-class %li-read-entry-class %li-macro-entry %li-object-entry %li-promise-entry %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-runtime-only %li-phase-state %li-restart-entry %li-file-entry %li-frame-class %li-debug-session)))
         (loop (if (null? hidden) false (not (eq? candidate (car hidden))))
           (set hidden (cdr hidden)))
         (not (null? hidden)))
@@ -329,6 +338,11 @@
 
 (defn laxis-interpreter-bind! (frame name value)
   (%li-frame-access frame 'define (%li-name name) value))
+
+(defn laxis-interpreter-reserve-runtime! (frame name)
+  (if (null? (raw-slot frame 'expansion-budget))
+      (error "runtime name reservation requires a compiler expansion session")
+      (laxis-interpreter-bind! frame name (new %li-runtime-only))))
 
 ; Immutable and mutable collection kernels, plus deterministic data queries.
 ; No guest evaluation, path access, device access or network capability is
@@ -650,6 +664,29 @@
     (for/list ((entry (%li-data-primitives)))
       (%li-frame-access root 'define (car entry) (at entry 1)))
     root))
+
+(defn %li-restrict-expansion-base (root budget)
+  (raw-set-slot root 'expansion-budget budget)
+  (raw-set-slot root 'bindings
+    (filter (fn (binding)
+      (not (%li-expansion-name? (car binding)
+        '(print wiki random parallel-limit parallel-stats worker-id collect heap-objects
+          heap-scopes pool-stats semaphore semaphore-acquire! semaphore-release!
+          checkpoint checkpoint-arrive! checkpoint-await read-text-file load-image
+          save-image clock-ms advance-time-ms run-for-ms after-ms every-ms cancel-timer
+          on-event off-event emit-event reload-functions rollback-functions))))
+      (raw-slot root 'bindings)))
+  root)
+
+; The auxiliary compiler phase runs LAXIS transformers in a fresh bounded
+; environment. It has neither Studio host bindings nor the runtime's I/O,
+; wait, or parallel-work capabilities. The ordinary interpreter is unchanged.
+(defn laxis-interpreter-compiler-environment (fuel)
+  (if (if (integer? fuel) (if (> fuel 0) (<= fuel 1000000) false) false)
+      (let ((root (laxis-interpreter-environment)) (budget (new %li-cell fuel)))
+        (raw-set-slot (raw-slot root 'phases) 'expansion-budget budget)
+        (%li-restrict-expansion-base root budget))
+      (error "invalid compiler expansion work limit")))
 
 ; Trusted callers may provide individual file operations scoped to their
 ; workspace. The ordinary guest environment never acquires ambient file I/O.
@@ -1573,6 +1610,7 @@
       (cons (car form) (cons bindings (%li-expand-forms (cdr (cdr form)) child depth))))))
 
 (defn %li-expand-tree (form frame depth)
+  (%li-expansion-charge frame)
   (if (> depth 128) (error "recursive macro expansion limit exceeded") unit)
   (let ((expanded (%li-expand-head form frame 128 false)))
     (if (cons? expanded)
@@ -1952,6 +1990,8 @@
 (defn %li-phase-scope (state)
   (let ((base (laxis-interpreter-environment)))
     (raw-set-slot base 'phases state)
+    (let ((budget (raw-slot state 'expansion-budget)))
+      (if (null? budget) unit (%li-restrict-expansion-base base budget)))
     (%li-frame base)))
 
 (defn %li-define-phase-module (args frame)
@@ -2041,7 +2081,9 @@
       ((eq? operator 'defoperative) (%li-define-operative args frame))
       ((eq? operator 'compile-time) (%li-sequence args frame))
       ((eq? operator 'handler-bind) (%li-handler-bind args frame))
-      ((eq? operator 'parallel) (%li-parallel args frame))
+      ((eq? operator 'parallel)
+        (if (null? (raw-slot frame 'expansion-budget)) (%li-parallel args frame)
+            (error "parallel unavailable during compiler expansion")))
       ((eq? operator 'restart-case) (%li-restart-case args frame))
       ((eq? operator 'defphase-module) (%li-define-phase-module args frame))
       ((eq? operator 'import-phase) (%li-import-phase args frame))
@@ -2133,12 +2175,17 @@
                   (%li-call function values frame))))))))))
 
 (defn %li-eval (form frame expansions)
+  (%li-expansion-charge frame)
   (cond ((symbol? form)
          (let ((alias (%li-symbol-macro-at form frame)))
            (if alias
                (if (= expansions 128) (error "macro expansion limit exceeded")
                    (%li-eval (raw-slot alias 'expansion) frame (+ expansions 1)))
-               (%li-lookup-identifier form frame 'get nil))))
+               (let ((value (%li-lookup-identifier form frame 'get nil)))
+                 (if (if (null? (raw-slot frame 'expansion-budget)) false
+                         (%li-object-of? value %li-runtime-only))
+                     (error (text+ "Runtime definition unavailable at compile time: " form))
+                     value)))))
         ((cons? form) (%li-eval-list (%li-list form) frame expansions))
         (else form)))
 
