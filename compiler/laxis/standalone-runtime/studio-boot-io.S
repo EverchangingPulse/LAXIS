@@ -1782,6 +1782,299 @@ starter_export laxis_starter_bridge_dispatch
 .size laxis_starter_bridge_dispatch, .-laxis_starter_bridge_dispatch
 #endif
 #endif
+#ifdef LAXIS_ENABLE_STARTER_JOURNAL_IO
+// Caller-owned private 0700 journal directory; never pass a workspace fd.
+// All cooperating writers/recovery hold the independently reopened inode
+// lock. This does not grant protection from same-UID writers ignoring it.
+//
+// (&pinned[fd,dev,ino], op, id, id length, expected, expected length, bytes, count)
+// op=0 read into bytes, op=1 reserve exact bytes, op=2 replace exact expected
+// bytes via CAS. 0 = write durable; 1 = existing ID on reserve; negative =
+// failure. Read returns positive byte count, -ENOENT for absent record.
+// No unlink, directory creation, policy interpretation, or workspace access.
+.equ sj_name, 112
+.equ sj_tmp, 176
+.equ sj_stat_a, 240
+.equ sj_stat_b, 368
+.equ sj_read, 496
+.equ sj_capacity, 1024
+.equ sj_frame, 1536
+
+starter_export laxis_starter_journal_io
+    cbz x0,.Lstarter_bad_arg
+    ldr x10,[x0]
+    lsr x9,x10,#31
+    cbnz x9,.Lstarter_bad_arg
+    cmp x1,#2
+    b.hi .Lstarter_bad_arg
+    cbz x2,.Lstarter_bad_arg
+    cmp x3,#32
+    b.ne .Lstarter_bad_arg
+    cbz x6,.Lstarter_bad_arg
+    sub x9,x7,#1
+    cmp x9,#sj_capacity
+    b.hs .Lstarter_bad_arg
+    cmp x1,#2
+    b.ne .Lsj_unconditional
+    cbz x4,.Lstarter_bad_arg
+    sub x9,x5,#1
+    cmp x9,#sj_capacity
+    b.hs .Lstarter_bad_arg
+.Lsj_unconditional:
+    sub sp,sp,#sj_frame
+    stp x29,x30,[sp]
+    stp x19,x20,[sp,#16]
+    stp x21,x22,[sp,#32]
+    stp x23,x24,[sp,#48]
+    stp x25,x26,[sp,#64]
+    stp x27,x28,[sp,#80]
+    mov x19,x10
+    ldp x26,x27,[x0,#8]
+    mov x20,x1
+    mov x21,x4
+    mov x22,x5
+    mov x23,x6
+    mov x24,x7
+    add x9,sp,#sj_name
+    add x10,sp,#sj_tmp
+    mov x11,xzr
+.Lsj_key:
+    ldrb w12,[x2,x11]
+    sub w13,w12,#48
+    cmp w13,#9
+    b.ls .Lsj_key_char
+    sub w13,w12,#97
+    cmp w13,#5
+    b.hi .Lsj_invalid
+.Lsj_key_char:
+    strb w12,[x9,x11]
+    strb w12,[x10,x11]
+    add x11,x11,#1
+    cmp x11,#32
+    b.lo .Lsj_key
+    movz w12,#0x6c2e             // .lxd
+    movk w12,#0x6478,lsl #16
+    str w12,[x9,#32]
+    strb wzr,[x9,#36]
+    strb wzr,[x10,#32]          // extensionless private staging leaf
+    mov x0,x19
+    add x1,sp,#sj_stat_a
+    mov w8,#80                   // fstat the caller's pinned descriptor
+    svc #0
+    cbnz x0,.Lsj_finish
+    add x9,sp,#sj_stat_a
+    ldp x10,x11,[x9]
+    cmp x10,x26
+    ccmp x11,x27,#0,eq
+    b.ne .Lsj_stale
+    ldr w10,[x9,#16]
+    mov w11,#0x41c0             // exact 0700 directory, no special bits
+    cmp w10,w11
+    b.ne .Lsj_denied
+    mov w8,#174                  // getuid
+    svc #0
+    add x9,sp,#sj_stat_a
+    ldr w10,[x9,#24]
+    cmp w0,w10
+    b.ne .Lsj_denied
+    mov x28,x0
+    // A dup would share the file description and would not serialize
+    // concurrent same-owner operations; reopen relative to the pinned fd.
+    mov x0,x19
+    adr x1,.Lsj_dot
+    mov w2,#0xc000              // O_DIRECTORY | O_NOFOLLOW
+    movk w2,#8,lsl #16         // O_CLOEXEC
+    mov w8,#56                  // openat
+    svc #0
+    tbnz x0,#63,.Lsj_finish
+    mov x19,x0
+    add x1,sp,#sj_stat_b
+    mov w8,#80
+    svc #0
+    cbnz x0,.Lsj_close_dir
+    add x9,sp,#sj_stat_a
+    ldp x10,x11,[x9]
+    ldp x12,x13,[x9,#128]
+    cmp x10,x12
+    ccmp x11,x13,#0,eq
+    b.ne .Lsj_stale_dir
+    ldr w10,[x9,#144]
+    mov w11,#0x41c0
+    cmp w10,w11
+    b.ne .Lsj_access_dir
+    ldr w10,[x9,#152]
+    cmp w10,w28
+    b.ne .Lsj_access_dir
+.Lsj_lock:
+    mov x0,x19
+    cmp x20,#0
+    cset w1,ne
+    add w1,w1,#5               // LOCK_SH | LOCK_NB, or LOCK_EX | LOCK_NB
+    mov w8,#32                 // flock
+    svc #0
+    cmn x0,#4
+    b.eq .Lsj_lock
+    cbnz x0,.Lsj_close_dir
+.Lsj_open_record:
+    mov x0,x19
+    add x1,sp,#sj_name
+    mov w2,#0x8800              // O_NOFOLLOW | O_NONBLOCK
+    movk w2,#8,lsl #16
+    mov w8,#56
+    svc #0
+    cmn x0,#4
+    b.eq .Lsj_open_record
+    cbz x20,.Lsj_read_existing
+    cmp x20,#1
+    b.ne .Lsj_read_existing
+    cmn x0,#2
+    b.eq .Lsj_stage
+    tbnz x0,#63,.Lsj_close_dir
+    bl laxis_starter_fs_close
+    mov x0,#1                  // even an unreadable or alien regular ID wins
+    b .Lsj_close_dir
+.Lsj_read_existing:
+    tbnz x0,#63,.Lsj_close_dir
+    mov x25,x0
+    add x1,sp,#sj_stat_b
+    mov w8,#80
+    svc #0
+    cbnz x0,.Lsj_close_file
+    add x9,sp,#sj_stat_b
+    ldr w10,[x9,#16]
+    mov w11,#0x8180            // exact private regular file, 0600
+    cmp w10,w11
+    b.ne .Lsj_access_file
+    ldr w10,[x9,#20]
+    cmp w10,#1                 // refuse an externally linked record
+    b.ne .Lsj_access_file
+    ldr w10,[x9,#24]
+    cmp w10,w28
+    b.ne .Lsj_access_file
+    mov x26,xzr
+.Lsj_read_more:
+    mov x0,x25
+    add x1,sp,#sj_read
+    add x1,x1,x26
+    mov x2,#sj_capacity+1
+    sub x2,x2,x26
+    mov w8,#63
+    svc #0
+    cmn x0,#4
+    b.eq .Lsj_read_more
+    tbnz x0,#63,.Lsj_close_file
+    cbz x0,.Lsj_read_done
+    add x26,x26,x0
+    cmp x26,#sj_capacity
+    b.ls .Lsj_read_more
+    mov x0,#-27
+    b .Lsj_close_file
+.Lsj_read_done:
+    cbz x26,.Lsj_access_file
+    cbnz x20,.Lsj_compare
+    cmp x26,x24
+    b.hi .Lsj_small
+    mov x0,x23
+    add x1,sp,#sj_read
+    mov x2,x26
+    bl memcpy
+    mov x0,x26
+    b .Lsj_close_file
+.Lsj_compare:
+    cmp x26,x22
+    b.ne .Lsj_changed
+    add x0,sp,#sj_read
+    mov x1,x21
+    mov x2,x22
+    bl memcmp
+    cbnz w0,.Lsj_changed
+    mov x0,x25
+    bl laxis_starter_fs_close
+    cbnz x0,.Lsj_close_dir
+.Lsj_stage:
+    mov x0,x19
+    add x1,sp,#sj_tmp
+    mov x2,#32
+    mov x3,x23
+    mov x4,x24
+    bl laxis_starter_fs_write
+    cbnz x0,.Lsj_close_dir
+    cmp x20,#1
+    b.ne .Lsj_replace
+    mov x0,x19
+    add x1,sp,#sj_tmp
+    mov x2,#32
+    add x3,sp,#sj_name
+    mov x4,#36
+    bl laxis_starter_fs_publish
+    cmp x0,#1                 // rename occurred; reservation is not durable
+    b.eq .Lsj_io_error
+    cmn x0,#17
+    b.ne .Lsj_close_dir
+    mov x0,#1
+    b .Lsj_close_dir
+.Lsj_replace:
+    // Under the exclusive private lease, we compared the actual full
+    // record before staging. Never use this CAS against untrusted writers.
+    mov x0,x19
+    add x1,sp,#sj_tmp
+    mov x2,x19
+    add x3,sp,#sj_name
+    mov w8,#38                 // renameat: temp -> exact existing record
+    svc #0
+    cbnz x0,.Lsj_close_dir
+    mov x0,x19
+    bl laxis_starter_fs_sync
+    b .Lsj_close_dir
+.Lsj_io_error:
+    mov x0,#-5
+    b .Lsj_close_dir
+.Lsj_changed:
+    mov x0,#-116
+    b .Lsj_close_file
+.Lsj_small:
+    mov x0,#-105
+    b .Lsj_close_file
+.Lsj_access_file:
+    mov x0,#-13
+.Lsj_close_file:
+    mov x27,x0
+    mov x0,x25
+    bl laxis_starter_fs_close
+    mov x0,x27
+    b .Lsj_close_dir
+.Lsj_access_dir:
+    mov x0,#-13
+    b .Lsj_close_dir
+.Lsj_stale_dir:
+    mov x0,#-116
+.Lsj_close_dir:
+    mov x27,x0
+    mov x0,x19
+    bl laxis_starter_fs_close   // releases this operation's inode lease
+    mov x0,x27
+    b .Lsj_finish
+.Lsj_stale:
+    mov x0,#-116
+    b .Lsj_finish
+.Lsj_denied:
+    mov x0,#-13
+    b .Lsj_finish
+.Lsj_invalid:
+    mov x0,#-22
+.Lsj_finish:
+    ldp x27,x28,[sp,#80]
+    ldp x25,x26,[sp,#64]
+    ldp x23,x24,[sp,#48]
+    ldp x21,x22,[sp,#32]
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp]
+    add sp,sp,#sj_frame
+    ret
+.Lsj_dot:
+    .asciz "."
+.size laxis_starter_journal_io, .-laxis_starter_journal_io
+#endif
 .purgem starter_export
 #endif
 
