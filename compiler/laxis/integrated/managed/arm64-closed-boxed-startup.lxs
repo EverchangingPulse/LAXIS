@@ -70,6 +70,8 @@
         ((eq? op 'class-of) "laxis_reader_native_class_of")
         ((eq? op 'throw) "laxis_reader_native_condition_raise")
         ((eq? op 'signal) "laxis_reader_native_signal")
+        ((eq? op 'syntax?) "laxis_reader_native_syntax_p")
+        ((eq? op 'syntax-location) "laxis_reader_native_syntax_location")
         ((eq? op 'syntax-contextual?) "laxis_reader_native_syntax_contextual")
         ((eq? op 'syntax->datum) "laxis_reader_native_syntax_datum")
         ((eq? op '%guest-syntax-scope) "laxis_reader_native_syntax_scope")
@@ -123,6 +125,7 @@
         ((eq? op 'text-prefix-codepoint-offset) "laxis_reader_native_text_prefix_at_codepoints")
         ((eq? op 'instance?) "laxis_reader_native_instance_p")
         ((eq? op 'raw-slot) "laxis_reader_native_raw_slot")
+        ((eq? op '%guest-syntax-origin) "laxis_reader_native_syntax_copy_origin")
         ((eq? op '%guest-syntax-tag) "laxis_reader_native_syntax_tag")
         ((eq? op 'dictionary-contains?) "laxis_reader_native_dictionary_contains")
         ((eq? op 'dictionary-get) "laxis_reader_native_dictionary_get")
@@ -867,6 +870,7 @@
         ((eq? value 'condition-trace) 45)
         ((eq? value 'syntax-contextual?) 46) ((eq? value 'syntax->datum) 47)
         ((eq? value 'signal) 48) ((eq? value 'values) 49)
+        ((eq? value 'syntax?) 50) ((eq? value 'syntax-location) 51)
         (else nil)))
 
 (defn arm64-boxed-interpreter-root? (symbol prior)
@@ -1222,6 +1226,20 @@
             (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
                 "Workspace I/O requires the Studio launch profile")
             (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_studio_workspace_files\n"
+                (arm64-boxed-branch-error end)))
+        ((arm64-source-head? value 'studio-syntax-with-source)
+            (arm64-require (arm64-phase-form? value 'studio-syntax-with-source 6)
+                "Native source provenance needs a form, path, source and two byte offsets")
+            (arm64-require (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                (if (arm64-boxed-unshadowed? 'studio-syntax-with-source visible prior params locals)
+                    (null? (arm64-boxed-target 'studio-syntax-with-source targets)) false) false)
+                "Native source provenance requires the Studio launch profile")
+            (text+ "    sub sp, sp, #48\n"
+                (arm64-boxed-call-args (cdr value) visible prior (text+ label "_span")
+                    end (+ depth 1) 0 params targets locals)
+                "    ldp x1, x2, [sp]\n    ldp x3, x4, [sp, #16]\n    ldr x5, [sp, #32]\n"
+                "    add sp, sp, #48\n    ldr x0, [x29, #16]\n"
+                "    bl laxis_reader_native_syntax_with_source\n"
                 (arm64-boxed-branch-error end)))
         ((arm64-source-head? value 'studio-memory-values)
             (arm64-require (arm64-phase-form? value 'studio-memory-values 1)

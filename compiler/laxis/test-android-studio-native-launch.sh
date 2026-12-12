@@ -332,6 +332,22 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-syntax-origin")
+            (let ((data (list 'list 42)) (syntax-p syntax?) (location syntax-location))
+                (cond
+                  ((eq? argument "bad-start") (studio-syntax-with-source data "macro.lxs" "αx" 1 3))
+                  ((eq? argument "bad-end") (studio-syntax-with-source data "macro.lxs" "αx" 0 1))
+                  (else
+                    (let ((original (studio-syntax-with-source data "macro.lxs" "α\r\n (list 42)\n" 5 14))
+                          (transformed (list 'list 99)))
+                        (let ((copy (%guest-syntax-origin transformed original)))
+                            (list (funcall location copy)
+                                  (syntax? original) (funcall syntax-p copy)
+                                  (not (syntax? transformed)) (not (syntax? data))
+                                  (not (syntax? (syntax->datum copy)))
+                                  (not (syntax? (%guest-syntax-origin copy transformed)))
+                                  (not (syntax-contextual? copy))
+                                  (= (at copy 1) 99))))))))
         ((eq? event "ui-native-values")
             (let ((x 99) (build-values values) (order 0))
                 (cond
@@ -758,6 +774,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-syntax-scope
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-condition-handlers
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-values
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-syntax-origin
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

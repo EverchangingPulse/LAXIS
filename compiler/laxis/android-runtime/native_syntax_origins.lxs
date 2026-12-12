@@ -1,0 +1,73 @@
+; Native syntax locations for cons forms. Reader provenance is separate
+; from lexical scope; tagging a form never mutates shared source data.
+(defn syntax_origin_of ((arena :i64) (value :i64)) :i64
+    (if (= (native_kind arena value) 2) (pair_origin arena value) 0))
+
+(defn syntax_replace_origin ((arena :i64) (value :i64) (origin :i64)) :i64
+    (if (= (syntax_origin_of arena value) origin) value
+        (if (= (native_kind arena value) 2)
+            (let ((next (pair_with_origin arena value origin)))
+                (if (< next 0) -53 next))
+            -52)))
+
+(defn native_syntax_copy_origin ((env :i64) (value :i64) (source :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (if (< (native_kind arena source) 0) 1 (< (native_kind arena value) 0)) -52
+            (syntax_replace_origin arena value (syntax_origin_of arena source)))))
+
+(defn native_syntax_location ((env :i64) (syntax :i64)) :i64
+    (syntax_origin_of (native_arena env) syntax))
+
+(defn native_syntax_p ((env :i64) (syntax :i64)) :i64
+    (native_box_bool env (= (= (native_syntax_location env syntax) 0) 0)))
+
+; Match Reader columns: position advances by bytes, only LF ends a line.
+(defn source_coordinate ((arena :i64) (source :i64) (pos :i64)
+                         (end :i64) (line :i64) (column :i64) (lane :i64)) :i64
+    (if (= pos end)
+        (if lane column line)
+        (if (= (native_text_byte arena source pos) 10)
+            (source_coordinate arena source (+ pos 1) end (+ line 1) 1 lane)
+            (source_coordinate arena source (+ pos 1) end line (+ column 1) lane))))
+
+(defn source_boundary ((arena :i64) (source :i64) (pos :i64) (size :i64)) :i64
+    (if (= pos size) 1
+        (= (= (bit-and (native_text_byte arena source pos) 192) 128) 0)))
+
+(defn source_origin_field ((env :i64) (head :i64) (tail :i64)) :i64
+    (if (< head 0) head (if (< tail 0) tail (native_pair env head tail))))
+
+; The legacy origin record ends with transformer, previous, definition.
+; This creates a reader location, not a fabricated expansion history.
+(defn make_reader_origin ((env :i64) (path :i64) (line :i64) (column :i64)
+                          (end_line :i64) (end_column :i64)) :i64
+    (let ((empty (empty_text env)))
+        (source_origin_field env path
+            (source_origin_field env (native_box_word env line)
+                (source_origin_field env (native_box_word env column)
+                    (source_origin_field env (native_box_word env end_line)
+                        (source_origin_field env (native_box_word env end_column)
+                            (source_origin_field env empty
+                                (source_origin_field env 0 (source_origin_field env 0 0))))))))))
+
+(defn native_syntax_with_source ((env :i64) (value :i64) (path :i64) (source :i64)
+                                 (begin_handle :i64) (end_handle :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (if (= (native_kind arena value) 2)
+                (if (= (native_kind arena path) 1)
+                    (if (= (native_kind arena source) 1)
+                        (if (= (native_kind arena begin_handle) 3)
+                            (= (native_kind arena end_handle) 3) 0) 0) 0) 0)
+            (let ((size (native_text_size arena source)) (begin (native_word arena begin_handle))
+                  (end (native_word arena end_handle)))
+                (if (if (< begin 0) 1 (if (< size end) 1 (= (< begin end) 0))) -52
+                    (if (< 8388608 size) -53
+                        (if (if (source_boundary arena source begin size) (source_boundary arena source end size) 0)
+                            (let ((line (source_coordinate arena source 0 begin 1 1 0))
+                                  (column (source_coordinate arena source 0 begin 1 1 1)))
+                                (let ((origin (make_reader_origin env path line column
+                                    (source_coordinate arena source begin end line column 0)
+                                    (source_coordinate arena source begin end line column 1))))
+                                    (if (< origin 0) origin (syntax_replace_origin arena value origin))))
+                            -52))))
+            -52)))

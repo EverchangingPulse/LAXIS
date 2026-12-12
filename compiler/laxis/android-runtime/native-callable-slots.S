@@ -228,6 +228,38 @@ laxis_native_syntax_scope_owner:
     ldr x0,[x8,#8]
     ret
 
+// Cons provenance lives in the spare word, independently of car/cdr.
+.p2align 2
+.global laxis_native_pair_origin
+.hidden laxis_native_pair_origin
+.type laxis_native_pair_origin,%function
+laxis_native_pair_origin:
+    add x8,x0,x1,lsl #5
+    ldr x0,[x8,#24]
+    ret
+.size laxis_native_pair_origin, .-laxis_native_pair_origin
+
+.p2align 2
+.global laxis_native_pair_with_origin
+.hidden laxis_native_pair_with_origin
+.type laxis_native_pair_with_origin,%function
+laxis_native_pair_with_origin:
+    ldp x8,x9,[x0]
+    cmp x8,x9
+    b.hs .Lbad
+    add x10,x0,x1,lsl #5
+    ldp x11,x12,[x10]
+    ldr x13,[x10,#16]
+    add x10,x0,#32
+    add x10,x10,x8,lsl #5
+    stp x11,x12,[x10]
+    stp x13,x2,[x10,#16]
+    add x8,x8,#1
+    str x8,[x0]
+    mov x0,x8
+    ret
+.size laxis_native_pair_with_origin, .-laxis_native_pair_with_origin
+
 // 16: class (name, parent, flattened slot keys).
 // 17: instance (class, field count); 18: private contiguous mutable field.
 // These storage functions are called only by the validated LAXIS record ABI.

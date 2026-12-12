@@ -557,6 +557,41 @@ static int numeric_functions_dispatch(int fd) {
     return 0;
 }
 
+static int native_syntax_origin_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    const struct laxis_studio_text event=str("ui-native-syntax-origin");
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t result=laxis_studio_dispatch(&env,fd,event,empty,empty);
+    if (result<0) fprintf(stderr,"Syntax origin dispatch returned %lld\n",(long long)result);
+    CHECK(result>0);
+    int64_t location=laxis_arena_car(memory,result);
+    expect_text(laxis_arena_car(memory,location),"macro.lxs");
+    location=laxis_arena_cdr(memory,location);
+    const int64_t expected[]={2,2,2,11};
+    for (int i=0;i<4;++i) {
+        CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,location))==expected[i]);
+        location=laxis_arena_cdr(memory,location);
+    }
+    expect_text(laxis_arena_car(memory,location),"");
+    location=laxis_arena_cdr(memory,location);
+    CHECK(laxis_arena_car(memory,location)==0);
+    location=laxis_arena_cdr(memory,location);
+    CHECK(laxis_arena_car(memory,location)==0 && laxis_arena_cdr(memory,location)==0);
+    result=laxis_arena_cdr(memory,result);
+    for (int i=0;i<8;++i) {
+        CHECK(result>0);
+        const int64_t answer=laxis_arena_car(memory,result);
+        CHECK(laxis_arena_kind(memory,answer)==4 && laxis_arena_scalar_payload(memory,answer)==1);
+        result=laxis_arena_cdr(memory,result);
+    }
+    CHECK(result==0);
+    CHECK(laxis_studio_dispatch(&env,fd,event,str("bad-start"),empty)==-52);
+    CHECK(laxis_studio_dispatch(&env,fd,event,str("bad-end"),empty)==-52);
+    puts("PASS: native list origins preserve reader spans and leave input syntax immutable");
+    return 0;
+}
+
 static int native_values_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     const struct laxis_studio_text event=str("ui-native-values");
@@ -1923,6 +1958,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-native-syntax-scope") ? native_syntax_scope_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-condition-handlers") ? native_condition_handlers_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-values") ? native_values_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-native-syntax-origin") ? native_syntax_origin_dispatch(fd) :
             !strcmp(argv[2],"dispatch-compiler-inspector") ? compiler_inspector_dispatch(fd) :
             !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :

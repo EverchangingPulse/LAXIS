@@ -198,6 +198,10 @@ INTERNAL int64_t laxis_native_startup_literal_text(struct laxis_environment *env
     const int64_t handle=laxis_arena_text(env->arena,bytes,length);
     return handle<0 ? -53 : handle;
 }
+INTERNAL int64_t laxis_native_empty_syntax_text(struct laxis_environment *env) {
+    return laxis_native_startup_literal_text(env,NULL,0);
+}
+
 /* Compiler-provided stack storage. No arena allocation on entry or exit. */
 struct laxis_native_trace_frame {
     struct laxis_native_trace_frame *previous;
@@ -662,6 +666,8 @@ STUDIO_UNARY_ADAPTER(throw,laxis_reader_native_condition_raise)
 STUDIO_UNARY_ADAPTER(condition_trace,laxis_reader_native_condition_trace)
 STUDIO_UNARY_ADAPTER(syntax_contextual,laxis_reader_native_syntax_contextual)
 STUDIO_UNARY_ADAPTER(syntax_datum,laxis_reader_native_syntax_datum)
+STUDIO_UNARY_ADAPTER(syntax_p,laxis_reader_native_syntax_p)
+STUDIO_UNARY_ADAPTER(syntax_location,laxis_reader_native_syntax_location)
 STUDIO_UNARY_ADAPTER(signal,laxis_reader_native_signal)
 #undef STUDIO_UNARY_ADAPTER
 
@@ -748,7 +754,8 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {1,0,studio_primitive_ex_message},{1,0,studio_primitive_ex_data},{1,0,studio_primitive_ex_cause},
         {1,0,studio_primitive_throw},{1,0,studio_primitive_condition_trace},
         {1,0,studio_primitive_syntax_contextual},{1,0,studio_primitive_syntax_datum},
-        {1,0,studio_primitive_signal},{NATIVE_VARIADIC_ARITY,0,studio_primitive_list}
+        {1,0,studio_primitive_signal},{NATIVE_VARIADIC_ARITY,0,studio_primitive_list},
+        {1,0,studio_primitive_syntax_p},{1,0,studio_primitive_syntax_location}
     };
     _Static_assert(sizeof code/sizeof code[0] ==
         sizeof env->studio_primitive_functions/sizeof env->studio_primitive_functions[0],
