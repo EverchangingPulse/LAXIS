@@ -41,6 +41,12 @@ cat > boxed_ops.lxs <<'LXS'
 (defn boxed-at-most2 (a b) (<= a b))
 (defn boxed-error-message (value) (try (error value) (catch error c (ex-message c))))
 (defn boxed-error-type () (try (error (condition ':error "preserved" 17)) (catch error c (ex-data c))))
+(defn boxed-dict-order ()
+    (let ((n 0))
+        (let ((table (dictionary "left" (set n (+ n 1)) "right" (set n (+ n 1)))))
+            (list (dictionary-get table "left") (dictionary-get table "right")))))
+(defn boxed-dict-duplicate () (dictionary "repeat" 1 "repeat" 2))
+(defn boxed-dict-empty () (dictionary-get (dictionary) "missing"))
 LXS
 {
     printf '(defn wide-cond (key) (cond'
@@ -51,7 +57,7 @@ LXS
     printf ')))\n'
 } >> boxed_ops.lxs
 "$root/build-closed-source-assembly.sh" --boxed-entries \
-    tailrec.lxs:walk,bytecode.lxs:bc-find,boxed_ops.lxs:boxed-eq2,boxed_ops.lxs:boxed-at2,boxed_ops.lxs:boxed-add2,boxed_ops.lxs:boxed-f64-literal,boxed_ops.lxs:boxed-negative-zero,boxed_ops.lxs:boxed-big-positive,boxed_ops.lxs:boxed-big-negative,boxed_ops.lxs:boxed-big-small,boxed_ops.lxs:boxed-big-boundary,boxed_ops.lxs:rewrite,boxed_ops.lxs:assignment-result,boxed_ops.lxs:assignment-error,boxed_ops.lxs:wide-cond,boxed_ops.lxs:wide-list,boxed_ops.lxs:boxed-at-least2,boxed_ops.lxs:boxed-at-most2,boxed_ops.lxs:boxed-error-message,boxed_ops.lxs:boxed-error-type \
+    tailrec.lxs:walk,bytecode.lxs:bc-find,boxed_ops.lxs:boxed-eq2,boxed_ops.lxs:boxed-at2,boxed_ops.lxs:boxed-add2,boxed_ops.lxs:boxed-f64-literal,boxed_ops.lxs:boxed-negative-zero,boxed_ops.lxs:boxed-big-positive,boxed_ops.lxs:boxed-big-negative,boxed_ops.lxs:boxed-big-small,boxed_ops.lxs:boxed-big-boundary,boxed_ops.lxs:rewrite,boxed_ops.lxs:assignment-result,boxed_ops.lxs:assignment-error,boxed_ops.lxs:wide-cond,boxed_ops.lxs:wide-list,boxed_ops.lxs:boxed-at-least2,boxed_ops.lxs:boxed-at-most2,boxed_ops.lxs:boxed-error-message,boxed_ops.lxs:boxed-error-type,boxed_ops.lxs:boxed-dict-order,boxed_ops.lxs:boxed-dict-duplicate,boxed_ops.lxs:boxed-dict-empty \
     "$bootstrap" tailrec.S tailrec.lxs "$root/../../lib/bytecode.lxs" boxed_ops.lxs
 for n in 0 1; do
     grep -Eq "^[[:space:]]+b \.Llinked_boxed_${n}_loop$" tailrec.S
@@ -61,8 +67,9 @@ for n in 0 1; do
     fi
 done
 cp tailrec.S expected.S
-for case in nontail wrong shadow empty_do improper_do shadow_do unknown_set malformed_set; do
+for case in nontail wrong shadow empty_do improper_do shadow_do unknown_set malformed_set odd_dictionary; do
     case "$case" in
+        odd_dictionary) form='(defn bad () (dictionary "key"))'; expected='Native dictionary requires at most 128 key/value pairs';;
         unknown_set) form='(defn bad (x) (set unknown x))'; expected='Boxed set requires a lexical local or parameter';;
         malformed_set) form='(defn bad (x) (set x))'; expected='Boxed set expects a binding and a value';;
         empty_do) form='(defn bad () (do))'; expected='Boxed do needs 1..32 expressions';;

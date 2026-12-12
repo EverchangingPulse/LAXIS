@@ -17,7 +17,7 @@ struct bigint_view { const unsigned char *data; uint64_t length; };
 extern struct bigint_view laxis_arena_bigint_view(void*,int64_t);
 extern int64_t laxis_arena_kind(void*,int64_t);
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL line %d\n",__LINE__); exit(1); } } while (0)
-static _Alignas(8) unsigned char memory[32+4096*32+128];
+static _Alignas(8) unsigned char memory[32+4096*32+1024];
 static struct laxis_environment env;
 static struct laxis_scope_frame frames[8];
 static struct laxis_scope_row rows[16];
@@ -120,7 +120,7 @@ static void bc_find_checks(long text) {
 }
 static void* run(void* unused) {
     (void)unused;
-    CHECK(laxis_arena_init(memory,sizeof memory,4096,128)==0);
+    CHECK(laxis_arena_init(memory,sizeof memory,4096,1024)==0);
     CHECK(laxis_environment_init(&env,memory,frames,8,rows,16)==0);
     CHECK(laxis_aot_install_native_entries(&env)==0);
     const long a=laxis_arena_text(memory,"a",1), b=laxis_arena_text(memory,"b",1);
@@ -148,6 +148,17 @@ static void lexical_assignment_checks(void) {
     CHECK(call(12,args,2)==second);
     CHECK(call(13,args,1)==-52);
 }
+static void native_dictionary_checks(void) {
+    long result=call(20,NULL,0);
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,result))==1);
+    result=laxis_arena_cdr(memory,result);
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,result))==2);
+    CHECK(laxis_arena_cdr(memory,result)==0);
+    CHECK(call(21,NULL,0)==-52);
+    CHECK(call(22,NULL,0)==0);
+    puts("PASS: native dictionary preserves operand order, rejects duplicate keys, and supports empty tables");
+}
+
 static void native_error_checks(void) {
     long message=laxis_arena_text(memory,"failure",7);
     CHECK(message>0);
@@ -193,5 +204,6 @@ int main(void) {
     wide_boxed_checks();
     inclusive_compare_checks();
     native_error_checks();
+    native_dictionary_checks();
     puts("PASS: 1801 swaps on 32 KiB stack, caller arguments unchanged; real bc-find and boxed primitives");
 }

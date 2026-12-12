@@ -119,7 +119,7 @@
         (true nil)))
 
 (defn arm64-boxed-primitive-name? (name)
-    (if (arm64-control-name-member? name '(list host-files host-ide-source text+ class new raw-set-slot error)) true
+    (if (arm64-control-name-member? name '(list host-files host-ide-source text+ class new raw-set-slot error dictionary)) true
         (if (if (eq? name 'cons) true (if (eq? name 'map) true (if (eq? name 'append) true (eq? name 'reduce)))) true
             (if (null? (arm64-boxed-binary-primitive name))
                 (not (null? (arm64-boxed-unary-primitive name))) true))))
@@ -483,6 +483,27 @@
             "    bl laxis_native_startup_pair\n" (arm64-boxed-branch-error end))))
         (apply text+ (map (fn (ignored) link) (range count)))))
 
+(defn arm64-boxed-dictionary (form visible prior label end depth params targets locals)
+    (arm64-require (list? form) "Native dictionary requires a proper argument list")
+    (arm64-require (if (arm64-boxed-unshadowed? 'dictionary visible prior params locals)
+            (null? (arm64-boxed-target 'dictionary targets)) false)
+        "Native dictionary is shadowed or contextual")
+    (let ((count (length (cdr form))))
+        (arm64-require (if (< count 257) (= (% count 2) 0) false)
+            "Native dictionary requires at most 128 key/value pairs")
+        (let ((build-pair
+                (text+ "    ldr x2, [sp]\n    ldr x1, [sp, #16]\n"
+                    "    str x0, [sp, #16]\n    add sp, sp, #16\n    ldr x0, [x29, #16]\n"
+                    "    bl laxis_native_startup_pair\n" (arm64-boxed-branch-error end)
+                    "    mov x1, x0\n    ldr x2, [sp], #16\n    ldr x0, [x29, #16]\n"
+                    "    bl laxis_native_startup_pair\n" (arm64-boxed-branch-error end))))
+            (text+ (arm64-boxed-startup-arguments (cdr form) visible prior label end (+ depth 1) 0 params targets locals)
+                "    mov x0, #0\n"
+                (apply text+ (map (fn (ignored) build-pair) (range (/ count 2))))
+                "    mov x1, x0\n    ldr x0, [x29, #16]\n"
+                "    bl laxis_reader_native_dictionary_from_pairs\n"
+                (arm64-boxed-branch-error end)))))
+
 (defn arm64-boxed-quote-symbol-eq (value visible prior label end depth params targets locals)
     (let ((quoted (at value 2)) (literal (text+ label "_symbol")))
         (arm64-require (arm64-phase-form? quoted 'quote 2) "Malformed quoted right-hand symbol")
@@ -808,6 +829,8 @@
                                     (if (eq? op 'raw-set-slot) "laxis_reader_native_raw_set_slot"
                                         "laxis_reader_native_wiki_key_check")) "\n"))
                         "    add sp, sp, #" bytes "\n" (arm64-boxed-branch-error end)))))
+        ((arm64-source-head? value 'dictionary)
+            (arm64-boxed-dictionary value visible prior label end depth params targets locals))
         ((arm64-source-head? value 'error)
             (arm64-require (arm64-phase-form? value 'error 2) "Native error requires one operand")
             (arm64-require (if (arm64-boxed-unshadowed? 'error visible prior params locals)
