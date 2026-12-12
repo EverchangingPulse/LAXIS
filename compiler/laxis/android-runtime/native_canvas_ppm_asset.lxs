@@ -48,6 +48,43 @@
         (studio_asset_bytes env path)
         -61))
 
+(defn canvas_asset_move_words ((from :i64) (to :i64) (offset :i64) (count :i64)) :i64
+    (if (= offset count) 0
+        (let ((color (word_buffer_get from offset count)))
+            (if (< color 0) -53
+                (if (= (word_buffer_set to offset count color) 0)
+                    (canvas_asset_move_words from to (+ offset 1) count) -53)))))
+
+; No guest callback runs during the load. Its only arena allocations are
+; the source bytes and the Canvas. Move pixels down into the staging
+; space before replacing the unpublished text slot with the Canvas.
+(defn canvas_asset_reclaim_bytes ((arena :i64) (words :i64) (canvas :i64)
+                                 (slots :i64) (used :i64)) :i64
+    (if (if (= canvas (+ slots 2))
+            (if (= canvas (word_buffer_get arena 0 words)) (canvas_valid arena words canvas) 0) 0)
+        (let ((offset (bit-and (+ used 7) -8))
+              (source (cc_field arena words canvas 3))
+              (count (canvas_packed_width arena words canvas))
+              (slab (pairs_text_base arena words)))
+            (if (if (< offset source)
+                    (= (+ source (* count 8)) (word_buffer_get arena 2 words)) 0)
+                (if (= (canvas_asset_move_words (+ slab source) (+ slab offset) 0 count) 0)
+                    (let ((slot (+ slots 1)))
+                        (if (= (ordered_store_slot arena words slot 52
+                                (canvas_width arena words canvas) (canvas_height arena words canvas) offset) 0)
+                            (let ((set_slots (word_buffer_set arena 0 words slot))
+                                  (set_bytes (word_buffer_set arena 2 words (+ offset (* count 8)))))
+                                (if (= (+ set_slots set_bytes) 0) slot -53))
+                            -53))
+                    -53)
+                -53))
+        -53))
+
+(defn canvas_asset_clear_scratch ((scratch :i64) (at :i64)) :i64
+    (if (= at 6) 0
+        (if (= (word_buffer_set scratch at 6 0) 0)
+            (canvas_asset_clear_scratch scratch (+ at 1)) -53)))
+
 ; The session owner supplies the verified project, never a guest argument.
 ; The only guest-controlled value is path. Nothing in this call runs guest
 ; code or can publish one of its intermediate arena handles.
@@ -58,10 +95,14 @@
                 (let ((slots (word_buffer_get arena 0 words)) (used (word_buffer_get arena 2 words)))
                     (let ((bytes (canvas_ppm_asset_bytes env project path)))
                         (if (< bytes 0) bytes
-                            (let ((canvas (canvas_from_ppm arena words bytes scratch)))
-                                (if (< canvas 0)
-                                    (let ((reset_slots (word_buffer_set arena 0 words slots))
-                                          (reset_bytes (word_buffer_set arena 2 words used)))
-                                        (if (= (+ reset_slots reset_bytes) 0) canvas -53))
-                                    canvas)))))
+                            (let ((decoded (canvas_from_ppm arena words bytes scratch)))
+                                (let ((cleared (canvas_asset_clear_scratch scratch 0)))
+                                    (let ((canvas (if (< cleared 0) cleared
+                                                      (if (< decoded 0) decoded
+                                                          (canvas_asset_reclaim_bytes arena words decoded slots used)))))
+                                    (if (< canvas 0)
+                                        (let ((reset_slots (word_buffer_set arena 0 words slots))
+                                              (reset_bytes (word_buffer_set arena 2 words used)))
+                                            (if (= (+ reset_slots reset_bytes) 0) canvas -53))
+                                        canvas)))))))
                 -52))))

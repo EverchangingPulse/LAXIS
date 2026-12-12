@@ -40,9 +40,15 @@ elif [[ $profile == canvas-asset || $profile == canvas-asset-test ]]; then
           (studio_asset_bytes 2 "laxis_native_studio_app_asset_bytes")
           (circular_session_words 1 "laxis_reader_circular_session_words")
           (canvas_ppm_scratch_ok 3 "laxis_reader_canvas_ppm_scratch_ok")
+          (cc_field 4 "laxis_reader_cc_field")
+          (canvas_valid 3 "laxis_reader_canvas_valid")
+          (canvas_packed_width 3 "laxis_reader_canvas_packed_width")
+          (pairs_text_base 2 "laxis_reader_pairs_text_base")
+          (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
           (canvas_from_ppm 4 "laxis_reader_canvas_from_ppm")
           (canvas_width 3 "laxis_reader_canvas_width")
           (canvas_height 3 "laxis_reader_canvas_height")
+          (canvas_pixel_write 6 "laxis_reader_canvas_pixel_write")
           (canvas_pixel_read 5 "laxis_reader_canvas_pixel_read")))))
 LXS
     cp "$root/android-runtime/native_canvas_ppm_asset.lxs" asset.lxs

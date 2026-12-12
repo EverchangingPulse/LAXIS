@@ -16,4 +16,39 @@
                     (if (= canvas expected)
                         (if (= slots (word_buffer_get arena 0 words))
                             (= used (word_buffer_get arena 2 words)) 0) 0)
-                    (canvas_ppm_asset_test_pixel arena words canvas))))))
+                    (if (= canvas (+ slots 1))
+                        (if (= (word_buffer_get arena 2 words) (+ (bit-and (+ used 7) -8) 8))
+                            (canvas_ppm_asset_test_pixel arena words canvas) 0) 0))))))
+
+(defn canvas_asset_chain_step ((env :i64) (project :i64) (path :i64) (scratch :i64)
+                              (first :i64) (remaining :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (= (canvas_pixel_read arena words first 0 0) 42)
+                (if (= remaining 0) 1
+                    (if (canvas_ppm_asset_test env project path 1 words scratch)
+                        (canvas_asset_chain_step env project path scratch first (- remaining 1)) 0)) 0))))
+
+(defn canvas_asset_test_repeated ((env :i64) (project :i64) (path :i64) (scratch :i64)) :i64
+    (let ((arena (native_arena env)) (first (canvas_load_ppm_asset env project path scratch)))
+        (let ((words (circular_session_words arena)))
+            (if (canvas_ppm_asset_test_pixel arena words first)
+                (if (= (canvas_pixel_write arena words first 0 0 42) 0)
+                    (canvas_asset_chain_step env project path scratch first 100) 0) 0))))
+
+(defn canvas_asset_test_scan ((arena :i64) (words :i64) (canvas :i64) (at :i64)) :i64
+    (if (= at 32) 1
+        (if (= (canvas_pixel_read arena words canvas (word_rem at 16) (word_div at 16))
+               (+ (* at 65536) (+ (* (- 255 at) 256) (* at 7))))
+            (canvas_asset_test_scan arena words canvas (+ at 1)) 0)))
+
+(defn canvas_asset_test_overlap ((env :i64) (project :i64) (path :i64) (scratch :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((words (circular_session_words arena)))
+            (let ((slots (word_buffer_get arena 0 words)) (used (word_buffer_get arena 2 words)))
+                (let ((canvas (canvas_load_ppm_asset env project path scratch)))
+                    (if (if (= canvas (+ slots 1)) (= (word_buffer_get arena 2 words)
+                                                     (+ (bit-and (+ used 7) -8) 128)) 0)
+                        (if (if (= (canvas_width arena words canvas) 16)
+                                (= (canvas_height arena words canvas) 2) 0)
+                            (canvas_asset_test_scan arena words canvas 0) 0) 0))))))
