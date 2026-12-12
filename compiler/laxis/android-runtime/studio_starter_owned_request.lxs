@@ -40,14 +40,43 @@
                 (list false "Starter output paths do not match the validated publication layout.")))
         (list false "Invalid starter publication inputs.")))
 
-(defn studio-starter-owned-request (argument stage publish)
+(defn studio-starter-owned-decode (argument)
     (let ((parsed (host-layout-read argument)))
         (if (car parsed)
-            (let ((fields (at parsed 1)))
-                (if (studio-starter-owned-fields? fields)
-                    (let ((prepared (studio-starter-owned-prepare fields stage)))
-                        (if (car prepared)
-                            (studio-starter-owned-publish-validated (at prepared 1) (at prepared 2) publish)
-                            prepared))
-                    (list false "Expected project slug, app name and Android application ID.")))
+            (if (studio-starter-owned-fields? (at parsed 1)) parsed
+                (list false "Expected project slug, app name and Android application ID."))
             (list false "Invalid starter request."))))
+
+(defn studio-starter-owned-publish-fields (fields stage publish)
+    (let ((prepared (studio-starter-owned-prepare fields stage)))
+        (if (car prepared)
+            (studio-starter-owned-publish-validated (at prepared 1) (at prepared 2) publish)
+            prepared)))
+
+(defn studio-starter-owned-request (argument stage publish)
+    (let ((parsed (studio-starter-owned-decode argument)))
+        (if (car parsed)
+            (studio-starter-owned-publish-fields (at parsed 1) stage publish)
+            parsed)))
+
+; The compiler-owned entry feeds this bounded transaction program to the
+; descriptor owner. Policy, including the recheck, stays here rather than in
+; the ARM64 transport. A staged tree left by a crashed process is not reused.
+(defn studio-starter-owned-steps (rows index)
+    (if (null? rows) (list (list 0) (list 3))
+        (cons (list 2 index (at (car rows) 1))
+            (studio-starter-owned-steps (cdr rows) (+ index 1)))))
+
+(defn studio-starter-owned-packet (layout rows)
+    (list true layout (cons (list 0) (cons (list 1)
+        (studio-starter-owned-steps rows 0)))))
+
+(defn studio-starter-native-request (argument)
+    (let ((parsed (studio-starter-owned-decode argument)))
+        (if (car parsed)
+            (let ((fields (at parsed 1)))
+                (if (studio-starter-slug? (car fields))
+                    (studio-starter-owned-publish-fields fields (text+ ".laxis-starter-" (car fields))
+                        (fn (layout rows) (studio-starter-owned-packet layout rows)))
+                    (list false "Use a lowercase project slug with letters, digits or hyphens.")))
+            parsed)))

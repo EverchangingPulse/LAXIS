@@ -1489,6 +1489,298 @@ starter_export laxis_starter_owner_scope
     add sp,sp,#1168
     ret
 .size laxis_starter_owner_scope, .-laxis_starter_owner_scope
+
+#ifdef LAXIS_ENABLE_STARTER_OWNER_BRIDGE
+// The opt-in Studio target links one private, compiled preparation function.
+// The caller supplies raw receipt storage for this invocation; no guest
+// value or pointer is accepted as authority. This entry must be used only
+// during the real, serialized Studio owner dispatch, never from a guest.
+.equ sb_plan, 112
+.equ sb_ops, 304
+.equ sb_target, 560
+.equ sb_stage, 576
+.equ sb_count, 592
+
+// Batch interpreter for four private descriptor transport operations. The
+// order and row contents are selected by the separately compiled LAXIS plan.
+.Lstarter_bridge_batch:
+    sub sp,sp,#64
+    stp x29,x30,[sp]
+    stp x19,x20,[sp,#16]
+    stp x21,x22,[sp,#32]
+    mov x19,x0
+    mov x20,x1
+    add x21,x20,#sb_ops
+    ldr x22,[x20,#sb_count]
+.Lstarter_batch_next:
+    ldr x9,[x21]
+    cmp x9,#1
+    b.eq .Lstarter_batch_begin
+    cmp x9,#2
+    b.eq .Lstarter_batch_write
+    cmp x9,#3
+    b.eq .Lstarter_batch_publish
+    mov x0,x19
+    bl laxis_starter_owner_parent_fd
+    add x9,x20,#sb_target
+    ldp x1,x2,[x9]
+    bl laxis_starter_fs_probe
+    cmp x0,#1
+    b.ne .Lstarter_batch_checked
+    mov x0,#-17
+    b .Lstarter_batch_checked
+.Lstarter_batch_begin:
+    mov x0,x19
+    bl laxis_starter_owner_begin
+    cmp x0,#0
+    csel x0,xzr,x0,ge
+    b .Lstarter_batch_checked
+.Lstarter_batch_write:
+    mov x0,x19
+    ldr x1,[x21,#8]
+    ldp x2,x3,[x21,#16]
+    bl laxis_starter_owner_write_row
+    b .Lstarter_batch_checked
+.Lstarter_batch_publish:
+    mov x0,x19
+    bl laxis_starter_owner_publish
+    b .Lstarter_batch_done
+.Lstarter_batch_checked:
+    cbnz x0,.Lstarter_batch_done
+    add x21,x21,#32
+    subs x22,x22,#1
+    b.ne .Lstarter_batch_next
+    mov x0,#-22                  // A script cannot silently omit publication.
+.Lstarter_batch_done:
+    ldp x21,x22,[sp,#32]
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp]
+    add sp,sp,#64
+    ret
+
+// env, &argument-handle, count=1, &receipt[88], &transport-status.
+// A rejected LAXIS packet is returned unchanged with transport status 1.
+// An accepted packet returns nil; only the raw status/receipt describes
+// effects. The compiled operation plan never escapes this function.
+// Negative compiler/transport status is preserved through cleanup.
+starter_export laxis_starter_bridge_dispatch
+    cbz x3,.Lowner_bad
+    cbz x4,.Lowner_bad
+    stp xzr,xzr,[x3]
+    stp xzr,xzr,[x3,#16]
+    mov x9,#-22
+    str x9,[x4]
+    cbz x0,.Lowner_bad
+    cbz x1,.Lowner_bad
+    cmp x2,#1
+    b.ne .Lowner_bad
+    sub sp,sp,#624
+    stp x29,x30,[sp,#16]
+    stp x19,x20,[sp,#32]
+    stp x21,x22,[sp,#48]
+    stp x23,x24,[sp,#64]
+    stp x25,x26,[sp,#80]
+    stp x27,x28,[sp,#96]
+    mov x19,x0
+    ldr x20,[x0]
+    mov x21,x3
+    mov x22,x4
+    bl laxis_aot_starter_native_request
+    mov x23,x0
+    tbnz x0,#63,.Lstarter_bridge_finish
+    mov x1,x23
+    mov x0,x20
+    bl laxis_arena_car
+    mov x1,x0
+    mov x0,x20
+    bl laxis_arena_scalar_payload
+    cmp x0,#1
+    b.ne .Lstarter_bridge_declined
+    mov x1,x23
+    mov x0,x20
+    bl laxis_arena_cdr
+    mov x24,x0
+    mov x1,x24
+    mov x0,x20
+    bl laxis_arena_car
+    mov x25,x0                    // layout list
+    mov x1,x24
+    mov x0,x20
+    bl laxis_arena_cdr
+    mov x26,x0                    // outer operations tail
+    // Layout authority has already been validated by the compiled planner.
+    // Decode its spans and counts into the existing, bounded scope ABI.
+.macro bridge_pop reg
+    mov x0,x20
+    mov x1,\reg
+    bl laxis_arena_car
+    tbnz x0,#63,.Lstarter_bridge_malformed
+    mov x28,x0
+    mov x0,x20
+    mov x1,\reg
+    bl laxis_arena_cdr
+    tbnz x0,#63,.Lstarter_bridge_malformed
+    mov \reg,x0
+.endm
+.macro bridge_span reg, off
+    bridge_pop \reg
+    mov x0,x20
+    mov x1,x28
+    bl laxis_arena_text_view
+    cbz x0,.Lstarter_bridge_malformed
+    add x9,sp,#\off
+    stp x0,x1,[x9]
+.endm
+    bridge_pop x25                // leading true marker
+    bridge_span x25,sb_plan
+    bridge_span x25,sb_stage
+    bridge_span x25,sb_target
+    bridge_pop x25
+    mov x24,x28                  // folder list
+    mov x27,xzr
+.Lstarter_bridge_folders:
+    cbz x24,.Lstarter_bridge_folders_done
+    cmp x27,#4
+    b.hs .Lstarter_bridge_malformed
+    bridge_pop x24
+    mov x0,x20
+    mov x1,x28
+    bl laxis_arena_text_view
+    cbz x0,.Lstarter_bridge_malformed
+    add x9,sp,#sb_plan+32
+    add x9,x9,x27,lsl #4
+    stp x0,x1,[x9]
+    add x27,x27,#1
+    b .Lstarter_bridge_folders
+.Lstarter_bridge_folders_done:
+    str x27,[sp,#sb_plan+16]
+    bridge_pop x25
+    cbnz x25,.Lstarter_bridge_malformed
+    mov x24,x28                  // planned physical rows
+    mov x27,xzr
+.Lstarter_bridge_rows:
+    cbz x24,.Lstarter_bridge_rows_done
+    cmp x27,#4
+    b.hs .Lstarter_bridge_malformed
+    bridge_pop x24
+    mov x25,x28
+    bridge_pop x25
+    mov x1,x28
+    mov x0,x20
+    bl laxis_arena_kind
+    cmp x0,#3
+    b.ne .Lstarter_bridge_malformed
+    mov x1,x28
+    mov x0,x20
+    bl laxis_arena_scalar_payload
+    add x9,x27,x27,lsl #1
+    add x10,sp,#sb_plan+96
+    str x0,[x10,x9,lsl #3]
+    bridge_pop x25
+    cbnz x25,.Lstarter_bridge_malformed
+    mov x1,x28
+    mov x0,x20
+    bl laxis_arena_text_view
+    cbz x0,.Lstarter_bridge_malformed
+    add x9,x27,x27,lsl #1
+    add x10,sp,#sb_plan+104
+    add x10,x10,x9,lsl #3
+    stp x0,x1,[x10]
+    add x27,x27,#1
+    b .Lstarter_bridge_rows
+.Lstarter_bridge_rows_done:
+    cbz x27,.Lstarter_bridge_malformed
+    str x27,[sp,#sb_plan+24]
+    bridge_pop x26
+    cbnz x26,.Lstarter_bridge_malformed
+    mov x24,x28                  // LAXIS-provided transport program
+    mov x27,xzr
+.Lstarter_bridge_ops:
+    cbz x24,.Lstarter_bridge_ops_done
+    cmp x27,#8
+    b.hs .Lstarter_bridge_malformed
+    bridge_pop x24
+    mov x25,x28
+    bridge_pop x25
+    mov x0,x20
+    mov x1,x28
+    bl laxis_arena_scalar_payload
+    cmp x0,#3
+    b.hi .Lstarter_bridge_malformed
+    b.ne .Lstarter_bridge_op_append
+    cbnz x24,.Lstarter_bridge_malformed
+.Lstarter_bridge_op_append:
+    add x9,sp,#sb_ops
+    add x9,x9,x27,lsl #5
+    str x0,[x9]
+    cmp x0,#2
+    b.ne .Lstarter_bridge_op_arity
+    bridge_pop x25
+    mov x0,x20
+    mov x1,x28
+    bl laxis_arena_scalar_payload
+    ldr x9,[sp,#sb_plan+24]
+    cmp x0,x9
+    b.hs .Lstarter_bridge_malformed
+    add x9,sp,#sb_ops
+    add x9,x9,x27,lsl #5
+    str x0,[x9,#8]
+    bridge_pop x25
+    mov x0,x20
+    mov x1,x28
+    bl laxis_arena_text_view
+    cbz x0,.Lstarter_bridge_malformed
+    add x9,sp,#sb_ops
+    add x9,x9,x27,lsl #5
+    stp x0,x1,[x9,#16]
+.Lstarter_bridge_op_arity:
+    cbnz x25,.Lstarter_bridge_malformed
+    add x27,x27,#1
+    b .Lstarter_bridge_ops
+.Lstarter_bridge_ops_done:
+    cbz x27,.Lstarter_bridge_malformed
+    sub x9,x27,#1
+    add x10,sp,#sb_ops
+    add x10,x10,x9,lsl #5
+    ldr x10,[x10]
+    cmp x10,#3
+    b.ne .Lstarter_bridge_malformed
+    str x27,[sp,#sb_count]
+    add x9,sp,#sb_plan
+    str x9,[sp]                  // raw scope's ninth AAPCS64 argument
+    mov x0,x19
+    add x9,sp,#sb_target
+    ldp x3,x4,[x9]
+    ldp x1,x2,[x9,#16]
+    adr x5,.Lstarter_bridge_batch
+    mov x6,sp
+    mov x7,x21
+    bl laxis_starter_owner_scope
+    str x0,[x22]                 // status is independent of the value arena
+    mov x0,xzr
+    b .Lstarter_bridge_return
+.Lstarter_bridge_declined:
+    mov x9,#1
+    str x9,[x22]
+    mov x0,x23
+    b .Lstarter_bridge_return
+.Lstarter_bridge_malformed:
+    mov x0,#-22
+.Lstarter_bridge_finish:
+    str x0,[x22]
+.Lstarter_bridge_return:
+    ldp x27,x28,[sp,#96]
+    ldp x25,x26,[sp,#80]
+    ldp x23,x24,[sp,#64]
+    ldp x21,x22,[sp,#48]
+    ldp x19,x20,[sp,#32]
+    ldp x29,x30,[sp,#16]
+    add sp,sp,#624
+    ret
+.purgem bridge_pop
+.purgem bridge_span
+.size laxis_starter_bridge_dispatch, .-laxis_starter_bridge_dispatch
+#endif
 #endif
 .purgem starter_export
 #endif
