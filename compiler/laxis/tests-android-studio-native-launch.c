@@ -538,6 +538,32 @@ static int device_capabilities_dispatch(int fd) {
     return 0;
 }
 
+static int create_source_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const char *path="projects/dependency/src/fresh/zero.lxs";
+    int64_t result=laxis_studio_dispatch(&env,fd,str("ui-new-source"),str("src/fresh/zero.lxs"),empty);
+    CHECK(result>0);
+    expect_text(laxis_arena_car(memory,result),"Opened projects/dependency/src/fresh/zero.lxs");
+    result=laxis_arena_cdr(memory,result);
+    expect_text(laxis_arena_car(memory,result),path);
+    expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,result)),"");
+    const int file=openat(fd,path,O_WRONLY|O_NOFOLLOW);
+    CHECK(file>=0 && write(file,"kept",4)==4 && close(file)==0);
+    result=laxis_studio_dispatch(&env,fd,str("ui-new-source"),str("src/fresh/zero.lxs"),empty);
+    CHECK(result>0);
+    expect_text(laxis_arena_car(memory,result),"File already exists");
+    char content[8];
+    const int reread=openat(fd,path,O_RDONLY|O_NOFOLLOW);
+    CHECK(reread>=0 && read(reread,content,sizeof content)==4 && !memcmp(content,"kept",4));
+    CHECK(close(reread)==0);
+    CHECK(laxis_studio_dispatch(&env,fd,str("ui-new-source"),str("../escape.lxs"),empty)<0);
+    CHECK(faccessat(fd,"projects/escape.lxs",F_OK,0)!=0);
+    puts("PASS: native New File opens a nested project source, preserves an existing file, and rejects traversal");
+    return 0;
+}
+
 static int request_build_dispatch(int fd,int match) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1511,6 +1537,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-git-admin-guarded") ? git_admin_dispatch(fd) :
             !strcmp(argv[2],"dispatch-device-capabilities") ? device_capabilities_dispatch(fd) :
             !strcmp(argv[2],"dispatch-callable-slots") ? callable_slots_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-create-source") ? create_source_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-build-match") ? request_build_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-native-build-mismatch") ? request_build_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-layout-native-edits") ? layout_edits_dispatch(fd) :

@@ -321,6 +321,9 @@ cat > dispatch.lxs <<'LXS'
         ((eq? event "standalone-native-plan") (studio-project-export-plan argument))
         ((eq? event "standalone-native-inputs") (studio-project-export-inputs argument))
         ((eq? event "project-apk") (do (set project argument) (ps-project-apk) (list build-action status)))
+        ((eq? event "ui-new-source")
+            (do (set project "dependency") (set project-prefix "projects/dependency/")
+                (project-create-file argument) (list status active buffer)))
         ((eq? event "ui-native-build-handoff")
             (do (set project "dependency") (set package-suffix "newapp")
                 (set build-entry (if (eq? argument "match") "projects/dependency/src/dep.lxs"
@@ -572,6 +575,7 @@ LXS
         printf '%s\n' '; comment retained' '(defn dispatch (event argument state) (throw (condition :error "Never evaluated by capture")))' > "$mode/projects/dependency/src/dep.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-export-inputs
         timeout 15 "$qemu" ./launch "$mode" dispatch-export-handoff
+        timeout 15 "$qemu" ./launch "$mode" dispatch-create-source
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-build-match
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-build-mismatch
         printf '%s\n' '(defn dispatch (event event state) nil)' > "$mode/projects/dependency/src/dep.lxs"

@@ -368,6 +368,28 @@ static int64_t workspace_write_kind(struct laxis_environment *env,
     return status<0 ? status : yes;
 }
 
+/* Create an empty document without replacing a concurrently created leaf. */
+INTERNAL int64_t laxis_native_studio_workspace_create(struct laxis_environment *env,
+        int64_t path) {
+    char local[PATH_LIMIT+1],*leaf;
+    const int valid=workspace_path(env,path,local);
+    if (valid<0) return valid;
+    const int64_t yes=laxis_native_startup_bool(env,1);
+    if (yes<0) return yes;
+    const int64_t no=laxis_native_startup_bool(env,0);
+    if (no<0) return no;
+    const int parent=workspace_parent(env,local,&leaf,1);
+    if (parent<0) return parent;
+    int fd;
+    do { fd=openat(parent,leaf,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600); }
+    while (fd<0 && errno==EINTR);
+    const int error=errno;
+    const int result=fd>=0 ? close(fd) : -1;
+    close(parent);
+    if (fd<0 && error==EEXIST) return no;
+    return result<0 ? WORKSPACE_IO : yes;
+}
+
 INTERNAL int64_t laxis_native_studio_workspace_write(struct laxis_environment *env,
         int64_t path,int64_t value) {
     return workspace_write_kind(env,path,value,0);
