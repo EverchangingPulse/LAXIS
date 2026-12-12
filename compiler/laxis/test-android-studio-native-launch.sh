@@ -80,6 +80,14 @@ cat > dispatch.lxs <<'LXS'
                 (let ((first (list git-file git-patch git-file-filter)))
                     (git-tab-close)
                     (list first git-file git-patch git-file-filter git-diff-tab (length git-diff-tabs)))))
+        ((eq? event "ui-git-repository")
+            (do (set project "planner") (set git-target "/tmp/old-repo") (set git-ready false)
+                (set git-admin-kind "bisect") (set git-deferred (list "compare-diff" "git diff"))
+                (set git-file "selected.lxs") (set git-patch "old patch")
+                (git-repository-result "selected-repository"
+                    (if (eq? argument "ready") "Git fixture\nLAXIS-REPO:/tmp/New repository\n[exit 0]"
+                        "Git fixture\nLAXIS-REPO:/tmp/Invalid repository\n[output capped]\n[exit 0]"))
+                (list git-ready git-target git-admin-kind git-pending git-file git-patch git-deferred build-action)))
         ((eq? event "ui-git-routing")
             (do (set project "planner") (set git-target "/tmp/O’Neil's repository")
                 (cond
@@ -211,6 +219,11 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-routing-unready
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-routing-ready
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-tabs
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-repository-capped
+        test ! -f "$mode/ide/git-target.lisp"
+        timeout 15 "$qemu" ./launch "$mode" dispatch-git-repository-ready
+        grep -Fxq '/tmp/New repository' "$mode/ide/git-target.lisp"
+        rm -- "$mode/ide/git-target.lisp"
         grep -Fxq '25000' "$mode/ide/assistant-budget.lisp"
         rm -- "$mode/ide/assistant-budget.lisp"
         grep -Fq '(payload ())' "$mode/ide/assistant-access.lxd"

@@ -221,12 +221,18 @@ fi
                        git-conflict-worktree git-conflict-view-mode
                        git-editor-active git-editor-buffer git-editor-markers git-editor-blame git-editor-notice git-editor-prefix
                        git-file git-compare-kind git-compare-left git-compare-right git-diff-mode
-                       git-patch git-output git-diff-style git-file-filter git-history-mode git-report-kind)))
+                       git-patch git-output git-diff-style git-file-filter git-history-mode git-report-kind
+                       git-conflict-hash git-admin-kind git-admin-source git-admin-root git-admin-command
+                       git-admin-description git-admin-target git-history-ref git-history-filter git-history-filter-value
+                       git-history-latest git-rebase-base git-rebase-head git-rebase-branch git-bisect-head
+                       git-bisect-branch git-bisect-fingerprint git-bisect-good git-stash-selected-ref
+                       git-stash-selected-sha github-repository github-mode github-request github-selected github-head
+                       github-active-request)))
           (bool-roots '(observer-dirty layout-preview debug-active debug-paused adaptive-chat-pinned git-ready git-auto-refresh chat-working chat-focused git-diff-focused git-conflict-active ide-initialized
                         %g-wiki-show-markup git-files-visible git-change-view git-history-more
                         git-editor-enabled git-editor-mapped git-editor-blame-enabled chat-opened chat-shell))
-          (nil-roots '(git-deferred git-compare-options chat-models property-key editor-undo-list editor-redo-list %wiki-tables git-editor-status debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
-          (word-roots '(editor-find-offset debug-index window-width window-height git-history-page git-diff-next))
+          (nil-roots '(git-deferred git-compare-options chat-models property-key editor-undo-list editor-redo-list %wiki-tables git-editor-status git-admin-choices git-conflict-stages git-rebase-rows git-stash-entries github-entries github-draft github-confirmation debug-forms debug-breaks debug-watches debug-timings chat-history chat-agent-proposal layout-panel-sizes git-diff-tabs layout-current %g-wiki-current %g-wiki-history git-files git-report-items git-history-selection git-history-targets))
+          (word-roots '(editor-find-offset debug-index window-width window-height git-history-page git-diff-next git-rebase-selected github-page github-request-sequence))
           (seeded false) (seen nil) (selected nil))
         (let ((wanted (append text-roots bool-roots nil-roots word-roots)))
             (for/list ((form forms))
@@ -914,6 +920,20 @@ fi
             (let ((tabs (launch-renderer-declarations forms
                     '(git-tab-reset git-tab-new git-tabs-clear git-tab-close git-tab-back) "native Git tab actions")))
                 (list (at tabs 0) (at tabs 1) (at tabs 2) (at tabs 4) (at tabs 3))))))
+
+(defn launch-git-repository-actions (forms)
+    (append
+        (map (fn (name) (launch-scalar-definition forms name))
+            '(git-capped? git-shell-ok? git-roots git-repository-choices git-editor-reset
+              git-conflict-reset git-rebase-reset git-bisect-reset-state git-stash-reset-state
+              github-reset git-admin-reset))
+        (let ((accept (launch-scalar-definition forms 'git-accept-root)))
+            (let ((body (cdr (cdr (cdr accept)))) (write '(host-write git-target-path root)))
+                (arm64-require (= (length (filter (fn (form) (= form write)) body)) 1)
+                    "Stock Git root persistence changed")
+                (list (append (list 'defn 'git-accept-root (at accept 2) write)
+                    (filter (fn (form) (not (= form write))) body)))))
+        (list (launch-scalar-definition forms 'git-repository-result))))
 
 (defn launch-project-command (forms)
     (let ((command (launch-scalar-definition forms 'ps-command)))
@@ -1777,6 +1797,7 @@ fi
                        (launch-ui-actions forms)
                        (launch-memory-report forms)
                        (launch-explorer-leaves forms)
+                       (launch-git-repository-actions forms)
                        (launch-project-picker forms)
                        (launch-project-data-actions forms)
                        (let ((plan (launch-project-plan forms)))
