@@ -1,6 +1,61 @@
 #!/usr/bin/env bash
 # Accept a command prefix such as qemu-aarch64 followed by the Android CLI.
 set -euo pipefail
+if [[ ${1:-} == --verify-closed-library-words ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-closed-library-words LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cd "$work"
+    cat > maths.lxs <<'LXS'
+(defn fold ((n :i64) (acc :i64)) :i64
+    (if (< 0 n) (fold (- n 1) (+ acc n)) acc))
+(defn bits ((n :i64)) :i64 (bit-and (bit-or (bit-xor n -9223372036854775808) 2) 65535))
+(defn remainder ((n :i64)) :i64 (word_rem n 5))
+(defn quotient ((n :i64)) :i64 (word_div n 5))
+LXS
+    cat > entry.lxs <<'LXS'
+(load "maths.lxs")
+(defn answer () :i64
+    (let ((n (fold 4 0)))
+        (if (= n 10) (* (bits n) (+ (quotient 10) (remainder 8))) -3)))
+LXS
+    driver="$root/build-closed-source-assembly.sh"
+    bash "$driver" --closed-library entry.lxs "$bootstrap" reference.S maths.lxs entry.lxs
+    bash "$driver" --closed-library-words entry.lxs "$bootstrap" words.S entry.lxs maths.lxs
+    clang="$llvm/aarch64-linux-android26-clang"
+    for input in reference words; do
+        "$clang" -c "$input.S" -o "$input.o"
+    done
+    # Resolve local symbol relocations first; the typed image has no imports.
+    for input in reference words; do
+        "$clang" -static -nostdlib -Wl,--no-undefined,-e,0 "$input.o" -o "$input"
+        "$llvm/llvm-objcopy" --dump-section ".text=$input.text" "$input"
+    done
+    cmp words.text reference.text
+    grep -Fq '("entry.lxs" ("maths.lxs") (("answer" 0 ' words.S
+    grep -Fq '("fold" 2 0)' words.S
+    answer=$(sed -nE 's/.*\("answer" 0 ([0-9]+)\).*/\1/p' words.S)
+    [[ "$answer" =~ ^[0-9]+$ ]]
+    cat > probe.S <<ASM
+.text
+.global _start
+_start:
+    bl laxis_library_image_base+$answer
+    cmp x0,#50
+    cset w0,ne
+    mov x8,#93
+    svc #0
+.section .note.GNU-stack,"",%progbits
+ASM
+    "$clang" -static -nostdlib -Wl,--no-undefined,-e,_start words.o probe.S -o proof
+    timeout 10 "$qemu" ./proof
+    echo 'PASS: canonical native library instruction bytes match the reference and the compiler-record export executes on ARM64'
+    exit
+fi
 if [[ ${1:-} == --verify-closed-library ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-closed-library LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)

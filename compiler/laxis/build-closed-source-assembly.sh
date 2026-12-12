@@ -7,13 +7,14 @@ library_entry=''
 mode=0
 test_root=
 owned_test=false
-if [[ ${1:-} == --closed-library ]]; then
+if [[ ${1:-} == --closed-library || ${1:-} == --closed-library-words ]]; then
     (( $# >= 2 )) || exit 2
     library_entry="$2"
     [[ "$library_entry" =~ ^[a-z0-9_]{1,68}[.]lxs$ ]] || {
         echo "Expected a closed library entry basename (.lxs)" >&2; exit 2;
     }
     mode=7
+    if [[ $1 == --closed-library-words ]]; then mode=8; fi
     shift 2
 elif [[ ${1:-} == --boxed-app || ${1:-} == --boxed-app-session ]]; then
     if [[ $1 == --boxed-app-session ]]; then mode=6; else mode=5; fi
@@ -55,7 +56,7 @@ fi
 max_args=34
 if [[ $mode == 5 || $mode == 6 ]]; then max_args=66; fi
 if (( $# < 3 || $# > max_args )); then
-    echo "Usage: $0 [--callbacks|--native-entries|--startup-data|--boxed-entries UNIT.lxs:FUNCTION,...|--boxed-app|--boxed-app-session|--closed-library ENTRY.lxs] LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
+    echo "Usage: $0 [--callbacks|--native-entries|--startup-data|--boxed-entries UNIT.lxs:FUNCTION,...|--boxed-app|--boxed-app-session|--closed-library ENTRY.lxs|--closed-library-words ENTRY.lxs] LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
     exit 2
 fi
 bootstrap=$(realpath -- "$1")
@@ -98,7 +99,7 @@ for source in "$@"; do
             exit 2
         }
         name="app_$index.lxs"
-    elif [[ $mode == 7 && -L "$source" ]]; then
+    elif [[ ( $mode == 7 || $mode == 8 ) && -L "$source" ]]; then
         printf 'Closed library inputs may not be symlinks: %s\n' "$name" >&2
         exit 2
     elif ! [[ "$name" =~ ^[abcdefghijklmnopqrstuvwxyz0123456789_]{1,68}\.lxs$ && -f "$source" && -r "$source" ]]; then
@@ -130,6 +131,21 @@ cd "$work"
         standalone-reader-backend closed-source-units closed-library-set closed-callbacks closed-startup closed-boxed-startup closed-boxed-test closed-boxed-app; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
+    if [[ $mode == 8 ]]; then
+        cat -- "$managed"/arm64-{relative,closed-library-record}.lxs \
+            "$root"/integrated/boxed-restart-{link-plan,text-words}.lxs
+        cat <<'LXS'
+(defn staged_library_words (record)
+    (let ((out nil) (remaining (at record 2)))
+        (loop (cons? remaining)
+            (set out (cons (text+ ".word " (car remaining) "\n") out))
+            (set remaining (cdr remaining)))
+        (text+ ".text\n// Graph and export offsets: " (at record 1) "\n"
+            ".p2align 2\n.global laxis_library_image_base\nlaxis_library_image_base:\n"
+            (apply text+ (reverse out))
+            ".section .note.GNU-stack,\"\",%progbits\n")))
+LXS
+    fi
     cat <<'LXS'
 (defn staged_source_units (names index)
     (if (null? names) nil
@@ -141,7 +157,9 @@ cd "$work"
 (defn emit (names callbacks mode paths owned-test library-entry)
     (let ((sources (staged_source_units (read names) 0))
           (descriptors (read callbacks)) (profile (read mode)))
-        (if (= profile 7)
+        (if (= profile 8)
+            (list true (staged_library_words (arm64-closed-library-record library-entry sources)))
+            (if (= profile 7)
             (list true (collect_unit_assembly (arm64-closed-library-set library-entry sources)))
             (if (if (= profile 5) true (= profile 6))
             (list true (arm64-app-closed-assembly sources (= profile 6)))
@@ -156,7 +174,7 @@ cd "$work"
                     (list true (arm64-boxed-linked-catalogue sources descriptors))
                     (let ((units (arm64-closed-source-units sources)))
                         (list true (text+ (collect_unit_assembly units)
-                            (arm64-closed-callbacks units descriptors profile)))))))))))
+                            (arm64-closed-callbacks units descriptors profile))))))))))))
 
 LXS
 } > compiler.lxs

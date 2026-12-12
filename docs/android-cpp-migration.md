@@ -240,8 +240,12 @@ files explicitly, in any order. Literal `(load "dependency.lxs")` forms at
 the start of each file determine the link graph. Each file exposes only its
 own declarations to direct dependents; imports are not implicitly
 re-exported. The compiler rejects missing, unrelated and cyclic units.
-This provides native cross-file linking, not a runnable multi-file
-`.lxc` or the missing Studio `compile-library` command.
+The matching `--closed-library-words` profile emits the canonical ARM64
+words and dependency-first export table (name, i64 arity and byte offset)
+from those same source units, without calling an external assembler.
+Neither offline profile produces a loadable multi-file `.lxc`; persisting
+and revalidating the exact source graph and safely activating the selected
+export in the packaged CLI are separate gates.
 
 ## Android binary PPM codec
 

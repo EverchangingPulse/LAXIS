@@ -44,11 +44,14 @@
             (let ((dependencies (arm64-library-dependencies (at source-unit 1) nil)))
                 (cons source-unit (arm64-library-order-dependencies dependencies catalogue (cons name active) ordered))))))
 
-(defn arm64-closed-library-set (entry units)
+(defn arm64-plan-closed-library-set (entry units)
     (arm64-require (arm64-source-basename? entry) "Invalid native library entry name")
     (arm64-require (if (cons? units) (if (list? units) (< (length units) 33) false) false)
         "Expected a bounded nonempty native library set")
     (let ((catalogue (arm64-library-catalogue units nil)))
         (let ((ordered (arm64-library-order entry catalogue nil nil)))
             (arm64-require (= (length catalogue) (length ordered)) "Unreferenced native library unit")
-            (arm64-closed-source-units (reverse ordered)))))
+            (reverse ordered))))
+
+(defn arm64-closed-library-set (entry units)
+    (arm64-closed-source-units (arm64-plan-closed-library-set entry units)))

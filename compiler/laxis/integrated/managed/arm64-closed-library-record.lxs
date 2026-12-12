@@ -1,0 +1,105 @@
+; Assemble only trusted listings returned by the typed LAXIS unit compiler.
+; No file-supplied bytes, import addresses, callbacks, or executable mappings.
+; Reuse the audited branch, load/store, and immediate encoders. Add only the
+; remaining fixed encodings emitted by the typed backend.
+
+(defn arm64-library-reg3 (args base)
+    (arm64-require (= (length args) 3) "Invalid typed library register operands")
+    (+ base (+ (* 65536 (arm64-restart-reg (at args 2)))
+               (+ (* 32 (arm64-restart-reg (at args 1))) (arm64-restart-reg (car args))))))
+
+(defn arm64-library-reg-op (op)
+    (cond
+        ((eq? op "add") #x8b000000)
+        ((eq? op "sub") #xcb000000)
+        ((eq? op "and") #x8a000000)
+        ((eq? op "orr") #xaa000000)
+        ((eq? op "eor") #xca000000)
+        ((eq? op "mul") #x9b007c00)
+        ((eq? op "sdiv") #x9ac00c00)
+        (else nil)))
+
+(defn arm64-library-stur (args)
+    (arm64-require (= (length args) 3) "Invalid typed library spill")
+    (let ((imm (at args 2)))
+        (arm64-require (arm64-restart-final-char? imm "]") "Invalid typed library spill displacement")
+        (let ((delta (arm64-restart-scaled
+                    (arm64-restart-immediate (arm64-restart-span imm 0 (- (text-length imm) 1)) 256)
+                    1 -256 255)))
+            (+ #xf8000000 (+ (* 4096 (arm64-bits delta 512))
+                (+ (* 32 (arm64-restart-operand-base (at args 1) false)) (arm64-restart-reg (car args))))))))
+
+(defn arm64-library-movk (args)
+    (arm64-require (= (length args) 3) "Invalid typed library wide literal")
+    (let ((shift (at args 2))
+          (value (arm64-restart-scaled (arm64-restart-immediate (at args 1) 65535) 1 0 65535)))
+        (arm64-require (text-prefix? shift "lsl #") "Expected typed library lane selector")
+        (let ((lane (arm64-restart-scaled
+                    (arm64-restart-immediate (arm64-restart-span shift 4 (text-length shift)) 48) 16 1 3)))
+            (+ #xf2800000 (+ (* lane 2097152) (+ (* value 32) (arm64-restart-reg (car args))))))))
+
+(defn arm64-library-word (line labels site limit)
+    (if (eq? line "    ret") #xd65f03c0
+        (let ((op (arm64-restart-token line 4)))
+            (let ((args (arm64-restart-fields line (+ 5 (text-length op))))
+                  (base (arm64-library-reg-op op)))
+                (cond
+                    ((eq? op "stur") (arm64-library-stur args))
+                    ((eq? op "movk") (arm64-library-movk args))
+                    ((eq? op "cmp")
+                        (arm64-require (= (length args) 2) "Invalid typed library compare")
+                        (+ #xeb00001f (+ (* 65536 (arm64-restart-reg (at args 1)))
+                                       (* 32 (arm64-restart-reg (car args))))))
+                    ((eq? op "cset")
+                        (arm64-require (= (length args) 2) "Invalid typed library condition")
+                        (let ((condition (at args 1)))
+                            (arm64-require (if (eq? condition "lt") true (eq? condition "eq"))
+                                "Unknown typed library condition")
+                            (+ #x9a9f07e0 (+ (* 4096 (if (eq? condition "lt") 10 1))
+                                            (arm64-restart-reg (car args))))))
+                    ((eq? op "msub")
+                        (arm64-require (= (length args) 4) "Invalid typed library remainder operands")
+                        (+ (arm64-library-reg3 (list (car args) (at args 1) (at args 2)) #x9b008000)
+                           (* 1024 (arm64-restart-reg (at args 3)))))
+                    ((if base (not (text-prefix? (at args 2) "#")) false)
+                        (arm64-library-reg3 args base))
+                    (else (arm64-restart-encode-text-word line labels site limit nil)))))))
+
+(defn arm64-library-machine-words (lines labels limit)
+    (let ((out (array-list)) (site 0))
+        (loop (cons? lines)
+            (array-list-add! out (arm64-library-word (car lines) labels site limit))
+            (set lines (cdr lines))
+            (set site (+ site 4)))
+        (array-list->list out)))
+
+(defn arm64-library-listing (rows)
+    (if (null? rows) "" (text+ (at (car rows) 2) (arm64-library-listing (cdr rows)))))
+
+(defn arm64-library-export-offsets (symbols labels)
+    (if (null? symbols) nil
+        (let ((symbol (car symbols)))
+            (let ((match (arm64-restart-label-in labels (at symbol 2))))
+                (arm64-require (not (null? match)) "Missing canonical library export label")
+                (cons (list (text+ (car symbol)) (at symbol 1) (at match 1))
+                    (arm64-library-export-offsets (cdr symbols) labels))))))
+
+(defn arm64-library-graph-record (ordered linked labels)
+    (if (null? ordered) nil
+        (let ((src (car ordered)) (row (car linked)))
+            (cons (list (car src) (arm64-library-dependencies (at src 1) nil)
+                       (arm64-library-export-offsets (at row 1) labels))
+                (arm64-library-graph-record (cdr ordered) (cdr linked) labels)))))
+
+; (root-basename, dependency-first unit graph with own export byte
+; offsets/arities, little-endian ARM64 text words). No user-supplied listing.
+(defn arm64-closed-library-record (entry sources)
+    (let ((ordered (arm64-plan-closed-library-set entry sources)))
+        (let ((linked (arm64-closed-source-units ordered)))
+            (let ((listing (arm64-library-listing linked)))
+                (arm64-require (< (text-length listing) 1048577) "Native library listing limit")
+                (let ((layout (arm64-restart-text-layout listing)))
+                    (let ((labels (at layout 0)) (lines (at layout 1)) (size (at layout 2)))
+                        (arm64-require (if (< 0 size) (< size 65537) false) "Native library machine text limit")
+                        (list entry (arm64-library-graph-record ordered linked labels)
+                            (arm64-library-machine-words lines labels size))))))))
