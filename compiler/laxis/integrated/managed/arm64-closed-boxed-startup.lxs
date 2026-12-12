@@ -338,24 +338,26 @@
         (true (arm64-boxed-startup-value value visible prior label end depth params targets locals))))
 
 (defn arm64-boxed-cond-test (clauses index visible prior label end depth params targets locals self)
-    (if (null? clauses) "    mov x0, #0\n"
-        (let ((clause (car clauses)) (here (text+ label "_clause" index)))
-            (if (eq? (car clause) 'else)
-                (arm64-boxed-body (cdr clause) visible prior here end depth 0 params targets locals self)
-                (let ((next (text+ here "_next")) (done (text+ label "_cond_end")))
-                    (text+ (arm64-boxed-startup-value (car clause) visible prior
-                                (text+ here "_test") end depth params targets locals)
-                        "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_reader_native_value_truth\n"
-                        (arm64-boxed-branch-error end)
-                        "    cbz x0, " next "\n"
-                        (arm64-boxed-body (cdr clause) visible prior here end depth 0 params targets locals self)
-                        "    b " done "\n" next ":\n"
-                        (arm64-boxed-cond-test (cdr clauses) (+ index 1) visible prior
-                            label end depth params targets locals self)))))))
+    (let ((cursor index) (has-else false))
+        (let ((chunks (for/list ((clause clauses))
+            (let ((here (text+ label "_clause" cursor)))
+                (set cursor (+ cursor 1))
+                (if (eq? (car clause) 'else)
+                    (do (set has-else true)
+                        (arm64-boxed-body (cdr clause) visible prior here end depth 0 params targets locals self))
+                    (let ((next (text+ here "_next")) (done (text+ label "_cond_end")))
+                        (text+ (arm64-boxed-startup-value (car clause) visible prior
+                                    (text+ here "_test") end depth params targets locals)
+                            "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_reader_native_value_truth\n"
+                            (arm64-boxed-branch-error end)
+                            "    cbz x0, " next "\n"
+                            (arm64-boxed-body (cdr clause) visible prior here end depth 0 params targets locals self)
+                            "    b " done "\n" next ":\n")))))))
+            (text+ (apply text+ chunks) (if has-else "" "    mov x0, #0\n")))))
 
 (defn arm64-boxed-cond (expr visible prior label end depth params targets locals self)
-    (arm64-require (if (list? expr) (< (length expr) 34) false)
-        "Native cond requires at most 32 proper clauses")
+    (arm64-require (if (list? expr) (< (length expr) 130) false)
+        "Native cond requires at most 128 proper clauses")
     (arm64-require (if (arm64-boxed-unshadowed? 'cond visible prior params locals)
         (if (syntax-contextual? (car expr)) false (null? (arm64-boxed-target 'cond targets))) false)
         "Native cond is shadowed or contextual")
@@ -467,17 +469,17 @@
                     "    b " end "\n" done ":\n")))))
 
 (defn arm64-boxed-startup-arguments (args visible prior label end depth index params targets locals)
-    (if (null? args) ""
-        (text+ (arm64-boxed-startup-value (car args) visible prior
-                (text+ label "_a" index) end depth params targets locals)
-            "    str x0, [sp, #-16]!\n"
-            (arm64-boxed-startup-arguments (cdr args) visible prior label end depth (+ index 1) params targets locals))))
+    (let ((cursor index))
+        (apply text+ (for/list ((arg args))
+            (let ((here (text+ label "_a" cursor)))
+                (set cursor (+ cursor 1))
+                (text+ (arm64-boxed-startup-value arg visible prior here end depth params targets locals)
+                    "    str x0, [sp, #-16]!\n"))))))
 
 (defn arm64-boxed-startup-list-tail (count end)
-    (if (= count 0) ""
-        (text+ "    mov x2, x0\n    ldr x1, [sp], #16\n    ldr x0, [x29, #16]\n"
-            "    bl laxis_native_startup_pair\n" (arm64-boxed-branch-error end)
-            (arm64-boxed-startup-list-tail (- count 1) end))))
+    (let ((link (text+ "    mov x2, x0\n    ldr x1, [sp], #16\n    ldr x0, [x29, #16]\n"
+            "    bl laxis_native_startup_pair\n" (arm64-boxed-branch-error end))))
+        (apply text+ (map (fn (ignored) link) (range count)))))
 
 (defn arm64-boxed-quote-symbol-eq (value visible prior label end depth params targets locals)
     (let ((quoted (at value 2)) (literal (text+ label "_symbol")))
@@ -1052,7 +1054,7 @@
                         (if (null? (arm64-reader-lookup op visible))
                             (< (arm64-startup-binding-op (text+ op) prior) 0) false) false)
                     "Boxed startup constructor is shadowed")
-                (arm64-require (if (eq? op 'list) (< n 33) (= n 2)) "Wrong boxed startup constructor arity")
+                (arm64-require (if (eq? op 'list) (< n 257) (= n 2)) "Wrong boxed startup constructor arity")
                 (text+ (arm64-boxed-startup-arguments (cdr value) visible prior label end (+ depth 1) 0 params targets locals)
                     (if (eq? op 'list)
                         (text+ "    mov x0, #0\n" (arm64-boxed-startup-list-tail n end))

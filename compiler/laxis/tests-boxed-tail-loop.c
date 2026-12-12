@@ -148,6 +148,19 @@ static void lexical_assignment_checks(void) {
     CHECK(call(12,args,2)==second);
     CHECK(call(13,args,1)==-52);
 }
+static void wide_boxed_checks(void) {
+    CHECK(laxis_arena_scalar_payload(memory,call(14,(int64_t[]){word(0)},1))==0);
+    CHECK(laxis_arena_scalar_payload(memory,call(14,(int64_t[]){word(94)},1))==94);
+    CHECK(laxis_arena_scalar_payload(memory,call(14,(int64_t[]){word(96)},1))==-1);
+    long result=call(15,NULL,0);
+    for (long expected=1;expected<=180;++expected) {
+        CHECK(result>0);
+        CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,result))==expected);
+        result=laxis_arena_cdr(memory,result);
+    }
+    CHECK(result==0);
+    puts("PASS: wide ARM64 cond and list preserve branch and evaluation order");
+}
 int main(void) {
     pthread_attr_t attr;
     pthread_t t;
@@ -156,5 +169,6 @@ int main(void) {
     CHECK(pthread_create(&t,&attr,run,NULL)==0);
     CHECK(pthread_join(t,NULL)==0);
     lexical_assignment_checks();
+    wide_boxed_checks();
     puts("PASS: 1801 swaps on 32 KiB stack, caller arguments unchanged; real bc-find and boxed primitives");
 }

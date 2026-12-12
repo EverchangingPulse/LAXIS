@@ -38,8 +38,16 @@ cat > boxed_ops.lxs <<'LXS'
 (defn assignment-result (x y) (set x y))
 (defn assignment-error (x) (set x (car x)) x)
 LXS
+{
+    printf '(defn wide-cond (key) (cond'
+    for ((i=0; i<96; ++i)); do printf ' ((eq? key %d) %d)' "$i" "$i"; done
+    printf ' (else -1)))\n'
+    printf '(defn wide-list () (let ((n 0)) (list'
+    for ((i=0; i<180; ++i)); do printf ' (set n (+ n 1))'; done
+    printf ')))\n'
+} >> boxed_ops.lxs
 "$root/build-closed-source-assembly.sh" --boxed-entries \
-    tailrec.lxs:walk,bytecode.lxs:bc-find,boxed_ops.lxs:boxed-eq2,boxed_ops.lxs:boxed-at2,boxed_ops.lxs:boxed-add2,boxed_ops.lxs:boxed-f64-literal,boxed_ops.lxs:boxed-negative-zero,boxed_ops.lxs:boxed-big-positive,boxed_ops.lxs:boxed-big-negative,boxed_ops.lxs:boxed-big-small,boxed_ops.lxs:boxed-big-boundary,boxed_ops.lxs:rewrite,boxed_ops.lxs:assignment-result,boxed_ops.lxs:assignment-error \
+    tailrec.lxs:walk,bytecode.lxs:bc-find,boxed_ops.lxs:boxed-eq2,boxed_ops.lxs:boxed-at2,boxed_ops.lxs:boxed-add2,boxed_ops.lxs:boxed-f64-literal,boxed_ops.lxs:boxed-negative-zero,boxed_ops.lxs:boxed-big-positive,boxed_ops.lxs:boxed-big-negative,boxed_ops.lxs:boxed-big-small,boxed_ops.lxs:boxed-big-boundary,boxed_ops.lxs:rewrite,boxed_ops.lxs:assignment-result,boxed_ops.lxs:assignment-error,boxed_ops.lxs:wide-cond,boxed_ops.lxs:wide-list \
     "$bootstrap" tailrec.S tailrec.lxs "$root/../../lib/bytecode.lxs" boxed_ops.lxs
 for n in 0 1; do
     grep -Eq "^[[:space:]]+b \.Llinked_boxed_${n}_loop$" tailrec.S
