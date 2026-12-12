@@ -104,6 +104,7 @@
         ((eq? op 'laxon-read-string) "laxis_reader_native_laxon_read_string")
         ((eq? op 'laxon-read-number) "laxis_reader_native_laxon_read_number")
         ((eq? op 'laxon-skip-space) "laxis_reader_native_laxon_skip_space")
+        ((eq? op 'text-prefix-codepoint-offset) "laxis_reader_native_text_prefix_at_codepoints")
         ((eq? op 'instance?) "laxis_reader_native_instance_p")
         ((eq? op 'raw-slot) "laxis_reader_native_raw_slot")
         ((eq? op 'dictionary-contains?) "laxis_reader_native_dictionary_contains")

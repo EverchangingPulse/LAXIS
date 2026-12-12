@@ -1013,6 +1013,25 @@ fi
           git-admin-patch-path git-admin-ignore git-report-operation git-admin-action git-history-event
           git-admin-dependency-events git-action git-watch-result)))
 
+(defn launch-github-api-actions (forms)
+    (append
+        '((defn github-json-parse (source) (laxon-parse source))
+          (defn github-json-field (object key fallback) (laxon-get object key fallback))
+          (defn github-json-items (value) (laxon-items value))
+          (defn github-json-object (fields) (laxon-stringify (list 'json-object fields)))
+          (defn github-limit (value maximum)
+              (let ((end (text-prefix-codepoint-offset value maximum)))
+                  (if (< end (text-length value)) (text+ (text-slice value 0 end) "…") value))))
+        (map (fn (name)
+            (let ((form (launch-scalar-definition forms name)))
+                (if (eq? name 'github-http-result)
+                    (launch-rewrite-exact form '(read header) '(git-editor-number header)) form)))
+            '(github-api github-endpoint github-list github-positive-id? github-object-id github-text
+              github-entry github-list-result github-select-entry github-detail-result github-confirm
+              github-confirmed github-detail-action github-review-body github-merge-method github-issue-comment
+              github-menu-action github-create-head github-create-base github-create-title github-create-body
+              github-report-line github-report github-http-result github-routed-result github-event))))
+
 (defn launch-alien-travel-command (library)
     (let ((form (launch-scalar-definition library 'alien-travel-command)))
         (arm64-require (= (at form 2) '(name old position tip log next before after redo))
@@ -2003,6 +2022,7 @@ fi
                        (launch-git-origin-stash-actions forms)
                        (launch-git-admin-actions forms)
                        (read (text+ "(" (read-text-file "laxon.lxs") "\n)"))
+                       (launch-github-api-actions forms)
                        (launch-renderer-declarations forms '(terminal-command) "native terminal routing")
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)

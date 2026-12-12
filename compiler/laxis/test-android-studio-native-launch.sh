@@ -125,6 +125,23 @@ cat > dispatch.lxs <<'LXS'
                         (let ((unsafe build-action) (notice git-output))
                             (git-admin-url "https://github.com/account/repo.git")
                             (list approval command cancelled unsafe notice build-action git-admin-command))))))
+        ((eq? event "ui-github-response")
+            (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
+                (github-open)
+                (github-origin-result "Git fixture\nhttps://github.com/account/repo.git\n[exit 0]")
+                (github-event "github-menu-action" "issues")
+                (set build-action nil)
+                (github-event "github-result" "999\n200\n[{\"number\":99,\"title\":\"stale\"}]")
+                (let ((stale build-action))
+                    (github-event "github-result" "1\n200\n[{\"number\":17,\"title\":\"Café\"}]")
+                    (let ((entries github-entries) (listed build-action))
+                        (github-event "github-selected" "17")
+                        (github-event "github-result" "2\n200\n{\"title\":\"Café\",\"state\":\"open\"}")
+                        (github-event "github-issue-comment" "Café \"quote\"\n")
+                        (let ((approval build-action) (request github-confirmation))
+                            (github-event "github-confirmed" "no")
+                            (list stale entries listed approval request github-confirmation
+                                (github-limit "A🧪éZ" 3)))))))
         ((eq? event "ui-git-origin-stash")
             (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
                 (github-open)
@@ -392,6 +409,7 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-dependencies-stale
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-origin-valid
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-origin-unsafe
+        timeout 15 "$qemu" ./launch "$mode" dispatch-github-response
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-admin-guarded
         timeout 15 "$qemu" ./launch "$mode" dispatch-text-valid-utf8
         timeout 15 "$qemu" ./launch "$mode" dispatch-laxon-string

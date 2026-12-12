@@ -681,3 +681,24 @@
     (let ((arena (native_arena env)))
         (let ((length (native_text_size arena source)))
             (native_box_word env (if (< 0 length) (ss_git_decimal arena source 0 length 0) -1)))))
+
+; Return the byte boundary after at most this many Unicode scalars, without
+; constructing a boxed list or allocating a copy of the input.
+(defn ss_prefix_at_codepoints ((arena :i64) (source :i64) (count :i64)
+                               (pos :i64) (length :i64)) :i64
+    (if (if (= count 0) 1 (= pos length)) pos
+        (let ((byte (native_text_byte arena source pos)))
+            (if (< byte 0) -52
+                (let ((end (ss_utf8_next arena source pos byte)))
+                    (if (< end 0) -52
+                        (ss_prefix_at_codepoints arena source (- count 1) end length)))))))
+
+(defn native_text_prefix_at_codepoints ((env :i64) (source :i64) (limit :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (= (native_value_kind arena limit) 3)
+            (let ((count (native_scalar_payload arena limit))
+                  (length (native_text_size arena source)))
+                (if (if (< count 0) 1 (< length 0)) -52
+                    (let ((end (ss_prefix_at_codepoints arena source count 0 length)))
+                        (if (< end 0) end (native_box_word env end)))))
+            -52)))
