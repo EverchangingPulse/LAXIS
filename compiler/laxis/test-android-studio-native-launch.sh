@@ -321,6 +321,11 @@ cat > dispatch.lxs <<'LXS'
         ((eq? event "standalone-native-plan") (studio-project-export-plan argument))
         ((eq? event "standalone-native-inputs") (studio-project-export-inputs argument))
         ((eq? event "project-apk") (do (set project argument) (ps-project-apk) (list build-action status)))
+        ((eq? event "ui-native-build-handoff")
+            (do (set project "dependency") (set package-suffix "newapp")
+                (set build-entry (if (eq? argument "match") "projects/dependency/src/dep.lxs"
+                    "projects/dependency/src/other.lxs"))
+                (request-build) (list build-action build-report)))
         ((eq? event "ui-project-properties")
             (do (set project "planner") (set project-prefix "projects/planner/")
                 (set selected-module "projects/planner/modules/base/base.lxd")
@@ -567,6 +572,8 @@ LXS
         printf '%s\n' '; comment retained' '(defn dispatch (event argument state) (throw (condition :error "Never evaluated by capture")))' > "$mode/projects/dependency/src/dep.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-export-inputs
         timeout 15 "$qemu" ./launch "$mode" dispatch-export-handoff
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-build-match
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-build-mismatch
         printf '%s\n' '(defn dispatch (event event state) nil)' > "$mode/projects/dependency/src/dep.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-export-bad-dispatch
         printf '%s\n' '(defn dispatch (event argument state) nil)' '(defn dispatch (event argument state) nil)' > "$mode/projects/dependency/src/dep.lxs"

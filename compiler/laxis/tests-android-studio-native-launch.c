@@ -538,6 +538,31 @@ static int device_capabilities_dispatch(int fd) {
     return 0;
 }
 
+static int request_build_dispatch(int fd,int match) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t rows=laxis_studio_dispatch(&env,fd,str("ui-native-build-handoff"),str(match?"match":"mismatch"),empty);
+    if (rows<0) fprintf(stderr,"Build handoff returned %lld\n",(long long)rows);
+    CHECK(rows>0);
+    const int64_t action=laxis_arena_car(memory,rows);
+    const int64_t report=laxis_arena_car(memory,laxis_arena_cdr(memory,rows));
+    if (match) {
+        expect_text(laxis_arena_car(memory,action),"save-native-build-inputs");
+        const int64_t body=laxis_arena_car(memory,laxis_arena_cdr(memory,laxis_arena_cdr(memory,action)));
+        const int64_t plan=laxis_arena_car(memory,laxis_arena_cdr(memory,laxis_arena_cdr(memory,body)));
+        expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,plan)),"org.nativelisp.newapp");
+        expect_text(report,"Native APK build inputs ready to save. No APK has been built.");
+    } else {
+        CHECK(action==0);
+        const struct text_view message=laxis_arena_text_view(memory,report);
+        CHECK(view_contains(message,"must match the project's declared entry"));
+    }
+    puts(match ? "PASS: native Build action exports verified SDK inputs and honors the selected suffix"
+        : "PASS: native Build action refuses a mismatched project entry");
+    return 0;
+}
+
 static int layout_edits_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1486,6 +1511,8 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-git-admin-guarded") ? git_admin_dispatch(fd) :
             !strcmp(argv[2],"dispatch-device-capabilities") ? device_capabilities_dispatch(fd) :
             !strcmp(argv[2],"dispatch-callable-slots") ? callable_slots_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-native-build-match") ? request_build_dispatch(fd,1) :
+            !strcmp(argv[2],"dispatch-native-build-mismatch") ? request_build_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-layout-native-edits") ? layout_edits_dispatch(fd) :
             !strcmp(argv[2],"dispatch-layout-style-route") ? layout_style_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-layout-designer-route") ? layout_style_dispatch(fd,1) :

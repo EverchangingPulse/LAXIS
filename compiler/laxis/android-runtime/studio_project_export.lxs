@@ -98,3 +98,40 @@
                 (set build-action (list "save-native-build-inputs" (text+ project "-native-apk-inputs.json")
                     (list "LAXIS-STANDALONE-INPUTS" 1 (at inputs 1) (at inputs 2)))))
             (do (set build-report (at inputs 1)) (set status build-report)))))
+
+; The old Build action is kept, but cannot select the disconnected exporter.
+; It uses the same validated, source-only handoff as Project APK.
+(defn studio-apk-suffix? (suffix)
+    (if (if (string? suffix) (= (text-length suffix) 6) false)
+        (if (eq? suffix "studio") false
+            (if (text-contains? "abcdefghijklmnopqrstuvwxyz" (text-slice suffix 0 1))
+                (sequence-all? (fn (index)
+                    (text-contains? "abcdefghijklmnopqrstuvwxyz0123456789"
+                        (text-slice suffix index (+ index 1)))) (range 6)) false))
+        false))
+
+(defn studio-build-report (message)
+    (set build-report message)
+    (set status message)
+    unit)
+
+(defn request-build ()
+    (set build-action nil)
+    (if (eq? build-entry studio-entry)
+        (studio-build-report "Studio self-build still requires a fully linked native Studio image.")
+        (if (not (studio-apk-suffix? package-suffix))
+            (studio-build-report "Invalid package suffix. Use six lowercase letters/digits, starting with a letter; not studio.")
+            (let ((plan (studio-project-export-plan project)))
+                (if (car plan)
+                    (if (eq? build-entry (at plan 8))
+                        (let ((captured (studio-project-export-capture (at plan 9) nil 0 false))
+                              (id (text+ "org.nativelisp." package-suffix)))
+                            (if (car captured)
+                                (do
+                                    (set panel "Build")
+                                    (studio-build-report "Native APK build inputs ready to save. No APK has been built.")
+                                    (set build-action (list "save-native-build-inputs" (text+ project "-native-apk-inputs.json")
+                                        (list "LAXIS-STANDALONE-INPUTS" 1 (with-at plan 1 id) (at captured 1)))))
+                                (studio-build-report (at captured 1))))
+                        (studio-build-report "The selected APK entry must match the project's declared entry. Use Project Settings to change it."))
+                    (studio-build-report (at plan 1)))))))
