@@ -30,6 +30,10 @@ grep -Fq 'Boxed initializer needs an earlier binding: unknown-root-binding' unkn
 test ! -e unknown.S
 cat > dispatch.lxs <<'LXS'
 (defn studio-entry () true)
+(defn verify-native-nontail (n)
+    (if (= n 0) 0 (+ 1 (verify-native-nontail (- n 1)))))
+(defn verify-native-nontail-error (n)
+    (if (= n 0) (error "recursive failure") (+ 1 (verify-native-nontail-error (- n 1)))))
 (defn verify-trace-leaf () (error "bad input"))
 (defn verify-trace-middle () (verify-trace-leaf))
 (defn verify-trace-normal () 42)
@@ -332,6 +336,12 @@ cat > dispatch.lxs <<'LXS'
                       (funcall product 7 9) (funcall lt 1 2) (funcall gt 1 2)
                       (funcall le 2 2) (funcall ge 9007199254740993 9007199254740992.0)
                       (funcall equal 42 42))))
+        ((eq? event "ui-native-nontail")
+            (cond
+              ((eq? argument "limit") (verify-native-nontail 200))
+              ((eq? argument "error")
+                (try (verify-native-nontail-error 5) (catch error c (condition-trace c))))
+              (else (verify-native-nontail 24))))
         ((eq? event "ui-native-try-cleanup")
             (let ((ticking false) (order 0))
                 (cond
@@ -816,6 +826,7 @@ LXS
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-syntax-origin
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-forwarding
         timeout 15 "$qemu" ./launch "$mode" dispatch-native-try-cleanup
+        timeout 15 "$qemu" ./launch "$mode" dispatch-native-nontail
         grep -Fxq '(+ 12 30)' "$mode/projects/planner/src/main.lxs"
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         printf '%s\n' '(- 9 2)' > "$mode/projects/planner/src/main.lxs"

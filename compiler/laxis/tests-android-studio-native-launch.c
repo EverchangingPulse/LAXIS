@@ -557,6 +557,29 @@ static int numeric_functions_dispatch(int fd) {
     return 0;
 }
 
+static int native_nontail_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    const struct laxis_studio_text event=str("ui-native-nontail");
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    for (int repeat=0;repeat<2;++repeat) {
+        const int64_t value=laxis_studio_dispatch(&env,fd,event,empty,empty);
+        CHECK(laxis_arena_kind(memory,value)==3 && laxis_arena_scalar_payload(memory,value)==24);
+        CHECK(env.native_trace_frame==NULL);
+        int64_t trace=laxis_studio_dispatch(&env,fd,event,str("error"),empty);
+        for (int i=0;i<6;++i) {
+            CHECK(trace>0);
+            expect_text(laxis_arena_car(memory,laxis_arena_car(memory,trace)),"verify-native-nontail-error");
+            trace=laxis_arena_cdr(memory,trace);
+        }
+        CHECK(env.native_trace_frame==NULL);
+        CHECK(laxis_studio_dispatch(&env,fd,event,str("limit"),empty)==-53);
+        CHECK(env.native_trace_frame==NULL);
+    }
+    puts("PASS: native non-tail recursion respects its call-depth bound and unwinds cleanly");
+    return 0;
+}
+
 static int native_try_cleanup_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     const struct laxis_studio_text event=str("ui-native-try-cleanup");
@@ -2016,6 +2039,7 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-native-syntax-origin") ? native_syntax_origin_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-forwarding") ? native_forwarding_dispatch(fd) :
             !strcmp(argv[2],"dispatch-native-try-cleanup") ? native_try_cleanup_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-native-nontail") ? native_nontail_dispatch(fd) :
             !strcmp(argv[2],"dispatch-compiler-inspector") ? compiler_inspector_dispatch(fd) :
             !strcmp(argv[2],"dispatch-save-all") ? save_all_dispatch(fd) :
             !strcmp(argv[2],"dispatch-create-module") ? create_module_dispatch(fd) :

@@ -207,12 +207,18 @@ struct laxis_native_trace_frame {
     struct laxis_native_trace_frame *previous;
     const unsigned char *name;
     int64_t length;
+    unsigned depth;
 };
-_Static_assert(sizeof(struct laxis_native_trace_frame)==24, "ARM64 trace frame ABI");
-INTERNAL void laxis_native_trace_enter(struct laxis_environment *env,
+_Static_assert(sizeof(struct laxis_native_trace_frame)==32, "ARM64 trace frame ABI");
+INTERNAL int64_t laxis_native_trace_enter(struct laxis_environment *env,
         struct laxis_native_trace_frame *frame,const unsigned char *name,int64_t length) {
-    *frame=(struct laxis_native_trace_frame){env->native_trace_frame,name,length};
+    enum { STUDIO_NATIVE_FRAME_LIMIT=96 };
+    struct laxis_native_trace_frame *previous=env->native_trace_frame;
+    const unsigned depth=previous ? previous->depth+1 : 1;
+    if (depth>STUDIO_NATIVE_FRAME_LIMIT) return -53;
+    *frame=(struct laxis_native_trace_frame){previous,name,length,depth};
     env->native_trace_frame=frame;
+    return 0;
 }
 INTERNAL int64_t laxis_native_trace_leave(struct laxis_environment *env,
         struct laxis_native_trace_frame *frame,int64_t result) {
