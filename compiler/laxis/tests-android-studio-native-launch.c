@@ -345,6 +345,33 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int export_inputs_dispatch(int fd,int invalid) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const int64_t reply=laxis_studio_dispatch(&env,fd,str("standalone-native-inputs"),str("dependency"),empty);
+    if (reply<0) fprintf(stderr,"Standalone export inputs returned %lld\n",(long long)reply);
+    CHECK(reply>0 && laxis_arena_scalar_payload(memory,laxis_arena_car(memory,reply))==!invalid);
+    int64_t rows=laxis_arena_cdr(memory,reply);
+    if (invalid) {
+        char expected[180];
+        CHECK(snprintf(expected,sizeof expected,
+            "projects/dependency/src/dep.lxs at byte %d: Provide exactly one dispatch with three distinct plain parameters.",
+            invalid==2 ? 43 : 0)>0);
+        expect_text(laxis_arena_car(memory,rows),expected);
+        puts("PASS: standalone export capture rejects an invalid or repeated dispatch declaration");
+    } else {
+        const int64_t sources=laxis_arena_car(memory,laxis_arena_cdr(memory,rows));
+        const int64_t entry=laxis_arena_car(memory,sources);
+        CHECK(laxis_arena_cdr(memory,sources)==0);
+        expect_text(laxis_arena_car(memory,entry),"projects/dependency/src/dep.lxs");
+        expect_text(laxis_arena_car(memory,laxis_arena_cdr(memory,entry)),
+            "; comment retained\n(defn dispatch (event argument state) (throw (condition :error \"Never evaluated by capture\")))\n");
+        puts("PASS: standalone export captures exact source bytes without calling dispatch");
+    }
+    return 0;
+}
+
 static int export_plan_dispatch(int fd,int symlink) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -688,6 +715,9 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-project-test-fail") ? project_test_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-project-test-linked") ? project_test_dispatch(fd,2) :
             !strcmp(argv[2],"dispatch-export-plan") ? export_plan_dispatch(fd,0) :
+            !strcmp(argv[2],"dispatch-export-inputs") ? export_inputs_dispatch(fd,0) :
+            !strcmp(argv[2],"dispatch-export-bad-dispatch") ? export_inputs_dispatch(fd,1) :
+            !strcmp(argv[2],"dispatch-export-duplicate-dispatch") ? export_inputs_dispatch(fd,2) :
             !strcmp(argv[2],"dispatch-export-symlink") ? export_plan_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-project-run-linked") ? project_run_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-dependency-cycle") ? dependency_edit_dispatch(fd,1) :
