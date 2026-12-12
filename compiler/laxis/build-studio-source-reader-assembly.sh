@@ -13,16 +13,17 @@ cd "$work"
         cat -- "$root/integrated/managed/arm64-$unit.lxs"; printf '\n'
     done
     cat <<'LXS'
-(defn emit-guest-reader-descriptor (lane)
+(defn emit-guest-reader-descriptor (lane arity)
     (let ((descriptor (text+ "laxis_circular_descriptor_guest_read_" lane)))
         (text+ ".pushsection .data.rel.ro.local,\"aw\",%progbits\n.p2align 3\n"
             ".global " descriptor "\n.hidden " descriptor "\n" descriptor ":\n"
-            "    .quad -2, 0, laxis_reader_native_guest_read_" lane "\n.popsection\n")))
+            "    .quad " arity ", 0, laxis_reader_native_guest_read_" lane "\n.popsection\n")))
 
 (defn emit (src)
     (list true (text+
-        (emit-guest-reader-descriptor "phase")
-        (emit-guest-reader-descriptor "runtime")
+        (emit-guest-reader-descriptor "phase" -2)
+        (emit-guest-reader-descriptor "runtime" -2)
+        (emit-guest-reader-descriptor "runtime_next" 3)
         ".text\n.p2align 2\n.hidden laxis_guest_read_no_input\nlaxis_guest_read_no_input:\n    cbnz x1, .Lguest_read_runtime_failure\n    adrp x1, .Lguest_read_no_input\n    add x1, x1, :lo12:.Lguest_read_no_input\n    mov x2, #46\n    b laxis_native_startup_literal_text\n.Lguest_read_runtime_failure:\n    adrp x1, .Lguest_read_runtime_message\n    add x1, x1, :lo12:.Lguest_read_runtime_message\n    mov x2, #(.Lguest_read_runtime_end - .Lguest_read_runtime_message)\n    b laxis_native_startup_literal_text\n.hidden laxis_guest_reader_error_type\nlaxis_guest_reader_error_type:\n    adrp x1, .Lguest_reader_error_type\n    add x1, x1, :lo12:.Lguest_reader_error_type\n    mov x2, #6\n    b laxis_native_intern_build_symbol\n.pushsection .rodata,\"a\",%progbits\n.Lguest_read_no_input:\n    .ascii \"interactive read unavailable in compiler phase\"\n.Lguest_read_runtime_message:\n    .ascii \"no interactive input source is set\"\n.Lguest_read_runtime_end:\n.Lguest_reader_error_type:\n    .ascii \":error\"\n.popsection\n"
         ; Stack arguments are private to the call, including reentrant readers.
         ".text\n.p2align 2\n.hidden laxis_guest_reader_dispatch\nlaxis_guest_reader_dispatch:\n    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    stp x2, x3, [sp, #16]\n    mov x2, #-1\n    add x3, sp, #16\n    mov x4, #2\n    bl laxis_reader_native_apply\n    ldp x29, x30, [sp], #32\n    ret\n"

@@ -1209,11 +1209,12 @@
             (= (arm64-startup-binding-op "%studio-runtime-reader-capability" prior) 12) false)))
 
 (defn arm64-boxed-guest-reader-lane (name prior)
-    (if (eq? name '%guest-read)
-        (if (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12) "phase"
-            (if (= (arm64-startup-binding-op "%studio-runtime-reader-capability" prior) 12)
-                "runtime" nil))
-        nil))
+    (let ((phase (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12))
+          (runtime (= (arm64-startup-binding-op "%studio-runtime-reader-capability" prior) 12)))
+        (if (eq? name '%guest-read)
+            (if phase "phase" (if runtime "runtime" nil))
+            (if (if (eq? name '%guest-read-next) (if phase false runtime) false)
+                "runtime_next" nil))))
 
 (defn arm64-boxed-studio-primitive-value (name end)
     (let ((circular (arm64-boxed-circular-primitive name)))
