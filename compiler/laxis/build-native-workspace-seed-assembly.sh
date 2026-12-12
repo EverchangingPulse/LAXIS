@@ -2782,6 +2782,25 @@ fi
                         (launch-renderer-declarations studio '(debug-continue debug-break debug-watch)
                             "Debug navigation")))))))
 
+(defn launch-live-source-guard (forms)
+    (append
+        (launch-renderer-declarations forms '(ide-live-sync-editor) "editor live-source synchronization")
+        '((defn ide-live-command (operation edited)
+            (ide-live-sync-editor edited)
+            (set build-action nil)
+            (let ((reason
+                (if (member? operation '("apply" "rollback"))
+                    (let ((target (if (eq? operation "rollback") ide-live-previous ide-live-entry)))
+                        (if (host-file-present? target)
+                            (if (if (eq? active target) observer-dirty false)
+                                "Save the edited IDE source before building its native image."
+                                "Live Reload requires a verified native Studio image. The running image was not changed.")
+                            "No saved IDE source or previous version exists."))
+                    "Unknown IDE reload operation.")))
+                (set status reason)
+                (set layout-message reason)
+                (view))))))
+
 (defn launch-production-declarations (forms)
     ; Build-owned source only. The ABI wrappers call the deployed functions;
     ; they do not supply UI policy or swallow missing native lowerings.
@@ -2815,6 +2834,7 @@ fi
         (launch-editor-actions forms)
         (launch-renderer-declarations forms '(adaptive-window adaptive-track) "adaptive window and event routing")
         (launch-renderer-declarations forms '(layout-panel-resize) "adaptive panel resize")
+        (launch-live-source-guard forms)
         (launch-project-command forms)
         (launch-ui-router forms)
         (launch-alien-library)
