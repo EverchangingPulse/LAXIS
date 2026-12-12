@@ -258,6 +258,20 @@ INTERNAL int64_t laxis_native_trace_label(struct laxis_environment *env,int64_t 
     return laxis_native_startup_literal_text(env,(const unsigned char *)name,(int64_t)strlen(name));
 }
 
+/* Source reader transport: semantics and classification stay in LAXIS. */
+extern int64_t laxis_native_intern_build_symbol(struct laxis_environment*,const unsigned char*,int64_t);
+INTERNAL int64_t laxis_native_source_symbol(struct laxis_environment *env,int64_t source,int64_t begin,int64_t end) {
+    if (!env || !env->arena || begin<0 || end<=begin || end-begin>128) return -52;
+    const struct laxis_native_text_view view=laxis_arena_text_view(env->arena,source);
+    if (!view.data || (uint64_t)end>view.length) return -52;
+    return laxis_native_intern_build_symbol(env,view.data+begin,end-begin);
+}
+INTERNAL int64_t laxis_native_source_prefix(struct laxis_environment *env,int64_t kind) {
+    static const char *const names[]={"quote","quasiquote","unquote","unquote-splicing"};
+    if (kind<0 || kind>3) return -52;
+    return laxis_native_intern_build_symbol(env,(const unsigned char*)names[kind],(int64_t)strlen(names[kind]));
+}
+
 static int64_t box_immutable_scalar(struct laxis_environment *env,int64_t kind,
         int64_t word,int64_t *committed) {
     if (committed && *committed>0) return *committed;

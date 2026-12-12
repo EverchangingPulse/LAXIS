@@ -17,7 +17,7 @@
             (list true (text+ body ".section .note.GNU-stack,\"\",%progbits\n")))
         (let ((span (car spans)))
             (let ((start (car span)) (end (at span 1)))
-                (let ((result (studio-scalar-preview-source (text-slice source start end))))
+                (let ((result (studio-scalar-preview (at span 2))))
                     (if (car result)
                         (studio-asm-source-next source (cdr spans) (+ index 1)
                             (cons (studio-asm-form-label (at result 2) index) chunks))
@@ -25,13 +25,13 @@
                             (text+ "Form " index " at byte " start ": " (at result 1)))))))))
 
 (defn studio-asm-source (source)
-    (let ((scanned (studio-source-spans source)))
+    (let ((scanned (studio-source-forms source)))
         (if (car scanned)
             (let ((spans (at scanned 1)))
                 (if (null? spans) (list false "No source forms")
                     (if (< 32 (length spans)) (list false "Scalar assembly is limited to 32 forms per file")
                         (studio-asm-source-next source spans 1 nil))))
-            (list false (text+ "Invalid source form at byte " (at scanned 1))))))
+            (list false (text+ "Invalid or unsupported source form at byte " (at scanned 1))))))
 
 (defn studio-asm-cache-find (path source chosen items)
     (if (null? items) nil

@@ -532,6 +532,112 @@
                                         (ss_span_reply env 0 (native_box_word env problem)))))
                             (ss_span_reply env 0 (native_box_word env utf8)))))))))
 
+; Materialize source values from ranges already checked by ss_form.  No
+; layout-data parser or evaluator participates. Unsupported numeric types are
+; rejected until their native representation is available.
+(defn ss_value_digits ((arena :i64) (source :i64) (pos :i64) (end :i64)
+                       (base :i64) (value :i64)) :i64
+    (if (= pos end) value
+        (ss_value_digits arena source (+ pos 1) end base
+            (- (* value base) (ss_hex_digit (native_text_byte arena source pos))))))
+
+(defn ss_value_integer ((env :i64) (arena :i64) (source :i64) (pos :i64) (end :i64)) :i64
+    (let ((sign (ss_sign (native_text_byte arena source pos))))
+        (let ((start (+ pos sign)))
+            (let ((base (ss_radix arena source start)))
+                (let ((digits (if base (ss_radix_start arena source start pos) start))
+                      (radix (if base base 10)))
+                    (let ((negative (if (= (native_text_byte arena source pos) 45) 1
+                                      (if (= digits (+ start 3))
+                                          (= (native_text_byte arena source (+ start 2)) 45) 0))))
+                        (if (if (< digits end)
+                                (ss_integer_fits arena source digits end radix negative 0) 0)
+                            (let ((value (ss_value_digits arena source digits end radix 0)))
+                                (native_box_word env (if negative value (- 0 value))))
+                            -52)))))))
+
+(defn ss_value_atom ((env :i64) (arena :i64) (source :i64) (pos :i64) (end :i64)) :i64
+    (if (ss_key arena source pos 4 0) 0
+        (if (ss_key arena source pos 5 0) (native_box_bool env 1)
+        (if (ss_key arena source pos 6 0) (native_box_bool env 0)
+        (if (ss_key arena source pos 7 0) (native_box_unit env)
+            (if (ss_number arena source pos end)
+                (ss_value_integer env arena source pos end)
+                (native_source_symbol env source pos end)))))))
+
+(defn ss_value_prefix ((env :i64) (arena :i64) (source :i64) (pos :i64) (depth :i64)) :i64
+    (let ((byte (native_text_byte arena source pos)))
+        (let ((kind (if (= byte 39) 0 (if (= byte 96) 1
+                          (if (= (native_text_byte arena source (+ pos 1)) 64) 3 2))))
+              (operand (ss_prefixed_operand arena source pos byte)))
+            (let ((value (ss_value env arena source operand (+ depth 1))))
+                (if (< value 0) value
+                    (let ((name (native_source_prefix env kind)))
+                        (if (< name 0) name
+                            (let ((tail (native_pair env value 0)))
+                                (if (< tail 0) tail (native_pair env name tail))))))))))
+
+(defn ss_value_list ((env :i64) (arena :i64) (source :i64) (pos :i64)
+                     (close :i64) (depth :i64) (reversed :i64)) :i64
+    (let ((begin (ss_skip arena source pos)))
+        (let ((byte (native_text_byte arena source begin)))
+            (if (= byte close) (native_reverse_tail env arena reversed 0)
+                (if (ss_dot arena source begin)
+                    (let ((tail (ss_value env arena source (+ begin 1) depth)))
+                        (if (< tail 0) tail (native_reverse_tail env arena reversed tail)))
+                    (let ((end (ss_form arena source begin depth)))
+                        (if (< end 0) -52
+                            (let ((head (ss_value env arena source begin depth)))
+                                (if (< head 0) head
+                                    (let ((next (native_pair env head reversed)))
+                                        (if (< next 0) next
+                                            (ss_value_list env arena source end close depth next))))))))))))
+
+(defn ss_value ((env :i64) (arena :i64) (source :i64) (pos :i64) (depth :i64)) :i64
+    (if (< depth 128)
+        (let ((begin (ss_skip arena source pos)))
+            (let ((byte (native_text_byte arena source begin)))
+                (let ((end (ss_form arena source begin depth)))
+                    (if (< end 0) -52
+                        (let ((close (ss_open byte)))
+                            (if close (ss_value_list env arena source (+ begin 1) close (+ depth 1) 0)
+                                (if (= byte 34) (native_source_string env source begin end)
+                                    (if (ss_prefix byte) (ss_value_prefix env arena source begin depth)
+                                        (ss_value_atom env arena source begin end)))))))))
+        -53))
+
+(defn ss_value_rows ((env :i64) (arena :i64) (source :i64) (length :i64)
+                     (pos :i64) (rows :i64)) :i64
+    (let ((begin (ss_skip arena source pos)))
+        (if (= begin length) (ss_span_reply env 1 (native_reverse_tail env arena rows 0))
+            (let ((end (ss_form arena source begin 0)))
+                (let ((value (ss_value env arena source begin 0)))
+                    (if (< value 0) (if (= value -52) (ss_span_reply env 0 (native_box_word env begin)) value)
+                        (let ((first (native_box_word env begin)) (last (native_box_word env end)))
+                            (if (< first 0) first
+                                (if (< last 0) last
+                                    (let ((tail (native_pair env value 0)))
+                                        (if (< tail 0) tail
+                                            (let ((middle (native_pair env last tail)))
+                                                (if (< middle 0) middle
+                                                    (let ((row (native_pair env first middle)))
+                                                        (if (< row 0) row
+                                                            (let ((next (native_pair env row rows)))
+                                                                (if (< next 0) next
+                                                                    (ss_value_rows env arena source length end next))))))))))))))))))
+
+(defn native_source_forms ((env :i64) (source :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((length (native_text_size arena source)))
+            (if (< length 0) length
+                (if (< 1048576 length) -53
+                    (let ((utf8 (ss_utf8_problem arena source length 0)))
+                        (if (< utf8 0)
+                            (let ((problem (ss_span_problem arena source length 0 0)))
+                                (if (= problem -1) (ss_value_rows env arena source length 0 0)
+                                    (if (< problem 0) problem (ss_span_reply env 0 (native_box_word env problem)))))
+                            (ss_span_reply env 0 (native_box_word env utf8)))))))))
+
 ; POSIX path component splitting for manifest lookups. Walk raw bytes and
 ; allocate only the final components, not boxed offsets for every byte.
 (defn ss_path_prepend ((env :i64) (source :i64) (begin :i64) (end :i64) (parts :i64)) :i64

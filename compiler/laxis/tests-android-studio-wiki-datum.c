@@ -14,6 +14,7 @@ extern int64_t laxis_arena_kind(void *,int64_t);
 extern int64_t laxis_native_wiki_read_data(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_source_string(struct laxis_environment *,int64_t,int64_t,int64_t);
 extern int64_t laxis_reader_native_source_spans(struct laxis_environment *,int64_t);
+extern int64_t laxis_reader_native_source_forms(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_wiki_lower(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_wiki_words(struct laxis_environment *,int64_t);
 extern int64_t laxis_reader_native_wiki_term_p(struct laxis_environment *,int64_t);
@@ -141,12 +142,55 @@ static void check_source_spans(void) {
     puts("PASS: compiler form spans preserve exact source bytes and reject incomplete input atomically");
 }
 
+static void check_source_forms(void) {
+    const char *source="; heading\n'(foo 42 . bar) [true false unit nil \"x\\n\"] `x ,x ,@x -0x10";
+    int64_t result=laxis_reader_native_source_forms(&env,text_value(source));
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,nth(result,0))==1);
+    int64_t rows=nth(result,1), row=laxis_arena_car(memory,rows);
+    CHECK(laxis_arena_scalar_payload(memory,nth(row,0))==10);
+    int64_t quote=nth(row,2);
+    CHECK(matches(laxis_arena_symbol_view(memory,nth(quote,0)),"quote"));
+    int64_t inner=nth(quote,1);
+    CHECK(matches(laxis_arena_symbol_view(memory,nth(inner,0)),"foo"));
+    CHECK(laxis_arena_scalar_payload(memory,nth(inner,1))==42);
+    CHECK(matches(laxis_arena_symbol_view(memory,laxis_arena_cdr(memory,laxis_arena_cdr(memory,inner))),"bar"));
+    rows=laxis_arena_cdr(memory,rows); row=laxis_arena_car(memory,rows);
+    int64_t values=nth(row,2);
+    CHECK(laxis_arena_kind(memory,nth(values,0))==4 && laxis_arena_scalar_payload(memory,nth(values,0))==1);
+    CHECK(laxis_arena_kind(memory,nth(values,1))==4 && laxis_arena_scalar_payload(memory,nth(values,1))==0);
+    CHECK(laxis_arena_kind(memory,nth(values,2))==14 && nth(values,3)==0);
+    CHECK(matches(laxis_arena_text_view(memory,nth(values,4)),"x\n"));
+    const char *prefixes[]={"quasiquote","unquote","unquote-splicing"};
+    for (unsigned i=0;i<3;i++) { rows=laxis_arena_cdr(memory,rows); row=laxis_arena_car(memory,rows);
+        CHECK(matches(laxis_arena_symbol_view(memory,nth(nth(row,2),0)),prefixes[i])); }
+    rows=laxis_arena_cdr(memory,rows); row=laxis_arena_car(memory,rows);
+    CHECK(laxis_arena_scalar_payload(memory,nth(row,2))==-16);
+    CHECK(laxis_arena_cdr(memory,rows)==0);
+    result=laxis_reader_native_source_forms(&env,text_value("same same -9223372036854775808 9223372036854775807"));
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,nth(result,0))==1);
+    rows=nth(result,1); int64_t first=nth(laxis_arena_car(memory,rows),2);
+    rows=laxis_arena_cdr(memory,rows);
+    CHECK(first==nth(laxis_arena_car(memory,rows),2));
+    rows=laxis_arena_cdr(memory,rows);
+    CHECK(laxis_arena_scalar_payload(memory,nth(laxis_arena_car(memory,rows),2))==INT64_MIN);
+    rows=laxis_arena_cdr(memory,rows);
+    CHECK(laxis_arena_scalar_payload(memory,nth(laxis_arena_car(memory,rows),2))==INT64_MAX);
+    result=laxis_reader_native_source_forms(&env,text_value("123 1.5"));
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,nth(result,0))==0);
+    CHECK(laxis_arena_scalar_payload(memory,nth(result,1))==4);
+    result=laxis_reader_native_source_forms(&env,text_value("(ok) (bad"));
+    CHECK(result>0 && laxis_arena_scalar_payload(memory,nth(result,0))==0);
+    CHECK(laxis_arena_scalar_payload(memory,nth(result,1))==5);
+    puts("PASS: native source forms materialize source ranges, datums and explicit unsupported errors");
+}
+
 int main(int argc,char **argv) {
     CHECK(argc==3);
     CHECK(laxis_arena_init(memory,sizeof memory,8192,1048576)==0);
     CHECK(laxis_environment_init(&env,memory,frames,16,rows,256)==0);
     check_source_spans();
     check_source_strings();
+    check_source_forms();
     for (int i=1;i<argc;++i) {
         const int64_t source=file_value(argv[i]);
         CHECK(i!=1 || laxis_arena_text_view(memory,source).length>32768);
