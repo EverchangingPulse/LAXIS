@@ -1,0 +1,91 @@
+; Private journal policy. A storage capability is held by the Studio owner,
+; not accepted from guest metadata. It must reserve with no replacement,
+; sync the private journal directory, and replace only the exact pending
+; record under the owner lock. Its namespace is never the project directory.
+; The record contains neither a descriptor nor a path that authorizes I/O.
+(defn starter-journal-hex? (codes)
+    (if (null? codes) true
+        (let ((cp (car codes)))
+            (if (if (sa-between? cp 48 57) true (sa-between? cp 97 102))
+                (starter-journal-hex? (cdr codes)) false))))
+
+(defn starter-journal-token? (value size)
+    (if (if (string? value) (= (text-length value) size) false)
+        (starter-journal-hex? (text->codepoints value)) false))
+
+(defn starter-journal-key? (id provenance)
+    (if (starter-journal-token? id 32) (starter-journal-token? provenance 64) false))
+
+(defn starter-journal-record (id provenance state)
+    (list 'lxd '(kind studio-starter-receipt) '(version 1)
+        (list 'id id) (list 'provenance provenance) (list 'state state)))
+
+(defn starter-journal-status (record id provenance)
+    ; Match the whole record, not a mutable field lookup or guest expression.
+    (cond
+        ((not (starter-journal-key? id provenance)) 'unavailable)
+        ((studio-data-equal? record (starter-journal-record id provenance 'pending)) 'outcome-unknown)
+        ((studio-data-equal? record (starter-journal-record id provenance 'committed)) 'committed)
+        ((studio-data-equal? record (starter-journal-record id provenance 'committed-unsynced)) 'committed-unsynced)
+        ((studio-data-equal? record (starter-journal-record id provenance 'not-published)) 'not-published)
+        ((studio-data-equal? record (starter-journal-record id provenance 'cleanup-incomplete)) 'cleanup-incomplete)
+        (else 'unavailable)))
+
+(defn starter-journal-native-state (result)
+    ; Pure interpretation of the native owner's return status, raw state,
+    ; and cleanup status, in that order. Never infer from workspace files.
+    (if (if (list? result) (= (length result) 3) false)
+        (let ((status (car result)) (state (at result 1)) (cleanup (at result 2)))
+            (if (if (integer? status) (if (integer? state) (integer? cleanup) false) false)
+                (cond
+                    ((= state 3) (if (if (= status 0) (= cleanup 0) false) 'committed 'outcome-unknown))
+                    ((= state 2) (if (if (= status 1) (= cleanup 0) false) 'committed-unsynced 'outcome-unknown))
+                    ((= state 0)
+                        (if (< status 0) (cond ((= cleanup 0) 'not-published)
+                                               ((< cleanup 0) 'cleanup-incomplete)
+                                               (else 'outcome-unknown))
+                            'outcome-unknown))
+                    (else 'outcome-unknown))
+                'outcome-unknown))
+        'outcome-unknown))
+
+(defn starter-journal-run-reserved (journal owner pending id provenance)
+    (let ((state (starter-journal-native-state (funcall owner))))
+        (if (eq? state 'outcome-unknown) state
+            (if (eq? (funcall journal 'finish id
+                         (list pending (starter-journal-record id provenance state))) 'durable)
+                state
+                'outcome-unknown))))
+
+(defn starter-journal-run (journal owner id provenance)
+    (if (starter-journal-key? id provenance)
+        (let ((pending (starter-journal-record id provenance 'pending)))
+            (let ((reserved (funcall journal 'reserve id pending)))
+                (cond
+                    ((eq? reserved 'durable) (starter-journal-run-reserved journal owner pending id provenance))
+                    ; Never describe an earlier attempt as not started.
+                    ((eq? reserved 'exists) 'existing-id)
+                    (else 'not-started))))
+        'invalid-request))
+
+(defn starter-journal-recover (journal id provenance)
+    (if (starter-journal-key? id provenance)
+        (starter-journal-status (funcall journal 'read id nil) id provenance)
+        'unavailable))
+
+(defn starter-journal-status-message (status)
+    (cond
+        ((eq? status 'committed) "The starter project was published.")
+        ((eq? status 'committed-unsynced)
+            "The starter project was published, but filesystem durability could not be confirmed. Verify it before making changes.")
+        ((eq? status 'not-published) "The starter project was not published.")
+        ((eq? status 'cleanup-incomplete)
+            "The starter project was not published. Recovery could not safely clean its staging files.")
+        ((eq? status 'outcome-unknown)
+            "The publication outcome is unknown. No project will be retried or removed automatically.")
+        ((eq? status 'existing-id)
+            "This operation ID already exists. The previous request was not run again.")
+        ((eq? status 'not-started)
+            "A durable receipt could not be reserved. This request did not start publication.")
+        ((eq? status 'invalid-request) "Invalid starter receipt identity.")
+        (else "No verified starter receipt is available.")))

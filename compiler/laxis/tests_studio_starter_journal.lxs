@@ -1,0 +1,25 @@
+; Non-release hooks for a private descriptor and two separate executions.
+(defn starter-journal-fixture-result (value)
+    (cond ((eq? value "durable") 'durable)
+          ((eq? value "exists") 'exists)
+          (else 'failed)))
+
+(defn starter-journal-fixture-store (operation id data)
+    (cond
+        ((eq? operation 'reserve)
+            (starter-journal-fixture-result (starter-journal-fixture-io 0 id "" (studio-data-repr data))))
+        ((eq? operation 'finish)
+            (starter-journal-fixture-result (starter-journal-fixture-io 1 id (studio-data-repr (car data))
+                (studio-data-repr (at data 1)))))
+        (else
+            (let ((parsed (host-layout-read (starter-journal-fixture-io 2 id "" ""))))
+                (if (car parsed) (at parsed 1) nil)))))
+
+(defn check-studio-starter-journal (action id provenance)
+    (list (studio-data-repr
+    (if (eq? action "recover")
+        (starter-journal-recover
+            (fn (operation key data) (starter-journal-fixture-store operation key data)) id provenance)
+        (starter-journal-run
+            (fn (operation key data) (starter-journal-fixture-store operation key data))
+            (fn () (starter-journal-fixture-io 3 id "" "")) id provenance)))))
