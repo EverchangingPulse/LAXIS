@@ -250,8 +250,26 @@ cat > dispatch.lxs <<'LXS'
                     (else (do (set git-ready true) (git-read "display" (git-status-command))
                         (list build-action git-pending))))))
         (else (list event argument edited (host-read "ide/layout-preferences.lxd")))))
+(defn fixture-callback-a () 42)
+(defn fixture-callback-b () 43)
 (defn verify-build-dispatch (event argument edited)
     (cond
+        ((eq? event "ui-callable-slots")
+            (list (eq? fixture-callback-a fixture-callback-a)
+                  (eq? fixture-callback-a fixture-callback-b)
+                  (funcall fixture-callback-a) (funcall fixture-callback-b)))
+        ((eq? event "ui-layout-style-route")
+            (do (studio-layout-initialize)
+                (if (eq? argument "designer") (do (ld-designer) build-action)
+                    (let ((draft (host-read layout-path))
+                          (saved (host-read layout-active-path)))
+                        (layout-style-choice "gap")
+                        (layout-style-change "7")
+                        (let ((invalid layout-message) (same-draft (eq? draft (host-read layout-path))))
+                            (layout-style-change "4")
+                            (list invalid same-draft
+                                (layout-style-value layout-current 'gap) layout-preview
+                                (eq? saved (host-read layout-active-path))))))))
         ((eq? event "ui-layout-draft-route")
             (do (studio-layout-initialize)
                 (let ((active-layout (host-read layout-active-path))
@@ -381,6 +399,9 @@ for mode in good fail dispatch; do
         cp -- "$(dirname "$studio")/layout.lxd" "$mode/ide/stock-layout.lxd"
         timeout 15 "$qemu" ./launch "$mode" dispatch-layout
         timeout 15 "$qemu" ./launch "$mode" dispatch-layout-draft-route
+        timeout 15 "$qemu" ./launch "$mode" dispatch-layout-style-route
+        timeout 15 "$qemu" ./launch "$mode" dispatch-layout-designer-route
+        timeout 15 "$qemu" ./launch "$mode" dispatch-callable-slots
         for project in good-project bad-version unsafe; do
             mkdir -p "$mode/projects/$project"
             version=1.2.3

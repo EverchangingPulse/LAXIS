@@ -13,14 +13,14 @@ extern int64_t laxis_native_layout_preferences(struct laxis_environment*,int64_t
 extern int64_t laxis_native_layout_preference_values(struct laxis_environment*,int64_t);
 extern int64_t laxis_native_layout_panel_values(struct laxis_environment*,int64_t);
 extern int64_t laxis_native_studio_workspace_read(struct laxis_environment*,int64_t);
-extern int64_t laxis_arena_init(void *,size_t,size_t,size_t);
+extern int64_t laxis_app_arena_init(void *,size_t,size_t,size_t);
 extern int64_t laxis_arena_kind(void *,int64_t);
 extern int64_t laxis_arena_car(void*,int64_t);
 extern int64_t laxis_arena_cdr(void*,int64_t);
 extern int64_t laxis_arena_scalar_payload(void*,int64_t);
 extern struct laxis_studio_text laxis_aot_studio_wiki_source_view(int64_t);
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL line %d\n",__LINE__); exit(1); } } while (0)
-enum { STUDIO_TEST_SLOTS=8192, STUDIO_TEST_TEXT=1048576 };
+enum { STUDIO_TEST_SLOTS=16384, STUDIO_TEST_TEXT=1048576 };
 static _Alignas(8) unsigned char memory[32+STUDIO_TEST_SLOTS*32+STUDIO_TEST_TEXT];
 static struct laxis_environment env;
 static struct laxis_scope_frame frames[16];
@@ -494,6 +494,60 @@ static int git_admin_dispatch(int fd) {
     expect_text(laxis_arena_car(memory,values[5]),"choose");
     expect_text(values[6],"git remote add 'origin' 'https://github.com/account/repo.git'");
     puts("PASS: native Git administration cancels cleanly and rejects remotes with embedded credentials");
+    return 0;
+}
+
+static int callable_slots_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t rows=laxis_studio_dispatch(&env,fd,str("ui-callable-slots"),empty,empty);
+    if (rows<0) fprintf(stderr,"Studio callable slots returned %lld\n",(long long)rows);
+    CHECK(rows>0);
+    const int64_t expected[]={1,0,42,43};
+    for(size_t i=0;i<4;i++) {
+        const int64_t item=laxis_arena_car(memory,rows);
+        CHECK(laxis_arena_kind(memory,item)==(i<2?4:3));
+        CHECK(laxis_arena_scalar_payload(memory,item)==expected[i]);
+        rows=laxis_arena_cdr(memory,rows);
+    }
+    puts("PASS: native callable slots preserve identity and distinguish different functions");
+    return 0;
+}
+
+static int layout_style_dispatch(int fd,int designer) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    int64_t rows=laxis_studio_dispatch(&env,fd,str("ui-layout-style-route"),str(designer?"designer":"style"),empty);
+    if (rows<0) {
+        uint64_t header[4];
+        memcpy(header,memory,sizeof header);
+        fprintf(stderr,"Layout appearance routing returned %lld (slots %llu/%llu, bytes %llu/%llu)\n",
+            (long long)rows,(unsigned long long)header[0],(unsigned long long)header[1],
+            (unsigned long long)header[2],(unsigned long long)header[3]);
+    }
+    CHECK(rows>0);
+    if (designer) {
+        expect_text(laxis_arena_car(memory,rows),"layout-designer");
+        const int64_t model=laxis_arena_cdr(memory,laxis_arena_cdr(memory,rows));
+        const int64_t first_flat=laxis_arena_car(memory,laxis_arena_car(memory,model));
+        const int64_t first_tree=laxis_arena_car(memory,laxis_arena_car(memory,laxis_arena_cdr(memory,model)));
+        const struct text_view path=laxis_arena_text_view(memory,laxis_arena_car(memory,first_flat));
+        CHECK(path.data && path.length>2 && path.data[0]=='(');
+        const struct text_view tree_path=laxis_arena_text_view(memory,laxis_arena_car(memory,first_tree));
+        CHECK(tree_path.data && tree_path.length==path.length && !memcmp(tree_path.data,path.data,path.length));
+        puts("PASS: native Layout designer emits matching tree and row paths");
+    } else {
+        expect_text(laxis_arena_car(memory,rows),"Appearance rejected: value outside allowed range");
+        rows=laxis_arena_cdr(memory,rows);
+        const int64_t expected[]={1,4,1,1};
+        for(size_t i=0;i<4;i++) {
+            CHECK(laxis_arena_scalar_payload(memory,laxis_arena_car(memory,rows))==expected[i]);
+            rows=laxis_arena_cdr(memory,rows);
+        }
+        puts("PASS: native Layout appearance rejects out-of-range values and previews valid draft edits");
+    }
     return 0;
 }
 
@@ -1346,7 +1400,7 @@ int main(int argc,char **argv) {
     const int fd=open(argv[1],O_RDONLY|O_DIRECTORY|O_CLOEXEC);
     struct laxis_studio_launch_result out;
     CHECK(fd>=0);
-    CHECK(laxis_arena_init(memory,sizeof memory,STUDIO_TEST_SLOTS,STUDIO_TEST_TEXT)==0);
+    CHECK(laxis_app_arena_init(memory,sizeof memory,STUDIO_TEST_SLOTS,STUDIO_TEST_TEXT)==0);
     CHECK(laxis_environment_init(&env,memory,frames,16,rows,256)==0);
     if (!strncmp(argv[2],"dispatch",8)) {
         const int ret=!strcmp(argv[2],"dispatch-layout") ? layout_dispatch_test(fd) :
@@ -1383,6 +1437,9 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-laxon-string") ? laxon_string_dispatch(fd) :
             !strcmp(argv[2],"dispatch-text-valid-utf8") ? valid_utf8_dispatch(fd) :
             !strcmp(argv[2],"dispatch-git-admin-guarded") ? git_admin_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-callable-slots") ? callable_slots_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-layout-style-route") ? layout_style_dispatch(fd,0) :
+            !strcmp(argv[2],"dispatch-layout-designer-route") ? layout_style_dispatch(fd,1) :
             !strcmp(argv[2],"dispatch-layout-draft-route") ? layout_draft_route_dispatch(fd) :
             !strcmp(argv[2],"dispatch-github-response") ? github_response_dispatch(fd) :
             !strcmp(argv[2],"dispatch-git-origin-valid") ? git_origin_stash_dispatch(fd,0) :
@@ -1422,7 +1479,7 @@ int main(int argc,char **argv) {
     CHECK(out.phase==LAXIS_STUDIO_LAUNCH_FIRST_STAGE && !env.timer_session);
     /* A failed native launch consumes its owner. Recreate that owner as
      * the Android startup path does, rather than retrying a bound image. */
-    CHECK(laxis_arena_init(memory,sizeof memory,STUDIO_TEST_SLOTS,STUDIO_TEST_TEXT)==0);
+    CHECK(laxis_app_arena_init(memory,sizeof memory,STUDIO_TEST_SLOTS,STUDIO_TEST_TEXT)==0);
     CHECK(laxis_environment_init(&env,memory,frames,16,rows,256)==0);
     const int64_t status=laxis_studio_launch(&env,fd,&session,timers,4,events,4,&out);
     CHECK(out.first_stage.phase==LAXIS_STUDIO_STAGE_COMPLETE && out.first_stage.files_created==0);

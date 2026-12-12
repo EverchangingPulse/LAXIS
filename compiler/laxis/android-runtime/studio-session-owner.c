@@ -6,17 +6,17 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-/* Current standalone arena bounds. Exhaustion stays a checked status; the
- * platform must not reset the arena underneath registered closures. */
+/* A live designer may hold both validated layout trees and its native model.
+ * Exhaustion stays checked; never reset an arena under registered closures. */
 enum {
-    STUDIO_ARENA_SLOTS=8192,
+    STUDIO_ARENA_SLOTS=16384,
     STUDIO_ARENA_TEXT=1048576,
     STUDIO_SCOPE_FRAMES=1024,
     STUDIO_SCOPE_ROWS=8192,
     STUDIO_TIMER_CAPACITY=1024,
     STUDIO_EVENT_CAPACITY=1024
 };
-extern int64_t laxis_arena_init(void*,size_t,size_t,size_t);
+extern int64_t laxis_app_arena_init(void*,size_t,size_t,size_t);
 
 struct laxis_studio_owner {
     struct laxis_environment env;
@@ -52,7 +52,7 @@ int64_t laxis_studio_owner_start(int workspace_fd,
     atomic_init(&owner->busy,0);
     owner->fd=fcntl(workspace_fd,F_DUPFD_CLOEXEC,0);
     int64_t status=owner->fd<0 ? -3 :
-        laxis_arena_init(owner->memory,sizeof owner->memory,STUDIO_ARENA_SLOTS,STUDIO_ARENA_TEXT);
+        laxis_app_arena_init(owner->memory,sizeof owner->memory,STUDIO_ARENA_SLOTS,STUDIO_ARENA_TEXT);
     if (status>=0) status=laxis_environment_init(&owner->env,owner->memory,owner->frames,
         STUDIO_SCOPE_FRAMES,owner->rows,STUDIO_SCOPE_ROWS);
     if (status>=0) status=laxis_studio_launch_with_init(&owner->env,owner->fd,

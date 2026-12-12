@@ -1,0 +1,81 @@
+; Build-owned Layout designer projections. Keep the original depth-first
+; order, path identity, and output schema without mutating the layout tree.
+(defn ld-collect-rows (node path depth movable reversed)
+  (ld-collect-row-children (ld-children node) path depth (not (eq? (car node) 'when)) 0
+    (cons (list (studio-data-repr path) (ld-title node path) depth (ld-container? node)
+                movable (ld-effective-size node)) reversed)))
+
+(defn ld-collect-row-children (children path depth movable index reversed)
+  (if (null? children) reversed
+    (let ((next (ld-collect-rows (car children) (append path (list (+ index 2)))
+                  (+ depth 1) movable reversed)))
+      (ld-collect-row-children (cdr children) path depth movable (+ index 1) next))))
+
+(defn ld-document-rows (doc)
+  (reverse (reduce (fn (reversed section)
+    (ld-collect-rows (at section 1) (list (car section)) 0 false reversed))
+    (ld-visual-sections doc) nil)))
+
+(defn ld-canvas (node path movable)
+  (list (studio-data-repr path) (ld-title node path) (text+ (car node))
+        (ld-effective-size node) (ld-container? node) movable
+        (ld-canvas-children (ld-children node) path (not (eq? (car node) 'when)) 0 nil)))
+
+(defn ld-canvas-children (children path movable index reversed)
+  (if (null? children) (reverse reversed)
+    (let ((row (ld-canvas (car children) (append path (list (+ index 2))) movable)))
+      (ld-canvas-children (cdr children) path movable (+ index 1) (cons row reversed)))))
+
+(defn ld-format-section (section)
+  (text+ "\n  " (studio-data-repr section)))
+
+(defn ld-format (document)
+  (text+ "; Layout edited visually. Sizes: positive weights, negative dp.\n"
+         "(lxd (kind layout) (name \"studio-layout\") (payload (layout"
+         (apply text+ (map ld-format-section (cdr document)))
+         ")))\n"))
+
+(defn studio-layout-save-preview (document source)
+  (host-write layout-path source)
+  (if (eq? active layout-path) (set buffer source) unit)
+  (set layout-current document)
+  (set layout-validation-cache (list source (list true document)))
+  (set layout-source-origin layout-path)
+  (set layout-preview true)
+  (set layout-message "Layout preview (not saved as active)")
+  true)
+
+(defn ld-store (doc)
+  (let ((source (ld-format doc)))
+    (let ((checked (layout-validate source)))
+      (if (car checked)
+        (studio-layout-save-preview (at checked 1) source)
+        (do (set layout-message (text+ "Move rejected: " (at checked 1))) false)))))
+
+(defn studio-layout-show-styles (document)
+  (choose-action "Appearance — edit layout draft" "layout-style-choice"
+    (append (map (fn (entry) (list (text+ (car entry) ": " (layout-style-value document (car entry)))
+                                  (text+ (car entry)))) layout-style-default)
+            '(("Modern preset" "modern") ("Classic preset" "classic") ("Soft preset" "soft")
+              ("Apply draft" "apply") ("Back to designer" "designer")))))
+
+(defn layout-style-change (argument)
+  (let ((parsed (host-layout-read argument)))
+    (if (car parsed)
+      (let ((entry (list layout-style-edit-key (at parsed 1))))
+        (if (layout-style-entry? entry)
+          (let ((checked (layout-validate (host-read layout-path))))
+            (if (car checked)
+              (let ((document (at checked 1)))
+                (let ((entries (map (fn (item)
+                          (if (eq? (car item) layout-style-edit-key) entry
+                            (list (car item) (layout-style-value document (car item)))))
+                        layout-style-default)))
+                  ; The source document was validated and the only new value
+                  ; was checked against its original key's exact range.
+                  (let ((styled (cons 'layout (cons (list 'styles entries) (ld-visual-sections document)))))
+                    (studio-layout-save-preview styled (ld-format styled))
+                    (studio-layout-show-styles styled))))
+              (set layout-message "Appearance rejected: invalid draft or value")))
+          (set layout-message "Appearance rejected: value outside allowed range")))
+      (set layout-message "Appearance rejected: expected integer"))))

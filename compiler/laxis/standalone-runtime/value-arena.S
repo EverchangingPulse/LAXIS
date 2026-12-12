@@ -14,8 +14,8 @@ laxis_arena_init:
     b .Linit_shared
 .size laxis_arena_init, .-laxis_arena_init
 
-// Dedicated standalone app requests may need a temporary and final cons
-// spine for canonical state. The Studio/common arena limit stays unchanged.
+// App owners may need two related trees at once (for example Studio's
+// active layout and its draft model). Small standalone arenas stay at 8192.
 .global laxis_app_arena_init
 .hidden laxis_app_arena_init
 .type laxis_app_arena_init,%function

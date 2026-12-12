@@ -41,6 +41,7 @@ if (( profile>=2 )); then
     cp "$root/../../android/app/src/main/assets/docs/standalone-app-plan.lxs" standalone-app-plan.lxs
     cp "$root/android-runtime/studio_project_dependency.lxs" project-dependency.lxs
     cp "$root/../../lib/laxon.lxs" laxon.lxs
+    cp "$root/android-runtime/studio-layout-designer.lxs" studio-layout-designer.lxs
     if (( profile == 3 )); then
         cp "$root/../../lib/alien-git.lxs" alien-git.lxs
         cp "$root/../../ide/alien-git-scoped-merge.lxs" alien-git-scoped-merge.lxs
@@ -92,9 +93,12 @@ fi
                       %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-check-term %wiki-load! %wiki-lower %wiki-bounded-keys %wiki-visit %wiki-unique %wiki-words %wiki-join %wiki-intersect %wiki-root-keys)))
             false)))
 (defn launch-helper-plan (definitions bindings)
-    (arm64-require (if (list? definitions) (< (length definitions) 1025) false)
-        "Native launch unit exceeds 1024 function declarations")
-    (let ((plan nil) (seen nil) (index 2))
+    ; Helper labels 2..2047 are distinct from the fixed startup labels.
+    ; Direct calls never reserve runtime slots. A function used as a value
+    ; receives one lazy, canonical slot during assembly emission.
+    (arm64-require (if (list? definitions) (< (length definitions) 2049) false)
+        "Native launch unit overlaps the reserved startup label range")
+    (let ((plan nil) (seen nil) (index 2) (next-callable 0))
         (for/list ((form definitions))
             (arm64-require (if (list? form)
                     (if (arm64-source-head? form 'defn) (< 3 (length form)) false) false)
@@ -111,9 +115,19 @@ fi
                     (text+ "Duplicate or conflicting native launch function: " name))
                 (set seen (cons (list name) seen))
                 (if (if (eq? name 'studio-entry) false (not (eq? name 'studio-dispatch)))
-                    (do
-                        (set plan (cons (list (list name (length params) index nil) form) plan))
-                        (set index (+ index 1)))
+                    (let ((slot nil))
+                        (arm64-require (< index 2048) "Native helper overlaps a reserved startup label")
+                        (let ((assign (fn ()
+                            (if (null? slot)
+                                (do
+                                    (arm64-require (< next-callable 1024)
+                                        "Native Studio has more than 1024 first-class callback entries")
+                                    (set slot next-callable)
+                                    (set next-callable (+ next-callable 1)))
+                                unit)
+                            slot)))
+                            (set plan (cons (list (list name (length params) index assign) form) plan))
+                            (set index (+ index 1))))
                     unit)))
         (reverse plan)))
 (defn launch-helpers (definitions bindings groups)
@@ -140,7 +154,7 @@ fi
                                 catalogue)))
                                 (set chunks (cons (text+
                                     (arm64-boxed-linked-entry-with-state form index
-                                        (append future targets) bindings)
+                                        (cons target (append future targets)) bindings)
                                     ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n"
                                     ".Lstudiocall_" index ":\n"
                                     "    .quad " (length params) ", 0, .Llinked_boxed_" index "\n.popsection\n") chunks))
@@ -190,7 +204,13 @@ fi
                               layout-v221-source layout-v222-source layout-v238-source layout-v239-stock-source)))) false))))
                 "Stock layout migration comparison changed")
             (append
-                '((defn layout-validate (source) (studio-layout-validate source))
+                '((defn layout-validate (source)
+                      (if (if (null? layout-validation-cache) false
+                              (eq? source (car layout-validation-cache)))
+                          (at layout-validation-cache 1)
+                          (let ((result (studio-layout-validate source)))
+                              (if (car result) (set layout-validation-cache (list source result)) unit)
+                              result)))
                   (defn layout-stock-legacy? (source)
                     (if (eq? source layout-embedded-source) false
                         (sequence-any? (fn (known) (studio-layout-matches? source known true))
@@ -1031,6 +1051,28 @@ fi
               github-confirmed github-detail-action github-review-body github-merge-method github-issue-comment
               github-menu-action github-create-head github-create-base github-create-title github-create-body
               github-report-line github-report github-http-result github-routed-result github-event))))
+
+(defn launch-layout-designer-actions (forms)
+    (let ((limits '(def layout-style-limits
+                    '((button-radius 24) (tab-radius 24) (window-radius 24) (gap 6)
+                      (border 2) (accent 3) (underline 1)))))
+        (arm64-require (launch-defaults-match? forms limits) "Studio appearance limits changed")
+        (arm64-require (launch-defaults-match? forms '(def layout-style-edit-key 'button-radius))
+            "Studio appearance initial edit key changed")
+        (append
+            (list (list 'defn 'studio-layout-style-limits nil (at limits 2)))
+            (map (fn (name)
+                (launch-rewrite-exact (launch-scalar-definition forms name)
+                    'layout-style-limits '(studio-layout-style-limits)))
+                '(layout-style-entry? layout-styles-valid? ld-visual-sections ld-container?
+                  ld-children ld-effective-size ld-title))
+            (read (text+ "(" (read-text-file "studio-layout-designer.lxs") "\n)"))
+            (map (fn (name)
+                (let ((form (launch-scalar-definition forms name)))
+                    (if (eq? name 'layout-style-choice)
+                        (launch-rewrite-exact form 'layout-style-limits '(studio-layout-style-limits)) form)))
+                '(ld-designer-controls ld-designer layout-style-write
+                  layout-style-current-entries layout-style-choice layout-mode-choice)))))
 
 (defn launch-alien-travel-command (library)
     (let ((form (launch-scalar-definition library 'alien-travel-command)))
@@ -1893,7 +1935,7 @@ fi
         (launch-alien-studio forms)
         (launch-git-production-entry forms)
         (launch-production-dispatchers forms)
-        '((defn studio-entry () (set git-history-page-edges (list "" "")) (studio-layout-initialize) (chat-load-access) (view))
+        '((defn studio-entry () (set git-history-page-edges (list "" "")) (set layout-style-edit-key 'button-radius) (studio-layout-initialize) (chat-load-access) (view))
           (defn studio-dispatch (event argument edited) (dispatch event argument edited)))))
 
 (defn launch-policy (forms production?)
@@ -2026,6 +2068,7 @@ fi
                        (map (fn (name) (launch-scalar-definition forms name))
                            '(layout-try layout-discard layout-style-menu layout-mode-menu
                              layout-menu layout-command))
+                       (launch-layout-designer-actions forms)
                        (launch-renderer-declarations forms '(terminal-command) "native terminal routing")
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)
@@ -2040,7 +2083,7 @@ fi
                        (if production? (launch-production-declarations forms)
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))
-          (post-seed (append (launch-post-seed-forms forms) '((def studio-asm-cache nil) (def studio-workspace-plan-cache nil) (def git-history-page-edges nil)))))
+          (post-seed (append (launch-post-seed-forms forms) '((def studio-asm-cache nil) (def studio-workspace-plan-cache nil) (def git-history-page-edges nil) (def layout-style-edit-key nil) (def layout-validation-cache nil)))))
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
                                ("layout-mode-override" 11) ("layout-accessory-enabled" 11)
@@ -2053,6 +2096,8 @@ fi
                         (append (launch-scalar-groups)
                             '((laxon-field laxon-value laxon-collection-next laxon-collection)
                               (laxon-write-field laxon-write-collection laxon-write-value)
+                              (ld-collect-rows ld-collect-row-children)
+                              (ld-canvas ld-canvas-children)
                               (ps-order-deps-in ps-visit-in)
                             (studio-project-candidate-read studio-project-candidate-listed-sources
                              studio-project-candidate-source-paths studio-project-candidate-deps
