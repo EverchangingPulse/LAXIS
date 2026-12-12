@@ -1062,6 +1062,10 @@
         ((eq? name 'text-line-index?) '("lines_predicate" 1 "laxis_reader_lines_session_predicate"))
         ((eq? name 'text-line-count) '("lines_count" 1 "laxis_reader_lines_session_count"))
         ((eq? name 'text-line-at) '("lines_at" 2 "laxis_reader_lines_session_at"))
+        ((eq? name 'trie) '("trie_make" 0 "laxis_reader_trie_session_make"))
+        ((eq? name 'trie-insert) '("trie_insert" 3 "laxis_reader_trie_session_insert"))
+        ((eq? name 'trie-lookup) '("trie_lookup" -2 "laxis_reader_trie_session_lookup"))
+        ((eq? name 'trie-prefix) '("trie_prefix" 2 "laxis_reader_trie_session_prefix"))
         (else nil)))
 
 (defn arm64-boxed-studio-primitive? (name)

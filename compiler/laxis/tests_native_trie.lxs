@@ -1,0 +1,33 @@
+(defn trie_test_operations ((arena :i64) (trie_value :i64) (a :i64) (ab :i64)
+                            (b :i64) (number :i64)) :i64
+    (let ((first (trie_insert arena 640 trie_value ab number)))
+        (let ((second (trie_insert arena 640 first a 0)))
+            (let ((third (trie_insert arena 640 second b number)))
+                (let ((keys (trie_prefix arena 640 third a)))
+                    (if (if (= (cc_field arena 640 keys 1) a)
+                            (= (cc_field arena 640 (cc_field arena 640 keys 2) 1) ab) 0)
+                        (if (if (= (trie_lookup arena 640 third a number) 0)
+                                (= (trie_lookup arena 640 third ab 0) number) 0)
+                            (if (if (= (trie_lookup arena 640 first a number) number)
+                                    (= (trie_prefix arena 640 first b) 0) 0) 0 3)
+                            2)
+                        1))))))
+
+(defn trie_test_keys ((arena :i64) (env :i64) (a :i64) (ab :i64) (b :i64)) :i64
+    (let ((wa (word_buffer_set a 0 1 97)) (wab (word_buffer_set ab 0 1 25185))
+          (wb (word_buffer_set b 0 1 98)))
+        (if (if (= wa 0) (if (= wab 0) (= wb 0) 0) 0)
+            (let ((first (stack_trace_box_text arena 640 a 1))
+                  (second (stack_trace_box_text arena 640 ab 2))
+                  (third (stack_trace_box_text arena 640 b 1))
+                  (number (cc_box_scalar arena 640 3 17)) (trie_value (trie_session_make env 0 0)))
+                (trie_test_operations arena trie_value first second third number))
+            4)))
+
+(defn test () :i64
+    (let ((arena (static_word_buffer 640)) (env (static_word_buffer 1))
+          (a (static_word_buffer 1)) (ab (static_word_buffer 1)) (b (static_word_buffer 1)))
+        (let ((init (cc_init arena 640 100)) (owner (word_buffer_set env 0 1 arena))
+              (span (word_buffer_set arena 3 640 1024)))
+            (if (if (= init 0) (if (= owner 0) (= span 0) 0) 0)
+                (trie_test_keys arena env a ab b) 5))))
