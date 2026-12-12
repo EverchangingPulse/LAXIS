@@ -1,0 +1,417 @@
+; Native line slicing uses byte offsets; codepoint and grapheme operations
+; validate UTF-8 before reading boundaries. Text slots are length-delimited.
+(defn text_value_ok ((arena :i64) (words :i64) (value :i64)) :i64
+    (if (= (cc_kind arena words value) 1) (pairs_text_valid arena words value) 0))
+(defn text_value_base ((arena :i64) (words :i64) (value :i64)) :i64
+    (+ (pairs_text_base arena words) (cc_field arena words value 1)))
+(defn text_value_size ((arena :i64) (words :i64) (value :i64)) :i64
+    (cc_field arena words value 2))
+(defn text_value_box_length ((arena :i64) (words :i64) (text :i64)) :i64
+    (if (text_value_ok arena words text) (cc_box_scalar arena words 3 (text_value_size arena words text)) -52))
+
+(defn text_value_search ((haystack :i64) (needle :i64) (count :i64)
+                        (last :i64) (offset :i64)) :i64
+    (if (< last offset) -1
+        (if (pairs_equal_bytes (+ haystack offset) needle 0 count) offset
+            (text_value_search haystack needle count last (+ offset 1)))))
+
+; Result tag is i64 for find, bool for the two predicates.
+(defn text_value_search_box ((arena :i64) (words :i64) (a :i64) (b :i64)
+                            (prefix :i64) (find :i64)) :i64
+    (if (if (text_value_ok arena words a) (text_value_ok arena words b) 0)
+        (let ((size (text_value_size arena words b))
+              (source (text_value_base arena words a)) (query (text_value_base arena words b)))
+            (let ((last (- (text_value_size arena words a) size)))
+                (let ((found (if (< last 0) -1 (text_value_search source query size (if prefix 0 last) 0))))
+                    (if find (cc_box_scalar arena words 3 found)
+                        (cc_box_scalar arena words 4 (= (< found 0) 0))))))
+        -52))
+
+(defn text_value_continuation ((address :i64) (length :i64) (index :i64)) :i64
+    (if (< index length) (= (bit-and (literal_byte address index) 192) 128) 0))
+(defn text_value_move_start ((base :i64) (length :i64) (start :i64) (end :i64)) :i64
+    (if (if (< start end) (text_value_continuation base length start) 0)
+        (text_value_move_start base length (+ start 1) end) start))
+(defn text_value_move_end ((base :i64) (length :i64) (start :i64) (end :i64)) :i64
+    (if (if (< start end) (text_value_continuation base length end) 0)
+        (text_value_move_end base length start (- end 1)) end))
+
+(defn text_value_byte_slice ((arena :i64) (words :i64) (text :i64)
+                            (first :i64) (past :i64) (utf8 :i64)) :i64
+    (if (if (text_value_ok arena words text)
+            (if (= (cc_kind arena words first) 3) (= (cc_kind arena words past) 3) 0) 0)
+        (let ((base (text_value_base arena words text)) (size (text_value_size arena words text))
+              (start (cc_field arena words first 1)) (end (cc_field arena words past 1)))
+            (if (if (< start 0) 1 (if (< end start) 1 (< size end))) -52
+                (let ((a (if utf8 (text_value_move_start base size start end) start)))
+                    (let ((b (if utf8 (text_value_move_end base size a end) end)))
+                        (stack_trace_box_text arena words (+ base a) (- b a))))))
+        -52))
+
+; Pack the next byte offset above the 21-bit Unicode scalar.
+(defn text_decode_tail ((base :i64) (length :i64) (index :i64)
+                       (count :i64) (scalar :i64) (low :i64) (high :i64)) :i64
+    (if (= count 0) (+ (* index 2097152) scalar)
+        (if (< index length)
+            (let ((byte (literal_byte base index)))
+                (if (if (< byte low) 1 (< high byte)) -52
+                    (text_decode_tail base length (+ index 1) (- count 1)
+                        (+ (* scalar 64) (- byte 128)) 128 191)))
+            -52)))
+
+(defn text_decode ((base :i64) (length :i64) (index :i64)) :i64
+    (if (< index length)
+        (let ((byte (literal_byte base index)) (next (+ index 1)))
+            (if (< byte 128) (+ (* next 2097152) byte)
+                (if (< byte 194) -52
+                    (if (< byte 224) (text_decode_tail base length next 1 (- byte 192) 128 191)
+                        (if (< byte 240) (text_decode_tail base length next 2 (- byte 224)
+                            (if (= byte 224) 160 128) (if (= byte 237) 159 191))
+                            (if (< byte 245) (text_decode_tail base length next 3 (- byte 240)
+                                (if (= byte 240) 144 128) (if (= byte 244) 143 191))
+                                -52)))))) -52))
+
+(defn text_point_walk ((base :i64) (length :i64) (position :i64)
+                      (index :i64) (target :i64)) :i64
+    (if (= target index) position
+        (if (= position length) (if (< target 0) index -52)
+            (let ((decoded (text_decode base length position)))
+                (if (< decoded 0) decoded
+                    (text_point_walk base length (text_scalar_offset decoded) (+ index 1) target))))))
+
+(defn text_value_valid_utf8 ((arena :i64) (words :i64) (text :i64)) :i64
+    (if (text_value_ok arena words text)
+        (cc_box_scalar arena words 4 (= (< (text_point_walk (text_value_base arena words text)
+            (text_value_size arena words text) 0 0 -1) 0) 0)) -52))
+
+(defn text_value_codepoint_length ((arena :i64) (words :i64) (text :i64)) :i64
+    (if (text_value_ok arena words text)
+        (let ((count (text_point_walk (text_value_base arena words text)
+                       (text_value_size arena words text) 0 0 -1)))
+            (if (< count 0) count (cc_box_scalar arena words 3 count))) -52))
+
+(defn text_value_codepoint_ref ((arena :i64) (words :i64) (text :i64) (index :i64)) :i64
+    (if (if (text_value_ok arena words text) (= (cc_kind arena words index) 3) 0)
+        (let ((base (text_value_base arena words text)) (length (text_value_size arena words text))
+              (target (cc_field arena words index 1)))
+            (let ((count (text_point_walk base length 0 0 -1)))
+                (if (if (< target 0) 0 (< target count))
+                    (let ((offset (text_point_walk base length 0 0 target)))
+                        (let ((decoded (text_decode base length offset)))
+                            (if (< decoded 0) decoded
+                                (cc_box_scalar arena words 3 (bit-and decoded 2097151))))) -52)))
+        -52))
+
+(defn text_value_codepoint_slice ((arena :i64) (words :i64) (text :i64)
+                                 (first :i64) (past :i64)) :i64
+    (if (if (text_value_ok arena words text)
+            (if (= (cc_kind arena words first) 3) (= (cc_kind arena words past) 3) 0) 0)
+        (let ((base (text_value_base arena words text)) (length (text_value_size arena words text))
+              (a (cc_field arena words first 1)) (b (cc_field arena words past 1)))
+            (let ((count (text_point_walk base length 0 0 -1)))
+                (if (if (< a 0) 1 (if (< b a) 1 (< count b))) -52
+                    (let ((start (text_point_walk base length 0 0 a)))
+                        (let ((end (text_point_walk base length start a b)))
+                            (stack_trace_box_text arena words (+ base start) (- end start)))))))
+        -52))
+
+(defn text_previous_lead ((base :i64) (length :i64) (index :i64)) :i64
+    (if (text_value_continuation base length index)
+        (text_previous_lead base length (- index 1)) index))
+
+(defn text_collect_points ((arena :i64) (words :i64) (base :i64) (length :i64)
+                           (end :i64) (tail :i64)) :i64
+    (if (= end 0) tail
+        (let ((start (text_previous_lead base length (- end 1))))
+            (let ((point (cc_box_scalar arena words 3 (bit-and (text_decode base length start) 2097151))))
+                (if (< point 0) point
+                    (let ((next (cc_cons arena words point tail)))
+                        (if (< next 0) next (text_collect_points arena words base length start next))))))))
+
+(defn text_value_to_points ((arena :i64) (words :i64) (text :i64)) :i64
+    (if (text_value_ok arena words text)
+        (let ((base (text_value_base arena words text)) (length (text_value_size arena words text)))
+            (let ((count (text_point_walk base length 0 0 -1)))
+                (if (< count 0) count
+                    (if (< (- (word_buffer_get arena 1 words) (word_buffer_get arena 0 words)) (* count 2)) -53
+                        (text_collect_points arena words base length length 0)))))
+        -52))
+
+(defn text_scalar_width ((point :i64)) :i64
+    (if (if (< point 0) 1 (if (< 1114111 point) 1
+            (if (< point 55296) 0 (< point 57344)))) -52
+        (if (< point 128) 1 (if (< point 2048) 2 (if (< point 65536) 3 4)))))
+
+(defn text_points_width ((arena :i64) (words :i64) (list :i64) (size :i64)) :i64
+    (if (= list 0) size
+        (let ((value (cc_field arena words list 1)))
+            (if (= (cc_kind arena words value) 3)
+                (let ((width (text_scalar_width (cc_field arena words value 1))))
+                    (if (< width 0) width
+                        (text_points_width arena words (cc_field arena words list 2) (+ size width))))
+                -52))))
+
+(defn text_write_utf8 ((base :i64) (offset :i64) (scalar :i64) (width :i64)) :i64
+    (if (= width 1) (text_put_byte base offset scalar)
+        (let ((next (text_put_byte base (+ offset (- width 1)) (+ 128 (bit-and scalar 63))))
+              (shifted (shift6 scalar)))
+            (if (< next 0) next
+                (if (= width 2) (text_put_byte base offset (+ 192 shifted))
+                    (if (= width 3)
+                        (let ((mid (text_put_byte base (+ offset 1) (+ 128 (bit-and shifted 63)))))
+                            (if (< mid 0) mid (text_put_byte base offset (+ 224 (shift6 shifted)))))
+                        (let ((mid (text_put_byte base (+ offset 2) (+ 128 (bit-and shifted 63))))
+                              (high (text_put_byte base (+ offset 1) (+ 128 (bit-and (shift6 shifted) 63)))))
+                            (if (if (< mid 0) 1 (< high 0)) -53
+                                (text_put_byte base offset (+ 240 (shift6 (shift6 shifted))))))))))))
+
+(defn text_write_points ((arena :i64) (words :i64) (list :i64)
+                         (base :i64) (offset :i64)) :i64
+    (if (= list 0) 0
+        (let ((scalar (cc_field arena words (cc_field arena words list 1) 1)))
+            (let ((width (text_scalar_width scalar)))
+                (let ((status (text_write_utf8 base offset scalar width)))
+                    (if (< status 0) status
+                        (text_write_points arena words (cc_field arena words list 2) base (+ offset width))))))))
+
+(defn text_value_from_points ((arena :i64) (words :i64) (list :i64)) :i64
+    (let ((count (cc_count_list arena words list 0)))
+        (if (< count 0) count
+            (let ((length (text_points_width arena words list 0)) (offset (word_buffer_get arena 2 words))
+                  (slot (+ (word_buffer_get arena 0 words) 1)))
+                (if (< length 0) length
+                    (if (if (< (word_buffer_get arena 1 words) slot) 1
+                            (< (word_buffer_get arena 3 words) (+ offset length))) -53
+                        (let ((written (text_write_points arena words list
+                                       (+ (pairs_text_base arena words) offset) 0)))
+                            (if (< written 0) written
+                                (let ((boxed (ordered_store_slot arena words slot 1 offset length 0)))
+                                    (if (< boxed 0) boxed
+                                        (let ((used (word_buffer_set arena 2 words (+ offset length))))
+                                            (if (< used 0) -53
+                                                (if (= (word_buffer_set arena 0 words slot) 0) slot -53)))))))))))))
+
+(defn text_session_length ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (text_value_box_length arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn text_session_prefix ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (text_value_search_box arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 1 0) -53)))
+            -52)
+        -51))
+
+(defn text_session_contains ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (text_value_search_box arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 0 0) -53)))
+            -52)
+        -51))
+
+(defn text_session_find ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (text_value_search_box arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) 0 1) -53)))
+            -52)
+        -51))
+
+(defn text_session_slice ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 3)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (text_value_byte_slice arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) (word_buffer_get args 2 count) 0) -53)))
+            -52)
+        -51))
+
+(defn text_session_utf8_slice ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 3)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (text_value_byte_slice arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) (word_buffer_get args 2 count) 1) -53)))
+            -52)
+        -51))
+
+(defn text_session_valid_utf8 ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (text_value_valid_utf8 arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn text_session_point_length ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (text_value_codepoint_length arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn text_session_point_ref ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (text_value_codepoint_ref arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+            -52)
+        -51))
+
+(defn text_session_point_slice ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 3)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (text_value_codepoint_slice arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) (word_buffer_get args 2 count)) -53)))
+            -52)
+        -51))
+
+(defn text_session_to_points ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (text_value_to_points arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn text_session_from_points ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (text_value_from_points arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+; Segment directly over UTF-8. These are inclusive, sorted property ranges;
+; binary search touches no allocation and the scan retains only prior state.
+(defn text_property_find ((table :i64) (words :i64) (point :i64)
+                         (lo :i64) (hi :i64)) :i64
+    (if (< lo hi)
+        (let ((mid (word_div (+ lo hi) 2)))
+            (let ((at (+ 1 (* mid 3))))
+                (if (< point (word_buffer_get table at words))
+                    (text_property_find table words point lo mid)
+                    (if (< (word_buffer_get table (+ at 1) words) point)
+                        (text_property_find table words point (+ mid 1) hi)
+                        (word_buffer_get table (+ at 2) words)))))
+        0))
+
+(defn text_property ((table :i64) (point :i64)) :i64
+    (let ((len (word_buffer_get table 0 1)))
+        (text_property_find table (+ 1 (* len 3)) point 0 len)))
+
+; state: GCB in the low four bits, then odd RI parity, pictographic chain,
+; pictographic-before-ZWJ, Indic consonant chain, and Indic linker.
+(defn text_grapheme_state ((state :i64) (g :i64) (indic :i64) (pict :i64)) :i64
+    (let ((prior (if (< state 0) 0 state)))
+        (+ (+ (+ g (if (= g 6) (if (= (bit-and prior 16) 0) 16 0) 0))
+              (+ (if pict 32 (if (= g 4) (bit-and prior 32) 0))
+                 (if (= g 5) (if (bit-and prior 32) 64 0) 0)))
+           (if (= indic 1) 128
+               (if (= indic 2) (bit-and prior 384)
+                   (if (= indic 3) (if (bit-and prior 128) 384 0) 0))))))
+
+(defn text_grapheme_hangul_join ((a :i64) (b :i64)) :i64
+    (if (= a 9) (if (= b 9) 1 (if (= b 10) 1 (if (= b 12) 1 (= b 13))))
+        (if (if (= a 12) 1 (= a 10)) (if (= b 10) 1 (= b 11))
+            (if (if (= a 13) 1 (= a 11)) (= b 11) 0))))
+
+(defn text_grapheme_join ((state :i64) (b :i64) (indic :i64) (pict :i64)) :i64
+    (let ((a (bit-and state 15)))
+        (if (if (= a 1) (= b 2) 0) 1
+            (if (if (< 0 a) (< a 4) 0) 0
+                (if (if (< 0 b) (< b 4) 0) 0
+                    (if (text_grapheme_hangul_join a b) 1
+                        (if (if (= b 4) 1 (if (= b 5) 1 (if (= b 8) 1 (= a 7)))) 1
+                            (if (if (= indic 1) (= (bit-and state 384) 384) 0) 1
+                                (if (if pict (if (= a 5) (bit-and state 64) 0) 0) 1
+                                    (if (= a 6) (if (= b 6) (= (bit-and state 16) 16) 0) 0))))))))))
+
+; Count mode (target -1) validates the entire input; a later index walk is
+; safe to stop at the requested span after count mode has validated it.
+(defn text_grapheme_walk ((base :i64) (size :i64) (offset :i64)
+                         (state :i64) (index :i64) (target :i64)) :i64
+    (if (= offset size)
+        (let ((count (+ index (if (< state 0) 0 1))))
+            (if (< target 0) count (if (= target count) offset -52)))
+        (let ((decoded (text_decode base size offset)))
+            (if (< decoded 0) decoded
+                (let ((point (bit-and decoded 2097151)))
+                    (let ((g (text_property (text_gcb_address) point))
+                          (indic (text_property (text_incb_address) point))
+                          (pict (text_property (text_ep_address) point)))
+                        (let ((boundary (if (< state 0) 1
+                                            (= (text_grapheme_join state g indic pict) 0))))
+                            (let ((current (+ index (if (if boundary (< -1 state) 0) 1 0))))
+                                (if (if boundary (= target current) 0) offset
+                                    (text_grapheme_walk base size (text_scalar_offset decoded)
+                                        (text_grapheme_state state g indic pict) current target))))))))))
+
+(defn text_value_grapheme_length ((arena :i64) (words :i64) (text :i64)) :i64
+    (if (text_value_ok arena words text)
+        (let ((count (text_grapheme_walk (text_value_base arena words text)
+                       (text_value_size arena words text) 0 -1 0 -1)))
+            (if (< count 0) count (cc_box_scalar arena words 3 count))) -52))
+
+(defn text_value_grapheme_slice ((arena :i64) (words :i64) (text :i64)
+                                (first :i64) (past :i64)) :i64
+    (if (if (text_value_ok arena words text)
+            (if (= (cc_kind arena words first) 3) (= (cc_kind arena words past) 3) 0) 0)
+        (let ((base (text_value_base arena words text)) (size (text_value_size arena words text))
+              (a (cc_field arena words first 1)) (b (cc_field arena words past 1)))
+            (let ((count (text_grapheme_walk base size 0 -1 0 -1)))
+                (if (if (< a 0) 1 (if (< b a) 1 (< count b))) -52
+                    (let ((start (text_grapheme_walk base size 0 -1 0 a))
+                          (end (text_grapheme_walk base size 0 -1 0 b)))
+                        (if (if (< start 0) 1 (< end start)) -52
+                            (stack_trace_box_text arena words (+ base start) (- end start)))))))
+        -52))
+
+(defn text_session_grapheme_length ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (text_value_grapheme_length arena words (word_buffer_get args 0 count)) -53)))
+            -52)
+        -51))
+
+(defn text_session_grapheme_slice ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 3)
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (text_value_grapheme_slice arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) (word_buffer_get args 2 count)) -53)))
+            -52)
+        -51))

@@ -53,6 +53,8 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/native_canvas.lxs" canvas.lxs
     cp "$root/android-runtime/native_scalar_math.lxs" scalar-math.lxs
     cp "$root/android-runtime/native_sequence_primitives.lxs" sequence-primitives.lxs
+    cp "$root/android-runtime/native_text_values.lxs" text-values.lxs
+    cp "$root/android-runtime/native_grapheme_ranges.lxd" grapheme-ranges.lxd
     cp "$root/android-runtime/native_graph.lxs" graph.lxs
     cp "$root/android-runtime/native_doubly_linked_list.lxs" doubly-linked.lxs
     cp "$root/android-runtime/native_dictionary_pairs.lxs" dictionary-pairs.lxs
@@ -87,6 +89,21 @@ fi
     done
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat <<'LXS'
+(defn launch-grapheme-range-table (key rows)
+    (let ((entry (text+ "laxis_text_" key "_address"))
+          (table (text+ ".Ltext_" key "_ranges")))
+        (text+ ".text\n.p2align 2\n.hidden " entry "\n" entry ":\n"
+            "    adrp x0, " table "\n    add x0, x0, :lo12:" table "\n    ret\n"
+            ".pushsection .rodata,\"a\",%progbits\n.p2align 3\n" table ":\n    .quad " (length rows) "\n"
+            (apply text+ (map (fn (row) (text+ "    .quad " (car row) ", " (at row 1) ", " (at row 2) "\n")) rows))
+            ".popsection\n")))
+
+(defn launch-grapheme-ranges ()
+    (let ((data (read (read-text-file "grapheme-ranges.lxd"))))
+        (text+ (launch-grapheme-range-table "gcb" (cdr (car data)))
+               (launch-grapheme-range-table "incb" (cdr (at data 1)))
+               (launch-grapheme-range-table "ep" (cdr (at data 2))))))
+
 (defn launch-circular-descriptor (spec)
     (let ((name (car spec)) (arity (at spec 1)))
         (let ((descriptor (text+ "laxis_circular_descriptor_" name)))
@@ -479,6 +496,30 @@ fi
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
               (circular_session_words 1 "laxis_reader_circular_session_words")
               ))
+        (launch-grapheme-ranges)
+        ".text\n.p2align 2\n.hidden laxis_text_put_byte\nlaxis_text_put_byte:\n    strb w2, [x0, x1]\n    mov x0, #0\n    ret\n"
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file "text-values.lxs") "\n)"))
+            '((native_buffer_capability 0 "")
+              (text_put_byte 3 "laxis_text_put_byte")
+              (text_gcb_address 0 "laxis_text_gcb_address")
+              (text_incb_address 0 "laxis_text_incb_address")
+              (text_ep_address 0 "laxis_text_ep_address")
+              (cc_kind 3 "laxis_reader_cc_kind")
+              (cc_field 4 "laxis_reader_cc_field")
+              (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+              (cc_box_scalar 4 "laxis_reader_cc_box_scalar")
+              (cc_cons 4 "laxis_reader_cc_cons")
+              (cc_count_list 4 "laxis_reader_cc_count_list")
+              (pairs_text_base 2 "laxis_reader_pairs_text_base")
+              (pairs_text_valid 3 "laxis_reader_pairs_text_valid")
+              (pairs_equal_bytes 4 "laxis_reader_pairs_equal_bytes")
+              (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
+              (stack_trace_box_text 4 "laxis_reader_stack_trace_box_text")
+              (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
+              (circular_session_arena 1 "laxis_reader_circular_session_arena")
+              (circular_session_words 1 "laxis_reader_circular_session_words")
+              ))
         (apply text+
             (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
                 '(circular-list list->circular-list circular-list->list circular-list-ref circular-list-append circular-list-insert
@@ -508,7 +549,9 @@ fi
                   priority-queue-empty? stack-trace
                   text-line-index text-line-index? text-line-count text-line-at
                   trie trie-insert trie-lookup trie-prefix type-of value-size socket? window? %shared-lazy-array? semaphore semaphore-acquire! semaphore-release! shared-lazy-array
-                  canvas canvas? canvas-size rgb pixel clear draw-pixel draw-rect draw-line draw-circle draw-image anchor center graphics-capabilities sqrt bit-not bit-and bit-or bit-xor real-pow range with-at)))))
+                  canvas canvas? canvas-size rgb pixel clear draw-pixel draw-rect draw-line draw-circle draw-image anchor center graphics-capabilities sqrt bit-not bit-and bit-or bit-xor real-pow range with-at
+                  text-length text-prefix? text-contains? text-find text-slice text-utf8-slice text-valid-utf8? text-codepoint-length text-codepoint-ref text-codepoint-slice text->codepoints codepoints->text
+                  text-grapheme-length text-grapheme-slice)))))
 
 (defn stage-policy ()
     (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))

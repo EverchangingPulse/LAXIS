@@ -1,0 +1,103 @@
+; A, U+00E9, U+1F600, NUL, Z. Separate a raw continuation-byte slice.
+(defn text_test_checks ((arena :i64) (source :i64) (two :i64)
+                       (three :i64) (seven :i64)) :i64
+    (let ((size (text_value_box_length arena 512 source))
+          (count (text_value_codepoint_length arena 512 source))
+          (emoji (text_value_codepoint_ref arena 512 source two))
+          (part (text_value_codepoint_slice arena 512 source two three))
+          (partial (text_value_byte_slice arena 512 source two three 0))
+          (aligned (text_value_byte_slice arena 512 source two seven 1)))
+        (if (= (cc_field arena 512 size 1) 9)
+            (if (= (cc_field arena 512 count 1) 5)
+                (if (= (cc_field arena 512 emoji 1) 128512)
+                    (let ((found (text_value_search_box arena 512 source part 0 1))
+                          (contains (text_value_search_box arena 512 source part 0 0))
+                          (prefix (text_value_search_box arena 512 source part 1 0))
+                          (bad (text_value_valid_utf8 arena 512 partial))
+                          (same (text_value_search_box arena 512 aligned part 1 0)))
+                        (if (= (cc_field arena 512 found 1) 3)
+                            (if (= (cc_field arena 512 contains 1) 1)
+                                (if (= (cc_field arena 512 prefix 1) 0)
+                                    (if (= (cc_field arena 512 bad 1) 0)
+                                        (if (= (cc_field arena 512 same 1) 1)
+                                            (if (< (text_value_codepoint_length arena 512 partial) 0) 0 9)
+                                            8) 7) 6) 5) 4))
+                    3) 2) 1)))
+
+(defn text_test_scalars () :i64
+    (let ((arena (static_word_buffer 512)))
+        (if (= (cc_init arena 512 80) 0)
+            (let ((text_cap (word_buffer_set arena 3 512 1024)))
+            (let ((a (cc_box_scalar arena 512 3 65))
+                  (b (cc_box_scalar arena 512 3 233))
+                  (c (cc_box_scalar arena 512 3 128512))
+                  (d (cc_box_scalar arena 512 3 0))
+                  (e (cc_box_scalar arena 512 3 90))
+                  (two (cc_box_scalar arena 512 3 2))
+                  (three (cc_box_scalar arena 512 3 3))
+                  (seven (cc_box_scalar arena 512 3 7))
+                  (surrogate (cc_box_scalar arena 512 3 55296)))
+                (let ((values (cc_cons arena 512 a (cc_cons arena 512 b (cc_cons arena 512 c (cc_cons arena 512 d (cc_cons arena 512 e 0)))))))
+                    (let ((source (text_value_from_points arena 512 values)))
+                        (let ((back (text_value_to_points arena 512 source)))
+                            (if (= (cc_count_list arena 512 back 0) 5)
+                                (if (= (cc_field arena 512 (cc_field arena 512 back 1) 1) 65)
+                                    (if (< (text_value_from_points arena 512 (cc_cons arena 512 surrogate 0)) 0)
+                                        (text_test_checks arena source two three seven) 13) 12) 11))))))
+            10)))
+
+(defn text_test_grapheme ((arena :i64) (points :i64) (zero :i64) (one :i64)
+                         (count :i64) (width :i64)) :i64
+    (let ((source (text_value_from_points arena 512 points)))
+        (let ((total (text_value_grapheme_length arena 512 source))
+              (part (text_value_grapheme_slice arena 512 source zero one)))
+            (if (= (cc_field arena 512 total 1) count)
+                (= (cc_field arena 512 part 2) width) 0))))
+
+(defn text_test_crlf ((arena :i64) (zero :i64) (one :i64)) :i64
+    (let ((points (cc_cons arena 512 (cc_box_scalar arena 512 3 13) (cc_cons arena 512 (cc_box_scalar arena 512 3 10) (cc_cons arena 512 (cc_box_scalar arena 512 3 120) 0)))))
+        (text_test_grapheme arena points zero one 2 2)))
+
+(defn text_test_emoji ((arena :i64) (zero :i64) (one :i64)) :i64
+    (let ((points (cc_cons arena 512 (cc_box_scalar arena 512 3 128105) (cc_cons arena 512 (cc_box_scalar arena 512 3 127997) (cc_cons arena 512 (cc_box_scalar arena 512 3 8205) (cc_cons arena 512 (cc_box_scalar arena 512 3 128187) (cc_cons arena 512 (cc_box_scalar arena 512 3 120) 0)))))))
+        (text_test_grapheme arena points zero one 2 15)))
+
+(defn text_test_flags ((arena :i64) (zero :i64) (one :i64)) :i64
+    (let ((points (cc_cons arena 512 (cc_box_scalar arena 512 3 127470) (cc_cons arena 512 (cc_box_scalar arena 512 3 127481) (cc_cons arena 512 (cc_box_scalar arena 512 3 127467) (cc_cons arena 512 (cc_box_scalar arena 512 3 127479) (cc_cons arena 512 (cc_box_scalar arena 512 3 127482) 0)))))))
+        (text_test_grapheme arena points zero one 3 8)))
+
+(defn text_test_combining ((arena :i64) (zero :i64) (one :i64)) :i64
+    (let ((points (cc_cons arena 512 (cc_box_scalar arena 512 3 101) (cc_cons arena 512 (cc_box_scalar arena 512 3 769) (cc_cons arena 512 (cc_box_scalar arena 512 3 120) 0)))))
+        (text_test_grapheme arena points zero one 2 3)))
+
+(defn text_test_indic ((arena :i64) (zero :i64) (one :i64)) :i64
+    (let ((points (cc_cons arena 512 (cc_box_scalar arena 512 3 2325) (cc_cons arena 512 (cc_box_scalar arena 512 3 2381) (cc_cons arena 512 (cc_box_scalar arena 512 3 2359) (cc_cons arena 512 (cc_box_scalar arena 512 3 120) 0))))))
+        (text_test_grapheme arena points zero one 2 9)))
+
+(defn text_test_hangul ((arena :i64) (zero :i64) (one :i64)) :i64
+    (let ((points (cc_cons arena 512 (cc_box_scalar arena 512 3 4352) (cc_cons arena 512 (cc_box_scalar arena 512 3 4449) (cc_cons arena 512 (cc_box_scalar arena 512 3 4520) (cc_cons arena 512 (cc_box_scalar arena 512 3 120) 0))))))
+        (text_test_grapheme arena points zero one 2 9)))
+
+(defn test () :i64
+    (let ((result (text_test_scalars)) (arena (static_word_buffer 512)))
+        (if (= result 0)
+            (let ((initialized (cc_init arena 512 96)))
+                (if (= initialized 0)
+                    (let ((capacity (word_buffer_set arena 3 512 896)))
+                        (let ((zero (cc_box_scalar arena 512 3 0))
+                              (one (cc_box_scalar arena 512 3 1)))
+                            (if (text_test_crlf arena zero one)
+                    (if (text_test_emoji arena zero one)
+                    (if (text_test_flags arena zero one)
+                    (if (text_test_combining arena zero one)
+                    (if (text_test_indic arena zero one)
+                    (if (text_test_hangul arena zero one)
+                    0
+                    25)
+                    24)
+                    23)
+                    22)
+                    21)
+                    20)))
+                    26))
+            result)))
