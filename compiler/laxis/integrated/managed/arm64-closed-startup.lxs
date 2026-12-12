@@ -198,19 +198,20 @@
     (arm64-startup-join-lines (arm64-startup-byte-lines bytes 0 "" nil)))
 
 (defn arm64-startup-rows (rows index seen prefix)
-    (if (null? rows) ""
-        (let ((row (car rows)))
+    (arm64-startup-join-lines
+        (for/list ((row rows))
             (let ((name (car row)) (op (at row 1)) (word (at row 2)) (bytes (at row 3))
                   (label (text+ prefix index)))
                 (arm64-require (not (arm64-callback-seen? name seen)) "Duplicate startup binding")
+                (set seen (cons name seen))
+                (set index (+ index 1))
                 (text+
                     ".pushsection .rodata,\"a\",%progbits\n" label "_name:\n"
                     (arm64-startup-emit-bytes (text->codepoints name))
                     (if (null? bytes) "" (text+ label "_bytes:\n" (arm64-startup-emit-bytes bytes)))
                     ".popsection\n.pushsection .data.rel.ro.local,\"aw\",%progbits\n"
                     "    .quad " op ", 0, " label "_name, " (text-length name) ", " word ", "
-                    (if (null? bytes) "0" (text+ label "_bytes")) ", " (length bytes) "\n.popsection\n"
-                    (arm64-startup-rows (cdr rows) (+ index 1) (cons name seen) prefix))))))
+                    (if (null? bytes) "0" (text+ label "_bytes")) ", " (length bytes) "\n.popsection\n")))))
 
 (defn arm64-startup-check-literals (rows units)
     (if (null? rows) true
