@@ -40,3 +40,18 @@
     (defphase-module P (syntax () (parallel 1 2)) (runtime ()))
     (error (c) (ex-message c)))"))
 (print "PASS: guest parallel scheduling, lexical isolation, ordered results and failures")
+
+; A host that installs its own scheduler receives the same guest callback
+; contract. Here the legacy host transport is deliberately used as a fixture.
+(def custom-schedule-calls 0)
+(def scheduled-root (laxis-interpreter-environment-with-runtime-services (fn (value) value) nil
+  (fn (callback forms)
+    (set custom-schedule-calls (+ custom-schedule-calls 1))
+    (%guest-parallel callback forms))))
+(assert-equal '(3 7) (laxis-interpreter-eval '(parallel (+ 1 2) (+ 3 4)) scheduled-root))
+(assert-equal 1 custom-schedule-calls)
+(assert-equal true (try (laxis-interpreter-eval
+    '(defphase-module no-scheduled-syntax (syntax () (parallel (+ 1 2))) (runtime ())) scheduled-root)
+  (catch error failure
+    (= "parallel execution unavailable in module syntax execution" (ex-message failure)))))
+(assert-equal 1 custom-schedule-calls)
