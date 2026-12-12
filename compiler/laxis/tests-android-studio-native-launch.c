@@ -345,6 +345,25 @@ static int project_plan_dispatch(int fd,const char *kind) {
     return 0;
 }
 
+static int dependency_edit_dispatch(int fd,int cycle) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const int64_t reply=laxis_studio_dispatch(&env,fd,str("ui-project-dependency"),
+        str(cycle ? "cycle" : "valid"),empty);
+    if (reply<0) fprintf(stderr,"dependency edit returned %lld\n",(long long)reply);
+    CHECK(reply>0);
+    if (cycle) {
+        const struct text_view diagnostic=laxis_arena_text_view(memory,reply);
+        const char prefix[]="Circular dependency: ";
+        CHECK(diagnostic.data && diagnostic.length>sizeof prefix-1 &&
+            !memcmp(diagnostic.data,prefix,sizeof prefix-1));
+    } else expect_text(reply,"Dependency added");
+    puts(cycle ? "PASS: dependency edit rejects a cycle before writing" :
+        "PASS: dependency edit writes a validated, versioned module dependency");
+    return 0;
+}
+
 static int agent_task_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -596,6 +615,8 @@ int main(int argc,char **argv) {
             !strcmp(argv[2],"dispatch-workspace-build") ? workspace_build_dispatch(fd) :
             !strcmp(argv[2],"dispatch-module-build") ? module_build_dispatch(fd) :
             !strcmp(argv[2],"dispatch-agent-task") ? agent_task_dispatch(fd) :
+            !strcmp(argv[2],"dispatch-dependency-cycle") ? dependency_edit_dispatch(fd,1) :
+            !strcmp(argv[2],"dispatch-dependency-add") ? dependency_edit_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-module-clean") ? module_clean_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-module-clean-protected") ? module_clean_dispatch(fd,1) :
             !strncmp(argv[2],"dispatch-project-profile-",25) ? project_profile_dispatch(fd,!strcmp(argv[2],"dispatch-project-profile-read")) :

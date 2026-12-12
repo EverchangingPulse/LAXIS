@@ -88,7 +88,12 @@ cat > dispatch.lxs <<'LXS'
                                                                     (list (ps-clean "projects/planner/modules/base/base.lxd") status panel)
                                                                     (if (eq? event "agent-task")
                                                                         (studio-agent-task-request argument)
-                                                                        (list event argument edited (host-read "ide/layout-preferences.lxd")))))))))))))))))))))))))))))))
+                                                                        (if (eq? event "ui-project-dependency")
+                                                                            (do (if (eq? argument "cycle")
+                                                                                    (ps-add-dependency "projects/dependency/dependency.lxp" "projects/planner/planner.lxp")
+                                                                                    (ps-add-dependency "projects/planner/modules/base/base.lxd" "projects/dependency/dependency.lxp"))
+                                                                                status)
+                                                                            (list event argument edited (host-read "ide/layout-preferences.lxd"))))))))))))))))))))))))))))))))
 LXS
 printf '%s\n' '(defn studio-entry () true)' '(defn studio-dispatch (e a) a)' > wrong-dispatch.lxs
 if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatch.lxs "$bootstrap" "$studio" wrong.S > wrong.log 2>&1; then
@@ -168,6 +173,13 @@ LXS
         grep -Fxq '(* 2 8)' "$mode/projects/planner/src/base.lxs"
         rm -- "$artifact"
         timeout 15 "$qemu" ./launch "$mode" dispatch-agent-task
+        cp -- "$mode/projects/dependency/dependency.lxp" dep-before.lxp
+        timeout 15 "$qemu" ./launch "$mode" dispatch-dependency-cycle
+        cmp -- dep-before.lxp "$mode/projects/dependency/dependency.lxp"
+        cp -- "$mode/projects/planner/modules/base/base.lxd" base-before.lxd
+        timeout 15 "$qemu" ./launch "$mode" dispatch-dependency-add
+        grep -Fq '(dependencies (("projects/dependency/dependency.lxp" "1.0.0")))' "$mode/projects/planner/modules/base/base.lxd"
+        cp -- base-before.lxd "$mode/projects/planner/modules/base/base.lxd"
         rm -- "$mode/Workspace.lxw"
         plan_dep 2.0.0 nil
         timeout 15 "$qemu" ./launch "$mode" dispatch-project-plan-version

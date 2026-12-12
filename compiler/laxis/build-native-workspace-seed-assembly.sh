@@ -36,6 +36,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/studio_scalar_file_build.lxs" scalar-file-build.lxs
     cp "$root/android-runtime/studio_scalar_run.lxs" scalar-run.lxs
     cp "$root/android-runtime/studio_native_task.lxs" native-task.lxs
+    cp "$root/android-runtime/studio_project_dependency.lxs" project-dependency.lxs
 fi
 if (( profile==2 )); then
     head -c 262145 -- "$entry" > entry.lxs
@@ -738,6 +739,35 @@ fi
             (list (list 'defn 'ps-plan-in '(path files)
                         (launch-rewrite-exact (at stock 3) '(host-files) 'files))
                 '(defn ps-plan (path) (ps-plan-in path (host-files)))))))
+
+(defn launch-project-candidate-name (name)
+    (cond
+        ((eq? name 'ps-read-in) 'studio-project-candidate-read)
+        ((eq? name 'ps-listed-sources-in) 'studio-project-candidate-listed-sources)
+        ((eq? name 'ps-source-paths-in) 'studio-project-candidate-source-paths)
+        ((eq? name 'ps-deps-in) 'studio-project-candidate-deps)
+        ((eq? name 'ps-record-in) 'studio-project-candidate-record)
+        ((eq? name 'ps-order-deps-in) 'studio-project-candidate-order)
+        ((eq? name 'ps-visit-in) 'studio-project-candidate-visit)
+        ((eq? name 'ps-plan-in) 'studio-project-candidate-plan)
+        (else nil)))
+
+(defn launch-project-candidate-rewrite (form)
+    (if (cons? form)
+        (if (arm64-source-head? form 'quote) form
+            (let ((name (launch-project-candidate-name (car form))))
+                (if name (cons name (append (map launch-project-candidate-rewrite (cdr form))
+                                        '(candidate-doc)))
+                    (cons (launch-project-candidate-rewrite (car form))
+                          (launch-project-candidate-rewrite (cdr form))))))
+        form))
+
+(defn launch-project-candidate-declarations (plan)
+    (map (fn (form)
+            (cons 'defn (cons (launch-project-candidate-name (at form 1))
+                (cons (append (at form 2) '(candidate-doc))
+                    (map launch-project-candidate-rewrite (cdr (cdr (cdr form))))))))
+        (filter (fn (form) (launch-project-candidate-name (at form 1))) plan)))
 
 (defn launch-project-command (forms)
     (let ((command (launch-scalar-definition forms 'ps-command)))
@@ -1593,7 +1623,9 @@ fi
                        (launch-explorer-leaves forms)
                        (launch-project-picker forms)
                        (launch-project-data-actions forms)
-                       (launch-project-plan forms)
+                       (let ((plan (launch-project-plan forms)))
+                           (append plan (launch-project-candidate-declarations plan)))
+                       (read (text+ "(" (read-text-file "project-dependency.lxs") "\n)"))
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)
                        (launch-scalar-ir forms)
@@ -1613,7 +1645,11 @@ fi
                     '(("layout-embedded-source" 11)))))
       (let ((entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
             (helpers (launch-helpers definitions bindings
-                        (append (launch-scalar-groups) '((ps-order-deps-in ps-visit-in))
+                        (append (launch-scalar-groups) '((ps-order-deps-in ps-visit-in)
+                            (studio-project-candidate-read studio-project-candidate-listed-sources
+                             studio-project-candidate-source-paths studio-project-candidate-deps
+                             studio-project-candidate-record studio-project-candidate-order
+                             studio-project-candidate-visit studio-project-candidate-plan))
                             (if production?
                                 (list '(git-watch-command git-file-fingerprint-command) '(ps-tree-entry ps-tree) '(g-wiki %g-wiki-open-resolved)
                                     (launch-production-renderer-group))
