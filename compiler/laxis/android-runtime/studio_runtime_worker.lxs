@@ -30,6 +30,15 @@
 ; The run owner belongs to the disposable execution arena, never the main
 ; Studio session. Each branch receives a catalogue of the same class roots.
 (defn studio-runtime-execute (source roots)
-    (let ((owner (%studio-worker-owner)))
-        (studio-runtime-run-source source (studio-runtime-worker-bindings owner)
-            (fn (callback forms) (studio-runtime-parallel owner callback forms roots)))))
+    (let ((owner (%studio-worker-owner)) (wiki-request nil))
+        (let ((graphical-wiki (fn (args branch)
+                (if branch (error "Graphical Wiki is unavailable inside a parallel branch") unit)
+                (%li-arity args 1)
+                (let ((query (car args)))
+                    (if (if (symbol? query) true (string? query))
+                        (do (set wiki-request (list query)) unit)
+                        (error "Wiki expects a symbol or a search string"))))))
+            (let ((result (studio-runtime-run-source source
+                            (cons (list 'g-wiki graphical-wiki) (studio-runtime-worker-bindings owner))
+                            (fn (callback forms) (studio-runtime-parallel owner callback forms roots)))))
+                (list (car result) (at result 1) (if (car result) wiki-request nil))))))

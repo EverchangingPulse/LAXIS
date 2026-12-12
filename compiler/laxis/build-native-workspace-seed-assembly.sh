@@ -2682,6 +2682,26 @@ fi
                         (launch-runtime-export 'studio-runtime-execute
                             "laxis_aot_studio_runtime_execute" (car emitted))))))))
 
+(defn launch-runtime-route (studio macro-forms)
+    (let ((root-names (append (map (fn (form) (at form 1)) (launch-macro-roots macro-forms))
+                             (launch-promise-root-names)))
+          (stock (launch-scalar-definition studio 'run-mixed))
+          (mode (launch-scalar-definition studio 'run-selected-mode)))
+        (let ((caller (launch-rewrite-exact stock '(host-run-mixed buffer)
+                          '(studio-program-run-buffer buffer)))
+              (selector (launch-rewrite-exact mode '(record-run buffer true) '(studio-scalar-run-selected))))
+            (arm64-require (not (= caller stock)) "Stock Mixed Run bridge changed")
+            (arm64-require (not (= selector mode)) "Stock Run mode selection changed")
+            (let ((route (launch-rewrite-exact caller '(open-requested-wiki)
+                            '(if (null? (at r 2)) unit (g-wiki (car (at r 2)))))))
+                (arm64-require (not (= route caller)) "Stock Mixed Run Wiki transition changed")
+                (list (list 'defn 'studio-runtime-root-bundle nil
+                            (cons 'list (map (fn (name) (list 'cons (list 'quote name) name)) root-names)))
+                      '(defn studio-program-run-buffer (source)
+                        (try (funcall %studio-program-run source (studio-runtime-root-bundle))
+                            (catch condition failure (list false (ex-message failure) nil))))
+                      route selector)))))
+
 (defn launch-production-declarations (forms)
     ; Build-owned source only. The ABI wrappers call the deployed functions;
     ; they do not supply UI policy or swallow missing native lowerings.
@@ -2741,7 +2761,7 @@ fi
     (text+
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
             '(%studio-worker-owner %studio-worker-limit %studio-worker-configure
-              %studio-worker-stats %studio-worker-run-batch)))
+              %studio-worker-stats %studio-worker-run-batch %studio-program-run)))
         (arm64-worker-platform-assembly)
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)"))
@@ -2937,7 +2957,14 @@ fi
                        (launch-scalar-ir forms)
                        (read (text+ "(" (read-text-file "scalar-inspect.lxs") "\n)"))
                        (read (text+ "(" (read-text-file "scalar-file-build.lxs") "\n)"))
-                       (read (text+ "(" (read-text-file "scalar-run.lxs") "\n)"))
+                       (let ((scalar (read (text+ "(" (read-text-file "scalar-run.lxs") "\n)"))))
+                           (if production?
+                               (map (fn (form)
+                                   (if (eq? (at form 1) 'run-selected-mode)
+                                       (cons 'defn (cons 'studio-scalar-run-selected (cdr (cdr form))))
+                                       form))
+                                   scalar)
+                               scalar))
                        (launch-renderer-declarations forms '(ps-test-path ps-test-paths) "project test paths")
                        (read (text+ "(" (read-text-file "project-test.lxs") "\n)"))
                        (read (text+ "(" (read-text-file "native-task.lxs") "\n)"))
@@ -2958,7 +2985,8 @@ fi
                                    '(studio-runtime-worker-bindings studio-runtime-parallel)
                                    "Studio worker adapters"))
                            nil)
-                       (if production? (launch-production-declarations forms)
+                       (if production? (append (launch-runtime-route forms macro-forms)
+                                               (launch-production-declarations forms))
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))
           (post-seed (append (launch-post-seed-forms forms)
