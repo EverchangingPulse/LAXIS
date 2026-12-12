@@ -1,0 +1,73 @@
+; Private child allocation. This is the stable leading environment ABI
+; used by the native binding engine, followed by its separate frame and
+; row stores. The reserved environment span also covers its local caches.
+(defn worker_child_environment_bytes () :i64 32768)
+(defn worker_child_frame_count () :i64 32)
+(defn worker_child_row_count () :i64 256)
+(defn worker_child_arena_slots () :i64 8192)
+(defn worker_child_arena_text_bytes () :i64 262144)
+
+(defn worker_child_arena_bytes () :i64
+    (+ (+ 32 (* (worker_child_arena_slots) 32)) (worker_child_arena_text_bytes)))
+
+(defn worker_child_frames ((env :i64)) :i64
+    (+ env (worker_child_environment_bytes)))
+
+(defn worker_child_rows ((env :i64)) :i64
+    (+ (worker_child_frames env) (* (worker_child_frame_count) 16)))
+
+(defn worker_child_arena ((env :i64)) :i64
+    (+ (worker_child_rows env) (* (worker_child_row_count) 32)))
+
+(defn worker_child_header ((env :i64) (arena :i64)) :i64
+    (let ((frames (worker_child_frames env)) (rows (worker_child_rows env)))
+        (if (if (= (word_buffer_set env 0 8 arena) 0)
+                (if (= (word_buffer_set env 1 8 frames) 0)
+                    (if (= (word_buffer_set env 2 8 rows) 0)
+                        (if (= (word_buffer_set env 3 8 (worker_child_frame_count)) 0)
+                            (if (= (word_buffer_set env 4 8 (worker_child_row_count)) 0)
+                                (if (= (word_buffer_set env 5 8 1) 0)
+                                    (= (word_buffer_set env 7 8 1) 0) 0) 0) 0) 0) 0) 0)
+            (if (= (word_buffer_set frames 0 2 -1) 0)
+                (word_buffer_set frames 1 2 -1)
+                -53)
+            -53)))
+
+(defn worker_child_span_bytes () :i64
+    (+ (worker_child_arena 0) (worker_child_arena_bytes)))
+
+(defn worker_child_map () :i64
+    ; A private zeroed mapping has an untagged address on Android.
+    ; PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, no file backing.
+    (worker_platform_map 0 (worker_child_span_bytes) 3 34 -1 0))
+
+(defn worker_child_unmap ((env :i64)) :i64
+    (worker_platform_unmap env (worker_child_span_bytes)))
+
+(defn worker_child_open () :i64
+    (let ((env (worker_child_map)))
+        (if (< 0 env)
+            (let ((arena (worker_child_arena env)))
+                (let ((status (worker_arena_init arena (worker_child_arena_bytes)
+                                (worker_child_arena_slots) (worker_child_arena_text_bytes))))
+                    (if (< status 0)
+                        (let ((disposed (worker_child_unmap env))) status)
+                        (let ((header (worker_child_header env arena)))
+                            (if (< header 0)
+                                (let ((disposed (worker_child_unmap env))) header)
+                                env)))))
+            -53)))
+
+; The owner must join before disposing a running child's backing storage.
+; A prepared-but-not-started call may safely be discarded.
+(defn worker_child_close ((child :i64) (record :i64)) :i64
+    (if (if (< 0 child) (word_buffer_valid record 5) 0)
+        (let ((phase (word_buffer_get record 3 5)))
+            (if (if (= phase 0) (= (word_buffer_get record 0 5) 0)
+                    (if (if (= phase 1) 1 (= phase 3))
+                        (= (word_buffer_get record 0 5) child) 0))
+                (let ((cleared (worker_result_clear_memo record 5 5)))
+                    (if (< cleared 0) cleared
+                        (worker_child_unmap child)))
+                -50))
+        -52))
