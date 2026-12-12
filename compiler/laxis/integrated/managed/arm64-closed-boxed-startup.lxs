@@ -650,7 +650,7 @@
         (arm64-require (if (list? clause) (if (< 2 (length clause))
                     (if (eq? (car clause) '%li-restart-transport) (not (syntax-contextual? (car clause))) false)
                     false) false)
-            "Native compiler restart-case requires the private interpreter transport clause")
+            "Native restart-case requires the private interpreter transport clause")
         (let ((names (at clause 1)) (caught (text+ label "_restart_caught"))
               (rethrow (text+ label "_restart_rethrow")) (done (text+ label "_restart_done")))
             (arm64-require (if (list? names) (= 3 (length names)) false) "Invalid native restart bindings")
@@ -1199,6 +1199,11 @@
     (if (null? (arm64-boxed-circular-primitive name))
         (not (null? (arm64-boxed-studio-primitive-index name))) true))
 
+(defn arm64-boxed-private-restart-capable? (prior)
+    (if (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12) true
+        (if (= (arm64-startup-binding-op "%studio-runtime-ir-capability" prior) 12)
+            (= (arm64-startup-binding-op "%studio-runtime-reader-capability" prior) 12) false)))
+
 (defn arm64-boxed-guest-reader-lane (name prior)
     (if (eq? name '%guest-read)
         (if (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12) "phase"
@@ -1408,7 +1413,7 @@
             (arm64-boxed-handler-bind value visible prior label end depth params targets locals))
         ((if (arm64-source-head? value 'try) true (arm64-source-head? value 'handler-case))
             (arm64-boxed-try-catch value visible prior label end depth params targets locals))
-        ((if (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12)
+        ((if (arm64-boxed-private-restart-capable? prior)
                 (if (arm64-phase-form? value 'invoke-restart 5)
                     (= (at value 1) '(quote %li-restart-transport)) false) false)
             (arm64-require (if (arm64-boxed-unshadowed? 'invoke-restart visible prior params locals)
@@ -1420,7 +1425,7 @@
                 "    ldp x1, x2, [sp]\n    ldr x3, [sp, #16]\n    add sp, sp, #32\n"
                 "    ldr x0, [x29, #16]\n    bl laxis_reader_restart_transport_make\n"
                 (arm64-boxed-branch-error end)))
-        ((if (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12)
+        ((if (arm64-boxed-private-restart-capable? prior)
                 (arm64-phase-form? value 'restart-case 3) false)
             (arm64-require (if (arm64-boxed-unshadowed? 'restart-case visible prior params locals)
                 (null? (arm64-boxed-target 'restart-case targets)) false)
