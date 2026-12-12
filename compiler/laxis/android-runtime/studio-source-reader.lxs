@@ -751,12 +751,15 @@
                                         (if (< form 0) form
                                             (let ((next (native_box_word env end)))
                                                 (if (< next 0) next (native_pair env next form)))))
-                                    -52))))
+                                    (let ((failed (native_box_bool env 0)) (where (native_box_word env start)))
+                                        (if (< failed 0) failed
+                                            (if (< where 0) where (native_pair env failed where))))))))
                     -52))
             -52)))
 
 ; This private cursor consumes a prevalidated editor buffer. Zero denotes
-; EOF; a cons with nil cdr is a real nil form. The cursor is a byte offset
+; EOF; a cons with nil cdr is a real nil form. A false car marks invalid
+; syntax and the cdr gives its byte offset. The cursor is a byte offset
 ; into the original buffer, not into a substring with rebased locations.
 (defn native_guest_read_runtime_next ((env :i64) (args :i64) (count :i64)) :i64
     (if (= count 3)

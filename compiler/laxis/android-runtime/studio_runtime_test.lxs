@@ -1,0 +1,41 @@
+; Keep project dependency order and file boundaries. Read the prelude only
+; once; each individual test re-evaluates it in a fresh program owner.
+(defn studio-mixed-test-prelude (files)
+    (if (eq? project "") (list true nil)
+        (let ((plan (ps-plan-in (ps-root) files)))
+            (if (car plan)
+                (let ((paths (ps-unique
+                              (apply append (map (fn (row) (at row 2)) (at plan 1))))))
+                    (list true (map (fn (path) (host-read path)) paths)))
+                plan))))
+
+(defn studio-runtime-test-file (path mixed prelude)
+    (let ((start (%timer-monotonic-ms)))
+        (let ((result (try
+                        (if mixed
+                            (studio-program-run-buffer (append prelude (list (host-read path))))
+                            (studio-scalar-test-source (host-read path)))
+                        (catch condition failure (list false (ex-message failure))))))
+            (list (car result) (at result 1) (- (%timer-monotonic-ms) start)))))
+
+(defn studio-runtime-test-report (rows)
+    (reduce (fn (text row)
+        (let ((result (at row 1)))
+            (text+ text (if (car result) "PASS  " "FAIL  ") (car row) " ("
+                (at result 2) " ms)\n" (at result 1) "\n"))) rows ""))
+
+(defn run-tests-mode (mixed)
+    (let ((paths (filter (fn (path)
+                    (if (text-prefix? path (project-path "tests/")) (text-suffix? path ".lxs") false))
+                    (project-files))))
+        (set panel "Tests")
+        (if (null? paths)
+            (do (set test-output "No .lxs test files found.") (set status "No tests executed"))
+            (let ((prelude (if mixed (studio-mixed-test-prelude (host-files)) (list true nil))))
+                (if (car prelude)
+                    (let ((rows (map (fn (path)
+                                        (list path (studio-runtime-test-file path mixed (at prelude 1)))) paths)))
+                        (set test-output (studio-runtime-test-report rows))
+                        (set status (text+ (length (filter (fn (row) (car (at row 1))) rows))
+                            "/" (length rows) " test files passed")))
+                    (do (set test-output (at prelude 1)) (set status "Test setup failed")))))))

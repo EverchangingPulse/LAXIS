@@ -225,6 +225,7 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_runtime_worker.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_runtime_worker.lxd"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_runtime_output.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_runtime_test.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/arm64_worker_platform.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_macro_inspect.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../phase-expansion.lxs"

@@ -52,7 +52,8 @@
 (defn worker_program_run ((owner :i64) (source :i64) (roots :i64)) :i64
     (let ((arena (circular_session_arena owner)))
         (let ((words (circular_session_words arena)))
-            (if (if (cc_arena_ok arena words) (= (cc_kind arena words source) 1) 0)
+            (if (if (cc_arena_ok arena words)
+                    (let ((kind (cc_kind arena words source))) (if (= kind 1) 1 (= kind 2))) 0)
                 (let ((bundle (cc_cons arena words source roots)))
                     (if (< bundle 0) bundle
                         (let ((child (worker_program_open)))

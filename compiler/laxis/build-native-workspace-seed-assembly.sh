@@ -87,6 +87,7 @@ if (( profile>=2 )); then
         cp "$root/android-runtime/studio_runtime_worker.lxs" studio-runtime-worker.lxs
         cp "$root/android-runtime/studio_runtime_worker.lxd" studio-runtime-worker.lxd
         cp "$root/android-runtime/studio_runtime_output.lxs" studio-runtime-output.lxs
+        cp "$root/android-runtime/studio_runtime_test.lxs" studio-runtime-test.lxs
         cp "$root/../../interpreter/laxis-interpreter.lxs" macro-interpreter.lxs
         cp "$root/phase-expansion.lxs" macro-phase.lxs
         cp "$root/android-runtime/studio_macro_worker.lxd" macro-worker.lxd
@@ -2986,6 +2987,8 @@ fi
                                    "Studio worker adapters"))
                            nil)
                        (if production? (append (launch-runtime-route forms macro-forms)
+                                               (read (text+ "(" (read-text-file "studio-runtime-test.lxs") "\n)"))
+                                               (launch-renderer-declarations forms '(run-tests) "Tests action")
                                                (launch-production-declarations forms))
                            (launch-overlay-declarations (read (text+ "(" (read-text-file "entry.lxs") "\n)"))
                                (cons member layout-adaptive)))))

@@ -19,9 +19,24 @@
         (loop more
             (let ((next (funcall %guest-read-next source offset dispatch)))
                 (if (null? next) (set more false)
-                    (do (set offset (car next))
-                        (set result (laxis-interpreter-eval (cdr next) frame))))))
+                    (if (eq? (car next) false)
+                        (error (text+ "Invalid source form at byte " (cdr next)))
+                        (do (set offset (car next))
+                            (set result (laxis-interpreter-eval (cdr next) frame)))))))
         result))
+
+; Test plans pass a list of source buffers instead of concatenating them.
+; A prelude and test share bindings, but each file must parse on its own.
+(defn studio-runtime-evaluate-input (source frame)
+    (if (string? source) (studio-runtime-evaluate-buffer source frame)
+        (if (list? source)
+            (let ((result nil))
+                (for/list ((chunk source))
+                    (if (string? chunk)
+                        (set result (studio-runtime-evaluate-buffer chunk frame))
+                        (error "Expected a source buffer in the run plan")))
+                result)
+            (error "Expected source text or a list of source buffers"))))
 
 (defn studio-runtime-run-source (source bindings scheduler)
     (let ((capture (studio-runtime-output)))
@@ -29,7 +44,7 @@
             (let ((frame (laxis-interpreter-environment-with-runtime-services
                             (car capture) bindings scheduler)))
                 (laxis-interpreter-set-hot-bytecode! frame true)
-                (let ((value (studio-runtime-evaluate-buffer source frame)))
+                (let ((value (studio-runtime-evaluate-input source frame)))
                     (list true (text+ (funcall (at capture 1)) (%native-test-repr value)))))
             (catch condition failure
                 (list false (text+ (funcall (at capture 1)) "Error: " (ex-message failure)))))))
