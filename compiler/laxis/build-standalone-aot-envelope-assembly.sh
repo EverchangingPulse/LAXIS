@@ -43,7 +43,7 @@ if [[ $profile == boxed-restart-abi ]]; then
         "$root/android-runtime/native_boxed_restart_activation.lxs" \
         "$root/android-runtime/native_boxed_restart_scan.lxs" \
         "$work/restart-producer.lxs" "$root/android-runtime/native_boxed_restart_producer.lxs" > generated.S
-    "$bootstrap" call-task "$work/compiler.lxs" emit-owned-event-runtime "($(cat "$root"/android-runtime/{event_registry,native_timer_event_layout,native_owned_event,native_owned_event_activation}.lxs)
+    "$bootstrap" call-task "$work/compiler.lxs" emit-owned-event-runtime "($(cat "$root"/android-runtime/{event_registry,native_timer_event_layout,native_owned_event,native_owned_event_activation,native_disposable_services}.lxs)
 )" >> generated.S
 else
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$source")

@@ -29,6 +29,7 @@
         ((eq? op 'studio-voice-lex) "laxis_reader_native_voice_lex_report")
         ((eq? op 'studio-dictation-preview-scoped) "laxis_reader_studio_dictation_preview_scoped")
         ((eq? op 'studio-compile-selection-scoped) "laxis_reader_studio_compile_selection_scoped")
+        ((eq? op 'studio-emit-selection-scoped) "laxis_reader_boxed_producer_emit_selection")
         ((eq? op 'host-symbols) "laxis_reader_native_host_symbols")
         ((eq? op 'host-path-parts) "laxis_reader_native_host_path_parts")
         ((eq? op 'host-project-name?) "laxis_reader_native_host_project_name")
@@ -359,9 +360,13 @@
                 "    sub sp, sp, #" bytes "\n    str x0, [sp, #" slot "]\n"
                 (arm64-boxed-call-args args visible prior (text+ label "_arg")
                     end (+ depth 1) 0 params targets locals)
-                "    ldr x0, [x29, #16]\n    ldr x1, [sp, #" slot "]\n    mov x2, #-1\n"
-                (if (= n 0) "    mov x3, #0\n" "    mov x3, sp\n")
-                "    mov x4, #" n "\n    bl laxis_native_call\n"
+                "    ldr x0, [x29, #16]\n    ldr x1, [sp, #" slot "]\n"
+                (if (arm64-boxed-public-virtual-timer-lane? prior)
+                    (text+ (if (= n 0) "    mov x2, #0\n" "    mov x2, sp\n")
+                        "    mov x3, #" n "\n    bl laxis_reader_disposable_closure_call\n")
+                    (text+ "    mov x2, #-1\n"
+                        (if (= n 0) "    mov x3, #0\n" "    mov x3, sp\n")
+                        "    mov x4, #" n "\n    bl laxis_native_call\n"))
                 "    add sp, sp, #" bytes "\n" (arm64-boxed-branch-error end)))))
 
 (defn arm64-boxed-direct-call (value target visible prior label end depth params targets locals)
@@ -1383,8 +1388,10 @@
                             "\n    bl laxis_reader_circular_session_function\n")))
                 ((not (null? timer))
                     (text+ "    mov x1, #" timer "\n    bl "
-                        (if (arm64-boxed-live-services? prior) "laxis_reader_live_service_value"
-                            "laxis_native_timer_session_function") "\n"))
+                        (if (arm64-boxed-public-virtual-timer-lane? prior)
+                            (if (< timer 6) "laxis_reader_disposable_timer_value" "laxis_reader_disposable_event_value")
+                            (if (arm64-boxed-live-services? prior) "laxis_reader_live_service_value"
+                                "laxis_native_timer_session_function")) "\n"))
                 (else (text+ "    mov x1, #" (arm64-boxed-studio-primitive-index name)
                             "\n    bl laxis_native_studio_primitive_function\n")))
             (arm64-boxed-branch-error end))))
@@ -1667,10 +1674,6 @@
                     (arm64-boxed-bytes-call bytes
                         (text+ label "_text") "laxis_native_startup_literal_text" end))))
         ((symbol? value)
-            (if (arm64-boxed-public-virtual-timer-lane? prior)
-                (arm64-require (null? (arm64-boxed-timer-primitive-index value))
-                    "Native virtual timer Run requires direct timer calls")
-                unit)
             (arm64-require (if (arm64-startup-name? value) true
                     (if (syntax-contextual? value) false
                         (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
@@ -1926,7 +1929,9 @@
                         (arm64-boxed-call-args (cdr value) visible prior (text+ label "_apply")
                             end (+ depth 1) 0 params targets locals)
                         "    ldr x0, [x29, #16]\n    mov x1, sp\n    mov x2, #" count
-                        "\n    bl laxis_native_forward_apply\n    add sp, sp, #" bytes "\n"
+                        "\n    bl " (if (arm64-boxed-public-virtual-timer-lane? prior)
+                            "laxis_disposable_closure_apply" "laxis_native_forward_apply")
+                        "\n    add sp, sp, #" bytes "\n"
                         (arm64-boxed-branch-error end)))))
         ((arm64-source-head? value 'funcall)
             (arm64-require (if (list? value) (< 1 (length value)) false)
@@ -2232,7 +2237,7 @@
                 (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
                     "Boxed unary primitive is shadowed or contextual")
                 (if (if (eq? op 'host-read) true
-                        (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read studio-compile-selection-scoped studio-voice-lex studio-dictation-preview-scoped studio-structural-source-status studio-structural-whitespace? host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-source-forms function-info studio-run-scalar-words studio-run-owned-restart-listing studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
+                        (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read studio-compile-selection-scoped studio-emit-selection-scoped studio-voice-lex studio-dictation-preview-scoped studio-structural-source-status studio-structural-whitespace? host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-source-forms function-info studio-run-scalar-words studio-run-owned-restart-listing studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words)) true
                             (if (arm64-control-name-member? op '(host-file-present? studio-active-file-probe host-safe-path? studio-remove-assembly studio-app-asset-present? studio-create-empty-file studio-clear-project-watch)) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
                                     studio-chat-token-budget studio-chat-optimization studio-layout-preferences

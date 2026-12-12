@@ -74,11 +74,7 @@
 (defn owned_event_session_off ((env :i64) (id :i64)) :i64
     (let ((prefix (owned_event_session env)))
         (if (< prefix 0) prefix
-            (let ((arena (word_buffer_get env 0 2311)))
-                (if (= (owned_event_kind arena id) 3)
-                    (let ((status (owned_event_off (owned_event_session_base prefix)
-                                    (owned_event_session_words prefix) env (owned_event_word arena id))))
-                        (if (< status 0) status (owned_event_bool env status))) -52)))))
+            (owned_event_off_value (owned_event_session_base prefix) (owned_event_session_words prefix) env id))))
 (defn owned_event_session_emit ((env :i64) (topic :i64) (value :i64)) :i64
     (let ((prefix (owned_event_session env)))
         (if (< prefix 0) prefix

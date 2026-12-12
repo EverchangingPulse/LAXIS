@@ -5,14 +5,14 @@
 (defn studio_services_role () :i64 3)
 (defn studio_timer_capacity () :i64 1024)
 (defn studio_event_capacity () :i64 1024)
-(defn studio_event_span_words () :i64 (+ 8 (* 3 (studio_event_capacity))))
+(defn studio_event_span_words ((capacity :i64)) :i64 (+ 8 (* 3 capacity)))
 
 (defn studio_services_storage_ok ((env :i64) (prefix :i64) (timer :i64)
-                                  (event :i64)) :i64
+                                  (event :i64) (capacity :i64)) :i64
     ; Check entire capacity of each borrowed transport span, not just its
     ; active words. The event and timer spans must never alias.
     (if (owned_timer_attachable env prefix 25)
-        (let ((tw (* 6 (studio_timer_capacity))) (ew (* 5 (studio_event_capacity)))
+        (let ((tw (* 6 capacity)) (ew (* 5 capacity))
               (arena (owned_timer_arena env)))
             (let ((aw (owned_timer_arena_words arena)))
                 (if (if (word_buffer_valid timer tw) (word_buffer_valid event ew) 0)
@@ -23,40 +23,61 @@
                                 (owned_timer_disjoint event ew prefix 25) 0)
                             (if (if (owned_timer_disjoint arena aw timer tw)
                                     (owned_timer_disjoint arena aw event ew) 0)
-                                (owned_timer_blank timer (owned_timer_core_words (studio_timer_capacity)) 0)
+                                (owned_timer_blank timer (owned_timer_core_words capacity) 0)
                                 0) 0)
                         0) 0)))
         0))
 
 (defn studio_services_publish ((env :i64) (prefix :i64) (timer :i64)
-                               (event :i64) (epoch :i64)) :i64
+                               (event :i64) (epoch :i64) (role :i64)) :i64
     (let ((a (word_buffer_set timer 1 8 env))
-          (b (word_buffer_set timer 2 8 (studio_timer_capacity)))
+          (b (word_buffer_set timer 2 8 (timer_event_public_capacity role)))
           (c (word_buffer_set timer 3 8 1))
           (d (word_buffer_set timer 0 8 (owned_timer_magic)))
           (e (word_buffer_set prefix 0 25 timer))
           (f (word_buffer_set prefix 1 25 event))
           (g (word_buffer_set prefix 2 25 env))
           (h (word_buffer_set prefix 3 25 epoch))
-          (i (word_buffer_set prefix 15 25 (studio_services_role))))
+          (i (word_buffer_set prefix 15 25 role)))
         (word_buffer_set env (studio_services_slot) 2311 prefix)))
 
-(defn studio_launch_owned_services ((env :i64) (prefix :i64) (timer :i64)
-                                    (nt :i64) (event :i64) (ne :i64)) :i64
-    (if (if (= nt (studio_timer_capacity)) (= ne (studio_event_capacity)) 0)
-        (if (studio_services_storage_ok env prefix timer event)
-            ; Clock state is zeroed on capture success or failure as part
-            ; of the wall sampling contract; never publish on error.
-            (let ((scratch (owned_timer_wall_state_for_capacity timer nt)))
+(defn studio_public_services_attach ((env :i64) (prefix :i64) (timer :i64)
+                                    (event :i64) (role :i64)) :i64
+    (let ((capacity (timer_event_public_capacity role)))
+        (if (if (< 0 capacity) (studio_services_storage_ok env prefix timer event capacity) 0)
+            ; Never publish on clock or event initialization failure.
+            (let ((scratch (owned_timer_wall_state_for_capacity timer capacity)))
                 (let ((epoch (owned_wall_capture scratch)))
                     (let ((zero (word_buffer_set scratch 0 3 0))
                           (zero_sec (word_buffer_set scratch 1 3 0))
                           (zero_nsec (word_buffer_set scratch 2 3 0)))
                         (if (< epoch 0) epoch
-                            (let ((bound (studio_live_event_bind event env)))
+                            (let ((bound (studio_live_event_bind event env capacity)))
                                 (if (< bound 0) bound
-                                    (studio_services_publish env prefix timer event epoch)))))))
-            -52)
+                                    (studio_services_publish env prefix timer event epoch role)))))))
+            -52)))
+
+(defn studio_launch_owned_services ((env :i64) (prefix :i64) (timer :i64)
+                                    (nt :i64) (event :i64) (ne :i64)) :i64
+    (if (if (= nt (studio_timer_capacity)) (= ne (studio_event_capacity)) 0)
+        (studio_public_services_attach env prefix timer event (studio_services_role))
+        -52))
+
+(defn studio_worker_program_services ((env :i64) (prefix :i64) (timer :i64)
+                                     (nt :i64) (event :i64) (ne :i64)) :i64
+    (if (if (= nt 64) (= ne 64) 0)
+        (studio_public_services_attach env prefix timer event 4)
+        -52))
+
+(defn studio_worker_private_services ((env :i64) (prefix :i64) (timer :i64)
+                                     (nt :i64) (event :i64) (ne :i64)) :i64
+    (if (if (= nt 64) (if (= ne 64) (owned_timer_attachable env prefix 25) 0) 0)
+        ; Preserve readiness for boxed caches, but never initialize a clock,
+        ; queue or registry. Backlinks permit harmless callable lookup only.
+        (let ((a (word_buffer_set prefix 8 25 env))
+              (b (word_buffer_set prefix 14 25 env))
+              (c (word_buffer_set prefix 15 25 2)))
+            (word_buffer_set env (studio_services_slot) 2311 prefix))
         -52))
 
 (defn studio_live_services_prefix ((env :i64)) :i64
@@ -64,24 +85,16 @@
         (if (if (= (word_buffer_get env 9 2311) 0) (< 0 (word_buffer_get env 0 2311)) 0)
             (let ((prefix (word_buffer_get env (studio_services_slot) 2311)))
                 (if (word_buffer_valid prefix 25)
-                    (if (= (word_buffer_get prefix 15 25) (studio_services_role))
+                    (if (< 0 (timer_event_public_capacity (word_buffer_get prefix 15 25)))
                         (if (= (word_buffer_get prefix 2 25) env) prefix -3)
                         (if (= (word_buffer_get prefix 15 25) 2) -11 -3)) -3)) -3) -3))
 
 (defn studio_live_event_call ((env :i64) (event :i64) (op :i64)
-                              (a :i64) (b :i64)) :i64
-    (let ((arena (owned_timer_arena env)) (sw (studio_event_span_words)))
-        (let ((status
-                (if (= op 7)
-                    (if (= (owned_timer_kind arena a) 3)
-                        (let ((removed (studio_live_event_off event sw env (owned_timer_word arena a))))
-                            (if (< removed 0) removed (owned_timer_bool env removed)))
-                        -9)
-                    (if (= (owned_timer_kind arena a) 7)
-                        (if (= op 6) (studio_live_event_on event sw env a b)
-                            (studio_live_event_emit event env a b))
-                        -10))))
-            (timer_project_status env op status))))
+                              (a :i64) (b :i64) (capacity :i64)) :i64
+    (let ((sw (studio_event_span_words capacity)))
+        (if (= op 7) (studio_live_event_off event sw env a)
+            (if (= op 6) (studio_live_event_on event sw env a b)
+                (studio_live_event_emit event env a b)))))
 
 (defn live_service_call ((env :i64) (op :i64) (a :i64) (b :i64)) :i64
     (if (if (< op 0) 0 (< op 9))
@@ -94,7 +107,8 @@
                             (if (= op 1) (owned_timer_every env a b) (owned_timer_cancel env a)))
                         (if (= op 3) (owned_timer_clock env)
                             (if (= op 4) (owned_timer_advance env a) (owned_timer_run env a))))
-                    (studio_live_event_call env (word_buffer_get prefix 1 25) op a b))))
+                    (studio_live_event_call env (word_buffer_get prefix 1 25) op a b
+                        (timer_event_public_capacity (word_buffer_get prefix 15 25))))))
         -52))
 
 (defn studio_live_callable_prefix ((env :i64)) :i64

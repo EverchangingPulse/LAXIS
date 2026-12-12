@@ -3437,6 +3437,15 @@ fi
                     (arm64-reader-entry-catalog (append preceding rest) imports))
                 (launch-worker-typed-block rest (append preceding chunk) imports)))))
 
+(defn launch-worker-service-imports ()
+    ; Profiles with the compiled public owner also use it for workers.
+    ; The compatibility-only profiles still compile against their old ABI.
+    (if (null? (launch-owned-service-bindings))
+        '((worker_program_attach_session 6 "laxis_timer_session_attach")
+          (worker_private_attach_session 6 "laxis_timer_session_attach_private"))
+        '((worker_program_attach_session 6 "laxis_reader_studio_worker_program_services")
+          (worker_private_attach_session 6 "laxis_reader_studio_worker_private_services"))))
+
 (defn launch-worker-runtime (sparse? audit?)
     (text+
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
@@ -3447,15 +3456,14 @@ fi
         (launch-worker-typed-block
             (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)")) nil
             (append (if audit? (launch-worker-audit-imports) nil)
-                    (if sparse? (launch-worker-sparse-imports (eq? audit? 3)) nil) '((native_buffer_capability 0 "")
+                    (if sparse? (launch-worker-sparse-imports (eq? audit? 3)) nil)
+                    (launch-worker-service-imports) '((native_buffer_capability 0 "")
               (worker_platform_start 3 "laxis_worker_platform_start")
               (worker_platform_join 2 "pthread_join")
               (worker_platform_map 6 "mmap")
               (worker_platform_unmap 2 "munmap")
               (worker_arena_init 4 "laxis_arena_init")
               (worker_program_arena_init 4 "laxis_app_arena_init")
-              (worker_program_attach_session 6 "laxis_timer_session_attach")
-              (worker_private_attach_session 6 "laxis_timer_session_attach_private")
               (worker_program_invoke 3 "laxis_worker_program_invoke")
               (worker_call_entry_address 0 "laxis_worker_call_entry_address")
               (worker_runtime_invoke 3 "laxis_worker_runtime_invoke")
@@ -3793,6 +3801,7 @@ fi
               (if production?
                   (text+ (launch-runtime-export 'studio-render-view "laxis_aot_studio_render_view" targets)
                          (launch-runtime-export 'studio-compile-selection-source "laxis_aot_studio_compile_selection" targets)
+                         (launch-runtime-export 'studio-selection-native-preview "laxis_aot_studio_emit_selection" targets)
                          (launch-runtime-export 'studio-voice-preview "laxis_aot_studio_voice_preview" targets)
                          (launch-runtime-export 'studio-structural-edit "laxis_aot_studio_structural_edit" targets)
                          (launch-runtime-export 'studio-live-diagnostics-request "laxis_aot_studio_live_diagnostics" targets)) "")

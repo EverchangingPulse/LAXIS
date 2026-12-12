@@ -8,15 +8,61 @@
                 (if (text-prefix? name "event_") (read (text+ "owned_core_" name)) node))
             node)))
 
+(defn disposable-service-thunk (op arity target)
+    (let ((label (text+ ".Ldisposableservice_" op)))
+        (text+ ".p2align 2\n" label ":\n"
+            "    cmp x2, #" arity "\n    b.ne .Ldisposableservice_bad_arity\n"
+            (cond
+                ((= arity 0) "")
+                ((= arity 1) "    cbz x1, .Ldisposableservice_bad_arity\n    ldr x1, [x1]\n")
+                (else "    cbz x1, .Ldisposableservice_bad_arity\n    ldp x1, x2, [x1]\n"))
+            "    b " target "\n"
+            ".pushsection .data.rel.ro.laxis_disposable_services,\"aw\",%progbits\n"
+            "    .quad " arity ", 0, " label "\n.popsection\n")))
+
+(defn disposable-service-thunks ()
+    (text+
+        ".text\n.p2align 2\n.Llaxis_disposable_descriptor:\n"
+        "    adrp x9, .Ldisposableservice_descriptors\n"
+        "    add x9, x9, :lo12:.Ldisposableservice_descriptors\n"
+        "    mov x10, #24\n    madd x0, x0, x10, x9\n    ret\n"
+        ".Ldisposableservice_bad_arity:\n    mov x0, #-51\n    ret\n"
+        ".p2align 2\n.global laxis_disposable_closure_apply\n.hidden laxis_disposable_closure_apply\n"
+        "laxis_disposable_closure_apply:\n"
+        "    stp x29, x30, [sp, #-16]!\n    mov x29, sp\n    sub sp, sp, #256\n"
+        "    mov x3, sp\n    bl laxis_reader_disposable_closure_apply_into\n"
+        "    mov sp, x29\n    ldp x29, x30, [sp], #16\n    ret\n"
+        ".pushsection .data.rel.ro.laxis_disposable_services,\"aw\",%progbits\n"
+        ".p2align 3\n.Ldisposableservice_descriptors:\n.popsection\n"
+        (disposable-service-thunk 0 2 "laxis_reader_owned_timer_after")
+        (disposable-service-thunk 1 2 "laxis_reader_owned_timer_every")
+        (disposable-service-thunk 2 1 "laxis_reader_owned_timer_cancel")
+        (disposable-service-thunk 3 0 "laxis_reader_owned_timer_clock")
+        (disposable-service-thunk 4 1 "laxis_reader_owned_timer_advance")
+        (disposable-service-thunk 5 1 "laxis_reader_owned_timer_run")
+        (disposable-service-thunk 6 2 "laxis_reader_owned_event_session_on")
+        (disposable-service-thunk 7 1 "laxis_reader_owned_event_session_off")
+        (disposable-service-thunk 8 2 "laxis_reader_owned_event_session_emit")))
+
 (defn emit-owned-event-runtime (src)
-    (list true (arm64-standalone-reader-unit (map owned-event-namespace (read src))
+    (let ((forms (read src)))
+      (list true (text+ (arm64-standalone-reader-unit (map owned-event-namespace forms)
         '((native_buffer_capability 0 "")
           (unsigned-half 0 "")
           (owned_event_kind 2 "laxis_arena_kind")
           (owned_event_word 2 "laxis_arena_scalar_payload")
           (owned_event_box 2 "laxis_native_box_i64")
           (owned_event_bool 2 "laxis_native_startup_bool")
+          (owned_event_project 3 "laxis_reader_virtual_core_timer_project_status")
           (owned_event_arity 2 "laxis_native_callable_arity")
           (owned_event_apply 5 "laxis_reader_native_apply")
           (owned_event_pair 3 "laxis_native_startup_pair")
-          (owned_event_map 6 "mmap") (owned_event_unmap 2 "munmap")))))
+          (owned_event_map 6 "mmap") (owned_event_unmap 2 "munmap")
+          (disposable_timer_queue 1 "laxis_reader_owned_timer_queue")
+          (disposable_descriptor 1 ".Llaxis_disposable_descriptor")
+          (disposable_allocate_alias 2 "laxis_reader_circular_session_function")
+          (disposable_apply_list_size 3 "laxis_reader_native_map_list_size")
+          (disposable_copy_apply_prefix 4 "laxis_reader_forward_copy_prefix")
+          (disposable_copy_apply_tail 4 "laxis_reader_forward_copy_tail")))
+        (if (arm64-control-name-member? 'disposable_timer_value (map (fn (form) (at form 1)) forms))
+            (disposable-service-thunks) "")))))

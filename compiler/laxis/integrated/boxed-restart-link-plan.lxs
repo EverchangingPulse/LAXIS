@@ -29,7 +29,11 @@
       ("laxis_reader_owned_event_session_emit" 3 22)
       ("laxis_reader_owned_timer_run" 2 23)
       ("laxis_native_startup_bool" 2 24)
-      ("laxis_reader_native_value_truth" 2 25)))
+      ("laxis_reader_native_value_truth" 2 25)
+      ("laxis_reader_disposable_timer_value" 2 26)
+      ("laxis_reader_disposable_event_value" 2 27)
+      ("laxis_reader_disposable_closure_call" 4 28)
+      ("laxis_disposable_closure_apply" 3 29)))
 
 (defn arm64-restart-find-import (name remaining)
     (if (null? remaining) nil
@@ -263,7 +267,7 @@
     (let ((found (arm64-restart-label-in labels name)))
         (arm64-require (if (null? found) false (< 0 (at found 1)))
             "Unowned restart page label")
-        (arm64-require (< (at found 2) (array-list-ref sizes (at found 1)))
+        (arm64-require (< (at found 2) (at sizes (at found 1)))
             "Unowned restart page label")
         (+ (arm64-restart-section-base (at found 1) closure local) (at found 2))))
 
@@ -289,11 +293,10 @@
     (loop (< (array-list-size out) end)
         (array-list-add! out 0)))
 
-(defn arm64-restart-append-octets! (out src)
-    (let ((ordinal 0))
-        (loop (< ordinal (array-list-size src))
-            (array-list-add! out (array-list-ref src ordinal))
-            (set ordinal (+ ordinal 1)))))
+(defn arm64-restart-append-octets! (out items)
+    (loop (not (null? items))
+        (array-list-add! out (car items))
+        (set items (cdr items))))
 
 (defn arm64-restart-pack-readonly (literals closures local closure-base local-base)
     (let ((out (array-list)))
@@ -308,7 +311,7 @@
 ; assembly. Return canonical layout [entry/text/ro offsets/sizes, typed rows]
 ; original section sizes, and canonical unrelocated read-only octets.
 ; Everything is relative, never an address.
-(defn arm64-restart-canonical-layout (listing)
+(defn arm64-restart-collect-layout (listing)
     (arm64-require (string? listing) "Expected compiler-owned ARM64 listing")
     (let ((cursor 0) (end (text-length listing)) (mode 4)
           (sizes (array-list)) (labels nil)
@@ -430,17 +433,30 @@
                         (else (arm64-require false "Unsupported restart data statement"))))
                 (set cursor (+ stop 1))))
         (arm64-require (= mode 0) "Invalid final restart assembly section")
-        (arm64-restart-finalize-layout sizes labels row-spans byte-spans)))
+        (list (array-list->list sizes) labels
+            (list (array-list->list (at row-spans 0)) (array-list->list (at row-spans 1))
+                  (array-list->list (at row-spans 2)))
+            (list (array-list->list (at byte-spans 0)) (array-list->list (at byte-spans 1))
+                  (array-list->list (at byte-spans 2))))))
+
+; The production producer moves this immutable data to a fresh metadata
+; owner before finalizing. Nothing refers to the previous owner's storage.
+(defn arm64-restart-finalize-collected (state)
+    (arm64-restart-finalize-layout
+        (at state 0) (at state 1) (at state 2) (at state 3)))
+
+(defn arm64-restart-canonical-layout (listing)
+    (arm64-restart-finalize-collected (arm64-restart-collect-layout listing)))
 
 (defn arm64-restart-finalize-layout (sizes labels row-spans byte-spans)
-    (let ((text-size (array-list-ref sizes 0))
-          (closure-base (arm64-restart-align-eight (array-list-ref sizes 1)))
+    (let ((text-size (at sizes 0))
+          (closure-base (arm64-restart-align-eight (at sizes 1)))
           (entry (arm64-restart-owned-entry labels ".Llinked_boxed_1"))
           (rows (array-list)))
         (arm64-require (< 0 text-size) "Empty restart assembly text")
-        (let ((local-base (+ closure-base (array-list-ref sizes 2)))
+        (let ((local-base (+ closure-base (at sizes 2)))
               (ro-base (* (/ (+ text-size 16383) 16384) 16384))
-              (text (array-list->list (at row-spans 0))))
+              (text (at row-spans 0)))
             (loop (not (null? text))
                 (let ((row (car text)))
                     (array-list-add! rows (list (at row 0) (at row 1)
@@ -449,7 +465,7 @@
                             (arm64-restart-page-label labels (at row 2) closure-base local-base sizes))
                         (at row 3))))
                 (set text (cdr text)))
-            (let ((first (array-list->list (at row-spans 1))) (last (array-list->list (at row-spans 2))))
+            (let ((first (at row-spans 1)) (last (at row-spans 2)))
                 (loop (not (null? first))
                     (array-list-add! rows (list (+ (+ ro-base closure-base) (car (car first)))
                         'absolute 'text (arm64-restart-owned-entry labels (at (car first) 1)) 0))
@@ -460,10 +476,10 @@
                     (set last (cdr last))))
             (let ((readonly (arm64-restart-pack-readonly (at byte-spans 0) (at byte-spans 1) (at byte-spans 2)
                                 closure-base local-base))
-                  (ro-size (+ local-base (array-list-ref sizes 3))))
+                  (ro-size (+ local-base (at sizes 3))))
                 (arm64-require (= (length readonly) ro-size) "Restart readonly size mismatch")
                 (list (arm64-restart-link-plan text-size ro-size entry (array-list->list rows))
-                      (array-list->list sizes) readonly)))))
+                      sizes readonly)))))
 
 (defn arm64-restart-canonical-relocations (listing)
     (let ((layout (arm64-restart-canonical-layout listing)))

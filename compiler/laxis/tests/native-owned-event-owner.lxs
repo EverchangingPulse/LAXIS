@@ -10,6 +10,12 @@
     (if (= (word_buffer_get env 38 2311) 0) (event_test_box env value) -53))
 (defn owned_event_pair ((env :i64) (head :i64) (tail :i64)) :i64
     (arena_cons (event_test_arena env) head tail))
+(defn owned_event_bool ((env :i64) (value :i64)) :i64
+    (test_scalar (event_test_arena env) 4 value))
+(defn owned_event_project ((env :i64) (op :i64) (status :i64)) :i64
+    ; Distinct fixture sentinel, not a condition arena allocation. The
+    ; production fixture separately verifies the named/boxed conditions.
+    (- status (+ 100 op)))
 (defn event_test_callback ((env :i64) (entry :i64)) :i64
     (test_closure (event_test_arena env) entry 0))
 (defn event_test_entry ((env :i64) (handle :i64)) :i64
@@ -109,7 +115,7 @@
                     (if (if (< 0 nil_list) (= (arena_car (event_test_arena env) nil_list) 0) 0)
                         (let ((bad_arity (owned_event_on state sw env topic (event_test_callback env 5))))
                             (if (< 0 bad_arity)
-                                (if (= (owned_event_emit state sw env topic input) -51)
+                                (if (= (owned_event_emit state sw env topic input) -159)
                                     (let ((removed (owned_event_off state sw env (event_test_word env bad_arity))))
                                         (let ((bad_callback (owned_event_on state sw env topic (event_test_callback env 6))))
                                             (if (if (= removed 1) (< 0 bad_callback) 0)
@@ -129,7 +135,7 @@
                 (let ((deep (word_buffer_get env 36 2311)))
                     (let ((callback (owned_event_on state 203 env deep (event_test_callback env 7))))
                         (if (< 0 callback)
-                            (if (= (owned_event_emit state 203 env deep (event_test_box env 2)) -5)
+                            (if (= (owned_event_emit state 203 env deep (event_test_box env 2)) -113)
                                 (if (event_test_lane_clean state 203)
                                     (if (= (owned_event_off state 203 env 1) 1)
                                         (if (= (owned_event_emit state 203 env deep 0) 0) 0 21) 20) 19) 18)
@@ -142,7 +148,7 @@
                 (let ((clear (word_buffer_set env 38 2311 0)))
                     (if (if (= failed -53)
                             (if (= next_id (event_field state 2)) (= used (event_field state 1)) 0) 0)
-                        (if (= (owned_event_on state 122 env topic topic) -52) 0 23) 22))))))
+                        (if (= (owned_event_on state 122 env topic topic) -156) 0 23) 22))))))
 (defn test () :i64
     (let ((env (static_word_buffer 2311)) (other (static_word_buffer 2311))
           (arena (static_word_buffer 532)) (state (static_word_buffer 122)))

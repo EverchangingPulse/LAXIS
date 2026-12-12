@@ -1,0 +1,67 @@
+; These factories see only the sealed disposable child's two scheduler
+; layouts. No address or static descriptor ID comes from a Lisp argument.
+(defn disposable_plain_owner ((env :i64)) :i64
+    (if (word_buffer_valid env 2311)
+        (let ((prefix (word_buffer_get env 14 2311)))
+            (if (if (= (word_buffer_get env 9 2311) 0) (word_buffer_valid prefix 25) 0)
+                (if (= (word_buffer_get prefix 15 25) 0)
+                    (if (= (word_buffer_get prefix 1 25) env)
+                        (= (word_buffer_get prefix 0 25) 5498704197976141147) 0) 0) 0))
+        0))
+
+(defn disposable_timer_owner ((env :i64)) :i64
+    (if (word_buffer_valid env 2311)
+        (let ((prefix (word_buffer_get env 14 2311)))
+            (if (word_buffer_valid prefix 25)
+                (if (= (word_buffer_get prefix 15 25) 0)
+                    (< 0 (disposable_timer_queue env)) 0) 0))
+        0))
+
+(defn disposable_event_owner ((env :i64)) :i64
+    (< 0 (owned_event_session env)))
+
+(defn disposable_service_handle ((env :i64) (op :i64)) :i64
+    (disposable_allocate_alias env (disposable_descriptor op)))
+
+(defn disposable_timer_value ((env :i64) (op :i64)) :i64
+    (if (if (< op 0) 0 (< op 6))
+        (if (disposable_timer_owner env) (disposable_service_handle env op) -50)
+        -52))
+
+(defn disposable_event_value ((env :i64) (op :i64)) :i64
+    (if (if (< op 6) 0 (< op 9))
+        (if (disposable_event_owner env) (disposable_service_handle env op) -50)
+        -52))
+
+(defn disposable_closure_ready ((env :i64) (callee :i64)) :i64
+    (if (if (disposable_plain_owner env) 1
+            (if (disposable_timer_owner env) 1 (disposable_event_owner env)))
+        ; A tag-11 closure was constructed in this arena, by the
+        ; rebuilt sealed image or the fixed built-in factories.
+        ; Named catalogue entries and unrelated runtimes are rejected.
+        (= (owned_event_kind (word_buffer_get env 0 2311) callee) 11) 0))
+
+(defn disposable_closure_call ((env :i64) (callee :i64) (args :i64) (argc :i64)) :i64
+    (if (if (< argc 0) 0 (< argc 33))
+        (if (disposable_closure_ready env callee)
+            (if (= argc 0) (owned_event_apply env callee -1 0 0)
+                (if (word_buffer_valid args argc)
+                    (owned_event_apply env callee -1 args argc) -52)) -50)
+        -51))
+
+(defn disposable_closure_apply_into ((env :i64) (arguments :i64)
+                                     (count :i64) (out :i64)) :i64
+    (if (if (< count 2) 0 (if (< 32 count) 0 (word_buffer_valid arguments count)))
+        (let ((callee (word_buffer_get arguments 0 count)))
+            (if (if (word_buffer_valid out 32) (disposable_closure_ready env callee) 0)
+                (let ((arena (word_buffer_get env 0 2311))
+                      (tail (word_buffer_get arguments (- count 1) count))
+                      (prefix (- count 2)))
+                    (let ((tail_count (disposable_apply_list_size arena tail 0)))
+                        (if (< tail_count 0) tail_count
+                            (if (< 32 (+ prefix tail_count)) -51
+                                (let ((p (disposable_copy_apply_prefix arguments out 0 prefix))
+                                      (t (disposable_copy_apply_tail arena tail out prefix)))
+                                    (owned_event_apply env callee -1 out (+ prefix tail_count)))))))
+                -50))
+        -51))

@@ -14,28 +14,30 @@
         (if (< 0 levels) (< levels 65) 0) 0))
 (defn owned_event_disjoint ((a :i64) (aw :i64) (b :i64) (bw :i64)) :i64
     (if (< a b) (= (< b (+ a (* aw 8))) 0) (= (< a (+ b (* bw 8))) 0)))
-(defn owned_event_live_capacity () :i64 1024)
-(defn owned_event_live_span () :i64 (+ 8 (* 3 (owned_event_live_capacity))))
-(defn owned_event_live_state ((state :i64) (env :i64)) :i64
+(defn owned_event_live_span ((capacity :i64)) :i64 (+ 8 (* 3 capacity)))
+(defn owned_event_live_capacity ((state :i64) (env :i64)) :i64
     (let ((prefix (word_buffer_get env 14 2311)))
         (if (word_buffer_valid prefix 25)
-            (if (= (word_buffer_get prefix 15 25) 3)
-                (if (= (word_buffer_get prefix 2 25) env)
-                    (= (word_buffer_get prefix 1 25) state) 0) 0) 0)))
+            (if (if (= (word_buffer_get prefix 2 25) env)
+                    (= (word_buffer_get prefix 1 25) state) 0)
+                (timer_event_public_capacity (word_buffer_get prefix 15 25)) 0) 0)))
 (defn owned_event_layout_ok ((state :i64) (sw :i64) (env :i64)
                             (capacity :i64) (levels :i64)) :i64
-    (if (owned_event_live_state state env)
-        (if (= capacity (owned_event_live_capacity))
-            (if (= levels 64) (= sw (owned_event_live_span)) 0) 0)
-        (= sw (owned_event_span capacity levels))))
-(defn owned_event_live_bind ((state :i64) (env :i64)) :i64
-    (let ((sw (owned_event_live_span)))
-        (if (if (owned_event_owner_ok state sw env) (owned_event_blank state sw 0) 0)
-            (let ((owner (word_buffer_set state 1 sw env))
-                  (capacity (word_buffer_set state 2 sw (owned_event_live_capacity)))
-                  (limit (word_buffer_set state 3 sw 64))
-                  (next_id (word_buffer_set state 5 sw 1)))
-                (word_buffer_set state 0 sw (owned_event_magic))) -52)))
+    (let ((live (owned_event_live_capacity state env)))
+        (if (< 0 live)
+            (if (= capacity live)
+                (if (= levels 64) (= sw (owned_event_live_span live)) 0) 0)
+            (= sw (owned_event_span capacity levels)))))
+(defn owned_event_live_bind ((state :i64) (env :i64) (capacity :i64)) :i64
+    (if (if (= capacity 1024) 1 (= capacity 64))
+        (let ((sw (owned_event_live_span capacity)))
+            (if (if (owned_event_owner_ok state sw env) (owned_event_blank state sw 0) 0)
+                (let ((owner (word_buffer_set state 1 sw env))
+                      (saved_capacity (word_buffer_set state 2 sw capacity))
+                      (limit (word_buffer_set state 3 sw 64))
+                      (next_id (word_buffer_set state 5 sw 1)))
+                    (word_buffer_set state 0 sw (owned_event_magic))) -52))
+        -52))
 
 (defn owned_event_arena_words ((arena :i64)) :i64
     (if (word_buffer_valid arena 4)
@@ -106,9 +108,9 @@
 ; Its policy remains unchanged. These leaves replace C table/malloc/sink
 ; transports. Only the verified wrappers and reentrant callbacks use them.
 (defn owned_event_words ((state :i64)) :i64
-    (if (owned_event_live_state state (word_buffer_get state 1 8))
-        (owned_event_live_span)
-        (owned_event_span (word_buffer_get state 2 8) (word_buffer_get state 3 8))))
+    (let ((live (owned_event_live_capacity state (word_buffer_get state 1 8))))
+        (if (< 0 live) (owned_event_live_span live)
+            (owned_event_span (word_buffer_get state 2 8) (word_buffer_get state 3 8)))))
 (defn event_field ((state :i64) (field :i64)) :i64
     (word_buffer_get state (if (= field 0) 2 (+ 3 field)) 8))
 (defn event_depth ((state :i64) (delta :i64)) :i64
@@ -151,13 +153,21 @@
     (if (= at end) 0
         (if (= (word_buffer_set state at sw 0) 0)
             (owned_event_clear state sw (+ at 1) end) -53)))
+(defn owned_event_apply_one ((env :i64) (callback :i64) (lane :i64)) :i64
+    (let ((arity (owned_event_arity env callback)))
+        (if (if (= arity 1) 1 (= arity -2))
+            (owned_event_apply env callback -1 lane 1)
+            ; Only the dispatcher's own arity failure is projected here.
+            ; A condition raised inside the callback passes through intact.
+            (owned_event_project env 8 -51))))
+
 (defn owned_event_invoke_lane ((state :i64) (index :i64) (value :i64)
                                (lane :i64) (words :i64)) :i64
     (let ((env (word_buffer_get state 1 8)) (count (word_buffer_get lane 1 words))
           (fn_handle (event_row state index 2)))
         (if (if (< count 0) 0 (< count (event_field state 0)))
             (if (= (word_buffer_get lane 0 words) value)
-                (let ((result (owned_event_apply env fn_handle -1 lane 1)))
+                (let ((result (owned_event_apply_one env fn_handle lane)))
                     (if (< result 0) result
                         (if (< (owned_event_kind (word_buffer_get env 0 2311) result) 0) -52
                             (if (= (word_buffer_set lane (+ 2 count) words result) 0)
@@ -167,7 +177,7 @@
                      (sink :i64) (lane :i64)) :i64
     (let ((depth (event_field state 3)) (words (+ (event_field state 0) 2)))
         (if (< 0 depth)
-            (if (owned_event_live_state state (word_buffer_get state 1 8))
+            (if (< 0 (owned_event_live_capacity state (word_buffer_get state 1 8)))
                 ; Trusted, invocation-local mmap lane for the live owner.
                 (if (if (= sink 1) (word_buffer_valid lane words) 0)
                     (owned_event_invoke_lane state index value lane words) -52)
@@ -181,58 +191,90 @@
         (if (if (< index 0) 0 (< index count))
             (word_buffer_get values (+ index 2) (+ count 2)) -52)))
 
+(defn owned_event_value_kind ((env :i64) (value :i64)) :i64
+    (owned_event_kind (word_buffer_get env 0 2311) value))
+
 (defn owned_event_on ((state :i64) (sw :i64) (env :i64)
                        (topic :i64) (callback :i64)) :i64
     (if (owned_event_ready state sw env)
-        ; Registration admits functions, not only unary callbacks; native
-        ; apply below is the point that checks one-argument invocation.
-        (if (owned_event_topic_ok env topic)
-            (event_on_boxed_value state topic callback) -52)
+        ; Registration admits functions, not only unary callbacks. The
+        ; invocation boundary checks one-argument arity.
+        (let ((topic_kind (owned_event_value_kind env topic))
+              (fn_kind (owned_event_value_kind env callback)))
+            (if (if (< topic_kind 0) 1 (< fn_kind 0)) -52
+                (if (= topic_kind 7)
+                    (if (owned_event_callable env callback)
+                        (let ((count (event_field state 1)) (next_id (event_field state 2)))
+                            (if (if (< count (event_field state 0)) (< next_id 9223372036854775807) 0)
+                                (event_on_boxed_value state topic callback)
+                                (owned_event_project env 6 -4)))
+                        (if (if (= fn_kind 8) 1 (= fn_kind 11)) -50
+                            (owned_event_project env 6 -50)))
+                    (owned_event_project env 6 -10))))
         -52))
 (defn owned_event_off ((state :i64) (sw :i64) (env :i64) (id :i64)) :i64
     (if (owned_event_ready state sw env) (event_off state id) -52))
+
+(defn owned_event_off_value ((state :i64) (sw :i64) (env :i64) (id :i64)) :i64
+    (if (owned_event_ready state sw env)
+        (let ((kind (owned_event_value_kind env id)))
+            (if (< kind 0) -52
+                (if (= kind 3)
+                    (let ((removed (event_off state (owned_event_word (word_buffer_get env 0 2311) id))))
+                        (if (< removed 0) removed (owned_event_bool env removed)))
+                    (owned_event_project env 7 -9))))
+        -52))
+
+(defn owned_event_emit_input ((env :i64) (topic :i64) (value :i64)) :i64
+    (let ((topic_kind (owned_event_value_kind env topic)))
+        (if (if (< topic_kind 0) 1 (< (owned_event_value_kind env value) 0)) -52
+            (if (= topic_kind 7) 0 (owned_event_project env 8 -10)))))
+
 (defn owned_event_emit ((state :i64) (sw :i64) (env :i64)
                          (topic :i64) (value :i64)) :i64
     (if (owned_event_ready state sw env)
-        (if (if (owned_event_topic_ok env topic)
-                (= (< (owned_event_kind (word_buffer_get env 0 2311) value) 0) 0) 0)
-            (let ((depth (event_field state 3)))
-                (if (< depth (word_buffer_get state 3 8))
-                    (let ((lane (owned_event_lane state depth)))
-                        (let ((arg (word_buffer_set state lane sw value))
-                              (zero (word_buffer_set state (+ lane 1) sw 0)))
-                            (let ((count (event_emit state topic value 0 lane)))
-                                (let ((result (if (< count 0) count
-                                                (if (= (word_buffer_get state (+ lane 1) sw) count)
-                                                    (event_make_list env (+ state (* lane 8)) count 0) -52))))
-                                    (let ((cleared (owned_event_clear state sw lane
-                                                     (owned_event_lane state (+ depth 1)))))
-                                        (if (if (= cleared 0) (= (event_field state 3) depth) 0) result -53))))))
-                    -5))
-            -52)
+        (let ((status (owned_event_emit_input env topic value)))
+            (if (< status 0) status
+                (let ((depth (event_field state 3)))
+                    (if (< depth (word_buffer_get state 3 8))
+                        (let ((lane (owned_event_lane state depth)))
+                            (let ((arg (word_buffer_set state lane sw value))
+                                  (zero (word_buffer_set state (+ lane 1) sw 0)))
+                                (let ((count (event_emit state topic value 0 lane)))
+                                    (let ((result (if (< count 0) count
+                                                    (if (= (word_buffer_get state (+ lane 1) sw) count)
+                                                        (event_make_list env (+ state (* lane 8)) count 0) -52))))
+                                        (let ((cleared (owned_event_clear state sw lane
+                                                         (owned_event_lane state (+ depth 1)))))
+                                            (if (if (= cleared 0) (= (event_field state 3) depth) 0) result -53))))))
+                        (owned_event_project env 8 -5)))))
         -52))
 
 
 ; Separate scratch per emission: no 64x1024 persistent slab is required,
 ; and recursive callbacks cannot overwrite a caller's results.
+(defn owned_event_live_results ((state :i64) (env :i64) (topic :i64)
+                                (value :i64) (lane :i64) (words :i64)
+                                (depth :i64)) :i64
+    (let ((saved (word_buffer_set lane 0 words value)))
+        (let ((count (event_emit state topic value 1 lane)))
+            (let ((answer (if (< count 0) count
+                            (if (= (word_buffer_get lane 1 words) count)
+                                (event_make_list env lane count 0) -52))))
+                (let ((retired (owned_event_unmap lane (* words 8))))
+                    (if (if (= retired 0) (= (event_field state 3) depth) 0)
+                        answer -53))))))
+
 (defn owned_event_live_emit ((state :i64) (env :i64) (topic :i64) (value :i64)) :i64
-    (let ((sw (owned_event_live_span)) (lane_words (+ (owned_event_live_capacity) 2)))
-        (if (if (owned_event_live_state state env) (owned_event_ready state sw env) 0)
-            (if (if (owned_event_topic_ok env topic)
-                    (= (< (owned_event_kind (word_buffer_get env 0 2311) value) 0) 0) 0)
-                (let ((depth (event_field state 3)))
-                    (if (< depth 64)
-                        (let ((lane (owned_event_map 0 (* lane_words 8) 3 34 -1 0)))
-                            (if (< 0 lane)
-                                (let ((saved (word_buffer_set lane 0 lane_words value)))
-                                    (let ((count (event_emit state topic value 1 lane)))
-                                        (let ((answer (if (< count 0) count
-                                                        (if (= (word_buffer_get lane 1 lane_words) count)
-                                                            (event_make_list env lane count 0) -52))))
-                                            (let ((retired (owned_event_unmap lane (* lane_words 8))))
-                                                (if (if (= retired 0) (= (event_field state 3) depth) 0)
-                                                    answer -53)))))
-                                -53))
-                        -5))
-                -52)
+    (let ((live (owned_event_live_capacity state env)))
+        (if (if (< 0 live) (owned_event_ready state (owned_event_live_span live) env) 0)
+            (let ((status (owned_event_emit_input env topic value)))
+                (if (< status 0) status
+                    (let ((depth (event_field state 3)) (words (+ live 2)))
+                        (if (< depth 64)
+                            (let ((lane (owned_event_map 0 (* words 8) 3 34 -1 0)))
+                                (if (< 0 lane)
+                                    (owned_event_live_results state env topic value lane words depth)
+                                    -53))
+                            (owned_event_project env 8 -5)))))
             -52)))

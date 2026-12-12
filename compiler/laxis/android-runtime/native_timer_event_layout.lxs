@@ -6,3 +6,9 @@
 (defn event_timer_owner_magic () :i64 5498704197976141145)
 (defn event_timer_owner_timer_words () :i64
     (+ 25 (+ (+ 8 (* (event_timer_owner_capacity) 4)) 3)))
+
+; Live public role 3 is Studio/Test. Role 4 is a separately mapped Mixed
+; program, with its original bounded capacity. Other roles have no public
+; role-owned timer/event buffers (in particular, private worker role 2).
+(defn timer_event_public_capacity ((role :i64)) :i64
+    (if (= role 3) 1024 (if (= role 4) 64 0)))

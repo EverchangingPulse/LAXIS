@@ -27,7 +27,7 @@
                     (if (car expanded)
                         (let ((rows (at expanded 1)))
                             (if (= (length rows) 1)
-                                (studio-selection-native-preview (at (car rows) 3))
+                                (studio-emit-selection-scoped (at (car rows) 3))
                                 (list false "Native compiler accepts exactly one expression or typed defn" "")))
                         (list false (at expanded 1) "")))
                 (list false (text+ "Invalid source at byte " (at parsed 1)) "")))

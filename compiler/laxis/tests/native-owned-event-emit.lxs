@@ -8,6 +8,8 @@
         '((native_buffer_capability 0 "")
           (unsigned-half 0 "")
           (owned_event_kind 2 "laxis_arena_kind")
+          (owned_event_word 2 "laxis_arena_scalar_payload")
+          (owned_event_map 6 "mmap") (owned_event_unmap 2 "munmap")
           (test_word 2 "laxis_arena_scalar_payload")
           (test_init 4 "laxis_arena_init")
           (test_scalar 3 "laxis_arena_scalar")

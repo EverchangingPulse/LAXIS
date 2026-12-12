@@ -23,6 +23,19 @@
 (assert-equal "expected event callback"
     (timer-condition-message (fn () (on-event 'timer-fixture 42))))
 
+(assert-equal "expected integer"
+    (let ((unsubscribe off-event))
+        (timer-condition-message (fn () (funcall unsubscribe false)))))
+(assert-equal "expected symbol"
+    (timer-condition-message (fn () (on-event "timer-fixture" 42))))
+(assert-equal "expected event callback"
+    (timer-condition-message (fn () (on-event 'timer-fixture nil))))
+(let ((subscription (on-event 'timer-fixture (fn (left right) right))))
+    (assert-equal "incorrect argument count"
+        (timer-condition-message (fn () (emit-event 'timer-fixture 41))))
+    (assert-equal true (off-event subscription))
+    (assert-equal nil (emit-event 'timer-fixture 41)))
+
 (let ((failure (ex-info "callback condition" 'saved-data)))
     (after-ms 1 (fn (due) (throw failure)))
     (assert-equal true

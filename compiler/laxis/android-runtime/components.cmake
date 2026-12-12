@@ -545,7 +545,10 @@ function(laxis_generate_workspace_seed target)
         target_link_libraries("${target}" PRIVATE laxis_android_data_activation)
     endif()
     if(seed_PRODUCTION OR seed_NATIVE_ENTRY)
-        target_link_libraries("${target}" PRIVATE laxis_android_timer_clock laxis_android_loader_frames "${target}_preferences")
+        target_link_libraries("${target}" PRIVATE laxis_android_loader_frames "${target}_preferences")
+        if(NOT seed_OWNED_SERVICES)
+            target_link_libraries("${target}" PRIVATE laxis_android_timer_clock)
+        endif()
     endif()
     target_link_libraries("${target}" PRIVATE c)
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
@@ -714,6 +717,7 @@ function(laxis_add_boxed_restart_abi target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_timer_event_layout.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_owned_event.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_owned_event_activation.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_disposable_services.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_boxed_restart_scan.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_boxed_restart_producer.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/boxed-restart-text-words.lxs"

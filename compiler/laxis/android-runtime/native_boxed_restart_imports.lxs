@@ -3,10 +3,10 @@
 ; and canonical call rows (id, ABI arity, site byte offset). Addresses come
 ; exclusively from the hidden linker-owned table; never from an image row.
 ; Outputs are private RW word arrays: one patched BL per call, followed by
-; 26 (veneer offset, LDR, BR, RO offset, resolved pointer) rows. The caller
+; 30 (veneer offset, LDR, BR, RO offset, resolved pointer) rows. The caller
 ; must copy only after success, then seal code/data with its own authority.
 
-(defn boxed_import_count () :i64 26)
+(defn boxed_import_count () :i64 30)
 
 (defn boxed_import_between ((x :i64) (least :i64) (most :i64)) :i64
     (if (< x least) 0 (= (< most x) 0)))

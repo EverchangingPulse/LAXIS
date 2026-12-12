@@ -1,9 +1,9 @@
-; Only the attached Studio owner may supply the immutable epoch. Borrow
+; Only an attached public owner may supply the immutable epoch. Borrow
 ; no scheduler state. The original owner is retained for compatibility
 ; builds and requires both historical backlinks.
 (defn interpreter_wall_session_epoch ((session :i64) (env :i64)) :i64
     (let ((role (word_buffer_get session 15 25)))
-        (if (= role 3)
+        (if (< 0 (timer_event_public_capacity role))
             (if (= (word_buffer_get session 2 25) env)
                 (word_buffer_get session 3 25) -3)
             (if (= role 1)

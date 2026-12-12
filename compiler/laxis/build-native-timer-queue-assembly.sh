@@ -105,9 +105,9 @@ LXS
         if [[ $mode == live ]]; then
             cat <<'LXS'
 (defn studio-live-imports ()
-    '((studio_live_event_bind 2 "laxis_reader_owned_event_live_bind")
+    '((studio_live_event_bind 3 "laxis_reader_owned_event_live_bind")
       (studio_live_event_on 5 "laxis_reader_owned_event_on")
-      (studio_live_event_off 4 "laxis_reader_owned_event_off")
+      (studio_live_event_off 4 "laxis_reader_owned_event_off_value")
       (studio_live_event_emit 4 "laxis_reader_owned_event_live_emit")
       (studio_live_make_closure 2 "laxis_studio_live_make_closure")
       (studio_test_map 6 "mmap") (studio_test_unmap 2 "munmap")

@@ -17,7 +17,8 @@
 ; Read only a record which passed the exact canonical/candidate and typed
 ; relocation validation. Common numeric/closure imports do not arm an owner.
 ; 10..14 remain restart-only; 15..19 plus 23 are owned time, 20..22 events.
-; 24..25 are pure Boolean boxing and truth, with no scheduler capability.
+; 24..25 are pure Boolean boxing and truth. 26 and 27 grant timer and
+; event factories; 28 calls a local closure without granting either.
 ; Only the bounded timer/event pair may share an owner. Restart mixes reject.
 (defn boxed_run_import_lane ((record :i64) (n :i64) (at :i64) (bits :i64)) :i64
     (if (= at n)
@@ -26,11 +27,12 @@
               (id (word_buffer_get record (+ at 2) n)))
             (boxed_run_import_lane record n (+ at 4)
                 (if (= kind 1)
-                    (if (< 23 id) bits
-                    (if (= id 23) (bit-or bits 2)
-                        (if (< 19 id) (bit-or bits 4)
-                            (if (< 14 id) (bit-or bits 2)
-                                (if (< 9 id) (bit-or bits 1) bits)))))
+                    (if (if (= id 23) 1 (= id 26)) (bit-or bits 2)
+                        (if (= id 27) (bit-or bits 4)
+                            (if (< 23 id) bits
+                                (if (< 19 id) (bit-or bits 4)
+                                    (if (< 14 id) (bit-or bits 2)
+                                        (if (< 9 id) (bit-or bits 1) bits))))))
                     bits)))))
 
 (defn boxed_run_virtual_open () :i64
@@ -87,7 +89,20 @@
                         (let ((closed (boxed_run_unmap child (boxed_run_child_span)))) -53))))
             child)))
 
+(defn boxed_run_plain_child ((parent :i64) (entry :i64)) :i64
+    (let ((child (boxed_run_metadata_open)))
+        (if (< 0 child)
+            (let ((prefix (boxed_run_child_session child)))
+                (let ((owner (word_buffer_set prefix 1 25 child))
+                      (tag (word_buffer_set prefix 0 25 5498704197976141147)))
+                    (let ((result (if (if (= owner 0) (= tag 0) 0)
+                                    (boxed_run_copy_result parent child (boxed_run_entry child entry)) -53)))
+                        (let ((released (boxed_run_unmap child (boxed_run_child_span))))
+                            (if (= released 0) result -53)))))
+            child)))
+
 (defn boxed_run_child ((parent :i64) (entry :i64) (lane :i64)) :i64
+    (if (= lane 0) (boxed_run_plain_child parent entry)
     (if (= lane 6) (boxed_run_event_child parent entry 1)
     (if (= lane 4) (boxed_run_event_child parent entry 0)
         (if (= lane 2)
@@ -100,7 +115,7 @@
                             (boxed_run_retire_result parent child result))
                         (let ((released (boxed_run_unmap child (boxed_run_child_span))))
                             (if (< released 0) -53 prepared))))
-                -53))))))
+                -53)))))))
 
 (defn boxed_run_sealed ((parent :i64) (out :i64) (size :i64)
                        (ro :i64) (entry :i64) (lane :i64)) :i64

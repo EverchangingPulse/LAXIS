@@ -76,6 +76,33 @@ PYTHON
     timeout 30 "$qemu" "$cli" studio-request "$w" run-mixed '' "$invalid_source" > "$w/mixed-no-location.out"
     ! grep -Fq 'While evaluating a top-level form' "$w/mixed-no-location.out"
     echo "PASS: Mixed Run reports original input line and UTF-8 byte column without labelling parse failures"
+    worker_mixed="(do (def seen 0) (every-ms 2 (fn (due) (set seen (+ seen due)))) (on-event 'pulse (fn (x) (+ x seen))) (list (run-for-ms 5) (clock-ms) seen (emit-event 'pulse 10)))"
+    timeout 90 "$qemu" "$cli" studio-request "$w" run-mixed '' "$worker_mixed" \
+        run-mixed '' '(do (parallel-limit 2) (parallel (+ 19 23) (* 6 7)))' \
+        run-mixed '' '(do (parallel-limit 2) (parallel (clock-ms) (+ 1 1)))' \
+        run-mixed '' '(do (parallel-limit 2) (parallel (after-ms 2 (fn (due) due)) (+ 1 1)))' \
+        run-mixed '' "(do (parallel-limit 2) (parallel (emit-event 'pulse 1) (+ 1 1)))" \
+        run-mixed '' '(clock-ms)' > "$w/mixed-worker-services.out"
+    python3 - "$w/mixed-worker-services.out" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for child in value:
+            yield from strings(child)
+models = [list(strings(json.loads(row))) for row in Path(sys.argv[1]).read_text().splitlines()]
+expected = ('(2 5 6 (16))', '(42 42)', 'Error: clock unavailable inside parallel branch',
+            'Error: timers are not allowed in parallel branches',
+            'Error: events are not allowed in parallel branches', '0')
+assert len(models) == len(expected), models
+for model, result in zip(models, expected):
+    assert any(value == result or value.startswith(result + "\n") for value in model), model
+PYTHON
+    echo "PASS: Mixed Run owns its wall clock, and private parallel branches cannot use timers or events"
+
     debug_source=$(printf '; comment\r\n(def debug-probe 11)\r\n"é"   (error "debug-location")')
     replacement='(error "changed-editor-not-snapshot")'
     timeout 90 "$qemu" "$cli" studio-request "$w" debug-start '' "$debug_source" \
@@ -175,6 +202,17 @@ result = [part for line in Path(sys.argv[1]).read_text().splitlines()
           for part in strings(json.loads(line))]
 assert any("\n((3) (4 13))\n" in part for part in result), result
 PYTHON
+    # Closed, sealed Editor Run must present the operation-specific conditions,
+    # without depending on additional literal or alias lowering.
+    while IFS='|' read -r source message; do
+        timeout 30 "$qemu" "$cli" studio-request "$w" run-mode '' "$source" > "$w/event-error.out"
+        grep -Fq "$message" "$w/event-error.out"
+    done <<'EVENT_ERRORS'
+(emit-event false 41)|expected symbol
+(off-event false)|expected integer
+(on-event 'tick 42)|expected event callback
+(do (on-event 'tick (fn (x y) y)) (emit-event 'tick 41))|incorrect argument count
+EVENT_ERRORS
     wall_source='(let ((x 2)) (after-ms 2 (fn (due) (after-ms (+ x due) (fn (next) next)))) (let ((count (run-for-ms 20))) (+ (* count 100) (clock-ms))))'
     printf '%s\n' "$wall_source" > "$w/projects/cli/src/owned-wall.lxs"
     task run src/owned-wall.lxs Debug > "$w/wall-task.out"
@@ -239,14 +277,32 @@ PYTHON
     task run src/owned-combined.lxs Debug > "$w/combined-fresh.out"
     grep -Fxq '(1 1 5 false ())' "$w/combined-fresh.out"
     echo "PASS: Native Run owns timer/event cross-callbacks together, rejects nested advancement and protects restart ownership"
+    alias_source="(let ((subscribe on-event) (unsubscribe off-event) (publish emit-event) (once after-ms) (every every-ms) (cancel cancel-timer) (advance advance-time-ms) (wait run-for-ms) (now clock-ms)) (let ((id (apply subscribe 'pulse (list (fn (payload) (+ payload 2))))) (periodic (every 1 (fn (due) due)))) (once 2 (fn (due) (publish 'pulse due))) (let ((ticks (funcall advance 2)) (results (apply publish (list 'pulse 40)))) (cancel periodic) (wait 1) (unsubscribe id) (list ticks (now) results (publish 'pulse 99)))))"
+    printf '%s\n' "$alias_source" > "$w/projects/cli/src/service-aliases.lxs"
+    task run src/service-aliases.lxs Debug > "$w/service-alias-task.out"
+    grep -Fxq '(3 3 (42) ())' "$w/service-alias-task.out"
+    timeout 30 "$qemu" "$cli" studio-request "$w" run-mode '' "$alias_source" > "$w/service-alias-editor.out"
+    grep -Fq '(3 3 (42) ())' "$w/service-alias-editor.out"
+    printf '%s\n' '(let ((clock-ms (fn () 7))) (funcall clock-ms))' > "$w/projects/cli/src/service-shadow.lxs"
+    task run src/service-shadow.lxs Debug > "$w/service-shadow.out"
+    grep -Fxq '7' "$w/service-shadow.out"
+    for alias in '(let ((clock clock-ms)) (clock 1))' '(list clock-ms)' "(let ((publish emit-event)) (apply publish 'pulse (cons 40 77)))"; do
+        printf '%s\n' "$alias" > "$w/projects/cli/src/bad-alias.lxs"
+        status=0
+        task run src/bad-alias.lxs Debug > "$w/bad-alias.out" || status=$?
+        test "$status" -eq 1
+        grep -Fxq 'FAIL TASK' "$w/bad-alias.out"
+    done
+    echo "PASS: Studio Run invokes all nine first-class timer/event aliases and rejects arity, escape, and improper apply"
     # Open Project commands, select its offered file-command, then render the Console.
-    for case_name in one-shot periodic event wall combined; do
+    for case_name in one-shot periodic event wall combined aliases; do
         case "$case_name" in
             one-shot) menu_source=$virtual_timer; expected=2;;
             periodic) menu_source=$periodic_source; expected=306;;
             event) menu_source=$event_source; expected='((3) (4 13))';;
             wall) menu_source=$wall_source; expected=220;;
             combined) menu_source=$combined_source; expected='(1 1 5 false ())';;
+            aliases) menu_source=$alias_source; expected='(3 3 (42) ())';;
         esac
         printf '%s\n' "$menu_source" > "$w/projects/cli/src/main.lxs"
         timeout 90 "$qemu" "$cli" studio-request "$w" switch-project cli '' \
@@ -271,7 +327,7 @@ assert any(text.strip() == sys.argv[2] for text in consoles(models[-1])), models
 PYTHON
     done
     printf '%s\n' '(* 6 7)' > "$w/projects/cli/src/main.lxs"
-    echo "PASS: Project menu runs one-shot, periodic, event, wall-clock and combined flows in a single-file project"
+    echo "PASS: Project menu runs one-shot, periodic, event, wall-clock, combined and first-class flows in a single-file project"
     status=0
     task run ../out.lxs Debug > "$w/reject.out" || status=$?
     test "$status" -eq 1

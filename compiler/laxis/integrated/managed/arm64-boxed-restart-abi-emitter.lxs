@@ -64,7 +64,7 @@
 ; producer and actual resolver share the exact same fixed ID catalogue.
 (defn arm64-restart-abi-import-table ()
     (let ((imports (arm64-restart-link-imports)) (i 0))
-        (arm64-require (= (length imports) 26) "Incompatible boxed restart import count")
+        (arm64-require (= (length imports) 30) "Incompatible boxed restart import count")
         (text+ ".pushsection .data.rel.ro.laxis_restart_imports,\"aw\",%progbits\n"
              ".p2align 3\n.Lboxed_restart_runtime_imports:\n"
              (apply text+ (for/list ((row imports))
@@ -74,11 +74,11 @@
                     (text+ "    .quad " (car row) ", " (at row 1) "\n"))))
              ".popsection\n.text\n.p2align 2\n"
              ".global laxis_boxed_restart_import_address\n.hidden laxis_boxed_restart_import_address\n"
-             "laxis_boxed_restart_import_address:\n    cmp x0, #25\n    b.hi .Lboxed_restart_import_missing\n"
+             "laxis_boxed_restart_import_address:\n    cmp x0, #29\n    b.hi .Lboxed_restart_import_missing\n"
              "    adrp x9, .Lboxed_restart_runtime_imports\n    add x9, x9, :lo12:.Lboxed_restart_runtime_imports\n"
              "    add x9, x9, x0, lsl #4\n    ldr x0, [x9]\n    ret\n"
              ".global laxis_boxed_restart_import_arity\n.hidden laxis_boxed_restart_import_arity\n"
-             "laxis_boxed_restart_import_arity:\n    cmp x0, #25\n    b.hi .Lboxed_restart_import_missing\n"
+             "laxis_boxed_restart_import_arity:\n    cmp x0, #29\n    b.hi .Lboxed_restart_import_missing\n"
              "    adrp x9, .Lboxed_restart_runtime_imports\n    add x9, x9, :lo12:.Lboxed_restart_runtime_imports\n"
              "    add x9, x9, x0, lsl #4\n    ldr x0, [x9, #8]\n    ret\n"
              ".Lboxed_restart_import_missing:\n    mov x0, #-1\n    ret\n")))
@@ -163,15 +163,18 @@
                             (if (eq? name 'arm64-restart-scan-byte)
                                 (text+ "\n.text\n.set .Llinked_boxed_" entry ",laxis_reader_boxed_scan_studio_text\n")
                                 (arm64-boxed-linked-entry-with-state def entry rows capability))))))
+            (arm64-restart-abi-alias "laxis_boxed_producer_scan_entry"
+                (arm64-restart-abi-boxed-target rows 'arm64-restart-collect-layout))
             (arm64-restart-abi-alias "laxis_boxed_producer_meta_entry"
-                (arm64-restart-abi-boxed-target rows 'arm64-restart-canonical-layout))
+                (arm64-restart-abi-boxed-target rows 'arm64-restart-finalize-collected))
             (arm64-restart-abi-alias "laxis_boxed_producer_tail_entry"
                 (arm64-restart-abi-boxed-target rows 'arm64-restart-stage-layout-record))
             (arm64-restart-abi-alias "laxis_boxed_producer_chunk_entry"
                 (arm64-restart-abi-boxed-target rows 'arm64-restart-text-chunk)))))
 
 (defn arm64-restart-abi-producer (source)
-    (arm64-standalone-reader-unit source
+    (text+ ".weak laxis_aot_studio_emit_selection\n"
+      (arm64-standalone-reader-unit source
         '((native_buffer_capability 0 "")
           (boxed_producer_open 0 "laxis_reader_boxed_run_metadata_open")
           (boxed_producer_child_span 0 "laxis_reader_worker_program_span")
@@ -180,6 +183,8 @@
           (boxed_producer_words 1 "laxis_reader_circular_session_words")
           (boxed_producer_copy 7 "laxis_reader_worker_result_copy")
           (boxed_producer_transfer_outcome 7 "laxis_reader_worker_transfer_outcome")
+          (boxed_producer_preview_entry 3 "laxis_aot_studio_emit_selection")
+          (boxed_producer_scan_entry 3 "laxis_boxed_producer_scan_entry")
           (boxed_producer_meta_entry 3 "laxis_boxed_producer_meta_entry")
           (boxed_producer_tail_entry 3 "laxis_boxed_producer_tail_entry")
           (boxed_producer_chunk_entry 3 "laxis_boxed_producer_chunk_entry")
@@ -196,7 +201,7 @@
           (boxed_producer_cons 4 "laxis_reader_cc_cons")
           (boxed_producer_activate 4 "laxis_reader_boxed_run_owned_image")
           (boxed_producer_map 6 "mmap")
-          (boxed_producer_unmap 2 "munmap"))))
+          (boxed_producer_unmap 2 "munmap")))))
 
 (defn emit-with-resolver (scope adapters imports image-stage activation scan high-level producer)
     (list true (text+ (arm64-restart-abi-scope (read (text+ "(" (read-text-file scope) "\n)")))

@@ -122,19 +122,74 @@
                             (if (= (word_buffer_set plan 6 8 count) 0)
                                 (= (word_buffer_set plan 7 8 (+ plan 64)) 0) 0) 0) 0) 0) 0) 0) 0))
 
+(defn boxed_producer_preview_call ((owner :i64) (args :i64) (value :i64)) :i64
+    (if (= (word_buffer_set args 0 1 value) 0)
+        (boxed_producer_preview_entry owner args 1) -53))
+
+(defn boxed_producer_preview_in_owner ((parent :i64) (child :i64) (form :i64)
+                                        (args :i64) (memo :i64)) :i64
+    (let ((src (boxed_producer_arena parent)) (dst (boxed_producer_arena child))
+          (mw (boxed_producer_memo_words)))
+        (let ((sw (boxed_producer_words src)) (dw (boxed_producer_words dst)))
+            (let ((expanded (boxed_producer_copy src sw dst dw form memo mw)))
+                ; Contextual syntax/opaque values are not copyable. Keep
+                ; their existing same-arena compiled emitter, never eval.
+                (if (= expanded -52) (boxed_producer_preview_call parent args form)
+                    (if (< expanded 0) expanded
+                        (boxed_producer_transfer_outcome dst dw src sw
+                            (boxed_producer_preview_call child args expanded) memo mw)))))))
+
+; Run native lowering with only the expanded form, not the Studio model
+; and macro-worker allocations that produced it. The fixed-size source
+; owner keeps all macro scope and only a data report comes back.
+(defn boxed_producer_emit_selection ((env :i64) (expanded :i64)) :i64
+    (let ((child (boxed_producer_open)))
+        (if (< 0 child)
+            (let ((bytes (* 8 (+ 1 (boxed_producer_memo_words)))))
+                (let ((scratch (boxed_producer_map 0 bytes 3 34 -1 0)))
+                    (let ((result (if (< 0 scratch)
+                                    (let ((value (boxed_producer_preview_in_owner env child expanded
+                                                    scratch (+ scratch 8))))
+                                        (if (= (boxed_producer_unmap scratch bytes) 0) value -53))
+                                    -53)))
+                        (if (= (boxed_producer_unmap child (boxed_producer_child_span)) 0)
+                            result -53))))
+            child)))
+
+(defn boxed_producer_collect ((owner :i64) (address :i64) (length :i64)
+                              (args :i64)) :i64
+    (let ((listing (boxed_producer_listing owner address length)))
+        (if (if (< 0 listing) (= (word_buffer_set args 0 4 listing) 0) 0)
+            (boxed_producer_scan_entry owner args 1)
+            (if (< listing 0) listing -53))))
+
+(defn boxed_producer_scan_into ((target :i64) (address :i64) (length :i64)
+                                (args :i64) (memo :i64)) :i64
+    (let ((owner (boxed_producer_open)))
+        (if (< 0 owner)
+            (let ((value (boxed_producer_collect owner address length args))
+                  (src (boxed_producer_arena owner)) (dst (boxed_producer_arena target)))
+                (let ((copied (boxed_producer_transfer_outcome src (boxed_producer_words src)
+                                dst (boxed_producer_words dst) value memo (boxed_producer_memo_words))))
+                    (let ((released (boxed_producer_unmap owner (boxed_producer_child_span))))
+                        (if (< released 0) -53 copied))))
+            -53)))
+
 (defn boxed_producer_body ((source :i64) (address :i64) (length :i64) (scratch :i64)
                            (memo :i64) (out :i64)) :i64
-    (let ((args (+ scratch 64)) (listing (boxed_producer_listing source address length)))
-        (if (if (< 0 listing) (= (word_buffer_set args 0 4 listing) 0) 0)
-            (let ((meta (boxed_producer_meta_entry source args 1)))
-                (if (< meta 0) meta
-                    (let ((count (boxed_producer_tail source meta memo out args)))
-                        (if (< count 0) count
-                            (if (boxed_producer_fill_plan scratch address length source meta memo out count)
-                                (let ((done (boxed_producer_chunks scratch 0 (word_buffer_get out 1 count))))
-                                    (if (< done 0) done count))
-                                -53)))))
-            -53)))
+    (let ((args (+ scratch 64)))
+        (let ((scanned (boxed_producer_scan_into source address length args memo)))
+            (if (< scanned 0) scanned
+                (if (if (< 0 scanned) (= (word_buffer_set args 0 4 scanned) 0) 0)
+                    (let ((meta (boxed_producer_meta_entry source args 1)))
+                        (if (< meta 0) meta
+                            (let ((count (boxed_producer_tail source meta memo out args)))
+                                (if (< count 0) count
+                                    (if (boxed_producer_fill_plan scratch address length source meta memo out count)
+                                        (let ((done (boxed_producer_chunks scratch 0 (word_buffer_get out 1 count))))
+                                            (if (< done 0) done count))
+                                        -53)))))
+                    -53)))))
 
 (defn boxed_producer_close_metadata ((parent :i64) (owner :i64) (value :i64)
                                      (memo :i64)) :i64
