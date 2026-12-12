@@ -135,3 +135,38 @@
                                 (studio-build-report (at captured 1))))
                         (studio-build-report "The selected APK entry must match the project's declared entry. Use Project Settings to change it."))
                     (studio-build-report (at plan 1)))))))
+
+; The agent envelope is data. Validate the requested entry against the
+; manifest before returning native source inputs; do not activate a project.
+(defn studio-agent-export-inputs (name entry selected-profile suffix)
+    (if (text-prefix? entry "ide/")
+        (list false "FAIL Studio self-build requires the linked Studio build target." nil)
+        (if (not (studio-apk-suffix? suffix))
+            (list false "FAIL Invalid package suffix" nil)
+            (if (not (member? selected-profile '("Debug" "Release")))
+                (list false "FAIL Invalid profile" nil)
+                (let ((plan (studio-project-export-plan name)))
+                    (if (car plan)
+                        (if (if (eq? entry "") true (eq? (text+ (at plan 7) entry) (at plan 8)))
+                            (let ((captured (studio-project-export-capture (at plan 9) nil 0 false)))
+                                (if (car captured)
+                                    (list true "PASS Native APK build inputs verified. No APK has been built."
+                                        (list "save-native-build-inputs" (text+ name "-native-apk-inputs.json")
+                                            (list "LAXIS-STANDALONE-INPUTS" 1
+                                                (with-at plan 1 (text+ "org.nativelisp." suffix))
+                                                (at captured 1))))
+                                    (list false (text+ "FAIL " (at captured 1)) nil)))
+                            (list false "FAIL Requested entry does not match the project manifest" nil))
+                        (list false (text+ "FAIL " (at plan 1)) nil)))))))
+
+(defn studio-agent-export-request (argument)
+    (try
+        (let ((parsed (host-layout-read argument)))
+            (if (car parsed)
+                (let ((args (at parsed 1)))
+                    (if (if (list? args) (if (= (length args) 4)
+                            (sequence-all? (fn (field) (string? field)) args) false) false)
+                        (studio-agent-export-inputs (car args) (at args 1) (at args 2) (at args 3))
+                        (list false "FAIL Expected project, entry, profile and package suffix" nil)))
+                (list false "FAIL Invalid export request" nil)))
+        (catch condition failure (list false (text+ "FAIL " (ex-message failure)) nil))))

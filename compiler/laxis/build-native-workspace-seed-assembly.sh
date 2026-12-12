@@ -2594,27 +2594,30 @@ fi
                     '(%adaptive-set-dimensions (take 2 args))
                     '(%adaptive-set-dimensions (list (car args) (at args 1)))))))
             (arm64-require (not (= ui (car entries))) "Stock init dimension projection changed")
-            (let ((base (launch-rewrite-exact (at entries 1)
+            (let ((task-route (launch-rewrite-exact (at entries 1)
                         '(apply agent-task (read argument)) '(studio-agent-task-request argument))))
-                (arm64-require (not (= base (at entries 1))) "Stock task request bridge changed")
-                (let ((route (list 'if '(eq? event "standalone-native-plan")
-                                   '(studio-project-export-plan argument)
-                                   (list 'if '(eq? event "standalone-native-inputs")
-                                       '(studio-project-export-inputs argument) (at base 3)))))
-                    ; Run already has a closed native lane. Do not select that lane
-                    ; for Console Eval or Mixed Run, which have different semantics.
-                    (let ((native-run (launch-rewrite-exact ui '(record-run buffer true) '(run-selected-mode))))
-                        (arm64-require (not (= native-run ui)) "Stock Studio Run action changed")
-                        (let ((expand (launch-rewrite-exact native-run
-                                        '(host-debug-expand (at debug-forms debug-index))
-                                        '(studio-debug-expand-form (at debug-forms debug-index)))))
-                            (arm64-require (not (= expand native-run)) "Stock Debug expansion changed")
-                            (let ((stopped (launch-rewrite-exact expand
-                                        '(if (eq? event "debug-stop") (set debug-active false) unit)
-                                        '(if (eq? event "debug-stop") (studio-debug-stop-frame) unit))))
-                                (arm64-require (not (= stopped expand)) "Stock Debug stop changed")
-                                (cons stopped (cons (list 'defn (at base 1) (at base 2) route)
-                                                   (cdr (cdr entries))))))))))))
+                (arm64-require (not (= task-route (at entries 1))) "Stock task request bridge changed")
+                (let ((base (launch-rewrite-exact task-route
+                            '(apply agent-export-plan (read argument)) '(studio-agent-export-request argument))))
+                    (arm64-require (not (= base task-route)) "Stock export request bridge changed")
+                    (let ((route (list 'if '(eq? event "standalone-native-plan")
+                                       '(studio-project-export-plan argument)
+                                       (list 'if '(eq? event "standalone-native-inputs")
+                                           '(studio-project-export-inputs argument) (at base 3)))))
+                        ; Run already has a closed native lane. Do not select that lane
+                        ; for Console Eval or Mixed Run, which have different semantics.
+                        (let ((native-run (launch-rewrite-exact ui '(record-run buffer true) '(run-selected-mode))))
+                            (arm64-require (not (= native-run ui)) "Stock Studio Run action changed")
+                            (let ((expand (launch-rewrite-exact native-run
+                                            '(host-debug-expand (at debug-forms debug-index))
+                                            '(studio-debug-expand-form (at debug-forms debug-index)))))
+                                (arm64-require (not (= expand native-run)) "Stock Debug expansion changed")
+                                (let ((stopped (launch-rewrite-exact expand
+                                            '(if (eq? event "debug-stop") (set debug-active false) unit)
+                                            '(if (eq? event "debug-stop") (studio-debug-stop-frame) unit))))
+                                    (arm64-require (not (= stopped expand)) "Stock Debug stop changed")
+                                    (cons stopped (cons (list 'defn (at base 1) (at base 2) route)
+                                                       (cdr (cdr entries)))))))))))))
 (defn launch-macro-forms ()
     (read (text+ "(" (read-text-file "macro-interpreter.lxs") "\n"
               (read-text-file "macro-phase.lxs") "\n)")))
