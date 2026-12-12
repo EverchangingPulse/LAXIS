@@ -353,6 +353,22 @@ static int view_contains(struct text_view view,const char *needle) {
     return 0;
 }
 
+static int valid_utf8_dispatch(int fd) {
+    const struct laxis_studio_text empty={0,0};
+    struct laxis_studio_launch_result out;
+    CHECK(laxis_studio_launch_with_init(&env,fd,&session,timers,4,events,4,empty,empty,&out)==0);
+    const struct { const char *input; int expected; } cases[]={
+        {"",1}, {"ASCII and é 😀",1}, {"\xc0\xaf",0}, {"\xe2\x82",0},
+        {"\xed\xa0\x80",0}, {"\xf4\x90\x80\x80",0}, {"\x80",0}
+    };
+    for (size_t i=0;i<sizeof(cases)/sizeof(cases[0]);i++) {
+        const int64_t result=laxis_studio_dispatch(&env,fd,str("ui-valid-utf8"),str(cases[i].input),empty);
+        CHECK(result>0 && laxis_arena_scalar_payload(memory,result)==cases[i].expected);
+    }
+    puts("PASS: native snapshot UTF-8 validation rejects malformed sequences without rewriting bytes");
+    return 0;
+}
+
 static int git_history_report_dispatch(int fd) {
     const struct laxis_studio_text empty={0,0};
     struct laxis_studio_launch_result out;
@@ -1095,6 +1111,7 @@ int main(int argc,char **argv) {
             !strncmp(argv[2],"dispatch-git-editor-",20) ? git_editor_dispatch(fd,argv[2]+20) :
             !strcmp(argv[2],"dispatch-git-conflict-confirm") ? git_conflict_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-conflict-stale") ? git_conflict_dispatch(fd,1) :
+            !strcmp(argv[2],"dispatch-text-valid-utf8") ? valid_utf8_dispatch(fd) :
             !strcmp(argv[2],"dispatch-git-history-report") ? git_history_report_dispatch(fd) :
             !strcmp(argv[2],"dispatch-git-partial-guarded") ? git_partial_dispatch(fd,0) :
             !strcmp(argv[2],"dispatch-git-partial-stale") ? git_partial_dispatch(fd,1) :

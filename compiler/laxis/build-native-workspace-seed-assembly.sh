@@ -42,6 +42,8 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/studio_project_dependency.lxs" project-dependency.lxs
     if (( profile == 3 )); then
         cp "$root/../../lib/alien-git.lxs" alien-git.lxs
+        cp "$root/../../ide/alien-git-scoped-merge.lxs" alien-git-scoped-merge.lxs
+        cp "$root/android-runtime/studio-alien-native.lxs" studio-alien-native.lxs
     fi
 fi
 if (( profile==2 )); then
@@ -981,6 +983,52 @@ fi
             (cons 'let (cons '((before (car commits)) (after (at commits 1)))
                 (cdr (cdr (cdr form))))))))
 
+(defn launch-alien-predicates (form)
+    (launch-rewrite-exact
+        (launch-rewrite-exact form 'symbol? 'studio-alien-symbol?)
+        'string? 'studio-alien-string?))
+
+(defn launch-alien-library ()
+    (let ((library (read (text+ "(" (read-text-file "alien-git.lxs") "\n)")))
+          (scoped (read (text+ "(" (read-text-file "alien-git-scoped-merge.lxs") "\n)")))
+          (native (read (text+ "(" (read-text-file "studio-alien-native.lxs") "\n)"))))
+        (let ((replaced (map (fn (form) (at form 1)) native)))
+            (append
+                '((defn alien-shell-quote (value) (git-shell-quote value))
+                  (defn alien-equal? (left right) (studio-data-equal? left right))
+                  (defn studio-alien-symbol? (value) (symbol? value))
+                  (defn studio-alien-string? (value) (string? value)))
+                native
+                (map launch-alien-predicates
+                    (filter (fn (form) (not (arm64-startup-symbol-in? (at form 1)
+                        (append replaced '(alien-shell-quote alien-equal? alien-travel-command))))) library))
+                (list (launch-alien-travel-command library))
+                (map (fn (form)
+                    (launch-alien-predicates
+                        (if (eq? (at form 1) 'alien-scoped-checked-snapshot)
+                            (launch-rewrite-exact form '(read size) '(git-editor-number size)) form)))
+                    (filter (fn (form) (not (arm64-startup-symbol-in? (at form 1) replaced))) scoped))))))
+
+(defn launch-alien-studio (forms)
+    (map (fn (form)
+        (let ((decl (launch-rewrite-exact
+                       (launch-rewrite-exact (launch-alien-predicates form) '(take 3 lines)
+                           '(list (car lines) (at lines 1) (at lines 2)))
+                       '(car (host-forms (alien-source-text (at file 2))))
+                       '(car (studio-source-spans (alien-source-text (at file 2)))))))
+            (launch-rewrite-exact decl
+                '(alien-travel-command alien-session-name (car lines)
+                     (if (eq? (at lines 1) "absent") "" (at lines 1)) (at lines 2) (at lines 3)
+                     (if (eq? (at lines 4) "absent") "" (at lines 4)) (at lines 5) (at lines 6) redo)
+                '(studio-alien-travel-command alien-session-name (car lines)
+                     (if (eq? (at lines 1) "absent") "" (at lines 1)) (at lines 2) (at lines 3)
+                     (if (eq? (at lines 4) "absent") "" (at lines 4)) (list (at lines 5) (at lines 6)) redo))))
+        (filter (fn (form)
+            (if (arm64-source-head? form 'defn)
+                (let ((name (text+ (at form 1))))
+                    (if (text-prefix? name "alien-session-") true (text-prefix? name "alien-studio-")))
+                false)) forms)))
+
 (defn launch-git-production-entry (forms)
     (let ((command (launch-scalar-definition forms 'git-command)))
         (list (launch-scalar-definition forms 'git-result)
@@ -1779,17 +1827,8 @@ fi
         (launch-editor-actions forms)
         (launch-project-command forms)
         (launch-ui-router forms)
-        (let ((library (read (text+ "(" (read-text-file "alien-git.lxs") "\n)"))))
-            (append
-                '((defn alien-shell-quote (value) (git-shell-quote value)))
-                (map (fn (name) (launch-scalar-definition library name))
-                    '(alien-all? alien-name? alien-path? alien-text-suffix? alien-workspace-name?
-                      alien-workspace-prefix alien-travel-query))
-                (list (launch-alien-travel-command library))))
-        (map (fn (name) (launch-scalar-definition forms name))
-            '(alien-studio-focus alien-studio-output alien-session-valid? alien-session-reset
-              alien-session-start alien-session-fail alien-session-read alien-session-confirm
-              alien-session-source-leases alien-session-workspace-query alien-session-travel alien-session-ai))
+        (launch-alien-library)
+        (launch-alien-studio forms)
         (launch-git-production-entry forms)
         (launch-production-dispatchers forms)
         '((defn studio-entry () (set git-history-page-edges (list "" "")) (studio-layout-initialize) (chat-load-access) (view))
@@ -1947,7 +1986,13 @@ fi
                              studio-project-candidate-visit studio-project-candidate-plan))
                             (if production?
                                 (list '(git-watch-command git-file-fingerprint-command) '(ps-tree-entry ps-tree) '(g-wiki %g-wiki-open-resolved)
-                                    (launch-production-renderer-group))
+                                    (launch-production-renderer-group)
+                                    (map (fn (decl) (at decl 1))
+                                        (filter (fn (decl)
+                                            (let ((name (text+ (at decl 1))))
+                                                (if (text-prefix? name "alien-") true
+                                                    (text-prefix? name "studio-alien-"))))
+                                            definitions)))
                                 '((git-watch-command git-file-fingerprint-command) (g-wiki %g-wiki-open-resolved)))))))
         (let ((targets (car helpers)))
           (arm64-require (null? (at entry 2)) "studio-entry must take zero arguments")

@@ -212,6 +212,10 @@ function(laxis_generate_workspace_seed target)
         endif()
         if(seed_PRODUCTION)
             set(profile --production-launch)
+            list(APPEND stage_policy
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-alien-native.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../lib/alien-git.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../ide/alien-git-scoped-merge.lxs")
         elseif(IS_ABSOLUTE "${seed_NATIVE_ENTRY}")
             set(profile --native-launch "${seed_NATIVE_ENTRY}")
         else()

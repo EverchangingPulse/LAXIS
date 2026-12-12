@@ -50,6 +50,20 @@
                             (if (= byte 240) 144 128) (if (= byte 244) 143 191))
                         -1))))))
 
+(defn ss_valid_text_step ((arena :i64) (source :i64) (pos :i64) (length :i64)) :i64
+    (if (= pos length) 1
+        (let ((byte (native_text_byte arena source pos)))
+            (if (< byte 0) 0
+                (let ((next (ss_utf8_next arena source pos byte)))
+                    (if (if (< next 0) 1 (< length next)) 0
+                        (ss_valid_text_step arena source next length)))))))
+
+(defn native_text_valid_utf8 ((env :i64) (source :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((length (native_text_size arena source)))
+            (if (< length 0) length
+                (native_box_bool env (ss_valid_text_step arena source 0 length))))))
+
 (defn ss_atom_end ((arena :i64) (source :i64) (pos :i64)) :i64
     (let ((byte (native_text_byte arena source pos)))
         (if (ss_delimiter byte) pos

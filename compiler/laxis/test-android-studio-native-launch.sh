@@ -116,6 +116,7 @@ cat > dispatch.lxs <<'LXS'
                 (git-conflict-event "git-conflict-resolve" "ours")
                 (list git-conflict-active git-conflict-base git-conflict-ours git-conflict-theirs
                     git-conflict-worktree build-action git-admin-command git-output)))
+        ((eq? event "ui-valid-utf8") (text-valid-utf8? argument))
         ((eq? event "ui-git-history-report")
             (do (set project "planner") (set git-target "/tmp/Verified repository") (set git-ready true)
                 (git-history-browser)
@@ -298,6 +299,7 @@ for mode in good fail dispatch; do
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-partial-guarded
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-partial-stale
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-history-report
+        timeout 15 "$qemu" ./launch "$mode" dispatch-text-valid-utf8
         printf '%s\n' '(+ 1 2)' '(+ 3 4)' > "$mode/src/git-editor-fixture.lxs"
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-valid
         timeout 15 "$qemu" ./launch "$mode" dispatch-git-editor-stale
