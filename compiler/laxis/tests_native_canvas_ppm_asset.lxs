@@ -1,22 +1,19 @@
-; Native integration assertions. The fixture owner supplies the project
-; scope and the descriptor for an isolated tree with real asset files.
+; Native binding assertions. The fixture owner supplies authenticated project
+; scope and a descriptor for an isolated tree with real asset files.
 
-(defn canvas_ppm_asset_test_pixel ((arena :i64) (words :i64) (bytes :i64) (scratch :i64)) :i64
-    (let ((canvas (canvas_from_ppm arena words bytes scratch)))
-        (if (< 0 canvas)
-            (if (if (= (canvas_width arena words canvas) 1) (= (canvas_height arena words canvas) 1) 0)
-                (= (canvas_pixel_read arena words canvas 0 0) 16711690) 0)
-            0)))
+(defn canvas_ppm_asset_test_pixel ((arena :i64) (words :i64) (canvas :i64)) :i64
+    (if (< 0 canvas)
+        (if (if (= (canvas_width arena words canvas) 1) (= (canvas_height arena words canvas) 1) 0)
+            (= (canvas_pixel_read arena words canvas 0 0) 16711690) 0)
+        0))
 
 (defn canvas_ppm_asset_test ((env :i64) (project :i64) (path :i64)
                             (expected :i64) (words :i64) (scratch :i64)) :i64
     (let ((arena (native_arena env)))
         (let ((slots (word_buffer_get arena 0 words)) (used (word_buffer_get arena 2 words)))
-            (let ((bytes (canvas_ppm_asset_bytes env project path)))
+            (let ((canvas (canvas_load_ppm_asset env project path scratch)))
                 (if (< expected 0)
-                    (if (= bytes expected)
+                    (if (= canvas expected)
                         (if (= slots (word_buffer_get arena 0 words))
                             (= used (word_buffer_get arena 2 words)) 0) 0)
-                    (if (< 0 bytes)
-                        (if (= (native_text_size arena bytes) 14)
-                            (canvas_ppm_asset_test_pixel arena words bytes scratch) 0) 0))))))
+                    (canvas_ppm_asset_test_pixel arena words canvas))))))

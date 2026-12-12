@@ -38,6 +38,8 @@ elif [[ $profile == canvas-asset || $profile == canvas-asset-test ]]; then
           (ss_project_name 4 "laxis_reader_ss_project_name")
           (ss_project_byte 1 "laxis_reader_ss_project_byte")
           (studio_asset_bytes 2 "laxis_native_studio_app_asset_bytes")
+          (circular_session_words 1 "laxis_reader_circular_session_words")
+          (canvas_ppm_scratch_ok 3 "laxis_reader_canvas_ppm_scratch_ok")
           (canvas_from_ppm 4 "laxis_reader_canvas_from_ppm")
           (canvas_width 3 "laxis_reader_canvas_width")
           (canvas_height 3 "laxis_reader_canvas_height")

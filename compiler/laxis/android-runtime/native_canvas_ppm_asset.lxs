@@ -47,3 +47,21 @@
     (if (canvas_asset_path_ok (native_arena env) project path)
         (studio_asset_bytes env path)
         -61))
+
+; The session owner supplies the verified project, never a guest argument.
+; The only guest-controlled value is path. Nothing in this call runs guest
+; code or can publish one of its intermediate arena handles.
+(defn canvas_load_ppm_asset ((env :i64) (project :i64) (path :i64) (scratch :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (canvas_ppm_scratch_ok arena words scratch)
+                (let ((slots (word_buffer_get arena 0 words)) (used (word_buffer_get arena 2 words)))
+                    (let ((bytes (canvas_ppm_asset_bytes env project path)))
+                        (if (< bytes 0) bytes
+                            (let ((canvas (canvas_from_ppm arena words bytes scratch)))
+                                (if (< canvas 0)
+                                    (let ((reset_slots (word_buffer_set arena 0 words slots))
+                                          (reset_bytes (word_buffer_set arena 2 words used)))
+                                        (if (= (+ reset_slots reset_bytes) 0) canvas -53))
+                                    canvas)))))
+                -52))))
