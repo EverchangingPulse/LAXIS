@@ -1545,7 +1545,7 @@
                         (text+ label "_record_list") end (+ depth 1) params targets locals)
                 "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_studio_record_apply\n"
                 (arm64-boxed-branch-error end)))
-        ((if (= (arm64-startup-binding-op "%studio-phase-reader-capability" prior) 12)
+        ((if (not (null? (arm64-boxed-guest-reader-lane '%guest-read prior)))
                 (if (arm64-phase-form? value 'read 2)
                     (if (= (at value 1) '(text+ "%setter:" (%li-name name)))
                         (if (arm64-boxed-unshadowed? 'read visible prior params locals)
