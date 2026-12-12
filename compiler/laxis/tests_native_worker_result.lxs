@@ -52,10 +52,38 @@
                         20)))
             19)))
 
-(defn test () :i64
+(defn worker_result_test_portable () :i64
     (let ((prior (worker_result_test_pairs)) (src (static_word_buffer 256))
           (dst (static_word_buffer 256)) (memo (static_word_buffer 32)))
         (if (= prior 0)
             (let ((init_src (cc_init src 256 45)) (init_dst (cc_init dst 256 45)))
                 (if (if (= init_src 0) (= init_dst 0) 0) (worker_result_test_text_value src dst memo) 18))
+            prior)))
+
+(defn worker_result_test_closure ((parent :i64) (child :i64) (memo :i64)) :i64
+    (let ((cell (cc_box_scalar parent 256 12 0)))
+        (let ((captures (cc_cons parent 256 cell 0))
+              (closure (cc_box_scalar parent 256 11 4096)))
+            (let ((parent_capture (word_buffer_set parent (+ (* closure 4) 2) 256 captures))
+                  (recursive (word_buffer_set parent (+ (* cell 4) 1) 256 closure)))
+                (if (if (= parent_capture 0) (= recursive 0) 0)
+                    (let ((copy (worker_snapshot_copy parent 256 child 256 closure memo 32)))
+                        (if (if (= (cc_kind child 256 copy) 11) (= (cc_field child 256 copy 1) 4096) 0)
+                            (let ((child_cell (cc_field child 256 (cc_field child 256 copy 2) 1)))
+                                (if (if (= (cc_kind child 256 child_cell) 12)
+                                        (= (cc_field child 256 child_cell 1) copy) 0)
+                                    (let ((changed (word_buffer_set child (+ (* child_cell 4) 1) 256 0)))
+                                        (if (if (= changed 0) (= (cc_field parent 256 cell 1) closure) 0)
+                                            (if (= (worker_result_copy parent 256 child 256 closure memo 32) -52) 0 34)
+                                            33))
+                                    32))
+                            31))
+                    30)))))
+
+(defn test () :i64
+    (let ((prior (worker_result_test_portable)) (parent (static_word_buffer 256))
+          (child (static_word_buffer 256)) (memo (static_word_buffer 32)))
+        (if (= prior 0)
+            (let ((a (cc_init parent 256 45)) (b (cc_init child 256 45)))
+                (if (if (= a 0) (= b 0) 0) (worker_result_test_closure parent child memo) 29))
             prior)))
