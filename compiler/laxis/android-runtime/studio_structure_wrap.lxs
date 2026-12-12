@@ -1,0 +1,199 @@
+; Structural edits preserve the exact selected bytes and verify the resulting
+; Lisp tree before publishing a byte-range edit. Nothing here applies edits.
+
+(defn structure-forms (source)
+    (let ((parsed (studio-source-forms source)))
+        (if (car parsed) (map (fn (row) (at row 2)) (at parsed 1))
+            (error "Structural editing found an invalid or unclosed list"))))
+
+(defn structure-form-value (source span)
+    (if (< (at span 1) 0) (structure-forms source)
+        (car (structure-forms (text-slice source (car span) (at span 1))))))
+
+(defn structure-span-descriptor (source span)
+    (studio-structural-spans source (car span) (at span 1)))
+
+(defn structure-span-same? (a b)
+    (if (= (car a) (car b)) (= (at a 1) (at b 1)) false))
+
+(defn structure-slot-index (rows target index)
+    (if (null? rows) -1
+        (if (structure-span-same? (car rows) target) index
+            (structure-slot-index (cdr rows) target (+ index 1)))))
+
+(defn structure-bound-index (rows point field index)
+    (if (null? rows) -1
+        (if (= (at (car rows) field) point) index
+            (structure-bound-index (cdr rows) point field (+ index 1)))))
+
+(defn structure-lineage-proper? (source path)
+    (if (null? path) true
+        (if (at (structure-span-descriptor source (car path)) 1) false
+            (structure-lineage-proper? source (cdr path)))))
+
+(defn structure-choice (source path first after)
+    (let ((span (car path)))
+        (if (if (= first after) true (structure-exact? span first after))
+            (if (null? (cdr path)) (error "Place the cursor on a form or select complete forms")
+                (let ((rows (at (structure-span-descriptor source (car (cdr path))) 2)))
+                    (let ((index (structure-slot-index rows span 0)))
+                        (list (cdr path) index index (car span) (at span 1)))))
+            (let ((rows (at (structure-span-descriptor source span) 2)))
+                (let ((start (structure-bound-index rows first 0 0))
+                      (past (structure-bound-index rows after 1 0)))
+                    (if (if (< -1 start) (<= start past) false)
+                        (list path start past first after)
+                        (error "Select complete sibling forms, not part of a token, a string, or a comment")))))))
+
+(defn structure-name-in? (name choices)
+    (if (null? choices) false
+        (if (eq? name (car choices)) true (structure-name-in? name (cdr choices)))))
+
+(defn structure-form-head (form)
+    (if (cons? form) (if (symbol? (car form)) (car form) nil) nil))
+
+(defn structure-declarations (forms functions transformers)
+    (if (null? forms) (list functions transformers)
+        (let ((form (car forms)))
+            (let ((head (structure-form-head form)))
+                (if (if (cons? form) (if (cons? (cdr form)) (symbol? (at form 1)) false) false)
+                    (if (eq? head 'defn) (structure-declarations (cdr forms) (cons (at form 1) functions) transformers)
+                        (if (structure-name-in? head '(defmacro defoperative defreader defcompiler-macro defsymbol))
+                            (structure-declarations (cdr forms) functions (cons (at form 1) transformers))
+                            (structure-declarations (cdr forms) functions transformers)))
+                    (structure-declarations (cdr forms) functions transformers))))))
+
+(defn structure-ordinary? (head context)
+    (if (structure-name-in? head (at context 1)) false
+        (if (structure-name-in? head (car context)) true
+            (structure-name-in? head
+                  '(+ - * / = < > <= >= eq? not abs min max mod
+                    list cons car cdr at length append reverse range take drop
+                    array array-ref text+ text-length print assert-equal call apply)))))
+
+(defn structure-body-start (head form base)
+    (if (structure-name-in? head '(defn defmethod fn))
+        (if (< base (length form))
+            (let ((marker (at form base)))
+                (if (if (symbol? marker) (text-prefix? (text+ marker) ":") false)
+                    (+ base 1) base))
+            base)
+        base))
+
+(defn structure-child-role (role head form slot ordinary?)
+    (cond
+        ((eq? role 'root) 'expression)
+        ((eq? role 'bindings) 'binding)
+        ((eq? role 'binding) (if (= slot 1) 'expression 'data))
+        ((not (eq? role 'expression)) 'data)
+        ((structure-name-in? head '(let let-values)) (if (= slot 1) 'bindings (if (< 1 slot) 'expression 'data)))
+        ((structure-name-in? head '(defn defmethod defmacro))
+            (if (<= (structure-body-start head form 3) slot) 'expression 'data))
+        ((structure-name-in? head '(fn macro))
+            (if (<= (structure-body-start head form 2) slot) 'expression 'data))
+        ((structure-name-in? head '(def set)) (if (= slot 2) 'expression 'data))
+        ((if ordinary? true (structure-name-in? head '(do if loop unwind-protect)))
+            (if (< 0 slot) 'expression 'data))
+        (else 'data)))
+
+(defn structure-parent-role (source top-to-parent role context)
+    (if (null? (cdr top-to-parent)) role
+        (let ((parent (car top-to-parent)) (child (at top-to-parent 1)))
+            (let ((descriptor (structure-span-descriptor source parent)) (form (structure-form-value source parent)))
+                (let ((head (structure-form-head form)) (slot (structure-slot-index (at descriptor 2) child 0)))
+                    (let ((classified (if (= (car descriptor) 2) 'data
+                                         (structure-child-role role head form slot (structure-ordinary? head context)))))
+                        (structure-parent-role source (cdr top-to-parent) classified context)))))))
+
+(defn structure-sequence-start (source path)
+    (let ((parent (car path)))
+        (if (< (at parent 1) 0) 0
+            (let ((context (structure-declarations (structure-forms source) nil nil)))
+                (if (eq? (structure-parent-role source (reverse path) 'root context) 'expression)
+                    (let ((form (structure-form-value source parent)))
+                        (let ((head (structure-form-head form)))
+                            (cond
+                                ((structure-name-in? head '(defn defmethod defmacro)) (structure-body-start head form 3))
+                                ((structure-name-in? head '(fn macro)) (structure-body-start head form 2))
+                                ((structure-name-in? head '(let let-values loop unwind-protect)) 2)
+                                ((if (eq? head 'do) true (structure-ordinary? head context)) 1)
+                                (else 2147483647))))
+                    2147483647)))))
+
+(defn structure-drop (rows count)
+    (if (= count 0) rows (structure-drop (cdr rows) (- count 1))))
+
+(defn structure-take (rows count reversed)
+    (if (= count 0) (reverse reversed)
+        (structure-take (cdr rows) (- count 1) (cons (car rows) reversed))))
+
+(defn structure-put (rows slot value)
+    (append (structure-take rows slot nil) (cons value (structure-drop rows (+ slot 1)))))
+
+(defn structure-semantic-slot (source span slot)
+    (if (= (car (structure-span-descriptor source span)) 2) (+ slot 1) slot))
+
+(defn structure-rebuild-ancestors (source path value)
+    (if (null? (cdr path)) value
+        (let ((outer (car (cdr path))) (changed (car path)))
+            (let ((slot (structure-slot-index (at (structure-span-descriptor source outer) 2) changed 0)))
+                (structure-rebuild-ancestors source (cdr path)
+                    (structure-put (structure-form-value source outer)
+                        (structure-semantic-slot source outer slot) value))))))
+
+(defn structure-expected-wrap (source path first last)
+    (let ((parent (car path)))
+        (let ((fields (structure-form-value source parent))
+              (start (structure-semantic-slot source parent first))
+              (end (structure-semantic-slot source parent last)))
+            (let ((wrapped (structure-take (structure-drop fields start) (+ 1 (- end start)) nil)))
+                (structure-rebuild-ancestors source path
+                    (append (structure-take fields start nil)
+                            (cons wrapped (structure-drop fields (+ end 1)))))))))
+
+(defn structure-verified-edit (source original-first original-last replacement first after expected)
+    (let ((original (text-slice source original-first original-last)))
+        (if (eq? original replacement) (list true (list 'ok first after nil))
+            (let ((updated (text+ (text-slice source 0 original-first) replacement
+                                  (text-slice source original-last (text-length source)))))
+                (if (< 262144 (text-length updated))
+                    (list false "Structural edit would exceed the 256 KiB source limit")
+                    (let ((parsed (studio-source-forms updated)))
+                        (if (if (car parsed)
+                                (studio-data-equal? expected (map (fn (row) (at row 2)) (at parsed 1))) false)
+                            (list true (list 'ok first after
+                                            (list (list original-first original-last original replacement))))
+                            (list false "This edit would also change neighboring tokens or syntax"))))))))
+
+(defn structure-wrap-choice (source choice square?)
+    (let ((path (car choice)) (first (at choice 1)) (last (at choice 2))
+          (begin (at choice 3)) (end (at choice 4)))
+        (if (not (structure-lineage-proper? source path))
+            (list false "Edit dotted-list contents manually; their tail has a separate role")
+            (if (if (= first last) false (< first (structure-sequence-start source path)))
+                (list false "Wrap sibling forms only inside an argument or expression sequence")
+                (let ((replacement (text+ (if square? "[" "(") (text-slice source begin end)
+                                          (if square? "]" ")"))))
+                    (structure-verified-edit source begin end replacement begin (+ end 2)
+                        (structure-expected-wrap source path first last)))))))
+
+(defn structure-wrap (source begin end square?)
+    (try
+        (if (< 262144 (text-length source))
+            (list false "Structural editing is limited to 256 KiB source files")
+            (let ((status (studio-structural-source-status source)))
+                (if (= status -81) (list false "Structural editing found a token over 4096 bytes")
+                    (if (= status -82) (list false "Structural editing: reader extension unavailable")
+                        (let ((range (studio-structural-range source begin end)))
+                            (let ((first (car range)) (after (at range 1)))
+                                (if (< first 0) (list false "Invalid editor source range")
+                                    (if (if (= begin end) false (= first after))
+                                        (list false "Select an expression, not whitespace")
+                                        (if (at range 2) (list false "Place the cursor on code, not in a comment")
+                                            (let ((sanity (structure-forms source)))
+                                                (structure-wrap-choice source
+                                                    (structure-choice source
+                                                        (structure-selection-path source (list (list 0 -1))
+                                                            first after (text-length source)) first after)
+                                                    square?)))))))))))
+        (catch error failure (list false (ex-message failure)))))
