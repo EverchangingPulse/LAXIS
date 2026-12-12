@@ -2695,6 +2695,7 @@ fi
               (worker_runtime_invoke 3 "laxis_worker_runtime_invoke")
               (worker_bindings_begin 1 "laxis_reader_bindings_begin")
               (worker_bindings_define 4 "laxis_reader_bindings_define")
+              (worker_bindings_lookup 5 "laxis_reader_bindings_lookup")
               (worker_bindings_commit 1 "laxis_reader_bindings_commit")
               (worker_bindings_rollback 1 "laxis_reader_bindings_rollback")
               (circular_session_arena 1 "laxis_reader_circular_session_arena")

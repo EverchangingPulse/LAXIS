@@ -58,6 +58,11 @@
                     -50)))
         -52))
 
+(defn worker_runtime_root_read ((env :i64) (name :i64) (length :i64)) :i64
+    (if (< 0 (circular_session_arena env))
+        (worker_bindings_lookup env 0 name length 0)
+        -52))
+
 ; Install the build-owned interpreter root rows as one transaction with
 ; the copied closure and input. Copying these independently would give
 ; the callback and its global type tests different nominal classes.

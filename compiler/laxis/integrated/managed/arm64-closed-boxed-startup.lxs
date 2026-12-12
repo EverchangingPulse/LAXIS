@@ -1384,7 +1384,12 @@
                                             (arm64-require (if (= binding 12) false (not (< binding 0)))
                                                 (text+ "Boxed initializer needs an earlier binding: " name))
                                         (arm64-boxed-bytes-call (text->codepoints name) (text+ label "_ref")
-                                            (if (= binding 11) "laxis_native_committed_read" "laxis_native_startup_read") end))))))
+                                            (if (= binding 11)
+                                                (if (if (= (arm64-startup-binding-op "%studio-runtime-reader-capability" prior) 12)
+                                                        (if (arm64-boxed-interpreter-root? value prior) true
+                                                            (arm64-boxed-promise-root? value prior)) false)
+                                                    "laxis_reader_worker_runtime_root_read" "laxis_native_committed_read")
+                                                "laxis_native_startup_read") end))))))
                         (arm64-boxed-slot-read (arm64-boxed-param-slot parameter) locals end))
                     (arm64-boxed-slot-read (arm64-boxed-slot (at local 1)) locals end))))
         ((arm64-source-head? value 'quote)
