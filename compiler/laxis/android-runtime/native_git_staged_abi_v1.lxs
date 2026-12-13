@@ -2,3 +2,10 @@
 ; V1 exports descriptor-bounded readers and caller-owned index/object spans;
 ; neither borrowed bytes nor a negative status may be consumed as a result.
 (defn git_staged_object_index_abi_v1 () :i64 1)
+
+(defn git_stage_read_object_v1 ((root :i64) (loose :i64) (stage :i64)
+                               (oid :i64) (width :i64)) :i64
+    (let ((r (git_loose_descriptor_owned root oid width loose)))
+        (if (= r 0) 0 (if (= r 1) -4 -2))))
+
+(defn git_stage_finish_objects_v1 ((root :i64) (loose :i64) (stage :i64)) :i64 0)

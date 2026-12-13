@@ -1,0 +1,33 @@
+; Alternate, sealed comparator entry only. Same V1 merge and parser; the
+; transaction has a fixed root/format and owns its loose-shaped output.
+; No V2 pointer is read by the old V1 route.
+(defn git_staged_object_index_abi_v2 () :i64 2)
+
+(defn git_stage_object_transaction ((stage :i64)) :i64
+    (word_buffer_get (+ stage 4352) 0 1))
+
+(defn git_stage_read_object_v2 ((root :i64) (loose :i64) (stage :i64)
+                               (oid :i64) (width :i64)) :i64
+    (let ((tx (git_stage_object_transaction stage)))
+        (let ((r (git_stage_object_owned tx oid)))
+            (if (= r 0) 0
+                (if (= r 1) -4 (if (= r 4) -3 -2))))))
+
+(defn git_stage_finish_objects_v2 ((root :i64) (loose :i64) (stage :i64)) :i64
+    (let ((r (git_stage_object_finish (git_stage_object_transaction stage))))
+        (if (= r 0) 0 (if (= r 2) -5 -2))))
+
+(defn git_stage_bind_transaction_v2 ((root :i64) (loose :i64) (stage :i64)
+                                     (width :i64) (tx :i64)) :i64
+    (if (if (= root (word_buffer_get tx 0 12))
+            (if (= loose (word_buffer_get tx 2 12))
+                (= width (word_buffer_get tx 1 12)) 0) 0)
+        (let ((save (word_buffer_set (+ stage 4352) 0 1 tx))) 1)
+        0))
+
+(defn git_stage_owned_v2 ((root :i64) (idx :i64) (loose :i64) (stage :i64)
+                          (width :i64) (tx :i64)) :i64
+    (if (= (git_stage_core_abi) 2)
+        (if (git_stage_bind_transaction_v2 root loose stage width tx)
+            (git_stage_run root idx loose stage width) -2)
+        -2))

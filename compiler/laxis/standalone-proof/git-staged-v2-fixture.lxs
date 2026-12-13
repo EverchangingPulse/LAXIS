@@ -1,0 +1,78 @@
+; Native differential harness for the opt-in V2 staged comparator.
+(defn git_stage_v2_fixture_change_file ((dir :i64) (name :i64)) :i64
+    (let ((fd (asset_openat dir name 559105 0)))
+        (if (git_read_fd_valid fd)
+            (let ((n (git_loose_fixture_write fd (git_stage_literal 2) 1)))
+                (let ((closed (asset_close fd)))
+                    (if (= closed 0) (= n 1) 0)))
+            0)))
+
+(defn git_stage_v2_fixture_mutate ((root :i64) (tx :i64) (mode :i64)) :i64
+    (if (= mode 3)
+        (let ((cat (word_buffer_get tx 3 12)) (width (word_buffer_get tx 1 12)))
+            (let ((dir (git_cat_open_dir root)) (name (+ cat 5888)))
+                (if (git_read_fd_valid dir)
+                    (let ((r (if (< 0 (word_buffer_get tx 10 12))
+                                 (let ((made (git_cat_name name (git_cat_record cat 0) width 5)))
+                                     (git_stage_v2_fixture_change_file dir name))
+                                 0))
+                          (closed (asset_close dir)))
+                        (if (= closed 0) r 0))
+                    0)))
+        (let ((git (asset_openat root (git_stage_literal 0) 573440 0)))
+            (if (git_read_fd_valid git)
+                (let ((r (git_stage_v2_fixture_change_file git (git_stage_literal (if (= mode 1) 1 8))))
+                      (closed (asset_close git)))
+                    (if (= closed 0) r 0))
+                0))))
+
+(defn git_stage_v2_fixture_moving ((root :i64) (idx :i64) (loose :i64) (stage :i64)
+                                   (width :i64) (tx :i64) (mode :i64)) :i64
+    (if (git_stage_bind_transaction_v2 root loose stage width tx)
+        (let ((count (git_index_descriptor_owned root idx width)))
+            (if (if (< -1 count) (git_stage_valid_index_rows idx width count 0) 0)
+                (let ((head (git_stage_head root width stage stage)))
+                    (let ((rows (git_stage_compute root idx loose stage width count head)))
+                        (if (< 0 rows)
+                            (if (git_stage_v2_fixture_mutate root tx mode)
+                                (git_stage_publish root idx loose stage width head rows) -6)
+                            -6)))
+                -6))
+        -6))
+
+(defn git_stage_v2_fixture_mapped ((root :i64) (width :i64) (work :i64) (mode :i64)) :i64
+    (let ((idx (+ work 4096)) (loose (+ work 1188864)) (stage (+ work 3290112))
+          (cat (+ work 5657600)) (packidx (+ work 5723136))
+          (bound (+ work 6919168)) (packed (+ work 7971840)))
+        (let ((init (git_stage_object_init work root width loose cat packidx bound packed)))
+            (let ((rows (if (= mode 0)
+                            (git_stage_owned_v2 root idx loose stage width work)
+                            (git_stage_v2_fixture_moving root idx loose stage width work mode))))
+                (if (< rows 0) (- 0 rows) (git_stage_fixture_rows stage rows 0))))))
+
+(defn git_stage_v2_fixture_run ((width :i64) (mode :i64)) :i64
+    (let ((root (asset_openat -100 (git_stage_literal 11) 573440 0)))
+        (if (git_read_fd_valid root)
+            (let ((work (git_loose_fixture_map 0 11125760 3 34 -1 0)))
+                (let ((r (if (= work -1) 4
+                            (let ((mapped (git_stage_v2_fixture_mapped root width work mode)))
+                                (let ((unmapped (git_loose_fixture_unmap work 11125760))) mapped)))))
+                    (let ((closed (asset_close root))) (if (= closed 0) r 2))))
+            2)))
+
+(defn git_stage_v2_fixture_mode ((s :i64)) :i64
+    (if (= (git_loose_fixture_compare s (git_pack_literal 62)) 0) 1
+        (if (= (git_loose_fixture_compare s (git_pack_literal 63)) 0) 2
+            (if (= (git_loose_fixture_compare s (git_pack_literal 64)) 0) 3 -1))))
+
+(defn git_stage_v2_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (if (= argc 2) 1 (= argc 3))
+        (let ((algo (word_buffer_get argv 1 argc))
+              (mode (if (= argc 2) 0 (git_stage_v2_fixture_mode (word_buffer_get argv 2 argc)))))
+            (if (< -1 mode)
+                (if (= (git_loose_fixture_compare algo (git_pack_literal 6)) 0)
+                    (git_stage_v2_fixture_run 20 mode)
+                    (if (= (git_loose_fixture_compare algo (git_pack_literal 7)) 0)
+                        (git_stage_v2_fixture_run 32 mode) 2))
+                2))
+        2))

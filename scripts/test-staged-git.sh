@@ -1,6 +1,91 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-diagnostics.sh"
+if [[ ${1:-} == --staged-v2 ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --staged-v2 LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    boot=$(realpath -- "$2")
+    bin=$(realpath -- "$3")/toolchains/llvm/prebuilt/linux-x86_64/bin
+    clang="$bin/aarch64-linux-android26-clang"
+    runner=$(realpath -- "$4")
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-staged-v2-proof "$boot" "$work/git-staged-v2.S"
+    "$clang" -static "$work/git-staged-v2.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -lz -o "$work/git-staged-v2"
+    "$clang" -Wl,--no-undefined,-z,max-page-size=16384 "$work/git-staged-v2.S" -lz -o "$work/android-pie"
+    "$bin/llvm-readelf" --dynamic "$work/android-pie" > "$work/shared"
+    grep -Fq 'Shared library: [libz.so]' "$work/shared"
+    export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    for algo in sha1 sha256; do
+        dir="$work/$algo"
+        git init -q --template= -b main --object-format="$algo" -- "$dir"
+        (
+            cd -- "$dir"
+            git config user.name Fixture
+            git config user.email native-fixture@example.invalid
+            git config core.filemode true
+            run() { "$runner" "$work/git-staged-v2" "$algo" "$@" > "$work/actual"; }
+            expect() {
+                local expected="$1" rc=0
+                shift
+                run "$@" || rc=$?
+                [[ "$rc" == "$expected" && ! -s "$work/actual" ]]
+            }
+            oracle() {
+                git diff --cached --no-renames --name-status -z > "$work/expected"
+                run; cmp -- "$work/expected" "$work/actual"
+            }
+            mkdir -p nested/inner
+            printf '%s\n' change > nested/inner/m
+            printf '%s\n' remove > nested/inner/d
+            printf '%s\n' mode > nested/x
+            git add .
+            oracle # unborn
+            git commit -qm base
+            head=$(git rev-parse HEAD)
+            child=$(git rev-parse HEAD:nested/inner)
+            pack=$(git pack-objects --window=0 --all .git/objects/pack/pack)
+            packidx=".git/objects/pack/pack-$pack.idx"
+            file() { printf '.git/objects/%s/%s\n' "${1:0:2}" "${1:2}"; }
+            printf '%s\n' changed > nested/inner/m
+            printf '%s\n' new > $'nested/inner/a-\303\251'
+            chmod +x nested/x
+            rm nested/inner/d
+            git add -A
+            printf 'unstaged only\n' >> nested/inner/m
+            mkdir -p "$work/saved-$algo"
+            oracle # truly loose HEAD + tree
+            rm -- "$(file "$child")"
+            oracle # loose HEAD/parent trees, packed nested child
+            cp "$(file "$head")" "$work/saved-$algo/head-object"
+            git prune-packed
+            oracle # genuinely packed HEAD + every source tree
+            git pack-refs --all
+            oracle # packed branch reference
+            git checkout -q --detach
+            oracle # detached HEAD, same staged state
+            mkdir -p -- "$(dirname -- "$(file "$head")")"
+            cat "$work/saved-$algo/head-object" > "$(file "$head")"
+            chmod u+w "$(file "$head")"
+            printf '\000' | dd of="$(file "$head")" bs=1 conv=notrunc status=none
+            expect 2 # never substitute good packed data for a corrupt loose object
+            rm -- "$(file "$head")"
+            oracle
+            chmod u+w "$packidx"
+            cp .git/HEAD .git/index "$packidx" "$work/saved-$algo/"
+            expect 5 move-head
+            cat "$work/saved-$algo/HEAD" > .git/HEAD
+            expect 5 move-index
+            cat "$work/saved-$algo/index" > .git/index
+            expect 5 move-pack
+            cat "$work/saved-$algo/pack-$pack.idx" > "$packidx"
+            oracle
+        )
+    done
+    printf '%s\n' 'Verified opt-in staged V2 against Git --cached for mixed SHA-1/SHA-256; no worktree status.'
+    exit 0
+fi
 if [[ ${1:-} == --stage-object ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stage-object LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")/.." && pwd)
@@ -83,7 +168,7 @@ if [[ ${1:-} == --stage-object ]]; then
             cmp -- "$work/expected" "$work/actual"
         )
     done
-    printf '%s\n' 'Verified mixed Git staged object transactions for SHA-1/SHA-256; no stage comparator wiring.'
+    printf '%s\n' 'Verified mixed Git staged object transactions for SHA-1/SHA-256 (object-owner proof only).'
     exit 0
 fi
 if [[ ${1:-} == --pack-lookup ]]; then

@@ -5,7 +5,10 @@
                       "0123456789abcdef" ".git" "objects" "pack" "pack-" ".idx" ".pack"
                       ".rev" ".bitmap" ".mtimes" ".keep" ".promisor" "multi-pack-index"
                       "tmp_pack_" "sha1" "sha256" "multi-pack-index.d" "tmp_idx_" "race"
-                      "0123456789abcdef" ".git" "objects" "blob" "tree" "commit" "tag" "pack-budget" "loose-budget")))
+                      "0123456789abcdef" ".git" "objects" "blob" "tree" "commit" "tag" "pack-budget" "loose-budget"
+                      ".git" "HEAD" "packed-refs" "ref: refs/heads/" "40000" "100644" "100755"
+                      "tree " "index" "refs" "heads" "." ".lock" "refs/heads/"
+                      "move-head" "move-index" "move-pack")))
         (list true (text+ (arm64-standalone-reader-unit
             (read source)
             '((native_buffer_capability 0 "")
@@ -91,7 +94,7 @@
     (list true (text+ (at (emit-git-pack-lookup-units pack decoder lookup) 1)
         ".global main\n.set main,laxis_reader_git_pack_lookup_fixture_main\n")))
 
-(defn emit-git-stage-object-proof (pack decoder lookup stage)
+(defn emit-git-stage-object-units (pack decoder lookup stage)
     (list true (text+ (at (emit-git-pack-lookup-units pack decoder lookup) 1)
         (arm64-standalone-reader-unit
             (read stage)
@@ -116,4 +119,15 @@
               (git_pack_fixture_format 5 "snprintf") (git_pack_fixture_write 3 "write")
               (git_pack_fixture_length 2 "strnlen") (git_pack_fixture_map 6 "mmap") (git_pack_fixture_unmap 2 "munmap")))
         "\n.text\n.p2align 2\nlaxis_git_stage_loose_literal:\n    add x0,x0,#39\n    b laxis_sdk_asset_literal\n"
+        "")))
+
+(defn emit-git-stage-object-proof (pack decoder lookup stage)
+    (list true (text+ (at (emit-git-stage-object-units pack decoder lookup stage) 1)
         ".global main\n.set main,laxis_reader_git_stage_object_fixture_main\n")))
+
+(defn emit-git-staged-v2-proof (pack decoder lookup objects staged)
+    (list true (text+ (at (emit-git-stage-object-units pack decoder lookup objects) 1)
+        "\n.text\n.p2align 2\nlaxis_git_stage_ref_literal:\n    add x0,x0,#60\n    b laxis_sdk_asset_literal\n"
+        "laxis_git_stage_index:\n    cmp x0,#0\n    mov x0,#48\n    mov x9,#56\n    csel x0,x0,x9,eq\n    b laxis_sdk_asset_literal\n"
+        "laxis_git_stage_literal:\n    add x0,x0,#48\n    b laxis_sdk_asset_literal\n"
+        (at (emit-git-loose-fixture-unit staged 3) 1))))
