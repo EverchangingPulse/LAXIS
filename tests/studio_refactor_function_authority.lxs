@@ -1,0 +1,78 @@
+; Contract fixture for the authority/formatter handoff. The four source
+; services model trusted parser results; they are not a production reader.
+(def fixture-source "; doc\n(defn answer (x) [+ x 2])\n")
+(def fixture-head "(defn answer (x) ")
+(def fixture-selected "[+ x 2]")
+(def fixture-start (text-length "; doc\n"))
+(def fixture-first (+ fixture-start (text-length fixture-head)))
+(def fixture-after (+ fixture-first (text-length fixture-selected)))
+(def fixture-end (+ fixture-after 1))
+(def override-form nil)
+(def invalid-range false)
+(def ambiguous-comments false)
+(def bad-syntax false)
+
+(defn studio-structural-source-status (source) (if bad-syntax -82 0))
+(defn studio-source-forms (source)
+    (list true (list (list fixture-start fixture-end
+                           (if (null? override-form) '(defn answer (x) (+ x 2)) override-form)))))
+(defn studio-structural-range (source first after)
+    (if invalid-range (list -1 -1 false) (list first after false)))
+(defn studio-structural-spans (source first after)
+    (list 1 false (list (list 7 11) (list 12 18) (list 19 22)
+                        (list fixture-first fixture-after))))
+(defn studio-structural-comment-span (source bounds)
+    (if ambiguous-comments (list -1 -1 false) (list 0 fixture-end "")))
+
+(defn refactor-authority-assert (condition label)
+    (if condition unit (error label)))
+
+(defn refactor-authority-preview (first after name reserved)
+    (studio-refactor-verified-extraction fixture-source first after name reserved '(+ - * = < >)))
+
+(defn refactor-authority-assertions ()
+    (do
+        (refactor-authority-assert
+            (= (refactor-authority-preview fixture-first fixture-after "sum-two" '("\ndefn\n+\n"))
+               (list 'ok '(x)
+                   (list (list fixture-first fixture-after fixture-selected "[sum-two x]")
+                         '(0 0 "" "(defn sum-two (x)\n  [+ x 2])\n\n"))))
+            "captured parameter, original bracket and doc-comment offset")
+        (refactor-authority-assert
+            (eq? (car (refactor-authority-preview (+ fixture-first 1) fixture-after "sum-two" '("\ndefn\n+\n"))) 'error)
+            "selection must match reader span")
+        (refactor-authority-assert
+            (eq? (car (refactor-authority-preview fixture-first fixture-after "answer" '("\ndefn\n+\n"))) 'error)
+            "declared name collision")
+        (refactor-authority-assert
+            (eq? (car (refactor-authority-preview fixture-first fixture-after "sum-two" '("\ndefn\n+\nsum-two\n"))) 'error)
+            "reserved name collision")
+        (set override-form '(defn answer (x) (+ x outside)))
+        (refactor-authority-assert
+            (eq? (car (refactor-authority-preview fixture-first fixture-after "sum-two" '("\ndefn\n+\n"))) 'error)
+            "outside binding")
+        (set override-form '(defn answer (x) (set x 42)))
+        (refactor-authority-assert
+            (eq? (car (refactor-authority-preview fixture-first fixture-after "sum-two" '("\ndefn\n+\n"))) 'error)
+            "effectful body")
+        (set override-form '(defn answer (+) (+ 1 2)))
+        (refactor-authority-assert
+            (eq? (car (refactor-authority-preview fixture-first fixture-after "sum-two" '("\ndefn\n+\n"))) 'error)
+            "operator rebinding")
+        (set override-form nil)
+        (set invalid-range true)
+        (refactor-authority-assert
+            (eq? (car (refactor-authority-preview fixture-first fixture-after "sum-two" '("\ndefn\n+\n"))) 'error)
+            "invalid UTF-8 boundary")
+        (set invalid-range false)
+        (set ambiguous-comments true)
+        (refactor-authority-assert
+            (eq? (car (refactor-authority-preview fixture-first fixture-after "sum-two" '("\ndefn\n+\n"))) 'error)
+            "ambiguous leading comments")
+        (set ambiguous-comments false)
+        (set bad-syntax true)
+        (refactor-authority-assert
+            (eq? (car (refactor-authority-preview fixture-first fixture-after "sum-two" '("\ndefn\n+\n"))) 'error)
+            "reader extension never runs")
+        (set bad-syntax false)
+        (list true "10 Extract Function source authority checks passed")))

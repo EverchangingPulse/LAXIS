@@ -1,0 +1,52 @@
+; Preview never writes. A later request re-captures the exact saved manifest
+; and source and compares them with the prior lease before Android may apply.
+(defn studio-refactor-preview-arguments (argument)
+    (if (< (text-length argument) 8193)
+        (let ((fields (laxon-items (laxon-parse argument))))
+            (if (= (length fields) 4)
+                (if (if (string? (car fields)) (if (< (text-length (car fields)) 2049)
+                        (if (integer? (at fields 1)) (integer? (at fields 2)) false)
+                        false) false)
+                    (if (string? (at fields 3)) fields nil)
+                    nil)
+                nil))
+        nil))
+
+(defn studio-refactor-preview-function (argument edited)
+    (let ((fields (studio-refactor-preview-arguments argument)))
+        (if (null? fields) (list false "Invalid Extract Function request")
+            (let ((lease (studio-refactor-function-lease (car fields))))
+                (if (car lease)
+                    (let ((plan (studio-refactor-verified-extraction edited
+                                    (at fields 1) (at fields 2) (at fields 3)
+                                    (studio-refactor-stock-reserved) '(+ - * = < >))))
+                        (if (eq? (car plan) 'ok) (list true (list (at lease 1) plan))
+                            (list false (at plan 1))))
+                    lease)))))
+
+(defn studio-refactor-lease-matches? (actual saved)
+    (if (null? actual) (null? saved)
+        (if (null? saved) false
+            (if (if (string? (car saved)) (eq? (car actual) (car saved)) false)
+                (studio-refactor-lease-matches? (cdr actual) (cdr saved))
+                false))))
+
+(defn studio-refactor-check-function-lease (path receipt)
+    (if (if (< (text-length path) 2049) (< (text-length receipt) 800001) false)
+        (let ((saved (laxon-items (laxon-parse receipt)))
+              (lease (studio-refactor-function-lease path)))
+            (if (car lease)
+                (if (studio-refactor-lease-matches? (at lease 1) saved)
+                    (list true true)
+                    (list false "Source or project changed. Nothing was applied."))
+                lease))
+        (list false "Invalid Extract Function lease")))
+
+(defn studio-refactor-function-request (event argument edited)
+    (try
+        (if (eq? event "extract-function-preview")
+            (studio-refactor-preview-function argument edited)
+            (if (eq? event "extract-function-lease")
+                (studio-refactor-check-function-lease argument edited)
+                (list false "Unknown Extract Function request")))
+        (catch condition failure (list false (ex-message failure)))))

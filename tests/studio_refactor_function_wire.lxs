@@ -1,0 +1,43 @@
+; Run with the lease, source authority and its trusted-reader fixture, the
+; LaxON collection parser and offline JSON scalar adapters; no Android.
+(defn studio-refactor-stock-reserved () '("\ndefn\n+\n"))
+(defn laxon-write-string (value)
+    (let ((quoted (text+ (list value)))) (text-slice quoted 1 (- (text-length quoted) 1))))
+(defn refactor-wire-check (condition label)
+    (if condition unit (error label)))
+
+(defn refactor-wire-assertions ()
+    (let ((fields (laxon-stringify (list 'json-array (list active fixture-first fixture-after "sum-two"))))
+          (receipt (laxon-stringify (list 'json-array (list manifest saved active source)))))
+        (let ((result (studio-refactor-function-request "extract-function-preview" fields fixture-source)))
+            (do
+                (refactor-wire-check (car result) "extract function native request")
+                (refactor-wire-check
+                    (= (car (at result 1)) (list manifest saved active source)) "preview seals exact lease fields")
+                (refactor-wire-check
+                    (eq? (car (at (at result 1) 1)) 'ok) "verified planner response preserved")
+                (refactor-wire-check
+                    (= (studio-refactor-function-request "extract-function-lease" active receipt)
+                       (list true true)) "unchanged lease")
+                (let ((previous source))
+                    (set source "(defn answer (x) (+ x 3))")
+                    (refactor-wire-check
+                        (not (car (studio-refactor-function-request "extract-function-lease" active receipt)))
+                        "edited saved source invalidates lease")
+                    (set source previous))
+                (let ((previous saved))
+                    (set saved "(project (name different))")
+                    (refactor-wire-check
+                        (not (car (studio-refactor-function-request "extract-function-lease" active receipt)))
+                        "manifest change invalidates lease")
+                    (set saved previous))
+                (refactor-wire-check
+                    (not (car (studio-refactor-function-request "extract-function-preview" "[0,2,1,7]" fixture-source)))
+                    "wrong wire field types")
+                (refactor-wire-check
+                    (not (car (studio-refactor-function-request "extract-function-preview" "[1,2," fixture-source)))
+                    "malformed JSON")
+                (refactor-wire-check
+                    (not (car (studio-refactor-function-request "extract-function-lease" active "[\"fake\"]")))
+                    "forged incomplete receipt")
+                (list true "9 Extract Function request and lease wire checks passed")))))

@@ -1,0 +1,70 @@
+; Reserve both stock language paths. Read named compiler/interpreter binding
+; declarations as data; do not instantiate an interpreter or evaluate source.
+(defn launch-refactor-quoted-names (tree found)
+    (let ((pending (list (list tree false))))
+        (loop (not (null? pending))
+            (let ((row (car pending)))
+                (set pending (cdr pending))
+                (let ((current (car row)) (quoted (at row 1)))
+                    (if (cons? current)
+                        (if (if quoted false
+                                (if (eq? (car current) 'quote)
+                                    (if (list? current) (= (length current) 2) false) false))
+                            (set pending (cons (list (at current 1) true) pending))
+                            (set pending (cons (list (car current) quoted)
+                                               (cons (list (cdr current) quoted) pending))))
+                        (if (if quoted (symbol? current) false)
+                            (set found (cons (text+ current) found)) unit)))))
+        found))
+
+(defn launch-refactor-stock-names (forms picked)
+    (let ((selected (filter (fn (form)
+                        (if (arm64-source-head? form 'defn)
+                            (arm64-control-name-member? (at form 1) picked)
+                            false)) forms)))
+        (arm64-require (= (length selected) (length picked)) "Missing or duplicate stock refactor vocabulary source")
+        (reduce (fn (found form) (launch-refactor-quoted-names form found)) selected nil)))
+
+(defn launch-refactor-chunks (names current chunks)
+    (if (null? names) (reverse (cons current chunks))
+        (let ((next (text+ (car names) "\n")))
+            (if (< 900 (+ (text-length current) (text-length next)))
+                (launch-refactor-chunks (cdr names) (text+ "\n" next) (cons current chunks))
+                (launch-refactor-chunks (cdr names) (text+ current next) chunks)))))
+
+(defn launch-refactor-stock-reservation ()
+    (let ((language (launch-refactor-stock-names
+                        (read (text+ "(" (read-text-file "macro-interpreter.lxs") "\n)"))
+                        '(%li-data-primitives %li-common-environment %li-host-runtime-bindings %li-runtime-environment)))
+          (compiler (launch-refactor-stock-names
+                        (read (text+ "(" (read-text-file "refactor-compiler-vocabulary.lxs") "\n)"))
+                        '(arm64-control-syntax-name? arm64-control-global-name? arm64-checked-fold?
+                          arm64-closed-builtin? arm64-boxed-primitive-name?
+                          arm64-boxed-unary-primitive arm64-boxed-binary-primitive))))
+        (let ((reserved (reduce (fn (names name)
+                           (if (arm64-control-name-member? name names) names (cons name names)))
+                           (append language compiler) '("true" "false" "nil" "unit" "else" "load" "require"
+                               "return" "dispatch" "view" "ide-live-restore"))))
+            (arm64-require (if (< 300 (length reserved)) (< (length reserved) 1600) false)
+                "Unexpected stock refactor vocabulary size")
+            (arm64-require (reduce (fn (present name)
+                            (if present (arm64-control-name-member? name reserved) false))
+                            '("+" "-" "*" "=" "<" ">" "print" "set" "eval" "read" "array") true)
+                "Stock refactor vocabulary lost a required primitive")
+            (list 'defn 'studio-refactor-stock-reserved nil
+                (list 'quote (launch-refactor-chunks (reverse reserved) "\n" nil))))))
+
+(defn launch-refactor-function-declarations ()
+    (append
+        (launch-renderer-declarations
+            (read (text+ "(" (read-text-file "refactor-function-reference.lxs") "\n)"))
+            '(rf-fail rf-at-most? rf-at-least? rf-member? rf-letter? rf-name-tail? rf-identifier?
+              rf-parameters? rf-declaration-marker? rf-plain-defn? rf-literal? rf-byte-boundary?
+              rf-region-integers? rf-utf8-positions? rf-order-valid? rf-valid-offsets? rf-region?
+              rf-valid-source?)
+            "Extract Function lexical rules")
+        (list (launch-refactor-stock-reservation))
+        (read (text+ "(" (read-text-file "refactor-function-formatter.lxs") "\n"
+                        (read-text-file "refactor-function-lease.lxs") "\n"
+                        (read-text-file "refactor-function-authority.lxs") "\n"
+                        (read-text-file "refactor-function-wire.lxs") "\n)"))))

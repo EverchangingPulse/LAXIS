@@ -14,8 +14,12 @@ import org.json.JSONArray;
 
 /** Transport for authenticated refactor previews on Studio's existing worker thread. */
 final class EditorRefactorRun {
-    private static final String[] BASE={"editor-refactor-native","editor-refactor-method-native","editor-refactor-class-native","editor-refactor-move-native","editor-symbol-native"};
+    private static final String[] BASE={"editor-refactor-method-native","editor-refactor-class-native","editor-refactor-move-native","editor-symbol-native"};
     private final AssetManager assets;
+    private final Transport linked;
+    interface Transport {
+        byte[] request(String event,String argument,String buffer) throws IOException;
+    }
     private final byte[][] program=new byte[BASE.length][], image=new byte[BASE.length][];
 
     static final class Location {
@@ -46,7 +50,7 @@ final class EditorRefactorRun {
         }
     }
 
-    EditorRefactorRun(AssetManager assets){this.assets=assets;}
+    EditorRefactorRun(AssetManager assets,Transport linked){this.assets=assets;this.linked=linked;}
     private static byte[] utf(String value){return value.getBytes(StandardCharsets.UTF_8);}
 
     // Studio's JNI host and its active project scope live on the existing
@@ -73,6 +77,12 @@ final class EditorRefactorRun {
         return response.getJSONArray(1);
     }
 
+    private static JSONArray linkedResponse(byte[] bytes) throws Exception {
+        JSONArray result=response(bytes);
+        if(!result.getBoolean(0))throw new IOException(result.getString(1));
+        return result;
+    }
+
     Preview preview(EditorRefactorActions.Kind kind,String path,String source,int start,int end,String name,
                     String additionalName) throws Exception {
         int route;
@@ -94,16 +104,22 @@ final class EditorRefactorRun {
             case IMPLEMENTATIONS: route=14; break;
             default: throw new IOException("Unsupported refactor action");
         }
-        byte[] sourceAsset=null, compiledAsset=null;
-        if(route<=6){
-            int slot=Math.min(route,4);
-            if(program[slot]==null)program[slot]=read("docs/"+BASE[slot]+".lxs",64*1024);
-            if(image[slot]==null)image[slot]=read("compiled/"+BASE[slot]+".lxc",4*1024*1024);
-            sourceAsset=program[slot];compiledAsset=image[slot];
-        }
         int startByte=RefactorTextEdits.byteOffset(source,start),endByte=RefactorTextEdits.byteOffset(source,end);
-        JSONArray result=response(nativePreview(sourceAsset,compiledAsset,utf(path),utf(source),
-            startByte,endByte,route,utf(name),utf(additionalName)));
+        final JSONArray result;
+        if(route==0){
+            String fields=new JSONArray().put(path).put(startByte).put(endByte).put(name).toString();
+            result=linkedResponse(linked.request("extract-function-preview",fields,source)).getJSONArray(1);
+        }else{
+            byte[] sourceAsset=null, compiledAsset=null;
+            if(route<=6){
+                int slot=Math.min(route,4)-1;
+                if(program[slot]==null)program[slot]=read("docs/"+BASE[slot]+".lxs",64*1024);
+                if(image[slot]==null)image[slot]=read("compiled/"+BASE[slot]+".lxc",4*1024*1024);
+                sourceAsset=program[slot];compiledAsset=image[slot];
+            }
+            result=response(nativePreview(sourceAsset,compiledAsset,utf(path),utf(source),
+                startByte,endByte,route,utf(name),utf(additionalName)));
+        }
         String lease=result.getJSONArray(0).toString();
         JSONArray plan=result.getJSONArray(1);
         String status=plan.getString(0);
@@ -294,6 +310,8 @@ final class EditorRefactorRun {
     }
 
     boolean stillCurrent(String path,Preview preview) throws Exception {
+        if(preview.route==0)
+            return linkedResponse(linked.request("extract-function-lease",path,preview.lease)).getBoolean(1);
         return preview.lease.equals(response(nativeLease(utf(path),preview.route)).toString());
     }
 }

@@ -2566,7 +2566,7 @@ public final class StudioActivity extends Activity {
     private EditorRefactorRun.Location pendingSymbolLocation;
     private void installRefactorMenu(CodeEditor edit){
         if(!requiresNativeStartup()||!activeFile.endsWith(".lxs"))return;
-        if(editorRefactors==null)editorRefactors=new EditorRefactorRun(getAssets());
+        if(editorRefactors==null)editorRefactors=new EditorRefactorRun(getAssets(),this::requestNativeStudio);
         edit.setCustomSelectionActionModeCallback(new EditorRefactorActions(edit,
             kind->editor==edit&&edit.isEnabled(),
             (kind,source,start,end)->promptRefactor(kind,edit,activeFile,source,start,end)));

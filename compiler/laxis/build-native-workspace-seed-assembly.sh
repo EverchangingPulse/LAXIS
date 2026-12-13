@@ -284,6 +284,14 @@ LXS
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done > boxed-selection-backend.lxs
         cp "$root/android-runtime/studio_refactor_refresh.lxs" refactor-refresh.lxs
+        cp "$root/../../ide/editor-refactor.lxs" refactor-function-reference.lxs
+        cp "$root/../../android/app/src/main/assets/docs/editor-refactor-native.lxs" refactor-function-formatter.lxs
+        for unit in lease authority wire; do
+            cp "$root/android-runtime/studio_refactor_function_$unit.lxs" "refactor-function-$unit.lxs"
+        done
+        for unit in 'control-syntax-name?' 'control-global-name?' 'checked-fold?' 'closed-builtin?' closed-boxed-startup; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done > refactor-compiler-vocabulary.lxs
         cp "$root/android-runtime/studio_voice_words.lxs" voice-words.lxs
         cp "$root/android-runtime/studio_voice_preview.lxs" voice-preview.lxs
         cp "$root/android-runtime/studio_structure_selection.lxs" structure-selection.lxs
@@ -310,6 +318,7 @@ fi
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
     cat "$managed/arm64-studio-first-stage-emitter.lxs"; printf '\n'
+    cat "$managed/arm64-studio-refactor-emitter.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
     if [[ $owned_services == true ]]; then
@@ -3348,6 +3357,7 @@ fi
         (if assets? nil (read (text+ "(" (read-text-file "active-membership.lxs") "\n)")))
         (launch-production-dispatchers forms)
         (read (text+ "(" (read-text-file "refactor-refresh.lxs") "\n)"))
+        (launch-refactor-function-declarations)
         (read (text+ "(" (read-text-file "voice-words.lxs") "\n"
                         (read-text-file "voice-policy.lxs") "\n"
                         (read-text-file "voice-preview.lxs") "\n)"))
@@ -3370,12 +3380,14 @@ fi
                   (studio-layout-initialize) (chat-load-access) unit))
             '(defn studio-dispatch (event argument edited)
                 (if (eq? event "refactor-refresh") (studio-refactor-refresh argument)
-                    (if (eq? event "dictation-preview") (studio-dictation-preview-scoped argument)
-                        (if (eq? event "structural-edit") (studio-structural-edit-scoped edited argument)
-                            (if (if (eq? event "test-explorer-discover") true
-                                    (if (eq? event "test-explorer-run") true (eq? event "test-explorer-failures")))
-                                (studio-test-explorer-request event argument edited)
-                                (dispatch event argument edited)))))))))
+                    (if (if (eq? event "extract-function-preview") true (eq? event "extract-function-lease"))
+                        (studio-refactor-function-request event argument edited)
+                        (if (eq? event "dictation-preview") (studio-dictation-preview-scoped argument)
+                            (if (eq? event "structural-edit") (studio-structural-edit-scoped edited argument)
+                                (if (if (eq? event "test-explorer-discover") true
+                                        (if (eq? event "test-explorer-run") true (eq? event "test-explorer-failures")))
+                                    (studio-test-explorer-request event argument edited)
+                                    (dispatch event argument edited))))))))))
 
 (defn launch-private-restart ()
     (arm64-standalone-reader-unit
@@ -3813,6 +3825,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                         (if assets? (map launch-console-retire-asset-session definitions) definitions) bindings
                         (append (launch-scalar-groups)
                             '((studio-scalar-run-source studio-native-run-source)
+                              (studio-refactor-closed-body studio-refactor-closed-expression)
                               (laxon-field laxon-value laxon-collection-next laxon-collection)
                               (laxon-write-field laxon-write-collection laxon-write-value)
                               (ld-collect-rows ld-collect-row-children)

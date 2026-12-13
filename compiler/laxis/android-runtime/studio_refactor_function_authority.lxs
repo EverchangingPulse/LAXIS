@@ -1,0 +1,145 @@
+; Produce formatter facts from the same immutable stock-reader snapshot.
+; reserved and stable come from the linked back end, never from Android.
+(defn studio-refactor-mentions? (name pending)
+    (if (null? pending) false
+        (let ((form (car pending)) (rest (cdr pending)))
+            (if (cons? form)
+                (studio-refactor-mentions? name (cons (car form) (cons (cdr form) rest)))
+                (if (if (symbol? form) (eq? name (text+ form)) false)
+                    true
+                    (studio-refactor-mentions? name rest))))))
+
+(defn studio-refactor-reserved-chunks? (needle reserved)
+    (if (null? reserved) false
+        (if (text-contains? (car reserved) needle) true
+            (studio-refactor-reserved-chunks? needle (cdr reserved)))))
+
+(defn studio-refactor-unreserved? (name reserved)
+    (not (studio-refactor-reserved-chunks? (text+ "\n" name "\n") reserved)))
+
+(defn studio-refactor-binding-problem (name forms reserved stable)
+    (if (rf-identifier? name)
+        (if (if (list? reserved) (if (null? reserved) false (list? stable)) false)
+            (if (if (studio-refactor-unreserved? name reserved)
+                    (not (studio-refactor-mentions? name (list forms)))
+                    false)
+                nil
+                "That name is already in scope or appears in the source")
+            "The visible bindings could not be verified")
+        "Use a lowercase function name with letters, digits or hyphens"))
+
+(defn studio-refactor-closed-names (forms reserved seen)
+    (if (null? forms)
+        (list true seen)
+        (let ((form (car forms)))
+            (if (rf-plain-defn? form)
+                (let ((name (at form 1)))
+                    (if (if (rf-member? name seen) true
+                            (not (studio-refactor-unreserved? (text+ name) reserved)))
+                        (list false "A declaration shadows a reserved name or another declaration")
+                        (studio-refactor-closed-names (cdr forms) reserved (cons name seen))))
+                (list false "Extract Function requires a closed file of plain definitions")))))
+
+(defn studio-refactor-closed-body (forms parameters names stable depth)
+    (if (null? forms) true
+        (if (studio-refactor-closed-expression (car forms) parameters names stable depth)
+            (studio-refactor-closed-body (cdr forms) parameters names stable depth)
+            false)))
+
+(defn studio-refactor-closed-expression (form parameters names stable depth)
+    (if (< 128 depth) false
+        (if (symbol? form) (rf-member? form parameters)
+            (if (rf-literal? form) true
+                (if (if (cons? form) (list? form) false)
+                    (let ((operator (car form)))
+                        (if (if (symbol? operator)
+                                (if (rf-member? operator parameters) false
+                                    (if (rf-member? operator stable) true (rf-member? operator names)))
+                                false)
+                            (studio-refactor-closed-body (cdr form) parameters names stable (+ depth 1))
+                            false))
+                    false)))))
+
+(defn studio-refactor-closed-file (forms names stable)
+    (if (null? forms) true
+        (let ((definition (car forms)))
+            (if (studio-refactor-closed-body (cdr (cdr (cdr definition)))
+                    (at definition 2) names stable 0)
+                (studio-refactor-closed-file (cdr forms) names stable)
+                false))))
+
+(defn studio-refactor-body-index (spans first after index)
+    (if (null? spans) -1
+        (if (if (= (car (car spans)) first) (= (at (car spans) 1) after) false)
+            index
+            (studio-refactor-body-index (cdr spans) first after (+ index 1)))))
+
+; Do not treat the first expression of the next declaration as selected
+; when the UTF-8 byte range crosses two declarations.
+(defn studio-refactor-enclosing-definition (rows first after previous)
+    (if (null? rows) nil
+        (let ((row (car rows)))
+            (if (not (< first (at row 1)))
+                (studio-refactor-enclosing-definition (cdr rows) first after (at row 1))
+                (if (if (< (car row) first) (< after (at row 1)) false)
+                    (list row previous)
+                    nil)))))
+
+(defn studio-refactor-emit-extraction (source first after owner name stable)
+    (let ((row (car owner)))
+        (let ((start (car row)) (end (at row 1)) (definition (at row 2)))
+            (let ((scope (studio-structural-spans source start end)))
+                (if (at scope 1)
+                    (rf-fail "Extract Function cannot move a dotted definition")
+                    (let ((index (studio-refactor-body-index (at scope 2) first after 0)))
+                        (if (< index 3)
+                            (rf-fail "Select exactly one complete top-level function-body expression")
+                            (let ((comments (studio-structural-comment-span source
+                                                (list start end (at owner 1) end))))
+                                (if (< (car comments) 0)
+                                    (rf-fail "The definition's comment ownership is ambiguous")
+                                    (let ((selection (at definition index))
+                                          (selected (text-slice source first after)))
+                                        (let ((region (list start end first after index (car comments))))
+                                            (if (rf-region? source region)
+                                                (rf-native-extract-preview
+                                                    (list true "" name nil selected (text-prefix? selected "[")
+                                                        (if (text-contains? source "\r\n") "\r\n" "\n")
+                                                        first after (car comments))
+                                                    selection (at definition 2) stable)
+                                                (rf-fail "Selection does not match the source UTF-8 boundaries")))))))))))))
+
+(defn studio-refactor-row-forms (rows accumulator)
+    (if (null? rows) (reverse accumulator)
+        (studio-refactor-row-forms (cdr rows) (cons (at (car rows) 2) accumulator))))
+
+(defn studio-refactor-verified-extraction (source first after name reserved stable)
+    (if (if (rf-valid-source? source)
+            (if (< first after)
+                (if (if (< 0 (text-length source)) (not (< (text-length source) after)) false)
+                    (= (studio-structural-source-status source) 0) false)
+                false)
+            false)
+        (let ((parsed (studio-source-forms source))
+              (span (studio-structural-range source first after)))
+            (if (if (car parsed)
+                    (if (< -1 (car span))
+                        (if (< (car span) (at span 1)) (not (at span 2)) false)
+                        false) false)
+                (let ((rows (at parsed 1)))
+                    (let ((forms (studio-refactor-row-forms rows nil)))
+                        (let ((binding-problem (studio-refactor-binding-problem name forms reserved stable)))
+                            (if (null? binding-problem)
+                                (let ((names (studio-refactor-closed-names forms reserved nil)))
+                                    (if (car names)
+                                        (if (studio-refactor-closed-file forms (at names 1) stable)
+                                            (let ((owner (studio-refactor-enclosing-definition rows
+                                                            (car span) (at span 1) 0)))
+                                                (if (null? owner)
+                                                    (rf-fail "Select exactly one complete top-level function-body expression")
+                                                    (studio-refactor-emit-extraction source (car span) (at span 1) owner name stable)))
+                                            (rf-fail "Cannot prove that the file's bindings stay unchanged"))
+                                        (rf-fail (at names 1))))
+                                (rf-fail binding-problem)))))
+                (rf-fail "Choose one complete parsed expression at UTF-8 character boundaries")))
+        (rf-fail "Extract Function requires a nonempty selection in a bounded UTF-8 source")))
