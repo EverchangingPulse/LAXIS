@@ -302,6 +302,7 @@ fi
         standalone-reader-backend closed-source-units closed-callbacks closed-startup closed-boxed-startup workspace-seed-producer; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
+    cat "$managed/arm64-studio-first-stage-emitter.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
     if [[ $owned_services == true ]]; then
@@ -792,14 +793,6 @@ fi
                   text-length text-prefix? text-contains? text-find text-slice text-utf8-slice text-valid-utf8? text-codepoint-length text-codepoint-ref text-codepoint-slice text->codepoints codepoints->text
                   text-grapheme-length text-grapheme-slice)))))
 
-(defn stage-policy ()
-    (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "first_stage.lxs") "\n)"))
-        '((stage_session_valid 1 "laxis_studio_first_stage_session_valid")
-          (stage_fd_valid 1 "laxis_studio_first_stage_fd_valid")
-          (stage_activate 2 "laxis_studio_first_stage_activate")
-          (stage_seed 1 "laxis_aot_seed_workspace")
-          (stage_companions 1 "laxis_aot_seed_companions")
-          (stage_report 4 "laxis_studio_first_stage_report"))))
 (defn launch-bindings (defs)
     (map (fn (definition) (list (text+ (at definition 1)) 11)) defs))
 (defn launch-defaults-match? (forms expected)

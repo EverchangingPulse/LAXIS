@@ -1,12 +1,59 @@
+; First-stage authority is established exclusively by a pristine environment
+; and a live borrowed directory descriptor. ABI offsets are checked in the
+; native header; the scratch block is private to the entry veneer.
+(defn stage_session_valid ((env :i64)) :i64
+    (if (= env 0) 0
+        (if (= (stage_word env 0) 0) 0
+            (if (= (stage_word env 8) 0) 0
+                (if (= (stage_word env 16) 0) 0
+                    (if (= (stage_word env 72) 0)
+                        (if (= (stage_word env 112) 0)
+                            (if (= (stage_word env 96) 0)
+                                (if (= (stage_word env 104) 0)
+                                    (if (= (stage_word env 40) 1)
+                                        (if (= (stage_word env 56) 1)
+                                            (if (= (stage_word env 48) 0)
+                                                (= (stage_word env 64) 0) 0) 0) 0) 0) 0) 0) 0))))))
+
+(defn stage_fd_stat ((fd :i64) (scratch :i64)) :i64
+    (if (= (stage_fstat fd scratch) 0)
+        (= (bit-and (stage_stat_mode scratch) 61440) 16384)
+        (if (= (stage_errno) 4) (stage_fd_stat fd scratch) 0)))
+
+(defn stage_fd_valid ((fd :i64) (scratch :i64)) :i64
+    (if (< fd 0) 0 (stage_fd_stat fd scratch)))
+
+(defn stage_activate ((env :i64) (result :i64) (scratch :i64)) :i64
+    (let ((record (stage_store scratch 0 -1))
+          (state (stage_store scratch 8 0)))
+        (let ((status (stage_startup env scratch)))
+            (let ((saved (if (= result 0) 0 (stage_store result 16 (stage_word scratch 0)))))
+                status))))
+
+(defn stage_report ((result :i64) (phase :i64) (status :i64) (files :i64)) :i64
+    (if (= result 0) status
+        (let ((phase_saved (stage_store result 0 phase))
+              (status_saved (stage_store result 8 status))
+              (files_saved (stage_store result 24 files)))
+            status)))
+
+(defn stage_initialize ((result :i64)) :i64
+    (if (= result 0) 0
+        (let ((phase (stage_store result 0 1))
+              (status (stage_store result 8 0))
+              (record (stage_store result 16 -1)))
+            (stage_store result 24 0))))
+
 ; Native Studio admission, compiled root state and exact workspace seed
 ; order. A seed failure is distinct from a rolled-back state binding.
-(defn studio_first_stage ((env :i64) (fd :i64) (result :i64)) :i64
-    (if (if (stage_session_valid env) (stage_fd_valid fd) 0)
-        (let ((activated (stage_activate env result)))
+(defn studio_first_stage ((env :i64) (fd :i64) (result :i64) (scratch :i64)) :i64
+    (let ((initialized (stage_initialize result)))
+      (if (if (stage_session_valid env) (stage_fd_valid fd scratch) 0)
+        (let ((activated (stage_activate env result scratch)))
             (if (< activated 0) (stage_report result 2 activated 0)
                 (let ((created (stage_seed fd)))
                     (if (< created 0) (stage_report result 3 created -1)
                         (let ((companions (stage_companions fd)))
                             (if (< companions 0) (stage_report result 4 companions created)
                                 (stage_report result 0 0 created)))))))
-        (stage_report result 1 -60 0)))
+        (stage_report result 1 -60 0))))

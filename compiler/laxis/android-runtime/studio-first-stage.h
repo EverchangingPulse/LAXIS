@@ -1,6 +1,9 @@
 #ifndef LAXIS_ANDROID_STUDIO_FIRST_STAGE_H
 #define LAXIS_ANDROID_STUDIO_FIRST_STAGE_H
 #include "runtime-bindings.h"
+#if defined(__ANDROID__) && defined(__aarch64__)
+#include <sys/stat.h>
+#endif
 
 enum laxis_studio_first_stage_phase {
     LAXIS_STUDIO_STAGE_COMPLETE=0,
@@ -12,6 +15,27 @@ enum laxis_studio_first_stage_phase {
 struct laxis_studio_first_stage_result {
     int64_t phase,status,record,files_created;
 };
+
+#if defined(__ANDROID__) && defined(__aarch64__)
+#if defined(__cplusplus)
+#define LAXIS_STAGE_ABI_ASSERT static_assert
+#else
+#define LAXIS_STAGE_ABI_ASSERT _Static_assert
+#endif
+LAXIS_STAGE_ABI_ASSERT(sizeof(struct stat) == 128 && offsetof(struct stat, st_mode) == 16 &&
+    S_IFMT == 61440 && S_IFDIR == 16384, "Studio first-stage directory scratch ABI");
+LAXIS_STAGE_ABI_ASSERT(offsetof(struct laxis_environment, arena) == 0 &&
+    offsetof(struct laxis_environment, frames) == 8 && offsetof(struct laxis_environment, rows) == 16 &&
+    offsetof(struct laxis_environment, frames_used) == 40 && offsetof(struct laxis_environment, rows_used) == 48 &&
+    offsetof(struct laxis_environment, committed_frames) == 56 && offsetof(struct laxis_environment, committed_rows) == 64 &&
+    offsetof(struct laxis_environment, native_entries) == 96 && offsetof(struct laxis_environment, native_count) == 104,
+    "Studio first-stage environment ABI");
+LAXIS_STAGE_ABI_ASSERT(sizeof(struct laxis_studio_first_stage_result) == 32 &&
+    offsetof(struct laxis_studio_first_stage_result, record) == 16 &&
+    offsetof(struct laxis_studio_first_stage_result, files_created) == 24,
+    "Studio first-stage result ABI");
+#undef LAXIS_STAGE_ABI_ASSERT
+#endif
 
 /* A trusted caller supplies a pristine initialized session and a borrowed
  * app-private workspace directory fd before starting workspace writers. Failure: discard session; filesystem
