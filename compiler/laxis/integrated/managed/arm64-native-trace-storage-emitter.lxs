@@ -1,0 +1,42 @@
+(defn trace-storage-labels () '("<unknown>" "function" "truncated" "older frames omitted"))
+(defn trace-storage-table (names index)
+    (if (null? names) ""
+        (text+ "    .long .Ltrace_storage_name" index "-.Ltrace_storage_labels, "
+               (text-length (car names)) "\n"
+               (trace-storage-table (cdr names) (+ index 1)))))
+(defn trace-storage-strings (names index)
+    (if (null? names) ""
+        (text+ ".Ltrace_storage_name" index ":\n    .ascii \"" (car names) "\"\n"
+               (trace-storage-strings (cdr names) (+ index 1)))))
+(defn trace-storage-aliases (names)
+    (if (null? names) ""
+        (let ((name (car names)))
+            (text+ ".global laxis_native_trace_" name "\n.hidden laxis_native_trace_" name
+                   "\n.set laxis_native_trace_" name ",laxis_reader_trace_storage_" name
+                   "\n.hidden laxis_reader_trace_storage_" name "\n"
+                   (trace-storage-aliases (cdr names))))))
+
+(defn emit-trace-storage (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((trace_storage_load 1 "laxis_trace_storage_ldr")
+                     (trace_storage_depth 1 "laxis_trace_storage_ldrw")
+                     (trace_storage_store 2 "laxis_trace_storage_str")
+                     (trace_storage_initialize 5 "laxis_trace_storage_init")
+                     (trace_storage_text 3 "laxis_native_startup_literal_text")
+                     (trace_storage_label_size 1 "laxis_trace_storage_label_len")
+                     (trace_storage_label_bytes 1 "laxis_trace_storage_label_ptr")))
+            ".text\n.p2align 2\n.hidden laxis_trace_storage_ldr\nlaxis_trace_storage_ldr:\n    ldr x0, [x0]\n    ret\n"
+            ".hidden laxis_trace_storage_ldrw\nlaxis_trace_storage_ldrw:\n    ldr w0, [x0]\n    ret\n"
+            ".hidden laxis_trace_storage_str\nlaxis_trace_storage_str:\n    str x1, [x0]\n    mov x0, xzr\n    ret\n"
+            ".hidden laxis_trace_storage_init\nlaxis_trace_storage_init:\n"
+            "    stp x1, x2, [x0]\n    str x3, [x0, #16]\n    str w4, [x0, #24]\n    ret\n"
+            ".hidden laxis_trace_storage_label_len\nlaxis_trace_storage_label_len:\n"
+            "    adr x1, .Ltrace_storage_labels\n    add x1, x1, x0, lsl #3\n    ldr w0, [x1, #4]\n    ret\n"
+            ".hidden laxis_trace_storage_label_ptr\nlaxis_trace_storage_label_ptr:\n"
+            "    adr x1, .Ltrace_storage_labels\n    add x2, x1, x0, lsl #3\n    ldrsw x2, [x2]\n"
+            "    add x0, x1, x2\n    ret\n"
+            (trace-storage-aliases '("enter" "leave" "current" "previous" "name" "label"))
+            ".p2align 2\n.Ltrace_storage_labels:\n"
+            (trace-storage-table (trace-storage-labels) 0)
+            (trace-storage-strings (trace-storage-labels) 0))))

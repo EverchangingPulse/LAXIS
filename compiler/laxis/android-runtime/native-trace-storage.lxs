@@ -1,0 +1,33 @@
+; Native trace headers are borrowed from live compiled frames: parent,
+; immutable source name, byte length, then unsigned 32-bit call depth.
+; Enter and leave do not allocate. The condition layer copies the display
+; name into its own arena only when constructing a captured trace.
+
+(defn trace_storage_enter ((env :i64) (frame :i64) (name :i64) (size :i64)) :i64
+    (let ((owner (+ env 18456)))
+        (let ((previous (trace_storage_load owner)))
+            (let ((depth (if (= previous 0) 1
+                             (bit-and (+ 1 (trace_storage_depth (+ previous 24))) 4294967295))))
+                (if (< 96 depth) -53
+                    (let ((initialized (trace_storage_initialize frame previous name size depth)))
+                        (trace_storage_store owner frame)))))))
+
+(defn trace_storage_leave ((env :i64) (frame :i64) (result :i64)) :i64
+    (let ((restored (trace_storage_store (+ env 18456) (trace_storage_load frame))))
+        result))
+
+(defn trace_storage_current ((env :i64)) :i64
+    ; A startup transaction must not publish trace handles into older state.
+    (if (= (trace_storage_load (+ env 72)) 0)
+        (trace_storage_load (+ env 18456)) 0))
+
+(defn trace_storage_previous ((frame :i64)) :i64
+    (trace_storage_load frame))
+
+(defn trace_storage_name ((env :i64) (frame :i64)) :i64
+    (trace_storage_text env (trace_storage_load (+ frame 8)) (trace_storage_load (+ frame 16))))
+
+(defn trace_storage_label ((env :i64) (index :i64)) :i64
+    (if (if (< index 0) 0 (< index 4))
+        (trace_storage_text env (trace_storage_label_bytes index) (trace_storage_label_size index))
+        -52))

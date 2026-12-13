@@ -44,45 +44,6 @@ INTERNAL int64_t laxis_native_condition_cause(struct laxis_environment *env,int6
     return laxis_reader_native_condition_field(env,value,3);
 }
 
-/* Compiler-provided stack storage. No arena allocation on entry or exit. */
-struct laxis_native_trace_frame {
-    struct laxis_native_trace_frame *previous;
-    const unsigned char *name;
-    int64_t length;
-    unsigned depth;
-};
-_Static_assert(sizeof(struct laxis_native_trace_frame)==32, "ARM64 trace frame ABI");
-INTERNAL int64_t laxis_native_trace_enter(struct laxis_environment *env,
-        struct laxis_native_trace_frame *frame,const unsigned char *name,int64_t length) {
-    enum { STUDIO_NATIVE_FRAME_LIMIT=96 };
-    struct laxis_native_trace_frame *previous=env->native_trace_frame;
-    const unsigned depth=previous ? previous->depth+1 : 1;
-    if (depth>STUDIO_NATIVE_FRAME_LIMIT) return -53;
-    *frame=(struct laxis_native_trace_frame){previous,name,length,depth};
-    env->native_trace_frame=frame;
-    return 0;
-}
-INTERNAL int64_t laxis_native_trace_leave(struct laxis_environment *env,
-        struct laxis_native_trace_frame *frame,int64_t result) {
-    env->native_trace_frame=frame->previous;
-    return result;
-}
-INTERNAL struct laxis_native_trace_frame *laxis_native_trace_current(struct laxis_environment *env) {
-    return env->open ? NULL : env->native_trace_frame;
-}
-INTERNAL struct laxis_native_trace_frame *laxis_native_trace_previous(struct laxis_native_trace_frame *frame) {
-    return frame->previous;
-}
-INTERNAL int64_t laxis_native_trace_name(struct laxis_environment *env,struct laxis_native_trace_frame *frame) {
-    return laxis_native_startup_literal_text(env,frame->name,frame->length);
-}
-INTERNAL int64_t laxis_native_trace_label(struct laxis_environment *env,int64_t index) {
-    static const char *const labels[]={"<unknown>","function","truncated","older frames omitted"};
-    if (index<0 || index>=4) return -52;
-    const char *name=labels[index];
-    return laxis_native_startup_literal_text(env,(const unsigned char *)name,(int64_t)strlen(name));
-}
-
 /* Source reader transport: semantics and classification stay in LAXIS. */
 extern int64_t laxis_native_intern_build_symbol(struct laxis_environment*,const unsigned char*,int64_t);
 INTERNAL int64_t laxis_native_source_symbol(struct laxis_environment *env,int64_t source,int64_t begin,int64_t end) {

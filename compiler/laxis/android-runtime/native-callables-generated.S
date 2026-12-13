@@ -35123,3 +35123,396 @@ laxis_startup_storage_str:
 .hidden laxis_native_primitive_cons
 .set laxis_native_primitive_cons,laxis_reader_startup_storage_primitive_cons
 .hidden laxis_reader_startup_storage_primitive_cons
+
+.text
+.p2align 2
+.global laxis_reader_trace_storage_enter
+.type laxis_reader_trace_storage_enter,%function
+laxis_reader_trace_storage_enter:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_trace_storage_enter_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #18456
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_trace_storage_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_trace_storage_enter_llvf
+    movz x0, #1
+    b .Llaxis_reader_trace_storage_enter_llvj
+.Llaxis_reader_trace_storage_enter_llvf:
+    movz x0, #1
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #24
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_trace_storage_ldrw
+    add sp, sp, #16
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    ldr x9, [sp], #16
+    and x0, x9, x0
+.Llaxis_reader_trace_storage_enter_llvj:
+    str x0, [sp, #-16]!
+    movz x0, #96
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_trace_storage_enter_lllf
+    movz x0, #65483
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_trace_storage_enter_body_return
+.Llaxis_reader_trace_storage_enter_lllf:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_trace_storage_init
+    add sp, sp, #80
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_trace_storage_str
+    add sp, sp, #32
+    b .Llaxis_reader_trace_storage_enter_body_return
+.Llaxis_reader_trace_storage_enter_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_trace_storage_enter, .-laxis_reader_trace_storage_enter
+.p2align 2
+.global laxis_reader_trace_storage_leave
+.type laxis_reader_trace_storage_leave,%function
+laxis_reader_trace_storage_leave:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_trace_storage_leave_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #18456
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_trace_storage_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_trace_storage_str
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_trace_storage_leave_body_return
+.Llaxis_reader_trace_storage_leave_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_trace_storage_leave, .-laxis_reader_trace_storage_leave
+.p2align 2
+.global laxis_reader_trace_storage_current
+.type laxis_reader_trace_storage_current,%function
+laxis_reader_trace_storage_current:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_trace_storage_current_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #72
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_trace_storage_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_trace_storage_current_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #18456
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_trace_storage_ldr
+    add sp, sp, #16
+    b .Llaxis_reader_trace_storage_current_body_return
+.Llaxis_reader_trace_storage_current_f:
+    movz x0, #0
+    b .Llaxis_reader_trace_storage_current_body_return
+.Llaxis_reader_trace_storage_current_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_trace_storage_current, .-laxis_reader_trace_storage_current
+.p2align 2
+.global laxis_reader_trace_storage_previous
+.type laxis_reader_trace_storage_previous,%function
+laxis_reader_trace_storage_previous:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_trace_storage_previous_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_trace_storage_ldr
+    add sp, sp, #16
+    b .Llaxis_reader_trace_storage_previous_body_return
+.Llaxis_reader_trace_storage_previous_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_trace_storage_previous, .-laxis_reader_trace_storage_previous
+.p2align 2
+.global laxis_reader_trace_storage_name
+.type laxis_reader_trace_storage_name,%function
+laxis_reader_trace_storage_name:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_trace_storage_name_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #8
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_trace_storage_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #16
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_trace_storage_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_startup_literal_text
+    add sp, sp, #48
+    b .Llaxis_reader_trace_storage_name_body_return
+.Llaxis_reader_trace_storage_name_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_trace_storage_name, .-laxis_reader_trace_storage_name
+.p2align 2
+.global laxis_reader_trace_storage_label
+.type laxis_reader_trace_storage_label,%function
+laxis_reader_trace_storage_label:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_trace_storage_label_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_trace_storage_label_qf
+    movz x0, #0
+    b .Llaxis_reader_trace_storage_label_qj
+.Llaxis_reader_trace_storage_label_qf:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_trace_storage_label_qj:
+    cbz x0, .Llaxis_reader_trace_storage_label_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_trace_storage_label_ptr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_trace_storage_label_len
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_startup_literal_text
+    add sp, sp, #48
+    b .Llaxis_reader_trace_storage_label_body_return
+.Llaxis_reader_trace_storage_label_f:
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_trace_storage_label_body_return
+.Llaxis_reader_trace_storage_label_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_trace_storage_label, .-laxis_reader_trace_storage_label
+.section .note.GNU-stack,"",%progbits
+.text
+.p2align 2
+.hidden laxis_trace_storage_ldr
+laxis_trace_storage_ldr:
+    ldr x0, [x0]
+    ret
+.hidden laxis_trace_storage_ldrw
+laxis_trace_storage_ldrw:
+    ldr w0, [x0]
+    ret
+.hidden laxis_trace_storage_str
+laxis_trace_storage_str:
+    str x1, [x0]
+    mov x0, xzr
+    ret
+.hidden laxis_trace_storage_init
+laxis_trace_storage_init:
+    stp x1, x2, [x0]
+    str x3, [x0, #16]
+    str w4, [x0, #24]
+    ret
+.hidden laxis_trace_storage_label_len
+laxis_trace_storage_label_len:
+    adr x1, .Ltrace_storage_labels
+    add x1, x1, x0, lsl #3
+    ldr w0, [x1, #4]
+    ret
+.hidden laxis_trace_storage_label_ptr
+laxis_trace_storage_label_ptr:
+    adr x1, .Ltrace_storage_labels
+    add x2, x1, x0, lsl #3
+    ldrsw x2, [x2]
+    add x0, x1, x2
+    ret
+.global laxis_native_trace_enter
+.hidden laxis_native_trace_enter
+.set laxis_native_trace_enter,laxis_reader_trace_storage_enter
+.hidden laxis_reader_trace_storage_enter
+.global laxis_native_trace_leave
+.hidden laxis_native_trace_leave
+.set laxis_native_trace_leave,laxis_reader_trace_storage_leave
+.hidden laxis_reader_trace_storage_leave
+.global laxis_native_trace_current
+.hidden laxis_native_trace_current
+.set laxis_native_trace_current,laxis_reader_trace_storage_current
+.hidden laxis_reader_trace_storage_current
+.global laxis_native_trace_previous
+.hidden laxis_native_trace_previous
+.set laxis_native_trace_previous,laxis_reader_trace_storage_previous
+.hidden laxis_reader_trace_storage_previous
+.global laxis_native_trace_name
+.hidden laxis_native_trace_name
+.set laxis_native_trace_name,laxis_reader_trace_storage_name
+.hidden laxis_reader_trace_storage_name
+.global laxis_native_trace_label
+.hidden laxis_native_trace_label
+.set laxis_native_trace_label,laxis_reader_trace_storage_label
+.hidden laxis_reader_trace_storage_label
+.p2align 2
+.Ltrace_storage_labels:
+    .long .Ltrace_storage_name0-.Ltrace_storage_labels, 9
+    .long .Ltrace_storage_name1-.Ltrace_storage_labels, 8
+    .long .Ltrace_storage_name2-.Ltrace_storage_labels, 9
+    .long .Ltrace_storage_name3-.Ltrace_storage_labels, 20
+.Ltrace_storage_name0:
+    .ascii "<unknown>"
+.Ltrace_storage_name1:
+    .ascii "function"
+.Ltrace_storage_name2:
+    .ascii "truncated"
+.Ltrace_storage_name3:
+    .ascii "older frames omitted"
