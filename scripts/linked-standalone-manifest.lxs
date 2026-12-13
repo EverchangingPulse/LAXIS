@@ -32,14 +32,18 @@
         (let ((token (text-slice source start end))) (list token (read token) end))
         (laxon-invalid start)))))
 
-(defn linked-sdk-package-parts (text pos count first)
-  (if (= pos (text-length text)) (if first false (< 0 count))
-    (let ((char (laxon-char text pos)))
-      (if (eq? char ".")
-        (if first false (linked-sdk-package-parts text (+ pos 1) (+ count 1) true))
-        (if (if first (not (< (text-find "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" char) 0))
-              (not (< (text-find "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789" char) 0)))
-          (linked-sdk-package-parts text (+ pos 1) count false) false)))))
+(defn linked-sdk-asset-paths? (paths seen)
+  (if (null? paths) true
+    (let ((path (car paths)))
+      (if (if (sa-asset-path? path) (not (sa-member? path seen)) false)
+        (linked-sdk-asset-paths? (cdr paths) (cons path seen)) false))))
+
+(defn linked-sdk-assets-valid? (icon paths)
+  (if (laxon-tag? paths 'json-array)
+    (let ((items (laxon-items paths)))
+      (if (if (eq? icon "") true (if (sa-asset-path? icon) (sa-suffix? icon ".png") false))
+        (if (< (length items) 129) (linked-sdk-asset-paths? items nil) false) false))
+    false))
 
 (defn linked-sdk-text-valid? (value limit)
   (if (string? value)
@@ -69,13 +73,11 @@
           (if (eq? (car values) "LAXIS-STANDALONE-INPUTS") (= (at values 1) 1) false) false)
       (let ((plan (laxon-items (at values 2))))
         (if (if (= (length plan) 10) (eq? (car plan) true) false)
-          (if (if (string? (at plan 1))
-                (if (< (text-length (at plan 1)) 151) (linked-sdk-package-parts (at plan 1) 0 0 true) false) false)
+          (if (sa-package-id? (at plan 1))
             (if (if (linked-sdk-text-valid? (at plan 2) 128) (linked-sdk-text-valid? (at plan 4) 64) false)
               (if (if (integer? (at plan 3)) (if (< 0 (at plan 3)) (< (at plan 3) 2100000001) false) false)
-                (if (if (eq? (at plan 5) "")
-                      (if (laxon-tag? (at plan 6) 'json-array) (null? (laxon-items (at plan 6))) false) false)
-                  plan (error "Unsigned SDK packaging currently requires no assets or replacement icon"))
+                (if (linked-sdk-assets-valid? (at plan 5) (at plan 6))
+                  plan (error "Invalid declared asset path or PNG icon"))
                 (error "Invalid app version code"))
               (error "Invalid app label or version name"))
             (error "Invalid app package identifier"))
@@ -84,13 +86,35 @@
 
 (defn linked-sdk-manifest (snapshot template)
   (let ((plan (linked-sdk-plan snapshot)) (original (read-text-file template)))
+    (if (linked-sdk-needs-assets? plan)
+      (error "Binary assets are not in the Studio snapshot. Inspect requirements with --inspect-linked-assets.")
+      (linked-sdk-render-manifest plan original))))
+
+(defn linked-sdk-render-manifest (plan original)
     (let ((id (linked-sdk-replace original "package=\"org.nativelisp.laxis.template\""
                  (text+ "package=\"" (at plan 1) "\"")))
           (version (text+ "android:versionCode=\"" (at plan 3) "\"")))
       (list true (linked-sdk-replace
         (linked-sdk-replace (linked-sdk-replace id "android:versionCode=\"1\"" version)
           "LAXIS_EXPORT_VERSION" (linked-sdk-xml (at plan 4)))
-        "LAXIS_EXPORT_LABEL" (linked-sdk-xml (at plan 2)))))))
+        "LAXIS_EXPORT_LABEL" (linked-sdk-xml (at plan 2))))))
 
 (defn linked-sdk-package-id (snapshot)
   (list true (at (linked-sdk-plan snapshot) 1)))
+
+; The Studio snapshot declares these files, but contains no binary payloads.
+; Inspection never touches their workspace paths. The downstream package
+; producer must require exact bytes tied to this snapshot before proceeding.
+(defn linked-sdk-needs-assets? (plan)
+  (if (eq? (at plan 5) "") (not (null? (laxon-items (at plan 6)))) true))
+
+(defn linked-sdk-asset-requirements (snapshot digest)
+  (let ((plan (linked-sdk-plan snapshot)))
+    (list true (text+ (list 'lxd
+      '(kind standalone-apk-asset-requirements)
+      (list 'name (at plan 1))
+      (list 'payload (list
+        (list 'inputs-sha256 digest)
+        (list 'icon (at plan 5))
+        (list 'assets (laxon-items (at plan 6)))
+        (list 'binary-payloads (if (linked-sdk-needs-assets? plan) 'missing 'not-needed)))))))))

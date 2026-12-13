@@ -6,6 +6,23 @@ profile=legacy
 if [[ ${1:-} == --linked ]]; then profile=linked; shift; fi
 if [[ ${1:-} == --prepare-linked ]]; then profile=prepare; shift; fi
 root=$(cd "$(dirname "$0")/.." && pwd)
+if [[ ${1:-} == --inspect-linked-assets ]]; then
+    if (( $# != 3 )); then
+        echo "Usage: $0 --inspect-linked-assets INPUTS.json LAXIS_BOOTSTRAP" >&2
+        exit 2
+    fi
+    inputs=$(realpath -e -- "$2")
+    bootstrap=$(realpath -e -- "$3")
+    [[ -f "$inputs" && -x "$bootstrap" ]]
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    head -c 1048577 -- "$inputs" > "$work/snapshot"
+    digest=$(sha256sum -- "$work/snapshot")
+    cat "$root/lib/laxon.lxs" "$root/android/app/src/main/assets/docs/standalone-app-plan.lxs" \
+        "$root/scripts/linked-standalone-manifest.lxs" > "$work/manifest-policy.lxs"
+    "$bootstrap" call-task "$work/manifest-policy.lxs" linked-sdk-asset-requirements "$work/snapshot" "${digest%% *}"
+    exit 0
+fi
 if [[ $profile == prepare && $# == 4 ]]; then
     inputs=$(realpath -e -- "$1")
     bootstrap=$(realpath -e -- "$2")
@@ -61,7 +78,8 @@ expected_package=org.nativelisp.laxis.template
 if [[ $profile == prepare ]]; then
     # Capture once so the manifest and expected identity see the same bytes.
     head -c 1048577 -- "$inputs" > "$work/snapshot"
-    cat lib/laxon.lxs scripts/linked-standalone-manifest.lxs > "$work/manifest-policy.lxs"
+    cat lib/laxon.lxs android/app/src/main/assets/docs/standalone-app-plan.lxs \
+        scripts/linked-standalone-manifest.lxs > "$work/manifest-policy.lxs"
     "$bootstrap" call-task "$work/manifest-policy.lxs" linked-sdk-manifest \
         "$work/snapshot" "$manifest" > "$work/AndroidManifest.xml"
     expected_package=$("$bootstrap" call-task "$work/manifest-policy.lxs" linked-sdk-package-id "$work/snapshot")
