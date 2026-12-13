@@ -1,0 +1,114 @@
+; Private, opt-in adapter only. Environment, arena and role come from the
+; owner-bound sidecar. Header 4 token, 5 callback root, 6 argument root,
+; 7 monotonic per-sidecar epoch, 8..11 snapshot, 12..14 native wall scratch.
+; This exposes explicit roots to a trusted future scanner; not GC wiring.
+; Only a serialized caller may enter, invoke a rooted value or abort.
+
+(defn tsi_drain_clear ((base :i64) (i :i64)) :i64
+    (if (= i 16) 0
+        (if (= i 7) (tsi_drain_clear base (+ i 1))
+            (let ((blank (word_buffer_set base i 16 0)))
+                (tsi_drain_clear base (+ i 1))))))
+(defn tsi_drain_finish ((base :i64) (q :i64) (token :i64)
+                        (commit :i64) (status :i64)) :i64
+    (if (= (word_buffer_get base 4 16) token)
+        (let ((n (timer_index_end q commit)))
+            (if (< n 0)
+                (let ((aborted (timer_index_end q 0)))
+                    (let ((cleared (tsi_drain_clear base 4))) n))
+                (let ((cleared (tsi_drain_clear base 4)))
+                    (if (< status 0) status n))))
+        -52))
+
+(defn timer_sidecar_drain_root ((ledger :i64) (env :i64) (role :i64)
+                               (token :i64) (which :i64)) :i64
+    (let ((q (timer_sidecar_queue ledger env role)))
+        (if (< 0 q)
+            (let ((base (- q 128)))
+                (if (if (< 0 token) (= (word_buffer_get base 4 16) token) 0)
+                    (if (if (< -1 which) (< which 2) 0)
+                        (word_buffer_get base (+ 5 which) 16) -52)
+                    -52))
+            -52)))
+(defn timer_sidecar_abort_drain ((ledger :i64) (env :i64) (role :i64)
+                                (token :i64) (status :i64)) :i64
+    (let ((q (timer_sidecar_queue ledger env role)))
+        (if (if (< 0 q) (if (< 0 token) (< status 0) 0) 0)
+            (tsi_drain_finish (- q 128) q token 0 status) -52)))
+
+(defn tsi_drain_wait ((base :i64) (wall :i64) (offset :i64)) :i64
+    (if (< wall 0) 0
+        (let ((deadline (ti_sum wall offset)))
+            (if (< deadline 0) deadline (owned_wall_wait (+ base 96) deadline)))))
+
+(defn tsi_drain_apply_rooted ((base :i64) (env :i64) (q :i64)
+                              (ordinal :i64) (token :i64)) :i64
+    (let ((held (word_buffer_get base 5 16)) (due (word_buffer_get base 9 16)))
+        ; A bad arity is intentionally checked at invocation, after the
+        ; timer has advanced/retired, exactly like the existing drain.
+        (let ((taken (timer_index_take q (+ base 64))))
+            (if (= taken ordinal)
+                (let ((arg (tsi_guest_box env due)))
+                    (if (< arg 0) arg
+                        (let ((saved (word_buffer_set base 6 16 arg)))
+                            (if (= (word_buffer_get base 4 16) token)
+                                (if (= (word_buffer_get base 11 16) held)
+                                    (tsi_guest_apply env held -1 (+ base 48) 1) -52)
+                                -52))))
+                (if (< taken 0) taken -52)))))
+
+(defn tsi_drain_one ((base :i64) (env :i64) (q :i64) (id :i64)
+                     (token :i64)) :i64
+    ; Check callable representation in this exact environment. A callable
+    ; of any declared arity can reach the invoke boundary; negative other
+    ; than the native variadic sentinel is an invalid rooted value.
+    (let ((fn_handle (word_buffer_get base 11 16)))
+        (let ((arity (tsi_guest_arity env fn_handle)))
+            (if (if (= arity -2) 1 (< -1 arity))
+                (let ((root (word_buffer_set base 5 16 fn_handle)))
+                    (let ((result (tsi_drain_apply_rooted base env q id token)))
+                        (if (= (word_buffer_get base 4 16) token)
+                            (let ((callback (word_buffer_set base 5 16 0))
+                                  (arg (word_buffer_set base 6 16 0)))
+                                result)
+                            (if (< result 0) result -52))))
+                arity))))
+
+(defn tsi_drain_loop ((base :i64) (env :i64) (q :i64) (token :i64)
+                      (origin :i64) (wall :i64)) :i64
+    (if (= (word_buffer_get base 4 16) token)
+        (let ((next (timer_index_peek q (+ base 64))))
+            (if (< next 0) (tsi_drain_finish base q token 0 next)
+                (if (= next 0)
+                    (let ((waited (tsi_drain_wait base wall (- (ti_header q 7) origin))))
+                        (if (< waited 0) (tsi_drain_finish base q token 0 waited)
+                            (tsi_drain_finish base q token 1 0)))
+                    (let ((waited (tsi_drain_wait base wall (- (word_buffer_get base 9 16) origin))))
+                        (if (< waited 0) (tsi_drain_finish base q token 0 waited)
+                            (let ((result (tsi_drain_one base env q next token)))
+                                (if (= (word_buffer_get base 4 16) token)
+                                    (if (< result 0) (tsi_drain_finish base q token 0 result)
+                                        (tsi_drain_loop base env q token origin wall))
+                                    (if (< result 0) result -52))))))))
+        -52))
+
+(defn timer_sidecar_drain ((ledger :i64) (env :i64) (role :i64)
+                          (duration :i64) (wall :i64)) :i64
+    (let ((q (timer_sidecar_queue ledger env role)))
+        (if (< 0 q)
+            (let ((base (- q 128)) (origin (ti_header q 3)))
+                (if (if (= wall 0) 1 (= wall 1))
+                    (let ((epoch (word_buffer_get base 7 16)))
+                        (if (< epoch 9223372036854775807)
+                            (let ((begun (timer_index_begin q duration)))
+                                (if (< begun 0) begun
+                                    (let ((token (+ epoch 1)))
+                                        (let ((a (word_buffer_set base 7 16 token))
+                                              (b (word_buffer_set base 4 16 token)))
+                                            (let ((started (if wall (owned_wall_capture (+ base 96)) -1)))
+                                                (if (if wall (< started 0) 0)
+                                                    (tsi_drain_finish base q token 0 started)
+                                                    (tsi_drain_loop base env q token origin started)))))))
+                            -8))
+                    -52))
+            -52)))

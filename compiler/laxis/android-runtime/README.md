@@ -776,3 +776,24 @@ owner shapes, with fault injection for map failure, dirty mapped storage,
 and unmap failure before and after attachment. None of these lanes is
 switched on in production here. This slice does not implement callback
 roots, invoke or replay guest code, or enlarge any arena.
+
+### Private rooted timer drain adapter
+
+The opt-in adapter adds a nonmutating due-row snapshot and versioned
+per-sidecar callback/argument root slots. A live immutable owner and exact
+arena identity are necessary to access an active root. Nested drains and
+sidecar retirement are rejected while a drain is active. The adapter waits
+before changing the queue, then retires or reschedules the timer before
+invocation; invocation-time arity and returned condition status remain
+the native callable boundary's responsibility. The two transient roots
+are cleared on the ordinary return or negative status path. A trusted
+unwind owner can abort only the exact active extent token.
+
+The --timer-index-drain-probe profile exercises same-deadline order,
+cancellation and insertion from the callback, clock wait failure,
+native negative statuses, explicit unwind and root/extent removal using
+private LAXIS test leaves. The --timer-index-drain profile assembles
+against the existing native callable and monotonic clock leaves without
+adding default wiring. No owner adopts the adapter in this slice. No
+collector scans these slots yet, and a real platform nonlocal unwind
+which does not call the abort hook has not been tested or enabled.

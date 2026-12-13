@@ -186,3 +186,21 @@
                 count)
             -52)
         -52))
+
+; Private due-row snapshot with the same validation as take, no queue mutation.
+(defn timer_index_peek ((q :i64) (out :i64)) :i64
+    (if (if (ti_ready q) (= (ti_header q 6) 1) 0)
+        (if (ti_output_ok q out)
+            (let ((slot (ti_due_slot q)))
+                (if (< slot 0) 0
+                    (if (< (ti_header q 8) 100000)
+                        (let ((id (ti_row q slot 0)) (due (ti_row q slot 1))
+                              (period (ti_row q slot 2)) (payload (ti_row q slot 3)))
+                            (if (if (= period 0) 1 (< -1 (ti_sum due period)))
+                                (let ((a (word_buffer_set out 0 4 id))
+                                      (b (word_buffer_set out 1 4 due))
+                                      (c (word_buffer_set out 2 4 period))
+                                      (d (word_buffer_set out 3 4 payload))) id)
+                                -6))
+                        -5))) -52)
+        -52))
