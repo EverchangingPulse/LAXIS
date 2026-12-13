@@ -30,18 +30,18 @@ append_studio_feature_owner_proof() {
     fi
 }
 
-# Require the opt-in owner in both Studio JNI and the bundled CLI, never
-# through a dynamic export. The normal stage and its receipt stay unchanged.
+# Require the full compiled owner in both product ELFs, never through a
+# dynamic export or an undefined alias, on fresh staging and later verification.
 verify_mixed_retention_core() {
     local readelf=$1 elf=$2
     LC_ALL=C "$readelf" --symbols --wide "$elf" | LC_ALL=C awk '
-        $8 ~ /^laxis_reader_worker_(mixed_or_stock_batch|mixed_owner_release|cleanup_pump_admit)$/ {
+        $8 ~ /^laxis_reader_worker_(mixed_or_stock_batch|mixed_owner_release|cleanup_pump_admit|cleanup_pool_try_admit|reserve_admission_rows|return_joined_lane)$/ {
             if (NF != 8 || $4 != "FUNC" || $5 != "LOCAL" || $6 != "HIDDEN" ||
                     $7 !~ /^[1-9][0-9]*$/ || $2 !~ /^[[:xdigit:]]+$/ || $2 ~ /^0+$/ ||
                     seen[$8]++) exit 2
             ++count
         }
-        END { if (count != 3) exit 2 }
+        END { if (count != 6) exit 2 }
     '
 }
 
@@ -69,6 +69,12 @@ verify_core() {
             append_studio_feature_owner_proof "$readelf" "$cores/$file" "$work/$label.elf" || return 1
         fi
         "$bootstrap" call-task "$policy" studio-verify-gradle-elf "$work/$label.elf" "$label"
+        if [[ $label == studio || $label == cli ]]; then
+            if ! verify_mixed_retention_core "$readelf" "$cores/$file"; then
+                echo "Gradle core lacks its private compiled Mixed Run worker owner: $file" >&2
+                return 1
+            fi
+        fi
     done
 }
 
@@ -348,10 +354,8 @@ case ${1:-} in
         ;;
     --stage-gradle-core)
         shift
-        mixed_retention=false
         native_profile=()
         if [[ ${1:-} == --mixed-worker-retention ]]; then
-            mixed_retention=true
             native_profile+=(-DLAXIS_ENABLE_MIXED_WORKER_RETENTION=ON)
             shift
         fi
@@ -417,15 +421,7 @@ case ${1:-} in
         done
         install -m 0755 "$work/native/libnativelisp_cli.so" "$core/libnativelisp_cli.so"
         policy="$work/source/scripts/studio-gradle-payload.lxs" verify_core "$work/bootstrap" "$readelf" "$core" "$work"
-        if [[ $mixed_retention == true ]]; then
-            for lib in liblisp_studio.so libnativelisp_cli.so; do
-                if ! verify_mixed_retention_core "$readelf" "$core/$lib"; then
-                    echo "Opt-in Mixed Run stage lacks its private compiled worker owner: $lib" >&2
-                    exit 1
-                fi
-            done
-            printf '%s\n' 'Verified opt-in Mixed Run worker retention in Studio JNI and bundled CLI.'
-        fi
+        printf '%s\n' 'Verified Mixed Run worker retention in Studio JNI and bundled CLI.'
         "$work/bootstrap" call-task "$work/source/scripts/studio-gradle-payload.lxs" studio-gradle-core-stage-receipt \
             "$revision" "$tree" "$compiler_digest" "$(core_file_digest "$work/native/build.ninja")" \
             "$(core_file_digest "$work/source/android/app/src/main/assets/studio.lxs")" "$work/launcher.sha256" \
