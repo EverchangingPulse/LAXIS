@@ -1,0 +1,56 @@
+; Native smoke only. The fixture prints validated metadata, exact raw path
+; hex, and escaped ASCII display separately; it never consumes a repository.
+(defn git_sd_fixture_input ((in :i64) (used :i64)) :i64
+    (if (= used 65537) used
+        (let ((n (git_sd_fixture_read 0 (+ in used) (- 65537 used))))
+            (if (< 0 n) (git_sd_fixture_input in (+ used n)) (if (= n 0) used -2)))))
+
+(defn git_sd_fixture_write_all ((p :i64) (n :i64)) :i64
+    (if (= n 0) 1
+        (let ((w (git_sd_fixture_write 1 p n)))
+            (if (if (< 0 w) (< w (+ n 1)) 0)
+                (git_sd_fixture_write_all (+ p w) (- n w)) 0))))
+
+(defn git_sd_fixture_hex ((in :i64) (n :i64) (i :i64) (out :i64)) :i64
+    (if (= i n) 1
+        (let ((byte (literal_byte in i)) (digits (git_sd_literal 2)))
+            (let ((a (git_sd_byte (+ out (* i 2)) (literal_byte digits (word_div byte 16)) 1))
+                  (b (git_sd_byte (+ out (+ (* i 2) 1)) (literal_byte digits (word_rem byte 16)) 1)))
+                (git_sd_fixture_hex in n (+ i 1) out)))))
+
+(defn git_sd_fixture_rows ((work :i64) (count :i64) (i :i64)) :i64
+    (if (= i count) 0
+        (let ((row (+ work (+ 4096 (* i 40)))) (out (+ work 536576)))
+            (let ((raw (+ work (word_buffer_get row 1 5))) (n (word_buffer_get row 2 5)))
+                (let ((a (git_sd_byte out (word_buffer_get row 0 5) 1))
+                      (b (git_sd_byte (+ out 1) 32 1))
+                      (c (git_sd_fixture_hex raw n 0 (+ out 2)))
+                      (d (git_sd_byte (+ out (+ (* n 2) 2)) 9 1)))
+                    (if (if (git_sd_fixture_write_all out (+ (* n 2) 3))
+                            (git_sd_fixture_write_all (+ work (word_buffer_get row 3 5))
+                                (word_buffer_get row 4 5)) 0)
+                        (let ((lf (git_sd_byte out 10 1)))
+                            (if (git_sd_fixture_write_all out 1)
+                                (git_sd_fixture_rows work count (+ i 1)) 2)) 2))))))
+
+(defn git_sd_fixture_mapped ((in :i64) (work :i64)) :i64
+    (let ((len (git_sd_fixture_input in 0)) (scratch (+ work 536576)))
+        (if (< len 0) 2
+            (let ((preset (git_sd_byte work 165 16)))
+                (let ((r (git_staged_reply_decode in len work)))
+                    (if (= r 0)
+                        (let ((status (word_buffer_get work 0 2)) (count (word_buffer_get work 1 2)))
+                            (let ((n (git_sd_fixture_format scratch 32 (git_sd_literal 3) status count)))
+                                (if (if (< 0 n) (< n 32) 0)
+                                    (if (git_sd_fixture_write_all scratch n)
+                                        (git_sd_fixture_rows work count 0) 2) 2)))
+                        (if (if (= (word_buffer_get work 0 2) 0) (= (word_buffer_get work 1 2) 0) 0)
+                            (- 0 r) 6)))))))
+
+(defn git_sd_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 1)
+        (let ((map (git_sd_fixture_map 0 618496 3 34 -1 0)))
+            (if (= map -1) 4
+                (let ((r (git_sd_fixture_mapped map (+ map 69632))))
+                    (let ((released (git_sd_fixture_unmap map 618496))) r))))
+        2))

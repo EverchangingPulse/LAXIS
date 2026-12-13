@@ -1,6 +1,104 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-diagnostics.sh"
+if [[ ${1:-} == --staged-reply-decode ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --staged-reply-decode LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    boot=$(realpath -- "$2")
+    bin=$(realpath -- "$3")/toolchains/llvm/prebuilt/linux-x86_64/bin
+    clang="$bin/aarch64-linux-android26-clang"
+    runner=$(realpath -- "$4")
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-staged-reply-decoder-proof "$boot" "$work/git-decode.S"
+    "$clang" -static "$work/git-decode.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -o "$work/git-decode"
+    "$clang" -Wl,--no-undefined,-z,max-page-size=16384 "$work/git-decode.S" -o "$work/android-pie"
+    "$bin/llvm-readelf" --dynamic "$work/android-pie" > "$work/shared"
+    ! grep -F 'Shared library: [libz.so]' "$work/shared"
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-staged-reply-proof "$boot" "$work/git-reply.S"
+    "$clang" -static "$work/git-reply.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -lz -o "$work/git-reply"
+    export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    decode() { "$runner" "$work/git-decode" < "$work/input" > "$work/actual"; }
+    frame() { printf 'LAXIS-GIT-STAGED/1 STAGED %s %s\n' "$1" "$2" > "$work/input"; }
+    footer() { printf 'END\n' >> "$work/input"; }
+    reject() {
+        local expected="$1" rc=0
+        decode || rc=$?
+        [[ "$rc" == "$expected" && ! -s "$work/actual" ]]
+    }
+    for algo in sha1 sha256; do
+        dir="$work/$algo"
+        git init -q --template= -b main --object-format="$algo" -- "$dir"
+        (
+            cd -- "$dir"
+            git config user.name Fixture
+            git config user.email native-fixture@example.invalid
+            mkdir -p nested
+            printf '%s\n' old > nested/edit
+            printf '%s\n' remove > nested/old
+            git add -- nested; git commit -qm base
+            git pack-objects --window=0 --all .git/objects/pack/pack >/dev/null
+            git prune-packed
+            printf '%s\n' changed > nested/edit
+            : > $'nested/new\377\nname'
+            rm nested/old; git add -A -- nested
+            "$runner" "$work/git-reply" > "$work/input"
+            {
+                printf '0 3\n'
+                printf 'M 6e65737465642f65646974\tnested/edit\n'
+                printf 'A 6e65737465642f6e6577ff0a6e616d65\t%s\n' 'nested/new\xff\x0aname'
+                printf 'D 6e65737465642f6f6c64\tnested/old\n'
+            } > "$work/expected"
+            decode; cmp -- "$work/expected" "$work/actual"
+        )
+    done
+    frame 0 2
+    printf '%s\n' 'A 612271756f7465' 'M 625c63' >> "$work/input"; footer
+    { printf '0 2\n'; printf 'A 612271756f7465\t%s\n' 'a\"quote'; printf 'M 625c63\t%s\n' 'b\\c'; } > "$work/expected"
+    decode; cmp -- "$work/expected" "$work/actual"
+    for status in 0 1 2 3 4 5 6; do
+        frame "$status" 0; footer; printf '%s 0\n' "$status" > "$work/expected"
+        decode; cmp -- "$work/expected" "$work/actual"
+    done
+    for cnt in '' 00 01 +1 -1 ' 1' '1 ' 1x; do frame 0 "$cnt"; footer; reject 3; done
+    frame 0 9217; footer; reject 4
+    frame 0 99999999999; footer; reject 4
+    for status in 7 9 10 -1 x; do frame "$status" 0; footer; reject 3; done
+    frame 0 0; footer; printf 'x' >> "$work/input"; reject 3
+    frame 0 0; printf END >> "$work/input"; reject 3
+    frame 0 0; printf 'END\r\n' >> "$work/input"; reject 3
+    printf 'LAXIS-GIT-STAGED/2 STAGED 0 0\nEND\n' > "$work/input"; reject 3
+    printf 'LAXIS-GIT-STAGED/1 WORKTREE 0 0\nEND\n' > "$work/input"; reject 3
+    frame 5 1; printf 'A 61\n' >> "$work/input"; footer; reject 3
+    frame 0 0; printf 'M 61\n' >> "$work/input"; footer; reject 3
+    frame 0 2; printf 'A 61\n' >> "$work/input"; footer; reject 3
+    frame 0 2; printf 'A 61\nM 61\n' >> "$work/input"; footer; reject 3
+    frame 0 2; printf 'A 62\nM 61\n' >> "$work/input"; footer; reject 3
+    for row in 'Q 61' 'A  61' 'A 6' 'A 6A' 'A 6g' 'A ' 'A 00' 'A 2f61' 'A 612f' \
+        'A 612f2f62' 'A 2e' 'A 612f2e2e2f62' 'A 612f2e4749542f62'; do
+        frame 0 2; printf '%s\n' 'A 60' "$row" >> "$work/input"; footer; reject 3
+    done
+    # Canonical frame at the byte cap with safe 255-byte path components.
+    # Eight 4095-byte paths exceed by 42 encoded bytes, trim the last by 21.
+    seg=$(head -c 255 /dev/zero | tr '\000' a)
+    frame 0 8
+    for ((i=1;i<=8;i++)); do
+        printf -v path '%02d%s' "$i" "${seg:2}"
+        for ((j=1;j<16;j++)); do path+="/$seg"; done
+        if [[ $i == 8 ]]; then path=${path:0:4074}; fi
+        printf 'M ' >> "$work/input"
+        printf '%s' "$path" | od -An -v -tx1 | tr -d ' \n' >> "$work/input"
+        printf '\n' >> "$work/input"
+    done
+    footer
+    [[ $(wc -c < "$work/input") == 65536 ]]
+    decode; [[ $(wc -l < "$work/actual") == 9 ]]
+    printf x >> "$work/input"; reject 4
+    printf '%s\n' 'Verified native staged reply decoder: canonical frame, exact raw bytes, safe display and zero partial rows.'
+    exit 0
+fi
 if [[ ${1:-} == --staged-cli ]]; then
     (( $# == 3 || $# == 4 )) || { echo "Usage: $0 --staged-cli LINKED_ARM64_CLI QEMU_AARCH64 [PRIOR_LINKED_CLI]" >&2; exit 2; }
     cli=$(realpath -- "$2")

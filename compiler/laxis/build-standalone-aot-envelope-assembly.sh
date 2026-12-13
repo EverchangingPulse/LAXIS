@@ -27,7 +27,8 @@ if [[ ${1:-} == --git-staged-v2-proof ]]; then profile=git-staged-v2-proof; shif
 if [[ ${1:-} == --git-object-format-proof ]]; then profile=git-object-format-proof; shift; fi
 if [[ ${1:-} == --git-staged-reply-proof ]]; then profile=git-staged-reply-proof; shift; fi
 if [[ ${1:-} == --git-staged-cli-owner ]]; then profile=git-staged-cli-owner; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--closed-library-owner|--studio-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof|--git-pack-lookup-proof|--git-stage-object-proof|--git-staged-v2-proof|--git-object-format-proof|--git-staged-reply-proof|--git-staged-cli-owner] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if [[ ${1:-} == --git-staged-reply-decoder-proof ]]; then profile=git-staged-reply-decoder-proof; shift; fi
+if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--closed-library-owner|--studio-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof|--git-pack-lookup-proof|--git-stage-object-proof|--git-staged-v2-proof|--git-object-format-proof|--git-staged-reply-proof|--git-staged-cli-owner|--git-staged-reply-decoder-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
 if [[ ${1:-} == --git-index-v2-proof ]]; then profile=git-index-v2-proof; shift; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
@@ -69,6 +70,8 @@ cd "$work"
         cat -- "$managed/arm64-git-delta-emitter.lxs"
     elif [[ $profile == git-object-format-proof ]]; then
         cat -- "$managed"/arm64-{studio-sdk-asset-owner,git-object-format}-emitter.lxs
+    elif [[ $profile == git-staged-reply-decoder-proof ]]; then
+        cat -- "$managed"/arm64-{studio-sdk-asset-owner,git-staged-reply-decoder}-emitter.lxs
     elif [[ $profile == git-staged-reply-proof || $profile == git-staged-cli-owner ]]; then
         cat -- "$managed"/arm64-{studio-sdk-asset-owner,git-pack-index,git-loose-fixture,git-staged-reply}-emitter.lxs
     elif [[ $profile == git-staged-v2-proof ]]; then
@@ -109,6 +112,11 @@ fi
 if [[ $profile == studio-apk-asset-capture ]]; then
     cat "$root"/android-runtime/{native_request_sha256,studio-apk-asset-capture}.lxs > apk-asset-capture.lxs
     source="$work/apk-asset-capture.lxs"
+fi
+if [[ $profile == git-staged-reply-decoder-proof ]]; then
+    cat "$root/android-runtime/native_git_staged_reply_decoder.lxs" \
+        "$root/standalone-proof/git-staged-reply-decoder-fixture.lxs" > git-staged-reply-decoder.lxs
+    source="$work/git-staged-reply-decoder.lxs"
 fi
 if [[ $profile == git-object-format-proof ]]; then
     cat "$root"/android-runtime/{native_request_sha256,native_git_sha1,studio-git-ref-descriptor,native_git_index_v2,native_git_index_owner,native_git_object_format}.lxs \
@@ -227,6 +235,9 @@ elif [[ $profile == git-delta-proof ]]; then
 )" > generated.S
 elif [[ $profile == git-pack-index-proof ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-git-pack-index-v2-proof "($(cat "$source")
+)" > generated.S
+elif [[ $profile == git-staged-reply-decoder-proof ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-git-staged-reply-decoder-proof "($(cat "$source")
 )" > generated.S
 elif [[ $profile == git-staged-cli-owner ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-git-staged-cli-owner "($(cat "$source")

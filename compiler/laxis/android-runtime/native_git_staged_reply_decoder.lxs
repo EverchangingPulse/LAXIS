@@ -1,0 +1,144 @@
+; Strict staged-only CLI frame decoder. Input is an immutable byte span;
+; caller-owned work >= 536576 bytes, distinct from input. It never interprets
+; filenames as text or commands. Status/count at work[0..1] are published only
+; after the full counted body, END, EOF, and canonical ordering verify.
+; Return 0 for an admitted frame (including a typed zero-row failure status),
+; -3 malformed, -4 over limit. Failure clears all published metadata.
+; Rows: forty bytes at +4096, five i64 fields:
+; opcode, raw-offset, raw-length, ASCII display-offset, display-length.
+; Offsets are relative to work, with disjoint raw/display byte arenas.
+(defn git_sd_nibble ((n :i64)) :i64
+    (if (if (< 47 n) (< n 58) 0) (- n 48)
+        (if (if (< 96 n) (< n 103) 0) (- n 87) -1)))
+
+(defn git_sd_count ((in :i64) (n :i64) (i :i64) (digits :i64) (count :i64)) :i64
+    ; Cursor in low 17 bits (input <= 65536), value uses the remaining bits.
+    (if (< i n)
+        (let ((c (literal_byte in i)))
+            (if (= c 10)
+                (if (< 0 digits) (+ (* count 131072) (+ i 1)) -3)
+                (if (if (< 47 c) (< c 58) 0)
+                    (if (if (= digits 0) 0 (= count 0)) -3
+                        (let ((v (+ (* count 10) (- c 48))))
+                            (if (< v 9217) (git_sd_count in n (+ i 1) (+ digits 1) v) -4)))
+                    -3)))
+        -3))
+
+(defn git_sd_hex ((in :i64) (raw :i64) (n :i64) (i :i64)) :i64
+    (if (= i n) 1
+        (let ((a (git_sd_nibble (literal_byte in (* i 2))))
+              (b (git_sd_nibble (literal_byte in (+ (* i 2) 1)))))
+            (if (if (< -1 a) (< -1 b) 0)
+                (let ((v (+ (* a 16) b)))
+                    (if (= v 0) 0
+                        (let ((write (git_sd_byte (+ raw i) v 1)))
+                            (git_sd_hex in raw n (+ i 1)))))
+                0))))
+
+(defn git_sd_component ((p :i64) (n :i64)) :i64
+    (if (if (< 0 n) (< n 256) 0)
+        (if (= (literal_byte p 0) 46)
+            (if (= n 1) 0
+                (if (= n 2) (if (= (literal_byte p 1) 46) 0 1)
+                    (if (= n 4)
+                        (if (if (= (bit-or (literal_byte p 1) 32) 103)
+                                (if (= (bit-or (literal_byte p 2) 32) 105)
+                                    (= (bit-or (literal_byte p 3) 32) 116) 0) 0) 0 1)
+                        1)))
+            1)
+        0))
+
+(defn git_sd_path ((raw :i64) (n :i64) (i :i64) (start :i64)) :i64
+    (if (= i n) (git_sd_component (+ raw start) (- n start))
+        (if (= (literal_byte raw i) 47)
+            (if (git_sd_component (+ raw start) (- i start))
+                (git_sd_path raw n (+ i 1) (+ i 1)) 0)
+            (git_sd_path raw n (+ i 1) start))))
+
+(defn git_sd_order ((a :i64) (an :i64) (b :i64) (bn :i64) (i :i64)) :i64
+    (if (= i an) (< an bn)
+        (if (= i bn) 0
+            (let ((l (literal_byte a i)) (r (literal_byte b i)))
+                (if (= l r) (git_sd_order a an b bn (+ i 1)) (< l r))))))
+
+(defn git_sd_escape ((raw :i64) (out :i64) (n :i64) (i :i64) (used :i64)) :i64
+    (if (= i n) used
+        (let ((byte (literal_byte raw i)) (p (+ out used)))
+            (if (if (< 31 byte) (< byte 127) 0)
+                (if (if (= byte 34) 1 (= byte 92))
+                    (let ((a (git_sd_byte p 92 1)) (b (git_sd_byte (+ p 1) byte 1)))
+                        (git_sd_escape raw out n (+ i 1) (+ used 2)))
+                    (let ((a (git_sd_byte p byte 1)))
+                        (git_sd_escape raw out n (+ i 1) (+ used 1))))
+                (let ((digits (git_sd_literal 2)))
+                    (let ((a (git_sd_byte p 92 1)) (b (git_sd_byte (+ p 1) 120 1))
+                          (c (git_sd_byte (+ p 2) (literal_byte digits (word_div byte 16)) 1))
+                          (d (git_sd_byte (+ p 3) (literal_byte digits (word_rem byte 16)) 1)))
+                        (git_sd_escape raw out n (+ i 1) (+ used 4))))))))
+
+(defn git_sd_store ((work :i64) (state :i64) (i :i64) (op :i64)
+                    (raw :i64) (n :i64)) :i64
+    (let ((display (+ work (+ 405504 (word_buffer_get state 1 4))))
+          (row (+ work (+ 4096 (* i 40)))))
+        (let ((before (word_buffer_get state 1 4)))
+            (if (< (+ before (* n 4)) 131073)
+                (let ((length (git_sd_escape raw display n 0 0)))
+                    (let ((a (word_buffer_set row 0 5 op))
+                          (b (word_buffer_set row 1 5 (- raw work)))
+                          (c (word_buffer_set row 2 5 n))
+                          (d (word_buffer_set row 3 5 (- display work)))
+                          (e (word_buffer_set row 4 5 length))
+                          (f (word_buffer_set state 0 4 (+ (word_buffer_get state 0 4) n)))
+                          (g (word_buffer_set state 1 4 (+ before length)))
+                          (h (word_buffer_set state 2 4 raw))
+                          (j (word_buffer_set state 3 4 n))) 0))
+                -4))))
+
+(defn git_sd_row ((line :i64) (end :i64) (work :i64) (state :i64) (i :i64)) :i64
+    (let ((hex (- (- end line) 2)) (op (literal_byte line 0)))
+        (if (if (if (= op 65) 1 (if (= op 68) 1 (= op 77)))
+                (if (< 0 hex) (if (< hex 8191) (= (word_rem hex 2) 0) 0) 0) 0)
+            (if (= (literal_byte line 1) 32)
+                (let ((n (word_div hex 2)) (used (word_buffer_get state 0 4)))
+                    (if (< (+ used n) 32769)
+                        (let ((raw (+ work (+ 372736 used))))
+                            (if (if (git_sd_hex (+ line 2) raw n 0) (git_sd_path raw n 0 0) 0)
+                                (if (if (= i 0) 1 (git_sd_order (word_buffer_get state 2 4)
+                                                       (word_buffer_get state 3 4) raw n 0))
+                                    (git_sd_store work state i op raw n) -3)
+                                -3))
+                        -4))
+                -3)
+            -3)))
+
+(defn git_sd_rows ((line :i64) (end :i64) (work :i64) (state :i64)
+                     (count :i64) (i :i64)) :i64
+    (if (= i count)
+        (if (= (- end line) 4) (if (= (git_sd_compare line (git_sd_literal 1) 4) 0) 0 -3) -3)
+        (if (< 4 (- end line))
+            (let ((lf (git_sd_find line 10 (- end line))))
+                (if (= lf 0) -3
+                    (let ((r (git_sd_row line lf work state i)))
+                        (if (= r 0) (git_sd_rows (+ lf 1) end work state count (+ i 1)) r))))
+            -3)))
+
+(defn git_sd_admit ((in :i64) (n :i64) (work :i64)) :i64
+    (let ((status (- (literal_byte in 26) 48)))
+        (if (if (if (< -1 status) (< status 7) 0) (= (literal_byte in 27) 32) 0)
+            (let ((field (git_sd_count in n 28 0 0)))
+                (if (< field 0) field
+                    (let ((count (word_div field 131072)) (state (+ work 128)))
+                        (if (if (= status 0) 1 (= count 0))
+                            (let ((cleared (git_sd_byte state 0 32)))
+                                (let ((r (git_sd_rows (+ in (bit-and field 131071)) (+ in n) work state count 0)))
+                                    (if (= r 0)
+                                        (let ((a (word_buffer_set work 0 2 status))
+                                              (b (word_buffer_set work 1 2 count))) 0) r)))
+                            -3))))
+            -3)))
+
+(defn git_staged_reply_decode ((in :i64) (n :i64) (work :i64)) :i64
+    (let ((clear (git_sd_byte work 0 16)))
+        (if (< 65536 n) -4
+            (if (if (< 33 n) (= (git_sd_compare in (git_sd_literal 0) 26) 0) 0)
+                (git_sd_admit in n work) -3))))
