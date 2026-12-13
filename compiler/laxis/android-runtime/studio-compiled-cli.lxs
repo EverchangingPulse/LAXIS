@@ -296,6 +296,8 @@
 (defn compiled_cli_main ((argc :i64) (argv :i64)) :i64
     (if (< 1 argc)
         (let ((command (word_buffer_get argv 1 argc)))
+            (if (cli_git_local_command command)
+                (cli_git_local argc argv)
             (if (= (cli_strcmp command (cli_message 26)) 0)
                 (compiled_cli_task_main argc argv)
                 (if (= (cli_strcmp command (cli_message 17)) 0)
@@ -310,5 +312,5 @@
                             (cli_apk argc argv)
                             (if (= (cli_strcmp command (cli_message 36)) 0)
                                 (cli_apk_plan argc argv)
-                                (cli_studio_main argc argv)))))))))
+                                (cli_studio_main argc argv))))))))))
         (cli_studio_main argc argv)))

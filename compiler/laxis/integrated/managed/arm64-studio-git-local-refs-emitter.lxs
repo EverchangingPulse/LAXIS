@@ -1,0 +1,23 @@
+(defn emit-studio-git-local-refs-unit (source main?)
+    (let ((literals '(".lock" "refs/heads/" "." ".." "* " "  " "\n"
+                     "HEAD" "ref: refs/heads/" ".git" "refs" "packed-refs"
+                     "* (HEAD detached)\n" "heads" "git-local-branch"
+                     "Unsupported or unreadable local Git refs (expected a self-contained files-backend checkout).\n")))
+      (list true (text+ (arm64-standalone-reader-unit
+            (read source)
+            '((native_buffer_capability 0 "")
+              (asset_openat 4 "openat") (asset_close 1 "close") (asset_read 3 "read")
+              (asset_fstat 2 "fstat") (asset_memcmp 3 "memcmp") (asset_memset 3 "memset")
+              (git_ref_compare 3 "memcmp") (git_ref_copy 3 "memcpy") (git_ref_move 3 "memmove")
+              (git_ref_clear 3 "memset") (git_ref_length 1 "strlen") (git_ref_find 3 "memchr")
+              (git_ref_string_compare 2 "strcmp") (git_ref_errno 0 "__errno")
+              (git_ref_syscall 4 "syscall") (git_ref_write 3 "write") (git_ref_mmap 6 "mmap")
+              (git_ref_munmap 2 "munmap") (git_ref_literal 1 "laxis_sdk_asset_literal")))
+            ".section .rodata\n.p2align 2\n.Lsdk_asset_offsets:\n"
+            (sdk-asset-offsets (length literals) 0) (sdk-asset-literals literals 0)
+            ".text\n.p2align 2\nlaxis_sdk_asset_literal:\n    adrp x9,.Lsdk_asset_offsets\n"
+            "    add x9,x9,:lo12:.Lsdk_asset_offsets\n    ldrsw x0,[x9,x0,lsl #2]\n    add x0,x9,x0\n    ret\n"
+            (if main? ".global main\n.set main,laxis_reader_studio_git_local_branch_main\n" "")))))
+
+(defn emit-studio-git-local-refs (source) (emit-studio-git-local-refs-unit source true))
+(defn emit-studio-git-local-refs-cli (source) (emit-studio-git-local-refs-unit source false))

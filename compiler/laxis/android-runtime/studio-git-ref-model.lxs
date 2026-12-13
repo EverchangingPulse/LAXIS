@@ -1,0 +1,96 @@
+; Native read-only Git files-backend model. Identifiers remain bytes so Git's
+; refname comparison has the same ordering as the on-disk files.
+(defn git_ref_not ((flag :i64)) :i64 (= flag 0))
+
+(defn git_ref_oid_byte ((byte :i64)) :i64
+    (if (if (< 47 byte) (< byte 58) 0) 1
+        (if (< 96 byte) (< byte 103) 0)))
+
+(defn git_ref_oid_digits ((bytes :i64) (length :i64) (i :i64)) :i64
+    (if (= i length) 1
+        (if (git_ref_oid_byte (literal_byte bytes i))
+            (git_ref_oid_digits bytes length (+ i 1)) 0)))
+
+(defn git_ref_oid ((bytes :i64) (length :i64)) :i64
+    (if (if (= length 40) 1 (= length 64)) (git_ref_oid_digits bytes length 0) 0))
+
+(defn git_ref_punct ((x :i64)) :i64
+    (if (if (< 32 x) (git_ref_not (= x 127)) 0)
+        (if (= x 126) 0 (if (= x 94) 0 (if (= x 58) 0 (if (= x 63) 0
+            (if (= x 42) 0 (if (= x 91) 0 (git_ref_not (= x 92)))))))) 0))
+
+(defn git_ref_lock_suffix ((p :i64) (start :i64) (end :i64)) :i64
+    (if (< (- end start) 5) 0
+        (= (git_ref_compare (+ p (- end 5)) (git_ref_literal 0) 5) 0)))
+
+(defn git_ref_name_next ((ptr :i64) (n :i64) (i :i64) (component :i64)
+                         (previous :i64)) :i64
+    (if (= i n)
+        (if (if (< component n) (git_ref_not (= previous 46)) 0)
+            (git_ref_not (git_ref_lock_suffix ptr component n)) 0)
+        (let ((byte (literal_byte ptr i)))
+            (if (= byte 47)
+                (if (if (< component i) (git_ref_not (git_ref_lock_suffix ptr component i)) 0)
+                    (git_ref_name_next ptr n (+ i 1) (+ i 1) byte) 0)
+                (if (git_ref_punct byte)
+                    (if (if (= byte 46) (if (= component i) 1 (= previous 46))
+                            (if (= byte 123) (= previous 64) 0)) 0
+                        (git_ref_name_next ptr n (+ i 1) component byte))
+                    0)))))
+
+(defn git_ref_name ((bytes :i64) (length :i64)) :i64
+    (if (if (< 0 length) (< length 256) 0)
+        (if (if (= length 1) (= (literal_byte bytes 0) 64) 0) 0
+            (git_ref_name_next bytes length 0 0 0)) 0))
+
+; A 256-byte record holds one NUL-terminated branch name. Build privately;
+; the caller must render nothing if parsing or bounded storage fails.
+(defn git_ref_table_insert ((base :i64) (count :i64) (name :i64) (n :i64)
+                            (allow_existing :i64) (i :i64)) :i64
+    (let ((row (+ base (* i 256))))
+        (let ((cmp (if (= i count) 1 (git_ref_compare_name row name n))))
+            (if (= cmp 0) (if allow_existing count -2)
+                (if (< cmp 0)
+                    (git_ref_table_insert base count name n allow_existing (+ i 1))
+                    (if (< count 1024)
+                        (let ((moved (git_ref_move (+ row 256) row (* (- count i) 256))))
+                            (let ((copied (git_ref_copy row name n)))
+                                (let ((zeroed (git_ref_clear (+ row n) 0 (- 256 n))))
+                                    (+ count 1))))
+                        -1))))))
+
+(defn git_ref_compare_name ((row :i64) (name :i64) (n :i64)) :i64
+    (let ((row_n (git_ref_length row)))
+        (let ((cmp (git_ref_compare row name (if (< row_n n) row_n n))))
+            (if (= cmp 0) (- row_n n)
+                (if (= (bit-and cmp 2147483648) 0) 1 -1)))))
+
+(defn git_ref_packed_row ((line :i64) (n :i64) (oid_width :i64)
+                          (table :i64) (count :i64)) :i64
+    (if (= n 0) -2
+        (let ((first (literal_byte line 0)))
+            (if (= first 35) count
+                (if (= first 94)
+                    (if (if (= n (+ oid_width 1)) (git_ref_oid (+ line 1) oid_width) 0)
+                        count -2)
+                    (if (if (< (+ oid_width 1) n)
+                            (if (= (literal_byte line oid_width) 32)
+                                (git_ref_oid line oid_width) 0) 0)
+                        (let ((name (+ line (+ oid_width 1))) (size (- n (+ oid_width 1))))
+                            (if (git_ref_name name size)
+                                (if (if (< 11 size)
+                                        (= (git_ref_compare name (git_ref_literal 1) 11) 0) 0)
+                                    (git_ref_table_insert table count (+ name 11) (- size 11) 0 0)
+                                    count)
+                                -2))
+                        -2))))))
+
+(defn git_ref_packed_lines ((src :i64) (remaining :i64) (oid_width :i64)
+                            (table :i64) (count :i64)) :i64
+    (if (= remaining 0) count
+        (let ((end (git_ref_find src 10 remaining)))
+            (if (= end 0) -2
+                (let ((n (- end src)))
+                    (let ((next (git_ref_packed_row src n oid_width table count)))
+                        (if (< next 0) next
+                            (git_ref_packed_lines (+ end 1) (- remaining (+ n 1)) oid_width table next))))))))

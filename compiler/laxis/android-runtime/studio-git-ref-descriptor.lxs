@@ -1,0 +1,20 @@
+; Descriptor-local read operations. Linux AArch64 struct stat ABI.
+(defn git_read_fd_valid ((fd :i64)) :i64
+    (if (< -1 fd) (< fd 2147483648) 0))
+
+(defn git_read_regular ((stat :i64)) :i64
+    (let ((mode_and_links (word_buffer_get stat 2 16)))
+        (if (= (bit-and mode_and_links 61440) 32768)
+            (= (word_div mode_and_links 4294967296) 1) 0)))
+
+(defn git_read_same ((before :i64) (after :i64)) :i64
+    ; Compare device, inode, mode/nlink, owner, size, mtime and ctime.
+    ; Ignore atime, which this read itself can advance.
+    (if (= (asset_memcmp before after 32) 0)
+        (if (= (word_buffer_get before 6 16) (word_buffer_get after 6 16))
+            (= (asset_memcmp (+ before 88) (+ after 88) 32) 0) 0) 0))
+
+(defn git_read_read ((fd :i64) (dst :i64) (left :i64) (scratch :i64)) :i64
+    (if (= left 0) (= (asset_read fd scratch 1) 0)
+        (let ((n (asset_read fd dst left)))
+            (if (< 0 n) (git_read_read fd (+ dst n) (- left n) scratch) 0))))

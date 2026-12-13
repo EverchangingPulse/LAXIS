@@ -1,0 +1,150 @@
+; The caller passes a directory already authorized by the Android bridge.
+; There is no shell, user configuration execution, or write primitive.
+(defn git_ref_read ((dir :i64) (name :i64) (out :i64) (cap :i64)
+                    (stat :i64)) :i64
+    (let ((fd (asset_openat dir name 559104 0)))
+        (if (git_read_fd_valid fd)
+            (let ((n (if (if (= (asset_fstat fd stat) 0) (git_read_regular stat) 0)
+                         (let ((size (word_buffer_get stat 6 16)))
+                             (if (if (< -1 size) (< size (+ cap 1)) 0)
+                                 (if (if (git_read_read fd out size (+ stat 256))
+                                         (= (asset_fstat fd (+ stat 128)) 0) 0)
+                                     (if (git_read_same stat (+ stat 128)) size -3) -3) -3)) -3)))
+                (let ((closed (asset_close fd))) n))
+            (if (= (literal_byte (git_ref_errno) 0) 2) -2 -3))))
+
+(defn git_ref_loose_file ((dir :i64) (name :i64) (work :i64) (n :i64)
+                          (count :i64)) :i64
+    (let ((bytes (+ work 1024)) (stat (+ work 2048)) (table (+ work 262144)))
+        (let ((size (git_ref_read dir name bytes 65 stat)))
+            (if (if (< 0 size) (= (literal_byte bytes (- size 1)) 10) 0)
+                (if (git_ref_oid bytes (- size 1))
+                    (git_ref_table_insert table count (+ work 512) n 1 0) -3) -3))))
+
+(defn git_ref_loose_row ((dir :i64) (row :i64) (work :i64) (prefix :i64)
+                         (count :i64) (depth :i64) (name_n :i64)) :i64
+    (let ((name (+ row 19)) (path (+ work 512)) (n (+ prefix name_n)))
+        (if (if (= name_n 1) (= (literal_byte name 0) 46)
+                (if (= name_n 2) (= (git_ref_compare name (git_ref_literal 3) 2) 0) 0)) count
+            (if (< n 255)
+                (let ((written (git_ref_copy (+ path prefix) name (+ name_n 1))))
+                    ; Git uses .lock files transiently; don't present them as refs.
+                    (if (git_ref_lock_suffix path prefix n) count
+                        (if (git_ref_name path n)
+                            (let ((child (asset_openat dir name 573440 0)))
+                                (if (git_read_fd_valid child)
+                                    (let ((slash (git_ref_clear (+ path n) 47 1)))
+                                        (let ((result (git_ref_loose_dir child work (+ n 1) count (+ depth 1))))
+                                            (let ((closed (asset_close child))) result)))
+                                    (if (if (= (literal_byte (git_ref_errno) 0) 20) 1
+                                            (= (literal_byte (git_ref_errno) 0) 40))
+                                        (git_ref_loose_file dir name work n count) -3)))
+                            -3)))
+                -3))))
+
+(defn git_ref_walk_ticket ((work :i64)) :i64
+    (let ((slot (+ work 3072)))
+        (let ((visited (word_buffer_get slot 0 1)))
+            (if (< visited 8192)
+                (let ((saved (word_buffer_set slot 0 1 (+ visited 1)))) 1) 0))))
+
+(defn git_ref_loose_chunk ((dir :i64) (row :i64) (work :i64) (prefix :i64)
+                           (count :i64) (depth :i64) (available :i64)) :i64
+    (if (= available 0) count
+        (if (if (< 19 available) (git_ref_walk_ticket work) 0)
+            (let ((rec (+ (literal_byte row 16) (* 256 (literal_byte row 17)))))
+                (if (if (< 19 rec) (git_ref_not (< available rec)) 0)
+                    (let ((end (git_ref_find (+ row 19) 0 (- rec 19))))
+                        (if (= end 0) -3
+                            (let ((next (git_ref_loose_row dir row work prefix count depth (- end (+ row 19)))))
+                                (if (< next 0) next
+                                    (git_ref_loose_chunk dir (+ row rec) work prefix next depth (- available rec))))))
+                    -3))
+            -3)))
+
+(defn git_ref_loose_dir ((dir :i64) (work :i64) (prefix :i64) (count :i64)
+                         (depth :i64)) :i64
+    (if (< depth 16)
+        (let ((page (+ work (+ 65536 (* depth 4096)))))
+            (let ((n (git_ref_syscall 61 dir page 4096)))
+                (if (< n 0) -3
+                    (if (= n 0) count
+                        (let ((next (git_ref_loose_chunk dir page work prefix count depth n)))
+                            (if (< next 0) next (git_ref_loose_dir dir work prefix next depth)))))))
+        -3))
+
+(defn git_ref_out ((ptr :i64) (n :i64)) :i64
+    (if (= n 0) 1
+        (let ((written (git_ref_write 1 ptr n)))
+            (if (if (< 0 written) (git_ref_not (< n written)) 0)
+                (git_ref_out (+ ptr written) (- n written)) 0))))
+
+(defn git_ref_show ((work :i64) (count :i64) (i :i64) (current :i64)) :i64
+    (if (= i count) 0
+        (let ((row (+ (+ work 262144) (* i 256))))
+            (let ((prefix (if (= (git_ref_string_compare row current) 0)
+                              (git_ref_literal 4) (git_ref_literal 5))))
+                (if (if (git_ref_out prefix 2) (git_ref_out row (git_ref_length row)) 0)
+                    (if (git_ref_out (git_ref_literal 6) 1) (git_ref_show work count (+ i 1) current) 1)
+                    1)))))
+
+(defn git_ref_head ((git :i64) (work :i64)) :i64
+    (let ((n (git_ref_read git (git_ref_literal 7) work 510 (+ work 2048))))
+        (if (if (< 0 n) (= (literal_byte work (- n 1)) 10) 0)
+            (if (if (< 16 n) (= (git_ref_compare work (git_ref_literal 8) 16) 0) 0)
+                (if (git_ref_name (+ work 16) (- n 17))
+                    (let ((zero (git_ref_clear (+ work (- n 1)) 0 1))) 1) 0)
+                (if (git_ref_oid work (- n 1)) 2 0))
+            0)))
+
+(defn git_ref_width ((packed :i64) (n :i64) (pos :i64)) :i64
+    (if (git_ref_not (< pos n)) 40
+        (if (= (literal_byte packed pos) 35)
+            (let ((end (git_ref_find (+ packed pos) 10 (- n pos))))
+                (if (= end 0) 0 (git_ref_width packed n (+ (- end packed) 1))))
+            (if (if (< (+ pos 64) n) (= (literal_byte packed (+ pos 64)) 32) 0) 64 40))))
+
+(defn git_ref_open_heads ((git :i64)) :i64
+    (let ((refs (asset_openat git (git_ref_literal 10) 573440 0)))
+        (if (git_read_fd_valid refs)
+            (let ((heads (asset_openat refs (git_ref_literal 13) 573440 0)))
+                (let ((closed (asset_close refs))) heads)) -1)))
+
+(defn git_ref_snapshot ((root :i64) (work :i64)) :i64
+    (let ((git (asset_openat root (git_ref_literal 9) 573440 0)))
+        (if (git_read_fd_valid git)
+            (let ((heads (git_ref_open_heads git)))
+                (if (git_read_fd_valid heads)
+                    (let ((packed (+ work 524288)) (head (git_ref_head git work)))
+                        (let ((n (git_ref_read git (git_ref_literal 11) packed 524287 (+ work 2048))))
+                            (let ((count (if (= n -2) 0
+                                           (if (< n 0) -3
+                                               (git_ref_packed_lines packed n (git_ref_width packed n 0) (+ work 262144) 0)))))
+                                (let ((total (if (if (< 0 head) (git_ref_not (< count 0)) 0)
+                                                 (git_ref_loose_dir heads work 0 count 0) -3)))
+                                    (let ((h (asset_close heads)) (g (asset_close git)))
+                                        (if (< total 0) 1
+                                            (let ((prefix (if (= head 2)
+                                                            (git_ref_out (git_ref_literal 12) 18) 1)))
+                                                (if prefix (git_ref_show work total 0 (+ work 16)) 1))))))))
+                    (let ((closed (asset_close git))) 1)))
+            1)))
+
+(defn studio_git_local_branch_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 1)
+        (let ((work (git_ref_mmap 0 1048576 3 34 -1 0)))
+            (if (if (= work -1) 0 (git_ref_not (= work 0)))
+                (let ((result (git_ref_snapshot -100 work)))
+                    (let ((closed (git_ref_munmap work 1048576))) result)) 1))
+        1))
+
+(defn studio_git_local_branch_command ((command :i64)) :i64
+    (= (git_ref_string_compare command (git_ref_literal 14)) 0))
+
+(defn studio_git_local_branch_cli ((argc :i64) (argv :i64)) :i64
+    (if (= argc 2)
+        (let ((result (studio_git_local_branch_main 1 argv)))
+            (if (= result 0) 0
+                (let ((message (git_ref_literal 15)))
+                    (let ((reported (git_ref_write 2 message (git_ref_length message)))) 1))))
+        2))
