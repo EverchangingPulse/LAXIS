@@ -217,19 +217,7 @@ static int64_t studio_primitive_codepoint_slice(struct laxis_environment *env,
     return count==3 ? laxis_reader_native_text_codepoint_slice(env,args[0],args[1],args[2]) : -51;
 }
 
-extern int64_t laxis_reader_native_syntax_map_into(struct laxis_environment*,int64_t,int64_t*);
-INTERNAL int64_t laxis_native_syntax_map(struct laxis_environment *env,int64_t value) {
-    int64_t state[2]={0,0};
-    return laxis_reader_native_syntax_map_into(env,value,state);
-}
-INTERNAL int64_t laxis_native_syntax_map_pair_label(struct laxis_environment *env,int64_t tail) {
-    const unsigned char *label=(const unsigned char*)(tail ? "cdr" : "car");
-    return laxis_native_intern_build_symbol(env,label,3);
-}
-static int64_t studio_primitive_syntax_map(struct laxis_environment *env,
-        const int64_t *args,int64_t count) {
-    return count==1 ? laxis_native_syntax_map(env,args[0]) : -51;
-}
+extern int64_t laxis_native_syntax_map_primitive(struct laxis_environment*,const int64_t*,int64_t);
 
 /* Immutable indexed storage and shared scratch allocation are compiled LAXIS. */
 extern int64_t *laxis_native_indexed_buffer(int64_t);
@@ -396,7 +384,7 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {NATIVE_VARIADIC_ARITY,0,laxis_native_forward_apply},
         {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_forward_funcall},{0,0,laxis_native_primitive_gensym},
         {1,0,studio_primitive_codepoint_length},{2,0,studio_primitive_codepoint_ref},
-        {3,0,studio_primitive_codepoint_slice},{1,0,studio_primitive_syntax_map},
+        {3,0,studio_primitive_codepoint_slice},{1,0,laxis_native_syntax_map_primitive},
         {NATIVE_VARIADIC_ARITY,0,studio_primitive_vector},{1,0,studio_primitive_list_to_vector},
         {1,0,studio_primitive_vector_to_list},{1,0,studio_primitive_vector_p},
         {1,0,studio_primitive_vector_size},{1,0,studio_primitive_vector_empty},

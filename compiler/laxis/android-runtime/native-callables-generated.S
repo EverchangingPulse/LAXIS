@@ -15,6 +15,37 @@ laxis_native_sparse_queue_observe:
 .size laxis_native_sparse_queue_observe, .-laxis_native_sparse_queue_observe
 .text
 .p2align 2
+.global laxis_native_syntax_map
+.hidden laxis_native_syntax_map
+.type laxis_native_syntax_map,%function
+laxis_native_syntax_map:
+    str x30, [sp, #-32]!
+    stp xzr, xzr, [sp, #16]
+    add x2, sp, #16
+    bl laxis_reader_native_syntax_map_into
+    ldr x30, [sp], #32
+    ret
+.size laxis_native_syntax_map, .-laxis_native_syntax_map
+.global laxis_native_syntax_map_pair_label
+.hidden laxis_native_syntax_map_pair_label
+.set laxis_native_syntax_map_pair_label,laxis_reader_native_syntax_map_pair_label
+.global laxis_native_syntax_map_primitive
+.hidden laxis_native_syntax_map_primitive
+.set laxis_native_syntax_map_primitive,laxis_reader_native_syntax_map_primitive
+.hidden laxis_reader_native_syntax_map_pair_label
+.hidden laxis_reader_native_syntax_map_primitive
+.hidden laxis_syntax_pair_label_bytes
+laxis_syntax_pair_label_bytes:
+    adrp x0, .Lsyntax_pair_label_bytes
+    add x0, x0, :lo12:.Lsyntax_pair_label_bytes
+    ret
+.pushsection .rodata,"a",%progbits
+.Lsyntax_pair_label_bytes:
+    .ascii "car"
+    .ascii "cdr"
+.popsection
+.text
+.p2align 2
 .global laxis_reader_native_scan
 .type laxis_reader_native_scan,%function
 laxis_reader_native_scan:
@@ -23318,6 +23349,99 @@ laxis_reader_native_syntax_map_into:
     ldp x29, x30, [sp], #16
     ret
 .size laxis_reader_native_syntax_map_into, .-laxis_reader_native_syntax_map_into
+.p2align 2
+.global laxis_reader_native_syntax_map_pair_label
+.type laxis_reader_native_syntax_map_pair_label,%function
+laxis_reader_native_syntax_map_pair_label:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_native_syntax_map_pair_label_body:
+    bl laxis_syntax_pair_label_bytes
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_syntax_map_pair_label_lcbarf
+    movz x0, #0
+    b .Llaxis_reader_native_syntax_map_pair_label_lcbarj
+.Llaxis_reader_native_syntax_map_pair_label_lcbarf:
+    movz x0, #3
+.Llaxis_reader_native_syntax_map_pair_label_lcbarj:
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    movz x0, #3
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_intern_build_symbol
+    add sp, sp, #48
+    b .Llaxis_reader_native_syntax_map_pair_label_body_return
+.Llaxis_reader_native_syntax_map_pair_label_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_syntax_map_pair_label, .-laxis_reader_native_syntax_map_pair_label
+.p2align 2
+.global laxis_reader_native_syntax_map_primitive
+.type laxis_reader_native_syntax_map_primitive,%function
+laxis_reader_native_syntax_map_primitive:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_native_syntax_map_primitive_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_syntax_map_primitive_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_text_arg
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_syntax_map
+    add sp, sp, #32
+    b .Llaxis_reader_native_syntax_map_primitive_body_return
+.Llaxis_reader_native_syntax_map_primitive_f:
+    movz x0, #65485
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_syntax_map_primitive_body_return
+.Llaxis_reader_native_syntax_map_primitive_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_syntax_map_primitive, .-laxis_reader_native_syntax_map_primitive
 .section .note.GNU-stack,"",%progbits
 .text
 .p2align 2

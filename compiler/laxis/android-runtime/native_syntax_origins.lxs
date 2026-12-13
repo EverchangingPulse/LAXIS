@@ -139,3 +139,13 @@
                 (let ((rows (native_reverse_tail env (native_arena env) (syntax_map_load state 0) 0)))
                     (source_origin_field env (native_box_bool env (= status 0))
                         (source_origin_field env rows 0)))))))
+
+; Labels are compiler-owned readonly names, interned exactly like source symbols.
+(defn native_syntax_map_pair_label ((env :i64) (tail :i64)) :i64
+    (let ((labels (syntax_pair_label_bytes)))
+        (syntax_intern_label env (+ labels (if (= tail 0) 0 3)) 3)))
+
+(defn native_syntax_map_primitive ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 1)
+        (syntax_map_top env (syntax_map_load args 0))
+        -51))
