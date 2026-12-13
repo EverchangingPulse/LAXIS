@@ -12,6 +12,7 @@ case ${1:-} in
     --boxed-candidate-event-image-probe) profile=boxed-candidate-event-image-probe; shift ;;
     --boxed-candidate-event-callable-probe) profile=boxed-candidate-event-callable-probe; shift ;;
     --boxed-candidate-event-service-probe) profile=boxed-candidate-event-service-probe; shift ;;
+    --boxed-candidate-event-flat-probe) profile=boxed-candidate-event-flat-probe; shift ;;
     --boxed-candidate-timer-aliases-probe) profile=boxed-candidate-timer-aliases-probe; shift ;;
     --boxed-candidate-joint-probe) profile=boxed-candidate-joint-probe; shift ;;
     --boxed-candidate-timers-probe) profile=boxed-candidate-timers-probe; shift ;;
@@ -364,13 +365,37 @@ cd "$work"
         (cons (event-activation-profile-reference (car form))
               (event-activation-profile-reference (cdr form)))
         (if (eq? form 'bcaa_allowed_import) 'bceep_allowed form)))
+(defn event-result-profile-reference (form)
+    (if (cons? form)
+        (cons (event-result-profile-reference (car form))
+              (event-result-profile-reference (cdr form)))
+        (if (eq? form 'boxed_candidate_copy_result) 'bcaa_copy_authenticated_event_result form)))
+
 (defn event-activation-profile-row (form)
-    (if (eq? (at form 1) 'bcaa_allowed_rows)
-        (event-activation-profile-reference form) form))
+    (let ((name (at form 1)))
+        (if (eq? name 'bcaa_allowed_rows)
+            (event-activation-profile-reference form)
+            (if (eq? name 'bcaa_execute) (event-result-profile-reference form) form))))
+
+(defn event-activation-result-leaf ()
+    '((defn bcaa_copy_authenticated_event_result ((ctl :i64) (generation :i64) (dst :i64)
+                                                  (words :i64) (value :i64)) :i64
+        ; bcee_locate checks the still-running child, exact receipt,
+        ; coordinator identity and generation before exposing the locator.
+        (let ((loc (bcee_locate (bcaa_get ctl 1))))
+            (if (< 0 loc)
+                (if (if (= (word_buffer_get loc 2 5) ctl)
+                        (= (word_buffer_get loc 3 5) generation) 0)
+                    (boxed_candidate_copy_selected_event_result ctl generation dst words value) -52)
+                -52)))))
 
 (defn emit-boxed-candidate-activation-probe (src special)
     (list true (text+ (arm64-standalone-reader-unit
-        (if (eq? special "plain") (read src) (map event-activation-profile-row (read src)))
+        (cond ((eq? special "plain") (read src))
+              ((eq? special "event-flat")
+                (append (map event-activation-profile-row (read src)) (event-activation-result-leaf)))
+              (else (map (fn (form) (if (eq? (at form 1) 'bcaa_execute) form
+                                      (event-activation-profile-row form))) (read src))))
         (append '((native_buffer_capability 0 "")
           (bcv_scalar 3 "laxis_arena_scalar")
           (bcr_map 6 "mmap") (bcr_unmap 2 "munmap")
@@ -397,6 +422,7 @@ cd "$work"
           (if (not (eq? special "plain"))
              '((bcaa_unmap 2 "munmap") (bcaa_entry 4 "laxis_reader_bceep_entry")
                (bceep_stock_entry 4 "laxis_reader_boxed_run_entry_with_ro") (bcee_at 1 "laxis_reader_bcee_at")
+               (bcee_locate 1 "laxis_reader_bcee_locate")
                (bcee_open 4 "laxis_reader_bcee_open") (bcee_close 4 "laxis_reader_bcee_close")
                (bceep_car 2 "laxis_arena_car") (bceep_cdr 2 "laxis_arena_cdr") (bceep_write 3 "write")
                (event_field 2 "laxis_reader_event_field")
@@ -917,9 +943,10 @@ $(if [[ $services == aliases ]]; then cat "$root/tests/native-boxed-candidate-ti
 (defn bcea_bool ((arena :i64) (truth :i64)) :i64 (bcv_scalar arena 4 truth))
 )" joint >> generated.S
     fi
-elif [[ $profile == boxed-candidate-activation-probe || $profile == boxed-candidate-event-service-probe || $profile == boxed-candidate-event-callable-probe ]]; then
+elif [[ $profile == boxed-candidate-activation-probe || $profile == boxed-candidate-event-service-probe || $profile == boxed-candidate-event-flat-probe || $profile == boxed-candidate-event-callable-probe ]]; then
     special=plain
     if [[ $profile == boxed-candidate-event-service-probe ]]; then special=events; fi
+    if [[ $profile == boxed-candidate-event-flat-probe ]]; then special=event-flat; fi
     if [[ $profile == boxed-candidate-event-callable-probe ]]; then special=firstclass; fi
     "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-activation-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_geometry,native_boxed_candidate_values,native_boxed_candidate_witness,native_boxed_candidate_result,native_boxed_candidate_activation}.lxs)
 $(if [[ $special != plain ]]; then cat "$root/tests/native-boxed-candidate-event-service-probe.lxs"; if [[ $special == firstclass ]]; then printf '%s\n' '(defn bceep_extra_import ((id :i64)) :i64 (if (< 26 id) (< id 30) 0))'; else printf '%s\n' '(defn bceep_extra_import ((id :i64)) :i64 0)'; fi; else cat "$root/tests/native-boxed-candidate-activation-probe.lxs"; fi)

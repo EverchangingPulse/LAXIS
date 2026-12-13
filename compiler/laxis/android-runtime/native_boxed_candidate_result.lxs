@@ -264,3 +264,19 @@
                     (bcr_event_transfer (+ base (bcg_arena_offset)) dst v)
                     -52))
             -52)))
+
+; The selected event activation authenticates its service locator before
+; invoking this helper. Non-list results and nested list heads retain the
+; full original transfer verifier. A malformed flat result or resource
+; failure never retries through a more permissive route.
+(defn boxed_candidate_copy_selected_event_result ((r :i64) (generation :i64) (dst :i64)
+                                                   (words :i64) (v :i64)) :i64
+    (let ((session (bcg_borrow_session r generation)))
+        (if (< 0 session)
+            (let ((src (+ (- session (bcg_session_offset)) (bcg_arena_offset))))
+                (if (= (bcr_type src v) 2)
+                    (let ((answer (boxed_candidate_copy_event_scalar_list r generation dst words v)))
+                        (if (= answer -57)
+                            (boxed_candidate_copy_result r generation dst words v) answer))
+                    (boxed_candidate_copy_result r generation dst words v)))
+            -52)))
