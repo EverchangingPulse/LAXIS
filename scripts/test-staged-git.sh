@@ -49,6 +49,26 @@ if [[ ${1:-} == --pack-index-v2 ]]; then
             }
             compare
             expect_fail 1 "$absent"
+            bind() { "$runner" "$work/git-pack-index" "$algo" "$pack" "$1" bind; }
+            expect_bind_fail() {
+                local expected="$1" rc=0
+                bind "$2" > "$work/actual" || rc=$?
+                [[ "$rc" == "$expected" && ! -s "$work/actual" ]]
+            }
+            compare_spans() {
+                local end
+                end=$(($(wc -c < "$base.pack") - width))
+                sort -n "$work/records" | awk -v end="$end" \
+                    'NR>1 {print previous, offset, $1-offset} {offset=$1; previous=$2}
+                     END {print previous, offset, end-offset}' > "$work/spans"
+                while read -r oid offset length; do
+                    printf '%s %s\n' "$offset" "$length" > "$work/expected"
+                    bind "$oid" > "$work/actual"
+                    cmp -- "$work/expected" "$work/actual"
+                done < "$work/spans"
+            }
+            compare_spans
+            expect_bind_fail 1 "$absent"
             # Git generates valid 64-bit offset slots even for a small pack
             # when the testing threshold is reduced. Verify all real rows.
             git index-pack --index-version=2,1 -o "$base.high.idx" "$base.pack" >/dev/null
@@ -61,7 +81,20 @@ if [[ ${1:-} == --pack-index-v2 ]]; then
             # A matching index candidate is deliberately not pack verification.
             mv "$base.pack" "$work/pack-temporary"
             compare
+            expect_bind_fail 2 "$first_oid"
             mv "$work/pack-temporary" "$base.pack"
+            compare_spans
+            cp "$base.pack" "$work/original-$algo.pack"
+            chmod u+w "$base.pack"
+            printf '\000' | dd of="$base.pack" bs=1 seek=12 conv=notrunc status=none
+            expect_bind_fail 3 "$first_oid"
+            head -c 20 "$work/original-$algo.pack" > "$base.pack"
+            expect_bind_fail 3 "$first_oid"
+            rm "$base.pack"
+            ln -s "$work/original-$algo.pack" "$base.pack"
+            expect_bind_fail 2 "$first_oid"
+            rm "$base.pack"
+            cp "$work/original-$algo.pack" "$base.pack"
             body=$((size - width))
             offset_table=$((1032 + count * (width + 4)))
             crc_table=$((1032 + count * width))
@@ -80,6 +113,11 @@ if [[ ${1:-} == --pack-index-v2 ]]; then
             run "$first_oid" > "$work/actual"
             awk 'NR==1 {gsub(/[()]/,"",$3); print "4294967312 " $3}' "$work/records" > "$work/expected"
             cmp -- "$work/expected" "$work/actual"
+            expect_bind_fail 3 "$first_oid"
+            make_body
+            printf '\000\000\000\000' |
+                dd of="$work/index-body" bs=1 seek="$crc_table" conv=notrunc status=none
+            resign; expect_bind_fail 3 "$first_oid"
             make_body
             dd if="$original" of="$work/index-body" bs=1 skip="$high_table" seek="$((high_table + 8))" \
                 count=8 conv=notrunc status=none
@@ -117,9 +155,26 @@ if [[ ${1:-} == --pack-index-v2 ]]; then
             mv .git/objects/pack .git/objects/pack-real
             ln -s pack-real .git/objects/pack
             expect_fail 2 "$first_oid"
+            expect_bind_fail 2 "$first_oid"
+            if [[ "$algo" == sha256 ]]; then
+                # Exercise the byte loop with a member much larger than the
+                # native stack; normal Git compression keeps this under 1 MiB.
+                rm .git/objects/pack
+                mv .git/objects/pack-real .git/objects/pack
+                rm -- "$base.idx" "$base.pack"
+                large_oid=$(head -c 786432 /dev/urandom | git hash-object -w --stdin)
+                pack=$(printf '%s\n' "$large_oid" | git pack-objects .git/objects/pack/pack)
+                base=".git/objects/pack/pack-$pack"
+                git show-index --object-format="$algo" < "$base.idx" > "$work/records"
+                [[ $(wc -c < "$base.pack") -gt 780000 ]]
+                compare_spans
+                chmod u+w "$base.pack"
+                truncate -s 1048577 "$base.pack"
+                expect_bind_fail 2 "$large_oid"
+            fi
         )
     done
-    echo 'Verified SHA-1/SHA-256 pack index v2 candidates only (including high offsets); no pack contents opened.'
+    echo 'Verified SHA-1/SHA-256 pack index candidates and exact pack member spans; no object inflation.'
     exit 0
 fi
 if [[ ${1:-} == --staged-loose ]]; then

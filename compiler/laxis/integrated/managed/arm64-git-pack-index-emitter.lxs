@@ -1,7 +1,7 @@
 ; Test-only driver; the verified index owner doesn't invoke any inflater.
 (defn emit-git-pack-index-v2-proof (source)
     (let ((literals '("0123456789abcdef" ".git" "objects" "pack" "pack-" ".idx"
-                      "sha1" "sha256" "%lld %08x\n" "index")))
+                      "sha1" "sha256" "%lld %08x\n" "index" ".pack" "%lld %lld\n" "bind")))
         (list true (text+ (arm64-standalone-reader-unit
             (read source)
             '((native_buffer_capability 0 "")

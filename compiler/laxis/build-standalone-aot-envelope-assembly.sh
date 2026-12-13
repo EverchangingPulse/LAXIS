@@ -92,7 +92,7 @@ if [[ $profile == studio-apk-asset-capture ]]; then
     source="$work/apk-asset-capture.lxs"
 fi
 if [[ $profile == git-pack-index-proof ]]; then
-    cat "$root"/android-runtime/{native_request_sha256,native_git_sha1,studio-git-ref-descriptor,native_git_index_v2,native_git_index_owner,native_git_pack_index_v2,native_git_pack_index_owner}.lxs \
+    cat "$root"/android-runtime/{native_request_sha256,native_git_sha1,studio-git-ref-descriptor,native_git_index_v2,native_git_index_owner,native_git_pack_index_v2,native_git_pack_index_owner,native_git_pack_binding}.lxs \
         "$root/standalone-proof/git-pack-index-fixture.lxs" > git-pack-index.lxs
     source="$work/git-pack-index.lxs"
 fi

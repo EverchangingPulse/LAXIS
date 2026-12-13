@@ -11,36 +11,43 @@
                 (let ((w (git_pack_byte (+ out i) (+ (* a 16) b) 1)))
                     (git_pack_fixture_oid hex out width (+ i 1))) 0))))
 
-(defn git_pack_fixture_out ((work :i64)) :i64
+(defn git_pack_fixture_out ((work :i64) (bind :i64)) :i64
     (let ((state (git_pack_state work)) (buf (+ work 1050496)))
-        (let ((n (git_pack_fixture_format buf 128 (git_pack_literal 8)
-                            (word_buffer_get state 8 12) (word_buffer_get state 9 12))))
+        (let ((n (if (= bind 1)
+                    (let ((record (+ work 2244608)))
+                        (git_pack_fixture_format buf 128 (git_pack_literal 11)
+                            (word_buffer_get record 0 2) (word_buffer_get record 1 2)))
+                    (git_pack_fixture_format buf 128 (git_pack_literal 8)
+                            (word_buffer_get state 8 12) (word_buffer_get state 9 12)))))
             (if (if (< 0 n) (< n 128) 0)
                 (if (= (git_pack_fixture_write 1 buf n) n) 0 2) 2))))
 
-(defn git_pack_fixture_mapped ((work :i64) (width :i64) (pack :i64) (oid :i64)) :i64
+(defn git_pack_fixture_mapped ((work :i64) (width :i64) (pack :i64) (oid :i64) (bind :i64)) :i64
     (let ((binary_pack (+ work 1050624)) (binary_oid (+ work 1050688)))
         (if (if (git_pack_fixture_oid pack binary_pack width 0)
                 (git_pack_fixture_oid oid binary_oid width 0) 0)
-            (let ((found (git_pack_idx_descriptor_owned -100 binary_pack binary_oid width work)))
-                (if (= found 0) (git_pack_fixture_out work) found))
+            (let ((found (if (= bind 1)
+                                (git_pack_bind_descriptor_owned -100 binary_pack binary_oid width work (+ work 1196032))
+                                (git_pack_idx_descriptor_owned -100 binary_pack binary_oid width work))))
+                (if (= found 0) (git_pack_fixture_out work bind) found))
             3)))
 
-(defn git_pack_fixture_run ((width :i64) (pack :i64) (oid :i64)) :i64
+(defn git_pack_fixture_run ((width :i64) (pack :i64) (oid :i64) (bind :i64)) :i64
     (if (if (= (git_pack_fixture_length pack 65) (* width 2))
             (= (git_pack_fixture_length oid 65) (* width 2)) 0)
-        (let ((work (git_pack_fixture_map 0 1196032 3 34 -1 0)))
+        (let ((work (git_pack_fixture_map 0 2248704 3 34 -1 0)))
             (if (= work -1) 4
-                (let ((result (git_pack_fixture_mapped work width pack oid)))
-                    (let ((done (git_pack_fixture_unmap work 1196032))) result))))
+                (let ((result (git_pack_fixture_mapped work width pack oid bind)))
+                    (let ((done (git_pack_fixture_unmap work 2248704))) result))))
         3))
 
 (defn git_pack_fixture_main ((argc :i64) (argv :i64)) :i64
-    (if (= argc 4)
+    (if (if (= argc 4) 1
+            (if (= argc 5) (= (git_pack_fixture_compare (word_buffer_get argv 4 argc) (git_pack_literal 12)) 0) 0))
         (let ((algo (word_buffer_get argv 1 argc)) (pack (word_buffer_get argv 2 argc))
               (oid (word_buffer_get argv 3 argc)))
             (if (= (git_pack_fixture_compare algo (git_pack_literal 6)) 0)
-                (git_pack_fixture_run 20 pack oid)
+                (git_pack_fixture_run 20 pack oid (- argc 4))
                 (if (= (git_pack_fixture_compare algo (git_pack_literal 7)) 0)
-                    (git_pack_fixture_run 32 pack oid) 3)))
+                    (git_pack_fixture_run 32 pack oid (- argc 4)) 3)))
         3))

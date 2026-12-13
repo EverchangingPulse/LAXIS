@@ -1,0 +1,89 @@
+; Verify one member span, never inflate. Caller owns separate aligned mutable
+; index and pack workspaces. Pack work >= 1052672 bytes, private for its lifetime.
+; On success words 0..1 at work+1048576 hold absolute offset and byte length.
+; Status 1 means absent from this verified index, never absent from Git.
+(defn git_pack_crc_bits ((x :i64) (n :i64)) :i64
+    (if (= n 0) x
+        (git_pack_crc_bits (bit-xor (word_div x 2)
+            (if (= (bit-and x 1) 0) 0 3988292384)) (- n 1))))
+
+(defn git_pack_crc_table ((table :i64) (i :i64)) :i64
+    (if (= i 256) 0
+        (let ((put (word_buffer_set table i 256 (git_pack_crc_bits i 8))))
+            (git_pack_crc_table table (+ i 1)))))
+
+(defn git_pack_crc_bytes ((table :i64) (bytes :i64) (n :i64)
+                           (i :i64) (crc :i64)) :i64
+    (if (= i n) (bit-xor crc 4294967295)
+        (let ((slot (bit-and (bit-xor crc (literal_byte bytes i)) 255)))
+            (git_pack_crc_bytes table bytes n (+ i 1)
+                (bit-xor (word_div crc 256) (word_buffer_get table slot 256))))))
+
+; The index has already proved offset uniqueness. Scan the OID-ordered table
+; once to validate every offset in physical space and find the exact successor.
+(defn git_pack_span_end ((state :i64) (i :i64) (n :i64) (start :i64)
+                         (limit :i64) (next :i64) (first :i64)) :i64
+    (if (= i n) (if (= first 12) next -1)
+        (let ((off (git_pack_idx_offset state i)))
+            (if (if (< 11 off) (< off limit) 0)
+                (git_pack_span_end state (+ i 1) n start limit
+                    (if (if (< start off) (< off next) 0) off next)
+                    (if (< off first) off first))
+                -1))))
+
+(defn git_pack_verify_span ((state :i64) (work :i64) (limit :i64) (n :i64)) :i64
+    (let ((start (word_buffer_get state 8 12)) (table (+ work 1050624)))
+        (let ((end (git_pack_span_end state 0 n start limit limit limit)))
+            (if (< start end)
+                (let ((ready (git_pack_crc_table table 0)) (len (- end start)))
+                    (if (= (git_pack_crc_bytes table (+ work start) len 0 4294967295)
+                           (word_buffer_get state 9 12))
+                        (let ((a (word_buffer_set (+ work 1048576) 0 2 start))
+                              (b (word_buffer_set (+ work 1048576) 1 2 len))) 0)
+                        3))
+                3))))
+
+(defn git_pack_bind_owned ((state :i64) (work :i64) (size :i64)) :i64
+    (let ((width (word_buffer_get state 0 12)) (count (word_buffer_get state 1 12)))
+        (let ((limit (- size width)))
+            (if (if (if (< 12 limit) (< size 1048577) 0)
+                    (if (= (git_index_u32 work) 1346454347)
+                        (if (if (= (git_index_u32 (+ work 4)) 2)
+                                1 (= (git_index_u32 (+ work 4)) 3))
+                            (= (git_index_u32 (+ work 8)) count) 0) 0) 0)
+                (if (if (= (git_ref_compare (+ work limit) (word_buffer_get state 7 12) width) 0)
+                        (git_index_expected_hash work limit width (+ work 1048704) (+ work 1049472)) 0)
+                    (git_pack_verify_span state work limit count) 3)
+                3))))
+
+(defn git_pack_bind_file ((root :i64) (index :i64) (work :i64) (name :i64)) :i64
+    (let ((dir (git_pack_open_dir root)))
+        (if (git_read_fd_valid dir)
+            (let ((n (git_ref_read dir name work 1048576 (+ work 1049856)))
+                  (closed (asset_close dir)))
+                (if (if (= closed 0) (< 0 n) 0)
+                    (let ((status (git_pack_bind_owned (git_pack_state index) work n)))
+                        (if (= status 0)
+                            (if (git_pack_idx_same root name work) 0 2) status))
+                    2))
+            2)))
+
+(defn git_pack_bind_candidate_private ((root :i64) (pack :i64) (oid :i64)
+                                       (width :i64) (index :i64) (work :i64)) :i64
+    (let ((candidate (git_pack_idx_descriptor_owned root pack oid width index)))
+        (if (= candidate 0)
+            (let ((name (+ work 1049600)) (idxname (+ index 1049600))
+                  (prefix (+ 5 (* width 2))))
+                (let ((a (git_pack_copy name idxname prefix))
+                      (b (git_pack_copy (+ name prefix) (git_pack_literal 10) 6)))
+                    (let ((result (git_pack_bind_file root index work name)))
+                        (if (= result 0)
+                            (if (git_pack_idx_same root idxname index) 0 2) result))))
+            candidate)))
+
+(defn git_pack_bind_descriptor_owned ((root :i64) (pack :i64) (oid :i64)
+                                       (width :i64) (index :i64) (work :i64)) :i64
+    (let ((result (git_pack_bind_candidate_private root pack oid width index work)))
+        (if (= result 0) 0
+            (let ((a (word_buffer_set (+ work 1048576) 0 2 0))
+                  (b (word_buffer_set (+ work 1048576) 1 2 0))) result))))
