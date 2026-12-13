@@ -8,6 +8,8 @@ case ${1:-} in
     --scalar-owner-test) profile=scalar-owner-test; shift ;;
     --scalar-owner) profile=scalar-owner; shift ;;
     --active-probe) profile=active; shift ;;
+    --elf-object) profile=elf-object; shift ;;
+    --elf-object-probe) profile=elf-object-probe; shift ;;
     --workspace-enumeration) profile=workspace-enumeration; shift ;;
     --heap-live-owner-test) profile=heap-live-test; shift ;;
     --heap-roots-test) profile=heap-test; shift ;;
@@ -70,6 +72,17 @@ cd "$work"
           (structure_prepend_span 4 "laxis_reader_ss_span_prepend")
           (native_value_kind 2 "laxis_arena_kind")
           (native_scalar_payload 2 "laxis_arena_scalar_payload")))))
+
+(defn emit-elf-object (src)
+    (list true (arm64-standalone-reader-unit (read src) nil)))
+
+(defn emit-elf-object-probe (src)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")
+          (elf_probe_open 2 "open") (elf_probe_fstat 2 "fstat") (elf_probe_close 1 "close")
+          (elf_probe_map 6 "mmap") (elf_probe_unmap 2 "munmap")
+          (elf_probe_memset 3 "memset") (elf_probe_memcpy 3 "memcpy")))
+        ".text\n.global main\n.set main,laxis_reader_elf_probe_main\n")))
 
 (defn emit-active-probe (src)
     (list true (arm64-standalone-reader-unit (read src)
@@ -246,6 +259,12 @@ if [[ $profile == voice ]]; then
 )" > generated.S
 elif [[ $profile == structure ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
+)" > generated.S
+elif [[ $profile == elf-object-probe ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-elf-object-probe "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/tests/studio-elf-object-probe.lxs")
+)" > generated.S
+elif [[ $profile == elf-object ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-elf-object "($(cat "$root/android-runtime/studio_elf_object.lxs")
 )" > generated.S
 elif [[ $profile == active ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-active-probe "($(cat "$root/android-runtime/studio_workspace_active_probe.lxs")

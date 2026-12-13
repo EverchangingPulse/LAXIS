@@ -1,0 +1,76 @@
+; Native validation probe only. Its file-backed PRIVATE map is read-only
+; for positive inputs; each denial uses a fresh private writable map.
+(defn elf_probe_poison ((base :i64) (size :i64) (test :i64)) :i64
+    (let ((table (+ base (elf_object_small base 40))))
+        (let ((text (elf_object_section table 2)) (rela (elf_object_section table 3)))
+            (let ((relocs (+ base (elf_object_small rela 24))))
+                (if (= test 1) (let ((done (elf_probe_memset (+ base 16) 2 1))) -1)
+                    (if (= test 2) (let ((done (elf_probe_memset (+ base 40) 255 8))) -2)
+                        (if (= test 3) (let ((done (elf_probe_memset (+ text 8) 7 1))) -2)
+                            (if (= test 4) (let ((done (elf_probe_memset (+ relocs 8) 255 4))) -4)
+                                (if (= test 5) (let ((done (elf_probe_memset relocs 255 8))) -4)
+                                    (if (= test 6)
+                                        (let ((site (+ (+ base (elf_object_small text 24))
+                                                       (elf_object_small relocs 0))))
+                                            (let ((done (elf_probe_memset site 0 4))) -4))
+                                        (if (= test 7)
+                                            (let ((done (elf_probe_memcpy (+ relocs 24) relocs 8))) -4)
+                                            (let ((done (elf_probe_memset relocs 1 1))) -4))))))))))))
+
+(defn elf_probe_fixture_layout ((base :i64) (size :i64)) :i64
+    (if (< 3 (elf_object_u16 base 60))
+        (let ((table (+ base (elf_object_small base 40))))
+            (let ((text (elf_object_section table 2)) (rela (elf_object_section table 3)))
+                (if (if (= (elf_object_u32 text 4) 1) (= (elf_object_small text 8) 6) 0)
+                    (if (if (= (elf_object_u32 rela 4) 4) (= (elf_object_u32 rela 44) 2) 0)
+                        (if (< 47 (elf_object_small rela 32))
+                            (let ((first (+ base (elf_object_small rela 24))))
+                                (if (< 258 (elf_object_u32 first 8))
+                                    (= (bit-and (elf_object_small first 0) 3) 0) 0)) 0)
+                        0) 0))) 0))
+
+(defn elf_probe_denials ((fd :i64) (size :i64) (test :i64)) :i64
+    (if (= test 9) 0
+        (let ((base (elf_probe_map 0 size 3 2 fd 0)))
+            (if (< 0 base)
+                (let ((expected (elf_probe_poison base size test)))
+                    (let ((actual (elf_object_validate base size)))
+                        (let ((closed (elf_probe_unmap base size)))
+                            (if (if (= actual expected) (= closed 0) 0)
+                                (elf_probe_denials fd size (+ test 1)) test))))
+                test))))
+
+(defn elf_probe_descriptor ((fd :i64) (negative :i64)) :i64
+    (let ((status (static_word_buffer 32)))
+        (if (= (elf_probe_fstat fd status) 0)
+            (let ((size (word_buffer_get status 6 32)))
+                (if (if (< 63 size) (elf_object_not (< 67108864 size)) 0)
+                    (let ((base (elf_probe_map 0 size 1 2 fd 0)))
+                        (if (< 0 base)
+                            (let ((result (elf_object_validate base size)))
+                                (let ((fixture (if (= result 0)
+                                                 (if negative (elf_probe_fixture_layout base size) 1) 0))
+                                      (closed (elf_probe_unmap base size)))
+                                    (if (if fixture (= closed 0) 0)
+                                        (if negative (elf_probe_denials fd size 1) 0) 11)))
+                            12))
+                    13))
+            14)))
+
+(defn elf_probe_file ((path :i64) (negative :i64)) :i64
+    (let ((fd (elf_probe_open path 0)))
+        (if (< fd 2147483648)
+            (let ((result (elf_probe_descriptor fd negative)))
+                (let ((closed (elf_probe_close fd)))
+                    (if (= closed 0) result 17)))
+            15)))
+
+(defn elf_probe_argv ((argv :i64) (argc :i64) (index :i64)) :i64
+    (if (= argc index) 0
+        (let ((status (elf_probe_file (word_buffer_get argv index argc) (= index 1))))
+            (if (= status 0) (elf_probe_argv argv argc (+ index 1)) status))))
+
+; First argument must be the genuine release JNI object (same selected
+; section indexes as LAXIS emits today); following objects are positive.
+(defn elf_probe_main ((argc :i64) (argv :i64)) :i64
+    (if (if (< 1 argc) (< argc 128) 0) (elf_probe_argv argv argc 1) 16))

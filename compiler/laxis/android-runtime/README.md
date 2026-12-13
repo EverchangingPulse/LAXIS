@@ -464,3 +464,24 @@ dependency-first source files. It accepts closed function declarations and
 a test body. A literal `load` must resolve to an earlier supplied source
 under the project root. Unsupported input leaves any existing image
 untouched. This is a build-time producer, not the in-app compiler/loader.
+
+### Bounded Studio link-object reader
+
+The private LAXIS ET_REL reader validates the section, string, symbol and
+relocation tables produced by Studio's AArch64 assembly build. It checks
+bounds, disjoint stored ranges, ordered relocation sites and expected opcode
+families. It does not authenticate provenance, apply relocations, link or
+execute anything. The caller must retain the exact validated bytes.
+
+To repeat the ARM64 probe without compiling a new Studio seed, pass the
+existing normal release JNI object first, then any other real release objects:
+
+```sh
+bash compiler/laxis/build-studio-source-reader-assembly.sh \
+  --elf-object-probe "$LAXIS_BOOTSTRAP" "$WORK/probe.S"
+"$ANDROID_ARM64_CLANG" -static -Wl,--no-undefined "$WORK/probe.S" \
+  compiler/laxis/standalone-proof/bionic-test-tls.S -o "$WORK/probe"
+"$QEMU_AARCH64" "$WORK/probe" "$JNI_ASSEMBLY_OBJECT" "$STUDIO_SEED_OBJECT" "$CLI_ASSEMBLY_OBJECT"
+```
+
+The first object's denial checks mutate copies in private mappings only.
