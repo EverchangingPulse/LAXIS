@@ -1,0 +1,31 @@
+; Isolated fixture driver. Production has no compare argv yet. The race
+; fixture may rename only two fixed names inside the disposable test cwd.
+(defn git_index_blob_status ((width :i64) (name :i64)) :i64
+    (let ((index (git_index_fixture_map 0 1184768 3 34 -1 0))
+          (work (git_index_fixture_map 0 1052672 3 34 -1 0)))
+        (if (if (= work -1) 0 (git_index_not (= index -1)))
+            (let ((count (git_index_descriptor_owned -100 index width)))
+                (let ((status (if (< count 0) (- 0 count)
+                    (git_blob_compare_owned -100 index count width name
+                        (git_blob_fixture_strnlen name 4096) work))))
+                    (let ((a (git_index_fixture_unmap index 1184768))
+                          (b (git_index_fixture_unmap work 1052672))) status)))
+            4)))
+
+(defn git_index_blob_race_once ((work :i64) (target :i64) (replacement :i64)) :i64
+    (let ((end (+ target (git_blob_fixture_strnlen target 256))))
+        (let ((fd (git_blob_open_span -100 target end (+ work 1049984) 0)))
+            (if (git_read_fd_valid fd)
+                (let ((size (git_blob_capture fd work)))
+                    (let ((moved (if (< size 1) -1 (git_blob_fixture_rename -100 replacement -100 target))))
+                        (let ((closed (asset_close fd)))
+                            (if (if (= moved 0) (= closed 0) 0)
+                                (if (git_blob_path_still_same -100 target end work) 1 4)
+                                1)))) 1))))
+
+(defn git_index_blob_race () :i64
+    (let ((work (git_index_fixture_map 0 1052672 3 34 -1 0)))
+        (if (= work -1) 1
+            (let ((status (git_index_blob_race_once work (git_index_fixture_literal 9)
+                                                     (git_index_fixture_literal 10))))
+                (let ((done (git_index_fixture_unmap work 1052672))) status)))))

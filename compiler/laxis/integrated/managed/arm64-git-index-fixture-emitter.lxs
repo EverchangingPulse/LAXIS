@@ -1,7 +1,8 @@
 ; Native differential harness only. Production Git has no argv for changing
 ; object format and no test entry point.
 (defn emit-git-index-v2-proof (source)
-    (let ((literals '("0123456789abcdef" "%06o  %u\t" "" ".git" "index" "sha1" "sha256")))
+    (let ((literals '("0123456789abcdef" "%06o  %u\t" "" ".git" "index" "sha1" "sha256" "raw-blob" "probe-race"
+                      "proof-race-target" "proof-race-replacement")))
         (list true (text+ (arm64-standalone-reader-unit
             (read source)
             '((native_buffer_capability 0 "")
@@ -10,6 +11,8 @@
               (git_ref_compare 3 "memcmp") (git_ref_find 3 "memchr") (git_ref_errno 0 "__errno")
               (git_index_fixture_write 3 "write") (git_index_fixture_map 6 "mmap")
               (git_index_fixture_unmap 2 "munmap") (git_index_fixture_byte 3 "memset")
+              (git_blob_copy 3 "memcpy") (git_blob_byte 3 "memset")
+              (git_blob_fixture_strnlen 2 "strnlen") (git_blob_fixture_rename 4 "renameat")
               (git_index_fixture_format 5 "snprintf") (git_index_fixture_compare 2 "strcmp")
               (git_index_metadata_name 1 "git_index_metadata_name")
               (git_index_fixture_literal 1 "laxis_sdk_asset_literal")))

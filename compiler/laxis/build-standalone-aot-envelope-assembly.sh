@@ -83,8 +83,8 @@ if [[ $profile == studio-apk-asset-capture ]]; then
     source="$work/apk-asset-capture.lxs"
 fi
 if [[ $profile == git-index-v2-proof ]]; then
-    cat "$root"/android-runtime/{native_request_sha256,native_git_sha1,studio-git-ref-descriptor,native_git_index_v2,native_git_index_owner}.lxs \
-        "$root/standalone-proof/git-index-v2-fixture.lxs" > git-index-v2.lxs
+    cat "$root"/android-runtime/{native_request_sha256,native_git_sha1,studio-git-ref-descriptor,native_git_index_v2,native_git_index_owner,native_git_blob_compare}.lxs \
+        "$root"/standalone-proof/{git-index-v2-fixture,git-raw-blob-fixture}.lxs > git-index-v2.lxs
     source="$work/git-index-v2.lxs"
 fi
 if [[ $profile == studio-git-local-refs ]]; then

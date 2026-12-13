@@ -39,11 +39,18 @@
                 (let ((returned (if (< n 0) (- 0 n) (git_index_fixture_rows work width n 0))))
                     (let ((done (git_index_fixture_unmap work 1184768))) returned))))))
 
+(defn git_index_fixture_width ((algorithm :i64)) :i64
+    (if (= (git_index_fixture_compare algorithm (git_index_fixture_literal 5)) 0) 20
+        (if (= (git_index_fixture_compare algorithm (git_index_fixture_literal 6)) 0) 32 0)))
+
 (defn git_index_fixture_main ((argc :i64) (argv :i64)) :i64
-    (if (= argc 2)
-        (let ((algorithm (word_buffer_get argv 1 argc)))
-            (if (= (git_index_fixture_compare algorithm (git_index_fixture_literal 5)) 0)
-                (git_index_fixture_run 20)
-                (if (= (git_index_fixture_compare algorithm (git_index_fixture_literal 6)) 0)
-                    (git_index_fixture_run 32) 2)))
+    (if (< 1 argc)
+        (let ((width (git_index_fixture_width (word_buffer_get argv 1 argc))))
+            (if (= width 0) 2
+                (if (= argc 2) (git_index_fixture_run width)
+                    (let ((command (word_buffer_get argv 2 argc)))
+                        (if (if (= argc 4) (= (git_index_fixture_compare command (git_index_fixture_literal 7)) 0) 0)
+                            (git_index_blob_status width (word_buffer_get argv 3 argc))
+                            (if (if (= argc 3) (= (git_index_fixture_compare command (git_index_fixture_literal 8)) 0) 0)
+                                (git_index_blob_race) 2))))))
         2))

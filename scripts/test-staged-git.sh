@@ -30,6 +30,8 @@ if [[ ${1:-} == --index-v2 ]]; then
             # Empty indexes, if present, must publish a verified empty sequence.
             if [[ -f .git/index ]]; then run > "$work/actual"; [[ ! -s "$work/actual" ]]; fi
             printf ordinary > ordinary
+            : > empty-file
+            printf 'one\r\ntwo\r\n' > crlf-data
             printf executable > executable; chmod +x executable
             ln -s ordinary link
             mkdir 'nested folder'
@@ -48,6 +50,42 @@ if [[ ${1:-} == --index-v2 ]]; then
             git ls-files --stage -z > "$work/expected"
             run > "$work/actual"
             cmp -- "$work/expected" "$work/actual"
+            expect_blob() {
+                local expected="$1" rc=0; shift
+                "$runner" "$work/git-index" "$algo" raw-blob "$1" > "$work/actual" || rc=$?
+                [[ "$rc" == "$expected" && ! -s "$work/actual" ]]
+            }
+            expect_blob 0 ordinary
+            expect_blob 0 empty-file
+            expect_blob 0 crlf-data
+            expect_blob 0 'nested folder/中文 λ'
+            expect_blob 0 "$raw"
+            expect_blob 3 link
+            expect_blob 3 submodule
+            expect_blob 3 'merge conflict'
+            expect_blob 5 ../outside
+            expect_blob 5 untracked
+            chmod -x executable
+            expect_blob 0 executable
+            mv ordinary old-ordinary
+            expect_blob 2 ordinary
+            printf altered! > ordinary
+            expect_blob 1 ordinary
+            rm ordinary; ln -s old-ordinary ordinary
+            expect_blob 3 ordinary
+            rm ordinary; mv old-ordinary ordinary
+            truncate -s 1048576 ordinary
+            expect_blob 3 ordinary
+            printf ordinary > ordinary
+            mv 'nested folder' pinned-directory
+            ln -s pinned-directory 'nested folder'
+            expect_blob 3 'nested folder/中文 λ'
+            rm 'nested folder'; mv pinned-directory 'nested folder'
+            printf samebytes > proof-race-target
+            printf samebytes > proof-race-replacement
+            rc=0; "$runner" "$work/git-index" "$algo" probe-race > "$work/actual" || rc=$?
+            [[ "$rc" == 4 && ! -s "$work/actual" ]]
+            rm proof-race-target
             cp .git/index "$work/index-original"
             size=$(wc -c < .git/index)
             body=$((size - width))
@@ -100,7 +138,7 @@ if [[ ${1:-} == --index-v2 ]]; then
             expect_fail 17
         )
     done
-    echo 'Verified native Git index v2: SHA-1/SHA-256, modes, merge stages, raw paths and bounded refusals.'
+    echo 'Verified native Git index v2: SHA-1/SHA-256, modes, merge stages, raw paths, raw tracked blobs and bounded refusals.'
     exit 0
 fi
 if [[ ${1:-} == --local-refs ]]; then

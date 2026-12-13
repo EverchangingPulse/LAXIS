@@ -1,0 +1,130 @@
+; Raw byte comparison only, not Git status. No filters, metadata or clean claim.
+; An immutable validated local index row is chosen by exact raw pathname.
+; Typed result: 0 raw match, 1 raw differs, 2 missing, 3 unsupported,
+; 4 unavailable or raced, 5 not tracked. Negative values belong to index
+; admission and must not be interpreted as any comparison result.
+
+(defn git_blob_open_error () :i64
+    (let ((code (literal_byte (git_ref_errno) 0)))
+        (if (= code 2) -2 (if (if (= code 20) 1 (= code 40)) -3 -4))))
+
+(defn git_blob_open_component ((dir :i64) (part :i64) (length :i64) (end :i64)
+                               (scratch :i64) (depth :i64)) :i64
+    (if (if (< 0 length) (< length 256) 0)
+        (if (git_index_forbidden_component part length) -3
+            (let ((wrote (git_blob_copy scratch part length))
+                  (nul (git_blob_byte (+ scratch length) 0 1)))
+                (if (= (+ part length) end)
+                    (let ((fd (asset_openat dir scratch 559104 0)))
+                        (if (git_read_fd_valid fd) fd (git_blob_open_error)))
+                    (let ((child (asset_openat dir scratch 573440 0)))
+                        (if (git_read_fd_valid child)
+                            (let ((result (git_blob_open_span child (+ part (+ length 1)) end scratch (+ depth 1))))
+                                (let ((closed (asset_close child))) result))
+                            (git_blob_open_error))))))
+        -3))
+
+(defn git_blob_open_span ((dir :i64) (start :i64) (end :i64) (scratch :i64)
+                          (depth :i64)) :i64
+    (if (if (< start end) (< depth 32) 0)
+        (let ((slash (git_ref_find start 47 (- end start))))
+            (git_blob_open_component dir start (- (if (= slash 0) end slash) start) end scratch depth))
+        -3))
+
+(defn git_blob_power10 ((n :i64) (power :i64)) :i64
+    (if (< (word_div n power) 10) power (git_blob_power10 n (* power 10))))
+
+(defn git_blob_digits ((buf :i64) (n :i64) (power :i64) (i :i64)) :i64
+    (if (= power 0) i
+        (let ((written (git_blob_byte (+ buf i) (+ 48 (word_div n power)) 1)))
+            (git_blob_digits buf (word_rem n power) (word_div power 10) (+ i 1)))))
+
+(defn git_blob_header ((buf :i64) (size :i64)) :i64
+    (let ((b (git_blob_byte buf 98 1)) (l (git_blob_byte (+ buf 1) 108 1))
+          (o (git_blob_byte (+ buf 2) 111 1)) (b2 (git_blob_byte (+ buf 3) 98 1))
+          (space (git_blob_byte (+ buf 4) 32 1)))
+        (let ((end (git_blob_digits buf size (git_blob_power10 size 1) 5)))
+            (let ((nul (git_blob_byte (+ buf end) 0 1))) (+ end 1)))))
+
+; Work memory: 1 MiB blob bytes (header included); crypto and descriptor
+; scratch in final page. Capture site owns fd, path and original stat.
+(defn git_blob_capture ((fd :i64) (work :i64)) :i64
+    (let ((before (+ work 1049600)) (after (+ work 1049728)))
+        (if (= (asset_fstat fd before) 0)
+            (if (git_read_regular before)
+                (let ((n (word_buffer_get before 6 16)))
+                    (if (if (< -1 n) (< n 1048577) 0)
+                        (let ((header (git_blob_header work n)))
+                            (if (< (+ header n) 1048577)
+                                (if (if (git_read_read fd (+ work header) n (+ work 1049856))
+                                         (= (asset_fstat fd after) 0) 0)
+                                    (if (git_read_same before after) (+ header n) -4)
+                                    -4)
+                                -3))
+                        -3))
+                -3)
+            -4)))
+
+(defn git_blob_path_still_same ((root :i64) (path :i64) (end :i64) (work :i64)) :i64
+    (let ((fd (git_blob_open_span root path end (+ work 1049984) 0)))
+        (if (git_read_fd_valid fd)
+            (let ((seen (asset_fstat fd (+ work 1049728))) (closed (asset_close fd)))
+                (if (if (= seen 0) (= closed 0) 0)
+                    (git_read_same (+ work 1049600) (+ work 1049728)) 0))
+            0)))
+
+(defn git_blob_compare_digest ((buf :i64) (size :i64) (width :i64) (oid :i64)) :i64
+    (let ((scratch (+ buf 1048576)) (digest (+ buf 1049344)))
+        (let ((status (if (= width 20) (git_sha1_packed buf size scratch digest)
+                                     (request_sha256_packed buf size scratch digest))))
+            (if (= status 0)
+                (if (git_index_words_match digest oid 0 (word_div width 4)) 0 1) 4))))
+
+(defn git_blob_compare_path ((root :i64) (row :i64) (n :i64) (width :i64)
+                             (work :i64)) :i64
+    (let ((mode (git_index_entry_mode row)))
+        (if (if (if (= mode 33188) 1 (= mode 33261)) (= (git_index_stage row width) 0) 0)
+            (let ((path (git_index_entry_path row width)))
+                (let ((end (+ path n)))
+                    (let ((fd (git_blob_open_span root path end (+ work 1049984) 0)))
+                        (if (git_read_fd_valid fd)
+                            (let ((size (git_blob_capture fd work))
+                                  (closed (asset_close fd)))
+                                (if (if (= closed 0) (git_index_not (< size 0)) 0)
+                                    (let ((result (git_blob_compare_digest work size width (git_index_entry_oid row))))
+                                        (if (git_blob_path_still_same root path end work) result 4))
+                                    (if (= size -3) 3 4)))
+                            (if (= fd -2) 2 (if (= fd -3) 3 4))))))
+            3)))
+
+(defn git_blob_find_tracked ((index :i64) (count :i64) (width :i64) (name :i64)
+                             (bytes :i64) (i :i64)) :i64
+    (if (= i count) -1
+        (let ((rows (+ index 1048576)))
+            (let ((row (word_buffer_get rows (* i 2) 16384))
+                  (n (word_buffer_get rows (+ (* i 2) 1) 16384)))
+                (if (if (= bytes n) (= (git_ref_compare name (git_index_entry_path (+ index row) width) n) 0) 0)
+                    i (git_blob_find_tracked index count width name bytes (+ i 1)))))))
+
+(defn git_blob_adjacent_conflict ((index :i64) (count :i64) (width :i64)
+                                   (name :i64) (bytes :i64) (i :i64)) :i64
+    (if (< i count)
+        (let ((rows (+ index 1048576)))
+            (let ((row (word_buffer_get rows (* i 2) 16384))
+                  (n (word_buffer_get rows (+ (* i 2) 1) 16384)))
+                (if (= bytes n)
+                    (= (git_ref_compare name (git_index_entry_path (+ index row) width) n) 0) 0)))
+        0))
+
+(defn git_blob_compare_owned ((root :i64) (index :i64) (count :i64) (width :i64)
+                              (name :i64) (bytes :i64) (work :i64)) :i64
+    (if (if (if (= width 20) 1 (= width 32)) (if (< -1 count) (< count 8193) 0) 0)
+        (if (if (< 0 bytes) (< bytes 4096) 0)
+            (let ((i (git_blob_find_tracked index count width name bytes 0)))
+                (if (< i 0) 5
+                    (if (git_blob_adjacent_conflict index count width name bytes (+ i 1)) 3
+                        (let ((rows (+ index 1048576)))
+                            (git_blob_compare_path root (+ index (word_buffer_get rows (* i 2) 16384))
+                                   (word_buffer_get rows (+ (* i 2) 1) 16384) width work)))))
+            5)
+        4))
