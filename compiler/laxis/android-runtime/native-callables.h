@@ -12,6 +12,17 @@ typedef int64_t (*laxis_native_entry)(struct laxis_environment*,const int64_t*,i
 struct laxis_native_descriptor { int64_t arity; laxis_native_entry entry; };
 /* Only immutable, linker-owned closure descriptors cross this internal ABI. */
 struct laxis_closure_descriptor { int64_t arity, captures; laxis_native_entry entry; };
+#if defined(__aarch64__)
+#if defined(__cplusplus)
+static_assert(sizeof(struct laxis_closure_descriptor) == 24 &&
+    offsetof(struct laxis_closure_descriptor, entry) == 16,
+    "native Studio primitive closure descriptor ABI");
+#else
+_Static_assert(sizeof(struct laxis_closure_descriptor) == 24 &&
+    offsetof(struct laxis_closure_descriptor, entry) == 16,
+    "native Studio primitive closure descriptor ABI");
+#endif
+#endif
 int64_t laxis_native_closure_new(struct laxis_environment*,
     const struct laxis_closure_descriptor*,int64_t captures);
 int64_t laxis_native_catalogue_install(struct laxis_environment*,

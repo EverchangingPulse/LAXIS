@@ -75,7 +75,7 @@ bash "$root/build-studio-request-json-assembly.sh" --standalone-app "$bootstrap"
 bash "$reply_driver" --standalone-launch-owner "$bootstrap" launch-owner.S
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined,--wrap=malloc,--wrap=free \
     -DLAXIS_STANDALONE_ALLOC_TEST -I"$root/android-runtime" "$root/tests-native-standalone-entry.c" app.S reply.S \
-    "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S} \
+    "$root"/android-runtime/{native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S} \
     launch-owner.S \
     "$root"/standalone-runtime/{studio-wire-buffer.S,value-arena.S,studio-aot-byte.S} "$root/standalone-proof/bionic-test-tls.S" -lm -o native-app-test
 timeout 15 "$qemu" ./native-app-test
@@ -123,7 +123,7 @@ cmp app.S expected.S
 bash "$driver" --boxed-app-session "$bootstrap" app-session.S timer-entry.lxs
 session_sources=(
     "$root"/android-runtime/{timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,timer-session.c,event-registry.c,event-registry-generated.S}
-    "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S}
+    "$root"/android-runtime/{native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S}
     "$root"/android-runtime/{standalone-app-launch.c,standalone-app-jni.c}
     "$root"/standalone-runtime/{studio-wire-buffer.S,value-arena.S,studio-aot-byte.S} "$root/standalone-proof/bionic-test-tls.S"
 )

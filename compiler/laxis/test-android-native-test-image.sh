@@ -94,7 +94,7 @@ link_test() {
     "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
         -I"$root/android-runtime" "$root/android-runtime/native-test-main.c" program.S \
         "${timer_sources[@]}" \
-        "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S} \
+        "$root"/android-runtime/{native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S} \
         "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -lm -o tests
 }
 build project/tests/check.lxs

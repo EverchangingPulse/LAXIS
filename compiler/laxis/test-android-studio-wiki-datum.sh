@@ -13,7 +13,7 @@ bash "$root/build-studio-source-reader-assembly.sh" "$bootstrap" source-reader.S
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
     -Dlisp_entry=laxis_studio_preference_lex_entry -I"$root/android-runtime" \
     "$root/tests-android-studio-wiki-datum.c" preferences.S source-reader.S \
-    "$root"/android-runtime/{layout-preferences-transport.c,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S} \
+    "$root"/android-runtime/{layout-preferences-transport.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S} \
     "$root"/standalone-runtime/{value-arena.S,layout-lex-driver.S,studio-layout-lex-generated.S,layout-lexeme.S,layout-token-cursor.S,layout-token-buffer.S} \
     "$root/standalone-proof/bionic-test-tls.S" -lm -o wiki-datum
 timeout 15 "$qemu" ./wiki-datum "$root/../../lib/wiki-entries.lxd" "$root/../../lib/wiki-terms.lxd"
