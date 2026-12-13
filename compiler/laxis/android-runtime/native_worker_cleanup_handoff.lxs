@@ -1,5 +1,5 @@
 ; Single bounded process cleanup slot for one fully handed-off batch.
-; [claim, next step, in flight, table, batch, unused, reaper ticket,
+; [claim, next step, in flight, table, batch, actor/post-join credit, reaper ticket,
 ;  latest cleanup status, original error, pending bitmap, reserved rows],
 ; then one fixed private retention record per batch row and the
 ; admitted owner's terminal bitmap. Step 4 holds a reservation; step 5
@@ -160,7 +160,7 @@
                         (let ((moved (worker_transfer_shrink_exact_rows table batch actor ticket queue rows live_rows)))
                             (if (< 0 moved)
                                 (let ((authority (worker_cleanup_put queue 6 moved))
-                                      (old_actor (worker_cleanup_put queue 5 0))
+                                      (old_actor (worker_cleanup_put queue 5 (if (< 0 live_rows) -1 0)))
                                       (held (worker_cleanup_put queue 10 live_rows))
                                       (merged (worker_cleanup_put queue 9 pending)))
                                     (worker_cleanup_put queue 1
@@ -199,12 +199,52 @@
             -50)
         -52))
 
+(defn worker_cleanup_joined_identity ((queue :i64) (row :i64) (token :i64)) :i64
+    ; A late join marks this frozen token terminal only after Bionic
+    ; reports success. Do not follow its child or vanished coordinator.
+    (if (if (= (word_buffer_get token 1 11) (worker_cleanup_word queue 4))
+            (= (word_buffer_get token 2 11) row) 0)
+        (if (if (= (word_buffer_get token 6 11) -55)
+                (< 0 (word_buffer_get token 3 11)) 0)
+            (= (= (word_buffer_get token 4 11) 0) 0) 0)
+        0))
+
+(defn worker_cleanup_return_joined ((queue :i64)) :i64
+    (if (= (worker_cleanup_word queue 5) -1)
+        (let ((row (worker_cleanup_next (worker_cleanup_word queue 9) 0 1)))
+            (if (< row 0) row
+                (let ((mask (worker_cleanup_word queue (worker_cleanup_terminal_mask_slot)))
+                      (bit (worker_cleanup_bit row)) (token (worker_cleanup_token queue row)))
+                    (if (= (bit-and mask bit) 0)
+                        (let ((phase (word_buffer_get token 0 11)))
+                            (if (if (= phase 2) 1 (= phase 3))
+                                (if (worker_cleanup_joined_identity queue row token)
+                                    (let ((rows (worker_cleanup_word queue 10)))
+                                        (let ((returned (worker_return_joined_lane
+                                                (worker_cleanup_word queue 3) (worker_cleanup_word queue 4)
+                                                queue (worker_cleanup_word queue 6) rows)))
+                                            (if (= returned 0)
+                                                (let ((held (worker_cleanup_put queue 10 (- rows 1))))
+                                                    (worker_cleanup_put queue
+                                                        (worker_cleanup_terminal_mask_slot) (+ mask bit)))
+                                                returned)))
+                                    -52)
+                                0))
+                        0))))
+        0))
+
 (defn worker_cleanup_apply ((queue :i64) (step :i64)) :i64
     (let ((batch (worker_cleanup_word queue 4)))
         (if (= step 1)
             (let ((row (worker_cleanup_next (worker_cleanup_word queue 9) 0 1)))
                 (if (< row 0) row
-                    (worker_retained_reap (worker_cleanup_token queue row) batch row)))
+                    (let ((token (worker_cleanup_token queue row)))
+                        (if (if (= (worker_cleanup_word queue 5) -1)
+                                (= (word_buffer_get token 0 11) 3) 0)
+                            ; Unmap already succeeded; the prior table
+                            ; claim failed. Retry only exact accounting.
+                            (if (worker_cleanup_joined_identity queue row token) 0 -52)
+                            (worker_retained_reap token batch row)))))
             (if (= step 2)
                 (if (= (worker_platform_unmap batch (worker_batch_span_bytes)) 0) 0 -53)
                 (let ((table (worker_cleanup_word queue 3)) (ticket (worker_cleanup_word queue 6))
@@ -258,10 +298,12 @@
 ; waits while holding either claim; foreground operations only try-lock.
 (defn worker_cleanup_finish ((queue :i64) (step :i64) (status :i64)) :i64
     (if (= (worker_reservation_claim queue) 1)
-        (let ((reported (worker_cleanup_put queue 7 status))
-              (advanced (if (= status 0) (worker_cleanup_advance queue step) 0))
-              (cleared (worker_cleanup_put queue 2 0)))
-            (let ((unlocked (worker_reservation_unlock queue))) status))
+        (let ((credited (if (= step 1) (worker_cleanup_return_joined queue) 0)))
+            (let ((result (if (= status 0) credited status)))
+                (let ((reported (worker_cleanup_put queue 7 result))
+                      (advanced (if (= result 0) (worker_cleanup_advance queue step) 0))
+                      (cleared (worker_cleanup_put queue 2 0)))
+                    (let ((unlocked (worker_reservation_unlock queue))) result))))
         (let ((yielded (worker_cleanup_yield))) (worker_cleanup_finish queue step status))))
 
 (defn worker_cleanup_run_one ((queue :i64)) :i64

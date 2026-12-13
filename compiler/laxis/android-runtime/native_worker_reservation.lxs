@@ -72,20 +72,26 @@
         (if (< 0 row)
             (if (if (= (worker_reservation_word table row 0) ticket)
                     (= (worker_reservation_word table row 2) actor) 0)
-                (let ((rows (worker_reservation_word table row 3)))
-                    (if (= op 5)
-                        (if (if (= rows 0) (= (worker_reservation_word table row 4) 2) 0)
-                            (worker_reservation_clear table row 0) -52)
-                        (if (= op 1)
-                            (if (< rows arg) -52
-                                (if (= rows arg) (worker_reservation_clear table row 0)
-                                    (worker_reservation_put table row 3 (- rows arg))))
-                            (if (= (worker_reservation_word table row 4) 1)
-                                (if (if (if (= op 3) 1 (= op 6)) (= rows expected) (< 0 rows))
-                                    (worker_reservation_publish table row batch arg
-                                        (if (= op 6) live rows) 2 (+ ticket 1))
-                                    -52)
-                                -50))))
+                (let ((rows (worker_reservation_word table row 3))
+                      (phase (worker_reservation_word table row 4)))
+                    (if (= op 7)
+                        (if (= phase 2)
+                            (if (if (= rows expected) (< 0 rows) 0)
+                                (worker_reservation_put table row 3 (- rows 1)) -52)
+                            -50)
+                        (if (= op 5)
+                            (if (if (= rows 0) (= phase 2) 0)
+                                (worker_reservation_clear table row 0) -52)
+                            (if (= op 1)
+                                (if (< rows arg) -52
+                                    (if (= rows arg) (worker_reservation_clear table row 0)
+                                        (worker_reservation_put table row 3 (- rows arg))))
+                                (if (= phase 1)
+                                    (if (if (if (= op 3) 1 (= op 6)) (= rows expected) (< 0 rows))
+                                        (worker_reservation_publish table row batch arg
+                                            (if (= op 6) live rows) 2 (+ ticket 1))
+                                        -52)
+                                    -50)))))
                 -50)
             -50)))
 
@@ -98,20 +104,27 @@
                     (if (if (= op 0) 1 (= op 4)) (worker_reservation_reserve_locked table batch actor arg last used)
                         (worker_reservation_modify_locked table op batch actor arg ticket expected live)))))))
 
+(defn worker_reservation_operation_ok ((op :i64) (actor :i64) (arg :i64)
+                                      (ticket :i64) (expected :i64) (live :i64)) :i64
+    (if (if (= op 0) 1 (= op 4)) (= ticket 0)
+        (if (if (= op 1) 1 (= op 5)) (< 0 ticket)
+            (if (= op 7)
+                (if (if (< 0 ticket) (= (bit-and ticket 1) 0) 0)
+                    (if (< 0 expected) (< expected 32) 0) 0)
+                (if (if (= op 2) 1 (if (= op 3) 1 (= op 6)))
+                    (if (< 0 ticket)
+                        (if (= arg actor) 0
+                            (if (= op 2) 1
+                                (if (if (< expected 0) 0 (< expected 32))
+                                    (if (= op 6)
+                                        (if (< live 0) 0 (= (< expected live) 0)) 1) 0))) 0) 0)))))
+
 (defn worker_reservation_apply ((table :i64) (op :i64) (batch :i64)
                                 (actor :i64) (arg :i64) (ticket :i64) (expected :i64) (live :i64)) :i64
     (if (if (word_buffer_valid table (worker_reservation_words))
             (if (if (< 0 batch) (< 0 actor) 0)
                 (if (if (= op 4) 1 (= op 5)) (= arg 0) (< 0 arg)) 0) 0)
-        (if (if (if (= op 0) 1 (= op 4)) (= ticket 0)
-                (if (if (= op 1) 1 (= op 5)) (< 0 ticket)
-                    (if (if (= op 2) 1 (if (= op 3) 1 (= op 6)))
-                        (if (< 0 ticket)
-                            (if (= arg actor) 0
-                                (if (= op 2) 1
-                                    (if (if (< expected 0) 0 (< expected 32))
-                                        (if (= op 6)
-                                            (if (< live 0) 0 (= (< expected live) 0)) 1) 0))) 0) 0)))
+        (if (worker_reservation_operation_ok op actor arg ticket expected live)
             (if (= (worker_reservation_claim table) 1)
                 (let ((result (worker_reservation_locked table op batch actor arg ticket expected live)))
                     (let ((unlocked (worker_reservation_unlock table))) result))
@@ -152,3 +165,10 @@
                                         (ticket :i64) (reaper :i64) (expected :i64)
                                         (live :i64)) :i64
     (worker_reservation_apply table 6 batch actor reaper ticket expected live))
+
+
+; Only the exact current reaper may return a joined worker's lane.
+; A zero balance still owns the cleanup receipt until disposal finishes.
+(defn worker_return_joined_lane ((table :i64) (batch :i64) (reaper :i64)
+                                 (ticket :i64) (expected :i64)) :i64
+    (worker_reservation_apply table 7 batch reaper 1 ticket expected 0))
