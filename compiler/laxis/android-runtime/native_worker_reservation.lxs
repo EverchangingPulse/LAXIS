@@ -77,7 +77,9 @@
                             (if (= rows arg) (worker_reservation_clear table row 0)
                                 (worker_reservation_put table row 3 (- rows arg))))
                         (if (= (worker_reservation_word table row 4) 1)
-                            (worker_reservation_publish table row batch arg rows 2 (+ ticket 1))
+                            (if (if (= op 3) (= rows 1) 1)
+                                (worker_reservation_publish table row batch arg rows 2 (+ ticket 1))
+                                -52)
                             -50)))
                 -50)
             -50)))
@@ -97,7 +99,8 @@
             (if (if (< 0 batch) (< 0 actor) 0) (< 0 arg) 0) 0)
         (if (if (= op 0) (= ticket 0)
                 (if (= op 1) (< 0 ticket)
-                    (if (= op 2) (if (< 0 ticket) (= (= arg actor) 0) 0) 0)))
+                    (if (if (= op 2) 1 (= op 3))
+                        (if (< 0 ticket) (= (= arg actor) 0) 0) 0)))
             (if (= (worker_reservation_claim table) 1)
                 (let ((result (worker_reservation_locked table op batch actor arg ticket)))
                     (let ((unlocked (worker_reservation_unlock table))) result))
@@ -115,3 +118,9 @@
 (defn worker_transfer_rows ((table :i64) (batch :i64) (actor :i64)
                             (ticket :i64) (reaper :i64)) :i64
     (worker_reservation_apply table 2 batch actor reaper ticket))
+
+; The first background continuation owns an entire batch whose only
+; unreleased reservation is one retained row. Count is checked under lock.
+(defn worker_transfer_single_row ((table :i64) (batch :i64) (actor :i64)
+                                  (ticket :i64) (reaper :i64)) :i64
+    (worker_reservation_apply table 3 batch actor reaper ticket))
