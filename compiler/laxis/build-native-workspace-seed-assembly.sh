@@ -1,16 +1,74 @@
 #!/usr/bin/env bash
 # Offline extraction and direct ARM64 lowering of a build-owned Studio seed.
 set -euo pipefail
+# Build only the opt-in, directly linked starter runner. The explicitly chosen
+# offline bootstrap executes the LAXIS compiler sources for this generation;
+# it is not linked into, nor invoked by, the resulting executable.
+if [[ ${1:-} == --build-starter-template-native-leaf ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --build-starter-template-native-leaf OFFLINE_BOOTSTRAP NDK_CLANG ASSEMBLY_RUNTIME_DIR OUTPUT" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    clang=$(realpath -- "$3")
+    runtime=$(realpath -- "$4")
+    out=$(realpath -- "$(dirname -- "$5")")/$(basename -- "$5")
+    [[ -x "$bootstrap" && -x "$clang" && ! -L "$out" && ( ! -e "$out" || -f "$out" ) ]] || exit 2
+    work=$(mktemp -d)
+    pending=
+    trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -f -- "$pending"; fi' EXIT
+    archives=()
+    for name in liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a; do
+        source="$runtime/$name"
+        [[ -f "$source" && ! -L "$source" ]] || exit 2
+        install -m 0444 -- "$source" "$work/$name"
+        mapfile -t members < <("$(dirname "$clang")/llvm-ar" t "$work/$name")
+        (( ${#members[@]} > 0 )) || exit 2
+        for member in "${members[@]}"; do
+            [[ "$member" =~ ^[[:alnum:]_-]+\.S\.o$ ]] ||
+                { echo "Starter leaf requires assembly-only release archives: $name" >&2; exit 2; }
+        done
+        archives+=("$work/$name")
+    done
+    managed="$root/integrated/managed"
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
+            standalone-reader-backend closed-source-units closed-callbacks closed-startup closed-boxed-startup; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/studio_starter_template_native_emitter.lxs"
+    } > "$work/compiler.lxs"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-direct "$root/studio_starter_template_source.lxs" > "$work/owner"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-adapter "$root/studio_starter_template_native_cli.lxs" > "$work/platform"
+    for unit in owner platform; do
+        "$clang" --target=aarch64-linux-android26 -x assembler -c "$work/$unit" -o "$work/$unit.o"
+    done
+    pending=$(mktemp --tmpdir="$(dirname -- "$out")" .laxis-starter-leaf-XXXXXXXX)
+    "$clang" --target=aarch64-linux-android26 -static -nostdlib++ -Wl,--gc-sections -s \
+        "$work/platform.o" "$work/owner.o" -Wl,--start-group "${archives[@]}" -Wl,--end-group -o "$pending"
+    chmod 0555 -- "$pending"
+    mv -T -- "$pending" "$out"
+    pending=
+    exit
+fi
 # Generate the optional, build-owned Counter provider without compiling a
 # full Studio seed. Use one pinned commit for both files, not loose assets.
-if [[ ${1:-} == --starter-template-source ]]; then
-    (( $# == 3 )) || { echo "Usage: $0 --starter-template-source LAXIS_BOOTSTRAP OUTPUT.lxs" >&2; exit 2; }
+if [[ ${1:-} == --starter-template-source || ${1:-} == --starter-template-source-native ]]; then
+    native=false
+    if [[ $1 == --starter-template-source-native ]]; then
+        (( $# == 4 || $# == 5 )) || { echo "Usage: $0 --starter-template-source-native VERIFIED_ARM64_LEAF SHA256 OUTPUT.lxs [QEMU]" >&2; exit 2; }
+        native=true
+        export GIT_NO_REPLACE_OBJECTS=1
+    else
+        (( $# == 3 )) || { echo "Usage: $0 --starter-template-source LAXIS_BOOTSTRAP OUTPUT.lxs" >&2; exit 2; }
+    fi
     root=$(cd -- "$(dirname -- "$0")" && pwd)
     repo=$(git -C "$root" rev-parse --show-toplevel)
     commit=$(git -C "$repo" rev-parse --verify HEAD^{commit})
     [[ "$commit" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid starter build provenance" >&2; exit 2; }
     bootstrap=$(realpath -- "$2")
-    out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
+    output=$3
+    if [[ $native == true ]]; then output=$4; fi
+    out=$(realpath -- "$(dirname -- "$output")")/$(basename -- "$output")
     [[ "$out" == *.lxs && ! -L "$out" && ( ! -e "$out" || -f "$out" ) ]] || exit 2
     work=$(mktemp -d)
     pending=
@@ -32,8 +90,28 @@ if [[ ${1:-} == --starter-template-source ]]; then
     capture examples/standalone-counter/src/counter.lxs "$work/counter.lxs"
     capture examples/standalone-counter/tests/counter-tests.lxs "$work/tests.lxs"
     pending=$(mktemp --tmpdir="$(dirname -- "$out")" .laxis-starter-provider-XXXXXXXX.lxs)
-    "$bootstrap" call-task "$root/studio_starter_template_source.lxs" emit-starter-template-source \
-        "$work/counter.lxs" "$work/tests.lxs" "$commit" > "$pending"
+    if [[ $native == true ]]; then
+        [[ $3 =~ ^[0-9a-f]{64}$ && -f "$bootstrap" && -x "$bootstrap" ]] || exit 2
+        install -m 0500 -- "$bootstrap" "$work/starter-leaf"
+        digest=$(sha256sum -- "$work/starter-leaf")
+        [[ ${digest%% *} == "$3" ]] || { echo "Starter leaf digest mismatch" >&2; exit 2; }
+        runner=()
+        if (( $# == 5 )); then runner+=("$(realpath -- "$5")"); fi
+        export LC_ALL=C
+        (( $(wc -c < "$work/counter.lxs") <= 4096 && $(wc -c < "$work/tests.lxs") <= 4096 )) ||
+            { echo "Native starter inputs exceed the argv limit" >&2; exit 2; }
+        # Bash writes all bytes through EOF, including trailing LF. A
+        # successful NUL-delimited read means the blob is not argv-safe.
+        if IFS= read -r -d '' counter < "$work/counter.lxs" ||
+           IFS= read -r -d '' tests < "$work/tests.lxs"; then
+            echo "Starter sources may not contain NUL" >&2
+            exit 2
+        fi
+        "${runner[@]}" "$work/starter-leaf" "$counter" "$tests" "$commit" > "$pending"
+    else
+        "$bootstrap" call-task "$root/studio_starter_template_source.lxs" emit-starter-template-source \
+            "$work/counter.lxs" "$work/tests.lxs" "$commit" > "$pending"
+    fi
     mv -T -- "$pending" "$out"
     pending=
     exit

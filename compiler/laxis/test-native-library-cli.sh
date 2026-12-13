@@ -1431,6 +1431,61 @@ ASM
     echo 'PASS: dependency-ordered native library links a diamond across real ARM64 units; invalid graphs and undeclared names are refused'
     exit
 fi
+if [[ ${1:-} == --verify-starter-template-native-leaf ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-starter-template-native-leaf LEAF QEMU OFFLINE_BOOTSTRAP' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    leaf=$(realpath -- "$2")
+    qemu=$(realpath -- "$3")
+    bootstrap=$(realpath -- "$4")
+    driver="$root/build-native-workspace-seed-assembly.sh"
+    task="$root/studio_starter_template_source.lxs"
+    revision=$(git -C "$root" rev-parse --verify HEAD^{commit})
+    digest=$(sha256sum -- "$leaf")
+    digest=${digest%% *}
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cd "$work"
+    bash "$driver" --starter-template-source "$bootstrap" reference.lxs
+    bash "$driver" --starter-template-source-native "$leaf" "$digest" native.lxs "$qemu"
+    cmp reference.lxs native.lxs
+    if bash "$driver" --starter-template-source-native "$leaf" "$(printf '%064d' 0)" native.lxs "$qemu"; then exit 1; fi
+    cmp reference.lxs native.lxs
+    for counter in $'quotes "\\\\\t\r\n\n' $'déjà 你好 😍\n\n' $'control \b\f\001\n' ''; do
+        tests=$'tests\n\n'
+        printf '%s' "$counter" > counter.lxs
+        printf '%s' "$tests" > tests.lxs
+        before=0 after=0
+        "$bootstrap" call-task "$task" emit-starter-template-source counter.lxs tests.lxs "$revision" > expected.lxs || before=$?
+        "$qemu" "$leaf" "$counter" "$tests" "$revision" > actual.lxs || after=$?
+        [[ $before == "$after" ]]
+        cmp expected.lxs actual.lxs
+    done
+    reject() {
+        if "$qemu" "$leaf" "$@" > actual.lxs; then exit 1; fi
+        [[ ! -s actual.lxs ]]
+    }
+    reject $'invalid \xff' tests "$revision"
+    reject $'overlong \xc0\x80' tests "$revision"
+    reject $'surrogate \xed\xa0\x80' tests "$revision"
+    reject counter tests short
+    reject counter tests "$(printf '%064d' 0 | tr 0 g)"
+    # Use a disposable Git SHA-256 repo so the real driver authenticates the
+    # offending bytes before rejecting them, without changing production files.
+    git init -q --object-format=sha256 nul
+    mkdir -p nul/compiler/laxis nul/examples/standalone-counter/{src,tests}
+    cp -- "$driver" nul/compiler/laxis/
+    printf 'first\0last\n' > nul/examples/standalone-counter/src/counter.lxs
+    cp -- tests.lxs nul/examples/standalone-counter/tests/counter-tests.lxs
+    git -C nul add .
+    git -C nul -c core.hooksPath=/dev/null -c user.name='LAXIS fixture' -c user.email='fixture@example.invalid' \
+        -c commit.gpgsign=false commit -qm 'Committed NUL-containing starter fixture'
+    if bash "nul/compiler/laxis/${driver##*/}" --starter-template-source-native \
+        "$leaf" "$digest" native.lxs "$qemu" 2> error; then exit 1; fi
+    grep -Fq 'Starter sources may not contain NUL' error
+    cmp reference.lxs native.lxs
+    echo 'PASS: static ARM64 starter matches pinned reference; malformed bytes/revision and NUL refused'
+    exit
+fi
 if [[ ${1:-} == --verify-call-task ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-call-task CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

@@ -1,9 +1,50 @@
 ; Offline compiler task. The driver supplies two immutable blobs from the
 ; selected checkout's commit, never loose workspace files or request data.
+(defn starter-template-escape (char)
+    (if (eq? char "\n") "\\n"
+        (if (eq? char "\r") "\\r"
+            (if (eq? char "\t") "\\t"
+                (if (eq? char "\"") "\\\""
+                    (if (eq? char "\\") "\\\\" char))))))
+
+(defn starter-template-quoted-segment (bytes start end out)
+    (if (= start end) out
+        (starter-template-quoted-segment bytes (+ start 1) end
+            (text+ out (starter-template-escape (text-slice bytes start (+ start 1)))))))
+
+(defn starter-template-quoted (bytes start end out)
+    (if (= start end) out
+        (let ((next (if (< (+ start 32) end) (+ start 32) end)))
+            (starter-template-quoted bytes next end
+                (text+ out (starter-template-quoted-segment bytes start next ""))))))
+
 (defn starter-template-emit-definition (name bytes)
-    (text+ (list 'defn name nil bytes) "\n"))
+    (text+ "(defn " name " () \""
+        (starter-template-quoted bytes 0 (text-length bytes) "") "\")\n"))
 
 (defn starter-template-source-ok? (bytes)
+    (let ((count (text-length bytes)))
+        (if (< 0 count)
+            (if (not (< 65536 count))
+                (not (text-contains? bytes (codepoints->text (list 0)))) false)
+            false)))
+
+; Host argv and the captured-file adapter both supply Text. Neither is source
+; to evaluate, and the original line endings are part of the template.
+(defn emit-starter-template-bytes (counter tests build-revision)
+    (if (if (starter-template-source-ok? counter)
+            (if (starter-template-source-ok? tests) (= (text-length build-revision) 64) false) false)
+        (list true
+            (text+ (starter-template-emit-definition 'studio-starter-counter-source counter)
+                   (starter-template-emit-definition 'studio-starter-counter-tests tests)
+                   (starter-template-emit-definition 'studio-starter-build-provenance build-revision)))
+        (list false "Invalid build-owned Counter template blobs.")))
+
+; The default offline host lane retains its original printer and bounds.
+(defn starter-template-legacy-definition (name bytes)
+    (text+ (list 'defn name nil bytes) "\n"))
+
+(defn starter-template-legacy-source-ok? (bytes)
     (if (string? bytes)
         (let ((count (text-length bytes)))
             (if (< 0 count)
@@ -15,10 +56,10 @@
 (defn emit-starter-template-source (counter-blob test-blob build-revision)
     (let ((counter (read-text-file counter-blob))
           (tests (read-text-file test-blob)))
-        (if (if (starter-template-source-ok? counter)
-                (if (starter-template-source-ok? tests) (= (text-length build-revision) 64) false) false)
+        (if (if (starter-template-legacy-source-ok? counter)
+                (if (starter-template-legacy-source-ok? tests) (= (text-length build-revision) 64) false) false)
             (list true
-                (text+ (starter-template-emit-definition 'studio-starter-counter-source counter)
-                       (starter-template-emit-definition 'studio-starter-counter-tests tests)
-                       (starter-template-emit-definition 'studio-starter-build-provenance build-revision)))
+                (text+ (starter-template-legacy-definition 'studio-starter-counter-source counter)
+                       (starter-template-legacy-definition 'studio-starter-counter-tests tests)
+                       (starter-template-legacy-definition 'studio-starter-build-provenance build-revision)))
             (list false "Invalid build-owned Counter template blobs."))))

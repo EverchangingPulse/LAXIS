@@ -1,0 +1,22 @@
+; Offline ARM64 emitter for this single statically linked task.
+(defn emit-direct (path)
+ (let ((forms (read (text+ "(" (read-text-file path) "\n)"))))
+  (list true
+    (text+
+     (arm64-boxed-linked-entries (list (list "starter" forms))
+       '(("starter" "starter-template-escape") ("starter" "starter-template-quoted-segment") ("starter" "starter-template-quoted") ("starter" "starter-template-emit-definition") ("starter" "starter-template-source-ok?")
+         ("starter" "emit-starter-template-bytes")) 0 nil nil nil)
+     ".text\n.global laxis_starter_direct_bytes\n.set laxis_starter_direct_bytes,.Llinked_boxed_5\n"))))
+(defn emit-adapter (path)
+ (list true
+  (text+
+   (arm64-standalone-reader-unit (read (text+ "(" (read-text-file path) "\n)"))
+    '((native_buffer_capability 0 "") (utf8 4 "laxis_reader_native_utf8_valid_tail") (file_write 3 "write") (arg_len 2 "strnlen")
+      (kind 2 "laxis_arena_kind") (head 2 "laxis_arena_car") (tail 2 "laxis_arena_cdr")
+      (scalar 2 "laxis_arena_scalar_payload") (view 3 "starter_text_view")
+      (init 4 "laxis_app_arena_init") (env_init 6 "laxis_environment_init")
+      (text_box 3 "laxis_native_startup_literal_text") (starter_bytes 2 "laxis_starter_direct_bytes")))
+   ".text\n.global main\n.set main,laxis_reader_starter_probe\n"
+   "starter_text_view:\n    stp x29, x30, [sp, #-32]!\n    str x2, [sp, #16]\n"
+   "    bl laxis_arena_text_view\n    ldr x2, [sp, #16]\n    stp x0, x1, [x2]\n"
+   "    ldp x29, x30, [sp], #32\n    ret\n")))
