@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
 #include "runtime-bindings.h"
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -163,76 +162,11 @@ INTERNAL int64_t laxis_native_studio_workspace_read(struct laxis_environment *en
     return workspace_read_owned(env,fd);
 }
 
-/* Platform directory transport. File eligibility is the linked LAXIS
- * workspace policy, shared with the seed reader. Never trust d_type. */
-enum { SCAN_DEPTH=32, SCAN_ENTRIES=10000, SCAN_PATH=4096, SCAN_BYTES=1048576 };
-struct workspace_listing {
-    char **names;
-    size_t count, bytes, remaining;
-    char path[SCAN_PATH];
-};
-extern int64_t laxis_reader_seed_project_name(const char*,int64_t);
-extern int64_t laxis_native_startup_pair(struct laxis_environment*,int64_t,int64_t);
-
 static int workspace_directory(int fd,const char *name) {
     int result;
     do { result=openat(fd,name,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC); }
     while (result<0 && errno==EINTR);
     return result;
-}
-
-static int list_directory(int parent,const char *directory,
-        struct workspace_listing *listing,size_t prefix,unsigned depth) {
-    if (depth>=SCAN_DEPTH) return WORKSPACE_LIMIT;
-    const int fd=workspace_directory(parent,directory);
-    if (fd<0) return errno==ENOENT ? 0 : WORKSPACE_IO;
-    DIR *stream=fdopendir(fd);
-    if (!stream) { close(fd); return WORKSPACE_IO; }
-    int status=0;
-    for (;;) {
-        errno=0;
-        struct dirent *entry=readdir(stream);
-        if (!entry) { if (errno) status=WORKSPACE_IO; break; }
-        const char *name=entry->d_name;
-        if (!strcmp(name,".") || !strcmp(name,"..") || !strcmp(name,".git")) continue;
-        if (!listing->remaining) { status=WORKSPACE_LIMIT; break; }
-        --listing->remaining;
-        struct stat info;
-        int checked;
-        do { checked=fstatat(fd,name,&info,AT_SYMLINK_NOFOLLOW); }
-        while (checked<0 && errno==EINTR);
-        if (checked<0) {
-            if (errno==ENOENT) continue;
-            status=WORKSPACE_IO; break;
-        }
-        const size_t size=strlen(name);
-        const int folder=S_ISDIR(info.st_mode);
-        if (!folder && (!S_ISREG(info.st_mode) || !laxis_reader_seed_project_name(name,(int64_t)size)))
-            continue;
-        if (prefix+size+1>=sizeof(listing->path)) { status=WORKSPACE_LIMIT; break; }
-        memcpy(listing->path+prefix,name,size+1);
-        const size_t length=prefix+size;
-        if (folder) {
-            listing->path[length]='/';
-            status=list_directory(fd,name,listing,length+1,depth+1);
-            if (status<0) break;
-        } else {
-            if (length+1>SCAN_BYTES-listing->bytes) { status=WORKSPACE_LIMIT; break; }
-            char *copy=strdup(listing->path);
-            if (!copy) { status=-53; break; }
-            listing->names[listing->count++]=copy;
-            listing->bytes+=length+1;
-        }
-    }
-    const int closed=closedir(stream);
-    return status==0 && closed!=0 ? WORKSPACE_IO : status;
-}
-
-/* The compiled owner supplies and releases this bounded scratch. */
-_Static_assert(sizeof(struct workspace_listing)==4128,"workspace listing storage ABI");
-_Static_assert(offsetof(struct workspace_listing,remaining)==24,"workspace listing budget ABI");
-INTERNAL int64_t laxis_workspace_listing_collect(int fd,struct workspace_listing *listing) {
-    return list_directory(fd,".",listing,0,0);
 }
 
 static int workspace_parent(struct laxis_environment *env,char *path,char **leaf,int create) {

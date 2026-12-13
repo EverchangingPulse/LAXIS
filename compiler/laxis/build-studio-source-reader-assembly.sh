@@ -81,7 +81,18 @@ cd "$work"
                      (workspace_listing_calloc 2 "calloc") (workspace_listing_free 1 "free")
                      (workspace_listing_strlen 1 "strlen")
                      (workspace_listing_sort 2 "laxis_workspace_listing_sort")
-                     (workspace_listing_collect 2 "laxis_workspace_listing_collect")
+                     (workspace_listing_allowed 2 "laxis_reader_seed_project_name")
+                     (workspace_listing_openat 4 "laxis_workspace_listing_openat")
+                     (workspace_listing_fstatat 4 "laxis_workspace_listing_fstatat")
+                     (workspace_listing_error 0 "laxis_workspace_listing_error")
+                     (workspace_listing_clear_error 0 "laxis_workspace_listing_clear_error")
+                     (workspace_listing_mode 1 "laxis_workspace_listing_mode")
+                     (workspace_listing_dot 0 "laxis_workspace_listing_dot")
+                     (workspace_listing_byte 2 "laxis_workspace_listing_byte")
+                     (workspace_listing_put_byte 3 "laxis_workspace_listing_put_byte")
+                     (workspace_listing_next 1 "readdir") (workspace_listing_fdopendir 1 "fdopendir")
+                     (workspace_listing_close 1 "close") (workspace_listing_closedir 1 "closedir")
+                     (workspace_listing_copy 3 "memcpy") (workspace_listing_strdup 1 "strdup")
                      (workspace_listing_text 3 "laxis_native_startup_literal_text")
                      (workspace_listing_pair 3 "laxis_native_startup_pair")
                      (workspace_listing_begin 1 "laxis_environment_begin")
@@ -90,13 +101,30 @@ cd "$work"
             ".text\n.global laxis_native_studio_workspace_files\n.hidden laxis_native_studio_workspace_files\n"
             ".set laxis_native_studio_workspace_files,laxis_reader_workspace_listing_files\n"
             (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_workspace_listing_" name "\n"))
-                '("word" "box" "publish" "release" "run" "files")))
+                '("word" "box" "publish" "release" "open" "stat" "excluded"
+                  "save" "entry" "items" "directory" "run" "files")))
             ".p2align 2\n.hidden laxis_workspace_listing_fd\nlaxis_workspace_listing_fd:\n"
             "    ldr w0,[x0,#120]\n    ret\n"
             ".p2align 2\n.hidden laxis_workspace_listing_compare\nlaxis_workspace_listing_compare:\n"
             "    ldr x0,[x0]\n    ldr x1,[x1]\n    b strcmp\n"
             ".p2align 2\n.hidden laxis_workspace_listing_sort\nlaxis_workspace_listing_sort:\n"
-            "    mov x2,#8\n    adr x3,laxis_workspace_listing_compare\n    b qsort\n")))
+            "    mov x2,#8\n    adr x3,laxis_workspace_listing_compare\n    b qsort\n"
+            ".p2align 2\n.hidden laxis_workspace_listing_mode\nlaxis_workspace_listing_mode:\n"
+            "    ldr w0,[x0,#16]\n    ret\n"
+            ".p2align 2\n.hidden laxis_workspace_listing_byte\nlaxis_workspace_listing_byte:\n"
+            "    ldrb w0,[x0,x1]\n    ret\n"
+            ".p2align 2\n.hidden laxis_workspace_listing_put_byte\nlaxis_workspace_listing_put_byte:\n"
+            "    strb w2,[x0,x1]\n    mov x0,#0\n    ret\n"
+            ".p2align 2\n.hidden laxis_workspace_listing_dot\nlaxis_workspace_listing_dot:\n"
+            "    adr x0,.Lworkspace_listing_dot\n    ret\n.Lworkspace_listing_dot:\n    .asciz \".\"\n    .p2align 2\n"
+            ".hidden laxis_workspace_listing_openat\nlaxis_workspace_listing_openat:\n"
+            "    str x30,[sp,#-16]!\n    bl openat\n    sxtw x0,w0\n    ldr x30,[sp],#16\n    ret\n"
+            ".hidden laxis_workspace_listing_fstatat\nlaxis_workspace_listing_fstatat:\n"
+            "    str x30,[sp,#-16]!\n    bl fstatat\n    sxtw x0,w0\n    ldr x30,[sp],#16\n    ret\n"
+            ".hidden laxis_workspace_listing_error\nlaxis_workspace_listing_error:\n"
+            "    str x30,[sp,#-16]!\n    bl __errno\n    ldr w0,[x0]\n    ldr x30,[sp],#16\n    ret\n"
+            ".hidden laxis_workspace_listing_clear_error\nlaxis_workspace_listing_clear_error:\n"
+            "    str x30,[sp,#-16]!\n    bl __errno\n    str wzr,[x0]\n    mov x0,#0\n    ldr x30,[sp],#16\n    ret\n")))
 
 (defn heap-test-support (forms)
     (if (null? forms) nil
