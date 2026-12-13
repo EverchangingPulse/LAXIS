@@ -189,24 +189,86 @@
 
 ; New consumes exactly the canonical next ID. Do not recover a damaged
 ; counter by skipping IDs: that might adopt a stale conversation checkpoint.
+(defn catalog_fork_width ((byte :i64)) :i64
+    (if (< byte 128) 1 (if (< byte 2048) 2 (if (< byte 65536) 3 4))))
+
+; The whole string literal has already passed the catalog reader. Link the
+; existing escape decoder to count its *decoded* UTF-8 bytes but keep exact
+; original escapes in the new title. There is no 1 MiB string allocation.
+(defn catalog_fork_scalar ((source :i64) (size :i64) (at :i64)) :i64
+    (let ((byte (literal_byte source at)))
+        (if (= byte 92)
+            (let ((after (catalog_escape source size (+ at 1))))
+                (if (< after 0) after
+                    (let ((width (- after at)))
+                        (if (= width 2) (+ (* 8 after) 1)
+                            (if (= width 12) (+ (* 8 after) 4)
+                                (let ((value (catalog_hex source size (+ at 2) (- width 2) 0)))
+                                    (if (< value 0) value
+                                        (+ (* 8 after) (catalog_fork_width value)))))))))
+            (let ((width (if (< byte 128) 1
+                            (if (< byte 194) 0
+                                (if (< byte 224) 2 (if (< byte 240) 3 (if (< byte 245) 4 0)))))))
+                (if (if (< 0 width) (< (+ at width) (+ size 1)) 0)
+                    (+ (* 8 (+ at width)) width) -52)))))
+
+(defn catalog_fork_title_cut ((source :i64) (end :i64) (at :i64) (bytes :i64)) :i64
+    (if (= at end) (* 2 at)
+        (let ((span (catalog_fork_scalar source end at)))
+            (if (< span 0) span
+                (let ((next (+ bytes (bit-and span 7))))
+                    ; 96 logical bytes including the six-byte "Fork: " prefix.
+                    (if (< 90 next) (+ (* 2 at) 1)
+                        (catalog_fork_title_cut source end (word_div span 8) next)))))))
+
+(defn catalog_fork_title_at ((source :i64) (size :i64) (at :i64) (active :i64)) :i64
+    (let ((start (catalog_gap source size at)))
+        (if (< 0 (current_catalog_close (literal_byte source start)))
+            (let ((first (catalog_gap source size (+ start 1))))
+                (let ((id_end (catalog_value source size first 1)))
+                    (let ((title (catalog_gap source size id_end)))
+                        (if (= (current_catalog_id source first id_end) active) title
+                            (let ((after (current_catalog_row_title source size title
+                                               (current_catalog_close (literal_byte source start)))))
+                                (if (< 0 after) (catalog_fork_title_at source size after active) -52))))))
+            -52)))
+
+(defn catalog_fork_ending ((wire :i64) (clipped :i64)) :i64
+    (if (= (if clipped (catalog_copy wire (catalog_fork_ellipsis) 3) 0) 0)
+        (if (= (catalog_put wire 34) 0)
+            (if (= (catalog_put wire 41) 0) (catalog_put wire 32) -53) -53) -53))
+
+(defn catalog_fork_emit_title ((wire :i64) (source :i64) (size :i64) (title :i64)) :i64
+    (if (< title 0) title
+        (let ((start (+ title 1)) (end (- (catalog_value source size title 1) 1)))
+            (let ((cut (catalog_fork_title_cut source end start 0)))
+                (if (< cut 0) cut
+                    (if (= (catalog_copy wire (catalog_fork_prefix) 8) 0)
+                        (if (= (catalog_list_copy wire (+ source start) (- (word_div cut 2) start)) 0)
+                            (catalog_fork_ending wire (bit-and cut 1)) -53) -53))))))
+
 (defn catalog_new_emit_tail ((wire :i64) (source :i64) (size :i64) (id :i64)
-                             (id_end :i64) (next_start :i64) (next_end :i64)) :i64
+                             (id_end :i64) (next_start :i64) (next_end :i64) (active :i64)) :i64
     (let ((rows (+ 1 (catalog_gap source size next_end))))
         (if (= (catalog_list_copy wire (+ source id_end) (- next_start id_end)) 0)
             (if (= (catalog_list_decimal wire (+ id 1)) 0)
                 (if (= (catalog_list_copy wire (+ source next_end) (- rows next_end)) 0)
                     (if (= (catalog_put wire 40) 0)
                         (if (= (catalog_list_decimal wire id) 0)
-                            (if (= (catalog_copy wire (catalog_new_row_end) 13) 0)
-                                (catalog_list_copy wire (+ source rows) (- size rows)) -53) -53) -53) -53) -53) -53)))
+                            (let ((title (if (< active 0) (catalog_copy wire (catalog_new_row_end) 13)
+                                             (catalog_fork_emit_title wire source size
+                                                 (catalog_fork_title_at source size rows active)))))
+                                (if (= title 0)
+                                    (catalog_list_copy wire (+ source rows) (- size rows)) title)) -53) -53) -53) -53) -53)))
 
 (defn catalog_new_emit ((wire :i64) (source :i64) (size :i64) (id_start :i64)
-                         (id_end :i64) (next_start :i64) (next_end :i64) (id :i64)) :i64
-    (if (= (catalog_list_copy wire source id_start) 0)
-        (if (= (catalog_list_decimal wire id) 0)
-            (catalog_new_emit_tail wire source size id id_end next_start next_end)
-            -53)
-        -53))
+                         (id_end :i64) (next_start :i64) (next_end :i64) (active :i64)) :i64
+    (let ((id (current_catalog_id source next_start next_end)))
+        (if (= (catalog_list_copy wire source id_start) 0)
+            (if (= (catalog_list_decimal wire id) 0)
+                (catalog_new_emit_tail wire source size id id_end next_start next_end active)
+                -53)
+            -53)))
 
 (defn catalog_new_unallocated ((source :i64) (size :i64) (at :i64)
                                (close :i64) (target :i64)) :i64
@@ -220,7 +282,7 @@
                                           (current_catalog_close (literal_byte source start)))))
                             (if (< 0 after) (catalog_new_unallocated source size after close target) 0))))))))
 
-(defn catalog_new_candidate ((wire :i64) (source :i64) (size :i64) (at :i64)) :i64
+(defn catalog_new_candidate ((wire :i64) (source :i64) (size :i64) (at :i64) (active :i64)) :i64
     (let ((version (catalog_gap source size at)))
         (let ((id_start (catalog_gap source size (+ version 1))))
             (let ((id_end (catalog_value source size id_start 1)))
@@ -231,10 +293,15 @@
                                 (let ((rows (catalog_gap source size next_end)))
                                     (if (catalog_new_unallocated source size (+ rows 1)
                                             (current_catalog_close (literal_byte source rows)) id)
-                                        (catalog_new_emit wire source size id_start id_end next_start next_end id) -52))
+                                        (catalog_new_emit wire source size id_start id_end next_start next_end active) -52))
                                 -52))))))))
 
 (defn studio_new_conversation ((wire :i64) (source :i64) (size :i64)) :i64
     (let ((active (studio_current_conversation source size)))
         (if (if (< active 0) 1 (= size 0)) -52
-            (catalog_new_candidate wire source size (+ 1 (catalog_gap source size 0))))))
+            (catalog_new_candidate wire source size (+ 1 (catalog_gap source size 0)) -1))))
+
+(defn studio_fork_conversation ((wire :i64) (source :i64) (size :i64)) :i64
+    (let ((active (studio_current_conversation source size)))
+        (if (if (< active 0) 1 (= size 0)) -52
+            (catalog_new_candidate wire source size (+ 1 (catalog_gap source size 0)) active))))

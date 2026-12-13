@@ -73,7 +73,7 @@ final class ChatGptConnection implements AutoCloseable {
             case "chat-goal-view":
                 if(!running&&prefs.contains("credentials")){String p=action.optString(1,"");boolean sh=action.optBoolean(2,false);start(()->showGoal(conversationKey(p,sh,"current","")));}break;
             case "chat-fork":
-                if(!running&&prefs.contains("credentials")){String p=action.optString(1,"");boolean sh=action.optBoolean(2,false);start(()->{conversationCatalog(p,sh,"fork","");restoreMemory(p,sh);post("chat-status-result","Conversation forked from saved checkpoint. Project files are shared; no file changes were made.");});}break;
+                if(!running&&prefs.contains("credentials")){String p=action.optString(1,"");boolean sh=action.optBoolean(2,false);start(()->forkConversation(p,sh));}break;
             case "chat-diagnostics-view":
                 if(!running&&prefs.contains("credentials")){String selectedProject=action.optString(1,"");boolean selectedShell=action.optBoolean(2,false);start(()->showDiagnostics(conversationKey(selectedProject,selectedShell,"current","")));}break;
             case "chat-archive-export":
@@ -545,10 +545,12 @@ final class ChatGptConnection implements AutoCloseable {
         return archive.readCheckpoint(key,journals.getString(key,""));
     }
     private void saveJournal(String key,String data,String meterKey,String meter)throws Exception {
-        require(meter.length()<=1024,"Local account meter exceeds its storage limit");
-        String reference=archive.saveCheckpoint(key,data);
-        require(journals.edit().putString(key,reference).putString(meterKey,meter).commit(),"Unable to save the local conversation checkpoint");
-        try{archive.pruneCheckpoints(key,reference);}catch(IOException ignored){}
+        synchronized(CATALOG_WRITE_LOCK){
+            require(meter.length()<=1024,"Local account meter exceeds its storage limit");
+            String reference=archive.saveCheckpoint(key,data);
+            require(journals.edit().putString(key,reference).putString(meterKey,meter).commit(),"Unable to save the local conversation checkpoint");
+            try{archive.pruneCheckpoints(key,reference);}catch(IOException ignored){}
+        }
     }
     private List<?> meteredResponse(String body,boolean quiet,int idleMs,String marker,JSONArray parts)throws Exception {
         JSONObject request=new JSONObject(body);
@@ -576,16 +578,6 @@ final class ChatGptConnection implements AutoCloseable {
             switch(args.getString(0)){
                 case "catalog-read":return journal(base+"-catalog");
                 case "legacy-exists":return journals.contains(base);
-                case "catalog-fork":{
-                    JSONArray pair=args.getJSONArray(1);String parent=pair.getString(0),child=pair.getString(1);
-                    require(parent.matches("[0-9]{1,18}")&&child.matches("[0-9]{1,18}")&&!parent.equals(child),"Invalid fork identifiers");
-                    String from=parent.equals("0")?base:base+"-chat-"+parent,to=base+"-chat-"+child;
-                    String checkpoint=journal(from);require(!checkpoint.isEmpty(),"No conversation checkpoint to fork");
-                    String reference=archive.saveCheckpoint(to,checkpoint);
-                    require(journals.edit().putString(to,reference).commit(),"Unable to save fork checkpoint");
-                    try{archive.pruneCheckpoints(to,reference);}catch(IOException ignored){}
-                    return true;
-                }
                 case "catalog-write":{
                     String data=args.getString(1);
                     require(data.getBytes(StandardCharsets.UTF_8).length<=1024*1024,"Local conversation catalog exceeds storage limit");
@@ -594,6 +586,56 @@ final class ChatGptConnection implements AutoCloseable {
                 default:throw new SafeError("Unexpected conversation storage operation");
             }
         });
+    }
+    private static native byte[] nativeForkConversation(byte[] catalog,boolean legacyCheckpoint);
+    private void forkConversation(String project,boolean shell)throws Exception {
+        String base,to;
+        synchronized(CATALOG_WRITE_LOCK){
+            base=journalKey(project,shell,android.os.Environment.isExternalStorageManager());
+            String key=base+"-catalog";
+            String pinned=journals.getString(key,null),stored=pinned==null?"":pinned;
+            boolean legacy=stored.isEmpty()&&journals.contains(base);
+            byte[] evidence=readHistorySnapshot(key,stored);
+            byte[] active=nativeCurrentConversation(evidence);
+            require(active!=null,"The saved catalog is not valid. No fork was written.");
+            String parent=new String(active,StandardCharsets.US_ASCII);
+            require(parent.matches("[0-9]{1,18}"),"Invalid source conversation identity. No fork was written.");
+            String from=parent.equals("0")?base:base+"-chat-"+parent;
+            String saved=journals.getString(from,null);
+            require(saved!=null&&!saved.isEmpty(),"No conversation checkpoint to fork.");
+            byte[] checkpoint;
+            try{checkpoint=archive.readForkCheckpoint(from,saved);}
+            catch(IOException invalid){throw new SafeError("Unable to read the source checkpoint. No fork was written.");}
+            require(checkpoint.length>0&&nativeSavedMemory(checkpoint,new byte[0])!=null,
+                "The source checkpoint cannot be restored by Studio. No fork was written.");
+            byte[] candidate=nativeForkConversation(evidence,legacy);
+            require(candidate!=null,"The catalog is damaged, full, or has no valid next ID. No fork was written.");
+            byte[] allocated=nativeCurrentConversation(candidate);
+            require(allocated!=null,"Unable to verify the fork's new conversation ID. No fork was written.");
+            String child=new String(allocated,StandardCharsets.US_ASCII);
+            require(child.matches("[1-9][0-9]{0,17}")&&!child.equals(parent),"Invalid fork conversation identity. No fork was written.");
+            to=base+"-chat-"+child;
+            String replacement=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(candidate)).toString();
+            require(archive.canStartConversation(to,journals.contains(to)),
+                "An existing checkpoint already uses the fork's new conversation ID. No fork was written.");
+            try{
+                require(archive.commitFork(to,checkpoint,()->!closed
+                    &&base.equals(journalKey(project,shell,android.os.Environment.isExternalStorageManager()))
+                    &&Objects.equals(pinned,journals.getString(key,null))
+                    &&(!stored.isEmpty()||legacy==journals.contains(base))
+                    &&!journals.contains(to)&&Objects.equals(saved,journals.getString(from,null))
+                    &&Arrays.equals(evidence,readHistorySnapshot(key,stored))
+                    &&Arrays.equals(checkpoint,archive.readForkCheckpoint(from,saved)),reference->{
+                        historyPin=null;
+                        return journals.edit().putString(to,reference).putString(key,replacement).commit();
+                    }),"The account, saved conversation, or catalog changed. No fork was published; retry.");
+            }catch(ChatJournalStore.ForkPublicationUncertain uncertain){
+                throw new SafeError("Could not confirm the fork was saved. Restart Studio and check the active conversation before retrying.");
+            }
+        }
+        if(!closed&&base.equals(journalKey(project,shell,android.os.Environment.isExternalStorageManager()))
+            &&restoreMemory(project,shell,to,false))
+            post("chat-status-result","Conversation forked from saved checkpoint. Project files are shared; no file changes were made.");
     }
     private static native byte[] nativeNewConversation(byte[] catalog,boolean legacyCheckpoint);
     private void newConversation(String project,boolean shell)throws Exception {
@@ -743,19 +785,19 @@ final class ChatGptConnection implements AutoCloseable {
     private void restoreMemory(String project,boolean shell,String expectedScope)throws Exception {
         restoreMemory(project,shell,expectedScope,false);
     }
-    private void restoreMemory(String project,boolean shell,String expectedScope,boolean clearInput)throws Exception {
+    private boolean restoreMemory(String project,boolean shell,String expectedScope,boolean clearInput)throws Exception {
         String account=meterKey();
         String key=conversationKey(project,shell,"current","");
-        if((expectedScope!=null&&!expectedScope.equals(key))||!account.equals(meterKey()))return;
+        if((expectedScope!=null&&!expectedScope.equals(key))||!account.equals(meterKey()))return false;
         byte[] response=nativeSavedMemory(
             archive.readGoalCheckpoint(key,journals.getString(key,"")),
             archive.readMemoryMeter(account,journals.getString(account,"")));
         if(response==null)throw new IOException("Unable to read saved memory or usage. The checkpoint may be damaged, oversized, or from an unsupported version. Saved data was not changed.");
-        if(!account.equals(meterKey())||!key.equals(conversationKey(project,shell,"current","")))return;
+        if(!account.equals(meterKey())||!key.equals(conversationKey(project,shell,"current","")))return false;
         JSONArray result=new JSONArray(new String(response,StandardCharsets.UTF_8));
         StringBuilder entries=new StringBuilder("(");JSONArray history=result.getJSONArray(0);
         for(int i=0;i<history.length();i++){JSONArray item=history.getJSONArray(i);entries.append('(').append(ChatAuthCrypto.lispString(item.getString(0))).append(' ').append(ChatAuthCrypto.lispString(item.getString(1))).append(") ");}
-        post("chat-memory-result","("+ChatAuthCrypto.lispString(project)+" "+shell+" "+entries.append(')')+" "+ChatAuthCrypto.lispString(result.getString(1))+(clearInput?" true":"")+")");conversationScope=key;
+        post("chat-memory-result","("+ChatAuthCrypto.lispString(project)+" "+shell+" "+entries.append(')')+" "+ChatAuthCrypto.lispString(result.getString(1))+(clearInput?" true":"")+")");conversationScope=key;return true;
     }
     static String attachmentName(Activity activity,Uri uri){
         String name=null;

@@ -91,6 +91,43 @@ final class ChatJournalStore {
         return reference;
     }
 
+    interface ForkGuard { boolean current()throws Exception; }
+    interface ForkPublisher { boolean commit(String reference)throws Exception; }
+    static final class ForkPublicationUncertain extends IOException {
+        ForkPublicationUncertain(Throwable cause){super("Could not confirm the fork was saved",cause);}
+    }
+
+    // Only the fresh generation may be removed, and only before publication
+    // starts. A false result can already have changed the preference map.
+    synchronized boolean commitFork(String scope,byte[] source,ForkGuard guard,ForkPublisher publisher)throws Exception {
+        if(source.length==0||source.length>CHECKPOINT_LIMIT)throw new IOException("Invalid fork checkpoint size");
+        if(!canStartConversation(scope,false))return false;
+        String reference=CHECKPOINT_PREFIX+java.util.UUID.randomUUID().toString().replace("-","");
+        Path generation=checkpointPath(scope,reference);
+        atomicWrite(generation,source);
+        boolean attempted=false;
+        try{
+            if(!guard.current())return false;
+            attempted=true;
+            try{
+                if(publisher.commit(reference))return true;
+            }catch(Exception uncertain){throw new ForkPublicationUncertain(uncertain);}
+            throw new ForkPublicationUncertain(null);
+        }finally{
+            if(!attempted)Files.deleteIfExists(generation);
+        }
+    }
+
+    synchronized byte[] readForkCheckpoint(String scope,String stored)throws IOException {
+        if(stored.startsWith(CHECKPOINT_PREFIX))return readViewCheckpoint(scope,stored,CHECKPOINT_LIMIT);
+        if(stored.length()>CHECKPOINT_LIMIT)throw new IOException("Recovery checkpoint exceeds file storage limit");
+        java.nio.ByteBuffer encoded=StandardCharsets.UTF_8.newEncoder().encode(java.nio.CharBuffer.wrap(stored));
+        if(encoded.remaining()>CHECKPOINT_LIMIT)throw new IOException("Recovery checkpoint exceeds file storage limit");
+        byte[] bytes=new byte[encoded.remaining()];
+        encoded.get(bytes);
+        return bytes;
+    }
+
     synchronized String readCheckpoint(String scope,String stored)throws IOException {
         if(!stored.startsWith(CHECKPOINT_PREFIX))return stored;
         Path file=checkpointPath(scope,stored);
