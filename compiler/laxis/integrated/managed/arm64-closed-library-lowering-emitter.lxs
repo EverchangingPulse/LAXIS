@@ -10,6 +10,17 @@
                 ".popsection\n" miss ":\n"
                 (library-lower-op-pattern (cdr ops) (+ index 1))))))
 
+(defn library-lower-reserved-pattern (names index)
+    (if (null? names) "    mov x0,#0\n    b .Llower_reserved_done\n"
+        (let ((label (text+ ".Llower_name_" index)) (miss (text+ ".Llower_name_next_" index))
+              (size (text-length (car names))))
+            (text+ "    ldp x0,x2,[sp,#16]\n    cmp x2,#" size "\n    b.ne " miss "\n"
+                "    adrp x1," label "\n    add x1,x1,:lo12:" label "\n"
+                "    bl memcmp\n    cbnz w0," miss "\n    mov x0,#1\n    b .Llower_reserved_done\n"
+                ".pushsection .rodata\n" label ":\n" (arm64-reader-lexeme-bytes (text->codepoints (car names)))
+                ".popsection\n" miss ":\n"
+                (library-lower-reserved-pattern (cdr names) (+ index 1))))))
+
 (defn library-lower-view-shims ()
     (text+
         ".text\n.p2align 2\n.Llower_symbol_data:\n    b laxis_arena_symbol_view\n"
@@ -25,12 +36,22 @@
         "    cbz x0,.Llower_op_unknown\n    stp x0,x1,[sp,#16]\n"
         (library-lower-op-pattern '("if" "+" "-" "<" "=" "bit-xor" "bit-and" "bit-or"
                                    "*" "word_div" "word_rem") 0)
-        ".Llower_op_unknown:\n    mov x0,#-1\n.Llower_op_done:\n    ldp x29,x30,[sp],#32\n    ret\n"))
+        ".Llower_op_unknown:\n    mov x0,#-1\n.Llower_op_done:\n    ldp x29,x30,[sp],#32\n    ret\n"
+        ".Llower_reserved:\n    stp x29,x30,[sp,#-32]!\n    mov x29,sp\n    bl laxis_arena_symbol_view\n"
+        "    cbz x0,.Llower_reserved_unknown\n    stp x0,x1,[sp,#16]\n"
+        ; ASCII-normalized subset of arm64-independent-ir-typed-name?
+        (library-lower-reserved-pattern
+            '("quote" "quasiquote" "unquote" "defmacro" "defreader" "macro" "defsymbol"
+              "defsetter" "defoperative" "cond" "if" "try" "do" "def" "set" "fn" "defn"
+              "defclass" "defgeneric" "defmethod" "parallel" "let" "loop" "not" "null"
+              "consp" "listp" "native_buffer_capability" "lexeme_eq" "quoted_eq"
+              "wire_ascii" "wire_put" "shift6" "truncate10" "text_scalar_offset"
+              "literal_byte" "word_buffer_get" "word_buffer_set" "word_buffer_valid"
+              "static_word_buffer") 0)
+        ".Llower_reserved_unknown:\n    mov x0,#0\n.Llower_reserved_done:\n    ldp x29,x30,[sp],#32\n    ret\n"))
 
-(defn emit-lower (src)
-    (list true (text+
-        (arm64-standalone-reader-unit (read src)
-            '((native_buffer_capability 0 "")
+(defn library-lower-imports ()
+    '((native_buffer_capability 0 "")
               (library_owner_map 6 "mmap") (library_owner_unmap 2 "munmap")
               (library_owner_copy 3 "memcpy")
               (library_owner_open 0 "laxis_reader_worker_program_bare_open")
@@ -45,5 +66,10 @@
               (library_lower_symbol_size 2 ".Llower_symbol_size")
               (library_lower_symbol_data 2 ".Llower_symbol_data")
               (library_lower_symbol_same 3 ".Llower_symbol_same")
-              (library_lower_operator 2 ".Llower_operator")))
+              (library_lower_operator 2 ".Llower_operator")
+              (library_lower_reserved_name 2 ".Llower_reserved")))
+
+(defn emit-lower (src)
+    (list true (text+
+        (arm64-standalone-reader-unit (read src) (library-lower-imports))
         (library-owner-symbol-tag) (library-lower-view-shims))))

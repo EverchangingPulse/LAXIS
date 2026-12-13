@@ -1,0 +1,84 @@
+; Owner-only file publication. Require an already-open private directory
+; descriptor and a short literal .lxc basename. Do not follow destination
+; symlinks, accept raw image bytes, exec a child, or mutate the caller cwd.
+
+(defn library_publish_destination ((name :i64) (size :i64)) :i64
+    (if (if (< 4 size) (< size 73) 0)
+        (if (word_buffer_valid name (word_div (+ size 7) 8))
+            (let ((dot (- size 4)))
+                (if (if (= (literal_byte name dot) 46)
+                        (if (= (literal_byte name (+ dot 1)) 108)
+                            (if (= (literal_byte name (+ dot 2)) 120)
+                                (= (literal_byte name (+ dot 3)) 99) 0) 0) 0)
+                    (library_envelope_name_chars name 0 dot 0) 0))
+            0)
+        0))
+
+(defn library_publish_dir_ok ((dir :i64) (stat :i64)) :i64
+    (if (if (< -1 dir) (< dir 2147483648) 0)
+        (if (= (library_publish_fstat dir stat) 0)
+            (let ((mode (word_buffer_get stat 2 32))
+                  (uid (bit-and (word_buffer_get stat 3 32) 4294967295)))
+                (if (= (bit-and mode 61440) 16384)
+                    (if (= uid (library_publish_euid)) (= (bit-and mode 18) 0) 0) 0))
+            0)
+        0))
+
+(defn library_publish_temp ((dir :i64) (tmp :i64) (left :i64)) :i64
+    (if (< 0 left)
+        (let ((n (library_publish_random_name tmp (library_publish_random) (library_publish_random))))
+            (if (= n 31)
+                ; O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC.
+                (let ((fd (library_publish_open_at dir tmp 557249 384)))
+                    (if (< fd 2147483648) fd
+                        (library_publish_temp dir tmp (- left 1))))
+                -58))
+        -58))
+
+(defn library_publish_write_all ((fd :i64) (bytes :i64) (remaining :i64)) :i64
+    (if (= remaining 0) 0
+        (let ((written (library_publish_write fd bytes remaining)))
+            (if (if (< 0 written) (< (- written 1) remaining) 0)
+                (library_publish_write_all fd (+ bytes written) (- remaining written))
+                -58))))
+
+(defn library_publish_same_inode ((dir :i64) (tmp :i64) (fd :i64) (stat :i64)) :i64
+    ; AArch64 Bionic stat layout, verified by the linked native fixture.
+    (if (if (= (library_publish_fstat fd stat) 0)
+            (= (library_publish_fstat_at dir tmp (+ stat 128) 256) 0) 0)
+        (if (= (word_buffer_get stat 0 32) (word_buffer_get stat 16 32))
+            (= (word_buffer_get stat 1 32) (word_buffer_get stat 17 32)) 0)
+        0))
+
+(defn library_publish_from_compiler ((base :i64) (dir :i64) (name :i64) (size :i64)
+                                    (fd :i64) (tmp :i64)) :i64
+    (let ((status (library_publish_write_all fd (library_package_bytes base) size)))
+        (let ((synced (if (= status 0) (= (library_publish_fsync fd) 0) 0)))
+            (let ((linked (if (if synced (library_publish_same_inode dir tmp fd (+ base 93120)) 0)
+                              (= (library_publish_link_at dir tmp dir name 0) 0) 0)))
+                (let ((removed (library_publish_unlink_at dir tmp 0)) (closed (library_publish_close fd)))
+                    (if (if linked (if (= removed 0) (= closed 0) 0) 0) 0 -58))))))
+
+(defn library_publish_asset ((base :i64) (dir :i64) (name :i64) (n :i64) (size :i64)) :i64
+    (if (< size 0) size
+        (let ((path (+ base 93440)) (tmp (+ base 93520)))
+            (let ((copied (library_owner_copy path name n))
+                  (temp (library_publish_temp dir tmp 8)))
+                (if (< -1 temp)
+                    (library_publish_from_compiler base dir path size temp tmp)
+                    temp)))))
+
+(defn closed_library_owner_publish_snapshot_set ((input :i64) (count :i64) (root :i64)
+                                                  (dir :i64) (name :i64) (n :i64)) :i64
+    (if (if (library_package_request_ok input count root)
+            (library_publish_destination name n) 0)
+        (let ((base (library_owner_map 0 (library_package_map_size) 3 34 -1 0)))
+            (if (< 0 base)
+                (let ((status (if (library_publish_dir_ok dir (+ base 93120))
+                                  (library_publish_asset base dir name n
+                                      (library_package_compile base input count root))
+                                  -58)))
+                    (let ((released (library_owner_unmap base (library_package_map_size))))
+                        (if (= released 0) status -53)))
+                -53))
+        -52))

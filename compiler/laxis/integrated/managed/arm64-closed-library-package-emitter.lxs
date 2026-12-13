@@ -1,0 +1,21 @@
+; Native package publisher platform adapter; library logic remains in LAXIS.
+(defn library-package-publish-shim ()
+    (text+
+        ".text\n.p2align 2\n.Llibrary_publish_random_name:\n"
+        "    mov x4,x2\n    mov x3,x1\n    mov x1,#64\n"
+        "    adrp x2,.Llibrary_publish_template\n    add x2,x2,:lo12:.Llibrary_publish_template\n"
+        "    b snprintf\n"
+        ".pushsection .rodata\n.Llibrary_publish_template:\n    .asciz \".laxis-lib-%08x%08x.lxc\"\n.popsection\n"))
+
+(defn emit-package (src)
+    (list true (text+
+        (arm64-standalone-reader-unit (read src)
+            (append (library-lower-imports)
+                '((library_publish_open_at 4 "openat")
+                  (library_publish_fstat 2 "fstat") (library_publish_fstat_at 4 "fstatat")
+                  (library_publish_euid 0 "geteuid") (library_publish_random 0 "arc4random")
+                  (library_publish_random_name 3 ".Llibrary_publish_random_name")
+                  (library_publish_write 3 "write") (library_publish_fsync 1 "fsync")
+                  (library_publish_link_at 5 "linkat") (library_publish_unlink_at 3 "unlinkat")
+                  (library_publish_close 1 "close"))))
+        (library-owner-symbol-tag) (library-lower-view-shims) (library-package-publish-shim))))

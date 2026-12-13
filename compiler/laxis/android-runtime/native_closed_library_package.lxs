@@ -1,0 +1,192 @@
+; Native, source-owned LAXLIB1 serialization. Lowering records and the
+; dependency plan come from the same disposable reader/compiler invocation.
+; Output buffers are never marked executable; publish the byte count last.
+
+(defn library_package_wire ((base :i64)) :i64 (+ base 92768))
+(defn library_package_bytes ((base :i64)) :i64 (+ base 98304))
+(defn library_package_map_size () :i64 1146880)
+(defn library_package_plan ((base :i64)) :i64 (+ base 20000))
+(defn library_package_code ((base :i64)) :i64 (+ base 40960))
+(defn library_package_exports ((base :i64)) :i64 (+ base 77832))
+
+(defn library_package_u32 ((wire :i64) (value :i64) (left :i64)) :i64
+    (if (= left 0) 0
+        (if (= (wire_put wire (bit-and value 255)) 0)
+            (library_package_u32 wire (word_div value 256) (- left 1)) -53)))
+
+(defn library_package_copy_octets ((wire :i64) (src :i64) (size :i64)) :i64
+    (let ((used (word_buffer_get wire 2 3)))
+        (if (< (- (+ used size) 1) (word_buffer_get wire 1 3))
+            (let ((copied (library_owner_copy (+ (word_buffer_get wire 0 3) used) src size)))
+                (word_buffer_set wire 2 3 (+ used size)))
+            -53)))
+
+(defn library_package_body_words ((wire :i64) (code :i64) (word_count :i64) (at :i64)) :i64
+    (if (= at word_count) 0
+        (let ((status (library_package_u32 wire (word_buffer_get code at 4096) 4)))
+            (if (< status 0) status (library_package_body_words wire code word_count (+ at 1))))))
+
+(defn library_package_export_bytes ((exports :i64) (count :i64) (at :i64) (size :i64)) :i64
+    (if (= at count) size
+        (let ((entry (+ exports (* 104 at))))
+            (library_package_export_bytes exports count (+ at 1)
+                (+ size (+ 12 (word_buffer_get entry 3 13)))))))
+
+(defn library_package_units_bytes ((plan :i64) (input :i64) (count :i64) (at :i64)
+                                   (size :i64)) :i64
+    (if (= at count) size
+        (let ((row (+ plan (* 8 (+ 1 (* 35 at))))))
+            (let ((index (word_buffer_get row 0 35)) (edges (word_buffer_get row 1 35)))
+                (library_package_units_bytes plan input count (+ at 1)
+                    (+ size (+ (+ 16 (* edges 4))
+                        (+ (library_owner_input_field input index 1)
+                           (library_owner_input_field input index 3)))))))))
+
+(defn library_package_unit_export_count ((exports :i64) (left :i64) (index :i64)
+                                         (total :i64)) :i64
+    (if (= left 0) total
+        (let ((entry (+ exports (* 104 (- left 1)))))
+            (library_package_unit_export_count exports (- left 1) index
+                (if (= (word_buffer_get entry 0 13) index) (+ total 1) total)))))
+
+(defn library_package_unit_exports ((wire :i64) (exports :i64) (left :i64)
+                                    (index :i64)) :i64
+    (if (= left 0) 0
+        (let ((entry (+ exports (* 104 (- left 1)))))
+            (if (= (word_buffer_get entry 0 13) index)
+                (let ((n (word_buffer_get entry 3 13)))
+                    (let ((a (library_package_u32 wire n 4))
+                          (b (library_package_u32 wire (word_buffer_get entry 1 13) 4))
+                          (c (library_package_u32 wire (word_buffer_get entry 2 13) 4))
+                          (d (library_package_copy_octets wire (+ entry 32) n)))
+                        (if (< d 0) d (library_package_unit_exports wire exports (- left 1) index))))
+                (library_package_unit_exports wire exports (- left 1) index)))))
+
+(defn library_package_rank ((plan :i64) (input_index :i64) (count :i64) (at :i64)) :i64
+    (if (= at count) -52
+        (if (= input_index (word_buffer_get (+ plan (* 8 (+ 1 (* at 35)))) 0 35)) at
+            (library_package_rank plan input_index count (+ at 1)))))
+
+(defn library_package_edges ((wire :i64) (plan :i64) (row :i64) (rank :i64)
+                             (index :i64) (count :i64)) :i64
+    (if (= index count) 0
+        (let ((dep (library_package_rank plan (word_buffer_get row (+ 3 index) 35) rank 0)))
+            (if (< dep 0) dep
+                (let ((status (library_package_u32 wire dep 4)))
+                    (if (< status 0) status
+                        (library_package_edges wire plan row rank (+ index 1) count)))))))
+
+(defn library_package_unit_header ((wire :i64) (input :i64) (index :i64)
+                                   (edges :i64) (exports :i64)) :i64
+    (let ((name_bytes (library_owner_input_field input index 1))
+          (source_bytes (library_owner_input_field input index 3)))
+        (let ((a (library_package_u32 wire name_bytes 4))
+              (b (library_package_u32 wire source_bytes 4))
+              (c (library_package_u32 wire edges 4))
+              (d (library_package_u32 wire exports 4))
+              (name (library_package_copy_octets wire (library_owner_input_field input index 0) name_bytes)))
+            (if (< name 0) name
+                (library_package_copy_octets wire (library_owner_input_field input index 2) source_bytes)))))
+
+(defn library_package_units ((wire :i64) (plan :i64) (input :i64) (exports :i64)
+                             (function_count :i64) (units :i64) (rank :i64)) :i64
+    (if (= rank units) 0
+        (let ((row (+ plan (* 8 (+ 1 (* rank 35))))))
+            (let ((index (word_buffer_get row 0 35)) (edges (word_buffer_get row 1 35)))
+                (let ((header (library_package_unit_header wire input index edges
+                                   (library_package_unit_export_count exports function_count index 0))))
+                    (if (< header 0) header
+                        (let ((dependencies (library_package_edges wire plan row rank 0 edges)))
+                            (if (< dependencies 0) dependencies
+                                (let ((functions (library_package_unit_exports wire exports function_count index)))
+                                    (if (< functions 0) functions
+                                        (library_package_units wire plan input exports function_count units (+ rank 1))))))))))))
+
+(defn library_package_emit ((base :i64) (input :i64) (count :i64)) :i64
+    (let ((wire (library_package_wire base)) (plan (library_package_plan base))
+          (exports (library_package_exports base))
+          (function_count (word_buffer_get (+ base 32768) 2 16))
+          (words (word_buffer_get (+ base 32768) 3 16)))
+        (let ((length (+ (+ 24 (* words 4))
+                          (+ (library_package_export_bytes exports function_count 0 0)
+                             (library_package_units_bytes plan input count 0 0)))))
+            (if (if (< 24 length) (< length 1048577) 0)
+                (let ((storage (word_buffer_set wire 0 3 (library_package_bytes base)))
+                      (capacity (word_buffer_set wire 1 3 length))
+                      (magic (wire_ascii wire "LAXLIB1\n"))
+                      (total (library_package_u32 wire length 4))
+                      (units (library_package_u32 wire count 4))
+                      (root (library_package_u32 wire (- count 1) 4))
+                      (code (library_package_u32 wire words 4)))
+                    (let ((rows (library_package_units wire plan input exports function_count count 0)))
+                        (if (< rows 0) rows
+                            (let ((machine (library_package_body_words wire (library_package_code base) words 0)))
+                                (if (< machine 0) machine
+                                    (if (if (= (word_buffer_get wire 2 3) length)
+                                            (library_envelope_header (library_package_bytes base) length (+ base 92800)) 0)
+                                        length -52))))))
+                -53))))
+
+(defn library_package_compile ((base :i64) (input :i64) (count :i64) (root :i64)) :i64
+    (let ((validated (library_owner_spans input count (library_package_bytes base) 0 0)))
+        (if (< validated 0) validated
+            (let ((env (library_owner_open)))
+                (if (< env 0) env
+                    (let ((plan (library_package_plan base)))
+                        (let ((planned (library_owner_execute_plan base input count root plan env)))
+                            (let ((status (if (< planned 0) planned
+                                              (library_lower_compile_plan (+ base 32768) base plan count))))
+                                (let ((released (library_owner_unmap env (library_owner_span))))
+                                    (if (= released 0)
+                                        (if (= status 0) (library_package_emit base input count) status)
+                                        -53))))))))))
+
+(defn library_package_output_disjoint ((input :i64) (count :i64) (wire :i64)
+                                      (out :i64) (capacity :i64) (at :i64)) :i64
+    (if (= at count) 1
+        (let ((name (library_owner_input_field input at 0)) (size (library_owner_input_field input at 1))
+              (source (library_owner_input_field input at 2)) (bytes (library_owner_input_field input at 3)))
+            (if (if (library_envelope_disjoint out capacity name size)
+                    (if (library_envelope_disjoint out capacity source bytes)
+                        (if (library_envelope_disjoint wire 24 name size)
+                            (library_envelope_disjoint wire 24 source bytes) 0) 0) 0)
+                (library_package_output_disjoint input count wire out capacity (+ at 1)) 0))))
+
+(defn library_package_copy_out ((base :i64) (input :i64) (count :i64)
+                                (wire :i64) (size :i64)) :i64
+    (if (< size 0) size
+        (let ((out (word_buffer_get wire 0 3)) (capacity (word_buffer_get wire 1 3)))
+            (if (< (- size 1) capacity)
+                (if (library_package_output_disjoint input count wire out capacity 0)
+                    (let ((copied (library_owner_copy out (library_package_bytes base) size)))
+                        (word_buffer_set wire 2 3 size))
+                    -52)
+                -53))))
+
+(defn library_package_request_ok ((input :i64) (count :i64) (root :i64)) :i64
+    (if (if (< 0 count) (< count 33) 0)
+        (if (if (< -1 root) (< root count) 0) (word_buffer_valid input 128) 0) 0))
+
+(defn library_package_sink_ok ((input :i64) (wire :i64)) :i64
+    (if (word_buffer_valid wire 3)
+        (let ((bytes (word_buffer_get wire 1 3)) (out (word_buffer_get wire 0 3)))
+            (if (if (if (< 0 bytes) (< bytes 1048577) 0) (= (word_buffer_get wire 2 3) 0) 0)
+                (if (if (word_buffer_valid out (word_div (+ bytes 7) 8))
+                        (library_envelope_disjoint out bytes wire 24) 0)
+                    (if (library_envelope_disjoint input 1024 wire 24)
+                        (library_envelope_disjoint input 1024 out bytes) 0)
+                    0)
+                0))
+        0))
+
+(defn closed_library_owner_encode_snapshot_set ((input :i64) (count :i64) (root :i64)
+                                                 (wire :i64)) :i64
+    (if (if (library_package_request_ok input count root) (library_package_sink_ok input wire) 0)
+        (let ((base (library_owner_map 0 (library_package_map_size) 3 34 -1 0)))
+            (if (< 0 base)
+                (let ((compiled (library_package_compile base input count root)))
+                    (let ((status (library_package_copy_out base input count wire compiled)))
+                        (let ((released (library_owner_unmap base (library_package_map_size))))
+                            (if (= released 0) status -53))))
+                -53))
+        -52))

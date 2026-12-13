@@ -24,7 +24,9 @@
     (let ((n (library_lower_symbol_size arena symbol_word))
           (name (library_lower_symbol_data arena symbol_word)))
         (if (if (< 0 n) (< n 69) 0)
-            (if (< 0 name) (library_envelope_name_chars name 0 n 1) 0) 0)))
+            (if (< 0 name)
+                (if (library_envelope_name_chars name 0 n 1)
+                    (= (library_lower_reserved_name arena symbol_word) 0) 0) 0) 0)))
 
 (defn library_lower_duplicate ((ctx :i64) (name :i64) (index :i64)) :i64
     (if (< index 0) 0

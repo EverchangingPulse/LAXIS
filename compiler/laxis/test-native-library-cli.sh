@@ -1,6 +1,277 @@
 #!/usr/bin/env bash
 # Accept a command prefix such as qemu-aarch64 followed by the Android CLI.
 set -euo pipefail
+if [[ ${1:-} == --emit-closed-library-package-fixture ]]; then
+    (( $# == 4 )) || { echo 'Usage: --emit-closed-library-package-fixture LAXIS_BOOTSTRAP SDK_LLVM_BIN EXISTING_OUTPUT_DIR' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    output=$(realpath -- "$4")
+    [[ -d "$output" && "$output" =~ ^/[A-Za-z0-9._/-]+$ ]]
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    # Replace the production main object with package.S, activate.S, and
+    # package-probe.S in the existing ARM64 seed link. No seed regeneration.
+    for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+        closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend \
+        closed-library-owner-emitter closed-library-lowering-emitter closed-library-package-emitter; do
+        cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+    done > "$work/compiler.lxs"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-package \
+        "($(cat "$root"/android-runtime/native_closed_library_{envelope,owner,lowering,package,publish}.lxs)
+)" > "$work/package.S"
+    sed -E '/^\.global laxis_reader_closed_library_owner_(encode|publish)_snapshot_set$/p;
+        s/^\.global (laxis_reader_(library_|closed_library_))/\.hidden \1/' \
+        "$work/package.S" > "$output/package.S"
+    bash "$root/build-standalone-aot-envelope-assembly.sh" --closed-library-activation "$bootstrap" "$output/activate.S"
+    cat > "$output/pkg_base.lxs" <<'LXS'
+; café
+(defn bump ((n :i64)) :i64 (+ n 1))
+(defn fold ((n :i64) (acc :i64)) :i64
+    (if (< 0 n) (fold (- n 1) (+ acc n)) acc))
+(defn bits ((n :i64)) :i64 (bit-and (bit-or (bit-xor n -9223372036854775808) 2) 65535))
+(defn rem ((n :i64)) :i64 (word_rem n 5))
+(defn quot ((n :i64)) :i64 (word_div n 5))
+LXS
+    cat > "$output/pkg_helper.lxs" <<'LXS'
+(load "pkg_base.lxs")
+(defn forward ((n :i64)) :i64 (bump n))
+LXS
+    cat > "$output/pkg_entry.lxs" <<'LXS'
+(load "pkg_helper.lxs")
+(load "pkg_base.lxs")
+(defn keep () :i64 -9223372036854775808)
+(defn calc ((n :i64)) :i64
+    (if (= (fold 4 0) 10) (* (bits (if (< n 0) (forward n) n)) (+ (quot 10) (rem 8))) -3))
+LXS
+    bash "$root/build-closed-source-assembly.sh" --closed-library-envelope-fixture pkg_entry.lxs \
+        "$bootstrap" "$work/oracle.S" "$output/pkg_entry.lxs" "$output/pkg_base.lxs" "$output/pkg_helper.lxs"
+    "$llvm/aarch64-linux-android26-clang" -c "$work/oracle.S" -o "$work/oracle.o"
+    "$llvm/llvm-objcopy" --dump-section ".rodata.laxlib=$output/oracle.lxc" "$work/oracle.o"
+    sed "s@TEST_OUTPUT/@$output/@g" > "$output/package-probe.S" <<'ASM'
+.section .rodata
+.macro raw label, value
+    .p2align 3
+\label:
+    .ascii "\value"
+\label\()_end:
+.endm
+.macro snap label, path
+    .p2align 3
+\label:
+    .incbin "\path"
+\label\()_end:
+.endm
+raw entry_name,pkg_entry.lxs
+raw base_name,pkg_base.lxs
+raw helper_name,pkg_helper.lxs
+raw export_name,calc
+raw dest,fresh.lxc
+raw existing,symlink.lxc
+raw rejected,nope.lxs
+raw reserved_source,"(defn alpha ((do :i64)) :i64 do)"
+snap entry_source,TEST_OUTPUT/pkg_entry.lxs
+snap base_source,TEST_OUTPUT/pkg_base.lxs
+snap helper_source,TEST_OUTPUT/pkg_helper.lxs
+snap expected,TEST_OUTPUT/oracle.lxc
+.section .data.rel.ro,"aw",%progbits
+.macro row name, source
+    .quad \name,\name\()_end-\name,\source,\source\()_end-\source
+.endm
+.p2align 3
+sources:
+    row entry_name,entry_source
+    row base_name,base_source
+    row helper_name,helper_source
+    .zero 928
+.p2align 3
+other_sources:
+    row helper_name,helper_source
+    row entry_name,entry_source
+    row base_name,base_source
+    .zero 928
+.p2align 3
+bad_sources:
+    row entry_name,reserved_source
+    .zero 992
+.data
+.p2align 3
+first_wire:
+    .quad first,16384,0
+second_wire:
+    .quad second,16384,0
+short_wire:
+    .quad short,8,0
+publish_args:
+    .quad 1,0,10,0,0,0,0,0,0,0
+.bss
+.p2align 3
+first:
+    .zero 16384
+second:
+    .zero 16384
+short:
+    .zero 8
+check_state:
+    .zero 320
+.text
+.global main
+.macro address reg, symbol
+    adrp \reg,\symbol
+    add \reg,\reg,:lo12:\symbol
+.endm
+.macro expect value,id
+    mov x10,#\value
+    cmp x0,x10
+    b.eq 1f
+    mov x0,#\id
+    b finish
+1:
+.endm
+.macro encode table, count, root, wire, status, id
+    address x0,\table
+    mov x1,#\count
+    mov x2,#\root
+    address x3,\wire
+    bl laxis_reader_closed_library_owner_encode_snapshot_set
+    expect \status,\id
+.endm
+.macro publish file, status, id
+    address x0,sources
+    mov x1,#3
+    mov x2,#0
+    mov x3,x19
+    address x4,\file
+    ldr x5,=\file\()_end-\file
+    bl laxis_reader_closed_library_owner_publish_snapshot_set
+    expect \status,\id
+.endm
+main:
+    stp x29,x30,[sp,#-32]!
+    mov x29,sp
+    stp x19,x20,[sp,#16]
+    mov x19,#-1
+    mov x20,x0
+    cmp x0,#2
+    b.eq open_dir
+    cmp x0,#3
+    b.ne invalid
+open_dir:
+    ldr x0,[x1,#8]
+    ldr x1,=573440
+    mov x2,#0
+    bl open
+    tbnz w0,#31,invalid
+    mov x19,x0
+    cmp x20,#3
+    b.eq race
+    encode sources,3,0,first_wire,0,1
+    encode other_sources,3,1,second_wire,0,2
+    address x11,first_wire
+    ldr x2,[x11,#16]
+    ldr x12,=expected_end-expected
+    cmp x2,x12
+    b.ne different
+    address x0,first
+    address x1,expected
+    bl memcmp
+    expect 0,3
+    address x11,second_wire
+    ldr x2,[x11,#16]
+    ldr x12,=expected_end-expected
+    cmp x2,x12
+    b.ne different
+    address x0,second
+    address x1,expected
+    bl memcmp
+    expect 0,4
+    address x0,first
+    ldr x1,=expected_end-expected
+    address x2,second
+    mov x3,x1
+    address x4,export_name
+    mov x5,#4
+    address x6,publish_args
+    address x7,check_state
+    bl laxis_reader_closed_library_owner_activate
+    expect 0,5
+    address x11,publish_args
+    ldr x0,[x11,#8]
+    expect 50,6
+    encode sources,3,0,short_wire,-53,7
+    encode bad_sources,1,0,short_wire,-52,8
+    address x11,short_wire
+    ldr x0,[x11,#16]
+    expect 0,9
+    address x11,short
+    ldr x0,[x11]
+    expect 0,10
+    publish dest,0,11
+    publish dest,-58,12
+    publish existing,-58,13
+    publish rejected,-52,14
+    mov x0,#0
+    b finish
+race:
+    address x0,sources
+    mov x1,#3
+    mov x2,#0
+    mov x3,x19
+    address x4,dest
+    ldr x5,=dest_end-dest
+    bl laxis_reader_closed_library_owner_publish_snapshot_set
+    cbz x0,finish
+    mov x10,#-58
+    cmp x0,x10
+    b.ne invalid
+    mov x0,#1
+    b finish
+different:
+    mov x0,#15
+    b finish
+invalid:
+    mov x0,#16
+finish:
+    mov x20,x0
+    cmp x19,#0
+    b.lt done
+    mov x0,x19
+    bl close
+done:
+    mov x0,x20
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp],#32
+    ret
+.ltorg
+.section .note.GNU-stack,"",%progbits
+ASM
+    exit
+fi
+if [[ ${1:-} == --verify-closed-library-package-probe ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-closed-library-package-probe LINKED_PROBE QEMU_AARCH64 EXPECTED.lxc' >&2; exit 2; }
+    program=$(realpath -- "$2")
+    qemu=$(realpath -- "$3")
+    expected=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir -m 700 "$work"/{publish,race}
+    printf nochange > "$work/publish/existing"
+    ln -s existing "$work/publish/symlink.lxc"
+    timeout 15 "$qemu" "$program" "$work/publish"
+    cmp "$work/publish/fresh.lxc" "$expected"
+    [[ -L "$work/publish/symlink.lxc" && $(cat "$work/publish/existing") == nochange ]]
+    [[ ! -e "$work/publish/nope.lxs" ]]
+    (timeout 15 "$qemu" "$program" "$work/race" race) & first=$!
+    (timeout 15 "$qemu" "$program" "$work/race" race) & second=$!
+    a=0; wait "$first" || a=$?
+    b=0; wait "$second" || b=$?
+    [[ ( $a == 0 && $b == 1 ) || ( $a == 1 && $b == 0 ) ]]
+    cmp "$work/race/fresh.lxc" "$expected"
+    [[ -z $(find "$work" -name '.laxis-lib-*' -print) ]]
+    echo 'PASS: production native owner produces independent exact LAXLIB1 artifacts, executes the verified root export, and atomically publishes without clobbering'
+    exit
+fi
 if [[ ${1:-} == --emit-closed-library-lowering-fixture ]]; then
     (( $# == 4 )) || { echo 'Usage: --emit-closed-library-lowering-fixture LAXIS_BOOTSTRAP SDK_LLVM_BIN EXISTING_OUTPUT_DIR' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)

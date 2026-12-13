@@ -261,9 +261,13 @@ self-tail calls and checked same-unit/direct-import calls to ARM64 words
 inside that owner. It returns typed export ordinals, names and offsets; it
 rejects unsupported syntax, over-budget code and duplicate global names.
 This stage does not yet support lexical `let` or all separate-scope name
-reuse. Packaged artifact publication and a production argv caller still
-need wiring. The isolated
-ARM64 probes do not wire `compile-library` or change the closed CLI path.
+reuse. The native owner can now encode the entire bounded LAXLIB1
+artifact from independent source snapshots and publish it via an explicit
+private directory descriptor with atomic no-clobber semantics. Its ARM64
+probe compares both independent outputs with the offline reference, invokes
+an exact verified export, and checks that competing writers publish one
+complete file. This does not wire the packaged `compile-library` argument
+path or change the stable closed CLI command.
 
 ## Android binary PPM codec
 
