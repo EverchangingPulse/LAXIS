@@ -2,7 +2,10 @@
 ; Close events before retiring the borrowed arena. The arena owner is
 ; distinct and remains responsible for maintaining the arena receipt.
 ; In-map trailer binds this particular registry to both receipts.
-(defn bceo_span () :i64 (* (+ (bce_words) 4) 8))
+; Four seal words, one non-owning image binding, independent admission and
+; invocation witness storage at each depth (0 through 64).
+(defn bceo_trailer_words () :i64 (+ 5 (* 65 8)))
+(defn bceo_span () :i64 (* (+ (bce_words) (bceo_trailer_words)) 8))
 (defn bceo_tag () :i64 5498704197976141154)
 (defn bceo_disjoint ((a :i64) (aw :i64) (b :i64) (bw :i64)) :i64
     (if (< a b) (= (< b (+ a (* aw 8))) 0) (= (< a (+ b (* bw 8))) 0)))

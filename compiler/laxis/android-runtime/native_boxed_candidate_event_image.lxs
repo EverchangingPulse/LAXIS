@@ -1,0 +1,33 @@
+; Non-owning relationship to the actual compiler image view. The enclosing
+; activation must keep the compiler catalogue and staged RX/R pages alive
+; until the private event owner (including its synchronous emissions) closes.
+(defn bcei_control ((registry :i64)) :i64
+    (word_buffer_get (bceo_trailer registry) 4 5))
+(defn bcei_disjoint ((registry :i64) (ctl :i64)) :i64
+    (if (word_buffer_valid ctl 9)
+        (let ((image (bcw_get ctl 4)) (span (bcw_get ctl 5))
+              (cat (bcw_get ctl 6)) (words (bcw_get ctl 7)))
+            (if (bcv_outside registry (bceo_span) ctl 72)
+                (if (bcv_outside registry (bceo_span) image span)
+                    (bcv_outside registry (bceo_span) cat (* words 8)) 0) 0))
+        0))
+(defn boxed_candidate_event_attach_image ((r :i64) (a :i64) (g :i64)
+                                         (ctl :i64)) :i64
+    (let ((registry (boxed_candidate_event_owner_borrow r a g)))
+        (if (< 0 registry)
+            (if (if (= (event_field registry 1) 0) (= (event_field registry 3) 0) 0)
+                (if (= (bcei_control registry) 0)
+                    (if (if (bcw_ready ctl a g (bcea_env registry)) (bcei_disjoint registry ctl) 0)
+                        (word_buffer_set (bceo_trailer registry) 4 5 ctl) -52)
+                    -50) -50)
+            -52)))
+(defn bcea_ready ((registry :i64) (a :i64) (g :i64) (env :i64)) :i64
+    (let ((ctl (bcei_control registry)))
+        (if (bcw_ready ctl a g env) (bcei_disjoint registry ctl) 0)))
+(defn bcea_acquire ((registry :i64) (a :i64) (g :i64) (env :i64)
+                    (closure :i64) (out :i64)) :i64
+    ; The adapter authenticates registry + receipt before choosing the
+    ; callback-depth-owned output. The matcher authenticates the image.
+    (let ((ctl (bcei_control registry)))
+        (if (if (= out (bcea_witness_slot registry 0)) 1 (= out (bcea_witness_slot registry 1)))
+            (bcw_acquire ctl a g env closure out) -52)))

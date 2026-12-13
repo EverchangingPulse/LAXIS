@@ -5,13 +5,22 @@
 (defn bceap_state () :i64 (static_word_buffer 6))
 (defn bceap_check ((actual :i64) (expected :i64) (failure :i64)) :i64
     (if (= actual expected) 0 (bceap_exit failure)))
-(defn bcea_catalogue ((a :i64) (g :i64) (env :i64) (closure :i64)) :i64
+(defn bceap_catalogue ((a :i64) (g :i64) (env :i64) (closure :i64)) :i64
     (let ((state (bceap_state)))
         (if (if (= a (bceap_a)) (= g 10) 0)
             (if (if (= closure (word_buffer_get state 1 6)) 1
                     (if (= closure (word_buffer_get state 2 6)) 1 (= closure (word_buffer_get state 3 6))))
                 (bceap_witness_addr)
                 (if (= closure (word_buffer_get state 4 6)) (bceap_nullary_witness_addr) 0)) 0)))
+(defn bcea_ready ((registry :i64) (a :i64) (g :i64) (env :i64)) :i64 1)
+(defn bcea_acquire ((registry :i64) (a :i64) (g :i64) (env :i64)
+                    (closure :i64) (out :i64)) :i64
+    (let ((w (bceap_catalogue a g env closure)))
+        (if (word_buffer_valid w 4)
+            (let ((d (word_buffer_set out 0 4 (word_buffer_get w 0 4)))
+                  (arity (word_buffer_set out 1 4 (word_buffer_get w 1 4)))
+                  (cap (word_buffer_set out 2 4 (word_buffer_get w 2 4))))
+                (word_buffer_set out 3 4 (word_buffer_get w 3 4))) -52)))
 (defn bcea_bool ((arena :i64) (on :i64)) :i64 (bcv_scalar arena 4 on))
 (defn bceap_raise ((arena :i64) (name :i64) (data :i64)) :i64
     (let ((text (bceap_text arena (bceap_topic_literal) 1)))

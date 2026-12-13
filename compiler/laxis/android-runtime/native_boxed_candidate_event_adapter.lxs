@@ -14,12 +14,14 @@
     (if (= handle 0) 0
         (let ((slot (bcv_slot arena handle)))
             (if (< 0 slot) (word_buffer_get slot 0 4) -52))))
+(defn bcea_witness_slot ((r :i64) (invoke :i64)) :i64
+    (+ (bceo_trailer r) (* 8 (+ 5 (+ (* 8 (event_field r 3)) (* 4 invoke))))))
 (defn bce_arity ((r :i64) (closure :i64)) :i64
     (if (bcea_authenticated r)
         (let ((a (bcea_backlink r 2)) (g (bcea_backlink r 3)) (env (bcea_env r)))
             ; Catalogue lookup is trusted owner code, not a guest descriptor.
-            (let ((w (bcea_catalogue a g env closure)))
-                (if (word_buffer_valid w 4)
+            (let ((w (bcea_witness_slot r 0)))
+                (if (= (bcea_acquire r a g env closure w) 0)
                     (bcv_guest_arity a g env closure (word_buffer_get w 0 4)
                         (word_buffer_get w 1 4) (word_buffer_get w 2 4)
                         (word_buffer_get w 3 4)) -52))) -52))
@@ -32,8 +34,8 @@
 (defn bce_callback ((r :i64) (id :i64) (closure :i64) (arg :i64)) :i64
     (if (bcea_authenticated r)
         (let ((a (bcea_backlink r 2)) (g (bcea_backlink r 3)) (env (bcea_env r)))
-            (let ((w (bcea_catalogue a g env closure)))
-                (if (word_buffer_valid w 4)
+            (let ((w (bcea_witness_slot r 1)))
+                (if (= (bcea_acquire r a g env closure w) 0)
                     ; Only this dispatcher's arity failure is projected.
                     ; A callback that raises any condition/status passes through.
                     (let ((arity (bcv_guest_arity a g env closure
@@ -45,7 +47,7 @@
 (defn boxed_candidate_event_on ((r :i64) (a :i64) (g :i64)
                                 (topic :i64) (closure :i64)) :i64
     (let ((registry (boxed_candidate_event_owner_borrow r a g)))
-        (if (< 0 registry)
+        (if (if (< 0 registry) (bcea_ready registry a g (bcea_env registry)) 0)
             (let ((kind (bcea_kind (word_buffer_get registry 4 5) topic)))
                 (if (< kind 0) kind
                     (if (= kind 7)
@@ -59,7 +61,7 @@
                         (bcea_project (bcea_env registry) 6 -10)))) -52)))
 (defn boxed_candidate_event_off ((r :i64) (a :i64) (g :i64) (id :i64)) :i64
     (let ((registry (boxed_candidate_event_owner_borrow r a g)))
-        (if (< 0 registry)
+        (if (if (< 0 registry) (bcea_ready registry a g (bcea_env registry)) 0)
             (let ((arena (word_buffer_get registry 4 5)))
                 (let ((kind (bcea_kind arena id)))
                     (if (< kind 0) kind
@@ -72,7 +74,7 @@
 (defn boxed_candidate_event_emit ((r :i64) (a :i64) (g :i64)
                                   (topic :i64) (arg :i64)) :i64
     (let ((registry (boxed_candidate_event_owner_borrow r a g)))
-        (if (< 0 registry)
+        (if (if (< 0 registry) (bcea_ready registry a g (bcea_env registry)) 0)
             (let ((arena (word_buffer_get registry 4 5)))
                 (let ((kind (bcea_kind arena topic)))
                     (if (if (< kind 0) 1 (< (bcea_kind arena arg) 0)) -52

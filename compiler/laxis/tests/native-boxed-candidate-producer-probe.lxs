@@ -6,7 +6,7 @@
                  (n :i64) (catalogue :i64)) :i64
     (if (< -1 (bwp_stage canonical candidate n image (bwp_stage_work) image 4096))
         (if (= (bwp_protect (+ image 16384) 16384 1) 0)
-            (if (= (bwp_protect image 16384 5) 0) (bwp_check base image catalogue) 0) 0) 0))
+            (if (= (bwp_protect image 16384 5) 0) (bpp_check_activation base image catalogue) 0) 0) 0))
 (defn bpp_equal ((a :i64) (b :i64) (i :i64)) :i64
     (if (= i 12) 1
         (if (= (word_buffer_get a i 12) (word_buffer_get b i 12))

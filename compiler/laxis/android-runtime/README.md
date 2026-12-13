@@ -925,3 +925,14 @@ an exact retry while the child remains sealed. The fixture injects each
 retirement fault separately, then verifies the copied condition in the parent
 after unmapping the child. The private child-retirement seam is still
 fixture-owned; this is not a switch of the Studio route.
+
+The separate offline `--boxed-candidate-event-image-probe` exercises the
+producer's actual paired and protected compiler catalogue with the normal
+sealed-image stage. The event owner holds a non-owning reference to that
+view and uses separate four-word admission and invocation witnesses for
+each depth. Unbound, altered phase, foreign generation, and interior
+descriptor uses are rejected. The callback comes from the staged compiler
+image, not the fixture's own code or descriptor; it observes two different
+values of a mutable lexical cell. The fixture closes the event owner before
+retiring the view. Local test activation still supplies the expanded child
+storage; no stock dispatch or compiler import privilege is changed.
