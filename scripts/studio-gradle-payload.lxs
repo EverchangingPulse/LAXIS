@@ -85,18 +85,50 @@
     "editor-refactor-class-native.lxc" "editor-refactor-move-native.lxc" "editor-symbol-native.lxc"
     "editor-test-explorer-native.lxc" "editor-voice-code-native.lxc"))
 
+; Release core always selects the compiled project-apk snapshot route. The
+; trusted SDK links the selected project, not a prebuilt template ELF.
 (defn studio-gradle-feature-files ()
   '("native-startup/studio.lxc"
     "native-startup/src/lib/alien-git.lxs" "native-startup/src/lib/math.lxs"
     "native-startup/src/lib/sequence.lxs" "native-startup/src/lib/editor.lxs"
     "native-startup/src/lib/ui.lxs" "native-startup/src/lib/bytecode.lxs"
     "studio-upgrade-baseline" "git-ca.pem"
-    "apk-template/laxis-runtime.apk" "apk-template/counter.lxs" "apk-template/counter-tests.lxs"))
+    "apk-template/counter.lxs" "apk-template/counter-tests.lxs"))
 
 (defn studio-gradle-payload-inventory ()
   (list true (apply text+ (append
     (map (fn (name) (text+ "compiled/" name "\n")) (studio-gradle-compiled-inputs))
     (map (fn (name) (text+ name "\n")) (studio-gradle-feature-files))))))
+
+; Optional archived shell ABI; exact names/count prevent accidental source,
+; project-specific assets, duplicate entries and unrelated launcher libraries.
+(defn studio-app-template-entry (name)
+  (cond
+    ((eq? name "AndroidManifest.xml") 'manifest)
+    ((eq? name "classes.dex") 'dex)
+    ((eq? name "resources.arsc") 'resources)
+    ((eq? name "lib/arm64-v8a/liblaxis_app.so") 'arm64-library)
+    ((eq? name "assets/laxis-linked") 'linked-profile)
+    ((eq? name "res/drawable-nodpi/laxis_icon.png") 'icon)
+    ((eq? name "res/drawable-nodpi-v4/laxis_icon.png") 'icon)
+    (else nil)))
+
+(defn studio-app-template-entries? (text pos count seen)
+  (if (= pos (text-length text)) (if (= count 6) (= (length seen) 6) false)
+    (if (= count 6) false
+      (let ((next (studio-payload-line text pos)))
+        (let ((kind (studio-app-template-entry (car next))))
+          (if (if (null? kind) false
+                (reduce (fn (fresh previous) (if fresh (not (eq? kind previous)) false))
+                        seen true))
+            (studio-app-template-entries? text (at next 1) (+ count 1) (cons kind seen))
+            false))))))
+
+(defn studio-verify-optional-app-template (entries)
+  (let ((text (read-text-file entries)))
+    (if (studio-app-template-entries? text 0 0 nil)
+      (list true "Optional standalone template paths match the linked-only ABI")
+      (list false "Invalid, duplicate or unrecognized standalone template entries"))))
 
 (defn studio-payload-hex-text? (text)
   (reduce (fn (ok n)

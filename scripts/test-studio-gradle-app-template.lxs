@@ -1,0 +1,23 @@
+; Append to studio-gradle-payload.lxs and call-task check-studio-gradle-app-template.
+(defn check-studio-gradle-app-template ()
+  (let ((entries
+         (text+ "AndroidManifest.xml\nclasses.dex\nresources.arsc\n"
+                "lib/arm64-v8a/liblaxis_app.so\nassets/laxis-linked\n"))
+        (icon "res/drawable-nodpi-v4/laxis_icon.png\n")
+        (alternate "res/drawable-nodpi/laxis_icon.png\n")
+        (inventory (at (studio-gradle-payload-inventory) 1)))
+    (let ((checks
+           (list (studio-app-template-entries? (text+ entries icon) 0 0 nil)
+                 (studio-app-template-entries? (text+ alternate entries) 0 0 nil)
+                 (not (studio-app-template-entries? entries 0 0 nil))
+                 (not (studio-app-template-entries? (text+ entries icon alternate) 0 0 nil))
+                 (not (studio-app-template-entries? (text+ entries "assets/app.lxs\n") 0 0 nil))
+                 (not (studio-app-template-entries? (text+ entries "assets/app.lxc\n") 0 0 nil))
+                 (not (studio-app-template-entries? (text+ entries icon "assets/unknown.nlir\n") 0 0 nil))
+                 (not (studio-app-template-entries? (text+ entries "assets/laxis-linked\n") 0 0 nil))
+                 (not (studio-payload-has? inventory "apk-template/laxis-runtime.apk\n"))
+                 (studio-payload-has? inventory "apk-template/counter.lxs\n")
+                 (studio-payload-has? inventory "apk-template/counter-tests.lxs\n"))))
+      (if (reduce (fn (ok check) (if ok check false)) checks true)
+        (list true "11 linked Studio template policy checks passed")
+        (list false "Linked Studio template policy regression")))))

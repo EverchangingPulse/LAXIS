@@ -69,11 +69,16 @@ verify_features() {
         echo 'Offline proof startup assets are not a Gradle release payload.' >&2
         bad=1
     fi
-    if [[ -s "$payload/apk-template/laxis-runtime.apk" ]]; then
-        if ! unzip -Z1 "$payload/apk-template/laxis-runtime.apk" > "$work/template-entries" ||
-                ! grep -Fxq 'assets/laxis-linked' "$work/template-entries" ||
-                grep -Eq '^assets/(app[.](lxs|lxc)|.*[.]nlir)$' "$work/template-entries"; then
-            echo 'Gradle app template must be linked-only; no historical source image.' >&2
+    # Normal release selects Studio's linked project export; this optional
+    # compatibility asset is neither an export prerequisite nor a producer receipt.
+    path="$payload/apk-template/laxis-runtime.apk"
+    if [[ -e "$path" || -L "$path" ]]; then
+        if [[ ! -s "$path" || ! -f "$path" || -L "$path" || $(realpath -e -- "$path") != "$path" ]] ||
+                (( $(stat -c %s -- "$path") > 48 * 1024 * 1024 )) ||
+                ! unzip -Z1 "$path" | head -c 8193 > "$work/template-entries" ||
+                ! "$bootstrap" call-task "$policy" studio-verify-optional-app-template "$work/template-entries" ||
+                ! (set -o pipefail; unzip -p "$path" assets/laxis-linked | cmp -s - <(printf 'LAXIS-LINKED-APP-1\n')); then
+            echo 'Optional Gradle app template must match the linked-only archive contract.' >&2
             bad=1
         fi
     fi
