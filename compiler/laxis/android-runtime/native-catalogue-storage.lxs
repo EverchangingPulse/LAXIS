@@ -1,0 +1,68 @@
+; Authority boundary for named native callables. Only a build-owned,
+; immutable descriptor table can be supplied by the existing linker ABI.
+; Guest handles resolve to bounded table indices; neither source values
+; nor serialized startup records supply a code address.
+(defn catalogue_storage_arena ((env :i64)) :i64
+    (catalogue_load env))
+(defn catalogue_storage_ready ((env :i64)) :i64
+    (if (= env 0) 0 (= (= (catalogue_storage_arena env) 0) 0)))
+(defn catalogue_storage_installed ((env :i64)) :i64
+    (catalogue_load (+ env 104)))
+(defn catalogue_storage_pristine ((env :i64)) :i64
+    (if (= (catalogue_load (+ env 72)) 0)
+        (if (= (catalogue_load (+ env 56)) 1)
+            (= (catalogue_load (+ env 64)) 0) 0)
+        0))
+(defn catalogue_storage_store ((env :i64) (entries :i64) (count :i64)) :i64
+    (catalogue_store_pair (+ env 96) entries count))
+
+(defn catalogue_storage_descriptor ((entries :i64) (index :i64)) :i64
+    (+ entries (* index 16)))
+
+(defn catalogue_storage_descriptor_arity ((entries :i64) (index :i64)) :i64
+    (let ((row (catalogue_storage_descriptor entries index)))
+        (if (= (catalogue_load (+ row 8)) 0) -1 (catalogue_load row))))
+
+(defn catalogue_storage_arity ((env :i64) (index :i64)) :i64
+    (catalogue_load (catalogue_storage_descriptor (catalogue_load (+ env 96)) index)))
+
+(defn catalogue_storage_argument_kind ((env :i64) (args :i64) (index :i64)) :i64
+    (catalogue_kind (catalogue_storage_arena env) (catalogue_load (+ args (* index 8)))))
+
+(defn catalogue_storage_entry ((env :i64) (index :i64)) :i64
+    (let ((count (catalogue_storage_installed env)) (table (catalogue_load (+ env 96))))
+        (if (if (= table 0) 0
+                (if (< -1 index) (if (< index count) (< count 65537) 0) 0))
+            (catalogue_load (+ (catalogue_storage_descriptor table index) 8)) 0)))
+
+(defn catalogue_storage_dispatch ((env :i64) (index :i64) (args :i64) (count :i64)) :i64
+    (if (catalogue_storage_ready env)
+        (let ((entry (catalogue_storage_entry env index)))
+            (if (= entry 0) -50
+                (if (if (< -1 count) (if (< count 33) (= count (catalogue_storage_arity env index)) 0) 0)
+                    (if (if (= count 0) 1 (= (= args 0) 0))
+                        (catalogue_invoke env args count entry) -51)
+                    -51)))
+        -50))
+
+; Retain the guards at the public host ABI. The existing checked LAXIS
+; installer/dispatcher remains the sole owner of arity and handle policy.
+(defn catalogue_storage_install ((env :i64) (entries :i64) (count :i64)) :i64
+    (if (catalogue_storage_ready env) (catalogue_install env entries count) -50))
+(defn catalogue_storage_initializer ((env :i64) (index :i64)) :i64
+    (if (if (catalogue_storage_ready env) (= (= (catalogue_load (+ env 72)) 0) 0) 0)
+        (catalogue_initialize env index) -50))
+(defn catalogue_storage_callable_arity ((env :i64) (handle :i64)) :i64
+    (if (catalogue_storage_ready env) (catalogue_callable_arity env handle) -50))
+(defn catalogue_storage_function_new ((env :i64) (index :i64)) :i64
+    (if (catalogue_storage_ready env) (catalogue_make env index) -50))
+(defn catalogue_storage_call ((env :i64) (function :i64) (expected :i64)
+                              (args :i64) (count :i64)) :i64
+    (if (catalogue_storage_ready env) (catalogue_apply env function expected args count) -50))
+(defn catalogue_storage_call_binding ((env :i64) (frame :i64) (name :i64) (length :i64)
+                                      (expected :i64) (args :i64) (count :i64)
+                                      (preview :i64)) :i64
+    (if (catalogue_storage_ready env)
+        (let ((function (catalogue_lookup env frame name length preview)))
+            (if (< function 0) function (catalogue_storage_call env function expected args count)))
+        -50))

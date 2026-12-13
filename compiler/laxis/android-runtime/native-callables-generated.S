@@ -45403,3 +45403,1002 @@ laxis_native_source_symbol:
 1:  mov x0, #-52
     ret
 .size laxis_native_source_symbol, .-laxis_native_source_symbol
+
+.text
+.p2align 2
+.global laxis_reader_catalogue_storage_arena
+.type laxis_reader_catalogue_storage_arena,%function
+laxis_reader_catalogue_storage_arena:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_arena_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_catalogue_ldr
+    add sp, sp, #16
+    b .Llaxis_reader_catalogue_storage_arena_body_return
+.Llaxis_reader_catalogue_storage_arena_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_arena, .-laxis_reader_catalogue_storage_arena
+.p2align 2
+.global laxis_reader_catalogue_storage_ready
+.type laxis_reader_catalogue_storage_ready,%function
+laxis_reader_catalogue_storage_ready:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_ready_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_catalogue_storage_ready_f
+    movz x0, #0
+    b .Llaxis_reader_catalogue_storage_ready_body_return
+.Llaxis_reader_catalogue_storage_ready_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_catalogue_storage_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_catalogue_storage_ready_body_return
+.Llaxis_reader_catalogue_storage_ready_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_ready, .-laxis_reader_catalogue_storage_ready
+.p2align 2
+.global laxis_reader_catalogue_storage_installed
+.type laxis_reader_catalogue_storage_installed,%function
+laxis_reader_catalogue_storage_installed:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_installed_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #104
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_catalogue_ldr
+    add sp, sp, #16
+    b .Llaxis_reader_catalogue_storage_installed_body_return
+.Llaxis_reader_catalogue_storage_installed_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_installed, .-laxis_reader_catalogue_storage_installed
+.p2align 2
+.global laxis_reader_catalogue_storage_pristine
+.type laxis_reader_catalogue_storage_pristine,%function
+laxis_reader_catalogue_storage_pristine:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_pristine_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #72
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_catalogue_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_catalogue_storage_pristine_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #56
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_catalogue_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_catalogue_storage_pristine_tf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #64
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_catalogue_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_catalogue_storage_pristine_body_return
+.Llaxis_reader_catalogue_storage_pristine_tf:
+    movz x0, #0
+    b .Llaxis_reader_catalogue_storage_pristine_body_return
+.Llaxis_reader_catalogue_storage_pristine_f:
+    movz x0, #0
+    b .Llaxis_reader_catalogue_storage_pristine_body_return
+.Llaxis_reader_catalogue_storage_pristine_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_pristine, .-laxis_reader_catalogue_storage_pristine
+.p2align 2
+.global laxis_reader_catalogue_storage_store
+.type laxis_reader_catalogue_storage_store,%function
+laxis_reader_catalogue_storage_store:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_store_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #96
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_catalogue_stp
+    add sp, sp, #48
+    b .Llaxis_reader_catalogue_storage_store_body_return
+.Llaxis_reader_catalogue_storage_store_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_store, .-laxis_reader_catalogue_storage_store
+.p2align 2
+.global laxis_reader_catalogue_storage_descriptor
+.type laxis_reader_catalogue_storage_descriptor,%function
+laxis_reader_catalogue_storage_descriptor:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_descriptor_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #16
+    ldr x9, [sp], #16
+    mul x0, x9, x0
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    b .Llaxis_reader_catalogue_storage_descriptor_body_return
+.Llaxis_reader_catalogue_storage_descriptor_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_descriptor, .-laxis_reader_catalogue_storage_descriptor
+.p2align 2
+.global laxis_reader_catalogue_storage_descriptor_arity
+.type laxis_reader_catalogue_storage_descriptor_arity,%function
+laxis_reader_catalogue_storage_descriptor_arity:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_descriptor_arity_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_catalogue_storage_descriptor
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #8
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_catalogue_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_catalogue_storage_descriptor_arity_lf
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_catalogue_storage_descriptor_arity_body_return
+.Llaxis_reader_catalogue_storage_descriptor_arity_lf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_catalogue_ldr
+    add sp, sp, #16
+    b .Llaxis_reader_catalogue_storage_descriptor_arity_body_return
+.Llaxis_reader_catalogue_storage_descriptor_arity_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_descriptor_arity, .-laxis_reader_catalogue_storage_descriptor_arity
+.p2align 2
+.global laxis_reader_catalogue_storage_arity
+.type laxis_reader_catalogue_storage_arity,%function
+laxis_reader_catalogue_storage_arity:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_arity_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #96
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_catalogue_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_catalogue_storage_descriptor
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_catalogue_ldr
+    add sp, sp, #16
+    b .Llaxis_reader_catalogue_storage_arity_body_return
+.Llaxis_reader_catalogue_storage_arity_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_arity, .-laxis_reader_catalogue_storage_arity
+.p2align 2
+.global laxis_reader_catalogue_storage_argument_kind
+.type laxis_reader_catalogue_storage_argument_kind,%function
+laxis_reader_catalogue_storage_argument_kind:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_argument_kind_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_catalogue_storage_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #8
+    ldr x9, [sp], #16
+    mul x0, x9, x0
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_catalogue_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_kind
+    add sp, sp, #32
+    b .Llaxis_reader_catalogue_storage_argument_kind_body_return
+.Llaxis_reader_catalogue_storage_argument_kind_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_argument_kind, .-laxis_reader_catalogue_storage_argument_kind
+.p2align 2
+.global laxis_reader_catalogue_storage_entry
+.type laxis_reader_catalogue_storage_entry,%function
+laxis_reader_catalogue_storage_entry:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_entry_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_catalogue_storage_installed
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #96
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_catalogue_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_catalogue_storage_entry_lqf
+    movz x0, #0
+    b .Llaxis_reader_catalogue_storage_entry_lqj
+.Llaxis_reader_catalogue_storage_entry_lqf:
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_catalogue_storage_entry_lqef
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_catalogue_storage_entry_lqetf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    movk x0, #1, lsl #16
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    b .Llaxis_reader_catalogue_storage_entry_lqetj
+.Llaxis_reader_catalogue_storage_entry_lqetf:
+    movz x0, #0
+.Llaxis_reader_catalogue_storage_entry_lqetj:
+    b .Llaxis_reader_catalogue_storage_entry_lqej
+.Llaxis_reader_catalogue_storage_entry_lqef:
+    movz x0, #0
+.Llaxis_reader_catalogue_storage_entry_lqej:
+.Llaxis_reader_catalogue_storage_entry_lqj:
+    cbz x0, .Llaxis_reader_catalogue_storage_entry_lf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_catalogue_storage_descriptor
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #8
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_catalogue_ldr
+    add sp, sp, #16
+    b .Llaxis_reader_catalogue_storage_entry_body_return
+.Llaxis_reader_catalogue_storage_entry_lf:
+    movz x0, #0
+    b .Llaxis_reader_catalogue_storage_entry_body_return
+.Llaxis_reader_catalogue_storage_entry_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_entry, .-laxis_reader_catalogue_storage_entry
+.p2align 2
+.global laxis_reader_catalogue_storage_dispatch
+.type laxis_reader_catalogue_storage_dispatch,%function
+laxis_reader_catalogue_storage_dispatch:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_dispatch_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_catalogue_storage_ready
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_catalogue_storage_dispatch_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_catalogue_storage_entry
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_catalogue_storage_dispatch_tlf
+    movz x0, #65486
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_catalogue_storage_dispatch_body_return
+.Llaxis_reader_catalogue_storage_dispatch_tlf:
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_catalogue_storage_dispatch_tleqf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #33
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_catalogue_storage_dispatch_tleqtf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_catalogue_storage_arity
+    add sp, sp, #32
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_catalogue_storage_dispatch_tleqtj
+.Llaxis_reader_catalogue_storage_dispatch_tleqtf:
+    movz x0, #0
+.Llaxis_reader_catalogue_storage_dispatch_tleqtj:
+    b .Llaxis_reader_catalogue_storage_dispatch_tleqj
+.Llaxis_reader_catalogue_storage_dispatch_tleqf:
+    movz x0, #0
+.Llaxis_reader_catalogue_storage_dispatch_tleqj:
+    cbz x0, .Llaxis_reader_catalogue_storage_dispatch_tlef
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_catalogue_storage_dispatch_tletqf
+    movz x0, #1
+    b .Llaxis_reader_catalogue_storage_dispatch_tletqj
+.Llaxis_reader_catalogue_storage_dispatch_tletqf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+.Llaxis_reader_catalogue_storage_dispatch_tletqj:
+    cbz x0, .Llaxis_reader_catalogue_storage_dispatch_tletf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_catalogue_invoke
+    add sp, sp, #64
+    b .Llaxis_reader_catalogue_storage_dispatch_body_return
+.Llaxis_reader_catalogue_storage_dispatch_tletf:
+    movz x0, #65485
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_catalogue_storage_dispatch_body_return
+.Llaxis_reader_catalogue_storage_dispatch_tlef:
+    movz x0, #65485
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_catalogue_storage_dispatch_body_return
+.Llaxis_reader_catalogue_storage_dispatch_f:
+    movz x0, #65486
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_catalogue_storage_dispatch_body_return
+.Llaxis_reader_catalogue_storage_dispatch_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_dispatch, .-laxis_reader_catalogue_storage_dispatch
+.p2align 2
+.global laxis_reader_catalogue_storage_install
+.type laxis_reader_catalogue_storage_install,%function
+laxis_reader_catalogue_storage_install:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_install_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_catalogue_storage_ready
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_catalogue_storage_install_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_native_install
+    add sp, sp, #48
+    b .Llaxis_reader_catalogue_storage_install_body_return
+.Llaxis_reader_catalogue_storage_install_f:
+    movz x0, #65486
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_catalogue_storage_install_body_return
+.Llaxis_reader_catalogue_storage_install_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_install, .-laxis_reader_catalogue_storage_install
+.p2align 2
+.global laxis_reader_catalogue_storage_initializer
+.type laxis_reader_catalogue_storage_initializer,%function
+laxis_reader_catalogue_storage_initializer:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_initializer_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_catalogue_storage_ready
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_catalogue_storage_initializer_qf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #72
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_catalogue_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_catalogue_storage_initializer_qj
+.Llaxis_reader_catalogue_storage_initializer_qf:
+    movz x0, #0
+.Llaxis_reader_catalogue_storage_initializer_qj:
+    cbz x0, .Llaxis_reader_catalogue_storage_initializer_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_native_initialize
+    add sp, sp, #32
+    b .Llaxis_reader_catalogue_storage_initializer_body_return
+.Llaxis_reader_catalogue_storage_initializer_f:
+    movz x0, #65486
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_catalogue_storage_initializer_body_return
+.Llaxis_reader_catalogue_storage_initializer_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_initializer, .-laxis_reader_catalogue_storage_initializer
+.p2align 2
+.global laxis_reader_catalogue_storage_callable_arity
+.type laxis_reader_catalogue_storage_callable_arity,%function
+laxis_reader_catalogue_storage_callable_arity:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_callable_arity_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_catalogue_storage_ready
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_catalogue_storage_callable_arity_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_native_callable_arity
+    add sp, sp, #32
+    b .Llaxis_reader_catalogue_storage_callable_arity_body_return
+.Llaxis_reader_catalogue_storage_callable_arity_f:
+    movz x0, #65486
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_catalogue_storage_callable_arity_body_return
+.Llaxis_reader_catalogue_storage_callable_arity_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_callable_arity, .-laxis_reader_catalogue_storage_callable_arity
+.p2align 2
+.global laxis_reader_catalogue_storage_function_new
+.type laxis_reader_catalogue_storage_function_new,%function
+laxis_reader_catalogue_storage_function_new:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_function_new_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_catalogue_storage_ready
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_catalogue_storage_function_new_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_native_make
+    add sp, sp, #32
+    b .Llaxis_reader_catalogue_storage_function_new_body_return
+.Llaxis_reader_catalogue_storage_function_new_f:
+    movz x0, #65486
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_catalogue_storage_function_new_body_return
+.Llaxis_reader_catalogue_storage_function_new_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_function_new, .-laxis_reader_catalogue_storage_function_new
+.p2align 2
+.global laxis_reader_catalogue_storage_call
+.type laxis_reader_catalogue_storage_call,%function
+laxis_reader_catalogue_storage_call:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_call_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_catalogue_storage_ready
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_catalogue_storage_call_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_native_apply
+    add sp, sp, #80
+    b .Llaxis_reader_catalogue_storage_call_body_return
+.Llaxis_reader_catalogue_storage_call_f:
+    movz x0, #65486
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_catalogue_storage_call_body_return
+.Llaxis_reader_catalogue_storage_call_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_call, .-laxis_reader_catalogue_storage_call
+.p2align 2
+.global laxis_reader_catalogue_storage_call_binding
+.type laxis_reader_catalogue_storage_call_binding,%function
+laxis_reader_catalogue_storage_call_binding:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
+    str x6, [sp, #-16]!
+    str x7, [sp, #-16]!
+.Llaxis_reader_catalogue_storage_call_binding_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_catalogue_storage_ready
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_catalogue_storage_call_binding_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_environment_lookup
+    add sp, sp, #80
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_catalogue_storage_call_binding_tlf
+    sub x9, x29, #144
+    ldr x0, [x9]
+    b .Llaxis_reader_catalogue_storage_call_binding_body_return
+.Llaxis_reader_catalogue_storage_call_binding_tlf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_catalogue_storage_call
+    add sp, sp, #80
+    b .Llaxis_reader_catalogue_storage_call_binding_body_return
+.Llaxis_reader_catalogue_storage_call_binding_f:
+    movz x0, #65486
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_catalogue_storage_call_binding_body_return
+.Llaxis_reader_catalogue_storage_call_binding_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_catalogue_storage_call_binding, .-laxis_reader_catalogue_storage_call_binding
+.section .note.GNU-stack,"",%progbits
+.text
+.p2align 2
+.hidden laxis_catalogue_ldr
+laxis_catalogue_ldr:
+    ldr x0, [x0]
+    ret
+.hidden laxis_catalogue_stp
+laxis_catalogue_stp:
+    stp x1, x2, [x0]
+    mov x0, xzr
+    ret
+.hidden laxis_catalogue_invoke
+laxis_catalogue_invoke:
+    br x3
+.global laxis_native_installed
+.hidden laxis_native_installed
+.set laxis_native_installed,laxis_reader_catalogue_storage_installed
+.hidden laxis_reader_catalogue_storage_installed
+.global laxis_native_pristine
+.hidden laxis_native_pristine
+.set laxis_native_pristine,laxis_reader_catalogue_storage_pristine
+.hidden laxis_reader_catalogue_storage_pristine
+.global laxis_native_store_catalogue
+.hidden laxis_native_store_catalogue
+.set laxis_native_store_catalogue,laxis_reader_catalogue_storage_store
+.hidden laxis_reader_catalogue_storage_store
+.global laxis_native_descriptor_arity
+.hidden laxis_native_descriptor_arity
+.set laxis_native_descriptor_arity,laxis_reader_catalogue_storage_descriptor_arity
+.hidden laxis_reader_catalogue_storage_descriptor_arity
+.global laxis_native_arity
+.hidden laxis_native_arity
+.set laxis_native_arity,laxis_reader_catalogue_storage_arity
+.hidden laxis_reader_catalogue_storage_arity
+.global laxis_native_arena
+.hidden laxis_native_arena
+.set laxis_native_arena,laxis_reader_catalogue_storage_arena
+.hidden laxis_reader_catalogue_storage_arena
+.global laxis_native_arg_kind
+.hidden laxis_native_arg_kind
+.set laxis_native_arg_kind,laxis_reader_catalogue_storage_argument_kind
+.hidden laxis_reader_catalogue_storage_argument_kind
+.global laxis_native_dispatch
+.hidden laxis_native_dispatch
+.set laxis_native_dispatch,laxis_reader_catalogue_storage_dispatch
+.hidden laxis_reader_catalogue_storage_dispatch
+.global laxis_native_catalogue_install
+.set laxis_native_catalogue_install,laxis_reader_catalogue_storage_install
+.hidden laxis_reader_catalogue_storage_install
+.global laxis_native_initializer
+.set laxis_native_initializer,laxis_reader_catalogue_storage_initializer
+.hidden laxis_reader_catalogue_storage_initializer
+.global laxis_native_callable_arity
+.set laxis_native_callable_arity,laxis_reader_catalogue_storage_callable_arity
+.hidden laxis_reader_catalogue_storage_callable_arity
+.global laxis_native_function_new
+.set laxis_native_function_new,laxis_reader_catalogue_storage_function_new
+.hidden laxis_reader_catalogue_storage_function_new
+.global laxis_native_call
+.set laxis_native_call,laxis_reader_catalogue_storage_call
+.hidden laxis_reader_catalogue_storage_call
+.global laxis_native_call_binding
+.set laxis_native_call_binding,laxis_reader_catalogue_storage_call_binding
+.hidden laxis_reader_catalogue_storage_call_binding
+.hidden laxis_reader_catalogue_storage_ready
+.hidden laxis_reader_catalogue_storage_descriptor
+.hidden laxis_reader_catalogue_storage_entry

@@ -6,14 +6,6 @@
 #define INTERNAL __attribute__((visibility("hidden")))
 
 extern int64_t laxis_arena_kind(void*,int64_t);
-extern int64_t laxis_reader_native_install(struct laxis_environment*,
-    const struct laxis_native_descriptor*,int64_t);
-extern int64_t laxis_reader_native_initialize(struct laxis_environment*,int64_t);
-extern int64_t laxis_reader_native_callable_arity(struct laxis_environment*,int64_t);
-extern int64_t laxis_reader_native_make(struct laxis_environment*,int64_t);
-extern int64_t laxis_reader_native_apply(struct laxis_environment*,int64_t,int64_t,
-    const int64_t*,int64_t);
-
 extern int64_t laxis_arena_scalar(void*,int64_t,int64_t);
 extern int64_t laxis_arena_scalar_payload(void*,int64_t);
 
@@ -48,41 +40,6 @@ INTERNAL int64_t laxis_native_condition_cause(struct laxis_environment *env,int6
 extern int64_t laxis_native_intern_build_symbol(struct laxis_environment*,const unsigned char*,int64_t);
 extern int64_t laxis_reader_native_condition_make(struct laxis_environment*,int64_t,int64_t,int64_t,int64_t);
 extern int64_t laxis_reader_native_condition_raise(struct laxis_environment*,int64_t);
-INTERNAL int64_t laxis_native_installed(const struct laxis_environment *env) {
-    return env->native_count;
-}
-INTERNAL int64_t laxis_native_pristine(const struct laxis_environment *env) {
-    return !env->open && env->committed_frames==1 && env->committed_rows==0;
-}
-INTERNAL int64_t laxis_native_store_catalogue(struct laxis_environment *env,
-        const struct laxis_native_descriptor *entries,int64_t count) {
-    env->native_entries=entries;
-    env->native_count=count;
-    return 0;
-}
-INTERNAL int64_t laxis_native_descriptor_arity(const struct laxis_native_descriptor *entries,int64_t i) {
-    return entries[i].entry ? entries[i].arity : -1;
-}
-INTERNAL int64_t laxis_native_arity(const struct laxis_environment *env,int64_t i) {
-    return env->native_entries[i].arity;
-}
-INTERNAL void *laxis_native_arena(const struct laxis_environment *env) {
-    return env->arena;
-}
-INTERNAL int64_t laxis_native_arg_kind(struct laxis_environment *env,const int64_t *args,int64_t i) {
-    return laxis_arena_kind(env->arena,args[i]);
-}
-INTERNAL int64_t laxis_native_dispatch(struct laxis_environment *env,int64_t i,
-        const int64_t *args,int64_t argc) {
-    return env->native_entries[i].entry(env,args,argc);
-}
-int64_t laxis_native_catalogue_install(struct laxis_environment *env,
-        const struct laxis_native_descriptor *entries,int64_t count) {
-    return env && env->arena ? laxis_reader_native_install(env,entries,count) : -50;
-}
-int64_t laxis_native_initializer(struct laxis_environment *env,int64_t index) {
-    return env && env->arena && env->open ? laxis_reader_native_initialize(env,index) : -50;
-}
 /* Private compiler ABI. Descriptors are emitted in relro, never decoded
  * from source, user values or an image. Capture lists hold local handles. */
 struct laxis_closure_slot { const struct laxis_closure_descriptor *code; int64_t captures; };
@@ -577,23 +534,4 @@ INTERNAL int64_t laxis_native_closure_dispatch(struct laxis_environment *env,int
     }
     if (list) return -52;
     return slot.code->entry(env,actual,argc+slot.code->captures);
-}
-
-int64_t laxis_native_callable_arity(struct laxis_environment *env,int64_t handle) {
-    return env && env->arena ? laxis_reader_native_callable_arity(env,handle) : -50;
-}
-
-int64_t laxis_native_function_new(struct laxis_environment *env,int64_t index) {
-    return env && env->arena ? laxis_reader_native_make(env,index) : -50;
-}
-int64_t laxis_native_call(struct laxis_environment *env,int64_t function,int64_t expected,
-        const int64_t *args,int64_t argc) {
-    return env && env->arena ? laxis_reader_native_apply(env,function,expected,args,argc) : -50;
-}
-int64_t laxis_native_call_binding(struct laxis_environment *env,int64_t frame,
-        const unsigned char *name,int64_t length,int64_t expected,
-        const int64_t *args,int64_t argc,int64_t preview) {
-    if (!env || !env->arena) return -50;
-    const int64_t fn=laxis_environment_lookup(env,frame,name,length,preview);
-    return fn < 0 ? fn : laxis_native_call(env,fn,expected,args,argc);
 }

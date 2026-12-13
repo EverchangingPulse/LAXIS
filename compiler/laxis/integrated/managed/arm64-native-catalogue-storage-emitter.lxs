@@ -1,0 +1,33 @@
+(defn catalogue-storage-aliases (pairs hidden)
+    (if (null? pairs) ""
+        (let ((name (car (car pairs))) (target (car (cdr (car pairs)))))
+            (text+ ".global laxis_native_" name "\n"
+                   (if hidden (text+ ".hidden laxis_native_" name "\n") "")
+                   ".set laxis_native_" name ",laxis_reader_catalogue_storage_" target
+                   "\n.hidden laxis_reader_catalogue_storage_" target "\n"
+                   (catalogue-storage-aliases (cdr pairs) hidden)))))
+
+(defn emit-catalogue-storage (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((catalogue_load 1 "laxis_catalogue_ldr")
+                     (catalogue_store_pair 3 "laxis_catalogue_stp")
+                     (catalogue_kind 2 "laxis_arena_kind")
+                     (catalogue_invoke 4 "laxis_catalogue_invoke")
+                     (catalogue_install 3 "laxis_reader_native_install")
+                     (catalogue_initialize 2 "laxis_reader_native_initialize")
+                     (catalogue_callable_arity 2 "laxis_reader_native_callable_arity")
+                     (catalogue_make 2 "laxis_reader_native_make")
+                     (catalogue_apply 5 "laxis_reader_native_apply")
+                     (catalogue_lookup 5 "laxis_environment_lookup")))
+            ".text\n.p2align 2\n.hidden laxis_catalogue_ldr\nlaxis_catalogue_ldr:\n    ldr x0, [x0]\n    ret\n"
+            ".hidden laxis_catalogue_stp\nlaxis_catalogue_stp:\n    stp x1, x2, [x0]\n    mov x0, xzr\n    ret\n"
+            ".hidden laxis_catalogue_invoke\nlaxis_catalogue_invoke:\n    br x3\n"
+            (catalogue-storage-aliases '((installed installed) (pristine pristine) (store_catalogue store)
+              (descriptor_arity descriptor_arity) (arity arity) (arena arena) (arg_kind argument_kind)
+              (dispatch dispatch)) true)
+            (catalogue-storage-aliases '((catalogue_install install) (initializer initializer)
+              (callable_arity callable_arity) (function_new function_new) (call call)
+              (call_binding call_binding)) false)
+            ".hidden laxis_reader_catalogue_storage_ready\n.hidden laxis_reader_catalogue_storage_descriptor\n"
+            ".hidden laxis_reader_catalogue_storage_entry\n")))
