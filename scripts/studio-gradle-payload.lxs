@@ -148,3 +148,82 @@
           (list true "Git tooling ownership is explicitly required (no shell PATH fallback)")
           (list false "Invalid Gradle Git tooling ownership metadata")))
       (list false "Invalid Gradle Git tooling ownership metadata"))))
+
+; The wiki-only producer pins renderer dependencies as well as the six
+; published sources. Keep the existing editable Wiki and display untouched.
+(defn studio-gradle-wiki-source-names ()
+  '("lib/sequence.lxs" "lib/ui.lxs" "lib/wiki.lxs" "lib/wiki-entries.lxd"
+    "lib/wiki-terms.lxd" "lib/wiki-learning.lxd" "ide/wiki-ui.lxs" "scripts/export-wiki-display.lxs"))
+
+(defn studio-gradle-wiki-source-inventory ()
+  (list true (apply text+ (map (fn (path) (text+ path "\n")) (studio-gradle-wiki-source-names)))))
+
+(defn studio-wiki-array-equal? (old new)
+  (if (null? old) (null? new)
+    (if (null? new) false
+      (if (studio-wiki-value-equal? (car old) (car new))
+        (studio-wiki-array-equal? (cdr old) (cdr new)) false))))
+
+(defn studio-wiki-fields-equal? (rows values)
+  (if (null? rows) true
+    (let ((pair (car rows)))
+      (if (dictionary-contains? values (car pair))
+        (if (studio-wiki-value-equal? (at pair 1) (dictionary-get values (car pair)))
+          (studio-wiki-fields-equal? (cdr rows) values) false)
+        false))))
+
+(defn studio-wiki-field-dictionary (rows)
+  (dictionary-from-pairs (map (fn (row) (cons (car row) (at row 1))) rows)))
+
+(defn studio-wiki-object-equal? (old new)
+  (if (= (length old) (length new))
+    (let ((left (studio-wiki-field-dictionary old)) (right (studio-wiki-field-dictionary new)))
+      (if (if (= (length (dictionary-items left)) (length old))
+            (= (length (dictionary-items right)) (length new)) false)
+        (studio-wiki-fields-equal? old right)
+        false))
+    false))
+
+(defn studio-wiki-value-equal? (old new)
+  (cond
+    ((laxon-tag? old 'json-array)
+      (if (laxon-tag? new 'json-array) (studio-wiki-array-equal? (laxon-items old) (laxon-items new)) false))
+    ((laxon-tag? old 'json-object)
+      (if (laxon-tag? new 'json-object) (studio-wiki-object-equal? (at old 1) (at new 1)) false))
+    (else (eq? old new))))
+
+(defn studio-gradle-verify-wiki-display (approved-path regenerated-path)
+  (let ((approved (laxon-parse (read-text-file approved-path)))
+        (regenerated (laxon-parse (read (read-text-file regenerated-path)))))
+    (let ((pages (laxon-get approved "pages" nil)) (aliases (laxon-get approved "aliases" nil)))
+      (if (if (laxon-tag? pages 'json-object) (laxon-tag? aliases 'json-object) false)
+        (if (if (studio-wiki-value-equal? pages (laxon-get regenerated "pages" nil))
+              (studio-wiki-value-equal? aliases (laxon-get regenerated "aliases" nil)) false)
+          (list true (text+ "Approved Wiki display matches all " (length (at pages 1)) " pages and "
+                            (length (at aliases 1)) " aliases from the LAXIS renderer."))
+          (list false "Wiki display data differs from the LAXIS renderer. Original content left untouched."))
+        (list false "Invalid approved Wiki display metadata")))))
+
+(defn studio-gradle-wiki-digest-rows (filetext pos names)
+  (if (null? names)
+    (if (= pos (text-length filetext)) nil (error "Unrecognized Wiki receipt input"))
+    (let ((next (studio-payload-line filetext pos)))
+      (let ((line (car next)) (expected (car names)))
+        (if (if (= (text-length line) (+ 66 (text-length expected)))
+              (eq? (text-slice line 64 (text-length line)) (text+ "  " expected))
+              false)
+          (let ((sha (text-slice line 0 64)))
+            (if (studio-payload-hex-text? sha)
+              (cons (list expected sha) (studio-gradle-wiki-digest-rows filetext (at next 1) (cdr names)))
+              (error "Invalid Wiki renderer SHA-256")))
+          (error "Missing Wiki renderer receipt input"))))))
+
+(defn studio-gradle-wiki-receipt (digest sources)
+  (if (if (= (text-length digest) 64) (studio-payload-hex-text? digest) false)
+    (list true (text+ (list 'lxd
+      '(kind studio-gradle-wiki-subset)
+      '(version 1)
+      (list 'display-sha256 digest)
+      (list 'renderer-source-sha256
+        (studio-gradle-wiki-digest-rows (read-text-file sources) 0 (studio-gradle-wiki-source-names))))))
+    (list false "Invalid staged Wiki display digest")))

@@ -93,6 +93,40 @@ verify_features() {
 }
 
 case ${1:-} in
+    --stage-gradle-wiki)
+        [[ $# == 3 ]] || { echo "Usage: $0 --stage-gradle-wiki BOOTSTRAP NEW_OUTPUT_DIRECTORY" >&2; exit 2; }
+        bootstrap=$(realpath -e -- "$2")
+        out=$(realpath -e -- "$(dirname -- "$3")")/$(basename -- "$3")
+        [[ -x "$bootstrap" && ! -e "$out" && ! -L "$out" ]]
+        work=$(mktemp -d)
+        pending=
+        trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -rf -- "$pending"; fi' EXIT
+        mkdir "$work/source"
+        "$bootstrap" call-task "$policy" studio-gradle-wiki-source-inventory > "$work/source-list"
+        while IFS= read -r path; do
+            [[ -n "$path" ]] || continue
+            [[ -f "$root/$path" && ! -L "$root/$path" ]]
+            install -D -m 0644 "$root/$path" "$work/source/$path"
+            (cd -- "$work/source" && sha256sum -- "$path") >> "$work/source-hashes"
+        done < "$work/source-list"
+        display="$root/android/app/src/main/assets/docs/wiki-display.json"
+        [[ -s "$display" && -f "$display" && ! -L "$display" ]]
+        install -m 0644 "$display" "$work/approved.json"
+        cat "$root/lib/laxon.lxs" "$root/scripts/linked-standalone-manifest.lxs" "$policy" > "$work/wiki-policy.lxs"
+        "$bootstrap" call-task "$work/wiki-policy.lxs" studio-gradle-wiki-inputs "$work/approved.json" > "$work/display-input-hashes"
+        (cd -- "$work/source" && sha256sum --quiet --strict -c "$work/display-input-hashes")
+        (cd -- "$work/source" && "$bootstrap" run lib/sequence.lxs lib/ui.lxs lib/wiki.lxs ide/wiki-ui.lxs scripts/export-wiki-display.lxs) > "$work/rendered"
+        "$bootstrap" call-task "$work/wiki-policy.lxs" studio-gradle-verify-wiki-display "$work/approved.json" "$work/rendered"
+        (cd -- "$work/source" && sha256sum --quiet --strict -c "$work/source-hashes")
+        pending=$(mktemp -d -- "$(dirname -- "$out")/.laxis-gradle-wiki.XXXXXXXX")
+        install -D -m 0644 "$work/approved.json" "$pending/assets/docs/wiki-display.json"
+        display_digest=$(sha256sum -- "$pending/assets/docs/wiki-display.json")
+        "$bootstrap" call-task "$work/wiki-policy.lxs" studio-gradle-wiki-receipt "${display_digest%% *}" "$work/source-hashes" > "$pending/wiki-proof.lxd"
+        mv -nT -- "$pending" "$out"
+        [[ ! -e "$pending" ]]
+        pending=
+        printf 'Staged immutable Wiki assets only: %s (no compiled library or APK built)\n' "$out"
+        ;;
     --verify-gradle-core)
         [[ $# == 4 ]] || exit 2
         work=$(mktemp -d)
