@@ -1,0 +1,3 @@
+(let ((poster after-ms) (step advance-time-ms) (clock clock-ms))
+    (funcall poster 1 (fn (due) due))
+    (list (funcall step 1) (funcall clock)))

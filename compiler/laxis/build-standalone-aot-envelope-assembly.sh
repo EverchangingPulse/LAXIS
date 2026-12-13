@@ -3,6 +3,8 @@
 set -euo pipefail
 profile=envelope
 if [[ ${1:-} == --boxed-link ]]; then profile=boxed-link; shift; fi
+indexed_timers=no
+if [[ ${1:-} == --boxed-indexed-timers-abi ]]; then profile=boxed-restart-abi; indexed_timers=yes; shift; fi
 if [[ ${1:-} == --boxed-restart-abi ]]; then profile=boxed-restart-abi; shift; fi
 if [[ ${1:-} == --compiled-cli ]]; then profile=compiled-cli; shift; fi
 if [[ ${1:-} == --closed-library-verify ]]; then profile=closed-library-verify; shift; fi
@@ -212,7 +214,9 @@ if [[ $profile == boxed-link ]]; then source="$root/android-runtime/native_boxed
 if [[ $profile == boxed-restart-abi ]]; then
     cat "$managed"/arm64-{require,bits,relative}.lxs \
         "$root/integrated"/boxed-restart-{link-plan,text-words}.lxs > restart-producer.lxs
-    "$bootstrap" call-task "$work/compiler.lxs" emit-with-resolver \
+    resolver=emit-with-resolver
+    if [[ $indexed_timers == yes ]]; then resolver=emit-with-indexed-resolver; fi
+    "$bootstrap" call-task "$work/compiler.lxs" "$resolver" \
         "$root/android-runtime/native_restart_scope.lxs" \
         "$root/android-runtime/native_boxed_restart_abi.lxs" \
         "$root/android-runtime/native_boxed_restart_imports.lxs" \

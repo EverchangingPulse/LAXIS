@@ -64,7 +64,7 @@
 
 ; The packaged linker creates this immutable RELRO table. The image
 ; producer and actual resolver share the exact same fixed ID catalogue.
-(defn arm64-restart-abi-import-table ()
+(defn arm64-restart-abi-import-table (indexed)
     (let ((imports (arm64-restart-link-imports)) (i 0))
         (arm64-require (= (length imports) 41) "Incompatible boxed restart import count")
         (text+ ".pushsection .data.rel.ro.laxis_restart_imports,\"aw\",%progbits\n"
@@ -75,7 +75,8 @@
                     (set i (+ i 1))
                     ; The compiler's literal relocation name is unchanged.
                     ; Only the sealed resolver uses a bounds-checking entry.
-                    (text+ "    .quad " (if (= ordinal 30) "laxis_reader_boxed_run_literal_text" (car row))
+                    (text+ "    .quad " (if (= ordinal 30) "laxis_reader_boxed_run_literal_text"
+                                   (if (if indexed (= ordinal 26) false) "laxis_reader_bir_value" (car row)))
                         ", " (at row 1) "\n"))))
              ".popsection\n.text\n.p2align 2\n"
              ".global laxis_boxed_restart_import_address\n.hidden laxis_boxed_restart_import_address\n"
@@ -88,8 +89,8 @@
              "    add x9, x9, x0, lsl #4\n    ldr x0, [x9, #8]\n    ret\n"
              ".Lboxed_restart_import_missing:\n    mov x0, #-1\n    ret\n")))
 
-(defn arm64-restart-abi-import-resolver (source)
-    (text+ (arm64-restart-abi-import-table)
+(defn arm64-restart-abi-import-resolver (source indexed)
+    (text+ (arm64-restart-abi-import-table indexed)
         (arm64-standalone-reader-unit source
             '((native_buffer_capability 0 "")
               (boxed_import_linked_address 1 "laxis_boxed_restart_import_address")
@@ -112,13 +113,22 @@
           (boxed_full_import_arity 1 "laxis_boxed_restart_import_arity")
           (boxed_full_import_address 1 "laxis_boxed_restart_import_address"))))
 
-(defn arm64-restart-abi-activation (source)
+(defn arm64-restart-abi-indexed-activation (forms)
+    (map (fn (f)
+        (if (eq? (at f 1) 'boxed_run_child)
+            (list 'defn (at f 1) (at f 2) (at f 3)
+                (list 'if '(if (= lane 2) 1 (= lane 3))
+                    '(boxed_run_indexed_child parent entry lane ro ro_size) (at f 4)))
+            f)) forms))
+
+(defn arm64-restart-abi-activation (source indexed)
     (text+
         ; Exact boxed AAPCS64 entry shape. Only the checked activation
         ; function supplies x1; this symbol is not in the guest catalogue.
         ".text\n.p2align 2\n"
         ".Llaxis_boxed_restart_branch_owned:\n    mov x16, x1\n    mov x1, #0\n    mov x2, #0\n    br x16\n"
-        (arm64-standalone-reader-unit source
+        (arm64-standalone-reader-unit (if indexed (arm64-restart-abi-indexed-activation source) source)
+            (append (if indexed '((boxed_run_indexed_child 5 "laxis_boxed_indexed_child")) nil)
             '((native_buffer_capability 0 "")
               (boxed_run_between 3 "laxis_reader_boxed_import_between")
               (boxed_run_round_page 1 "laxis_reader_boxed_full_round_page")
@@ -147,7 +157,7 @@
               (boxed_run_unmap 2 "munmap")
               (boxed_run_page_size 0 "getpagesize")
               (boxed_run_protect 3 "mprotect")
-              (boxed_run_cache 2 "__clear_cache")))))
+              (boxed_run_cache 2 "__clear_cache"))))))
 
 (defn arm64-restart-abi-scan (source)
     (arm64-standalone-reader-unit source
@@ -215,12 +225,19 @@
           (boxed_producer_map 6 "mmap")
           (boxed_producer_unmap 2 "munmap")))))
 
-(defn emit-with-resolver (scope adapters imports image-stage activation scan high-level producer)
+(defn emit-boxed-resolver-mode (scope adapters imports image-stage activation scan high-level producer indexed)
     (list true (text+ (arm64-restart-abi-scope (read (text+ "(" (read-text-file scope) "\n)")))
                        (arm64-restart-abi-adapters (read (text+ "(" (read-text-file adapters) "\n)")))
-                       (arm64-restart-abi-import-resolver (read (text+ "(" (read-text-file imports) "\n)")))
+                       (arm64-restart-abi-import-resolver (read (text+ "(" (read-text-file imports) "\n)")) indexed)
                        (arm64-restart-abi-image-stage (read (text+ "(" (read-text-file image-stage) "\n)")))
-                       (arm64-restart-abi-activation (read (text+ "(" (read-text-file activation) "\n)")))
+                       (arm64-restart-abi-activation (read (text+ "(" (read-text-file activation) "\n)")) indexed)
                        (arm64-restart-abi-scan (read (text+ "(" (read-text-file scan) "\n)")))
                        (arm64-restart-abi-producer-functions (read (text+ "(" (read-text-file high-level) "\n)")))
                        (arm64-restart-abi-producer (read (text+ "(" (read-text-file producer) "\n)"))))))
+
+
+(defn emit-with-resolver (scope adapters imports image-stage activation scan high-level producer)
+    (emit-boxed-resolver-mode scope adapters imports image-stage activation scan high-level producer false))
+
+(defn emit-with-indexed-resolver (scope adapters imports image-stage activation scan high-level producer)
+    (emit-boxed-resolver-mode scope adapters imports image-stage activation scan high-level producer true))

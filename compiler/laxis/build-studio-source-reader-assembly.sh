@@ -9,6 +9,7 @@ case ${1:-} in
     --scalar-owner) profile=scalar-owner; shift ;;
     --active-probe) profile=active; shift ;;
     --timer-index-restart-probe) profile=timer-index-restart-probe; shift ;;
+    --boxed-indexed-timer-route) profile=boxed-indexed-timer-route; shift ;;
     --boxed-indexed-timer-owner) profile=boxed-indexed-timer-owner; shift ;;
     --boxed-indexed-timer-owner-probe) profile=boxed-indexed-timer-owner-probe; shift ;;
     --timer-index-drain) profile=timer-index-drain; shift ;;
@@ -99,6 +100,48 @@ cd "$work"
 
 (defn emit-elf-object (src)
     (list true (arm64-standalone-reader-unit (read src) nil)))
+
+(defn indexed-timer-wrap (original alternate)
+    (text+ ".global __wrap_" original "\n.set __wrap_" original ",laxis_reader_" alternate "\n"))
+
+(defn emit-boxed-indexed-route (src)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")
+          (tsi_platform_map 6 "mmap") (tsi_platform_unmap 2 "munmap")
+          (bit_map 6 "mmap") (bit_unmap 2 "munmap")
+          (bit_stock_span 0 "laxis_reader_worker_program_span")
+          (bit_stock_session 1 "laxis_reader_worker_program_session")
+          (bit_stock_arena 1 "laxis_reader_worker_child_arena")
+          (bit_stock_header 2 "laxis_reader_worker_child_header")
+          (bit_stock_arena_init 4 "laxis_app_arena_init")
+          (bit_stock_timer_bind 4 "laxis_reader_owned_timer_bind")
+          (bit_stock_timer_words 1 "laxis_reader_owned_timer_words")
+          (bit_stock_restart_open 1 "laxis_reader_boxed_restart_open")
+          (owned_wall_capture 1 "laxis_reader_owned_wall_capture") (owned_wall_wait 2 "laxis_reader_owned_wall_wait")
+          (tsi_guest_arity 2 "laxis_native_callable_arity") (tsi_guest_box 2 "laxis_native_box_i64")
+          (tsi_guest_apply 5 "laxis_reader_native_apply")
+          (bir_kind 2 "laxis_arena_kind") (bir_payload 2 "laxis_arena_scalar_payload")
+          (bir_box_bool 2 "laxis_native_startup_bool")
+          (bir_condition 3 "laxis_reader_virtual_core_timer_project_status")
+          (bir_stock_after 3 "__real_laxis_reader_owned_timer_after")
+          (bir_stock_every 3 "__real_laxis_reader_owned_timer_every")
+          (bir_stock_cancel 2 "__real_laxis_reader_owned_timer_cancel")
+          (bir_stock_clock 1 "__real_laxis_reader_owned_timer_clock")
+          (bir_stock_advance 2 "__real_laxis_reader_owned_timer_advance")
+          (bir_stock_run 2 "__real_laxis_reader_owned_timer_run")
+          (bir_stock_value 2 "__real_laxis_reader_disposable_timer_value")
+          (bir_entry 4 "laxis_reader_boxed_run_entry_with_ro")
+          (bir_copy 3 "laxis_reader_boxed_restart_copy_result")))
+        ".text\n.p2align 2\n.global laxis_boxed_indexed_child\n.hidden laxis_boxed_indexed_child\nlaxis_boxed_indexed_child:\n"
+        "    sub sp,sp,#48\n    str x30,[sp,#40]\n    stp xzr,xzr,[sp]\n    stp xzr,xzr,[sp,#16]\n"
+        "    mov x5,sp\n    bl laxis_reader_bir_run_child\n    ldr x30,[sp,#40]\n    add sp,sp,#48\n    ret\n"
+        (indexed-timer-wrap "laxis_reader_owned_timer_after" "bir_after")
+        (indexed-timer-wrap "laxis_reader_owned_timer_every" "bir_every")
+        (indexed-timer-wrap "laxis_reader_owned_timer_cancel" "bir_cancel")
+        (indexed-timer-wrap "laxis_reader_owned_timer_clock" "bir_clock")
+        (indexed-timer-wrap "laxis_reader_owned_timer_advance" "bir_advance")
+        (indexed-timer-wrap "laxis_reader_owned_timer_run" "bir_run")
+        (indexed-timer-wrap "laxis_reader_disposable_timer_value" "bir_value"))))
 
 (defn emit-boxed-indexed-timer-owner (src probe)
     (list true (text+ (arm64-standalone-reader-unit (read src)
@@ -422,6 +465,9 @@ if [[ $profile == voice ]]; then
 )" > generated.S
 elif [[ $profile == structure ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
+)" > generated.S
+elif [[ $profile == boxed-indexed-timer-route ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-indexed-route "($(cat "$root/android-runtime/"{native_timer_index_storage,native_timer_index_sidecar,native_timer_index_drain,native_boxed_indexed_timer_owner,native_boxed_indexed_timer_route}.lxs)
 )" > generated.S
 elif [[ $profile == boxed-indexed-timer-owner || $profile == boxed-indexed-timer-owner-probe ]]; then
     probe=no

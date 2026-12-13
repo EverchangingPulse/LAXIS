@@ -1,0 +1,3 @@
+(do
+    (after-ms 1 (fn (due) (error "rooted timer sentinel")))
+    (advance-time-ms 1))

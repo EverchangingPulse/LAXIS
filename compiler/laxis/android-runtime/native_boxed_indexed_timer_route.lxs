@@ -1,0 +1,89 @@
+; Non-default boxed timer candidate; only its own sealed lanes 2/3 are marked.
+; Byte 32720 is private worker-header space before literals and the two
+; existing restart slots. A nonzero invalid marker must never fall back.
+(defn bir_marker ((env :i64)) :i64 (+ env 32720))
+(defn bir_owner ((env :i64)) :i64
+    (if (word_buffer_valid env 4096)
+        (let ((marked (word_buffer_get (bir_marker env) 0 1)))
+            (if (= marked 0) 0
+                (if (= marked (bit_owner_ledger env))
+                    (let ((q (timer_sidecar_queue marked env 4)))
+                        (if (< 0 q) q -52))
+                    -52)))
+        -52))
+(defn bir_schedule ((env :i64) (q :i64) (delay :i64) (callback :i64) (periodic :i64)) :i64
+    (let ((arena (word_buffer_get env 0 2311)))
+        (if (= (bir_kind arena delay) 3)
+            (let ((ms (bir_payload arena delay)))
+                (if (if (< ms 1) 1 (< 3600000 ms)) -2
+                    (let ((arity (tsi_guest_arity env callback))
+                          (id (ti_header q 2)))
+                        (if (if (= arity -2) 1 (< -1 arity))
+                            (if (= id 9223372036854775807) -8
+                                ; The optional lane intentionally preserves the live limit.
+                                (if (= (ti_header q 1) 64) -4
+                                    (let ((boxed (tsi_guest_box env id)))
+                                        (if (< boxed 0) boxed
+                                            (let ((posted (timer_index_schedule q ms periodic callback)))
+                                                (if (= posted id) boxed posted))))))
+                            arity))))
+            -9)))
+(defn bir_after ((env :i64) (delay :i64) (callback :i64)) :i64
+    (let ((q (bir_owner env)))
+        (if (= q 0) (bir_stock_after env delay callback)
+            (if (< q 0) q (bir_condition env 0 (bir_schedule env q delay callback 0))))))
+(defn bir_every ((env :i64) (delay :i64) (callback :i64)) :i64
+    (let ((q (bir_owner env)))
+        (if (= q 0) (bir_stock_every env delay callback)
+            (if (< q 0) q (bir_condition env 1 (bir_schedule env q delay callback 1))))))
+(defn bir_clock ((env :i64)) :i64
+    (let ((q (bir_owner env)))
+        (if (= q 0) (bir_stock_clock env)
+            (if (< q 0) q (tsi_guest_box env (ti_header q 3))))))
+(defn bir_cancel ((env :i64) (id :i64)) :i64
+    (let ((q (bir_owner env)))
+        (if (= q 0) (bir_stock_cancel env id)
+            (if (< q 0) q
+                (let ((arena (word_buffer_get env 0 2311)))
+                    (if (= (bir_kind arena id) 3)
+                        (let ((gone (timer_index_cancel q (bir_payload arena id))))
+                            (if (< gone 0) gone (bir_box_bool env gone)))
+                        (bir_condition env 2 -9)))))))
+(defn bir_step ((env :i64) (value :i64) (wall :i64)) :i64
+    (let ((arena (word_buffer_get env 0 2311)) (op (+ wall 4)))
+        (if (= (bir_kind arena value) 3)
+            (let ((ms (bir_payload arena value)))
+                (if (if (< ms 0) 1 (< 3600000 ms))
+                    (bir_condition env op -12)
+                    (let ((outcome (bir_condition env op
+                                     (timer_sidecar_drain (bit_owner_ledger env) env 4 ms wall))))
+                        (if (< outcome 0) outcome (tsi_guest_box env outcome)))))
+            (bir_condition env op -9))))
+(defn bir_advance ((env :i64) (duration :i64)) :i64
+    (let ((q (bir_owner env)))
+        (if (= q 0) (bir_stock_advance env duration)
+            (if (< q 0) q (bir_step env duration 0)))))
+(defn bir_run ((env :i64) (duration :i64)) :i64
+    (let ((q (bir_owner env)))
+        (if (= q 0) (bir_stock_run env duration)
+            (if (< q 0) q (bir_step env duration 1)))))
+
+; ID 26 still issues the stock fixed descriptors; in the candidate link
+; their six immutable thunk relocations also target this guarded route.
+(defn bir_value ((env :i64) (op :i64)) :i64
+    (let ((owner (bir_owner env)))
+        (if (< owner 0) owner (bir_stock_value env op))))
+
+(defn bir_close ((receipt :i64) (outcome :i64)) :i64
+    (let ((closed (boxed_indexed_timer_owner_close receipt)))
+        (if (= closed 0) outcome
+            (if (= (boxed_indexed_timer_owner_close receipt) 0) outcome -53))))
+(defn bir_run_child ((parent :i64) (entry :i64) (lane :i64)
+                     (ro :i64) (length :i64) (receipt :i64)) :i64
+    (let ((child (boxed_indexed_timer_owner_open receipt lane)))
+        (if (< 0 child)
+            (let ((mark (word_buffer_set (bir_marker child) 0 1 (bit_owner_ledger child))))
+                (let ((result (if (= mark 0) (bir_entry child entry ro length) -53)))
+                    (let ((copied (bir_copy parent child result)))
+                        (bir_close receipt copied))))
+            (bir_close receipt child))))

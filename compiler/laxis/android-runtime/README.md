@@ -848,3 +848,24 @@ imports, execute a guest request, or replace any normal owner's
 constructor or close. The next gated slice must attach and retire
 this owner inside the exact boxed selection call boundary before choosing
 the sidecar as the guest route.
+
+### Opt-in boxed indexed timer routing
+
+The separate --boxed-indexed-timers-abi and --boxed-indexed-timer-route
+profiles produce an optional boxed test link. Link them together with
+the six owned timer symbol wraps (after, every, cancel, clock, advance,
+run) and the disposable_timer_value wrap. The sealed import catalogue
+keeps its existing IDs, arities and authentication checks; both the
+direct calls and the fixed first-class descriptors target the guarded
+route in the opt-in link. A marked but invalid owner never falls back
+to the old queue. The ABI explicitly selects the indexed owner only
+for disposable boxed lanes 2 and 3. Other lanes use existing owners.
+The optional route preserves the current 64-live public limit.
+
+The candidate still runs inside the existing validated activation and
+W^X transitions, copies the native result or condition back before
+closing the full allocated child mapping, and uses the same restart
+transport and monotonic clock leaves. Normal build scripts do not
+select the opt-in profile. This is not a switch for the Studio Console,
+the ordinary Mixed worker, Test, or an Android install, and it does
+not increase the boxed arena or claim capacity- or GC-parity.
