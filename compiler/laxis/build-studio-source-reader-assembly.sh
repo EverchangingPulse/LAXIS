@@ -11,6 +11,7 @@ case ${1:-} in
     --timer-index-restart-probe) profile=timer-index-restart-probe; shift ;;
     --boxed-candidate-event-image-probe) profile=boxed-candidate-event-image-probe; shift ;;
     --boxed-candidate-event-service-probe) profile=boxed-candidate-event-service-probe; shift ;;
+    --boxed-candidate-timers-probe) profile=boxed-candidate-timers-probe; shift ;;
     --boxed-candidate-activation-probe) profile=boxed-candidate-activation-probe; shift ;;
     --boxed-candidate-producer-probe) profile=boxed-candidate-producer-probe; shift ;;
     --boxed-candidate-witness-probe) profile=boxed-candidate-witness-probe; shift ;;
@@ -372,6 +373,72 @@ cd "$work"
         (if (eq? special "events")
           ".text\n.global main\n.set main,laxis_reader_boxed_candidate_event_service_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bceep_activated\n"
           ".text\n.global main\n.set main,laxis_reader_boxed_candidate_activation_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bap_activated\n"))))
+
+(defn expanded-timer-activate-form (def)
+    (if (eq? (at def 1) 'bcaa_allowed_import)
+        (let ((old (at def 4)))
+            (list (at def 0) (at def 1) (at def 2) (at def 3)
+                (list 'if '(if (< 14 id) (< id 20) 0) 1
+                    (list 'if '(= id 23) 1 old))))
+        def))
+
+(defn emit-boxed-candidate-timers-probe (src timer)
+    (list true (text+ (arm64-standalone-reader-unit (map expanded-timer-activate-form (read src))
+        '((native_buffer_capability 0 "")
+          (bcv_scalar 3 "laxis_arena_scalar")
+          (bcr_map 6 "mmap") (bcr_unmap 2 "munmap")
+          (bcr_text 3 "laxis_arena_text") (bcr_cons 3 "laxis_arena_cons")
+          (bcr_box 3 "laxis_arena_scalar") (bcr_intern 4 "laxis_reader_introspect_intern")
+          (bcr_condition_new 2 "laxis_native_condition_slot_new")
+          (bcaa_map 6 "mmap") (bcaa_unmap 2 "munmap") (bap_real_unmap 2 "munmap")
+          (bcaa_stock_header 2 "laxis_reader_worker_child_header")
+          (bcaa_protect 3 "mprotect") (bcaa_cache 2 "__clear_cache")
+          (bcaa_stage 7 "laxis_reader_boxed_full_stage")
+          (bcaa_page_mode 0 "laxis_reader_bcaa_stock_page_mode")
+          (bcaa_platform_span 2 "laxis_reader_bcaa_stock_platform_span")
+          (bcaa_entry 4 "laxis_reader_boxed_run_entry_with_ro")
+          (bcaa_parent_arena 1 "laxis_reader_circular_session_arena")
+          (bcaa_parent_words 1 "laxis_reader_circular_session_words")
+          (bap_metadata_open 0 "laxis_reader_boxed_run_metadata_open")
+          (bap_worker_span 0 "laxis_reader_worker_program_span")
+          (bap_listing_box 3 "laxis_native_startup_literal_text")
+          (bap_run 2 "laxis_reader_bcpr_run_listing")
+          (bap_kind 2 "laxis_arena_kind") (bap_word 2 "laxis_arena_scalar_payload")
+          (bap_expected 0 "laxis_fixture_bap_expected")
+          (bap_listing 0 "laxis_fixture_bpp_listing")
+          (bap_listing_size 0 "laxis_fixture_bpp_listing_size")
+          (bctp_car 2 "laxis_arena_car") (bctp_cdr 2 "laxis_arena_cdr")
+          (bctp_condition_fields 2 "laxis_native_condition_slot_fields")
+          (bctp_byte_at 2 "laxis_fixture_bctp_byte_at")
+          (bctp_expected_string 1 "laxis_fixture_bctp_expected_string")
+          (bct_open 3 "laxis_reader_bct_open") (bct_close 3 "laxis_reader_bct_close")
+          (bct_queue 1 "laxis_reader_bct_queue") (ti_header 2 "laxis_reader_ti_header")
+          (bcv_dispatch_one 3 "laxis_fixture_bct_dispatch_one")))
+        (arm64-standalone-reader-unit (read timer)
+          '((native_buffer_capability 0 "")
+            (bcg_session_offset 0 "laxis_reader_bcg_session_offset")
+            (bcg_arena_offset 0 "laxis_reader_bcg_arena_offset")
+            (bcg_span 0 "laxis_reader_bcg_span") (bcg_zero 3 "laxis_reader_bcg_zero")
+            (bcv_outside 4 "laxis_reader_bcv_outside")
+            (bcw_ready 4 "laxis_reader_bcw_ready") (bcw_acquire 6 "laxis_reader_bcw_acquire")
+            (bcv_arena 3 "laxis_reader_bcv_arena") (bcv_slot 2 "laxis_reader_bcv_slot")
+            (bcv_invoke_one 6 "laxis_reader_bcv_invoke_one")
+            (bcv_scalar 3 "laxis_arena_scalar")
+            (bct_map 6 "mmap") (bct_unmap 2 "munmap")
+            (bct_bool 2 "laxis_native_startup_bool")
+            (bct_project 3 "laxis_reader_virtual_core_timer_project_status")
+            (timer_sidecar_queue 3 "laxis_reader_bct_drain_queue")
+            (tsi_guest_arity 2 "laxis_reader_bct_arity")
+            (tsi_guest_apply 5 "laxis_reader_bct_apply")
+            (tsi_guest_box 2 "laxis_reader_bct_box")
+            (owned_wall_capture 1 "laxis_reader_owned_wall_capture")
+            (owned_wall_wait 2 "laxis_reader_owned_wall_wait")))
+        ".text\n.global main\n.set main,laxis_reader_boxed_candidate_timers_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bctp_activated\n"
+        "laxis_fixture_bct_dispatch_one:\n    stp x29,x30,[sp,#-32]!\n    str x2,[sp,#16]\n    add x2,sp,#16\n    mov x3,#1\n"
+        "    bl laxis_native_closure_dispatch\n    ldp x29,x30,[sp],#32\n    ret\n"
+        "laxis_fixture_bctp_byte_at:\n    ldrb w0,[x0,x1]\n    ret\n"
+        "laxis_fixture_bctp_expected_string:\n    adrp x1,.Lbctp_strings\n    add x1,x1,:lo12:.Lbctp_strings\n    add x0,x1,x0,lsl #5\n    ret\n"
+        ".section .rodata\n.balign 32\n.Lbctp_strings:\n.ascii \":error\"\n.balign 32\n.ascii \"nested clock advancement\"\n.balign 32\n.ascii \"incorrect argument count\"\n.text\n")))
 
 (defn indexed-timer-wrap (original alternate)
     (text+ ".global __wrap_" original "\n.set __wrap_" original ",laxis_reader_" alternate "\n"))
@@ -737,6 +804,10 @@ if [[ $profile == voice ]]; then
 )" > generated.S
 elif [[ $profile == structure ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
+)" > generated.S
+elif [[ $profile == boxed-candidate-timers-probe ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-timers-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_geometry,native_boxed_candidate_values,native_boxed_candidate_witness,native_boxed_candidate_result,native_boxed_candidate_activation,native_boxed_candidate_call}.lxs "$root/tests/native-boxed-candidate-timers-probe.lxs")
+)" "($(cat "$root/android-runtime/"{native_timer_index_storage,native_timer_index_drain,native_boxed_candidate_timers}.lxs)
 )" > generated.S
 elif [[ $profile == boxed-candidate-activation-probe || $profile == boxed-candidate-event-service-probe ]]; then
     special=plain

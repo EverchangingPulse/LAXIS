@@ -1,0 +1,132 @@
+; Private expanded owner only. Timer locator uses shifted session +256
+; through +511, disjoint from events. One separate owner map comprises
+; rooted drain header, indexed queue, and four-word callback witness scratch.
+; No compact service fallback, legacy session marker, or public raw IDs.
+(defn bct_locator ((env :i64)) :i64 (+ (+ env (bcg_session_offset)) 256))
+(defn bct_bytes () :i64 (+ 160 (* (ti_words) 8)))
+(defn bct_magic () :i64 5498704197976141153)
+(defn bct_get ((l :i64) (i :i64)) :i64 (word_buffer_get l i 32))
+(defn bct_set ((l :i64) (i :i64) (v :i64)) :i64 (word_buffer_set l i 32 v))
+(defn bct_clear ((l :i64) (i :i64)) :i64
+    (if (= i 32) 0 (let ((clear (bct_set l i 0))) (bct_clear l (+ i 1)))))
+(defn bct_exact ((l :i64) (ctl :i64) (generation :i64) (env :i64)) :i64
+    (if (= l (bct_locator env))
+        (if (if (= (bct_get l 1) ctl)
+                (if (= (bct_get l 2) generation) (= (bct_get l 3) env) 0) 0)
+            (if (= (bct_get l 5) (bct_bytes))
+                (let ((base (bct_get l 4)))
+                    (if (word_buffer_valid base (word_div (bct_bytes) 8))
+                        (if (bcv_outside base (bct_bytes) env (bcg_span))
+                            (if (bcv_outside base (bct_bytes) ctl 160) base 0) 0) 0)) 0)
+            0) 0))
+(defn bct_open ((ctl :i64) (env :i64) (generation :i64)) :i64
+    (if (bcw_ready (+ ctl 32) ctl generation env)
+        (let ((l (bct_locator env)))
+            (if (bcg_zero l 0 32)
+                (let ((base (bct_map 0 (bct_bytes) 3 34 -1 0)))
+                    (if (< 0 base)
+                        (let ((a (bct_set l 1 ctl)) (b (bct_set l 2 generation))
+                              (c (bct_set l 3 env)) (d (bct_set l 4 base))
+                              (e (bct_set l 5 (bct_bytes))) (started (bct_set l 0 1)))
+                            (if (< 0 (bct_exact l ctl generation env))
+                                (if (= (timer_index_attach (+ base 128) (ti_words)) 0)
+                                    (let ((tag (bct_set l 6 (bct_magic)))) (bct_set l 0 2)) -52)
+                                -52)) -53)) -50))
+        -52))
+(defn bct_close ((ctl :i64) (env :i64) (generation :i64)) :i64
+    (if (< 0 (bcv_arena ctl generation env))
+        (let ((l (bct_locator env)))
+            (if (bcg_zero l 0 32) 0
+                (let ((base (bct_exact l ctl generation env)) (phase (bct_get l 0)))
+                    (if (< 0 base)
+                        (if (if (= phase 1) 1
+                                (if (= phase 3) 1
+                                    (if (if (= phase 2) (= (bct_get l 6) (bct_magic)) 0)
+                                        (if (= (word_buffer_get base 4 16) 0)
+                                            (= (ti_header (+ base 128) 6) 0) 0) 0)))
+                            (let ((retiring (bct_set l 0 3)))
+                                (if (= (bct_unmap base (bct_bytes)) 0) (bct_clear l 0) -53)) -50)
+                        -52)))) -52))
+(defn bct_queue ((env :i64)) :i64
+    (let ((l (bct_locator env)))
+        (if (if (= (bct_get l 0) 2) (= (bct_get l 6) (bct_magic)) 0)
+            (let ((ctl (bct_get l 1)) (generation (bct_get l 2)))
+                (if (bcw_ready (+ ctl 32) ctl generation env)
+                    (let ((base (bct_exact l ctl generation env)))
+                        (if (< 0 base)
+                            (let ((q (+ base 128))) (if (ti_ready q) q -52)) -52)) -52))
+            -52)))
+(defn bct_drain_queue ((locator :i64) (env :i64) (role :i64)) :i64
+    (if (if (= locator (bct_locator env)) (= role 4) 0) (bct_queue env) -52))
+(defn bct_witness ((env :i64) (handle :i64)) :i64
+    (let ((q (bct_queue env)))
+        (if (< 0 q)
+            (let ((l (bct_locator env)) (scratch (+ q (* (ti_words) 8))))
+                (let ((ctl (bct_get l 1)) (generation (bct_get l 2)))
+                    (if (= (bcw_acquire (+ ctl 32) ctl generation env handle scratch) 0) scratch -50)))
+            -52)))
+(defn bct_arity ((env :i64) (handle :i64)) :i64
+    (let ((w (bct_witness env handle))) (if (< 0 w) (word_buffer_get w 1 4) w)))
+(defn bct_apply ((env :i64) (handle :i64) (expected :i64) (args :i64) (count :i64)) :i64
+    (if (if (= expected -1) (if (= count 1) (word_buffer_valid args 1) 0) 0)
+        (let ((w (bct_witness env handle)) (l (bct_locator env)))
+            (if (< 0 w)
+                (bcv_invoke_one (bct_get l 1) (bct_get l 2) env handle (word_buffer_get args 0 1) w)
+                w)) -51))
+(defn bct_box ((env :i64) (n :i64)) :i64
+    (if (< 0 (bct_queue env))
+        (let ((value (bcv_scalar (+ env (bcg_arena_offset)) 3 n))) (if (< value 0) -53 value))
+        -52))
+(defn bct_word_slot ((env :i64) (handle :i64)) :i64
+    (let ((l (bct_locator env)))
+        (let ((slot (bcv_slot (bcv_arena (bct_get l 1) (bct_get l 2) env) handle)))
+            (if (< 0 slot)
+                (if (if (= (word_buffer_get slot 0 4) 3)
+                        (if (= (word_buffer_get slot 2 4) 0) (= (word_buffer_get slot 3 4) 0) 0) 0)
+                    slot 0) 0))))
+
+(defn bct_schedule ((env :i64) (delay :i64) (callback :i64) (periodic :i64)) :i64
+    (let ((q (bct_queue env)))
+        (if (< 0 q)
+            (let ((slot (bct_word_slot env delay)))
+                (bct_project env periodic
+                    (if (< 0 slot)
+                        (let ((ms (word_buffer_get slot 1 4)) (id (ti_header q 2)))
+                            (if (if (< ms 1) 1 (< 3600000 ms)) -2
+                                (if (< (bct_arity env callback) 0) -50
+                                    (if (= id 9223372036854775807) -8
+                                        ; This private activation retains the prior live limit.
+                                        (if (= (ti_header q 1) 64) -4
+                                            (let ((due (ti_sum (ti_header q 3) ms)))
+                                                (if (< due 0) due
+                                                    (let ((boxed (bct_box env id)))
+                                                        (if (< boxed 0) boxed
+                                                            (let ((posted (timer_index_schedule q ms periodic callback)))
+                                                                (if (= posted id) boxed posted))))))))))) -9)))
+            q)))
+(defn bct_after ((env :i64) (delay :i64) (callback :i64)) :i64 (bct_schedule env delay callback 0))
+(defn bct_every ((env :i64) (delay :i64) (callback :i64)) :i64 (bct_schedule env delay callback 1))
+(defn bct_clock ((env :i64)) :i64
+    (let ((q (bct_queue env))) (if (< 0 q) (bct_box env (ti_header q 3)) q)))
+(defn bct_cancel ((env :i64) (id :i64)) :i64
+    (let ((q (bct_queue env)))
+        (if (< 0 q)
+            (let ((slot (bct_word_slot env id)))
+                (if (< 0 slot)
+                    (let ((gone (timer_index_cancel q (word_buffer_get slot 1 4))))
+                        (if (< gone 0) gone (bct_bool env gone)))
+                    (bct_project env 2 -9))) q)))
+(defn bct_step ((env :i64) (duration :i64) (wall :i64)) :i64
+    (let ((q (bct_queue env)))
+        (if (< 0 q)
+            (let ((value (bct_word_slot env duration)))
+                (if (< 0 value)
+                    (let ((ms (word_buffer_get value 1 4)))
+                        (if (if (< ms 0) 1 (< 3600000 ms))
+                            (bct_project env (+ wall 4) -12)
+                            (let ((result (bct_project env (+ wall 4)
+                                            (timer_sidecar_drain (bct_locator env) env 4 ms wall))))
+                                (if (< result 0) result (bct_box env result)))))
+                    (bct_project env (+ wall 4) -9))) q)))
+(defn bct_advance ((env :i64) (duration :i64)) :i64 (bct_step env duration 0))
+(defn bct_run ((env :i64) (duration :i64)) :i64 (bct_step env duration 1))
