@@ -10,6 +10,7 @@ case ${1:-} in
     --active-probe) profile=active; shift ;;
     --timer-index-restart-probe) profile=timer-index-restart-probe; shift ;;
     --boxed-candidate-event-image-probe) profile=boxed-candidate-event-image-probe; shift ;;
+    --boxed-candidate-event-service-probe) profile=boxed-candidate-event-service-probe; shift ;;
     --boxed-candidate-activation-probe) profile=boxed-candidate-activation-probe; shift ;;
     --boxed-candidate-producer-probe) profile=boxed-candidate-producer-probe; shift ;;
     --boxed-candidate-witness-probe) profile=boxed-candidate-witness-probe; shift ;;
@@ -294,9 +295,9 @@ cd "$work"
                 (if (eq? hook "event") "laxis_reader_bceip_verify" "laxis_reader_bwp_check") "\n")
             ".text\n.global main\n.set main,laxis_reader_boxed_candidate_witness_probe\n"))))
 
-(defn emit-boxed-candidate-event-image-probe (event)
+(defn emit-boxed-candidate-event-image-probe (event service)
     (list true (text+ (arm64-standalone-reader-unit (read event)
-        '((native_buffer_capability 0 "")
+        (append '((native_buffer_capability 0 "")
           (bca_slots 0 "laxis_reader_bca_slots") (bcg_span 0 "laxis_reader_bcg_span")
           (bcg_arena_offset 0 "laxis_reader_bcg_arena_offset")
           (bcg_base 3 "laxis_reader_bcg_base")
@@ -318,19 +319,34 @@ cd "$work"
           (bceip_closure 3 "laxis_native_closure_slot_new")
           (bceip_cell 2 "laxis_native_cell_slot_new")
           (bceip_cell_write 3 "laxis_native_cell_slot_store")
-          (bcv_dispatch_one 3 "laxis_fixture_bceip_dispatch_one")))
+          (bcv_dispatch_one 3 "laxis_fixture_bceip_dispatch_one"))
+          (if (eq? service "yes")
+              '((bcaa_view 1 "laxis_reader_bcaa_view") (bcaa_get 2 "laxis_reader_bcaa_get")
+                (bcg_session_offset 0 "laxis_reader_bcg_session_offset")
+                (bcg_zero 3 "laxis_reader_bcg_zero") (bcg_borrow_session 2 "laxis_reader_bcg_borrow_session"))
+              nil)))
         ".text\n.hidden laxis_reader_boxed_candidate_event_attach_image\n.hidden laxis_reader_boxed_candidate_event_on\n.hidden laxis_reader_boxed_candidate_event_off\n.hidden laxis_reader_boxed_candidate_event_emit\n"
         "laxis_fixture_bceip_dispatch_one:\n    stp x29,x30,[sp,#-32]!\n    str x2,[sp,#16]\n    add x2,sp,#16\n    mov x3,#1\n"
         "    bl laxis_native_closure_dispatch\n    ldp x29,x30,[sp],#32\n    ret\n")))
-(defn emit-boxed-candidate-activation-probe (src)
-    (list true (text+ (arm64-standalone-reader-unit (read src)
-        '((native_buffer_capability 0 "")
+(defn event-activation-profile-reference (form)
+    (if (cons? form)
+        (cons (event-activation-profile-reference (car form))
+              (event-activation-profile-reference (cdr form)))
+        (if (eq? form 'bcaa_allowed_import) 'bceep_allowed form)))
+(defn event-activation-profile-row (form)
+    (if (eq? (at form 1) 'bcaa_allowed_rows)
+        (event-activation-profile-reference form) form))
+
+(defn emit-boxed-candidate-activation-probe (src special)
+    (list true (text+ (arm64-standalone-reader-unit
+        (if (eq? special "events") (map event-activation-profile-row (read src)) (read src))
+        (append '((native_buffer_capability 0 "")
           (bcv_scalar 3 "laxis_arena_scalar")
           (bcr_map 6 "mmap") (bcr_unmap 2 "munmap")
           (bcr_text 3 "laxis_arena_text") (bcr_cons 3 "laxis_arena_cons")
           (bcr_box 3 "laxis_arena_scalar") (bcr_intern 4 "laxis_reader_introspect_intern")
           (bcr_condition_new 2 "laxis_native_condition_slot_new")
-          (bcaa_map 6 "mmap") (bcaa_unmap 2 "laxis_reader_bap_unmap")
+          (bcaa_map 6 "mmap")
           (bap_real_unmap 2 "munmap")
           (bcaa_stock_header 2 "laxis_reader_worker_child_header")
           (bcaa_protect 3 "mprotect") (bcaa_cache 2 "__clear_cache")
@@ -347,8 +363,15 @@ cd "$work"
           (bap_kind 2 "laxis_arena_kind") (bap_word 2 "laxis_arena_scalar_payload")
           (bap_expected 0 "laxis_fixture_bap_expected")
           (bap_listing 0 "laxis_fixture_bpp_listing")
-          (bap_listing_size 0 "laxis_fixture_bpp_listing_size")))
-        ".text\n.global main\n.set main,laxis_reader_boxed_candidate_activation_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bap_activated\n")))
+          (bap_listing_size 0 "laxis_fixture_bpp_listing_size"))
+          (if (eq? special "events")
+             '((bcaa_unmap 2 "munmap") (bcee_at 1 "laxis_reader_bcee_at")
+               (bcee_open 4 "laxis_reader_bcee_open") (bcee_close 4 "laxis_reader_bcee_close")
+               (bceep_car 2 "laxis_arena_car") (bceep_cdr 2 "laxis_arena_cdr"))
+             '((bcaa_unmap 2 "laxis_reader_bap_unmap")))))
+        (if (eq? special "events")
+          ".text\n.global main\n.set main,laxis_reader_boxed_candidate_event_service_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bceep_activated\n"
+          ".text\n.global main\n.set main,laxis_reader_boxed_candidate_activation_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bap_activated\n"))))
 
 (defn indexed-timer-wrap (original alternate)
     (text+ ".global __wrap_" original "\n.set __wrap_" original ",laxis_reader_" alternate "\n"))
@@ -715,9 +738,17 @@ if [[ $profile == voice ]]; then
 elif [[ $profile == structure ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
 )" > generated.S
-elif [[ $profile == boxed-candidate-activation-probe ]]; then
-    "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-activation-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_geometry,native_boxed_candidate_values,native_boxed_candidate_witness,native_boxed_candidate_result,native_boxed_candidate_activation}.lxs "$root/tests/native-boxed-candidate-activation-probe.lxs")
-)" > generated.S
+elif [[ $profile == boxed-candidate-activation-probe || $profile == boxed-candidate-event-service-probe ]]; then
+    special=plain
+    if [[ $profile == boxed-candidate-event-service-probe ]]; then special=events; fi
+    "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-activation-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_geometry,native_boxed_candidate_values,native_boxed_candidate_witness,native_boxed_candidate_result,native_boxed_candidate_activation}.lxs)
+$(if [[ $special == events ]]; then cat "$root/tests/native-boxed-candidate-event-service-probe.lxs"; else cat "$root/tests/native-boxed-candidate-activation-probe.lxs"; fi)
+)" "$special" > generated.S
+    if [[ $special == events ]]; then
+        "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-event-image-probe "($(cat "$root/android-runtime/"{event_registry,native_boxed_candidate_event,native_boxed_candidate_call,native_boxed_candidate_event_owner,native_boxed_candidate_event_adapter,native_boxed_candidate_event_image,native_boxed_candidate_event_service}.lxs)
+(defn bcea_bool ((arena :i64) (truth :i64)) :i64 (bcv_scalar arena 4 truth))
+)" yes >> generated.S
+    fi
 elif [[ $profile == boxed-candidate-witness-probe || $profile == boxed-candidate-producer-probe || $profile == boxed-candidate-event-image-probe ]]; then
     producer=no
     hook=default
@@ -728,7 +759,7 @@ $(if [[ $producer == yes ]]; then cat "$root/tests/native-boxed-candidate-produc
 )" "$producer" "$hook" > generated.S
     if [[ $hook == event ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-event-image-probe "($(cat "$root/android-runtime/"{event_registry,native_boxed_candidate_event,native_boxed_candidate_call,native_boxed_candidate_event_owner,native_boxed_candidate_event_adapter,native_boxed_candidate_event_image}.lxs "$root/tests/native-boxed-candidate-event-image-probe.lxs")
-)" >> generated.S
+)" no >> generated.S
     fi
 elif [[ $profile == boxed-candidate-call-probe ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-call-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_geometry,native_boxed_candidate_values,native_boxed_candidate_call}.lxs "$root/tests/"{native-boxed-candidate-values-probe,native-boxed-candidate-call-probe}.lxs)

@@ -936,3 +936,16 @@ image, not the fixture's own code or descriptor; it observes two different
 values of a mutable lexical cell. The fixture closes the event owner before
 retiring the view. Local test activation still supplies the expanded child
 storage; no stock dispatch or compiler import privilege is changed.
+
+The separate `--boxed-candidate-events-abi` and
+`--boxed-candidate-event-service-probe` pair runs a real compiled guest
+against the expanded worker. The event-only proof admits direct import IDs
+20–22 and existing symbol interning ID 6 in addition to the non-service
+base; it remaps only those three event service entries and keeps timer,
+restart, and first-class service capability imports denied. The event
+locator in the shifted worker is disjoint from the timer reservation and
+holds a backlink to a separate owning receipt, never a guest address.
+Guest code registers a captured callback and sees its proper ordered list,
+unregisters it and observes an empty second emission, then the fixture closes
+events before releasing the expanded worker and sealed image. This profile
+is not selected by the installed Studio route.
