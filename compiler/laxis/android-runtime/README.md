@@ -996,3 +996,20 @@ can call the immutable `off-event` alias and an event can call
 `cancel-timer`; unrelated descriptors remain denied. Both paths keep
 their existing callback ownership, error projection and cleanup.
 This does not add expanded restart imports or production routing.
+
+The separate private `--boxed-candidate-joint-restart-abi` and
+`--boxed-candidate-joint-restart-probe` pair attaches the existing compiled
+LAXIS restart policy to an exact expanded worker and sealed catalogue. The
+restart locator is separate from the event/timer locators, and the five guest
+imports cannot address it or expose a private transfer record. The expanded
+tag-53 record carries nonlocal control only within its sealed child; it is
+not copied as a condition or exposed to the parent. Introspection metadata
+is omitted only for the trusted private implementation closures, not for
+guest functions or the default ABI, because the old metadata allocator is
+bounded to compact arenas.
+
+Native fixtures drive a timer into an event callback that invokes a restart,
+verify active restart names and lookup, propagate the exact wrong-arity
+condition, and verify that the two scheduler roots and restart scope are
+idle before teardown. The high-arena case verifies an authentic tag-53
+record above handle 16,384. No default Studio route selects this profile.

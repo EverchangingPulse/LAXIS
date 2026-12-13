@@ -1,0 +1,40 @@
+; Private nonlocal transport for the exact sealed expanded worker only.
+; Control records are never copied to the parent or exposed as language data.
+(defn bcrr_base_status () :i64 -2097152)
+(defn bcrr_record_tag () :i64 53)
+(defn bcrr_kind ((arena :i64) (v :i64)) :i64
+    (let ((slot (bcv_slot arena v)))
+        (if (< 0 slot) (word_buffer_get slot 0 4) -52)))
+(defn bcrr_inputs ((arena :i64) (target :i64) (clause :i64) (values :i64)) :i64
+    (if (= (bcrr_kind arena target) 7)
+        (if (= (bcrr_kind arena clause) 2)
+            (if (= values 0) 1 (= (bcrr_kind arena values) 2)) 0) 0))
+(defn boxed_candidate_restart_make ((receipt :i64) (g :i64) (env :i64)
+                                    (target :i64) (clause :i64) (values :i64)) :i64
+    (let ((arena (bcv_arena receipt g env)))
+        (if (if (< 0 arena) (bcrr_inputs arena target clause values) 0)
+            (let ((n (+ (word_buffer_get arena 0 4) 1)))
+                (if (< (bca_slots) n) -53
+                    (let ((slot (+ arena (* n 32))))
+                        (let ((a (word_buffer_set slot 0 4 (bcrr_record_tag)))
+                              (b (word_buffer_set slot 1 4 target))
+                              (c (word_buffer_set slot 2 4 clause))
+                              (d (word_buffer_set slot 3 4 values)))
+                            (if (if (= a 0) (if (= b 0) (if (= c 0) (= d 0) 0) 0) 0)
+                                (if (= (word_buffer_set arena 0 4 n) 0)
+                                    (- (bcrr_base_status) n) -53) -53)))))
+            -52)))
+(defn boxed_candidate_restart_field ((receipt :i64) (g :i64) (env :i64)
+                                     (status :i64) (field :i64)) :i64
+    (if (if (if (< status (bcrr_base_status))
+                (= (< status (- (bcrr_base_status) (bca_slots))) 0) 0)
+            (if (< 0 field) (< field 4) 0) 0)
+        (let ((arena (bcv_arena receipt g env)))
+            (let ((v (- (bcrr_base_status) status)))
+                (if (= (bcrr_kind arena v) (bcrr_record_tag))
+                    (let ((slot (bcv_slot arena v)))
+                        (if (bcrr_inputs arena (word_buffer_get slot 1 4)
+                                      (word_buffer_get slot 2 4) (word_buffer_get slot 3 4))
+                            (word_buffer_get slot field 4) -52))
+                    -52)))
+        -52))

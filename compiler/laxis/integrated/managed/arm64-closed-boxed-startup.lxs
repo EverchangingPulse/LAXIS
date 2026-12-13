@@ -673,9 +673,11 @@
                             (at context 6) (at context 7) reserved))
                     (at plan 2) visible prior label end depth params targets locals true)))))
 
-(defn arm64-boxed-private-restart-binding (status position slot cells end)
+(defn arm64-boxed-private-restart-binding (status position slot cells end prior)
     (text+ "    ldr x0, [x29, #16]\n    ldr x1, [x29, #" status "]\n"
-        "    mov x2, #" position "\n    bl laxis_reader_restart_transport_field\n"
+        "    mov x2, #" position "\n    bl "
+        (if (= (arm64-startup-binding-op "%boxed-candidate-restart-transport" prior) 12)
+            "laxis_reader_bcrs_field" "laxis_reader_restart_transport_field") "\n"
         (arm64-boxed-branch-error end)
         (if cells (arm64-boxed-cell-new end) "")
         "    str x0, [x29, #" (arm64-boxed-slot slot) "]\n"))
@@ -702,9 +704,9 @@
                         caught (+ depth 1) params targets protected)
                     "    b " done "\n" caught ":\n    ldr x9, [x29, #" saved-sp "]\n    mov sp, x9\n"
                     "    str x0, [x29, #" status "]\n"
-                    (arm64-boxed-private-restart-binding status 1 (+ first 2) cells rethrow)
-                    (arm64-boxed-private-restart-binding status 2 (+ first 3) cells end)
-                    (arm64-boxed-private-restart-binding status 3 (+ first 4) cells end)
+                    (arm64-boxed-private-restart-binding status 1 (+ first 2) cells rethrow prior)
+                    (arm64-boxed-private-restart-binding status 2 (+ first 3) cells end prior)
+                    (arm64-boxed-private-restart-binding status 3 (+ first 4) cells end prior)
                     (arm64-boxed-body (cdr (cdr clause)) visible prior (text+ label "_restart_handler")
                         end (+ depth 1) 0 params targets context nil)
                     "    b " done "\n" rethrow ":\n    ldr x0, [x29, #" status "]\n    b " end "\n" done ":\n")))))
@@ -947,7 +949,9 @@
         unentered ":\n    ldp x29, x30, [sp], #256\n    ret\n"))
 
 (defn arm64-boxed-info-enabled? (prior)
-    (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12))
+    ; Trusted expanded restart helpers are never returned or introspected.
+    (if (= (arm64-startup-binding-op "%boxed-candidate-restart-transport" prior) 12)
+        false (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)))
 
 (defn arm64-boxed-info-attach (label end)
     (text+ "    mov x1, x0\n    ldr x0, [x29, #16]\n"
@@ -1791,7 +1795,9 @@
                 (arm64-boxed-call-args (cdr (cdr value)) visible prior (text+ label "_restart_args")
                     end (+ depth 1) 0 params targets locals)
                 "    ldp x1, x2, [sp]\n    ldr x3, [sp, #16]\n    add sp, sp, #32\n"
-                "    ldr x0, [x29, #16]\n    bl laxis_reader_restart_transport_make\n"
+                "    ldr x0, [x29, #16]\n    bl "
+                (if (= (arm64-startup-binding-op "%boxed-candidate-restart-transport" prior) 12)
+                    "laxis_reader_bcrs_make" "laxis_reader_restart_transport_make") "\n"
                 (arm64-boxed-branch-error end)))
         ((if (arm64-boxed-interpreter-transport-capable? prior)
                 (arm64-phase-form? value 'restart-case 3) false)

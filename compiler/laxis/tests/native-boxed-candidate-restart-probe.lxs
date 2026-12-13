@@ -1,0 +1,65 @@
+(defn bcrrp_owner_args () :i64 (static_word_buffer 1))
+(defn bcrrp_expected () :i64
+    (let ((expected (bap_expected)))
+        (if (= expected 10042) 42 expected)))
+(defn bcrrp_high_record ((env :i64) (arena :i64) (i :i64)) :i64
+    (if (< 16384 i)
+        (let ((slot (+ arena (* i 32))))
+            (if (= (word_buffer_get slot 0 4) 53)
+                (let ((status (- -2097152 i)))
+                    (if (= (bcrs_field env status 1) (word_buffer_get slot 1 4))
+                        (if (= (bcrs_field env status 2) (word_buffer_get slot 2 4))
+                            (= (bcrs_field env status 3) (word_buffer_get slot 3 4)) 0) 0))
+                (bcrrp_high_record env arena (- i 1))))
+        0))
+(defn bcrrp_depth_checked ((child :i64)) :i64
+    (if (= (bap_expected) 10042)
+        (let ((arena (+ child (bcg_arena_offset))))
+            (bcrrp_high_record child arena (word_buffer_get arena 0 4)))
+        1))
+(defn bcrrp_entry ((child :i64) (entry :i64) (ro :i64) (ro_size :i64)) :i64
+    (let ((result (bcrrp_native_entry child entry ro ro_size)))
+        (if (if (bcrrp_idle child) (bcrrp_depth_checked child) 0) result -82)))
+(defn bcrrp_idle ((child :i64)) :i64
+    (let ((owner (bcrs_owner child 0 0)) (q (bct_queue child)) (loc (bcee_locate child)))
+        (if (if (< 0 owner) (if (< 0 q) (< 0 loc) 0) 0)
+            (let ((args (bcrrp_owner_args))
+                  (registry (boxed_candidate_event_owner_borrow (word_buffer_get loc 1 5)
+                            (word_buffer_get loc 2 5) (word_buffer_get loc 3 5))))
+                (let ((saved (word_buffer_set args 0 1 owner)))
+                    (if (if (< 0 registry) (= (event_field registry 3) 0) 0)
+                        (if (if (= (ti_header q 6) 0) (= (bcrs_names child args 1) 0) 0)
+                            (if (= (bcrs_field child -1048577 1) -52)
+                                (= (bcrs_field child -2129921 1) -52) 0) 0) 0)))
+            0)))
+(defn bcrrp_condition_ok ((arena :i64) (status :i64) (reason :i64)) :i64
+    (if (= reason 2)
+        (if (< status -1048576)
+            (let ((handle (- -1048576 status)))
+                (if (= (bap_kind arena handle) 13)
+                    (let ((fields (bctp_condition_fields arena handle)))
+                        (let ((kind (bctp_car arena fields))
+                              (message (bctp_car arena (bctp_cdr arena fields))))
+                            (if (bctp_named_bytes arena kind 7 (bcrrp_condition_text 0) 14)
+                                (bctp_named_bytes arena message 1 (bcrrp_condition_text 1) 32)
+                                0))) 0)) 0)
+        (bctp_condition_ok arena status reason)))
+; The normal coordinator calls these two hooks only in the private probe.
+(defn bcrrp_services_open ((ctl :i64) (event :i64) (g :i64)) :i64
+    (let ((opened (bcjj_services_open ctl event g)))
+        (if (= opened 0)
+            (let ((env (bcaa_get ctl 1)))
+                (if (= (bcrs_open ctl env (+ g 1)) -52)
+                    (let ((ready (bcrs_open ctl env g)))
+                        (if (= ready 0)
+                            (if (= (bcrs_open ctl env g) -50) 0 -52) ready)) -52))
+            opened)))
+(defn bcrrp_parent_condition ((r :i64) (g :i64) (dst :i64)
+                              (words :i64) (status :i64)) :i64
+    ; A nonlocal transfer with no matching scope is never a parent condition.
+    (if (< status -2097152) -52
+        (boxed_candidate_copy_condition r g dst words status)))
+(defn bcrrp_close_restart ((ctl :i64) (event :i64) (g :i64)) :i64
+    (let ((env (bcaa_get ctl 1)))
+        (if (if (< 0 env) (= (bcaa_get ctl 0) 2) 0)
+            (if (bcg_zero (+ (+ env (bcg_session_offset)) 768) 0 5) 0 (bcrs_close ctl env g)) 0)))

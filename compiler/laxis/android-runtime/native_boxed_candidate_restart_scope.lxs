@@ -1,0 +1,74 @@
+; Restart owner for the exact expanded, sealed worker. Its five guest
+; imports never see compact restart storage or an external descriptor.
+; Shifted session range [+768,+1024) is independent of timers and events.
+(defn bcrs_at ((env :i64)) :i64 (+ (+ env (bcg_session_offset)) 768))
+(defn bcrs_tag () :i64 5498704197976141156)
+(defn bcrs_shape ((ctl :i64) (env :i64) (g :i64)) :i64
+    (if (word_buffer_valid ctl 20)
+        (if (if (= (bcaa_get ctl 1) env) (= (bcaa_get ctl 19) g) 0)
+            (bcw_ready (bcaa_view ctl) ctl g env) 0) 0))
+(defn bcrs_open ((ctl :i64) (env :i64) (g :i64)) :i64
+    (if (if (bcrs_shape ctl env g) (= (bcaa_get ctl 18) 2) 0)
+        (let ((at (bcrs_at env)))
+            (if (bcg_zero at 0 5)
+                (let ((owner (bcrs_impl_make env 0 0)))
+                    (if (< 0 owner)
+                        (let ((a (word_buffer_set at 1 5 ctl)) (b (word_buffer_set at 2 5 g))
+                              (c (word_buffer_set at 3 5 env)) (d (word_buffer_set at 4 5 owner)))
+                            (word_buffer_set at 0 5 (bcrs_tag)))
+                        (if (< owner 0) owner -52))) -50))
+        -52))
+(defn bcrs_locate ((env :i64)) :i64
+    (let ((at (bcrs_at env)))
+        (if (if (word_buffer_valid at 5) (= (word_buffer_get at 0 5) (bcrs_tag)) 0)
+            (let ((ctl (word_buffer_get at 1 5)) (g (word_buffer_get at 2 5))
+                  (owner (word_buffer_get at 4 5)))
+                (if (if (= (word_buffer_get at 3 5) env) (bcrs_shape ctl env g) 0)
+                    (if (= (bcaa_get ctl 18) 3)
+                        (if (= (bcrr_kind (+ env (bcg_arena_offset)) owner) 2) at 0) 0) 0)) 0)))
+(defn bcrs_clear ((at :i64) (i :i64)) :i64
+    (if (= i 5) 0 (let ((clear (word_buffer_set at i 5 0))) (bcrs_clear at (+ i 1)))))
+(defn bcrs_close ((ctl :i64) (env :i64) (g :i64)) :i64
+    (if (bcrs_shape ctl env g)
+        (if (= (bcaa_get ctl 18) 3) -50
+            (let ((at (bcrs_at env)))
+                (if (bcg_zero at 0 5) 0
+                    (if (if (= (word_buffer_get at 0 5) (bcrs_tag))
+                            (if (= (word_buffer_get at 1 5) ctl)
+                                (if (= (word_buffer_get at 2 5) g) (= (word_buffer_get at 3 5) env) 0) 0) 0)
+                        (bcrs_clear at 0) -52))))
+        -52))
+(defn bcrs_owner ((env :i64) (args :i64) (argc :i64)) :i64
+    (if (if (= argc 0) (= args 0) 0)
+        (let ((at (bcrs_locate env))) (if (< 0 at) (word_buffer_get at 4 5) -52))
+        -51))
+(defn bcrs_pass ((env :i64) (args :i64) (argc :i64) (expected :i64)) :i64
+    (if (= argc expected)
+        (if (word_buffer_valid args argc)
+            (let ((owner (bcrs_owner env 0 0)))
+                (if (< 0 owner) (if (= owner (word_buffer_get args 0 argc)) 0 -52) owner)) -52)
+        -51))
+(defn bcrs_names ((env :i64) (args :i64) (argc :i64)) :i64
+    (let ((ok (bcrs_pass env args argc 1)))
+        (if (= ok 0) (bcrs_impl_names env args argc) ok)))
+(defn bcrs_find ((env :i64) (args :i64) (argc :i64)) :i64
+    (let ((ok (bcrs_pass env args argc 2)))
+        (if (= ok 0) (bcrs_impl_find env args argc) ok)))
+(defn bcrs_invoke ((env :i64) (args :i64) (argc :i64)) :i64
+    (let ((ok (bcrs_pass env args argc 3)))
+        (if (= ok 0) (bcrs_impl_invoke env args argc) ok)))
+(defn bcrs_run ((env :i64) (args :i64) (argc :i64)) :i64
+    (let ((ok (bcrs_pass env args argc 3)))
+        (if (= ok 0) (bcrs_impl_run env args argc) ok)))
+; These two entries are only statically referenced inside trusted compiled
+; restart-scope policy. The guest relocation table never names either one.
+(defn bcrs_make ((env :i64) (target :i64) (clause :i64) (values :i64)) :i64
+    (let ((at (bcrs_locate env)))
+        (if (< 0 at)
+            (boxed_candidate_restart_make (word_buffer_get at 1 5) (word_buffer_get at 2 5)
+                env target clause values) -52)))
+(defn bcrs_field ((env :i64) (status :i64) (field :i64)) :i64
+    (let ((at (bcrs_locate env)))
+        (if (< 0 at)
+            (boxed_candidate_restart_field (word_buffer_get at 1 5) (word_buffer_get at 2 5)
+                env status field) -52)))
