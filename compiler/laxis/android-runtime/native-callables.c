@@ -34,33 +34,6 @@ struct laxis_native_text_view { const unsigned char *data; uint64_t length; };
 
 extern struct laxis_native_text_view laxis_arena_text_view(void*,int64_t);
 
-INTERNAL int64_t laxis_native_text_equal(void *arena,int64_t left,int64_t right) {
-    const struct laxis_native_text_view a=laxis_arena_text_view(arena,left);
-    const struct laxis_native_text_view b=laxis_arena_text_view(arena,right);
-    return a.data && b.data && a.length==b.length && memcmp(a.data,b.data,(size_t)a.length)==0;
-}
-
-/* Byte search is length delimited; embedded NUL is ordinary text data. */
-INTERNAL int64_t laxis_native_text_search(void *arena,int64_t text,int64_t needle,int64_t prefix) {
-    const struct laxis_native_text_view a=laxis_arena_text_view(arena,text);
-    const struct laxis_native_text_view b=laxis_arena_text_view(arena,needle);
-    if (!b.length) return 1;
-    if (b.length>a.length) return 0;
-    if (prefix==1) return memcmp(a.data,b.data,(size_t)b.length)==0;
-    if (prefix==2) return memcmp(a.data+a.length-b.length,b.data,(size_t)b.length)==0;
-    return memmem(a.data,(size_t)a.length,b.data,(size_t)b.length)!=NULL;
-}
-
-/* Inputs are checked as text by compiled LAXIS before entering this byte adapter. */
-INTERNAL int64_t laxis_native_text_find(void *arena,int64_t text,int64_t needle) {
-    const struct laxis_native_text_view a=laxis_arena_text_view(arena,text);
-    const struct laxis_native_text_view b=laxis_arena_text_view(arena,needle);
-    if (!b.length) return 0;
-    if (b.length>a.length) return -1;
-    const unsigned char *position=memmem(a.data,(size_t)a.length,b.data,(size_t)b.length);
-    return position ? (int64_t)(position-a.data) : -1;
-}
-
 extern int64_t laxis_arena_text(void*,const unsigned char*,int64_t);
 extern int64_t laxis_arena_cons(void*,int64_t,int64_t);
 
@@ -315,27 +288,6 @@ INTERNAL int64_t laxis_native_word_float_eq(int64_t word,int64_t real_bits) {
 /* Byte and arena transport only. Line boundaries and indexing policy live in LAXIS. */
 extern int64_t laxis_arena_line_index_allocate(void*,const unsigned char*,int64_t);
 extern struct laxis_native_text_view laxis_arena_line_index_view(void*,int64_t);
-
-INTERNAL int64_t laxis_native_text_size(void *arena,int64_t text) {
-    const struct laxis_native_text_view v=laxis_arena_text_view(arena,text);
-    return v.data ? (int64_t)v.length : -52;
-}
-INTERNAL int64_t laxis_native_text_next_lf(void *arena,int64_t text,int64_t start) {
-    const struct laxis_native_text_view v=laxis_arena_text_view(arena,text);
-    if (!v.data || start<0 || (uint64_t)start>v.length) return -52;
-    const unsigned char *lf=memchr(v.data+start,'\n',(size_t)(v.length-(uint64_t)start));
-    return lf ? (int64_t)(lf-v.data) : (int64_t)v.length;
-}
-INTERNAL int64_t laxis_native_text_byte(void *arena,int64_t text,int64_t i) {
-    const struct laxis_native_text_view v=laxis_arena_text_view(arena,text);
-    return v.data && i>=0 && (uint64_t)i<v.length ? v.data[i] : -52;
-}
-INTERNAL int64_t laxis_native_text_copy_slice(struct laxis_environment *env,
-        int64_t text,int64_t start,int64_t end) {
-    const struct laxis_native_text_view v=laxis_arena_text_view(env->arena,text);
-    if (!v.data || start<0 || end<start || (uint64_t)end>v.length) return -52;
-    return laxis_native_startup_literal_text(env,v.data+start,end-start);
-}
 
 INTERNAL uint32_t *laxis_native_line_buffer(int64_t count) {
     return count>0 && count<=262144 ? calloc((size_t)count,sizeof(uint32_t)) : NULL;

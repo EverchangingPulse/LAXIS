@@ -1,0 +1,37 @@
+; Byte-oriented operations on immutable arena text. These intentionally do
+; not decode UTF-8; codepoint policy lives in native_text_codepoints.lxs.
+(defn text_storage_equal ((a :i64) (na :i64) (b :i64) (nb :i64)) :i64
+    (if (if (= a 0) 0 (if (= b 0) 0 (= na nb)))
+        (= (text_storage_compare a b na) 0) 0))
+
+(defn text_storage_search ((a :i64) (na :i64) (b :i64) (nb :i64) (mode :i64)) :i64
+    (if (= nb 0) 1
+        (if (< na nb) 0
+            (if (= mode 1) (= (text_storage_compare a b nb) 0)
+                (if (= mode 2) (= (text_storage_compare (+ a (- na nb)) b nb) 0)
+                    (= (= (text_storage_scan a na b nb) 0) 0))))))
+
+(defn text_storage_find ((a :i64) (na :i64) (b :i64) (nb :i64)) :i64
+    (if (= nb 0) 0
+        (if (< na nb) -1
+            (let ((position (text_storage_scan a na b nb)))
+                (if (= position 0) -1 (- position a))))))
+
+(defn text_storage_size ((data :i64) (size :i64)) :i64
+    (if (= data 0) -52 size))
+
+(defn text_storage_next_lf ((data :i64) (size :i64) (start :i64)) :i64
+    (if (if (= data 0) 0 (if (< start 0) 0 (= (< size start) 0)))
+        (let ((lf (text_storage_scan_byte (+ data start) 10 (- size start))))
+            (if (= lf 0) size (- lf data))) -52))
+
+(defn text_storage_byte ((data :i64) (size :i64) (index :i64)) :i64
+    (if (if (= data 0) 0 (if (< index 0) 0 (< index size)))
+        (text_storage_load_byte (+ data index)) -52))
+
+(defn text_storage_copy_slice ((data :i64) (size :i64) (start :i64)
+                               (end :i64) (arena :i64)) :i64
+    (if (if (= data 0) 0 (if (< start 0) 0
+            (if (< end start) 0 (= (< size end) 0))))
+        (let ((handle (text_storage_allocate arena (+ data start) (- end start))))
+            (if (< handle 0) -53 handle)) -52))

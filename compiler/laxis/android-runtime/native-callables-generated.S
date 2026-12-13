@@ -32849,3 +32849,733 @@ laxis_native_dictionary_read:
     ldr x30, [sp], #32
     b laxis_reader_dictionary_storage_read
 .size laxis_native_dictionary_read,.-laxis_native_dictionary_read
+
+.text
+.p2align 2
+.global laxis_reader_text_storage_equal
+.type laxis_reader_text_storage_equal,%function
+laxis_reader_text_storage_equal:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_text_storage_equal_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_text_storage_equal_qf
+    movz x0, #0
+    b .Llaxis_reader_text_storage_equal_qj
+.Llaxis_reader_text_storage_equal_qf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_text_storage_equal_qef
+    movz x0, #0
+    b .Llaxis_reader_text_storage_equal_qej
+.Llaxis_reader_text_storage_equal_qef:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+.Llaxis_reader_text_storage_equal_qej:
+.Llaxis_reader_text_storage_equal_qj:
+    cbz x0, .Llaxis_reader_text_storage_equal_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl memcmp
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_text_storage_equal_body_return
+.Llaxis_reader_text_storage_equal_f:
+    movz x0, #0
+    b .Llaxis_reader_text_storage_equal_body_return
+.Llaxis_reader_text_storage_equal_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_text_storage_equal, .-laxis_reader_text_storage_equal
+.p2align 2
+.global laxis_reader_text_storage_search
+.type laxis_reader_text_storage_search,%function
+laxis_reader_text_storage_search:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+.Llaxis_reader_text_storage_search_body:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_text_storage_search_f
+    movz x0, #1
+    b .Llaxis_reader_text_storage_search_body_return
+.Llaxis_reader_text_storage_search_f:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_text_storage_search_ef
+    movz x0, #0
+    b .Llaxis_reader_text_storage_search_body_return
+.Llaxis_reader_text_storage_search_ef:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_text_storage_search_eef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl memcmp
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_text_storage_search_body_return
+.Llaxis_reader_text_storage_search_eef:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_text_storage_search_eeef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl memcmp
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_text_storage_search_body_return
+.Llaxis_reader_text_storage_search_eeef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl memmem
+    add sp, sp, #64
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_text_storage_search_body_return
+.Llaxis_reader_text_storage_search_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_text_storage_search, .-laxis_reader_text_storage_search
+.p2align 2
+.global laxis_reader_text_storage_find
+.type laxis_reader_text_storage_find,%function
+laxis_reader_text_storage_find:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_text_storage_find_body:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_text_storage_find_f
+    movz x0, #0
+    b .Llaxis_reader_text_storage_find_body_return
+.Llaxis_reader_text_storage_find_f:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_text_storage_find_ef
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_text_storage_find_body_return
+.Llaxis_reader_text_storage_find_ef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl memmem
+    add sp, sp, #64
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_text_storage_find_eelf
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_text_storage_find_body_return
+.Llaxis_reader_text_storage_find_eelf:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    b .Llaxis_reader_text_storage_find_body_return
+.Llaxis_reader_text_storage_find_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_text_storage_find, .-laxis_reader_text_storage_find
+.p2align 2
+.global laxis_reader_text_storage_size
+.type laxis_reader_text_storage_size,%function
+laxis_reader_text_storage_size:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_text_storage_size_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_text_storage_size_f
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_text_storage_size_body_return
+.Llaxis_reader_text_storage_size_f:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    b .Llaxis_reader_text_storage_size_body_return
+.Llaxis_reader_text_storage_size_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_text_storage_size, .-laxis_reader_text_storage_size
+.p2align 2
+.global laxis_reader_text_storage_next_lf
+.type laxis_reader_text_storage_next_lf,%function
+laxis_reader_text_storage_next_lf:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_text_storage_next_lf_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_text_storage_next_lf_qf
+    movz x0, #0
+    b .Llaxis_reader_text_storage_next_lf_qj
+.Llaxis_reader_text_storage_next_lf_qf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_text_storage_next_lf_qef
+    movz x0, #0
+    b .Llaxis_reader_text_storage_next_lf_qej
+.Llaxis_reader_text_storage_next_lf_qef:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+.Llaxis_reader_text_storage_next_lf_qej:
+.Llaxis_reader_text_storage_next_lf_qj:
+    cbz x0, .Llaxis_reader_text_storage_next_lf_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    movz x0, #10
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl memchr
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_text_storage_next_lf_tlf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    b .Llaxis_reader_text_storage_next_lf_body_return
+.Llaxis_reader_text_storage_next_lf_tlf:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    b .Llaxis_reader_text_storage_next_lf_body_return
+.Llaxis_reader_text_storage_next_lf_f:
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_text_storage_next_lf_body_return
+.Llaxis_reader_text_storage_next_lf_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_text_storage_next_lf, .-laxis_reader_text_storage_next_lf
+.p2align 2
+.global laxis_reader_text_storage_byte
+.type laxis_reader_text_storage_byte,%function
+laxis_reader_text_storage_byte:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_text_storage_byte_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_text_storage_byte_qf
+    movz x0, #0
+    b .Llaxis_reader_text_storage_byte_qj
+.Llaxis_reader_text_storage_byte_qf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_text_storage_byte_qef
+    movz x0, #0
+    b .Llaxis_reader_text_storage_byte_qej
+.Llaxis_reader_text_storage_byte_qef:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_text_storage_byte_qej:
+.Llaxis_reader_text_storage_byte_qj:
+    cbz x0, .Llaxis_reader_text_storage_byte_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_text_storage_ldrb
+    add sp, sp, #16
+    b .Llaxis_reader_text_storage_byte_body_return
+.Llaxis_reader_text_storage_byte_f:
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_text_storage_byte_body_return
+.Llaxis_reader_text_storage_byte_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_text_storage_byte, .-laxis_reader_text_storage_byte
+.p2align 2
+.global laxis_reader_text_storage_copy_slice
+.type laxis_reader_text_storage_copy_slice,%function
+laxis_reader_text_storage_copy_slice:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+.Llaxis_reader_text_storage_copy_slice_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_text_storage_copy_slice_qf
+    movz x0, #0
+    b .Llaxis_reader_text_storage_copy_slice_qj
+.Llaxis_reader_text_storage_copy_slice_qf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_text_storage_copy_slice_qef
+    movz x0, #0
+    b .Llaxis_reader_text_storage_copy_slice_qej
+.Llaxis_reader_text_storage_copy_slice_qef:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_text_storage_copy_slice_qeef
+    movz x0, #0
+    b .Llaxis_reader_text_storage_copy_slice_qeej
+.Llaxis_reader_text_storage_copy_slice_qeef:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+.Llaxis_reader_text_storage_copy_slice_qeej:
+.Llaxis_reader_text_storage_copy_slice_qej:
+.Llaxis_reader_text_storage_copy_slice_qj:
+    cbz x0, .Llaxis_reader_text_storage_copy_slice_f
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_arena_text
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_text_storage_copy_slice_tlf
+    movz x0, #65483
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_text_storage_copy_slice_body_return
+.Llaxis_reader_text_storage_copy_slice_tlf:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    b .Llaxis_reader_text_storage_copy_slice_body_return
+.Llaxis_reader_text_storage_copy_slice_f:
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_text_storage_copy_slice_body_return
+.Llaxis_reader_text_storage_copy_slice_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_text_storage_copy_slice, .-laxis_reader_text_storage_copy_slice
+.section .note.GNU-stack,"",%progbits
+.text
+.p2align 2
+.hidden laxis_text_storage_ldrb
+laxis_text_storage_ldrb:
+    ldrb w0, [x0]
+    ret
+.p2align 2
+.global laxis_native_text_equal
+.hidden laxis_native_text_equal
+.type laxis_native_text_equal,%function
+laxis_native_text_equal:
+    stp x29, x30, [sp, #-64]!
+    mov x29, sp
+    stp x0, x2, [sp, #16]
+    str x3, [sp, #32]
+    bl laxis_arena_text_view
+    stp x0, x1, [sp, #48]
+    ldp x0, x1, [sp, #16]
+    bl laxis_arena_text_view
+    mov x2, x0
+    mov x3, x1
+    ldp x0, x1, [sp, #48]
+    ldr x4, [sp, #32]
+    ldp x29, x30, [sp], #64
+    b laxis_reader_text_storage_equal
+.size laxis_native_text_equal,.-laxis_native_text_equal
+.hidden laxis_reader_text_storage_equal
+.p2align 2
+.global laxis_native_text_search
+.hidden laxis_native_text_search
+.type laxis_native_text_search,%function
+laxis_native_text_search:
+    stp x29, x30, [sp, #-64]!
+    mov x29, sp
+    stp x0, x2, [sp, #16]
+    str x3, [sp, #32]
+    bl laxis_arena_text_view
+    stp x0, x1, [sp, #48]
+    ldp x0, x1, [sp, #16]
+    bl laxis_arena_text_view
+    mov x2, x0
+    mov x3, x1
+    ldp x0, x1, [sp, #48]
+    ldr x4, [sp, #32]
+    ldp x29, x30, [sp], #64
+    b laxis_reader_text_storage_search
+.size laxis_native_text_search,.-laxis_native_text_search
+.hidden laxis_reader_text_storage_search
+.p2align 2
+.global laxis_native_text_find
+.hidden laxis_native_text_find
+.type laxis_native_text_find,%function
+laxis_native_text_find:
+    stp x29, x30, [sp, #-64]!
+    mov x29, sp
+    stp x0, x2, [sp, #16]
+    str x3, [sp, #32]
+    bl laxis_arena_text_view
+    stp x0, x1, [sp, #48]
+    ldp x0, x1, [sp, #16]
+    bl laxis_arena_text_view
+    mov x2, x0
+    mov x3, x1
+    ldp x0, x1, [sp, #48]
+    ldr x4, [sp, #32]
+    ldp x29, x30, [sp], #64
+    b laxis_reader_text_storage_find
+.size laxis_native_text_find,.-laxis_native_text_find
+.hidden laxis_reader_text_storage_find
+.p2align 2
+.global laxis_native_text_size
+.hidden laxis_native_text_size
+.type laxis_native_text_size,%function
+laxis_native_text_size:
+    stp x2, x30, [sp, #-16]!
+    bl laxis_arena_text_view
+    ldp x2, x30, [sp], #16
+    b laxis_reader_text_storage_size
+.size laxis_native_text_size,.-laxis_native_text_size
+.hidden laxis_reader_text_storage_size
+.p2align 2
+.global laxis_native_text_next_lf
+.hidden laxis_native_text_next_lf
+.type laxis_native_text_next_lf,%function
+laxis_native_text_next_lf:
+    stp x2, x30, [sp, #-16]!
+    bl laxis_arena_text_view
+    ldp x2, x30, [sp], #16
+    b laxis_reader_text_storage_next_lf
+.size laxis_native_text_next_lf,.-laxis_native_text_next_lf
+.hidden laxis_reader_text_storage_next_lf
+.p2align 2
+.global laxis_native_text_byte
+.hidden laxis_native_text_byte
+.type laxis_native_text_byte,%function
+laxis_native_text_byte:
+    stp x2, x30, [sp, #-16]!
+    bl laxis_arena_text_view
+    ldp x2, x30, [sp], #16
+    b laxis_reader_text_storage_byte
+.size laxis_native_text_byte,.-laxis_native_text_byte
+.hidden laxis_reader_text_storage_byte
+.p2align 2
+.global laxis_native_text_copy_slice
+.hidden laxis_native_text_copy_slice
+.type laxis_native_text_copy_slice,%function
+laxis_native_text_copy_slice:
+    stp x29, x30, [sp, #-48]!
+    mov x29, sp
+    stp x2, x3, [sp, #16]
+    ldr x0, [x0]
+    str x0, [sp, #32]
+    bl laxis_arena_text_view
+    ldp x2, x3, [sp, #16]
+    ldr x4, [sp, #32]
+    ldp x29, x30, [sp], #48
+    b laxis_reader_text_storage_copy_slice
+.size laxis_native_text_copy_slice,.-laxis_native_text_copy_slice
+.hidden laxis_reader_text_storage_copy_slice
