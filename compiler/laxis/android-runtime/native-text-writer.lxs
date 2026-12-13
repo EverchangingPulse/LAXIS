@@ -1,0 +1,49 @@
+; Native, growable byte sink: owned data, used count, allocation size.
+; The source span is borrowed from the arena or the caller's stack. The
+; finished text is copied into its own arena slot and all scratch freed.
+(defn text_writer_new () :i64
+    (text_writer_calloc 1 24))
+
+(defn text_writer_capacity ((count :i64) (need :i64)) :i64
+    (if (< count need) (text_writer_capacity (* count 2) need) count))
+
+(defn text_writer_reserve ((sink :i64) (need :i64)) :i64
+    (let ((capacity (text_writer_load (+ sink 16))))
+        (if (< capacity need)
+            (let ((next (text_writer_capacity (if (= capacity 0) 64 capacity) need)))
+                (let ((buffer (text_writer_realloc (text_writer_load sink) next)))
+                    (if (= buffer 0) -53
+                        (let ((updated (text_writer_store sink buffer)))
+                            (text_writer_store (+ sink 16) next)))))
+            0)))
+
+(defn text_writer_append ((sink :i64) (data :i64) (size :i64)) :i64
+    (let ((length (text_writer_load (+ sink 8))))
+        (if (if (< size 0) 1 (< (- 1048576 length) size))
+            -53
+            (if (= size 0) 0
+                (let ((total (+ length size)))
+                    (let ((disposition (text_writer_reserve sink total)))
+                        (if (< disposition 0) disposition
+                            (let ((copied (text_writer_copy (+ (text_writer_load sink) length) data size)))
+                                (text_writer_store (+ sink 8) total)))))))))
+
+(defn text_writer_span ((sink :i64) (data :i64) (size :i64) (kind :i64)) :i64
+    (if (if (= data 0) (if (= size 0) (= kind 1) 0) 1)
+        (text_writer_append sink data size) -52))
+
+(defn text_writer_box ((env :i64) (data :i64) (size :i64)) :i64
+    (let ((boxed (text_writer_allocate (text_writer_load env) data size)))
+        (if (< boxed 0) -53 boxed)))
+
+(defn text_writer_done ((env :i64) (sink :i64) (status :i64)) :i64
+    (let ((data (text_writer_load sink)))
+        (let ((result (if (< status 0) status (text_writer_box env data (text_writer_load (+ sink 8))))))
+            (let ((buffer_released (text_writer_free data)))
+                (let ((sink_released (text_writer_free sink))) result)))))
+
+(defn text_writer_arg ((arguments :i64) (index :i64)) :i64
+    (text_writer_load (+ arguments (* index 8))))
+
+(defn text_writer_div10 ((word :i64)) :i64
+    (word_div word 10))

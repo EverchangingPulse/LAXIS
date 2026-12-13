@@ -66,53 +66,6 @@ static double f64_from_bits(int64_t bits) {
     return value;
 }
 extern int64_t laxis_native_box_f64(struct laxis_environment*,int64_t);
-struct native_text_sink { unsigned char *data; size_t length, capacity; };
-enum { NATIVE_TEXT_BYTES=1048576 };
-INTERNAL struct native_text_sink *laxis_native_text_sink_new(void) {
-    return calloc(1,sizeof(struct native_text_sink));
-}
-static int64_t text_sink_append(struct native_text_sink *sink,const unsigned char *data,size_t size) {
-    if (size>NATIVE_TEXT_BYTES-sink->length) return -53;
-    if (!size) return 0;
-    const size_t total=sink->length+size;
-    if (total>sink->capacity) {
-        size_t next=sink->capacity ? sink->capacity : 64;
-        while (next<total) next*=2;
-        unsigned char *buffer=realloc(sink->data,next);
-        if (!buffer) return -53;
-        sink->data=buffer;
-        sink->capacity=next;
-    }
-    memcpy(sink->data+sink->length,data,size);
-    sink->length=total;
-    return 0;
-}
-INTERNAL int64_t laxis_native_text_sink_byte(struct native_text_sink *sink,int64_t byte) {
-    const unsigned char value=(unsigned char)byte;
-    return text_sink_append(sink,&value,1);
-}
-INTERNAL int64_t laxis_native_text_sink_value(struct native_text_sink *sink,void *arena,
-        int64_t value,int64_t kind) {
-    const struct laxis_native_text_view view=kind==1
-        ? laxis_arena_text_view(arena,value) : laxis_arena_symbol_view(arena,value);
-    return view.data || (!view.length && kind==1)
-        ? text_sink_append(sink,view.data,(size_t)view.length) : -52;
-}
-INTERNAL int64_t laxis_native_text_sink_done(struct laxis_environment *env,
-        struct native_text_sink *sink,int64_t status) {
-    const int64_t value=status<0 ? status
-        : laxis_native_startup_literal_text(env,sink->data,(int64_t)sink->length);
-    free(sink->data);
-    free(sink);
-    return value;
-}
-INTERNAL int64_t laxis_native_text_arg(const int64_t *args,int64_t index) {
-    return args[index];
-}
-INTERNAL int64_t laxis_native_word_div10(int64_t word) {
-    return word/10;
-}
-
 INTERNAL int64_t laxis_native_add_real(struct laxis_environment *env,
         int64_t left,int64_t right,int64_t left_real,int64_t right_real,int64_t subtract) {
     const long double a=left_real ? (long double)f64_from_bits(left) : (long double)left;
