@@ -1,0 +1,21 @@
+(defn emit-studio-workspace-path (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((workspace_path_load 2 "laxis_native_arena_load_word_at")
+                     (workspace_path_length 3 "laxis_arena_view_length")
+                     (workspace_path_view 2 "laxis_arena_text_view")
+                     (workspace_path_copy 3 "memcpy")
+                     (workspace_path_byte 2 "laxis_workspace_path_byte")
+                     (workspace_path_zero 2 "laxis_workspace_path_zero")
+                     (workspace_path_fd 1 "laxis_workspace_path_fd")))
+            ".text\n"
+            ".global laxis_native_studio_workspace_path\n.hidden laxis_native_studio_workspace_path\n"
+            ".set laxis_native_studio_workspace_path,laxis_reader_workspace_path_admit\n"
+            (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_workspace_path_" name "\n"))
+                '("char" "literal" "match" "source_suffix" "finish" "dot_segment" "scan" "admit")))
+            ".p2align 2\n.hidden laxis_workspace_path_byte\nlaxis_workspace_path_byte:\n"
+            "    ldrb w0,[x0,x1]\n    ret\n"
+            ".p2align 2\n.hidden laxis_workspace_path_zero\nlaxis_workspace_path_zero:\n"
+            "    strb wzr,[x0,x1]\n    mov x0,#0\n    ret\n"
+            ".p2align 2\n.hidden laxis_workspace_path_fd\nlaxis_workspace_path_fd:\n"
+            "    ldr w0,[x0,#120]\n    ret\n")))

@@ -17,46 +17,14 @@ extern struct text_view laxis_arena_text_view(void*,int64_t);
 extern int64_t laxis_native_startup_literal_text(struct laxis_environment*,const unsigned char*,int64_t);
 extern int64_t laxis_native_startup_bool(struct laxis_environment*,int64_t);
 
-static int path_char(unsigned char ch) {
-    return (ch>='a' && ch<='z') || (ch>='A' && ch<='Z') ||
-        (ch>='0' && ch<='9') || ch=='.' || ch=='-' || ch=='_';
-}
-static int workspace_path_kind(struct laxis_environment *env,int64_t name,
-        char local[PATH_LIMIT+1],int assembly) {
-    if (!env || !env->arena || env->open || !env->studio_entry_fd_plus_one) return -3;
-    const struct text_view path=laxis_arena_text_view(env->arena,name);
-    if (!path.data || path.length<1 || path.length>PATH_LIMIT) return WORKSPACE_PATH;
-    size_t start=0;
-    for (size_t i=0;i<path.length;++i) {
-        const unsigned char ch=path.data[i];
-        if (ch=='/') {
-            const size_t count=i-start;
-            if (!count || (count==1 && path.data[start]=='.') ||
-                (count==2 && path.data[start]=='.' && path.data[start+1]=='.')) return WORKSPACE_PATH;
-            start=i+1;
-        } else if (!path_char(ch)) return WORKSPACE_PATH;
-        local[i]=(char)ch;
-    }
-    local[path.length]='\0';
-    const char *suffix=strrchr(local+start,'.');
-    if (!suffix || suffix==local+start) return WORKSPACE_PATH;
-    if (assembly==1)
-        return !strncmp(local,"build-asm/",10) && !strcmp(suffix,".S") ? 0 : WORKSPACE_PATH;
-    if (assembly==2) {
-        if (strncmp(local,"projects/",9)) return WORKSPACE_PATH;
-        const char *project_end=strchr(local+9,'/');
-        return project_end && !strncmp(project_end,"/assets/",8) ? 0 : WORKSPACE_PATH;
-    }
-    if (strcmp(suffix,".lisp") && strcmp(suffix,".lxs") && strcmp(suffix,".lxp") &&
-        strcmp(suffix,".lxw") && strcmp(suffix,".lxd")) return WORKSPACE_PATH;
-    return 0;
-}
+extern int64_t laxis_native_studio_workspace_path(struct laxis_environment *,
+        int64_t,char *,int64_t);
 static int workspace_path(struct laxis_environment *env,int64_t name,char local[PATH_LIMIT+1]) {
-    return workspace_path_kind(env,name,local,0);
+    return laxis_native_studio_workspace_path(env,name,local,0);
 }
 static int workspace_open_kind(struct laxis_environment *env,int64_t name,int assembly) {
     char local[PATH_LIMIT+1];
-    const int valid=workspace_path_kind(env,name,local,assembly);
+    const int valid=laxis_native_studio_workspace_path(env,name,local,assembly);
     if (valid<0) return valid;
     const int root=env->studio_entry_fd_plus_one-1;
     int parent=root;
@@ -375,7 +343,7 @@ static int atomic_workspace_write(int parent,const char *leaf,const unsigned cha
 static int64_t workspace_write_kind(struct laxis_environment *env,
         int64_t path,int64_t value,int assembly) {
     char local[PATH_LIMIT+1],*leaf;
-    const int valid=workspace_path_kind(env,path,local,assembly);
+    const int valid=laxis_native_studio_workspace_path(env,path,local,assembly);
     if (valid<0) return valid;
     const struct text_view text=laxis_arena_text_view(env->arena,value);
     if (!text.data) return -3;
@@ -458,7 +426,7 @@ INTERNAL int64_t laxis_native_studio_assembly_matches(struct laxis_environment *
  * Unlike a write, cleaning a missing output must not create directories. */
 INTERNAL int64_t laxis_native_studio_remove_assembly(struct laxis_environment *env,int64_t path) {
     char local[PATH_LIMIT+1],*leaf;
-    const int valid=workspace_path_kind(env,path,local,1);
+    const int valid=laxis_native_studio_workspace_path(env,path,local,1);
     if (valid<0) return valid;
     const char *folder=strrchr(local,'/');
     if (!folder || strcmp(folder+1,"module.S") || folder-local<14 ||

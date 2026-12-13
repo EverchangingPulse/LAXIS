@@ -51292,6 +51292,1337 @@ laxis_reader_collection_bounded_queue_dequeue:
 
 .text
 .p2align 2
+.global laxis_reader_workspace_path_char
+.type laxis_reader_workspace_path_char,%function
+laxis_reader_workspace_path_char:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_workspace_path_char_body:
+    movz x0, #96
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_workspace_path_char_qf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #123
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    b .Llaxis_reader_workspace_path_char_qj
+.Llaxis_reader_workspace_path_char_qf:
+    movz x0, #0
+.Llaxis_reader_workspace_path_char_qj:
+    cbz x0, .Llaxis_reader_workspace_path_char_f
+    movz x0, #1
+    b .Llaxis_reader_workspace_path_char_body_return
+.Llaxis_reader_workspace_path_char_f:
+    movz x0, #64
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_workspace_path_char_eqf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #91
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    b .Llaxis_reader_workspace_path_char_eqj
+.Llaxis_reader_workspace_path_char_eqf:
+    movz x0, #0
+.Llaxis_reader_workspace_path_char_eqj:
+    cbz x0, .Llaxis_reader_workspace_path_char_ef
+    movz x0, #1
+    b .Llaxis_reader_workspace_path_char_body_return
+.Llaxis_reader_workspace_path_char_ef:
+    movz x0, #47
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_workspace_path_char_eeqf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #58
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    b .Llaxis_reader_workspace_path_char_eeqj
+.Llaxis_reader_workspace_path_char_eeqf:
+    movz x0, #0
+.Llaxis_reader_workspace_path_char_eeqj:
+    cbz x0, .Llaxis_reader_workspace_path_char_eef
+    movz x0, #1
+    b .Llaxis_reader_workspace_path_char_body_return
+.Llaxis_reader_workspace_path_char_eef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #46
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_char_eeef
+    movz x0, #1
+    b .Llaxis_reader_workspace_path_char_body_return
+.Llaxis_reader_workspace_path_char_eeef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #45
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_char_eeeef
+    movz x0, #1
+    b .Llaxis_reader_workspace_path_char_body_return
+.Llaxis_reader_workspace_path_char_eeeef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #95
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_workspace_path_char_body_return
+.Llaxis_reader_workspace_path_char_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_workspace_path_char, .-laxis_reader_workspace_path_char
+.p2align 2
+.global laxis_reader_workspace_path_literal
+.type laxis_reader_workspace_path_literal,%function
+laxis_reader_workspace_path_literal:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_workspace_path_literal_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_literal_f
+    sub x9, x29, #32
+    ldr x0, [x9]
+    cmp x0, #10
+    b.hs .Llaxis_reader_workspace_path_literal_tbad
+    adrp x9, .Llaxis_reader_workspace_path_literal_tdata
+    add x9, x9, :lo12:.Llaxis_reader_workspace_path_literal_tdata
+    ldrb w0, [x9, x0]
+    b .Llaxis_reader_workspace_path_literal_tdone
+.Llaxis_reader_workspace_path_literal_tbad:
+    mov x0, #-1
+.Llaxis_reader_workspace_path_literal_tdone:
+.pushsection .rodata
+.Llaxis_reader_workspace_path_literal_tdata:
+.byte 98
+.byte 117
+.byte 105
+.byte 108
+.byte 100
+.byte 45
+.byte 97
+.byte 115
+.byte 109
+.byte 47
+.popsection
+    b .Llaxis_reader_workspace_path_literal_body_return
+.Llaxis_reader_workspace_path_literal_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_literal_ef
+    sub x9, x29, #32
+    ldr x0, [x9]
+    cmp x0, #9
+    b.hs .Llaxis_reader_workspace_path_literal_etbad
+    adrp x9, .Llaxis_reader_workspace_path_literal_etdata
+    add x9, x9, :lo12:.Llaxis_reader_workspace_path_literal_etdata
+    ldrb w0, [x9, x0]
+    b .Llaxis_reader_workspace_path_literal_etdone
+.Llaxis_reader_workspace_path_literal_etbad:
+    mov x0, #-1
+.Llaxis_reader_workspace_path_literal_etdone:
+.pushsection .rodata
+.Llaxis_reader_workspace_path_literal_etdata:
+.byte 112
+.byte 114
+.byte 111
+.byte 106
+.byte 101
+.byte 99
+.byte 116
+.byte 115
+.byte 47
+.popsection
+    b .Llaxis_reader_workspace_path_literal_body_return
+.Llaxis_reader_workspace_path_literal_ef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_literal_eef
+    sub x9, x29, #32
+    ldr x0, [x9]
+    cmp x0, #8
+    b.hs .Llaxis_reader_workspace_path_literal_eetbad
+    adrp x9, .Llaxis_reader_workspace_path_literal_eetdata
+    add x9, x9, :lo12:.Llaxis_reader_workspace_path_literal_eetdata
+    ldrb w0, [x9, x0]
+    b .Llaxis_reader_workspace_path_literal_eetdone
+.Llaxis_reader_workspace_path_literal_eetbad:
+    mov x0, #-1
+.Llaxis_reader_workspace_path_literal_eetdone:
+.pushsection .rodata
+.Llaxis_reader_workspace_path_literal_eetdata:
+.byte 47
+.byte 97
+.byte 115
+.byte 115
+.byte 101
+.byte 116
+.byte 115
+.byte 47
+.popsection
+    b .Llaxis_reader_workspace_path_literal_body_return
+.Llaxis_reader_workspace_path_literal_eef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_literal_eeef
+    sub x9, x29, #32
+    ldr x0, [x9]
+    cmp x0, #5
+    b.hs .Llaxis_reader_workspace_path_literal_eeetbad
+    adrp x9, .Llaxis_reader_workspace_path_literal_eeetdata
+    add x9, x9, :lo12:.Llaxis_reader_workspace_path_literal_eeetdata
+    ldrb w0, [x9, x0]
+    b .Llaxis_reader_workspace_path_literal_eeetdone
+.Llaxis_reader_workspace_path_literal_eeetbad:
+    mov x0, #-1
+.Llaxis_reader_workspace_path_literal_eeetdone:
+.pushsection .rodata
+.Llaxis_reader_workspace_path_literal_eeetdata:
+.byte 46
+.byte 108
+.byte 105
+.byte 115
+.byte 112
+.popsection
+    b .Llaxis_reader_workspace_path_literal_body_return
+.Llaxis_reader_workspace_path_literal_eeef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_literal_eeeef
+    sub x9, x29, #32
+    ldr x0, [x9]
+    cmp x0, #3
+    b.hs .Llaxis_reader_workspace_path_literal_eeeetbad
+    adrp x9, .Llaxis_reader_workspace_path_literal_eeeetdata
+    add x9, x9, :lo12:.Llaxis_reader_workspace_path_literal_eeeetdata
+    ldrb w0, [x9, x0]
+    b .Llaxis_reader_workspace_path_literal_eeeetdone
+.Llaxis_reader_workspace_path_literal_eeeetbad:
+    mov x0, #-1
+.Llaxis_reader_workspace_path_literal_eeeetdone:
+.pushsection .rodata
+.Llaxis_reader_workspace_path_literal_eeeetdata:
+.byte 46
+.byte 108
+.byte 120
+.popsection
+    b .Llaxis_reader_workspace_path_literal_body_return
+.Llaxis_reader_workspace_path_literal_eeeef:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    cmp x0, #2
+    b.hs .Llaxis_reader_workspace_path_literal_eeeeebad
+    adrp x9, .Llaxis_reader_workspace_path_literal_eeeeedata
+    add x9, x9, :lo12:.Llaxis_reader_workspace_path_literal_eeeeedata
+    ldrb w0, [x9, x0]
+    b .Llaxis_reader_workspace_path_literal_eeeeedone
+.Llaxis_reader_workspace_path_literal_eeeeebad:
+    mov x0, #-1
+.Llaxis_reader_workspace_path_literal_eeeeedone:
+.pushsection .rodata
+.Llaxis_reader_workspace_path_literal_eeeeedata:
+.byte 46
+.byte 83
+.popsection
+    b .Llaxis_reader_workspace_path_literal_body_return
+.Llaxis_reader_workspace_path_literal_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_workspace_path_literal, .-laxis_reader_workspace_path_literal
+.p2align 2
+.global laxis_reader_workspace_path_match
+.type laxis_reader_workspace_path_match,%function
+laxis_reader_workspace_path_match:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+.Llaxis_reader_workspace_path_match_body:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_workspace_path_literal
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_workspace_path_match_lf
+    movz x0, #1
+    b .Llaxis_reader_workspace_path_match_body_return
+.Llaxis_reader_workspace_path_match_lf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_workspace_path_match_lelf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_workspace_path_byte
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_match_leltf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    stur x0, [x29, #-16]
+    stur x1, [x29, #-32]
+    stur x2, [x29, #-48]
+    stur x3, [x29, #-64]
+    stur x4, [x29, #-80]
+    sub sp, x29, #80
+    b .Llaxis_reader_workspace_path_match_body
+.Llaxis_reader_workspace_path_match_leltf:
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_match_body_return
+.Llaxis_reader_workspace_path_match_lelf:
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_match_body_return
+.Llaxis_reader_workspace_path_match_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_workspace_path_match, .-laxis_reader_workspace_path_match
+.p2align 2
+.global laxis_reader_workspace_path_source_suffix
+.type laxis_reader_workspace_path_source_suffix,%function
+laxis_reader_workspace_path_source_suffix:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_workspace_path_source_suffix_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #5
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_source_suffix_lf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_workspace_path_match
+    add sp, sp, #80
+    b .Llaxis_reader_workspace_path_source_suffix_body_return
+.Llaxis_reader_workspace_path_source_suffix_lf:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_source_suffix_lef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_workspace_path_match
+    add sp, sp, #80
+    cbz x0, .Llaxis_reader_workspace_path_source_suffix_letf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_workspace_path_byte
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #115
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_source_suffix_lettlf
+    movz x0, #1
+    b .Llaxis_reader_workspace_path_source_suffix_body_return
+.Llaxis_reader_workspace_path_source_suffix_lettlf:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #112
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_source_suffix_lettlef
+    movz x0, #1
+    b .Llaxis_reader_workspace_path_source_suffix_body_return
+.Llaxis_reader_workspace_path_source_suffix_lettlef:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #119
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_source_suffix_lettleef
+    movz x0, #1
+    b .Llaxis_reader_workspace_path_source_suffix_body_return
+.Llaxis_reader_workspace_path_source_suffix_lettleef:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #100
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_workspace_path_source_suffix_body_return
+.Llaxis_reader_workspace_path_source_suffix_letf:
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_source_suffix_body_return
+.Llaxis_reader_workspace_path_source_suffix_lef:
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_source_suffix_body_return
+.Llaxis_reader_workspace_path_source_suffix_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_workspace_path_source_suffix, .-laxis_reader_workspace_path_source_suffix
+.p2align 2
+.global laxis_reader_workspace_path_finish
+.type laxis_reader_workspace_path_finish,%function
+laxis_reader_workspace_path_finish:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
+.Llaxis_reader_workspace_path_finish_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_workspace_path_finish_f
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_finish_tf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    movz x0, #2
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_finish_ttf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_workspace_path_match
+    add sp, sp, #80
+    cbz x0, .Llaxis_reader_workspace_path_finish_tttf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #5
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_workspace_path_match
+    add sp, sp, #80
+    b .Llaxis_reader_workspace_path_finish_body_return
+.Llaxis_reader_workspace_path_finish_tttf:
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_finish_body_return
+.Llaxis_reader_workspace_path_finish_ttf:
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_finish_body_return
+.Llaxis_reader_workspace_path_finish_tf:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_finish_tef
+    movz x0, #8
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_workspace_path_finish_tetf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_workspace_path_match
+    add sp, sp, #80
+    cbz x0, .Llaxis_reader_workspace_path_finish_tettf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_workspace_path_match
+    add sp, sp, #80
+    b .Llaxis_reader_workspace_path_finish_body_return
+.Llaxis_reader_workspace_path_finish_tettf:
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_finish_body_return
+.Llaxis_reader_workspace_path_finish_tetf:
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_finish_body_return
+.Llaxis_reader_workspace_path_finish_tef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_workspace_path_source_suffix
+    add sp, sp, #48
+    b .Llaxis_reader_workspace_path_finish_body_return
+.Llaxis_reader_workspace_path_finish_f:
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_finish_body_return
+.Llaxis_reader_workspace_path_finish_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_workspace_path_finish, .-laxis_reader_workspace_path_finish
+.p2align 2
+.global laxis_reader_workspace_path_dot_segment
+.type laxis_reader_workspace_path_dot_segment,%function
+laxis_reader_workspace_path_dot_segment:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_workspace_path_dot_segment_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_dot_segment_lf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_workspace_path_byte
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #46
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_workspace_path_dot_segment_body_return
+.Llaxis_reader_workspace_path_dot_segment_lf:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_dot_segment_lef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_workspace_path_byte
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #46
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_dot_segment_letf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_workspace_path_byte
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #46
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_workspace_path_dot_segment_body_return
+.Llaxis_reader_workspace_path_dot_segment_letf:
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_dot_segment_body_return
+.Llaxis_reader_workspace_path_dot_segment_lef:
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_dot_segment_body_return
+.Llaxis_reader_workspace_path_dot_segment_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_workspace_path_dot_segment, .-laxis_reader_workspace_path_dot_segment
+.p2align 2
+.global laxis_reader_workspace_path_scan
+.type laxis_reader_workspace_path_scan,%function
+laxis_reader_workspace_path_scan:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
+    str x6, [sp, #-16]!
+.Llaxis_reader_workspace_path_scan_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_scan_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #80]
+    ldr x1, [sp, #64]
+    ldr x2, [sp, #48]
+    ldr x3, [sp, #32]
+    ldr x4, [sp, #16]
+    ldr x5, [sp, #0]
+    bl laxis_reader_workspace_path_finish
+    add sp, sp, #96
+    b .Llaxis_reader_workspace_path_scan_body_return
+.Llaxis_reader_workspace_path_scan_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_workspace_path_byte
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #47
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_scan_elf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_scan_eltqf
+    movz x0, #1
+    b .Llaxis_reader_workspace_path_scan_eltqj
+.Llaxis_reader_workspace_path_scan_eltqf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_workspace_path_dot_segment
+    add sp, sp, #48
+.Llaxis_reader_workspace_path_scan_eltqj:
+    cbz x0, .Llaxis_reader_workspace_path_scan_eltf
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_scan_body_return
+.Llaxis_reader_workspace_path_scan_eltf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_scan_eltecbbbbbaqf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #9
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_workspace_path_scan_eltecbbbbbaqj
+.Llaxis_reader_workspace_path_scan_eltecbbbbbaqf:
+    movz x0, #0
+.Llaxis_reader_workspace_path_scan_eltecbbbbbaqj:
+    cbz x0, .Llaxis_reader_workspace_path_scan_eltecbbbbbaf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_workspace_path_scan_eltecbbbbbaj
+.Llaxis_reader_workspace_path_scan_eltecbbbbbaf:
+    sub x9, x29, #96
+    ldr x0, [x9]
+.Llaxis_reader_workspace_path_scan_eltecbbbbbaj:
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #96]
+    ldr x1, [sp, #80]
+    ldr x2, [sp, #64]
+    ldr x3, [sp, #48]
+    ldr x4, [sp, #32]
+    ldr x5, [sp, #16]
+    ldr x6, [sp, #0]
+    stur x0, [x29, #-16]
+    stur x1, [x29, #-32]
+    stur x2, [x29, #-48]
+    stur x3, [x29, #-64]
+    stur x4, [x29, #-80]
+    stur x5, [x29, #-96]
+    stur x6, [x29, #-112]
+    sub sp, x29, #112
+    b .Llaxis_reader_workspace_path_scan_body
+.Llaxis_reader_workspace_path_scan_elf:
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_workspace_path_char
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_workspace_path_scan_elef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #46
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_scan_eletcbbbbaf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_workspace_path_scan_eletcbbbbaj
+.Llaxis_reader_workspace_path_scan_eletcbbbbaf:
+    sub x9, x29, #80
+    ldr x0, [x9]
+.Llaxis_reader_workspace_path_scan_eletcbbbbaj:
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #96]
+    ldr x1, [sp, #80]
+    ldr x2, [sp, #64]
+    ldr x3, [sp, #48]
+    ldr x4, [sp, #32]
+    ldr x5, [sp, #16]
+    ldr x6, [sp, #0]
+    stur x0, [x29, #-16]
+    stur x1, [x29, #-32]
+    stur x2, [x29, #-48]
+    stur x3, [x29, #-64]
+    stur x4, [x29, #-80]
+    stur x5, [x29, #-96]
+    stur x6, [x29, #-112]
+    sub sp, x29, #112
+    b .Llaxis_reader_workspace_path_scan_body
+.Llaxis_reader_workspace_path_scan_elef:
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_scan_body_return
+.Llaxis_reader_workspace_path_scan_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_workspace_path_scan, .-laxis_reader_workspace_path_scan
+.p2align 2
+.global laxis_reader_workspace_path_admit
+.type laxis_reader_workspace_path_admit,%function
+laxis_reader_workspace_path_admit:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_workspace_path_admit_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_admit_f
+    movz x0, #65533
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_workspace_path_admit_body_return
+.Llaxis_reader_workspace_path_admit_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_arena_load_word_at
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_admit_elqf
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_admit_elqj
+.Llaxis_reader_workspace_path_admit_elqf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #72
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_arena_load_word_at
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_admit_elqef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_workspace_path_fd
+    add sp, sp, #16
+    b .Llaxis_reader_workspace_path_admit_elqej
+.Llaxis_reader_workspace_path_admit_elqef:
+    movz x0, #0
+.Llaxis_reader_workspace_path_admit_elqej:
+.Llaxis_reader_workspace_path_admit_elqj:
+    cbz x0, .Llaxis_reader_workspace_path_admit_elf
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_arena_view_length
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_admit_eltlqf
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_admit_eltlqj
+.Llaxis_reader_workspace_path_admit_eltlqf:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_workspace_path_admit_eltlqef
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_admit_eltlqej
+.Llaxis_reader_workspace_path_admit_eltlqef:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #241
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_workspace_path_admit_eltlqej:
+.Llaxis_reader_workspace_path_admit_eltlqj:
+    cbz x0, .Llaxis_reader_workspace_path_admit_eltlf
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_text_view
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_workspace_path_admit_eltltlqf
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_admit_eltltlqj
+.Llaxis_reader_workspace_path_admit_eltltlqf:
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    str x0, [sp, #-16]!
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #96]
+    ldr x1, [sp, #80]
+    ldr x2, [sp, #64]
+    ldr x3, [sp, #48]
+    ldr x4, [sp, #32]
+    ldr x5, [sp, #16]
+    ldr x6, [sp, #0]
+    bl laxis_reader_workspace_path_scan
+    add sp, sp, #112
+.Llaxis_reader_workspace_path_admit_eltltlqj:
+    cbz x0, .Llaxis_reader_workspace_path_admit_eltltlf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl memcpy
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_workspace_path_zero
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #0
+    b .Llaxis_reader_workspace_path_admit_body_return
+.Llaxis_reader_workspace_path_admit_eltltlf:
+    movz x0, #65475
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_workspace_path_admit_body_return
+.Llaxis_reader_workspace_path_admit_eltlf:
+    movz x0, #65475
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_workspace_path_admit_body_return
+.Llaxis_reader_workspace_path_admit_elf:
+    movz x0, #65533
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_workspace_path_admit_body_return
+.Llaxis_reader_workspace_path_admit_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_workspace_path_admit, .-laxis_reader_workspace_path_admit
+.section .note.GNU-stack,"",%progbits
+.text
+.global laxis_native_studio_workspace_path
+.hidden laxis_native_studio_workspace_path
+.set laxis_native_studio_workspace_path,laxis_reader_workspace_path_admit
+.hidden laxis_reader_workspace_path_char
+.hidden laxis_reader_workspace_path_literal
+.hidden laxis_reader_workspace_path_match
+.hidden laxis_reader_workspace_path_source_suffix
+.hidden laxis_reader_workspace_path_finish
+.hidden laxis_reader_workspace_path_dot_segment
+.hidden laxis_reader_workspace_path_scan
+.hidden laxis_reader_workspace_path_admit
+.p2align 2
+.hidden laxis_workspace_path_byte
+laxis_workspace_path_byte:
+    ldrb w0,[x0,x1]
+    ret
+.p2align 2
+.hidden laxis_workspace_path_zero
+laxis_workspace_path_zero:
+    strb wzr,[x0,x1]
+    mov x0,#0
+    ret
+.p2align 2
+.hidden laxis_workspace_path_fd
+laxis_workspace_path_fd:
+    ldr w0,[x0,#120]
+    ret
+
+.text
+.p2align 2
 .global laxis_reader_studio_primitive_ready
 .type laxis_reader_studio_primitive_ready,%function
 laxis_reader_studio_primitive_ready:

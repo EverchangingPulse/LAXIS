@@ -1,0 +1,86 @@
+; Native Studio policy for the source, compiler output and app asset lanes.
+; The POSIX transport receives a NUL-terminated copy only after admission.
+; It retains directory-FD confinement and filesystem checks separately.
+(defn workspace_path_char ((ch :i64)) :i64
+    (if (if (< 96 ch) (< ch 123) 0) 1
+        (if (if (< 64 ch) (< ch 91) 0) 1
+            (if (if (< 47 ch) (< ch 58) 0) 1
+                (if (= ch 46) 1 (if (= ch 45) 1 (= ch 95)))))))
+
+(defn workspace_path_literal ((lane :i64) (at :i64)) :i64
+    (if (= lane 0) (literal_byte "build-asm/" at)
+        (if (= lane 1) (literal_byte "projects/" at)
+            (if (= lane 2) (literal_byte "/assets/" at)
+                (if (= lane 3) (literal_byte ".lisp" at)
+                    (if (= lane 4) (literal_byte ".lx" at)
+                        (literal_byte ".S" at)))))))
+
+(defn workspace_path_match ((path :i64) (length :i64) (start :i64)
+                           (lane :i64) (at :i64)) :i64
+    (let ((expected (workspace_path_literal lane at)))
+        (if (< expected 0) 1
+            (let ((cursor (+ start at)))
+                (if (< cursor length)
+                    (if (= (workspace_path_byte path cursor) expected)
+                        (workspace_path_match path length start lane (+ at 1)) 0)
+                    0)))))
+
+(defn workspace_path_source_suffix ((path :i64) (length :i64) (dot :i64)) :i64
+    (let ((span (- length dot)))
+        (if (= span 5) (workspace_path_match path length dot 3 0)
+            (if (= span 4)
+                (if (workspace_path_match path length dot 4 0)
+                    (let ((ch (workspace_path_byte path (- length 1))))
+                        (if (= ch 115) 1 (if (= ch 112) 1 (if (= ch 119) 1 (= ch 100))))) 0)
+                0))))
+
+(defn workspace_path_finish ((path :i64) (length :i64) (start :i64)
+                             (dot :i64) (asset_end :i64) (lane :i64)) :i64
+    (if (< start dot)
+        (if (= lane 1)
+            (if (= (- length dot) 2)
+                (if (workspace_path_match path length 0 0 0)
+                    (workspace_path_match path length dot 5 0) 0) 0)
+            (if (= lane 2)
+                (if (< 8 asset_end)
+                    (if (workspace_path_match path length 0 1 0)
+                        (workspace_path_match path length asset_end 2 0) 0) 0)
+                (workspace_path_source_suffix path length dot)))
+        0))
+
+(defn workspace_path_dot_segment ((path :i64) (start :i64) (end :i64)) :i64
+    (let ((size (- end start)))
+        (if (= size 1) (= (workspace_path_byte path start) 46)
+            (if (= size 2)
+                (if (= (workspace_path_byte path start) 46)
+                    (= (workspace_path_byte path (+ start 1)) 46) 0) 0))))
+
+(defn workspace_path_scan ((path :i64) (length :i64) (at :i64)
+                           (start :i64) (dot :i64) (asset_end :i64) (lane :i64)) :i64
+    (if (= at length) (workspace_path_finish path length start dot asset_end lane)
+        (let ((ch (workspace_path_byte path at)))
+            (if (= ch 47)
+                (if (if (= at start) 1 (workspace_path_dot_segment path start at)) 0
+                    (workspace_path_scan path length (+ at 1) (+ at 1) -1
+                        (if (if (= asset_end -1) (= start 9) 0) at asset_end) lane))
+                (if (workspace_path_char ch)
+                    (workspace_path_scan path length (+ at 1) start
+                        (if (= ch 46) at dot) asset_end lane)
+                    0)))))
+
+(defn workspace_path_admit ((env :i64) (handle :i64) (local :i64) (lane :i64)) :i64
+    (if (= env 0) -3
+        (let ((arena (workspace_path_load env 0)))
+            (if (if (= arena 0) 0
+                    (if (= (workspace_path_load env 72) 0)
+                        (workspace_path_fd env) 0))
+                (let ((length (workspace_path_length arena handle 1)))
+                    (if (if (= local 0) 0 (if (< length 1) 0 (< length 241)))
+                        (let ((path (workspace_path_view arena handle)))
+                            (if (if (= path 0) 0 (workspace_path_scan path length 0 0 -1 -1 lane))
+                                (let ((copied (workspace_path_copy local path length))
+                                      (terminated (workspace_path_zero local length)))
+                                    0)
+                                -61))
+                        -61))
+                -3))))
