@@ -40,33 +40,6 @@ INTERNAL int64_t laxis_native_condition_cause(struct laxis_environment *env,int6
 extern int64_t laxis_native_intern_build_symbol(struct laxis_environment*,const unsigned char*,int64_t);
 extern int64_t laxis_reader_native_condition_make(struct laxis_environment*,int64_t,int64_t,int64_t,int64_t);
 extern int64_t laxis_reader_native_condition_raise(struct laxis_environment*,int64_t);
-/* Private compiler ABI. Descriptors are emitted in relro, never decoded
- * from source, user values or an image. Capture lists hold local handles. */
-struct laxis_closure_slot { const struct laxis_closure_descriptor *code; int64_t captures; };
-extern struct laxis_closure_slot laxis_native_closure_slot_read(void *,int64_t);
-extern int64_t laxis_native_closure_slot_new(void *,const struct laxis_closure_descriptor *,int64_t);
-extern int64_t laxis_arena_car(void *,int64_t);
-extern int64_t laxis_arena_cdr(void *,int64_t);
-
-INTERNAL int64_t laxis_native_closure_new(struct laxis_environment *env,
-        const struct laxis_closure_descriptor *code,int64_t captures) {
-    const int64_t handle=laxis_native_closure_slot_new(env->arena,code,captures);
-    return handle<0 ? -53 : handle;
-}
-INTERNAL int64_t laxis_native_studio_function(struct laxis_environment *env,
-        const struct laxis_closure_descriptor *code,int64_t index) {
-    if (!env || !env->arena || env->open || !env->timer_session || !code ||
-        index<0 || index>=LAXIS_STUDIO_LINKED_FUNCTIONS || code->captures || !code->entry ||
-        code->arity<0 || code->arity>8) return -50;
-    int64_t handle=env->studio_linked_functions[index];
-    if (handle) {
-        const struct laxis_closure_slot existing=laxis_native_closure_slot_read(env->arena,handle);
-        return existing.code==code ? handle : -50;
-    }
-    handle=laxis_native_closure_new(env,code,0);
-    if (handle>0) env->studio_linked_functions[index]=handle;
-    return handle;
-}
 
 extern int64_t laxis_reader_native_read_car(struct laxis_environment*,int64_t);
 static int64_t studio_car_entry(struct laxis_environment *env,const int64_t *args,int64_t count) {
@@ -414,29 +387,4 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
     const int64_t value=laxis_native_closure_new(env,&code[op],0);
     if (value>0) *slot=value;
     return value;
-}
-
-INTERNAL int64_t laxis_native_closure_arity(struct laxis_environment *env,int64_t handle) {
-    const struct laxis_closure_slot slot=laxis_native_closure_slot_read(env->arena,handle);
-    return slot.code ? slot.code->arity : -50;
-}
-INTERNAL int64_t laxis_native_closure_dispatch(struct laxis_environment *env,int64_t handle,
-        const int64_t *args,int64_t argc) {
-    const struct laxis_closure_slot slot=laxis_native_closure_slot_read(env->arena,handle);
-    if (!slot.code || !slot.code->entry || argc<0 || (argc && !args)) return -50;
-    if (slot.code->arity==NATIVE_VARIADIC_ARITY) {
-        if (argc>NATIVE_VARIADIC_LIMIT || slot.code->captures || slot.captures) return -50;
-        return slot.code->entry(env,args,argc);
-    }
-    if (argc>8 || slot.code->captures<0 || slot.code->captures>8-argc) return -50;
-    int64_t actual[8], list=slot.captures;
-    for (int64_t i=0;i<argc;++i) actual[i]=args[i];
-    for (int64_t i=0;i<slot.code->captures;++i) {
-        if (laxis_arena_kind(env->arena,list)!=2) return -52;
-        actual[argc+i]=laxis_arena_car(env->arena,list);
-        if (laxis_arena_kind(env->arena,actual[argc+i])!=12) return -52;
-        list=laxis_arena_cdr(env->arena,list);
-    }
-    if (list) return -52;
-    return slot.code->entry(env,actual,argc+slot.code->captures);
 }

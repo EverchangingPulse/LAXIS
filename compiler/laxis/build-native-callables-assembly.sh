@@ -251,7 +251,7 @@ LXS
 LXS
     fi
     if [[ $profile == default ]]; then
-        cat -- "$managed/arm64-native-text-storage-emitter.lxs" "$managed/arm64-native-gensym-emitter.lxs" "$managed/arm64-native-condition-storage-emitter.lxs" "$managed/arm64-native-startup-storage-emitter.lxs" "$managed/arm64-native-trace-storage-emitter.lxs" "$managed/arm64-native-scalar-cache-emitter.lxs" "$managed/arm64-native-float-storage-emitter.lxs" "$managed/arm64-native-line-storage-emitter.lxs" "$managed/arm64-native-text-writer-emitter.lxs" "$managed/arm64-native-indexed-storage-emitter.lxs" "$managed/arm64-native-wide-real-add-emitter.lxs" "$managed/arm64-native-array-list-storage-emitter.lxs" "$managed/arm64-native-bigint-storage-emitter.lxs" "$managed/arm64-native-cell-record-storage-emitter.lxs" "$managed/arm64-native-source-symbol-storage-emitter.lxs" "$managed/arm64-native-catalogue-storage-emitter.lxs" "$managed/arm64-native-higher-order-storage-emitter.lxs" "$managed/arm64-native-literal-cache-storage-emitter.lxs"
+        cat -- "$managed/arm64-native-text-storage-emitter.lxs" "$managed/arm64-native-gensym-emitter.lxs" "$managed/arm64-native-condition-storage-emitter.lxs" "$managed/arm64-native-startup-storage-emitter.lxs" "$managed/arm64-native-trace-storage-emitter.lxs" "$managed/arm64-native-scalar-cache-emitter.lxs" "$managed/arm64-native-float-storage-emitter.lxs" "$managed/arm64-native-line-storage-emitter.lxs" "$managed/arm64-native-text-writer-emitter.lxs" "$managed/arm64-native-indexed-storage-emitter.lxs" "$managed/arm64-native-wide-real-add-emitter.lxs" "$managed/arm64-native-array-list-storage-emitter.lxs" "$managed/arm64-native-bigint-storage-emitter.lxs" "$managed/arm64-native-cell-record-storage-emitter.lxs" "$managed/arm64-native-source-symbol-storage-emitter.lxs" "$managed/arm64-native-catalogue-storage-emitter.lxs" "$managed/arm64-native-higher-order-storage-emitter.lxs" "$managed/arm64-native-literal-cache-storage-emitter.lxs" "$managed/arm64-native-closure-storage-emitter.lxs"
         cat <<'LXS'
 (defn dictionary-storage-abi (name stack keep)
     (text+ ".global laxis_native_dictionary_" name "\n.hidden laxis_native_dictionary_" name
@@ -345,5 +345,6 @@ fi
 "$bootstrap" call-task "$work/compiler.lxs" emit-catalogue-storage "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-catalogue-storage.lxs")")" >> generated.S
 "$bootstrap" call-task "$work/compiler.lxs" emit-native-higher-order-storage "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-higher-order-storage.lxs")")" >> generated.S
 "$bootstrap" call-task "$work/compiler.lxs" emit-native-literal-cache-storage "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-literal-cache-storage.lxs")")" >> generated.S
+"$bootstrap" call-task "$work/compiler.lxs" emit-native-closure-storage "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-closure-storage.lxs")")" >> generated.S
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

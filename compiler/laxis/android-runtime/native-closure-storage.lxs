@@ -1,0 +1,81 @@
+; Native closure payloads are linker-owned descriptors and local cell lists.
+; The public apply owner checks arity, argument handles and result handles.
+(defn closure_word ((base :i64) (word :i64)) :i64
+    (closure_load base (* word 8)))
+
+(defn closure_arena ((env :i64)) :i64
+    (if (= env 0) 0 (closure_word env 0)))
+
+(defn closure_descriptor ((arena :i64) (handle :i64)) :i64
+    (if (if (= arena 0) 0 (= (closure_kind arena handle) 11))
+        (closure_load arena (+ (* handle 32) 8)) 0))
+
+(defn closure_new ((env :i64) (code :i64) (captures :i64)) :i64
+    (let ((arena (closure_arena env)))
+        (if (= arena 0) -50
+            (let ((handle (closure_slot_new arena code captures)))
+                (if (< handle 0) -53 handle)))))
+
+(defn closure_studio_function ((env :i64) (code :i64) (index :i64)) :i64
+    (let ((arena (closure_arena env)))
+        (if (if (= arena 0) 0
+                (if (= (closure_word env 9) 0)
+                    (if (= (closure_word env 14) 0) 0
+                        (if (= code 0) 0 (if (< index 0) 0 (< index 1024)))) 0))
+            (let ((arity (closure_word code 0)))
+                (if (if (< arity 0) 0 (if (< 8 arity) 0
+                        (if (= (closure_word code 1) 0)
+                            (= (= (closure_word code 2) 0) 0) 0)))
+                    ; AArch64 environment ABI studio_linked_functions offset 168.
+                    (let ((offset (+ 168 (* index 8))))
+                        (let ((handle (closure_load env offset)))
+                            (if (= handle 0)
+                                (let ((created (closure_new env code 0)))
+                                    (if (< 0 created)
+                                        (let ((stored (closure_store env offset created))) created)
+                                        created))
+                                (if (= (closure_descriptor arena handle) code) handle -50))))
+                    -50))
+            -50)))
+
+(defn closure_arity ((env :i64) (handle :i64)) :i64
+    (let ((code (closure_descriptor (closure_arena env) handle)))
+        (if (= code 0) -50 (closure_word code 0))))
+
+(defn closure_copy_args ((args :i64) (output :i64) (at :i64) (count :i64)) :i64
+    (if (< at count)
+        (let ((stored (closure_store output (* at 8) (closure_word args at))))
+            (closure_copy_args args output (+ at 1) count))
+        0))
+
+(defn closure_copy_captures ((arena :i64) (output :i64) (at :i64)
+                            (end :i64) (cells :i64)) :i64
+    (if (= at end) (if (= cells 0) 0 -52)
+        (if (= (closure_kind arena cells) 2)
+            (let ((cell (closure_car arena cells)))
+                (if (= (closure_kind arena cell) 12)
+                    (let ((stored (closure_store output (* at 8) cell)))
+                        (closure_copy_captures arena output (+ at 1) end (closure_cdr arena cells)))
+                    -52))
+            -52)))
+
+(defn closure_dispatch ((env :i64) (handle :i64) (args :i64)
+                       (count :i64) (output :i64)) :i64
+    (let ((arena (closure_arena env)))
+        (let ((code (closure_descriptor arena handle)))
+            (if (if (= code 0) 0 (if (< count 0) 0
+                    (if (= count 0) 1 (= (= args 0) 0))))
+                (let ((entry (closure_word code 2)) (needed (closure_word code 1))
+                      (cells (closure_load arena (+ (* handle 32) 16))))
+                    (if (= entry 0) -50
+                        (if (= (closure_word code 0) -2)
+                            (if (if (< count 33) (if (= needed 0) (= cells 0) 0) 0)
+                                (closure_call_entry entry env args count) -50)
+                            (if (if (< 8 count) 0 (if (< needed 0) 0 (= (< (- 8 count) needed) 0)))
+                                (let ((copied (closure_copy_args args output 0 count))
+                                      (end (+ count needed)))
+                                    (let ((captured (closure_copy_captures arena output count end cells)))
+                                        (if (< captured 0) captured
+                                            (closure_call_entry entry env output end))))
+                                -50))))
+                -50))))

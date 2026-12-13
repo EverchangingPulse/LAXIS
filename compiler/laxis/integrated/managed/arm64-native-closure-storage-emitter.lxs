@@ -1,0 +1,28 @@
+(defn closure-storage-alias (name)
+    (text+ ".global laxis_native_" name "\n.hidden laxis_native_" name
+           "\n.set laxis_native_" name ",laxis_reader_" name "\n"))
+
+(defn emit-native-closure-storage (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((closure_load 2 "laxis_native_arena_load_word_at")
+                     (closure_store 3 "laxis_native_arena_store_word_at")
+                     (closure_kind 2 "laxis_arena_kind") (closure_car 2 "laxis_arena_car")
+                     (closure_cdr 2 "laxis_arena_cdr") (closure_slot_new 3 "laxis_native_closure_slot_new")
+                     (closure_call_entry 4 "laxis_closure_call_entry")))
+            ".text\n"
+            (closure-storage-alias "closure_new") (closure-storage-alias "closure_arity")
+            ".global laxis_native_studio_function\n.hidden laxis_native_studio_function\n"
+            ".set laxis_native_studio_function,laxis_reader_closure_studio_function\n"
+            (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_closure_" name "\n"))
+                '("word" "arena" "descriptor" "new" "studio_function" "arity"
+                  "copy_args" "copy_captures" "dispatch")))
+            ; Reserve one eight-word stack vector per fixed-arity dispatch.
+            ".p2align 2\n.global laxis_native_closure_dispatch\n.hidden laxis_native_closure_dispatch\n"
+            ".type laxis_native_closure_dispatch,%function\nlaxis_native_closure_dispatch:\n"
+            "    stp x29, x30, [sp, #-80]!\n    add x4, sp, #16\n"
+            "    bl laxis_reader_closure_dispatch\n    ldp x29, x30, [sp], #80\n    ret\n"
+            ".size laxis_native_closure_dispatch, .-laxis_native_closure_dispatch\n"
+            ; Invoke the already checked linker-owned closure entry.
+            ".p2align 2\n.hidden laxis_closure_call_entry\nlaxis_closure_call_entry:\n"
+            "    mov x16, x0\n    mov x0, x1\n    mov x1, x2\n    mov x2, x3\n    br x16\n")))
