@@ -1,3 +1,7 @@
+; Only this fixture uses a standalone, sealed arena capsule.
+(defn bceo_backing_base ((arena :i64)) :i64 (- arena 64))
+(defn bceo_backing_words () :i64 (word_div (bca_span) 8))
+(defn bceo_backing_arena ((a :i64) (g :i64)) :i64 (boxed_candidate_arena_borrow a g))
 ; Reuse the opaque fixture leaves; none are invoked by this lifecycle test.
 (defn bceop_fault () :i64 (static_word_buffer 4))
 (defn bceop_r () :i64 (static_word_buffer 5))

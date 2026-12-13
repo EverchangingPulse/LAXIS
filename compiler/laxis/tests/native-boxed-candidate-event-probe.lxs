@@ -2,9 +2,13 @@
 ; cells. No Studio bridge, stock value arena, or C/C++ event implementation.
 (defn bcep_need ((ok :i64) (code :i64)) :i64
     (if ok 0 (bcep_exit code)))
-(defn bce_result_id ((owner :i64) (id :i64)) :i64
-    (if (= (word_buffer_get owner 2 4) id) -53 id))
-(defn bce_pair ((owner :i64) (head :i64) (tail :i64)) :i64
+(defn bce_result_id ((r :i64) (id :i64)) :i64
+    (if (= (word_buffer_get (word_buffer_get r 4 5) 2 4) id) -53 id))
+(defn bce_arity ((r :i64) (callback :i64)) :i64
+    (if (< 0 callback) 1 -52))
+(defn bce_pair ((r :i64) (head :i64) (tail :i64)) :i64
+    (bcep_pair (word_buffer_get r 4 5) head tail))
+(defn bcep_pair ((owner :i64) (head :i64) (tail :i64)) :i64
     (let ((next (+ 1 (word_buffer_get owner 0 4))))
         (if (< 10000 next) -53
             (let ((pair (+ owner (* next 32))))

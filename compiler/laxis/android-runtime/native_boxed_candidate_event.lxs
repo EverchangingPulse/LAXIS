@@ -27,9 +27,9 @@
 (defn event_row ((r :i64) (i :i64) (field :i64)) :i64
     (word_buffer_get r (+ (bce_row i) field) (bce_words)))
 (defn event_box_id ((r :i64) (id :i64)) :i64
-    (bce_result_id (word_buffer_get r 4 5) id))
+    (bce_result_id r id))
 (defn event_value_arity ((r :i64) (callback :i64)) :i64
-    (if (< 0 callback) 1 -52))
+    (bce_arity r callback))
 (defn event_append ((r :i64) (topic :i64) (call :i64) (ctx :i64)
                     (callback :i64)) :i64
     (let ((used (event_field r 1)) (id (event_field r 2)))
@@ -74,7 +74,7 @@
                             (let ((count (event_emit r topic value 0 lane)))
                                 (let ((result (if (< count 0) count
                                                 (if (= count (word_buffer_get lane 1 2))
-                                                    (event_make_list (word_buffer_get r 4 5) lane count 0) -52))))
+                                                    (event_make_list r lane count 0) -52))))
                                     (if (= (bce_unmap lane bytes) 0) result -53)))
                             -53)))
                 -5)

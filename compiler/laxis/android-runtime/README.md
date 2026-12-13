@@ -902,3 +902,15 @@ failed unmap retains the exact sealed mapping for a later retry. The probe
 simulates allocation and unmap failures, injects a stale in-map seal, and
 sets the actual event-policy depth for the active-close check without yet
 executing authenticated language callbacks.
+
+The separate offline `--boxed-candidate-event-adapter-probe` selects the exact
+shifted worker geometry instead of a standalone arena capsule. Its hidden
+on/off/emit entries use candidate-local symbol, closure, ID, and result
+handles. Registration verifies descriptor provenance without demanding
+unary arity; emit checks arity and preserves an already-raised callback status.
+The fixture uses the real native value allocator/cons and exact shifted lease,
+with explicit test implementations for the trusted catalogue lookup, unary
+invoke, and language error projection. It checks deferred arity, unchanged
+raised error, wrong topic/type/epoch, and reentrant removal/registration while
+the active result remains a proper list. This does not link the production
+catalogue, callback trampoline, or Studio dispatch.
