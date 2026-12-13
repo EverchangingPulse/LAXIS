@@ -300,7 +300,7 @@
                 (if (= (cli_strcmp command (cli_message 23)) 0)
                     (compiled_cli_run argc argv 1)
                     (if (= (cli_strcmp command (cli_message 24)) 0)
-                        (let ((printed (compiled_cli_message 25))) 2)
+                        (cli_library argc argv)
                         (if (= (cli_strcmp command (cli_message 35)) 0)
                             (cli_apk argc argv)
                             (if (= (cli_strcmp command (cli_message 36)) 0)

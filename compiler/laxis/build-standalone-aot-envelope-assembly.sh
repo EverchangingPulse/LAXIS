@@ -31,7 +31,7 @@ cd "$work"
         cat -- "$managed/arm64-boxed-restart-abi-emitter.lxs"
         cat -- "$managed/arm64-owned-event-emitter.lxs"
     elif [[ $profile == compiled-cli ]]; then
-        cat -- "$managed/arm64-compiled-cli-emitter.lxs" "$managed/arm64-studio-argv-cli-emitter.lxs"
+        cat -- "$managed"/arm64-{closed-library-owner,closed-library-lowering,closed-library-package,studio-library-cli,studio-argv-cli,compiled-cli}-emitter.lxs
     elif [[ $profile == standalone-app-jni ]]; then
         cat -- "$managed/arm64-standalone-app-jni-emitter.lxs"
     elif [[ $profile == studio-apk-cli ]]; then
@@ -91,6 +91,12 @@ else
 fi
 if [[ $profile == compiled-cli ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-studio-argv-cli "$(printf '(%s\n)' "$(cat "$root/android-runtime/studio-argv-cli.lxs")")" >> generated.S
+    "$bootstrap" call-task "$work/compiler.lxs" emit-studio-library-cli "$(printf '(%s\n)' "$(cat \
+        "$root"/android-runtime/native_closed_library_{envelope,owner,lowering,package,publish}.lxs \
+        "$root/android-runtime/studio-compiled-cli-library.lxs")")" > library-argv.S
+    sed -E '/^\.global laxis_reader_studio_native_library_cli$/p;
+        s/^\.global (laxis_reader_(library_|closed_library_|studio_native_library_cli))/\.hidden \1/' \
+        library-argv.S >> generated.S
 fi
 test -s generated.S
 if [[ $profile == boxed-link || $profile == boxed-restart-abi ]]; then

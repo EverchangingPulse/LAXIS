@@ -29,7 +29,7 @@
                 "Usage: lisp compile-native SOURCE.lxs IMAGE.lxc (closed source; refuses existing output)\n"
                 "compile-native: cannot safely publish output; verify permissions and choose a new destination\n"
                 ".laxis-out-%08x%08x.lxc" "/" "" "compile-native" "compile-library"
-                "compile-library is not connected; compile-native only supports closed standalone source\n"
+                ""
                 "call-task"
                 "Usage: lisp call-task MODULE.lxs FUNCTION [TEXT ARG ...] (closed helper-first defn modules)\n"
                 "call-task: module must contain distinct closed defn declarations and the named function\n"
@@ -60,6 +60,7 @@
                   (cli_run 6 "laxis_reader_boxed_producer_run_file")
                   (cli_save 5 "laxis_reader_boxed_producer_save_file") (cli_json 3 "laxis_reader_studio_json_model")
                   (cli_studio_main 2 "laxis_reader_studio_argv_main")
+                  (cli_library 2 "laxis_reader_studio_native_library_cli")
                   (cli_apk 2 "laxis_reader_studio_apk_cli")
                   (cli_apk_plan 2 "laxis_reader_studio_apk_export_plan_cli")
                   (cli_task_forms 2 "laxis_reader_native_source_forms")

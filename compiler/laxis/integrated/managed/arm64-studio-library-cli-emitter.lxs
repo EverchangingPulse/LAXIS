@@ -1,0 +1,37 @@
+; Compiled argv is a separate caller of the already verified compiler owner.
+(defn emit-studio-library-cli (src)
+    (let ((messages (list
+                "Usage: lisp compile-library SOURCE.lxs IMAGE.lxc [DEPENDENCY.lxs ...]\n"
+                "compile-library: source is unreadable, unsafe, oversized, or not a supported .lxs basename\n"
+                "compile-library: unable to publish to a private directory; choose a new .lxc filename\n"
+                "compile-library: native compiler or input budget exhausted\n"
+                "compile-library: missing dependency or unsupported function call\n"
+                "compile-library: typed call has the wrong number of arguments\n"
+                "." "/" ""
+                "compile-library: invalid source, dependency graph, or unsupported native library syntax\n"
+                "compile-library: cyclic library dependency\n"
+                "compile-library: an explicit dependency is not reachable from the root source\n")))
+        (list true (text+
+            (arm64-standalone-reader-unit (read src)
+                (append (library-package-imports)
+                    '((library_cli_open 3 "open") (library_cli_strlen 1 "strlen")
+                      (library_cli_strnlen 2 "strnlen") (library_cli_strrchr 2 "strrchr")
+                      (library_cli_read_file 4 "laxis_reader_compiled_cli_read_file")
+                      (library_cli_literal 1 "compiled_cli_library_literal"))))
+            (library-owner-symbol-tag) (library-lower-view-shims) (library-package-publish-shim)
+            ; Existing CLI message helpers use fixed .Lc_cli_N names. Use a
+            ; separate prefix as both emitters enter the same assembly file.
+            ".section .rodata\n" (library-cli-messages messages 0)
+            ".text\n.p2align 2\ncompiled_cli_library_literal:\n"
+            (library-cli-labels 0 (length messages))))))
+
+(defn library-cli-messages (messages i)
+    (if (null? messages) ""
+        (text+ ".Lc_native_library_" i ":\n" (arm64-reader-lexeme-bytes (text->codepoints (car messages)))
+            "    .byte 0\n" (library-cli-messages (cdr messages) (+ i 1)))))
+
+(defn library-cli-labels (i count)
+    (if (= i count) "    mov x0,#0\n    ret\n"
+        (text+ "    cmp x0,#" i "\n    b.ne 1f\n    adrp x0,.Lc_native_library_" i
+            "\n    add x0,x0,:lo12:.Lc_native_library_" i "\n    ret\n1:\n"
+            (library-cli-labels (+ i 1) count))))

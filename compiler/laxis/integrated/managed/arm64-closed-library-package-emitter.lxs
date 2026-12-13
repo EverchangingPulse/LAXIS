@@ -7,15 +7,17 @@
         "    b snprintf\n"
         ".pushsection .rodata\n.Llibrary_publish_template:\n    .asciz \".laxis-lib-%08x%08x.lxc\"\n.popsection\n"))
 
+(defn library-package-imports ()
+    (append (library-lower-imports)
+        '((library_publish_open_at 4 "openat")
+          (library_publish_fstat 2 "fstat") (library_publish_fstat_at 4 "fstatat")
+          (library_publish_euid 0 "geteuid") (library_publish_random 0 "arc4random")
+          (library_publish_random_name 3 ".Llibrary_publish_random_name")
+          (library_publish_write 3 "write") (library_publish_fsync 1 "fsync")
+          (library_publish_link_at 5 "linkat") (library_publish_unlink_at 3 "unlinkat")
+          (library_publish_close 1 "close"))))
+
 (defn emit-package (src)
     (list true (text+
-        (arm64-standalone-reader-unit (read src)
-            (append (library-lower-imports)
-                '((library_publish_open_at 4 "openat")
-                  (library_publish_fstat 2 "fstat") (library_publish_fstat_at 4 "fstatat")
-                  (library_publish_euid 0 "geteuid") (library_publish_random 0 "arc4random")
-                  (library_publish_random_name 3 ".Llibrary_publish_random_name")
-                  (library_publish_write 3 "write") (library_publish_fsync 1 "fsync")
-                  (library_publish_link_at 5 "linkat") (library_publish_unlink_at 3 "unlinkat")
-                  (library_publish_close 1 "close"))))
+        (arm64-standalone-reader-unit (read src) (library-package-imports))
         (library-owner-symbol-tag) (library-lower-view-shims) (library-package-publish-shim))))

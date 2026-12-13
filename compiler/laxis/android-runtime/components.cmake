@@ -580,7 +580,13 @@ function(laxis_add_studio_request_cli target seed_target)
         set(source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli.lxs"
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli-output.lxs"
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli-task.lxs"
-                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-argv-cli.lxs")
+                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-argv-cli.lxs"
+                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli-library.lxs"
+                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_envelope.lxs"
+                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_owner.lxs"
+                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_lowering.lxs"
+                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_package.lxs"
+                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_publish.lxs")
         set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-compiled-cli.S")
         add_custom_command(
             OUTPUT "${generated}"

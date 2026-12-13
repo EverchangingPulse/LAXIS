@@ -232,7 +232,16 @@ fresh compilation, then activates only the owned compiler output. It does
 not accept additional input files. Neither command interprets the program.
 Scratch compilation requires an absolute, trusted temporary directory
 (`TMPDIR`, or `/tmp` when available), distinct from the invocation directory.
-The new Studio CLI does not implement `compile-library` or build a release APK.
+The packaged Studio CLI also supports
+`lisp compile-library SOURCE.lxs IMAGE.lxc [DEPENDENCY.lxs ...]` for the
+closed typed-library subset below. The root is listed first; the rest of the
+files can appear in any order. Supply every dependency explicitly. The
+command opens regular source files through directory descriptors, refuses
+symlink components, and never resolves or evaluates a path supplied by source
+code. It requires a new output basename in a directory owned by the caller
+that is not writable by other users. File stems in this profile contain
+lowercase ASCII letters, digits or underscores and at most 68 characters.
+Nothing here builds a release APK.
 
 The offline compiler has a separate `--closed-library ENTRY.lxs` assembly
 profile for build-owned, typed function units. Pass all required source
@@ -251,9 +260,10 @@ does not activate the file. A separate owner-only adapter can invoke a
 root export by exact name and i64 arity. It copies only independently
 generated text into a new mapping, seals it read-executable, calls it once
 and unmaps it. Imports, dependency-only names, and arbitrary code pointers
-are not exposed. The packaged CLI still needs a trusted source compiler
-owner and a disposable process or equivalent execution budget. Its first
-native owner stage now reads independent source snapshots with Studio's
+are not exposed. The packaged CLI does not activate LAXLIB1 files:
+`run-compiled` is reserved for the closed expression artifact and library
+execution still needs a separately bounded process. The library compiler
+owner reads independent source snapshots with Studio's
 compiled datum reader, rejects dynamic or late loads, and prepares a
 dependency-first plan in a bare worker arena. A bounded next stage lowers
 typed i64 literals, parameters, arithmetic, comparisons, conditionals,
@@ -266,8 +276,9 @@ artifact from independent source snapshots and publish it via an explicit
 private directory descriptor with atomic no-clobber semantics. Its ARM64
 probe compares both independent outputs with the offline reference, invokes
 an exact verified export, and checks that competing writers publish one
-complete file. This does not wire the packaged `compile-library` argument
-path or change the stable closed CLI command.
+complete file. The packaged command's production-seed ARM64 gate also
+compares its saved output with the independent offline image and verifies
+that unsafe source/destination paths and unsupported graphs are rejected.
 
 ## Android binary PPM codec
 

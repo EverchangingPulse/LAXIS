@@ -1,6 +1,58 @@
 #!/usr/bin/env bash
 # Accept a command prefix such as qemu-aarch64 followed by the Android CLI.
 set -euo pipefail
+if [[ ${1:-} == --verify-packaged-compile-library ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-packaged-compile-library CLI QEMU PACKAGE_FIXTURE_DIRECTORY' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    fixtures=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir -m 700 "$work"/{sources,output}
+    cp -- "$fixtures"/pkg_{entry,base,helper}.lxs "$work/sources/"
+    mkdir -m 777 "$work/foreign"
+    printf '(defn unrelated () :i64 3)\n' > "$work/sources/extra.lxs"
+    ln -s sources "$work/symlink_dir"
+    ln -s output "$work/symlink_out"
+    ln -s pkg_entry.lxs "$work/sources/symlink.lxs"
+    ln -s ../sources/pkg_entry.lxs "$work/output/pinned.lxc"
+    mkfifo "$work/sources/fifo.lxs"
+    cd "$work/output"
+    run_cli() { timeout 15 "${runner[@]}" "$@"; }
+    fail_library() {
+        local expected="$1"; shift
+        local status=0
+        run_cli compile-library "$@" > "$work/stdout" 2> "$work/stderr" || status=$?
+        [[ $status == "$expected" && ! -s "$work/stdout" && -s "$work/stderr" ]]
+    }
+    entry=../sources/pkg_entry.lxs
+    base=../sources/pkg_base.lxs
+    helper=../sources/pkg_helper.lxs
+    TMPDIR=unused-relative run_cli compile-library "$entry" saved.lxc "$base" "$helper"
+    run_cli compile-library "$entry" "$PWD/permuted.lxc" "$helper" "$base"
+    cmp saved.lxc "$fixtures/oracle.lxc"
+    cmp permuted.lxc saved.lxc
+    fail_library 1 "$entry" saved.lxc "$base" "$helper"
+    fail_library 1 "$entry" pinned.lxc "$base" "$helper"
+    fail_library 1 "$entry" missing.lxc "$base"
+    fail_library 1 "$entry" duplicate.lxc "$base" "$base" "$helper"
+    fail_library 1 "$entry" unrelated.lxc "$base" "$helper" ../sources/extra.lxs
+    grep -Fq 'not reachable from the root' "$work/stderr"
+    fail_library 1 ../symlink_dir/pkg_entry.lxs unsafe.lxc "$base" "$helper"
+    fail_library 1 ../sources/symlink.lxs unsafe.lxc "$base" "$helper"
+    fail_library 1 ../sources/fifo.lxs unsafe.lxc
+    fail_library 1 "$entry" ../symlink_out/unsafe.lxc "$base" "$helper"
+    fail_library 1 "$entry" ../foreign/unsafe.lxc "$base" "$helper"
+    fail_library 2 "$entry"
+    status=0
+    run_cli run-compiled "$entry" saved.lxc > "$work/stdout" 2> "$work/stderr" || status=$?
+    [[ $status == 1 && ! -s "$work/stdout" ]]
+    [[ -L pinned.lxc && ! -e unsafe.lxc && ! -e missing.lxc && ! -e duplicate.lxc && ! -e unrelated.lxc ]]
+    cmp saved.lxc "$fixtures/oracle.lxc"
+    cmp -s "$entry" "$fixtures/pkg_entry.lxs"
+    [[ -z $(find "$work" -name '.laxis-lib-*' -print) ]]
+    echo 'PASS: packaged compile-library emits exact LAXLIB1 from explicit dependencies; refuses unsafe files and never overwrites or runs the artifact'
+    exit
+fi
 if [[ ${1:-} == --emit-closed-library-package-fixture ]]; then
     (( $# == 4 )) || { echo 'Usage: --emit-closed-library-package-fixture LAXIS_BOOTSTRAP SDK_LLVM_BIN EXISTING_OUTPUT_DIR' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -1101,9 +1153,6 @@ if [[ ${1:-} == --verify-compile-native ]]; then
     reject_compile 1 broken.lxs partial.lxc
     reject_compile 2 "$source" bad.lxd
     reject_compile 2 "$source" new.lxc "$source"
-    status=0
-    run_cli compile-library "$source" library.lxc > "$work/out" 2> "$work/error" || status=$?
-    [[ $status == 2 && ! -s "$work/out" && ! -e library.lxc ]]
     cmp keep.lxc "$canonical"
     [[ -L symlink.lxc && ! -e partial.lxc && ! -e new.lxc ]]
     (run_cli compile-native "$source" contested.lxc > "$work/out1" 2> "$work/err1") & first=$!

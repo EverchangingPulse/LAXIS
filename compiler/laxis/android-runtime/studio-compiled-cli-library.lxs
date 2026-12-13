@@ -1,0 +1,134 @@
+; Native compile-library argv adapter. Source order is root then explicitly
+; supplied dependencies; load forms only name those snapshots, never paths.
+; The adapter reads regular files and supplies a pinned output directory fd.
+
+(defn library_cli_scan_slash ((path :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) at
+        (if (= (literal_byte path at) 47) at
+            (library_cli_scan_slash path (+ at 1) end))))
+
+(defn library_cli_close_dir ((fd :i64) (status :i64)) :i64
+    (let ((closed (library_publish_close fd)))
+        (if (= closed 0) status -57)))
+
+(defn library_cli_walk ((path :i64) (at :i64) (end :i64) (dir :i64)
+                         (component :i64) (remaining :i64)) :i64
+    (if (< at end)
+        (let ((next (library_cli_scan_slash path at end)))
+            (if (= next at)
+                (library_cli_walk path (+ at 1) end dir component remaining)
+                (let ((n (- next at)))
+                    (if (if (< n 256) (< 0 remaining) 0)
+                        (let ((copied (library_owner_copy component (+ path at) n))
+                              (closed_name (library_owner_copy (+ component n) (library_cli_literal 8) 1)))
+                            (let ((child (library_publish_open_at dir component 573440 0)))
+                                (let ((closed (library_publish_close dir)))
+                                    (if (< child 2147483648)
+                                        (if (= closed 0)
+                                            (library_cli_walk path (+ next 1) end child component (- remaining 1))
+                                            (library_cli_close_dir child -57))
+                                        -57))))
+                        (library_cli_close_dir dir -57)))))
+        dir))
+
+(defn library_cli_parent ((path :i64) (separator :i64) (component :i64)) :i64
+    (let ((absolute (= (literal_byte path 0) 47)))
+        (let ((base (library_cli_open (library_cli_literal (if absolute 7 6)) 573440 0)))
+            (if (< base 2147483648)
+                (if (= separator 0) base
+                    (library_cli_walk path absolute (- separator path) base component 64))
+                -57))))
+
+(defn library_cli_leaf ((path :i64) (slash :i64)) :i64
+    (if (= slash 0) path (+ slash 1)))
+
+(defn library_cli_snapshot_at ((dir :i64) (leaf :i64) (data :i64) (limit :i64)
+                               (stat :i64)) :i64
+    ; O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK.
+    (let ((fd (library_publish_open_at dir leaf 559104 0)))
+        (if (< fd 2147483648)
+            (library_cli_close_dir fd (library_cli_read_file fd data limit stat))
+            -57)))
+
+(defn library_cli_snapshot_record ((ctx :i64) (index :i64) (path :i64) (cursor :i64)
+                                   (limit :i64)) :i64
+    (let ((slash (library_cli_strrchr path 47)))
+        (let ((leaf (library_cli_leaf path slash)))
+            (let ((size (library_cli_strnlen leaf 73)))
+                (if (library_envelope_basename leaf 0 size)
+                    (let ((dir (library_cli_parent path slash (+ ctx 1024))))
+                        (if (< dir 0) dir
+                            (let ((data (+ ctx (+ 8192 cursor))))
+                                (let ((read_size (library_cli_close_dir dir
+                                                      (library_cli_snapshot_at dir leaf data limit (+ ctx 1280)))))
+                                    (if (< 0 read_size)
+                                        (let ((name (+ ctx (+ 2048 (* 80 index)))) (row (* 4 index)))
+                                            (let ((copied (library_owner_copy name leaf size))
+                                                  (nptr (word_buffer_set ctx row 128 name))
+                                                  (nsize (word_buffer_set ctx (+ row 1) 128 size))
+                                                  (sptr (word_buffer_set ctx (+ row 2) 128 data))
+                                                  (ssize (word_buffer_set ctx (+ row 3) 128 read_size)))
+                                                read_size))
+                                        -57)))))
+                    -57)))))
+
+(defn library_cli_inputs ((ctx :i64) (argc :i64) (argv :i64) (index :i64)
+                         (cursor :i64) (sum :i64)) :i64
+    (if (= index (- argc 3)) 0
+        (let ((i (if (= index 0) 2 (+ index 3))) (left (- 262144 sum)))
+            (let ((path (word_buffer_get argv i argc)))
+                (let ((size (library_cli_strnlen path 4096)))
+                    (if (if (< 0 size) (< size 4096) 0)
+                        (let ((actual (library_cli_snapshot_record ctx index path cursor
+                                            (if (< left 65536) left 65536))))
+                            (if (< actual 0) actual
+                                (library_cli_inputs ctx argc argv (+ index 1)
+                                    (+ cursor (bit-and (+ actual 7) -8)) (+ sum actual))))
+                        -57))))))
+
+(defn library_cli_destination ((ctx :i64) (count :i64) (path :i64)) :i64
+    (let ((size (library_cli_strnlen path 4096)))
+        (if (if (< 0 size) (< size 4096) 0)
+            (let ((slash (library_cli_strrchr path 47)))
+                (let ((leaf (library_cli_leaf path slash)))
+                    (let ((n (library_cli_strnlen leaf 73)) (name (+ ctx 4608)))
+                        (if (if (< 4 n) (< n 73) 0)
+                            (let ((copied (library_owner_copy name leaf n)))
+                                (if (library_publish_destination name n)
+                                    (let ((dir (library_cli_parent path slash (+ ctx 1024))))
+                                        (if (< dir 0) -58
+                                            (let ((status (closed_library_owner_publish_snapshot_set ctx count 0 dir name n)))
+                                                (library_cli_close_dir dir (if (= status -57) -59 status)))))
+                                    -58))
+                            -58))))
+            -58)))
+
+(defn library_cli_run ((argc :i64) (argv :i64)) :i64
+    (let ((ctx (library_owner_map 0 274432 3 34 -1 0)))
+        (if (< 0 ctx)
+            (let ((ready (library_cli_inputs ctx argc argv 0 0 0)))
+                (let ((status (if (< ready 0) ready
+                                    (library_cli_destination ctx (- argc 3) (word_buffer_get argv 3 argc)))))
+                    (let ((released (library_owner_unmap ctx 274432)))
+                        (if (= released 0) status -53))))
+            -53)))
+
+(defn library_cli_error_id ((status :i64)) :i64
+    (if (= status -57) 1
+        (if (= status -58) 2
+            (if (= status -53) 3
+                (if (= status -54) 4
+                    (if (= status -55) 5
+                        (if (= status -56) 10 (if (= status -59) 11 9))))))))
+
+(defn library_cli_report ((kind :i64) (status :i64)) :i64
+    (let ((message (library_cli_literal kind)))
+        (let ((written (library_publish_write 2 message (library_cli_strlen message))))
+            status)))
+
+(defn studio_native_library_cli ((argc :i64) (argv :i64)) :i64
+    (if (if (< 3 argc) (< argc 36) 0)
+        (let ((status (library_cli_run argc argv)))
+            (if (= status 0) 0
+                (library_cli_report (library_cli_error_id status) 1)))
+        (library_cli_report 0 2)))
