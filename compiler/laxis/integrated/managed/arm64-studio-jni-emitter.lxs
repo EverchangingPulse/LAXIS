@@ -58,6 +58,10 @@
         (sj_export "Java_org_nativelisp_studio_ChatGptConnection_nativeSavedGoal" "laxis_reader_sj_saved_goal")
         (sj_export "Java_org_nativelisp_studio_ChatGptConnection_nativeSavedMemory" "laxis_reader_sj_saved_memory")
         (sj_export "Java_org_nativelisp_studio_ChatGptConnection_nativeCurrentConversation" "laxis_reader_sj_current_conversation")
+        (sj_export "Java_org_nativelisp_studio_ChatGptConnection_nativeOpenConversation" "laxis_reader_sj_open_conversation")
+        (sj_export "Java_org_nativelisp_studio_ChatGptConnection_nativeConversationHistory" "laxis_reader_sj_conversation_history")
+        (sj_address "laxis_sj_catalog_new" ".Lsj_catalog_new")
+        (sj_address "laxis_sj_catalog_earlier" ".Lsj_catalog_earlier")
         (sj_address "laxis_sj_current_format" ".Lsj_current_format")
         (sj_label "laxis_sj_goal_text_view")
         "    stp x2,x30,[sp,#-16]!\n    bl laxis_arena_text_view\n"
@@ -67,6 +71,8 @@
         "    stp x29, x30, [sp, #-64]!\n    add x1, sp, #16\n    bl laxis_reader_sj_read_memory\n"
         "    ldp x29, x30, [sp], #64\n    ret\n"
         ".section .rodata\n.Lsj_memory_name: .asciz \"studioMemoryWords\"\n.Lsj_memory_type: .asciz \"()[J\"\n"
+        ".Lsj_catalog_new: .asciz \"(1 0 1 ((0 \\\"New chat\\\")))\"\n"
+        ".Lsj_catalog_earlier: .asciz \"(1 0 1 ((0 \\\"Earlier conversation\\\")))\"\n"
         ".Lsj_current_format: .asciz \"%lld\"\n"
         ".Lsj_error_format: .asciz \"Compiled Studio request failed (phase %lld, status %lld)\"\n"
         ".data\n.p2align 3\n.Lsj_slots: .zero 256\n    .quad 1\n.Lsj_tls_key: .word -1\n"
@@ -83,6 +89,11 @@
               (sj_goal_checkpoint 3 "laxis_studio_checkpoint_goal_view")
               (sj_memory_project 5 "laxis_studio_agent_memory_view")
               (sj_memory_json 3 "laxis_reader_studio_json_model")
+              (sj_history_parse 6 "laxis_reader_preference_reader_parse")
+              (sj_history_choices 4 "laxis_studio_history_choices")
+              (sj_open_span 3 "laxis_studio_open_conversation_span")
+              (sj_catalog_new 0 "laxis_sj_catalog_new")
+              (sj_catalog_earlier 0 "laxis_sj_catalog_earlier")
               (sj_current_parse 2 "laxis_studio_current_conversation")
               (sj_current_format 0 "laxis_sj_current_format")
               (sj_goal_text_view 3 "laxis_sj_goal_text_view")

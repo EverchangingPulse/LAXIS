@@ -103,6 +103,36 @@ final class ChatJournalStore {
         return readViewCheckpoint(scope,stored,CHECKPOINT_LIMIT);
     }
 
+    static final class HistoryPin {
+        private final long generation;
+        private final String base,stored;
+        private final boolean legacy;
+        private final byte[] digest;
+        HistoryPin(long generation,String base,String stored,boolean legacy,byte[] evidence){
+            this.generation=generation;this.base=base;this.stored=stored;this.legacy=legacy;digest=digest(evidence);
+        }
+        boolean matches(String token,String base,String stored,boolean legacy){
+            return token.equals(Long.toString(generation))&&base.equals(this.base)
+                &&java.util.Objects.equals(stored,this.stored)&&legacy==this.legacy;
+        }
+        boolean matchesBytes(byte[] evidence){return java.util.Arrays.equals(digest,digest(evidence));}
+        private static byte[] digest(byte[] bytes){
+            try{return java.security.MessageDigest.getInstance("SHA-256").digest(bytes);}
+            catch(java.security.NoSuchAlgorithmException unavailable){throw new IllegalStateException(unavailable);}
+        }
+    }
+
+    synchronized byte[] readConversationCatalog(String scope,String stored)throws IOException {
+        int limit=1024*1024;
+        if(stored.length()>limit)throw new IOException("Local conversation catalog exceeds storage limit");
+        if(stored.startsWith(CHECKPOINT_PREFIX))return readViewCheckpoint(scope,stored,limit);
+        java.nio.ByteBuffer encoded=StandardCharsets.UTF_8.newEncoder().encode(java.nio.CharBuffer.wrap(stored));
+        if(encoded.remaining()>limit)throw new IOException("Local conversation catalog exceeds storage limit");
+        byte[] bytes=new byte[encoded.remaining()];
+        encoded.get(bytes);
+        return bytes;
+    }
+
     synchronized byte[] readMemoryMeter(String scope,String stored)throws IOException {
         return readViewCheckpoint(scope,stored,4096);
     }

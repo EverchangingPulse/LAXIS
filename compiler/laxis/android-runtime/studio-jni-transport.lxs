@@ -294,3 +294,75 @@
                 (let ((reply (sj_memory_view_stage jni journal meter memory)))
                     (let ((released (sj_unmap memory 9629696))) reply))
                 0))))
+
+(defn sj_catalog_reply ((jni :i64) (data :i64) (size :i64)) :i64
+    (let ((reply (sj_new_bytes jni size)))
+        (if (= reply 0) 0
+            (let ((copied (sj_set_bytes jni reply size data)))
+                (if (= (sj_exception jni) 0) reply 0)))))
+
+(defn sj_catalog_replace ((jni :i64) (memory :i64) (size :i64)
+                            (span :i64) (id :i64)) :i64
+    (let ((start (word_div span 1048577))
+          (digits (sj_format memory 32 (sj_current_format) id 0)))
+        (let ((end (- span (* start 1048577))))
+            (let ((count (+ (- size end) (+ start digits)))
+                  (src (+ memory 4096)) (dst (+ memory 1052672)))
+                (if (if (< 0 digits) (if (< digits 19) (< count 1048577) 0) 0)
+                    (let ((prefix (sj_memcpy dst src start)))
+                        (let ((active (sj_memcpy (+ dst start) memory digits)))
+                            (let ((tail (sj_memcpy (+ dst (+ start digits)) (+ src end) (- size end))))
+                                (sj_catalog_reply jni dst count))))
+                    0)))))
+
+(defn sj_open_catalog_stage ((jni :i64) (array :i64) (memory :i64)
+                             (id :i64) (legacy :i64)) :i64
+    (let ((data (+ memory 4096)))
+        (let ((size (sj_copy jni array 1048576 data)))
+            (if (< size 0) 0
+                (let ((span (sj_open_span data size id)))
+                    (if (< span 0) 0
+                        (if (= span 0)
+                            (if (= legacy 0) (sj_catalog_reply jni (sj_catalog_new) 24)
+                                (sj_catalog_reply jni (sj_catalog_earlier) 36))
+                            (sj_catalog_replace jni memory size span id))))))))
+
+(defn sj_open_conversation ((jni :i64) (type :i64) (array :i64)
+                             (id :i64) (legacy :i64)) :i64
+    (if (if (= array 0) 1 (if (< id 0) 1 (< 999999999999999999 id))) 0
+        (let ((memory (sj_map 0 2101248 3 34 -1 0)))
+            (if (< 0 memory)
+                (let ((reply (sj_open_catalog_stage jni array memory id legacy)))
+                    (let ((released (sj_unmap memory 2101248))) reply))
+                0))))
+
+; The stock picker consumes a single layout datum of at most 32 KiB.
+; Parse the entire bounded result through that same reader in a disposable
+; arena. Never send a clipped menu or even a syntactically unreadable one.
+(defn sj_history_reply ((jni :i64) (memory :i64) (data :i64)
+                         (size :i64) (generation :i64)) :i64
+    (let ((output (+ memory 1052672)))
+        (if (= (sj_init_wire memory output 32768) 0)
+            (if (= (sj_history_choices memory data size generation) 0)
+                (if (< 0 (sj_history_parse (+ memory 1085440) output (sj_wire_used memory)
+                                          0 1 (+ memory 64)))
+                    (sj_reply jni memory) 0) 0) 0)))
+
+(defn sj_history_stage ((jni :i64) (array :i64) (memory :i64)
+                         (generation :i64) (legacy :i64)) :i64
+    (let ((data (+ memory 4096)))
+        (let ((size (sj_copy jni array 1048576 data)))
+            (if (< size 0) 0
+                (if (= size 0)
+                    (if (= legacy 0) (sj_history_reply jni memory (sj_catalog_new) 24 generation)
+                        (sj_history_reply jni memory (sj_catalog_earlier) 36 generation))
+                    (sj_history_reply jni memory data size generation))))))
+
+(defn sj_conversation_history ((jni :i64) (type :i64) (array :i64)
+                                (generation :i64) (legacy :i64)) :i64
+    (if (if (= array 0) 1 (< generation 1)) 0
+        (let ((memory (sj_map 0 1515520 3 34 -1 0)))
+            (if (< 0 memory)
+                (let ((reply (sj_history_stage jni array memory generation legacy)))
+                    (let ((released (sj_unmap memory 1515520))) reply))
+                0))))
