@@ -1,0 +1,68 @@
+; Indices in Android's standard JNINativeInterface table: libart owns the
+; table; these veneers adapt jsize/jboolean and zero-based region starts.
+(defn app-jni-slot (name index prelude result)
+    (text+ ".p2align 2\n.hidden " name "\n" name ":\n"
+           prelude "    ldr x8, [x0]\n    ldr x8, [x8, #" (* index 8) "]\n"
+           (if (eq? result "") "    br x8\n"
+               (text+ "    str x30, [sp, #-16]!\n    blr x8\n"
+                      result "    ldr x30, [sp], #16\n    ret\n"))))
+
+(defn app-jni-failure-text (id text)
+    (text+ ".Lapp_jni_message" id ":\n    .ascii \"" text "\"\n"
+           ".Lapp_jni_message" id "_end:\n"))
+
+(defn app-jni-failure-case (id next)
+    (text+ "    cmp x1, #" id "\n    b.ne " next "\n"
+           "    adr x1, .Lapp_jni_message" id "\n"
+           "    mov x2, #(.Lapp_jni_message" id "_end-.Lapp_jni_message" id ")\n"
+           "    b .Lapp_jni_encode\n"))
+
+(defn app-jni-platform ()
+    (text+ ".text\n"
+           (app-jni-slot "laxis_app_jni_exception" 228 "" "    uxtb w0, w0\n")
+           (app-jni-slot "laxis_app_jni_length" 171 "" "    sxtw x0, w0\n")
+           (app-jni-slot "laxis_app_jni_byte_array" 176 "" "")
+           (app-jni-slot "laxis_app_jni_get_bytes" 200 "    mov x4, x3\n    mov w3, w2\n    mov w2, wzr\n" "")
+           (app-jni-slot "laxis_app_jni_set_bytes" 208 "    mov x4, x3\n    mov w3, w2\n    mov w2, wzr\n" "")
+           ".p2align 2\n.global Java_org_nativelisp_app_LaxisAppActivity_nativeRenderLinked\n"
+           ".type Java_org_nativelisp_app_LaxisAppActivity_nativeRenderLinked,%function\n"
+           "Java_org_nativelisp_app_LaxisAppActivity_nativeRenderLinked:\n"
+           "    mov x1, x2\n    mov x2, x3\n    mov x3, x4\n    b laxis_reader_app_jni_request\n"
+           ".size Java_org_nativelisp_app_LaxisAppActivity_nativeRenderLinked,.-Java_org_nativelisp_app_LaxisAppActivity_nativeRenderLinked\n"
+           ".hidden laxis_reader_app_jni_request\n.hidden laxis_reader_app_jni_reply\n.hidden laxis_reader_app_jni_render_bytes\n"
+           ".p2align 2\n.hidden laxis_app_jni_failure\nlaxis_app_jni_failure:\n"
+           "    stp x29, x30, [sp, #-304]!\n    mov x29, sp\n    stp x19, x20, [sp, #16]\n"
+           "    mov x19, x0\n    mov x20, x1\n    bl laxis_app_jni_exception\n    cbnz w0, .Lapp_jni_fail\n    mov x1, x20\n"
+           (app-jni-failure-case 1 ".Lapp_jni_f2") ".Lapp_jni_f2:\n"
+           (app-jni-failure-case 2 ".Lapp_jni_f3") ".Lapp_jni_f3:\n"
+           (app-jni-failure-case 3 ".Lapp_jni_f4") ".Lapp_jni_f4:\n"
+           (app-jni-failure-case 4 ".Lapp_jni_f5") ".Lapp_jni_f5:\n"
+           "    adr x1, .Lapp_jni_message5\n    mov x2, #(.Lapp_jni_message5_end-.Lapp_jni_message5)\n"
+           ".Lapp_jni_encode:\n    add x9, sp, #48\n    mov x10, #256\n"
+           "    stp x9, x10, [sp, #24]\n    str xzr, [sp, #40]\n    add x0, sp, #24\n"
+           "    bl laxis_reader_studio_json_failure\n    cbnz x0, .Lapp_jni_fail\n"
+           "    mov x0, x19\n    add x1, sp, #24\n    bl laxis_reader_app_jni_reply\n    b .Lapp_jni_end\n"
+           ".Lapp_jni_fail:\n    mov x0, xzr\n.Lapp_jni_end:\n"
+           "    ldp x19, x20, [sp, #16]\n    ldp x29, x30, [sp], #304\n    ret\n"
+           (app-jni-failure-text 1 "Missing standalone request data.")
+           (app-jni-failure-text 2 "Standalone request exceeds its size limit.")
+           (app-jni-failure-text 3 "Native app memory is unavailable.")
+           (app-jni-failure-text 4 "Invalid standalone event or saved state.")
+           (app-jni-failure-text 5 "The compiled app could not produce a valid response.")))
+
+(defn emit-app-jni (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                    '((jni_exception 1 "laxis_app_jni_exception")
+                      (jni_length 2 "laxis_app_jni_length")
+                      (jni_byte_array 2 "laxis_app_jni_byte_array")
+                      (jni_get_bytes 4 "laxis_app_jni_get_bytes")
+                      (jni_set_bytes 4 "laxis_app_jni_set_bytes")
+                      (jni_render 7 "laxis_native_app_render")
+                      (jni_failure 2 "laxis_app_jni_failure")
+                      (jni_wire_init 3 "laxis_studio_wire_init")
+                      (jni_wire_data 1 "laxis_studio_wire_data")
+                      (jni_wire_used 1 "laxis_studio_wire_used")
+                      (jni_allocate 1 "malloc")
+                      (jni_free 1 "free")))
+               (app-jni-platform))))

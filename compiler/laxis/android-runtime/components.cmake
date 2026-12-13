@@ -684,7 +684,20 @@ function(laxis_add_standalone_linked_app_library target)
     endif()
     laxis_add_standalone_native_entry("${target}_entry" BOOTSTRAP "${app_BOOTSTRAP}" SOURCES ${app_SOURCES})
     laxis_add_standalone_native_reply("${target}_reply" BOOTSTRAP "${app_BOOTSTRAP}")
-    add_library("${target}" SHARED "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-jni.c")
+    find_program(laxis_app_bash bash REQUIRED)
+    set(jni_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-standalone-aot-envelope-assembly.sh")
+    set(jni_source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-jni.lxs")
+    file(GLOB jni_compiler_inputs CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")
+    set(jni_generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-standalone-jni.S")
+    add_custom_command(
+        OUTPUT "${jni_generated}"
+        COMMAND "${laxis_app_bash}" "${jni_driver}" --standalone-app-jni
+            "${app_BOOTSTRAP}" "${jni_generated}"
+        DEPENDS "${jni_driver}" "${app_BOOTSTRAP}" "${jni_source}" ${jni_compiler_inputs}
+        VERBATIM)
+    add_library("${target}" SHARED "${jni_generated}")
+    set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C)
     target_link_libraries("${target}" PRIVATE "${target}_reply" "${target}_entry" c)
     target_link_options("${target}" PRIVATE -Wl,--no-undefined,--exclude-libs,ALL,-z,max-page-size=16384)
     set_target_properties("${target}" PROPERTIES OUTPUT_NAME laxis_app C_VISIBILITY_PRESET hidden)

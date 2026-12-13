@@ -1,0 +1,44 @@
+; Android byte-array boundary. No app state lives here; the renderer owns
+; the interpretation and validation of event, argument and saved-state bytes.
+
+(defn app_jni_reply ((env :i64) (wire :i64)) :i64
+    (let ((size (jni_wire_used wire)))
+        (if (if (= (jni_exception env) 0)
+                (if (< 0 size) (< size 524289) 0) 0)
+            (let ((result (jni_byte_array env size)))
+                (let ((copied (if (= result 0) 0
+                                  (jni_set_bytes env result size (jni_wire_data wire)))))
+                    (if (= (jni_exception env) 0) result 0)))
+            0)))
+
+(defn app_jni_render_bytes ((env :i64) (event :i64) (argument :i64) (state :i64)
+                           (ne :i64) (na :i64) (ns :i64) (memory :i64)) :i64
+    ; Aligned wire (3 words), event (64), argument (4096), state, reply.
+    (let ((name (+ memory 24)) (arg (+ memory 88)) (saved (+ memory 4184)))
+        (let ((event_read (jni_get_bytes env event ne name)))
+            (let ((arg_read (if (if (< 0 na) (= (jni_exception env) 0) 0)
+                                (jni_get_bytes env argument na arg) 0)))
+                (let ((state_read (if (if (< 0 ns) (= (jni_exception env) 0) 0)
+                                      (jni_get_bytes env state ns saved) 0)))
+                    (if (= (jni_exception env) 0)
+                        (let ((ready (jni_wire_init memory (+ saved ns) 524288)))
+                            (let ((status (jni_render name ne arg na saved ns memory)))
+                                (if (= status 0) (app_jni_reply env memory)
+                                    (if (= status -53) (jni_failure env 3)
+                                        (if (= status -52) (jni_failure env 4)
+                                            (jni_failure env 5))))))
+                        0))))))
+
+(defn app_jni_request ((env :i64) (event :i64) (argument :i64) (state :i64)) :i64
+    (if (< 0 (jni_exception env)) 0
+        (if (if (= event 0) 1 (if (= argument 0) 1 (= state 0)))
+            (jni_failure env 1)
+            (let ((ne (jni_length env event)) (na (jni_length env argument))
+                  (ns (jni_length env state)))
+                (if (if (< 0 ne) (if (< ne 65) (if (< -1 na) (if (< na 4097)
+                            (if (< -1 ns) (< ns 65537) 0) 0) 0) 0) 0)
+                    (let ((memory (jni_allocate (+ 528472 ns))))
+                        (if (= memory 0) (jni_failure env 3)
+                            (let ((result (app_jni_render_bytes env event argument state ne na ns memory)))
+                                (let ((released (jni_free memory))) result))))
+                    (jni_failure env 2))))))
