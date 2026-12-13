@@ -1,0 +1,23 @@
+; The explicitly selected offline host runs this LAXIS compiler rule.
+; The resulting native process imports only bounded argv length and write.
+(defn receipt_emit_literal (text)
+    (text+ ".balign 512\n" (arm64-startup-emit-bytes (text->codepoints text)) ".byte 0\n"))
+
+(defn emit-gradle-core-receipt-native (owner)
+    (let ((literals
+          '("" "(lxd (kind studio-android-core-build) (verification structure-only) (startup not-run)\n  (revision \""
+            "\") (tree \"" "\")\n  (bootstrap-sha256 \"" " \"" "\""
+            "\") (ninja-graph-sha256 \"" "\")\n  (studio-source-sha256 \""
+            "\") (ordered-launcher-sha256" "Studio launcher digest index is oversized\n"
+            "Invalid Studio ELF or build input digest\n"
+            ")\n  (jni-sha256 \"" "\") (editor-sha256 \"" "\") (cli-sha256 \""
+            "\"))\n" "" "Invalid Studio commit or tree for the build-stage receipt\n"
+            "Missing Studio launcher digests\n" "Invalid Studio launcher digest\n" "Too many Studio launcher digests\n")))
+      (list true
+        (text+ (arm64-standalone-reader-unit (read (text+ "(" (read-text-file owner) "\n)"))
+                     '((native_buffer_capability 0 "") (receipt_write_fd 3 "write")
+                       (receipt_strlen 2 "strnlen") (receipt_literal 1 "laxis_receipt_literal")))
+          ".text\n.global main\n.set main,laxis_reader_receipt_main\n"
+          "laxis_receipt_literal:\n    adrp x9,.Lreceipt_literals\n    add x9,x9,:lo12:.Lreceipt_literals\n    add x0,x9,x0,lsl #9\n    ret\n"
+          ".section .rodata\n.balign 512\n.Lreceipt_literals:\n"
+          (apply text+ (map receipt_emit_literal literals))))))

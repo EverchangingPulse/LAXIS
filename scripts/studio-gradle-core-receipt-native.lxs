@@ -1,0 +1,79 @@
+; Native, fileless runner for the stage receipt's non-authorizing data.
+; Arguments mirror call-task, but the launcher argument is captured text.
+(defn receipt_hex ((data :i64) (size :i64) (at :i64)) :i64
+    (if (= at size) 1
+        (let ((byte (literal_byte data at)))
+            (if (if (< 47 byte) (if (< byte 58) 1 (if (< 96 byte) (< byte 103) 0)) 0)
+                (receipt_hex data size (+ at 1)) 0))))
+
+(defn receipt_write ((fd :i64) (data :i64) (size :i64)) :i64
+    (if (= size 0) 0
+        (let ((n (receipt_write_fd fd data size)))
+            (if (if (< 0 n) (< (- n 1) size) 0)
+                (receipt_write fd (+ data n) (- size n)) 1))))
+
+(defn receipt_put ((fd :i64) (id :i64)) :i64
+    (let ((bytes (receipt_literal id)))
+        (receipt_write fd bytes (receipt_strlen bytes 512))))
+
+(defn receipt_digest_fields ((argv :i64) (at :i64)) :i64
+    (if (= at 10) 1
+        (if (= at 6) (receipt_digest_fields argv 7)
+            (let ((value (word_buffer_get argv at 10)))
+                (if (if (= (receipt_strlen value 65) 64) (receipt_hex value 64 0) 0)
+                    (receipt_digest_fields argv (+ at 1)) 0)))))
+
+; Accept exactly the old line protocol, including an optional final LF.
+; The stage driver normally writes a terminating LF on every row.
+(defn receipt_launcher_rows ((data :i64) (left :i64) (count :i64)) :i64
+    (if (= left 0) (if (= count 0) -1 count)
+        (if (= count 64) -3
+            (if (if (< 63 left) (receipt_hex data 64 0) 0)
+                (if (= left 64) (+ count 1)
+                    (if (= (literal_byte data 64) 10)
+                        (receipt_launcher_rows (+ data 65) (- left 65) (+ count 1)) -2))
+                -2))))
+
+(defn receipt_emit_rows ((data :i64) (count :i64)) :i64
+    (if (= count 0) 0
+        (if (= (receipt_put 1 4) 0)
+            (if (= (receipt_write 1 data 64) 0)
+                (if (= (receipt_put 1 5) 0) (receipt_emit_rows (+ data 65) (- count 1)) 1) 1) 1)))
+
+(defn receipt_field ((argv :i64) (index :i64) (id :i64) (size :i64)) :i64
+    (if (= (receipt_put 1 id) 0)
+        (receipt_write 1 (word_buffer_get argv index 10) size) 1))
+
+(defn receipt_emit_suffix ((argv :i64)) :i64
+    (if (= (receipt_field argv 7 11 64) 0)
+        (if (= (receipt_field argv 8 12 64) 0)
+            (if (= (receipt_field argv 9 13 64) 0) (receipt_put 1 14) 1) 1) 1))
+
+(defn receipt_emit ((argv :i64) (id_size :i64) (source :i64) (count :i64)) :i64
+    (if (= (receipt_field argv 1 1 id_size) 0)
+        (if (= (receipt_field argv 2 2 id_size) 0)
+            (if (= (receipt_field argv 3 3 64) 0)
+                (if (= (receipt_field argv 4 6 64) 0)
+                    (if (= (receipt_field argv 5 7 64) 0)
+                        (if (= (receipt_put 1 8) 0)
+                            (if (= (receipt_emit_rows source count) 0) (receipt_emit_suffix argv) 1) 1) 1) 1) 1) 1) 1))
+
+(defn receipt_frame ((argv :i64) (id_size :i64)) :i64
+    (let ((source (word_buffer_get argv 6 10)))
+        (let ((size (receipt_strlen source 4161)))
+            (if (< 4160 size) (let ((message (receipt_put 1 9))) 1)
+                (let ((count (receipt_launcher_rows source size 0)))
+                    (if (< 0 count) (receipt_emit argv id_size source count)
+                        (let ((message (receipt_put 2 (if (= count -1) 17 (if (= count -2) 18 19))))) 1)))))))
+
+(defn receipt_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 10)
+        (let ((revision (word_buffer_get argv 1 10)) (tree (word_buffer_get argv 2 10)))
+            (let ((len (receipt_strlen revision 65)))
+                (if (if (if (= len 40) 1 (= len 64))
+                        (if (= (receipt_strlen tree 65) len)
+                            (if (receipt_hex revision len 0) (receipt_hex tree len 0) 0) 0) 0)
+                    (if (receipt_digest_fields argv 3) (receipt_frame argv len)
+                        (let ((message (receipt_put 1 10))) 1))
+                    (let ((message (receipt_put 1 16))) 1))))
+        2))

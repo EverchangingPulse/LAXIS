@@ -1486,6 +1486,74 @@ if [[ ${1:-} == --verify-starter-template-native-leaf ]]; then
     echo 'PASS: static ARM64 starter matches pinned reference; malformed bytes/revision and NUL refused'
     exit
 fi
+if [[ ${1:-} == --verify-native-gradle-core-receipt ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-native-gradle-core-receipt LEAF QEMU OFFLINE_BOOTSTRAP' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+    driver="$root/scripts/build-graphics-apk.sh"
+    policy="$root/scripts/studio-gradle-payload.lxs"
+    leaf=$(realpath -e -- "$2")
+    qemu=$(realpath -e -- "$3")
+    bootstrap=$(realpath -e -- "$4")
+    leaf_sha=$(sha256sum -- "$leaf")
+    leaf_sha=${leaf_sha%% *}
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cd "$work"
+    a=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    b=${a%f}0
+    try_receipt() {
+        local expected=$1 revision=$2 tree=$3 compiler=$4 rows=$5 staged=$6 got=0 reference=0
+        local rows_sha
+        printf '%s' "$rows" > rows.lxd
+        rows_sha=$(sha256sum -- rows.lxd)
+        rows_sha=${rows_sha%% *}
+        "$bootstrap" call-task "$policy" studio-gradle-core-stage-receipt \
+            "$revision" "$tree" "$compiler" "$a" "$b" rows.lxd "$a" "$b" "$staged" \
+            > legacy.lxd 2> legacy.err || reference=$?
+        bash "$driver" --emit-native-gradle-core-receipt "$leaf" "$leaf_sha" rows.lxd "$rows_sha" \
+            "$revision" "$tree" "$compiler" "$a" "$b" "$a" "$b" "$staged" "$qemu" \
+            > native.lxd 2> native.err || got=$?
+        [[ $got == "$expected" && $reference == "$expected" ]]
+        cmp legacy.lxd native.lxd
+    }
+    try_receipt 0 "$a" "$b" "$a" "$b"$'\n'"$a"$'\n' "$b"
+    try_receipt 0 "$a" "$b" "$a" "$a" "$b"
+    try_receipt 0 "${a:0:40}" "${b:0:40}" "$a" "$a"$'\n' "$b"
+    max=
+    for (( n=0; n<64; n++ )); do max+="$a"$'\n'; done
+    try_receipt 0 "$a" "$b" "$a" "$max" "$b"
+    # Check that the bounded runner itself preserves the old oversized-index response.
+    printf '%s' "$max$a"$'\n' > rows.lxd
+    reference=0 got=0
+    "$bootstrap" call-task "$policy" studio-gradle-core-stage-receipt "$a" "$b" "$a" "$a" "$b" rows.lxd "$a" "$b" "$b" > legacy.lxd || reference=$?
+    "$qemu" "$leaf" "$a" "$b" "$a" "$a" "$b" "$max$a"$'\n' "$a" "$b" "$b" > native.lxd || got=$?
+    [[ $reference == 1 && $got == 1 ]]
+    cmp legacy.lxd native.lxd
+    try_receipt 1 "${a^^}" "$b" "$a" "$a" "$b"
+    try_receipt 1 "${a:0:40}" "$b" "$a" "$a" "$b"
+    try_receipt 1 "$a" "$b" "${a^^}" "$a" "$b"
+    try_receipt 1 "$a" "$b" "$a" "$a" "${b^^}"
+    try_receipt 1 "$a" "$b" "$a" '' "$b"
+    try_receipt 1 "$a" "$b" "$a" "$a"$'\n\n' "$b"
+    try_receipt 1 "$a" "$b" "$a" "${a:0:63}G" "$b"
+    try_receipt 1 "$a" "$b" "$a" "${a:0:63}" "$b"
+    try_receipt 1 "$a" "$b" "$a" "$a $b" "$b"
+    printf '%s\0\n' "$a" > rows.lxd
+    rows_sha=$(sha256sum -- rows.lxd)
+    native_reject() {
+        local status=0
+        bash "$driver" --emit-native-gradle-core-receipt "$1" "$2" rows.lxd "$3" \
+            "$a" "$b" "$a" "$a" "$b" "$a" "$b" "$b" "$qemu" > native.lxd 2> native.err || status=$?
+        [[ $status == 2 && ! -s native.lxd ]]
+        grep -Fq "$4" native.err
+    }
+    zero=$(printf '%064d' 0)
+    native_reject "$leaf" "$leaf_sha" "${rows_sha%% *}" 'may not contain NUL'
+    native_reject "$leaf" "$leaf_sha" "$zero" 'launcher checksum mismatch'
+    native_reject "$leaf" "$zero" "${rows_sha%% *}" 'runner checksum mismatch'
+    echo 'PASS: static ARM64 stage receipt matches legacy bytes and status; immutable hashes and NUL checks passed'
+    exit
+fi
 if [[ ${1:-} == --verify-call-task ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-call-task CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

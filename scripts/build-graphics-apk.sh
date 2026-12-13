@@ -164,6 +164,58 @@ verify_features() {
 }
 
 case ${1:-} in
+    --build-native-gradle-core-receipt)
+        [[ $# == 4 ]] || { echo "Usage: $0 --build-native-gradle-core-receipt OFFLINE_BOOTSTRAP NDK_CLANG NEW_EXECUTABLE" >&2; exit 2; }
+        bootstrap=$(realpath -e -- "$2")
+        clang=$(realpath -e -- "$3")
+        out=$(realpath -e -- "$(dirname -- "$4")")/$(basename -- "$4")
+        [[ -x "$bootstrap" && -x "$clang" && ! -e "$out" && ! -L "$out" ]]
+        work=$(mktemp -d -- "$(dirname -- "$out")/.laxis-receipt.XXXXXXXX")
+        trap 'rm -rf -- "$work"' EXIT
+        managed="$root/compiler/laxis/integrated/managed"
+        {
+            for unit in require bits lane 'control-name-member?' 'control-syntax-name?' \
+                'control-global-name?' closed-phase independent-ir-program standalone-i64-decisions \
+                standalone-workspace standalone-reader-backend closed-source-units \
+                closed-callbacks closed-startup; do
+                cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+            done
+            cat -- "$root/scripts/studio-gradle-core-receipt-emitter.lxs"
+        } > "$work/compiler.lxs"
+        # This is explicit compiler-generation provenance only. No bootstrap
+        # executable, interpreter, or filesystem provider is linked.
+        "$bootstrap" call-task "$work/compiler.lxs" emit-gradle-core-receipt-native \
+            "$root/scripts/studio-gradle-core-receipt-native.lxs" > "$work/receipt-assembly"
+        "$clang" --target=aarch64-linux-android26 -static -nostdlib++ -Wl,--gc-sections -s \
+            -x assembler "$work/receipt-assembly" -o "$work/receipt"
+        chmod 0555 -- "$work/receipt"
+        ln -T -- "$work/receipt" "$out"
+        ;;
+    --emit-native-gradle-core-receipt)
+        (( $# == 13 || $# == 14 )) ||
+            { echo "Usage: $0 --emit-native-gradle-core-receipt LEAF LEAF_SHA256 LAUNCHER_ROWS ROWS_SHA256 REVISION TREE BOOTSTRAP_SHA256 GRAPH_SHA256 SOURCE_SHA256 STUDIO_SHA256 EDITOR_SHA256 CLI_SHA256 [QEMU]" >&2; exit 2; }
+        [[ -f "$2" && -x "$2" && ! -L "$2" && -f "$4" && ! -L "$4" &&
+            $3 =~ ^[0-9a-f]{64}$ && $5 =~ ^[0-9a-f]{64}$ ]]
+        work=$(mktemp -d)
+        trap 'rm -rf -- "$work"' EXIT
+        install -m 0500 -- "$2" "$work/receipt"
+        head -c 4161 -- "$4" > "$work/launcher.sha256"
+        [[ $(core_file_digest "$work/receipt") == "$3" ]] ||
+            { echo 'Native receipt runner checksum mismatch.' >&2; exit 2; }
+        [[ $(core_file_digest "$work/launcher.sha256") == "$5" ]] ||
+            { echo 'Native receipt launcher checksum mismatch.' >&2; exit 2; }
+        chmod 0400 -- "$work/launcher.sha256"
+        export LC_ALL=C
+        # Bash preserves the final LF through EOF; success means it read NUL.
+        # An argv string cannot carry NUL. Never silently truncate the frame.
+        if IFS= read -r -d '' rows < "$work/launcher.sha256"; then
+            echo 'Native receipt launcher rows may not contain NUL.' >&2
+            exit 2
+        fi
+        runner=()
+        if (( $# == 14 )); then runner+=("$(realpath -e -- "${14}")"); fi
+        "${runner[@]}" "$work/receipt" "$6" "$7" "$8" "$9" "${10}" "$rows" "${11}" "${12}" "${13}"
+        ;;
     --stage-gradle-upgrade-baseline)
         [[ $# == 3 ]] || { echo "Usage: $0 --stage-gradle-upgrade-baseline BOOTSTRAP NEW_BASELINE_FILE" >&2; exit 2; }
         bootstrap=$(realpath -e -- "$2")
