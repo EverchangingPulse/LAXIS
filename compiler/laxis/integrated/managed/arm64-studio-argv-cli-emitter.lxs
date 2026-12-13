@@ -1,0 +1,106 @@
+; Native Studio argv adapter. Keep the aggregate/callback ABI boundary in
+; small ARM64 thunks; CLI policy and all caller-controlled handling live
+; in studio-argv-cli.lxs.
+(defn studio-argv-literal-data (messages n)
+    (if (null? messages) ""
+        (text+ ".Lstudio_argv_" n ":\n"
+            (arm64-reader-lexeme-bytes (text->codepoints (car messages))) "    .byte 0\n"
+            (studio-argv-literal-data (cdr messages) (+ n 1)))))
+
+(defn studio-argv-literal-code (n total)
+    (if (= n total) "    mov x0,#0\n    ret\n"
+        (text+ "    cmp x0,#" n "\n    b.ne 1f\n    adrp x0,.Lstudio_argv_" n
+               "\n    add x0,x0,:lo12:.Lstudio_argv_" n "\n    ret\n1:\n"
+               (studio-argv-literal-code (+ n 1) total))))
+
+(defn studio-argv-start-arm (label callback)
+    (text+ label ":\n"
+        "    sub sp,sp,#32\n    stp x29,x30,[sp,#16]\n"
+        "    str x3,[sp]\n" ; ninth argument: caller-owned launch diagnostic
+        "    mov x7,x2\n    mov x6,x1\n"
+        "    mov x1,#0\n    mov x2,#0\n    mov x3,#0\n    mov x4,#0\n"
+        "    adrp x5," callback "\n    add x5,x5,:lo12:" callback "\n"
+        "    bl laxis_studio_owner_start\n"
+        "    ldp x29,x30,[sp,#16]\n    add sp,sp,#32\n    ret\n"))
+
+(defn studio-argv-thunk-arm ()
+    (text+
+        ".text\n.p2align 2\n.Lstudio_argv_put:\n"
+        "    strb w2,[x0,x1]\n    mov x0,#0\n    ret\n"
+        ".Lstudio_argv_errno:\n"
+        "    stp x29,x30,[sp,#-16]!\n    bl __errno\n    ldr w0,[x0]\n"
+        "    ldp x29,x30,[sp],#16\n    ret\n"
+        ".Lstudio_argv_restore_errno:\n"
+        "    stp x29,x30,[sp,#-32]!\n    str w0,[sp,#16]\n"
+        "    bl __errno\n    ldr w9,[sp,#16]\n    str w9,[x0]\n    mov x0,#0\n"
+        "    ldp x29,x30,[sp],#32\n    ret\n"
+        ".Lstudio_argv_source:\n"
+        "    stp x29,x30,[sp,#-32]!\n    str x0,[sp,#16]\n"
+        "    bl laxis_aot_studio_source_view\n    ldr x9,[sp,#16]\n    stp x0,x1,[x9]\n"
+        "    mov x0,#0\n    ldp x29,x30,[sp],#32\n    ret\n"
+        ".Lstudio_argv_text_view:\n"
+        "    stp x29,x30,[sp,#-32]!\n    str x2,[sp,#16]\n"
+        "    bl laxis_arena_text_view\n    ldr x9,[sp,#16]\n    stp x0,x1,[x9]\n"
+        "    mov x0,#0\n    ldp x29,x30,[sp],#32\n    ret\n"
+        ".Lstudio_argv_start_discard:\n    mov x0,#0\n    ret\n"
+        (studio-argv-start-arm ".Lstudio_argv_start_task" ".Lstudio_argv_start_discard")
+        (studio-argv-start-arm ".Lstudio_argv_start_check" "laxis_reader_studio_check_init")
+        ".Lstudio_argv_request_task:\n"
+        "    stp x29,x30,[sp,#-16]!\n    sub sp,sp,#16\n    str x3,[sp]\n"
+        "    mov x3,x1\n    mov x4,x2\n    mov x5,#0\n    mov x6,#0\n"
+        "    adrp x1,.Lstudio_argv_18\n    add x1,x1,:lo12:.Lstudio_argv_18\n    mov x2,#10\n"
+        "    adrp x7,laxis_reader_studio_argv_task_reply\n"
+        "    add x7,x7,:lo12:laxis_reader_studio_argv_task_reply\n"
+        "    bl laxis_studio_owner_request\n"
+        "    add sp,sp,#16\n    ldp x29,x30,[sp],#16\n    ret\n"))
+
+(defn emit-studio-argv-cli (src)
+    (let ((messages (list
+                "studio-request" "ide-task" "ide-check"
+                (text+ "Usage: lisp studio-request WORKSPACE [EVENT ARGUMENT EDITED ...]\n"
+                    "       lisp ide-task WORKSPACE LINKED_STUDIO_SOURCE PROJECT ACTION TARGET PROFILE\n"
+                    "       lisp ide-check WORKSPACE LINKED_STUDIO_SOURCE\n")
+                "\n"
+                "IDE source does not match the linked Studio build\n"
+                "open Studio workspace"
+                "IDE task arguments exceed the Studio request limit\n"
+                "IDE check requires the linked Studio source; custom candidates are not supported\n"
+                "Compiled Studio request failed (phase %lld, status %lld)\n"
+                "Compiled Studio task failed (phase %lld, status %lld)\n"
+                "Compiled Studio smoke check failed (phase %lld, status %lld)\n"
+                "PHASE Initialize candidate IDE in isolated scratch workspace\n"
+                "Could not remove the IDE scratch workspace\n"
+                "PASS IDE startup and root view\nPROGRESS 1/1\nPASS IDE SMOKE CHECK\n"
+                ".ide-check-%08x%08x" "create IDE scratch workspace"
+                "Compiled Studio request failed (phase 2, status -53)\n" "agent-task"
+                "Compiled Studio task failed (phase 2, status -53)\n"
+                "Compiled Studio smoke check failed (phase 2, status -53)\n")))
+        (list true (text+
+            (arm64-standalone-reader-unit
+                (read src)
+                '((native_buffer_capability 0 "")
+                  (argv_close 1 "close") (argv_open 3 "open") (argv_openat 4 "openat")
+                  (argv_read 3 "read") (argv_write 3 "write") (argv_strlen 1 "strlen")
+                  (argv_compare 2 "strcmp") (argv_cmp_bytes 3 "memcmp")
+                  (argv_map 6 "mmap") (argv_unmap 2 "munmap")
+                  (argv_byte 2 "laxis_aot_byte") (argv_fstat 2 "fstat")
+                  (argv_mkdirat 3 "mkdirat") (argv_unlinkat 3 "unlinkat")
+                  (argv_format 5 "snprintf") (argv_random 0 "arc4random")
+                  (argv_perror 1 "perror") (argv_literal 1 ".Lstudio_argv_literal")
+                  (argv_put 3 ".Lstudio_argv_put") (argv_errno 0 ".Lstudio_argv_errno")
+                  (argv_restore_errno 1 ".Lstudio_argv_restore_errno")
+                  (argv_source 1 ".Lstudio_argv_source")
+                  (argv_start_json 8 "laxis_studio_owner_start_json")
+                  (argv_request_json 8 "laxis_studio_owner_request_json")
+                  (argv_start_task 4 ".Lstudio_argv_start_task")
+                  (argv_start_check 4 ".Lstudio_argv_start_check")
+                  (argv_request_task 4 ".Lstudio_argv_request_task")
+                  (argv_destroy 1 "laxis_studio_owner_destroy")
+                  (argv_car 2 "laxis_arena_car") (argv_cdr 2 "laxis_arena_cdr")
+                  (argv_kind 2 "laxis_arena_kind") (argv_scalar 2 "laxis_arena_scalar_payload")
+                  (argv_text_view 3 ".Lstudio_argv_text_view")
+                  (argv_retire 4 "laxis_reader_compiled_cli_retire")))
+            ".section .rodata\n" (studio-argv-literal-data messages 0)
+            ".text\n.p2align 2\n.Lstudio_argv_literal:\n"
+            (studio-argv-literal-code 0 (length messages))
+            (studio-argv-thunk-arm)))))

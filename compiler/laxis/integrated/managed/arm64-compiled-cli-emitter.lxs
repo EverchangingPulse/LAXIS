@@ -59,7 +59,7 @@
                   (cli_kind 2 "laxis_arena_kind") (cli_scalar 2 "laxis_arena_scalar_payload")
                   (cli_run 6 "laxis_reader_boxed_producer_run_file")
                   (cli_save 5 "laxis_reader_boxed_producer_save_file") (cli_json 3 "laxis_reader_studio_json_model")
-                  (cli_studio_main 2 "laxis_legacy_studio_cli_main")
+                  (cli_studio_main 2 "laxis_reader_studio_argv_main")
                   (cli_apk 2 "laxis_reader_studio_apk_cli")
                   (cli_apk_plan 2 "laxis_reader_studio_apk_export_plan_cli")
                   (cli_task_forms 2 "laxis_reader_native_source_forms")

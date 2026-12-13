@@ -571,8 +571,7 @@ function(laxis_add_studio_request_cli target seed_target)
     if(NOT TARGET "${seed_target}")
         message(FATAL_ERROR "Studio CLI requests require a linked Studio seed")
     endif()
-    set(transport "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-cli.c")
-    add_executable("${target}" "${transport}")
+    add_executable("${target}")
     get_target_property(bootstrap "${seed_target}" LAXIS_COMPILED_CLI_BOOTSTRAP)
     if(bootstrap)
         find_program(laxis_cli_bash bash REQUIRED)
@@ -581,7 +580,8 @@ function(laxis_add_studio_request_cli target seed_target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")
         set(source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli.lxs"
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli-output.lxs"
-                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli-task.lxs")
+                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli-task.lxs"
+                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-argv-cli.lxs")
         set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-compiled-cli.S")
         add_custom_command(
             OUTPUT "${generated}"
@@ -598,8 +598,9 @@ function(laxis_add_studio_request_cli target seed_target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-apk-export-plan.lxs"
             VERBATIM)
         target_sources("${target}" PRIVATE "${generated}" "${apk_generated}")
-        target_compile_definitions("${target}" PRIVATE
-            "$<$<COMPILE_LANGUAGE:C>:main=laxis_legacy_studio_cli_main>")
+    else()
+        # Explicit non-production compatibility verification only.
+        target_sources("${target}" PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-cli.c")
     endif()
     target_link_libraries("${target}" PRIVATE "${seed_target}" c)
     target_link_options("${target}" PRIVATE -Wl,--no-undefined,-z,max-page-size=16384)

@@ -29,7 +29,7 @@ cd "$work"
         cat -- "$managed/arm64-boxed-restart-abi-emitter.lxs"
         cat -- "$managed/arm64-owned-event-emitter.lxs"
     elif [[ $profile == compiled-cli ]]; then
-        cat -- "$managed/arm64-compiled-cli-emitter.lxs"
+        cat -- "$managed/arm64-compiled-cli-emitter.lxs" "$managed/arm64-studio-argv-cli-emitter.lxs"
     elif [[ $profile == studio-apk-cli ]]; then
         cat -- "$managed/arm64-studio-apk-loopback-emitter.lxs"
     elif [[ $profile == closed-library-activation ]]; then
@@ -76,6 +76,9 @@ elif [[ $profile == studio-apk-cli ]]; then
 else
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$source")
 )" > generated.S
+fi
+if [[ $profile == compiled-cli ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-studio-argv-cli "$(printf '(%s\n)' "$(cat "$root/android-runtime/studio-argv-cli.lxs")")" >> generated.S
 fi
 test -s generated.S
 if [[ $profile == boxed-link || $profile == boxed-restart-abi ]]; then
