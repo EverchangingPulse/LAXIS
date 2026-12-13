@@ -88,16 +88,34 @@
 
 (defn worker_child_open () :i64 (worker_child_open_for 0))
 
-; The owner must join before disposing a running child's backing storage.
-; A prepared-but-not-started call may safely be discarded.
+(defn worker_child_close_terminal ((child :i64) (record :i64)) :i64
+    (let ((saved (word_buffer_set record 0 5 child))
+          (terminal (word_buffer_set record 3 5 3)))
+        (if (if (= saved 0) (= terminal 0) 0)
+            (let ((disposed (worker_child_dispose child (< 0 (studio_sparse_env_provenance child)))))
+                ; Only actual disposal consumes the record. libc munmap
+                ; returns int; test exact zero rather than signed x0.
+                (if (= disposed 0)
+                    (let ((detached (word_buffer_set record 0 5 0)))
+                        (if (= detached 0)
+                            (let ((cleared (worker_result_clear_memo record 5 5)))
+                                (if (= cleared 0) 0 -52))
+                            -52))
+                    (if (= disposed -52) -52 -53)))
+            -52)))
+
+; Phase 2 is live and cannot be disposed. A prepared-but-not-started
+; call may be made terminal, just like a definitively joined row.
 (defn worker_child_close ((child :i64) (record :i64)) :i64
     (if (if (< 0 child) (word_buffer_valid record 5) 0)
         (let ((phase (word_buffer_get record 3 5)))
             (if (if (= phase 0) (= (word_buffer_get record 0 5) 0)
                     (if (if (= phase 1) 1 (= phase 3))
                         (= (word_buffer_get record 0 5) child) 0))
-                (let ((cleared (worker_result_clear_memo record 5 5)))
-                    (if (< cleared 0) cleared
-                        (worker_child_dispose child (< 0 (studio_sparse_env_provenance child)))))
+                (worker_child_close_terminal child record)
                 -50))
         -52))
+
+(defn worker_child_close_retry ((child :i64) (record :i64)) :i64
+    (let ((closed (worker_child_close child record)))
+        (if (= closed -53) (worker_child_close child record) closed)))

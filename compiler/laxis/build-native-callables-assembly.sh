@@ -29,7 +29,8 @@ if [[ $profile == retained ]]; then
         standalone_reader_sources
         cat -- "$managed/arm64-worker-reservation-abi.lxs" "$root/tests/native-worker-retained-fixture-driver.lxs" \
             "$root/tests/native-worker-cleanup-fixture-driver.lxs" "$managed/arm64-worker-cleanup-pump-abi.lxs" \
-            "$root/tests/native-worker-cleanup-pump-fixture-driver.lxs"
+            "$root/tests/native-worker-cleanup-pump-fixture-driver.lxs" \
+            "$root/tests/native-stock-worker-disposal-fixture-driver.lxs"
     } > compiler.lxs
     runtime="$root/android-runtime"
     "$bootstrap" call-task "$work/compiler.lxs" emit-retained-fixture \
@@ -47,6 +48,13 @@ if [[ $profile == retained ]]; then
 )" >> generated.S
     "$bootstrap" call-task "$work/compiler.lxs" emit-cleanup-pump-fixture \
         "($(cat "$runtime/native_worker_cleanup_pump.lxs" "$root/tests/native-worker-cleanup-pump.lxs")
+)" >> generated.S
+    "$bootstrap" call-task "$work/compiler.lxs" emit-stock-worker-disposal-fixture \
+        "($(cat "$runtime/native_worker_environment.lxs")
+)" "($(cat "$runtime/native_worker_call.lxs")
+)" "($(cat "$runtime/native_worker_batch.lxs")
+)" "($(cat "$runtime/native_worker_result.lxs")
+)" "($(cat "$root/tests/native-stock-worker-disposal.lxs")
 )" >> generated.S
     test -s generated.S
     sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

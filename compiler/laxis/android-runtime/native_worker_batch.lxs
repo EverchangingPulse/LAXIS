@@ -23,14 +23,14 @@
                                     (worker_scope_prepare owner child record bundle
                                         (worker_batch_memo batch) (worker_batch_memo_words)))))
                     (if (< prepared 0)
-                        (let ((closed (worker_child_close child record)))
+                        (let ((closed (worker_child_close_retry child record)))
                             (if (< closed 0) closed prepared))
                         child))))))
 
 (defn worker_batch_release ((job :i64) (result :i64)) :i64
     (let ((record (worker_batch_record job)))
         (let ((child (word_buffer_get record 0 5)))
-            (let ((closed (worker_child_close child record)))
+            (let ((closed (worker_child_close_retry child record)))
                 (if (< closed 0) closed result)))))
 
 (defn worker_batch_link ((owner :i64) (value :i64) (tail :i64)) :i64
@@ -59,8 +59,12 @@
                             (let ((result (worker_batch_release job
                                     (worker_call_inline (worker_batch_record job) owner
                                         (worker_batch_memo batch) (worker_batch_memo_words)))))
-                                (worker_batch_owner_lane owner batch (cc_field arena words bundles 2)
-                                    (if (< out 0) out (worker_batch_link owner result out)))))))))))
+                                ; A guest error may continue in source order,
+                                ; but a still-owned child forbids reuse of row 31.
+                                (if (= (word_buffer_get (worker_batch_record job) 0 5) 0)
+                                    (worker_batch_owner_lane owner batch (cc_field arena words bundles 2)
+                                        (if (< out 0) out (worker_batch_link owner result out)))
+                                    (if (< out 0) out result))))))))))
 
 (defn worker_batch_drain ((owner :i64) (state :i64) (batch :i64)
                          (count :i64) (out :i64)) :i64
@@ -100,6 +104,21 @@
                     (worker_batch_drain owner state batch count
                         (worker_batch_owner_lane owner batch bundles 0)))))))
 
+(defn worker_batch_retained ((batch :i64) (index :i64)) :i64
+    (if (= index 32) 0
+        (let ((record (worker_batch_record (worker_batch_job batch index))))
+            (if (= (word_buffer_get record 0 5) 0)
+                (worker_batch_retained batch (+ index 1)) 1))))
+
+(defn worker_batch_finalize ((batch :i64) (result :i64)) :i64
+    (let ((join_failure (word_buffer_get batch 288 (worker_batch_words))))
+        (if (< join_failure 0) join_failure
+            (if (worker_batch_retained batch 0)
+                ; Keep the exact child record even if both disposal attempts failed.
+                (if (< result 0) result -53)
+                (let ((closed (worker_platform_unmap batch (worker_batch_span_bytes))))
+                    (if (= closed 0) result -53))))))
+
 (defn worker_batch_run ((owner :i64) (handle :i64) (bundles :i64)) :i64
     (let ((arena (circular_session_arena owner)))
         (let ((words (circular_session_words arena)))
@@ -109,11 +128,7 @@
                         (if (= bundles 0) 0
                             (let ((batch (worker_platform_map 0 (worker_batch_span_bytes) 3 34 -1 0)))
                                 (if (< 0 batch)
-                                    (let ((result (worker_batch_start owner state batch bundles 0)))
-                                        (let ((join_failure (word_buffer_get batch 288 (worker_batch_words))))
-                                            (if (< join_failure 0) join_failure
-                                                (let ((closed (worker_platform_unmap batch (worker_batch_span_bytes))))
-                                                    (if (< closed 0) closed result)))))
+                                    (worker_batch_finalize batch (worker_batch_start owner state batch bundles 0))
                                     -53)))
                         -52))
                 -53))))

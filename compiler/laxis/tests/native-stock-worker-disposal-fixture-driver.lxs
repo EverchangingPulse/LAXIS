@@ -1,0 +1,145 @@
+; Bionic test hooks for stock joins and exact child disposal.
+(defn stock-worker-disposal-platform ()
+    ".text
+fixture_stock_begin:
+    adrp x9,.Lstock_dispose
+    add x9,x9,:lo12:.Lstock_dispose
+    stp x0,x1,[x9]
+    stp x2,x3,[x9,#16]
+    stp x4,x5,[x9,#32]
+    stp xzr,xzr,[x9,#48]
+    stp xzr,xzr,[x9,#64]
+    str x6,[x9,#80]
+    mov x0,#0
+    ret
+fixture_stock_end:
+    adrp x9,.Lstock_dispose
+    str xzr,[x9,:lo12:.Lstock_dispose]
+    mov x0,#0
+    ret
+fixture_stock_counters:
+    adrp x9,.Lstock_dispose
+    add x9,x9,:lo12:.Lstock_dispose
+    ldr x0,[x9,x0,lsl #3]
+    ret
+fixture_stock_join:
+    stp x19,x30,[sp,#-16]!
+    mov x19,x1
+    adrp x9,.Lstock_dispose
+    add x9,x9,:lo12:.Lstock_dispose
+    ldr x10,[x9,#64]
+    add x10,x10,#1
+    str x10,[x9,#64]
+    bl pthread_join
+    cbnz w0,3f
+    adrp x9,.Lstock_dispose
+    add x9,x9,:lo12:.Lstock_dispose
+    ldr x10,[x9,#40]
+    cmp x10,#1
+    b.ne 1f
+    str xzr,[x19]
+    b 3f
+1:
+    cmp x10,#2
+    b.ne 3f
+    ldr x10,[x9,#80]
+    str xzr,[x10,#72]
+3:
+    ldp x19,x30,[sp],#16
+    ret
+fixture_owner_unmap:
+    adrp x9,.Lstock_dispose
+    ldr x9,[x9,:lo12:.Lstock_dispose]
+    cmp x0,x9
+    b.eq fixture_stock_unmap
+    b munmap
+fixture_stock_unmap:
+    adrp x9,.Lstock_dispose
+    add x9,x9,:lo12:.Lstock_dispose
+    ldp x10,x11,[x9]
+    cmp x0,x10
+    b.ne 1f
+    cmp x1,x11
+    b.ne 4f
+    ldr x10,[x9,#16]
+    ldp x11,x12,[x10]
+    ldr x13,[x10,#24]
+    cmp x13,#3
+    b.ne 4f
+    ldr x13,[x9,#24]
+    cmp x11,x13
+    b.ne 4f
+    ldr x13,[x11,#64]
+    cmp x13,#42
+    b.ne 4f
+    ldr x11,[x9,#48]
+    add x11,x11,#1
+    str x11,[x9,#48]
+    ldr x12,[x9,#32]
+    cmp x11,x12
+    b.ls 4f
+    ldr x11,[x9,#56]
+    add x11,x11,#1
+    str x11,[x9,#56]
+    b munmap
+1:
+    ldr x10,[x9,#72]
+    cmp x0,x10
+    b.ne 4f
+    ldr x10,[x9,#16]
+    ldr x11,[x10]
+    cbnz x11,4f
+    b munmap
+4:
+    // The true Bionic error ABI returns int in W0.
+    mov w0,#-1
+    ret
+fixture_stock_set_batch:
+    adrp x9,.Lstock_dispose
+    add x9,x9,:lo12:.Lstock_dispose
+    str x0,[x9,#72]
+    mov x0,#0
+    ret
+.bss
+.p2align 3
+.Lstock_dispose:
+    .zero 88
+")
+
+(defn emit-stock-worker-disposal-fixture (environment call batch result test)
+    (list true (text+
+        (arm64-standalone-reader-unit
+            (append (retained-fixture-select (read environment)
+                        '(worker_child_unmap worker_child_dispose worker_child_close_terminal
+                          worker_child_close worker_child_close_retry))
+                (retained-fixture-select (read call) '(worker_call_collect))
+                (retained-fixture-select (read batch)
+                    '(worker_batch_release worker_batch_drain worker_batch_retained worker_batch_finalize))
+                (retained-fixture-select (read result) '(worker_result_clear_memo))
+                (read test))
+            '((native_buffer_capability 0 "")
+              (worker_child_span_bytes 0 "laxis_reader_worker_child_span_bytes")
+              (worker_batch_job 2 "laxis_reader_worker_batch_job")
+              (worker_batch_record 1 "laxis_reader_worker_batch_record")
+              (worker_batch_words 0 "laxis_reader_worker_batch_words")
+              (worker_batch_span_bytes 0 "laxis_reader_worker_batch_span_bytes")
+              (worker_batch_memo 1 "laxis_reader_worker_batch_memo")
+              (worker_batch_memo_words 0 "laxis_reader_worker_batch_memo_words")
+              (worker_transport_join_retry 2 "laxis_reader_worker_transport_join_retry")
+              (worker_transport_launch 4 "laxis_reader_worker_transport_launch")
+              (worker_state_init 1 "laxis_reader_worker_state_init")
+              (worker_state_configure 3 "laxis_reader_worker_state_configure")
+              (worker_platform_unmap 2 "fixture_stock_unmap")
+              (studio_sparse_env_provenance 1 "laxis_reader_studio_sparse_env_provenance")
+              (studio_sparse_owner_release 1 "laxis_reader_studio_sparse_owner_release")
+              (studio_sparse_owner_header 0 "laxis_reader_studio_sparse_owner_header")
+              (worker_retained_sparse_bytes 0 "laxis_reader_worker_retained_sparse_bytes")
+              (retained_test_child 1 "laxis_reader_retained_test_child")
+              (fixture_entry_address 0 "fixture_entry_address")
+              (fixture_mapped 1 "fixture_mapped")
+              (fixture_map 1 "fixture_map")
+              (fixture_stock_begin 7 "fixture_stock_begin")
+              (fixture_stock_set_batch 1 "fixture_stock_set_batch")
+              (fixture_stock_counters 1 "fixture_stock_counters")
+              (fixture_stock_end 0 "fixture_stock_end")))
+        (stock-worker-disposal-platform))))

@@ -60,10 +60,18 @@
             (if (word_buffer_valid job 4)
                 (if (= (word_buffer_get record 3 5) 2) (= (word_buffer_get job 3 4) record) 0) 0) 0)
         (let ((joined (worker_transport_join_retry state job)))
-            (if (< joined 0) joined
-                (if (= (word_buffer_get job 3 4) record)
-                    (worker_call_transfer record owner memo mw)
-                    -50)))
+            (if (< joined 0)
+                ; -53 is an accounting/publication error after successful
+                ; pthread_join. The thread cannot be joined again.
+                (if (= joined -53)
+                    (let ((terminal (word_buffer_set record 3 5 3))) joined)
+                    joined)
+                (let ((terminal (word_buffer_set record 3 5 3)))
+                    (if (= terminal 0)
+                        (if (= (word_buffer_get job 3 4) record)
+                            (worker_call_transfer record owner memo mw)
+                            -50)
+                        -53))))
         -52))
 
 ; An owner-lane branch still executes in a separate arena, with the

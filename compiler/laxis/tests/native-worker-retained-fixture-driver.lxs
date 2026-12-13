@@ -25,8 +25,13 @@ main:
   b 1f
 4:
   bl laxis_reader_cleanup_pump_test
-  cbz x0,1f
+  cbz x0,5f
   add x0,x0,#65
+  b 1f
+5:
+  bl laxis_reader_stock_disposal_test
+  cbz x0,1f
+  add x0,x0,#120
 1:
   ldp x29,x30,[sp],#16
   ret
@@ -63,6 +68,9 @@ fixture_release_attempts:
   ldr x0,[x0,#32]
   ret
 fixture_pthread_join:
+  adrp x9,.Lstock_dispose
+  ldr x9,[x9,:lo12:.Lstock_dispose]
+  cbnz x9,fixture_stock_join
   adr x2,.Lfixture_state
   ldr x3,[x2,#24]
   add x3,x3,#1
@@ -228,18 +236,18 @@ fixture_reservation_race:
                       worker_child_span_bytes))
                 (retained-fixture-select (read batch)
                     '(worker_batch_words worker_batch_memo_words worker_batch_private_sidecar_words
-                      worker_batch_span_bytes worker_batch_job worker_batch_record))
+                      worker_batch_span_bytes worker_batch_memo worker_batch_private_sidecar worker_batch_job worker_batch_record))
                 (read sparse)
                 (retained-fixture-select (read boxes)
                     '(studio_box_load studio_box_owner_base studio_box_arena_span studio_box_attach))
                 (retained-fixture-select (read live)
-                    '(studio_sparse_env_words studio_sparse_env_slot studio_sparse_env_attach))
+                    '(studio_sparse_env_words studio_sparse_env_slot studio_sparse_env_attach studio_sparse_env_provenance))
                 (read test))
             '((native_buffer_capability 0 "")
               (worker_platform_start 3 "fixture_pthread_start")
               (worker_platform_join 2 "fixture_pthread_join")
               (worker_platform_unmap 2 "fixture_unmap_child")
-              (studio_owner_map 6 "mmap") (studio_owner_unmap 2 "munmap")
+              (studio_owner_map 6 "mmap") (studio_owner_unmap 2 "fixture_owner_unmap")
               (studio_range_discard 3 "madvise")
               (sparse_load 2 "fixture_load")
               (fixture_pagesize 0 "getpagesize")
