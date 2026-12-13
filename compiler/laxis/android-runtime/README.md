@@ -625,3 +625,28 @@ Previous normal and 87d580a staged builds have 56 DSO and 74 PIE rows;
 the de7cf7a staged build has 56 DSO and 76 PIE rows, adding
 `getcwd@LIBC` and `syscall@LIBC`. This is not a loader, authenticity
 claim, or Bionic startup verification.
+
+### Pinned Android startup objects
+
+The independent CRT reader accepts only these exact ARM64 Android API 26
+inputs from NDK 27.2.12479018 (r27c):
+
+| Role | NDK file | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| JNI DSO begin | crtbegin_so.o | 3648 | 3e6502f6919545f500e1fd2e81bdae15c2169fa2225e1369598c96af00dbeedd |
+| JNI DSO end | crtend_so.o | 840 | 60ac71634f21a7b2ba70e0c60deaaeee2058f4aa06b7000dc63677771a87c3b6 |
+| CLI PIE begin | crtbegin_dynamic.o | 3784 | d321f673376bf93df2052b0a59d9732fdcf209248153c810ea621c0b45627d24 |
+| CLI PIE end | crtend_android.o | 840 | 60ac71634f21a7b2ba70e0c60deaaeee2058f4aa06b7000dc63677771a87c3b6 |
+
+Only the ordered role pairs 1/2 or 3/4 are valid. Both end files have
+identical bytes; their identities derive from the requested role pair.
+Verify typed section metadata and the six DSO or five PIE PREL32
+unwind records without relocating, executing, or changing the inputs.
+This leaves the general ET_REL policy unchanged and does not establish
+the final image's GNU BTI/PAC properties or verify Bionic startup.
+
+Compile the focused proof with the existing assembly builder's
+--elf-android-crt-probe mode and link with bionic-test-tls.S using the
+ARM64 NDK compiler and -static. Pass the four CRT paths in the table
+order to the resulting QEMU probe; it tests the real pinned bytes,
+swaps, truncation, and private mutations.

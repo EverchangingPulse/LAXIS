@@ -1,0 +1,145 @@
+; Private role admission for byte-exact NDK r27c API 26 arm64 startup inputs.
+; No general ET_REL policy, file access, memory mapping, relocation or execution.
+; Roles 1/2 = DSO begin/end; 3/4 = PIE begin/end. Both end files are identical.
+; Callers supply immutable aligned input spans and separate private hash storage.
+
+(defn elf_crt_size ((role :i64)) :i64
+    (if (= role 1) 3648 (if (= role 3) 3784 (if (if (= role 2) 1 (= role 4)) 840 0))))
+
+(defn elf_crt_expected_word ((role :i64) (at :i64)) :i64
+    (if (= role 1)
+        (if (= at 0) 1046807286 (if (= at 1) 2442479093 (if (= at 2) 14810414
+        (if (= at 3) 2176691733 (if (= at 4) 3256262562 (if (= at 5) 576590697
+        (if (= at 6) 1502385839 14413533)))))))
+        (if (= role 3)
+            (if (= at 0) 3542218355 (if (= at 1) 929823037 (if (= at 2) 4060424970
+            (if (= at 3) 1507423023 (if (= at 4) 3706849572 (if (= at 5) 2169751568
+            (if (= at 6) 3932298251 1164082468)))))))
+            (if (= at 0) 1621913955 (if (= at 1) 1327605682 (if (= at 2) 3127959750
+            (if (= at 3) 233484014 (if (= at 4) 542700714 (if (= at 5) 112656397
+            (if (= at 6) 3325458295 445105078))))))))))
+
+(defn elf_crt_digest_ok ((role :i64) (digest :i64) (at :i64)) :i64
+    (if (= at 8) 1
+        (if (= (word_buffer_get digest at 8) (elf_crt_expected_word role at))
+            (elf_crt_digest_ok role digest (+ at 1)) 0)))
+
+(defn elf_crt_table_count ((role :i64)) :i64
+    (if (= role 1) 18 (if (= role 3) 15 8)))
+
+(defn elf_crt_payloads ((base :i64) (size :i64) (table :i64) (count :i64)
+                        (idx :i64)) :i64
+    (if (= idx count) 1
+        (let ((sec (elf_object_section table idx)))
+            (let ((kind (elf_object_u32 sec 4)) (flags (elf_object_small sec 8))
+                  (off (elf_object_small sec 24)) (len (elf_object_small sec 32))
+                  (align (elf_object_small sec 48)))
+                (if (if (elf_object_align align)
+                        (if (= (word_rem off align) 0)
+                            (if (< -1 flags) (elf_object_not (= (bit-and flags 5) 5)) 0) 0) 0)
+                    (if (if (= kind 8)
+                            (if (= flags 3) (elf_object_range off 0 size) 0)
+                            (elf_object_file_span off len (- table base)
+                                (+ (- table base) (* count 64)) size))
+                        (elf_crt_payloads base size table count (+ idx 1)) 0)
+                    0)))))
+
+(defn elf_crt_shape ((base :i64) (size :i64) (role :i64)) :i64
+    (let ((count (elf_crt_table_count role)) (offset (elf_object_small base 40)))
+        (if (if (elf_object_header base size)
+                (if (= count (elf_object_u16 base 60))
+                    (if (elf_object_range offset (* count 64) size)
+                        (< (elf_object_u16 base 62) count) 0) 0) 0)
+            (elf_crt_payloads base size (+ base offset) count 1)
+            0)))
+
+(defn elf_crt_authenticate ((base :i64) (size :i64) (role :i64)
+                            (state :i64) (digest :i64)) :i64
+    (if (if (< 0 size) (= size (elf_crt_size role)) 0)
+        (if (= (request_sha256_packed base size state digest) 0)
+            (if (elf_crt_digest_ok role digest 0)
+                (elf_crt_shape base size role) 0)
+            0)
+        0))
+
+(defn elf_crt_private_input ((base :i64) (size :i64) (state :i64) (digest :i64)) :i64
+    (let ((words (word_div (+ size 7) 8)))
+        (if (word_buffer_valid base words)
+            (if (request_sha_disjoint base words state 80)
+                (request_sha_disjoint base words digest 8) 0)
+            0)))
+
+(defn elf_crt_pair ((begin :i64) (begin_size :i64) (end :i64) (end_size :i64)
+                   (role :i64) (state :i64) (digest :i64)) :i64
+    (if (if (if (= role 1) 1 (= role 3))
+            (if (= begin_size (elf_crt_size role))
+                (= end_size (elf_crt_size (+ role 1))) 0) 0)
+        (if (if (if (word_buffer_valid state 80) (word_buffer_valid digest 8) 0)
+                (if (elf_crt_private_input begin begin_size state digest)
+                    (if (elf_crt_private_input end end_size state digest)
+                        (request_sha_disjoint begin (word_div (+ begin_size 7) 8)
+                            end (word_div (+ end_size 7) 8)) 0) 0) 0)
+            (if (elf_crt_authenticate begin begin_size role state digest)
+                (elf_crt_authenticate end end_size (+ role 1) state digest)
+                0)
+            0)
+        0))
+
+; A consumer asks for one signed field from an authenticated section header.
+; Zero is an ordinary field value; -1 is invalid selector/admission.
+(defn elf_crt_section_value ((base :i64) (size :i64) (role :i64) (idx :i64)
+                             (field :i64) (state :i64) (digest :i64)) :i64
+    (if (if (if (< -1 idx) (< idx (elf_crt_table_count role)) 0)
+            (if (< -1 field) (< field 10) 0) 0)
+        (if (elf_crt_authenticate base size role state digest)
+            (let ((sec (elf_object_section (+ base (elf_object_small base 40)) idx)))
+                (if (= field 0) (elf_object_u32 sec 0)
+                    (if (= field 1) (elf_object_u32 sec 4)
+                        (if (= field 2) (elf_object_small sec 8)
+                            (if (= field 3) (elf_object_small sec 16)
+                                (if (= field 4) (elf_object_small sec 24)
+                                    (if (= field 5) (elf_object_small sec 32)
+                                        (if (= field 6) (elf_object_u32 sec 40)
+                                            (if (= field 7) (elf_object_u32 sec 44)
+                                                (if (= field 8) (elf_object_small sec 48)
+                                                    (elf_object_small sec 56)))))))))))
+            -1)
+        -1))
+
+; PREL32 is admitted only as read-only CRT unwind metadata. Return the number
+; of typed field offsets found after checking bounded site, own .text symbol
+; and nonnegative addend; this deliberately does not resolve or patch a site.
+(defn elf_crt_unwind_rows ((base :i64) (rel :i64) (sym :i64) (text_len :i64)
+                           (frame_len :i64) (expected :i64) (at :i64)) :i64
+    (if (= at expected) at
+        (let ((row (+ rel (* at 24))))
+            (let ((site (elf_object_small row 0)) (kind (elf_object_u32 row 8))
+                  (which (elf_object_u32 row 12)) (addend (elf_object_small row 16)))
+                (if (if (if (= kind 261) (= which 10) 0)
+                        (if (if (= (elf_object_u16 sym 6) 1) (= (literal_byte sym 4) 3) 0)
+                            (if (if (< -1 addend) (< addend text_len) 0)
+                                (if (elf_object_range site 4 frame_len) (= (word_rem site 4) 0) 0)
+                                0) 0) 0)
+                    (elf_crt_unwind_rows base rel sym text_len frame_len expected (+ at 1))
+                    -1)))))
+
+(defn elf_crt_unwind_count ((base :i64) (size :i64) (role :i64)
+                            (state :i64) (digest :i64)) :i64
+    (if (elf_crt_authenticate base size role state digest)
+        (if (if (= role 1) 1 (= role 3))
+            (let ((table (+ base (elf_object_small base 40))))
+                (let ((frames (elf_object_section table (if (= role 1) 10 7)))
+                      (rels (elf_object_section table (if (= role 1) 11 8)))
+                      (syms (elf_object_section table (if (= role 1) 15 12)))
+                      (text (elf_object_section table 1)))
+                    (let ((expected (if (= role 1) 6 5)))
+                        (if (if (= (elf_object_u32 rels 4) 4)
+                                (if (= (elf_object_small rels 32) (* expected 24))
+                                    (if (= (elf_object_u32 frames 4) 1)
+                                        (= (elf_object_small frames 8) 2) 0) 0) 0)
+                            (elf_crt_unwind_rows base (+ base (elf_object_small rels 24))
+                                (+ (+ base (elf_object_small syms 24)) 240)
+                                (elf_object_small text 32) (elf_object_small frames 32) expected 0)
+                            -1))))
+            0)
+        -1))

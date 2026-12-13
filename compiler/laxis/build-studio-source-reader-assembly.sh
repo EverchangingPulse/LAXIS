@@ -12,6 +12,8 @@ case ${1:-} in
     --elf-local-link) profile=elf-local-link; shift ;;
     --elf-cross-link) profile=elf-cross-link; shift ;;
     --elf-archive) profile=elf-archive; shift ;;
+    --elf-android-crt) profile=elf-android-crt; shift ;;
+    --elf-android-crt-probe) profile=elf-android-crt-probe; shift ;;
     --elf-dynamic-import) profile=elf-dynamic-import; shift ;;
     --elf-dynamic-import-probe) profile=elf-dynamic-import-probe; shift ;;
     --elf-archive-probe) profile=elf-archive-probe; shift ;;
@@ -87,6 +89,15 @@ cd "$work"
 (defn emit-elf-local-link (src)
     (list true (arm64-standalone-reader-unit (read src)
         '((native_buffer_capability 0 "")))))
+
+(defn emit-elf-android-crt (src probe)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        (append '((native_buffer_capability 0 ""))
+            (if (eq? probe "yes")
+                '((crt_probe_open 2 "open") (crt_probe_stat 2 "fstat") (crt_probe_map 6 "mmap")
+                  (crt_probe_close 1 "close") (crt_probe_unmap 2 "munmap") (crt_probe_fill 3 "memset"))
+                nil)))
+        (if (eq? probe "yes") ".text\n.global main\n.set main,laxis_reader_crt_probe_main\n" ""))))
 
 (defn emit-elf-dynamic-import (src probe)
     (list true (text+ (arm64-standalone-reader-unit (read src)
@@ -329,6 +340,12 @@ elif [[ $profile == elf-cross-link-probe ]]; then
 elif [[ $profile == elf-archive-probe ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-elf-archive-probe "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/android-runtime/studio_elf_local_link.lxs" "$root/android-runtime/studio_elf_cross_link.lxs" "$root/android-runtime/studio_elf_archive.lxs" "$root/android-runtime/studio_elf_archive_select.lxs" "$root/tests/studio-elf-archive-probe.lxs")
 )" > generated.S
+elif [[ $profile == elf-android-crt || $profile == elf-android-crt-probe ]]; then
+    probe=no
+    if [[ $profile == elf-android-crt-probe ]]; then probe=yes; fi
+    "$bootstrap" call-task "$work/compiler.lxs" emit-elf-android-crt "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/android-runtime/native_request_sha256.lxs" "$root/android-runtime/studio_elf_android_crt.lxs")
+$(if [[ $probe == yes ]]; then cat "$root/tests/studio-elf-android-crt-probe.lxs"; fi)
+)" "$probe" > generated.S
 elif [[ $profile == elf-dynamic-import || $profile == elf-dynamic-import-probe ]]; then
     probe=no
     if [[ $profile == elf-dynamic-import-probe ]]; then probe=yes; fi
