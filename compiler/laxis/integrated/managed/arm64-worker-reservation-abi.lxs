@@ -1,0 +1,30 @@
+; Private ARM64 storage capability; all row and ticket policy is LAXIS.
+(defn arm64-worker-reservation-abi ()
+    ".text
+.p2align 2
+.global laxis_worker_reservation_claim
+.hidden laxis_worker_reservation_claim
+.type laxis_worker_reservation_claim,%function
+laxis_worker_reservation_claim:
+1:
+    ldaxr w9,[x0]
+    cbnz w9,2f
+    mov w9,#1
+    stxr w10,w9,[x0]
+    cbnz w10,1b
+    mov x0,#1
+    ret
+2:
+    clrex
+    mov x0,#0
+    ret
+.size laxis_worker_reservation_claim,.-laxis_worker_reservation_claim
+.global laxis_worker_reservation_unlock
+.hidden laxis_worker_reservation_unlock
+.type laxis_worker_reservation_unlock,%function
+laxis_worker_reservation_unlock:
+    stlr wzr,[x0]
+    mov x0,#0
+    ret
+.size laxis_worker_reservation_unlock,.-laxis_worker_reservation_unlock
+")

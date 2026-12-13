@@ -6,7 +6,15 @@
     ".text
 .global main
 main:
-  b laxis_reader_retained_test
+  stp x29,x30,[sp,#-16]!
+  bl laxis_reader_retained_test
+  cbnz x0,1f
+  bl laxis_reader_reservation_test
+  cbz x0,1f
+  add x0,x0,#100
+1:
+  ldp x29,x30,[sp],#16
+  ret
 fixture_load:
   ldr x0,[x0,x1]
   ret
@@ -97,6 +105,85 @@ fixture_unmap_child:
 1:
   mov x0,#-1
   ret
+fixture_reservation_entry:
+  stp x19,x30,[sp,#-16]!
+  mov x19,x0
+  ldr x8,[x19,#24]
+1:
+  ldar w9,[x8]
+  cbnz w9,2f
+  yield
+  b 1b
+2:
+  ldp x0,x2,[x19]
+  mov x1,#101
+  mov x3,#31
+  bl laxis_reader_worker_reserve_rows
+  str x0,[x19,#16]
+  mov x0,#0
+  ldp x19,x30,[sp],#16
+  ret
+fixture_reservation_race:
+  stp x29,x30,[sp,#-112]!
+  add x9,sp,#96
+  str wzr,[x9]
+  mov x1,#201
+  stp x0,x1,[sp,#32]
+  str x9,[sp,#56]
+  mov x1,#202
+  stp x0,x1,[sp,#64]
+  str x9,[sp,#88]
+  add x0,sp,#16
+  mov x1,#0
+  adr x2,fixture_reservation_entry
+  add x3,sp,#32
+  bl pthread_create
+  cbnz w0,3f
+  add x0,sp,#24
+  mov x1,#0
+  adr x2,fixture_reservation_entry
+  add x3,sp,#64
+  bl pthread_create
+  add x9,sp,#96
+  mov w10,#1
+  stlr w10,[x9]
+  cbnz w0,2f
+  ldr x0,[sp,#24]
+  mov x1,#0
+  bl pthread_join
+  cbnz w0,5f
+  ldr x0,[sp,#16]
+  mov x1,#0
+  bl pthread_join
+  cbnz w0,5f
+  ldr x1,[sp,#48]
+  ldr x2,[sp,#80]
+  cmp x1,#1
+  b.ne 1f
+  cmn x2,#50
+  b.ne 3f
+  mov x0,#201
+  b 4f
+1:
+  cmn x1,#50
+  b.ne 3f
+  cmp x2,#1
+  b.ne 3f
+  mov x0,#202
+  b 4f
+2:
+  ldr x0,[sp,#16]
+  mov x1,#0
+  bl pthread_join
+  cbnz w0,5f
+3:
+  mov x0,#0
+4:
+  ldp x29,x30,[sp],#112
+  ret
+5:
+  mov x0,#131
+  b _exit
 .bss
 .p2align 3
 .Lfixture_state:
@@ -112,7 +199,7 @@ fixture_unmap_child:
                 (cons form (retained-fixture-select (cdr defs) names))
                 (retained-fixture-select (cdr defs) names)))))
 
-(defn emit-retained-fixture (common env batch sparse boxes live test)
+(defn emit-retained-fixture (common env batch sparse boxes live test reservation)
     (list true (text+
         (arm64-standalone-reader-unit
             (append (read common)
@@ -146,4 +233,10 @@ fixture_unmap_child:
               (fixture_expected 3 "fixture_expected")
               (fixture_mapped 1 "fixture_mapped")
               (fixture_map 1 "fixture_map")))
+        (arm64-standalone-reader-unit (read reservation)
+            '((native_buffer_capability 0 "")
+              (worker_reservation_claim 1 "laxis_worker_reservation_claim")
+              (worker_reservation_unlock 1 "laxis_worker_reservation_unlock")
+              (fixture_reservation_race 1 "fixture_reservation_race")))
+        (arm64-worker-reservation-abi)
         (retained-fixture-platform))))
