@@ -42,7 +42,7 @@
                 (let ((original (word_buffer_get record (+ 5 (word_div site 4)) n)))
                     (if (= kind 1)
                         (if (if (= original 2483027968)
-                                (if (boxed_full_between arg 0 (- (boxed_full_import_count) 1))
+                                (if (boxed_full_between arg 0 (- (boxed_full_layout_count words ro) 1))
                                     (= raw (boxed_full_import_arity arg)) 0) 0)
                             (boxed_full_call_word site (+ (* words 4) (* arg 8))) -1)
                         (if (if (= raw original) (boxed_full_between kind 2 4) 0)
@@ -119,13 +119,13 @@
                 (boxed_full_write_rows record n (+ row 4) layout words ro ro_size io)
                 -53))))
 
-(defn boxed_full_write_veneers ((id :i64) (text :i64) (slots :i64) (out :i64) (cap :i64)) :i64
-    (if (= id (boxed_full_import_count)) 0
+(defn boxed_full_write_veneers ((id :i64) (text :i64) (slots :i64) (out :i64) (cap :i64) (limit :i64)) :i64
+    (if (= id limit) 0
         (let ((site (+ text (* id 8))) (slot (+ slots (* id 8))))
             (if (if (= (boxed_full_u32 out cap site (boxed_full_veneer_word site slot)) 0)
                     (if (= (boxed_full_u32 out cap (+ site 4) 3592356352) 0)
                         (= (word_buffer_set out (word_div slot 8) cap (boxed_full_import_address id)) 0) 0) 0)
-                (boxed_full_write_veneers (+ id 1) text slots out cap) -53))))
+                (boxed_full_write_veneers (+ id 1) text slots out cap limit) -53))))
 
 (defn boxed_full_write ((record :i64) (n :i64) (layout :i64) (words :i64)
                         (ro :i64) (ro_size :i64) (io :i64) (slots :i64)) :i64
@@ -139,7 +139,8 @@
                             (if (< readonly 0) readonly
                                 (let ((patched (boxed_full_write_rows record n (+ data ro_size) layout words ro ro_size io)))
                                     (if (< patched 0) patched
-                                        (boxed_full_write_veneers 0 (* words 4) slots out cap)))))))))))
+                                        (boxed_full_write_veneers 0 (* words 4) slots out cap
+                                            (boxed_full_layout_count words ro))))))))))))
 
 (defn boxed_full_owned ((record :i64) (n :i64) (base :i64) (work :i64)
                         (out :i64) (cap :i64)) :i64
@@ -157,7 +158,7 @@
                             (boxed_full_image_layout base (* words 4) ro (+ ro ro_size) size size) 0)
                         (if (if (boxed_full_range record n 5 (+ 5 words) 4294967295)
                                 (if (boxed_full_range record n (+ 5 words) (+ (+ 5 words) ro_size) 255)
-                                    (boxed_full_verify_veneers 0 (* words 4) slots) 0) 0)
+                                    (boxed_full_verify_veneers 0 (* words 4) slots (boxed_full_layout_count words ro)) 0) 0)
                             (if (if (boxed_full_write_layout base (* words 4) ro ro_size size work)
                                     (boxed_full_check_rows record n (+ (+ 5 words) ro_size) 0 work words ro ro_size) 0)
                                 (let ((io (+ work 48)))

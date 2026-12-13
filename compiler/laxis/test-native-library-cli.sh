@@ -902,6 +902,23 @@ end:
 ASM
     exit
 fi
+if [[ ${1:-} == --verify-boxed-subtraction-veneer ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-boxed-subtraction-veneer LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    imports="$root/android-runtime/native_boxed_restart_imports.lxs"
+    fixture="$root/tests/boxed-subtraction-veneer.lxs"
+    cat "$root"/integrated/managed/arm64-*.lxs "$root"/integrated/boxed-restart-{link-plan,text-words}.lxs \
+        "$root/android-runtime/studio_boxed_selection_preview.lxs" "$fixture" > "$work/driver.lxs"
+    "$2" call-task "$work/driver.lxs" sub-veneer-fixture-emit "($(cat "$imports"))" \
+        "($(sed '/^(defn sub-veneer-source-bound/,$d' "$fixture"))" > "$work/fixture.S"
+    "$3/aarch64-linux-android26-clang" -static -Wl,--no-undefined "$work/fixture.S" \
+        "$root/standalone-proof/bionic-test-tls.S" -o "$work/fixture"
+    timeout 20 "$4" "$work/fixture"
+    echo 'PASS: signed subtraction emits a sealed record; staging preserves legacy padding and rejects an out-of-span slot'
+    exit
+fi
 if [[ ${1:-} == --verify-boxed-wide-moves ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-boxed-wide-moves LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
