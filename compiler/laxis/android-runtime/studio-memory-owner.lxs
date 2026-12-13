@@ -1,0 +1,38 @@
+; The platform provides a six-word sample only within an authenticated Studio
+; request. The scalar words and Boolean flag are validated before boxing.
+(defn studio_memory_owner_ready ((env :i64)) :i64
+    (if (word_buffer_valid env 16)
+        (if (= (word_buffer_get env 0 16) 0) 0
+            (if (= (word_buffer_get env 9 16) 0)
+                ; The low half of word 15 is the borrowed entry descriptor.
+                (= (= (bit-and (word_buffer_get env 15 16) 4294967295) 0) 0) 0)) 0))
+
+(defn studio_memory_sample_ready ((words :i64) (index :i64)) :i64
+    (let ((value (word_buffer_get words index 6)))
+        (if (= index 5) (if (= value 0) 1 (= value 1))
+            (if (< value 0) 0 (studio_memory_sample_ready words (+ index 1))))))
+
+(defn studio_memory_pack ((env :i64) (words :i64) (index :i64) (tail :i64)) :i64
+    (if (< index 0) tail
+        (let ((word (word_buffer_get words index 6)))
+            (let ((value (if (= index 5) (native_box_bool env word) (native_box_word env word))))
+                (if (< value 0) value
+                    (let ((pair (native_pair env value tail)))
+                        (if (< pair 0) pair (studio_memory_pack env words (- index 1) pair))))))))
+
+(defn studio_memory_transaction ((env :i64) (words :i64)) :i64
+    (let ((begun (memory_begin env)))
+        (if (< begun 0) begun
+            (let ((reply (studio_memory_pack env words 5 0)))
+                (let ((status (if (< reply 0) reply (memory_commit env))))
+                    (if (< status 0)
+                        (let ((rolled (memory_rollback env))) status)
+                        reply))))))
+
+(defn studio_memory_values ((env :i64) (words :i64)) :i64
+    (if (studio_memory_owner_ready env)
+        (if (= (memory_platform words) 0) 0
+            (if (studio_memory_sample_ready words 0)
+                (studio_memory_transaction env words)
+                0))
+        -50))

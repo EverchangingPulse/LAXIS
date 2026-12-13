@@ -156,7 +156,7 @@ cd "$work"
           (studio_box_size 3 "laxis_reader_studio_box_size")
           (studio_box_at 4 "laxis_reader_studio_box_at")))))
 
-(defn emit (src)
+(defn emit (src memory)
     (list true (text+
         (emit-guest-reader-descriptor "phase" -2)
         (emit-guest-reader-descriptor "runtime" -2)
@@ -166,6 +166,28 @@ cd "$work"
         ".text\n.p2align 2\n.hidden laxis_guest_reader_dispatch\nlaxis_guest_reader_dispatch:\n    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    stp x2, x3, [sp, #16]\n    mov x2, #-1\n    add x3, sp, #16\n    mov x4, #2\n    bl laxis_reader_native_apply\n    ldp x29, x30, [sp], #32\n    ret\n"
         ".text\n.p2align 2\n.hidden laxis_guest_read_path\nlaxis_guest_read_path:\n    adrp x1, .Lguest_read_path\n    add x1, x1, :lo12:.Lguest_read_path\n    mov x2, #6\n    b laxis_native_startup_literal_text\n.pushsection .rodata,\"a\",%progbits\n.Lguest_read_path:\n    .ascii \"<read>\"\n.popsection\n"
         ".text\n.p2align 2\n.global laxis_reader_native_host_symbols\n.hidden laxis_reader_native_host_symbols\n.type laxis_reader_native_host_symbols,%function\nlaxis_reader_native_host_symbols:\n    mov x2, #0\n    b laxis_reader_native_host_scan_symbols\n.size laxis_reader_native_host_symbols, .-laxis_reader_native_host_symbols\n"
+        ; Only the AAPCS64 adaptation remains at the process boundary:
+        ; reserve six private, zeroed words and call the optional provider.
+        ".text\n.p2align 2\n.global laxis_native_studio_memory_values\n.hidden laxis_native_studio_memory_values\n"
+        ".type laxis_native_studio_memory_values,%function\nlaxis_native_studio_memory_values:\n"
+        "    stp x29,x30,[sp,#-64]!\n    add x1,sp,#16\n"
+        "    stp xzr,xzr,[x1]\n    stp xzr,xzr,[x1,#16]\n    stp xzr,xzr,[x1,#32]\n"
+        "    bl laxis_reader_studio_memory_values\n    ldp x29,x30,[sp],#64\n    ret\n"
+        ".size laxis_native_studio_memory_values,.-laxis_native_studio_memory_values\n"
+        ".p2align 2\n.weak laxis_platform_read_memory\nlaxis_memory_platform:\n"
+        "    adrp x9,:got:laxis_platform_read_memory\n"
+        "    ldr x9,[x9,:got_lo12:laxis_platform_read_memory]\n    cbz x9,1f\n"
+        "    stp x29,x30,[sp,#-16]!\n    blr x9\n    uxtw x0,w0\n"
+        "    ldp x29,x30,[sp],#16\n    ret\n1:  mov x0,#0\n    ret\n"
+        (arm64-standalone-reader-unit (read memory)
+            '((native_buffer_capability 0 "")
+              (memory_platform 1 "laxis_memory_platform")
+              (memory_begin 1 "laxis_environment_begin")
+              (memory_commit 1 "laxis_environment_commit")
+              (memory_rollback 1 "laxis_environment_rollback")
+              (native_box_word 2 "laxis_native_box_i64")
+              (native_box_bool 2 "laxis_native_startup_bool")
+              (native_pair 3 "laxis_native_startup_pair")))
         (arm64-standalone-reader-unit (read src)
         '((native_buffer_capability 0 "")
           (native_text_byte 3 "laxis_native_text_byte")
@@ -228,6 +250,7 @@ elif [[ $profile == heap-sparse-test ]]; then
 )" > generated.S
 else
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/studio-source-reader.lxs" "$root/android-runtime/studio-memory-policy.lxs" "$root/../../lib/laxon-strings.lxs" "$root/../../lib/laxon-numbers.lxs")
+)" "($(cat "$root/android-runtime/studio-memory-owner.lxs")
 )" > generated.S
 fi
 test -s generated.S

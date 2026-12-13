@@ -48,6 +48,17 @@ if [[ ${1:-} == --production-wiki-catalogue ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --emit-memory-owner-probe ]]; then
+    (( $# == 3 )) || { echo 'Usage: --emit-memory-owner-probe LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY' >&2; exit 2; }
+    fixture="$root/tests/studio-memory-owner.lxs"
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root"/integrated/managed/arm64-*.lxs "$fixture" > "$work/driver.lxs"
+    "$2" call-task "$work/driver.lxs" memory-fixture-emit \
+        "($(sed '/^; Fixture driver:/,$d' "$fixture"))" > "$3"
+    test -s "$3"
+    exit
+fi
 if [[ ${1:-} == --emit-watch-owner-probe ]]; then
     (( $# == 3 )) || { echo 'Usage: --emit-watch-owner-probe LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY' >&2; exit 2; }
     fixture="$root/tests/studio-debug-watch-owner.lxs"
@@ -469,6 +480,9 @@ PYTHON
     echo "PASS: Studio runs the bundled native Test twice and rejects a changed dependency"
     echo "PASS: production CLI uses compiled Studio for Build/Test/Clean/Run/Mixed Run/Log and rejects untrusted input"
     echo "PASS: production IDE smoke check validates the linked startup view and leaves the workspace unchanged"
+    timeout 30 "$qemu" "$cli" studio-request "$w" memory-status '' '' > "$w/stock-memory.out"
+    grep -Fq 'Memory information is unavailable: Android memory service is unavailable' "$w/stock-memory.out"
+    echo "PASS: linked CLI without an Android memory provider reports unavailability"
     exit 0
 fi
 
@@ -1344,7 +1358,7 @@ for mode in good fail dispatch; do
     "$root/build-native-workspace-seed-assembly.sh" --native-launch "$mode.lxs" "$bootstrap" "$studio" "$mode.S"
     "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
         -DLAXIS_STOCK_NATIVE_TEST=1 -Dlisp_entry=laxis_studio_preference_lex_entry -I"$root/android-runtime" "$root/tests-android-studio-native-launch.c" "$mode.S" preferences.S source-reader.S workspace-enumeration.S stock-test.S \
-        "$root"/android-runtime/{native-test-session.c,studio-stock-test-transport.c,studio-launch-transport.c,studio-scalar-execution.c,studio-memory-transport.c,studio-workspace-read.c,layout-preferences-transport.c,studio-first-stage-transport.c,workspace-seed-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,activation-data-generated.S,linked-calls-generated.S,linked-function-slots.S} \
+        "$root"/android-runtime/{native-test-session.c,studio-stock-test-transport.c,studio-launch-transport.c,studio-scalar-execution.c,studio-workspace-read.c,layout-preferences-transport.c,studio-first-stage-transport.c,workspace-seed-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,activation-data-generated.S,linked-calls-generated.S,linked-function-slots.S} \
         "$root"/standalone-runtime/{value-arena.S,layout-lex-driver.S,studio-layout-lex-generated.S,layout-lexeme.S,layout-token-cursor.S,layout-token-buffer.S} "$root/standalone-proof/bionic-test-tls.S" -lm -o launch
     timeout 15 "$qemu" ./launch "$mode" "$mode"
     if [[ $mode == dispatch ]]; then

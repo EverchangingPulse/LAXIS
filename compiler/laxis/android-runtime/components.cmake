@@ -430,6 +430,7 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../lib/laxon-strings.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../lib/laxon-numbers.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-memory-policy.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-memory-owner.lxs"
             VERBATIM)
         list(APPEND seed_sources "${source_reader}")
         if(seed_PRODUCTION)
@@ -469,8 +470,7 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../interpreter/laxis-interpreter.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-debug-watch-owner.lxs"
             VERBATIM)
-        list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-memory-transport.c"
-            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-scalar-execution.c")
+        list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-scalar-execution.c")
         list(APPEND seed_sources "${watch_entry}")
 
         if(seed_PRODUCTION)

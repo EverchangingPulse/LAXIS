@@ -1,0 +1,110 @@
+; Uses the real Studio owner and value arena; only Android's six-word source
+; and one error injection are controlled by the ARM64 test ABI below.
+(defn memory_fixture_items ((arena :i64) (reply :i64) (index :i64) (low :i64)) :i64
+    (if (= index 6) (= reply 0)
+        (let ((value (fixture_car arena reply))
+              (expected (if (= index 0) 1048575
+                          (if (= index 1) 3145728
+                              (if (= index 2) 4194305
+                                  (if (= index 3) 5242880 (if (= index 4) 6291456 low)))))))
+            (if (if (= (fixture_kind arena value) (if (= index 5) 4 3))
+                    (= (fixture_scalar arena value) expected) 0)
+                (memory_fixture_items arena (fixture_cdr arena reply) (+ index 1) low)
+                0))))
+
+(defn memory_fixture_denied ((env :i64) (mode :i64) (arena :i64)) :i64
+    (let ((configured (fixture_mode mode)) (before (word_buffer_get arena 0 1)))
+        (if (= (fixture_read env) 0)
+            (= (word_buffer_get arena 0 1) before) 0)))
+
+(defn memory_fixture_work ((env :i64) (arena :i64)) :i64
+    (let ((descriptor (word_buffer_get env 15 16)))
+        ; A nonzero dispatch stage alone must not authorize the provider.
+        (let ((test (word_buffer_set env 15 16 4294967296)) (calls (fixture_calls)))
+            (if (if (= (fixture_read 0) -50)
+                    (if (= (fixture_read env) -50) (= (fixture_calls) calls) 0) 0)
+                (let ((attached (word_buffer_set env 15 16 4294967297))
+                      (mode (fixture_mode 1)))
+                    (let ((sample (fixture_read env)))
+                        (if (memory_fixture_items arena sample 0 1)
+                            (if (memory_fixture_denied env 2 arena)
+                                (if (memory_fixture_denied env 3 arena)
+                                    (if (memory_fixture_denied env 0 arena)
+                                        (let ((wanted (fixture_mode 4)))
+                                            (if (memory_fixture_items arena (fixture_read env) 0 0)
+                                                (let ((before (word_buffer_get arena 0 1))
+                                                      (inject (fixture_fail 2)))
+                                                    (if (= (fixture_read env) -53)
+                                                        (if (if (= (word_buffer_get env 9 16) 0)
+                                                                (= (word_buffer_get arena 0 1) before) 0)
+                                                            (if (memory_fixture_items arena (fixture_read env) 0 0)
+                                                                (let ((ended (word_buffer_set env 15 16 descriptor)))
+                                                                    (if (= (fixture_dirty) 0) 0 19))
+                                                                18) 17)
+                                                        16))
+                                                15))
+                                        14) 13) 12)
+                            11)))
+                10))))
+
+(defn memory_fixture_workspace ((page :i64) (path :i64)) :i64
+    (let ((fd (fixture_open path 16384 0)))
+        (if (< 2147483647 fd) 3
+            (let ((base (word_buffer_set page 0 3 (+ page 4096)))
+                  (bound (word_buffer_set page 1 3 1048576)))
+                (let ((initial (fixture_start fd 0 0 0 0 page (+ page 24) 0))
+                      (closed (fixture_close fd)))
+                    (if (< initial 0) 4
+                        (let ((owner (word_buffer_get page 3 4)))
+                            (let ((status (memory_fixture_work owner (word_buffer_get owner 0 1))))
+                                (let ((done (fixture_destroy owner))) status)))))))))
+
+(defn memory_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 2)
+        (let ((page (fixture_map 0 1052672 3 34 -1 0)))
+            (if (< 0 page)
+                (let ((status (memory_fixture_workspace page (word_buffer_get argv 1 2))))
+                    (let ((closed (fixture_unmap page 1052672))) status))
+                2))
+        1))
+
+; Fixture driver: build the typed production-boundary assertions.
+(defn memory-fixture-emit (src)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")
+          (fixture_car 2 "laxis_arena_car") (fixture_cdr 2 "laxis_arena_cdr")
+          (fixture_scalar 2 "laxis_arena_scalar_payload") (fixture_kind 2 "laxis_arena_kind")
+          (fixture_read 1 "laxis_native_studio_memory_values")
+          (fixture_mode 1 "fixture_mode") (fixture_calls 0 "fixture_calls")
+          (fixture_fail 1 "fixture_fail") (fixture_dirty 0 "fixture_dirty")
+          (fixture_open 3 "open") (fixture_close 1 "close")
+          (fixture_map 6 "mmap") (fixture_unmap 2 "munmap")
+          (fixture_start 8 "laxis_studio_owner_start_json") (fixture_destroy 1 "laxis_studio_owner_destroy")))
+        ".global main\n.set main,laxis_reader_memory_fixture_main\n"
+        (memory-fixture-provider))))
+
+; AAPCS64 test fixture only: provider checks its incoming scratch,
+; then feeds a valid or invalid sample, with optional pair failure.
+(defn memory-fixture-provider ()
+    (text+
+        ".text\n.global fixture_mode\nfixture_mode:\n    adrp x9,.Lmode\n"
+        "    str x0,[x9,:lo12:.Lmode]\n    ret\n.global fixture_calls\nfixture_calls:\n"
+        "    adrp x9,.Lcalls\n    ldr x0,[x9,:lo12:.Lcalls]\n    ret\n.global fixture_fail\n"
+        "fixture_fail:\n    adrp x9,.Lfail\n    str x0,[x9,:lo12:.Lfail]\n    ret\n"
+        ".global fixture_dirty\nfixture_dirty:\n    adrp x9,.Ldirty\n    ldr x0,[x9,:lo12:.Ldirty]\n"
+        "    ret\n.global laxis_platform_read_memory\nlaxis_platform_read_memory:\n    adrp x9,.Lcalls\n"
+        "    ldr x10,[x9,:lo12:.Lcalls]\n    add x10,x10,#1\n    str x10,[x9,:lo12:.Lcalls]\n    ldp x9,x10,[x0]\n"
+        "    ldp x11,x12,[x0,#16]\n    ldp x13,x14,[x0,#32]\n    orr x9,x9,x10\n    orr x9,x9,x11\n"
+        "    orr x9,x9,x12\n    orr x9,x9,x13\n    orr x9,x9,x14\n    cbz x9,1f\n"
+        "    adrp x10,.Ldirty\n    str x9,[x10,:lo12:.Ldirty]\n1:  adrp x9,.Lsample\n    add x9,x9,:lo12:.Lsample\n"
+        "    ldp x10,x11,[x9]\n    ldp x12,x13,[x9,#16]\n    ldp x14,x15,[x9,#32]\n    adrp x16,.Lmode\n"
+        "    ldr x16,[x16,:lo12:.Lmode]\n    cmp x16,#2\n    b.ne 2f\n    mov x10,#-1\n"
+        "2:  cmp x16,#3\n    b.ne 3f\n    mov x15,#2\n3:  cmp x16,#4\n"
+        "    b.ne 4f\n    mov x15,#0\n4:  stp x10,x11,[x0]\n    stp x12,x13,[x0,#16]\n"
+        "    stp x14,x15,[x0,#32]\n    cmp x16,#0\n    cset w0,ne\n    ret\n"
+        ".section .rodata\n.balign 8\n.Lsample: .quad 1048575,3145728,4194305,5242880,6291456,1\n.data\n"
+        ".balign 8\n.Lmode: .quad 1\n.Lcalls: .quad 0\n.Lfail: .quad 0\n"
+        ".Ldirty: .quad 0\n.text\n.global __wrap_laxis_native_startup_pair\n__wrap_laxis_native_startup_pair:\n"
+        "    adrp x9,.Lfail\n    ldr x10,[x9,:lo12:.Lfail]\n    cbz x10,1f\n    subs x10,x10,#1\n"
+        "    str x10,[x9,:lo12:.Lfail]\n    b.eq 2f\n1:  b __real_laxis_native_startup_pair\n2:  mov x0,#-53\n"
+        "    ret\n"))
