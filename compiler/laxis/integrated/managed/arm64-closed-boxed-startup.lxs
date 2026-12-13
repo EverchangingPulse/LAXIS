@@ -45,6 +45,7 @@
         ((eq? op 'studio-wiki-term?) "laxis_reader_native_wiki_term_p")
         ((eq? op 'studio-wiki-words) "laxis_reader_native_wiki_words")
         ((eq? op 'studio-debug-watch-name) "laxis_reader_native_debug_watch_name")
+        ((eq? op 'studio-debug-watch-key) "laxis_reader_native_studio_debug_watch_key")
         ((eq? op 'host-debug-watch) "laxis_native_studio_debug_watch")
         ((eq? op 'host-safe-path?) "laxis_native_studio_workspace_safe")
         ((eq? op 'host-file-present?) "laxis_native_studio_workspace_present")
@@ -2239,7 +2240,7 @@
                 (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
                     "Boxed unary primitive is shadowed or contextual")
                 (if (if (eq? op 'host-read) true
-                        (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read studio-compile-selection-scoped studio-emit-selection-scoped studio-voice-lex studio-dictation-preview-scoped studio-structural-source-status studio-structural-whitespace? host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-source-forms function-info studio-run-scalar-words studio-run-owned-restart-listing studio-debug-watch-name host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words studio-wiki-concat-list studio-wiki-lookup-owned)) true
+                        (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read studio-compile-selection-scoped studio-emit-selection-scoped studio-voice-lex studio-dictation-preview-scoped studio-structural-source-status studio-structural-whitespace? host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-source-forms function-info studio-run-scalar-words studio-run-owned-restart-listing studio-debug-watch-name studio-debug-watch-key host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words studio-wiki-concat-list studio-wiki-lookup-owned)) true
                             (if (arm64-control-name-member? op '(host-file-present? studio-active-file-probe host-safe-path? studio-remove-assembly studio-app-asset-present? studio-create-empty-file studio-clear-project-watch)) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
                                     studio-chat-token-budget studio-chat-optimization studio-layout-preferences

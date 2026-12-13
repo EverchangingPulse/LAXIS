@@ -129,13 +129,15 @@
 
 ; The stopped frame can be inspected without evaluating a watch expression.
 (defn studio-runtime-watch-session (session name)
-    (let ((parsed (host-layout-read name)))
-        (if (car parsed)
-            (let ((watched (laxis-interpreter-debug-watch (car session) (at parsed 1))))
-                (if (car watched)
-                    (list true (%native-test-repr (at watched 1)))
-                    watched))
-            (list false "Watch must be a variable name"))))
+    (let ((key (studio-debug-watch-key name)))
+        (cond
+            ((null? key) (list false "Unavailable in this frame"))
+            ((symbol? key)
+                (let ((watched (laxis-interpreter-debug-watch (car session) key)))
+                    (if (car watched)
+                        (list true (%native-test-repr (at watched 1)))
+                        watched)))
+            (else (list false "Watch must be a variable name")))))
 
 (defn studio-runtime-expand-session (session source)
     (try

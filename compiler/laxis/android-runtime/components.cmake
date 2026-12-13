@@ -458,10 +458,11 @@ function(laxis_generate_workspace_seed target)
             COMMAND "${laxis_seed_bash}" "${watch_driver}" "${seed_BOOTSTRAP}" "${watch_entry}"
             DEPENDS "${watch_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../interpreter/laxis-interpreter.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-debug-watch-owner.lxs"
             VERBATIM)
         list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-memory-transport.c"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-scalar-execution.c")
-        list(APPEND seed_sources "${watch_entry}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-debug-watch-transport.c")
+        list(APPEND seed_sources "${watch_entry}")
 
         if(seed_PRODUCTION)
             set(stock_test "${CMAKE_CURRENT_BINARY_DIR}/${target}-stock-test.S")

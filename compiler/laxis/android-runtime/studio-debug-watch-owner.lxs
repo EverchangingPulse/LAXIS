@@ -1,0 +1,74 @@
+; Serialized Studio owner, borrowed paused values only. These offsets are the
+; AArch64 environment ABI's arena/open and its three Studio Watch handles.
+(defn watch_owner_words () :i64 2073)
+(defn watch_owner_ready ((env :i64)) :i64
+    (if (word_buffer_valid env (watch_owner_words))
+        (if (= (word_buffer_get env 0 (watch_owner_words)) 0) 0
+            (= (word_buffer_get env 9 (watch_owner_words)) 0)) 0))
+
+(defn watch_publish ((env :i64) (frame :i64) (frame_class :i64) (macro_class :i64)) :i64
+    (if (watch_owner_ready env)
+        (let ((arena (word_buffer_get env 0 (watch_owner_words))))
+            (if (if (= frame 0) (if (= frame_class 0) (= macro_class 0) 0) 0)
+                (watch_install env 0 0 0)
+                (if (if (= (watch_kind arena frame_class) 16)
+                        (if (= (watch_kind arena macro_class) 16)
+                            (= (watch_class_of env frame) frame_class) 0) 0)
+                    (watch_install env frame frame_class macro_class)
+                    -52)))
+        -50))
+
+(defn watch_install ((env :i64) (frame :i64) (frame_class :i64) (macro_class :i64)) :i64
+    ; watch_owner_ready checks the whole fixed span before any writes.
+    (let ((a (word_buffer_set env 2070 (watch_owner_words) frame))
+          (b (word_buffer_set env 2071 (watch_owner_words) frame_class)))
+        (word_buffer_set env 2072 (watch_owner_words) macro_class)))
+
+(defn watch_find_symbol ((arena :i64) (name :i64) (bytes :i64) (at :i64) (last :i64) (lexeme :i64)) :i64
+    (if (< last at) 0
+        (if (if (= (watch_kind arena at) 7)
+                 (if lexeme (= (watch_symbol_scope arena at) 0) 1) 0)
+            (if (= (watch_symbol_length arena at) bytes)
+                (let ((address (watch_symbol_address arena at)))
+                    (if (if (= address 0) 0 (= (watch_compare address name bytes) 0))
+                        at (watch_find_symbol arena name bytes (+ at 1) last lexeme)))
+                (watch_find_symbol arena name bytes (+ at 1) last lexeme))
+            (watch_find_symbol arena name bytes (+ at 1) last lexeme))))
+
+(defn watch_lookup_name ((env :i64) (arena :i64) (text :i64) (lexeme :i64)) :i64
+    (let ((data (watch_text_address arena text)))
+        (if (= data 0) -52
+            (watch_find_symbol arena data (watch_text_length arena text)
+                1 (watch_slot_count env) lexeme))))
+
+(defn watch_inspect_value ((env :i64) (frame :i64) (arena :i64) (input :i64)) :i64
+    (let ((name (watch_name env input)))
+        (if (< name 0) name
+            (if (= name 0) (watch_reply env 0 2)
+                (let ((key (watch_lookup_name env arena name 0)))
+                    (if (< key 0) key
+                        (if (= key 0) (watch_reply env 0 3)
+                            (let ((value (watch_inspect env frame key
+                                           (word_buffer_get env 2071 (watch_owner_words))
+                                           (word_buffer_get env 2072 (watch_owner_words)))))
+                                (if (< value 0) value (watch_reply env value 0))))))))))
+
+; The actual debugger retains its own interpreter session. For its active
+; Watch request return the existing ordinary symbol; nil means unavailable
+; and false means malformed syntax. Never parse/evaluate a guest expression.
+(defn native_studio_debug_watch_key ((env :i64) (input :i64)) :i64
+    (if (word_buffer_valid env 1)
+        (let ((arena (word_buffer_get env 0 1)))
+            (if (= arena 0) -50
+                (let ((name (watch_name env input)))
+                    (if (< name 0) name
+                        (if (= name 0) (watch_boolean env 0)
+                            (watch_lookup_name env arena name 1))))))
+        -50))
+
+(defn native_studio_debug_watch ((env :i64) (input :i64)) :i64
+    (if (watch_owner_ready env)
+        (let ((frame (word_buffer_get env 2070 (watch_owner_words))))
+            (if (= frame 0) (watch_reply env 0 1)
+                (watch_inspect_value env frame (word_buffer_get env 0 (watch_owner_words)) input)))
+        -50))

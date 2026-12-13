@@ -48,6 +48,17 @@ if [[ ${1:-} == --production-wiki-catalogue ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --emit-watch-owner-probe ]]; then
+    (( $# == 3 )) || { echo 'Usage: --emit-watch-owner-probe LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY' >&2; exit 2; }
+    fixture="$root/tests/studio-debug-watch-owner.lxs"
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root"/integrated/managed/arm64-*.lxs "$fixture" > "$work/driver.lxs"
+    "$2" call-task "$work/driver.lxs" emit-fixture \
+        "($(sed '/^; Fixture driver:/,$d' "$fixture"))" > "$3"
+    test -s "$3"
+    exit
+fi
 if [[ ${1:-} == --production-cli ]]; then
     if (( $# != 3 )); then echo "Usage: $0 --production-cli LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; fi
     cli=$(realpath -- "$2")
@@ -161,6 +172,19 @@ PYTHON
     ! sed -n '6,7p' "$w/debug-origin.out" | grep -Fq 'Debug snapshot line 3, byte column 8.'
     ! grep -Fq '=> Error: changed-editor-not-snapshot' "$w/debug-origin.out"
     echo "PASS: Debug reports the original snapshot location and clears stale Watch on failed Start"
+
+    watch_source=$'(def watch-scope 41)\nwatch-scope\nwatch-scope'
+    timeout 90 "$qemu" "$cli" studio-request "$w" debug-start '' "$watch_source" \
+        debug-step '' "$watch_source" debug-watch missing-watch-name "$watch_source" \
+        debug-watch '(set watch-scope 999)' "$watch_source" \
+        debug-watch '  watch-scope ; name only' "$watch_source" \
+        debug-step '' "$watch_source" > "$w/debug-watch.out"
+    sed -n '3p' "$w/debug-watch.out" | grep -Fq 'missing-watch-name = Unavailable in this frame'
+    sed -n '4p' "$w/debug-watch.out" | grep -Fq '(set watch-scope 999) = Watch must be a variable name'
+    sed -n '5p' "$w/debug-watch.out" | grep -Fq 'watch-scope ; name only = 41'
+    sed -n '6p' "$w/debug-watch.out" | grep -Fq '=> 41'
+    ! grep -Fq '=> 999' "$w/debug-watch.out"
+    echo "PASS: Debug Watch reads an existing frame name, rejects expressions, and does not change the debugged value"
     register="(do (def seen 0) (every-ms 2 (fn (due) (set seen (+ seen due)))) (on-event 'pulse (fn (x) (+ x seen))) (clock-ms))"
     tick="(list (advance-time-ms 5) (clock-ms) seen (emit-event 'pulse 10))"
     wall="(do (cancel-timer 1) (after-ms 4 (fn (due) (set seen (+ seen due)))) (list (run-for-ms 20) (clock-ms) seen))"
