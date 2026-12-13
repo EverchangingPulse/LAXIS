@@ -1,7 +1,7 @@
 ; Persistent byte trie using ternary nodes: lower and higher byte choices
 ; are separated from the continuation for the matching byte. Terminals
 ; store the original text handle and value, including nil values.
-; [43, root, empty-key terminal, 0]. Nodes occupy two slots:
+; [43, root, empty-key terminal, entry count]. Nodes occupy two slots:
 ; [44, byte, terminal pair, continuation], [45, lower, higher, 0].
 (defn trie_node_new ((arena :i64) (words :i64) (byte :i64) (terminal :i64)
                     (child :i64) (lower :i64) (higher :i64)) :i64
@@ -13,12 +13,12 @@
                     (if (= (word_buffer_set arena 0 words (+ slot 1)) 0) slot -53) -53)))))
 
 (defn trie_store ((arena :i64) (words :i64) (root :i64)
-                 (empty :i64) (saved :i64)) :i64
+                 (empty :i64) (entries :i64) (saved :i64)) :i64
     (if (< root 0) (priority_rollback arena words saved root)
         (let ((slot (+ (word_buffer_get arena 0 words) 1)))
             (if (< (word_buffer_get arena 1 words) slot)
                 (priority_rollback arena words saved -53)
-                (let ((record (ordered_store_slot arena words slot 43 root empty 0)))
+                (let ((record (ordered_store_slot arena words slot 43 root empty entries)))
                     (if (< record 0) (priority_rollback arena words saved record)
                         (if (= (word_buffer_set arena 0 words slot) 0) slot
                             (priority_rollback arena words saved -53))))))))
@@ -73,28 +73,33 @@
 (defn trie_key_address ((arena :i64) (words :i64) (key :i64)) :i64
     (+ (pairs_text_base arena words) (cc_field arena words key 1)))
 
+(defn trie_terminal ((arena :i64) (words :i64) (trie :i64) (key :i64)) :i64
+    (let ((length (cc_field arena words key 2)))
+        (if (= length 0) (cc_field arena words trie 2)
+            (let ((node (trie_find_node arena words (cc_field arena words trie 1)
+                           (trie_key_address arena words key) 0 length)))
+                (if (= node 0) 0 (cc_field arena words node 2))))))
 (defn trie_insert ((arena :i64) (words :i64) (trie :i64) (key :i64) (value :i64)) :i64
     (if (if (= (cc_kind arena words trie) 43) (trie_key_ok arena words key) 0)
         (let ((valid (cc_immutable arena words value 0 524288))
               (saved (word_buffer_get arena 0 words)) (length (cc_field arena words key 2)))
             (if (< valid 0) valid
                 (if (< 1024 length) -53
-                    (let ((terminal (cc_cons arena words key value)) (root (cc_field arena words trie 1)))
+                    (let ((entries (+ (cc_field arena words trie 3)
+                                       (= (trie_terminal arena words trie key) 0)))
+                          (root (cc_field arena words trie 1))
+                          (terminal (cc_cons arena words key value)))
                         (if (< terminal 0) terminal
-                            (if (= length 0) (trie_store arena words root terminal saved)
+                            (if (= length 0) (trie_store arena words root terminal entries saved)
                                 (trie_store arena words (trie_insert_node arena words root
                                             (trie_key_address arena words key) 0 length terminal)
-                                    (cc_field arena words trie 2) saved)))))))
+                                    (cc_field arena words trie 2) entries saved)))))))
         -52))
 
 (defn trie_lookup ((arena :i64) (words :i64) (trie :i64) (key :i64) (otherwise :i64)) :i64
     (if (if (= (cc_kind arena words trie) 43) (trie_key_ok arena words key) 0)
-        (let ((length (cc_field arena words key 2)))
-            (let ((terminal (if (= length 0) (cc_field arena words trie 2)
-                            (let ((node (trie_find_node arena words (cc_field arena words trie 1)
-                                          (trie_key_address arena words key) 0 length)))
-                                (if (= node 0) 0 (cc_field arena words node 2))))))
-                (if (= terminal 0) otherwise (cc_field arena words terminal 2))))
+        (let ((terminal (trie_terminal arena words trie key)))
+            (if (= terminal 0) otherwise (cc_field arena words terminal 2)))
         -52))
 
 (defn trie_cons_terminal ((arena :i64) (words :i64) (terminal :i64) (tail :i64)) :i64
@@ -125,40 +130,45 @@
                 (if (< list 0) (priority_rollback arena words saved list) list)))
         -52))
 
+(defn trie_condition ((env :i64) (reason :i64)) :i64
+    (let ((type (trie_error_type env)))
+        (if (< type 0) type
+            (let ((message (trie_error_text env reason)))
+                (if (< message 0) message (trie_raise env message type))))))
+
+(defn trie_session_types ((env :i64) (arena :i64) (words :i64)
+                          (trie :i64) (key :i64)) :i64
+    (if (= (cc_kind arena words trie) 43)
+        (if (= (cc_kind arena words key) 1) 0 (trie_condition env 1))
+        (trie_condition env 0)))
+
 (defn trie_session_make ((env :i64) (args :i64) (count :i64)) :i64
     (if (= count 0)
         (let ((arena (circular_session_arena env)))
             (let ((words (circular_session_words arena)))
                 (if (cc_arena_ok arena words)
-                    (trie_store arena words 0 0 (word_buffer_get arena 0 words)) -53)))
+                    (trie_store arena words 0 0 0 (word_buffer_get arena 0 words)) -53)))
         -51))
+
+(defn trie_session_call ((env :i64) (args :i64) (count :i64) (op :i64)) :i64
+    (if (circular_arguments_ok args count)
+        (let ((arena (circular_session_arena env)))
+            (let ((words (circular_session_words arena)))
+                (if (cc_arena_ok arena words)
+                    (let ((trie (word_buffer_get args 0 count))
+                          (key (word_buffer_get args 1 count)))
+                        (let ((types (trie_session_types env arena words trie key)))
+                            (if (< types 0) types
+                                (if (= op 0)
+                                    (trie_lookup arena words trie key
+                                        (if (= count 3) (word_buffer_get args 2 count) 0))
+                                    (if (= op 1)
+                                        (trie_insert arena words trie key (word_buffer_get args 2 count))
+                                        (trie_prefix arena words trie key)))))) -53))) -52))
 
 (defn trie_session_lookup ((env :i64) (args :i64) (count :i64)) :i64
-    (if (if (= count 2) 1 (= count 3))
-        (if (circular_arguments_ok args count)
-            (let ((arena (circular_session_arena env)))
-                (let ((words (circular_session_words arena)))
-                    (if (cc_arena_ok arena words)
-                        (trie_lookup arena words (word_buffer_get args 0 count)
-                            (word_buffer_get args 1 count)
-                            (if (= count 3) (word_buffer_get args 2 count) 0)) -53)))
-            -52)
-        -51))
-
+    (if (if (= count 2) 1 (= count 3)) (trie_session_call env args count 0) -51))
 (defn trie_session_insert ((env :i64) (args :i64) (count :i64)) :i64
-    (if (= count 3)
-        (if (circular_arguments_ok args count)
-            (let ((arena (circular_session_arena env)))
-                (let ((words (circular_session_words arena)))
-                    (if (cc_arena_ok arena words) (trie_insert arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count) (word_buffer_get args 2 count)) -53)))
-            -52)
-        -51))
-
+    (if (= count 3) (trie_session_call env args count 1) -51))
 (defn trie_session_prefix ((env :i64) (args :i64) (count :i64)) :i64
-    (if (= count 2)
-        (if (circular_arguments_ok args count)
-            (let ((arena (circular_session_arena env)))
-                (let ((words (circular_session_words arena)))
-                    (if (cc_arena_ok arena words) (trie_prefix arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
-            -52)
-        -51))
+    (if (= count 2) (trie_session_call env args count 2) -51))

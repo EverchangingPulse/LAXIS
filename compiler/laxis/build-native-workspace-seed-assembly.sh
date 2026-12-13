@@ -474,6 +474,21 @@ fi
                             (arm64-reader-lexeme-bytes (text->codepoints name)) ".popsection\n"))
                 (launch-type-name-entry (cdr names) (+ index 1))))))
 
+(defn launch-trie-literal (label text entry)
+    (let ((data (text+ label "_bytes")))
+        (text+ label ":\n    adrp x1, " data "\n    add x1, x1, :lo12:" data
+               "\n    mov x2, #" (text-length text) "\n    b " entry "\n"
+               ".pushsection .rodata\n" data ":\n"
+               (arm64-reader-lexeme-bytes (text->codepoints text)) ".popsection\n")))
+
+(defn launch-trie-conditions ()
+    (text+ ".text\n.p2align 2\n.hidden laxis_trie_error_type\n"
+        (launch-trie-literal "laxis_trie_error_type" "error" "laxis_native_intern_build_symbol")
+        ".p2align 2\n.hidden laxis_trie_error_text\nlaxis_trie_error_text:\n"
+        "    cmp x1, #0\n    b.eq .Ltrie_type\n    cmp x1, #1\n    b.eq .Ltrie_key\n    mov x0, #-52\n    ret\n"
+        (launch-trie-literal ".Ltrie_type" "expected trie" "laxis_native_startup_literal_text")
+        (launch-trie-literal ".Ltrie_key" "trie key must be text" "laxis_native_startup_literal_text")))
+
 (defn launch-type-names ()
     (let ((names '(":nil" ":string" ":cons" ":i64" ":bool" ":function" ":function" ":symbol"
                    ":function" ":f64" ":bigint" ":function" "" ":cons" ":unit" ":text-line-index"
@@ -709,6 +724,9 @@ fi
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file "trie.lxs") "\n)"))
             '((native_buffer_capability 0 "")
+              (trie_error_type 1 "laxis_trie_error_type")
+              (trie_error_text 2 "laxis_trie_error_text")
+              (trie_raise 3 "laxis_reader_native_raise_error_value")
               (cc_field 4 "laxis_reader_cc_field")
               (cc_kind 3 "laxis_reader_cc_kind")
               (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
@@ -722,6 +740,7 @@ fi
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
               (circular_session_words 1 "laxis_reader_circular_session_words")
               ))
+        (launch-trie-conditions)
         (launch-type-names)
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file "value-introspection.lxs") "\n)"))

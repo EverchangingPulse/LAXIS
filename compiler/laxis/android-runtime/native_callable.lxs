@@ -761,6 +761,20 @@
                     (let ((digits (native_text_word sink count)))
                         (if (< digits 0) digits (native_text_sink_byte sink 62))))))))
 
+(defn datum_trie_prefix ((sink :i64) (index :i64)) :i64
+    (let ((byte (literal_byte "<trie " index)))
+        (if (< byte 0) 0
+            (let ((written (native_text_sink_byte sink byte)))
+                (if (< written 0) written (datum_trie_prefix sink (+ index 1)))))))
+
+(defn datum_write_trie_preview ((arena :i64) (sink :i64) (value :i64)) :i64
+    (let ((count (record_meta arena value 3)))
+        (if (if (< count 0) 1 (< 1000000 count)) -52
+            (let ((prefix (datum_trie_prefix sink 0)))
+                (if (< prefix 0) prefix
+                    (let ((digits (native_text_word sink count)))
+                        (if (< digits 0) digits (native_text_sink_byte sink 62))))))))
+
 (defn datum_write_value ((env :i64) (arena :i64) (sink :i64) (value :i64) (depth :i64) (preview :i64)) :i64
     (if (< 128 depth) -53
         (let ((kind (native_kind arena value)))
@@ -776,7 +790,9 @@
                                 (if (if (= kind 3) 1 (= kind 7))
                                     (native_text_append_value arena sink value)
                                     (if (if preview (if (= kind 25) 1 (= kind 55)) 0)
-                                        (datum_write_queue_preview env arena sink value kind) -52))))))))))
+                                        (datum_write_queue_preview env arena sink value kind)
+                                        (if (if preview (= kind 43) 0)
+                                            (datum_write_trie_preview arena sink value) -52)))))))))))
 
 (defn native_studio_data_repr ((env :i64) (value :i64)) :i64
     (let ((sink (native_text_sink_new)))
