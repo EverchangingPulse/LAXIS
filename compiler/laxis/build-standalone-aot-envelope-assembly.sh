@@ -4,6 +4,8 @@ set -euo pipefail
 profile=envelope
 if [[ ${1:-} == --boxed-link ]]; then profile=boxed-link; shift; fi
 indexed_timers=no
+compiler_catalogue=no
+if [[ ${1:-} == --boxed-candidate-compiler-abi ]]; then profile=boxed-restart-abi; compiler_catalogue=yes; shift; fi
 if [[ ${1:-} == --boxed-indexed-timers-abi ]]; then profile=boxed-restart-abi; indexed_timers=yes; shift; fi
 if [[ ${1:-} == --boxed-restart-abi ]]; then profile=boxed-restart-abi; shift; fi
 if [[ ${1:-} == --compiled-cli ]]; then profile=compiled-cli; shift; fi
@@ -216,6 +218,13 @@ if [[ $profile == boxed-restart-abi ]]; then
         "$root/integrated"/boxed-restart-{link-plan,text-words}.lxs > restart-producer.lxs
     resolver=emit-with-resolver
     if [[ $indexed_timers == yes ]]; then resolver=emit-with-indexed-resolver; fi
+    producer="$root/android-runtime/native_boxed_restart_producer.lxs"
+    if [[ $compiler_catalogue == yes ]]; then
+        resolver=emit-with-catalogue-resolver
+        cat "$root/integrated/boxed-closure-catalogue.lxs" >> restart-producer.lxs
+        cat "$producer" "$root/android-runtime/native_boxed_candidate_producer.lxs" > candidate-producer.lxs
+        producer="$work/candidate-producer.lxs"
+    fi
     "$bootstrap" call-task "$work/compiler.lxs" "$resolver" \
         "$root/android-runtime/native_restart_scope.lxs" \
         "$root/android-runtime/native_boxed_restart_abi.lxs" \
@@ -223,7 +232,7 @@ if [[ $profile == boxed-restart-abi ]]; then
         "$root/android-runtime/native_boxed_restart_image.lxs" \
         "$root/android-runtime/native_boxed_restart_activation.lxs" \
         "$root/android-runtime/native_boxed_restart_scan.lxs" \
-        "$work/restart-producer.lxs" "$root/android-runtime/native_boxed_restart_producer.lxs" > generated.S
+        "$work/restart-producer.lxs" "$producer" > generated.S
     "$bootstrap" call-task "$work/compiler.lxs" emit-owned-event-runtime "($(cat "$root"/android-runtime/{event_registry,native_timer_event_layout,native_owned_event,native_owned_event_activation,native_disposable_services}.lxs)
 )" >> generated.S
 elif [[ $profile == standalone-app-jni ]]; then

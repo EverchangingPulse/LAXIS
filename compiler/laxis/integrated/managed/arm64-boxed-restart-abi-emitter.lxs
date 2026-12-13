@@ -171,7 +171,7 @@
           (boxed_scan_text_base 3 "laxis_reader_text_value_base")
           (boxed_scan_text_size 3 "laxis_reader_text_value_size"))))
 
-(defn arm64-restart-abi-producer-functions (source)
+(defn arm64-restart-abi-producer-functions (source catalogue)
     (let ((rows (arm64-restart-abi-targets source 7800))
           (capability '(("%studio-workspace-capability" 12))))
         (text+ (apply text+ (for/list ((def source))
@@ -189,12 +189,16 @@
             (arm64-restart-abi-alias "laxis_boxed_producer_text_layout_entry"
                 (arm64-restart-abi-boxed-target rows 'arm64-restart-text-layout))
             (arm64-restart-abi-alias "laxis_boxed_producer_chunk_entry"
-                (arm64-restart-abi-boxed-target rows 'arm64-restart-prepared-text-chunk)))))
+                (arm64-restart-abi-boxed-target rows 'arm64-restart-prepared-text-chunk))
+            (if catalogue
+                (arm64-restart-abi-alias "laxis_boxed_producer_catalogue_entry"
+                    (arm64-restart-abi-boxed-target rows 'arm64-restart-flat-closure-catalogue))
+                ""))))
 
-(defn arm64-restart-abi-producer (source)
+(defn arm64-restart-abi-producer (source catalogue)
     (text+ ".weak laxis_aot_studio_emit_selection\n"
       (arm64-standalone-reader-unit source
-        '((native_buffer_capability 0 "")
+        (append '((native_buffer_capability 0 "")
           (boxed_producer_open 0 "laxis_reader_boxed_run_metadata_open")
           (boxed_producer_child_span 0 "laxis_reader_worker_program_span")
           (boxed_producer_memo_words 0 "laxis_reader_worker_batch_memo_words")
@@ -223,21 +227,30 @@
           (boxed_producer_file_verify 6 "laxis_reader_boxed_lxc_full_verify")
           (boxed_producer_file_encode 5 "laxis_reader_boxed_lxc_full_encode")
           (boxed_producer_map 6 "mmap")
-          (boxed_producer_unmap 2 "munmap")))))
+          (boxed_producer_unmap 2 "munmap"))
+        (if catalogue
+            '((bcpr_catalogue_entry 3 "laxis_boxed_producer_catalogue_entry")
+              (bcpr_activate 6 "laxis_boxed_candidate_activation_borrow")
+              (bcpr_protect 3 "mprotect"))
+            nil)))))
 
-(defn emit-boxed-resolver-mode (scope adapters imports image-stage activation scan high-level producer indexed)
+(defn emit-boxed-resolver-mode (scope adapters imports image-stage activation scan high-level producer indexed catalogue)
     (list true (text+ (arm64-restart-abi-scope (read (text+ "(" (read-text-file scope) "\n)")))
                        (arm64-restart-abi-adapters (read (text+ "(" (read-text-file adapters) "\n)")))
                        (arm64-restart-abi-import-resolver (read (text+ "(" (read-text-file imports) "\n)")) indexed)
                        (arm64-restart-abi-image-stage (read (text+ "(" (read-text-file image-stage) "\n)")))
                        (arm64-restart-abi-activation (read (text+ "(" (read-text-file activation) "\n)")) indexed)
                        (arm64-restart-abi-scan (read (text+ "(" (read-text-file scan) "\n)")))
-                       (arm64-restart-abi-producer-functions (read (text+ "(" (read-text-file high-level) "\n)")))
-                       (arm64-restart-abi-producer (read (text+ "(" (read-text-file producer) "\n)"))))))
+                       (arm64-restart-abi-producer-functions (read (text+ "(" (read-text-file high-level) "\n)")) catalogue)
+                       (arm64-restart-abi-producer (read (text+ "(" (read-text-file producer) "\n)")) catalogue))))
 
 
 (defn emit-with-resolver (scope adapters imports image-stage activation scan high-level producer)
-    (emit-boxed-resolver-mode scope adapters imports image-stage activation scan high-level producer false))
+    (emit-boxed-resolver-mode scope adapters imports image-stage activation scan high-level producer false false))
 
 (defn emit-with-indexed-resolver (scope adapters imports image-stage activation scan high-level producer)
-    (emit-boxed-resolver-mode scope adapters imports image-stage activation scan high-level producer true))
+    (emit-boxed-resolver-mode scope adapters imports image-stage activation scan high-level producer true false))
+
+
+(defn emit-with-catalogue-resolver (scope adapters imports image-stage activation scan high-level producer)
+    (emit-boxed-resolver-mode scope adapters imports image-stage activation scan high-level producer false true))

@@ -1,0 +1,88 @@
+; Opt-in coordinator. Identical ordinary producer images; the two relative
+; catalogues are detached into outer scratch before metadata owners retire.
+; No compiler arena pointer crosses the private activation ABI.
+(defn bcpr_catalogue_words () :i64 2052)
+(defn bcpr_ctl_bytes () :i64 96)
+; Two isolated 32 KiB reservations, large enough for 2052 words each.
+; Align from the *absolute* mmap address; a 4 KiB host need not return
+; 16 KiB alignment. The bytes after the two image records include slack.
+(defn bcpr_catalogue_reservation () :i64 32768)
+(defn bcpr_catalogue_backing () :i64 (+ 16384 (* 2 (bcpr_catalogue_reservation))))
+(defn bcpr_count ((arena :i64) (words :i64) (v :i64)) :i64
+    (let ((row (boxed_producer_slot arena words v 2)))
+        (let ((tail (boxed_producer_slot arena words row 2)))
+            (let ((count (boxed_producer_field arena words (boxed_producer_slot arena words tail 2))))
+                (if (boxed_producer_between count 0 512) (+ 4 (* count 4)) -52)))))
+(defn bcpr_copy_catalogue ((owner :i64) (scan :i64) (args :i64) (out :i64)) :i64
+    (if (= (word_buffer_set args 0 4 scan) 0)
+        (let ((value (bcpr_catalogue_entry owner args 1)) (arena (boxed_producer_arena owner)))
+            (if (< value 0) value
+                (let ((words (boxed_producer_words arena)))
+                    (let ((n (bcpr_count arena words value)))
+                        (if (< n 0) n
+                            (let ((copied (boxed_producer_flatten arena words value out n 0 n)))
+                                (if (< copied 0) copied n))))))) -53))
+(defn bcpr_compile ((owner :i64) (address :i64) (length :i64) (scratch :i64)
+                   (memo :i64) (out :i64) (cat :i64)) :i64
+    (let ((args (+ scratch 64)))
+        (let ((scanned (boxed_producer_scan_into owner address length args memo 0)))
+            (if (< scanned 0) scanned
+                (let ((count (bcpr_copy_catalogue owner scanned args cat)))
+                    (if (< count 0) count
+                        (let ((prepared (word_buffer_set args 0 4 scanned)))
+                            (if (= prepared 0)
+                                (let ((meta (boxed_producer_meta_entry owner args 1)))
+                                    (if (< meta 0) meta
+                                        (boxed_producer_compile_text owner meta address length scratch memo out)))
+                                -53))))))))
+(defn bcpr_build ((parent :i64) (address :i64) (length :i64) (scratch :i64)
+                  (memo :i64) (out :i64) (cat :i64)) :i64
+    (let ((owner (boxed_producer_open)))
+        (if (< 0 owner)
+            (boxed_producer_close_metadata parent owner
+                (bcpr_compile owner address length scratch memo out cat) memo) -53)))
+(defn bcpr_same ((a :i64) (b :i64) (n :i64) (i :i64)) :i64
+    (if (= i n) 1
+        (if (= (word_buffer_get a i n) (word_buffer_get b i n)) (bcpr_same a b n (+ i 1)) 0)))
+(defn bcpr_bind ((a :i64) (b :i64) (image :i64) (n :i64)) :i64
+    (let ((limit (bcpr_catalogue_words)))
+        (let ((count (word_buffer_get a 3 limit)))
+            (if (boxed_producer_between count 0 512)
+                (if (if (= (word_buffer_get a 0 limit) (* (word_buffer_get image 1 n) 4))
+                        (if (= (word_buffer_get a 1 limit) (word_buffer_get image 2 n))
+                            (= (word_buffer_get a 2 limit) (word_buffer_get image 3 n)) 0) 0)
+                    (let ((total (+ 4 (* count 4))))
+                        (if (bcpr_same a b total 0) total -51))
+                    -52) -52))))
+(defn bcpr_into ((parent :i64) (address :i64) (length :i64) (control :i64)) :i64
+    (let ((memo (+ control (bcpr_ctl_bytes))))
+        (let ((canonical (+ memo (* (boxed_producer_memo_words) 8))))
+            (let ((candidate (+ canonical (* (boxed_producer_record_words) 8))))
+                (let ((cat (bit-and (+ (+ candidate (* (boxed_producer_record_words) 8)) 16383) -16384)))
+                    (let ((peer (+ cat (bcpr_catalogue_reservation))))
+                        (let ((n (bcpr_build parent address length control memo canonical cat)))
+                            (if (< n 0) n
+                                (let ((other (bcpr_build parent address length control memo candidate peer)))
+                                    (if (= n other)
+                                        (let ((words (bcpr_bind cat peer canonical n)))
+                                            (if (< words 0) words
+                                                (if (= (bcpr_protect cat (* 2 (bcpr_catalogue_reservation)) 1) 0)
+                                                    (bcpr_activate parent canonical candidate n cat words)
+                                                    -53)))
+                                        (if (< other 0) other -51)))))))))))
+(defn bcpr_run_listing ((parent :i64) (listing :i64)) :i64
+    (let ((arena (boxed_producer_arena parent)))
+        (let ((words (boxed_producer_words arena)))
+            (if (boxed_producer_text_ok arena words listing)
+                (let ((length (boxed_producer_text_size arena words listing))
+                      (address (boxed_producer_text_base arena words listing)))
+                    (if (boxed_producer_between length 1 65536)
+                        (let ((bytes (+ (+ (bcpr_ctl_bytes) (bcpr_catalogue_backing))
+                                      (* 8 (+ (boxed_producer_memo_words) (* 2 (boxed_producer_record_words)))))))
+                            (let ((control (boxed_producer_map 0 bytes 3 34 -1 0)))
+                                (if (< 0 control)
+                                    (let ((out (bcpr_into parent address length control)))
+                                        (if (= (boxed_producer_unmap control bytes) 0) out -53))
+                                    -53)))
+                        -52))
+                -52))))

@@ -17,17 +17,17 @@
                     (let ((restore (word_buffer_set ctl 6 9 src)))
                         (bcw_publish ctl r 91 env)) -52)
                 -52))))
-(defn bwp_attach ((ctl :i64) (r :i64) (env :i64) (image :i64)) :i64
+(defn bwp_attach ((ctl :i64) (r :i64) (env :i64) (image :i64) (catalogue :i64)) :i64
     (let ((a (word_buffer_set ctl 0 9 1)) (b (word_buffer_set ctl 1 9 r))
           (c (word_buffer_set ctl 2 9 91)) (d (word_buffer_set ctl 3 9 env))
           (e (word_buffer_set ctl 4 9 image)) (f (word_buffer_set ctl 5 9 32768))
-          (g (word_buffer_set ctl 6 9 (bwp_catalogue))) (h (word_buffer_set ctl 7 9 12)))
-        (bwp_retry_publish ctl r env)))
-(defn bwp_check ((base :i64) (image :i64)) :i64
+          (g (word_buffer_set ctl 6 9 catalogue)) (h (word_buffer_set ctl 7 9 12)))
+        (if (= catalogue (bwp_catalogue)) (bwp_retry_publish ctl r env) (bcw_publish ctl r 91 env))))
+(defn bwp_check ((base :i64) (image :i64) (cat :i64)) :i64
     (let ((r (bvp_r)) (ctl (bwp_ctl)) (out (bwp_out))
-          (arena (+ base (bcg_arena_offset))) (cat (bwp_catalogue)))
+          (arena (+ base (bcg_arena_offset))))
         (if (= (bvp_open r base 91) 0)
-            (if (= (bwp_attach ctl r base image) 0)
+            (if (= (bwp_attach ctl r base image cat) 0)
                 (let ((cap (bvp_cell arena 0))
                       (first_addr (+ image (word_buffer_get cat 4 12)))
                       (second_addr (+ image (word_buffer_get cat 8 12))))
@@ -56,7 +56,7 @@
                          (bwp_stage_work) image 4096))
             ; Actual OS protections, no guest code executed in this fixture.
             (if (= (bwp_protect (+ image 16384) 16384 1) 0)
-                (if (= (bwp_protect image 16384 5) 0) (bwp_check base image) 0)
+                (if (= (bwp_protect image 16384 5) 0) (bwp_check base image (bwp_catalogue)) 0)
                 0) 0)))
 (defn boxed_candidate_witness_probe () :i64
     (let ((base (bvp_map 0 (bcg_span) 3 34 -1 0)))

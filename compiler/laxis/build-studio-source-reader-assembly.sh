@@ -9,6 +9,7 @@ case ${1:-} in
     --scalar-owner) profile=scalar-owner; shift ;;
     --active-probe) profile=active; shift ;;
     --timer-index-restart-probe) profile=timer-index-restart-probe; shift ;;
+    --boxed-candidate-producer-probe) profile=boxed-candidate-producer-probe; shift ;;
     --boxed-candidate-witness-probe) profile=boxed-candidate-witness-probe; shift ;;
     --boxed-candidate-call-probe) profile=boxed-candidate-call-probe; shift ;;
     --boxed-candidate-values-probe) profile=boxed-candidate-values-probe; shift ;;
@@ -261,9 +262,9 @@ cd "$work"
         ".text\nlaxis_fixture_bcp_binary_addr:\n    adrp x0,.Lbcp_binary\n    add x0,x0,:lo12:.Lbcp_binary\n    ret\n"
         "laxis_fixture_bcp_binary_witness_addr:\n    adrp x0,.Lbcp_binary_witness\n    add x0,x0,:lo12:.Lbcp_binary_witness\n    ret\n")))
 
-(defn emit-boxed-candidate-witness-probe (src)
+(defn emit-boxed-candidate-witness-probe (src producer)
     (list true (text+ (arm64-standalone-reader-unit (read src)
-        '((native_buffer_capability 0 "")
+        (append '((native_buffer_capability 0 "")
           (bvp_map 6 "mmap") (bvp_unmap 2 "munmap")
           (bcv_scalar 3 "laxis_arena_scalar")
           (bvp_cons 3 "laxis_arena_cons")
@@ -275,8 +276,18 @@ cd "$work"
           (bwp_catalogue 0 "laxis_fixture_bwp_catalogue")
           (bwp_canonical 0 "laxis_fixture_bwp_canonical")
           (bwp_candidate 0 "laxis_fixture_bwp_candidate")
-          (bwp_record_words 0 "laxis_fixture_bwp_record_words")))
-        ".text\n.global main\n.set main,laxis_reader_boxed_candidate_witness_probe\n")))
+          (bwp_record_words 0 "laxis_fixture_bwp_record_words"))
+          (if (eq? producer "yes")
+              '((bpp_metadata_open 0 "laxis_reader_boxed_run_metadata_open")
+                (bpp_worker_span 0 "laxis_reader_worker_program_span")
+                (bpp_listing_box 3 "laxis_native_startup_literal_text")
+                (bpp_run 2 "laxis_reader_bcpr_run_listing")
+                (bpp_listing 0 "laxis_fixture_bpp_listing")
+                (bpp_listing_size 0 "laxis_fixture_bpp_listing_size"))
+              nil)))
+        (if (eq? producer "yes")
+            ".text\n.global main\n.set main,laxis_reader_boxed_candidate_producer_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bpp_activated\n"
+            ".text\n.global main\n.set main,laxis_reader_boxed_candidate_witness_probe\n"))))
 
 (defn indexed-timer-wrap (original alternate)
     (text+ ".global __wrap_" original "\n.set __wrap_" original ",laxis_reader_" alternate "\n"))
@@ -643,9 +654,12 @@ if [[ $profile == voice ]]; then
 elif [[ $profile == structure ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
 )" > generated.S
-elif [[ $profile == boxed-candidate-witness-probe ]]; then
+elif [[ $profile == boxed-candidate-witness-probe || $profile == boxed-candidate-producer-probe ]]; then
+    producer=no
+    if [[ $profile == boxed-candidate-producer-probe ]]; then producer=yes; fi
     "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-witness-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_geometry,native_boxed_candidate_values,native_boxed_candidate_witness}.lxs "$root/tests/"{native-boxed-candidate-values-probe,native-boxed-candidate-witness-probe}.lxs)
-)" > generated.S
+$(if [[ $producer == yes ]]; then cat "$root/tests/native-boxed-candidate-producer-probe.lxs"; fi)
+)" "$producer" > generated.S
 elif [[ $profile == boxed-candidate-call-probe ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-call-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_geometry,native_boxed_candidate_values,native_boxed_candidate_call}.lxs "$root/tests/"{native-boxed-candidate-values-probe,native-boxed-candidate-call-probe}.lxs)
 )" > generated.S
