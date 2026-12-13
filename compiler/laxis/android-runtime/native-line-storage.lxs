@@ -1,0 +1,21 @@
+; Packed u32 text index: the source text handle followed by line offsets
+; in bytes. Native line scanning and CRLF trimming stay in native_callable.
+(defn line_storage_buffer ((count :i64)) :i64
+    (if (if (< 0 count) (< count 262145) 0)
+        (line_storage_calloc count 4) 0))
+
+(defn line_storage_store ((buffer :i64) (index :i64) (value :i64)) :i64
+    (line_storage_write_u32 (+ buffer (* index 4)) value))
+
+(defn line_storage_finish ((arena :i64) (buffer :i64) (count :i64)) :i64
+    (let ((result (line_storage_allocate arena buffer (* count 4))))
+        (let ((released (line_storage_free buffer)))
+            (if (< result 0) -53 result))))
+
+(defn line_storage_words ((data :i64) (size :i64)) :i64
+    (if (if (= data 0) 0 (if (< size 4) 0 (= (bit-and size 3) 0)))
+        (word_div size 4) -52))
+
+(defn line_storage_load ((data :i64) (size :i64) (index :i64)) :i64
+    (if (if (= data 0) 0 (if (< index 0) 0 (< index (word_div size 4))))
+        (line_storage_read_u32 (+ data (* index 4))) -52))

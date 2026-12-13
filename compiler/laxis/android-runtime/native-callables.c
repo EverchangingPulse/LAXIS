@@ -66,36 +66,6 @@ static double f64_from_bits(int64_t bits) {
     return value;
 }
 extern int64_t laxis_native_box_f64(struct laxis_environment*,int64_t);
-/* Byte storage for the compiled LAXIS text writer. */
-/* Byte and arena transport only. Line boundaries and indexing policy live in LAXIS. */
-extern int64_t laxis_arena_line_index_allocate(void*,const unsigned char*,int64_t);
-extern struct laxis_native_text_view laxis_arena_line_index_view(void*,int64_t);
-
-INTERNAL uint32_t *laxis_native_line_buffer(int64_t count) {
-    return count>0 && count<=262144 ? calloc((size_t)count,sizeof(uint32_t)) : NULL;
-}
-INTERNAL int64_t laxis_native_line_store(uint32_t *buffer,int64_t index,int64_t value) {
-    buffer[index]=(uint32_t)value;
-    return 0;
-}
-INTERNAL int64_t laxis_native_line_finish(void *arena,uint32_t *buffer,int64_t count) {
-    const int64_t result=laxis_arena_line_index_allocate(arena,
-        (const unsigned char*)buffer,count*(int64_t)sizeof(uint32_t));
-    free(buffer);
-    return result<0 ? -53 : result;
-}
-INTERNAL int64_t laxis_native_line_words(void *arena,int64_t handle) {
-    const struct laxis_native_text_view v=laxis_arena_line_index_view(arena,handle);
-    return v.data && v.length>=4 && v.length%4==0 ? (int64_t)(v.length/4) : -52;
-}
-INTERNAL int64_t laxis_native_line_load(void *arena,int64_t handle,int64_t word) {
-    const struct laxis_native_text_view v=laxis_arena_line_index_view(arena,handle);
-    if (!v.data || word<0 || (uint64_t)word>=v.length/4) return -52;
-    uint32_t value;
-    memcpy(&value,v.data+word*4,sizeof(value));
-    return value;
-}
-
 struct native_text_sink { unsigned char *data; size_t length, capacity; };
 enum { NATIVE_TEXT_BYTES=1048576 };
 INTERNAL struct native_text_sink *laxis_native_text_sink_new(void) {
