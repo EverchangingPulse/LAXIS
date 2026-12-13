@@ -1,0 +1,6 @@
+(do
+    (after-ms 1 (fn (due)
+        (restart-case
+            (invoke-restart 'inside (+ due 40))
+            (inside (arg) (+ arg 1)))))
+    (advance-time-ms 1))

@@ -1,0 +1,13 @@
+(do
+    (after-ms 2 (fn (due) due))
+    (let ((answer
+            (restart-case
+                (do
+                    (after-ms 1 (fn (due)
+                        (restart-case
+                            (invoke-restart 'rescue (+ due 40))
+                            (other (arg) 99))))
+                    (advance-time-ms 1)
+                    7)
+                (rescue (x) (+ x 1)))))
+        (list answer (advance-time-ms 1))))

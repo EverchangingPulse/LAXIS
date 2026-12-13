@@ -8,6 +8,7 @@ case ${1:-} in
     --scalar-owner-test) profile=scalar-owner-test; shift ;;
     --scalar-owner) profile=scalar-owner; shift ;;
     --active-probe) profile=active; shift ;;
+    --timer-index-restart-probe) profile=timer-index-restart-probe; shift ;;
     --timer-index-drain) profile=timer-index-drain; shift ;;
     --timer-index-drain-probe) profile=timer-index-drain-probe; shift ;;
     --timer-index-sidecar) profile=timer-index-sidecar; shift ;;
@@ -101,7 +102,18 @@ cd "$work"
     (list true (text+ (arm64-standalone-reader-unit (read src)
         (append '((native_buffer_capability 0 "")
                   (tsi_platform_map 6 "mmap") (tsi_platform_unmap 2 "munmap"))
-            (if (eq? probe "yes")
+            (if (eq? probe "restart")
+                '((owned_wall_capture 1 "laxis_reader_owned_wall_capture") (owned_wall_wait 2 "laxis_reader_owned_wall_wait")
+                  (tsi_guest_arity 2 "laxis_native_callable_arity") (tsi_guest_box 2 "laxis_native_box_i64")
+                  (tsi_guest_apply 5 "laxis_reader_trp_apply")
+                  (trp_real_apply 5 "laxis_reader_native_apply")
+                  (trp_real_arity 2 "laxis_native_callable_arity")
+                  (trp_real_retire 3 "__real_laxis_reader_boxed_restart_retire_result")
+                  (trp_restart_field 3 "laxis_reader_restart_transport_field")
+                  (trp_kind 2 "laxis_arena_kind") (trp_payload 2 "laxis_arena_scalar_payload")
+                  (trp_box 2 "laxis_native_box_i64") (trp_car 2 "laxis_arena_car")
+                  (trp_cdr 2 "laxis_arena_cdr") (trp_write 3 "write"))
+                (if (eq? probe "yes")
                 '((owned_wall_gettime 2 "laxis_reader_tdp_clock")
                   (owned_wall_clock_nanosleep 4 "laxis_reader_tdp_wait")
                   (tsi_guest_arity 2 "laxis_reader_tdp_guest_arity")
@@ -109,8 +121,13 @@ cd "$work"
                   (tsi_guest_apply 5 "laxis_reader_tdp_guest_apply"))
                 '((owned_wall_gettime 2 "clock_gettime") (owned_wall_clock_nanosleep 4 "clock_nanosleep")
                   (tsi_guest_arity 2 "laxis_native_callable_arity") (tsi_guest_box 2 "laxis_native_box_i64")
-                  (tsi_guest_apply 5 "laxis_reader_native_apply")))))
-        (if (eq? probe "yes") ".text\n.global main\n.set main,laxis_reader_timer_sidecar_drain_probe_main\n" ""))))
+                  (tsi_guest_apply 5 "laxis_reader_native_apply"))))))
+        (if (eq? probe "yes") ".text\n.global main\n.set main,laxis_reader_timer_sidecar_drain_probe_main\n"
+            (if (eq? probe "restart")
+                (text+ ".text\n.global __wrap_laxis_reader_owned_timer_after\n.set __wrap_laxis_reader_owned_timer_after,laxis_reader_trp_after\n"
+                       ".global __wrap_laxis_reader_owned_timer_advance\n.set __wrap_laxis_reader_owned_timer_advance,laxis_reader_trp_advance\n"
+                       ".global __wrap_laxis_reader_boxed_restart_retire_result\n.set __wrap_laxis_reader_boxed_restart_retire_result,laxis_reader_trp_retire\n")
+                "")))))
 
 (defn emit-timer-index-sidecar (src probe)
     (list true (text+ (arm64-standalone-reader-unit (read src)
@@ -385,11 +402,14 @@ if [[ $profile == voice ]]; then
 elif [[ $profile == structure ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
 )" > generated.S
-elif [[ $profile == timer-index-drain || $profile == timer-index-drain-probe ]]; then
+elif [[ $profile == timer-index-drain || $profile == timer-index-drain-probe || $profile == timer-index-restart-probe ]]; then
     probe=no
     if [[ $profile == timer-index-drain-probe ]]; then probe=yes; fi
-    "$bootstrap" call-task "$work/compiler.lxs" emit-timer-index-drain "($(cat "$root/android-runtime/native_timer_index_storage.lxs" "$root/android-runtime/native_timer_index_sidecar.lxs" "$root/android-runtime/native_owned_wall_clock.lxs" "$root/android-runtime/native_timer_index_drain.lxs")
+    if [[ $profile == timer-index-restart-probe ]]; then probe=restart; fi
+    "$bootstrap" call-task "$work/compiler.lxs" emit-timer-index-drain "($(cat "$root/android-runtime/native_timer_index_storage.lxs" "$root/android-runtime/native_timer_index_sidecar.lxs" "$root/android-runtime/native_timer_index_drain.lxs")
+$(if [[ $probe != restart ]]; then cat "$root/android-runtime/native_owned_wall_clock.lxs"; fi)
 $(if [[ $probe == yes ]]; then cat "$root/tests/native-timer-sidecar-drain-probe.lxs"; fi)
+$(if [[ $probe == restart ]]; then cat "$root/tests/native-timer-sidecar-restart-probe.lxs"; fi)
 )" "$probe" > generated.S
 elif [[ $profile == timer-index-sidecar || $profile == timer-index-sidecar-probe ]]; then
     probe=no

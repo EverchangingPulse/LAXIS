@@ -797,3 +797,32 @@ against the existing native callable and monotonic clock leaves without
 adding default wiring. No owner adopts the adapter in this slice. No
 collector scans these slots yet, and a real platform nonlocal unwind
 which does not call the abort hook has not been tested or enabled.
+
+### Real boxed restart crossing (test-link only)
+
+The --timer-index-restart-probe source-reader profile builds a test-link
+overlay. Combine it with the normal linked Studio selection/restart
+objects in a disposable ARM64/QEMU test executable, using these three
+linker wrappers only in that executable:
+
+- laxis_reader_owned_timer_after
+- laxis_reader_owned_timer_advance
+- laxis_reader_boxed_restart_retire_result
+
+The wrapper uses the actual boxed native apply and restart transport,
+not the synthetic status leaves of the smaller drain probe. It checks
+callback and argument roots before and after the real apply, verifies
+the originating target and the exact clause and argument payload survive
+drain cleanup, and retires its sidecar before ordinary child disposal.
+
+Feed native-timer-sidecar-restart-outer.lxs and
+native-timer-sidecar-restart-inner.lxs as two run-mode requests in a
+disposable Studio workspace. The first request expects (42 1): the
+nonmatching inner restart is crossed, the outer handler receives 41,
+and the next queued timer runs in the same child. The second expects 1:
+the actual callback's inner restart handles its transfer and returns
+42 while its roots are still active. The wrapper rejects the request
+if any expected cleanup or root assertion fails. Require two ROOTED
+witnesses on stderr, one per child, so stock-route output alone cannot
+pass. This proves native status-carrying restart cleanup, not platform
+longjmp, GC, or default Studio timer integration.
