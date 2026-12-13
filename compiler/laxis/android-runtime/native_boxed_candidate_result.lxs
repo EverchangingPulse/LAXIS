@@ -37,7 +37,32 @@
         (let ((v (bcr_box dst tag value))) (if (< v 0) -53 v))
         -52))
 
-(defn bcr_value ((src :i64) (dst :i64) (memo :i64) (v :i64) (depth :i64)) :i64
+; Only the dedicated raised-condition boundary admits canonical symbols and
+; tag 13. Match the native condition ABI: exactly (type message data cause)
+; and a separate trace list. Linked text, lexical/gensym descriptors and
+; private control/closure handles never cross this boundary.
+(defn bcr_type ((src :i64) (v :i64)) :i64
+    (if (= v 0) 0
+        (let ((slot (bcr_slot src v)))
+            (if (< 0 slot) (word_buffer_get slot 0 4) -1))))
+(defn bcr_condition_fields_ok ((src :i64) (row :i64) (at :i64)) :i64
+    (if (= at 4) (= row 0)
+        (let ((slot (bcr_slot src row)))
+            (if (if (< 0 slot) (= (word_buffer_get slot 0 4) 2) 0)
+                (let ((kind (bcr_type src (word_buffer_get slot 1 4))))
+                    (if (if (= at 0) (= kind 7)
+                            (if (= at 1) (= kind 1)
+                                (if (= at 2) (< -1 kind) (if (= kind 0) 1 (= kind 13)))))
+                        (bcr_condition_fields_ok src (word_buffer_get slot 2 4) (+ at 1)) 0))
+                0))))
+(defn bcr_symbol ((src :i64) (dst :i64) (words :i64) (off :i64) (count :i64)) :i64
+    (let ((used (word_buffer_get src 2 4)))
+        (if (if (< -1 off) (= (< used off) 0) 0)
+            (if (if (< 0 count) (if (< count 129) (= (< (- used off) count) 0) 0) 0)
+                (bcr_intern dst words (+ (+ (+ src 32) (* (bca_slots) 32)) off) count)
+                -52) -52)))
+
+(defn bcr_value ((src :i64) (dst :i64) (memo :i64) (v :i64) (depth :i64) (mode :i64) (words :i64)) :i64
     (if (= v 0) 0
         (let ((slot (bcr_slot src v)))
             (if (if (< 0 slot) (< depth 513) 0)
@@ -53,25 +78,37 @@
                                             (if (= reserved 0)
                                                 (if (= tag 2)
                                                     (if (bcr_list_tail src b)
-                                                        (let ((head (bcr_value src dst memo a (+ depth 1))))
+                                                        (let ((head (bcr_value src dst memo a (+ depth 1) mode words)))
                                                             (if (< head 0) head
-                                                                (let ((tail (bcr_value src dst memo b (+ depth 1))))
+                                                                (let ((tail (bcr_value src dst memo b (+ depth 1) mode words)))
                                                                     (if (< tail 0) tail
                                                                         (let ((out (bcr_cons dst head tail)))
                                                                             (if (< out 0) -53 out)))))) -52)
                                                     (if (= tag 1) (bcr_put_text src dst a b)
-                                                        (if (= b 0) (bcr_scalar dst tag a) -52)))
+                                                        (if (if (= mode 1) (= tag 7) 0)
+                                                            (bcr_symbol src dst words a b)
+                                                            (if (if (= mode 1) (= tag 13) 0)
+                                                                (if (if (bcr_condition_fields_ok src a 0) (bcr_list_tail src b) 0)
+                                                                    (let ((fields (bcr_value src dst memo a (+ depth 1) mode words)))
+                                                                        (if (< fields 0) fields
+                                                                            (let ((trace (bcr_value src dst memo b (+ depth 1) mode words)))
+                                                                                (if (< trace 0) trace
+                                                                                    (let ((result (bcr_condition_new dst fields)))
+                                                                                        (if (< result 0) -53
+                                                                                            (if (= (word_buffer_set dst (+ (* result 4) 2) words trace) 0) result -53)))))))
+                                                                    -52)
+                                                                (if (= b 0) (bcr_scalar dst tag a) -52)))))
                                                 -52)))
                                         (if (< copied 0) copied
                                             (let ((saved (word_buffer_set memo v (bcr_memo_words) copied))) copied))))
                                 -52)))) -52))))
 
-(defn bcr_transfer ((src :i64) (dst :i64) (v :i64)) :i64
+(defn bcr_transfer ((src :i64) (dst :i64) (v :i64) (mode :i64) (words :i64)) :i64
     (let ((bytes (* (bcr_memo_words) 8))
           (used (word_buffer_get dst 0 4)) (text (word_buffer_get dst 2 4)))
         (let ((memo (bcr_map 0 bytes 3 34 -1 0)))
             (if (< 0 memo)
-                (let ((answer (bcr_value src dst memo v 0)))
+                (let ((answer (bcr_value src dst memo v 0 mode words)))
                     (let ((closed (bcr_unmap memo bytes)))
                         (if (if (= closed 0) (= (< answer 0) 0) 0) answer
                             (let ((a (word_buffer_set dst 0 4 used)) (b (word_buffer_set dst 2 4 text)))
@@ -85,6 +122,24 @@
             (let ((base (- session (bcg_session_offset))))
                 (if (if (bcr_disjoint base (bcg_span) dst (* words 8))
                         (bcr_disjoint r 32 dst (* words 8)) 0)
-                    (bcr_transfer (+ base (bcg_arena_offset)) dst v)
+                    (bcr_transfer (+ base (bcg_arena_offset)) dst v 0 words)
                     -52))
             -52)))
+
+
+(defn boxed_candidate_copy_condition ((r :i64) (generation :i64) (dst :i64)
+                                      (words :i64) (status :i64)) :i64
+    (if (if (< status -1048576) (= (< status (- -1048576 (bca_slots))) 0) 0)
+        (let ((session (bcg_borrow_session r generation)) (v (- -1048576 status)))
+            (if (if (< 0 session) (bcr_dst_ok dst words) 0)
+                (let ((base (- session (bcg_session_offset))))
+                    (if (if (bcr_disjoint base (bcg_span) dst (* words 8))
+                            (bcr_disjoint r 32 dst (* words 8)) 0)
+                        (let ((src (+ base (bcg_arena_offset))))
+                            (if (= (bcr_type src v) 13)
+                                (let ((copied (bcr_transfer src dst v 1 words)))
+                                    (if (< copied 0) copied (- -1048576 copied)))
+                                -52))
+                        -52))
+                -52))
+        -52))
