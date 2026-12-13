@@ -1,25 +1,35 @@
-; Single bounded process cleanup slot for one fully handed-off batch/row.
-; [atomic claim, next step, in flight, table, batch, index, reaper ticket,
-;  latest cleanup status, original error], then the private retained row.
-; Steps: child, batch, accounting. All blocking operations are outside the
-; claim and only callable by a background dispatcher, not a request/close.
-(defn worker_cleanup_words () :i64 20)
-(defn worker_cleanup_storage () :i64 (static_word_buffer 20))
-(defn worker_cleanup_token ((queue :i64)) :i64 (+ queue 72))
+; Single bounded process cleanup slot for one fully handed-off batch.
+; [claim, next step, in flight, table, batch, unused, reaper ticket,
+;  latest cleanup status, original error, pending bitmap, reserved rows],
+; then one fixed private retention record per spawnable batch row.
+; Join/unmap never run under a claim and are background-dispatch only.
+(defn worker_cleanup_words () :i64 352)
+(defn worker_cleanup_storage () :i64 (static_word_buffer 352))
+(defn worker_cleanup_token ((queue :i64) (row :i64)) :i64 (+ queue (+ 88 (* row 88))))
 (defn worker_cleanup_word ((queue :i64) (slot :i64)) :i64
     (word_buffer_get queue slot (worker_cleanup_words)))
 (defn worker_cleanup_put ((queue :i64) (slot :i64) (value :i64)) :i64
     (word_buffer_set queue slot (worker_cleanup_words) value))
 
-(defn worker_cleanup_only_row ((batch :i64) (index :i64) (at :i64)) :i64
-    (if (= at 32) 1
-        (if (= at index) (worker_cleanup_only_row batch index (+ at 1))
-            (let ((job (worker_batch_job batch at)))
-                (let ((record (worker_batch_record job)))
-                    (if (if (= (word_buffer_get job 0 4) 0) (= (word_buffer_get job 1 4) 0) 0)
-                        (if (if (= (word_buffer_get record 0 5) 0) (= (word_buffer_get record 3 5) 0) 0)
-                            (worker_cleanup_only_row batch index (+ at 1)) 0)
-                        0))))))
+(defn worker_cleanup_clear ((queue :i64) (slot :i64) (end :i64)) :i64
+    (if (= slot end) 0
+        (let ((cleared (worker_cleanup_put queue slot 0)))
+            (worker_cleanup_clear queue (+ slot 1) end))))
+
+(defn worker_cleanup_bit ((row :i64)) :i64
+    (if (= row 0) 1 (* 2 (worker_cleanup_bit (- row 1)))))
+
+(defn worker_cleanup_next ((mask :i64) (row :i64) (bit :i64)) :i64
+    (if (= row 31) -52
+        (if (< 0 (bit-and mask bit)) row
+            (worker_cleanup_next mask (+ row 1) (* 2 bit)))))
+
+(defn worker_cleanup_other_row_clear ((batch :i64) (at :i64)) :i64
+    (let ((job (worker_batch_job batch at)))
+        (let ((record (worker_batch_record job)))
+            (if (if (= (word_buffer_get job 0 4) 0) (= (word_buffer_get job 1 4) 0) 0)
+                (if (= (word_buffer_get record 0 5) 0) (= (word_buffer_get record 3 5) 0) 0)
+                0))))
 
 (defn worker_cleanup_extent_disjoint ((queue :i64) (table :i64) (token :i64)) :i64
     (let ((base (word_buffer_get token 9 11)) (words (word_div (word_buffer_get token 10 11) 8)))
@@ -27,39 +37,75 @@
             (worker_retained_disjoint table (worker_reservation_words) base words)
             0)))
 
+(defn worker_cleanup_rows_disjoint ((a :i64) (b :i64)) :i64
+    (if (= (word_buffer_get a 4 11) (word_buffer_get b 4 11)) 0
+        (worker_retained_disjoint (word_buffer_get a 9 11) (word_div (word_buffer_get a 10 11) 8)
+            (word_buffer_get b 9 11) (word_div (word_buffer_get b 10 11) 8))))
+
+(defn worker_cleanup_unique ((queue :i64) (token :i64) (mask :i64) (end :i64)
+                             (row :i64) (bit :i64)) :i64
+    (if (= row end) 1
+        (if (if (< 0 (bit-and mask bit))
+                (worker_cleanup_rows_disjoint token (worker_cleanup_token queue row)) 1)
+            (worker_cleanup_unique queue token mask end (+ row 1) (* 2 bit))
+            0)))
+
+(defn worker_cleanup_stage_tokens ((queue :i64) (table :i64) (batch :i64)
+                                   (mask :i64) (row :i64) (bit :i64) (count :i64)) :i64
+    (if (= row 32) count
+        (if (< 0 (bit-and mask bit))
+            (let ((token (worker_cleanup_token queue row)))
+                (if (= (worker_retained_park token batch row -55) 0)
+                    (if (if (worker_cleanup_extent_disjoint queue table token)
+                            (worker_cleanup_unique queue token mask row 0 1) 0)
+                        (worker_cleanup_stage_tokens queue table batch mask (+ row 1) (* 2 bit) (+ count 1)) -52)
+                    -52))
+            (if (worker_cleanup_other_row_clear batch row)
+                (worker_cleanup_stage_tokens queue table batch mask (+ row 1) (* 2 bit) count)
+                -52))))
+
+(defn worker_cleanup_publish ((queue :i64) (table :i64) (batch :i64)
+                              (mask :i64) (rows :i64) (ticket :i64)) :i64
+    (let ((t (worker_cleanup_put queue 3 table))
+          (b (worker_cleanup_put queue 4 batch))
+          (g (worker_cleanup_put queue 6 ticket))
+          (s (worker_cleanup_put queue 7 0))
+          (e (worker_cleanup_put queue 8 -55))
+          (pending (worker_cleanup_put queue 9 mask))
+          (reserved (worker_cleanup_put queue 10 rows)))
+        (worker_cleanup_put queue 1 1)))
+
 (defn worker_cleanup_stage_locked ((queue :i64) (table :i64) (batch :i64)
-                                   (index :i64) (actor :i64) (ticket :i64)) :i64
+                                   (mask :i64) (actor :i64) (ticket :i64)) :i64
     (if (if (= (worker_cleanup_word queue 1) 0) (= (worker_cleanup_word queue 2) 0) 0)
-        (let ((first (word_buffer_get batch 288 (worker_batch_words))))
-            (if (if (= first -55) (worker_cleanup_only_row batch index 0) 0)
-                (let ((token (worker_cleanup_token queue)))
-                    (let ((cleared (word_buffer_set token 0 (worker_retained_words) 0)))
-                        (let ((parked (worker_retained_park token batch index first)))
-                            (if (< parked 0) parked
-                                (let ((moved (if (worker_cleanup_extent_disjoint queue table token)
-                                                (worker_transfer_single_row table batch actor ticket queue) -52)))
-                                    (if (< moved 0)
-                                        (let ((reset (word_buffer_set token 0 (worker_retained_words) 0))) moved)
-                                        (let ((t (worker_cleanup_put queue 3 table))
-                                              (b (worker_cleanup_put queue 4 batch))
-                                              (r (worker_cleanup_put queue 5 index))
-                                              (g (worker_cleanup_put queue 6 moved))
-                                              (s (worker_cleanup_put queue 7 0))
-                                              (e (worker_cleanup_put queue 8 first)))
-                                            (worker_cleanup_put queue 1 1))))))))
-                -52))
+        (if (= (word_buffer_get batch 288 (worker_batch_words)) -55)
+            (let ((rows (worker_cleanup_stage_tokens queue table batch mask 0 1 0)))
+                (if (< 0 rows)
+                    (let ((moved (worker_transfer_exact_rows table batch actor ticket queue rows)))
+                        (if (< moved 0)
+                            (let ((reset (worker_cleanup_clear queue 11 (worker_cleanup_words)))) moved)
+                            (worker_cleanup_publish queue table batch mask rows moved)))
+                    (let ((reset (worker_cleanup_clear queue 11 (worker_cleanup_words)))) -52)))
+            -52)
         -50))
+
+(defn worker_cleanup_stage_rows ((queue :i64) (table :i64) (batch :i64)
+                                 (mask :i64) (actor :i64) (ticket :i64)) :i64
+    (if (if (if (< 0 mask) (< mask 2147483648) 0)
+            (if (worker_retained_disjoint queue (worker_cleanup_words) table (worker_reservation_words))
+                (if (worker_retained_disjoint queue (worker_cleanup_words) batch (word_div (worker_batch_span_bytes) 8))
+                    (worker_retained_disjoint table (worker_reservation_words) batch (word_div (worker_batch_span_bytes) 8))
+                    0) 0) 0)
+        (if (= (worker_reservation_claim queue) 1)
+            (let ((staged (worker_cleanup_stage_locked queue table batch mask actor ticket)))
+                (let ((unlocked (worker_reservation_unlock queue))) staged))
+            -50)
+        -52))
 
 (defn worker_cleanup_stage ((queue :i64) (table :i64) (batch :i64)
                             (index :i64) (actor :i64) (ticket :i64)) :i64
-    (if (if (worker_retained_disjoint queue (worker_cleanup_words) table (worker_reservation_words))
-            (if (worker_retained_disjoint queue (worker_cleanup_words) batch (word_div (worker_batch_span_bytes) 8))
-                (worker_retained_disjoint table (worker_reservation_words) batch (word_div (worker_batch_span_bytes) 8))
-                0) 0)
-        (if (= (worker_reservation_claim queue) 1)
-            (let ((staged (worker_cleanup_stage_locked queue table batch index actor ticket)))
-                (let ((unlocked (worker_reservation_unlock queue))) staged))
-            -50)
+    (if (if (< index 0) 0 (< index 31))
+        (worker_cleanup_stage_rows queue table batch (worker_cleanup_bit index) actor ticket)
         -52))
 
 (defn worker_cleanup_take ((queue :i64)) :i64
@@ -78,28 +124,34 @@
 (defn worker_cleanup_apply ((queue :i64) (step :i64)) :i64
     (let ((batch (worker_cleanup_word queue 4)))
         (if (= step 1)
-            (worker_retained_reap (worker_cleanup_token queue) batch (worker_cleanup_word queue 5))
+            (let ((row (worker_cleanup_next (worker_cleanup_word queue 9) 0 1)))
+                (if (< row 0) row
+                    (worker_retained_reap (worker_cleanup_token queue row) batch row)))
             (if (= step 2)
                 (if (= (worker_platform_unmap batch (worker_batch_span_bytes)) 0) 0 -53)
                 (worker_release_rows (worker_cleanup_word queue 3) batch queue
-                    (worker_cleanup_word queue 6) 1)))))
+                    (worker_cleanup_word queue 6) (worker_cleanup_word queue 10))))))
 
-(defn worker_cleanup_clear ((queue :i64) (slot :i64) (end :i64)) :i64
-    (if (= slot end) 0
-        (let ((cleared (worker_cleanup_put queue slot 0)))
-            (worker_cleanup_clear queue (+ slot 1) end))))
+(defn worker_cleanup_advance ((queue :i64) (step :i64)) :i64
+    (if (= step 1)
+        (let ((mask (worker_cleanup_word queue 9)))
+            (let ((row (worker_cleanup_next mask 0 1)))
+                (if (< row 0) row
+                    (let ((remaining (- mask (worker_cleanup_bit row))))
+                        (let ((stored (worker_cleanup_put queue 9 remaining)))
+                            (worker_cleanup_put queue 1 (if (= remaining 0) 2 1)))))))
+        (if (= step 3)
+            (let ((addresses (worker_cleanup_clear queue 3 7))
+                  (tokens (worker_cleanup_clear queue 9 (worker_cleanup_words))))
+                (worker_cleanup_put queue 1 0))
+            (worker_cleanup_put queue 1 (+ step 1)))))
 
 ; Only the background dispatcher waits to publish its result. It never
 ; waits while holding either claim; foreground operations only try-lock.
 (defn worker_cleanup_finish ((queue :i64) (step :i64) (status :i64)) :i64
     (if (= (worker_reservation_claim queue) 1)
         (let ((reported (worker_cleanup_put queue 7 status))
-              (advanced (if (= status 0)
-                            (if (= step 3)
-                                (let ((addresses (worker_cleanup_clear queue 3 7))
-                                      (token (worker_cleanup_clear queue 9 (worker_cleanup_words))))
-                                    (worker_cleanup_put queue 1 0))
-                                (worker_cleanup_put queue 1 (+ step 1))) 0))
+              (advanced (if (= status 0) (worker_cleanup_advance queue step) 0))
               (cleared (worker_cleanup_put queue 2 0)))
             (let ((unlocked (worker_reservation_unlock queue))) status))
         (let ((yielded (worker_cleanup_yield))) (worker_cleanup_finish queue step status))))

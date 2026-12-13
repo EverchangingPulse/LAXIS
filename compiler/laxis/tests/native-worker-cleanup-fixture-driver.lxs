@@ -6,6 +6,13 @@ fixture_cleanup_expected:
   stp xzr,xzr,[x9]
   stp xzr,x0,[x9,#16]
   stp x1,xzr,[x9,#32]
+  stp xzr,xzr,[x9,#48]
+  stp xzr,xzr,[x9,#64]
+  mov x0,#0
+  ret
+fixture_cleanup_multi_expected:
+  adr x9,.Lcleanup_state
+  stp x0,x1,[x9,#48]
   mov x0,#0
   ret
 fixture_cleanup_worker_address:
@@ -13,13 +20,17 @@ fixture_cleanup_worker_address:
   ret
 .Lcleanup_worker:
   adr x8,.Lcleanup_state
+  ldr x1,[x0]
+  ldr x10,[x8,#48]
+  cmp x1,x10
+  b.ne 1f
+  add x8,x8,#72
 1:
   ldar w9,[x8]
   cbnz w9,2f
   yield
   b 1b
 2:
-  ldr x1,[x0]
   mov x2,#42
   str x2,[x1,#64]
   ret
@@ -28,6 +39,31 @@ fixture_cleanup_open_gate:
   mov w9,#1
   stlr w9,[x8]
   mov x0,#0
+  ret
+fixture_cleanup_open_second_gate:
+  adr x8,.Lcleanup_state
+  add x8,x8,#72
+  mov w9,#1
+  stlr w9,[x8]
+  mov x0,#0
+  ret
+fixture_cleanup_multi_unmap:
+  adr x9,.Lcleanup_state
+  ldp x10,x11,[x9,#48]
+  cmp x0,x10
+  b.ne 1f
+  cmp x1,x11
+  b.ne 1f
+  ldr x12,[x0,#64]
+  cmp x12,#42
+  b.ne 1f
+  ldr x12,[x9,#64]
+  add x12,x12,#1
+  str x12,[x9,#64]
+  cmp x12,#2
+  b.eq munmap
+1:
+  mov x0,#-1
   ret
 fixture_cleanup_unmap:
   adr x9,.Lcleanup_state
@@ -84,13 +120,15 @@ fixture_cleanup_call:
   mov x0,#141
   b _exit
 fixture_cleanup_wait_for_join:
-  stp x19,x30,[sp,#-16]!
+  stp x19,x20,[sp,#-32]!
+  str x30,[sp,#16]
   mov x19,#10000
+  mov x20,x0
 1:
   adr x9,.Lfixture_state
   add x9,x9,#24
   ldar x10,[x9]
-  cmp x10,#2
+  cmp x10,x20
   b.eq 2f
   bl sched_yield
   subs x19,x19,#1
@@ -100,12 +138,13 @@ fixture_cleanup_wait_for_join:
 2:
   mov x0,#1
 3:
-  ldp x19,x30,[sp],#16
+  ldr x30,[sp,#16]
+  ldp x19,x20,[sp],#32
   ret
 .bss
 .p2align 3
 .Lcleanup_state:
-  .zero 48
+  .zero 80
 ")
 
 (defn emit-cleanup-fixture (src)
@@ -117,7 +156,7 @@ fixture_cleanup_wait_for_join:
               (worker_reservation_words 0 "laxis_reader_worker_reservation_words")
               (worker_reserve_rows 4 "laxis_reader_worker_reserve_rows")
               (worker_release_rows 5 "laxis_reader_worker_release_rows")
-              (worker_transfer_single_row 5 "laxis_reader_worker_transfer_single_row")
+              (worker_transfer_exact_rows 6 "laxis_reader_worker_transfer_exact_rows")
               (worker_retained_park 4 "laxis_reader_worker_retained_park")
               (worker_retained_reap 3 "laxis_reader_worker_retained_reap")
               (worker_retained_words 0 "laxis_reader_worker_retained_words")
@@ -142,6 +181,9 @@ fixture_cleanup_wait_for_join:
               (fixture_cleanup_start 1 "fixture_cleanup_start")
               (fixture_cleanup_wait 0 "fixture_cleanup_wait")
               (fixture_cleanup_call 1 "fixture_cleanup_call")
-              (fixture_cleanup_wait_for_join 0 "fixture_cleanup_wait_for_join")
-              (fixture_cleanup_open_gate 0 "fixture_cleanup_open_gate")))
+              (fixture_cleanup_wait_for_join 1 "fixture_cleanup_wait_for_join")
+              (fixture_cleanup_open_gate 0 "fixture_cleanup_open_gate")
+              (fixture_cleanup_open_second_gate 0 "fixture_cleanup_open_second_gate")
+              (fixture_cleanup_multi_expected 2 "fixture_cleanup_multi_expected")
+              (fixture_join_attempts 0 "fixture_join_attempts")))
         (cleanup-fixture-platform))))

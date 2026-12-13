@@ -15,8 +15,13 @@ main:
   b 1f
 2:
   bl laxis_reader_cleanup_test
-  cbz x0,1f
+  cbz x0,3f
   add x0,x0,#160
+  b 1f
+3:
+  bl laxis_reader_cleanup_multi_test
+  cbz x0,1f
+  add x0,x0,#200
 1:
   ldp x29,x30,[sp],#16
   ret
@@ -60,6 +65,7 @@ fixture_pthread_join:
   stlr x3,[x4]
   cmp x3,#1
   b.eq 1f
+  b.hi pthread_join
   ldp x3,x4,[x2,#40]
   cmp x0,x3
   b.ne 2f
@@ -96,7 +102,7 @@ fixture_unmap_child:
   adr x3,.Lfixture_state
   ldp x4,x5,[x3]
   cmp x0,x4
-  b.ne 1f
+  b.ne fixture_cleanup_multi_unmap
   cmp x1,x5
   b.ne 1f
   ldr x4,[x3,#16]
