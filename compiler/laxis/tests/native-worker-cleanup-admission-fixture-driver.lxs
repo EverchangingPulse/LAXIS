@@ -66,6 +66,7 @@
               (worker_pump_pause 1 "laxis_worker_pump_pause")
               (worker_pump_monotonic_ns 0 "laxis_worker_pump_monotonic_ns")
               (fixture_pump_fail_next_wake 0 "fixture_pump_fail_next_wake")
+              (fixture_pump_fail_next_spawn 0 "fixture_pump_fail_next_spawn")
               (fixture_cleanup_retry_gate 1 "fixture_cleanup_retry_gate")
               (fixture_cleanup_retry_count 0 "fixture_cleanup_retry_count")
               (fixture_cleanup_open_gate 0 "fixture_cleanup_open_gate")

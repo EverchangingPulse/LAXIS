@@ -8,8 +8,21 @@ fixture_pump_spawn:
     add w10,w10,#1
     stlr w10,[x9]
     cmp w10,#1
-    b.ne laxis_worker_pump_spawn
+    b.eq 1f
+    add x9,x9,#24
+    ldar w10,[x9]
+    cbz w10,laxis_worker_pump_spawn
+    stlr wzr,[x9]
+1:
     mov x0,#11
+    ret
+fixture_pump_fail_next_spawn:
+    adrp x9,.Ltest_pump
+    add x9,x9,:lo12:.Ltest_pump
+    add x9,x9,#24
+    mov w10,#1
+    stlr w10,[x9]
+    mov x0,#0
     ret
 fixture_pump_wake:
     adrp x9,.Ltest_pump
@@ -80,7 +93,7 @@ fixture_pump_wait_count:
 .bss
 .p2align 3
 .Ltest_pump:
-    .zero 24
+    .zero 32
 ")
 
 (defn emit-cleanup-pump-fixture (src)
