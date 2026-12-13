@@ -10,11 +10,8 @@ endif()
 # boundary, but only the LAXIS runtime can provide these targets.
 get_filename_component(laxis_root "${CMAKE_CURRENT_LIST_DIR}/../../../../.." ABSOLUTE)
 set(laxis_runtime "${laxis_root}/compiler/laxis/android-runtime")
-set(laxis_replacement "${laxis_runtime}/targets.cmake")
 option(LAXIS_VERIFY_STUDIO_JNI "Build the linked Studio JNI library without release targets" OFF)
-if(NOT LAXIS_VERIFY_STUDIO_JNI AND NOT EXISTS "${laxis_replacement}")
-    message(FATAL_ERROR "LAXIS Android cutover: compiled Studio runtime, CLI and app launcher are not connected. The historical C++ build is disconnected; no APK can be built.")
-endif()
+set(LAXIS_RELEASE_STANDALONE_SOURCES "" CACHE STRING "Ordered absolute build-owned .lxs release launcher sources (entry last)")
 include("${laxis_runtime}/components.cmake")
 if(LAXIS_VERIFY_STUDIO_JNI)
     # This configuration deliberately does not define the lisp executable
@@ -28,12 +25,10 @@ if(LAXIS_VERIFY_STUDIO_JNI)
     add_library(lisp_studio SHARED)
     target_link_options(lisp_studio PRIVATE -Wl,--no-undefined,-z,max-page-size=16384)
 else()
-    include("${laxis_replacement}")
-    foreach(required IN ITEMS lisp_studio lisp laxis_app laxis_studio_seed)
-        if(NOT TARGET "${required}")
-            message(FATAL_ERROR "Incomplete LAXIS Android cutover: missing ${required}")
-        endif()
-    endforeach()
+    laxis_add_android_release_targets(
+        BOOTSTRAP "${LAXIS_STUDIO_BOOTSTRAP}"
+        STUDIO_SOURCE "${laxis_root}/android/app/src/main/assets/studio.lxs"
+        APP_SOURCES ${LAXIS_RELEASE_STANDALONE_SOURCES})
 endif()
 # Only the compiled Studio seed and runtime can provide these JNI methods.
 laxis_link_studio_jni(lisp_studio laxis_studio_seed)
@@ -56,3 +51,10 @@ add_library(laxis_editor SHARED
 set_target_properties(laxis_editor PROPERTIES LINKER_LANGUAGE C)
 target_link_options(laxis_editor PRIVATE -nostdlib -Wl,--as-needed,--no-undefined,-z,max-page-size=16384)
 target_link_libraries(laxis_editor PRIVATE c)
+
+
+# Verification remains deliberately separate and may report known gaps;
+# the installable Android configuration never compiles through them.
+if(NOT LAXIS_VERIFY_STUDIO_JNI)
+    laxis_assert_android_release_assembly_graph(lisp_studio lisp laxis_app laxis_editor laxis_studio_seed)
+endif()
