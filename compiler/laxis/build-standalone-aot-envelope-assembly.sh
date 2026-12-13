@@ -6,7 +6,8 @@ if [[ ${1:-} == --boxed-link ]]; then profile=boxed-link; shift; fi
 if [[ ${1:-} == --boxed-restart-abi ]]; then profile=boxed-restart-abi; shift; fi
 if [[ ${1:-} == --compiled-cli ]]; then profile=compiled-cli; shift; fi
 if [[ ${1:-} == --closed-library-verify ]]; then profile=closed-library-verify; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if [[ ${1:-} == --closed-library-activation ]]; then profile=closed-library-activation; shift; fi
+if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify|--closed-library-activation] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -28,6 +29,8 @@ cd "$work"
         cat -- "$managed/arm64-owned-event-emitter.lxs"
     elif [[ $profile == compiled-cli ]]; then
         cat -- "$managed/arm64-compiled-cli-emitter.lxs"
+    elif [[ $profile == closed-library-activation ]]; then
+        cat -- "$managed/arm64-closed-library-activation-emitter.lxs"
     elif [[ $profile == closed-library-verify ]]; then
         echo '(defn emit (src) (list true (arm64-standalone-reader-unit (read src) (quote ((native_buffer_capability 0 ""))))))'
     elif [[ $profile == boxed-link ]]; then
@@ -40,6 +43,10 @@ source="$root/standalone-runtime/studio-aot-envelope.lxs"
 if [[ $profile == compiled-cli ]]; then
     cat "$root"/android-runtime/studio-compiled-cli{,-output,-task}.lxs > cli.lxs
     source="$work/cli.lxs"
+fi
+if [[ $profile == closed-library-activation ]]; then
+    cat "$root"/android-runtime/native_closed_library_{envelope,activation}.lxs > library.lxs
+    source="$work/library.lxs"
 fi
 if [[ $profile == closed-library-verify ]]; then source="$root/android-runtime/native_closed_library_envelope.lxs"; fi
 if [[ $profile == boxed-link ]]; then source="$root/android-runtime/native_boxed_relocations.lxs"; fi
@@ -63,6 +70,10 @@ fi
 test -s generated.S
 if [[ $profile == boxed-link || $profile == boxed-restart-abi ]]; then
     sed -E '/^\.global laxis_reader_boxed_run_(page_mode|platform_span|child|sealed|stage_and_call)$/d; /^\.global laxis_reader_boxed_/p; s/^\.global (laxis_reader_boxed_)/.hidden \1/; $ {/^[[:space:]]*$/d;}' generated.S > "$out"
+elif [[ $profile == closed-library-activation ]]; then
+    sed -E '/^\.global laxis_reader_closed_library_owner_activate$/p;
+        s/^\.global (laxis_reader_(library_|closed_library_))/\.hidden \1/;
+        $ {/^[[:space:]]*$/d;}' generated.S > "$out"
 else
     sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
 fi

@@ -247,8 +247,13 @@ The versioned LAXLIB1 multi-file `.lxc` codec stores the exact UTF-8 source
 bytes, names, dependency ordinals, exports and compiled ARM64 words. The
 native verifier checks the bounded dependency graph and compares every byte
 against an independently regenerated envelope. A successful comparison
-does not activate the file. The packaged CLI still needs a compiler owner
-to regenerate the envelope at runtime and a typed native export loader.
+does not activate the file. A separate owner-only adapter can invoke a
+root export by exact name and i64 arity. It copies only independently
+generated text into a new mapping, seals it read-executable, calls it once
+and unmaps it. Imports, dependency-only names, and arbitrary code pointers
+are not exposed. The packaged CLI still needs a trusted source compiler
+owner and a disposable process or equivalent execution budget; the isolated
+ARM64 probe does not wire `compile-library` or change the closed CLI path.
 
 ## Android binary PPM codec
 

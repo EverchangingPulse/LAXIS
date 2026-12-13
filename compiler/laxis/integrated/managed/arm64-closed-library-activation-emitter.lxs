@@ -1,0 +1,19 @@
+; Thin private AAPCS64 adapter, not visible to LAXIS guest code. The loader
+; has already verified the numeric argument count and sealed the entry.
+(defn arm64-library-typed-branch ()
+    (text+
+        ".text\n.p2align 2\n.Llaxis_verified_library_branch:\n"
+        "    mov x16,x0\n    mov x17,x1\n"
+        "    ldp x0,x1,[x17,#16]\n    ldp x2,x3,[x17,#32]\n"
+        "    ldp x4,x5,[x17,#48]\n    ldp x6,x7,[x17,#64]\n"
+        "    br x16\n"))
+
+(defn emit (src)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read src)
+            '((native_buffer_capability 0 "")
+              (library_activation_map 6 "mmap") (library_activation_unmap 2 "munmap")
+              (library_activation_protect 3 "mprotect") (library_activation_copy 3 "memcpy")
+              (library_activation_cache 2 "__clear_cache")
+              (library_activation_call 2 ".Llaxis_verified_library_branch")))
+            (arm64-library-typed-branch))))

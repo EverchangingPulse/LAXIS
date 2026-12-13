@@ -1,0 +1,80 @@
+; Owner-only typed export activation. Canonical must be freshly generated
+; from an independent set of trusted source snapshots in the same request.
+; Do not expose this entry as a guest function or treat a file as canonical.
+; args is 10 aligned words: argc, result, then eight signed i64 inputs.
+; Only the root unit's own exports are externally callable.
+
+(defn library_activation_checked_name ((name :i64) (size :i64)) :i64
+    (if (if (< 0 size) (< size 69) 0)
+        (if (word_buffer_valid name (word_div (+ size 7) 8))
+            (library_envelope_name_chars name 0 size 1) 0)
+        0))
+
+(defn library_activation_select ((p :i64) (at :i64) (count :i64)
+                                 (name :i64) (name_size :i64) (arity :i64)) :i64
+    (if (= count 0) -54
+        (let ((size (library_envelope_le32 p at)) (bytes (+ at 12)))
+            (if (if (= size name_size) (library_envelope_same (+ p bytes) name size 0) 0)
+                (if (= arity (library_envelope_le32 p (+ at 4)))
+                    (library_envelope_le32 p (+ at 8))
+                    -55)
+                (library_activation_select p (+ bytes size) (- count 1)
+                    name name_size arity)))))
+
+(defn library_activation_seal ((mapping :i64) (text :i64) (size :i64)
+                               (entry :i64) (args :i64)) :i64
+    (let ((copied (library_activation_copy mapping text size)))
+        ; Data/metadata are never part of this allocation. No imports exist.
+        (if (= (library_activation_protect mapping size 5) 0)
+            (let ((flushed (library_activation_cache mapping (+ mapping size))))
+                (let ((result (library_activation_call (+ mapping entry) args)))
+                    (if (= (library_activation_unmap mapping size) 0)
+                        (word_buffer_set args 1 10 result)
+                        -53)))
+            (let ((disposed (library_activation_unmap mapping size))) -53))))
+
+(defn library_activation_verified ((canonical :i64) (name :i64) (name_size :i64)
+                                    (args :i64) (state :i64)) :i64
+    (let ((count (word_buffer_get state 36 40)) (start (word_buffer_get state 35 40))
+          (arity (word_buffer_get args 0 10)))
+        (if (if (< -1 arity) (< arity 9) 0)
+            (let ((entry (library_activation_select canonical start count name name_size arity)))
+                (if (< entry 0) entry
+                    (let ((size (word_buffer_get state 32 40))
+                          (text (+ canonical (word_buffer_get state 37 40))))
+                        (let ((mapping (library_activation_map 0 size 3 34 -1 0)))
+                            (if (< 0 mapping)
+                                (library_activation_seal mapping text size entry args)
+                                -53)))))
+            -55)))
+
+(defn library_activation_request_spans ((candidate :i64) (canonical :i64) (size :i64)
+                                       (name :i64) (name_size :i64) (args :i64) (state :i64)) :i64
+    (if (if (library_envelope_disjoint candidate size args 80)
+            (library_envelope_disjoint canonical size args 80) 0)
+        (if (if (library_envelope_disjoint candidate size name name_size)
+                (library_envelope_disjoint canonical size name name_size) 0)
+            (if (if (library_envelope_disjoint args 80 state 320)
+                    (library_envelope_disjoint name name_size state 320) 0)
+                (library_envelope_disjoint name name_size args 80)
+                0)
+            0)
+        0))
+
+(defn closed_library_owner_activate ((candidate :i64) (candidate_size :i64)
+                                     (canonical :i64) (canonical_size :i64)
+                                     (name :i64) (name_size :i64) (args :i64) (state :i64)) :i64
+    (if (if (if (< 24 candidate_size) (< candidate_size 1048577) 0)
+            (if (= candidate_size canonical_size)
+                (if (word_buffer_valid candidate (word_div (+ candidate_size 7) 8))
+                    (if (word_buffer_valid canonical (word_div (+ canonical_size 7) 8))
+                        (if (word_buffer_valid args 10) (word_buffer_valid state 40) 0) 0) 0) 0) 0)
+        (if (if (library_activation_checked_name name name_size)
+                (library_activation_request_spans candidate canonical candidate_size
+                    name name_size args state) 0)
+            (let ((status (closed_library_envelope_verify candidate candidate_size canonical canonical_size state)))
+                (if (= status 0)
+                    (library_activation_verified canonical name name_size args state)
+                    status))
+            -52)
+        -52))

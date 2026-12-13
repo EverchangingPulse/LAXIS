@@ -1,6 +1,136 @@
 #!/usr/bin/env bash
 # Accept a command prefix such as qemu-aarch64 followed by the Android CLI.
 set -euo pipefail
+if [[ ${1:-} == --verify-closed-library-activation ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-closed-library-activation LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cd "$work"
+    cat > maths.lxs <<'LXS'
+(defn bump ((n :i64)) :i64 (+ n 1))
+LXS
+    cat > entry.lxs <<'LXS'
+(load "maths.lxs")
+(defn keep () :i64 -9223372036854775808)
+(defn change ((n :i64)) :i64 (bump n))
+(defn sum ((a :i64) (b :i64) (c :i64) (d :i64) (e :i64) (f :i64) (g :i64) (h :i64)) :i64
+    (+ a (+ b (+ c (+ d (+ e (+ f (+ g h))))))))
+LXS
+    clang="$llvm/aarch64-linux-android26-clang"
+    writer="$root/build-closed-source-assembly.sh"
+    write_fixture() {
+        local destination="$1"; shift
+        bash "$writer" --closed-library-envelope-fixture entry.lxs "$bootstrap" payload.S "$@"
+        "$clang" -c payload.S -o payload.o
+        "$llvm/llvm-objcopy" --dump-section ".rodata.laxlib=$destination" payload.o
+    }
+    write_fixture canonical.lxc maths.lxs entry.lxs
+    write_fixture independent.lxc entry.lxs maths.lxs
+    cp canonical.lxc altered.lxc
+    size=$(wc -c <canonical.lxc)
+    printf '\000' | dd of=altered.lxc bs=1 seek="$((size - 1))" conv=notrunc status=none
+    text_bytes=$((4 * $(od -An -j20 -N4 -tu4 canonical.lxc)))
+    bash "$root/build-standalone-aot-envelope-assembly.sh" --closed-library-activation "$bootstrap" activation.S
+    cat > probe.S <<'ASM'
+.section .rodata
+.macro snapshot prefix, path
+    .p2align 3
+\prefix:
+    .incbin "\path"
+\prefix\()_end:
+.endm
+snapshot trusted,canonical.lxc
+snapshot independent,independent.lxc
+snapshot altered,altered.lxc
+.macro string prefix, value
+    .p2align 3
+\prefix:
+    .ascii "\value"
+\prefix\()_end:
+.endm
+string keep,keep
+string change,change
+string sum,sum
+string bump,bump
+string invalid,Change
+string short,chang
+.data
+.p2align 3
+args:
+    .quad 0,0,9,2,3,4,5,6,7,8
+.bss
+.p2align 3
+workspace:
+    .zero 320
+.text
+.global main
+.macro check candidate, canon, export, count, status, result, failure
+    adrp x6,args
+    add x6,x6,:lo12:args
+    mov x8,#\count
+    str x8,[x6]
+    mov x8,#123
+    str x8,[x6,#8]
+    adrp x0, \candidate
+    add x0,x0,:lo12:\candidate
+    ldr x1,=\candidate\()_end-\candidate
+    adrp x2, \canon
+    add x2,x2,:lo12:\canon
+    ldr x3,=\canon\()_end-\canon
+    adrp x4, \export
+    add x4,x4,:lo12:\export
+    ldr x5,=\export\()_end-\export
+    adrp x7,workspace
+    add x7,x7,:lo12:workspace
+    bl laxis_reader_closed_library_owner_activate
+    mov x10,#\status
+    cmp x0,x10
+    b.ne 0f
+    adrp x6,args
+    add x6,x6,:lo12:args
+    ldr x9,[x6,#8]
+    ldr x10,=\result
+    cmp x9,x10
+    b.eq 1f
+0:
+    mov x0,#\failure
+    b finish
+1:
+.endm
+main:
+    stp x29,x30,[sp,#-16]!
+    mov x29,sp
+    check independent,trusted,keep,0,0,0x8000000000000000,1
+    check independent,trusted,change,1,0,10,2
+    check independent,trusted,sum,8,0,44,3
+    check independent,trusted,change,0,-55,123,4
+    check independent,trusted,bump,1,-54,123,5
+    check independent,trusted,short,1,-54,123,6
+    check independent,trusted,invalid,1,-52,123,7
+    check altered,trusted,change,1,-51,123,8
+    check trusted,trusted,change,1,-52,123,9
+    mov x0,#0
+finish:
+    ldp x29,x30,[sp],#16
+    ret
+.ltorg
+.section .note.GNU-stack,"",%progbits
+ASM
+    "$clang" -static -Wl,--no-undefined activation.S probe.S "$root/standalone-proof/bionic-test-tls.S" -o proof
+    timeout 15 "$qemu" -strace ./proof 2> trace
+    [[ $(grep -Ec " mmap\(NULL,$text_bytes,PROT_READ\|PROT_WRITE," trace) == 3 ]]
+    [[ $(grep -Ec " mprotect\([^,]+,$text_bytes,(PROT_EXEC\|PROT_READ|PROT_READ\|PROT_EXEC)\)" trace) == 3 ]]
+    [[ $(grep -Ec " munmap\([^,]+,$text_bytes\)" trace) == 3 ]]
+    if grep -Eq 'PROT_WRITE.*PROT_EXEC|PROT_EXEC.*PROT_WRITE' trace; then
+        echo 'Unexpected simultaneously writable and executable mapping' >&2; exit 1
+    fi
+    echo 'PASS: trusted typed-library exports execute with 0/1/8 args through a verified RW-to-RX transition; invalid selection and untrusted artifacts never map'
+    exit
+fi
 if [[ ${1:-} == --verify-closed-library-envelope ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-closed-library-envelope LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
