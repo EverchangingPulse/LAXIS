@@ -902,6 +902,69 @@ end:
 ASM
     exit
 fi
+if [[ ${1:-} == --verify-signed-scalars ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-signed-scalars CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    run_cli() { timeout 20 "${runner[@]}" "$@"; }
+    assert_scalar() {
+        local source="$1" expected="$2" base="$3"
+        printf '%s\n' "$source" > "$base.lxs"
+        [[ -z $(run_cli compile-native "$base.lxs" "$base.lxc") ]]
+        [[ $(run_cli run-compiled "$base.lxs" "$base.lxc") == "$expected" ]]
+    }
+    assert_scalar '(- -19 23)' -42 signed
+    assert_scalar '-9223372036854775808' -9223372036854775808 minimum
+    assert_scalar '9223372036854775807' 9223372036854775807 maximum
+    assert_scalar '(+ 65536 23)' 65559 wide
+    assert_scalar '(* (- 19 23) (+ 2 3))' -20 nested
+    assert_scalar '(+ 9223372036854775807 1)' -9223372036854775808 wrap
+    reject() {
+        local status=0
+        run_cli "$@" > out 2> error || status=$?
+        [[ $status == 1 && ! -s out && -s error ]]
+    }
+    for form in '(- 1)' '(- 1 2 3)' '(+ 1.5 2)' '9223372036854775808' \
+        '(quote (- -19 23))' '(defn typed ((n :i64)) :i64 (- n 2))'; do
+        printf '%s\n' "$form" > invalid.lxs
+        reject compile-native invalid.lxs invalid.lxc
+        [[ ! -e invalid.lxc ]]
+    done
+    python3 - <<'PYTHON'
+import pathlib
+import struct
+data = pathlib.Path("signed.lxc").read_bytes()
+pos = data.index(b"LAXBOX2\n") + 8
+source_bytes, = struct.unpack_from("<I", data, pos)
+pos += 4 + source_bytes
+entry, words, ro, ro_size, rows = struct.unpack_from("<5I", data, pos)
+text = pos + 20
+fixups = text + words * 4 + ro_size * 4
+catalog = [struct.unpack_from("<4I", data, fixups + i * 16) for i in range(rows)]
+assert ro > words * 4 and len(data) == fixups + rows * 16
+slot = next(i for i, row in enumerate(catalog) if row[0] == 1 and row[2:] == (31, 3))
+lane = next(i for i in range(words)
+            if struct.unpack_from("<I", data, text + i * 4)[0] & 0xFF800000 == 0xF2800000)
+for name, offset, value in [
+    ("slot", fixups + slot * 16 + 8, 8),
+    ("arity", fixups + slot * 16 + 12, 4),
+    ("machine", text + lane * 4, struct.unpack_from("<I", data, text + lane * 4)[0] ^ 32),
+]:
+    changed = bytearray(data)
+    struct.pack_into("<I", changed, offset, value)
+    pathlib.Path(name + ".lxc").write_bytes(changed)
+PYTHON
+    for tampered in slot arity machine; do
+        reject run-compiled signed.lxs "$tampered.lxc"
+    done
+    [[ -z $(ls -A "$TMPDIR") ]]
+    echo 'PASS: signed/wide scalar records execute; wrong forms, altered words and slot/arity tampering fail closed'
+    exit
+fi
 if [[ ${1:-} == --verify-boxed-subtraction-veneer ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-boxed-subtraction-veneer LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
