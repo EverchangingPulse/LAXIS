@@ -402,7 +402,7 @@ PYTHON
     printf '%s\n' "$decision_source" > "$w/projects/cli/src/owned-decision.lxs"
     task run src/owned-decision.lxs Debug > "$w/owned-decision.out"
     grep -Fxq '115' "$w/owned-decision.out"
-    for name in invalid-wall wrong-event-arity wrong-event-topic nested-event-limit cross-callback-arity nested-timer-from-event mixed-event-timer-owner; do
+    for name in invalid-wall wrong-event-arity wrong-event-topic nested-event-limit cross-callback-arity nested-timer-from-event; do
         case "$name" in
             invalid-wall) source='(run-for-ms -1)';;
             wrong-event-arity) source="(do (on-event 'tick (fn (x y) y)) (emit-event 'tick 1))";;
@@ -410,16 +410,12 @@ PYTHON
             cross-callback-arity) source="(do (on-event 'tick (fn (x y) y)) (after-ms 2 (fn (due) (emit-event 'tick due))) (advance-time-ms 5))";;
             nested-timer-from-event) source="(do (on-event 'tick (fn (x) (advance-time-ms 1))) (after-ms 2 (fn (due) (emit-event 'tick due))) (advance-time-ms 5))";;
             nested-event-limit) source="(do (on-event 'deep (fn (x) (emit-event 'deep x))) (emit-event 'deep 1))";;
-            mixed-event-timer-owner) source="(do (after-ms 1 (fn (due) due)) (on-event 'fixture (fn (value) value)) $restart_source)";;
         esac
         printf '%s\n' "$source" > "$w/projects/cli/src/$name.lxs"
         status=0
         task run "src/$name.lxs" Debug > "$w/$name.out" || status=$?
         test "$status" -eq 1
         grep -Fxq 'FAIL TASK' "$w/$name.out"
-        if [[ $name == mixed-event-timer-owner ]]; then
-            grep -Fq 'Native Run cannot combine timers and events with the restart owner.' "$w/$name.out"
-        fi
     done
     task run src/owned-combined.lxs Debug > "$w/combined-fresh.out"
     grep -Fxq '(1 1 5 false ())' "$w/combined-fresh.out"
@@ -454,6 +450,23 @@ PYTHON
         > "$w/event-restart-compile.out"
     grep -Fq 'LAXIS unlinked boxed restart and event assembly' "$w/event-restart-compile.out"
     echo "PASS: a native event callback invokes the active restart; callback failures and fresh children are isolated"
+    scheduler_restart="(restart-case (do (on-event 'relay (fn (value) (invoke-restart 'rescue value))) (after-ms 1 (fn (due) (emit-event 'relay due))) (advance-time-ms 1) 7) (rescue (due) (+ due 41)))"
+    scheduler_failure='(restart-case (do (on-event (quote failed-relay) (fn (value) (error "restart-scheduler-callback-failed"))) (after-ms 1 (fn (due) (emit-event (quote failed-relay) due))) (advance-time-ms 1)) (rescue () 42))'
+    scheduler_clean="(restart-case (list (clock-ms) (emit-event 'relay 40)) (rescue () 42))"
+    timeout 50 "$qemu" "$cli" studio-request "$w" run-mode '' "$scheduler_restart" \
+        run-mode '' "$scheduler_failure" run-mode '' "$scheduler_clean" \
+        > "$w/scheduler-restart-run.out"
+    sed -n '1p' "$w/scheduler-restart-run.out" | grep -Fq '\u000a42\u000a'
+    sed -n '2p' "$w/scheduler-restart-run.out" | grep -Fq 'restart-scheduler-callback-failed'
+    sed -n '3p' "$w/scheduler-restart-run.out" | grep -Fq '\u000a(0 ())\u000a'
+    timeout 30 "$qemu" "$cli" studio-request "$w" panel Console '' eval "$scheduler_restart" '' \
+        eval "$scheduler_failure" '' > "$w/scheduler-restart-console.out"
+    grep -Fq '\u000a42\u000a' "$w/scheduler-restart-console.out"
+    grep -Fq 'Error: restart-scheduler-callback-failed' "$w/scheduler-restart-console.out"
+    timeout 30 "$qemu" "$cli" studio-request "$w" compile "$scheduler_restart" '' \
+        > "$w/scheduler-restart-compile.out"
+    grep -Fq 'LAXIS unlinked boxed restart, timer and event assembly' "$w/scheduler-restart-compile.out"
+    echo "PASS: the native timer-to-event-to-restart chain preserves callbacks, errors and fresh children"
     # Both real front doors must accept shared mutable lexical captures.
     # Run starts an independent child; Console retains its interpreter owner.
     for capture in unsubscribe periodic conditional-periodic; do

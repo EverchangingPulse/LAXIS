@@ -22,14 +22,16 @@
                   (restart-scope-run 3 studio-unlinked-restart-preview nil))
                 (if (eq? mode 'timer) '(("%studio-public-restart-timer-capability" 12))
                     (if (eq? mode 'event) '(("%studio-public-restart-event-capability" 12))
-                        '(("%studio-public-restart-capability" 12)))))))
+                        (if (eq? mode 'services) '(("%studio-public-restart-services-capability" 12))
+                            '(("%studio-public-restart-capability" 12))))))))
         (if (< 65536 (text-length listing))
             (list false "ARM64 selection preview exceeds the listing limit" "")
             (list true nil (text+
                 (if (eq? mode 'plain) "// LAXIS unlinked boxed restart assembly\n"
                     (text+ "// LAXIS unlinked boxed virtual timer assembly\n"
                         (if (eq? mode 'event) "// LAXIS unlinked boxed restart and event assembly\n"
-                            "// LAXIS unlinked boxed restart and timer assembly\n")))
+                            (if (eq? mode 'services) "// LAXIS unlinked boxed restart, timer and event assembly\n"
+                                "// LAXIS unlinked boxed restart and timer assembly\n"))))
                 "// Requires the verified Studio boxed restart runtime ABI.\n"
                 listing
                 "\n.text\n.global laxis_studio_selection_entry\n"
@@ -79,7 +81,7 @@
             (if services
                 (if (studio-selection-service-form? form 0 true)
                     (if (studio-selection-service-form? form 0 false)
-                        (list false "Native Run cannot combine timers and events with the restart owner." "")
+                        (studio-boxed-restart-profile-preview form 'services)
                         (studio-boxed-restart-profile-preview form 'event))
                     (studio-boxed-restart-profile-preview form 'timer))
                 (studio-boxed-restart-preview form))

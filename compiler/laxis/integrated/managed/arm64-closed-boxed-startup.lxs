@@ -1318,7 +1318,8 @@
             (if (= (length marker) 2)
                 (if (if (eq? (car marker) "%studio-public-virtual-timer-capability") true
                         (if (eq? (car marker) "%studio-public-restart-timer-capability") true
-                            (eq? (car marker) "%studio-public-restart-event-capability")))
+                            (if (eq? (car marker) "%studio-public-restart-event-capability") true
+                                (eq? (car marker) "%studio-public-restart-services-capability"))))
                     (= (at marker 1) 12) false)
                 false))
         false))
@@ -1515,7 +1516,8 @@
             (if (= (length marker) 2)
                 (if (if (eq? (car marker) "%studio-public-restart-capability") true
                         (if (eq? (car marker) "%studio-public-restart-timer-capability") true
-                            (eq? (car marker) "%studio-public-restart-event-capability")))
+                            (if (eq? (car marker) "%studio-public-restart-event-capability") true
+                                (eq? (car marker) "%studio-public-restart-services-capability"))))
                     (= (at marker 1) 12) false)
                 false))
         false))

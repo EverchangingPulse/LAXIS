@@ -26,11 +26,11 @@
 ; 32..35 are guarded class imports. Same-arena conditions, comparisons
 ; and lexical-cell writes (36..40) need no owner capability.
 ; The fixed private timer prefix can coexist with the restart slot.
-; The pinned event-only prefix also admits restart. Triple ownership rejects.
+; The validated event-only and combined scheduler prefixes may pin a restart.
 (defn boxed_run_import_lane ((record :i64) (n :i64) (at :i64) (bits :i64)) :i64
     (if (= at n)
         (if (if (= bits 0) 1 (if (= bits 1) 1 (if (= bits 2) 1 (if (= bits 3) 1 (if (= bits 4) 1
-            (if (= bits 5) 1 (if (= bits 6) 1 (= bits 8)))))))) (if (= bits 8) 0 bits) -52)
+            (if (= bits 5) 1 (if (= bits 6) 1 (if (= bits 7) 1 (= bits 8))))))))) (if (= bits 8) 0 bits) -52)
         (let ((kind (word_buffer_get record at n))
               (id (word_buffer_get record (+ at 2) n)))
             (boxed_run_import_lane record n (+ at 4)
@@ -111,21 +111,22 @@
         (if (= events 0)
             (boxed_run_virtual_bind_combined child storage (boxed_run_virtual_words 64))
             events)))
-(defn boxed_run_open_event_restart ((child :i64) (storage :i64)) :i64
-    (let ((bound (boxed_run_restart_bind_event child storage)))
+(defn boxed_run_open_event_restart ((child :i64) (storage :i64) (mode :i64)) :i64
+    (let ((bound (boxed_run_restart_bind_event child storage mode)))
         (if (= bound 0) (boxed_run_restart_open child) bound)))
 
 (defn boxed_run_event_child ((parent :i64) (entry :i64) (lane :i64)
                              (ro :i64) (ro_size :i64)) :i64
     (let ((child (boxed_run_bare_child_open)))
         (if (< 0 child)
-            (let ((words (if (= lane 6) (boxed_run_event_combined_words) (boxed_run_event_block_words))))
+            (let ((words (if (< 5 lane) (boxed_run_event_combined_words) (boxed_run_event_block_words))))
                 (let ((storage (boxed_run_map 0 (* words 8) 3 34 -1 0)))
                     (if (< 0 storage)
-                        (let ((attached (if (= lane 6) (boxed_run_timer_event_ready child storage words)
+                        (let ((attached (if (< 5 lane) (boxed_run_timer_event_ready child storage words)
                                                    (boxed_run_event_attach child storage words 64 64))))
-                            (let ((ready (if (if (= lane 5) (= attached 0) 0)
-                                               (boxed_run_open_event_restart child storage) attached)))
+                            (let ((ready (if (if (= attached 0) (= (bit-and lane 1) 1) 0)
+                                               (boxed_run_open_event_restart child storage (if (= lane 7) 1 0))
+                                               attached)))
                                 (let ((result (if (= ready 0)
                                                 (boxed_run_copy_result parent child (boxed_run_entry_with_ro child entry ro ro_size)) ready)))
                                     ; All borrowing is over. Retire the entire child (including
@@ -162,7 +163,7 @@
 (defn boxed_run_child ((parent :i64) (entry :i64) (lane :i64)
                        (ro :i64) (ro_size :i64)) :i64
     (if (= lane 0) (boxed_run_plain_child parent entry ro ro_size)
-    (if (if (= lane 6) 1 (if (= lane 4) 1 (= lane 5)))
+    (if (boxed_run_between lane 4 7)
         (boxed_run_event_child parent entry lane ro ro_size)
     (if (= lane 2) (boxed_run_virtual_child parent entry ro ro_size)
     (if (= lane 3)

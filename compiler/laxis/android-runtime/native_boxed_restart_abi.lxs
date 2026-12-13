@@ -27,28 +27,33 @@
                 (+ env offset) 0))
         0))
 
-(defn boxed_restart_disjoint_event ((env :i64) (prefix :i64)) :i64
-    (let ((words (+ 25 (+ (+ 8 (* 64 3)) (* 64 66))))
-          (span (boxed_restart_program_span)))
-        (if (if (word_buffer_valid prefix words) (= (bit-and prefix 7) 0) 0)
+(defn boxed_restart_event_words ((mode :i64)) :i64
+    (if (= mode 0) (+ 25 (+ (+ 8 (* 64 3)) (* 64 66)))
+        (if (= mode 1) (boxed_restart_combined_event_words) 0)))
+
+(defn boxed_restart_disjoint_event ((env :i64) (prefix :i64) (words :i64)) :i64
+    (let ((span (boxed_restart_program_span)))
+        (if (if (< 0 words) (word_buffer_valid prefix words) 0)
             ; Positive validated bases let us compare lengths without
             ; constructing a potentially overflowing end pointer.
             (if (< env prefix) (= (< (- prefix env) span) 0)
                 (= (< (- env prefix) (* words 8)) 0)) 0)))
 
-(defn boxed_restart_event_match ((env :i64) (prefix :i64)) :i64
+(defn boxed_restart_event_match ((env :i64) (prefix :i64) (mode :i64)) :i64
     (if (= (word_buffer_get env 14 15) prefix)
-        (if (boxed_restart_disjoint_event env prefix)
-            (boxed_restart_typed_event_matches env prefix) 0) 0))
+        (if (boxed_restart_disjoint_event env prefix (boxed_restart_event_words mode))
+            (boxed_restart_typed_event_matches env prefix mode) 0) 0))
 
 ; Only canonical event activation calls this immediately after the typed
 ; event owner attached. Nothing in the relocatable guest catalogue names it.
-(defn boxed_restart_bind_event ((env :i64) (prefix :i64)) :i64
+; Alignment leaves bit zero free to witness the exact canonical mode too.
+(defn boxed_restart_bind_event ((env :i64) (prefix :i64) (mode :i64)) :i64
     (let ((slot (boxed_restart_layout_slot env))
           (witness (+ env (boxed_restart_event_witness_offset))))
         (if (if (< 0 slot)
                 (if (= (word_buffer_get slot 0 1) 0) (= (word_buffer_get witness 0 1) 0) 0) 0)
-            (if (boxed_restart_event_match env prefix) (word_buffer_set witness 0 1 prefix) -52)
+            (if (boxed_restart_event_match env prefix mode)
+                (word_buffer_set witness 0 1 (+ prefix mode)) -52)
             -52)))
 
 (defn boxed_restart_owner_slot ((env :i64)) :i64
@@ -58,7 +63,8 @@
                   (witness (word_buffer_get (+ env (boxed_restart_event_witness_offset)) 0 1)))
                 (if (= witness 0)
                     (if (= prefix (boxed_restart_program_session env)) slot 0)
-                    (if (if (= prefix witness) (boxed_restart_event_match env prefix) 0)
+                    (if (if (= prefix (bit-and witness -2))
+                            (boxed_restart_event_match env prefix (bit-and witness 1)) 0)
                         slot 0)))
             0)))
 

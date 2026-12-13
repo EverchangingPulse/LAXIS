@@ -67,14 +67,18 @@
 (defn owned_event_session_words ((prefix :i64)) :i64
     (if (owned_event_solo_prefix prefix) (word_buffer_get prefix 23 (owned_event_prefix_words))
         (owned_event_span (event_timer_owner_capacity) (event_timer_owner_levels))))
-(defn owned_event_restart_matches ((env :i64) (prefix :i64)) :i64
+(defn owned_event_restart_matches ((env :i64) (prefix :i64) (mode :i64)) :i64
     ; Called only after the restart adapter validates the full disjoint extent.
-    (if (= (owned_event_session env) prefix)
-        (if (owned_event_solo_prefix prefix)
-            (if (= (owned_event_session_words prefix) (owned_event_span 64 64))
+    ; Match shape before looking up the state: the solo extent is shorter.
+    (if (if (= mode 0) (owned_event_solo_prefix prefix)
+            (if (= mode 1) (owned_event_combined_prefix prefix env) 0))
+        (if (= (owned_event_session_words prefix) (owned_event_span 64 64))
+            (if (= (owned_event_session env) prefix)
                 (let ((state (owned_event_session_base prefix)))
-                    (if (= (word_buffer_get state 2 8) 64)
-                        (= (word_buffer_get state 3 8) 64) 0))
+                    (if (= (word_buffer_get state 0 8) (owned_event_magic))
+                        (if (= (word_buffer_get state 1 8) env)
+                            (if (= (word_buffer_get state 2 8) 64)
+                                (= (word_buffer_get state 3 8) 64) 0) 0) 0))
                 0) 0) 0))
 
 (defn owned_event_session_on ((env :i64) (topic :i64) (callback :i64)) :i64
