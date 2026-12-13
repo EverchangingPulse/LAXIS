@@ -1,0 +1,140 @@
+; Sole syscall policy for executing authenticated typed library code.
+; seccomp_data offsets: syscall number 0, audit arch 4, arg0 low 16/high 20.
+; All branches fail closed; only exit and writing the result pipe are allowed.
+(defn library-worker-filter-rows (arch write-no exit-no group-no)
+    (list
+        '(32 0 0 4)
+        (list 21 1 0 arch) '(6 0 0 2147483648)
+        '(32 0 0 0)
+        (list 21 9 0 exit-no) (list 21 8 0 group-no) (list 21 1 0 write-no)
+        '(6 0 0 2147483648) '(32 0 0 20) '(21 1 0 0) '(6 0 0 2147483648)
+        '(32 0 0 16) '(21 1 0 3) '(6 0 0 2147483648) '(6 0 0 2147418112)))
+
+(defn library-worker-filter-assembly (rows)
+    (if (null? rows) ""
+        (let ((row (car rows)))
+            (text+ "    .short " (car row) "\n"
+                "    .byte " (at row 1) "," (at row 2) "\n"
+                "    .long " (at row 3) "\n"
+                (library-worker-filter-assembly (cdr rows))))))
+
+(defn library-worker-process-shims ()
+    (text+
+        ".text\n.p2align 2\n.Llibrary_worker_errno:\n"
+        "    stp x29,x30,[sp,#-16]!\n    mov x29,sp\n    bl __errno\n    ldr w0,[x0]\n"
+        "    ldp x29,x30,[sp],#16\n    ret\n"
+        ".Llibrary_worker_dir_next:\n"
+        "    stp x29,x30,[sp,#-32]!\n    mov x29,sp\n    str x0,[sp,#16]\n"
+        "    bl __errno\n    str wzr,[x0]\n    ldr x0,[sp,#16]\n    bl readdir\n"
+        "    cbz x0,.Llibrary_worker_dir_end\n    add x0,x0,#19\n    b .Llibrary_worker_dir_done\n"
+        ".Llibrary_worker_dir_end:\n    bl __errno\n    ldr w0,[x0]\n"
+        "    cmp w0,#0\n    csetm x0,ne\n"
+        ".Llibrary_worker_dir_done:\n    ldp x29,x30,[sp],#32\n    ret\n"
+        ".Llibrary_worker_parent_death:\n"
+        "    mov x0,#1\n    mov x1,#9\n    mov x2,#0\n    mov x3,#0\n    mov x4,#0\n    b prctl\n"
+        ".Llibrary_worker_install_filter:\n"
+        "    stp x29,x30,[sp,#-32]!\n    mov x29,sp\n"
+        "    mov x0,#38\n    mov x1,#1\n    mov x2,#0\n    mov x3,#0\n    mov x4,#0\n"
+        "    bl prctl\n    cbnz w0,.Llibrary_worker_filter_bad\n"
+        "    mov x0,#15\n    str x0,[sp,#16]\n"
+        "    adrp x0,.Llibrary_worker_bpf\n    add x0,x0,:lo12:.Llibrary_worker_bpf\n    str x0,[sp,#24]\n"
+        "    mov x0,#22\n    mov x1,#2\n    add x2,sp,#16\n    mov x3,#0\n    mov x4,#0\n"
+        "    bl prctl\n    cbz w0,.Llibrary_worker_filter_done\n"
+        ".Llibrary_worker_filter_bad:\n    mov x0,#-66\n"
+        ".Llibrary_worker_filter_done:\n    ldp x29,x30,[sp],#32\n    ret\n"
+        ".pushsection .rodata\n.p2align 3\n.Llibrary_worker_bpf:\n"
+        (library-worker-filter-assembly (library-worker-filter-rows 3221225655 64 93 94))
+        ".popsection\n"
+        ; Do not make a late libc/PLT call after the syscall restrictions.
+        ".p2align 2\n.Llibrary_worker_child_write:\n"
+        "    mov x8,#64\n    svc #0\n    ret\n"
+        ".Llibrary_worker_exit:\n    mov x8,#94\n    svc #0\n    brk #0\n"
+        ".p2align 2\n.Llibrary_worker_typed_entry:\n"
+        "    mov x16,x0\n    mov x17,x1\n"
+        "    ldp x0,x1,[x17,#16]\n    ldp x2,x3,[x17,#32]\n"
+        "    ldp x4,x5,[x17,#48]\n    ldp x6,x7,[x17,#64]\n"
+        "    br x16\n"
+        ".p2align 2\n.Llibrary_worker_i64_text:\n"
+        "    mov x3,x1\n    mov x1,#32\n"
+        "    adrp x2,.Llibrary_worker_i64_format\n    add x2,x2,:lo12:.Llibrary_worker_i64_format\n"
+        "    b snprintf\n"
+        ".pushsection .rodata\n.Llibrary_worker_i64_format:\n    .asciz \"%lld\\n\"\n.popsection\n"))
+
+(defn library-worker-imports ()
+    '((native_buffer_capability 0 "")
+      (library_envelope_disjoint 4 "laxis_reader_library_envelope_disjoint")
+      (closed_library_envelope_verify 5 "laxis_reader_closed_library_envelope_verify")
+      (library_envelope_le32 2 "laxis_reader_library_envelope_le32")
+      (library_envelope_same 4 "laxis_reader_library_envelope_same")
+      (library_envelope_name_chars 4 "laxis_reader_library_envelope_name_chars")
+      (library_worker_map 6 "mmap") (library_worker_unmap 2 "munmap")
+      (library_worker_protect 3 "mprotect") (library_worker_copy 3 "memcpy")
+      (library_worker_flush 2 "__clear_cache") (library_worker_entry 2 ".Llibrary_worker_typed_entry")
+      (library_worker_clock 2 "clock_gettime") (library_worker_sleep 2 "nanosleep")
+      (library_worker_pipe 2 "pipe2") (library_worker_close 1 "close")
+      (library_worker_dup 3 "dup3") (library_worker_poll 3 "poll")
+      (library_worker_kill 2 "kill") (library_worker_fork_os 0 "fork")
+      (library_worker_signal 2 "signal") (library_worker_waitpid 3 "waitpid")
+      (library_worker_getpid 0 "getpid") (library_worker_getppid 0 "getppid")
+      (library_worker_getrlimit 2 "getrlimit") (library_worker_setrlimit 2 "setrlimit")
+      (library_worker_parent_death 0 ".Llibrary_worker_parent_death")
+      (library_worker_read 3 "read") (library_worker_write 3 "write")
+      (library_worker_child_write 3 ".Llibrary_worker_child_write")
+      (library_worker_exit 1 ".Llibrary_worker_exit")
+      (library_worker_opendir 1 "opendir") (library_worker_closedir 1 "closedir")
+      (library_worker_dirfd 1 "dirfd") (library_worker_dir_next 1 ".Llibrary_worker_dir_next")
+      (library_worker_errno 0 ".Llibrary_worker_errno")
+      (library_worker_install_filter 0 ".Llibrary_worker_install_filter")
+      (library_worker_literal 1 "library_worker_literal_value")
+      (library_worker_strrchr 2 "strrchr")
+      (library_worker_lxc_name 2 "laxis_reader_library_publish_destination")
+      (library_worker_cli_leaf 2 "laxis_reader_library_cli_leaf")
+      (library_worker_cli_parent 3 "laxis_reader_library_cli_parent")
+      (library_worker_cli_close 2 "laxis_reader_library_cli_close_dir")
+      (library_worker_cli_snapshot 5 "laxis_reader_library_cli_snapshot_at")
+      (library_worker_snapshot_dependencies 6 "laxis_reader_library_cli_inputs")
+      (library_worker_encode 4 "laxis_reader_closed_library_owner_encode_snapshot_set")
+      (library_worker_strlen 1 "strlen") (library_worker_strnlen 2 "strnlen")
+      (library_worker_strcmp 2 "strcmp") (library_worker_format 2 ".Llibrary_worker_i64_text")))
+
+(defn library-worker-strings (messages n)
+    (if (null? messages) ""
+        (text+ ".Llibrary_worker_message_" n ":\n"
+            (arm64-reader-lexeme-bytes (text->codepoints (car messages))) "    .byte 0\n"
+            (library-worker-strings (cdr messages) (+ n 1)))))
+
+(defn library-worker-message-branches (n total)
+    (if (= n total) "    mov x0,#0\n    ret\n"
+        (text+ "    cmp x0,#" n "\n    b.ne 1f\n    adrp x0,.Llibrary_worker_message_" n
+            "\n    add x0,x0,:lo12:.Llibrary_worker_message_" n "\n    ret\n1:\n"
+            (library-worker-message-branches (+ n 1) total))))
+
+(defn emit-library-worker (src activation)
+    (let ((messages (list "/proc/self/fd" "run-library" "--"
+            "Usage: lisp run-library SOURCE.lxs IMAGE.lxc EXPORT [DEPENDENCY.lxs ...] [-- I64 ...]\n"
+            "run-library: unreadable source or artifact\n"
+            "run-library: artifact does not match independently compiled sources\n"
+            "run-library: invalid or unsupported source, artifact or export name\n"
+            "run-library: compiler or resource budget exhausted\n"
+            "run-library: root export not found\n"
+            "run-library: root export arity does not match the argument count\n"
+            "run-library: arguments must be signed 64-bit decimal integers\n"
+            "run-library: native worker failed without a result\n"
+            "run-library: worker exceeded the 2 second monotonic deadline\n"
+            "run-library: required worker syscall restrictions are unavailable\n")))
+        (list true (text+
+            (arm64-standalone-reader-unit
+                (append (filter (fn (f) (arm64-control-name-member? (at f 1)
+                    '(library_activation_checked_name library_activation_select library_activation_request_spans)))
+                    (read activation)) (read src))
+                (library-worker-imports))
+            (library-worker-process-shims)
+            ".pushsection .rodata\n" (library-worker-strings messages 0) ".popsection\n"
+            ".text\n.p2align 2\nlibrary_worker_literal_value:\n"
+            (library-worker-message-branches 0 (length messages))))))
+
+; Build-only Linux/x86 test data, emitted by the identical allowlist generator.
+(defn emit-library-worker-host-filter ()
+    (list true (text+ ".section .rodata\n.p2align 3\n.global laxis_test_worker_filter\nlaxis_test_worker_filter:\n"
+        (library-worker-filter-assembly (library-worker-filter-rows 3221225534 1 60 231))
+        ".section .note.GNU-stack,\"\",%progbits\n")))

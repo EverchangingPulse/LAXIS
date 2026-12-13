@@ -1,6 +1,205 @@
 #!/usr/bin/env bash
 # Accept a command prefix such as qemu-aarch64 followed by the Android CLI.
 set -euo pipefail
+if [[ ${1:-} == --emit-run-library-seccomp-fixtures ]]; then
+    (( $# == 3 )) || { echo 'Usage: --emit-run-library-seccomp-fixtures LAXIS_BOOTSTRAP EXISTING_OUTPUT_DIR' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    output=$(realpath -- "$3")
+    [[ -d "$output" ]]
+    "$bootstrap" call-task "$root/integrated/managed/arm64-closed-library-worker-emitter.lxs" emit-library-worker-host-filter > "$output/host-filter.S"
+    cat > "$output/host-filter-check.S" <<'ASM'
+.text
+.global _start
+_start:
+    mov 16(%rsp),%rax
+    movzbl (%rax),%r12d
+    mov $157,%rax
+    mov $38,%rdi
+    mov $1,%rsi
+    xor %rdx,%rdx
+    xor %r10,%r10
+    xor %r8,%r8
+    syscall
+    test %rax,%rax
+    jne bad
+    mov $157,%rax
+    mov $22,%rdi
+    mov $2,%rsi
+    lea prog(%rip),%rdx
+    syscall
+    test %rax,%rax
+    jne bad
+    cmp $'a',%r12d
+    je allow
+    cmp $'o',%r12d
+    je trap_open
+    cmp $'s',%r12d
+    je trap_socket
+    cmp $'r',%r12d
+    je trap_read
+    mov $1,%rax
+    mov $1,%rdi
+    jmp trap
+allow:
+    mov $1,%rax
+    mov $3,%rdi
+    lea msg(%rip),%rsi
+    mov $1,%rdx
+    syscall
+    cmp $1,%rax
+    jne bad
+    xor %rdi,%rdi
+    jmp finish
+trap_open:
+    mov $257,%rax
+    jmp trap
+trap_socket:
+    mov $41,%rax
+    jmp trap
+trap_read:
+    xor %rax,%rax
+trap:
+    xor %rsi,%rsi
+    xor %rdx,%rdx
+    syscall
+bad:
+    mov $42,%rdi
+finish:
+    mov $60,%rax
+    syscall
+.section .rodata
+msg: .ascii "k"
+.p2align 3
+prog:
+    .short 15
+    .zero 6
+    .quad laxis_test_worker_filter
+.section .note.GNU-stack,"",%progbits
+ASM
+    # This shim never belongs in the production executable. Only the test
+    # relink uses --wrap=prctl to check descriptor isolation, typed execution,
+    # and supervision on ARM64 user-mode QEMU, which does not install seccomp.
+    cat > "$output/worker-test-prctl.S" <<'ASM'
+.text
+.global __wrap_prctl
+.type __wrap_prctl,%function
+__wrap_prctl:
+    cmp w0,#38
+    b.eq bypass
+    cmp w0,#22
+    b.eq check_fds
+    b __real_prctl
+check_fds:
+.macro absent fd
+    mov x0,#\fd
+    mov x1,#1
+    mov x8,#25
+    svc #0
+    cmn x0,#9
+    b.ne leak
+.endm
+    absent 0
+    absent 1
+    absent 2
+    absent 5
+    mov x0,#3
+    mov x1,#1
+    mov x8,#25
+    svc #0
+    cmp x0,#0
+    b.lt leak
+bypass:
+    mov x0,#0
+    ret
+leak:
+    mov x0,#-1
+    ret
+.section .note.GNU-stack,"",%progbits
+ASM
+    exit
+fi
+if [[ ${1:-} == --verify-run-library-host-filter ]]; then
+    (( $# == 2 )) || { echo 'Usage: --verify-run-library-host-filter HOST_LINUX_PROBE' >&2; exit 2; }
+    program=$(realpath -- "$2")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    ulimit -c 0
+    "$program" allow 3>"$work/packet"
+    [[ $(cat "$work/packet") == k ]]
+    for forbidden in open socket read write; do
+        status=0
+        { "$program" "$forbidden" > "$work/stdout"; } 2>"$work/error" || status=$?
+        [[ $status == 159 && ! -s "$work/stdout" ]]
+    done
+    echo 'PASS: real Linux kernel allows the result FD and exit, and kills open, socket, read and other-FD writes'
+    exit
+fi
+if [[ ${1:-} == --verify-run-library-worker ]]; then
+    (( $# == 5 )) || { echo 'Usage: --verify-run-library-worker PRODUCTION_ARM64 TEST_WRAP_ARM64 QEMU PACKAGE_FIXTURE_DIRECTORY' >&2; exit 2; }
+    production=$(realpath -- "$2")
+    fixture=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    source_fixtures=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir -m 700 "$work/runner"
+    cp -- "$source_fixtures"/pkg_{entry,base,helper}.lxs "$work/runner/"
+    cp -- "$source_fixtures/oracle.lxc" "$work/runner/pkg.lxc"
+    cd "$work/runner"
+    run_fixture() { timeout 12 "$qemu" "$fixture" "$@" 5>"$work/inherited"; }
+    reject_fixture() {
+        local diagnostic="$1"; shift
+        local status=0
+        run_fixture run-library "$@" > "$work/stdout" 2> "$work/stderr" || status=$?
+        [[ $status == 1 && ! -s "$work/stdout" ]]
+        grep -Fq "$diagnostic" "$work/stderr"
+    }
+    status=0
+    timeout 12 "$qemu" "$production" run-library pkg_entry.lxs pkg.lxc calc pkg_base.lxs pkg_helper.lxs -- 10 \
+        > "$work/real_out" 2> "$work/real_error" || status=$?
+    if [[ $status == 0 ]]; then
+        [[ $(cat "$work/real_out") == 50 && ! -s "$work/real_error" ]]
+        echo 'PASS: production ARM64 worker executed with its real syscall filter'
+    else
+        [[ $status == 1 && ! -s "$work/real_out" ]]
+        grep -Fq 'required worker syscall restrictions are unavailable' "$work/real_error"
+        echo 'PASS: production refuses execution when this ARM64 environment cannot install the syscall filter'
+    fi
+    [[ $(run_fixture run-library pkg_entry.lxs pkg.lxc calc pkg_base.lxs pkg_helper.lxs -- 10) == 50 ]]
+    reject_fixture 'root export not found' pkg_entry.lxs pkg.lxc forward pkg_base.lxs pkg_helper.lxs -- 10
+    reject_fixture 'root export arity does not match' pkg_entry.lxs pkg.lxc calc pkg_base.lxs pkg_helper.lxs
+    cp pkg.lxc corrupt.lxc
+    printf '\000' | dd of=corrupt.lxc bs=1 seek="$(($(wc -c <corrupt.lxc) - 1))" conv=notrunc status=none
+    reject_fixture 'does not match independently compiled sources' pkg_entry.lxs corrupt.lxc calc pkg_base.lxs pkg_helper.lxs -- 10
+    status=0
+    timeout 6 "$qemu" -strace "$fixture" run-library pkg_entry.lxs corrupt.lxc calc pkg_base.lxs pkg_helper.lxs -- 10 \
+        > "$work/stdout" 2> "$work/tamper_trace" 5>"$work/inherited" || status=$?
+    [[ $status == 1 && ! -s "$work/stdout" ]]
+    if grep -Eq 'clone\(|fork\(' "$work/tamper_trace"; then
+        echo 'Tampered artifact reached worker creation' >&2; exit 1
+    fi
+    printf '; source changed independently\n' >> pkg_base.lxs
+    reject_fixture 'does not match independently compiled sources' pkg_entry.lxs pkg.lxc calc pkg_base.lxs pkg_helper.lxs -- 10
+    printf '(defn identity ((n :i64)) :i64 n)\n' > numeric.lxs
+    run_fixture compile-library numeric.lxs numeric.lxc
+    [[ $(run_fixture run-library numeric.lxs numeric.lxc identity -- -9223372036854775808) == -9223372036854775808 ]]
+    [[ $(run_fixture run-library numeric.lxs numeric.lxc identity -- +9223372036854775807) == 9223372036854775807 ]]
+    reject_fixture 'signed 64-bit decimal integers' numeric.lxs numeric.lxc identity -- 9223372036854775808
+    reject_fixture 'signed 64-bit decimal integers' numeric.lxs numeric.lxc identity -- -9223372036854775809
+    printf '(defn spin () :i64 (spin))\n' > spin.lxs
+    run_fixture compile-library spin.lxs spin.lxc
+    status=0
+    timeout 6 "$qemu" -strace "$fixture" run-library spin.lxs spin.lxc spin \
+        > "$work/stdout" 2> "$work/trace" 5>"$work/inherited" || status=$?
+    [[ $status == 1 && ! -s "$work/stdout" ]]
+    grep -Fq '2 second monotonic deadline' "$work/trace"
+    grep -Eq 'kill\([^,]+,(SIGKILL|9)\)' "$work/trace"
+    grep -Fq 'wait4(' "$work/trace"
+    [[ ! -s "$work/inherited" ]]
+    echo 'PASS: ARM64 test-only filter shim proves exact source verification, i64 bounds, root-only dispatch, inherited FD closure, deadline and reap'
+    exit
+fi
 if [[ ${1:-} == --verify-packaged-compile-library ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-packaged-compile-library CLI QEMU PACKAGE_FIXTURE_DIRECTORY' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

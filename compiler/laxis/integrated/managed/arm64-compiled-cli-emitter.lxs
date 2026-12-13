@@ -61,6 +61,8 @@
                   (cli_save 5 "laxis_reader_boxed_producer_save_file") (cli_json 3 "laxis_reader_studio_json_model")
                   (cli_studio_main 2 "laxis_reader_studio_argv_main")
                   (cli_library 2 "laxis_reader_studio_native_library_cli")
+                  (cli_library_run_command 1 "laxis_reader_library_run_command_p")
+                  (cli_library_run 2 "laxis_reader_studio_native_library_run_cli")
                   (cli_apk 2 "laxis_reader_studio_apk_cli")
                   (cli_apk_plan 2 "laxis_reader_studio_apk_export_plan_cli")
                   (cli_task_forms 2 "laxis_reader_native_source_forms")

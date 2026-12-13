@@ -1,0 +1,193 @@
+; Native, single-request process supervisor. No child is launched until the
+; source-derived canonical envelope and requested root export have passed.
+; The child has a fixed write-only result FD after closure of inherited FDs.
+; After sealing its text, seccomp disallows every syscall but writing that
+; FD and exit. It cannot observe an ambient workspace, network or process.
+
+(defn library_worker_now ((scratch :i64)) :i64
+    (if (= (library_worker_clock 1 scratch) 0)
+        (+ (* (word_buffer_get scratch 0 2) 1000)
+           (word_div (word_buffer_get scratch 1 2) 1000000))
+        -64))
+
+(defn library_worker_fd_number ((name :i64) (at :i64) (number :i64)) :i64
+    (if (< at 11)
+        (let ((byte (literal_byte name at)))
+            (if (= byte 0)
+                (if (if (< 0 at) (< number 2147483648) 0) number -1)
+                (if (if (< 47 byte) (< byte 58) 0)
+                    (library_worker_fd_number name (+ at 1) (+ (* number 10) (- byte 48)))
+                    -1)))
+        -1))
+
+(defn library_worker_fd_sweep ((stream :i64) (scanner :i64)) :i64
+    (let ((name (library_worker_dir_next stream)))
+        (if (= name 0) 0
+            (if (= name -1) -64
+                (let ((fd (library_worker_fd_number name 0 0)))
+                    (if (< fd 0)
+                        (if (= (literal_byte name 0) 46) (library_worker_fd_sweep stream scanner) -64)
+                        (if (if (= fd scanner) 1 (= fd 3))
+                            (library_worker_fd_sweep stream scanner)
+                            (if (= (library_worker_close fd) 0)
+                                (library_worker_fd_sweep stream scanner)
+                                -64))))))))
+
+(defn library_worker_only_result_fd ((reading :i64) (writing :i64)) :i64
+    (let ((closed (library_worker_close reading)))
+        (if (= closed 0)
+            (if (if (= writing 3) 1 (= (library_worker_dup writing 3 524288) 3))
+                (let ((stream (library_worker_opendir (library_worker_literal 0))))
+                    (if (= stream 0) -64
+                        (let ((scanner (library_worker_dirfd stream)))
+                            (let ((swept (if (< scanner 2147483648)
+                                            (library_worker_fd_sweep stream scanner) -64)))
+                                (let ((done (library_worker_closedir stream)))
+                                    (if (= done 0) swept -64))))))
+                -64)
+            -64)))
+
+(defn library_worker_result_exit ((status :i64) (result :i64) (packet :i64)) :i64
+    (let ((a (word_buffer_set packet 0 2 status)) (b (word_buffer_set packet 1 2 result)))
+        (let ((sent (library_worker_child_write 3 packet 16)))
+            (library_worker_exit (if (= sent 16) 0 125)))))
+
+(defn library_worker_seal_and_call ((code :i64) (size :i64) (offset :i64)
+                                    (args :i64) (packet :i64)) :i64
+    (let ((sealed (library_worker_map 0 size 3 34 -1 0)))
+        (if (< 0 sealed)
+            (let ((copied (library_worker_copy sealed code size)))
+                (if (= (library_worker_protect sealed size 5) 0)
+                    (let ((synced (library_worker_flush sealed (+ sealed size))))
+                        (if (= (library_worker_install_filter) 0)
+                            (let ((value (library_worker_entry (+ sealed offset) args)))
+                                (library_worker_result_exit 0 value packet))
+                            (library_worker_result_exit -66 0 packet)))
+                    (library_worker_result_exit -64 0 packet)))
+            (library_worker_result_exit -64 0 packet))))
+
+(defn library_worker_clamp_limit ((value :i64) (bound :i64)) :i64
+    (if (if (< -1 value) (< value bound) 0) value bound))
+
+(defn library_worker_limits ((state :i64)) :i64
+    (if (if (= (library_worker_parent_death) 0)
+            (= (library_worker_getppid) (word_buffer_get (+ state 456) 0 1)) 0)
+        (let ((limits (+ state 464)))
+            (if (= (library_worker_getrlimit 0 limits) 0)
+                (let ((hard (library_worker_clamp_limit (word_buffer_get limits 1 2) 3)))
+                    (let ((soft (library_worker_clamp_limit
+                                    (library_worker_clamp_limit (word_buffer_get limits 0 2) 2) hard)))
+                        (let ((a (word_buffer_set limits 0 2 soft)) (b (word_buffer_set limits 1 2 hard)))
+                            (= (library_worker_setrlimit 0 limits) 0))))
+                0))
+        0))
+
+(defn library_worker_child ((code :i64) (size :i64) (offset :i64) (args :i64)
+                            (state :i64) (readfd :i64) (writefd :i64)) :i64
+    (if (if (library_worker_limits state) (= (library_worker_only_result_fd readfd writefd) 0) 0)
+        (library_worker_seal_and_call code size offset args (+ state 384))
+        (library_worker_exit 125)))
+
+(defn library_worker_remaining ((deadline :i64) (state :i64)) :i64
+    (let ((now (library_worker_now (+ state 408))))
+        (if (< now 0) -64
+            (if (< now deadline) (- deadline now) -65))))
+
+(defn library_worker_wait_packet ((readfd :i64) (deadline :i64) (state :i64)) :i64
+    (let ((left (library_worker_remaining deadline state)))
+        (if (< left 0) left
+            (let ((pollword (word_buffer_set (+ state 400) 0 1 (+ 4294967296 readfd))))
+                (let ((ready (library_worker_poll (+ state 400) 1 left)))
+                    (if (= ready 0) -65
+                        (if (= ready 1)
+                            (if (= (library_worker_read readfd (+ state 384) 16) 16) 0 -64)
+                            (if (= (library_worker_errno) 4)
+                                (library_worker_wait_packet readfd deadline state) -64))))))))
+
+(defn library_worker_wait_exit ((pid :i64) (deadline :i64) (state :i64)) :i64
+    (let ((left (library_worker_remaining deadline state)))
+        (if (< left 0) left
+            (let ((gone (library_worker_waitpid pid (+ state 424) 1)))
+                (if (= gone pid)
+                    (if (= (bit-and (word_buffer_get (+ state 424) 0 1) 65535) 0) 0 -67)
+                    (if (if (= gone 0) 1 (= (library_worker_errno) 4))
+                        (let ((a (word_buffer_set (+ state 432) 0 2 0))
+                              (b (word_buffer_set (+ state 432) 1 2 1000000)))
+                            (let ((r (library_worker_sleep (+ state 432) 0)))
+                                (library_worker_wait_exit pid deadline state)))
+                        -64))))))
+
+(defn library_worker_reap ((pid :i64) (state :i64)) :i64
+    (let ((gone (library_worker_waitpid pid (+ state 424) 0)))
+        (if (= gone pid) 0
+            (if (= (library_worker_errno) 4) (library_worker_reap pid state) -64))))
+
+(defn library_worker_abort ((pid :i64) (state :i64) (status :i64)) :i64
+    ; A default SIGCHLD disposition pins a zombie until this parent reaps.
+    ; Never kill a numeric PID unless waitpid confirms that it is our child.
+    (let ((gone (library_worker_waitpid pid (+ state 424) 1)))
+        (if (= gone pid) status
+            (if (= gone 0)
+                (let ((sent (library_worker_kill pid 9)))
+                    (let ((reaped (library_worker_reap pid state)))
+                        (if (= reaped 0) status -64)))
+                (if (= (library_worker_errno) 4)
+                    (library_worker_abort pid state status) -64)))))
+
+(defn library_worker_parent ((pid :i64) (readfd :i64) (writefd :i64)
+                             (deadline :i64) (state :i64) (args :i64)) :i64
+    (let ((closed (library_worker_close writefd)))
+        (let ((packet (if (= closed 0) (library_worker_wait_packet readfd deadline state) -64)))
+            (let ((released (library_worker_close readfd)))
+                (if (< packet 0) (library_worker_abort pid state packet)
+                    (let ((exited (library_worker_wait_exit pid deadline state)))
+                        (if (= exited 0)
+                            (let ((status (word_buffer_get (+ state 384) 0 2)))
+                                (if (= status 0)
+                                    (word_buffer_set args 1 10 (word_buffer_get (+ state 384) 1 2))
+                                    status))
+                            (if (= exited -67) -64 (library_worker_abort pid state exited)))))))))
+
+(defn library_worker_fork ((code :i64) (size :i64) (offset :i64)
+                           (args :i64) (state :i64) (deadline :i64)) :i64
+    (if (if (= (library_worker_signal 17 0) -1) 0
+            (= (library_worker_pipe (+ state 448) 526336) 0))
+        (let ((ends (word_buffer_get (+ state 448) 0 1))
+              (parent (word_buffer_set (+ state 456) 0 1 (library_worker_getpid))))
+            (let ((readfd (bit-and ends 4294967295)) (writefd (word_div ends 4294967296)))
+                (let ((pid (library_worker_fork_os)))
+                    (if (= pid 0)
+                        (library_worker_child code size offset args state readfd writefd)
+                        (if (< pid 2147483648)
+                            (library_worker_parent pid readfd writefd deadline state args)
+                            (let ((read_done (library_worker_close readfd))
+                                  (write_done (library_worker_close writefd))) -64))))))
+        -64))
+
+(defn closed_library_run_in_worker ((candidate :i64) (candidate_size :i64)
+                                   (canonical :i64) (canonical_size :i64)
+                                   (name :i64) (name_size :i64) (args :i64) (state :i64)) :i64
+    (if (if (if (< 24 candidate_size) (< candidate_size 1048577) 0)
+            (if (= candidate_size canonical_size)
+                (if (word_buffer_valid candidate (word_div (+ candidate_size 7) 8))
+                    (if (word_buffer_valid canonical (word_div (+ canonical_size 7) 8))
+                        (if (word_buffer_valid args 10) (word_buffer_valid state 64) 0) 0) 0) 0) 0)
+        (if (if (library_activation_checked_name name name_size)
+                (if (library_envelope_disjoint candidate candidate_size state 512)
+                    (if (library_envelope_disjoint canonical canonical_size state 512)
+                        (if (library_envelope_disjoint name name_size state 512)
+                            (if (library_envelope_disjoint args 80 state 512)
+                                (library_activation_request_spans candidate canonical candidate_size
+                                    name name_size args state) 0) 0) 0) 0) 0)
+            (let ((status (closed_library_envelope_verify candidate candidate_size canonical canonical_size state)))
+                (if (= status 0)
+                    (let ((entry (library_activation_select canonical (word_buffer_get state 35 40)
+                                        (word_buffer_get state 36 40) name name_size (word_buffer_get args 0 10))))
+                        (if (< entry 0) entry
+                            (let ((start (library_worker_now (+ state 408))))
+                                (if (< start 0) start
+                                    (library_worker_fork (+ canonical (word_buffer_get state 37 40))
+                                        (word_buffer_get state 32 40) entry args state (+ start 2000))))))
+                    status))
+            -52)
+        -52))

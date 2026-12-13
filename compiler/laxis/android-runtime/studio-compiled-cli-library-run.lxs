@@ -1,0 +1,145 @@
+; CLI caller for the bounded library worker. Artifact bytes are never
+; compiler input. The supplied source snapshots produce a disjoint canonical
+; image; exact verification and root export resolution precede all forks.
+
+(defn library_run_command_p ((command :i64)) :i64
+    (= (library_worker_strcmp command (library_worker_literal 1)) 0))
+
+(defn library_run_separator ((argv :i64) (argc :i64) (at :i64)) :i64
+    (if (= at argc) argc
+        (if (= (library_worker_strcmp (word_buffer_get argv at argc) (library_worker_literal 2)) 0)
+            at (library_run_separator argv argc (+ at 1)))))
+
+(defn library_run_dependencies ((argv :i64) (argc :i64) (stage :i64)
+                                (at :i64) (end :i64)) :i64
+    (if (= at end) 0
+        (let ((saved (word_buffer_set stage (- at 1) 35 (word_buffer_get argv at argc))))
+            (library_run_dependencies argv argc stage (+ at 1) end))))
+
+(defn library_run_stage_inputs ((base :i64) (argv :i64) (argc :i64) (separator :i64)) :i64
+    (let ((stage (+ base 275200)))
+        (let ((source (word_buffer_set stage 2 35 (word_buffer_get argv 2 argc)))
+              (image (word_buffer_set stage 3 35 (word_buffer_get argv 3 argc)))
+              (copies (library_run_dependencies argv argc stage 5 separator)))
+            (library_worker_snapshot_dependencies base (- separator 1) stage 0 0 0))))
+
+(defn library_run_parse_digits ((path :i64) (at :i64) (end :i64)
+                                (negative :i64) (acc :i64) (args :i64) (slot :i64)) :i64
+    (if (= at end)
+        (word_buffer_set args slot 10 (if negative acc (- 0 acc)))
+        (let ((digit (- (literal_byte path at) 48)))
+            (if (if (if (< -1 digit) (< digit 10) 0)
+                    (if (< acc -922337203685477580) 0
+                        (if (= acc -922337203685477580) (< digit (if negative 9 8)) 1)) 0)
+                (library_run_parse_digits path (+ at 1) end negative (- (* acc 10) digit) args slot)
+                -68))))
+
+(defn library_run_parse_arg ((path :i64) (args :i64) (slot :i64)) :i64
+    (let ((length (library_worker_strnlen path 21)))
+        (if (if (< 0 length) (< length 21) 0)
+            (let ((first (literal_byte path 0)))
+                (let ((start (if (if (= first 45) 1 (= first 43)) 1 0)))
+                    (if (< start length)
+                        (library_run_parse_digits path start length (= first 45) 0 args slot)
+                        -68)))
+            -68)))
+
+(defn library_run_ints ((argv :i64) (argc :i64) (at :i64) (args :i64) (slot :i64)) :i64
+    (if (= at argc)
+        (word_buffer_set args 0 10 (- slot 2))
+        (let ((saved (library_run_parse_arg (word_buffer_get argv at argc) args slot)))
+            (if (< saved 0) saved (library_run_ints argv argc (+ at 1) args (+ slot 1))))))
+
+(defn library_run_artifact ((base :i64) (path :i64)) :i64
+    (let ((size (library_worker_strnlen path 4096)))
+        (if (if (< 0 size) (< size 4096) 0)
+            (let ((slash (library_worker_strrchr path 47)))
+                (let ((leaf (library_worker_cli_leaf path slash)))
+                    (let ((n (library_worker_strnlen leaf 73)) (name (+ base 275840)))
+                        (if (if (< 4 n) (< n 73) 0)
+                            (let ((saved (library_worker_copy name leaf n)))
+                                (if (library_worker_lxc_name name n)
+                                    (let ((dir (library_worker_cli_parent path slash (+ base 1024))))
+                                        (if (< dir 0) -57
+                                            (library_worker_cli_close dir
+                                                (library_worker_cli_snapshot dir leaf (+ base 278528)
+                                                    1048576 (+ base 275520)))))
+                                    -57))
+                            -57))))
+            -57)))
+
+(defn library_run_regenerate ((base :i64) (count :i64)) :i64
+    (let ((wire (+ base 274944)) (canonical (+ base 1327104)))
+        (let ((bytes (word_buffer_set wire 0 3 canonical))
+              (capacity (word_buffer_set wire 1 3 1048576)))
+            (let ((status (library_worker_encode base count 0 wire)))
+                (if (= status 0) (word_buffer_get wire 2 3)
+                    (if (= status -57) -52 status))))))
+
+(defn library_run_verify_and_call ((base :i64) (count :i64) (name_size :i64)
+                                   (candidate_size :i64)) :i64
+    (if (< 0 candidate_size)
+        (let ((canonical_size (library_run_regenerate base count)))
+            (if (< canonical_size 0) canonical_size
+                (if (= canonical_size candidate_size)
+                    (closed_library_run_in_worker (+ base 278528) candidate_size
+                        (+ base 1327104) canonical_size (+ base 275104) name_size
+                        (+ base 275008) (+ base 274432))
+                    -51)))
+        -57))
+
+(defn library_run_prepared ((base :i64) (argv :i64) (argc :i64) (separator :i64)) :i64
+    (let ((name (word_buffer_get argv 4 argc))
+          (arg_begin (if (= separator argc) argc (+ separator 1))))
+        (let ((name_size (library_worker_strnlen name 69)))
+            (if (if (< 0 name_size) (< name_size 69) 0)
+                (let ((name_saved (library_worker_copy (+ base 275104) name name_size))
+                      (numbers (library_run_ints argv argc arg_begin (+ base 275008) 2)))
+                    (if (< numbers 0) numbers
+                        (if (library_activation_checked_name (+ base 275104) name_size)
+                            (let ((status (library_run_stage_inputs base argv argc separator)))
+                                (if (< status 0) status
+                                    (library_run_verify_and_call base (- separator 4) name_size
+                                        (library_run_artifact base (word_buffer_get argv 3 argc)))))
+                            -52)))
+                -52))))
+
+(defn library_run_print_result ((base :i64)) :i64
+    (let ((out (+ base 275808)) (value (word_buffer_get (+ base 275008) 1 10)))
+        (let ((size (library_worker_format out value)))
+            (if (if (< 0 size) (< size 32) 0)
+                (if (= (library_worker_write 1 out size) size) 0 -64)
+                -64))))
+
+(defn library_run_work ((argv :i64) (argc :i64) (separator :i64)) :i64
+    (let ((base (library_worker_map 0 2375680 3 34 -1 0)))
+        (if (< 0 base)
+            (let ((status (library_run_prepared base argv argc separator)))
+                (let ((result (if (= status 0) (library_run_print_result base) status)))
+                    (let ((released (library_worker_unmap base 2375680)))
+                        (if (= released 0) result -64))))
+            -53)))
+
+(defn library_run_message_id ((status :i64)) :i64
+    (if (= status -51) 5
+        (if (= status -53) 7
+            (if (= status -54) 8
+                (if (= status -55) 9
+                    (if (= status -57) 4
+                        (if (= status -64) 11
+                            (if (= status -65) 12
+                                (if (= status -66) 13 (if (= status -68) 10 6))))))))))
+
+(defn library_run_report ((kind :i64) (status :i64)) :i64
+    (let ((message (library_worker_literal kind)))
+        (let ((written (library_worker_write 2 message (library_worker_strlen message)))) status)))
+
+(defn studio_native_library_run_cli ((argc :i64) (argv :i64)) :i64
+    (if (if (< 4 argc) (< argc 46) 0)
+        (let ((separator (library_run_separator argv argc 5)))
+            (if (if (< separator 37)
+                    (if (= separator argc) 1 (< (- argc separator) 10)) 0)
+                (let ((status (library_run_work argv argc separator)))
+                    (if (= status 0) 0 (library_run_report (library_run_message_id status) 1)))
+                (library_run_report 3 2)))
+        (library_run_report 3 2)))

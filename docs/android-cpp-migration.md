@@ -260,9 +260,17 @@ does not activate the file. A separate owner-only adapter can invoke a
 root export by exact name and i64 arity. It copies only independently
 generated text into a new mapping, seals it read-executable, calls it once
 and unmaps it. Imports, dependency-only names, and arbitrary code pointers
-are not exposed. The packaged CLI does not activate LAXLIB1 files:
-`run-compiled` is reserved for the closed expression artifact and library
-execution still needs a separately bounded process. The library compiler
+are not exposed. `run-compiled` remains reserved for closed expression
+artifacts. To execute a rooted LAXLIB1 export, use
+`lisp run-library SOURCE.lxs IMAGE.lxc EXPORT [DEPENDENCY.lxs ...] [-- I64 ...]`.
+This snapshots the explicit dependencies and independently recompiles the
+source before comparing the saved artifact byte-for-byte. The child calls
+only the exact root export name and accepts up to eight signed decimal i64
+arguments. It closes inherited descriptors, keeps a private result pipe,
+and requires a Linux syscall filter that permits only writing that pipe and
+exiting. The parent uses a two-second monotonic execution deadline and
+kills and reaps a worker that exceeds it. If the environment cannot set
+the required restrictions, it refuses execution. The library compiler
 owner reads independent source snapshots with Studio's
 compiled datum reader, rejects dynamic or late loads, and prepares a
 dependency-first plan in a bare worker arena. A bounded next stage lowers
@@ -279,6 +287,11 @@ an exact verified export, and checks that competing writers publish one
 complete file. The packaged command's production-seed ARM64 gate also
 compares its saved output with the independent offline image and verifies
 that unsafe source/destination paths and unsupported graphs are rejected.
+ARM64 user-mode QEMU in the verification environment cannot install guest
+seccomp. Tests prove that the unmodified executable refuses execution there,
+use a separate test-only relink for ARM64 process/timeout checks, and test
+the same allowlist against the host Linux kernel. Success with the real
+Android kernel remains a distinct device gate.
 
 ## Android binary PPM codec
 
