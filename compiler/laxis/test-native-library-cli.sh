@@ -1,6 +1,225 @@
 #!/usr/bin/env bash
 # Accept a command prefix such as qemu-aarch64 followed by the Android CLI.
 set -euo pipefail
+if [[ ${1:-} == --emit-closed-library-lowering-fixture ]]; then
+    (( $# == 4 )) || { echo 'Usage: --emit-closed-library-lowering-fixture LAXIS_BOOTSTRAP SDK_LLVM_BIN EXISTING_OUTPUT_DIR' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    output=$(realpath -- "$4")
+    [[ -d "$output" && "$output" =~ ^/[A-Za-z0-9._/-]+$ ]]
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    # This profile links the actual production read/plan owner plus the
+    # native typed emitter. The normal packaged CLI is not replaced.
+    for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+        closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend \
+        closed-library-owner-emitter closed-library-lowering-emitter; do
+        cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+    done > "$work/compiler.lxs"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-lower \
+        "($(cat "$root"/android-runtime/native_closed_library_{envelope,owner,lowering}.lxs)
+)" > "$work/lower.S"
+    sed -E '/^\.global laxis_reader_closed_library_owner_(lower|plan)_snapshot_set$/p;
+        s/^\.global (laxis_reader_(library_|closed_library_))/\.hidden \1/' \
+        "$work/lower.S" > "$output/lower.S"
+    cat > "$output/lower_base.lxs" <<'LXS'
+; café
+(defn bump ((n :i64)) :i64 (+ n 1))
+(defn fold ((n :i64) (acc :i64)) :i64
+    (if (< 0 n) (fold (- n 1) (+ acc n)) acc))
+(defn bits ((n :i64)) :i64 (bit-and (bit-or (bit-xor n -9223372036854775808) 2) 65535))
+(defn rem ((n :i64)) :i64 (word_rem n 5))
+(defn quot ((n :i64)) :i64 (word_div n 5))
+LXS
+    cat > "$output/lower_entry.lxs" <<'LXS'
+(load "lower_base.lxs")
+(defn keep () :i64 -9223372036854775808)
+(defn calc ((n :i64)) :i64
+    (if (= (fold 4 0) 10) (* (bits (if (< n 0) (bump n) n)) (+ (quot 10) (rem 8))) -3))
+LXS
+    bash "$root/build-closed-source-assembly.sh" --closed-library lower_entry.lxs "$bootstrap" "$work/reference.S" \
+        "$output/lower_entry.lxs" "$output/lower_base.lxs"
+    "$llvm/aarch64-linux-android26-clang" -static -nostdlib -Wl,--no-undefined,-e,0 "$work/reference.S" -o "$work/reference"
+    "$llvm/llvm-objcopy" --dump-section ".text=$output/lower_reference.text" "$work/reference"
+    sed "s@TEST_OUTPUT/@$output/@g" > "$output/lower-probe.S" <<'ASM'
+.section .rodata
+.macro raw label, value
+    .p2align 3
+\label:
+    .ascii "\value"
+\label\()_end:
+.endm
+.macro snap label, path
+    .p2align 3
+\label:
+    .incbin "\path"
+\label\()_end:
+.endm
+raw entry_name,lower_entry.lxs
+raw base_name,lower_base.lxs
+snap entry_source,TEST_OUTPUT/lower_entry.lxs
+snap base_source,TEST_OUTPUT/lower_base.lxs
+snap expected,TEST_OUTPUT/lower_reference.text
+ .p2align 3
+wrong_source:
+    .ascii "(load \"lower_base.lxs\") (defn wrong () :i64 (bump))"
+wrong_source_end:
+.p2align 3
+effect_source:
+    .ascii "(defn effect () :i64 (host-read \"/outside\"))"
+effect_source_end:
+.p2align 3
+shadow_source:
+    .ascii "(defn shadow ((word_div :i64)) :i64 (word_div 1 2))"
+shadow_source_end:
+.p2align 3
+ambiguous_source:
+    .ascii "(load \"lower_base.lxs\") (defn bump () :i64 3)"
+ambiguous_source_end:
+.section .data.rel.ro,"aw",%progbits
+.macro row name, source
+    .quad \name,\name\()_end-\name,\source,\source\()_end-\source
+.endm
+.p2align 3
+sources:
+    row entry_name,entry_source
+    row base_name,base_source
+    .zero 960
+ .p2align 3
+wrong:
+    row entry_name,wrong_source
+    row base_name,base_source
+    .zero 960
+.p2align 3
+effect:
+    row entry_name,effect_source
+    .zero 992
+.p2align 3
+shadowed:
+    row entry_name,shadow_source
+    .zero 992
+.p2align 3
+ambiguous:
+    row entry_name,ambiguous_source
+    row base_name,base_source
+    .zero 960
+.bss
+.p2align 3
+code:
+    .zero 32776
+exports:
+    .zero 13320
+.text
+.global main
+.macro reject table,n,expected_status,failure
+    adrp x0,\table
+    add x0,x0,:lo12:\table
+    mov x1,#\n
+    mov x2,#0
+    adrp x3,code
+    add x3,x3,:lo12:code
+    adrp x4,exports
+    add x4,x4,:lo12:exports
+    mov x9,#90
+    str x9,[x3]
+    str x9,[x4]
+    bl laxis_reader_closed_library_owner_lower_snapshot_set
+    mov x9,#\expected_status
+    cmp x0,x9
+    b.ne 0f
+    adrp x3,code
+    add x3,x3,:lo12:code
+    adrp x4,exports
+    add x4,x4,:lo12:exports
+    ldr x8,[x3]
+    ldr x9,[x4]
+    cmp x8,#90
+    b.ne 0f
+    cmp x9,#90
+    b.eq 1f
+0:
+    mov x0,#\failure
+    b finish
+1:
+.endm
+main:
+    stp x29,x30,[sp,#-16]!
+    mov x29,sp
+    adrp x0,sources
+    add x0,x0,:lo12:sources
+    mov x1,#2
+    mov x2,#0
+    adrp x3,code
+    add x3,x3,:lo12:code
+    adrp x4,exports
+    add x4,x4,:lo12:exports
+    bl laxis_reader_closed_library_owner_lower_snapshot_set
+    cbnz x0,error
+    adrp x3,code
+    add x3,x3,:lo12:code
+    adrp x4,expected
+    add x4,x4,:lo12:expected
+    ldr x8,[x3],#8
+    ldr x9,=(expected_end-expected)/4
+    cmp x8,x9
+    b.ne length
+    mov x10,#0
+loop:
+    cbz x8,ok
+    ldr x12,[x3],#8
+    ldr w13,[x4],#4
+    cmp x12,x13
+    b.ne different
+    add x10,x10,#1
+    sub x8,x8,#1
+    b loop
+ok:
+    adrp x4,exports
+    add x4,x4,:lo12:exports
+    ldr x9,[x4]
+    cmp x9,#7
+    b.ne bad_exports
+    ldp x8,x9,[x4,#8]
+    cmp x8,#1
+    b.ne bad_exports
+    cmp x9,#1
+    b.ne bad_exports
+    ldp x8,x9,[x4,#24]
+    cmp x8,#0
+    b.ne bad_exports
+    cmp x9,#4
+    b.ne bad_exports
+    ldr w9,[x4,#40]
+    ldr w8,=0x706d7562
+    cmp w9,w8
+    b.ne bad_exports
+    reject wrong,2,-55,201
+    reject effect,1,-54,202
+    reject shadowed,1,-52,203
+    reject ambiguous,2,-52,204
+    mov x0,#0
+    b finish
+error:
+    neg x0,x0
+    b finish
+bad_exports:
+    mov x0,#249
+    b finish
+length:
+    mov x0,#250
+    b finish
+different:
+    add x0,x10,#1
+finish:
+    ldp x29,x30,[sp],#16
+    ret
+.ltorg
+.section .note.GNU-stack,"",%progbits
+ASM
+    exit
+fi
 if [[ ${1:-} == --emit-closed-library-owner-fixture ]]; then
     (( $# == 3 )) || { echo 'Usage: --emit-closed-library-owner-fixture LAXIS_BOOTSTRAP EXISTING_OUTPUT_DIR' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)

@@ -1,0 +1,49 @@
+; Native arena ABI shims only. Compiler decisions live in the owner source.
+(defn library-lower-op-pattern (ops index)
+    (if (null? ops) "    mov x0,#-1\n    b .Llower_op_done\n"
+        (let ((label (text+ ".Llower_op_" index)) (miss (text+ ".Llower_next_" index))
+              (size (text-length (car ops))))
+            (text+ "    ldp x0,x2,[sp,#16]\n    cmp x2,#" size "\n    b.ne " miss "\n"
+                "    adrp x1," label "\n    add x1,x1,:lo12:" label "\n"
+                "    bl memcmp\n    cbnz w0," miss "\n    mov x0,#" index "\n    b .Llower_op_done\n"
+                ".pushsection .rodata\n" label ":\n" (arm64-reader-lexeme-bytes (text->codepoints (car ops)))
+                ".popsection\n" miss ":\n"
+                (library-lower-op-pattern (cdr ops) (+ index 1))))))
+
+(defn library-lower-view-shims ()
+    (text+
+        ".text\n.p2align 2\n.Llower_symbol_data:\n    b laxis_arena_symbol_view\n"
+        ".Llower_symbol_size:\n    stp x29,x30,[sp,#-16]!\n    mov x29,sp\n"
+        "    bl laxis_arena_symbol_view\n    cmp x0,#0\n    csel x0,x1,xzr,ne\n    ldp x29,x30,[sp],#16\n    ret\n"
+        ".Llower_symbol_same:\n    stp x29,x30,[sp,#-48]!\n    mov x29,sp\n"
+        "    stp x0,x2,[sp,#16]\n    bl laxis_arena_symbol_view\n    cbz x0,.Llower_symbol_no\n"
+        "    stp x0,x1,[sp,#32]\n    ldp x0,x1,[sp,#16]\n    bl laxis_arena_symbol_view\n"
+        "    cbz x0,.Llower_symbol_no\n    ldp x2,x3,[sp,#32]\n    cmp x1,x3\n    b.ne .Llower_symbol_no\n"
+        "    mov x1,x2\n    mov x2,x3\n    bl memcmp\n    cmp w0,#0\n    cset x0,eq\n    b .Llower_symbol_done\n"
+        ".Llower_symbol_no:\n    mov x0,#0\n.Llower_symbol_done:\n    ldp x29,x30,[sp],#48\n    ret\n"
+        ".Llower_operator:\n    stp x29,x30,[sp,#-32]!\n    mov x29,sp\n    bl laxis_arena_symbol_view\n"
+        "    cbz x0,.Llower_op_unknown\n    stp x0,x1,[sp,#16]\n"
+        (library-lower-op-pattern '("if" "+" "-" "<" "=" "bit-xor" "bit-and" "bit-or"
+                                   "*" "word_div" "word_rem") 0)
+        ".Llower_op_unknown:\n    mov x0,#-1\n.Llower_op_done:\n    ldp x29,x30,[sp],#32\n    ret\n"))
+
+(defn emit-lower (src)
+    (list true (text+
+        (arm64-standalone-reader-unit (read src)
+            '((native_buffer_capability 0 "")
+              (library_owner_map 6 "mmap") (library_owner_unmap 2 "munmap")
+              (library_owner_copy 3 "memcpy")
+              (library_owner_open 0 "laxis_reader_worker_program_bare_open")
+              (library_owner_span 0 "laxis_reader_worker_program_span")
+              (library_owner_text 3 "laxis_native_startup_literal_text")
+              (library_owner_forms 2 "laxis_reader_native_source_forms")
+              (library_owner_car 2 "laxis_arena_car") (library_owner_cdr 2 "laxis_arena_cdr")
+              (library_owner_kind 2 "laxis_arena_kind") (library_owner_scalar 2 "laxis_arena_scalar_payload")
+              (library_owner_lexeme_length 2 "laxis_arena_lexeme_length")
+              (library_owner_lexeme_byte 3 "laxis_arena_lexeme_byte")
+              (library_owner_symbol_tag 3 ".Llibrary_owner_symbol_tag")
+              (library_lower_symbol_size 2 ".Llower_symbol_size")
+              (library_lower_symbol_data 2 ".Llower_symbol_data")
+              (library_lower_symbol_same 3 ".Llower_symbol_same")
+              (library_lower_operator 2 ".Llower_operator")))
+        (library-owner-symbol-tag) (library-lower-view-shims))))

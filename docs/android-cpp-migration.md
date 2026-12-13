@@ -255,8 +255,14 @@ are not exposed. The packaged CLI still needs a trusted source compiler
 owner and a disposable process or equivalent execution budget. Its first
 native owner stage now reads independent source snapshots with Studio's
 compiled datum reader, rejects dynamic or late loads, and prepares a
-dependency-first plan in a bare worker arena. Function lowering from that
-arena and packaged artifact publication still need wiring. The isolated
+dependency-first plan in a bare worker arena. A bounded next stage lowers
+typed i64 literals, parameters, arithmetic, comparisons, conditionals,
+self-tail calls and checked same-unit/direct-import calls to ARM64 words
+inside that owner. It returns typed export ordinals, names and offsets; it
+rejects unsupported syntax, over-budget code and duplicate global names.
+This stage does not yet support lexical `let` or all separate-scope name
+reuse. Packaged artifact publication and a production argv caller still
+need wiring. The isolated
 ARM64 probes do not wire `compile-library` or change the closed CLI path.
 
 ## Android binary PPM codec

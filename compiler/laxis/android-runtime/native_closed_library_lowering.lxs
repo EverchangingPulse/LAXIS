@@ -1,0 +1,420 @@
+; Native in-owner typed lowering. This lane publishes words and export
+; metadata, not executable mappings or an accepted .lxc. Inputs and outputs
+; are ownership-checked snapshots. No eval, foreign imports or indirect calls.
+; Scratch: context 0..15, 128 five-word definition rows at byte 128,
+; code at byte 8192, and compiler-owned output table at byte 45064.
+
+(defn library_lower_definition ((ctx :i64) (index :i64)) :i64
+    (+ ctx (+ 128 (* index 40))))
+
+(defn library_lower_form_at ((arena :i64) (list_word :i64) (index :i64)) :i64
+    (if (= index 0) (library_owner_car arena list_word)
+        (library_lower_form_at arena (library_owner_cdr arena list_word) (- index 1))))
+
+(defn library_lower_form_name ((ctx :i64) (index :i64)) :i64
+    (let ((arena (word_buffer_get ctx 1 16)))
+        (library_lower_form_at arena (word_buffer_get (library_lower_definition ctx index) 0 5) 1)))
+
+(defn library_lower_count_args ((arena :i64) (args :i64) (seen :i64)) :i64
+    (if (= args 0) seen
+        (if (if (< seen 8) (= (library_owner_kind arena args) 2) 0)
+            (library_lower_count_args arena (library_owner_cdr arena args) (+ seen 1)) -52)))
+
+(defn library_lower_name_valid ((arena :i64) (symbol_word :i64)) :i64
+    (let ((n (library_lower_symbol_size arena symbol_word))
+          (name (library_lower_symbol_data arena symbol_word)))
+        (if (if (< 0 n) (< n 69) 0)
+            (if (< 0 name) (library_envelope_name_chars name 0 n 1) 0) 0)))
+
+(defn library_lower_duplicate ((ctx :i64) (name :i64) (index :i64)) :i64
+    (if (< index 0) 0
+        (if (library_lower_symbol_same (word_buffer_get ctx 1 16) name (library_lower_form_name ctx index))
+            1 (library_lower_duplicate ctx name (- index 1)))))
+
+(defn library_lower_parameter_names ((arena :i64) (params :i64)) :i64
+    (if (= params 0) 1
+        (let ((name (library_owner_car arena (library_owner_car arena params)))
+              (tail (library_owner_cdr arena params)))
+            (if (if (library_lower_name_valid arena name)
+                    (< (library_lower_param_index arena tail name 1) 0) 0)
+                (library_lower_parameter_names arena tail) 0))))
+
+; Register a definition, never execute a form. This initial lane rejects
+; duplicate names anywhere in the supplied set (including disjoint modules).
+(defn library_lower_register ((ctx :i64) (unit_index :i64) (form :i64)) :i64
+    (let ((count (word_buffer_get ctx 2 16)) (arena (word_buffer_get ctx 1 16)))
+        (if (< count 128)
+            (let ((name (library_lower_form_at arena form 1))
+                  (params (library_lower_form_at arena form 2)))
+                (if (if (if (library_lower_name_valid arena name)
+                            (if (< (library_lower_operator arena name) 0)
+                                (= (library_owner_symbol_tag arena name 0) 0) 0) 0)
+                        (if (library_lower_parameter_names arena params)
+                            (= (library_lower_duplicate ctx name (- count 1)) 0) 0) 0)
+                    (let ((argc (library_lower_count_args arena params 0)))
+                        (if (< argc 0) argc
+                            (let ((row (library_lower_definition ctx count)))
+                                (let ((a (word_buffer_set row 0 5 form))
+                                      (b (word_buffer_set row 1 5 unit_index))
+                                      (c (word_buffer_set row 2 5 argc)))
+                                    (word_buffer_set ctx 2 16 (+ count 1))))))
+                    -52))
+            -53)))
+
+(defn library_lower_register_unit ((ctx :i64) (unit_index :i64) (rows :i64) (skip :i64)) :i64
+    (if (= rows 0) 0
+        (let ((arena (word_buffer_get ctx 1 16)))
+            (let ((tail (library_owner_cdr arena rows)))
+                (if (< 0 skip) (library_lower_register_unit ctx unit_index tail (- skip 1))
+                    (let ((form (library_lower_form_at arena (library_owner_car arena rows) 2)))
+                        (let ((status (library_lower_register ctx unit_index form)))
+                            (if (< status 0) status (library_lower_register_unit ctx unit_index tail 0)))))))))
+
+(defn library_lower_register_plan ((ctx :i64) (plan :i64) (count :i64) (at :i64)) :i64
+    (if (= at count) 0
+        (let ((owner (word_buffer_get ctx 0 16))
+              (row (+ plan (* 8 (+ 1 (* at 35))))))
+            (let ((unit_index (word_buffer_get row 0 35)) (edges (word_buffer_get row 1 35)))
+                (let ((status (library_lower_register_unit ctx unit_index
+                                   (word_buffer_get owner (+ 40 unit_index) 72) edges)))
+                    (if (< status 0) status (library_lower_register_plan ctx plan count (+ at 1))))))))
+
+(defn library_lower_visible_edge ((row :i64) (wanted :i64) (at :i64) (left :i64)) :i64
+    (if (= left 0) 0
+        (if (= wanted (word_buffer_get row at 35)) 1
+            (library_lower_visible_edge row wanted (+ at 1) (- left 1)))))
+
+(defn library_lower_visible ((ctx :i64) (from :i64) (target :i64)) :i64
+    (if (= from target) 1
+        (let ((row (library_owner_row (word_buffer_get ctx 0 16) from)))
+            (library_lower_visible_edge row target 3 (word_buffer_get row 1 35)))))
+
+(defn library_lower_resolve ((ctx :i64) (caller :i64) (name :i64) (at :i64)) :i64
+    (if (= at (word_buffer_get ctx 2 16)) -54
+        (let ((arena (word_buffer_get ctx 1 16)))
+            (if (library_lower_symbol_same arena name (library_lower_form_name ctx at))
+                (if (library_lower_visible ctx caller (word_buffer_get (library_lower_definition ctx at) 1 5))
+                    at -54)
+                (library_lower_resolve ctx caller name (+ at 1))))))
+
+(defn library_lower_param_index ((arena :i64) (args :i64) (name :i64) (index :i64)) :i64
+    (if (= args 0) -54
+        (let ((actual (library_owner_car arena (library_owner_car arena args))))
+            (if (library_lower_symbol_same arena actual name) index
+                (library_lower_param_index arena (library_owner_cdr arena args) name (+ index 1))))))
+
+(defn library_lower_param ((ctx :i64) (fun :i64) (name :i64)) :i64
+    (let ((arena (word_buffer_get ctx 1 16)))
+        (let ((form (word_buffer_get (library_lower_definition ctx fun) 0 5)))
+            (library_lower_param_index arena (library_lower_form_at arena form 2) name 1))))
+
+(defn library_lower_emit ((ctx :i64) (word :i64)) :i64
+    (let ((at (word_buffer_get ctx 3 16)))
+        (if (if (< -1 at) (< at 4096) 0)
+            (let ((saved (word_buffer_set (+ ctx 8192) at 4096 word)))
+                (word_buffer_set ctx 3 16 (+ at 1)))
+            (let ((full (word_buffer_set ctx 3 16 -1))) -53))))
+
+(defn library_lower_site ((ctx :i64)) :i64
+    (word_buffer_get ctx 3 16))
+
+(defn library_lower_patch ((ctx :i64) (site :i64) (target :i64) (test :i64)) :i64
+    (if (if (< -1 site) (< -1 target) 0)
+        (let ((offset (- target site)))
+            (word_buffer_set (+ ctx 8192) site 4096
+                (if test (+ #xb4000000 (* 32 (bit-and offset 524287)))
+                    (+ #x14000000 (bit-and offset 67108863)))))
+        -53))
+
+(defn library_lower_i64_high ((ctx :i64) (bits :i64) (lane :i64)) :i64
+    (if (= lane 4) 0
+        (let ((val (bit-and bits 65535)))
+            (let ((out (if (= val 0) 0 (library_lower_emit ctx (+ #xf2800000 (+ (* lane 2097152) (* val 32)))))))
+                (if (< out 0) out
+                    (library_lower_i64_high ctx (word_div (- bits val) 65536) (+ lane 1)))))))
+
+(defn library_lower_i64 ((ctx :i64) (value :i64)) :i64
+    (let ((lo (bit-and value 65535)))
+        (let ((first (library_lower_emit ctx (+ #xd2800000 (* lo 32)))))
+            (if (< first 0) first (library_lower_i64_high ctx (word_div (- value lo) 65536) 1)))))
+
+(defn library_lower_arg_values ((ctx :i64) (fun :i64) (args :i64) (depth :i64)) :i64
+    (if (= args 0) 0
+        (let ((arena (word_buffer_get ctx 1 16)))
+            (let ((status (library_lower_expr ctx fun (library_owner_car arena args) depth)))
+                (if (< status 0) status
+                    (let ((saved (library_lower_emit ctx #xf81f0fe0)))
+                        (if (< saved 0) saved
+                            (library_lower_arg_values ctx fun (library_owner_cdr arena args) depth))))))))
+
+(defn library_lower_arg_registers ((ctx :i64) (index :i64) (count :i64)) :i64
+    (if (= index count) 0
+        (let ((status (library_lower_emit ctx (+ #xf94003e0 (+ (* 2048 (- (- count 1) index)) index)))))
+            (if (< status 0) status (library_lower_arg_registers ctx (+ index 1) count)))))
+
+(defn library_lower_call_branch ((ctx :i64) (target :i64) (count :i64)) :i64
+    (let ((site (library_lower_site ctx)))
+        (let ((delta (if (= (word_buffer_get ctx 4 16) 0) 0
+                          (- (word_buffer_get (library_lower_definition ctx target) 3 5) site))))
+            (let ((done (library_lower_emit ctx (+ #x94000000 (bit-and delta 67108863)))))
+                (if (< done 0) done
+                    (if (= count 0) 0 (library_lower_emit ctx (+ #x910003ff (* 16384 count)))))))))
+
+(defn library_lower_call ((ctx :i64) (fun :i64) (name :i64) (args :i64) (depth :i64)) :i64
+    (let ((arena (word_buffer_get ctx 1 16))
+          (unit_index (word_buffer_get (library_lower_definition ctx fun) 1 5)))
+        (if (< (library_lower_param ctx fun name) 0)
+            (let ((target (library_lower_resolve ctx unit_index name 0))
+                  (count (library_lower_count_args arena args 0)))
+                (if (< target 0) target
+                    (if (= count (word_buffer_get (library_lower_definition ctx target) 2 5))
+                        (let ((pushed (library_lower_arg_values ctx fun args depth)))
+                            (if (< pushed 0) pushed
+                                (let ((loaded (library_lower_arg_registers ctx 0 count)))
+                                    (if (< loaded 0) loaded (library_lower_call_branch ctx target count)))))
+                        -55)))
+            -52)))
+
+(defn library_lower_binary_word ((code :i64)) :i64
+    (if (= code 1) #x8b000120 (if (= code 2) #xcb000120
+        (if (= code 5) #xca000120 (if (= code 6) #x8a000120
+            (if (= code 7) #xaa000120 (if (= code 8) #x9b007d20
+                (if (= code 9) #x9ac00d20 0))))))))
+
+(defn library_lower_binary_op ((ctx :i64) (code :i64)) :i64
+    (if (if (= code 3) 1 (= code 4))
+        (let ((compare (library_lower_emit ctx #xeb00013f)))
+            (if (< compare 0) compare
+                (library_lower_emit ctx (if (= code 3) #x9a9fa7e0 #x9a9f17e0))))
+        (if (= code 10)
+            (let ((division (library_lower_emit ctx #x9ac00d2a)))
+                (if (< division 0) division (library_lower_emit ctx #x9b00a540)))
+            (library_lower_emit ctx (library_lower_binary_word code)))))
+
+(defn library_lower_binary ((ctx :i64) (fun :i64) (args :i64) (depth :i64) (code :i64)) :i64
+    (let ((arena (word_buffer_get ctx 1 16)))
+        (if (= (library_lower_count_args arena args 0) 2)
+            (let ((first (library_lower_expr ctx fun (library_owner_car arena args) depth)))
+                (if (< first 0) first
+                    (let ((saved (library_lower_emit ctx #xf81f0fe0)))
+                        (if (< saved 0) saved
+                            (let ((second (library_lower_expr ctx fun (library_lower_form_at arena args 1) depth)))
+                                (if (< second 0) second
+                                    (let ((unstacked (library_lower_emit ctx #xf84107e9)))
+                                        (if (< unstacked 0) unstacked (library_lower_binary_op ctx code)))))))))
+            -55)))
+
+; Non-tail conditional values use a local join; tail branches have separate return edges.
+(defn library_lower_if_value ((ctx :i64) (fun :i64) (args :i64) (depth :i64)) :i64
+    (let ((arena (word_buffer_get ctx 1 16)))
+        (if (= (library_lower_count_args arena args 0) 3)
+            (let ((test (library_lower_expr ctx fun (library_owner_car arena args) depth)))
+                (if (< test 0) test
+                    (let ((site (library_lower_site ctx)))
+                        (let ((placeholder (library_lower_emit ctx 0)))
+                            (let ((yes (library_lower_expr ctx fun (library_lower_form_at arena args 1) depth)))
+                                (if (< yes 0) yes
+                                    (let ((jump (library_lower_site ctx)))
+                                        (let ((skip (library_lower_emit ctx 0)))
+                                            (let ((patched (library_lower_patch ctx site (library_lower_site ctx) 1))
+                                                  (no (library_lower_expr ctx fun (library_lower_form_at arena args 2) depth)))
+                                                (if (< no 0) no
+                                                    (library_lower_patch ctx jump (library_lower_site ctx) 0)))))))))))
+            -55)))
+
+(defn library_lower_expr ((ctx :i64) (fun :i64) (expr :i64) (depth :i64)) :i64
+    (if (< depth 40)
+        (let ((arena (word_buffer_get ctx 1 16)))
+            (let ((kind (library_owner_kind arena expr)))
+                (if (= kind 3) (library_lower_i64 ctx (library_owner_scalar arena expr))
+                    (if (= kind 7)
+                        (let ((param (library_lower_param ctx fun expr)))
+                            (if (< param 0) param
+                                (let ((addr (library_lower_emit ctx (+ #xd10003a9 (* 16384 param)))))
+                                    (if (< addr 0) addr (library_lower_emit ctx #xf9400120)))))
+                        (if (= kind 2)
+                            (let ((op (library_owner_car arena expr)) (args (library_owner_cdr arena expr)))
+                                (let ((code (library_lower_operator arena op)))
+                                    (if (= code 0) (library_lower_if_value ctx fun args (+ depth 1))
+                                        (if (< 0 code)
+                                            (if (< (library_lower_param ctx fun op) 0)
+                                                (library_lower_binary ctx fun args (+ depth 1) code) -52)
+                                            (library_lower_call ctx fun op args (+ depth 1))))))
+                            -52)))))
+        -53))
+
+(defn library_lower_tail_save_args ((ctx :i64) (index :i64) (n :i64)) :i64
+    (if (= index n) 0
+        (let ((imm (bit-and (* -16 (+ index 1)) 511)))
+            (let ((status (library_lower_emit ctx (+ #xf80003a0 (+ (* imm 4096) index)))))
+                (if (< status 0) status (library_lower_tail_save_args ctx (+ index 1) n))))))
+
+(defn library_lower_tail_self ((ctx :i64) (fun :i64) (args :i64) (depth :i64)) :i64
+    (let ((arena (word_buffer_get ctx 1 16)) (row (library_lower_definition ctx fun)))
+        (let ((n (word_buffer_get row 2 5)))
+            (if (= n (library_lower_count_args arena args 0))
+                (let ((spilled (library_lower_arg_values ctx fun args depth)))
+                    (if (< spilled 0) spilled
+                        (let ((loaded (library_lower_arg_registers ctx 0 n)))
+                            (if (< loaded 0) loaded
+                                (let ((saved (library_lower_tail_save_args ctx 0 n)))
+                                    (if (< saved 0) saved
+                                        (let ((reset (library_lower_emit ctx (+ #xd10003bf (* 16384 n)))))
+                                            (if (< reset 0) reset
+                                                (let ((site (library_lower_site ctx))
+                                                      (body (+ (+ (word_buffer_get row 3 5) 2) n)))
+                                                    (library_lower_emit ctx (+ #x14000000 (bit-and (- body site) 67108863))))))))))))
+                -55))))
+
+(defn library_lower_tail_if ((ctx :i64) (fun :i64) (args :i64) (depth :i64)) :i64
+    (let ((arena (word_buffer_get ctx 1 16)))
+        (if (= (library_lower_count_args arena args 0) 3)
+            (let ((test (library_lower_expr ctx fun (library_owner_car arena args) depth)))
+                (if (< test 0) test
+                    (let ((site (library_lower_site ctx)))
+                        (let ((branch (library_lower_emit ctx 0)))
+                            (let ((yes (library_lower_tail ctx fun (library_lower_form_at arena args 1) depth)))
+                                (if (< yes 0) yes
+                                    (let ((patched (library_lower_patch ctx site (library_lower_site ctx) 1)))
+                                        (if (< patched 0) patched
+                                            (library_lower_tail ctx fun (library_lower_form_at arena args 2) depth)))))))))
+            -55)))
+
+(defn library_lower_tail_normal ((ctx :i64) (fun :i64) (expr :i64) (depth :i64)) :i64
+    (let ((done (library_lower_expr ctx fun expr depth)))
+        (if (< done 0) done
+            (let ((relative (if (= (word_buffer_get ctx 4 16) 0) 0
+                                (- (word_buffer_get (library_lower_definition ctx fun) 4 5) (library_lower_site ctx)))))
+                (library_lower_emit ctx (+ #x14000000 (bit-and relative 67108863)))))))
+
+(defn library_lower_tail ((ctx :i64) (fun :i64) (expr :i64) (depth :i64)) :i64
+    (if (< depth 40)
+        (let ((arena (word_buffer_get ctx 1 16)))
+            (if (= (library_owner_kind arena expr) 2)
+                (let ((op (library_owner_car arena expr)))
+                    (if (= (library_lower_operator arena op) 0)
+                        (library_lower_tail_if ctx fun (library_owner_cdr arena expr) (+ depth 1))
+                        (if (library_lower_symbol_same arena op (library_lower_form_name ctx fun))
+                            (if (< (library_lower_param ctx fun op) 0)
+                                (library_lower_tail_self ctx fun (library_owner_cdr arena expr) (+ depth 1)) -52)
+                            (library_lower_tail_normal ctx fun expr depth))))
+                (library_lower_tail_normal ctx fun expr depth)))
+        -53))
+
+(defn library_lower_spill_params ((ctx :i64) (index :i64) (count :i64)) :i64
+    (if (= index count) 0
+        (let ((saved (library_lower_emit ctx (+ #xf81f0fe0 index))))
+            (if (< saved 0) saved (library_lower_spill_params ctx (+ index 1) count)))))
+
+(defn library_lower_function ((ctx :i64) (fun :i64)) :i64
+    (let ((row (library_lower_definition ctx fun))
+          (arena (word_buffer_get ctx 1 16))
+          (pass (word_buffer_get ctx 4 16)))
+        (let ((start (library_lower_site ctx)))
+            (if (if (= pass 0) (= (word_buffer_set row 3 5 start) 0)
+                    (= start (word_buffer_get row 3 5)))
+                (let ((stack (library_lower_emit ctx #xa9bf7bfd))
+                      (frame (library_lower_emit ctx #x910003fd))
+                      (params (library_lower_spill_params ctx 0 (word_buffer_get row 2 5))))
+                    (if (< params 0) params
+                        (let ((body (library_lower_form_at arena (word_buffer_get row 0 5) 4)))
+                            (let ((status (library_lower_tail ctx fun body 0)))
+                                (if (< status 0) status
+                                    (let ((finish (library_lower_site ctx)))
+                                        (if (if (= pass 0) (= (word_buffer_set row 4 5 finish) 0)
+                                                (= finish (word_buffer_get row 4 5)))
+                                            (let ((sp (library_lower_emit ctx #x910003bf))
+                                                  (caller (library_lower_emit ctx #xa8c17bfd)))
+                                                (library_lower_emit ctx #xd65f03c0))
+                                            -52)))))))
+                -52))))
+
+(defn library_lower_functions ((ctx :i64) (index :i64)) :i64
+    (if (= index (word_buffer_get ctx 2 16)) 0
+        (let ((status (library_lower_function ctx index)))
+            (if (< status 0) status (library_lower_functions ctx (+ index 1))))))
+
+(defn library_lower_exports ((ctx :i64) (index :i64)) :i64
+    (if (= index (word_buffer_get ctx 2 16)) 0
+        (let ((defn_row (library_lower_definition ctx index))
+              (out (+ ctx (+ 45064 (* index 104))))
+              (arena (word_buffer_get ctx 1 16)) (name (library_lower_form_name ctx index)))
+            (let ((a (word_buffer_set out 0 13 (word_buffer_get defn_row 1 5)))
+                  (b (word_buffer_set out 1 13 (word_buffer_get defn_row 2 5)))
+                  (c (word_buffer_set out 2 13 (* 4 (word_buffer_get defn_row 3 5))))
+                  (size (library_lower_symbol_size arena name)))
+                (let ((d (word_buffer_set out 3 13 size))
+                      (copied (library_owner_copy (+ out 32) (library_lower_symbol_data arena name) size)))
+                    (library_lower_exports ctx (+ index 1)))))))
+
+(defn library_lower_compile_plan ((ctx :i64) (owner :i64) (plan :i64) (count :i64)) :i64
+    (let ((a (word_buffer_set ctx 0 16 owner))
+          (b (word_buffer_set ctx 1 16 (word_buffer_get owner 3 8))))
+        (let ((registered (library_lower_register_plan ctx plan count 0)))
+            (if (< registered 0) registered
+                (let ((layout (library_lower_functions ctx 0)))
+                    (if (< layout 0) layout
+                        (let ((first_size (library_lower_site ctx)))
+                            (let ((p (word_buffer_set ctx 4 16 1)) (r (word_buffer_set ctx 3 16 0)))
+                                (let ((compiled (library_lower_functions ctx 0)))
+                                    (if (< compiled 0) compiled
+                                        (if (= first_size (library_lower_site ctx))
+                                            (library_lower_exports ctx 0)
+                                            -52)))))))))))
+
+(defn library_lower_publish ((ctx :i64) (code :i64) (exports :i64)) :i64
+    (let ((words (library_lower_site ctx)) (functions (word_buffer_get ctx 2 16)))
+        (let ((written (library_owner_copy (+ code 8) (+ ctx 8192) (* 8 words)))
+              (table (library_owner_copy (+ exports 8) (+ ctx 45064) (* functions 104))))
+            (let ((final_size (word_buffer_set code 0 4097 words)))
+                (word_buffer_set exports 0 1665 functions)))))
+
+(defn library_lower_attempt ((input :i64) (count :i64) (root :i64) (owner :i64)
+                             (code :i64) (exports :i64) (ctx :i64)) :i64
+    (let ((env (library_owner_open)))
+        (if (< env 0) env
+            (let ((plan (+ owner 20000)))
+                (let ((planned (library_owner_execute_plan owner input count root plan env)))
+                    (let ((status (if (< planned 0) planned (library_lower_compile_plan ctx owner plan count))))
+                        (let ((released (library_owner_unmap env (library_owner_span))))
+                            (if (= released 0)
+                                (if (= status 0) (library_lower_publish ctx code exports) status)
+                                -53))))))))
+
+(defn library_lower_work ((input :i64) (count :i64) (root :i64) (code :i64) (exports :i64)) :i64
+    (let ((base (library_owner_map 0 98304 3 34 -1 0)))
+        (if (< 0 base)
+            (let ((status (library_lower_attempt input count root base code exports (+ base 32768))))
+                (let ((released (library_owner_unmap base 98304)))
+                    (if (= released 0) status -53)))
+            -53)))
+
+(defn library_lower_disjoint ((input :i64) (count :i64) (code :i64) (exports :i64) (at :i64)) :i64
+    (if (= count at) 1
+        (let ((name (library_owner_input_field input at 0)) (size (library_owner_input_field input at 1))
+              (source (library_owner_input_field input at 2)) (bytes (library_owner_input_field input at 3)))
+            (if (if (library_envelope_disjoint code 32776 name size)
+                    (if (library_envelope_disjoint code 32776 source bytes)
+                        (if (library_envelope_disjoint exports 13320 name size)
+                            (library_envelope_disjoint exports 13320 source bytes) 0) 0) 0)
+                (library_lower_disjoint input count code exports (+ at 1)) 0))))
+
+; code receives u32 machine words in i64 slots; exports receives source
+; order records (input ordinal, arity, byte offset, name size, name[72]).
+; No published outputs on compile/validation failure.
+(defn closed_library_owner_lower_snapshot_set ((input :i64) (count :i64) (root :i64)
+                                               (code :i64) (exports :i64)) :i64
+    (if (if (if (< 0 count) (< count 33) 0)
+            (if (if (< -1 root) (< root count) 0)
+                (if (word_buffer_valid input 128)
+                    (if (word_buffer_valid code 4097) (word_buffer_valid exports 1665) 0) 0) 0) 0)
+        (if (if (library_envelope_disjoint input 1024 code 32776)
+                (if (library_envelope_disjoint input 1024 exports 13320)
+                    (library_envelope_disjoint code 32776 exports 13320) 0) 0)
+            (if (= (library_owner_spans input count exports 0 0) 0)
+                (if (library_lower_disjoint input count code exports 0)
+                    (library_lower_work input count root code exports)
+                    -52)
+                -52)
+            -52)
+        -52))
