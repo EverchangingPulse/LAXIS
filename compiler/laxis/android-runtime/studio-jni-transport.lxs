@@ -263,3 +263,34 @@
                 (let ((reply (sj_current_stage jni array memory)))
                     (let ((released (sj_unmap memory 1052672))) reply))
                 0))))
+
+; Saved memory consumes two independently scoped immutable snapshots.
+; Layout: scratch wire + private environment at 64; bounded arena at 20480;
+; meter at 1105920; 8 MiB journal at 1110016; reply at 9498624.
+(defn sj_memory_display_reply ((jni :i64) (memory :i64) (arena :i64)
+                               (value :i64)) :i64
+    (let ((wire (sj_init_wire memory (+ memory 9498624) 131072)))
+        (if (= (sj_memory_json arena value memory) 0) (sj_reply jni memory) 0)))
+
+(defn sj_memory_view_stage ((jni :i64) (journal :i64) (meter :i64)
+                             (memory :i64)) :i64
+    (let ((journal_data (+ memory 1110016)) (meter_data (+ memory 1105920))
+          (arena (+ memory 20480)) (env (+ memory 64)))
+        (let ((journal_size (sj_copy jni journal 8388608 journal_data)))
+            (if (< journal_size 0) 0
+                (let ((meter_size (sj_copy jni meter 4096 meter_data)))
+                    (if (< meter_size 0) 0
+                        (if (= (sj_goal_arena_init arena 1081376 1024 1048576) 0)
+                            (if (= (sj_goal_env_init env arena (+ memory 18624) 16 (+ memory 18944) 32) 0)
+                                (let ((value (sj_memory_project env journal_data journal_size meter_data meter_size)))
+                                    (if (< value 0) 0
+                                        (sj_memory_display_reply jni memory arena value)))
+                                0) 0)))))))
+
+(defn sj_saved_memory ((jni :i64) (type :i64) (journal :i64) (meter :i64)) :i64
+    (if (if (= journal 0) 1 (= meter 0)) 0
+        (let ((memory (sj_map 0 9629696 3 34 -1 0)))
+            (if (< 0 memory)
+                (let ((reply (sj_memory_view_stage jni journal meter memory)))
+                    (let ((released (sj_unmap memory 9629696))) reply))
+                0))))

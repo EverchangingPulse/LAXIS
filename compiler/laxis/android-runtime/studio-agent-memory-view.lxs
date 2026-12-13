@@ -1,0 +1,296 @@
+; Owner-only projection. Both snapshots already belong to the authenticated
+; request. The meter must never be inferred from conversation counters.
+(defn memory_emit_literal ((sink :i64) (address :i64) (index :i64)) :i64
+    (let ((byte (literal_byte address index)))
+        (if (= byte 0) 0
+            (let ((status (memory_sink_byte sink byte)))
+                (if (< status 0) status (memory_emit_literal sink address (+ index 1)))))))
+
+(defn memory_literal ((sink :i64) (id :i64)) :i64
+    (memory_emit_literal sink (memory_literal_address id) 0))
+
+(defn memory_text_literal ((env :i64) (id :i64)) :i64
+    (let ((sink (memory_sink_new)))
+        (if (= sink 0) -53 (memory_sink_done env sink (memory_literal sink id)))))
+
+(defn memory_emit_raw ((sink :i64) (base :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 0
+        (let ((status (memory_sink_byte sink (literal_byte base at))))
+            (if (< status 0) status (memory_emit_raw sink base (+ at 1) end)))))
+
+(defn memory_aligned_head ((base :i64) (at :i64)) :i64
+    (if (= (bit-and (literal_byte base at) 192) 128)
+        (memory_aligned_head base (- at 1)) at))
+
+(defn memory_aligned_tail ((base :i64) (at :i64)) :i64
+    (if (= (bit-and (literal_byte base at) 192) 128)
+        (memory_aligned_tail base (+ at 1)) at))
+
+(defn memory_brief_text_into ((sink :i64) (base :i64) (size :i64)) :i64
+    (let ((first (memory_emit_raw sink base 0 (memory_aligned_head base 2500))))
+        (if (< first 0) first
+            (let ((marker (memory_literal sink 0)))
+                (if (< marker 0) marker
+                    (memory_emit_raw sink base (memory_aligned_tail base (- size 2500)) size))))))
+
+(defn memory_brief_text ((env :i64) (value :i64) (work :i64)) :i64
+    (if (< value 0) value
+        (let ((arena (memory_environment_arena env)))
+            (let ((base (memory_text_view arena value work)))
+                (let ((size (word_buffer_get work 1 2)))
+                    (if (< 5000 size)
+                        (let ((sink (memory_sink_new)))
+                            (if (= sink 0) -53
+                                (memory_sink_done env sink (memory_brief_text_into sink base size))))
+                        value))))))
+
+(defn memory_receipts_rows ((source :i64) (size :i64) (at :i64) (close :i64)
+                            (sink :i64) (first :i64) (work :i64)) :i64
+    (let ((start (memory_gap source size at)))
+        (if (< start size)
+            (if (= (literal_byte source start) close)
+                (if (= (+ start 1) size)
+                    (if first (memory_literal sink 3) (memory_sink_byte sink 10))
+                    -52)
+                (let ((end (memory_quote source size start)))
+                    (if (< end 0) end
+                        (let ((sep (if first 0 (memory_literal sink 4))))
+                            (if (< sep 0) sep
+                                (let ((status (memory_read_text_into (+ source start)
+                                                                    (- end start) sink 0 work)))
+                                    (if (< status 0) status
+                                        (memory_receipts_rows source size end close sink 0 work))))))))
+            -52)))
+
+(defn memory_receipts ((source :i64) (size :i64) (sink :i64) (work :i64)) :i64
+    (if (memory_nil source size) (memory_literal sink 3)
+        (if (< 0 size)
+            (let ((close (memory_close (literal_byte source 0))))
+                (if (< close 0) close
+                    (memory_receipts_rows source size 1 close sink 1 work))) -52)))
+
+(defn memory_recovery_inflight ((source :i64) (size :i64) (sink :i64)
+                                 (work :i64)) :i64
+    (if (= size 2)
+        (if (if (= (literal_byte source 0) 34) (= (literal_byte source 1) 34) 0)
+            0 -52)
+        (let ((label (memory_literal sink 5)))
+            (if (< label 0) label
+                (let ((value (memory_read_text_into source size sink 0 work)))
+                    (if (< value 0) value (memory_sink_byte sink 10)))))))
+
+(defn memory_recovery_into ((source :i64) (fields :i64) (sink :i64)
+                             (work :i64)) :i64
+    (let ((prefix (memory_literal sink 1)))
+        (if (< prefix 0) prefix
+            (let ((header (memory_literal sink 2)))
+                (if (< header 0) header
+                    (let ((receipt (word_buffer_get fields 14 26)) (end (word_buffer_get fields 15 26)))
+                        (let ((seen (memory_receipts (+ source receipt) (- end receipt) sink work)))
+                            (if (< seen 0) seen
+                                (let ((inflight (word_buffer_get fields 16 26))
+                                      (last (word_buffer_get fields 17 26)))
+                                    (memory_recovery_inflight (+ source inflight)
+                                        (- last inflight) sink work))))))))))
+
+(defn memory_recovery ((env :i64) (source :i64) (fields :i64) (work :i64)) :i64
+    (let ((sink (memory_sink_new)))
+        (if (= sink 0) -53
+            (memory_brief_text env
+                (memory_sink_done env sink (memory_recovery_into source fields sink work))
+                work))))
+
+(defn memory_pending_rows ((env :i64) (source :i64) (fields :i64)
+                            (work :i64)) :i64
+    (let ((first (word_buffer_get fields 12 26)) (end (word_buffer_get fields 13 26)))
+        (let ((pending (memory_read_text env (+ source first) (- end first) 1 work)))
+            (if (< pending 0) pending
+                (if (= (memory_arena_size (memory_environment_arena env) pending) 0) 0
+                    (let ((user (memory_display_row env (memory_text_literal env 6) pending)))
+                        (if (< user 0) user
+                            (let ((reply (memory_recovery env source fields work)))
+                                (let ((assistant (memory_display_row env (memory_text_literal env 7) reply)))
+                                    (if (< assistant 0) assistant
+                                        (let ((tail (memory_pair env assistant 0)))
+                                            (if (< tail 0) tail (memory_pair env user tail)))))))))))))
+
+(defn memory_integer_digits ((source :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 1
+        (let ((byte (literal_byte source at)))
+            (if (if (< 47 byte) (< byte 58) 0)
+                (memory_integer_digits source (+ at 1) end) 0))))
+
+(defn memory_integer_bound ((source :i64) (at :i64) (negative :i64)) :i64
+    (if (= at 19) 1
+        (let ((value (literal_byte source at))
+              (bound (if negative (literal_byte "9223372036854775808" at)
+                         (literal_byte "9223372036854775807" at))))
+            (if (< value bound) 1
+                (if (= value bound) (memory_integer_bound source (+ at 1) negative) 0)))))
+
+(defn memory_integer ((source :i64) (size :i64)) :i64
+    (if (< 0 size)
+        (let ((first (if (= (literal_byte source 0) 45) 1 0)))
+            (if (< first size)
+                (if (= (literal_byte source first) 48) (= size 1)
+                    (let ((digits (- size first)) (valid (memory_integer_digits source first size)))
+                        (if valid
+                            (if (< digits 19) 1
+                                (if (= digits 19) (memory_integer_bound (+ source first) 0 first) 0))
+                            0))) 0)) 0))
+
+(defn memory_counter_positive ((source :i64) (first :i64) (end :i64)) :i64
+    (if (< first end)
+        (let ((head (literal_byte source first)))
+            (if (= head 45) 0 (= (= head 48) 0)))
+        0))
+
+(defn memory_usage_number ((sink :i64) (label :i64) (source :i64) (first :i64)
+                           (end :i64)) :i64
+    (let ((prefix (memory_literal sink label)))
+        (if (< prefix 0) prefix
+            (if (= first end) (memory_sink_byte sink 48)
+                (let ((ptr (+ source first)))
+                    (if (memory_integer ptr (- end first))
+                        (memory_emit_raw sink source first end) -52))))))
+
+(defn memory_usage_unknown ((sink :i64) (prefix :i64) (suffix :i64) (source :i64)
+                            (first :i64) (end :i64)) :i64
+    (if (= first end) 0
+        (if (memory_integer (+ source first) (- end first))
+            (if (memory_counter_positive source first end)
+                (let ((number (memory_usage_number sink prefix source first end)))
+                    (if (< number 0) number (memory_literal sink suffix))) 0)
+            -52)))
+
+(defn memory_meter_fields ((source :i64) (size :i64) (at :i64)
+                            (close :i64) (out :i64) (index :i64)) :i64
+    (let ((start (memory_gap source size at)))
+        (if (< start size)
+            (if (= index 4)
+                (if (= (literal_byte source start) close)
+                    (if (= (memory_gap source size (+ start 1)) size) 0 -52) -52)
+                (let ((end (memory_checkpoint_value source size start 1)))
+                    (if (< end 0) end
+                        (if (if (if (= index 0) 1 (= index 3))
+                                (memory_integer (+ source start) (- end start)) 1)
+                            (let ((a (word_buffer_set out (* index 2) 8 start))
+                                  (b (word_buffer_set out (+ (* index 2) 1) 8 end)))
+                                (memory_meter_fields source size end close out (+ index 1))) -52))))
+            -52)))
+
+(defn memory_meter ((source :i64) (size :i64) (out :i64)) :i64
+    (if (= size 0) (memory_clear_words out 0 8)
+        (if (if (< 0 size) (< size 4097) 0)
+            (let ((start (memory_gap source size 0)))
+                (if (< start size)
+                    (let ((close (memory_close (literal_byte source start))))
+                        (if (< close 0) close
+                            (let ((version (memory_gap source size (+ start 1))))
+                                (let ((end (memory_checkpoint_value source size version 1)))
+                                    (if (if (= end (+ version 1))
+                                            (= (literal_byte source version) 49) 0)
+                                        (memory_meter_fields source size end close out 0) -52))))) -52))
+            -53)))
+
+(defn memory_usage_account ((sink :i64) (meter :i64) (fields :i64)
+                             (pending :i64)) :i64
+    (let ((total (memory_usage_number sink 14 meter (word_buffer_get fields 0 8)
+                                     (word_buffer_get fields 1 8))))
+        (if (< total 0) total
+            (let ((unknown (memory_usage_unknown sink 12 15 meter (word_buffer_get fields 6 8)
+                                                 (word_buffer_get fields 7 8))))
+                (if (< unknown 0) unknown
+                    (if pending (memory_literal sink 16) 0))))))
+
+(defn memory_usage_chat ((sink :i64) (source :i64) (fields :i64)) :i64
+    (let ((total (memory_usage_number sink 8 source (word_buffer_get fields 8 26)
+                                     (word_buffer_get fields 9 26))))
+        (if (< total 0) total
+            (let ((input (memory_usage_number sink 9 source (word_buffer_get fields 4 26)
+                                             (word_buffer_get fields 5 26))))
+                (if (< input 0) input
+                    (let ((output (memory_usage_number sink 10 source (word_buffer_get fields 6 26)
+                                                       (word_buffer_get fields 7 26))))
+                        (if (< output 0) output
+                            (memory_usage_unknown sink 11 13 source (word_buffer_get fields 10 26)
+                                                  (word_buffer_get fields 11 26)))))))))
+
+(defn memory_usage ((env :i64) (source :i64) (fields :i64) (meter :i64)
+                     (meter_fields :i64) (pending :i64)) :i64
+    (let ((sink (memory_sink_new)))
+        (if (= sink 0) -53
+            (let ((chat (memory_usage_chat sink source fields)))
+                (memory_sink_done env sink
+                    (if (< chat 0) chat (memory_usage_account sink meter meter_fields pending)))))))
+
+(defn memory_clear_words ((data :i64) (at :i64) (words :i64)) :i64
+    (if (= at words) 0
+        (let ((cleared (word_buffer_set data at words 0)))
+            (memory_clear_words data (+ at 1) words))))
+
+(defn memory_history_count ((source :i64) (fields :i64) (ring :i64)) :i64
+    (let ((start (word_buffer_get fields 2 26)) (end (word_buffer_get fields 3 26)))
+        (if (= start end) 0
+            (memory_history_scan (+ source start) (- end start) ring))))
+
+(defn memory_output ((env :i64) (history :i64) (usage :i64)) :i64
+    (if (< history 0) history
+        (if (< usage 0) usage
+            (let ((tail (memory_pair env usage 0)))
+                (if (< tail 0) tail (memory_pair env history tail))))))
+
+(defn memory_run ((env :i64) (source :i64) (meter :i64)
+                   (data :i64) (has_journal :i64)) :i64
+    (let ((fields data) (meter_fields (+ data 208)) (ring (+ data 272)) (work (+ data 1552)))
+        (let ((count (memory_history_count source fields ring)))
+            (if (< count 0) count
+                (let ((pending (if has_journal (memory_pending_rows env source fields work) 0)))
+                    (if (< pending 0) pending
+                        (let ((history (memory_display_history env ring count pending work)))
+                            (if (< history 0) history
+                                (memory_output env history
+                                    (memory_usage env source fields meter meter_fields pending))))))))))
+
+(defn memory_goal_fields ((source :i64) (size :i64) (at :i64)
+                           (close :i64) (index :i64)) :i64
+    (let ((start (memory_gap source size at)))
+        (if (< start size)
+            (if (= index 5)
+                (if (= (+ start 1) size) (= (literal_byte source start) close) 0)
+                (let ((end (memory_checkpoint_value source size start 1)))
+                    (if (< end 0) 0
+                        (let ((head (literal_byte source start)))
+                            (if (if (if (= index 0) 1 (= index 4)) (= head 34)
+                                    (if (if (= head 40) 1 (= head 91)) 1
+                                        (memory_nil (+ source start) (- end start))))
+                                (memory_goal_fields source size end close (+ index 1)) 0)))))
+            0)))
+
+(defn memory_goal_shape ((source :i64) (fields :i64)) :i64
+    (let ((first (word_buffer_get fields 22 26)) (end (word_buffer_get fields 23 26)))
+        (if (< first end)
+            (let ((close (memory_close (literal_byte source first))))
+                (if (< close 0) 0 (memory_goal_fields (+ source first) (- end first) 1 close 0)))
+            0)))
+
+(defn memory_journal_context ((env :i64) (source :i64) (fields :i64)) :i64
+    (let ((version (word_buffer_get fields 0 26)))
+        (if (< version 3) 1
+            (let ((first (word_buffer_get fields 20 26)) (end (word_buffer_get fields 21 26)))
+                (if (memory_context_shape (+ source first) (- end first))
+                    (if (= version 3) 1 (memory_goal_shape source fields))
+                    (if (= version 3)
+                        (= (memory_validate_tracking env (+ source first) (- end first) 2
+                                                     (+ fields 1552)) 1) 0))))))
+
+(defn studio_agent_memory_view ((env :i64) (source :i64) (size :i64)
+                               (meter :i64) (meter_size :i64) (data :i64)) :i64
+    (let ((journal (if (= size 0) (memory_clear_words data 0 26)
+                       (memory_checkpoint_scan source size data))))
+        (if (< journal 0) journal
+            (if (memory_journal_context env source data)
+                (let ((meter_status (memory_meter meter meter_size (+ data 208))))
+                    (if (< meter_status 0) meter_status
+                        (memory_run env source meter data (< 0 size))))
+                -52))))

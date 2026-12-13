@@ -1,0 +1,179 @@
+; Native saved memory display. Scan history rows without materializing the
+; complete journal; retain only the last forty rows' source spans. The
+; replay-visible checkpoint never executes any history/receipt contents.
+(defn memory_gap ((source :i64) (size :i64) (pos :i64)) :i64
+    (memory_checkpoint_gap source size pos))
+
+(defn memory_close ((opening :i64)) :i64
+    (if (= opening 40) 41 (if (= opening 91) 93 -52)))
+
+(defn memory_nil ((source :i64) (size :i64)) :i64
+    (if (= size 3)
+        (if (= (literal_byte source 0) 110)
+            (if (= (literal_byte source 1) 105)
+                (= (literal_byte source 2) 108) 0) 0) 0))
+
+(defn memory_quote ((source :i64) (size :i64) (at :i64)) :i64
+    (if (< at size)
+        (if (= (literal_byte source at) 34) (memory_checkpoint_value source size at 1) -52)
+        -52))
+
+(defn memory_ring_index ((row :i64)) :i64 (* 4 (word_rem row 40)))
+
+(defn memory_row_record ((source :i64) (size :i64) (at :i64) (end :i64)
+                          (ring :i64) (row :i64)) :i64
+    (let ((close (memory_close (literal_byte source at))) (slot (memory_ring_index row)))
+        (if (< close 0) close
+            (let ((role (memory_gap source end (+ at 1))))
+                (let ((role_end (memory_quote source end role)))
+                    (if (< role_end 0) role_end
+                        (let ((body (memory_gap source end role_end)))
+                            (let ((body_end (memory_quote source end body)))
+                                (if (< body_end 0) body_end
+                                    (let ((last (memory_gap source end body_end)))
+                                        (if (if (= (+ last 1) end)
+                                                (= (literal_byte source last) close) 0)
+                                            (let ((a (word_buffer_set ring slot 160 (+ source role)))
+                                                  (b (word_buffer_set ring (+ slot 1) 160 (- role_end role)))
+                                                  (c (word_buffer_set ring (+ slot 2) 160 (+ source body)))
+                                                  (d (word_buffer_set ring (+ slot 3) 160 (- body_end body))))
+                                                0)
+                                            -52)))))))))))
+
+(defn memory_history_scan_rows ((source :i64) (size :i64) (at :i64) (close :i64)
+                                 (ring :i64) (count :i64)) :i64
+    (let ((start (memory_gap source size at)))
+        (if (< start size)
+            (if (= (literal_byte source start) close)
+                (if (= (+ start 1) size) count -52)
+                (let ((end (memory_checkpoint_value source size start 1)))
+                    (if (< end 0) end
+                        (let ((saved (memory_row_record source size start end ring count)))
+                            (if (< saved 0) saved
+                                (memory_history_scan_rows source size end close ring (+ count 1)))))))
+            -52)))
+
+(defn memory_history_scan ((source :i64) (size :i64) (ring :i64)) :i64
+    (if (memory_nil source size) 0
+        (if (< 0 size)
+            (let ((close (memory_close (literal_byte source 0))))
+                (if (< close 0) close
+                    (memory_history_scan_rows source size 1 close ring 0)))
+            -52)))
+
+(defn memory_scalar_width ((cp :i64)) :i64
+    (if (< cp 128) 1 (if (< cp 2048) 2 (if (< cp 65536) 3 4))))
+
+(defn memory_text_measure ((arena :i64) (token :i64) (at :i64) (end :i64)
+                            (size :i64)) :i64
+    (if (= at end) size
+        (if (< at end)
+            (let ((cp (memory_layout_next arena token at)))
+                (if (< cp 0) -52
+                    (memory_text_measure arena token (word_div cp 2097152) end
+                        (+ size (memory_scalar_width (bit-and cp 2097151))))))
+            -52)))
+
+(defn memory_text_emit_span ((arena :i64) (token :i64) (sink :i64) (at :i64)
+                             (end :i64) (pos :i64) (tail :i64) (marker :i64)) :i64
+    (if (= at end) 0
+        (let ((scalar (memory_layout_next arena token at)))
+            (if (< scalar 0) -52
+                (let ((cp (bit-and scalar 2097151)))
+                    (let ((after (+ pos (memory_scalar_width cp))))
+                        (if (if (= tail 0) 1 (if (< after 2501) 1 (< (- tail 1) pos)))
+                            (let ((note (if (if marker (< (- tail 1) pos) 0)
+                                           (memory_literal sink 0) 0)))
+                                (if (< note 0) note
+                                    (let ((status (memory_utf8 sink cp)))
+                                        (if (< status 0) status
+                                            (memory_text_emit_span arena token sink
+                                                (word_div scalar 2097152) end after tail
+                                                (if (< (- tail 1) pos) 0 marker))))))
+                            (memory_text_emit_span arena token sink
+                                (word_div scalar 2097152) end after tail marker))))))))
+
+(defn memory_token_into ((arena :i64) (token :i64) (sink :i64) (brief :i64)) :i64
+    (if (arena_quoted_text arena token)
+        (let ((end (- (memory_lexeme_length arena token) 1)))
+            (if brief
+                (let ((size (memory_text_measure arena token 1 end 0)))
+                    (if (< size 0) size
+                        (let ((tail (if (< 5000 size) (- size 2500) 0)))
+                            (memory_text_emit_span arena token sink 1 end 0 tail (if tail 1 0)))))
+                (memory_text_emit_span arena token sink 1 end 0 0 0)))
+        -52))
+
+(defn memory_read_text_into ((source :i64) (size :i64) (sink :i64)
+                              (brief :i64) (work :i64)) :i64
+    (if (if (< 1 size) (< size 262145) 0)
+        (let ((arena (memory_reader_allocate size 1)))
+            (if (= arena 0) -53
+                (let ((token (memory_reader_parse arena source size 1 1 work)))
+                    (let ((status (if (< token 1) -52 (memory_token_into arena token sink brief))))
+                        (let ((released (memory_release arena))) status)))))
+        -53))
+
+(defn memory_read_text ((env :i64) (source :i64) (size :i64) (brief :i64)
+                         (work :i64)) :i64
+    (let ((sink (memory_sink_new)))
+        (if (= sink 0) -53
+            (memory_sink_done env sink (memory_read_text_into source size sink brief work)))))
+
+(defn memory_display_row ((env :i64) (role :i64) (body :i64)) :i64
+    (if (< role 0) role
+        (if (< body 0) body
+            (let ((tail (memory_pair env body 0)))
+                (if (< tail 0) tail (memory_pair env role tail))))))
+
+(defn memory_row_from_ring ((env :i64) (ring :i64) (row :i64) (work :i64)) :i64
+    (let ((slot (memory_ring_index row)))
+        (let ((role (memory_read_text env (word_buffer_get ring slot 160)
+                    (word_buffer_get ring (+ slot 1) 160) 0 work)))
+            (if (< role 0) role
+                (memory_display_row env role
+                    (memory_read_text env (word_buffer_get ring (+ slot 2) 160)
+                        (word_buffer_get ring (+ slot 3) 160) 1 work))))))
+
+(defn memory_history_append ((env :i64) (ring :i64) (index :i64)
+                             (start :i64) (tail :i64) (work :i64)) :i64
+    (if (= index start) tail
+        (let ((row (memory_row_from_ring env ring (- index 1) work)))
+            (if (< row 0) row
+                (let ((out (memory_pair env row tail)))
+                    (if (< out 0) out
+                        (memory_history_append env ring (- index 1) start out work)))))))
+
+(defn memory_display_weights ((env :i64) (arena :i64) (rows :i64) (weights :i64)
+                               (index :i64) (sum :i64)) :i64
+    (if (= rows 0) sum
+        (let ((representation (memory_data_repr env (arena_car arena rows))))
+            (if (< representation 0) representation
+                (let ((size (+ 1 (memory_arena_size arena representation))))
+                    (let ((stored (word_buffer_set weights index 40 size)))
+                        (if (< stored 0) -53
+                            (memory_display_weights env arena (arena_cdr arena rows)
+                                weights (+ index 1) (+ sum size)))))))))
+
+(defn memory_display_trim ((arena :i64) (rows :i64) (count :i64)
+                            (weights :i64) (index :i64) (bytes :i64)) :i64
+    (if (if (< 2 count) (< 18000 bytes) 0)
+        (let ((removed (+ (word_buffer_get weights index 40)
+                          (word_buffer_get weights (+ index 1) 40))))
+            (memory_display_trim arena (arena_cdr arena (arena_cdr arena rows)) (- count 2)
+                weights (+ index 2) (- bytes removed)))
+        rows))
+
+(defn memory_display_history ((env :i64) (ring :i64) (history_count :i64)
+                               (pending :i64) (work :i64)) :i64
+    ; A pending checkpoint appends two rows, preserving the parity of the
+    ; original even-pair eviction. Keep 40 or 39 before measuring bytes.
+    (let ((total (+ history_count (if pending 2 0))))
+        (let ((kept (if (< 40 total) (- 40 (bit-and total 1)) total)))
+            (let ((start (- total kept)))
+                (let ((history (memory_history_append env ring history_count start pending work)))
+                    (if (< history 0) history
+                        (let ((arena (memory_environment_arena env)) (weights (+ work 64)))
+                            (let ((size (memory_display_weights env arena history weights 0 1)))
+                                (if (< size 0) size
+                                    (memory_display_trim arena history kept weights 0 size))))))))))

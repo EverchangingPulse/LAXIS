@@ -648,9 +648,17 @@ final class ChatGptConnection implements AutoCloseable {
         require(journals.edit().putString(mailboxKey,next.toString()).commit(),"Unable to save steering acknowledgement");
         mailbox=next;return true;
     }
+    private static native byte[] nativeSavedMemory(byte[] checkpoint,byte[] accountMeter);
     private void restoreMemory(String project,boolean shell)throws Exception {
+        String account=meterKey();
         String key=conversationKey(project,shell,"current","");
-        JSONArray result=LispServices.invoke(document("assistant.lxs"),assistantImage(),Arrays.asList("agent-memory-view",journal(key),journal(meterKey())),args->{throw new SafeError("Unexpected memory service operation");});
+        if(!account.equals(meterKey()))return;
+        byte[] response=nativeSavedMemory(
+            archive.readGoalCheckpoint(key,journals.getString(key,"")),
+            archive.readMemoryMeter(account,journals.getString(account,"")));
+        if(response==null)throw new IOException("Unable to read saved memory or usage. The checkpoint may be damaged, oversized, or from an unsupported version. Saved data was not changed.");
+        if(!account.equals(meterKey())||!key.equals(conversationKey(project,shell,"current","")))return;
+        JSONArray result=new JSONArray(new String(response,StandardCharsets.UTF_8));
         StringBuilder entries=new StringBuilder("(");JSONArray history=result.getJSONArray(0);
         for(int i=0;i<history.length();i++){JSONArray item=history.getJSONArray(i);entries.append('(').append(ChatAuthCrypto.lispString(item.getString(0))).append(' ').append(ChatAuthCrypto.lispString(item.getString(1))).append(") ");}
         post("chat-memory-result","("+ChatAuthCrypto.lispString(project)+" "+shell+" "+entries.append(')')+" "+ChatAuthCrypto.lispString(result.getString(1))+")");conversationScope=key;

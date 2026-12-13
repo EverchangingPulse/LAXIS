@@ -558,6 +558,8 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-agent-checkpoint-scan.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-agent-checkpoint-goal.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-agent-catalog-current.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-agent-memory-history.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-agent-memory-view.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-layout-compare.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-agent-data.lxs"
             VERBATIM)

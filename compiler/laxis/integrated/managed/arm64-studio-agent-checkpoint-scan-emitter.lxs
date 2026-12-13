@@ -12,4 +12,10 @@
             "    str x30,[sp,#-80]!\n    add x3,sp,#8\n"
             "    bl laxis_reader_studio_checkpoint_scan\n    ldr x30,[sp],#80\n    ret\n"
             ".size laxis_studio_checkpoint_scan,.-laxis_studio_checkpoint_scan\n"
-            ".hidden laxis_reader_studio_checkpoint_scan\n")))
+            ".hidden laxis_reader_studio_checkpoint_scan\n"
+            ".global laxis_studio_checkpoint_memory_scan\n.hidden laxis_studio_checkpoint_memory_scan\n"
+            ".type laxis_studio_checkpoint_memory_scan,%function\nlaxis_studio_checkpoint_memory_scan:\n"
+            "    str x30,[sp,#-224]!\n    add x3,sp,#8\n"
+            "    bl laxis_reader_studio_checkpoint_memory_scan\n    ldr x30,[sp],#224\n    ret\n"
+            ".size laxis_studio_checkpoint_memory_scan,.-laxis_studio_checkpoint_memory_scan\n"
+            ".hidden laxis_reader_studio_checkpoint_memory_scan\n")))

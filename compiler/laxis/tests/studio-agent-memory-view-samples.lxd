@@ -1,0 +1,14 @@
+; Synthetic journal/meter pairs for canonical Assistant memory differential.
+((kind studio-agent-memory-view-samples)
+ (rows
+   (no-journal "" "")
+   (account-without-conversation "" "(1 987 55 56 2)")
+   (separate-meter "(1 ((\"user\" \"What?\") (\"assistant\" \"Answer ☃\")) 12 38 50 3 \"\" nil \"\")"
+                   "(1 987 55 56 2)")
+   (interrupted "(1 ((\"user\" \"Earlier\")) 12 38 50 3 \"Pending\" (\"first\" \"second ☃\") \"tool:sync\")"
+                "(1 150 100 50 0)")
+   (empty-receipts "(1 nil 0 0 0 0 \"Pending\" nil \"\")" "")
+   (bad-journal "(8 nil 0 0 0 0 \"\" nil \"\")" "")
+   (bad-meter "(1 nil 0 0 0 0 \"\" nil \"\")" "(2 1 1 1 1)")
+   (bad-history "(1 (bad) 0 0 0 0 \"\" nil \"\")" "")
+   (bad-context "(5 nil 0 0 0 0 \"\" nil \"\" nil (\"\" \"\" (42)) (\"\" () () () \"idle\") nil)" "")))

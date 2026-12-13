@@ -185,14 +185,20 @@
                         (let ((end (checkpoint_atom source size at)))
                             (if (= end at) -52 end)))))) -52))
 
-(defn checkpoint_remember ((out :i64) (index :i64) (start :i64) (end :i64)) :i64
-    (let ((slot (if (= index 6) 2 (if (= index 10) 4 (if (= index 11) 6 0)))))
+(defn checkpoint_saved_slot ((index :i64) (words :i64)) :i64
+    (if (= words 8)
+        (if (= index 6) 2 (if (= index 10) 4 (if (= index 11) 6 0)))
+        (if (if (< 0 index) (< index 13) 0) (* index 2) 0)))
+
+(defn checkpoint_remember ((out :i64) (index :i64) (start :i64)
+                            (end :i64) (words :i64)) :i64
+    (let ((slot (checkpoint_saved_slot index words)))
         (if (= slot 0) 0
-            (let ((a (word_buffer_set out slot 8 start)))
-                (word_buffer_set out (+ slot 1) 8 end)))))
+            (let ((a (word_buffer_set out slot words start)))
+                (word_buffer_set out (+ slot 1) words end)))))
 
 (defn checkpoint_journal_rows ((source :i64) (size :i64) (out :i64) (at :i64)
-                                (close :i64) (index :i64) (rows :i64)) :i64
+                                (close :i64) (index :i64) (rows :i64) (words :i64)) :i64
     (let ((start (checkpoint_gap source size at)))
         (if (< start size)
             (if (= index rows)
@@ -201,47 +207,55 @@
                 (if (checkpoint_dot source size start) -52
                     (let ((end (checkpoint_value source size start 1)))
                         (if (< end 0) end
-                            (let ((saved (checkpoint_remember out index start end)))
-                                (checkpoint_journal_rows source size out end close (+ index 1) rows))))))
+                            (let ((saved (checkpoint_remember out index start end words)))
+                                (checkpoint_journal_rows source size out end close (+ index 1) rows words))))))
             -52)))
 
 (defn checkpoint_journal ((source :i64) (size :i64) (work :i64) (at :i64)
-                            (close :i64)) :i64
+                            (close :i64) (words :i64)) :i64
     (let ((start (checkpoint_gap source size at)))
         (if (< start size)
             (let ((end (checkpoint_value source size start 1)))
                 (if (= end (+ start 1))
                     (let ((version (- (literal_byte source start) 48)))
                         (if (if (< 0 version) (< version 6) 0)
-                            (let ((status (checkpoint_journal_rows source size work end close 1 (+ version 8))))
-                                (if (< status 0) status (word_buffer_set work 0 8 version))) -52))
+                            (let ((status (checkpoint_journal_rows source size work end close 1
+                                                                   (+ version 8) words)))
+                                (if (< status 0) status (word_buffer_set work 0 words version))) -52))
                     -52))
             -52)))
 
-(defn checkpoint_reset ((buffer :i64) (at :i64)) :i64
-    (if (= at 8) 0
-        (let ((saved (word_buffer_set buffer at 8 0))) (checkpoint_reset buffer (+ at 1)))))
+(defn checkpoint_reset ((buffer :i64) (at :i64) (words :i64)) :i64
+    (if (= at words) 0
+        (let ((saved (word_buffer_set buffer at words 0)))
+            (checkpoint_reset buffer (+ at 1) words))))
 
-(defn checkpoint_publish ((work :i64) (out :i64) (at :i64)) :i64
-    (if (= at 8) 0
-        (let ((saved (word_buffer_set out at 8 (word_buffer_get work at 8))))
-            (checkpoint_publish work out (+ at 1)))))
+(defn checkpoint_publish ((work :i64) (out :i64) (at :i64) (words :i64)) :i64
+    (if (= at words) 0
+        (let ((saved (word_buffer_set out at words (word_buffer_get work at words))))
+            (checkpoint_publish work out (+ at 1) words))))
 
-; out words: version, reserved 0, pending start/end, context start/end, goal
-; start/end. Absent fields are [0 0]. Return -53 for byte budget and -52 for
-; malformed framing. Invalid input never publishes a partial plan.
-(defn studio_checkpoint_scan ((source :i64) (size :i64) (out :i64) (work :i64)) :i64
+(defn checkpoint_scan_record ((source :i64) (size :i64) (out :i64)
+                             (work :i64) (words :i64)) :i64
     (if (< 8388608 size) -53
-        (if (if (word_buffer_valid out 8)
+        (if (if (word_buffer_valid out words)
                 (if (checkpoint_positive_span source size)
-                    (checkpoint_disjoint source size out 64) 0) 0)
+                    (checkpoint_disjoint source size out (* words 8)) 0) 0)
             (let ((start (checkpoint_gap source size 0)))
                 (if (< start size)
-                    (let ((opening (literal_byte source start)) (cleared (checkpoint_reset work 0)))
+                    (let ((opening (literal_byte source start)) (cleared (checkpoint_reset work 0 words)))
                         (if (if (= opening 40) 1 (= opening 91))
                             (let ((status (checkpoint_journal source size work (+ start 1)
-                                             (if (= opening 40) 41 93))))
-                                (if (< status 0) status (checkpoint_publish work out 0)))
+                                             (if (= opening 40) 41 93) words)))
+                                (if (< status 0) status (checkpoint_publish work out 0 words)))
                             -52))
                     -52))
             -52)))
+
+; Goal route keeps its original compact output: version/reserved and three
+; selected fields. Memory route retains positional start/end for fields 1–12.
+(defn studio_checkpoint_scan ((source :i64) (size :i64) (out :i64) (work :i64)) :i64
+    (checkpoint_scan_record source size out work 8))
+
+(defn studio_checkpoint_memory_scan ((source :i64) (size :i64) (out :i64) (work :i64)) :i64
+    (checkpoint_scan_record source size out work 26))

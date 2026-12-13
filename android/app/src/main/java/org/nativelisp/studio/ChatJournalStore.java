@@ -100,9 +100,17 @@ final class ChatJournalStore {
     }
 
     synchronized byte[] readGoalCheckpoint(String scope,String stored)throws IOException {
+        return readViewCheckpoint(scope,stored,CHECKPOINT_LIMIT);
+    }
+
+    synchronized byte[] readMemoryMeter(String scope,String stored)throws IOException {
+        return readViewCheckpoint(scope,stored,4096);
+    }
+
+    private byte[] readViewCheckpoint(String scope,String stored,int limit)throws IOException {
         if(!stored.startsWith(CHECKPOINT_PREFIX)){
             byte[] bytes=stored.getBytes(StandardCharsets.UTF_8);
-            if(bytes.length>CHECKPOINT_LIMIT)throw new IOException("Recovery checkpoint exceeds file storage limit");
+            if(bytes.length>limit)throw new IOException("Recovery checkpoint exceeds file storage limit");
             return bytes;
         }
         Path file=checkpointPath(scope,stored);
@@ -110,7 +118,7 @@ final class ChatJournalStore {
             throw new IOException("Recovery checkpoint is missing or is not a regular file");
         try(java.nio.channels.SeekableByteChannel channel=Files.newByteChannel(file,StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS)){
             long length=channel.size();
-            if(length<0||length>CHECKPOINT_LIMIT)throw new IOException("Recovery checkpoint exceeds file storage limit");
+            if(length<0||length>limit)throw new IOException("Recovery checkpoint exceeds file storage limit");
             java.nio.ByteBuffer bytes=java.nio.ByteBuffer.allocate((int)length);
             while(bytes.hasRemaining()){
                 if(channel.read(bytes)<=0)throw new IOException("Recovery checkpoint changed while reading");
