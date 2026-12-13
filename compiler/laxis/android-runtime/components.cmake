@@ -325,6 +325,15 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-studio-workspace-read-owner-emitter.lxs"
             VERBATIM)
         list(APPEND seed_sources "${workspace_enum}")
+        set(launch_source_owner "${CMAKE_CURRENT_BINARY_DIR}/${target}-launch-source-owner.S")
+        set(launch_source_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-source-reader-assembly.sh")
+        add_custom_command(
+            OUTPUT "${launch_source_owner}"
+            COMMAND "${laxis_seed_bash}" "${launch_source_driver}" --launch-source-owner "${seed_BOOTSTRAP}" "${launch_source_owner}"
+            DEPENDS "${launch_source_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-source-owner.lxs"
+            VERBATIM)
+        list(APPEND seed_sources "${launch_source_owner}")
         list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-transport.c"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-read.c")
         set(studio_allocator "studio_owner")

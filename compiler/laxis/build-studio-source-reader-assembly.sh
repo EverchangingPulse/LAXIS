@@ -4,13 +4,14 @@ profile=source
 case ${1:-} in
     --voice-lexer) profile=voice; shift ;;
     --structure-spans) profile=structure; shift ;;
+    --launch-source-owner) profile=launch-source-owner; shift ;;
     --active-probe) profile=active; shift ;;
     --workspace-enumeration) profile=workspace-enumeration; shift ;;
     --heap-live-owner-test) profile=heap-live-test; shift ;;
     --heap-roots-test) profile=heap-test; shift ;;
     --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -22,6 +23,10 @@ cd "$work"
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend studio-workspace-read-owner-emitter; do
         cat -- "$root/integrated/managed/arm64-$unit.lxs"; printf '\n'
     done
+    if [[ $profile == launch-source-owner ]]; then
+        cat -- "$root/integrated/managed/arm64-studio-launch-source-emitter.lxs"; printf '\n'
+        printf '%s\n' '(defn emit-launch-source-owner (source) (list true (arm64-studio-launch-source-owner source)))'
+    fi
     cat <<'LXS'
 (defn emit-guest-reader-descriptor (lane arity)
     (let ((descriptor (text+ "laxis_circular_descriptor_guest_read_" lane)))
@@ -233,6 +238,8 @@ elif [[ $profile == structure ]]; then
 elif [[ $profile == active ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-active-probe "($(cat "$root/android-runtime/studio_workspace_active_probe.lxs")
 )" > generated.S
+elif [[ $profile == launch-source-owner ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-launch-source-owner         "$(cat -- "$root/android-runtime/studio-launch-source-owner.lxs")" > generated.S
 elif [[ $profile == workspace-enumeration ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-workspace-enumeration "($(cat "$root/android-runtime/studio-workspace-enumeration.lxs")
 )" > generated.S

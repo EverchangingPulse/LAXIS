@@ -1392,6 +1392,7 @@ if "$root/build-native-workspace-seed-assembly.sh" --native-launch wrong-dispatc
 fi
 grep -Fq 'studio-dispatch must take event, argument and edited buffer' wrong.log
 test ! -e wrong.S
+bash "$root/build-studio-source-reader-assembly.sh" --launch-source-owner "$bootstrap" launch-source-owner.S
 for mode in good fail dispatch; do
     mkdir -p "$mode/ide"
     printf '%s\n' '(lxd (kind layout-preferences) (name "layout-preferences") (payload (wide false)))' > "$mode/ide/layout-preferences.lxd"
@@ -1400,7 +1401,7 @@ for mode in good fail dispatch; do
     truncate -s 1048577 "$mode/ide/huge.lxd"
     "$root/build-native-workspace-seed-assembly.sh" --native-launch "$mode.lxs" "$bootstrap" "$studio" "$mode.S"
     "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
-        -DLAXIS_STOCK_NATIVE_TEST=1 -Dlisp_entry=laxis_studio_preference_lex_entry -I"$root/android-runtime" "$root/tests-android-studio-native-launch.c" "$mode.S" preferences.S source-reader.S workspace-enumeration.S stock-test.S \
+        -DLAXIS_STOCK_NATIVE_TEST=1 -Dlisp_entry=laxis_studio_preference_lex_entry -I"$root/android-runtime" "$root/tests-android-studio-native-launch.c" "$mode.S" preferences.S source-reader.S workspace-enumeration.S stock-test.S launch-source-owner.S \
         "$root"/android-runtime/{native-test-session.c,studio-launch-transport.c,studio-scalar-execution.c,studio-workspace-read.c,layout-preferences-transport.c,workspace-seed-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,activation-data-generated.S,linked-calls-generated.S,linked-function-slots.S} \
         "$root"/standalone-runtime/{value-arena.S,layout-lex-driver.S,studio-layout-lex-generated.S,layout-lexeme.S,layout-token-cursor.S,layout-token-buffer.S} "$root/standalone-proof/bionic-test-tls.S" -lm -o launch
     timeout 15 "$qemu" ./launch "$mode" "$mode"

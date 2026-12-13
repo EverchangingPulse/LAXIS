@@ -17,6 +17,23 @@ struct laxis_studio_launch_result {
     int64_t phase,status,value;
     struct laxis_studio_first_stage_result first_stage;
 };
+#if defined(__aarch64__)
+#if defined(__cplusplus)
+#define LAXIS_LAUNCH_ASSERT static_assert
+#else
+#define LAXIS_LAUNCH_ASSERT _Static_assert
+#endif
+LAXIS_LAUNCH_ASSERT(
+    offsetof(struct laxis_environment, arena) == 0 &&
+    offsetof(struct laxis_environment, open) == 72 &&
+    offsetof(struct laxis_environment, timer_session) == 112 &&
+    offsetof(struct laxis_environment, studio_entry_fd_plus_one) == 120 &&
+    offsetof(struct laxis_environment, studio_source_bytes) == 144 &&
+    offsetof(struct laxis_environment, studio_source_length) == 152 &&
+    offsetof(struct laxis_environment, studio_source_handle) == 160,
+    "native Studio launch source ABI");
+#undef LAXIS_LAUNCH_ASSERT
+#endif
 /* All storage and the app-private workspace fd are supplied by the platform
  * adapter. The compiled entry and startup data are linked together at build
  * time. Use once on a pristine session; discard the session on failure. */

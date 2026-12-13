@@ -1,0 +1,73 @@
+; Native linked Studio source ownership. The reader/emitter ABI lends
+; only the two immutable build-owned views; these functions do not open,
+; read, or verify a workspace file or accept a caller's source bytes.
+(defn launch_source_env ((env :i64)) :i64
+    (if (= env 0) 0
+        (if (= (launch_source_word env 0) 0) 0
+            (= (launch_source_word env 72) 0))))
+
+(defn launch_source_borrowed ((env :i64)) :i64
+    (if (launch_source_env env) (if (= (launch_source_fd env) 0) 0 1) 0))
+
+(defn launch_source_span_valid ((bytes :i64) (length :i64) (limit :i64)) :i64
+    (if (= bytes 0) 0 (if (< length 1) 0 (< length (+ limit 1)))))
+
+(defn launch_source_bind ((env :i64) (view :i64)) :i64
+    (if (launch_source_env env)
+        (if (= (launch_source_word env 144) 0)
+            (if (launch_source_linked_view view)
+                (let ((bytes (launch_source_word view 0))
+                      (length (launch_source_word view 8)))
+                    (if (launch_source_span_valid bytes length 1048576)
+                        (let ((stored_bytes (launch_source_store env 144 bytes))
+                              (stored_length (launch_source_store env 152 length)))
+                            0)
+                        -52))
+                -50)
+            -50)
+        -50))
+
+(defn launch_source_stock ((env :i64)) :i64
+    (if (launch_source_borrowed env)
+        (let ((bytes (launch_source_word env 144))
+              (length (launch_source_word env 152)))
+            (if (launch_source_span_valid bytes length 1048576)
+                (let ((cached (launch_source_word env 160)))
+                    (if (< 0 cached) cached
+                        (let ((source (launch_source_box (launch_source_word env 0) bytes length)))
+                            (if (< source 1) -53
+                                (let ((saved (launch_source_store env 160 source)))
+                                    source)))))
+                -50))
+        -50))
+
+(defn launch_source_wiki ((env :i64) (index :i64) (view :i64)) :i64
+    (if (launch_source_borrowed env)
+        (if (if (< index 0) 0 (< index 2))
+            (if (launch_source_wiki_view index view)
+                (let ((bytes (launch_source_word view 0))
+                      (length (launch_source_word view 8)))
+                    (if (launch_source_span_valid bytes length 262144)
+                        (let ((value (launch_source_box (launch_source_word env 0) bytes length)))
+                            (if (< value 0) -53 value))
+                        -52))
+                -50)
+            -50)
+        -50))
+
+; These views are allowed only by the active Studio service owner and
+; never during an open transaction. Keep preview disabled for reads.
+(defn launch_source_committed ((env :i64)) :i64
+    (if (= env 0) 0
+        (if (= (launch_source_word env 112) 0) 0
+            (= (launch_source_word env 72) 0))))
+
+(defn launch_source_read ((env :i64) (name :i64) (length :i64)) :i64
+    (if (launch_source_committed env)
+        (launch_source_lookup env 0 name length 0)
+        -50))
+
+(defn launch_source_write ((env :i64) (name :i64) (length :i64) (value :i64)) :i64
+    (if (launch_source_committed env)
+        (launch_source_assign env name length value)
+        -50))
