@@ -1,0 +1,168 @@
+; Private GNU regular ar profile. Archive bytes are supplied by the
+; authoritative build owner, which must keep every checked span immutable.
+; This module never extracts a filesystem path or executes member bytes.
+
+(defn elf_archive_be32 ((base :i64) (off :i64)) :i64
+    (+ (+ (* (literal_byte base off) 16777216) (* (literal_byte base (+ off 1)) 65536))
+       (+ (* (literal_byte base (+ off 2)) 256) (literal_byte base (+ off 3)))))
+
+(defn elf_archive_number_tail ((base :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 1
+        (if (= (literal_byte base at) 32)
+            (elf_archive_number_tail base (+ at 1) end) 0)))
+
+(defn elf_archive_number ((base :i64) (at :i64) (end :i64) (acc :i64) (seen :i64)) :i64
+    (if (= at end) (if seen acc -1)
+        (let ((ch (literal_byte base at)))
+            (if (= ch 32) (if (if seen (elf_archive_number_tail base at end) 0) acc -1)
+                (if (if (elf_local_between ch 48 57) (< acc 6710887) 0)
+                    (elf_archive_number base (+ at 1) end (+ (* acc 10) (- ch 48)) 1) -1)))))
+
+(defn elf_archive_member_size ((base :i64) (size :i64) (at :i64)) :i64
+    (if (if (elf_object_range at 60 size) (= (elf_object_u16 base (+ at 58)) 2656) 0)
+        (let ((body (elf_archive_number base (+ at 48) (+ at 58) 0 0)))
+            (if (elf_object_range (+ at 60) (+ body (bit-and body 1)) size) body -1))
+        -1))
+
+(defn elf_archive_padding ((base :i64) (at :i64) (body :i64)) :i64
+    (if (= (bit-and body 1) 0) 1 (= (literal_byte base (+ (+ at 60) body)) 10)))
+
+(defn elf_archive_next ((at :i64) (body :i64)) :i64
+    (+ (+ at 60) (+ body (bit-and body 1))))
+
+(defn elf_archive_slash ((base :i64) (off :i64)) :i64
+    (= (literal_byte base off) 47))
+
+(defn elf_archive_index_kind ((base :i64) (header :i64)) :i64
+    (if (elf_archive_slash base header)
+        (if (elf_archive_number_tail base (+ header 1) (+ header 16)) 1
+            (if (if (elf_archive_slash base (+ header 1))
+                    (elf_archive_number_tail base (+ header 2) (+ header 16)) 0)
+                2 0)) 0))
+
+(defn elf_archive_name_tail ((base :i64) (at :i64) (end :i64)) :i64
+    (if (< at end)
+        (let ((ch (literal_byte base at)))
+            (if (= ch 47)
+                (if (< (+ at 1) end) (= (literal_byte base (+ at 1)) 10) 0)
+                (if (if (elf_local_between ch 33 126) (elf_object_not (= ch 92)) 0)
+                    (elf_archive_name_tail base (+ at 1) end) 0)))
+        0))
+
+(defn elf_archive_short ((base :i64) (at :i64) (end :i64)) :i64
+    (if (< at end)
+        (let ((ch (literal_byte base at)))
+            (if (= ch 47) (elf_archive_number_tail base (+ at 1) end)
+                (if (if (elf_local_between ch 33 126) (elf_object_not (= ch 92)) 0)
+                    (elf_archive_short base (+ at 1) end) 0)))
+        0))
+
+(defn elf_archive_member_name ((base :i64) (header :i64) (long_start :i64) (long_len :i64)) :i64
+    (if (elf_archive_slash base header)
+        (let ((off (elf_archive_number base (+ header 1) (+ header 16) 0 0)))
+            (if (elf_local_between off 0 (- long_len 1))
+                (if (if (= off 0) 1 (= (literal_byte base (- (+ long_start off) 1)) 10))
+                    (elf_archive_name_tail base (+ long_start off)
+                        (if (< (+ off 4096) long_len) (+ (+ long_start off) 4096) (+ long_start long_len))) 0)
+                0))
+        (elf_archive_short base header (+ header 16))))
+
+(defn elf_archive_members ((base :i64) (size :i64) (at :i64) (long_start :i64)
+                          (long_len :i64) (count :i64)) :i64
+    (if (= at size) (if (< 0 count) count -1)
+        (if (< count 256)
+            (let ((body (elf_archive_member_size base size at)))
+                (if (if (< 63 body) (elf_archive_member_name base at long_start long_len) 0)
+                    (if (elf_archive_padding base at body)
+                        (elf_archive_members base size (elf_archive_next at body)
+                                             long_start long_len (+ count 1)) -1)
+                    -1))
+            -1)))
+
+(defn elf_archive_real_offset ((base :i64) (size :i64) (at :i64) (wanted :i64)) :i64
+    (if (if (< at size) (elf_object_not (< wanted at)) 0)
+        (if (= at wanted) 1
+            (elf_archive_real_offset base size (elf_archive_next at (elf_archive_member_size base size at)) wanted))
+        0))
+
+(defn elf_archive_sym_len ((base :i64) (end :i64) (at :i64) (count :i64)) :i64
+    (if (if (< at end) (< count 4096) 0)
+        (if (= (literal_byte base at) 0) count
+            (elf_archive_sym_len base end (+ at 1) (+ count 1)))
+        -1))
+
+(defn elf_archive_symbols ((base :i64) (size :i64) (first :i64) (end :i64)
+                          (names :i64) (entry :i64) (total :i64)) :i64
+    (if (= total entry)
+        (if (= names end) 1 (if (= (+ names 1) end) (= (literal_byte base names) 0) 0))
+        (let ((len (elf_archive_sym_len base end names 0)))
+            (if (if (< 0 len) (elf_archive_real_offset base size first
+                    (elf_archive_be32 base (+ 72 (* entry 4)))) 0)
+                (elf_archive_symbols base size first end (+ names (+ len 1)) (+ entry 1) total) 0))))
+
+(defn elf_archive_body ((base :i64) (size :i64) (index_len :i64) (next :i64)) :i64
+    (let ((total (elf_archive_be32 base 68)))
+        (if (if (elf_local_between total 1 4096) (elf_object_range 4 (* total 4) index_len) 0)
+            (let ((has_long (if (elf_object_range next 60 size) (= (elf_archive_index_kind base next) 2) 0)))
+                (let ((long_len (if has_long (elf_archive_member_size base size next) 0)))
+                    (if (if (elf_object_not (< long_len 0))
+                            (if has_long (elf_archive_padding base next long_len) 1) 0)
+                        (let ((first (if has_long (elf_archive_next next long_len) next)))
+                            (if (< 0 (elf_archive_members base size first (+ next 60) long_len 0))
+                                (if (elf_archive_symbols base size first (+ 68 index_len)
+                                        (+ 72 (* total 4)) 0 total) first -20)
+                                -20))
+                        -20)))
+            -20)))
+
+; Positive first member header offset on success; input must stay pinned.
+(defn elf_archive_validate ((base :i64) (size :i64)) :i64
+    (if (if (< 0 base) (elf_local_between size 68 67108864) 0)
+        (if (if (= (elf_object_u32 base 0) 1918975009)
+                (if (= (elf_object_u32 base 4) 171862115) (= (elf_archive_index_kind base 8) 1) 0) 0)
+            (let ((body (elf_archive_member_size base size 8)))
+                (if (if (< 3 body) (elf_archive_padding base 8 body) 0) (elf_archive_body base size body (elf_archive_next 8 body)) -20))
+            -20)
+        -20))
+
+; Compare a candidate against an independently pinned span before use.
+; This is byte equality, not signature or provenance verification.
+(defn elf_archive_matches ((base :i64) (size :i64) (pinned :i64) (pinned_size :i64)) :i64
+    (if (if (= size pinned_size)
+            (if (< 0 pinned) (elf_local_between size 68 67108864) 0) 0)
+        (if (if (< 0 base) (if (= base pinned) 1 (elf_cross_same base pinned size 0)) 0)
+            (elf_archive_validate base size) -21)
+        -21))
+
+(defn elf_archive_find_scan ((base :i64) (name :i64) (len :i64)
+                            (total :i64) (at :i64) (names :i64)) :i64
+    (if (= total at) 0
+        (let ((span (elf_archive_sym_len base (+ 68 (elf_archive_number base 56 66 0 0)) names 0)))
+            (if (if (= span len) (elf_cross_same name (+ base names) len 0) 0)
+                (elf_archive_be32 base (+ 72 (* at 4)))
+                (elf_archive_find_scan base name len total (+ at 1) (+ names (+ span 1)))))))
+
+; Only a previously validated immutable archive is accepted here.
+(defn elf_archive_find ((base :i64) (name :i64) (len :i64)) :i64
+    (let ((total (elf_archive_be32 base 68)))
+        (elf_archive_find_scan base name len total 0 (+ 72 (* total 4)))))
+
+(defn elf_archive_owner_scan ((object :i64) (symtab :i64) (name :i64)
+                             (len :i64) (at :i64) (total :i64)) :i64
+    (if (= at total) 0
+        (let ((symbol (elf_cross_symbol object symtab at)))
+            (let ((binding (word_div (literal_byte symbol 4) 16)) (section (elf_object_u16 symbol 6)))
+                (if (if (if (= binding 1) 1 (= binding 2))
+                        (elf_local_between section 1 (- (elf_cross_count object) 1)) 0)
+                    (let ((key (elf_cross_string object symtab symbol)))
+                        (if (if (= (elf_cross_strlen key 0) len)
+                                (elf_cross_same name key len 0) 0)
+                            1 (elf_archive_owner_scan object symtab name len (+ at 1) total)))
+                    (elf_archive_owner_scan object symtab name len (+ at 1) total))))))
+
+; Check the selected index claim against member definitions, independently
+; of any enabled archive lookup. A forged/stale index cannot activate it.
+(defn elf_archive_owner ((object :i64) (bytes :i64) (name :i64) (len :i64)) :i64
+    (if (= (elf_object_validate object bytes) 0)
+        (let ((tab (elf_cross_symtab object)))
+            (elf_archive_owner_scan object tab name len (elf_object_u32 tab 44) (elf_cross_symbols tab))) 0))

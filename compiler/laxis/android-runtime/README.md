@@ -547,3 +547,41 @@ bash compiler/laxis/build-studio-source-reader-assembly.sh \
 
 The compiled probe compares known LLD words for `a+b`, `a+b+w`, `a+w+b`
 and `a+b+c`, and checks duplicate rollback and deferred symbols.
+
+### GNU regular archive prerequisite
+
+The ordered archive profile uses independently pinned immutable source
+spans. It checks GNU regular archive headers, bounded member/name ranges,
+big-endian symbol indexing and actual selected-member definitions. A GNU
+thin archive or inconsistent symbol claim fails closed. Earlier pinned
+archives remain eligible as new strong unresolved names arrive. An unresolved
+weak reference never requests a member. Repeating the same canonical archive
+span does not repeat an already selected member. Numeric member order and
+the private symbol index are the only outputs: unresolved imports are not
+declared resolved, and no executable or extracted object file is written.
+
+Repeat the narrow archived dependency-cycle proof with the pinned NDK tools:
+
+```sh
+oracle=compiler/laxis/tests/studio-elf-archive-oracle.lxs
+for name in root alpha beta gamma optional; do
+  "$LAXIS_BOOTSTRAP" call-task "$oracle" studio-elf-archive-oracle "$name" > "$WORK/$name.S"
+  "$ANDROID_ARM64_CLANG" -c "$WORK/$name.S" -o "$WORK/$name.o"
+done
+"$NDK_AR" rcs "$WORK/A.a" "$WORK/alpha.o" "$WORK/optional.o"
+"$NDK_AR" rcs "$WORK/B.a" "$WORK/beta.o" "$WORK/gamma.o"
+"$NDK_AR" rcsT "$WORK/thin.a" "$WORK/alpha.o"
+"$NDK_LLD" -r --why-extract="$WORK/why.tsv" "$WORK/A.a" "$WORK/root.o" \
+  "$WORK/B.a" "$WORK/A.a" -o "$WORK/archive-order.o"
+bash compiler/laxis/build-studio-source-reader-assembly.sh \
+  --elf-archive-probe "$LAXIS_BOOTSTRAP" "$WORK/archive-probe.S"
+"$ANDROID_ARM64_CLANG" -static -Wl,--no-undefined "$WORK/archive-probe.S" \
+  compiler/laxis/standalone-proof/bionic-test-tls.S -o "$WORK/archive-probe"
+"$QEMU_AARCH64" "$WORK/archive-probe" "$WORK/A.a" "$WORK/root.o" "$WORK/B.a" "$WORK/thin.a"
+"$NDK_NM" -n --defined-only "$WORK/archive-order.o"
+```
+
+The selected layout order is root, beta, alpha, gamma. LLD's
+`--why-extract` trace records the same three causes but may report a
+nested cause before its caller. The AR probe also checks rejected thin,
+false owner, stale pin and bad-index cases on private test bytes.

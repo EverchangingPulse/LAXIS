@@ -1,0 +1,142 @@
+; Ordered narrow archive selection. Manifest rows are [role, base, size,
+; pinned base, pinned size] where 0 is an explicit object and 1 is a regular archive.
+; Repeated archives must retain their canonical immutable span identity.
+; The selected scratch vector uses [object base, size] rows and word 256
+; for its symbol budget. No extraction to disk and no runtime classification.
+
+(defn elf_archive_input ((inputs :i64) (count :i64) (row :i64) (column :i64)) :i64
+    (word_buffer_get inputs (+ (* row 5) column) (* count 5)))
+
+(defn elf_archive_bound_span ((base :i64) (size :i64) (selected :i64)
+                             (dict :i64) (inputs :i64) (count :i64)) :i64
+    (if (elf_cross_disjoint base size selected 2056)
+        (if (elf_cross_disjoint base size dict 327680)
+            (elf_cross_disjoint base size inputs (* count 40)) 0) 0))
+
+(defn elf_archive_preflight ((inputs :i64) (count :i64) (selected :i64) (dict :i64) (at :i64)) :i64
+    (if (= at count) 0
+        (let ((kind (elf_archive_input inputs count at 0)) (base (elf_archive_input inputs count at 1))
+              (size (elf_archive_input inputs count at 2)) (pinned (elf_archive_input inputs count at 3))
+              (pinned_size (elf_archive_input inputs count at 4)))
+            (if (= size pinned_size)
+              (if (if (if (< 0 base) (< 0 pinned) 0) (elf_local_between size 64 67108864) 0)
+                (if (if (elf_archive_bound_span base size selected dict inputs count)
+                        (elf_archive_bound_span pinned size selected dict inputs count) 0)
+                    (let ((verified (if (= kind 1) (elf_archive_matches base size pinned pinned_size)
+                                        (if (= kind 0)
+                                            (if (if (= base pinned) 1 (elf_cross_same base pinned size 0))
+                                                (elf_object_validate base size) -21)
+                                            -20))))
+                        (if (< verified 0) verified
+                            (elf_archive_preflight inputs count selected dict (+ at 1))))
+                    -5)
+                -5) -21))))
+
+(defn elf_archive_find_eligible ((inputs :i64) (count :i64) (prefix :i64)
+                                (name :i64) (len :i64) (at :i64)) :i64
+    (if (= at prefix) 0
+        (if (= (elf_archive_input inputs count at 0) 1)
+            (let ((base (elf_archive_input inputs count at 1)))
+                (let ((offset (elf_archive_find base name len)))
+                    (if (< 0 offset)
+                        (let ((header (+ base offset)))
+                            (let ((object (+ header 60)) (bytes (elf_archive_number header 48 58 0 0)))
+                                (if (elf_archive_owner object bytes name len) object -22)))
+                        (elf_archive_find_eligible inputs count prefix name len (+ at 1)))))
+            (elf_archive_find_eligible inputs count prefix name len (+ at 1)))))
+
+; Inspect only strong undefined references (stable input and symbol order).
+; An already-defined weak counts as defined; unresolved weak never loads.
+(defn elf_archive_first_request ((object :i64) (tab :i64) (dict :i64)
+                                 (inputs :i64) (count :i64) (prefix :i64) (at :i64)) :i64
+    (if (= at (elf_cross_symbols tab)) 0
+        (let ((sym (elf_cross_symbol object tab at)))
+            (if (if (= (word_div (literal_byte sym 4) 16) 1) (= (elf_object_u16 sym 6) 0) 0)
+                (let ((name (elf_cross_string object tab sym)))
+                    (let ((len (elf_cross_strlen name 0)))
+                        (if (< 0 len)
+                            (let ((slot (elf_cross_find dict name len
+                                           (bit-and (elf_cross_hash name len 0 2166136261) 8191) 0)))
+                                (if (< slot 0) slot
+                                    (let ((match (if (= (word_buffer_get dict slot 40960) 0)
+                                                    (elf_archive_find_eligible inputs count prefix name len 0) 0)))
+                                        (if (= match 0)
+                                            (elf_archive_first_request object tab dict inputs count prefix (+ at 1))
+                                            match))))
+                            -9)))
+                (elf_archive_first_request object tab dict inputs count prefix (+ at 1))))))
+
+(defn elf_archive_requests ((selected :i64) (used :i64) (dict :i64) (inputs :i64)
+                            (count :i64) (prefix :i64) (at :i64)) :i64
+    (if (= at used) 0
+        (let ((object (word_buffer_get selected (* at 2) 257)))
+            (let ((tab (elf_cross_symtab object)))
+                (let ((match (elf_archive_first_request object tab dict inputs count prefix
+                                  (elf_object_u32 tab 44))))
+                    (if (= match 0)
+                        (elf_archive_requests selected used dict inputs count prefix (+ at 1))
+                        match))))))
+
+(defn elf_archive_loaded ((selected :i64) (used :i64) (object :i64) (at :i64)) :i64
+    (if (= at used) 0
+        (if (= (word_buffer_get selected (* at 2) 257) object) 1
+            (elf_archive_loaded selected used object (+ at 1)))))
+
+(defn elf_archive_add ((selected :i64) (used :i64) (dict :i64) (object :i64) (bytes :i64)) :i64
+    (if (< used 128)
+        (if (elf_archive_loaded selected used object 0) -23
+            (let ((tab (elf_cross_symtab object)))
+                (let ((left (elf_cross_add_globals object tab dict used (elf_object_u32 tab 44)
+                                  (word_buffer_get selected 256 257))))
+                    (if (< left 0) left
+                        (let ((a (word_buffer_set selected (* used 2) 257 object))
+                              (b (word_buffer_set selected (+ (* used 2) 1) 257 bytes))
+                              (c (word_buffer_set selected 256 257 left))) (+ used 1))))))
+        -9))
+
+(defn elf_archive_rescan ((inputs :i64) (count :i64) (prefix :i64)
+                          (selected :i64) (used :i64) (dict :i64)) :i64
+    (let ((match (elf_archive_requests selected used dict inputs count prefix 0)))
+        (if (= match 0) used
+            (if (< match 0) match
+                (let ((next (elf_archive_add selected used dict match
+                                  (elf_archive_number (- match 60) 48 58 0 0))))
+                    (if (< next 0) next
+                        (elf_archive_rescan inputs count prefix selected next dict)))))))
+
+(defn elf_archive_visit ((inputs :i64) (count :i64) (selected :i64)
+                         (dict :i64) (at :i64) (used :i64)) :i64
+    (if (= at count) used
+        (let ((explicit (if (= (elf_archive_input inputs count at 0) 0)
+                            (elf_archive_add selected used dict
+                                (elf_archive_input inputs count at 1) (elf_archive_input inputs count at 2))
+                            used)))
+            (if (< explicit 0) explicit
+                (let ((next (elf_archive_rescan inputs count (+ at 1) selected explicit dict)))
+                    (if (< next 0) next
+                        (elf_archive_visit inputs count selected dict (+ at 1) next)))))))
+
+; Returns an ordered selected object count, not a fully resolved executable.
+; Any imports without an eligible member remain in the original symbol rows.
+; Reject or clear on error; leave no partial selected proof.
+(defn elf_archive_select ((inputs :i64) (count :i64) (selected :i64) (slots :i64)
+                         (dict :i64) (dict_slots :i64)) :i64
+    (if (if (elf_local_between count 1 128)
+            (if (if (elf_object_not (< slots 257)) (elf_object_not (< dict_slots 40960)) 0)
+                (if (word_buffer_valid inputs (* count 5))
+                    (if (word_buffer_valid selected 257)
+                        (if (word_buffer_valid dict 40960)
+                            (if (elf_cross_disjoint selected 2056 dict 327680)
+                                (if (elf_cross_disjoint inputs (* count 40) dict 327680)
+                                    (elf_cross_disjoint inputs (* count 40) selected 2056) 0) 0) 0) 0) 0) 0) 0)
+        (let ((approved (elf_archive_preflight inputs count selected dict 0)))
+            (if (< approved 0) approved
+                (let ((a (elf_cross_clear selected 257 0 0))
+                      (b (elf_cross_clear dict 40960 0 0)))
+                    (let ((budget (word_buffer_set selected 256 257 4096)))
+                        (let ((result (elf_archive_visit inputs count selected dict 0 0)))
+                            (if (< result 0)
+                                (let ((c (elf_cross_clear selected 257 0 0))
+                                      (d (elf_cross_clear dict 40960 0 0))) result)
+                                result))))))
+        -5))

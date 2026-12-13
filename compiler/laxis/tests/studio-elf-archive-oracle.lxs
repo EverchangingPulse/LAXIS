@@ -1,0 +1,8 @@
+; Source for tiny NDK LLD relocatable selection oracle. No fixture runs.
+(defn studio-elf-archive-oracle (kind)
+    (if (eq? kind "root") (list true ".text\n.global root\nroot:\n bl beta\n ret\n.weak optional\n.section .note.GNU-stack,\"\",%progbits\n")
+        (if (eq? kind "alpha") (list true ".text\n.global alpha\nalpha:\n bl gamma\n ret\n.section .note.GNU-stack,\"\",%progbits\n")
+        (if (eq? kind "beta") (list true ".text\n.global beta\nbeta:\n bl alpha\n ret\n.section .note.GNU-stack,\"\",%progbits\n")
+        (if (eq? kind "gamma") (list true ".text\n.global gamma\ngamma: ret\n.section .note.GNU-stack,\"\",%progbits\n")
+        (if (eq? kind "optional") (list true ".text\n.global optional\noptional: ret\n.section .note.GNU-stack,\"\",%progbits\n")
+        (list false "Use root, alpha, beta, gamma or optional")))))))
