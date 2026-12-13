@@ -143,3 +143,124 @@
                         -52))
                 -52))
         -52))
+
+; Event-only scalar-list transfer. Preserve a shared source scalar as one
+; parent handle. The spine is validated and remembered before any parent
+; write; negative memo markers identify a spine cell (-1) and a validated
+; distinct scalar (-2), not published parent handles.
+(defn bcr_event_spine_words () :i64 (+ (bca_slots) 2))
+
+(defn bcr_event_atom_ok ((kind :i64) (value :i64)) :i64
+    (if (= kind 3) 1
+        (if (= kind 4) (if (= value 0) 1 (= value 1))
+            (if (= kind 14) (= value 0)
+                (if (= kind 9)
+                    (= (= (bit-and value 9218868437227405312) 9218868437227405312) 0) 0)))))
+
+(defn bcr_event_scalar_bytes ((src :i64) (v :i64)) :i64
+    (let ((slot (bcr_slot src v)))
+        (if (if (< 0 slot) (= (word_buffer_get slot 3 4) 0) 0)
+            (let ((kind (word_buffer_get slot 0 4))
+                  (a (word_buffer_get slot 1 4)) (b (word_buffer_get slot 2 4)))
+                (if (= kind 2) -57
+                    (if (= kind 1)
+                        (let ((used (word_buffer_get src 2 4)))
+                            (if (if (< -1 a) (if (< -1 b) (= (< used a) 0) 0) 0)
+                                (if (< (- used a) b) -52 b) -52))
+                        (if (if (= b 0) (bcr_event_atom_ok kind a) 0) 0 -52))))
+            -52)))
+
+(defn bcr_event_measure ((src :i64) (memo :i64) (spine :i64) (v :i64)
+                         (count :i64) (distinct :i64) (text :i64)) :i64
+    (if (= v 0)
+        (let ((n (word_buffer_set spine 0 (bcr_event_spine_words) distinct))
+              (b (word_buffer_set spine 1 (bcr_event_spine_words) text))) count)
+        (let ((slot (bcr_slot src v)))
+            (if (if (< 0 slot) (if (< count (bca_slots))
+                    (if (= (word_buffer_get memo v (bcr_memo_words)) 0)
+                        (if (= (word_buffer_get slot 0 4) 2) (= (word_buffer_get slot 3 4) 0) 0) 0) 0) 0)
+                (let ((head (word_buffer_get slot 1 4)) (tail (word_buffer_get slot 2 4))
+                      (a (word_buffer_set spine (+ count 2) (bcr_event_spine_words) v))
+                      (b (word_buffer_set memo v (bcr_memo_words) -1)))
+                    (if (= head 0)
+                        (bcr_event_measure src memo spine tail (+ count 1) distinct text)
+                        (let ((head_slot (bcr_slot src head)))
+                            (if (< 0 head_slot)
+                                (let ((mark (word_buffer_get memo head (bcr_memo_words))))
+                                    (if (= mark -2)
+                                        (bcr_event_measure src memo spine tail (+ count 1) distinct text)
+                                        (if (= mark 0)
+                                            (let ((bytes (bcr_event_scalar_bytes src head)))
+                                                (if (< bytes 0) bytes
+                                                    (let ((seen (word_buffer_set memo head (bcr_memo_words) -2)))
+                                                        (bcr_event_measure src memo spine tail (+ count 1)
+                                                            (+ distinct 1) (+ text bytes)))))
+                                            -52)))
+                                -52))))
+                -52))))
+
+(defn bcr_event_copy_scalar ((src :i64) (dst :i64) (memo :i64) (v :i64)) :i64
+    (if (= v 0) 0
+        (let ((seen (word_buffer_get memo v (bcr_memo_words))))
+            (if (< 0 seen) seen
+                (if (= seen -2)
+                    (let ((slot (bcr_slot src v)))
+                        (let ((tag (word_buffer_get slot 0 4)) (a (word_buffer_get slot 1 4))
+                              (b (word_buffer_get slot 2 4)))
+                            (let ((value (if (= tag 1) (bcr_put_text src dst a b) (bcr_scalar dst tag a))))
+                                (if (< 0 value)
+                                    (let ((saved (word_buffer_set memo v (bcr_memo_words) value))) value)
+                                    (if (< value 0) value -53)))))
+                    -52)))))
+
+(defn bcr_event_copy_spine ((src :i64) (dst :i64) (memo :i64) (spine :i64)
+                            (left :i64) (tail :i64)) :i64
+    (if (= left 0) tail
+        (let ((slot (bcr_slot src (word_buffer_get spine (+ left 1) (bcr_event_spine_words)))))
+            (let ((head (bcr_event_copy_scalar src dst memo (word_buffer_get slot 1 4))))
+                (if (< head 0) head
+                    (let ((next (bcr_cons dst head tail)))
+                        (if (< 0 next)
+                            (bcr_event_copy_spine src dst memo spine (- left 1) next) -53)))))))
+
+(defn bcr_event_preflight ((src :i64) (dst :i64) (memo :i64) (spine :i64)
+                         (v :i64) (used :i64) (text :i64)) :i64
+    (let ((count (bcr_event_measure src memo spine v 0 0 0)))
+        (if (< count 0) count
+            (if (if (< (- (word_buffer_get dst 1 4) used)
+                       (+ count (word_buffer_get spine 0 (bcr_event_spine_words)))) 0
+                    (= (< (- (word_buffer_get dst 3 4) text)
+                          (word_buffer_get spine 1 (bcr_event_spine_words))) 0))
+                (bcr_event_copy_spine src dst memo spine count 0) -53))))
+
+(defn bcr_event_transfer ((src :i64) (dst :i64) (v :i64)) :i64
+    (if (= v 0) 0
+        (let ((memo_bytes (* (bcr_memo_words) 8)) (used (word_buffer_get dst 0 4))
+              (text (word_buffer_get dst 2 4)))
+            (let ((bytes (+ memo_bytes (* (bcr_event_spine_words) 8))))
+                (let ((memo (bcr_map 0 bytes 3 34 -1 0)))
+                    (if (< 0 memo)
+                        (let ((answer (bcr_event_preflight src dst memo (+ memo memo_bytes) v used text)))
+                            (let ((closed (bcr_unmap memo bytes)))
+                                (if (if (= closed 0) (= (< answer 0) 0) 0) answer
+                                    (let ((a (word_buffer_set dst 0 4 used)) (b (word_buffer_set dst 2 4 text)))
+                                        (if (= closed 0) answer -53)))))
+                        -53))))))
+
+; Caller owns the sealed child and exclusively holds the parent while
+; unpublished slots are filled. Success needs one free parent slot per
+; spine cons plus one per distinct non-nil scalar, and free bytes for
+; the distinct text handles. Neither the 16,384 parent slots nor its
+; 1 MiB text ceiling is increased. -57 means a nested head needs the
+; separate general transfer and its own validation; -52 means malformed
+; input to this profile, and -53 is an allocation/capacity refusal.
+(defn boxed_candidate_copy_event_scalar_list ((r :i64) (generation :i64) (dst :i64)
+                                              (words :i64) (v :i64)) :i64
+    (let ((session (bcg_borrow_session r generation)))
+        (if (if (< 0 session) (bcr_dst_ok dst words) 0)
+            (let ((base (- session (bcg_session_offset))))
+                (if (if (bcr_disjoint base (bcg_span) dst (* words 8))
+                        (bcr_disjoint r 32 dst (* words 8)) 0)
+                    (bcr_event_transfer (+ base (bcg_arena_offset)) dst v)
+                    -52))
+            -52)))

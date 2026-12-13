@@ -1,0 +1,94 @@
+; Native event-only transfer fixture. These bindings are not shipped.
+(defn belt_fault () :i64 (static_word_buffer 1))
+(defn belt_cons ((arena :i64) (head :i64) (tail :i64)) :i64
+    (let ((left (word_buffer_get (belt_fault) 0 1)))
+        (if (= left 1) -53
+            (if (< 1 left)
+                (let ((decrement (word_buffer_set (belt_fault) 0 1 (- left 1))))
+                    (belt_real_cons arena head tail))
+                (belt_real_cons arena head tail)))))
+
+(defn belt_setup ((r :i64) (base :i64) (src :i64)) :i64
+    (let ((a (word_buffer_set r 0 4 1)) (b (word_buffer_set r 1 4 base))
+          (c (word_buffer_set r 2 4 (bcg_span))) (d (word_buffer_set r 3 4 9))
+          (e (word_buffer_set base 0 15 src)) (f (word_buffer_set base 1 15 (+ base 32768)))
+          (g (word_buffer_set base 2 15 (+ base 33280)))
+          (h (word_buffer_set base 3 15 32)) (i (word_buffer_set base 4 15 256))
+          (j (word_buffer_set base 14 15 (+ base (bcg_session_offset))))
+          (k (word_buffer_set src 1 4 (bca_slots))) (l (word_buffer_set src 3 4 (bca_text_bytes))))
+        (if (= (bcg_publish r 9) 0) (word_buffer_set r 0 4 2) -52)))
+
+(defn belt_make ((src :i64) (n :i64) (a :i64) (b :i64) (tail :i64)) :i64
+    (if (= n 0) tail
+        (let ((cell (belt_real_cons src (if (= (bit-and n 1) 0) a b) tail)))
+            (if (< 0 cell) (belt_make src (- n 1) a b cell) cell))))
+
+(defn belt_check_list ((dst :i64) (list :i64) (a :i64) (b :i64) (at :i64)) :i64
+    (if (= at 1025) (= list 0)
+        (if (< 0 list)
+            (if (= (belt_car dst list) (if (= (bit-and at 1) 0) b a))
+                (belt_check_list dst (belt_cdr dst list) a b (+ at 1)) 0) 0)))
+
+(defn belt_cursor ((dst :i64) (used :i64) (text :i64)) :i64
+    (if (= (word_buffer_get dst 0 4) used) (= (word_buffer_get dst 2 4) text) 0))
+
+(defn belt_malformed ((r :i64) (src :i64) (dst :i64) (words :i64)
+                      (source :i64) (scalar :i64) (text :i64)) :i64
+    (let ((cycle (belt_real_cons src 0 0)) (dot_pair (belt_real_cons src 0 scalar))
+          (nested (belt_real_cons src source 0)) (non_finite (bcr_box src 9 9218868437227405312)))
+        (let ((set_cycle (word_buffer_set (+ src (* cycle 32)) 2 4 cycle))
+              (invalid_float (belt_real_cons src non_finite 0))
+              (damaged (word_buffer_set (+ src (* text 32)) 2 4 4)))
+            (if (if (= (boxed_candidate_copy_event_scalar_list r 9 dst words cycle) -52)
+                    (if (= (boxed_candidate_copy_event_scalar_list r 9 dst words dot_pair) -52)
+                        (if (= (boxed_candidate_copy_event_scalar_list r 9 dst words nested) -57)
+                            (if (= (boxed_candidate_copy_event_scalar_list r 9 dst words invalid_float) -52)
+                                (= (boxed_candidate_copy_event_scalar_list r 9 dst words source) -52) 0) 0) 0) 0)
+                (let ((restored (word_buffer_set (+ src (* text 32)) 2 4 3))) (belt_cursor dst 1 0)) 0))))
+
+(defn belt_text_budget ((r :i64) (source :i64)) :i64
+    (let ((dst (static_word_buffer 8197)))
+        (if (= (belt_init dst 65576 2048 2) 0)
+            (if (= (boxed_candidate_copy_event_scalar_list r 9 dst 8197 source) -53)
+                (belt_cursor dst 0 0) 0) 0)))
+
+(defn belt_copy ((r :i64) (dst :i64) (small :i64) (source :i64)) :i64
+    (if (if (= (boxed_candidate_copy_event_scalar_list r 9 small 4105 source) -53)
+            (belt_text_budget r source) 0)
+        (if (belt_cursor small 0 0)
+            (if (= (boxed_candidate_copy_event_scalar_list r 8 dst 8205 source) -52)
+                (let ((fault (word_buffer_set (belt_fault) 0 1 3)))
+                    (let ((answer (boxed_candidate_copy_event_scalar_list r 9 dst 8205 source)))
+                        (let ((reset (word_buffer_set (belt_fault) 0 1 0)))
+                            (if (if (= answer -53) (belt_cursor dst 1 0) 0)
+                                (let ((shared (boxed_candidate_copy_event_scalar_list r 9 dst 8205 source)))
+                                    (if (if (< 0 shared) (belt_cursor dst 1028 3) 0)
+                                        (let ((b (belt_car dst shared))
+                                              (a (belt_car dst (belt_cdr dst shared))))
+                                            (if (if (= (belt_kind dst b) 1) (= (belt_payload dst a) 42) 0)
+                                                (if (= (belt_payload dst 1) 777)
+                                                    (if (= (word_buffer_get (+ dst 65568) 0 1) 6513249)
+                                                        (belt_check_list dst shared a b 0) 0) 0) 0))
+                                        0)) 0)))) 0) 0) 0))
+
+(defn belt_fixture ((r :i64) (src :i64)) :i64
+    (let ((dst (static_word_buffer 8205)) (small (static_word_buffer 4105))
+          (literal (static_word_buffer 1)))
+        (if (if (= (belt_init dst 65640 2048 72) 0)
+                (= (belt_init small 32840 1024 40) 0) 0)
+            (let ((pin (bcr_box dst 3 777)) (a (bcr_box src 3 42))
+                  (text (word_buffer_set literal 0 1 6513249)))
+                (let ((b (bcr_text src literal 3)))
+                    (let ((source (belt_make src 1025 a b 0)))
+                        (if (if (= pin 1) (< 0 source) 0)
+                            (if (= (boxed_candidate_copy_result r 9 dst 8205 source) -52)
+                                (if (belt_malformed r src dst 8205 source a b)
+                                    (belt_copy r dst small source) 0) 0) 0)))) 0)))
+
+(defn belt_main () :i64
+    (let ((base (bcr_map 0 (bcg_span) 3 34 -1 0)) (r (static_word_buffer 4)))
+        (if (< 0 base)
+            (let ((src (+ base (bcg_arena_offset))))
+                (let ((answer (if (= (belt_setup r base src) 0) (belt_fixture r src) 0)))
+                    (let ((closed (bcr_unmap base (bcg_span))))
+                        (if (if (= closed 0) (= answer 1) 0) 0 1)))) 1)))
