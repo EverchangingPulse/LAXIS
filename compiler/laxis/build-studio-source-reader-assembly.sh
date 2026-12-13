@@ -11,6 +11,7 @@ case ${1:-} in
     --timer-index-restart-probe) profile=timer-index-restart-probe; shift ;;
     --boxed-candidate-values-probe) profile=boxed-candidate-values-probe; shift ;;
     --boxed-candidate-result-probe) profile=boxed-candidate-result-probe; shift ;;
+    --boxed-candidate-event-probe) profile=boxed-candidate-event-probe; shift ;;
     --boxed-candidate-list-display-probe) profile=boxed-candidate-list-display-probe; shift ;;
     --boxed-candidate-geometry-probe) profile=boxed-candidate-geometry-probe; shift ;;
     --boxed-candidate-arena-probe) profile=boxed-candidate-arena-probe; shift ;;
@@ -129,6 +130,13 @@ cd "$work"
           (bcdp_map 6 "mmap") (bcdp_unmap 2 "munmap")
           (bcdp_write 3 "write") (bcdp_exit 1 "_exit")))
         ".text\n.hidden laxis_reader_boxed_candidate_list_display\n.global main\n.set main,laxis_reader_boxed_candidate_list_display_probe\n")))
+
+(defn emit-boxed-candidate-event-probe (src)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")
+          (bce_move 3 "memmove") (bce_map 6 "mmap") (bce_unmap 2 "munmap")
+          (bcep_fill_bytes 3 "memset") (bcep_exit 1 "_exit")))
+        ".text\n.hidden laxis_reader_bce_emit\n.global main\n.set main,laxis_reader_boxed_candidate_event_probe\n")))
 
 (defn emit-boxed-candidate-geometry-probe (src)
     (list true (text+ (arm64-standalone-reader-unit (read src)
@@ -540,6 +548,9 @@ elif [[ $profile == boxed-candidate-result-probe ]]; then
 )" > generated.S
 elif [[ $profile == boxed-candidate-list-display-probe ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-list-display-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_list_display}.lxs "$root/tests/native-boxed-candidate-list-display-probe.lxs")
+)" > generated.S
+elif [[ $profile == boxed-candidate-event-probe ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-event-probe "($(cat "$root/android-runtime/"{event_registry,native_boxed_candidate_event}.lxs "$root/tests/native-boxed-candidate-event-probe.lxs")
 )" > generated.S
 elif [[ $profile == boxed-candidate-geometry-probe ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-geometry-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_geometry}.lxs "$root/tests/native-boxed-candidate-geometry-probe.lxs")

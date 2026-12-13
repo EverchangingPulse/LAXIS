@@ -880,3 +880,14 @@ with the Studio datum printer's spelling and escapes. It shares the
 and copies to the trusted output only when the complete representation
 fits. It does not expose a list-shaped result in another arena, alter the
 condition copy path, or wire display, event capacity, or default release.
+
+The offline `--boxed-candidate-event-probe` reuses the native event policy over
+a private 10,000-row ordered registry (240,040 bytes). Each active emission owns
+its own 80,016-byte result mapping; there is no fixed 64-emission scratch slab.
+The fixture uses opaque callback/value tokens and builds and checks ordinary
+pointer-linked tag-2 conses. It is not a language arena, Studio binding, or
+release payload. It verifies all 10,000 results and their order, ID re-use
+avoidance after the capacity rejection, ID-box failure before publication,
+and nested emission seeing a new subscription that the active outer emission
+must exclude. Both skip subscriptions removed before invocation. Callback
+failure exits through the normal scratch-retirement path and restores depth.

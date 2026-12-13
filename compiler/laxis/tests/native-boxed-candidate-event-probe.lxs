@@ -1,0 +1,82 @@
+; Opaque fixture callbacks and IDs, but ordinary tag-2 pointer-linked result
+; cells. No Studio bridge, stock value arena, or C/C++ event implementation.
+(defn bcep_need ((ok :i64) (code :i64)) :i64
+    (if ok 0 (bcep_exit code)))
+(defn bce_result_id ((owner :i64) (id :i64)) :i64
+    (if (= (word_buffer_get owner 2 4) id) -53 id))
+(defn bce_pair ((owner :i64) (head :i64) (tail :i64)) :i64
+    (let ((next (+ 1 (word_buffer_get owner 0 4))))
+        (if (< 10000 next) -53
+            (let ((pair (+ owner (* next 32))))
+                (let ((tag (word_buffer_set pair 0 4 2))
+                      (car (word_buffer_set pair 1 4 head))
+                      (cdr (word_buffer_set pair 2 4 tail))
+                      (saved (word_buffer_set owner 0 4 next))) pair)))))
+(defn bcep_expect_pairs ((node :i64) (n :i64)) :i64
+    (if (= n 10001) (= node 0)
+        (if (< 0 node)
+            (if (if (= (word_buffer_get node 0 4) 2)
+                    (= (word_buffer_get node 1 4) n) 0)
+                (bcep_expect_pairs (word_buffer_get node 2 4) (+ n 1)) 0) 0)))
+(defn bcep_expect_short ((node :i64) (one :i64) (two :i64) (three :i64)) :i64
+    (if (< 0 node)
+        (if (= (word_buffer_get node 1 4) one)
+            (let ((second (word_buffer_get node 2 4)))
+                (if (if (< 0 second) (= (word_buffer_get second 1 4) two) 0)
+                    (let ((last (word_buffer_get second 2 4)))
+                        (if (= three 0) (= last 0)
+                            (if (if (< 0 last) (= (word_buffer_get last 1 4) three) 0)
+                                (= (word_buffer_get last 2 4) 0) 0))) 0)) 0) 0))
+(defn bce_callback ((r :i64) (id :i64) (callback :i64) (value :i64)) :i64
+    (if (if (= callback 99) (= value 3) 0) -77
+        (if (if (= value 1) (= callback 11) 0)
+            (let ((removed (bcep_need (= (bce_off r (+ id 1)) 1) 81))
+                  (added (bcep_need (= (bce_on r 1 44) (+ id 3)) 82)))
+                (let ((nested (bce_emit r 1 2)))
+                    (let ((checked (bcep_need (bcep_expect_short nested 11 33 44) 83)))
+                        callback)))
+            callback)))
+(defn bcep_fill ((r :i64) (n :i64)) :i64
+    (if (= n 10001) 0
+        (let ((check (bcep_need (= (bce_on r 1 n) n) 84)))
+            (bcep_fill r (+ n 1)))))
+(defn bcep_long ((r :i64) (owner :i64)) :i64
+    (let ((fail_id (word_buffer_set owner 2 4 1)))
+        (let ((failed (bcep_need (= (bce_on r 1 1) -53) 85))
+              (unchanged (bcep_need (if (= (event_field r 1) 0)
+                                      (= (event_field r 2) 1) 0) 86))
+              (allow (word_buffer_set owner 2 4 0))
+              (fill (bcep_fill r 1))
+              (limit (bcep_need (= (bce_on r 1 10001) -4) 87)))
+            (let ((result (bce_emit r 1 2)))
+                (let ((all (bcep_need (bcep_expect_pairs result 1) 88))
+                      (count (bcep_need (if (= (event_field r 1) 10000)
+                                          (= (event_field r 2) 10001) 0) 89))
+                      (freed (bcep_need (= (bce_off r 5000) 1) 90))
+                      (again (bcep_need (= (bce_on r 2 44) 10001) 91)))
+                    (bcep_need (= (bce_emit r 3 2) 0) 92))))))
+(defn bcep_mutation ((r :i64) (owner :i64)) :i64
+    (let ((a (bcep_need (= (bce_on r 1 11) 1) 93))
+          (b (bcep_need (= (bce_on r 1 22) 2) 94))
+          (c (bcep_need (= (bce_on r 1 33) 3) 95))
+          (result (bce_emit r 1 1)))
+        (let ((outer (bcep_need (bcep_expect_short result 11 33 0) 96))
+              (after (bcep_need (bcep_expect_short (bce_emit r 1 2) 11 33 44) 97))
+              (err (bcep_need (= (bce_on r 2 99) 5) 98))
+              (failed (bcep_need (= (bce_emit r 2 3) -77) 99))
+              (depth (bcep_need (= (event_field r 3) 0) 100)))
+            (bcep_need (= (bce_emit r 3 2) 0) 101))))
+(defn bcep_run ((r :i64) (owner :i64)) :i64
+    (let ((fresh (bcep_need (= (bce_init r owner) 0) 102))
+          (long (bcep_long r owner))
+          (clear_state (bcep_fill_bytes r 0 (* (bce_words) 8)))
+          (clear_owner (bcep_fill_bytes owner 0 320032))
+          (reset (bcep_need (= (bce_init r owner) 0) 103))
+          (changes (bcep_mutation r owner))) 0))
+(defn boxed_candidate_event_probe () :i64
+    (let ((r (bce_map 0 (* (bce_words) 8) 3 34 -1 0))
+          (owner (bce_map 0 320032 3 34 -1 0)))
+        (let ((mapped (bcep_need (if (< 0 r) (< 0 owner) 0) 104))
+              (run (bcep_run r owner))
+              (reg (bcep_need (= (bce_unmap r (* (bce_words) 8)) 0) 105))
+              (res (bcep_need (= (bce_unmap owner 320032) 0) 106))) 0)))
