@@ -1,0 +1,39 @@
+; Append to studio-gradle-payload.lxs and call-task check-studio-gradle-upgrade-baseline.
+(defn upgrade-baseline-test-protected (tree)
+  (studio-upgrade-tree-protected tree (text-length tree) 0 (studio-upgrade-editable-inputs)
+    nil (codepoints->text '(0))))
+
+(defn upgrade-baseline-test-rejects? (tree)
+  (handler-case (do (upgrade-baseline-test-protected tree) false) (error () true)))
+
+(defn check-studio-gradle-upgrade-baseline ()
+  (let ((nul (codepoints->text '(0)))
+        (sha40 "0123456789abcdef0123456789abcdef01234567")
+        (sha64 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"))
+    (let ((asset (fn (path) (text+ "100644 blob " sha40 "\t" path nul)))
+          (asset64 (fn (path) (text+ "100644 blob " sha64 "\t" path nul))))
+      (let ((source (asset "android/app/src/main/assets/studio.lxs"))
+            (layout (asset "android/app/src/main/assets/layout.lxd"))
+            (duplicate-layout (asset "ide/layout.lxd"))
+            (allowed (asset ".gitdep"))
+            (before (asset "protected-source.lxs"))
+            (after (asset "protected-data.lxd")))
+        (let ((checks (list
+                (eq? (upgrade-baseline-test-protected
+                  (text+ allowed before source layout duplicate-layout after)) (text+ before after))
+                (eq? (upgrade-baseline-test-protected
+                  (text+ before (asset64 "android/app/src/main/assets/studio.lxs")
+                         layout duplicate-layout (asset64 ".gitdep") after)) (text+ before after))
+                (not (eq? (upgrade-baseline-test-protected
+                  (text+ before source layout duplicate-layout (asset64 "protected-data.lxd"))) (text+ before after)))
+                (upgrade-baseline-test-rejects? (text+ source layout))
+                (upgrade-baseline-test-rejects? (text+ source source layout duplicate-layout))
+                (upgrade-baseline-test-rejects?
+                  (text+ "120000 blob " sha40 "\tandroid/app/src/main/assets/studio.lxs" nul layout duplicate-layout))
+                (upgrade-baseline-test-rejects? (text+ source layout duplicate-layout "unterminated"))
+                (car (studio-gradle-write-upgrade-baseline sha64 sha40))
+                (car (studio-gradle-write-upgrade-baseline sha64 sha64))
+                (not (car (studio-gradle-write-upgrade-baseline sha64 "invalid"))))))
+          (if (reduce (fn (ok check) (if ok check false)) checks true)
+            (list true "10 Studio upgrade baseline policy checks passed")
+            (list false "Studio upgrade baseline policy regression")))))))

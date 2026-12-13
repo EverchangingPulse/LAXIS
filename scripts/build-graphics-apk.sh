@@ -31,6 +31,27 @@ verify_core() {
     done
 }
 
+write_studio_upgrade_baseline() {
+    local bootstrap=$1 work=$2 output=$3 revision tree fingerprint path
+    local assets=(android/app/src/main/assets/studio.lxs android/app/src/main/assets/layout.lxd ide/layout.lxd)
+    local -x GIT_NO_REPLACE_OBJECTS=1
+    revision=$(git -C "$root" rev-parse --verify HEAD^{commit}) || return 1
+    tree=$(git -C "$root" rev-parse --verify "$revision^{tree}") || return 1
+    git -C "$root" ls-tree -rz --full-tree "$tree" | head -c 2097153 > "$work/upgrade-tree" || return 1
+    [[ $(stat -c %s -- "$work/upgrade-tree") -le 2097152 ]] || return 1
+    "$bootstrap" call-task "$policy" studio-gradle-protected-tree-records "$work/upgrade-tree" \
+        > "$work/upgrade-protected" || return 1
+    # call-task adds one LF after the unchanged NUL-separated protected records.
+    tail -c 1 "$work/upgrade-protected" | cmp -s - <(printf '\n') || return 1
+    fingerprint=$(head -c -1 "$work/upgrade-protected" | sha256sum) || return 1
+    for path in "${assets[@]}"; do
+        [[ -f "$root/$path" && ! -L "$root/$path" && $(realpath -e -- "$root/$path") == "$root/$path" ]] || return 1
+        git -C "$root" cat-file blob "$revision:$path" | cmp -s - "$root/$path" || return 1
+    done
+    cmp -s -- "$root/${assets[1]}" "$root/${assets[2]}" || return 1
+    "$bootstrap" call-task "$policy" studio-gradle-write-upgrade-baseline "${fingerprint%% *}" "$tree" > "$output"
+}
+
 verify_features() {
     local bootstrap=$1 payload=$2 work=$3 relative name path magic
     local bad=0
@@ -82,8 +103,13 @@ verify_features() {
             bad=1
         fi
     fi
-    if [[ -s "$payload/studio-upgrade-baseline" ]] &&
-            ! "$bootstrap" call-task "$policy" studio-verify-gradle-baseline "$payload/studio-upgrade-baseline"; then
+    path="$payload/studio-upgrade-baseline"
+    if [[ -f "$path" && -s "$path" && ! -L "$path" && $(realpath -e -- "$path") == "$path" ]] &&
+            { [[ $(stat -c %s -- "$path") -gt 192 ]] ||
+              ! "$bootstrap" call-task "$policy" studio-verify-gradle-baseline "$path" ||
+              ! write_studio_upgrade_baseline "$bootstrap" "$work" "$work/upgrade-expected" ||
+              ! cmp -s -- "$path" "$work/upgrade-expected"; }; then
+        echo 'Gradle upgrade baseline does not identify this pinned Studio Git tree and source.' >&2
         bad=1
     fi
     # The reviewed runtime currently has no producer for a trusted, bundled
@@ -98,6 +124,20 @@ verify_features() {
 }
 
 case ${1:-} in
+    --stage-gradle-upgrade-baseline)
+        [[ $# == 3 ]] || { echo "Usage: $0 --stage-gradle-upgrade-baseline BOOTSTRAP NEW_BASELINE_FILE" >&2; exit 2; }
+        bootstrap=$(realpath -e -- "$2")
+        out=$(realpath -e -- "$(dirname -- "$3")")/$(basename -- "$3")
+        [[ -x "$bootstrap" && ! -e "$out" && ! -L "$out" ]]
+        work=$(mktemp -d -- "$(dirname -- "$out")/.laxis-baseline.XXXXXXXX")
+        trap 'rm -rf -- "$work"' EXIT
+        if ! write_studio_upgrade_baseline "$bootstrap" "$work" "$work/studio-upgrade-baseline"; then
+            echo 'Cannot stage upgrade metadata for this pinned Studio Git tree and source.' >&2
+            exit 1
+        fi
+        ln -T -- "$work/studio-upgrade-baseline" "$out"
+        printf 'Staged Git-bound Studio upgrade metadata: %s (no activation image or APK built)\n' "$out"
+        ;;
     --stage-gradle-source-companions)
         [[ $# == 3 ]] || { echo "Usage: $0 --stage-gradle-source-companions BOOTSTRAP NEW_OUTPUT_DIRECTORY" >&2; exit 2; }
         bootstrap=$(realpath -e -- "$2")

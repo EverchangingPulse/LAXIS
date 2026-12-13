@@ -149,6 +149,60 @@
               ((not (studio-payload-hex-text? (text+ (car b) (car c)))) (list false "Invalid Studio upgrade fingerprint"))
               (else (list true "Studio upgrade baseline metadata has the required shape")))))))))
 
+; Protected upgrade identity follows the installed reader: exact Git tree
+; records with their NULs, except the three editable assets and .gitdep.
+(defn studio-upgrade-editable-inputs ()
+  '("android/app/src/main/assets/studio.lxs"
+    "android/app/src/main/assets/layout.lxd" "ide/layout.lxd"))
+
+(defn studio-upgrade-tree-protected (tree size pos pending records nul)
+  (if (= pos size)
+    (if (null? pending) (apply text+ (reverse records))
+      (error "Missing Studio source or layout in the pinned Git tree."))
+    ; Bound individual file names without copying the whole unscanned tree.
+    (let ((limit (if (< (+ pos 8192) size) (+ pos 8192) size)))
+      (let ((ending (text-find (text-slice tree pos limit) nul)))
+        (if (< ending 0) (error "Invalid or oversized Studio Git tree record.")
+          (let ((end (+ pos ending)))
+            (let ((row (text-slice tree pos end)))
+              (let ((tab (text-find row "\t")))
+                (if (if (< 0 tab) (< (+ tab 1) (text-length row)) false)
+                  (let ((path (text-slice row (+ tab 1) (text-length row))))
+                    (cond
+                      ((eq? path ".gitdep")
+                        (studio-upgrade-tree-protected tree size (+ end 1) pending records nul))
+                      ((reduce (fn (found asset) (if found true (eq? path asset)))
+                               (studio-upgrade-editable-inputs) false)
+                        (let ((meta (text-slice row 0 tab)))
+                          (if (if (text-prefix? meta "100644 blob ")
+                                (if (if (= tab 52) true (= tab 76))
+                                  (studio-payload-hex-text? (text-slice meta 12 tab)) false)
+                                false)
+                            (let ((next (filter (fn (asset) (not (eq? path asset))) pending)))
+                              (if (= (length pending) (length next))
+                                (error "Duplicate Studio source or layout in the pinned Git tree.")
+                                (studio-upgrade-tree-protected tree size (+ end 1) next records nul)))
+                            (error "Invalid Studio source or layout in the pinned Git tree."))))
+                      (else
+                        (studio-upgrade-tree-protected tree size (+ end 1) pending
+                          (cons (text-slice tree pos (+ end 1)) records) nul))))
+                  (error "Malformed Studio Git tree record."))))))))))
+
+(defn studio-gradle-protected-tree-records (path)
+  (let ((tree (read-text-file path)))
+    (let ((size (text-length tree)))
+      (if (if (< 0 size) (not (< 2097152 size)) false)
+        (list true (studio-upgrade-tree-protected tree size 0 (studio-upgrade-editable-inputs)
+          nil (codepoints->text '(0))))
+        (list false "Invalid Studio Git tree size.")))))
+
+(defn studio-gradle-write-upgrade-baseline (fingerprint tree)
+  (if (if (= (text-length fingerprint) 64)
+        (if (if (= (text-length tree) 40) true (= (text-length tree) 64))
+          (studio-payload-hex-text? (text+ fingerprint tree)) false) false)
+    (list true (text+ "LAXIS-UPGRADE-1\n" fingerprint "\n" tree))
+    (list false "Invalid pinned Git tree or protected fingerprint.")))
+
 ; Read only the pinned six published wiki source digests. The generated
 ; display must agree with the exact branch data, not merely have an index.
 (defn studio-gradle-wiki-inputs (file)
