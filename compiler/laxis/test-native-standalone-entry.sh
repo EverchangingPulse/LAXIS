@@ -1,6 +1,31 @@
 #!/usr/bin/env bash
 # Build-time/offline fixture. The app executable is native-only.
 set -euo pipefail
+if [[ ${1:-} == --verify-counter-emission ]]; then
+    (( $# == 2 )) || { echo "Usage: $0 --verify-counter-emission LAXIS_BOOTSTRAP" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    repo=$(cd -- "$root/../.." && pwd)
+    bootstrap=$(realpath -e -- "$2")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    example="$repo/examples/standalone-counter/src"
+    bash "$root/build-closed-source-assembly.sh" --boxed-app "$bootstrap" "$work/counter.S" \
+        "$example/counter.lxs" "$example/project-entry.lxs"
+    grep -Eq '^(laxis_native_app_dispatch:|[.]set laxis_native_app_dispatch,)' "$work/counter.S"
+    grep -Fq 'bl laxis_reader_native_pred_integer' "$work/counter.S"
+    for expression in '(host-files)' '(host-read "private.lxs")' '(host-write "private.lxs" "x")'; do
+        printf '(defn dispatch (event argument state) %s)\n' "$expression" > "$work/denied.lxs"
+        if bash "$root/build-closed-source-assembly.sh" --boxed-app "$bootstrap" "$work/denied.S" \
+                "$work/denied.lxs" > "$work/denied.log" 2>&1; then
+            echo "Unexpected acceptance of standalone workspace operation: $expression" >&2
+            exit 1
+        fi
+        grep -Fq 'Standalone native app cannot call host-' "$work/denied.log"
+        test ! -e "$work/denied.S"
+    done
+    echo 'PASS: original counter emits native integer?; standalone workspace I/O stays denied.'
+    exit 0
+fi
 if (( $# != 3 )); then echo "Usage: $0 LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 llvm=$(realpath -- "$2")
