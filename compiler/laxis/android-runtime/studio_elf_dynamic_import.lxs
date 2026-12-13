@@ -285,13 +285,6 @@
                     -30)))
         -30))
 
-(defn elf_dyn_jni_name ((ptr :i64) (len :i64)) :i64
-    (if (elf_dyn_lit_eq ptr len 9) 1
-        (if (elf_dyn_lit_eq ptr len 10) 2
-            (if (elf_dyn_lit_eq ptr len 11) 4
-                (if (elf_dyn_lit_eq ptr len 12) 8
-                    (if (elf_dyn_lit_eq ptr len 13) 16 0))))))
-
 (defn elf_dyn_jni_exports ((ctx :i64) (at :i64) (seen :i64)) :i64
     (if (= at (word_buffer_get ctx 2 8)) seen
         (let ((row (+ (word_buffer_get ctx 1 8) (* at 24))))

@@ -14,6 +14,8 @@ case ${1:-} in
     --elf-archive) profile=elf-archive; shift ;;
     --elf-android-crt) profile=elf-android-crt; shift ;;
     --elf-android-crt-probe) profile=elf-android-crt-probe; shift ;;
+    --elf-dso-gnu-hash) profile=elf-dso-gnu-hash; shift ;;
+    --elf-dso-gnu-hash-probe) profile=elf-dso-gnu-hash-probe; shift ;;
     --elf-pie-tables) profile=elf-pie-tables; shift ;;
     --elf-pie-tables-probe) profile=elf-pie-tables-probe; shift ;;
     --elf-dynamic-import) profile=elf-dynamic-import; shift ;;
@@ -107,7 +109,7 @@ cd "$work"
             (if (eq? probe "yes")
                 '((dyn_probe_fill 3 "memset") (dyn_probe_open 2 "open") (dyn_probe_stat 2 "fstat")
                   (dyn_probe_close 1 "close") (dyn_probe_map 6 "mmap") (dyn_probe_unmap 2 "munmap"))
-                (if (eq? probe "pie")
+                (if (if (eq? probe "pie") true (eq? probe "dso"))
                     '((pie_probe_open 2 "open") (pie_probe_stat 2 "fstat") (pie_probe_map 6 "mmap")
                       (pie_probe_close 1 "close") (pie_probe_unmap 2 "munmap") (pie_probe_write 3 "write"))
                     nil))))
@@ -130,7 +132,8 @@ cd "$work"
         ".Ldyn12: .asciz \"Java_org_nativelisp_studio_StudioActivity_nativeReadDiagnosticsLinked\"\n"
         ".Ldyn13: .asciz \"Java_org_nativelisp_studio_StudioActivity_nativeRequestLinked\"\n"
         (if (eq? probe "yes") ".text\n.global main\n.set main,laxis_reader_dyn_probe_main\n"
-            (if (eq? probe "pie") ".text\n.global main\n.set main,laxis_reader_pie_probe_main\n" "")))))
+            (if (eq? probe "pie") ".text\n.global main\n.set main,laxis_reader_pie_probe_main\n"
+                (if (eq? probe "dso") ".text\n.global main\n.set main,laxis_reader_dso_probe_main\n" ""))))))
 
 (defn emit-elf-archive-probe (src)
     (list true (text+ (arm64-standalone-reader-unit (read src)
@@ -351,6 +354,12 @@ elif [[ $profile == elf-android-crt || $profile == elf-android-crt-probe ]]; the
     if [[ $profile == elf-android-crt-probe ]]; then probe=yes; fi
     "$bootstrap" call-task "$work/compiler.lxs" emit-elf-android-crt "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/android-runtime/native_request_sha256.lxs" "$root/android-runtime/studio_elf_android_crt.lxs")
 $(if [[ $probe == yes ]]; then cat "$root/tests/studio-elf-android-crt-probe.lxs"; fi)
+)" "$probe" > generated.S
+elif [[ $profile == elf-dso-gnu-hash || $profile == elf-dso-gnu-hash-probe ]]; then
+    probe=no
+    if [[ $profile == elf-dso-gnu-hash-probe ]]; then probe=dso; fi
+    "$bootstrap" call-task "$work/compiler.lxs" emit-elf-dynamic-import "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/android-runtime/studio_elf_local_link.lxs" "$root/android-runtime/studio_elf_cross_link.lxs" "$root/android-runtime/studio_elf_dynamic_role.lxs" "$root/android-runtime/studio_elf_pie_tables.lxs" "$root/android-runtime/studio_elf_dso_gnu_hash.lxs")
+$(if [[ $probe == dso ]]; then cat "$root/tests/studio-elf-dso-gnu-hash-probe.lxs"; fi)
 )" "$probe" > generated.S
 elif [[ $profile == elf-pie-tables || $profile == elf-pie-tables-probe ]]; then
     probe=no

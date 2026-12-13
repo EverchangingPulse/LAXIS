@@ -675,3 +675,30 @@ QEMU with an independently pinned CLI import receipt. The probe writes
 only the private output to stdout. Compare decoded symbol, string and
 version-need records with the same exact build's readelf reference, and
 compare version and GNU hash bytes directly.
+
+### Private JNI export-name GNU hash
+
+This focused DSO profile consumes a separately authenticated DEH1 export
+receipt, never an ELF or a table of executable addresses. Its little-endian
+header contains four ASCII magic bytes, a u16 role (1), u16 count, u16 first
+ordinal (57 for the pinned 56-import DSO profile), and zero u16 reserved.
+Each row has u16 source ordinal, u16 name length, ASCII name, and NUL.
+The names must be distinct and include all five platform JNI entry names.
+Names sharing an eventual address are separate exports.
+
+The private constructor builds the observed GNU hash shape, using stable
+input order within each bucket. It also makes an explicit source-to-dynamic
+ordinal remap. A bounded private index detects duplicates; output is not
+published until the whole receipt, capacities, and disjointness pass.
+It does not assign symbol address or size, emit dynsym, emit an ELF, or
+change the default release build. The caller must pin the exact receipt
+before passing it in; neither this constructor nor its fixture sets policy
+for a future release's exported names.
+
+Build with --elf-dso-gnu-hash-probe using the assembly builder and link
+with bionic-test-tls.S using the ARM64 NDK compiler and -static. The
+QEMU probe receives only the pinned DEH1 file and returns four u64 header
+words (total bytes, hash offset, hash bytes, remap offset), followed by
+private GNU hash bytes and packed u32 remap entries. Compare the hash bytes
+with the same independently identified artifact; a test in which source
+order is changed should compare each name lookup and the stable remap.

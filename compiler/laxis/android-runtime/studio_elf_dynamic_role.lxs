@@ -117,3 +117,10 @@
                         dyn 0) 0)
                 0))
         0))
+
+(defn elf_dyn_jni_name ((ptr :i64) (len :i64)) :i64
+    (if (elf_dyn_lit_eq ptr len 9) 1
+        (if (elf_dyn_lit_eq ptr len 10) 2
+            (if (elf_dyn_lit_eq ptr len 11) 4
+                (if (elf_dyn_lit_eq ptr len 12) 8
+                    (if (elf_dyn_lit_eq ptr len 13) 16 0))))))

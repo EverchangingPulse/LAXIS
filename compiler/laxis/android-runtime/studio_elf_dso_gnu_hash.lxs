@@ -1,0 +1,134 @@
+; Private JNI export-name GNU hash profile, not an ELF emitter or loader.
+; DEH1 input: u32 magic, u16 role=1, u16 count, u16 first=57, u16 reserved=0;
+; then contiguous u16 source ordinal, u16 length, name bytes and NUL.
+; Caller independently authenticates the immutable receipt and owns scratch.
+; Output u64 words: total bytes, hash offset, hash bytes, remap offset.
+; Remap is packed u32 per source ordinal, with the assigned dynamic ordinal.
+
+(defn dso_gnu_name_hash ((p :i64) (n :i64) (i :i64) (h :i64)) :i64
+    (if (= i n) h
+        (dso_gnu_name_hash p n (+ i 1)
+            (bit-and (+ (* h 33) (literal_byte p i)) 4294967295))))
+
+(defn dso_gnu_pow2 ((n :i64)) :i64
+    (if (= n 0) 1 (* 2 (dso_gnu_pow2 (- n 1)))))
+
+; Unpublished private short index. Cap probing to bound pathological inputs.
+(defn dso_gnu_index ((pin :i64) (s :i64) (at :i64) (len :i64)
+                    (slot :i64) (tries :i64)) :i64
+    (if (< tries 512)
+        (let ((old (word_buffer_get s slot 10240)))
+            (if (= old 0)
+                (let ((stored (word_buffer_set s slot 10240 at))) 1)
+                (if (if (= len (elf_object_u16 pin (+ old 2)))
+                        (elf_cross_same (+ pin (+ at 4)) (+ pin (+ old 4)) len 0) 0)
+                    0
+                    (dso_gnu_index pin s at len (bit-and (+ slot 1) 8191) (+ tries 1)))))
+        0))
+
+(defn dso_gnu_check ((pin :i64) (sz :i64) (s :i64) (nb :i64)
+                    (at :i64) (ordinal :i64) (end :i64) (seen :i64)) :i64
+    (if (= end ordinal)
+        (if (= at sz) (= seen 31) 0)
+        (if (elf_object_range at 5 sz)
+            (let ((len (elf_object_u16 pin (+ at 2))) (name (+ at 4)))
+                (if (if (= (elf_object_u16 pin at) ordinal)
+                        (if (elf_local_between len 1 127)
+                            (elf_object_range name (+ len 1) sz) 0) 0)
+                    (if (if (= (literal_byte pin (+ name len)) 0)
+                            (pie_table_name_ok (+ pin name) len 0) 0)
+                        (let ((h (dso_gnu_name_hash (+ pin name) len 0 5381)))
+                            (if (dso_gnu_index pin s at len (bit-and h 8191) 0)
+                                (let ((bucket (+ 8192 (word_rem h nb))))
+                                    (let ((tally (word_buffer_set s bucket 10240
+                                                    (+ 1 (word_buffer_get s bucket 10240))))
+                                          (next (bit-or seen (elf_dyn_jni_name (+ pin name) len))))
+                                        (dso_gnu_check pin sz s nb (+ (+ name len) 1)
+                                            (+ ordinal 1) end next)))
+                                0))
+                        0)
+                    0))
+            0)))
+
+(defn dso_gnu_buckets ((out :i64) (cap :i64) (s :i64) (nb :i64)
+                      (bucket :i64) (ordinal :i64)) :i64
+    (if (= bucket nb) 0
+        (let ((count (word_buffer_get s (+ 8192 bucket) 10240)))
+            (let ((start (word_buffer_set s (+ 8192 bucket) 10240 ordinal))
+                  (end (word_buffer_set s (+ 9216 bucket) 10240 (+ ordinal count)))
+                  (entry (pie_table_u32 out cap (+ 4144 (* bucket 4))
+                            (if (= count 0) 0 ordinal))))
+                (dso_gnu_buckets out cap s nb (+ bucket 1) (+ ordinal count))))))
+
+(defn dso_gnu_set_bloom ((out :i64) (cap :i64) (h :i64)) :i64
+    (let ((slot (+ 6 (bit-and (shift6 h) 511)))
+          (bit_a (dso_gnu_pow2 (bit-and h 63)))
+          (bit_b (dso_gnu_pow2 (bit-and (word_div h 67108864) 63))))
+        (word_buffer_set out slot cap (bit-or (word_buffer_get out slot cap) (bit-or bit_a bit_b)))))
+
+(defn dso_gnu_one ((out :i64) (cap :i64) (s :i64) (nb :i64)
+                  (h :i64) (source :i64)) :i64
+    (let ((b (word_rem h nb)))
+        (let ((ordinal (word_buffer_get s (+ 8192 b) 10240))
+              (end (word_buffer_get s (+ 9216 b) 10240))
+              (remap (word_buffer_get out 3 cap)))
+            (let ((chain (+ (+ 4144 (* nb 4)) (* (- ordinal 57) 4)))
+                  (next (+ ordinal 1)))
+                (let ((bl (dso_gnu_set_bloom out cap h))
+                      (state (word_buffer_set s (+ 8192 b) 10240 next))
+                      (hash (pie_table_u32 out cap chain
+                              (bit-or (bit-and h 4294967294) (= next end)))))
+                    (pie_table_u32 out cap (+ remap (* (- source 57) 4)) ordinal))))))
+
+(defn dso_gnu_exports ((pin :i64) (out :i64) (cap :i64) (s :i64) (nb :i64)
+                      (at :i64) (source :i64) (end :i64)) :i64
+    (if (= source end) 0
+        (let ((len (elf_object_u16 pin (+ at 2))) (name (+ at 4)))
+            (let ((h (dso_gnu_name_hash (+ pin name) len 0 5381)))
+                (let ((written (dso_gnu_one out cap s nb h source)))
+                    (dso_gnu_exports pin out cap s nb (+ (+ name len) 1) (+ source 1) end))))))
+
+(defn dso_gnu_emit ((pin :i64) (out :i64) (cap :i64) (s :i64) (nb :i64)
+                   (n :i64) (hlen :i64)) :i64
+    (let ((remap (pie_table_round8 (+ 32 hlen))))
+        (let ((size (pie_table_round8 (+ remap (* n 4)))))
+            (let ((zero (pie_table_zero out cap (word_div size 8) 0)))
+                (let ((a (word_buffer_set out 0 cap size))
+                      (b (word_buffer_set out 1 cap 32))
+                      (c (word_buffer_set out 2 cap hlen))
+                      (d (word_buffer_set out 3 cap remap))
+                      (e (pie_table_u32 out cap 32 nb))
+                      (f (pie_table_u32 out cap 36 57))
+                      (g (pie_table_u32 out cap 40 512))
+                      (h (pie_table_u32 out cap 44 26)))
+                    (let ((buckets (dso_gnu_buckets out cap s nb 0 57))
+                          (rows (dso_gnu_exports pin out cap s nb 12 57 (+ 57 n))))
+                        size))))))
+
+(defn elf_jni_dso_gnu_hash ((pin :i64) (sz :i64) (out :i64) (cap :i64)
+                           (s :i64) (scratch_words :i64)) :i64
+    (if (if (elf_local_between sz 12 540684)
+            (if (if (elf_local_between cap 1 8192) (= scratch_words 10240) 0)
+                (if (word_buffer_valid pin (word_div (+ sz 7) 8))
+                    (if (word_buffer_valid out cap) (word_buffer_valid s scratch_words) 0) 0) 0) 0)
+        (if (if (elf_cross_disjoint pin (pie_table_round8 sz) out (* cap 8))
+                (if (elf_cross_disjoint pin (pie_table_round8 sz) s 81920)
+                    (elf_cross_disjoint out (* cap 8) s 81920) 0) 0)
+            (if (if (= (elf_object_u32 pin 0) 826819908)
+                    (if (= (elf_object_u16 pin 4) 1)
+                        (if (= (elf_object_u16 pin 8) 57)
+                            (= (elf_object_u16 pin 10) 0) 0) 0) 0)
+                (let ((n (elf_object_u16 pin 6)))
+                    (if (elf_local_between n 5 4096)
+                        (let ((nb (word_div n 4)))
+                            (let ((hlen (+ (+ 4112 (* nb 4)) (* n 4))))
+                                (let ((last (pie_table_round8 (+ 32 hlen))))
+                                    (if (< (* cap 8) (pie_table_round8 (+ last (* n 4)))) -2
+                                        (let ((clear (pie_table_zero s scratch_words 10240 0)))
+                                            (if (dso_gnu_check pin sz s nb 12 57 (+ 57 n) 0)
+                                                (dso_gnu_emit pin out cap s nb n hlen)
+                                                -1))))))
+                        -1))
+                -1)
+            -1)
+        -1))
