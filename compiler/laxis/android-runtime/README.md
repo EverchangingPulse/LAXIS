@@ -869,3 +869,14 @@ transport and monotonic clock leaves. Normal build scripts do not
 select the opt-in profile. This is not a switch for the Studio Console,
 the ordinary Mixed worker, Test, or an Android install, and it does
 not increase the boxed arena or claim capacity- or GC-parity.
+
+
+The offline `--boxed-candidate-list-display-probe` emits a private native
+display writer and a standalone ARM64 fixture. The input is a real flat
+proper list in the exact phase-2 expanded candidate arena; this does not
+grant a guest operation. It formats machine integers and inline UTF-8 text
+with the Studio datum printer's spelling and escapes. It shares the
+1 MiB byte ceiling, rejects other value kinds and overlong/cyclic spines,
+and copies to the trusted output only when the complete representation
+fits. It does not expose a list-shaped result in another arena, alter the
+condition copy path, or wire display, event capacity, or default release.

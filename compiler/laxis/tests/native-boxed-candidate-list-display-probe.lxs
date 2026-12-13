@@ -1,0 +1,103 @@
+; Build ordinary arena conses above the old 16,384-slot reader ceiling.
+(defn bcdp_r () :i64 (static_word_buffer 4))
+(defn bcdp_word ((arena :i64) (tag :i64) (handle :i64)
+                 (a :i64) (b :i64)) :i64
+    (let ((slot (+ arena (* handle 32))))
+        (let ((kind (word_buffer_set slot 0 4 tag))
+              (first (word_buffer_set slot 1 4 a)) (second (word_buffer_set slot 2 4 b)))
+            (word_buffer_set slot 3 4 0))))
+
+(defn bcdp_values ((arena :i64) (i :i64)) :i64
+    (if (< 10000 i) 0
+        (let ((value (if (= i 1) -9223372036854775808
+                        (if (= i 10000) 9223372036854775807 (- i 5001))))
+              (item (- (* i 2) 1)) (pair (* i 2)))
+            (let ((word (bcdp_word arena 3 item value 0))
+                  (node (bcdp_word arena 2 pair item (if (= i 10000) 0 (+ pair 2)))))
+                (bcdp_values arena (+ i 1))))))
+
+(defn bcdp_text_bytes ((text :i64) (i :i64)) :i64
+    (if (= i 11) 0
+        (let ((byte (if (= i 0) 34 (if (= i 1) 92 (if (= i 2) 10
+                      (if (= i 3) 9 (if (= i 4) 13 (if (= i 5) 8 (if (= i 6) 12
+                        (if (= i 7) 240 (if (= i 8) 159 (if (= i 9) 152 128))))))))))))
+            (let ((saved (bcd_fill (+ text i) byte 1))) (bcdp_text_bytes text (+ i 1))))))
+
+(defn bcdp_poison ((out :i64) (pos :i64)) :i64
+    (if (= pos 64) 1
+        (if (= (literal_byte out pos) 165) (bcdp_poison out (+ pos 1)) 0)))
+
+(defn bcdp_expect ((r :i64) (gen :i64) (root :i64) (out :i64)
+                   (cap :i64) (expected :i64) (failure :i64)) :i64
+    (let ((saved (bcd_fill out 165 64)))
+        (if (if (= (boxed_candidate_list_display r gen root out cap) expected)
+                (bcdp_poison out 0) 0)
+            0 (bcdp_exit failure))))
+
+(defn bcdp_rejections ((r :i64) (arena :i64) (out :i64)) :i64
+    (let ((head (+ arena 64)) (text (+ (+ arena 32) (* (bca_slots) 32)))
+          (phrase (+ arena (* 20001 32))))
+        (let ((old_epoch (bcdp_expect r 8 2 out 64 -52 91))
+              (small (bcdp_expect r 9 2 out 32 -53 92))
+              (cycle (word_buffer_set head 2 4 2)))
+            (let ((checked_cycle (bcdp_expect r 9 2 out 262144 -53 93))
+                  (tail (word_buffer_set head 2 4 1)))
+                (let ((checked_improper (bcdp_expect r 9 2 out 64 -57 94))
+                      (restore (word_buffer_set head 2 4 4))
+                      (bad_span (word_buffer_set phrase 1 4 99)))
+                    (let ((checked_span (bcdp_expect r 9 20002 out 64 -52 95))
+                          (good_span (word_buffer_set phrase 1 4 0))
+                          (bad_utf (bcd_fill (+ text 8) 255 1)))
+                        (let ((checked_utf (bcdp_expect r 9 20002 out 64 -52 96))
+                              (good_utf (bcd_fill (+ text 8) 159 1)))
+                            (if (if (= (boxed_candidate_list_display r 9 0 r 32) -52)
+                                    (= (boxed_candidate_list_display r 9 0 arena 32) -52) 0)
+                                0 (bcdp_exit 97)))))))))
+
+(defn bcdp_more_rejections ((r :i64) (arena :i64) (out :i64)) :i64
+    (let ((phase (word_buffer_set r 0 4 3)))
+        (let ((retiring (bcdp_expect r 9 2 out 64 -52 104))
+              (active (word_buffer_set r 0 4 2))
+              (extra (bcdp_word arena 2 20003 1 2))
+              (used (word_buffer_set arena 0 4 20003)))
+            (let ((overfull (bcdp_expect r 9 20003 out 262144 -53 105))
+                  (bad_arena (word_buffer_set arena 0 4 32769)))
+                (let ((checked (bcdp_expect r 9 2 out 64 -52 106))
+                      (good_arena (word_buffer_set arena 0 4 20003)))
+                    0)))))
+
+(defn bcdp_show ((r :i64) (root :i64) (out :i64) (cap :i64)) :i64
+    (let ((bytes (boxed_candidate_list_display r 9 root out cap)))
+        (if (< 0 bytes)
+            (if (= (bcdp_write 1 out bytes) bytes)
+                (let ((newline (bcd_fill out 10 1))) (bcdp_write 1 out 1))
+                (bcdp_exit 98))
+            (bcdp_exit 99))))
+
+(defn bcdp_run ((r :i64) (base :i64) (out :i64)) :i64
+    (let ((a (word_buffer_set r 0 4 1)) (b (word_buffer_set r 1 4 base))
+          (c (word_buffer_set r 2 4 (bca_span))) (d (word_buffer_set r 3 4 9)))
+        (if (= (boxed_candidate_arena_init r 9) 0)
+            (let ((arena (+ base 64)) (text (+ (+ base 96) (* (bca_slots) 32))))
+                (let ((pairs (bcdp_values arena 1))
+                      (inline_text (bcdp_word arena 1 20001 0 11))
+                      (inline_pair (bcdp_word arena 2 20002 20001 0))
+                      (raw (bcdp_text_bytes text 0))
+                      (used (word_buffer_set arena 0 4 20002))
+                      (text_used (word_buffer_set arena 2 4 11))
+                      (ready (word_buffer_set r 0 4 2)))
+                    (let ((denials (bcdp_rejections r arena out))
+                          (extra_checks (bcdp_more_rejections r arena out))
+                          (integer_list (bcdp_show r 2 out 262144))
+                          (text_list (bcdp_show r 20002 out 64)))
+                        (if (= integer_list text_list) 0 (bcdp_exit 100)))))
+            (bcdp_exit 101))))
+
+(defn boxed_candidate_list_display_probe () :i64
+    (let ((base (bcdp_map 0 (bca_span) 3 34 -1 0))
+          (out (bcdp_map 0 262144 3 34 -1 0)))
+        (if (if (< 0 base) (< 0 out) 0)
+            (let ((shown (bcdp_run (bcdp_r) base out))
+                  (a (bcdp_unmap base (bca_span))) (b (bcdp_unmap out 262144)))
+                (if (if (= a 0) (= b 0) 0) shown 102))
+            103)))

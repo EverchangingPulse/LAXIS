@@ -1,0 +1,126 @@
+; Private display proof for an authenticated, serialized expanded arena.
+; The guest result remains an ordinary cons list. Only a flat list of inline
+; UTF-8 text and i64 values is supported here; no broader value/copy ABI.
+(defn bcd_span_disjoint ((a :i64) (n :i64) (b :i64) (m :i64)) :i64
+    (if (< a b) (= (< (- b a) n) 0) (= (< (- a b) m) 0)))
+
+(defn bcd_output_ok ((r :i64) (out :i64) (cap :i64)) :i64
+    (if (if (< 0 cap) (< cap 1048577) 0)
+        (if (word_buffer_valid out (word_div (+ cap 7) 8))
+            (if (bcd_span_disjoint out cap r 32)
+                (bcd_span_disjoint out cap (word_buffer_get r 1 4) (bca_span)) 0) 0) 0))
+
+(defn bcd_field ((arena :i64) (handle :i64) (field :i64)) :i64
+    (word_buffer_get (+ arena (* handle 32)) field 4))
+
+(defn bcd_kind ((arena :i64) (handle :i64)) :i64
+    (if (if (< 0 handle) (= (< (word_buffer_get arena 0 4) handle) 0) 0)
+        (bcd_field arena handle 0) -1))
+
+(defn bcd_put ((sink :i64) (at :i64) (cap :i64) (byte :i64)) :i64
+    (if (< at cap)
+        (let ((stored (bcd_fill (+ sink at) byte 1))) (+ at 1))
+        -53))
+
+; Use negative magnitudes so signed minimum is printable without overflow.
+(defn bcd_digits ((sink :i64) (at :i64) (cap :i64) (negative :i64)) :i64
+    (let ((quotient (truncate10 negative)))
+        (let ((next (if (= quotient 0) at (bcd_digits sink at cap quotient))))
+            (if (< next 0) next
+                (bcd_put sink next cap (+ 48 (- (* quotient 10) negative)))))))
+
+(defn bcd_integer ((sink :i64) (at :i64) (cap :i64) (word :i64)) :i64
+    (if (< word 0)
+        (let ((next (bcd_put sink at cap 45)))
+            (if (< next 0) next (bcd_digits sink next cap word)))
+        (bcd_digits sink at cap (- 0 word))))
+
+(defn bcd_utf8_tail ((text :i64) (pos :i64) (end :i64) (last :i64)
+                    (low :i64) (high :i64)) :i64
+    (if (< last end)
+        (let ((byte (literal_byte text pos)))
+            (if (if (< byte low) 0 (= (< high byte) 0))
+                (if (= pos last) (+ last 1) (bcd_utf8_tail text (+ pos 1) end last 128 191))
+                -52))
+        -52))
+
+(defn bcd_utf8_next ((text :i64) (pos :i64) (end :i64) (lead :i64)) :i64
+    (if (< lead 128) (+ pos 1)
+        (if (< lead 194) -52
+            (if (< lead 224) (bcd_utf8_tail text (+ pos 1) end (+ pos 1) 128 191)
+                (if (< lead 240)
+                    (bcd_utf8_tail text (+ pos 1) end (+ pos 2)
+                        (if (= lead 224) 160 128) (if (= lead 237) 159 191))
+                    (if (< lead 245)
+                        (bcd_utf8_tail text (+ pos 1) end (+ pos 3)
+                            (if (= lead 240) 144 128) (if (= lead 244) 143 191))
+                        -52))))))
+
+; Exactly datum_text_bytes' Lisp escapes, not JSON escaping.
+(defn bcd_escape ((byte :i64)) :i64
+    (if (= byte 10) 110 (if (= byte 9) 116 (if (= byte 13) 114
+        (if (= byte 8) 98 (if (= byte 12) 102
+            (if (if (= byte 34) 1 (= byte 92)) byte 0)))))))
+
+(defn bcd_text_bytes ((text :i64) (pos :i64) (end :i64) (sink :i64)
+                      (at :i64) (cap :i64)) :i64
+    (if (= pos end) (bcd_put sink at cap 34)
+        (let ((byte (literal_byte text pos)))
+            (let ((next (bcd_utf8_next text pos end byte)))
+                (if (< next 0) next
+                    (let ((escape (bcd_escape byte)))
+                        (if (< 0 escape)
+                            (let ((slash (bcd_put sink at cap 92)))
+                                (if (< slash 0) slash
+                                    (let ((written (bcd_put sink slash cap escape)))
+                                        (if (< written 0) written
+                                            (bcd_text_bytes text next end sink written cap)))))
+                            (let ((width (- next pos)))
+                                (if (< (- cap at) width) -53
+                                    (let ((copied (bcd_copy (+ sink at) (+ text pos) width)))
+                                        (bcd_text_bytes text next end sink (+ at width) cap)))))))))))
+
+(defn bcd_text ((arena :i64) (value :i64) (sink :i64) (at :i64) (cap :i64)) :i64
+    (let ((start (bcd_field arena value 1)) (length (bcd_field arena value 2))
+          (used (word_buffer_get arena 2 4)))
+        (if (if (= (bcd_field arena value 3) 0)
+                (if (< start 0) 0 (if (< length 0) 0 (= (< (- used start) length) 0))) 0)
+            (let ((quoted (bcd_put sink at cap 34)))
+                (if (< quoted 0) quoted
+                    (bcd_text_bytes (+ (+ arena (+ 32 (* (bca_slots) 32))) start)
+                        0 length sink quoted cap)))
+            -52)))
+
+(defn bcd_item ((arena :i64) (value :i64) (sink :i64) (at :i64) (cap :i64)) :i64
+    (let ((kind (bcd_kind arena value)))
+        (if (= kind 3) (bcd_integer sink at cap (bcd_field arena value 1))
+            (if (= kind 1) (bcd_text arena value sink at cap) -52))))
+
+; No recursive stack growth along CDR. A cyclic or overlong spine cannot
+; reach nil before the fixed 10,000-item limit, so cannot publish output.
+(defn bcd_list ((arena :i64) (list :i64) (count :i64) (sink :i64)
+               (at :i64) (cap :i64)) :i64
+    (if (= list 0) (bcd_put sink at cap 41)
+        (if (< count 10000)
+            (if (= (bcd_kind arena list) 2)
+                (let ((next (if (= count 0) at (bcd_put sink at cap 32))))
+                    (if (< next 0) next
+                        (let ((written (bcd_item arena (bcd_field arena list 1) sink next cap)))
+                            (if (< written 0) written
+                                (bcd_list arena (bcd_field arena list 2) (+ count 1) sink written cap)))))
+                -57)
+            -53)))
+
+(defn boxed_candidate_list_display ((r :i64) (generation :i64) (root :i64)
+                                    (out :i64) (cap :i64)) :i64
+    (let ((arena (boxed_candidate_arena_borrow r generation)))
+        (if (if (< 0 arena) (bcd_output_ok r out cap) 0)
+            (let ((scratch (bcd_malloc cap)))
+                (if (= scratch 0) -53
+                    (let ((opening (bcd_put scratch 0 cap 40)))
+                        (let ((written (bcd_list arena root 0 scratch opening cap)))
+                            ; No publication before the complete result is
+                            ; known. free has no post-publication status.
+                            (let ((copy (if (< 0 written) (bcd_copy out scratch written) 0)))
+                                (let ((released (bcd_free scratch))) written))))))
+            -52)))
