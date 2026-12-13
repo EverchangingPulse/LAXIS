@@ -2,6 +2,7 @@
 #define LAXIS_ANDROID_STUDIO_LAUNCH_H
 #include "studio-first-stage.h"
 #include "timer-session.h"
+#include <sys/stat.h>
 
 enum laxis_studio_launch_phase {
     LAXIS_STUDIO_LAUNCH_RUNNING=0,
@@ -28,10 +29,20 @@ LAXIS_LAUNCH_ASSERT(
     offsetof(struct laxis_environment, open) == 72 &&
     offsetof(struct laxis_environment, timer_session) == 112 &&
     offsetof(struct laxis_environment, studio_entry_fd_plus_one) == 120 &&
+    offsetof(struct laxis_environment, studio_dispatch_stage) == 124 &&
+    offsetof(struct laxis_environment, studio_workspace_device) == 128 &&
+    offsetof(struct laxis_environment, studio_workspace_inode) == 136 &&
     offsetof(struct laxis_environment, studio_source_bytes) == 144 &&
     offsetof(struct laxis_environment, studio_source_length) == 152 &&
     offsetof(struct laxis_environment, studio_source_handle) == 160,
-    "native Studio launch source ABI");
+    "native Studio launch source and request ABI");
+#if defined(__ANDROID__)
+LAXIS_LAUNCH_ASSERT(sizeof(struct stat) == 128 &&
+    offsetof(struct stat, st_dev) == 0 &&
+    offsetof(struct stat, st_ino) == 8 &&
+    offsetof(struct stat, st_mode) == 16,
+    "native Studio Bionic fstat ABI");
+#endif
 #undef LAXIS_LAUNCH_ASSERT
 #endif
 /* All storage and the app-private workspace fd are supplied by the platform

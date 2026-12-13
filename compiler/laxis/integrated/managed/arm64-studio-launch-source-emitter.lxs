@@ -40,3 +40,70 @@
               ("laxis_native_committed_write" "write"))))
         (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_launch_source_" name "\n"))
             '("env" "borrowed" "span_valid" "bind" "stock" "wiki" "committed" "read" "write")))))
+
+; Public AAPCS aggregates occupy two registers each. Spill them into
+; fixed-size borrowed views; the typed core owns all admission and state.
+(defn arm64-studio-launch-request-owner (source)
+    (text+
+        (arm64-standalone-reader-unit (read (text+ "(" source "\n)"))
+            '((launch_request_word 2 "laxis_native_arena_load_word_at")
+              (launch_request_store 3 "laxis_native_arena_store_word_at")
+              (launch_request_fstat 2 "fstat")
+              (launch_request_stat_mode 1 ".Llaunch_request_stat_mode")
+              (launch_request_fd 1 ".Llaunch_request_fd")
+              (launch_request_stage 1 ".Llaunch_request_stage")
+              (launch_request_set_fd 2 ".Llaunch_request_set_fd")
+              (launch_request_empty 0 ".Llaunch_request_empty")
+              (launch_request_init_name 0 ".Llaunch_request_init_name")
+              (launch_request_dispatch_present 0 ".Llaunch_request_dispatch_present")
+              (launch_request_query_present 0 ".Llaunch_request_query_present")
+              (launch_request_dispatch_raw 3 "laxis_aot_studio_dispatch")
+              (launch_request_query_raw 3 "laxis_reader_studio_query_input")
+              (launch_request_kind 2 "laxis_arena_kind")
+              (launch_request_memcmp 3 "memcmp")
+              (launch_request_literal 3 "laxis_native_startup_literal_text")
+              (launch_request_begin 1 "laxis_environment_begin")
+              (launch_request_commit 1 "laxis_environment_commit")
+              (launch_request_rollback_raw 1 "laxis_environment_rollback")))
+        ".text\n.p2align 2\n.weak laxis_aot_studio_dispatch\n.hidden laxis_aot_studio_dispatch\n"
+        ".weak laxis_reader_studio_query_input\n.hidden laxis_reader_studio_query_input\n"
+        ".global laxis_studio_dispatch\n.type laxis_studio_dispatch,%function\n"
+        "laxis_studio_dispatch:\n"
+        "    str x30, [sp, #-224]!\n    sxtw x1, w1\n"
+        "    stp x2, x3, [sp, #16]\n    stp x4, x5, [sp, #32]\n    stp x6, x7, [sp, #48]\n"
+        "    add x2, sp, #16\n    add x3, sp, #96\n"
+        "    bl laxis_reader_launch_request_public_dispatch\n    ldr x30, [sp], #224\n    ret\n"
+        ".size laxis_studio_dispatch, .-laxis_studio_dispatch\n"
+        ".global laxis_studio_query\n.type laxis_studio_query,%function\n"
+        "laxis_studio_query:\n"
+        "    str x30, [sp, #-176]!\n    sxtw x1, w1\n"
+        "    stp x2, x3, [sp, #16]\n    stp x4, x5, [sp, #32]\n"
+        "    add x2, sp, #16\n    add x3, sp, #48\n    mov x4, x6\n"
+        "    bl laxis_reader_launch_request_public_query\n    ldr x30, [sp], #176\n    ret\n"
+        ".size laxis_studio_query, .-laxis_studio_query\n"
+        ".global laxis_studio_request_init\n.hidden laxis_studio_request_init\n.type laxis_studio_request_init,%function\n"
+        "laxis_studio_request_init:\n"
+        "    str x30, [sp, #-224]!\n    sxtw x1, w1\n"
+        "    stp x2, x3, [sp, #32]\n    stp x4, x5, [sp, #48]\n"
+        "    adrp x6, .Llaunch_request_init_bytes\n    add x6, x6, :lo12:.Llaunch_request_init_bytes\n"
+        "    mov x7, #4\n    stp x6, x7, [sp, #16]\n"
+        "    mov x2, #1\n    add x3, sp, #16\n    add x4, sp, #96\n"
+        "    bl laxis_reader_launch_request_run\n    ldr x30, [sp], #224\n    ret\n"
+        ".size laxis_studio_request_init, .-laxis_studio_request_init\n"
+        ".Llaunch_request_stat_mode:\n    ldr w0, [x0, #16]\n    ret\n"
+        ".Llaunch_request_fd:\n    ldr w0, [x0, #120]\n    ret\n"
+        ".Llaunch_request_stage:\n    ldr w0, [x0, #124]\n    ret\n"
+        ".Llaunch_request_set_fd:\n    str w1, [x0, #120]\n    mov x0, #0\n    ret\n"
+        ".Llaunch_request_empty:\n    adrp x0, .Llaunch_request_empty_bytes\n"
+        "    add x0, x0, :lo12:.Llaunch_request_empty_bytes\n    ret\n"
+        ".Llaunch_request_init_name:\n    adrp x0, .Llaunch_request_init_bytes\n"
+        "    add x0, x0, :lo12:.Llaunch_request_init_bytes\n    ret\n"
+        ".Llaunch_request_dispatch_present:\n    adrp x0, :got:laxis_aot_studio_dispatch\n"
+        "    ldr x0, [x0, :got_lo12:laxis_aot_studio_dispatch]\n    ret\n"
+        ".Llaunch_request_query_present:\n    adrp x0, :got:laxis_reader_studio_query_input\n"
+        "    ldr x0, [x0, :got_lo12:laxis_reader_studio_query_input]\n    ret\n"
+        ".pushsection .rodata\n.Llaunch_request_init_bytes:\n    .ascii \"init\"\n"
+        ".Llaunch_request_empty_bytes:\n    .byte 0\n.popsection\n"
+        (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_launch_request_" name "\n"))
+            '("text_valid" "directory" "owner_valid" "identity" "rollback" "box" "deliver"
+              "admitted" "run" "public_dispatch" "public_query")))))
