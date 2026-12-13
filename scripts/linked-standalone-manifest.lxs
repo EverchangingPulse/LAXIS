@@ -16,7 +16,9 @@
 
 (defn laxon-read-string (source start)
   (let ((end (linked-sdk-json-string-end source (+ start 1))))
-    (list (read (text-slice source start end)) end)))
+    (let ((token (text-slice source start end)))
+      (if (reduce (fn (ok cp) (if ok (< 31 cp) false)) (text->codepoints token) true)
+        (list (read token) end) (laxon-invalid start)))))
 
 (defn linked-sdk-digit? (char)
   (if (eq? char "") false (not (< (text-find "0123456789" char) 0))))
@@ -28,7 +30,9 @@
 (defn laxon-read-number (source start)
   (let ((first (if (eq? (laxon-char source start) "-") (+ start 1) start)))
     (let ((end (linked-sdk-integer-end source first)))
-      (if (if (< first end) (< (- end start) 12) false)
+      (if (if (< first end)
+            (if (< (- end start) 12)
+              (if (eq? (laxon-char source first) "0") (= end (+ first 1)) true) false) false)
         (let ((token (text-slice source start end))) (list token (read token) end))
         (laxon-invalid start)))))
 

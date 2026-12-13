@@ -21,53 +21,23 @@ work=$(mktemp -d)
 pending=
 trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -rf -- "$pending"; fi' EXIT
 mkdir "$work/sources"
-python3 - "$inputs" "$work" <<'PY'
-import hashlib
-import json
-import pathlib
-import re
-import sys
-
-source, work = map(pathlib.Path, sys.argv[1:])
-def require(yes, reason):
-    if not yes:
-        sys.exit(reason)
-
-with source.open("rb") as stream:
-    raw = stream.read(2097153)
-require(0 < len(raw) <= 2097152, "Native build snapshot exceeds 2 MiB or is empty")
-try:
-    snapshot = json.loads(raw.decode("utf-8"))
-except (ValueError, UnicodeDecodeError, RecursionError):
-    sys.exit("Invalid native build snapshot JSON")
-require(isinstance(snapshot, list) and len(snapshot) == 4 and snapshot[0] == "LAXIS-STANDALONE-INPUTS"
-        and type(snapshot[1]) is int and snapshot[1] == 1, "Invalid native build snapshot header")
-plan, units = snapshot[2:]
-require(isinstance(plan, list) and len(plan) == 10 and plan[0] is True and isinstance(plan[9], list),
-        "Invalid standalone build plan")
-paths = plan[9]
-require(isinstance(units, list) and 1 <= len(units) <= 64 and len(units) == len(paths)
-        and isinstance(plan[7], str) and re.fullmatch(r"projects/[A-Za-z0-9][A-Za-z0-9_-]{0,39}/", plan[7])
-        and isinstance(plan[8], str) and plan[8] == paths[-1] and plan[8].startswith(plan[7] + "src/"),
-        "Invalid standalone entry or source directory")
-count = 0
-seen = set()
-for i, (path, row) in enumerate(zip(paths, units)):
-    require(isinstance(path, str) and 0 < len(path) <= 200 and path not in seen
-            and re.fullmatch(r"(?:[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/)+[A-Za-z0-9][A-Za-z0-9_.-]{0,59}[.]lxs", path)
-            and path.startswith(("projects/", "modules/"))
-            and isinstance(row, list) and len(row) == 2 and row[0] == path and isinstance(row[1], str),
-            "Invalid or duplicate standalone source entry")
-    seen.add(path)
-    try:
-        text = row[1].encode("utf-8")
-    except UnicodeEncodeError:
-        sys.exit("Invalid Unicode in standalone source")
-    count += len(text) + 1
-    require(b"\x00" not in text and 0 < len(text) and count <= 262144, "Invalid or oversized standalone source bundle")
-    (work / "sources" / f"source_{i:03}.lxs").write_bytes(text)
-(work / "snapshot.sha256").write_text(hashlib.sha256(raw).hexdigest(), encoding="ascii")
-PY
+head -c 1048577 -- "$inputs" > "$work/snapshot"
+snapshot_digest=$(sha256sum -- "$work/snapshot")
+cat "$root/lib/laxon.lxs" "$root/android/app/src/main/assets/docs/standalone-app-plan.lxs" \
+    "$root/scripts/linked-standalone-manifest.lxs" "$root/scripts/linked-standalone-source-snapshot.lxs" > "$work/snapshot-policy.lxs"
+"$bootstrap" call-task "$work/snapshot-policy.lxs" linked-sdk-source-frames "$work/snapshot" > "$work/source-frames"
+# Completed LAXIS validation precedes any file writes. Only numbered
+# destinations are opened; source bytes cannot supply shell syntax or paths.
+{
+    IFS= read -r -d '' count
+    [[ "$count" =~ ^([1-9]|[1-5][0-9]|6[0-4])$ ]]
+    for (( index=0; index<count; index++ )); do
+        IFS= read -r -d '' source_bytes
+        printf -v filename 'source_%03d.lxs' "$index"
+        printf '%s' "$source_bytes" > "$work/sources/$filename"
+    done
+    [[ $(od -An -v -tx1 | tr -d '[:space:]') == 0a ]]
+} < "$work/source-frames"
 cat > "$work/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 3.22)
 project(laxis_linked_standalone LANGUAGES C ASM)
@@ -96,25 +66,14 @@ pending=$(mktemp -d -- "$(dirname -- "$out")/.laxis-linked.XXXXXXXX")
 install -m 0644 "$work/build/liblaxis_app.so" "$pending/liblaxis_app.so"
 if $require_laxis_only; then
     graph_digest=$(sha256sum -- "$work/app-graph")
-    input_digest=$(cat "$work/snapshot.sha256")
+    input_digest="${snapshot_digest%% *}"
     library_digest=$(sha256sum -- "$pending/liblaxis_app.so")
     printf '(lxd (kind standalone-apk-native-build-proof) (inputs-sha256 "%s") (library-sha256 "%s") (ninja-closure-sha256 "%s"))\n' \
         "$input_digest" "${library_digest%% *}" "${graph_digest%% *}" > "$pending/native-proof.lxd"
 fi
-python3 - "$work" "$pending" <<'PY'
-import hashlib
-import json
-import pathlib
-import sys
-work, out = map(pathlib.Path, sys.argv[1:])
-library = hashlib.sha256((out / "liblaxis_app.so").read_bytes()).hexdigest()
-(out / "build.json").write_text(json.dumps({
-    "format": "LAXIS-LINKED-APP-1",
-    "architecture": "arm64-v8a",
-    "inputsSha256": (work / "snapshot.sha256").read_text(encoding="ascii"),
-    "librarySha256": library,
-}, indent=2) + "\n", encoding="utf-8")
-PY
+library_digest=$(sha256sum -- "$pending/liblaxis_app.so")
+"$bootstrap" call-task "$work/snapshot-policy.lxs" linked-sdk-build-receipt \
+    "${snapshot_digest%% *}" "${library_digest%% *}" > "$pending/build.json"
 mv -nT -- "$pending" "$out"
 if [[ -e "$pending" ]]; then echo "Output appeared during build; nothing replaced" >&2; exit 1; fi
 pending=
