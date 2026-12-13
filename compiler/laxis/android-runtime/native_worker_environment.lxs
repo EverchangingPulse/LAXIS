@@ -1,8 +1,9 @@
 ; Private child allocation. This is the stable leading environment ABI
 ; used by the native binding engine, followed by its separate frame and
 ; row stores. The reserved environment span also covers its local caches.
-; The final aligned word (offset 32760) is reserved for the optional
-; disposable native boxed restart owner. Other worker lanes leave it zero.
+; The final two words are reserved for the optional disposable restart
+; owner, at 32760, and its event-only external-prefix witness, at 32752.
+; Other worker lanes leave them zero.
 (defn worker_child_environment_bytes () :i64 32768)
 (defn worker_child_frame_count () :i64 32)
 (defn worker_child_row_count () :i64 256)

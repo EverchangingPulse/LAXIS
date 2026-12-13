@@ -12,7 +12,7 @@
                             (studio-selection-public-restart-form? (cdr form) (+ depth 1)))))))
         false))
 
-(defn studio-boxed-restart-profile-preview (form timer?)
+(defn studio-boxed-restart-profile-preview (form mode)
     (let ((listing (arm64-boxed-linked-entry-with-state
                 (list 'defn 'studio-selection-entry nil form) 1
                 '((%studio-native-restart-owner 0 studio-unlinked-restart-preview nil)
@@ -20,21 +20,23 @@
                   (restart-scope-public-find 2 studio-unlinked-restart-preview nil)
                   (restart-scope-public-invoke 3 studio-unlinked-restart-preview nil)
                   (restart-scope-run 3 studio-unlinked-restart-preview nil))
-                (if timer? '(("%studio-public-restart-timer-capability" 12))
-                    '(("%studio-public-restart-capability" 12))))))
+                (if (eq? mode 'timer) '(("%studio-public-restart-timer-capability" 12))
+                    (if (eq? mode 'event) '(("%studio-public-restart-event-capability" 12))
+                        '(("%studio-public-restart-capability" 12)))))))
         (if (< 65536 (text-length listing))
             (list false "ARM64 selection preview exceeds the listing limit" "")
             (list true nil (text+
-                (if timer? (text+ "// LAXIS unlinked boxed virtual timer assembly\n"
-                    "// LAXIS unlinked boxed restart and timer assembly\n")
-                    "// LAXIS unlinked boxed restart assembly\n")
+                (if (eq? mode 'plain) "// LAXIS unlinked boxed restart assembly\n"
+                    (text+ "// LAXIS unlinked boxed virtual timer assembly\n"
+                        (if (eq? mode 'event) "// LAXIS unlinked boxed restart and event assembly\n"
+                            "// LAXIS unlinked boxed restart and timer assembly\n")))
                 "// Requires the verified Studio boxed restart runtime ABI.\n"
                 listing
                 "\n.text\n.global laxis_studio_selection_entry\n"
                 ".set laxis_studio_selection_entry,.Llinked_boxed_1\n")))))
 
 (defn studio-boxed-restart-preview (form)
-    (studio-boxed-restart-profile-preview form false))
+    (studio-boxed-restart-profile-preview form 'plain))
 
 (defn studio-selection-virtual-timer-form? (form depth)
     (if (cons? form)
@@ -58,26 +60,30 @@
                 "\n.text\n.global laxis_studio_selection_entry\n"
                 ".set laxis_studio_selection_entry,.Llinked_boxed_1\n")))))
 
-(defn studio-selection-event-form? (form depth)
+(defn studio-selection-service-form? (form depth events?)
     (if (cons? form)
         (if (< 128 depth)
             (throw (condition ':error "Selection exceeds the preview syntax depth limit"))
             (if (eq? (car form) 'quote) false
-                (if (studio-selection-event-form? (car form) (+ depth 1)) true
-                    (studio-selection-event-form? (cdr form) (+ depth 1)))))
-        (if (eq? form 'on-event) true
-            (if (eq? form 'off-event) true (eq? form 'emit-event)))))
+                (if (studio-selection-service-form? (car form) (+ depth 1) events?) true
+                    (studio-selection-service-form? (cdr form) (+ depth 1) events?))))
+        (if (symbol? form)
+            (let ((op (arm64-boxed-timer-primitive-index form)))
+                (if (null? op) false (if events? (< 5 op) (< op 6))))
+            false)))
 
 (defn studio-selection-native-preview (form)
     (let ((restart (studio-selection-public-restart-form? form 0))
-          (timer (studio-selection-virtual-timer-form? form 0)))
+          (services (studio-selection-virtual-timer-form? form 0)))
         (if restart
-            (if timer
-                (if (studio-selection-event-form? form 0)
-                    (list false "Native Run cannot combine events with the restart owner." "")
-                    (studio-boxed-restart-profile-preview form true))
+            (if services
+                (if (studio-selection-service-form? form 0 true)
+                    (if (studio-selection-service-form? form 0 false)
+                        (list false "Native Run cannot combine timers and events with the restart owner." "")
+                        (studio-boxed-restart-profile-preview form 'event))
+                    (studio-boxed-restart-profile-preview form 'timer))
                 (studio-boxed-restart-preview form))
-            (if timer (studio-boxed-virtual-timer-preview form) (studio-scalar-preview form)))))
+            (if services (studio-boxed-virtual-timer-preview form) (studio-scalar-preview form)))))
 
 ; A distinct closed-module lane. Parser rows are stock source forms; no
 ; macro expansion, evaluator, reinterpretation or bytecode enters this lane.

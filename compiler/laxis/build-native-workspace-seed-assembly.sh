@@ -3130,7 +3130,7 @@ fi
           studio-scalar-run-source studio-native-run-source
           studio-native-run-boxed? studio-native-run-form
           studio-selection-public-restart-form? studio-boxed-restart-profile-preview studio-boxed-restart-preview
-          studio-selection-virtual-timer-form? studio-selection-event-form?
+          studio-selection-virtual-timer-form? studio-selection-service-form?
           studio-boxed-virtual-timer-preview studio-selection-native-preview)))
 
 (defn launch-macro-declarations (forms)
