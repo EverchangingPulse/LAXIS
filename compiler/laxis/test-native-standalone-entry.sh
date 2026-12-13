@@ -47,14 +47,15 @@ bash "$reply_driver" --text-view "$bootstrap" json-view.S
     -o native-json-view-test
 timeout 15 "$qemu" ./native-json-view-test
 bash "$root/build-studio-request-json-assembly.sh" --standalone-app "$bootstrap" reply.S
+bash "$reply_driver" --standalone-launch-owner "$bootstrap" launch-owner.S
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined,--wrap=malloc,--wrap=free \
     -DLAXIS_STANDALONE_ALLOC_TEST -I"$root/android-runtime" "$root/tests-native-standalone-entry.c" app.S reply.S \
     "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
-    "$root/android-runtime/standalone-app-launch.c" \
+    launch-owner.S \
     "$root"/standalone-runtime/{studio-wire-buffer.S,value-arena.S,studio-aot-byte.S} "$root/standalone-proof/bionic-test-tls.S" -lm -o native-app-test
 timeout 15 "$qemu" ./native-app-test
 
-# Isolated opt-in native session profile. The default launcher is unchanged.
+# Isolated opt-in legacy session proof does not enter the default app link.
 # Traverse more unique literal sites than the 512-entry owner cache.
 {
     for group in {1..18}; do

@@ -4,9 +4,10 @@ set -euo pipefail
 profile=studio
 case ${1:-} in
     --standalone-app) profile=app; shift ;;
+    --standalone-launch-owner) profile=owner; shift ;;
     --text-view) profile=view; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -36,6 +37,35 @@ cd "$work"
         "    add x3, sp, #16\n    add x4, sp, #40\n"
         "    bl laxis_reader_app_reply\n    ldp x29, x30, [sp], #64\n    ret\n"
         ".size laxis_native_app_reply, .-laxis_native_app_reply\n"))
+
+(defn launch-owner-alias (api name)
+    (text+ ".global " api "\n.hidden " api "\n.type " api ",%function\n"
+        ".set " api ",laxis_reader_" name "\n"))
+
+(defn emit-launch-owner (source)
+    (list true (text+
+        (arm64-standalone-reader-unit (read source)
+            '((native_buffer_capability 0 "")
+              (launch_byte 2 "laxis_aot_byte")
+              (launch_arena_init 4 "laxis_app_arena_init")
+              (launch_environment_init 6 "laxis_environment_init")
+              (launch_box_text 3 "laxis_arena_text")
+              (launch_input_valid 3 "laxis_reader_app_launch_inputs")
+              (launch_parse_state 2 "laxis_reader_app_state_parse")
+              (launch_reply_state 3 "laxis_reader_app_reply_state")
+              (launch_app_dispatch 2 "laxis_native_app_dispatch")
+              (launch_app_reply 3 "laxis_native_app_reply")
+              (launch_wire_init 3 "laxis_studio_wire_init")
+              (launch_wire_clear 1 "laxis_studio_wire_clear")
+              (launch_wire_data 1 "laxis_studio_wire_data")
+              (launch_wire_capacity 1 "laxis_studio_wire_capacity")
+              (launch_compare 3 "memcmp")
+              (launch_map 6 "mmap")
+              (launch_unmap 2 "munmap")))
+        (launch-owner-alias "laxis_native_app_render" "app_owner_render")
+        (launch-owner-alias "laxis_app_input_peek" "app_owner_peek")
+        (launch-owner-alias "laxis_app_input_take" "app_owner_take")
+        (launch-owner-alias "laxis_app_input_charge" "app_owner_charge"))))
 
 (defn emit (source view profile)
     (list true (text+
@@ -89,6 +119,14 @@ cd "$work"
           (app_text_sink_done 3 "laxis_native_text_sink_done"))))))))
 LXS
 } > compiler.lxs
+if [[ $profile == owner ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-launch-owner \
+        "($(cat "$root/android-runtime/standalone-app-owner.lxs")
+)" > generated.S
+    test -s generated.S
+    sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
+    exit
+fi
 inputs=("$rt/studio-json-text.lxs" "$rt/studio-json-model.lxs" "$root/android-runtime/studio-request-json.lxs")
 if [[ $profile == app ]]; then
     inputs+=("$root/android-runtime/standalone-app-reply.lxs" "$root/android-runtime/standalone-app-state.lxs")

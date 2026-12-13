@@ -1,0 +1,118 @@
+; Native standalone render owner. The three pairs at the public AArch64
+; boundary are the existing {bytes, size} ABI; they do not supply a callable.
+; Keep the environment/frames/rows offsets in step with runtime-bindings.h.
+(defn launch_env_bytes () :i64 18488)
+(defn launch_frames_bytes () :i64 (* 16 16))
+(defn launch_scope_bytes () :i64 (+ (+ (launch_env_bytes) (launch_frames_bytes)) (* 32 32)))
+(defn launch_slots () :i64 16384)
+(defn launch_text_limit () :i64 1048576)
+(defn launch_state_limit () :i64 65536)
+(defn launch_arena_bytes () :i64 (+ (+ 32 (* (launch_slots) 32)) (launch_text_limit)))
+(defn launch_scratch_offset () :i64 (+ (launch_scope_bytes) (launch_arena_bytes)))
+; Four input words, three canonical-wire words, and three dispatch handles.
+(defn launch_owner_bytes () :i64 (+ (launch_scratch_offset) 80))
+
+(defn app_owner_peek ((in :i64)) :i64
+    (let ((position (word_buffer_get in 2 4)) (size (word_buffer_get in 1 4)))
+        (if (if (< -1 position) (< position size) 0)
+            (launch_byte (word_buffer_get in 0 4) position) -1)))
+
+(defn app_owner_take ((in :i64)) :i64
+    (let ((value (app_owner_peek in)))
+        (if (< value 0) value
+            (if (= (word_buffer_set in 2 4 (+ 1 (word_buffer_get in 2 4))) 0) value -1))))
+
+(defn app_owner_charge ((in :i64)) :i64
+    (let ((remaining (word_buffer_get in 3 4)))
+        (if (< 0 remaining)
+            (word_buffer_set in 3 4 (- remaining 1)) 1)))
+
+(defn launch_count_valid ((address :i64) (size :i64) (limit :i64)) :i64
+    (if (if (< -1 size) (= (< limit size) 0) 0)
+        (if (= size 0) 1 (= (= address 0) 0)) 0))
+
+(defn launch_valid_request ((event :i64) (event_size :i64)
+                            (argument :i64) (argument_size :i64)
+                            (previous :i64) (previous_size :i64) (out :i64)) :i64
+    ; A rejected request never leaves a previously published output length.
+    (if (if (= out 0) 0 (= (launch_wire_clear out) 0))
+        (if (if (< 0 event_size) (launch_count_valid event event_size 64) 0)
+            (if (launch_count_valid argument argument_size 4096)
+                (if (launch_count_valid previous previous_size (launch_state_limit))
+                    (let ((data (launch_wire_data out)) (capacity (launch_wire_capacity out)))
+                        (if (< 0 capacity) (launch_count_valid data capacity 524288) 0)) 0) 0) 0)
+        0))
+
+(defn launch_init ((owner :i64) (arena :i64)) :i64
+    (let ((status (launch_arena_init arena (launch_arena_bytes) (launch_slots) (launch_text_limit))))
+        (if (< status 0) status
+            (let ((frames (+ owner (launch_env_bytes))))
+                (launch_environment_init owner arena frames 16 (+ frames (launch_frames_bytes)) 32)))))
+
+(defn launch_canonicalize ((arena :i64) (value :i64) (previous :i64)
+                           (size :i64) (wire :i64) (storage :i64)) :i64
+    (if (= (launch_wire_init wire storage (launch_state_limit)) 0)
+        (if (= (launch_reply_state arena value wire) 0)
+            (if (= (word_buffer_get wire 2 3) size)
+                (if (= (launch_compare storage previous size) 0) value -52) -52)
+            -52)
+        -52))
+
+(defn launch_verify_state ((arena :i64) (value :i64) (previous :i64)
+                           (size :i64) (wire :i64)) :i64
+    (let ((storage (launch_map 0 (launch_state_limit) 3 34 -1 0)))
+        (if (< 0 storage)
+            (let ((result (launch_canonicalize arena value previous size wire storage)))
+                (if (= (launch_unmap storage (launch_state_limit)) 0) result -53))
+            -53)))
+
+(defn launch_read_state ((owner :i64) (arena :i64) (previous :i64)
+                         (size :i64) (scratch :i64)) :i64
+    (if (= size 0) 0
+        (if (if (= (word_buffer_set scratch 0 4 previous) 0)
+                (if (= (word_buffer_set scratch 1 4 size) 0)
+                    (if (= (word_buffer_set scratch 2 4 0) 0)
+                        (= (word_buffer_set scratch 3 4 4096) 0) 0) 0) 0)
+            (let ((value (launch_parse_state owner scratch)))
+                (if (< value 0) value
+                    (launch_verify_state arena value previous size (+ scratch 32))))
+            -53)))
+
+(defn launch_dispatch ((owner :i64) (arena :i64) (name :i64) (argument :i64)
+                       (state :i64) (args :i64) (out :i64)) :i64
+    (if (if (= (word_buffer_set args 0 3 name) 0)
+            (if (= (word_buffer_set args 1 3 argument) 0)
+                (= (word_buffer_set args 2 3 state) 0) 0) 0)
+        (let ((model (launch_app_dispatch owner args)))
+            (if (< model 0) model (launch_app_reply arena model out)))
+        -53))
+
+(defn launch_render ((owner :i64) (event :i64) (event_size :i64)
+                     (argument :i64) (argument_size :i64) (previous :i64)
+                     (previous_size :i64) (out :i64)) :i64
+    (let ((arena (+ owner (launch_scope_bytes))) (scratch (+ owner (launch_scratch_offset))))
+        (let ((initialized (launch_init owner arena)))
+            (if (< initialized 0) initialized
+                (let ((name (launch_box_text arena event event_size))
+                      (arg (launch_box_text arena argument argument_size)))
+                    (if (if (< name 0) 1 (< arg 0)) -53
+                        (let ((inputs (launch_input_valid arena name arg)))
+                            (if (= inputs 0)
+                                (let ((state (launch_read_state owner arena previous previous_size scratch)))
+                                    (if (< state 0) state
+                                        (launch_dispatch owner arena name arg state (+ scratch 56) out)))
+                                inputs))))))))
+
+(defn app_owner_render ((event :i64) (event_size :i64) (argument :i64) (argument_size :i64)
+                        (previous :i64) (previous_size :i64) (out :i64)) :i64
+    (if (launch_valid_request event event_size argument argument_size previous previous_size out)
+        ; Avoid tagged heap pointers in raw arena indices. FFI value bytes
+        ; and the wire descriptor, which may be tagged, retain their tags.
+        (let ((bytes (launch_owner_bytes)))
+            (let ((owner (launch_map 0 bytes 3 34 -1 0)))
+                (if (< 0 owner)
+                    (let ((status (launch_render owner event event_size argument argument_size previous previous_size out)))
+                        (if (= (launch_unmap owner bytes) 0) status
+                            (let ((cleared (launch_wire_clear out))) -53)))
+                    -53)))
+        -3))
