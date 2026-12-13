@@ -9,6 +9,8 @@ case ${1:-} in
     --scalar-owner) profile=scalar-owner; shift ;;
     --active-probe) profile=active; shift ;;
     --elf-object) profile=elf-object; shift ;;
+    --elf-local-link) profile=elf-local-link; shift ;;
+    --elf-local-link-probe) profile=elf-local-link-probe; shift ;;
     --elf-object-probe) profile=elf-object-probe; shift ;;
     --workspace-enumeration) profile=workspace-enumeration; shift ;;
     --heap-live-owner-test) profile=heap-live-test; shift ;;
@@ -75,6 +77,17 @@ cd "$work"
 
 (defn emit-elf-object (src)
     (list true (arm64-standalone-reader-unit (read src) nil)))
+
+(defn emit-elf-local-link (src)
+    (list true (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")))))
+
+(defn emit-elf-local-link-probe (src)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")
+          (local_probe_open 2 "open") (local_probe_stat 2 "fstat") (local_probe_close 1 "close")
+          (local_probe_map 6 "mmap") (local_probe_unmap 2 "munmap")))
+        ".text\n.global main\n.set main,laxis_reader_local_probe_main\n")))
 
 (defn emit-elf-object-probe (src)
     (list true (text+ (arm64-standalone-reader-unit (read src)
@@ -259,6 +272,12 @@ if [[ $profile == voice ]]; then
 )" > generated.S
 elif [[ $profile == structure ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
+)" > generated.S
+elif [[ $profile == elf-local-link-probe ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-elf-local-link-probe "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/android-runtime/studio_elf_local_link.lxs" "$root/tests/studio-elf-local-link-probe.lxs")
+)" > generated.S
+elif [[ $profile == elf-local-link ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-elf-local-link "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/android-runtime/studio_elf_local_link.lxs")
 )" > generated.S
 elif [[ $profile == elf-object-probe ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-elf-object-probe "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/tests/studio-elf-object-probe.lxs")

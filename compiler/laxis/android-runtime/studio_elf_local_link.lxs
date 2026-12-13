@@ -1,0 +1,159 @@
+; Private alloc-section layout and internal relocation calculations. Offsets
+; are not ELF program headers, do not allocate executable memory and are not
+; published as an executable. A layout and its validated source must stay
+; paired and immutable. Linker metadata and external/dynamic symbols are
+; deliberately not handled here.
+
+(defn elf_layout_stage ((section :i64)) :i64
+    (let ((kind (elf_object_u32 section 4)) (flags (elf_object_small section 8)))
+        (if (= kind 8) 4
+            (if (= kind 1)
+                (if (= flags 6) 1
+                    (if (if (= flags 2) 1 (= flags 18)) 2 (if (= flags 3) 3 0)))
+                0))))
+
+(defn elf_layout_round ((off :i64) (align :i64)) :i64
+    (bit-and (+ off (- align 1)) (- 0 align)))
+
+(defn elf_layout_room ((off :i64)) :i64
+    (if (< -1 off) (elf_object_not (< 67108864 off)) 0))
+
+(defn elf_layout_pass ((table :i64) (count :i64) (stage :i64) (off :i64)
+                      (map :i64) (publish :i64) (index :i64)) :i64
+    (if (= index count) off
+        (let ((section (elf_object_section table index)))
+            (if (= (elf_layout_stage section) stage)
+                (let ((start (elf_layout_round off (elf_object_small section 48))))
+                    (let ((end (+ start (elf_object_small section 32))))
+                        (if (elf_layout_room end)
+                            (let ((saved (if publish (word_buffer_set map (+ index 5) (+ count 5) start) 0)))
+                                (elf_layout_pass table count stage end map publish (+ index 1))) -2)))
+                (elf_layout_pass table count stage off map publish (+ index 1))))))
+
+(defn elf_layout_compute ((table :i64) (count :i64) (map :i64) (publish :i64)) :i64
+    (let ((rx (elf_layout_pass table count 1 0 map publish 1)))
+        (if (< rx 0) rx
+            (let ((ro (elf_layout_pass table count 2 (elf_layout_round rx 16384) map publish 1)))
+                (if (< ro 0) ro
+                    (let ((rw (elf_layout_pass table count 3 (elf_layout_round ro 16384) map publish 1)))
+                        (if (< rw 0) rw
+                            (let ((mem (elf_layout_pass table count 4 rw map publish 1)))
+                                (if (< mem 0) mem
+                                    (if publish
+                                        (let ((a (word_buffer_set map 0 (+ count 5) count))
+                                              (b (word_buffer_set map 1 (+ count 5) rx))
+                                              (c (word_buffer_set map 2 (+ count 5) ro))
+                                              (d (word_buffer_set map 3 (+ count 5) rw))
+                                              (e (word_buffer_set map 4 (+ count 5) mem))) 0)
+                                        0))))))))))
+
+(defn elf_layout_clear ((map :i64) (count :i64) (at :i64)) :i64
+    (if (= at (+ count 5)) 0
+        (let ((removed (word_buffer_set map at (+ count 5) -1)))
+            (elf_layout_clear map count (+ at 1)))))
+
+; Map words: count, RX end, R end, RW file end, RW memory end, then one
+; offset per original section (-1 for unallocated). Segment starts inferred
+; from 16 KiB rounding. Preflight fully completes before map writes.
+(defn elf_layout_object ((base :i64) (size :i64) (map :i64) (slots :i64)) :i64
+    (let ((result (elf_object_validate base size)))
+        (if (= result 0)
+            (let ((count (elf_object_u16 base 60)) (table (+ base (elf_object_small base 40))))
+                (if (if (elf_object_not (< slots (+ count 5)))
+                        (if (word_buffer_valid map (+ count 5))
+                            (if (elf_object_not (< map (+ base size))) 1
+                                (elf_object_not (< base (+ map (* (+ count 5) 8))))) 0) 0)
+                    (let ((layout (elf_layout_compute table count map 0)))
+                        (if (= layout 0)
+                            (let ((cleared (elf_layout_clear map count 0)))
+                                (elf_layout_compute table count map 1)) layout))
+                    -5))
+            result)))
+
+(defn elf_local_between ((x :i64) (min :i64) (max :i64)) :i64
+    (if (elf_object_not (< x min)) (elf_object_not (< max x)) 0))
+
+; Arithmetic floor division for page and signed branch deltas.
+(defn elf_local_branch ((opcode :i64) (delta :i64)) :i64
+    (if (if (elf_local_between delta -134217728 134217724) (= (bit-and delta 3) 0) 0)
+        (bit-or (bit-and opcode 4227858432) (bit-and (word_div delta 4) 67108863)) -6))
+
+(defn elf_local_adrp ((opcode :i64) (value :i64) (pc :i64)) :i64
+    (let ((pages (- (word_div value 4096) (word_div pc 4096))))
+        (if (elf_local_between pages -1048576 1048575)
+            (let ((code (bit-and opcode 2667577375)) (imm (bit-and pages 2097151)))
+                (bit-or (bit-or code (* (bit-and imm 3) 536870912))
+                    (* (word_div imm 4) 32))) -6)))
+
+(defn elf_local_low12 ((opcode :i64) (value :i64) (scale :i64)) :i64
+    (let ((low (bit-and value 4095)))
+        (if (= (word_rem low scale) 0)
+            (bit-or (bit-and opcode 4290774015) (* (word_div low scale) 1024)) -6)))
+
+; Computes the numeric fixed-base patch, never writes it. ABS values would
+; need dynamic fixups in a real PIE/DSO; this cannot claim deployment.
+(defn elf_local_patch ((kind :i64) (opcode :i64) (symbol :i64)
+                      (addend :i64) (site :i64)) :i64
+    (if (if (elf_local_between symbol 0 281474976710655)
+            (if (elf_local_between site 0 281474976710655)
+                (elf_local_between addend -67108864 67108864) 0) 0)
+        (let ((value (+ symbol addend)))
+            (if (elf_local_between value 0 281474976710655)
+                (if (= kind 257) value
+                    (if (= kind 258) (if (< value 4294967296) value -6)
+                        (if (elf_object_instruction kind opcode)
+                            (if (= kind 275) (elf_local_adrp opcode value site)
+                                (if (= kind 277) (elf_local_low12 opcode value 1)
+                                    (if (if (= kind 282) 1 (= kind 283)) (elf_local_branch opcode (- value site))
+                                        (if (= kind 285) (elf_local_low12 opcode value 4)
+                                            (if (= kind 286) (elf_local_low12 opcode value 8) -7)))))
+                            -7)))
+                -6))
+        -6))
+
+(defn elf_local_addend ((row :i64)) :i64
+    (let ((low (elf_object_u32 row 16)) (high (elf_object_u32 row 20)))
+        (if (= high 0) low (if (= high 4294967295) (- low 4294967296) 2147483648))))
+
+(defn elf_local_symbol ((base :i64) (table :i64) (map :i64)
+                       (count :i64) (rela :i64) (row :i64)) :i64
+    (let ((symbols (elf_object_section table (elf_object_u32 rela 40))))
+        (let ((entry (+ (+ base (elf_object_small symbols 24)) (* (elf_object_u32 row 12) 24))))
+            (let ((index (elf_object_u16 entry 6)) (binding (literal_byte entry 4))
+                  (visibility (literal_byte entry 5)))
+                (if (if (< 0 index) (if (< index count) (if (< binding 16) 1 (= visibility 2)) 0) 0)
+                    (let ((placement (word_buffer_get map (+ index 5) (+ count 5))))
+                        (if (< placement 0) -7 (+ placement (elf_object_small entry 8))))
+                    -7)))))
+
+; Check one relocation of the same immutable object that elf_layout_object
+; already validated. Results are private numeric patch data only. Revalidate
+; object/table shape at this public proof entry; no write into code/data.
+(defn elf_local_object_patch ((base :i64) (size :i64) (map :i64) (slots :i64)
+                            (rel_index :i64) (ordinal :i64) (image_base :i64)) :i64
+    (let ((status (elf_object_validate base size)))
+        (if (= status 0)
+            (let ((count (elf_object_u16 base 60)) (table (+ base (elf_object_small base 40))))
+                (if (if (if (elf_local_between image_base 0 281474976710655) (= (bit-and image_base 16383) 0) 0)
+                        (if (elf_local_between rel_index 1 (- count 1))
+                        (if (elf_object_not (< slots (+ count 5)))
+                            (if (word_buffer_valid map (+ count 5))
+                                (= (word_buffer_get map 0 (+ count 5)) count) 0) 0) 0) 0)
+                    (let ((rela (elf_object_section table rel_index)))
+                        (if (if (= (elf_object_u32 rela 4) 4)
+                                (elf_local_between ordinal 0 (- (word_div (elf_object_small rela 32) 24) 1)) 0)
+                            (let ((row (+ (+ base (elf_object_small rela 24)) (* ordinal 24)))
+                                  (index (elf_object_u32 rela 44)))
+                                (let ((target (elf_object_section table index))
+                                      (place (word_buffer_get map (+ index 5) (+ count 5)))
+                                      (symbol (elf_local_symbol base table map count rela row)))
+                                    (if (if (elf_layout_room place) (elf_layout_room symbol) 0)
+                                        (let ((at (elf_object_small row 0)) (kind (elf_object_u32 row 8)))
+                                            (let ((opcode (if (< kind 259) 0
+                                                          (elf_object_u32 base (+ (elf_object_small target 24) at)))))
+                                                (elf_local_patch kind opcode (+ image_base symbol)
+                                                    (elf_local_addend row) (+ (+ image_base place) at))))
+                                        -7)))
+                            -7))
+                    -5))
+            status)))

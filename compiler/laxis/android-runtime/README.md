@@ -485,3 +485,30 @@ bash compiler/laxis/build-studio-source-reader-assembly.sh \
 ```
 
 The first object's denial checks mutate copies in private mappings only.
+
+### One-object internal link proof
+
+The private LAXIS local linker assigns RX, R, RW and zero-fill section
+offsets with 16 KiB role separation. The bounded map is preliminary layout,
+not ELF segment headers. Internal fixed-base patch words are checked for
+range, width, opcode and alignment. Cross-object resolution, default-visible
+interposition, GOT/PLT, dynamic fixups and all ELF publication are excluded.
+
+The test fixture is generated from LAXIS data and is never executed:
+
+```sh
+oracle=compiler/laxis/tests/studio-elf-local-link-oracle.lxs
+"$LAXIS_BOOTSTRAP" call-task "$oracle" studio-elf-local-oracle assembly > "$WORK/fixture.S"
+"$LAXIS_BOOTSTRAP" call-task "$oracle" studio-elf-local-oracle link-script > "$WORK/layout.ld"
+"$ANDROID_ARM64_CLANG" -c "$WORK/fixture.S" -o "$WORK/fixture.o"
+"$NDK_LLD" --fatal-warnings --no-relax -z max-page-size=16384 -T "$WORK/layout.ld" \
+  "$WORK/fixture.o" -o "$WORK/lld-oracle"
+bash compiler/laxis/build-studio-source-reader-assembly.sh \
+  --elf-local-link-probe "$LAXIS_BOOTSTRAP" "$WORK/local-probe.S"
+"$ANDROID_ARM64_CLANG" -static -Wl,--no-undefined "$WORK/local-probe.S" \
+  compiler/laxis/standalone-proof/bionic-test-tls.S -o "$WORK/local-probe"
+"$QEMU_AARCH64" "$WORK/local-probe" "$WORK/fixture.o"
+```
+
+The compiled probe checks the expected offsets and patch words from the
+fixed-base LLD oracle, plus deliberate range/alignment/unsupported cases.

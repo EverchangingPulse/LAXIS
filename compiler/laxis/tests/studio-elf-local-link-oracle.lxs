@@ -1,0 +1,5 @@
+; Fixed-base NDK assembler/linker input for the LAXIS object-link probe.
+(defn studio-elf-local-oracle (kind)
+    (if (eq? kind "assembly") (list true "    .text\n    .p2align 2\n    .global boot\n    .type boot,%function\nboot:\n    bl item\n    adrp x0, constant\n    add x0, x0, :lo12:constant\n    adrp x1, field\n    ldr w2, [x1, :lo12:field]\n    ldr x2, [x1, :lo12:field+8]\n    b item\n    .size boot, .-boot\n    .section .text.alt,\"ax\",%progbits\n    .p2align 2\n    .type item,%function\nitem:\n    ret\n    .size item, .-item\n    .section .rodata,\"a\",%progbits\n    .p2align 4\nconstant: .quad 42\n    .data\n    .p2align 3\nfield: .quad item, item\n    .word item\n    .bss\n    .p2align 4\n    .zero 24\n    .section .note.GNU-stack,\"\",%progbits\n")
+        (if (eq? kind "link-script") (list true "ENTRY(boot)\nSECTIONS {\n .text 0x400000 : { *(.text .text.alt) }\n .rodata 0x404000 : { *(.rodata) }\n .data 0x408000 : { *(.data) }\n .bss (NOLOAD) : { *(.bss) }\n /DISCARD/ : { *(.note.GNU-stack) *(.comment) }\n}\n")
+            (list false "Use assembly or link-script"))))

@@ -1,0 +1,65 @@
+; The assembler oracle fixes the role addresses at 0x400000/0x404000/0x408000.
+; These are numeric patch words, not code invoked by this test.
+
+(defn local_probe_expected_text ((at :i64)) :i64
+    (if (= at 0) 2483027975
+        (if (= at 1) 2415919136
+        (if (= at 2) 2432696320
+        (if (= at 3) 2415919169
+        (if (= at 4) 3107979298
+        (if (= at 5) 4181722146
+        335544321)))))))
+
+(defn local_probe_compare ((base :i64) (size :i64) (map :i64)
+                          (rel :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 0
+        (let ((actual (elf_local_object_patch base size map 517 rel at 4194304))
+              (expected (if (= rel 3) (local_probe_expected_text at) 4194332)))
+            (if (= actual expected) (local_probe_compare base size map rel (+ at 1) end) 23))))
+
+(defn local_probe_denials () :i64
+    (if (= (elf_local_patch 283 2483027968 134217728 0 0) -6)
+        (if (= (elf_local_patch 282 335544320 3 0 0) -6)
+            (if (= (elf_local_patch 286 4177526784 4194308 0 0) -6)
+                (if (= (elf_local_patch 275 2415919104 4294967296 0 0) -6)
+                    (if (= (elf_local_patch 258 0 4294967296 0 0) -6)
+                        (if (= (elf_local_patch 311 2415919104 0 0 0) -7) 0 29)
+                        28) 27) 26) 25) 24))
+
+(defn local_probe_validate ((base :i64) (size :i64) (map :i64)) :i64
+    (if (= (elf_layout_object base size map 517) 0)
+        (if (if (= (word_buffer_get map 0 517) 11)
+                (if (= (word_buffer_get map 1 517) 32)
+                    (if (= (word_buffer_get map 2 517) 16392)
+                        (if (= (word_buffer_get map 3 517) 32788)
+                            (= (word_buffer_get map 4 517) 32824) 0) 0) 0) 0)
+            (if (= (local_probe_compare base size map 3 0 7) 0)
+                (if (= (local_probe_compare base size map 7 0 3) 0)
+                    (if (= (elf_layout_object base size base 517) -5)
+                        (if (= (elf_local_object_patch base size map 517 3 0 -4194304) -5)
+                            (local_probe_denials) 31) 30)
+                    23)
+                23)
+            22)
+        21))
+
+(defn local_probe_file ((path :i64)) :i64
+    (let ((fd (local_probe_open path 0)))
+        (if (< fd 2147483648)
+            (let ((stat (static_word_buffer 32)) (map (static_word_buffer 517)))
+                (if (= (local_probe_stat fd stat) 0)
+                    (let ((size (word_buffer_get stat 6 32)))
+                        (if (if (< 63 size) (< size 16777216) 0)
+                            (let ((base (local_probe_map 0 size 1 2 fd 0)))
+                                (if (< 0 base)
+                                    (let ((status (local_probe_validate base size map)))
+                                        (let ((unmapped (local_probe_unmap base size))
+                                              (closed (local_probe_close fd)))
+                                            (if (if (= unmapped 0) (= closed 0) 0) status 19)))
+                                    18))
+                            17))
+                    16))
+            15)))
+
+(defn local_probe_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 2) (local_probe_file (word_buffer_get argv 1 argc)) 14))
