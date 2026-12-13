@@ -1,0 +1,37 @@
+; AAPCS64 returns the existing {data, bytes} view in x0/x1. These veneers
+; only rearrange registers for the typed storage implementation.
+(defn indexed-storage-alias (name)
+    (text+ ".global laxis_native_indexed_" name "\n.hidden laxis_native_indexed_" name
+           "\n.set laxis_native_indexed_" name ",laxis_reader_indexed_storage_" name "\n"))
+
+(defn indexed-storage-abi (name setup)
+    (text+ ".p2align 2\n.global laxis_native_indexed_" name "\n.hidden laxis_native_indexed_" name
+           "\n.type laxis_native_indexed_" name ",%function\nlaxis_native_indexed_" name ":\n"
+           setup "    b laxis_reader_indexed_storage_" name "\n"
+           ".size laxis_native_indexed_" name ",.-laxis_native_indexed_" name "\n"))
+
+(defn emit-native-indexed-storage (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((indexed_malloc 1 "malloc") (indexed_free 1 "free")
+                     (indexed_allocate 4 "laxis_arena_indexed_allocate")
+                     (indexed_arena 1 "laxis_native_arena")
+                     (indexed_memcpy 3 "memcpy")
+                     (indexed_load_word 2 "laxis_native_arena_load_word_at")
+                     (indexed_store_word 3 "laxis_native_arena_store_word_at")))
+            ".text\n"
+            (indexed-storage-alias "buffer")
+            (indexed-storage-alias "finish")
+            (indexed-storage-abi "size"
+                "    str x30, [sp, #-16]!\n    bl laxis_arena_indexed_view\n    ldr x30, [sp], #16\n")
+            (indexed-storage-abi "read"
+                (text+ "    stp x30, x2, [sp, #-16]!\n    mov x2, x3\n    bl laxis_arena_indexed_view\n"
+                    "    ldp x30, x2, [sp], #16\n"))
+            (indexed-storage-abi "copy_replace"
+                (text+ "    str x30, [sp, #-48]!\n    stp x0, x1, [sp, #16]\n    stp x2, x3, [sp, #32]\n"
+                    "    str x4, [sp, #8]\n    bl laxis_native_arena\n    ldr x1, [sp, #24]\n    ldr x2, [sp, #8]\n"
+                    "    bl laxis_arena_indexed_view\n    ldr x2, [sp, #16]\n    ldp x3, x4, [sp, #32]\n"
+                    "    ldr x5, [sp, #8]\n    ldr x30, [sp], #48\n"))
+            ".hidden laxis_reader_indexed_storage_buffer\n.hidden laxis_reader_indexed_storage_finish\n"
+            ".hidden laxis_reader_indexed_storage_size\n.hidden laxis_reader_indexed_storage_position\n"
+            ".hidden laxis_reader_indexed_storage_read\n.hidden laxis_reader_indexed_storage_copy_replace\n")))

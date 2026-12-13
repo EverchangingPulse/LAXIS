@@ -1,0 +1,42 @@
+; Immutable indexed arena payloads store consecutive 64-bit handles. The
+; validated arena view owns the kind (22 vector, 23 array); never borrow a
+; mutable array-list or force deferred values in storage.
+(defn indexed_storage_buffer ((size :i64)) :i64
+    (if (if (< -1 size) (< size 131073) 0)
+        ; Preserve a non-null owned scratch pointer for the empty case.
+        (indexed_malloc (* 8 (if (= size 0) 1 size)))
+        0))
+
+(defn indexed_storage_finish ((env :i64) (buffer :i64) (size :i64)
+                               (kind :i64) (status :i64)) :i64
+    (let ((result (if (< status 0) status
+                      (if (if (< -1 size) (< size 131073) 0)
+                          (let ((value (indexed_allocate (indexed_arena env) buffer (* size 8) kind)))
+                              (if (< value 0) -53 value))
+                          -53))))
+        (let ((released (indexed_free buffer))) result)))
+
+(defn indexed_storage_size ((data :i64) (bytes :i64)) :i64
+    (if (if (= data 0) 0
+            (if (< -1 bytes) (if (< bytes 1048577) (= (bit-and bytes 7) 0) 0) 0))
+        (word_div bytes 8)
+        -52))
+
+(defn indexed_storage_position ((data :i64) (bytes :i64) (index :i64)) :i64
+    (let ((size (indexed_storage_size data bytes)))
+        (if (if (< -1 index) (< index size) 0) index -52)))
+
+(defn indexed_storage_read ((data :i64) (bytes :i64) (index :i64)) :i64
+    (let ((position (indexed_storage_position data bytes index)))
+        (if (< position 0) position (indexed_load_word data (* position 8)))))
+
+(defn indexed_storage_copy_replace ((data :i64) (bytes :i64) (env :i64)
+                                     (index :i64) (item :i64) (kind :i64)) :i64
+    (let ((position (indexed_storage_position data bytes index)))
+        (if (< position 0) position
+            (let ((size (word_div bytes 8)))
+                (let ((scratch (indexed_storage_buffer size)))
+                    (if (= scratch 0) -53
+                        (let ((copied (indexed_memcpy scratch data bytes)))
+                            (indexed_storage_finish env scratch size kind
+                                (indexed_store_word scratch (* position 8) item)))))))))

@@ -424,48 +424,8 @@ static int64_t studio_primitive_syntax_map(struct laxis_environment *env,
     return count==1 ? laxis_native_syntax_map(env,args[0]) : -51;
 }
 
-/* Contiguous indexed storage. Arena ownership, input policy and size
- * semantics are decided by the compiled LAXIS caller. */
-extern int64_t laxis_arena_indexed_allocate(void*,const unsigned char*,int64_t,int64_t);
-extern struct laxis_native_text_view laxis_arena_indexed_view(void*,int64_t,int64_t);
-
-INTERNAL int64_t *laxis_native_indexed_buffer(int64_t size) {
-    if (size<0 || size>131072) return NULL;
-    return malloc((size_t)(size ? size : 1)*sizeof(int64_t));
-}
-INTERNAL int64_t laxis_native_indexed_finish(struct laxis_environment *env,
-        int64_t *buffer,int64_t size,int64_t kind,int64_t status) {
-    int64_t value=status;
-    if (status>=0) {
-        const int64_t handle=laxis_arena_indexed_allocate(env->arena,
-            (const unsigned char*)buffer,size*(int64_t)sizeof *buffer,kind);
-        value=handle<0 ? -53 : handle;
-    }
-    free(buffer);
-    return value;
-}
-INTERNAL int64_t laxis_native_indexed_size(void *arena,int64_t value,int64_t kind) {
-    const struct laxis_native_text_view view=laxis_arena_indexed_view(arena,value,kind);
-    return view.data && (view.length%sizeof(int64_t))==0 ? (int64_t)(view.length/sizeof(int64_t)) : -52;
-}
-INTERNAL int64_t laxis_native_indexed_read(void *arena,int64_t value,int64_t i,int64_t kind) {
-    const struct laxis_native_text_view view=laxis_arena_indexed_view(arena,value,kind);
-    if (!view.data || i<0 || (uint64_t)i>=view.length/sizeof(int64_t)) return -52;
-    int64_t item;
-    memcpy(&item,view.data+(size_t)i*sizeof item,sizeof item);
-    return item;
-}
-INTERNAL int64_t laxis_native_indexed_copy_replace(struct laxis_environment *env,
-        int64_t value,int64_t i,int64_t item,int64_t kind) {
-    const struct laxis_native_text_view view=laxis_arena_indexed_view(env->arena,value,kind);
-    if (!view.data || i<0 || (uint64_t)i>=view.length/sizeof item) return -52;
-    const int64_t size=(int64_t)(view.length/sizeof item);
-    int64_t *buffer=laxis_native_indexed_buffer(size);
-    if (!buffer) return -53;
-    memcpy(buffer,view.data,(size_t)view.length);
-    buffer[i]=item;
-    return laxis_native_indexed_finish(env,buffer,size,kind,0);
-}
+/* Immutable indexed storage and shared scratch allocation are compiled LAXIS. */
+extern int64_t *laxis_native_indexed_buffer(int64_t);
 extern int64_t laxis_reader_indexed_values(struct laxis_environment*,const int64_t*,int64_t,int64_t);
 extern int64_t laxis_reader_indexed_list(struct laxis_environment*,int64_t,int64_t);
 extern int64_t laxis_reader_indexed_make_vector(struct laxis_environment*,int64_t,int64_t);
