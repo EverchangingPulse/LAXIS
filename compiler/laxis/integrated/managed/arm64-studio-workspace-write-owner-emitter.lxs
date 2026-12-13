@@ -53,18 +53,29 @@
                   (workspace_file_same 3 "laxis_native_studio_workspace_same_bytes")
                   (workspace_file_open_kind 3 "laxis_native_studio_workspace_open_kind")
                   (workspace_file_path 4 "laxis_native_studio_workspace_path")
-                  (workspace_file_bool 2 "laxis_native_startup_bool")))
+                  (workspace_file_bool 2 "laxis_native_startup_bool")
+                  (workspace_file_stock_call 3 "laxis_workspace_file_stock_call")))
             ".text\n"
             (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_workspace_file_" name "\n"))
                 '("retry_open" "subdir" "parent_walk" "parent" "statat" "entry_mode"
                   "sync" "unlink" "temp" "write_loop" "replace" "maybe_replace" "write_kind"
-                  "create_open" "create" "env_ok" "matches" "remove_leaf" "remove_valid" "remove")))
+                  "create_open" "create" "env_ok" "matches" "remove_leaf" "remove_valid" "remove"
+                  "clear_watch" "stock_test")))
             (workspace-file-abi '("laxis_native_studio_workspace_entry_mode" "entry_mode") 2)
             (workspace-file-write-abi "laxis_native_studio_workspace_write" 0)
             (workspace-file-write-abi "laxis_native_studio_workspace_write_assembly" 1)
             (workspace-file-abi '("laxis_native_studio_workspace_create" "create") 2)
             (workspace-file-abi '("laxis_native_studio_assembly_matches" "matches") 3)
             (workspace-file-abi '("laxis_native_studio_remove_assembly" "remove") 2)
+            (workspace-file-abi '("laxis_native_studio_clear_project_watch" "clear_watch") 2)
+            ".global laxis_native_studio_stock_test\n.hidden laxis_native_studio_stock_test\n"
+            ".set laxis_native_studio_stock_test,laxis_reader_workspace_file_stock_test\n"
+            ".p2align 2\n.hidden laxis_workspace_file_stock_call\nlaxis_workspace_file_stock_call:\n"
+            "#ifdef LAXIS_STOCK_NATIVE_TEST\n    b laxis_studio_stock_test_run\n#else\n"
+            ".weak laxis_studio_stock_test_run\n"
+            "    adrp x16,:got:laxis_studio_stock_test_run\n"
+            "    ldr x16,[x16,:got_lo12:laxis_studio_stock_test_run]\n"
+            "    cbz x16,1f\n    br x16\n1:  mov x0,#0\n    ret\n#endif\n"
             (workspace-file-signed-abi "laxis_workspace_file_mkdir" "mkdirat")
             (workspace-file-signed-abi "laxis_workspace_file_close" "close")
             (workspace-file-signed-abi "laxis_workspace_file_unlink" "unlinkat")

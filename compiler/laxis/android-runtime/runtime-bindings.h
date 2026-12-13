@@ -57,6 +57,13 @@ static_assert(offsetof(struct laxis_environment, studio_primitive_functions) == 
 static_assert(offsetof(struct laxis_environment, studio_car_function) == 8360, "native Studio primitive owner ABI");
 static_assert(offsetof(struct laxis_environment, timer_session) == 112, "native Studio primitive owner ABI");
 static_assert(offsetof(struct laxis_environment, open) == 72, "native Studio primitive owner ABI");
+static_assert(offsetof(struct laxis_environment, studio_entry_fd_plus_one) == 120 &&
+              offsetof(struct laxis_environment, studio_source_bytes) == 144 &&
+              offsetof(struct laxis_environment, studio_source_length) == 152 &&
+              offsetof(struct laxis_environment, studio_watch_frame) == 16560 &&
+              offsetof(struct laxis_environment, studio_watch_frame_class) == 16568 &&
+              offsetof(struct laxis_environment, studio_watch_macro_class) == 16576,
+              "native scoped Studio file owner ABI");
 #else
 _Static_assert(offsetof(struct laxis_environment, studio_sparse_queue_owner) == 18480,
                "native sparse owner capability offset");
@@ -66,6 +73,13 @@ _Static_assert(offsetof(struct laxis_environment, studio_primitive_functions) ==
 _Static_assert(offsetof(struct laxis_environment, studio_car_function) == 8360, "native Studio primitive owner ABI");
 _Static_assert(offsetof(struct laxis_environment, timer_session) == 112, "native Studio primitive owner ABI");
 _Static_assert(offsetof(struct laxis_environment, open) == 72, "native Studio primitive owner ABI");
+_Static_assert(offsetof(struct laxis_environment, studio_entry_fd_plus_one) == 120 &&
+              offsetof(struct laxis_environment, studio_source_bytes) == 144 &&
+              offsetof(struct laxis_environment, studio_source_length) == 152 &&
+              offsetof(struct laxis_environment, studio_watch_frame) == 16560 &&
+              offsetof(struct laxis_environment, studio_watch_frame_class) == 16568 &&
+              offsetof(struct laxis_environment, studio_watch_macro_class) == 16576,
+              "native scoped Studio file owner ABI");
 #endif
 #endif
 

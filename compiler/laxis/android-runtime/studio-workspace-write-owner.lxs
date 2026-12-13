@@ -180,3 +180,20 @@
                                 (= (workspace_file_memcmp (- last 4) (workspace_file_lxs) 4) 0) 0)))
                     (workspace_file_remove_valid env scratch)
                     -61)))))
+
+; The old project transition invalidates only borrowed debugger handles.
+; It must not clear the interpreter, timer, or unrelated project state.
+(defn workspace_file_clear_watch ((env :i64) (name :i64) (scratch :i64)) :i64
+    (if (workspace_file_env_ok env)
+        (let ((text (workspace_file_view (workspace_file_word env 0) name scratch)))
+            (if (= text 0) -3
+                (let ((frame (workspace_file_store env 16560 0))
+                      (frame_class (workspace_file_store env 16568 0))
+                      (macro_class (workspace_file_store env 16576 0)))
+                    (workspace_file_bool env 1))))
+        -50))
+
+(defn workspace_file_stock_test ((env :i64) (program :i64) (dependency :i64)) :i64
+    (if (workspace_file_env_ok env)
+        (workspace_file_stock_call env program dependency)
+        -50))
