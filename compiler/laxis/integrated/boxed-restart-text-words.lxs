@@ -98,6 +98,21 @@
                     (+ #x91000000 (+ (* 32 rn) rd))
                     (+ #xaa0003e0 (+ (* 65536 rn) rd)))))))
 
+; The compiler writes lane zero with movz and retains it while setting
+; higher 16-bit lanes. MOVK has only literal/register fields, no relocation.
+(defn arm64-restart-movk (args)
+    (arm64-require (= (length args) 3) "Wrong boxed ARM64 wide move arity")
+    (let ((rd (arm64-restart-reg (at args 0)))
+          (bits (arm64-restart-immediate (at args 1) 65535))
+          (shift (at args 2)))
+        (let ((lane (cond ((eq? shift "lsl #16") 1)
+                          ((eq? shift "lsl #32") 2)
+                          ((eq? shift "lsl #48") 3)
+                          (else 0))))
+            (arm64-require (< 0 lane) "Invalid boxed ARM64 wide move shift")
+            (+ #xf2800000 (+ (* 2097152 lane)
+                (+ (* 32 (arm64-restart-scaled bits 1 0 65535)) rd))))))
+
 (defn arm64-restart-numeric-forward (labels site)
     (if (null? labels) nil
         (if (if (< site (at (car labels) 1)) (eq? "1" (car (car labels))) false)
@@ -151,6 +166,7 @@
                             (arm64-restart-test-branch op args labels site limit))
                         ((if (eq? op "add") true (eq? op "sub"))
                             (arm64-restart-add-sub op args))
+                        ((eq? op "movk") (arm64-restart-movk args))
                         ((if (eq? op "mov") true (eq? op "movz"))
                             (arm64-restart-mov op args))
                         ((if (eq? op "stp") true (eq? op "ldp"))

@@ -902,6 +902,56 @@ end:
 ASM
     exit
 fi
+if [[ ${1:-} == --verify-boxed-wide-moves ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-boxed-wide-moves LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root"/integrated/managed/arm64-*.lxs "$root"/integrated/boxed-restart-{link-plan,text-words}.lxs \
+        "$root/android-runtime/studio_boxed_selection_preview.lxs" > "$work/driver.lxs"
+    cat >> "$work/driver.lxs" <<'LXS'
+(defn certify-movk-line (line)
+    (arm64-restart-encode-text-word line nil 0 4 nil))
+(defn refused-movk-line? (line)
+    (try (do (certify-movk-line line) false) (catch error failure true)))
+(defn certify-movk ()
+    (let ((good '("    movk x0, #65535, lsl #16"
+                  "    movk x0, #65535, lsl #32"
+                  "    movk x0, #65535, lsl #48"))
+          (bad '("    movk sp, #65535, lsl #16" "    movk x31, #65535, lsl #16"
+                 "    movk x0, #65536, lsl #16" "    movk x0, #-1, lsl #16"
+                 "    movk x0, #65535, lsl #0" "    movk x0, #65535, lsl #17"
+                 "    movk x0, #65535, lsl #64" "    movk x0, #65535")))
+        (arm64-require (eq? (length (filter refused-movk-line? bad)) (length bad))
+            "Noncanonical movk accepted")
+        (let ((artifact (studio-boxed-virtual-timer-preview -42)))
+            (arm64-restart-stage-record (at artifact 2)))
+        (list true (apply text+ (map (fn (line)
+            (text+ ".word " (certify-movk-line line) "\n")) good)))))
+LXS
+    printf '.text\nmovz x0, #65494\n' > "$work/encoded.S"
+    "$2" call-task "$work/driver.lxs" certify-movk >> "$work/encoded.S"
+    cat >> "$work/encoded.S" <<'ASM'
+    cmn x0, #42
+    cset x0, ne
+    mov x8, #93
+    svc #0
+ASM
+    sed -i '2i .global _start\n_start:' "$work/encoded.S"
+    awk 'BEGIN{n=0} /^\.word /{n++; print "movk x0, #65535, lsl #" n*16; next} {print}' \
+        "$work/encoded.S" > "$work/reference.S"
+    for mode in encoded reference; do
+        "$3/aarch64-linux-android26-clang" -static -nostdlib -Wl,--no-undefined,-e,_start \
+            "$work/$mode.S" -o "$work/$mode"
+    done
+    for mode in encoded reference; do
+        "$3/llvm-objcopy" --dump-section ".text=$work/$mode.text" "$work/$mode"
+    done
+    cmp "$work/encoded.text" "$work/reference.text"
+    timeout 20 "$4" "$work/encoded"
+    echo 'PASS: canonical wide-move words match Android Clang, execute on ARM64, and reject malformed fields'
+    exit
+fi
 if [[ ${1:-} == --verify-scalar-parity ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-scalar-parity CLI QEMU REFERENCE_INTERPRETER' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
