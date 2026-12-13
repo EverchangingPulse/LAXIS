@@ -413,6 +413,11 @@ cd "$work"
           (bctp_expected_string 1 "laxis_fixture_bctp_expected_string")
           (bct_open 3 "laxis_reader_bct_open") (bct_close 3 "laxis_reader_bct_close")
           (bct_queue 1 "laxis_reader_bct_queue") (ti_header 2 "laxis_reader_ti_header")
+          (ti_heap 2 "laxis_reader_ti_heap") (ti_row 3 "laxis_reader_ti_row")
+          (bct_after 3 "laxis_reader_bct_after") (bct_advance 2 "laxis_reader_bct_advance")
+          (bct_word_slot 2 "laxis_reader_bct_word_slot") (bct_box 2 "laxis_reader_bct_box")
+          (bct_witness 2 "laxis_reader_bct_witness")
+          (bctp_clone 3 "laxis_native_closure_slot_new")
           (bcv_dispatch_one 3 "laxis_fixture_bct_dispatch_one")))
         (arm64-standalone-reader-unit (read timer)
           '((native_buffer_capability 0 "")
@@ -438,7 +443,7 @@ cd "$work"
         "    bl laxis_native_closure_dispatch\n    ldp x29,x30,[sp],#32\n    ret\n"
         "laxis_fixture_bctp_byte_at:\n    ldrb w0,[x0,x1]\n    ret\n"
         "laxis_fixture_bctp_expected_string:\n    adrp x1,.Lbctp_strings\n    add x1,x1,:lo12:.Lbctp_strings\n    add x0,x1,x0,lsl #5\n    ret\n"
-        ".section .rodata\n.balign 32\n.Lbctp_strings:\n.ascii \":error\"\n.balign 32\n.ascii \"nested clock advancement\"\n.balign 32\n.ascii \"incorrect argument count\"\n.text\n")))
+        ".section .rodata\n.balign 32\n.Lbctp_strings:\n.ascii \":error\"\n.balign 32\n.ascii \"nested clock advancement\"\n.balign 32\n.ascii \"incorrect argument count\"\n.balign 32\n.ascii \"timer limit exceeded\"\n.text\n")))
 
 (defn indexed-timer-wrap (original alternate)
     (text+ ".global __wrap_" original "\n.set __wrap_" original ",laxis_reader_" alternate "\n"))

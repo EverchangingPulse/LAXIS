@@ -95,8 +95,8 @@
                             (if (if (< ms 1) 1 (< 3600000 ms)) -2
                                 (if (< (bct_arity env callback) 0) -50
                                     (if (= id 9223372036854775807) -8
-                                        ; This private activation retains the prior live limit.
-                                        (if (= (ti_header q 1) 64) -4
+                                        ; Match the indexed policy before reserving a boxed ID.
+                                        (if (= (ti_header q 1) 10000) -4
                                             (let ((due (ti_sum (ti_header q 3) ms)))
                                                 (if (< due 0) due
                                                     (let ((boxed (bct_box env id)))
