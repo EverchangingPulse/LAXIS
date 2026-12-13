@@ -1,0 +1,69 @@
+; Focused ARM64 fixture; compile with the reservation source and claim ABI.
+; All assertions use exact statuses and public operations, not table patching.
+(defn shrink_checks ((table :i64) (old :i64) (new :i64)) :i64
+    (if (= (worker_reserve_rows table 102 202 31) -53)
+        (let ((other (worker_reserve_rows table 102 202 30)))
+            (if (= other 3)
+                (if (= (worker_reserve_rows table 103 203 1) -53)
+                    (if (= (worker_release_rows table 101 201 old 1) -50)
+                        (if (= (worker_transfer_shrink_exact_rows table 101 301 new 401 1 0) -50)
+                            (if (= (worker_release_rows table 101 301 new 1) 0)
+                                (if (= (worker_release_rows table 102 202 other 30) 0) 0 19) 18) 17) 16) 15) 14)) 13))
+
+(defn shrink_invalid ((table :i64) (old :i64)) :i64
+    (if (= (worker_transfer_shrink_exact_rows table 101 201 old 301 30 1) -52)
+        (if (= (worker_transfer_shrink_exact_rows table 101 201 old 301 31 -1) -52)
+            (if (= (worker_transfer_shrink_exact_rows table 101 201 old 301 31 32) -52)
+                (if (= (worker_transfer_shrink_exact_rows table 101 201 old 301 32 0) -52)
+                    (if (= (worker_transfer_shrink_exact_rows table 101 201 old 201 31 1) -52)
+                        (if (= (worker_transfer_shrink_exact_rows table 101 201 (+ old 2) 301 31 1) -50)
+                            (if (= (worker_transfer_shrink_exact_rows table 101 200 old 301 31 1) -50)
+                                (if (= (worker_reserve_rows table 102 202 1) -53) 0 30) 29) 28) 27) 26) 25) 24) 23))
+
+(defn shrink_first () :i64
+    (let ((table (static_word_buffer 157)))
+        (let ((old (worker_reserve_rows table 101 201 31)))
+            (if (= old 1)
+                (let ((invalid (shrink_invalid table old)))
+                    (if (= invalid 0)
+                        (let ((new (worker_transfer_shrink_exact_rows table 101 201 old 301 31 1)))
+                            (if (= new 2) (shrink_checks table old new) 12))
+                        invalid))
+                11))))
+
+(defn shrink_zero_checks ((table :i64) (old :i64) (new :i64)) :i64
+    (if (= (worker_reserve_inline_receipt table 101 401) -50)
+        (let ((other (worker_reserve_rows table 102 202 31)))
+            (if (= other 3)
+                (if (= (worker_release_inline_receipt table 101 201 old) -50)
+                    (if (= (worker_release_rows table 101 301 new 1) -52)
+                        (if (= (worker_release_inline_receipt table 101 301 new) 0)
+                            (if (= (worker_release_inline_receipt table 101 301 new) -50)
+                                (if (= (worker_release_rows table 102 202 other 31) 0) 0 47) 46) 45) 44) 43) 42)) 41))
+
+(defn shrink_zero () :i64
+    (let ((table (static_word_buffer 157)))
+        (let ((old (worker_reserve_rows table 101 201 31)))
+            (if (= old 1)
+                (let ((new (worker_transfer_shrink_exact_rows table 101 201 old 301 31 0)))
+                    (if (= new 2) (shrink_zero_checks table old new) 39))
+                38))))
+
+(defn shrink_inline () :i64
+    (let ((table (static_word_buffer 157)))
+        (let ((old (worker_reserve_inline_receipt table 101 201)))
+            (if (= old 1)
+                (if (= (worker_reservation_claim table) 1)
+                    (let ((busy (worker_transfer_shrink_exact_rows table 101 201 old 301 0 0))
+                          (unlocked (worker_reservation_unlock table)))
+                        (if (= busy -50)
+                            (let ((new (worker_transfer_shrink_exact_rows table 101 201 old 301 0 0)))
+                                (if (= new 2) (shrink_zero_checks table old new) 52)) 51))
+                    50)
+                49))))
+
+(defn shrink_fixture () :i64
+    (let ((first (shrink_first)))
+        (if (= first 0)
+            (let ((zero (shrink_zero)))
+                (if (= zero 0) (shrink_inline) zero)) first)))
