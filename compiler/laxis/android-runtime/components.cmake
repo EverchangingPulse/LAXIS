@@ -68,8 +68,7 @@ set_target_properties(laxis_android_native_callables PROPERTIES
     LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 
 add_library(laxis_android_data_activation STATIC
-    "${CMAKE_CURRENT_LIST_DIR}/activation-data-generated.S"
-    "${CMAKE_CURRENT_LIST_DIR}/activation-data-transport.c")
+    "${CMAKE_CURRENT_LIST_DIR}/activation-data-generated.S")
 target_link_libraries(laxis_android_data_activation PRIVATE laxis_android_runtime_bindings laxis_android_linked_calls laxis_android_native_callables)
 set_target_properties(laxis_android_data_activation PROPERTIES
     LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)

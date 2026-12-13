@@ -1,5 +1,230 @@
 .text
 .p2align 2
+.global laxis_reader_activation_field
+.type laxis_reader_activation_field,%function
+laxis_reader_activation_field:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_activation_field_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_activation_field_qf
+    movz x0, #0
+    b .Llaxis_reader_activation_field_qj
+.Llaxis_reader_activation_field_qf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #7
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_activation_field_qj:
+    cbz x0, .Llaxis_reader_activation_field_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #56
+    ldr x9, [sp], #16
+    mul x0, x9, x0
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_activation_load
+    add sp, sp, #32
+    b .Llaxis_reader_activation_field_body_return
+.Llaxis_reader_activation_field_f:
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_activation_field_body_return
+.Llaxis_reader_activation_field_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_activation_field, .-laxis_reader_activation_field
+.p2align 2
+.global laxis_reader_activation_scalar
+.type laxis_reader_activation_scalar,%function
+laxis_reader_activation_scalar:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_activation_scalar_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_activation_load
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_arena_scalar
+    add sp, sp, #48
+    b .Llaxis_reader_activation_scalar_body_return
+.Llaxis_reader_activation_scalar_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_activation_scalar, .-laxis_reader_activation_scalar
+.p2align 2
+.global laxis_reader_activation_primitive
+.type laxis_reader_activation_primitive,%function
+laxis_reader_activation_primitive:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_activation_primitive_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_activation_load
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_linked_primitive_new
+    add sp, sp, #32
+    b .Llaxis_reader_activation_primitive_body_return
+.Llaxis_reader_activation_primitive_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_activation_primitive, .-laxis_reader_activation_primitive
+.p2align 2
+.global laxis_reader_activation_text
+.type laxis_reader_activation_text,%function
+laxis_reader_activation_text:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_activation_text_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_activation_load
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_arena_text
+    add sp, sp, #48
+    b .Llaxis_reader_activation_text_body_return
+.Llaxis_reader_activation_text_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_activation_text, .-laxis_reader_activation_text
+.p2align 2
+.global laxis_reader_activation_report
+.type laxis_reader_activation_report,%function
+laxis_reader_activation_report:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_activation_report_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_activation_report_f
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_activation_report_body_return
+.Llaxis_reader_activation_report_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_activation_store
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_activation_store
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_activation_report_body_return
+.Llaxis_reader_activation_report_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_activation_report, .-laxis_reader_activation_report
+.p2align 2
 .global laxis_reader_activation_span_valid
 .type laxis_reader_activation_span_valid,%function
 laxis_reader_activation_span_valid:
@@ -115,7 +340,7 @@ laxis_reader_activation_scalar_handle:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_scalar
+    bl laxis_reader_activation_scalar
     add sp, sp, #48
     str x0, [sp, #-16]!
     sub x9, x29, #64
@@ -166,7 +391,7 @@ laxis_reader_activation_word:
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
     ldr x1, [sp, #0]
-    bl laxis_activation_primitive
+    bl laxis_reader_activation_primitive
     add sp, sp, #32
     b .Llaxis_reader_activation_word_body_return
 .Llaxis_reader_activation_word_f:
@@ -358,7 +583,7 @@ laxis_reader_activation_value:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_text
+    bl laxis_reader_activation_text
     add sp, sp, #48
     str x0, [sp, #-16]!
     sub x9, x29, #96
@@ -635,7 +860,7 @@ laxis_reader_activation_create_scope:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_field
+    bl laxis_reader_activation_field
     add sp, sp, #48
     str x0, [sp, #-16]!
     sub x9, x29, #32
@@ -649,7 +874,7 @@ laxis_reader_activation_create_scope:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_field
+    bl laxis_reader_activation_field
     add sp, sp, #48
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
@@ -668,7 +893,7 @@ laxis_reader_activation_create_scope:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_field
+    bl laxis_reader_activation_field
     add sp, sp, #48
     str x0, [sp, #-16]!
     sub x9, x29, #32
@@ -682,7 +907,7 @@ laxis_reader_activation_create_scope:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_field
+    bl laxis_reader_activation_field
     add sp, sp, #48
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
@@ -708,7 +933,7 @@ laxis_reader_activation_create_scope:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_field
+    bl laxis_reader_activation_field
     add sp, sp, #48
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
@@ -742,7 +967,7 @@ laxis_reader_activation_create_scope:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_field
+    bl laxis_reader_activation_field
     add sp, sp, #48
     ldr x9, [sp], #16
     cmp x9, x0
@@ -788,7 +1013,7 @@ laxis_reader_activation_apply_one:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_field
+    bl laxis_reader_activation_field
     add sp, sp, #48
     str x0, [sp, #-16]!
     sub x9, x29, #64
@@ -852,7 +1077,7 @@ laxis_reader_activation_apply_one:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_field
+    bl laxis_reader_activation_field
     add sp, sp, #48
     str x0, [sp, #-16]!
     sub x9, x29, #32
@@ -866,7 +1091,7 @@ laxis_reader_activation_apply_one:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_field
+    bl laxis_reader_activation_field
     add sp, sp, #48
     str x0, [sp, #-16]!
     sub x9, x29, #32
@@ -880,7 +1105,7 @@ laxis_reader_activation_apply_one:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_field
+    bl laxis_reader_activation_field
     add sp, sp, #48
     str x0, [sp, #-16]!
     sub x9, x29, #32
@@ -894,7 +1119,7 @@ laxis_reader_activation_apply_one:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_field
+    bl laxis_reader_activation_field
     add sp, sp, #48
     str x0, [sp, #-16]!
     sub x9, x29, #32
@@ -908,7 +1133,7 @@ laxis_reader_activation_apply_one:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_field
+    bl laxis_reader_activation_field
     add sp, sp, #48
     str x0, [sp, #-16]!
     sub x9, x29, #32
@@ -922,7 +1147,7 @@ laxis_reader_activation_apply_one:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_field
+    bl laxis_reader_activation_field
     add sp, sp, #48
     str x0, [sp, #-16]!
     ldr x0, [sp, #112]
@@ -992,7 +1217,7 @@ laxis_reader_activation_abort:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_report
+    bl laxis_reader_activation_report
     add sp, sp, #48
     b .Llaxis_reader_activation_abort_body_return
 .Llaxis_reader_activation_abort_body_return:
@@ -1210,7 +1435,7 @@ laxis_reader_activate_verified_data:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_report
+    bl laxis_reader_activation_report
     add sp, sp, #48
     b .Llaxis_reader_activate_verified_data_body_return
 .Llaxis_reader_activate_verified_data_f:
@@ -1243,7 +1468,7 @@ laxis_reader_activate_verified_data:
     ldr x0, [sp, #32]
     ldr x1, [sp, #16]
     ldr x2, [sp, #0]
-    bl laxis_activation_report
+    bl laxis_reader_activation_report
     add sp, sp, #48
     b .Llaxis_reader_activate_verified_data_body_return
 .Llaxis_reader_activate_verified_data_elf:
@@ -1274,4 +1499,70 @@ laxis_reader_activate_verified_data:
     ldp x29, x30, [sp], #16
     ret
 .size laxis_reader_activate_verified_data, .-laxis_reader_activate_verified_data
+.p2align 2
+.global laxis_reader_activation_data_entry
+.type laxis_reader_activation_data_entry,%function
+laxis_reader_activation_data_entry:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_activation_data_entry_body:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_activation_report
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_activate_verified_data
+    add sp, sp, #64
+    b .Llaxis_reader_activation_data_entry_body_return
+.Llaxis_reader_activation_data_entry_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_activation_data_entry, .-laxis_reader_activation_data_entry
 .section .note.GNU-stack,"",%progbits
+
+.text
+.p2align 2
+.hidden laxis_activation_load
+laxis_activation_load:
+    ldr x0,[x0,x1,lsl #3]
+    ret
+.p2align 2
+.hidden laxis_activation_store
+laxis_activation_store:
+    str x2,[x0,x1,lsl #3]
+    mov x0,#0
+    ret
+.global laxis_activate_verified_data
+.set laxis_activate_verified_data,laxis_reader_activation_data_entry

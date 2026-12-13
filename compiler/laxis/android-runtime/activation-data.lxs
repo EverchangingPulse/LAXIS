@@ -5,6 +5,27 @@
 ; Opcodes: 1 scope, 2 nil, 3 i64, 4 boolean, 5 text, 6 lexical copy, 7 fixed primitive, 8 linked native entry, 9 native initializer.
 ; Status: -30 unsupported command, -31 invalid operand, -32 arena capacity,
 ;         -33 unexpected rollback failure; bindings errors pass through.
+; The native record has seven eight-byte ABI fields. Access comes only from
+; the verified-row loop below; this does not accept or decode raw image bytes.
+(defn activation_field ((rows :i64) (at :i64) (field :i64)) :i64
+    (if (if (< field 0) 0 (< field 7))
+        (activation_load (+ rows (* at 56)) field) -1))
+
+(defn activation_scalar ((env :i64) (kind :i64) (word :i64)) :i64
+    (activation_arena_scalar (activation_load env 0) kind word))
+
+(defn activation_primitive ((env :i64) (id :i64)) :i64
+    (activation_linked_primitive (activation_load env 0) id))
+
+(defn activation_text ((env :i64) (bytes :i64) (n :i64)) :i64
+    (activation_arena_text (activation_load env 0) bytes n))
+
+(defn activation_report ((failure :i64) (at :i64) (status :i64)) :i64
+    (if (= failure 0) status
+        (let ((stored_row (activation_store failure 0 at))
+              (stored_status (activation_store failure 1 status)))
+            status)))
+
 (defn activation_span_valid ((address :i64) (size :i64)) :i64
     (if (< size 0) 0 (if (< 1048576 size) 0
         (if (= size 0) 1 (if (= address 0) 0 1)))))
@@ -82,3 +103,8 @@
         (let ((status (activation_begin env)))
             (if (< status 0) (activation_report failure -1 status)
                 (activation_apply_all env rows count failure 0)))))
+
+(defn activation_data_entry ((env :i64) (rows :i64) (count :i64)
+                            (failure :i64)) :i64
+    (let ((cleared (activation_report failure -1 0)))
+        (activate_verified_data env rows count failure)))
