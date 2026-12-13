@@ -16,12 +16,16 @@ cd "$w"
 "$root/build-native-workspace-seed-assembly.sh" --first-stage "$bootstrap" "$studio" startup.S
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
     -I"$root/android-runtime" "$root/tests-android-studio-no-bytecode.c" startup.S \
-    "$root"/android-runtime/{workspace-seed-transport.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,activation-data-generated.S,linked-calls-generated.S,linked-function-slots.S} \
+    "$root"/android-runtime/{native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,activation-data-generated.S,linked-calls-generated.S,linked-function-slots.S} \
     "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -lm -o startup-test
 mkdir -p pristine custom/src/lib
 printf '; customized\n' > custom/src/lib/bytecode.lxs
+printf "; custom math\n" > custom/src/lib/math.lxs
 timeout 15 "$qemu" ./startup-test pristine shipped
 timeout 15 "$qemu" ./startup-test custom custom
+[[ -s pristine/src/lib/math.lxs ]]
+printf "; custom math\n" | cmp - custom/src/lib/math.lxs
+[[ -z $(find pristine custom -name ".laxis-seed-*") ]]
 
 # A real nested project wins over bootstrap sources. A repository-private
 # marker or a symlink alone does not count as a project.

@@ -94,7 +94,20 @@
               (seed_pub_main_name 0 ".Lseed_pub_main")
               (seed_pub_native_name 0 ".Lseed_pub_native")
               (seed_pub_collections_name 0 ".Lseed_pub_collections")
-              (seed_pub_core_name 0 ".Lseed_pub_core")))
+              (seed_pub_core_name 0 ".Lseed_pub_core")
+              (seed_pub_pread 4 "pread")
+              (seed_pub_memcmp 3 "memcmp")
+              (seed_pub_strchr 2 "strchr")
+              (seed_pub_strlen 1 "strlen")
+              (seed_pub_renameat 4 "renameat")
+              (seed_pub_fstat 2 "fstat")
+              (seed_pub_fstatat 4 "fstatat")
+              (seed_pub_mode 1 ".Lseed_scan_mode")
+              (seed_pub_load 2 ".Lseed_pub_load")
+              (seed_pub_store 3 ".Lseed_pub_store")
+              (seed_pub_lib_dir 0 ".Lseed_pub_lib")
+              (seed_pub_lxs_suffix 0 ".Lseed_pub_lxs")
+              (seed_pub_byte 1 ".Lseed_pub_byte")))
         (seed-publish-entry "write" "x5")
         (seed-publish-entry "publish" "x4")
         ".text\n.hidden laxis_reader_workspace_seed_prepare\n.hidden laxis_reader_seed_scan_open\n"
@@ -107,4 +120,17 @@
         (seed-publish-literal "native" "native.lxs")
         (seed-publish-literal "collections" "collections.lxs")
         (seed-publish-literal "core" "core.lxs")
+        (seed-publish-literal "lib" "lib")
+        (seed-publish-literal "lxs" ".lxs")
+        ".text\n.Lseed_pub_byte:\n    ldrb w0, [x0]\n    ret\n"
+        ".Lseed_pub_load:\n    ldr x0, [x0, x1, lsl #3]\n    ret\n"
+        ".Lseed_pub_store:\n    str x2, [x0, x1, lsl #3]\n    mov x0, #0\n    ret\n"
+        ".p2align 2\n.global laxis_workspace_companion_apply\n.hidden laxis_workspace_companion_apply\n"
+        ".type laxis_workspace_companion_apply,%function\nlaxis_workspace_companion_apply:\n"
+        "    sub sp, sp, #1, lsl #12\n    sub sp, sp, #384\n    str x30, [sp]\n"
+        "    sxtw x0, w0\n    stp x0, x1, [sp, #16]\n    stp x2, x3, [sp, #32]\n    str x4, [sp, #48]\n"
+        "    add x0, sp, #16\n    add x1, sp, #64\n    bl laxis_reader_workspace_companion_apply\n"
+        "    ldr x30, [sp]\n    add sp, sp, #384\n    add sp, sp, #1, lsl #12\n    ret\n"
+        ".size laxis_workspace_companion_apply, .-laxis_workspace_companion_apply\n"
+        ".hidden laxis_reader_workspace_companion_apply\n"
         ".section .note.GNU-stack,\"\",%progbits\n"))

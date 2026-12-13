@@ -1,3 +1,4 @@
+/* Historical reference only. Startup publication is generated from LAXIS. */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <fcntl.h>

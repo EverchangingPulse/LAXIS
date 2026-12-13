@@ -31,6 +31,11 @@ LAXIS_STAGE_ABI_ASSERT((O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) == 5734
     AT_SYMLINK_NOFOLLOW == 256, "Studio seed project-scan flags");
 LAXIS_STAGE_ABI_ASSERT((O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC) == 557249,
     "Studio seed staging flags");
+LAXIS_STAGE_ABI_ASSERT((O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK) == 559104 &&
+    offsetof(struct stat, st_dev) == 0 && offsetof(struct stat, st_ino) == 8 &&
+    offsetof(struct stat, st_size) == 48 && offsetof(struct stat, st_mtim) == 88 &&
+    offsetof(struct stat, st_ctim) == 104 && sizeof(struct timespec) == 16,
+    "Studio companion identity ABI");
 LAXIS_STAGE_ABI_ASSERT(offsetof(struct laxis_environment, arena) == 0 &&
     offsetof(struct laxis_environment, frames) == 8 && offsetof(struct laxis_environment, rows) == 16 &&
     offsetof(struct laxis_environment, frames_used) == 40 && offsetof(struct laxis_environment, rows_used) == 48 &&

@@ -73,3 +73,149 @@
                             (seed_pub_write_to_dir root dir name data size temporary)
                             -3)
                         -3))))))
+
+; Companion selection is a startup-only migration, not a generic overwrite.
+; Same-size candidate bytes are compared twice around staging, and the name
+; must still refer to the unchanged regular file. As before, POSIX renameat
+; is atomic but not a CAS against a separate process writing the workspace.
+(defn seed_pub_pread_retry ((fd :i64) (buffer :i64) (size :i64) (offset :i64)) :i64
+    (let ((got (seed_pub_pread fd buffer size offset)))
+        (if (if (< got 0) (= (seed_pub_errno) 4) 0)
+            (seed_pub_pread_retry fd buffer size offset)
+            got)))
+
+(defn seed_pub_compare_body ((fd :i64) (expected :i64) (size :i64) (buffer :i64) (offset :i64)) :i64
+    (if (< offset size)
+        (let ((remaining (- size offset)))
+            (let ((got (seed_pub_pread_retry fd buffer (if (< remaining 4096) remaining 4096) offset)))
+                (if (< got 0) -1
+                    (if (= got 0) 0
+                        (if (= (seed_pub_memcmp buffer (+ expected offset) got) 0)
+                            (seed_pub_compare_body fd expected size buffer (+ offset got))
+                            0)))))
+        (let ((extra (seed_pub_pread_retry fd buffer 1 offset)))
+            (if (< extra 0) -1 (= extra 0)))))
+
+(defn seed_pub_same_word ((before :i64) (after :i64) (index :i64)) :i64
+    (= (seed_pub_load before index) (seed_pub_load after index)))
+
+(defn seed_pub_same_identity ((before :i64) (after :i64)) :i64
+    ; st_dev, st_ino, st_size, then mtime and ctime seconds/nanoseconds.
+    (if (seed_pub_same_word before after 0)
+        (if (seed_pub_same_word before after 1)
+            (if (seed_pub_same_word before after 6)
+                (if (seed_pub_same_word before after 11)
+                    (if (seed_pub_same_word before after 12)
+                        (if (seed_pub_same_word before after 13)
+                            (seed_pub_same_word before after 14)
+                            0)
+                        0)
+                    0)
+                0)
+            0)
+        0))
+
+(defn seed_pub_regular ((stat :i64)) :i64
+    (= (bit-and (seed_pub_mode stat) 61440) 32768))
+
+(defn seed_pub_open_legacy ((lib :i64) (name :i64)) :i64
+    ; O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK.
+    (let ((fd (seed_pub_openat lib name 559104 0)))
+        (if (if (< fd 0) (= (seed_pub_errno) 4) 0)
+            (seed_pub_open_legacy lib name)
+            fd)))
+
+(defn seed_pub_commit_replacement ((lib :i64) (name :i64) (fd :i64) (old :i64)
+                                 (length :i64) (scratch :i64)) :i64
+    (let ((after (+ scratch 128)) (temporary (+ scratch 256)) (buffer (+ scratch 320)))
+        (if (= (seed_pub_compare_body fd old length buffer 0) 1)
+            (if (= (seed_pub_fstatat lib name after 256) 0)
+                (if (seed_pub_same_identity scratch after)
+                    (if (= (seed_pub_renameat lib temporary lib name) 0)
+                        (if (= (seed_pub_fsync lib) 0) 0 -2)
+                        -2)
+                    -6)
+                -6)
+            -6)))
+
+; Staging and legacy dispatch use small descriptor blocks rather than global
+; state. The outer entry holds the existing payload and source-owned version rows.
+(defn seed_pub_try_legacy ((args :i64) (fd :i64) (scratch :i64) (index :i64)) :i64
+    (if (= index 3) 0
+        (let ((versions (seed_pub_load args 4)))
+            (let ((row (+ versions (* index 16))))
+                (let ((length (seed_pub_load row 1)))
+                    (if (= length 0) 0
+                        (if (= (seed_pub_load scratch 6) length)
+                            (let ((expected (+ versions (seed_pub_load row 0))))
+                                (let ((match (seed_pub_compare_body fd expected length (+ scratch 320) 0)))
+                                    (if (< match 0) -2
+                                        (if (= match 1)
+                                            (let ((lib (seed_pub_load args 0)) (temporary (+ scratch 256)))
+                                                (if (= (workspace_seed_prepare lib (seed_pub_load args 2)
+                                                            (seed_pub_load args 3) temporary) 0)
+                                                    (let ((result (seed_pub_commit_replacement lib (seed_pub_load args 1)
+                                                                    fd expected length scratch)))
+                                                        (let ((removed (seed_pub_unlinkat lib temporary 0))) result))
+                                                    -2))
+                                            (seed_pub_try_legacy args fd scratch (+ index 1))))))
+                            (seed_pub_try_legacy args fd scratch (+ index 1)))))))))
+
+(defn seed_pub_replace_legacy ((args :i64) (scratch :i64)) :i64
+    (let ((fd (seed_pub_open_legacy (seed_pub_load args 0) (seed_pub_load args 1))))
+        (if (< fd 0) -2
+            (let ((result (if (= (seed_pub_fstat fd scratch) 0)
+                                (if (seed_pub_regular scratch) (seed_pub_try_legacy args fd scratch 0) -2)
+                                -2)))
+                (let ((closed (seed_pub_close fd))) result)))))
+
+(defn seed_pub_companion_at ((lib :i64) (name :i64) (data :i64) (size :i64) (args :i64) (scratch :i64)) :i64
+    (if (= (seed_pub_fstatat lib name scratch 256) 0)
+        (if (seed_pub_regular scratch)
+            (if (= (seed_pub_load (seed_pub_load args 4) 1) 0) 0
+                (seed_pub_replace_legacy args scratch))
+            -2)
+        (if (= (seed_pub_errno) 2)
+            (let ((result (workspace_seed_publish lib name data size (+ scratch 256))))
+                (if (= result -5)
+                    (if (= (seed_pub_fstatat lib name scratch 256) 0)
+                        (if (seed_pub_regular scratch) 0 -2)
+                        -2)
+                    result))
+            -2)))
+
+(defn seed_pub_child_dir ((root :i64) (dir :i64)) :i64
+    (let ((made (seed_pub_mkdirat root dir 448)))
+        (if (if (= made 0) 1 (= (seed_pub_errno) 17))
+            (seed_pub_directory root dir)
+            -2)))
+
+(defn seed_pub_companion_open ((args :i64) (scratch :i64)) :i64
+    (let ((src (seed_pub_child_dir (seed_pub_load args 0) (seed_pub_src_dir))))
+        (if (< src 0) -2
+            (let ((lib (seed_pub_child_dir src (seed_pub_lib_dir))))
+                (let ((src_closed (seed_pub_close src)))
+                    (if (< lib 0) -2
+                        (let ((opened (seed_pub_store args 0 lib)))
+                            (let ((result (seed_pub_companion_at lib (seed_pub_load args 1)
+                                              (seed_pub_load args 2) (seed_pub_load args 3) args scratch)))
+                                (let ((closed (seed_pub_close lib))) result)))))))))
+
+(defn seed_pub_companion_name ((name :i64)) :i64
+    (let ((size (seed_pub_strlen name)))
+        (if (< size 5) 0
+            (if (< 64 size) 0
+                (if (= (seed_pub_byte name) 46) 0
+                    (if (= (seed_pub_strchr name 47) 0)
+                        (= (seed_pub_strcmp (+ name (- size 4)) (seed_pub_lxs_suffix)) 0)
+                        0))))))
+
+(defn workspace_companion_apply ((args :i64) (scratch :i64)) :i64
+    (let ((name (seed_pub_load args 1)) (size (seed_pub_load args 3)))
+        (if (< (seed_pub_load args 0) 0) -3
+            (if (= name 0) -3
+                (if (= (seed_pub_load args 2) 0) -3
+                    (if (= (seed_pub_load args 4) 0) -3
+                        (if (if (< 0 size) (< size 131073) 0)
+                            (if (seed_pub_companion_name name) (seed_pub_companion_open args scratch) -3)
+                            -3)))))))
