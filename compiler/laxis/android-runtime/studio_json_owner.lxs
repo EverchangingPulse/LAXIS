@@ -1,0 +1,48 @@
+; Reply lifetime belongs to the adapter; native model handles never cross
+; this boundary. Invalidate previous or partial bytes even on admission
+; failure, while preserving the original consumer and owner return codes.
+(defn json_owner_valid ((out :i64)) :i64
+    (if (= out 0) 0
+        (let ((cleared (json_owner_clear out))
+              (data (json_owner_data out)) (capacity (json_owner_capacity out)))
+            (if (= data 0) 0
+                (if (< 0 capacity) (< capacity 16777217) 0)))))
+
+(defn json_owner_finish ((out :i64) (status :i64)) :i64
+    (if (< status 0)
+        (let ((cleared (json_owner_clear out))) status)
+        status))
+
+(defn json_owner_consume ((arena :i64) (model :i64) (out :i64)) :i64
+    (if (json_owner_valid out)
+        (if (= arena 0) -3
+            (json_owner_finish out (json_owner_encode_model arena model out)))
+        -3))
+
+(defn json_owner_error ((out :i64) (text :i64) (length :i64)) :i64
+    (if (if (json_owner_valid out) (if (= text 0) 0 (if (< 0 length) (< length 4097) 0)) 0)
+        (json_owner_finish out (json_owner_encode_error out text length))
+        -3))
+
+(defn json_owner_start_invalid ((args :i64)) :i64
+    (let ((owner (word_buffer_get args 6 8))
+          (diagnostic (word_buffer_get args 7 8)))
+        (let ((clear_owner (if (= owner 0) 0 (json_owner_zero_out owner)))
+              (clear_diagnostic (if (= diagnostic 0) 0 (json_owner_init_diagnostic diagnostic 2 -3))))
+            -3)))
+
+(defn json_owner_start ((args :i64)) :i64
+    (if (json_owner_valid (word_buffer_get args 5 8))
+        (json_owner_start_call args)
+        (json_owner_start_invalid args)))
+
+(defn json_owner_request ((args :i64)) :i64
+    (if (json_owner_valid (word_buffer_get args 7 8))
+        (json_owner_request_call args)
+        -3))
+
+(defn json_owner_query ((args :i64)) :i64
+    (let ((out (word_buffer_get args 5 6)))
+        (if (json_owner_valid out)
+            (json_owner_finish out (json_owner_query_call args))
+            -3)))

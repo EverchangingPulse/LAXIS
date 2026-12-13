@@ -1,0 +1,150 @@
+; Retain the C/JNI calling convention for borrowed spans and output structs.
+; These instructions only pack/unpack ABI registers and write fixed records.
+(defn arm64-studio-json-owner-abi ()
+    ".text
+.p2align 2
+.global laxis_studio_owner_start_json
+.type laxis_studio_owner_start_json,%function
+laxis_studio_owner_start_json:
+    sub sp,sp,#80
+    sxtw x0,w0
+    stp x0,x1,[sp]
+    stp x2,x3,[sp,#16]
+    stp x4,x5,[sp,#32]
+    stp x6,x7,[sp,#48]
+    str x30,[sp,#72]
+    mov x0,sp
+    bl laxis_reader_json_owner_start
+    ldr x30,[sp,#72]
+    add sp,sp,#80
+    ret
+.size laxis_studio_owner_start_json, .-laxis_studio_owner_start_json
+.global laxis_studio_owner_request_json
+.type laxis_studio_owner_request_json,%function
+laxis_studio_owner_request_json:
+    sub sp,sp,#80
+    stp x0,x1,[sp]
+    stp x2,x3,[sp,#16]
+    stp x4,x5,[sp,#32]
+    stp x6,x7,[sp,#48]
+    str x30,[sp,#72]
+    mov x0,sp
+    bl laxis_reader_json_owner_request
+    ldr x30,[sp,#72]
+    add sp,sp,#80
+    ret
+.size laxis_studio_owner_request_json, .-laxis_studio_owner_request_json
+.global laxis_studio_owner_query_json
+.type laxis_studio_owner_query_json,%function
+laxis_studio_owner_query_json:
+    sub sp,sp,#64
+    stp x0,x1,[sp]
+    stp x2,x3,[sp,#16]
+    stp x4,x5,[sp,#32]
+    str x30,[sp,#56]
+    mov x0,sp
+    bl laxis_reader_json_owner_query
+    ldr x30,[sp,#56]
+    add sp,sp,#64
+    ret
+.size laxis_studio_owner_query_json, .-laxis_studio_owner_query_json
+.global laxis_studio_json_consume
+.type laxis_studio_json_consume,%function
+laxis_studio_json_consume:
+    b laxis_reader_json_owner_consume
+.size laxis_studio_json_consume, .-laxis_studio_json_consume
+.global laxis_studio_json_error
+.type laxis_studio_json_error,%function
+laxis_studio_json_error:
+    b laxis_reader_json_owner_error
+.size laxis_studio_json_error, .-laxis_studio_json_error
+.hidden laxis_json_owner_start_call
+laxis_json_owner_start_call:
+    mov x9,x0
+    ldp x0,x1,[x9]
+    ldp x2,x3,[x9,#16]
+    ldr x4,[x9,#32]
+    ldp x6,x7,[x9,#40]
+    ldr x10,[x9,#56]
+    stp x10,x30,[sp,#-16]!
+    adrp x5,:got:laxis_studio_json_consume
+    ldr x5,[x5,:got_lo12:laxis_studio_json_consume]
+    bl laxis_studio_owner_start
+    ldr x30,[sp,#8]
+    add sp,sp,#16
+    ret
+.hidden laxis_json_owner_request_call
+laxis_json_owner_request_call:
+    mov x9,x0
+    ldp x0,x1,[x9]
+    ldp x2,x3,[x9,#16]
+    ldp x4,x5,[x9,#32]
+    ldp x6,x10,[x9,#48]
+    stp x10,x30,[sp,#-16]!
+    adrp x7,:got:laxis_studio_json_consume
+    ldr x7,[x7,:got_lo12:laxis_studio_json_consume]
+    bl laxis_studio_owner_request
+    ldr x30,[sp,#8]
+    add sp,sp,#16
+    ret
+.hidden laxis_json_owner_query_call
+laxis_json_owner_query_call:
+    mov x9,x0
+    ldp x0,x1,[x9]
+    ldp x2,x3,[x9,#16]
+    ldp x4,x5,[x9,#32]
+    b laxis_studio_owner_query
+.hidden laxis_json_owner_zero_out
+laxis_json_owner_zero_out:
+    str xzr,[x0]
+    mov x0,#0
+    ret
+.hidden laxis_json_owner_init_diagnostic
+laxis_json_owner_init_diagnostic:
+    stp x1,x2,[x0]
+    stp xzr,xzr,[x0,#16]
+    stp xzr,xzr,[x0,#32]
+    str xzr,[x0,#48]
+    mov x0,#0
+    ret
+")
+
+(defn arm64-studio-json-owner (src)
+    (text+ (arm64-studio-json-owner-abi)
+        (arm64-standalone-reader-unit (read src)
+            '((native_buffer_capability 0 "")
+              (json_owner_data 1 "laxis_studio_wire_data")
+              (json_owner_capacity 1 "laxis_studio_wire_capacity")
+              (json_owner_clear 1 "laxis_studio_wire_clear")
+              (json_owner_encode_model 3 "laxis_reader_studio_json_success")
+              (json_owner_encode_error 3 "laxis_reader_studio_json_failure")
+              (json_owner_start_call 1 "laxis_json_owner_start_call")
+              (json_owner_request_call 1 "laxis_json_owner_request_call")
+              (json_owner_query_call 1 "laxis_json_owner_query_call")
+              (json_owner_zero_out 1 "laxis_json_owner_zero_out")
+              (json_owner_init_diagnostic 3 "laxis_json_owner_init_diagnostic")))))
+
+(defn arm64-studio-json-owner-probe (src)
+    (text+
+".text
+.global __wrap_main
+__wrap_main:
+    b laxis_reader_json_fixture_main
+.hidden laxis_json_fixture_start_invalid
+laxis_json_fixture_start_invalid:
+    mov x5,x0
+    add x6,x0,#24
+    add x7,x0,#32
+    mov x0,#-1
+    mov x1,#0
+    mov x2,#0
+    mov x3,#0
+    mov x4,#0
+    b laxis_studio_owner_start_json
+"
+        (arm64-standalone-reader-unit (read src)
+            '((native_buffer_capability 0 "")
+              (fixture_json_error 3 "laxis_studio_json_error")
+              (fixture_json_start_invalid 1 "laxis_json_fixture_start_invalid")
+              (fixture_json_fill 3 "memset")
+              (fixture_json_byte 2 "laxis_aot_byte")))))

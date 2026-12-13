@@ -5,12 +5,14 @@ profile=studio
 case ${1:-} in
     --standalone-app) profile=app; shift ;;
     --standalone-launch-owner) profile=owner; shift ;;
+    --studio-json-owner) profile=json-owner; shift ;;
+    --studio-json-owner-probe) profile=json-owner-probe; shift ;;
     --studio-session-owner) profile=session-owner; shift ;;
     --studio-session-owner-probe) profile=session-owner-probe; shift ;;
     --sparse-studio-session-owner) profile=sparse-session-owner; shift ;;
     --text-view) profile=view; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--studio-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--studio-json-owner|--studio-json-owner-probe|--studio-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -24,6 +26,11 @@ cd "$work"
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
+    if [[ $profile == json-owner* ]]; then
+        cat -- "$managed/arm64-studio-json-owner-emitter.lxs"
+        printf '%s\n' '(defn emit-json-owner (src) (list true (arm64-studio-json-owner src)))'
+        printf '%s\n' '(defn emit-json-owner-probe (src) (list true (arm64-studio-json-owner-probe src)))'
+    fi
     if [[ $profile == *session-owner* ]]; then
         cat -- "$managed/arm64-studio-session-owner-emitter.lxs"
         printf '%s\n' '(defn emit-session-owner (src sparse?) (list true (arm64-studio-session-owner src (read sparse?))))'
@@ -127,6 +134,22 @@ cd "$work"
           (app_text_sink_done 3 "laxis_native_text_sink_done"))))))))
 LXS
 } > compiler.lxs
+if [[ $profile == json-owner-probe ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-json-owner-probe \
+        "($(cat "$root/tests_studio_json_owner.lxs")
+)" > generated.S
+    test -s generated.S
+    sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
+    exit
+fi
+if [[ $profile == json-owner ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-json-owner \
+        "($(cat "$root/android-runtime/studio_json_owner.lxs")
+)" > generated.S
+    test -s generated.S
+    sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
+    exit
+fi
 if [[ $profile == session-owner-probe ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-session-owner-probe \
         "($(cat "$root/tests_studio_session_owner.lxs")
