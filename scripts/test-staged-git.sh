@@ -1,6 +1,81 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-diagnostics.sh"
+if [[ ${1:-} == --staged-cli ]]; then
+    (( $# == 3 || $# == 4 )) || { echo "Usage: $0 --staged-cli LINKED_ARM64_CLI QEMU_AARCH64 [PRIOR_LINKED_CLI]" >&2; exit 2; }
+    cli=$(realpath -- "$2")
+    runner=$(realpath -- "$3")
+    old=${4:-}
+    if [[ -n $old ]]; then old=$(realpath -- "$old"); fi
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    for algo in sha1 sha256; do
+        dir="$work/$algo"
+        git init -q --template= -b main --object-format="$algo" -- "$dir"
+        (
+            cd -- "$dir"
+            root=$(pwd -P)
+            run() { "$runner" "$cli" "$@" > "$work/actual" 2> "$work/error"; }
+            expect() {
+                local status="$1"
+                shift
+                printf 'LAXIS-GIT-STAGED/1 STAGED %s 0\nEND\n' "$status" > "$work/expected"
+                run git-local-staged "$@"
+                cmp -- "$work/expected" "$work/actual"
+                [[ ! -s "$work/error" ]]
+            }
+            bad() {
+                local rc=0
+                run git-local-staged "$@" || rc=$?
+                [[ "$rc" == 2 && ! -s "$work/actual" && ! -s "$work/error" ]]
+            }
+            expect 0 "$root"
+            bad
+            bad .
+            bad "$root" extra
+            bad "$root"$'\n'
+            mkdir nested
+            expect 1 "$root/nested"
+            (cd -- nested; expect 1 "$root"; expect 1 "$(pwd -P)")
+            git config user.name Fixture
+            git config user.email native-fixture@example.invalid
+            printf '%s\n' old > nested/existing
+            git add -- nested; git commit -qm base
+            git branch topic
+            git pack-objects --window=0 --all .git/objects/pack/pack >/dev/null
+            git prune-packed
+            printf '%s\n' new > $'nested/new\377\nname'
+            printf '%s\n' modified > nested/existing
+            git add -- nested
+            git diff --cached --no-renames --name-status -z > "$work/rows"
+            : > "$work/body"
+            count=0
+            while IFS= read -r -d '' op && IFS= read -r -d '' path; do
+                printf '%s ' "$op" >> "$work/body"
+                printf '%s' "$path" | od -An -v -tx1 | tr -d ' \n' >> "$work/body"
+                printf '\n' >> "$work/body"
+                count=$((count+1))
+            done < "$work/rows"
+            { printf 'LAXIS-GIT-STAGED/1 STAGED 0 %s\n' "$count"; cat "$work/body"; printf 'END\n'; } > "$work/expected"
+            run git-local-staged "$root"
+            cmp -- "$work/expected" "$work/actual"
+            [[ ! -s "$work/error" ]]
+            run git-local-branch
+            printf '%s\n' '* main' '  topic' > "$work/expected"
+            cmp -- "$work/expected" "$work/actual"
+            if [[ -n $old ]]; then "$runner" "$old" git-local-branch > "$work/reference"; cmp -- "$work/reference" "$work/actual"; fi
+            run git-local-discover "$root"
+            printf 'Local repository\nLAXIS-REPO:%s\n[exit 0]' "$root" > "$work/expected"
+            cmp -- "$work/expected" "$work/actual"
+            if [[ -n $old ]]; then "$runner" "$old" git-local-discover "$root" > "$work/reference"; cmp -- "$work/reference" "$work/actual"; fi
+            printf '\n[include]\n path = /not-read\n' >> .git/config
+            expect 2 "$root"
+        )
+    done
+    printf '%s\n' 'Verified actual fixed CLI staged selector and unchanged discover/branch outputs.'
+    exit 0
+fi
 if [[ ${1:-} == --staged-reply ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --staged-reply LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")/.." && pwd)

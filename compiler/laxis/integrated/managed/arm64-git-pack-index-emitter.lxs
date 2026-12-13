@@ -1,5 +1,5 @@
 ; Test-only driver; the verified index owner doesn't invoke any inflater.
-(defn emit-git-pack-fixture (source capsule)
+(defn emit-git-pack-fixture (source capsule private)
     (let ((literals '("0123456789abcdef" ".git" "objects" "pack" "pack-" ".idx"
                       "sha1" "sha256" "%lld %08x\n" "index" ".pack" "%lld %lld\n" "bind" "commit" "tree" "blob" "tag" "%s %lld" "%s %lld\n" "delta"
                       "0123456789abcdef" ".git" "objects" "pack" "pack-" ".idx" ".pack"
@@ -14,8 +14,11 @@
                       "bare" "worktree" "objectformat" "promisor" "false" "no" "off" "0"
                       "sha1" "sha256" "info" "alternates" "http-alternates"
                       "." "LAXIS-GIT-STAGED/1 STAGED " "END\n" "reserved" "move-config" "move-root"
-                      ".." "current" "renamed" "laxis-proof-stage-reply-root")))
-        (list true (text+ (arm64-standalone-reader-unit
+                      ".." "current" "renamed" "laxis-proof-stage-reply-root" "git-local-staged"
+                      "LAXIS-GIT-STAGED/1 STAGED 1 0\nEND\n"
+                      "LAXIS-GIT-STAGED/1 STAGED 4 0\nEND\n"
+                      "LAXIS-GIT-STAGED/1 STAGED 5 0\nEND\n")))
+        (list true (text+ (arm64-git-staged-reader-unit
             (read source)
             '((native_buffer_capability 0 "")
               (asset_openat 4 "openat") (asset_close 1 "close") (asset_read 3 "read")
@@ -26,17 +29,17 @@
               (git_pack_literal 1 "laxis_sdk_asset_literal") (git_pack_fixture_format 5 "snprintf")
               (git_pack_fixture_length 2 "strnlen") (git_pack_fixture_compare 2 "strcmp")
               (git_pack_fixture_write 3 "write") (git_pack_fixture_map 6 "mmap")
-              (git_pack_fixture_unmap 2 "munmap")))
+              (git_pack_fixture_unmap 2 "munmap")) private)
             ".section .rodata\n.p2align 2\n.Lsdk_asset_offsets:\n"
             (sdk-asset-offsets (length literals) 0) (sdk-asset-literals literals 0)
             ".text\n.p2align 2\nlaxis_git_idx_metadata:\n    cmp x0,#0\n    mov x0,#1\n    mov x9,#9\n    csel x0,x0,x9,eq\n"
             "laxis_sdk_asset_literal:\n    adrp x9,.Lsdk_asset_offsets\n"
             "    add x9,x9,:lo12:.Lsdk_asset_offsets\n    ldrsw x0,[x9,x0,lsl #2]\n    add x0,x9,x0\n    ret\n"
             (if capsule "" ".global main\n.set main,laxis_reader_git_pack_fixture_main\n")))))
-(defn emit-git-pack-index-v2-proof (source) (emit-git-pack-fixture source nil))
+(defn emit-git-pack-index-v2-proof (source) (emit-git-pack-fixture source nil nil))
 
-(defn emit-git-pack-decoder-unit (decoder)
-    (text+ (arm64-standalone-reader-unit
+(defn emit-git-pack-decoder-unit (decoder private)
+    (text+ (arm64-git-staged-reader-unit
         (read decoder)
         '((native_buffer_capability 0 "")
           (git_ref_compare 3 "memcmp")
@@ -57,19 +60,19 @@
           (git_index_u32 1 "laxis_reader_git_index_u32")
           (git_index_words_match 4 "laxis_reader_git_index_words_match")
           (git_sha1_packed 4 "laxis_reader_git_sha1_packed")
-          (request_sha256_packed 4 "laxis_reader_request_sha256_packed")))
+          (request_sha256_packed 4 "laxis_reader_request_sha256_packed")) private)
         "\n.text\n.p2align 2\nlaxis_git_packed_literal:\n    add x0,x0,#13\n    b laxis_sdk_asset_literal\n"))
 
 (defn emit-git-packed-object-proof (pack decoder)
-    (list true (text+ (at (emit-git-pack-fixture pack true) 1) (emit-git-pack-decoder-unit decoder)
+    (list true (text+ (at (emit-git-pack-fixture pack true nil) 1) (emit-git-pack-decoder-unit decoder nil)
         ".global main\n.set main,laxis_reader_git_packed_fixture_main\n")))
 
-(defn emit-git-pack-lookup-units (pack decoder lookup)
-    (let ((first (emit-git-pack-fixture pack true)))
-        (list true (text+ (at first 1) (emit-git-pack-decoder-unit decoder)
+(defn emit-git-pack-lookup-units (pack decoder lookup private)
+    (let ((first (emit-git-pack-fixture pack true private)))
+        (list true (text+ (at first 1) (emit-git-pack-decoder-unit decoder private)
             "\n.text\n.p2align 2\nlaxis_git_cat_literal:\n    add x0,x0,#20\n    b laxis_sdk_asset_literal\n"
             "laxis_git_cat_compare:\n    stp x29,x30,[sp,#-16]!\n    bl memcmp\n    sxtw x0,w0\n    ldp x29,x30,[sp],#16\n    ret\n"
-            (arm64-standalone-reader-unit
+            (arm64-git-staged-reader-unit
                 (read lookup)
                 '((native_buffer_capability 0 "")
                   (asset_openat 4 "openat") (asset_close 1 "close") (asset_fstat 2 "fstat")
@@ -93,16 +96,16 @@
                   (git_packed_object_decode_snapshot 5 "laxis_reader_git_packed_object_decode_snapshot")
                   (git_packed_object_clear_result 1 "laxis_reader_git_packed_object_clear_result")
                   (git_pack_fixture_oid 4 "laxis_reader_git_pack_fixture_oid")
-                  (git_packed_fixture_out 1 "laxis_reader_git_packed_fixture_out")))
+                  (git_packed_fixture_out 1 "laxis_reader_git_packed_fixture_out")) private)
             ""))))
 
 (defn emit-git-pack-lookup-proof (pack decoder lookup)
-    (list true (text+ (at (emit-git-pack-lookup-units pack decoder lookup) 1)
+    (list true (text+ (at (emit-git-pack-lookup-units pack decoder lookup nil) 1)
         ".global main\n.set main,laxis_reader_git_pack_lookup_fixture_main\n")))
 
-(defn emit-git-stage-object-units (pack decoder lookup stage)
-    (list true (text+ (at (emit-git-pack-lookup-units pack decoder lookup) 1)
-        (arm64-standalone-reader-unit
+(defn emit-git-stage-object-units (pack decoder lookup stage private)
+    (list true (text+ (at (emit-git-pack-lookup-units pack decoder lookup private) 1)
+        (arm64-git-staged-reader-unit
             (read stage)
             '((native_buffer_capability 0 "")
               (asset_openat 4 "openat") (asset_close 1 "close") (asset_fstat 2 "fstat")
@@ -123,20 +126,20 @@
               (git_pack_literal 1 "laxis_sdk_asset_literal") (git_pack_fixture_compare 2 "strcmp")
               (git_pack_fixture_oid 4 "laxis_reader_git_pack_fixture_oid")
               (git_pack_fixture_format 5 "snprintf") (git_pack_fixture_write 3 "write")
-              (git_pack_fixture_length 2 "strnlen") (git_pack_fixture_map 6 "mmap") (git_pack_fixture_unmap 2 "munmap")))
+              (git_pack_fixture_length 2 "strnlen") (git_pack_fixture_map 6 "mmap") (git_pack_fixture_unmap 2 "munmap")) private)
         "\n.text\n.p2align 2\nlaxis_git_stage_loose_literal:\n    add x0,x0,#39\n    b laxis_sdk_asset_literal\n"
         "")))
 
 (defn emit-git-stage-object-proof (pack decoder lookup stage)
-    (list true (text+ (at (emit-git-stage-object-units pack decoder lookup stage) 1)
+    (list true (text+ (at (emit-git-stage-object-units pack decoder lookup stage nil) 1)
         ".global main\n.set main,laxis_reader_git_stage_object_fixture_main\n")))
 
-(defn emit-git-staged-v2-units (pack decoder lookup objects staged mode)
-    (list true (text+ (at (emit-git-stage-object-units pack decoder lookup objects) 1)
+(defn emit-git-staged-v2-units (pack decoder lookup objects staged mode private)
+    (list true (text+ (at (emit-git-stage-object-units pack decoder lookup objects private) 1)
         "\n.text\n.p2align 2\nlaxis_git_stage_ref_literal:\n    add x0,x0,#60\n    b laxis_sdk_asset_literal\n"
         "laxis_git_stage_index:\n    cmp x0,#0\n    mov x0,#48\n    mov x9,#56\n    csel x0,x0,x9,eq\n    b laxis_sdk_asset_literal\n"
         "laxis_git_stage_literal:\n    add x0,x0,#48\n    b laxis_sdk_asset_literal\n"
-        (at (emit-git-loose-fixture-unit staged mode) 1))))
+        (at (emit-git-loose-fixture-unit-with-labels staged mode private) 1))))
 
 (defn emit-git-staged-v2-proof (pack decoder lookup objects staged)
-    (emit-git-staged-v2-units pack decoder lookup objects staged 3))
+    (emit-git-staged-v2-units pack decoder lookup objects staged 3 nil))

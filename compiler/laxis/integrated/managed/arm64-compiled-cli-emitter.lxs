@@ -67,6 +67,8 @@
                   (cli_apk_plan 2 "laxis_reader_studio_apk_export_plan_cli")
                   (cli_git_local_command 1 "laxis_reader_studio_git_local_branch_command")
                   (cli_git_local 2 "laxis_reader_studio_git_local_branch_cli")
+                  (cli_git_staged_command 1 "laxis_staged_reader_studio_git_local_staged_command")
+                  (cli_git_staged 2 "laxis_staged_reader_studio_git_local_staged_cli")
                   (cli_git_discover_command 1 "laxis_reader_studio_git_local_discover_command")
                   (cli_git_discover 2 "laxis_reader_studio_git_local_discover_cli")
                   (cli_task_forms 2 "laxis_reader_native_source_forms")

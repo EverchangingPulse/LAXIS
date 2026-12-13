@@ -1,11 +1,11 @@
 ; LAXIS owns object admission. Platform zlib is only a bounded inflater.
 ; This driver is test-only, with static NDK libz for QEMU and shared system
 ; libz for checking API26 linkage. It is not part of the production CLI.
-(defn emit-git-loose-fixture-unit (source mode)
+(defn emit-git-loose-fixture-unit-with-labels (source mode private)
     (let ((literals '("0123456789abcdef" ".git" "objects" "blob" "tree" "commit" "tag" "sha1" "sha256" "\n"
                      ".git" "HEAD" "packed-refs" "ref: refs/heads/"
                      "40000" "100644" "100755" "tree " "index" "refs" "heads" "." ".lock" "refs/heads/")))
-        (list true (text+ (arm64-standalone-reader-unit
+        (list true (text+ (arm64-git-staged-reader-unit
             (read source)
             (append '((native_buffer_capability 0 "")
               (asset_openat 4 "openat") (asset_close 1 "close") (asset_read 3 "read")
@@ -62,7 +62,7 @@
                       (git_cat_record 2 "laxis_reader_git_cat_record")
                       (git_cat_name 4 "laxis_reader_git_cat_name")
                       (git_pack_literal 1 "laxis_sdk_asset_literal"))
-                    nil)))
+                    nil)) private)
             (if (> mode 1) "" (text+
             ".section .rodata\n.p2align 2\n.Lsdk_asset_offsets:\n"
             (sdk-asset-offsets (length literals) 0) (sdk-asset-literals literals 0)
@@ -73,6 +73,9 @@
                 ((= mode 2) ".global main\n.set main,laxis_reader_git_stage_fixture_main\n")
                 ((= mode 3) ".global main\n.set main,laxis_reader_git_stage_v2_fixture_main\n")
                 (else ""))))))
+
+(defn emit-git-loose-fixture-unit (source mode)
+    (emit-git-loose-fixture-unit-with-labels source mode nil))
 
 (defn emit-git-loose-object-proof (source) (emit-git-loose-fixture-unit source 0))
 (defn emit-git-staged-proof (core staged)

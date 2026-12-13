@@ -282,7 +282,7 @@
             (arm64-require (null? (arm64-reader-lookup (car param) bindings)) "Duplicate reader parameter")
             (arm64-reader-parameters (cdr params) (+ index 1) (cons (list (car param) (+ index 1)) bindings)))))
 
-(defn arm64-reader-entry-catalog (forms entries)
+(defn arm64-reader-entry-catalog-with-labels (forms entries prefix)
     (if (null? forms) entries
         (let ((form (car forms)))
             (arm64-require (arm64-phase-form? form 'defn 5) "Expected standalone reader defn")
@@ -293,7 +293,24 @@
                 (arm64-require (if (list? params) (< (length params) 9) false) "Too many standalone reader parameters")
                 (arm64-require (if (eq? result ':i64) (not (syntax-contextual? result)) false)
                     "Expected i64 reader result")
-                (arm64-reader-entry-catalog (cdr forms) (cons (list name (length params) (arm64-reader-label name)) entries))))))
+                (let ((label (arm64-reader-label name)))
+                    (let ((qualified (if (null? prefix) label
+                                         (text+ prefix (text-slice label 13 (text-length label))))))
+                        (arm64-reader-entry-catalog-with-labels (cdr forms)
+                            (cons (list name (length params) qualified) entries) prefix)))))))
+
+(defn arm64-reader-entry-catalog (forms entries)
+    (arm64-reader-entry-catalog-with-labels forms entries nil))
+
+; Rewrite only typed cross-unit reader imports; host/ABI imports stay exact.
+(defn arm64-reader-qualify-imports (imports prefix)
+    (if (null? imports) nil
+        (let ((entry (car imports)))
+            (let ((label (at entry 2)))
+                (cons (if (text-prefix? label "laxis_reader_")
+                          (list (car entry) (at entry 1) (text+ prefix (text-slice label 13 (text-length label))))
+                          entry)
+                      (arm64-reader-qualify-imports (cdr imports) prefix))))))
 
 (defn arm64-reader-save-params (index count)
     (if (= index count) ""
@@ -351,11 +368,11 @@
         (text+ (arm64-reader-emit-function (car forms) entries)
             (arm64-reader-emit-functions (cdr forms) entries))))
 
-(defn arm64-standalone-reader-unit (forms imports)
+(defn arm64-standalone-reader-unit-with-labels (forms imports prefix)
     (arm64-require (if (list? forms) (if (> (length forms) 0) (< (length forms) 129) false) false)
         "Invalid standalone reader unit size")
-    (let ((entries (arm64-reader-entry-catalog forms
-        (append imports '((arena_cons 3 "laxis_arena_cons") (arena_car 2 "laxis_arena_car")
+    (let ((entries (arm64-reader-entry-catalog-with-labels forms
+        (append (if (null? prefix) imports (arm64-reader-qualify-imports imports prefix)) '((arena_cons 3 "laxis_arena_cons") (arena_car 2 "laxis_arena_car")
           (arena_cdr 2 "laxis_arena_cdr") (arena_text 3 "laxis_arena_text")
           (reader_take 1 "laxis_reader_take") (reader_peek 1 "laxis_reader_peek")
           (token_event 2 "laxis_token_event") (token_push 2 "laxis_token_push")
@@ -371,9 +388,16 @@
           (arena_quoted_text 2 "laxis_arena_quoted_text")
           (arena_lexeme_length 2 "laxis_arena_lexeme_length") (arena_lexeme_byte 3 "laxis_arena_lexeme_byte")
           (lexeme_eq 0 "laxis_arena_lexeme_eq") (quoted_eq 0 "laxis_reader_layout_text_equal")
-          (text_scalar_offset 0 "") (literal_byte 0 ""))))))
+          (text_scalar_offset 0 "") (literal_byte 0 ""))) prefix)))
         (text+ ".text\n" (arm64-reader-emit-functions forms entries)
             ".section .note.GNU-stack,\"\",%progbits\n")))
+
+(defn arm64-standalone-reader-unit (forms imports)
+    (arm64-standalone-reader-unit-with-labels forms imports nil))
+
+(defn arm64-git-staged-reader-unit (forms imports private)
+    (if private (arm64-standalone-reader-unit-with-labels forms imports "laxis_staged_reader_")
+        (arm64-standalone-reader-unit forms imports)))
 
 (defn arm64-standalone-reader-assembly (forms)
     (arm64-standalone-reader-unit forms nil))

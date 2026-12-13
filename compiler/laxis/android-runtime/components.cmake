@@ -696,7 +696,28 @@ function(laxis_add_studio_request_cli target seed_target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-apk-loopback.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-apk-export-plan.lxs"
             VERBATIM)
-        target_sources("${target}" PRIVATE "${generated}" "${apk_generated}")
+        set(staged_generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-studio-git-staged.S")
+        set(staged_sources)
+        foreach(unit IN ITEMS native_request_sha256 native_git_sha1 studio-git-ref-descriptor
+                native_git_index_v2 native_git_index_owner native_git_pack_index_v2
+                native_git_pack_index_owner native_git_pack_binding native_git_object_inflate
+                native_git_packed_object native_git_delta native_git_packed_delta
+                native_git_pack_catalogue native_git_pack_lookup native_git_loose_object
+                native_git_stage_object_owner studio-git-ref-model native_git_blob_compare
+                native_git_staged_head native_git_staged_tree native_git_staged_compare
+                native_git_staged_abi_v2 native_git_object_format native_git_staged_reply
+                studio-git-local-staged-cli)
+            list(APPEND staged_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${unit}.lxs")
+        endforeach()
+        add_custom_command(
+            OUTPUT "${staged_generated}"
+            COMMAND "${laxis_cli_bash}" "${driver}" --git-staged-cli-owner "${bootstrap}" "${staged_generated}"
+            DEPENDS "${driver}" "${bootstrap}" ${cli_compiler_inputs} ${staged_sources}
+            VERBATIM)
+        target_sources("${target}" PRIVATE "${generated}" "${apk_generated}" "${staged_generated}")
+        # Android's platform inflater only; never bundle a Git or zlib binary.
+        target_link_libraries("${target}" PRIVATE z)
+        set_property(TARGET "${target}" PROPERTY LAXIS_STAGED_GIT_SYSTEM_ZLIB TRUE)
     else()
         # Explicit non-production compatibility verification only.
         target_sources("${target}" PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-cli.c")
@@ -978,6 +999,11 @@ function(laxis_assert_android_release_assembly_graph)
                     endif()
                     if(TARGET "${edge}")
                         list(APPEND pending "${edge}")
+                    elseif(edge STREQUAL "z" AND ANDROID AND target STREQUAL "lisp")
+                        get_target_property(staged_zlib "${target}" LAXIS_STAGED_GIT_SYSTEM_ZLIB)
+                        if(NOT staged_zlib)
+                            list(APPEND blockers "${target}: unverified link dependency ${edge}")
+                        endif()
                     elseif(NOT edge MATCHES "^(c|m|dl|log|android|atomic)$")
                         list(APPEND blockers "${target}: unverified link dependency ${edge}")
                     endif()
