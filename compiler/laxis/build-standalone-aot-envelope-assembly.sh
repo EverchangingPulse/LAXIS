@@ -10,7 +10,8 @@ if [[ ${1:-} == --closed-library-activation ]]; then profile=closed-library-acti
 if [[ ${1:-} == --closed-library-owner ]]; then profile=closed-library-owner; shift; fi
 if [[ ${1:-} == --studio-apk-cli ]]; then profile=studio-apk-cli; shift; fi
 if [[ ${1:-} == --standalone-app-jni ]]; then profile=standalone-app-jni; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--closed-library-owner] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if [[ ${1:-} == --studio-jni ]]; then profile=studio-jni; shift; fi
+if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--closed-library-owner|--studio-jni] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -34,6 +35,8 @@ cd "$work"
         cat -- "$managed"/arm64-{closed-library-owner,closed-library-lowering,closed-library-package,studio-library-cli,studio-argv-cli,compiled-cli}-emitter.lxs
     elif [[ $profile == standalone-app-jni ]]; then
         cat -- "$managed/arm64-standalone-app-jni-emitter.lxs"
+    elif [[ $profile == studio-jni ]]; then
+        cat -- "$managed/arm64-standalone-app-jni-emitter.lxs" "$managed/arm64-studio-jni-emitter.lxs"
     elif [[ $profile == studio-apk-cli ]]; then
         cat -- "$managed/arm64-studio-apk-loopback-emitter.lxs"
     elif [[ $profile == closed-library-owner ]]; then
@@ -82,6 +85,8 @@ if [[ $profile == boxed-restart-abi ]]; then
 )" >> generated.S
 elif [[ $profile == standalone-app-jni ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-app-jni "$(printf '(%s\n)' "$(cat "$root/android-runtime/standalone-app-jni.lxs")")" > generated.S
+elif [[ $profile == studio-jni ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-studio-jni "$(printf '(%s\n)' "$(cat "$root/android-runtime/studio-jni-transport.lxs")")" > generated.S
 elif [[ $profile == studio-apk-cli ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-studio-apk-loopback "($(cat "$source")
 )" > generated.S
@@ -105,6 +110,8 @@ elif [[ $profile == closed-library-activation || $profile == closed-library-owne
     sed -E '/^\.global laxis_reader_closed_library_owner_(activate|plan_snapshot_set)$/p;
         s/^\.global (laxis_reader_(library_|closed_library_))/\.hidden \1/;
         $ {/^[[:space:]]*$/d;}' generated.S > "$out"
+elif [[ $profile == studio-jni ]]; then
+    sed -E '/^\.global laxis_reader_sj_/p; s/^\.global (laxis_reader_sj_)/.hidden \1/; $ {/^[[:space:]]*$/d;}' generated.S > "$out"
 else
     sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
 fi

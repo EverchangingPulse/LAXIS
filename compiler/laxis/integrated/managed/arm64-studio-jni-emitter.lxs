@@ -1,0 +1,109 @@
+; Native veneers only: JNI table offsets, libc signatures and static
+; platform descriptors. All request/owner policy is compiled from LAXIS.
+(defn sj_label (name)
+    (text+ ".p2align 2\n.hidden " name "\n" name ":\n"))
+
+(defn sj_address (entry label)
+    (text+ (sj_label entry) "    adrp x0, " label "\n    add x0, x0, :lo12:" label "\n    ret\n"))
+
+(defn sj_export (name target)
+    (text+ ".global " name "\n.type " name ",%function\n.set " name "," target "\n"))
+
+(defn sj_platform ()
+    (let ((region "    mov x4, x3\n    mov w3, w2\n    mov w2, wzr\n"))
+      (text+ ".text\n"
+        (app-jni-slot "laxis_sj_exception" 228 "" "    uxtb w0, w0\n")
+        (app-jni-slot "laxis_sj_length" 171 "" "    sxtw x0, w0\n")
+        (app-jni-slot "laxis_sj_new_bytes" 176 "" "")
+        (app-jni-slot "laxis_sj_get_bytes" 200 region "")
+        (app-jni-slot "laxis_sj_get_longs" 204 region "")
+        (app-jni-slot "laxis_sj_set_bytes" 208 region "")
+        (app-jni-slot "laxis_sj_set_longs" 212 region "")
+        (app-jni-slot "laxis_sj_clear_exception" 17 "" "")
+        (app-jni-slot "laxis_sj_delete_local" 23 "" "")
+        (app-jni-slot "laxis_sj_call_static" 116 "" "")
+        (app-jni-slot "laxis_sj_memory_getter" 113
+          "    adrp x2, .Lsj_memory_name\n    add x2, x2, :lo12:.Lsj_memory_name\n    adrp x3, .Lsj_memory_type\n    add x3, x3, :lo12:.Lsj_memory_type\n" "")
+        (sj_address "laxis_sj_slots" ".Lsj_slots")
+        (sj_address "laxis_sj_gate" ".Lsj_gate")
+        (sj_address "laxis_sj_error_format" ".Lsj_error_format")
+        (sj_label "laxis_sj_open_dir")
+        "    stp x29, x30, [sp, #-16]!\n    mov w1, #0xc000\n    movk w1, #8, lsl #16\n    bl open\n"
+        "    sxtw x0, w0\n    ldp x29, x30, [sp], #16\n    ret\n"
+        (sj_label "laxis_sj_error_stack")
+        "    stp x29, x30, [sp, #-432]!\n    add x3, sp, #16\n    bl laxis_reader_sj_error\n"
+        "    ldp x29, x30, [sp], #432\n    ret\n"
+        ; The provider key is initialized once and never deleted. A NULL
+        ; provider is scoped to the current thread, including nested JNI calls.
+        (sj_label "laxis_sj_tls_init")
+        "    adrp x0, .Lsj_tls_key\n    add x0, x0, :lo12:.Lsj_tls_key\n    mov x1, xzr\n    b pthread_key_create\n"
+        (sj_label "laxis_sj_tls_number")
+        "    stp x29, x30, [sp, #-16]!\n    adrp x0, .Lsj_tls_once\n    add x0, x0, :lo12:.Lsj_tls_once\n"
+        "    adrp x1, laxis_sj_tls_init\n    add x1, x1, :lo12:laxis_sj_tls_init\n    bl pthread_once\n"
+        "    cbnz w0, 1f\n    adrp x9, .Lsj_tls_key\n    ldr w0, [x9, :lo12:.Lsj_tls_key]\n    b 2f\n"
+        "1:  mov w0, #-1\n2:  ldp x29, x30, [sp], #16\n    ret\n"
+        (sj_label "laxis_sj_get_provider")
+        "    stp x29, x30, [sp, #-16]!\n    bl laxis_sj_tls_number\n    ldp x29, x30, [sp], #16\n"
+        "    cmn w0, #1\n    b.eq 1f\n    b pthread_getspecific\n1:  mov x0, xzr\n    ret\n"
+        (sj_label "laxis_sj_set_provider")
+        "    stp x19, x30, [sp, #-16]!\n    mov x19, x0\n    bl laxis_sj_tls_number\n"
+        "    mov x1, x19\n    ldp x19, x30, [sp], #16\n    cmn w0, #1\n    b.eq 1f\n    b pthread_setspecific\n1:  mov x0, #-53\n    ret\n"
+        ".p2align 2\n.global Java_org_nativelisp_studio_StudioActivity_requiresNativeStartup\n"
+        ".type Java_org_nativelisp_studio_StudioActivity_requiresNativeStartup,%function\n"
+        "Java_org_nativelisp_studio_StudioActivity_requiresNativeStartup:\n    mov w0, #1\n    ret\n"
+        (sj_export "Java_org_nativelisp_studio_StudioActivity_nativeStartLinked" "laxis_reader_sj_start")
+        (sj_export "Java_org_nativelisp_studio_StudioActivity_nativeRequestLinked" "laxis_reader_sj_request")
+        (sj_export "Java_org_nativelisp_studio_StudioActivity_nativeReadDiagnosticsLinked" "laxis_reader_sj_query")
+        (sj_export "Java_org_nativelisp_studio_StudioActivity_nativeCloseLinked" "laxis_reader_sj_close")
+        ".p2align 2\n.global laxis_platform_read_memory\n.hidden laxis_platform_read_memory\n"
+        ".type laxis_platform_read_memory,%function\nlaxis_platform_read_memory:\n"
+        "    stp x29, x30, [sp, #-64]!\n    add x1, sp, #16\n    bl laxis_reader_sj_read_memory\n"
+        "    ldp x29, x30, [sp], #64\n    ret\n"
+        ".section .rodata\n.Lsj_memory_name: .asciz \"studioMemoryWords\"\n.Lsj_memory_type: .asciz \"()[J\"\n"
+        ".Lsj_error_format: .asciz \"Compiled Studio request failed (phase %lld, status %lld)\"\n"
+        ".data\n.p2align 3\n.Lsj_slots: .zero 256\n    .quad 1\n.Lsj_tls_key: .word -1\n"
+        ".bss\n.p2align 3\n.Lsj_gate: .zero 40\n.Lsj_tls_once: .zero 4\n"
+        ".section .note.GNU-stack,\"\",%progbits\n")))
+
+(defn emit-studio-jni (source)
+    (list true (text+
+        (arm64-standalone-reader-unit (read source)
+            '((native_buffer_capability 0 "")
+              (sj_byte 2 "laxis_aot_byte")
+              (sj_zero 3 "memchr")
+              (sj_memcpy 3 "memcpy")
+              (sj_map 6 "mmap")
+              (sj_unmap 2 "munmap")
+              (sj_gate 0 "laxis_sj_gate")
+              (sj_slots 0 "laxis_sj_slots")
+              (sj_lock 1 "pthread_mutex_lock")
+              (sj_trylock 1 "pthread_mutex_trylock")
+              (sj_unlock 1 "pthread_mutex_unlock")
+              (sj_owner_start 8 "laxis_studio_owner_start_json")
+              (sj_owner_request 8 "laxis_studio_owner_request_json")
+              (sj_owner_query 6 "laxis_studio_owner_query_json")
+              (sj_destroy 1 "laxis_studio_owner_destroy")
+              (sj_open_dir 1 "laxis_sj_open_dir")
+              (sj_close_fd 1 "close")
+              (sj_wire_used 1 "laxis_studio_wire_used")
+              (sj_wire_capacity 1 "laxis_studio_wire_capacity")
+              (sj_wire_bytes 1 "laxis_studio_wire_data")
+              (sj_init_wire 3 "laxis_studio_wire_init")
+              (sj_json_error 3 "laxis_studio_json_error")
+              (sj_error_format 0 "laxis_sj_error_format")
+              (sj_error_stack 3 "laxis_sj_error_stack")
+              (sj_format 5 "snprintf")
+              (sj_exception 1 "laxis_sj_exception")
+              (sj_clear_exception 1 "laxis_sj_clear_exception")
+              (sj_delete_local 2 "laxis_sj_delete_local")
+              (sj_length 2 "laxis_sj_length")
+              (sj_new_bytes 2 "laxis_sj_new_bytes")
+              (sj_get_bytes 4 "laxis_sj_get_bytes")
+              (sj_set_bytes 4 "laxis_sj_set_bytes")
+              (sj_get_longs 4 "laxis_sj_get_longs")
+              (sj_set_longs 4 "laxis_sj_set_longs")
+              (sj_memory_getter 2 "laxis_sj_memory_getter")
+              (sj_call_static 4 "laxis_sj_call_static")
+              (sj_get_provider 0 "laxis_sj_get_provider")
+              (sj_set_provider 1 "laxis_sj_set_provider")))
+        (sj_platform))))

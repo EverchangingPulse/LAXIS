@@ -560,7 +560,26 @@ function(laxis_link_studio_jni target seed_target)
     if(NOT TARGET "${target}" OR NOT TARGET "${seed_target}")
         message(FATAL_ERROR "Studio JNI requires a replacement library and a linked Studio seed")
     endif()
-    target_sources("${target}" PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-jni-transport.c")
+    get_target_property(bootstrap "${seed_target}" LAXIS_COMPILED_CLI_BOOTSTRAP)
+    if(NOT bootstrap AND IS_ABSOLUTE "${LAXIS_STUDIO_BOOTSTRAP}")
+        set(bootstrap "${LAXIS_STUDIO_BOOTSTRAP}")
+    endif()
+    if(NOT IS_ABSOLUTE "${bootstrap}")
+        message(FATAL_ERROR "Studio JNI requires a build-owned LAXIS compiler")
+    endif()
+    find_program(laxis_jni_bash bash REQUIRED)
+    set(driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-standalone-aot-envelope-assembly.sh")
+    set(source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-jni-transport.lxs")
+    file(GLOB compiler_inputs CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")
+    set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-studio-jni.S")
+    add_custom_command(
+        OUTPUT "${generated}"
+        COMMAND "${laxis_jni_bash}" "${driver}" --studio-jni "${bootstrap}" "${generated}"
+        DEPENDS "${driver}" "${bootstrap}" "${source}" ${compiler_inputs}
+        VERBATIM)
+    target_sources("${target}" PRIVATE "${generated}")
+    set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C)
     target_link_libraries("${target}" PRIVATE "${seed_target}" c)
 endfunction()
 
