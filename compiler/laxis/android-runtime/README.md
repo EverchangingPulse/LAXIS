@@ -650,3 +650,28 @@ Compile the focused proof with the existing assembly builder's
 ARM64 NDK compiler and -static. Pass the four CRT paths in the table
 order to the resulting QEMU probe; it tests the real pinned bytes,
 swaps, truncation, and private mutations.
+
+### Private no-export CLI metadata
+
+The CLI PIE table constructor takes an independently authenticated DIP1
+role-2 import receipt, not a candidate ELF. It first checks complete,
+contiguous, unique typed records, bounded exact names and provider/version
+requirements. It creates private packed native tables only after the
+entire receipt and output span pass. It supports the observed single
+versioned libc.so provider and the two intentional unversioned weak
+hooks. No exports, alternate providers, or unknown weak hooks are
+accepted by this narrow profile.
+
+Output begins with eight 64-bit words: total bytes, string-table offset
+and size, symbol-table offset, version-table offset, GNU hash offset,
+version-need offset, and total symbol count including null. The string
+order is deterministic but need not match LLD's order. No-export GNU hash
+has one empty bucket and bloom word, and no chains. No program/section
+headers, dynamic addresses, GOT/PLT, fixups, loader or APK are created.
+
+Build with --elf-pie-tables-probe using the assembly builder, link that
+small probe statically with bionic-test-tls.S, and run it under ARM64
+QEMU with an independently pinned CLI import receipt. The probe writes
+only the private output to stdout. Compare decoded symbol, string and
+version-need records with the same exact build's readelf reference, and
+compare version and GNU hash bytes directly.

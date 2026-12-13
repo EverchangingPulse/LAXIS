@@ -1,0 +1,149 @@
+; Deterministic, private byte tables for a trusted CLI/no-export DIP1 pin.
+; No ELF, file, loader, dynamic pointers, addresses, or relocation is emitted.
+; Trusted caller authenticates immutable pin bytes independently from the ELF.
+; A buffer begins with six 64-bit words: byte size, dynstr offset/size,
+; dynsym offset, versym offset and GNU hash offset. The following word is
+; verneed offset, then dynsym count. Offsets are buffer-relative.
+
+(defn pie_table_round8 ((n :i64)) :i64 (* 8 (word_div (+ n 7) 8)))
+
+(defn pie_table_name_ok ((p :i64) (n :i64) (i :i64)) :i64
+    (if (= i n) 1
+        (let ((b (literal_byte p i)))
+            (if (if (= b 95) 1
+                    (if (elf_local_between b 65 90) 1
+                        (if (elf_local_between b 97 122) 1 (elf_local_between b 48 57))))
+                (pie_table_name_ok p n (+ i 1)) 0))))
+
+(defn pie_table_unique ((base :i64) (name :i64) (len :i64) (i :i64)) :i64
+    (if (= i (- name 7)) 1
+        (let ((prior (elf_object_u16 base (+ i 2))))
+            (if (if (= prior len) (elf_cross_same (+ base (+ i 7)) (+ base name) len 0) 0)
+                0 (pie_table_unique base name len (+ (+ i 8) prior))))))
+
+(defn pie_table_import_kind ((p :i64) (n :i64) (binding :i64)
+                             (version :i64) (library :i64)) :i64
+    (if (= binding 1) (if (= version 2) (= library 1) 0)
+        (if (if (= binding 2) (if (= version 1) (= library 0) 0) 0)
+            (if (= n 40) (elf_cross_same p (elf_dyn_literal 7) n 0)
+                (if (= n 26) (elf_cross_same p (elf_dyn_literal 8) n 0) 0))
+            0)))
+
+; Validate the whole typed input before any output publication.
+; Return aggregate name-pool size including standard strings and leading NUL.
+(defn pie_table_check ((base :i64) (size :i64) (n :i64) (at :i64)
+                      (ordinal :i64) (strsz :i64) (strong :i64)) :i64
+    (if (< n ordinal)
+        (if (if (= size at) strong 0) strsz 0)
+        (if (elf_object_range at 8 size)
+            (let ((id (elf_object_u16 base at)) (len (elf_object_u16 base (+ at 2)))
+                  (bind (literal_byte base (+ at 4))) (ver (literal_byte base (+ at 5)))
+                  (lib (literal_byte base (+ at 6))) (name (+ at 7)))
+                (if (if (= id ordinal)
+                        (if (elf_local_between len 1 127)
+                            (elf_object_range name (+ len 1) size) 0) 0)
+                    (if (if (= (literal_byte base (+ name len)) 0)
+                            (if (pie_table_name_ok (+ base name) len 0)
+                                (if (pie_table_import_kind (+ base name) len bind ver lib)
+                                    (pie_table_unique base name len 8) 0) 0) 0)
+                        (pie_table_check base size n (+ (+ name len) 1) (+ ordinal 1)
+                            (+ (+ strsz len) 1) (if (= bind 1) 1 strong))
+                        0)
+                    0))
+            0)))
+
+(defn pie_table_pow256 ((n :i64)) :i64
+    (if (= n 0) 1 (* 256 (pie_table_pow256 (- n 1)))))
+
+; All byte fields are written once into a zeroed packed output span.
+(defn pie_table_put ((out :i64) (cap :i64) (i :i64) (value :i64)) :i64
+    (let ((slot (word_div i 8)) (offset (word_rem i 8)))
+        (word_buffer_set out slot cap (bit-or (word_buffer_get out slot cap)
+            (* value (pie_table_pow256 offset))))))
+
+(defn pie_table_copy ((from :i64) (len :i64) (out :i64) (cap :i64)
+                     (start :i64) (i :i64)) :i64
+    (if (= i len) 0
+        (let ((copy (pie_table_put out cap (+ start i) (literal_byte from i))))
+            (pie_table_copy from len out cap start (+ i 1)))))
+
+(defn pie_table_zero ((out :i64) (cap :i64) (last :i64) (i :i64)) :i64
+    (if (= i last) 0
+        (let ((clear (word_buffer_set out i cap 0)))
+            (pie_table_zero out cap last (+ i 1)))))
+
+(defn pie_table_u32 ((out :i64) (cap :i64) (off :i64) (value :i64)) :i64
+    (let ((a (pie_table_put out cap off (bit-and value 255)))
+          (b (pie_table_put out cap (+ off 1) (bit-and (word_div value 256) 255)))
+          (c (pie_table_put out cap (+ off 2) (bit-and (word_div value 65536) 255))))
+        (pie_table_put out cap (+ off 3) (word_div value 16777216))))
+
+(defn pie_table_symbols ((pin :i64) (out :i64) (cap :i64) (n :i64)
+                        (at :i64) (ordinal :i64) (str :i64)) :i64
+    (if (< n ordinal) 0
+        (let ((len (elf_object_u16 pin (+ at 2))) (bind (literal_byte pin (+ at 4)))
+              (version (literal_byte pin (+ at 5)))
+              (sym (+ (word_buffer_get out 3 cap) (* ordinal 24)))
+              (ver (+ (word_buffer_get out 4 cap) (* ordinal 2))))
+            (let ((name (+ at 7))
+                  (put_name (pie_table_u32 out cap sym (- str 64)))
+                  (put_info (pie_table_put out cap (+ sym 4) (if (= bind 1) 18 32)))
+                  (put_version (pie_table_put out cap ver version)))
+                (let ((copied (pie_table_copy (+ pin name) len out cap str 0)))
+                    (pie_table_symbols pin out cap n (+ (+ name len) 1) (+ ordinal 1)
+                        (+ (+ str len) 1)))))))
+
+(defn pie_table_standard ((out :i64) (cap :i64) (n :i64) (gnu :i64) (need :i64)) :i64
+    (let ((libc (pie_table_copy (elf_dyn_literal 2) 7 out cap 65 0))
+          (libm (pie_table_copy (elf_dyn_literal 3) 7 out cap 73 0))
+          (libdl (pie_table_copy (elf_dyn_literal 4) 8 out cap 81 0))
+          (libc_ver (pie_table_copy (elf_dyn_literal 5) 4 out cap 90 0))
+          (buckets (pie_table_u32 out cap gnu 1))
+          (symoffset (pie_table_u32 out cap (+ gnu 4) n))
+          (bloom (pie_table_u32 out cap (+ gnu 8) 1))
+          (shift (pie_table_u32 out cap (+ gnu 12) 26))
+          (vn_version (pie_table_put out cap need 1))
+          (vn_count (pie_table_put out cap (+ need 2) 1))
+          (vn_file (pie_table_u32 out cap (+ need 4) 1))
+          (vn_aux (pie_table_u32 out cap (+ need 8) 16))
+          (vna_hash (pie_table_u32 out cap (+ need 16) 331107))
+          (vna_other (pie_table_put out cap (+ need 22) 2))
+          (vna_name (pie_table_u32 out cap (+ need 24) 26)))
+        0))
+
+(defn pie_table_emit ((pin :i64) (out :i64) (cap :i64) (n :i64) (strsz :i64)) :i64
+    (let ((sym (+ 64 (pie_table_round8 strsz))))
+        (let ((ver (+ sym (* (+ n 1) 24))))
+            (let ((gnu (pie_table_round8 (+ ver (* (+ n 1) 2)))))
+                (let ((need (+ gnu 32)))
+                    (let ((total (+ need 32)))
+                        (if (< cap (word_div total 8)) -2
+                            (let ((clear (pie_table_zero out cap (word_div total 8) 0)))
+                                (let ((a (word_buffer_set out 0 cap total))
+                                      (b (word_buffer_set out 1 cap 64))
+                                      (c (word_buffer_set out 2 cap strsz))
+                                      (d (word_buffer_set out 3 cap sym))
+                                      (e (word_buffer_set out 4 cap ver))
+                                      (f (word_buffer_set out 5 cap gnu))
+                                      (g (word_buffer_set out 6 cap need))
+                                      (h (word_buffer_set out 7 cap (+ n 1))))
+                                    (let ((standard (pie_table_standard out cap (+ n 1) gnu need))
+                                          (symbols (pie_table_symbols pin out cap n 8 1 95)))
+                                        total))))))))))
+
+(defn elf_cli_pie_tables ((pin :i64) (size :i64) (out :i64) (cap :i64)) :i64
+    (if (if (elf_local_between size 8 8192)
+            (if (elf_local_between cap 1 2048) (word_buffer_valid out cap) 0) 0)
+        (if (word_buffer_valid pin (word_div (+ size 7) 8))
+            (if (elf_cross_disjoint pin (pie_table_round8 size) out (* cap 8))
+                (if (if (= (elf_object_u32 pin 0) 827345220)
+                        (= (elf_object_u16 pin 4) 2) 0)
+                    (let ((n (elf_object_u16 pin 6)))
+                        (if (elf_local_between n 1 128)
+                            (let ((strsz (pie_table_check pin size n 8 1 31 0)))
+                                (if (< 0 strsz) (pie_table_emit pin out cap n strsz) -1))
+                            -1))
+                    -1)
+                -1)
+            -1)
+        -1))
