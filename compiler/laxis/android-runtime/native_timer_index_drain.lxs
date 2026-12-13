@@ -1,11 +1,11 @@
 ; Private, opt-in adapter only. Environment, arena and role come from the
 ; owner-bound sidecar. Header 4 token, 5 callback root, 6 argument root,
-; 7 monotonic per-sidecar epoch, 8..11 snapshot, 12..14 native wall scratch.
+; 7 monotonic per-sidecar epoch, 8..11 snapshot, 12..14 native wall scratch, 15 storage ownership.
 ; This exposes explicit roots to a trusted future scanner; not GC wiring.
 ; Only a serialized caller may enter, invoke a rooted value or abort.
 
 (defn tsi_drain_clear ((base :i64) (i :i64)) :i64
-    (if (= i 16) 0
+    (if (= i 15) 0
         (if (= i 7) (tsi_drain_clear base (+ i 1))
             (let ((blank (word_buffer_set base i 16 0)))
                 (tsi_drain_clear base (+ i 1))))))

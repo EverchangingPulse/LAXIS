@@ -9,6 +9,8 @@ case ${1:-} in
     --scalar-owner) profile=scalar-owner; shift ;;
     --active-probe) profile=active; shift ;;
     --timer-index-restart-probe) profile=timer-index-restart-probe; shift ;;
+    --boxed-indexed-timer-owner) profile=boxed-indexed-timer-owner; shift ;;
+    --boxed-indexed-timer-owner-probe) profile=boxed-indexed-timer-owner-probe; shift ;;
     --timer-index-drain) profile=timer-index-drain; shift ;;
     --timer-index-drain-probe) profile=timer-index-drain-probe; shift ;;
     --timer-index-sidecar) profile=timer-index-sidecar; shift ;;
@@ -97,6 +99,25 @@ cd "$work"
 
 (defn emit-elf-object (src)
     (list true (arm64-standalone-reader-unit (read src) nil)))
+
+(defn emit-boxed-indexed-timer-owner (src probe)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        (append '((native_buffer_capability 0 "")
+                  (tsi_platform_map 6 "mmap") (tsi_platform_unmap 2 "munmap")
+                  (bit_stock_span 0 "laxis_reader_worker_program_span")
+                  (bit_stock_session 1 "laxis_reader_worker_program_session")
+                  (bit_stock_arena 1 "laxis_reader_worker_child_arena")
+                  (bit_stock_header 2 "laxis_reader_worker_child_header")
+                  (bit_stock_arena_init 4 "laxis_app_arena_init")
+                  (bit_stock_timer_bind 4 "laxis_reader_owned_timer_bind")
+                  (bit_stock_timer_words 1 "laxis_reader_owned_timer_words")
+                  (bit_stock_restart_open 1 "laxis_reader_boxed_restart_open"))
+            (if (eq? probe "yes")
+                '((bit_map 6 "laxis_reader_bip_map") (bit_unmap 2 "laxis_reader_bip_unmap")
+                  (bip_real_map 6 "mmap") (bip_real_unmap 2 "munmap"))
+                '((bit_map 6 "mmap") (bit_unmap 2 "munmap")))))
+        (if (eq? probe "yes")
+            ".text\n.global main\n.set main,laxis_reader_boxed_indexed_timer_owner_probe_main\n" ""))))
 
 (defn emit-timer-index-drain (src probe)
     (list true (text+ (arm64-standalone-reader-unit (read src)
@@ -402,6 +423,12 @@ if [[ $profile == voice ]]; then
 elif [[ $profile == structure ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
 )" > generated.S
+elif [[ $profile == boxed-indexed-timer-owner || $profile == boxed-indexed-timer-owner-probe ]]; then
+    probe=no
+    if [[ $profile == boxed-indexed-timer-owner-probe ]]; then probe=yes; fi
+    "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-indexed-timer-owner "($(cat "$root/android-runtime/native_timer_index_storage.lxs" "$root/android-runtime/native_timer_index_sidecar.lxs" "$root/android-runtime/native_boxed_indexed_timer_owner.lxs")
+$(if [[ $probe == yes ]]; then cat "$root/tests/native-boxed-indexed-timer-owner-probe.lxs"; fi)
+)" "$probe" > generated.S
 elif [[ $profile == timer-index-drain || $profile == timer-index-drain-probe || $profile == timer-index-restart-probe ]]; then
     probe=no
     if [[ $profile == timer-index-drain-probe ]]; then probe=yes; fi

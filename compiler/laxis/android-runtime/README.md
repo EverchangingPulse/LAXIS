@@ -826,3 +826,25 @@ if any expected cleanup or root assertion fails. Require two ROOTED
 witnesses on stderr, one per child, so stock-route output alone cannot
 pass. This proves native status-carrying restart cleanup, not platform
 longjmp, GC, or default Studio timer integration.
+
+### Boxed indexed timer owner lifecycle candidate
+
+The --boxed-indexed-timer-owner profile compiles a private owner with an
+unchanged stock boxed worker prefix, followed by its timer receipt and
+sidecar storage in the same anonymous mapping. It accepts candidate
+activation lanes 2 (timers) and 3 (timers with restart) only. Existing
+stock frame/row, arena initialization, timer ABI and restart activation
+are used; no other mode or environment is accepted. A caller-owned
+serialized receipt accounts for the complete map before setup can fail.
+Once poisoned by a failed retirement, it can only retry exact retirement,
+not publish a queue or start a new owner. The embedded sidecar cannot be
+unmapped separately, and active extents prevent owner retirement.
+
+The --boxed-indexed-timer-owner-probe profile links against the actual
+stock ARM64 worker and boxed restart archives (without the CLI main).
+It checks both real layout variants and lifecycle faults with exact
+mmap/munmap accounting. This profile does not select indexed timer
+imports, execute a guest request, or replace any normal owner's
+constructor or close. The next gated slice must attach and retire
+this owner inside the exact boxed selection call boundary before choosing
+the sidecar as the guest route.

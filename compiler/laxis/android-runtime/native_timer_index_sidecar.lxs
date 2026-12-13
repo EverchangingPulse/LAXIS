@@ -122,10 +122,13 @@
         (if (tsi_blank ledger 0) 0
             (let ((base (tsi_known ledger env)) (phase (tsi_get ledger 0)))
                 (if (< 0 base)
-                    (if (= phase 2)
-                        ; A serialized owner may not retire an active drain.
-                        (if (= (word_buffer_get base 4 16) 0)
-                            (tsi_retire ledger base) -50)
-                        (if (= phase 3) (tsi_retire ledger base) -52))
+                    (if (= (word_buffer_get base 15 16) 0)
+                        (if (= phase 2)
+                            ; A serialized owner may not retire an active drain.
+                            (if (= (word_buffer_get base 4 16) 0)
+                                (tsi_retire ledger base) -50)
+                            (if (= phase 3) (tsi_retire ledger base) -52))
+                        ; An embedded sidecar can only retire with its owner.
+                        -52)
                     -52)))
         -52))

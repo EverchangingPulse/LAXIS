@@ -1,0 +1,100 @@
+; Boxed Run activation candidate, not linked by any default route. A single
+; mapping embeds the existing worker ABI, an appended sidecar ledger and
+; indexed timer storage. Never munmap the non-page-aligned interior heap.
+; The external, serialized receipt [phase, child, length, lane] owns the
+; full map including on a failed retirement. 1 opening, 2 ready, 3 retiring.
+; Leads of this mapping obey the actual boxed worker/startup layouts.
+
+(defn bit_owner_lane ((lane :i64)) :i64 (if (= lane 2) 1 (= lane 3)))
+(defn bit_owner_span () :i64 (+ (+ (bit_stock_span) 64) (tsi_bytes)))
+(defn bit_owner_ledger ((child :i64)) :i64 (+ child (bit_stock_span)))
+(defn bit_owner_heap_base ((child :i64)) :i64 (+ (bit_owner_ledger child) 64))
+(defn bit_receipt_blank ((r :i64)) :i64
+    (if (= (word_buffer_get r 0 4) 0)
+        (if (= (word_buffer_get r 1 4) 0)
+            (if (= (word_buffer_get r 2 4) 0) (= (word_buffer_get r 3 4) 0) 0) 0) 0))
+(defn bit_owner_take_map ((r :i64) (child :i64) (bytes :i64) (lane :i64)) :i64
+    (let ((a (word_buffer_set r 1 4 child)) (b (word_buffer_set r 2 4 bytes))
+          (c (word_buffer_set r 3 4 lane)))
+        (word_buffer_set r 0 4 1)))
+(defn bit_owner_forget ((r :i64)) :i64
+    (let ((a (word_buffer_set r 1 4 0)) (b (word_buffer_set r 2 4 0))
+          (c (word_buffer_set r 3 4 0)))
+        (word_buffer_set r 0 4 0)))
+(defn bit_owner_mapped ((r :i64)) :i64
+    (if (word_buffer_valid r 4)
+        (let ((child (word_buffer_get r 1 4)) (span (word_buffer_get r 2 4))
+              (lane (word_buffer_get r 3 4)))
+            (if (if (= span (bit_owner_span)) (bit_owner_lane lane) 0)
+                (if (word_buffer_valid child (word_div span 8))
+                    (if (tsi_disjoint child span r 32) child 0) 0) 0))
+        0))
+
+(defn boxed_indexed_timer_owner_queue ((r :i64)) :i64
+    (let ((child (bit_owner_mapped r)))
+        (if (if (< 0 child) (= (word_buffer_get r 0 4) 2) 0)
+            (timer_sidecar_queue (bit_owner_ledger child) child 4)
+            -52)))
+(defn bit_owner_idle ((child :i64)) :i64
+    (let ((base (bit_owner_heap_base child)))
+        (if (= (word_buffer_get base 4 16) 0)
+            (= (ti_header (+ base 128) 6) 0) 0)))
+(defn boxed_indexed_timer_owner_close ((r :i64)) :i64
+    (if (word_buffer_valid r 4)
+        (if (bit_receipt_blank r) 0
+            (let ((child (bit_owner_mapped r)) (phase (word_buffer_get r 0 4)))
+                (if (< 0 child)
+                    (if (if (= phase 2) (bit_owner_idle child)
+                            (if (= phase 1) 1 (= phase 3)))
+                        (let ((pending (word_buffer_set r 0 4 3)))
+                            (if (= (bit_unmap child (word_buffer_get r 2 4)) 0)
+                                (bit_owner_forget r) -53))
+                        -50)
+                    -52)))
+        -52))
+
+(defn bit_own_sidecar ((child :i64) (arena :i64) (aw :i64)) :i64
+    (let ((ledger (bit_owner_ledger child)) (base (bit_owner_heap_base child)))
+        (if (if (tsi_owner_ok ledger child arena aw 4)
+                (if (tsi_blank ledger 0) (tsi_protected_map ledger base child arena aw) 0) 0)
+            (let ((call (timer_index_attach (+ base 128) (ti_words))))
+                (if (= call 0)
+                    ; The enclosing boxed owner owns the one mmap. This
+                    ; publication does not adopt/munmap an independent map.
+                    (let ((taken (tsi_record ledger base child arena aw 4))
+                          (a (word_buffer_set base 0 16 (tsi_magic)))
+                          (b (word_buffer_set base 1 16 child))
+                          (c (word_buffer_set base 2 16 arena))
+                          (d (word_buffer_set base 3 16 4))
+                          (e (word_buffer_set base 15 16 1)))
+                        (tsi_put ledger 0 2))
+                    call))
+            -52)))
+(defn bit_owner_ready ((child :i64) (lane :i64)) :i64
+    (let ((arena (bit_stock_arena child)) (prefix (bit_stock_session child))
+          (aw (tsi_expected_arena 4)))
+        (let ((initialized (bit_stock_arena_init arena (* aw 8) 16384 1048576)))
+            (if (< initialized 0) initialized
+                (let ((header (bit_stock_header child arena)))
+                    (if (< header 0) header
+                        (let ((transport (bit_stock_timer_bind child prefix (bit_stock_timer_words 64) 64)))
+                            (if (< transport 0) transport
+                                (let ((restart (if (= lane 3) (bit_stock_restart_open child) 0)))
+                                    (if (< restart 0) restart (bit_own_sidecar child arena aw)))))))))))
+(defn bit_owner_open_mapped ((r :i64) (child :i64) (span :i64) (lane :i64)) :i64
+    (let ((claimed (bit_owner_take_map r child span lane)))
+        (let ((status (bit_owner_ready child lane)))
+            (if (= status 0)
+                (let ((ready (word_buffer_set r 0 4 2))) child)
+                (let ((released (boxed_indexed_timer_owner_close r)))
+                    (if (= released 0) status released))))))
+(defn boxed_indexed_timer_owner_open ((r :i64) (lane :i64)) :i64
+    (if (if (word_buffer_valid r 4) (bit_owner_lane lane) 0)
+        (if (bit_receipt_blank r)
+            (let ((span (bit_owner_span)))
+                (let ((child (bit_map 0 span 3 34 -1 0)))
+                    (if (if (word_buffer_valid child (word_div span 8))
+                            (tsi_disjoint child span r 32) 0)
+                        (bit_owner_open_mapped r child span lane) -53)))
+            -50)
+        -52))
