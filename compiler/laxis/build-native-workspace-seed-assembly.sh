@@ -232,6 +232,10 @@ LXS
     fi
     cp "$root/android-runtime/studio_native_task.lxs" native-task.lxs
     cp "$root/android-runtime/studio_project_test.lxs" project-test.lxs
+    cp "$root/android-runtime/studio-test-explorer-discovery.lxs" test-explorer-discovery.lxs
+    cp "$root/android-runtime/studio-test-explorer-run.lxs" test-explorer-run.lxs
+    cp "$root/android-runtime/studio-test-explorer-wire.lxs" test-explorer-wire.lxs
+    cp "$root/../../android/app/src/main/assets/docs/editor-test-explorer-native.lxs" test-explorer-policy.lxs
     cp "$root/android-runtime/studio_project_export.lxs" project-export.lxs
     cp "$root/../../android/app/src/main/assets/docs/standalone-app-plan.lxs" standalone-app-plan.lxs
     cp "$root/android-runtime/studio_project_dependency.lxs" project-dependency.lxs
@@ -3367,7 +3371,10 @@ fi
                 (if (eq? event "refactor-refresh") (studio-refactor-refresh argument)
                     (if (eq? event "dictation-preview") (studio-dictation-preview-scoped argument)
                         (if (eq? event "structural-edit") (studio-structural-edit-scoped edited argument)
-                            (dispatch event argument edited))))))))
+                            (if (if (eq? event "test-explorer-discover") true
+                                    (if (eq? event "test-explorer-run") true (eq? event "test-explorer-failures")))
+                                (studio-test-explorer-request event argument edited)
+                                (dispatch event argument edited)))))))))
 
 (defn launch-private-restart ()
     (arm64-standalone-reader-unit
@@ -3744,6 +3751,10 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                scalar))
                        (launch-renderer-declarations forms '(ps-test-path ps-test-paths) "project test paths")
                        (read (text+ "(" (read-text-file "project-test.lxs") "\n)"))
+                       (if production? (read (text+ "(" (read-text-file "test-explorer-discovery.lxs") "\n)")) nil)
+                       (if production? (read (text+ "(" (read-text-file "test-explorer-run.lxs") "\n)")) nil)
+                       (if production? (read (text+ "(" (read-text-file "test-explorer-policy.lxs") "\n"
+                           (read-text-file "test-explorer-wire.lxs") "\n)")) nil)
                        (launch-app-policy)
                        (read (text+ "(" (read-text-file "project-export.lxs") "\n)"))
                        (if production?
@@ -3781,7 +3792,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                       (def studio-console-common-prototype nil)
                                       (def studio-console-runtime-roots nil)
                                       (def studio-project-switch-cache nil)) nil)
-                        (if production? '((def studio-console-session nil) (def studio-debug-session nil) (def studio-debug-origin nil)) nil)
+                        (if production? '((def studio-console-session nil) (def studio-debug-session nil) (def studio-debug-origin nil)
+                                          (def studio-test-explorer-generation 0) (def studio-test-explorer-snapshot nil)) nil)
                         '((def studio-asm-cache nil) (def studio-workspace-plan-cache nil) (def git-history-page-edges nil) (def layout-style-edit-key nil) (def layout-validation-cache nil)))))
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
@@ -3870,7 +3882,11 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                          (launch-runtime-export 'studio-boxed-virtual-timer-preview "laxis_aot_studio_emit_closed_task" targets)
                          (launch-runtime-export 'studio-voice-preview "laxis_aot_studio_voice_preview" targets)
                          (launch-runtime-export 'studio-structural-edit "laxis_aot_studio_structural_edit" targets)
-                         (launch-runtime-export 'studio-live-diagnostics-request "laxis_aot_studio_live_diagnostics" targets)) "")
+                         (launch-runtime-export 'studio-live-diagnostics-request "laxis_aot_studio_live_diagnostics" targets)
+                         (launch-runtime-export 'studio-test-explorer-discovery "laxis_aot_studio_test_explorer_discovery" targets)
+                         (launch-runtime-export 'studio-test-explorer-retain "laxis_aot_studio_test_explorer_retain" targets)
+                         (launch-runtime-export 'studio-test-explorer-run "laxis_aot_studio_test_explorer_run" targets)
+                         (launch-runtime-export 'studio-test-explorer-forget "laxis_aot_studio_test_explorer_forget" targets)) "")
               (launch-dispatch definitions bindings targets)))))))))
 (defn emit (profile asset-mode sparse-queue-mode sparse-audit-mode)
     (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))

@@ -1,10 +1,7 @@
 package org.nativelisp.studio;
 
-import android.content.res.AssetManager;
 import org.json.JSONArray;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -13,9 +10,10 @@ import java.util.Map;
 
 /** UI transport; discovery and the saved project graph are verified in the worker's native host. */
 final class EditorTestExplorer {
-    private static native byte[] nativeDiscover();
-    private static native byte[] nativeRun(long token,byte[] id);
-    private static native byte[] nativeFailedIds(long token,byte[] program,byte[] image);
+    interface Transport {
+        byte[] request(String event,String argument,String text)throws IOException;
+    }
+    private final Transport transport;
     final long token;
     final Map<String,Case> cases=new LinkedHashMap<>();
     final Map<String,String> sources=new LinkedHashMap<>();
@@ -47,7 +45,8 @@ final class EditorTestExplorer {
         }
     }
 
-    private EditorTestExplorer(JSONArray payload)throws Exception{
+    private EditorTestExplorer(Transport transport,JSONArray payload)throws Exception{
+        this.transport=transport;
         token=payload.getLong(0);
         JSONArray discovered=payload.getJSONArray(1);
         JSONArray rows=discovered.getJSONArray(0), skipped=discovered.getJSONArray(1), files=payload.getJSONArray(2);
@@ -67,19 +66,22 @@ final class EditorTestExplorer {
 
     private static JSONArray response(byte[] bytes)throws Exception{
         if(bytes==null)throw new IOException("The native test result is unavailable");
-        JSONArray response=new JSONArray(new String(bytes,StandardCharsets.UTF_8));
+        JSONArray envelope=new JSONArray(new String(bytes,StandardCharsets.UTF_8));
+        if(!envelope.getBoolean(0))throw new IOException(envelope.getString(1));
+        JSONArray response=envelope.getJSONArray(1);
         if(!response.getBoolean(0))throw new IOException(response.getString(1));
         return response.getJSONArray(1);
     }
 
-    static EditorTestExplorer discover()throws Exception{return new EditorTestExplorer(response(nativeDiscover()));}
+    static EditorTestExplorer discover(Transport transport)throws Exception{
+        return new EditorTestExplorer(transport,response(transport.request("test-explorer-discover","","")));
+    }
     Outcome run(String id)throws Exception{
         if(!cases.containsKey(id))throw new IOException("Refresh Test Explorer before selecting a case.");
-        return new Outcome(response(nativeRun(token,id.getBytes(StandardCharsets.UTF_8))),sources);
+        return new Outcome(response(transport.request("test-explorer-run",Long.toString(token),id)),sources);
     }
-    List<String> failures(AssetManager assets)throws Exception{
-        JSONArray rows=response(nativeFailedIds(token,read(assets,"docs/editor-test-explorer-native.lxs",65536),
-            read(assets,"compiled/editor-test-explorer-native.lxc",4*1024*1024)));
+    List<String> failures()throws Exception{
+        JSONArray rows=response(transport.request("test-explorer-failures",Long.toString(token),""));
         List<String> ids=new ArrayList<>();
         for(int i=0;i<rows.length();i++){
             String id=rows.getString(i);
@@ -89,14 +91,4 @@ final class EditorTestExplorer {
         return ids;
     }
 
-    private static byte[] read(AssetManager assets,String file,int max)throws IOException{
-        try(InputStream input=assets.open(file);ByteArrayOutputStream out=new ByteArrayOutputStream()){
-            byte[] buf=new byte[4096];
-            for(int n;(n=input.read(buf))!=-1;){
-                if(n>max-out.size())throw new IOException("Oversized Test Explorer policy");
-                out.write(buf,0,n);
-            }
-            return out.toByteArray();
-        }
-    }
 }

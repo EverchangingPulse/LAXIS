@@ -1,0 +1,125 @@
+; Owner-local Test Explorer ring: one retained discovery and one report per
+; executed stable ID. A client passes only generation and ID, never code,
+; ranges, manifest bytes or a replacement dependency graph.
+
+(defn explorer-run-same-files? (saved fresh)
+    (if (null? saved) (null? fresh)
+        (if (null? fresh) false
+            (let ((left (car saved)) (right (car fresh)))
+                (if (if (eq? (car left) (car right))
+                        (eq? (at left 1) (at right 1)) false)
+                    (explorer-run-same-files? (cdr saved) (cdr fresh)) false)))))
+
+; Compare canonical project path, the exact manifest bytes, and exact ordered
+; path/byte pairs. No lossy or caller-controlled digest stands in for equality.
+(defn explorer-run-same-scope? (saved fresh)
+    (if (if (eq? (car saved) (car fresh)) (eq? (at saved 1) (at fresh 1)) false)
+        (if (explorer-run-same-files? (at saved 2) (at fresh 2))
+            (explorer-run-same-files? (at saved 3) (at fresh 3)) false) false))
+
+(defn explorer-run-find (rows key)
+    (if (null? rows) nil
+        (if (eq? key (car (car rows))) (car rows)
+            (explorer-run-find (cdr rows) key))))
+
+(defn explorer-run-report-remaining (reports id)
+    (if (null? reports) nil
+        (let ((row (car reports)))
+            (if (eq? id (car row)) (cdr reports)
+                (cons row (explorer-run-report-remaining (cdr reports) id))))))
+
+(defn explorer-run-report (reports id passed?)
+    (cons (list id passed?) (explorer-run-report-remaining reports id)))
+
+(defn explorer-run-assertion-forms (case source)
+    (let ((parsed (studio-source-forms source)))
+        (if (car parsed)
+            (let ((rows (at parsed 1)))
+                (if (= (length rows) 1)
+                    (let ((row (car rows)))
+                        (if (if (= (car row) (at case 3)) (= (at row 1) (at case 4)) false)
+                            (let ((form (at row 2)))
+                                (if (if (list? form)
+                                        (if (= (length form) 3) (eq? (car form) 'assert-equal) false)
+                                        false)
+                                    (list true form) (list false "Saved assertion syntax changed.")))
+                            (list false "Saved assertion source range changed.")))
+                    (list false "Expected one configured assertion.")))
+            (list false "Could not read the saved assertion."))))
+
+; A compiler/admission failure is not an assertion outcome. In particular,
+; never record a named case or dependency-bearing test as failed merely
+; because its required native runner is not available yet.
+(defn explorer-run-assertion-result (case expected actual)
+    (if (car expected)
+        (if (car actual)
+            (if (= (at expected 1) (at actual 1))
+                (list true (list true "Native assertion passed." nil))
+                (list true (list false
+                    (text+ "Expected " (at expected 1) ", got " (at actual 1))
+                    (list (list (at case 2) (at case 3) (at case 4) "Assertion: failing assertion")))))
+            (list false (at actual 1)))
+        (list false (at expected 1))))
+
+(defn explorer-run-assertion (case source)
+    (let ((parsed (explorer-run-assertion-forms case source)))
+        (if (car parsed)
+            (let ((form (at parsed 1)))
+                (let ((expected (studio-scalar-run-form (at form 1))))
+                    (if (car expected)
+                        (explorer-run-assertion-result case expected (studio-scalar-run-form (at form 2)))
+                        expected)))
+            parsed)))
+
+(defn explorer-run-case (scope rows id)
+    (let ((case (explorer-run-find rows id)))
+        (if (null? case) (list false "Test ID is not in the retained discovery.")
+            (if (if (eq? (at case 5) "case")
+                    (eq? id (text+ (at case 2) ":#assert-equal")) false)
+                (if (null? (at scope 2))
+                    (let ((entry (explorer-run-find (at scope 3) (at case 2))))
+                        (if (null? entry) (list false "Test source is not in the retained project.")
+                            (explorer-run-assertion case (at entry 1))))
+                    (list false "This test needs a linked native dependency image. It was not run."))
+                (list false "This case or whole-file suite needs the isolated native test runner. It was not run.")))))
+
+(defn studio-test-explorer-forget ()
+    (set studio-test-explorer-snapshot nil)
+    true)
+
+(defn studio-test-explorer-retain ()
+    (if (< studio-test-explorer-generation 2147483647)
+        (let ((result (studio-test-explorer-discovery)))
+            (if (car result)
+                (let ((next (+ studio-test-explorer-generation 1)) (scope (at result 1))
+                      (discovery (at result 2)))
+                    (let ((files (append (at scope 2) (at scope 3))))
+                        (set studio-test-explorer-generation next)
+                        (set studio-test-explorer-snapshot (list next scope (car discovery) nil))
+                        (list true (list next discovery files))))
+                result))
+        (list false "Test Explorer generation exhausted; reopen the Studio session.")))
+
+(defn explorer-run-authority? (snapshot generation id)
+    (if (null? snapshot) false
+        (if (if (integer? generation) (= generation (car snapshot)) false)
+            (if (string? id) (if (< 0 (text-length id)) (< (text-length id) 331) false) false)
+            false)))
+
+(defn studio-test-explorer-run (generation id)
+    (let ((snapshot studio-test-explorer-snapshot))
+        (if (explorer-run-authority? snapshot generation id)
+            (let ((fresh (explorer-scope)) (scope (at snapshot 1)) (rows (at snapshot 2)))
+                (if (car fresh)
+                    (if (explorer-run-same-scope? scope (at fresh 1))
+                        (let ((result (explorer-run-case scope rows id)))
+                            (if (car result)
+                                (set studio-test-explorer-snapshot
+                                    (list generation scope rows
+                                        (explorer-run-report (at snapshot 3) id (car (at result 1)))))
+                                unit)
+                            result)
+                        (do (studio-test-explorer-forget)
+                            (list false "Project, test files or dependencies changed. Refresh Test Explorer.")))
+                    fresh))
+            (list false "Refresh Test Explorer before running a case."))))

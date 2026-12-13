@@ -1518,7 +1518,12 @@ public final class StudioActivity extends Activity {
     private void openTestExplorer(java.util.List<String> legacyLabels,java.util.List<String> legacyPaths){
         worker.execute(()->{
             try{
-                EditorTestExplorer explorer=EditorTestExplorer.discover();
+                final long owner=linkedSession[0];
+                if(owner==0)throw new IOException("Studio session is not ready.");
+                EditorTestExplorer explorer=EditorTestExplorer.discover((event,argument,text)->{
+                    if(linkedSession[0]!=owner)throw new IOException("Studio session changed. Reopen Test Explorer.");
+                    return requestNativeStudio(event,argument,text);
+                });
                 runOnUiThread(()->{
                     if(!isDestroyed())showTestExplorer(explorer,legacyLabels,legacyPaths);
                 });
@@ -1610,7 +1615,7 @@ public final class StudioActivity extends Activity {
                             throw new IOException("Save the current source, then reopen Test Explorer.");
                     }finally{refactorWorkspaceGate.unlock();}
                 }
-                List<String> ids=selectedId==null?tool.failures(getAssets()):java.util.Collections.singletonList(selectedId);
+                List<String> ids=selectedId==null?tool.failures():java.util.Collections.singletonList(selectedId);
                 java.util.LinkedHashMap<String,EditorTestExplorer.Outcome> results=new java.util.LinkedHashMap<>();
                 for(String id:ids)results.put(id,tool.run(id));
                 runOnUiThread(()->{

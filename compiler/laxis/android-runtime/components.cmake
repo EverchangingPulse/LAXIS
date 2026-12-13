@@ -421,6 +421,10 @@ function(laxis_generate_workspace_seed target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-layout-edits.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-device-actions.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_test.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-test-explorer-discovery.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-test-explorer-run.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-test-explorer-wire.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../android/app/src/main/assets/docs/editor-test-explorer-native.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_export.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../android/app/src/main/assets/docs/standalone-app-plan.lxs")
         set(reply "${CMAKE_CURRENT_BINARY_DIR}/${target}-reply.S")

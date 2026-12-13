@@ -127,3 +127,25 @@
 (defn workspace_owner_asset_bytes ((env :i64) (name :i64) (scratch :i64)) :i64
     (let ((fd (workspace_owner_open env name 2 scratch)))
         (if (< fd 0) fd (workspace_owner_read_owned env fd))))
+
+; Test Explorer snapshots need a limit at the file boundary, not after a
+; workspace-sized allocation or an already oversized JSON reply. Return
+; boxed status for expected I/O failures so the caller can show guidance.
+(defn workspace_owner_snapshot_body ((env :i64) (fd :i64) (data :i64) (offset :i64)) :i64
+    (if (< offset 131073)
+        (let ((got (workspace_owner_read_retry fd (+ data offset) (- 131073 offset))))
+            (if (< got 0) got
+                (if (= got 0) (workspace_owner_text env data offset)
+                    (workspace_owner_snapshot_body env fd data (+ offset got)))))
+        -64))
+
+(defn workspace_owner_snapshot_owned ((env :i64) (fd :i64)) :i64
+    (let ((data (workspace_owner_alloc 131073)))
+        (if (= data 0) (let ((closed (workspace_owner_close fd))) -53)
+            (let ((value (workspace_owner_snapshot_body env fd data 0)))
+                (let ((closed (workspace_owner_close fd)) (released (workspace_owner_free data))) value)))))
+
+(defn workspace_owner_snapshot_read ((env :i64) (name :i64) (scratch :i64)) :i64
+    (let ((fd (workspace_owner_open env name 0 scratch)))
+        (let ((value (if (< fd 0) fd (workspace_owner_snapshot_owned env fd))))
+            (if (< value 0) (workspace_owner_box env value) value))))

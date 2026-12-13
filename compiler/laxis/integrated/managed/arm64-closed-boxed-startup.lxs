@@ -24,6 +24,7 @@
         ((eq? op 'studio-chat-optimization) "laxis_native_chat_optimization")
         ((arm64-control-name-member? op '(host-layout-read host-layout-document-read)) "laxis_native_studio_layout_read")
         ((eq? op 'host-read) "laxis_native_studio_workspace_read")
+        ((eq? op 'studio-test-explorer-read) "laxis_native_studio_workspace_snapshot_read")
         ((eq? op 'studio-structural-source-status) "laxis_reader_native_structural_source_status")
         ((eq? op 'studio-structural-whitespace?) "laxis_reader_native_structural_whitespace")
         ((eq? op 'studio-voice-lex) "laxis_reader_native_voice_lex_report")
@@ -2240,7 +2241,7 @@
                 (arm64-require (arm64-phase-form? value op 2) "Wrong boxed unary primitive arity")
                 (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
                     "Boxed unary primitive is shadowed or contextual")
-                (if (if (eq? op 'host-read) true
+                (if (if (if (eq? op 'host-read) true (eq? op 'studio-test-explorer-read)) true
                         (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read studio-compile-selection-scoped studio-emit-selection-scoped studio-voice-lex studio-dictation-preview-scoped studio-structural-source-status studio-structural-whitespace? host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-source-forms function-info studio-run-scalar-words studio-run-owned-restart-listing studio-debug-watch-name studio-debug-watch-key host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words studio-wiki-concat-list studio-wiki-lookup-owned)) true
                             (if (arm64-control-name-member? op '(host-file-present? studio-active-file-probe host-safe-path? studio-remove-assembly studio-app-asset-present? studio-create-empty-file studio-clear-project-watch)) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded

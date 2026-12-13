@@ -29,18 +29,21 @@
                   (workspace_owner_compare_bytes 3 "laxis_native_studio_workspace_same_bytes")
                   (workspace_owner_path 4 "laxis_native_studio_workspace_path")
                   (workspace_owner_bool 2 "laxis_native_startup_bool")
+                  (workspace_owner_box 2 "laxis_native_box_i64")
                   (workspace_owner_text 3 "laxis_native_startup_literal_text")
                   (workspace_owner_linked_source 1 "laxis_native_studio_source")))
             ".text\n"
             (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_workspace_owner_" name "\n"))
                 '("openat" "stat" "close_child" "walk_open" "open" "present" "asset_present"
                   "leaf_safe" "walk_safe" "safe" "read_retry" "read_body" "read_owned" "compare"
-                  "match_source" "read" "asset_bytes")))
+                  "match_source" "read" "asset_bytes"
+                  "snapshot_body" "snapshot_owned" "snapshot_read")))
             (workspace-owner-abi '("laxis_native_studio_workspace_open_kind" "open") 3 "384")
             (workspace-owner-abi '("laxis_native_studio_workspace_present" "present") 2 "384")
             (workspace-owner-abi '("laxis_native_studio_app_asset_present" "asset_present") 2 "384")
             (workspace-owner-abi '("laxis_native_studio_workspace_safe" "safe") 2 "384")
             (workspace-owner-abi '("laxis_native_studio_workspace_read" "read") 2 "384")
+            (workspace-owner-abi '("laxis_native_studio_workspace_snapshot_read" "snapshot_read") 2 "384")
             (workspace-owner-abi '("laxis_native_studio_app_asset_bytes" "asset_bytes") 2 "384")
             (workspace-owner-abi '("laxis_native_studio_workspace_same_bytes" "compare") 3 "4096")
             ".p2align 2\n.hidden laxis_workspace_owner_word\nlaxis_workspace_owner_word:\n"
