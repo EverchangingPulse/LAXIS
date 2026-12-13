@@ -1,0 +1,210 @@
+; Descriptor-authorized primary pack directory only. This is a catalogue of
+; stable filename pairs, not file-content verification or global object absence.
+; Work >= 65536 aligned bytes, max 64 pairs and 4096 directory entries.
+; Return number sorted binary ids (48-byte rows at +8192), or -2 unstable/I/O,
+; -3 malformed pair, -4 capacity, -5 unsupported metadata. No rows on error.
+(defn git_cat_nibble ((n :i64)) :i64
+    (if (if (< 47 n) (< n 58) 0) (- n 48)
+        (if (if (< 96 n) (< n 103) 0) (- n 87) -1)))
+
+(defn git_cat_decode ((text :i64) (raw :i64) (n :i64) (i :i64)) :i64
+    (if (= i n) 1
+        (let ((a (git_cat_nibble (literal_byte text (* i 2))))
+              (b (git_cat_nibble (literal_byte text (+ (* i 2) 1)))))
+            (if (if (< -1 a) (< -1 b) 0)
+                (let ((saved (git_cat_byte (+ raw i) (+ (* a 16) b) 1)))
+                    (git_cat_decode text raw n (+ i 1))) 0))))
+
+(defn git_cat_hex ((raw :i64) (out :i64) (n :i64) (i :i64)) :i64
+    (if (= i n) 1
+        (let ((b (literal_byte raw i)) (digits (git_cat_literal 0)))
+            (let ((a (git_cat_byte (+ out (* i 2)) (literal_byte digits (word_div b 16)) 1))
+                  (z (git_cat_byte (+ out (+ (* i 2) 1)) (literal_byte digits (word_rem b 16)) 1)))
+                (git_cat_hex raw out n (+ i 1))))))
+
+(defn git_cat_eq ((text :i64) (n :i64) (key :i64) (len :i64)) :i64
+    (if (= n len) (= (git_ref_compare text (git_cat_literal key) len) 0) 0))
+
+(defn git_cat_suffix ((text :i64) (n :i64) (key :i64) (len :i64)) :i64
+    (if (< n len) 0 (git_cat_eq (+ text (- n len)) len key len)))
+
+(defn git_cat_record ((base :i64) (i :i64)) :i64 (+ base (+ 8192 (* i 48))))
+
+(defn git_cat_collect ((work :i64) (oid :i64) (n :i64) (count :i64)
+                       (kind :i64) (i :i64)) :i64
+    (let ((row (git_cat_record work i)))
+        (if (= i count)
+            (if (< count 64)
+                (let ((bytes (git_cat_copy row oid n)) (a (word_buffer_set row 4 6 kind))) (+ count 1))
+                -4)
+            (if (= (git_ref_compare row oid n) 0)
+                (let ((flags (word_buffer_get row 4 6)))
+                    (if (= (bit-and flags kind) 0)
+                        (let ((a (word_buffer_set row 4 6 (bit-or flags kind)))) count)
+                        -3))
+                (git_cat_collect work oid n count kind (+ i 1))))))
+
+(defn git_cat_shaped ((work :i64) (name :i64) (len :i64) (width :i64)
+                      (count :i64) (kind :i64)) :i64
+    (let ((prefix (+ 5 (* width 2))) (oid (+ work 4672)))
+        (if (if (< 4 len) (git_cat_eq name 5 4 5) 0)
+            (if (if (< prefix len)
+                    (git_cat_decode (+ name 5) oid width 0) 0)
+                (if (= kind 1)
+                    (if (= len (+ prefix 4)) (git_cat_collect work oid width count kind 0) -3)
+                    (if (= kind 2)
+                        (if (= len (+ prefix 5)) (git_cat_collect work oid width count kind 0) -3)
+                        (let ((s (+ name prefix)) (n (- len prefix)))
+                            (if (git_cat_eq s n 11 9) -5
+                                (if (if (git_cat_eq s n 7 4) 1
+                                        (if (git_cat_eq s n 8 7) 1
+                                            (if (git_cat_eq s n 9 7) 1 (git_cat_eq s n 10 5))))
+                                    count -3)))))
+                -3)
+            -3)))
+
+(defn git_cat_entry ((work :i64) (name :i64) (len :i64) (width :i64)
+                     (count :i64)) :i64
+    (if (git_cat_suffix name len 5 4)
+        (git_cat_shaped work name len width count 1)
+        (if (git_cat_suffix name len 6 5)
+            (git_cat_shaped work name len width count 2)
+            (if (if (< 4 len) (git_cat_eq name 5 4 5) 0)
+                (git_cat_shaped work name len width count 0)
+                (if (if (git_cat_eq name len 12 16) 1 (git_cat_eq name len 16 18))
+                    (let ((a (word_buffer_set (+ work 4608) 1 4 1))) count)
+                    (if (if (if (< 8 len) (git_cat_eq name 9 13 9) 0) 1
+                            (if (< 7 len) (git_cat_eq name 8 17 8) 0)) -5 count))))))
+
+(defn git_cat_ticket ((work :i64)) :i64
+    (let ((state (+ work 4608)))
+        (let ((n (word_buffer_get state 0 4)))
+            (if (< n 4096)
+                (let ((a (word_buffer_set state 0 4 (+ n 1)))) 1) 0))))
+
+(defn git_cat_scan_chunk ((work :i64) (row :i64) (left :i64) (width :i64)
+                          (count :i64)) :i64
+    (if (= left 0) count
+        (if (< 19 left)
+            (if (git_cat_ticket work)
+                (let ((n (+ (literal_byte row 16) (* (literal_byte row 17) 256))))
+                    (if (if (< 19 n) (if (< left n) 0 (= (word_rem n 8) 0)) 0)
+                        (let ((name (+ row 19)))
+                            (let ((end (git_ref_find name 0 (- n 19))))
+                                (if (= end 0) -3
+                                    (let ((next (git_cat_entry work name (- end name) width count)))
+                                        (if (< next 0) next
+                                            (git_cat_scan_chunk work (+ row n) (- left n) width next))))))
+                        -3)) -4)
+            -3)))
+
+(defn git_cat_scan ((dir :i64) (work :i64) (width :i64) (count :i64)) :i64
+    (let ((n (git_cat_syscall 61 dir work 4096)))
+        (if (if (< -1 n) (< n 4097) 0)
+            (if (= n 0) count
+                (let ((next (git_cat_scan_chunk work work n width count)))
+                    (if (< next 0) next (git_cat_scan dir work width next))))
+            -2)))
+
+(defn git_cat_insert_sorted ((work :i64) (i :i64) (width :i64)) :i64
+    (if (= i 0) 1
+        (let ((curr (git_cat_record work i)) (prev (git_cat_record work (- i 1))))
+            (if (< (git_cat_signed_compare curr prev width) 0)
+                (let ((a (git_cat_copy (+ work 4800) curr 48)))
+                    (let ((b (git_cat_copy curr prev 48)))
+                        (let ((c (git_cat_copy prev (+ work 4800) 48)))
+                            (git_cat_insert_sorted work (- i 1) width))))
+                1))))
+
+(defn git_cat_sort ((work :i64) (i :i64) (n :i64) (width :i64)) :i64
+    (if (< i n)
+        (let ((s (git_cat_insert_sorted work i width)))
+            (git_cat_sort work (+ i 1) n width))
+        1))
+
+(defn git_cat_open_dir ((root :i64)) :i64
+    (let ((git (asset_openat root (git_cat_literal 1) 573440 0)))
+        (if (git_read_fd_valid git)
+            (let ((objects (asset_openat git (git_cat_literal 2) 573440 0)))
+                (if (git_read_fd_valid objects)
+                    (let ((pack (asset_openat objects (git_cat_literal 3) 573440 0)))
+                        (let ((a (asset_close objects)) (b (asset_close git)))
+                            (if (if (= a 0) (= b 0) 0) pack
+                                (if (git_read_fd_valid pack) (let ((closed (asset_close pack))) -2) -2))))
+                    (let ((b (asset_close git))) -2)))
+            -2)))
+
+(defn git_cat_name ((name :i64) (oid :i64) (width :i64) (suffix :i64)) :i64
+    (let ((a (git_cat_copy name (git_cat_literal 4) 5))
+          (b (git_cat_hex oid (+ name 5) width 0)))
+        (git_cat_copy (+ name (+ 5 (* width 2))) (git_cat_literal suffix)
+                      (if (= suffix 5) 5 6))))
+
+(defn git_cat_file_stat ((dir :i64) (name :i64) (stat :i64) (min :i64)) :i64
+    (let ((fd (asset_openat dir name 559104 0)))
+        (if (git_read_fd_valid fd)
+            (let ((seen (asset_fstat fd stat)) (closed (asset_close fd)))
+                (if (if (= seen 0) (= closed 0) 0)
+                    (if (git_read_regular stat)
+                        (let ((size (word_buffer_get stat 6 16)))
+                            (if (< size min) -3 (if (< 1048576 size) -4 0))) -3)
+                    -2))
+            -2)))
+
+(defn git_cat_pair ((dir :i64) (work :i64) (row :i64) (width :i64)
+                     (stat :i64) (verify :i64)) :i64
+    (let ((name (+ work 4928)))
+        (if (= (word_buffer_get row 4 6) 3)
+            (let ((a (git_cat_name name row width 5)))
+                (let ((idx (if (= verify 0) (git_cat_file_stat dir name stat (+ 1032 (* width 2)))
+                            (if (git_index_snapshot_valid dir name stat (+ work 5440)) 0 -2))))
+                    (if (= idx 0)
+                        (let ((b (git_cat_name name row width 6)))
+                            (if (= verify 0) (git_cat_file_stat dir name (+ stat 128) (+ 12 width))
+                                (if (git_index_snapshot_valid dir name (+ stat 128) (+ work 5440)) 0 -2)))
+                        idx)))
+            -3)))
+
+(defn git_cat_pairs ((dir :i64) (work :i64) (i :i64) (n :i64) (width :i64)
+                      (verify :i64)) :i64
+    (if (< i n)
+        (let ((r (git_cat_pair dir work (git_cat_record work i) width
+                                  (+ work (+ 16384 (* i 256))) verify)))
+            (if (= r 0) (git_cat_pairs dir work (+ i 1) n width verify) r))
+        0))
+
+(defn git_cat_finish ((root :i64) (work :i64) (width :i64) (n :i64)) :i64
+    (let ((again (git_cat_open_dir root)))
+        (if (git_read_fd_valid again)
+            (let ((r (if (if (= (asset_fstat again (+ work 5184)) 0)
+                                (git_read_same (+ work 5056) (+ work 5184)) 0)
+                         (let ((ok (git_cat_pairs again work 0 n width 1)))
+                             (if (= ok 0)
+                                 (if (if (= (asset_fstat again (+ work 5184)) 0)
+                                         (git_read_same (+ work 5056) (+ work 5184)) 0) n -2)
+                                 ok)) -2))
+                  (closed (asset_close again)))
+                (if (= closed 0) r -2))
+            -2)))
+
+(defn git_cat_capture ((dir :i64) (work :i64) (width :i64)) :i64
+    (let ((r (if (= (asset_fstat dir (+ work 5056)) 0)
+                 (let ((n (git_cat_scan dir work width 0)))
+                     (if (< n 0) n
+                         (if (if (= n 0) (= (word_buffer_get (+ work 4608) 1 4) 1) 0) -5
+                             (let ((s (git_cat_sort work 1 n width)))
+                                 (let ((checked (git_cat_pairs dir work 0 n width 0)))
+                                     (if (= checked 0) n checked)))))) -2))
+          (closed (asset_close dir)))
+        (if (= closed 0) r -2)))
+
+(defn git_pack_catalogue_descriptor_owned ((root :i64) (work :i64) (width :i64)) :i64
+    (if (if (= width 20) 1 (= width 32))
+        (let ((zero (git_cat_byte (+ work 4608) 0 32)) (dir (git_cat_open_dir root)))
+            (if (git_read_fd_valid dir)
+                (let ((n (git_cat_capture dir work width)))
+                    (let ((result (if (< n 0) n (git_cat_finish root work width n))))
+                    (if (< result 0)
+                        (let ((clear (git_cat_byte (+ work 8192) 0 3072))) result) result)))
+                -2))
+        -5))

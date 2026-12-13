@@ -1,6 +1,89 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-diagnostics.sh"
+if [[ ${1:-} == --pack-catalogue ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --pack-catalogue LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    boot=$(realpath -- "$2")
+    bin=$(realpath -- "$3")/toolchains/llvm/prebuilt/linux-x86_64/bin
+    clang="$bin/aarch64-linux-android26-clang"
+    runner=$(realpath -- "$4")
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-pack-catalogue-proof "$boot" "$work/git-catalogue.S"
+    "$clang" -static "$work/git-catalogue.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -o "$work/git-catalogue"
+    "$clang" -Wl,--no-undefined,-z,max-page-size=16384 "$work/git-catalogue.S" -o "$work/android-pie"
+    "$bin/llvm-readelf" --dynamic "$work/android-pie" > "$work/shared"
+    ! grep -F 'Shared library: [libz.so]' "$work/shared"
+    export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    for algo in sha1 sha256; do
+        dir="$work/$algo"
+        git init -q --template= -b main --object-format="$algo" -- "$dir"
+        (
+            cd -- "$dir"
+            packdir=.git/objects/pack
+            run() { "$runner" "$work/git-catalogue" "$algo" "$@" > "$work/actual"; }
+            ok() { run; cmp -- "$work/expected" "$work/actual"; }
+            reject() {
+                local expected="$1" rc=0
+                shift
+                run "$@" || rc=$?
+                [[ "$rc" == "$expected" && ! -s "$work/actual" ]]
+            }
+            : > "$work/expected"; ok
+            touch "$packdir/multi-pack-index"; reject 5; rm "$packdir/multi-pack-index"
+            mkdir "$packdir/multi-pack-index.d"; reject 5; rmdir "$packdir/multi-pack-index.d"
+            for word in third first second; do
+                oid=$(printf '%s\n' "$word" | git hash-object -w --stdin)
+                id=$(printf '%s\n' "$oid" | git pack-objects "$packdir/pack")
+                printf '%s\n' "$id" >> "$work/expected"
+            done
+            sort -o "$work/expected" "$work/expected"; ok
+            git multi-pack-index write; ok
+            path="$packdir/pack-$id"
+            for suffix in rev bitmap mtimes keep; do touch "$path.$suffix"; done
+            ok
+            touch "$path.promisor"; reject 5; rm "$path.promisor"
+            touch "$packdir/tmp_pack_fixture"; reject 5; rm "$packdir/tmp_pack_fixture"
+            touch "$packdir/tmp_idx_fixture"; reject 5; rm "$packdir/tmp_idx_fixture"
+            mv "$path.pack" "$work/moved.pack"; reject 3
+            ln -s "$work/moved.pack" "$path.pack"; reject 2; rm "$path.pack"
+            ln "$work/moved.pack" "$path.pack"; reject 3; rm "$path.pack"
+            mkdir "$path.pack"; reject 3; rmdir "$path.pack"
+            mv "$work/moved.pack" "$path.pack"
+            mv "$path.idx" "$work/moved.idx"; reject 3
+            ln -s "$work/moved.idx" "$path.idx"; reject 2; rm "$path.idx"
+            mv "$work/moved.idx" "$path.idx"
+            touch "$packdir/pack-${id^^}.idx"; reject 3; rm "$packdir/pack-${id^^}.idx"
+            touch "$packdir/unverified.pack"; reject 3; rm "$packdir/unverified.pack"
+            touch "$path.unrecognized"; reject 3; rm "$path.unrecognized"
+            mv "$path.pack" "$work/moved.pack"
+            truncate -s 1048577 "$path.pack"; reject 4; rm "$path.pack"
+            touch "$path.pack"; reject 3; rm "$path.pack"
+            mv "$work/moved.pack" "$path.pack"
+            ok
+            first=$(head -n1 "$work/expected")
+            chmod u+w "$packdir/pack-$first.idx"
+            cp "$packdir/pack-$first.idx" "$work/restore.idx"
+            reject 2 race
+            cmp -s -- "$packdir/pack-$first.idx" "$work/restore.idx" && exit 1
+            # Stable bytes after mutation do not imply Git content validity.
+            ok
+            cat "$work/restore.idx" > "$packdir/pack-$first.idx"
+            ok
+            for ((i=1;i<=62;i++)); do
+                printf -v fake '%0*x' "${#id}" "$i"
+                touch "$packdir/pack-$fake.idx" "$packdir/pack-$fake.pack"
+            done
+            reject 4
+            mv "$packdir" "$work/pack-over-cap-$algo"
+            ln -s "$work/pack-over-cap-$algo" "$packdir"; reject 2
+        )
+    done
+    printf '%s\n' 'Verified stable sorted SHA-1/SHA-256 pack filename pairs only; object contents not verified.'
+    exit 0
+fi
 if [[ ${1:-} == --git-delta ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --git-delta LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")/.." && pwd)

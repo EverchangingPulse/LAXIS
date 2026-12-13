@@ -20,7 +20,8 @@ if [[ ${1:-} == --git-staged-proof ]]; then profile=git-staged-proof; shift; fi
 if [[ ${1:-} == --git-pack-index-proof ]]; then profile=git-pack-index-proof; shift; fi
 if [[ ${1:-} == --git-packed-object-proof ]]; then profile=git-packed-object-proof; shift; fi
 if [[ ${1:-} == --git-delta-proof ]]; then profile=git-delta-proof; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--closed-library-owner|--studio-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if [[ ${1:-} == --git-pack-catalogue-proof ]]; then profile=git-pack-catalogue-proof; shift; fi
+if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--closed-library-owner|--studio-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
 if [[ ${1:-} == --git-index-v2-proof ]]; then profile=git-index-v2-proof; shift; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
@@ -56,6 +57,8 @@ cd "$work"
         cat -- "$managed/arm64-closed-library-owner-emitter.lxs"
     elif [[ $profile == studio-apk-asset-capture ]]; then
         cat -- "$managed/arm64-studio-apk-asset-capture-emitter.lxs"
+    elif [[ $profile == git-pack-catalogue-proof ]]; then
+        cat -- "$managed"/arm64-{studio-sdk-asset-owner,git-pack-catalogue}-emitter.lxs
     elif [[ $profile == git-delta-proof ]]; then
         cat -- "$managed/arm64-git-delta-emitter.lxs"
     elif [[ $profile == git-pack-index-proof || $profile == git-packed-object-proof ]]; then
@@ -94,6 +97,11 @@ fi
 if [[ $profile == studio-apk-asset-capture ]]; then
     cat "$root"/android-runtime/{native_request_sha256,studio-apk-asset-capture}.lxs > apk-asset-capture.lxs
     source="$work/apk-asset-capture.lxs"
+fi
+if [[ $profile == git-pack-catalogue-proof ]]; then
+    cat "$root"/android-runtime/{native_request_sha256,native_git_sha1,studio-git-ref-descriptor,native_git_index_v2,native_git_index_owner,native_git_pack_catalogue}.lxs \
+        "$root/standalone-proof/git-pack-catalogue-fixture.lxs" > git-pack-catalogue.lxs
+    source="$work/git-pack-catalogue.lxs"
 fi
 if [[ $profile == git-delta-proof ]]; then
     cat "$root"/android-runtime/{studio-git-ref-descriptor,native_git_object_inflate,native_git_delta}.lxs \
@@ -161,6 +169,9 @@ elif [[ $profile == studio-apk-cli ]]; then
 )" > generated.S
 elif [[ $profile == studio-apk-asset-capture ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-studio-apk-asset-capture "($(cat "$source")
+)" > generated.S
+elif [[ $profile == git-pack-catalogue-proof ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-git-pack-catalogue-proof "($(cat "$source")
 )" > generated.S
 elif [[ $profile == git-delta-proof ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-git-delta-proof "($(cat "$source")

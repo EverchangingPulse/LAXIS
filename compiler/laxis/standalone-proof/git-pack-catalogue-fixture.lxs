@@ -1,0 +1,47 @@
+; Descriptor-authorized proof: only a repository rooted at process cwd.
+(defn git_cat_fixture_out ((work :i64) (n :i64) (width :i64) (i :i64)) :i64
+    (if (< i n)
+        (let ((text (+ work 5632)))
+            (let ((a (git_cat_hex (git_cat_record work i) text width 0))
+                  (b (git_cat_byte (+ text (* width 2)) 10 1)))
+                (if (= (git_cat_fixture_write 1 text (+ (* width 2) 1)) (+ (* width 2) 1))
+                    (git_cat_fixture_out work n width (+ i 1)) 2)))
+        0))
+
+(defn git_cat_fixture_race ((work :i64) (width :i64)) :i64
+    ; Test-only in-place mutation between settled capture and finish. The
+    ; directory timestamps don't change, only the previously opened index.
+    (let ((dir (git_cat_open_dir -100)) (name (+ work 5888)))
+        (if (git_read_fd_valid dir)
+            (let ((n (git_cat_capture dir work width)))
+                (if (< 0 n)
+                    (let ((named (git_cat_name name (git_cat_record work 0) width 5))
+                          (again (git_cat_open_dir -100)))
+                        (if (git_read_fd_valid again)
+                            (let ((fd (asset_openat again name 559105 0)))
+                                (let ((a (asset_close again)))
+                                    (if (if (= a 0) (git_read_fd_valid fd) 0)
+                                        (let ((w (git_cat_fixture_write fd (git_cat_literal 14) 1)))
+                                            (let ((c (asset_close fd)))
+                                                (if (if (= c 0) (= w 1) 0)
+                                                    (git_cat_finish -100 work width n) -6))) -6)))
+                            -6)) -6))
+            -6)))
+
+(defn git_cat_fixture_run ((width :i64) (race :i64)) :i64
+    (let ((work (git_cat_fixture_map 0 65536 3 34 -1 0)))
+        (if (= work -1) 4
+            (let ((n (if (= race 0) (git_pack_catalogue_descriptor_owned -100 work width)
+                          (git_cat_fixture_race work width))))
+                (let ((result (if (< n 0) (- 0 n) (git_cat_fixture_out work n width 0))))
+                    (let ((closed (git_cat_fixture_unmap work 65536))) result))))))
+
+(defn git_cat_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (if (= argc 2) 1
+            (if (= argc 3) (= (git_cat_fixture_compare (word_buffer_get argv 2 argc) (git_cat_literal 18)) 0) 0))
+        (let ((algo (word_buffer_get argv 1 argc)))
+            (if (= (git_cat_fixture_compare algo (git_cat_literal 14)) 0)
+                (git_cat_fixture_run 20 (- argc 2))
+                (if (= (git_cat_fixture_compare algo (git_cat_literal 15)) 0)
+                    (git_cat_fixture_run 32 (- argc 2)) 5)))
+        5))
