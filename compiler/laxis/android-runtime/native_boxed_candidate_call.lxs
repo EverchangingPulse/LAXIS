@@ -1,0 +1,30 @@
+; Invoke only a fixed unary callback through the existing native closure
+; frame. The witness [descriptor,arity,captures,entry] is immutable compiler
+; data, not guest data. The owner supplies a borrow covering the descriptor,
+; executable image and arena for the full synchronous call, including unwind.
+; No routing to this proof is installed by default.
+(defn bcv_local_value ((arena :i64) (v :i64)) :i64
+    (if (= v 0) 1
+        (let ((slot (bcv_slot arena v)))
+            (if (< 0 slot) (< 0 (word_buffer_get slot 0 4)) 0))))
+
+(defn bcv_invoke_one ((r :i64) (generation :i64) (env :i64) (handle :i64)
+                     (arg :i64) (witness :i64)) :i64
+    (let ((arena (bcv_arena r generation env)))
+        (if (if (< 0 arena) (word_buffer_valid witness 4) 0)
+            (if (if (bcv_outside witness 32 env (bcg_span)) (bcv_outside witness 32 r 32) 0)
+                (let ((accepted (bcv_guest_arity r generation env handle
+                                    (word_buffer_get witness 0 4) (word_buffer_get witness 1 4)
+                                    (word_buffer_get witness 2 4) (word_buffer_get witness 3 4))))
+                    (if (< accepted 0) accepted
+                        (if (= accepted 1)
+                            (if (bcv_local_value arena arg)
+                                (let ((result (bcv_dispatch_one env handle arg)))
+                                    (if (= (bcv_arena r generation env) arena)
+                                        (if (< result 0) result
+                                            (if (bcv_local_value arena result) result -52))
+                                        -52))
+                                -52)
+                            -51)))
+                -52)
+            -52)))

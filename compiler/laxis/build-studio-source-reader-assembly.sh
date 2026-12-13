@@ -9,6 +9,7 @@ case ${1:-} in
     --scalar-owner) profile=scalar-owner; shift ;;
     --active-probe) profile=active; shift ;;
     --timer-index-restart-probe) profile=timer-index-restart-probe; shift ;;
+    --boxed-candidate-call-probe) profile=boxed-candidate-call-probe; shift ;;
     --boxed-candidate-values-probe) profile=boxed-candidate-values-probe; shift ;;
     --boxed-candidate-result-probe) profile=boxed-candidate-result-probe; shift ;;
     --boxed-candidate-event-owner-probe) profile=boxed-candidate-event-owner-probe; shift ;;
@@ -182,6 +183,34 @@ cd "$work"
           (bvp_cell 2 "laxis_reader_cr_cell_slot_new")
           (bvp_stock_header 2 "laxis_reader_worker_child_header")))
         ".text\n.global main\n.set main,laxis_reader_boxed_candidate_values_probe\n")))
+
+(defn emit-boxed-candidate-call-probe (src)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")
+          (bvp_map 6 "mmap") (bvp_unmap 2 "munmap")
+          (bcv_scalar 3 "laxis_arena_scalar")
+          (bvp_cons 3 "laxis_arena_cons")
+          (bvp_closure 3 "laxis_native_closure_slot_new")
+          (bvp_cell 2 "laxis_reader_cr_cell_slot_new")
+          (bvp_stock_header 2 "laxis_reader_worker_child_header")
+          (bcp_cell_read 2 "laxis_reader_cr_cell_slot_read")
+          (bcp_pair_value 2 "laxis_arena_scalar_payload")
+          (bcv_dispatch_one 3 "laxis_fixture_bcv_dispatch_one")
+          (bcp_descriptor_addr 0 "laxis_fixture_bcp_descriptor_addr")
+          (bcp_witness_addr 0 "laxis_fixture_bcp_witness_addr")
+          (bcp_binary_addr 0 "laxis_fixture_bcp_binary_addr")
+          (bcp_binary_witness_addr 0 "laxis_fixture_bcp_binary_witness_addr")))
+        ".text\n.global main\n.set main,laxis_reader_boxed_candidate_call_probe\n"
+        "laxis_fixture_bcv_dispatch_one:\n    stp x29,x30,[sp,#-32]!\n    str x2,[sp,#16]\n    add x2,sp,#16\n    mov x3,#1\n"
+        "    bl laxis_native_closure_dispatch\n    ldp x29,x30,[sp],#32\n    ret\n"
+        "laxis_fixture_bcp_descriptor_addr:\n    adrp x0,.Lbcp_descriptor\n    add x0,x0,:lo12:.Lbcp_descriptor\n    ret\n"
+        "laxis_fixture_bcp_witness_addr:\n    adrp x0,.Lbcp_witness\n    add x0,x0,:lo12:.Lbcp_witness\n    ret\n"
+        ".section .rodata\n.balign 8\n.Lbcp_descriptor:\n.quad 1,1,laxis_reader_bcp_proof_entry\n"
+        ".Lbcp_witness:\n.quad .Lbcp_descriptor,1,1,laxis_reader_bcp_proof_entry\n"
+        ".Lbcp_binary:\n.quad 2,0,laxis_reader_bcp_proof_entry\n"
+        ".Lbcp_binary_witness:\n.quad .Lbcp_binary,2,0,laxis_reader_bcp_proof_entry\n"
+        ".text\nlaxis_fixture_bcp_binary_addr:\n    adrp x0,.Lbcp_binary\n    add x0,x0,:lo12:.Lbcp_binary\n    ret\n"
+        "laxis_fixture_bcp_binary_witness_addr:\n    adrp x0,.Lbcp_binary_witness\n    add x0,x0,:lo12:.Lbcp_binary_witness\n    ret\n")))
 
 (defn indexed-timer-wrap (original alternate)
     (text+ ".global __wrap_" original "\n.set __wrap_" original ",laxis_reader_" alternate "\n"))
@@ -547,6 +576,9 @@ if [[ $profile == voice ]]; then
 )" > generated.S
 elif [[ $profile == structure ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
+)" > generated.S
+elif [[ $profile == boxed-candidate-call-probe ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-call-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_geometry,native_boxed_candidate_values,native_boxed_candidate_call}.lxs "$root/tests/"{native-boxed-candidate-values-probe,native-boxed-candidate-call-probe}.lxs)
 )" > generated.S
 elif [[ $profile == boxed-candidate-values-probe ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-values-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_geometry,native_boxed_candidate_values}.lxs "$root/tests/native-boxed-candidate-values-probe.lxs")

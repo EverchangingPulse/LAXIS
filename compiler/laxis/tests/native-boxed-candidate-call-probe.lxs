@@ -1,0 +1,41 @@
+; Drive the unchanged native closure frame using a linked immutable fixture
+; descriptor/witness. The fixture entry is LAXIS compiled to AArch64 and
+; reads a captured real lexical cell in the expanded arena.
+(defn bcp_proof_entry ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (let ((arena (+ env (bcg_arena_offset))) (arg (word_buffer_get args 0 2))
+              (cell (word_buffer_get args 1 2)))
+            (let ((captured (bcp_cell_read arena cell)))
+                (if (= arg 0) -73
+                    (if (= (bcp_pair_value arena arg) 777) 32769
+                        (if (if (= (bcp_pair_value arena captured) 41)
+                                (= (bcp_pair_value arena arg) 1) 0)
+                            (bcv_scalar arena 3 42) -72)))))
+        -51))
+(defn bcp_check ((base :i64) (arena :i64) (r :i64) (closure :i64)) :i64
+    (let ((arg (bcv_box_id r 90 base 1)) (bad (bcv_box_id r 90 base 777))
+          (w (bcp_witness_addr)))
+        (if (= (bcv_invoke_one r 90 base closure arg w) 16391)
+            (if (= (bcv_positive_word r 90 base 16391) 42)
+                (if (= (bcv_invoke_one r 90 base closure 0 w) -73)
+                    (if (= (bcv_invoke_one r 90 base closure bad w) -52)
+                        (if (= (bcv_invoke_one r 90 base closure 32769 w) -52)
+                            (if (= (bcv_invoke_one r 89 base closure arg w) -52)
+                                (if (= (bcv_invoke_one r 90 (+ base 8) closure arg w) -52)
+                                    (if (= (bcv_invoke_one r 90 base closure arg r) -52)
+                                        (let ((binary (bvp_closure arena (bcp_binary_addr) 0)))
+                                            (= (bcv_invoke_one r 90 base binary arg (bcp_binary_witness_addr)) -51)) 0) 0) 0) 0) 0) 0) 0) 0)))
+(defn bcp_run ((base :i64)) :i64
+    (let ((r (bvp_r)) (arena (+ base (bcg_arena_offset))))
+        (if (= (bvp_open r base 90) 0)
+            (if (= (bvp_fill arena 0) 0)
+                (let ((captured (bcv_box_id r 90 base 41)))
+                    (let ((cell (bvp_cell arena captured)))
+                        (let ((list_cell (bvp_cons arena cell 0)))
+                            (let ((closure (bvp_closure arena (bcp_descriptor_addr) list_cell)))
+                                (if (= closure 16388) (bcp_check base arena r closure) 0))))) 0) 0)))
+(defn boxed_candidate_call_probe () :i64
+    (let ((base (bvp_map 0 (bcg_span) 3 34 -1 0)))
+        (if (< 0 base)
+            (let ((ok (bcp_run base)))
+                (if (= (bvp_unmap base (bcg_span)) 0) (if ok 0 121) 122)) 123)))
