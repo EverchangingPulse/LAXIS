@@ -358,7 +358,7 @@ LXS
         if [[ $mixed_retention == true ]]; then
             cp "$root/android-runtime/studio_sparse_owner_storage.lxs" mixed-owner-storage.lxs
             cp "$root/android-runtime/studio_sparse_live_owner.lxs" mixed-sparse-env.lxs
-            for unit in reservation retained_row cleanup_handoff cleanup_pump cleanup_admission mixed_retention; do
+            for unit in reservation retained_row cleanup_handoff cleanup_pump cleanup_admission cleanup_pool mixed_retention; do
                 cat "$root/android-runtime/native_worker_${unit}.lxs"; printf '
 '
             done > mixed-worker-retention.lxs

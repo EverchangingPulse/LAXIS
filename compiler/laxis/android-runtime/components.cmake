@@ -268,6 +268,7 @@ function(laxis_generate_workspace_seed target)
                     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_cleanup_handoff.lxs"
                     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_cleanup_pump.lxs"
                     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_cleanup_admission.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_cleanup_pool.lxs"
                     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_mixed_retention.lxs")
             endif()
             if(seed_CONSOLE_ASSETS)

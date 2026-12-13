@@ -58,7 +58,7 @@ if [[ $profile == retained ]]; then
 )" "($(cat "$root/tests/native-stock-worker-disposal.lxs")
 )" >> generated.S
     "$bootstrap" call-task "$work/compiler.lxs" emit-cleanup-admission-fixture \
-        "($(cat "$runtime/native_worker_cleanup_admission.lxs" "$root/tests/native-worker-cleanup-admission.lxs")
+        "($(cat "$runtime/native_worker_cleanup_admission.lxs" "$runtime/native_worker_cleanup_pool.lxs" "$root/tests/native-worker-cleanup-admission.lxs" "$root/tests/native-worker-cleanup-pool.lxs")
 )" >> generated.S
     test -s generated.S
     sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

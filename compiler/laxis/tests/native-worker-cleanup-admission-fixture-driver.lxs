@@ -64,6 +64,8 @@
               (fixture_pump_fail_next_wake 0 "fixture_pump_fail_next_wake")
               (fixture_cleanup_retry_gate 1 "fixture_cleanup_retry_gate")
               (fixture_cleanup_retry_count 0 "fixture_cleanup_retry_count")
+              (fixture_cleanup_open_gate 0 "fixture_cleanup_open_gate")
+              (fixture_pool_expected 3 "fixture_pool_expected")
               (worker_cleanup_pump_notify 2 "laxis_reader_worker_cleanup_pump_notify")
               (pump_test_expect 3 "laxis_reader_pump_test_expect")
               (fixture_pump_wait_count 0 "fixture_pump_wait_count")

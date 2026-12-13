@@ -1,0 +1,159 @@
+; Native pool proof. One real Bionic join stays blocked while a second
+; pump independently joins and releases another admitted batch.
+(defn pool_test_idle ((queue :i64) (left :i64)) :i64
+    (if (= (worker_cleanup_word queue 1) 0) 1
+        (if (< 0 left)
+            (let ((paused (worker_pump_pause 1000000))) (pool_test_idle queue (- left 1)))
+            0)))
+
+(defn pool_test_wait_join ((n :i64) (left :i64)) :i64
+    (if (< (fixture_join_attempts) n)
+        (if (< 0 left)
+            (let ((paused (worker_pump_pause 1000000))) (pool_test_wait_join n (- left 1)))
+            0)
+        1))
+
+(defn pool_test_start ((state :i64) (batch :i64) (child :i64)) :i64
+    (let ((init (worker_state_init state)))
+        (if (= (worker_state_configure state 2 0) 2)
+            (let ((launched (admission_test_launch_row state batch 0 child (fixture_cleanup_worker_address))))
+                (if (< 0 launched)
+                    (word_buffer_set batch 288 (worker_batch_words) -55)
+                    launched))
+            -52)))
+
+(defn pool_test_seal ((queue :i64) (batch :i64) (state :i64)) :i64
+    (let ((sealed (worker_cleanup_pump_seal queue batch state (worker_cleanup_word queue 6) -55)))
+        (if (= sealed 0)
+            (let ((disposed (fixture_admission_unmap state 4096)))
+                (if (= disposed 0)
+                    (worker_cleanup_pump_notify (worker_cleanup_pool_pump queue) queue) -53))
+            sealed)))
+
+(defn pool_test_reuse ((pool :i64) (table :i64) (queue :i64) (old :i64) (actor :i64)) :i64
+    (let ((batch (fixture_map (worker_batch_span_bytes))))
+        (if (< 0 batch)
+            (let ((chosen (worker_cleanup_pool_admit pool batch actor 0)))
+                (if (= chosen queue)
+                    (let ((fresh (worker_cleanup_word chosen 6)))
+                        (if (if (< old fresh)
+                                (= (worker_cleanup_pump_seal chosen batch actor old 0) -50) 0)
+                            (let ((configured (fixture_pool_expected batch 0 (worker_batch_span_bytes))))
+                                (if (= (worker_cleanup_pump_seal chosen batch actor fresh 0) 0)
+                                    (if (pool_test_idle chosen 2000)
+                                        (if (= (fixture_mapped batch) 0) 0 25) 24)
+                                    23))
+                            22))
+                    21))
+            20)))
+
+(defn pool_test_finish_pair ((pool :i64) (table :i64) (queue_a :i64) (queue_b :i64)
+                             (batch_a :i64) (batch_b :i64) (old :i64) (actor :i64)) :i64
+    (if (pool_test_idle queue_b 2000)
+        (let ((b_done (= (fixture_mapped batch_b) 0))
+              (a_pending (fixture_mapped batch_a))
+              (opened (fixture_cleanup_open_gate)))
+            (if (if b_done (= a_pending 1) 0)
+                (if (pool_test_idle queue_a 2000)
+                    (if (if (= (worker_cleanup_word queue_a 8) -55)
+                            (if (= (worker_cleanup_word queue_b 8) -55)
+                                (= (fixture_mapped batch_a) 0) 0) 0)
+                        (let ((all (worker_reserve_rows table 9001 9002 31)))
+                            (if (< 0 all)
+                                (if (= (worker_release_rows table 9001 9002 all 31) 0)
+                                    (pool_test_reuse pool table queue_a old actor) 19)
+                                18))
+                        17)
+                    16)
+                15))
+        14))
+
+(defn pool_test_other ((pool :i64) (table :i64) (queue_a :i64) (batch_a :i64)
+                       (batch_b :i64) (child_b :i64) (state_a :i64) (state_b :i64)) :i64
+    (let ((queue_b (worker_cleanup_pool_admit pool batch_b state_b 30))
+          (old (worker_cleanup_word queue_a 6)))
+        (if (= queue_b (worker_cleanup_pool_queue pool 1))
+            (if (if (= (worker_reserve_rows table 9001 9002 1) -53)
+                    (= (worker_cleanup_pump_seal queue_b batch_b state_b old -55) -50) 0)
+                (if (= (pool_test_start state_b batch_b child_b) 0)
+                    (let ((opened (fixture_cleanup_open_second_gate)))
+                        (if (= (pool_test_seal queue_b batch_b state_b) 0)
+                            (pool_test_finish_pair pool table queue_a queue_b batch_a batch_b old state_a)
+                            13))
+                    12)
+                11)
+            10)))
+
+(defn cleanup_pool_blocked_test () :i64
+    (let ((pool (worker_cleanup_pool_storage)) (table (worker_cleanup_pool_table (worker_cleanup_pool_storage)))
+          (batch_a (fixture_map (worker_batch_span_bytes))) (batch_b (fixture_map (worker_batch_span_bytes)))
+          (child_a (fixture_map (worker_child_span_bytes))) (child_b (fixture_map (worker_child_span_bytes)))
+          (state_a (fixture_map 4096)) (state_b (fixture_map 4096)))
+        (if (if (< 0 batch_a) (if (< 0 batch_b) (if (< 0 child_a) (if (< 0 child_b)
+                (if (< 0 state_a) (< 0 state_b) 0) 0) 0) 0) 0)
+            (let ((queue_a (worker_cleanup_pool_admit pool batch_a state_a 1))
+                  (a (fixture_expected child_a (worker_child_span_bytes) child_a))
+                  (b (fixture_cleanup_expected 0 (worker_batch_span_bytes)))
+                  (c (fixture_cleanup_multi_expected child_b (worker_child_span_bytes)))
+                  (maps (fixture_pool_expected batch_a batch_b (worker_batch_span_bytes))))
+                (if (= queue_a pool)
+                    (if (= (pool_test_start state_a batch_a child_a) 0)
+                        (if (= (pool_test_seal queue_a batch_a state_a) 0)
+                            (if (= (pool_test_wait_join 2 2000) 1)
+                                (pool_test_other pool table queue_a batch_a batch_b child_b state_a state_b) 5)
+                            4)
+                        3)
+                    2))
+            1)))
+
+
+(defn pool_test_capacity_fill ((pool :i64) (table :i64) (roots :i64) (index :i64)) :i64
+    (if (= index (worker_cleanup_pool_slots)) 0
+        (let ((batch (fixture_map (worker_batch_span_bytes))))
+            (if (< 0 batch)
+                (let ((queue (worker_cleanup_pool_admit pool batch (+ 1001 index) 0)))
+                    (if (= queue (worker_cleanup_pool_queue pool index))
+                        (let ((stored (word_buffer_set roots index 16 batch)))
+                            (pool_test_capacity_fill pool table roots (+ index 1)))
+                        32))
+                31))))
+
+(defn pool_test_capacity_drain ((pool :i64) (roots :i64) (index :i64)) :i64
+    (if (= index (worker_cleanup_pool_slots)) 0
+        (let ((batch (word_buffer_get roots index 16)) (queue (worker_cleanup_pool_queue pool index)))
+            (let ((mapped (fixture_pool_expected batch 0 (worker_batch_span_bytes))))
+                (if (= (worker_cleanup_pump_seal queue batch (+ 1001 index)
+                                        (worker_cleanup_word queue 6) 0) 0)
+                    (if (pool_test_idle queue 2000)
+                        (if (= (fixture_mapped batch) 0)
+                            (pool_test_capacity_drain pool roots (+ index 1)) 42)
+                        41)
+                    40)))))
+
+(defn pool_test_capacity_full ((pool :i64) (table :i64) (roots :i64)) :i64
+    (let ((overflow (fixture_map (worker_batch_span_bytes)))
+          (spawns (fixture_pump_spawn_count)))
+        (if (< 0 overflow)
+            (if (if (= (worker_cleanup_pool_admit pool overflow 9001 0) -50)
+                    (= (fixture_pump_spawn_count) spawns) 0)
+                (let ((all (worker_reserve_rows table overflow 9001 31)))
+                    (if (< 0 all)
+                        (let ((released (worker_release_rows table overflow 9001 all 31))
+                              (closed (fixture_admission_unmap overflow (worker_batch_span_bytes))))
+                            (if (if (= released 0) (= closed 0) 0)
+                                (pool_test_capacity_drain pool roots 0) 38))
+                        37))
+                36)
+            35)))
+
+(defn cleanup_pool_capacity_test () :i64
+    (let ((pool (worker_cleanup_pool_storage)) (table (worker_cleanup_pool_table (worker_cleanup_pool_storage)))
+          (roots (static_word_buffer 16)))
+        ; Production reuses already-created pumps; run another generation
+        ; after the blocked-join proof, then fill every remaining slot.
+        (let ((filled (pool_test_capacity_fill pool table roots 0)))
+            (if (= filled 0) (pool_test_capacity_full pool table roots) filled))))
+
+(defn cleanup_pool_test () :i64
+    (let ((blocked (cleanup_pool_blocked_test)))
+        (if (= blocked 0) (cleanup_pool_capacity_test) blocked)))

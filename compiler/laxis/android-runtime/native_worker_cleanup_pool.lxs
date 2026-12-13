@@ -1,0 +1,71 @@
+; Process-owned cleanup slots, bounded by the 16 live Studio owner tokens.
+; Every slot has its own lazily started detached pump, so a blocked join
+; never blocks dispatch of another slot. All slots share one 31-row table.
+(defn worker_cleanup_pool_slots () :i64 16)
+(defn worker_cleanup_pool_stride () :i64 (+ (worker_cleanup_words) (worker_pump_words)))
+(defn worker_cleanup_pool_slot_words () :i64 (* (worker_cleanup_pool_slots) (worker_cleanup_pool_stride)))
+(defn worker_cleanup_pool_words () :i64 (+ (worker_cleanup_pool_slot_words) (worker_reservation_words)))
+(defn worker_cleanup_pool_storage () :i64 (static_word_buffer 6093))
+
+(defn worker_cleanup_pool_table ((pool :i64)) :i64
+    (+ pool (* 8 (worker_cleanup_pool_slot_words))))
+
+(defn worker_cleanup_pool_queue ((pool :i64) (index :i64)) :i64
+    (+ pool (* 8 (* index (worker_cleanup_pool_stride)))))
+
+(defn worker_cleanup_pool_pump ((queue :i64)) :i64
+    (+ queue (* 8 (worker_cleanup_words))))
+
+(defn worker_cleanup_pool_ready ((pump :i64) (queue :i64)) :i64
+    (if (= (worker_pump_load (worker_pump_state pump)) 2)
+        (if (= (worker_pump_queue pump) queue) 0 -52)
+        (worker_cleanup_pump_notify pump queue)))
+
+(defn worker_cleanup_pool_claimed ((pump :i64) (queue :i64) (table :i64)
+                                   (batch :i64) (actor :i64) (rows :i64)) :i64
+    (if (if (= (worker_cleanup_word queue 1) 0) (= (worker_cleanup_word queue 2) 0) 0)
+        (let ((ticket (worker_cleanup_pump_admit_locked pump queue table batch actor rows)))
+            ; Phase six belongs to the exact actor until it seals. The
+            ; caller can read its authenticated ticket from this queue.
+            (if (< 0 ticket) queue ticket))
+        0))
+
+(defn worker_cleanup_pool_slot ((queue :i64) (table :i64) (batch :i64)
+                                (actor :i64) (rows :i64)) :i64
+    (if (= (worker_cleanup_word queue 1) 0)
+        (let ((pump (worker_cleanup_pool_pump queue)))
+            (let ((ready (worker_cleanup_pool_ready pump queue)))
+                (if (= ready 0)
+                    (if (= (worker_reservation_claim queue) 1)
+                        (let ((admitted (worker_cleanup_pool_claimed pump queue table batch actor rows)))
+                            (let ((unlocked (worker_reservation_unlock queue))) admitted))
+                        0)
+                    (if (= ready -50) 0 ready))))
+        0))
+
+(defn worker_cleanup_pool_select ((pool :i64) (table :i64) (batch :i64)
+                                  (actor :i64) (rows :i64) (index :i64)) :i64
+    (if (= index (worker_cleanup_pool_slots)) -50
+        (let ((result (worker_cleanup_pool_slot (worker_cleanup_pool_queue pool index)
+                          table batch actor rows)))
+            ; A zero is a busy slot; a shared reservation failure must
+            ; not fan out into duplicate attempts or start extra pumps.
+            (if (= result 0)
+                (worker_cleanup_pool_select pool table batch actor rows (+ index 1))
+                result))))
+
+(defn worker_cleanup_pool_admit ((pool :i64) (batch :i64) (actor :i64) (rows :i64)) :i64
+    (if (if (< 0 actor) (if (< rows 0) 0 (< rows 32)) 0)
+        (let ((bw (word_div (worker_batch_span_bytes) 8)))
+            (if (worker_retained_disjoint pool (worker_cleanup_pool_words) batch bw)
+                (worker_cleanup_pool_select pool (worker_cleanup_pool_table pool) batch actor rows 0)
+                -52))
+        -52))
+
+(defn worker_cleanup_pool_owner_retained ((pool :i64) (owner :i64) (index :i64)) :i64
+    (if (= index (worker_cleanup_pool_slots)) 0
+        (let ((queue (worker_cleanup_pool_queue pool index)))
+            (let ((phase (worker_cleanup_word queue 1)))
+                (if (if (if (= phase 6) 1 (= phase 7))
+                        (= (worker_cleanup_word queue 5) owner) 0)
+                    1 (worker_cleanup_pool_owner_retained pool owner (+ index 1)))))))

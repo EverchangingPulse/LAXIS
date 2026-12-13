@@ -77,7 +77,23 @@ fixture_cleanup_retry_count:
   add x9,x9,#40
   ldar x0,[x9]
   ret
+fixture_pool_expected:
+  adr x9,.Ltest_pool_maps
+  stp x0,x1,[x9]
+  str x2,[x9,#16]
+  mov x0,#0
+  ret
 fixture_cleanup_unmap:
+  adr x9,.Ltest_pool_maps
+  ldr x10,[x9,#16]
+  cmp x1,x10
+  b.ne 2f
+  ldp x10,x11,[x9]
+  cmp x0,x10
+  b.eq munmap
+  cmp x0,x11
+  b.eq munmap
+2:
   adr x9,.Lcleanup_state
   ldp x10,x11,[x9,#24]
   cmp x0,x10
@@ -164,6 +180,8 @@ fixture_cleanup_wait_for_join:
 .p2align 3
 .Lcleanup_state:
   .zero 88
+.Ltest_pool_maps:
+  .zero 24
 ")
 
 (defn emit-cleanup-fixture (src)

@@ -35,8 +35,13 @@ main:
   b 1f
 6:
   bl laxis_reader_cleanup_admission_test
-  cbz x0,1f
+  cbz x0,7f
   add x0,x0,#30
+  b 1f
+7:
+  bl laxis_reader_cleanup_pool_test
+  cbz x0,1f
+  add x0,x0,#150
 1:
   ldp x29,x30,[sp],#16
   ret
