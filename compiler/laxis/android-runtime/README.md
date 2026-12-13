@@ -736,3 +736,23 @@ candidate being verified. The CLI exits 0 on success; 20 means bad
 arguments, 21 an unavailable ELF, 22 an invalid pin frame, 23 an invalid
 Editor shape/owner, 24 an import-pin mismatch, and 25 a teardown failure.
 This profile is opt-in. The default Gradle role checks are unchanged.
+
+### Isolated indexed timer storage
+
+The private LAXIS timer storage proof uses 742,272 bytes per explicitly
+supplied zeroed owner. It supports 10,000 live rows with a stable slot
+free chain, a heap keyed by (due time, original registration ID), and a
+bounded ID index using backward-shift deletion, not persistent tombstones.
+The rows reserve opaque numbers; they do not represent rooted callbacks.
+Preflight validates delay/ID bounds, destination disjointness and periodic
+deadline overflow before publication. A failed drain can end without
+fast-forwarding the clock; nested and over-budget drains are rejected.
+
+The focused ARM64 probe schedules 10,000 periodic rows; it checks all
+100,000 private invocations in ten stable rounds and rejects an additional
+one, then verifies capacity reuse, wrapped index collision deletion,
+one-shot retirement, and clock/deadline/ID errors. Compile with the
+assembly builder's --timer-index-storage-probe mode and link only the
+probe statically with bionic-test-tls.S. This is not a production Studio
+attach, a callback/rooting proof, a wall-clock scheduler, or an arena
+capacity change.

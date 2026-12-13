@@ -8,6 +8,8 @@ case ${1:-} in
     --scalar-owner-test) profile=scalar-owner-test; shift ;;
     --scalar-owner) profile=scalar-owner; shift ;;
     --active-probe) profile=active; shift ;;
+    --timer-index-storage) profile=timer-index-storage; shift ;;
+    --timer-index-storage-probe) profile=timer-index-storage-probe; shift ;;
     --elf-object) profile=elf-object; shift ;;
     --elf-local-link) profile=elf-local-link; shift ;;
     --elf-cross-link) profile=elf-cross-link; shift ;;
@@ -90,6 +92,11 @@ cd "$work"
 
 (defn emit-elf-object (src)
     (list true (arm64-standalone-reader-unit (read src) nil)))
+
+(defn emit-timer-index-storage (src probe)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")))
+        (if (eq? probe "yes") ".text\n.global main\n.set main,laxis_reader_timer_index_probe_main\n" ""))))
 
 (defn emit-elf-local-link (src)
     (list true (arm64-standalone-reader-unit (read src)
@@ -349,6 +356,12 @@ if [[ $profile == voice ]]; then
 elif [[ $profile == structure ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
 )" > generated.S
+elif [[ $profile == timer-index-storage || $profile == timer-index-storage-probe ]]; then
+    probe=no
+    if [[ $profile == timer-index-storage-probe ]]; then probe=yes; fi
+    "$bootstrap" call-task "$work/compiler.lxs" emit-timer-index-storage "($(cat "$root/android-runtime/native_timer_index_storage.lxs")
+$(if [[ $probe == yes ]]; then cat "$root/tests/native-timer-index-storage-probe.lxs"; fi)
+)" "$probe" > generated.S
 elif [[ $profile == elf-local-link-probe ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-elf-local-link-probe "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/android-runtime/studio_elf_local_link.lxs" "$root/tests/studio-elf-local-link-probe.lxs")
 )" > generated.S

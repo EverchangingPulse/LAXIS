@@ -1,0 +1,188 @@
+; Isolated 10,000-entry timer storage. Trusted owner supplies one private,
+; aligned zeroed span; opaque payloads here are not managed callback roots.
+; No clock I/O, callbacks, arena or production session attachment.
+; Header magic, live, next-id, time, free-head(+1), virgin, busy, target, spent.
+; Stable slots contain id, due, period, payload, heap position OR free-next.
+; Heap and ID index store slot+1 (zero means vacant).
+
+(defn ti_words () :i64 92784)
+(defn ti_header ((q :i64) (i :i64)) :i64 (word_buffer_get q i (ti_words)))
+(defn ti_set ((q :i64) (i :i64) (x :i64)) :i64 (word_buffer_set q i (ti_words) x))
+(defn ti_slot ((slot :i64) (f :i64)) :i64 (+ (+ 16 (* slot 5)) f))
+(defn ti_row ((q :i64) (slot :i64) (f :i64)) :i64 (ti_header q (ti_slot slot f)))
+(defn ti_put ((q :i64) (slot :i64) (f :i64) (x :i64)) :i64 (ti_set q (ti_slot slot f) x))
+(defn ti_heap ((q :i64) (p :i64)) :i64 (- (ti_header q (+ 50016 p)) 1))
+(defn ti_hset ((q :i64) (p :i64) (slot :i64)) :i64
+    (let ((a (ti_set q (+ 50016 p) (+ slot 1)))) (ti_put q slot 4 p)))
+
+(defn ti_magic () :i64 5498704197976141148)
+(defn ti_blank ((q :i64) (at :i64)) :i64
+    (if (= at (ti_words)) 1
+        (if (= (ti_header q at) 0) (ti_blank q (+ at 1)) 0)))
+(defn timer_index_attach ((q :i64) (words :i64)) :i64
+    (if (if (= words (ti_words)) (word_buffer_valid q words) 0)
+        (if (ti_blank q 0)
+            (let ((a (ti_set q 2 1))) (ti_set q 0 (ti_magic))) -52)
+        -52))
+(defn ti_ready ((q :i64)) :i64
+    (if (word_buffer_valid q (ti_words)) (= (ti_header q 0) (ti_magic)) 0))
+
+(defn ti_home ((id :i64)) :i64
+    (bit-and (bit-xor id (word_div id 32768)) 32767))
+(defn ti_distance ((home :i64) (cell :i64)) :i64 (bit-and (- cell home) 32767))
+(defn ti_cell ((q :i64) (p :i64)) :i64 (ti_header q (+ 60016 p)))
+(defn ti_cell_put ((q :i64) (p :i64) (v :i64)) :i64 (ti_set q (+ 60016 p) v))
+(defn ti_find ((q :i64) (id :i64) (p :i64) (n :i64)) :i64
+    (if (< n 32768)
+        (let ((hit (ti_cell q p)))
+            (if (= hit 0) p
+                (if (= (ti_row q (- hit 1) 0) id) p
+                    (ti_find q id (bit-and (+ p 1) 32767) (+ n 1)))))
+        -52))
+
+; Backward-shift deletion preserves every probe chain after slot reuse.
+(defn ti_delete_walk ((q :i64) (hole :i64) (next :i64) (n :i64)) :i64
+    (if (< n 32768)
+        (let ((value (ti_cell q next)))
+            (if (= value 0) (ti_cell_put q hole 0)
+                (let ((home (ti_home (ti_row q (- value 1) 0)))
+                      (after (bit-and (+ next 1) 32767)))
+                    (if (< (ti_distance home hole) (ti_distance home next))
+                        (let ((moved (ti_cell_put q hole value)))
+                            (ti_delete_walk q next after (+ n 1)))
+                        (ti_delete_walk q hole after (+ n 1))))))
+        -52))
+(defn ti_delete ((q :i64) (p :i64)) :i64
+    (ti_delete_walk q p (bit-and (+ p 1) 32767) 0))
+
+(defn ti_before ((q :i64) (a :i64) (b :i64)) :i64
+    (let ((da (ti_row q a 1)) (db (ti_row q b 1)))
+        (if (< da db) 1 (if (= da db) (< (ti_row q a 0) (ti_row q b 0)) 0))))
+(defn ti_swap ((q :i64) (a :i64) (b :i64)) :i64
+    (let ((aa (ti_heap q a)) (bb (ti_heap q b)))
+        (let ((x (ti_hset q b aa))) (ti_hset q a bb))))
+(defn ti_up ((q :i64) (p :i64)) :i64
+    (if (< 0 p)
+        (let ((parent (word_div (- p 1) 2)))
+            (if (ti_before q (ti_heap q p) (ti_heap q parent))
+                (let ((swapped (ti_swap q p parent))) (ti_up q parent)) 0))
+        0))
+(defn ti_down ((q :i64) (p :i64) (n :i64)) :i64
+    (let ((left (+ (* p 2) 1)))
+        (if (< left n)
+            (let ((right (+ left 1)))
+                (let ((child (if (if (< right n)
+                                  (ti_before q (ti_heap q right) (ti_heap q left)) 0)
+                               right left)))
+                    (if (ti_before q (ti_heap q child) (ti_heap q p))
+                        (let ((swapped (ti_swap q p child))) (ti_down q child n)) 0)))
+            0)))
+(defn ti_repair ((q :i64) (p :i64) (n :i64)) :i64
+    (if (if (< 0 p) (ti_before q (ti_heap q p) (ti_heap q (word_div (- p 1) 2))) 0)
+        (ti_up q p)
+        (ti_down q p n)))
+
+(defn ti_clear ((q :i64) (slot :i64)) :i64
+    (let ((a (ti_put q slot 0 0)) (b (ti_put q slot 1 0))
+          (c (ti_put q slot 2 0)) (d (ti_put q slot 3 0))
+          (e (ti_put q slot 4 (ti_header q 4))))
+        (ti_set q 4 (+ slot 1))))
+(defn ti_remove ((q :i64) (cell :i64) (slot :i64)) :i64
+    (let ((position (ti_row q slot 4)) (last (- (ti_header q 1) 1)))
+        (let ((a (ti_delete q cell)))
+            (let ((b (if (< position last) (ti_hset q position (ti_heap q last)) 0))
+                  (c (ti_set q (+ 50016 last) 0)) (d (ti_set q 1 last))
+                  (e (ti_clear q slot)))
+                (if (< position last) (ti_repair q position last) 0)))))
+(defn ti_claim ((q :i64)) :i64
+    (let ((head (ti_header q 4)))
+        (if (= head 0)
+            (let ((fresh (ti_header q 5)))
+                (let ((claimed (ti_set q 5 (+ fresh 1)))) fresh))
+            (let ((slot (- head 1)))
+                (let ((popped (ti_set q 4 (ti_row q slot 4)))) slot)))))
+(defn ti_insert ((q :i64) (id :i64) (due :i64) (period :i64) (payload :i64)) :i64
+    (let ((cell (ti_find q id (ti_home id) 0)) (i (ti_header q 1)))
+        (if (< cell 0) cell
+            (let ((slot (ti_claim q)))
+                (let ((a (ti_put q slot 0 id)) (b (ti_put q slot 1 due))
+                      (c (ti_put q slot 2 period)) (d (ti_put q slot 3 payload))
+                      (e (ti_hset q i slot)) (f (ti_cell_put q cell (+ slot 1)))
+                      (g (ti_set q 1 (+ i 1))) (h (ti_set q 2 (+ id 1))))
+                    (let ((up (ti_up q i))) id))))))
+(defn ti_sum ((a :i64) (b :i64)) :i64
+    (if (< (- 9223372036854775807 b) a) -6 (+ a b)))
+(defn timer_index_schedule ((q :i64) (delay :i64) (periodic :i64) (payload :i64)) :i64
+    (if (if (ti_ready q) (if (< 0 payload) (if (= periodic 0) 1 (= periodic 1)) 0) 0)
+        (if (if (< delay 1) 1 (< 3600000 delay)) -2
+            (let ((id (ti_header q 2)) (due (ti_sum (ti_header q 3) delay)))
+                (if (= id 9223372036854775807) -8
+                    (if (= (ti_header q 1) 10000) -4
+                        (if (< due 0) due
+                            (ti_insert q id due (if periodic delay 0) payload))))))
+        -52))
+(defn timer_index_cancel ((q :i64) (id :i64)) :i64
+    (if (ti_ready q)
+        (if (< 0 id)
+            (let ((c (ti_find q id (ti_home id) 0)))
+                (if (< c 0) c
+                    (let ((slot (ti_cell q c)))
+                        (if (= slot 0) 0
+                            (let ((removed (ti_remove q c (- slot 1)))) 1)))))
+            0)
+        -52))
+
+; The transaction stores a due-row snapshot only after bounds checks.
+; Production code must hold the payload as a genuine rooted callback before
+; mutating the queue. This storage-only proof does not provide such rooting.
+(defn timer_index_begin ((q :i64) (duration :i64)) :i64
+    (if (ti_ready q)
+        (if (ti_header q 6) -7
+            (if (if (< duration 0) 1 (< 3600000 duration)) -2
+                (let ((target (ti_sum (ti_header q 3) duration)))
+                    (if (< target 0) target
+                        (let ((a (ti_set q 7 target)) (b (ti_set q 8 0)))
+                            (ti_set q 6 1))))))
+        -52))
+(defn ti_due_slot ((q :i64)) :i64
+    (if (< 0 (ti_header q 1))
+        (let ((slot (ti_heap q 0)))
+            (if (< (ti_header q 7) (ti_row q slot 1)) -1 slot))
+        -1))
+(defn ti_output_ok ((q :i64) (out :i64)) :i64
+    (if (word_buffer_valid out 4)
+        (if (< out q) (ti_span_before out 32 q) (ti_span_before q (* (ti_words) 8) out)) 0))
+(defn ti_span_before ((a :i64) (span :i64) (b :i64)) :i64
+    (= (< b (+ a span)) 0))
+(defn ti_take ((q :i64) (slot :i64) (out :i64)) :i64
+    (let ((id (ti_row q slot 0)) (due (ti_row q slot 1))
+          (period (ti_row q slot 2)) (payload (ti_row q slot 3)))
+        (let ((next (if (= period 0) 0 (ti_sum due period)))
+              (cell (ti_find q id (ti_home id) 0)))
+            (if (< next 0) next
+                (if (< cell 0) cell
+                    (let ((a (word_buffer_set out 0 4 id))
+                          (b (word_buffer_set out 1 4 due))
+                          (c (word_buffer_set out 2 4 period))
+                          (d (word_buffer_set out 3 4 payload)))
+                        (let ((move (if (= period 0) (ti_remove q cell slot)
+                                    (let ((changed (ti_put q slot 1 next)))
+                                        (ti_down q 0 (ti_header q 1)))))
+                              (clock (ti_set q 3 due)) (budget (ti_set q 8 (+ 1 (ti_header q 8)))))
+                            id)))))))
+(defn timer_index_take ((q :i64) (out :i64)) :i64
+    (if (if (ti_ready q) (= (ti_header q 6) 1) 0)
+        (if (ti_output_ok q out)
+            (let ((slot (ti_due_slot q)))
+                (if (< slot 0) 0
+                    (if (< (ti_header q 8) 100000) (ti_take q slot out) -5))) -52)
+        -52))
+(defn timer_index_end ((q :i64) (commit :i64)) :i64
+    (if (if (ti_ready q) (= (ti_header q 6) 1) 0)
+        (if (if (= commit 0) 1 (if (= commit 1) (< (ti_due_slot q) 0) 0))
+            (let ((count (ti_header q 8))
+                  (time (if (= commit 1) (ti_set q 3 (ti_header q 7)) 0))
+                  (a (ti_set q 6 0)) (b (ti_set q 7 0)) (c (ti_set q 8 0)))
+                count)
+            -52)
+        -52))
