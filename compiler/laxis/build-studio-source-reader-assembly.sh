@@ -5,13 +5,15 @@ case ${1:-} in
     --voice-lexer) profile=voice; shift ;;
     --structure-spans) profile=structure; shift ;;
     --launch-source-owner) profile=launch-source-owner; shift ;;
+    --scalar-owner-test) profile=scalar-owner-test; shift ;;
+    --scalar-owner) profile=scalar-owner; shift ;;
     --active-probe) profile=active; shift ;;
     --workspace-enumeration) profile=workspace-enumeration; shift ;;
     --heap-live-owner-test) profile=heap-live-test; shift ;;
     --heap-roots-test) profile=heap-test; shift ;;
     --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -228,6 +230,7 @@ cd "$work"
           (native_array_list_add 3 "laxis_reader_array_list_add_value")
           (native_reverse_tail 4 "laxis_reader_native_reverse_tail"))))))
 LXS
+    cat "$root/integrated/managed/arm64-studio-scalar-owner-emitter.lxs"
 } > compiler.lxs
 if [[ $profile == voice ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-voice-lexer "($(cat "$root/android-runtime/studio_voice_lexer.lxs")
@@ -240,6 +243,12 @@ elif [[ $profile == active ]]; then
 )" > generated.S
 elif [[ $profile == launch-source-owner ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-launch-source-owner         "$(cat -- "$root/android-runtime/studio-launch-source-owner.lxs")" > generated.S
+elif [[ $profile == scalar-owner-test ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-scalar-owner-test "($(cat "$root/tests/studio-scalar-owner.lxs")
+)" > generated.S
+elif [[ $profile == scalar-owner ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-scalar-owner "($(cat "$root/android-runtime/studio-scalar-owner.lxs")
+)" > generated.S
 elif [[ $profile == workspace-enumeration ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-workspace-enumeration "($(cat "$root/android-runtime/studio-workspace-enumeration.lxs")
 )" > generated.S

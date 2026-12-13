@@ -538,6 +538,7 @@ trap 'rm -rf -- "$w"' EXIT
 cd "$w"
 "$root/build-studio-layout-preferences-assembly.sh" "$bootstrap" preferences.S
 bash "$root/build-studio-source-reader-assembly.sh" "$bootstrap" source-reader.S
+bash "$root/build-studio-source-reader-assembly.sh" --scalar-owner "$bootstrap" scalar-owner.S
 bash "$root/build-studio-source-reader-assembly.sh" --workspace-enumeration "$bootstrap" workspace-enumeration.S
 bash "$root/build-studio-stock-test-assembly.sh" "$bootstrap" "$studio" stock-test.S
 printf '%s\n' '(defn studio-entry () (list tabs active dark (+ (advance-time-ms 42) (clock-ms)) (if (host-file-present? "ide/layout-preferences.lxd") (host-read "ide/layout-preferences.lxd") nil) (host-file-present? "ide/panel-sizes.lxd") (studio-layout-preferences (host-read "ide/layout-preferences.lxd"))))' > good.lxs
@@ -1401,8 +1402,8 @@ for mode in good fail dispatch; do
     truncate -s 1048577 "$mode/ide/huge.lxd"
     "$root/build-native-workspace-seed-assembly.sh" --native-launch "$mode.lxs" "$bootstrap" "$studio" "$mode.S"
     "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
-        -DLAXIS_STOCK_NATIVE_TEST=1 -Dlisp_entry=laxis_studio_preference_lex_entry -I"$root/android-runtime" "$root/tests-android-studio-native-launch.c" "$mode.S" preferences.S source-reader.S workspace-enumeration.S stock-test.S launch-source-owner.S \
-        "$root"/android-runtime/{native-test-session.c,studio-launch-transport.c,studio-scalar-execution.c,studio-workspace-read.c,layout-preferences-transport.c,workspace-seed-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,activation-data-generated.S,linked-calls-generated.S,linked-function-slots.S} \
+        -DLAXIS_STOCK_NATIVE_TEST=1 -Dlisp_entry=laxis_studio_preference_lex_entry -I"$root/android-runtime" "$root/tests-android-studio-native-launch.c" "$mode.S" preferences.S source-reader.S workspace-enumeration.S stock-test.S launch-source-owner.S scalar-owner.S \
+        "$root"/android-runtime/{native-test-session.c,studio-launch-transport.c,studio-workspace-read.c,layout-preferences-transport.c,workspace-seed-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,activation-data-generated.S,linked-calls-generated.S,linked-function-slots.S} \
         "$root"/standalone-runtime/{value-arena.S,layout-lex-driver.S,studio-layout-lex-generated.S,layout-lexeme.S,layout-token-cursor.S,layout-token-buffer.S} "$root/standalone-proof/bionic-test-tls.S" -lm -o launch
     timeout 15 "$qemu" ./launch "$mode" "$mode"
     if [[ $mode == dispatch ]]; then

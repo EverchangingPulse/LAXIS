@@ -1,0 +1,100 @@
+; Test through the public entry, using the production arena representation.
+(defn scalar_fixture_push ((arena :i64) (word :i64) (tail :i64)) :i64
+    (fixture_pair arena (fixture_word arena 3 word) tail))
+
+(defn scalar_fixture_repeat ((arena :i64) (count :i64) (word :i64) (tail :i64)) :i64
+    (if (= count 0) tail
+        (scalar_fixture_repeat arena (- count 1) word (scalar_fixture_push arena word tail))))
+
+(defn scalar_fixture_exec ((env :i64) (arena :i64) (tail :i64) (expected :i64)) :i64
+    (let ((result (fixture_run env (scalar_fixture_push arena 3573752927 tail))))
+        (if (= (fixture_kind arena result) 3)
+            (= (fixture_payload arena result) expected) 0)))
+
+(defn scalar_fixture_refuse ((env :i64) (arena :i64) (tail :i64)) :i64
+    (let ((words (scalar_fixture_push arena 3573752927 tail)))
+        (let ((before (word_buffer_get arena 0 4)))
+            (if (= (fixture_run env words) -52)
+                (= before (word_buffer_get arena 0 4)) 0))))
+
+(defn scalar_fixture_ops ((env :i64) (arena :i64) (op :i64) (expected :i64)) :i64
+    (let ((ret (scalar_fixture_push arena 3596551104 0)))
+        (let ((tail (scalar_fixture_push arena 4165011433 (scalar_fixture_push arena op ret))))
+            (let ((right (scalar_fixture_push arena 3531604064 tail)))
+                (let ((left (scalar_fixture_push arena 3531604096 (scalar_fixture_push arena 4162785248 right))))
+                    (scalar_fixture_exec env arena left expected))))))
+
+(defn scalar_fixture_spill_inputs ((arena :i64) (count :i64) (tail :i64)) :i64
+    (if (= count 0) tail
+        (let ((saved (scalar_fixture_push arena 4162785248 tail)))
+            (scalar_fixture_spill_inputs arena (- count 1) (scalar_fixture_push arena 3531604000 saved)))))
+
+(defn scalar_fixture_spill_ends ((arena :i64) (count :i64) (tail :i64)) :i64
+    (if (= count 0) tail
+        (let ((op (scalar_fixture_push arena 2332033312 tail)))
+            (scalar_fixture_spill_ends arena (- count 1) (scalar_fixture_push arena 4165011433 op)))))
+
+(defn scalar_fixture_depth ((env :i64) (arena :i64) (depth :i64)) :i64
+    (let ((ret (scalar_fixture_push arena 3596551104 0)))
+        (let ((pops (scalar_fixture_spill_ends arena depth ret)))
+            (let ((one (scalar_fixture_push arena 3531604000 pops)))
+                (let ((body (scalar_fixture_spill_inputs arena depth one)))
+                    (if (= depth 16) (scalar_fixture_exec env arena body 17)
+                        (scalar_fixture_refuse env arena body)))))))
+
+(defn scalar_fixture_bad_words ((env :i64) (arena :i64) (ret :i64)) :i64
+    (let ((wide (fixture_word arena 3 4294967296))
+          (negative (fixture_word arena 3 -1))
+          (invalid_type (fixture_word arena 4 1)))
+        (let ((a (scalar_fixture_refuse env arena (fixture_pair arena wide ret)))
+              (b (scalar_fixture_refuse env arena (fixture_pair arena negative ret)))
+              (c (scalar_fixture_refuse env arena (fixture_pair arena invalid_type ret)))
+              (d (scalar_fixture_refuse env arena wide)))
+            (bit-and (bit-and a b) (bit-and c d)))))
+
+(defn scalar_fixture_bad_flow ((env :i64) (arena :i64) (ret :i64)) :i64
+    (let ((a (scalar_fixture_refuse env arena ret))
+          (b (scalar_fixture_refuse env arena (scalar_fixture_push arena 4068474912 ret)))
+          (c (scalar_fixture_refuse env arena (scalar_fixture_push arena 3531604001 ret)))
+          (d (scalar_fixture_refuse env arena (scalar_fixture_push arena 3531604000
+                    (scalar_fixture_push arena 4068474912 ret))))
+          (e (scalar_fixture_refuse env arena (scalar_fixture_push arena 3531604000
+                    (scalar_fixture_push arena 3573751839 ret))))
+          (f (scalar_fixture_refuse env arena (scalar_fixture_push arena 3531604000
+                    (scalar_fixture_push arena 3596551104 ret)))))
+        (bit-and (bit-and (bit-and a b) (bit-and c d)) (bit-and e f))))
+
+(defn scalar_fixture_limits ((env :i64) (arena :i64)) :i64
+    (let ((ret (scalar_fixture_push arena 3596551104 0)))
+        (let ((max (scalar_fixture_repeat arena 2046 3531604000 ret)))
+            (let ((a (scalar_fixture_exec env arena max 1))
+                  (b (scalar_fixture_refuse env arena (scalar_fixture_push arena 3531604000 max)))
+                  (c (scalar_fixture_depth env arena 16))
+                  (d (scalar_fixture_depth env arena 17)))
+                (bit-and (bit-and a b) (bit-and c d))))))
+
+(defn scalar_fixture_ready ((env :i64) (arena :i64)) :i64
+    (let ((ret (scalar_fixture_push arena 3596551104 0))
+          (dummy (word_buffer_set env 9 2311 0)))
+        (if (= (fixture_run env 0) -52)
+            (if (scalar_fixture_ops env arena 2332033312 7)
+                (if (scalar_fixture_ops env arena 3405775136 1)
+                    (if (scalar_fixture_ops env arena 2600500512 12)
+                        (if (scalar_fixture_bad_words env arena ret)
+                            (if (scalar_fixture_bad_flow env arena ret)
+                                (if (scalar_fixture_limits env arena) 0 10) 9) 8) 7) 6) 5)
+            4)))
+
+(defn scalar_fixture_owner ((env :i64) (arena :i64)) :i64
+    (let ((set_arena (word_buffer_set env 0 2311 arena)))
+        (if (= (fixture_run env 0) -50)
+            (let ((set_fd (word_buffer_set env 15 2311 1))
+                  (open (word_buffer_set env 9 2311 1)))
+                (if (= (fixture_run env 0) -50) (scalar_fixture_ready env arena) 3))
+            2)))
+
+(defn scalar_fixture_main () :i64
+    (let ((env (static_word_buffer 2311)) (arena (static_word_buffer 32772)))
+        (if (= (fixture_init arena 262176 8192 0) 0)
+            (if (= (fixture_run 0 0) -50) (scalar_fixture_owner env arena) 1)
+            11)))

@@ -448,6 +448,7 @@ function(laxis_generate_workspace_seed target)
             OUTPUT "${source_reader}"
             COMMAND "${laxis_seed_bash}" "${source_reader_driver}" "${seed_BOOTSTRAP}" "${source_reader}"
             DEPENDS "${source_reader_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-studio-scalar-owner-emitter.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-source-reader.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../lib/laxon-strings.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../lib/laxon-numbers.lxs"
@@ -492,7 +493,15 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../interpreter/laxis-interpreter.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-debug-watch-owner.lxs"
             VERBATIM)
-        list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-scalar-execution.c")
+        set(scalar_owner "${CMAKE_CURRENT_BINARY_DIR}/${target}-scalar-owner.S")
+        add_custom_command(
+            OUTPUT "${scalar_owner}"
+            COMMAND "${laxis_seed_bash}" "${source_reader_driver}" --scalar-owner "${seed_BOOTSTRAP}" "${scalar_owner}"
+            DEPENDS "${source_reader_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-scalar-owner.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-studio-scalar-owner-emitter.lxs"
+            VERBATIM)
+        list(APPEND seed_sources "${scalar_owner}")
         list(APPEND seed_sources "${watch_entry}")
 
         if(seed_PRODUCTION)
