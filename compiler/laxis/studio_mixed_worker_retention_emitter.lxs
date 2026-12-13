@@ -16,21 +16,27 @@
                     rewritten)
                 form))))
 
-(defn studio-mixed-worker-forms (stock)
+(defn studio-mixed-worker-private-forms ()
     (let ((header '(studio_owner_storage_prefix_words studio_owner_sparse_descriptor_words
                      studio_sparse_owner_header studio_owner_sparse_alignment studio_owner_sparse_reserve
                      studio_owner_mapping_slack studio_sparse_owner_storage_marker studio_owner_mapping_bytes))
           (env '(studio_sparse_env_words studio_sparse_env_slot)))
-        (arm64-require (= (length (filter (fn (row) (eq? (at row 1) 'worker_batch_guest_run)) stock)) 1)
-            "Expected one stock worker guest route")
-        (arm64-require (= (length (filter (fn (row) (eq? (at row 1) 'worker_program_run)) stock)) 1)
-            "Expected one stock Mixed Run owner")
-        (append (map studio-mixed-worker-rewrite stock)
-                (filter (fn (row) (arm64-control-name-member? (at row 1) header))
+        (append (filter (fn (row) (arm64-control-name-member? (at row 1) header))
                         (read (text+ "(" (read-text-file "mixed-owner-storage.lxs") "\n)")))
                 (filter (fn (row) (arm64-control-name-member? (at row 1) env))
                         (read (text+ "(" (read-text-file "mixed-sparse-env.lxs") "\n)")))
                 (read (text+ "(" (read-text-file "mixed-worker-retention.lxs") "\n)")))))
+
+(defn studio-mixed-worker-forms (stock)
+    (arm64-require (= (length (filter (fn (row) (eq? (at row 1) 'worker_batch_guest_run)) stock)) 1)
+        "Expected one stock worker guest route")
+    (arm64-require (= (length (filter (fn (row) (eq? (at row 1) 'worker_program_run)) stock)) 1)
+        "Expected one stock Mixed Run owner")
+    (append (map studio-mixed-worker-rewrite stock) (studio-mixed-worker-private-forms)))
+
+(defn studio-mixed-worker-private-assembly ()
+    (apply text+ (map (fn (row) (text+ ".hidden " (arm64-reader-label (at row 1)) "\n"))
+                      (studio-mixed-worker-private-forms))))
 
 (defn studio-mixed-worker-imports ()
     '((worker_reservation_claim 1 "laxis_worker_reservation_claim")

@@ -11,6 +11,11 @@ endif()
 get_filename_component(laxis_root "${CMAKE_CURRENT_LIST_DIR}/../../../../.." ABSOLUTE)
 set(laxis_runtime "${laxis_root}/compiler/laxis/android-runtime")
 option(LAXIS_VERIFY_STUDIO_JNI "Build the linked Studio JNI library without release targets" OFF)
+option(LAXIS_ENABLE_MIXED_WORKER_RETENTION "Opt in to the disposable Mixed Run worker cleanup owner" OFF)
+if(LAXIS_ENABLE_MIXED_WORKER_RETENTION AND LAXIS_VERIFY_STUDIO_JNI)
+    message(FATAL_ERROR "Mixed worker retention is an explicit release-core profile, not a JNI-only verification profile")
+endif()
+
 set(LAXIS_RELEASE_STANDALONE_SOURCES "" CACHE STRING "Ordered absolute build-owned .lxs release launcher sources (entry last)")
 include("${laxis_runtime}/components.cmake")
 if(LAXIS_VERIFY_STUDIO_JNI)
@@ -25,7 +30,11 @@ if(LAXIS_VERIFY_STUDIO_JNI)
     add_library(lisp_studio SHARED)
     target_link_options(lisp_studio PRIVATE -Wl,--no-undefined,-z,max-page-size=16384)
 else()
-    laxis_add_android_release_targets(
+    set(laxis_release_profile "")
+    if(LAXIS_ENABLE_MIXED_WORKER_RETENTION)
+        list(APPEND laxis_release_profile MIXED_RETENTION)
+    endif()
+    laxis_add_android_release_targets(${laxis_release_profile}
         BOOTSTRAP "${LAXIS_STUDIO_BOOTSTRAP}"
         STUDIO_SOURCE "${laxis_root}/android/app/src/main/assets/studio.lxs"
         APP_SOURCES ${LAXIS_RELEASE_STANDALONE_SOURCES})

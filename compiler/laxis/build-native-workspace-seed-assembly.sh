@@ -421,7 +421,7 @@ fi
             "$root/studio_mixed_worker_retention_emitter.lxs"
         printf '%s\n' '(defn launch-mixed-worker-forms (stock) (studio-mixed-worker-forms stock))'
         printf '%s\n' '(defn launch-mixed-worker-imports () (studio-mixed-worker-imports))'
-        printf '%s\n' '(defn launch-mixed-worker-platform () (text+ (arm64-worker-reservation-abi) (arm64-worker-cleanup-pump-abi)))'
+        printf '%s\n' '(defn launch-mixed-worker-platform () (text+ (arm64-worker-reservation-abi) (arm64-worker-cleanup-pump-abi) (studio-mixed-worker-private-assembly)))'
     else
         printf '%s\n' '(defn launch-mixed-worker-forms (stock) stock)'
         printf '%s\n' '(defn launch-mixed-worker-imports () nil)'

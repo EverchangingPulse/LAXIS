@@ -210,10 +210,14 @@ endfunction()
 # Separate build-owned seed routine. Call only during authoritative startup
 # with the Android-owned workspace descriptor, never during source preview.
 function(laxis_generate_workspace_seed target)
-    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
+    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;MIXED_RETENTION;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
     if(seed_UNPARSED_ARGUMENTS OR seed_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${seed_BOOTSTRAP}" OR NOT IS_ABSOLUTE "${seed_STUDIO_SOURCE}")
         message(FATAL_ERROR "Workspace seed requires absolute build-owned BOOTSTRAP and STUDIO_SOURCE paths")
+    endif()
+    if(seed_MIXED_RETENTION AND (NOT seed_FIRST_STAGE OR NOT seed_PRODUCTION OR NOT seed_OWNED_SERVICES
+            OR seed_CONSOLE_ASSETS OR seed_SPARSE_QUEUE OR seed_NATIVE_ENTRY))
+        message(FATAL_ERROR "MIXED_RETENTION requires FIRST_STAGE PRODUCTION OWNED_SERVICES without another profile")
     endif()
     if(seed_OWNED_SERVICES AND (NOT seed_PRODUCTION OR seed_CONSOLE_ASSETS OR seed_SPARSE_QUEUE))
         message(FATAL_ERROR "OWNED_SERVICES requires the standard PRODUCTION profile")
@@ -252,6 +256,19 @@ function(laxis_generate_workspace_seed target)
             set(profile --production-launch)
             if(seed_OWNED_SERVICES)
                 set(profile --production-owned-services)
+            endif()
+            if(seed_MIXED_RETENTION)
+                set(profile --production-mixed-retention)
+                list(APPEND stage_policy
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../studio_mixed_worker_retention_emitter.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_sparse_owner_storage.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_sparse_live_owner.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_reservation.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_retained_row.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_cleanup_handoff.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_cleanup_pump.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_cleanup_admission.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_mixed_retention.lxs")
             endif()
             if(seed_CONSOLE_ASSETS)
                 set(profile --production-console-assets)
@@ -925,7 +942,7 @@ endfunction()
 # The build driver must choose real, ordered .lxs launcher sources explicitly;
 # no fixture or legacy implementation is selected as a default.
 function(laxis_add_android_release_targets)
-    cmake_parse_arguments(PARSE_ARGV 0 release "" "BOOTSTRAP;STUDIO_SOURCE" "APP_SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 0 release "MIXED_RETENTION" "BOOTSTRAP;STUDIO_SOURCE" "APP_SOURCES")
     if(release_UNPARSED_ARGUMENTS OR
             NOT IS_ABSOLUTE "${release_BOOTSTRAP}" OR NOT EXISTS "${release_BOOTSTRAP}" OR
             IS_DIRECTORY "${release_BOOTSTRAP}" OR IS_SYMLINK "${release_BOOTSTRAP}")
@@ -943,7 +960,11 @@ function(laxis_add_android_release_targets)
         endif()
         list(APPEND seen "${path}")
     endforeach()
-    laxis_generate_workspace_seed(laxis_studio_seed FIRST_STAGE PRODUCTION OWNED_SERVICES
+    set(seed_profile FIRST_STAGE PRODUCTION OWNED_SERVICES)
+    if(release_MIXED_RETENTION)
+        list(APPEND seed_profile MIXED_RETENTION)
+    endif()
+    laxis_generate_workspace_seed(laxis_studio_seed ${seed_profile}
         BOOTSTRAP "${release_BOOTSTRAP}" STUDIO_SOURCE "${release_STUDIO_SOURCE}")
     add_library(lisp_studio SHARED)
     target_link_options(lisp_studio PRIVATE -Wl,--no-undefined,-z,max-page-size=16384)

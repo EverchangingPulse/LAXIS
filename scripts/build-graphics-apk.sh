@@ -30,6 +30,21 @@ append_studio_feature_owner_proof() {
     fi
 }
 
+# Require the opt-in owner in both Studio JNI and the bundled CLI, never
+# through a dynamic export. The normal stage and its receipt stay unchanged.
+verify_mixed_retention_core() {
+    local readelf=$1 elf=$2
+    LC_ALL=C "$readelf" --symbols --wide "$elf" | LC_ALL=C awk '
+        $8 ~ /^laxis_reader_worker_(mixed_or_stock_batch|mixed_owner_release|cleanup_pump_admit)$/ {
+            if (NF != 8 || $4 != "FUNC" || $5 != "LOCAL" || $6 != "HIDDEN" ||
+                    $7 !~ /^[1-9][0-9]*$/ || $2 !~ /^[[:xdigit:]]+$/ || $2 ~ /^0+$/ ||
+                    seen[$8]++) exit 2
+            ++count
+        }
+        END { if (count != 3) exit 2 }
+    '
+}
+
 verify_core() {
     local bootstrap=$1 readelf=$2 cores=$3 work=$4 file label
     [[ -x "$bootstrap" && -x "$readelf" && -d "$cores" && ! -L "$cores" ]]
@@ -332,13 +347,21 @@ case ${1:-} in
         verify_features "$2" "$3" "$work"
         ;;
     --stage-gradle-core)
-        (( $# >= 6 )) || { echo "Usage: $0 --stage-gradle-core BOOTSTRAP SDK NDK NEW_OUTPUT ordered .lxs SOURCES..." >&2; exit 2; }
-        bootstrap=$(realpath -e -- "$2")
-        sdk=$(realpath -e -- "$3")
-        ndk=$(realpath -e -- "$4")
-        out=$(realpath -e -- "$(dirname -- "$5")")/$(basename -- "$5")
+        shift
+        mixed_retention=false
+        native_profile=()
+        if [[ ${1:-} == --mixed-worker-retention ]]; then
+            mixed_retention=true
+            native_profile+=(-DLAXIS_ENABLE_MIXED_WORKER_RETENTION=ON)
+            shift
+        fi
+        (( $# >= 5 )) || { echo "Usage: $0 --stage-gradle-core [--mixed-worker-retention] BOOTSTRAP SDK NDK NEW_OUTPUT ordered .lxs SOURCES..." >&2; exit 2; }
+        bootstrap=$(realpath -e -- "$1")
+        sdk=$(realpath -e -- "$2")
+        ndk=$(realpath -e -- "$3")
+        out=$(realpath -e -- "$(dirname -- "$4")")/$(basename -- "$4")
         [[ -x "$bootstrap" && ! -e "$out" && ! -L "$out" ]]
-        shift 5
+        shift 4
         approved_sources=()
         declare -A seen=()
         for path in "$@"; do
@@ -379,7 +402,7 @@ case ${1:-} in
             -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
             -DCMAKE_BUILD_TYPE=Release -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DLAXIS_VERIFY_STUDIO_JNI=OFF \
             "-DLAXIS_STUDIO_BOOTSTRAP=$work/bootstrap" "-DLAXIS_RELEASE_STANDALONE_SOURCES=$ordered" \
-            -S "$work/source/android/app/src/main/cpp" -B "$work/native"
+            "${native_profile[@]}" -S "$work/source/android/app/src/main/cpp" -B "$work/native"
         # Full seed code generation is memory and scratch intensive; use a fixed
         # single worker for the same bounded schedule as the release proof.
         "$cm/cmake" --build "$work/native" --target lisp_studio laxis_editor lisp --parallel 1
@@ -394,6 +417,15 @@ case ${1:-} in
         done
         install -m 0755 "$work/native/libnativelisp_cli.so" "$core/libnativelisp_cli.so"
         policy="$work/source/scripts/studio-gradle-payload.lxs" verify_core "$work/bootstrap" "$readelf" "$core" "$work"
+        if [[ $mixed_retention == true ]]; then
+            for lib in liblisp_studio.so libnativelisp_cli.so; do
+                if ! verify_mixed_retention_core "$readelf" "$core/$lib"; then
+                    echo "Opt-in Mixed Run stage lacks its private compiled worker owner: $lib" >&2
+                    exit 1
+                fi
+            done
+            printf '%s\n' 'Verified opt-in Mixed Run worker retention in Studio JNI and bundled CLI.'
+        fi
         "$work/bootstrap" call-task "$work/source/scripts/studio-gradle-payload.lxs" studio-gradle-core-stage-receipt \
             "$revision" "$tree" "$compiler_digest" "$(core_file_digest "$work/native/build.ninja")" \
             "$(core_file_digest "$work/source/android/app/src/main/assets/studio.lxs")" "$work/launcher.sha256" \
