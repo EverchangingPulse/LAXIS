@@ -1,0 +1,14 @@
+(defn literal-cache-alias (name)
+    (text+ ".global laxis_native_studio_literal_" name "\n.hidden laxis_native_studio_literal_" name
+           "\n.set laxis_native_studio_literal_" name ",laxis_reader_literal_cache_" name "\n"))
+
+(defn emit-native-literal-cache-storage (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((literal_load 2 "laxis_native_arena_load_word_at")
+                     (literal_store 3 "laxis_native_arena_store_word_at")
+                     (literal_kind 2 "laxis_arena_kind")))
+            ".text\n"
+            (literal-cache-alias "get") (literal-cache-alias "put")
+            (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_literal_cache_" name "\n"))
+                '("load" "ready" "find" "slot" "get" "put"))))))

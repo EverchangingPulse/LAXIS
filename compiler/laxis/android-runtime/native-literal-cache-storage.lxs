@@ -1,0 +1,41 @@
+; Literal sites are trusted linker addresses, not arena handles. The bounded
+; session-local table indexes only live pairs; no pointer is dereferenced.
+; A transaction may roll back arena handles so it cannot use this cache.
+(defn literal_cache_load ((base :i64) (word :i64)) :i64
+    (literal_load base (* 8 word)))
+
+(defn literal_cache_ready ((env :i64) (site :i64)) :i64
+    (if (if (= env 0) 0 (= (= site 0) 0))
+        (if (= (literal_cache_load env 0) 0) 0
+            (if (= (literal_cache_load env 9) 0)
+                (= (= (literal_cache_load env 14) 0) 0) 0))
+        0))
+
+(defn literal_cache_find ((table :i64) (site :i64) (index :i64) (probed :i64)) :i64
+    (if (= probed 512) 0
+        (let ((slot (+ table (* index 16))))
+            (let ((existing (literal_cache_load slot 0)))
+                (if (if (= existing 0) 1 (= existing site))
+                    slot
+                    (literal_cache_find table site (bit-and (+ index 1) 511) (+ probed 1)))))))
+
+(defn literal_cache_slot ((env :i64) (site :i64)) :i64
+    ; AArch64 environment ABI studio_literals at byte 8368.
+    (literal_cache_find (+ env 8368) site (word_div (bit-and site 2047) 4) 0))
+
+(defn literal_cache_get ((env :i64) (site :i64)) :i64
+    (if (literal_cache_ready env site)
+        (let ((slot (literal_cache_slot env site)))
+            (if (= slot 0) -53 (literal_cache_load slot 1))) -50))
+
+(defn literal_cache_put ((env :i64) (site :i64) (value :i64)) :i64
+    (if (if (literal_cache_ready env site)
+            (= (literal_kind (literal_cache_load env 0) value) 2) 0)
+        (let ((slot (literal_cache_slot env site)))
+            (if (= slot 0) -53
+                (if (= (literal_cache_load slot 0) 0)
+                    (let ((stored_value (literal_store slot 8 value))
+                          (published_site (literal_store slot 0 site)))
+                        value)
+                    (literal_cache_load slot 1))))
+        -50))

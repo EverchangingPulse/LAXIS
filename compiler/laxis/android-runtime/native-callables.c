@@ -72,36 +72,6 @@ extern int64_t laxis_reader_native_read_car(struct laxis_environment*,int64_t);
 static int64_t studio_car_entry(struct laxis_environment *env,const int64_t *args,int64_t count) {
     return count==1 && args ? laxis_reader_native_read_car(env,args[0]) : -51;
 }
-/* Literal sites are linker-owned addresses, never guest-provided values.
- * Cold-session handles are canonical per site. Disallow transactions so
- * rollback cannot leave a cached reference to an expired arena slot. */
-static struct laxis_studio_literal *studio_literal_slot(struct laxis_environment *env,
-        const void *site) {
-    const size_t count=LAXIS_STUDIO_LITERAL_SLOTS;
-    size_t index=((uintptr_t)site>>2)%count;
-    for (size_t probed=0;probed<count;++probed) {
-        struct laxis_studio_literal *slot=&env->studio_literals[index];
-        if (!slot->site || slot->site==site) return slot;
-        index=(index+1)%count;
-    }
-    return NULL;
-}
-INTERNAL int64_t laxis_native_studio_literal_get(struct laxis_environment *env,const void *site) {
-    if (!env || !env->arena || env->open || !env->timer_session || !site) return -50;
-    struct laxis_studio_literal *slot=studio_literal_slot(env,site);
-    return slot ? slot->value : -53;
-}
-INTERNAL int64_t laxis_native_studio_literal_put(struct laxis_environment *env,const void *site,
-        int64_t value) {
-    if (!env || !env->arena || env->open || !env->timer_session || !site ||
-        laxis_arena_kind(env->arena,value)!=2) return -50;
-    struct laxis_studio_literal *slot=studio_literal_slot(env,site);
-    if (!slot) return -53;
-    if (slot->site) return slot->value;
-    *slot=(struct laxis_studio_literal){site,value};
-    return value;
-}
-
 INTERNAL int64_t laxis_native_studio_car_function(struct laxis_environment *env) {
     static const struct laxis_closure_descriptor code={1,0,studio_car_entry};
     if (!env || !env->arena || env->open || !env->timer_session) return -50;
