@@ -219,18 +219,25 @@ if [[ $profile == boxed-restart-abi ]]; then
     resolver=emit-with-resolver
     if [[ $indexed_timers == yes ]]; then resolver=emit-with-indexed-resolver; fi
     producer="$root/android-runtime/native_boxed_restart_producer.lxs"
+    activation="$root/android-runtime/native_boxed_restart_activation.lxs"
     if [[ $compiler_catalogue == yes ]]; then
         resolver=emit-with-catalogue-resolver
         cat "$root/integrated/boxed-closure-catalogue.lxs" >> restart-producer.lxs
         cat "$producer" "$root/android-runtime/native_boxed_candidate_producer.lxs" > candidate-producer.lxs
         producer="$work/candidate-producer.lxs"
+        cat "$activation" > candidate-activation.lxs
+        cat >> candidate-activation.lxs <<'LXS'
+(defn bcaa_stock_page_mode () :i64 (boxed_run_page_mode))
+(defn bcaa_stock_platform_span ((record :i64) (n :i64)) :i64 (boxed_run_platform_span record n))
+LXS
+        activation="$work/candidate-activation.lxs"
     fi
     "$bootstrap" call-task "$work/compiler.lxs" "$resolver" \
         "$root/android-runtime/native_restart_scope.lxs" \
         "$root/android-runtime/native_boxed_restart_abi.lxs" \
         "$root/android-runtime/native_boxed_restart_imports.lxs" \
         "$root/android-runtime/native_boxed_restart_image.lxs" \
-        "$root/android-runtime/native_boxed_restart_activation.lxs" \
+        "$activation" \
         "$root/android-runtime/native_boxed_restart_scan.lxs" \
         "$work/restart-producer.lxs" "$producer" > generated.S
     "$bootstrap" call-task "$work/compiler.lxs" emit-owned-event-runtime "($(cat "$root"/android-runtime/{event_registry,native_timer_event_layout,native_owned_event,native_owned_event_activation,native_disposable_services}.lxs)

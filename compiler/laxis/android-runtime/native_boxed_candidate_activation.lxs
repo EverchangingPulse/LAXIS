@@ -1,0 +1,127 @@
+; Private expanded owner and real sealed activation. The caller retains the
+; exact external 20-word control, generation and compiler catalogue borrow
+; until close succeeds. Control owns one worker map and one image map.
+; [child receipt:4][descriptor borrow:9][image raw,size,entry,ro,ro size,phase,generation]
+; Coordinator phases: 0 blank, 1 opening, 2 ready, 3 running, 4 retire/retry.
+; No compact timer/event/restart/session marker is used by this profile.
+(defn bcaa_view ((ctl :i64)) :i64 (+ ctl 32))
+(defn bcaa_get ((ctl :i64) (i :i64)) :i64 (word_buffer_get ctl i 20))
+(defn bcaa_put ((ctl :i64) (i :i64) (v :i64)) :i64 (word_buffer_set ctl i 20 v))
+(defn bcaa_zero ((ctl :i64) (at :i64)) :i64
+    (if (= at 20) 0 (let ((x (bcaa_put ctl at 0))) (bcaa_zero ctl (+ at 1)))))
+(defn bcaa_allowed_import ((id :i64)) :i64
+    (if (if (< -1 id) (< id 10) 0) (= (= id 6) 0)
+        (if (if (< 23 id) (< id 26) 0) 1
+            (if (if (< 29 id) (< id 32) 0) 1 (if (< 36 id) (< id 42) 0)))))
+(defn bcaa_allowed_rows ((record :i64) (n :i64) (row :i64)) :i64
+    (if (= row n) 1
+        (if (< (+ row 3) n)
+            (if (if (= (word_buffer_get record row n) 1)
+                    (bcaa_allowed_import (word_buffer_get record (+ row 2) n)) 1)
+                (bcaa_allowed_rows record n (+ row 4)) 0) 0)))
+(defn bcaa_release_child ((ctl :i64)) :i64
+    (let ((child (bcaa_get ctl 1)))
+        (if (= child 0) 0
+            (let ((pending (bcaa_put ctl 0 3)))
+                (if (= (bcaa_unmap child (bcg_span)) 0)
+                    (let ((a (bcaa_put ctl 1 0)) (b (bcaa_put ctl 2 0)) (c (bcaa_put ctl 3 0)))
+                        (bcaa_put ctl 0 0)) -53)))))
+(defn bcaa_release_image ((ctl :i64)) :i64
+    (let ((raw (bcaa_get ctl 13)))
+        (if (= raw 0) 0
+            (if (= (bcaa_unmap raw (bcaa_get ctl 14)) 0)
+                (let ((a (bcaa_put ctl 13 0))) (bcaa_put ctl 14 0)) -53))))
+(defn bcaa_close ((ctl :i64)) :i64
+    (if (word_buffer_valid ctl 20)
+        (let ((phase (bcaa_get ctl 18)))
+            (if (= phase 0) (if (bcg_zero ctl 0 20) 0 -52)
+                (if (if (< 0 phase) (if (< phase 5) (= (= phase 3) 0) 0) 0)
+                    (let ((view (bcaa_view ctl)))
+                        (let ((retired (if (= (word_buffer_get view 0 9) 2)
+                                            (bcw_retire view ctl (bcaa_get ctl 19) (bcaa_get ctl 1)) 0)))
+                            (if (= retired 0)
+                                (let ((pending (bcaa_put ctl 18 4)))
+                                    (if (= (bcaa_release_child ctl) 0)
+                                        (if (= (bcaa_release_image ctl) 0) (bcaa_zero ctl 0) -53)
+                                        -53))
+                                retired)))
+                    -50))) -52))
+(defn bcaa_attach_child ((ctl :i64) (child :i64)) :i64
+    (let ((generation (bcaa_get ctl 19)) (arena (+ child (bcg_arena_offset))))
+        (let ((a (bcaa_put ctl 0 1)) (b (bcaa_put ctl 1 child))
+              (c (bcaa_put ctl 2 (bcg_span))) (d (bcaa_put ctl 3 generation))
+              (header (bcaa_stock_header child arena)))
+            (if (= header 0)
+                (let ((slots (word_buffer_set arena 1 4 (bca_slots)))
+                      (bytes (word_buffer_set arena 3 4 (bca_text_bytes)))
+                      (session (word_buffer_set child 14 15 (+ child (bcg_session_offset)))))
+                    (if (= (bcg_publish ctl generation) 0) (bcaa_put ctl 0 2) -52)) -53))))
+(defn bcaa_witness_view ((ctl :i64) (child :i64) (image :i64) (size :i64)
+                        (cat :i64) (words :i64)) :i64
+    (let ((view (bcaa_view ctl)))
+        (let ((a (word_buffer_set view 0 9 1)) (b (word_buffer_set view 1 9 ctl))
+              (c (word_buffer_set view 2 9 (bcaa_get ctl 19))) (d (word_buffer_set view 3 9 child))
+              (e (word_buffer_set view 4 9 image)) (f (word_buffer_set view 5 9 size))
+              (g (word_buffer_set view 6 9 cat)) (h (word_buffer_set view 7 9 words)))
+            (bcw_publish view ctl (bcaa_get ctl 19) child))))
+(defn bcaa_prepare_child ((ctl :i64) (image :i64) (size :i64) (cat :i64) (words :i64)) :i64
+    (let ((child (bcaa_map 0 (bcg_span) 3 34 -1 0)))
+        (if (< 0 child)
+            (let ((header (bcaa_attach_child ctl child)))
+                (if (= header 0) (bcaa_witness_view ctl child image size cat words) header))
+            -53)))
+(defn bcaa_rx ((ctl :i64) (image :i64) (size :i64) (entry :i64) (cat :i64) (words :i64)) :i64
+    (let ((ro (bcw_cat cat 1 words)) (ro_size (bcw_cat cat 2 words)))
+        (if (= (bcaa_protect (+ image ro) (- size ro) 1) 0)
+            (if (= (bcaa_protect image ro 5) 0)
+                (let ((flush (bcaa_cache image (+ image ro))))
+                    (let ((child (bcaa_prepare_child ctl image size cat words)))
+                        (if (= child 0)
+                            (let ((a (bcaa_put ctl 15 (+ image entry))) (b (bcaa_put ctl 16 (+ image ro)))
+                                  (c (bcaa_put ctl 17 ro_size)))
+                                (bcaa_put ctl 18 2)) child))) -53) -53)))
+(defn bcaa_stage_image ((ctl :i64) (canonical :i64) (candidate :i64) (n :i64)
+                        (cat :i64) (words :i64) (size :i64)) :i64
+    (let ((bytes (+ size 32768)))
+        (let ((raw (bcaa_map 0 bytes 3 34 -1 0)))
+            (if (< 0 raw)
+                (let ((a (bcaa_put ctl 13 raw)) (b (bcaa_put ctl 14 bytes))
+                      (image (bit-and (+ raw 16383) -16384)) (work (+ raw (+ size 16384))))
+                    (let ((entry (bcaa_stage canonical candidate n image work image (word_div size 8))))
+                        (if (< entry 0) entry
+                            (if (if (= (word_buffer_get work 2 9) (bcw_cat cat 1 words))
+                                    (if (= (* 4 (word_buffer_get canonical 1 n)) (bcw_cat cat 0 words))
+                                        (= (word_buffer_get canonical 3 n) (bcw_cat cat 2 words)) 0) 0)
+                                (bcaa_rx ctl image size entry cat words) -52))))
+                -53))))
+(defn bcaa_begin ((ctl :i64) (generation :i64) (canonical :i64) (candidate :i64)
+                  (n :i64) (cat :i64) (words :i64)) :i64
+    (if (if (word_buffer_valid ctl 20) (if (< 0 generation) (bcg_zero ctl 0 20) 0) 0)
+        (if (if (< 10 n) (if (< n 180230) (word_buffer_valid canonical n) 0) 0)
+            (if (if (word_buffer_valid candidate n) (bcw_words_ok cat words) 0)
+                (if (if (bcv_outside ctl 160 canonical (* n 8))
+                        (if (bcv_outside ctl 160 candidate (* n 8))
+                            (bcv_outside ctl 160 cat (* words 8)) 0) 0)
+                    (if (bcaa_page_mode)
+                        (let ((size (bcaa_platform_span canonical n)))
+                            (if (< 0 size)
+                                (let ((row (+ (+ 5 (word_buffer_get canonical 1 n)) (word_buffer_get canonical 3 n))))
+                                    (if (if (< 4 row) (= (< n row) 0) 0)
+                                    (if (bcaa_allowed_rows canonical n row)
+                                        (let ((gen (bcaa_put ctl 19 generation)) (opening (bcaa_put ctl 18 1)))
+                                            (bcaa_stage_image ctl canonical candidate n cat words size)) -50) -52))
+                                -52)) -53) -52) -52) -52) -52))
+(defn bcaa_execute ((ctl :i64) (generation :i64) (parent :i64)) :i64
+    (if (if (word_buffer_valid ctl 20)
+            (if (= (bcaa_get ctl 18) 2) (= (bcaa_get ctl 19) generation) 0) 0)
+        (let ((dst (bcaa_parent_arena parent)) (child (bcaa_get ctl 1)))
+            (let ((dw (bcaa_parent_words dst)))
+                (if (if (< 0 dw) (bcw_ready (bcaa_view ctl) ctl generation child) 0)
+                    (let ((running (bcaa_put ctl 18 3)))
+                        (let ((out (bcaa_entry child (bcaa_get ctl 15) (bcaa_get ctl 16) (bcaa_get ctl 17))))
+                            (let ((copied (if (< out -1048576)
+                                                (boxed_candidate_copy_condition ctl generation dst dw out)
+                                                (if (< out 0) out (boxed_candidate_copy_result ctl generation dst dw out)))))
+                                (let ((consumed (bcaa_put ctl 18 4))) copied))))
+                    -52)))
+        -52))
