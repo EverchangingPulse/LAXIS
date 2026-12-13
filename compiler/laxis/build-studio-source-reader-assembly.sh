@@ -9,6 +9,7 @@ case ${1:-} in
     --scalar-owner) profile=scalar-owner; shift ;;
     --active-probe) profile=active; shift ;;
     --timer-index-restart-probe) profile=timer-index-restart-probe; shift ;;
+    --boxed-candidate-arena-probe) profile=boxed-candidate-arena-probe; shift ;;
     --boxed-indexed-timer-route) profile=boxed-indexed-timer-route; shift ;;
     --boxed-indexed-timer-owner) profile=boxed-indexed-timer-owner; shift ;;
     --boxed-indexed-timer-owner-probe) profile=boxed-indexed-timer-owner-probe; shift ;;
@@ -100,6 +101,21 @@ cd "$work"
 
 (defn emit-elf-object (src)
     (list true (arm64-standalone-reader-unit (read src) nil)))
+
+(defn emit-boxed-candidate-arena-probe (src)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")
+          (probe_map 6 "mmap") (probe_unmap 2 "munmap")
+          (probe_stock 4 "laxis_app_arena_init")
+          (probe_i64 3 "laxis_arena_scalar")
+          (probe_payload 2 "laxis_arena_scalar_payload")
+          (probe_kind 2 "laxis_arena_kind")
+          (probe_text 3 "laxis_arena_text")
+          (probe_cons 3 "laxis_arena_cons")
+          (probe_car 2 "laxis_arena_car")
+          (probe_cdr 2 "laxis_arena_cdr")
+          (probe_closure 3 "laxis_native_closure_slot_new")))
+        ".text\n.global main\n.set main,laxis_reader_boxed_candidate_arena_probe\n")))
 
 (defn indexed-timer-wrap (original alternate)
     (text+ ".global __wrap_" original "\n.set __wrap_" original ",laxis_reader_" alternate "\n"))
@@ -465,6 +481,9 @@ if [[ $profile == voice ]]; then
 )" > generated.S
 elif [[ $profile == structure ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
+)" > generated.S
+elif [[ $profile == boxed-candidate-arena-probe ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-arena-probe "($(cat "$root/android-runtime/native_boxed_candidate_arena.lxs" "$root/tests/native-boxed-candidate-arena-probe.lxs")
 )" > generated.S
 elif [[ $profile == boxed-indexed-timer-route ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-indexed-route "($(cat "$root/android-runtime/"{native_timer_index_storage,native_timer_index_sidecar,native_timer_index_drain,native_boxed_indexed_timer_owner,native_boxed_indexed_timer_route}.lxs)

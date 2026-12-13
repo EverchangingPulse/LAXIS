@@ -1,0 +1,60 @@
+; Private bounds contract, not part of any live arena. External trusted
+; receipt [phase base mapped-bytes generation] owns this allocation.
+; Phase 1 permits initialization; phase 2 permits borrowing. The in-map
+; immutable seal is published last, before the owner can change phase.
+; Caller allocates zeroed writable memory and excludes concurrent release.
+(defn bca_slots () :i64 32768)
+(defn bca_text_bytes () :i64 1048576)
+(defn bca_span () :i64 (+ (+ 96 (* (bca_slots) 32)) (bca_text_bytes)))
+(defn bca_tag () :i64 5498704197976141150)
+
+(defn bca_end ((base :i64) (bytes :i64)) :i64
+    (if (word_buffer_valid base (word_div bytes 8)) (+ base bytes) 0))
+(defn bca_owner ((r :i64) (generation :i64) (phase :i64)) :i64
+    (if (word_buffer_valid r 4)
+        (let ((base (word_buffer_get r 1 4)) (span (word_buffer_get r 2 4)))
+            (if (if (= (word_buffer_get r 0 4) phase)
+                    (if (= span (bca_span))
+                        (if (< 0 generation) (= (word_buffer_get r 3 4) generation) 0) 0) 0)
+                (let ((end (bca_end base span)))
+                    (if (< 0 end)
+                        (if (if (< base r) (= (< r end) 0) (= (< base (+ r 32)) 0)) base 0) 0))
+                0))
+        0))
+
+(defn bca_zero ((base :i64) (i :i64)) :i64
+    (if (= i 12) 1
+        (if (= (word_buffer_get base i 12) 0) (bca_zero base (+ i 1)) 0)))
+
+(defn boxed_candidate_arena_init ((r :i64) (generation :i64)) :i64
+    (let ((base (bca_owner r generation 1)))
+        (if (if (< 0 base) (bca_zero base 0) 0)
+            (let ((a (word_buffer_set base 1 12 generation))
+                  (b (word_buffer_set base 2 12 r))
+                  (c (word_buffer_set base 3 12 (bca_span)))
+                  (d (word_buffer_set base 9 12 (bca_slots)))
+                  (e (word_buffer_set base 11 12 (bca_text_bytes))))
+                (word_buffer_set base 0 12 (bca_tag)))
+            -52)))
+
+(defn bca_seal_ok ((base :i64) (r :i64) (generation :i64)) :i64
+    (if (= (word_buffer_get base 0 12) (bca_tag))
+        (if (= (word_buffer_get base 1 12) generation)
+            (if (= (word_buffer_get base 2 12) r)
+                (if (= (word_buffer_get base 3 12) (bca_span))
+                    (if (= (word_buffer_get base 4 12) 0)
+                        (if (= (word_buffer_get base 5 12) 0)
+                            (if (= (word_buffer_get base 6 12) 0) (= (word_buffer_get base 7 12) 0) 0) 0) 0) 0) 0) 0)
+        0))
+
+(defn boxed_candidate_arena_borrow ((r :i64) (generation :i64)) :i64
+    (let ((base (bca_owner r generation 2)))
+        (if (if (< 0 base) (bca_seal_ok base r generation) 0)
+            (if (if (= (word_buffer_get base 9 12) (bca_slots))
+                    (= (word_buffer_get base 11 12) (bca_text_bytes)) 0)
+                (let ((used (word_buffer_get base 8 12)) (text (word_buffer_get base 10 12)))
+                    (if (if (< -1 used) (= (< (bca_slots) used) 0) 0)
+                        (if (if (< -1 text) (= (< (bca_text_bytes) text) 0) 0) (+ base 64) -52)
+                        -52))
+                -52)
+            -52)))
