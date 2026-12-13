@@ -1,0 +1,56 @@
+; The private ID26 table is linker-owned, disjoint from the compiled image
+; catalogue. Direct generic closure dispatch on these descriptors is denied:
+; only the typed common dispatcher classifies this exact local alias and
+; calls bct_alias_call with authenticated arguments.
+(defn bcta_arity ((op :i64)) :i64
+    (if (if (< -1 op) (< op 6) 0)
+        (if (< op 2) 2 (if (= op 3) 0 1)) -52))
+(defn bcta_find ((descriptor :i64) (at :i64)) :i64
+    (if (= at 6) -52
+        (if (= descriptor (bcta_descriptor at)) at (bcta_find descriptor (+ at 1)))))
+(defn bct_alias_id ((env :i64) (descriptor :i64)) :i64
+    (if (if (< 0 descriptor) (< 0 (bct_queue env)) 0)
+        (bcta_find descriptor 0) -52))
+(defn bct_alias_op ((env :i64) (handle :i64)) :i64
+    (if (< 0 (bct_queue env))
+        (let ((slot (bcv_slot (+ env (bcg_arena_offset)) handle)))
+            (if (< 0 slot)
+                (if (if (= (word_buffer_get slot 0 4) 11)
+                        (if (= (word_buffer_get slot 2 4) 0) (= (word_buffer_get slot 3 4) 0) 0) 0)
+                    (bct_alias_id env (word_buffer_get slot 1 4)) -52)
+                -52))
+        -52))
+(defn bct_value ((env :i64) (op :i64)) :i64
+    (if (if (< -1 (bcta_arity op)) (< 0 (bct_queue env)) 0)
+        (let ((loc (bct_locator env)) (at (+ 8 op)) (arena (+ env (bcg_arena_offset))))
+            (let ((old (word_buffer_get loc at 32)))
+                (if (= old 0)
+                    (let ((owned (bcta_closure arena (bcta_descriptor op) 0)))
+                        (if (< 0 owned)
+                            (let ((saved (word_buffer_set loc at 32 owned))) owned)
+                            -53))
+                    (if (= (bct_alias_op env old) op) old -52))))
+        -52))
+(defn bct_alias_call ((env :i64) (op :i64) (args :i64) (count :i64)) :i64
+    (if (< 0 (bct_queue env))
+        (let ((arity (bcta_arity op)))
+            (if (< arity 0) arity
+                (if (= arity count)
+                    (if (= op 3) (bct_clock env)
+                        (if (word_buffer_valid args count)
+                            (let ((value (word_buffer_get args 0 count)))
+                                (if (= op 0) (bct_after env value (word_buffer_get args 1 count))
+                                    (if (= op 1) (bct_every env value (word_buffer_get args 1 count))
+                                        (if (= op 2) (bct_cancel env value)
+                                            (if (= op 4) (bct_advance env value)
+                                                (bct_run env value)))))) -52))
+                    -51)))
+        -52))
+(defn bcta_registered_arity ((env :i64) (handle :i64)) :i64
+    (let ((op (bct_alias_op env handle)))
+        (if (< op 0) (bct_arity env handle) (bcta_arity op))))
+(defn bcta_rooted_apply ((env :i64) (handle :i64) (expected :i64) (args :i64) (argc :i64)) :i64
+    (if (if (= expected -1) (= argc 1) 0)
+        (let ((op (bct_alias_op env handle)))
+            (if (< op 0) (bct_apply env handle expected args argc)
+                (bct_alias_call env op args argc))) -51))

@@ -11,6 +11,7 @@ case ${1:-} in
     --timer-index-restart-probe) profile=timer-index-restart-probe; shift ;;
     --boxed-candidate-event-image-probe) profile=boxed-candidate-event-image-probe; shift ;;
     --boxed-candidate-event-service-probe) profile=boxed-candidate-event-service-probe; shift ;;
+    --boxed-candidate-timer-aliases-probe) profile=boxed-candidate-timer-aliases-probe; shift ;;
     --boxed-candidate-joint-probe) profile=boxed-candidate-joint-probe; shift ;;
     --boxed-candidate-timers-probe) profile=boxed-candidate-timers-probe; shift ;;
     --boxed-candidate-activation-probe) profile=boxed-candidate-activation-probe; shift ;;
@@ -382,17 +383,47 @@ cd "$work"
           ".text\n.global main\n.set main,laxis_reader_boxed_candidate_event_service_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bceep_activated\nlaxis_fixture_bceep_capacity_message:\n adrp x0,.Lbceep_capacity_message\n add x0,x0,:lo12:.Lbceep_capacity_message\n ret\n.pushsection .rodata\n.Lbceep_capacity_message:\n .ascii \"event subscription limit exceeded\"\n.popsection\n"
           ".text\n.global main\n.set main,laxis_reader_boxed_candidate_activation_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bap_activated\n"))))
 
-(defn expanded-service-activate-form (def joint)
+(defn emit-boxed-candidate-timer-aliases (src)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")
+          (bcg_arena_offset 0 "laxis_reader_bcg_arena_offset")
+          (bcv_slot 2 "laxis_reader_bcv_slot")
+          (bct_queue 1 "laxis_reader_bct_queue")
+          (bct_locator 1 "laxis_reader_bct_locator")
+          (bct_after 3 "laxis_reader_bct_after") (bct_every 3 "laxis_reader_bct_every")
+          (bct_cancel 2 "laxis_reader_bct_cancel") (bct_clock 1 "laxis_reader_bct_clock")
+          (bct_advance 2 "laxis_reader_bct_advance") (bct_run 2 "laxis_reader_bct_run")
+          (bct_arity 2 "laxis_reader_bct_arity") (bct_apply 5 "laxis_reader_bct_apply")
+          (bcta_closure 3 "laxis_native_closure_slot_new")
+          (bcta_descriptor 1 ".Lbcta_lookup")))
+        ".text\n.p2align 2\n.Lbcta_lookup:\n    cmp x0,#5\n    b.hi .Lbcta_deny\n    adrp x9,.Lbcta_descriptors\n"
+        "    add x9,x9,:lo12:.Lbcta_descriptors\n    mov x10,#24\n    madd x0,x0,x10,x9\n    ret\n"
+        ".Lbcta_deny:\n    mov x0,#-52\n    ret\n"
+        ".pushsection .data.rel.ro.laxis_candidate_timer_aliases,\"aw\",%progbits\n.balign 8\n.Lbcta_descriptors:\n"
+        ".quad 2,0,.Lbcta_deny,2,0,.Lbcta_deny,1,0,.Lbcta_deny,0,0,.Lbcta_deny,1,0,.Lbcta_deny,1,0,.Lbcta_deny\n.popsection\n")))
+
+(defn private-candidate-replace-symbol (form old new)
+    (if (cons? form)
+        (cons (private-candidate-replace-symbol (car form) old new)
+              (private-candidate-replace-symbol (cdr form) old new))
+        (if (eq? form old) new form)))
+
+(defn expanded-service-activate-form (def mode)
     (if (eq? (at def 1) 'bcaa_allowed_import)
         (let ((old (at def 4)))
             (list (at def 0) (at def 1) (at def 2) (at def 3)
-                (list 'if (if joint '(if (= id 6) 1 (if (< 14 id) (< id 24) 0))
-                                 '(if (if (< 14 id) (< id 20) 0) 1 (= id 23))) 1 old)))
+                (list 'if (if (eq? mode "joint") '(if (= id 6) 1 (if (< 14 id) (< id 24) 0))
+                                 (if (eq? mode "aliases")
+                                     '(if (= id 26) 1 (if (if (< 14 id) (< id 20) 0) 1 (= id 23)))
+                                     '(if (if (< 14 id) (< id 20) 0) 1 (= id 23)))) 1 old)))
         def))
 
 (defn emit-boxed-candidate-timers-probe (src timer mode fixture)
     (list true (text+ (arm64-standalone-reader-unit
-        (append (map (fn (def) (expanded-service-activate-form def (eq? mode "joint"))) (read src))
+        (append (map (fn (def)
+                    (if (if (eq? mode "aliases") (eq? (at def 1) 'bctp_activated) false)
+                        (private-candidate-replace-symbol def 'bctp_observe 'bctap_observe)
+                        (expanded-service-activate-form def mode))) (read src))
             (if (eq? mode "joint")
                 (filter (fn (def)
                     (let ((name (at def 1)))
@@ -435,8 +466,15 @@ cd "$work"
           (bcv_dispatch_one 3 "laxis_fixture_bct_dispatch_one"))
           (if (eq? mode "joint")
               '((bcee_open 4 "laxis_reader_bcee_open") (bcee_close 4 "laxis_reader_bcee_close")
-                (bcee_at 1 "laxis_reader_bcee_at") (bct_locator 1 "laxis_reader_bct_locator")) nil)))
-        (arm64-standalone-reader-unit (read timer)
+                (bcee_at 1 "laxis_reader_bcee_at") (bct_locator 1 "laxis_reader_bct_locator"))
+              (if (eq? mode "aliases")
+                  '((bct_value 2 "laxis_reader_bct_value") (bcta_arity 1 "laxis_reader_bcta_arity")
+                    (bct_alias_op 2 "laxis_reader_bct_alias_op") (bct_alias_id 2 "laxis_reader_bct_alias_id")) nil))))
+        (arm64-standalone-reader-unit
+          (if (eq? mode "aliases")
+              (map (fn (def) (if (eq? (at def 1) 'bct_schedule)
+                    (private-candidate-replace-symbol def 'bct_arity 'bcta_registered_arity) def)) (read timer))
+              (read timer))
           (append '((native_buffer_capability 0 "")
             (bcg_session_offset 0 "laxis_reader_bcg_session_offset")
             (bcg_arena_offset 0 "laxis_reader_bcg_arena_offset")
@@ -450,13 +488,17 @@ cd "$work"
             (bct_bool 2 "laxis_native_startup_bool")
             (bct_project 3 "laxis_reader_virtual_core_timer_project_status")
             (timer_sidecar_queue 3 "laxis_reader_bct_drain_queue")
-            (tsi_guest_arity 2 "laxis_reader_bct_arity")
-            (tsi_guest_apply 5 "laxis_reader_bct_apply")
             (tsi_guest_box 2 "laxis_reader_bct_box")
             (owned_wall_capture 1 "laxis_reader_owned_wall_capture")
             (owned_wall_wait 2 "laxis_reader_owned_wall_wait"))
             (if (eq? mode "joint") '((bct_unmap 2 "laxis_reader_bcjp_unmap_timer"))
-                                  '((bct_unmap 2 "munmap")))))
+                                  '((bct_unmap 2 "munmap")))
+            (if (eq? mode "aliases")
+                '((bcta_registered_arity 2 "laxis_reader_bcta_registered_arity")
+                  (tsi_guest_arity 2 "laxis_reader_bcta_registered_arity")
+                  (tsi_guest_apply 5 "laxis_reader_bcta_rooted_apply"))
+                '((tsi_guest_arity 2 "laxis_reader_bct_arity")
+                  (tsi_guest_apply 5 "laxis_reader_bct_apply")))))
         (if (eq? mode "joint")
           ".text\n.global main\n.set main,laxis_reader_boxed_candidate_joint_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bcjp_activated\n"
           ".text\n.global main\n.set main,laxis_reader_boxed_candidate_timers_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bctp_activated\n")
@@ -831,14 +873,20 @@ if [[ $profile == voice ]]; then
 elif [[ $profile == structure ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
 )" > generated.S
-elif [[ $profile == boxed-candidate-timers-probe || $profile == boxed-candidate-joint-probe ]]; then
+elif [[ $profile == boxed-candidate-timers-probe || $profile == boxed-candidate-joint-probe || $profile == boxed-candidate-timer-aliases-probe ]]; then
     services=timer
     if [[ $profile == boxed-candidate-joint-probe ]]; then services=joint; fi
+    if [[ $profile == boxed-candidate-timer-aliases-probe ]]; then services=aliases; fi
     "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-timers-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_geometry,native_boxed_candidate_values,native_boxed_candidate_witness,native_boxed_candidate_result,native_boxed_candidate_activation,native_boxed_candidate_call}.lxs)
 $(if [[ $services == joint ]]; then cat "$root/android-runtime/native_boxed_candidate_joint.lxs" "$root/tests/native-boxed-candidate-joint-probe.lxs"; else cat "$root/tests/native-boxed-candidate-timers-probe.lxs"; fi)
+$(if [[ $services == aliases ]]; then cat "$root/tests/native-boxed-candidate-timer-alias-probe.lxs"; fi)
 )" "($(cat "$root/android-runtime/"{native_timer_index_storage,native_timer_index_drain,native_boxed_candidate_timers}.lxs)
 )" "$services" "($(cat "$root/tests/native-boxed-candidate-timers-probe.lxs")
 )" > generated.S
+    if [[ $services == aliases ]]; then
+        "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-timer-aliases "($(cat "$root/android-runtime/native_boxed_candidate_timer_aliases.lxs")
+)" >> generated.S
+    fi
     if [[ $services == joint ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-event-image-probe "($(cat "$root/android-runtime/"{event_registry,native_boxed_candidate_event,native_boxed_candidate_event_owner,native_boxed_candidate_event_adapter,native_boxed_candidate_event_image,native_boxed_candidate_event_service}.lxs)
 (defn bcea_bool ((arena :i64) (truth :i64)) :i64 (bcv_scalar arena 4 truth))

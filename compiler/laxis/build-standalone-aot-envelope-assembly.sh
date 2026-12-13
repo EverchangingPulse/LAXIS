@@ -10,6 +10,8 @@ candidate_joint=no
 if [[ ${1:-} == --boxed-candidate-joint-abi ]]; then profile=boxed-restart-abi; compiler_catalogue=yes; candidate_joint=yes; shift; fi
 if [[ ${1:-} == --boxed-candidate-events-abi ]]; then profile=boxed-restart-abi; compiler_catalogue=yes; candidate_events=yes; shift; fi
 candidate_timers=no
+candidate_timer_aliases=no
+if [[ ${1:-} == --boxed-candidate-timer-aliases-abi ]]; then profile=boxed-restart-abi; compiler_catalogue=yes; candidate_timer_aliases=yes; shift; fi
 if [[ ${1:-} == --boxed-candidate-timers-abi ]]; then profile=boxed-restart-abi; compiler_catalogue=yes; candidate_timers=yes; shift; fi
 if [[ ${1:-} == --boxed-candidate-compiler-abi ]]; then profile=boxed-restart-abi; compiler_catalogue=yes; shift; fi
 if [[ ${1:-} == --boxed-indexed-timers-abi ]]; then profile=boxed-restart-abi; indexed_timers=yes; shift; fi
@@ -230,6 +232,7 @@ if [[ $profile == boxed-restart-abi ]]; then
         resolver=emit-with-catalogue-resolver
         if [[ $candidate_events == yes ]]; then resolver=emit-with-candidate-event-resolver; fi
         if [[ $candidate_timers == yes ]]; then resolver=emit-with-catalogue-timer-resolver; fi
+        if [[ $candidate_timer_aliases == yes ]]; then resolver=emit-with-candidate-timer-alias-resolver; fi
         if [[ $candidate_joint == yes ]]; then resolver=emit-with-candidate-joint-resolver; fi
         cat "$root/integrated/boxed-closure-catalogue.lxs" >> restart-producer.lxs
         cat "$producer" "$root/android-runtime/native_boxed_candidate_producer.lxs" > candidate-producer.lxs

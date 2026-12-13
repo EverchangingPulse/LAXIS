@@ -1,0 +1,16 @@
+; The guest supplies the first alias via ID26. Verify repeated identity
+; for all six operations inside the same authenticated owner, then use
+; the same teardown as the direct timer proof.
+(defn bctap_verify ((env :i64) (op :i64)) :i64
+    (if (= op 6) 1
+        (let ((first (bct_value env op)))
+            (if (< 0 first)
+                (if (if (= (bct_value env op) first) (= (bct_alias_op env first) op) 0)
+                    (if (= (bcta_arity op) (if (< op 2) 2 (if (= op 3) 0 1)))
+                        (bctap_verify env (+ op 1)) 0) 0) 0))))
+(defn bctap_observe ((ctl :i64) (env :i64) (result :i64)) :i64
+    (if (if (bctap_verify env 0)
+            (if (= (bct_value env 6) -52)
+                (if (= (bct_alias_id env 1) -52)
+                    (= (bcv_dispatch_one env (bct_value env 2) 0) -52) 0) 0) 0)
+        (bctp_observe ctl env result) (bctp_observe ctl env -91)))
