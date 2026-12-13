@@ -113,27 +113,7 @@ INTERNAL int64_t laxis_studio_preference_load(struct laxis_environment *env) {
     if (text==-62) return 0; /* Workspace path absent. */
     return text<0 ? text : decode_preferences(env,text,laxis_reader_layout_tree,laxis_reader_studio_layout_preferences);
 }
-static int64_t bind_preference(struct laxis_environment *env,const unsigned char *name,int64_t length,
-        int64_t value) {
-    if (value<0) return value;
-    const int64_t key=laxis_environment_intern(env,name,length);
-    return key<0 ? key : laxis_environment_define(env,0,key,value);
-}
-static int64_t layout_mode_symbol(struct laxis_environment *env,int64_t mode) {
-    const char *names[]={"auto","compact","wide","expanded","legacy"};
-    const int64_t lengths[]={4,7,4,8,6};
-    if (mode<1 || mode>5) return -3;
-    extern int64_t laxis_native_intern_build_symbol(struct laxis_environment *,const unsigned char *,int64_t);
-    return laxis_native_intern_build_symbol(env,(const unsigned char*)names[mode-1],lengths[mode-1]);
-}
-INTERNAL int64_t laxis_studio_preference_bind_mode(struct laxis_environment *env,int64_t mode) {
-    static const unsigned char key[]="layout-mode-override";
-    return bind_preference(env,key,sizeof key-1,layout_mode_symbol(env,mode));
-}
-INTERNAL int64_t laxis_studio_preference_bind_accessory(struct laxis_environment *env,int64_t enabled) {
-    static const unsigned char key[]="layout-accessory-enabled";
-    return bind_preference(env,key,sizeof key-1,laxis_native_startup_bool(env,enabled));
-}
+extern int64_t laxis_studio_preference_mode_symbol(struct laxis_environment*,int64_t);
 
 /* Scratch-only scan of a Wiki catalogue. It retains the existing grammar
  * and token-count cap; only the input byte and scratch text budgets differ. */
@@ -191,7 +171,7 @@ INTERNAL int64_t laxis_native_layout_preference_values(struct laxis_environment 
     const int64_t code=decode_preferences(env,text,laxis_reader_layout_tree,laxis_reader_studio_layout_preferences);
     if (code<=0) return code;
     const int64_t mode=(code-2)/2;
-    const int64_t key=mode ? layout_mode_symbol(env,mode) : 0;
+    const int64_t key=mode ? laxis_studio_preference_mode_symbol(env,mode) : 0;
     if (key<0) return key;
     const int64_t accessory=laxis_native_startup_bool(env,code&1);
     if (accessory<0) return accessory;

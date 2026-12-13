@@ -1,0 +1,27 @@
+(defn emit-preference-binding (src)
+    (list true
+        (text+
+            (arm64-standalone-reader-unit (read src)
+                '((preference_build_symbol 3 "laxis_native_intern_build_symbol")
+                  (preference_environment_intern 3 "laxis_environment_intern")
+                  (preference_environment_define 4 "laxis_environment_define")
+                  (preference_box_bool 2 "laxis_native_startup_bool")
+                  (preference_name_pointer 1 "laxis_studio_preference_name_pointer")))
+            ".text\n.p2align 2\nlaxis_studio_preference_name_pointer:\n"
+            "    adrp x9,.Lpreference_binding_names\n"
+            "    add x9,x9,:lo12:.Lpreference_binding_names\n"
+            "    add x0,x9,x0,lsl #5\n    ret\n"
+            ".pushsection .rodata\n.p2align 5\n.Lpreference_binding_names:\n"
+            ".ascii \"auto\"\n.balign 32\n"
+            ".ascii \"compact\"\n.balign 32\n"
+            ".ascii \"wide\"\n.balign 32\n"
+            ".ascii \"expanded\"\n.balign 32\n"
+            ".ascii \"legacy\"\n.balign 32\n"
+            ".ascii \"layout-mode-override\"\n.balign 32\n"
+            ".ascii \"layout-accessory-enabled\"\n.balign 32\n.popsection\n"
+            ".global laxis_studio_preference_bind_mode\n.hidden laxis_studio_preference_bind_mode\n"
+            ".set laxis_studio_preference_bind_mode,laxis_reader_preference_bind_mode\n"
+            ".global laxis_studio_preference_bind_accessory\n.hidden laxis_studio_preference_bind_accessory\n"
+            ".set laxis_studio_preference_bind_accessory,laxis_reader_preference_bind_accessory\n"
+            ".global laxis_studio_preference_mode_symbol\n.hidden laxis_studio_preference_mode_symbol\n"
+            ".set laxis_studio_preference_mode_symbol,laxis_reader_preference_mode_symbol\n")))

@@ -3,6 +3,34 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
 
+if [[ ${1:-} == --production-layout-preferences ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-layout-preferences LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
+    cli=$(realpath -- "$2")
+    qemu=$(realpath -- "$3")
+    w=$(mktemp -d)
+    trap 'rm -rf -- "$w"' EXIT
+    for mode in auto compact wide expanded legacy unknown; do
+        for enabled in true false; do
+            workspace="$w/$mode-$enabled"
+            mkdir -p -- "$workspace/ide"
+            printf '(lxd (kind layout-preferences) (name "layout-preferences") (payload (%s %s)))\n' \
+                "$mode" "$enabled" > "$workspace/ide/layout-preferences.lxd"
+            opposite=true
+            if [[ $enabled == true ]]; then opposite=false; fi
+            expected="$mode"
+            if [[ $mode == unknown ]]; then expected=auto; fi
+            timeout 30 "$qemu" "$cli" studio-request "$workspace" layout-status '' '' \
+                keyboard-accessory '' '' layout-status '' '' > "$workspace/replies.lxd"
+            mapfile -t reply < "$workspace/replies.lxd"
+            [[ ${#reply[@]} == 3 && ${reply[0]} == *"override: $expected |"* ]]
+            [[ ${reply[0]} == *",$enabled]]" && ${reply[2]} == *",$opposite]]" ]]
+            grep -Fq -- "(payload ($expected $opposite))" "$workspace/ide/layout-preferences.lxd"
+        done
+    done
+    echo "PASS: native saved layout mode and accessory bindings, unknown-mode default, and persistence"
+    exit 0
+fi
+
 if [[ ${1:-} == --production-wiki-catalogue ]]; then
     if (( $# != 3 )); then echo "Usage: $0 --production-wiki-catalogue LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; fi
     cli=$(realpath -- "$2")
