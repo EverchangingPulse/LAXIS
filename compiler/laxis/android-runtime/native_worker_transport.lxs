@@ -45,3 +45,10 @@
                         -55))
                 -50))
         -52))
+
+; A failed platform join does not consume the lease or the joinable thread.
+; Retry once on that exact status while the caller still owns both mappings.
+; Validation failures or an already completed join must not enter pthread_join.
+(defn worker_transport_join_retry ((state :i64) (job :i64)) :i64
+    (let ((joined (worker_transport_join state job)))
+        (if (= joined -55) (worker_transport_join state job) joined)))

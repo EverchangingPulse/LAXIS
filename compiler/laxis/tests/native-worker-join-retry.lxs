@@ -1,0 +1,26 @@
+; Native test unit. The platform test hook fails the first join without
+; entering pthread_join, then forwards the retry to the real pthread.
+(defn join_retry_test_finished ((state :i64) (job :i64) (ticket :i64) (payload :i64)) :i64
+    (if (if (= (word_buffer_get payload 0 1) 42) (= (word_buffer_get job 3 4) payload) 0)
+        (if (if (= (worker_state_ticket_active state ticket) 0)
+                (if (= (word_buffer_get job 0 4) 0)
+                    (if (= (word_buffer_get job 1 4) 0) (= (word_buffer_get job 2 4) 0) 0) 0) 0)
+            (if (= (worker_transport_join_retry state job) -52)
+                (if (if (= (worker_state_counter state 1) 1) (= (worker_state_counter state 3) 1) 0)
+                    (if (= (worker_transport_test_join_attempts) 2) 0 8)
+                    7) 6)
+            5)
+        4))
+
+(defn join_retry_test () :i64
+    (let ((state (static_word_buffer 40)) (other (static_word_buffer 40))
+          (job (static_word_buffer 4)) (payload (static_word_buffer 1)))
+        (if (if (= (worker_state_init state) 0) (= (worker_state_init other) 0) 0)
+            (if (= (worker_state_configure state 2 0) 2)
+                (let ((ticket (worker_transport_launch state job (worker_transport_test_entry_address) payload)))
+                    (if (if (< 0 ticket) (= (worker_transport_join_retry other job) -52) 0)
+                        (if (= (worker_transport_join_retry state job) ticket)
+                            (join_retry_test_finished state job ticket payload) 3)
+                        2))
+                1)
+            1)))
