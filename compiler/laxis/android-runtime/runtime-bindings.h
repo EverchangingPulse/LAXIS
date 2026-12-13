@@ -52,10 +52,20 @@ struct laxis_environment {
 static_assert(offsetof(struct laxis_environment, studio_sparse_queue_owner) == 18480,
               "native sparse owner capability offset");
 static_assert(sizeof(struct laxis_environment) == 18488, "native Studio environment span");
+static_assert(sizeof(((struct laxis_environment *)0)->studio_primitive_functions) / sizeof(int64_t) == 94, "native Studio primitive owner ABI");
+static_assert(offsetof(struct laxis_environment, studio_primitive_functions) == 17704, "native Studio primitive owner ABI");
+static_assert(offsetof(struct laxis_environment, studio_car_function) == 8360, "native Studio primitive owner ABI");
+static_assert(offsetof(struct laxis_environment, timer_session) == 112, "native Studio primitive owner ABI");
+static_assert(offsetof(struct laxis_environment, open) == 72, "native Studio primitive owner ABI");
 #else
 _Static_assert(offsetof(struct laxis_environment, studio_sparse_queue_owner) == 18480,
                "native sparse owner capability offset");
 _Static_assert(sizeof(struct laxis_environment) == 18488, "native Studio environment span");
+_Static_assert(sizeof(((struct laxis_environment *)0)->studio_primitive_functions) / sizeof(int64_t) == 94, "native Studio primitive owner ABI");
+_Static_assert(offsetof(struct laxis_environment, studio_primitive_functions) == 17704, "native Studio primitive owner ABI");
+_Static_assert(offsetof(struct laxis_environment, studio_car_function) == 8360, "native Studio primitive owner ABI");
+_Static_assert(offsetof(struct laxis_environment, timer_session) == 112, "native Studio primitive owner ABI");
+_Static_assert(offsetof(struct laxis_environment, open) == 72, "native Studio primitive owner ABI");
 #endif
 #endif
 

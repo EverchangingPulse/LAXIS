@@ -1,0 +1,30 @@
+; Caller must be a committed, live Studio session. No descriptor or
+; callable address enters from the guest. Field offsets are ABI-asserted.
+(defn studio_primitive_ready ((env :i64)) :i64
+    (if (= env 0) 0
+        (if (= (primitive_load env) 0) 0
+            (if (= (primitive_load (+ env 72)) 0)
+                (= (= (primitive_load (+ env 112)) 0) 0) 0))))
+
+(defn studio_primitive_intern ((env :i64) (slot :i64) (descriptor :i64)) :i64
+    (let ((value (primitive_load slot)))
+        (if (< 0 value) value
+            (let ((value (primitive_closure env descriptor 0)))
+                (if (< 0 value) (primitive_store slot value) 0)
+                value))))
+
+(defn studio_primitive_function ((env :i64) (op :i64)) :i64
+    (if (if (studio_primitive_ready env) (if (< -1 op) (< op 94) 0) 0)
+        (studio_primitive_intern env (+ env (+ 17704 (* op 8)))
+            (+ (primitive_table) (* op 24)))
+        -50))
+
+(defn studio_primitive_car_function ((env :i64)) :i64
+    (if (studio_primitive_ready env)
+        (studio_primitive_intern env (+ env 8360) (primitive_car_descriptor))
+        -50))
+
+(defn studio_primitive_car_entry ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= count 1) (= (= args 0) 0) 0)
+        (primitive_read_car env (primitive_load args))
+        -51))

@@ -48719,3 +48719,963 @@ laxis_closure_call_entry:
     mov x1, x2
     mov x2, x3
     br x16
+
+.text
+.p2align 2
+.global laxis_reader_studio_primitive_ready
+.type laxis_reader_studio_primitive_ready,%function
+laxis_reader_studio_primitive_ready:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_studio_primitive_ready_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_studio_primitive_ready_f
+    movz x0, #0
+    b .Llaxis_reader_studio_primitive_ready_body_return
+.Llaxis_reader_studio_primitive_ready_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_studio_primitive_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_studio_primitive_ready_ef
+    movz x0, #0
+    b .Llaxis_reader_studio_primitive_ready_body_return
+.Llaxis_reader_studio_primitive_ready_ef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #72
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_studio_primitive_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_studio_primitive_ready_eef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #112
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_studio_primitive_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_studio_primitive_ready_body_return
+.Llaxis_reader_studio_primitive_ready_eef:
+    movz x0, #0
+    b .Llaxis_reader_studio_primitive_ready_body_return
+.Llaxis_reader_studio_primitive_ready_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_studio_primitive_ready, .-laxis_reader_studio_primitive_ready
+.p2align 2
+.global laxis_reader_studio_primitive_intern
+.type laxis_reader_studio_primitive_intern,%function
+laxis_reader_studio_primitive_intern:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_studio_primitive_intern_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_studio_primitive_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_studio_primitive_intern_lf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    b .Llaxis_reader_studio_primitive_intern_body_return
+.Llaxis_reader_studio_primitive_intern_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_closure_new
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_studio_primitive_intern_lelpf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_studio_primitive_str
+    add sp, sp, #32
+    b .Llaxis_reader_studio_primitive_intern_lelpj
+.Llaxis_reader_studio_primitive_intern_lelpf:
+    movz x0, #0
+.Llaxis_reader_studio_primitive_intern_lelpj:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    b .Llaxis_reader_studio_primitive_intern_body_return
+.Llaxis_reader_studio_primitive_intern_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_studio_primitive_intern, .-laxis_reader_studio_primitive_intern
+.p2align 2
+.global laxis_reader_studio_primitive_function
+.type laxis_reader_studio_primitive_function,%function
+laxis_reader_studio_primitive_function:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_studio_primitive_function_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_studio_primitive_ready
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_studio_primitive_function_qf
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_studio_primitive_function_qtf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #94
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    b .Llaxis_reader_studio_primitive_function_qtj
+.Llaxis_reader_studio_primitive_function_qtf:
+    movz x0, #0
+.Llaxis_reader_studio_primitive_function_qtj:
+    b .Llaxis_reader_studio_primitive_function_qj
+.Llaxis_reader_studio_primitive_function_qf:
+    movz x0, #0
+.Llaxis_reader_studio_primitive_function_qj:
+    cbz x0, .Llaxis_reader_studio_primitive_function_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #17704
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #8
+    ldr x9, [sp], #16
+    mul x0, x9, x0
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    bl laxis_studio_primitive_table
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #24
+    ldr x9, [sp], #16
+    mul x0, x9, x0
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_studio_primitive_intern
+    add sp, sp, #48
+    b .Llaxis_reader_studio_primitive_function_body_return
+.Llaxis_reader_studio_primitive_function_f:
+    movz x0, #65486
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_studio_primitive_function_body_return
+.Llaxis_reader_studio_primitive_function_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_studio_primitive_function, .-laxis_reader_studio_primitive_function
+.p2align 2
+.global laxis_reader_studio_primitive_car_function
+.type laxis_reader_studio_primitive_car_function,%function
+laxis_reader_studio_primitive_car_function:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_studio_primitive_car_function_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_studio_primitive_ready
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_studio_primitive_car_function_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #8360
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    bl laxis_studio_car_descriptor
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_studio_primitive_intern
+    add sp, sp, #48
+    b .Llaxis_reader_studio_primitive_car_function_body_return
+.Llaxis_reader_studio_primitive_car_function_f:
+    movz x0, #65486
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_studio_primitive_car_function_body_return
+.Llaxis_reader_studio_primitive_car_function_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_studio_primitive_car_function, .-laxis_reader_studio_primitive_car_function
+.p2align 2
+.global laxis_reader_studio_primitive_car_entry
+.type laxis_reader_studio_primitive_car_entry,%function
+laxis_reader_studio_primitive_car_entry:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_studio_primitive_car_entry_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_studio_primitive_car_entry_qf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_studio_primitive_car_entry_qj
+.Llaxis_reader_studio_primitive_car_entry_qf:
+    movz x0, #0
+.Llaxis_reader_studio_primitive_car_entry_qj:
+    cbz x0, .Llaxis_reader_studio_primitive_car_entry_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_studio_primitive_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_native_read_car
+    add sp, sp, #32
+    b .Llaxis_reader_studio_primitive_car_entry_body_return
+.Llaxis_reader_studio_primitive_car_entry_f:
+    movz x0, #65485
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_studio_primitive_car_entry_body_return
+.Llaxis_reader_studio_primitive_car_entry_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_studio_primitive_car_entry, .-laxis_reader_studio_primitive_car_entry
+.section .note.GNU-stack,"",%progbits
+.text
+.p2align 2
+.p2align 2
+.hidden studio_primitive_add
+.type studio_primitive_add,%function
+studio_primitive_add:
+    cmp x2, #2
+    b.ne 1f
+    cbz x1, 1f
+    ldp x1, x2, [x1]
+    b laxis_reader_native_value_add
+1:  mov x0, #-51
+    ret
+.size studio_primitive_add, .-studio_primitive_add
+.p2align 2
+.hidden studio_primitive_sub
+.type studio_primitive_sub,%function
+studio_primitive_sub:
+    cmp x2, #2
+    b.ne 1f
+    cbz x1, 1f
+    ldp x1, x2, [x1]
+    b laxis_reader_native_value_sub
+1:  mov x0, #-51
+    ret
+.size studio_primitive_sub, .-studio_primitive_sub
+.p2align 2
+.hidden studio_primitive_product
+.type studio_primitive_product,%function
+studio_primitive_product:
+    cmp x2, #2
+    b.ne 1f
+    cbz x1, 1f
+    ldp x1, x2, [x1]
+    b laxis_reader_native_value_product
+1:  mov x0, #-51
+    ret
+.size studio_primitive_product, .-studio_primitive_product
+.p2align 2
+.hidden studio_primitive_less
+.type studio_primitive_less,%function
+studio_primitive_less:
+    cmp x2, #2
+    b.ne 1f
+    cbz x1, 1f
+    ldp x1, x2, [x1]
+    b laxis_reader_native_less
+1:  mov x0, #-51
+    ret
+.size studio_primitive_less, .-studio_primitive_less
+.p2align 2
+.hidden studio_primitive_greater
+.type studio_primitive_greater,%function
+studio_primitive_greater:
+    cmp x2, #2
+    b.ne 1f
+    cbz x1, 1f
+    ldp x1, x2, [x1]
+    b laxis_reader_native_greater
+1:  mov x0, #-51
+    ret
+.size studio_primitive_greater, .-studio_primitive_greater
+.p2align 2
+.hidden studio_primitive_at_most
+.type studio_primitive_at_most,%function
+studio_primitive_at_most:
+    cmp x2, #2
+    b.ne 1f
+    cbz x1, 1f
+    ldp x1, x2, [x1]
+    b laxis_reader_native_at_most
+1:  mov x0, #-51
+    ret
+.size studio_primitive_at_most, .-studio_primitive_at_most
+.p2align 2
+.hidden studio_primitive_at_least
+.type studio_primitive_at_least,%function
+studio_primitive_at_least:
+    cmp x2, #2
+    b.ne 1f
+    cbz x1, 1f
+    ldp x1, x2, [x1]
+    b laxis_reader_native_at_least
+1:  mov x0, #-51
+    ret
+.size studio_primitive_at_least, .-studio_primitive_at_least
+.p2align 2
+.hidden studio_primitive_equal
+.type studio_primitive_equal,%function
+studio_primitive_equal:
+    cmp x2, #2
+    b.ne 1f
+    cbz x1, 1f
+    ldp x1, x2, [x1]
+    b laxis_reader_native_numeric_equal
+1:  mov x0, #-51
+    ret
+.size studio_primitive_equal, .-studio_primitive_equal
+.p2align 2
+.hidden studio_primitive_divide
+.type studio_primitive_divide,%function
+studio_primitive_divide:
+    cmp x2, #2
+    b.ne 1f
+    cbz x1, 1f
+    ldp x1, x2, [x1]
+    b laxis_reader_native_value_divide
+1:  mov x0, #-51
+    ret
+.size studio_primitive_divide, .-studio_primitive_divide
+.p2align 2
+.hidden studio_primitive_remainder
+.type studio_primitive_remainder,%function
+studio_primitive_remainder:
+    cmp x2, #2
+    b.ne 1f
+    cbz x1, 1f
+    ldp x1, x2, [x1]
+    b laxis_reader_native_value_remainder
+1:  mov x0, #-51
+    ret
+.size studio_primitive_remainder, .-studio_primitive_remainder
+.p2align 2
+.hidden studio_primitive_identity
+.type studio_primitive_identity,%function
+studio_primitive_identity:
+    cmp x2, #2
+    b.ne 1f
+    cbz x1, 1f
+    ldp x1, x2, [x1]
+    b laxis_reader_native_value_eq
+1:  mov x0, #-51
+    ret
+.size studio_primitive_identity, .-studio_primitive_identity
+.p2align 2
+.hidden studio_primitive_at
+.type studio_primitive_at,%function
+studio_primitive_at:
+    cmp x2, #2
+    b.ne 1f
+    cbz x1, 1f
+    ldp x1, x2, [x1]
+    b laxis_reader_native_value_at
+1:  mov x0, #-51
+    ret
+.size studio_primitive_at, .-studio_primitive_at
+.p2align 2
+.hidden studio_primitive_dictionary_contains
+.type studio_primitive_dictionary_contains,%function
+studio_primitive_dictionary_contains:
+    cmp x2, #2
+    b.ne 1f
+    cbz x1, 1f
+    ldp x1, x2, [x1]
+    b laxis_reader_native_dictionary_contains
+1:  mov x0, #-51
+    ret
+.size studio_primitive_dictionary_contains, .-studio_primitive_dictionary_contains
+.p2align 2
+.hidden studio_primitive_not
+.type studio_primitive_not,%function
+studio_primitive_not:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_not
+1:  mov x0, #-51
+    ret
+.size studio_primitive_not, .-studio_primitive_not
+.p2align 2
+.hidden studio_primitive_cdr
+.type studio_primitive_cdr,%function
+studio_primitive_cdr:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_read_cdr
+1:  mov x0, #-51
+    ret
+.size studio_primitive_cdr, .-studio_primitive_cdr
+.p2align 2
+.hidden studio_primitive_pair_p
+.type studio_primitive_pair_p,%function
+studio_primitive_pair_p:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_pred_cons
+1:  mov x0, #-51
+    ret
+.size studio_primitive_pair_p, .-studio_primitive_pair_p
+.p2align 2
+.hidden studio_primitive_null
+.type studio_primitive_null,%function
+studio_primitive_null:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_pred_null
+1:  mov x0, #-51
+    ret
+.size studio_primitive_null, .-studio_primitive_null
+.p2align 2
+.hidden studio_primitive_proper_list
+.type studio_primitive_proper_list,%function
+studio_primitive_proper_list:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_pred_list
+1:  mov x0, #-51
+    ret
+.size studio_primitive_proper_list, .-studio_primitive_proper_list
+.p2align 2
+.hidden studio_primitive_number
+.type studio_primitive_number,%function
+studio_primitive_number:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_pred_number
+1:  mov x0, #-51
+    ret
+.size studio_primitive_number, .-studio_primitive_number
+.p2align 2
+.hidden studio_primitive_integer
+.type studio_primitive_integer,%function
+studio_primitive_integer:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_pred_integer
+1:  mov x0, #-51
+    ret
+.size studio_primitive_integer, .-studio_primitive_integer
+.p2align 2
+.hidden studio_primitive_float
+.type studio_primitive_float,%function
+studio_primitive_float:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_pred_float
+1:  mov x0, #-51
+    ret
+.size studio_primitive_float, .-studio_primitive_float
+.p2align 2
+.hidden studio_primitive_boolean
+.type studio_primitive_boolean,%function
+studio_primitive_boolean:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_pred_boolean
+1:  mov x0, #-51
+    ret
+.size studio_primitive_boolean, .-studio_primitive_boolean
+.p2align 2
+.hidden studio_primitive_string
+.type studio_primitive_string,%function
+studio_primitive_string:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_pred_string
+1:  mov x0, #-51
+    ret
+.size studio_primitive_string, .-studio_primitive_string
+.p2align 2
+.hidden studio_primitive_bigint
+.type studio_primitive_bigint,%function
+studio_primitive_bigint:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_pred_bigint
+1:  mov x0, #-51
+    ret
+.size studio_primitive_bigint, .-studio_primitive_bigint
+.p2align 2
+.hidden studio_primitive_length
+.type studio_primitive_length,%function
+studio_primitive_length:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_list_length
+1:  mov x0, #-51
+    ret
+.size studio_primitive_length, .-studio_primitive_length
+.p2align 2
+.hidden studio_primitive_reverse
+.type studio_primitive_reverse,%function
+studio_primitive_reverse:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_reverse_list
+1:  mov x0, #-51
+    ret
+.size studio_primitive_reverse, .-studio_primitive_reverse
+.p2align 2
+.hidden studio_primitive_to_bigint
+.type studio_primitive_to_bigint,%function
+studio_primitive_to_bigint:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_bigint
+1:  mov x0, #-51
+    ret
+.size studio_primitive_to_bigint, .-studio_primitive_to_bigint
+.p2align 2
+.hidden studio_primitive_condition_p
+.type studio_primitive_condition_p,%function
+studio_primitive_condition_p:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_condition_p
+1:  mov x0, #-51
+    ret
+.size studio_primitive_condition_p, .-studio_primitive_condition_p
+.p2align 2
+.hidden studio_primitive_condition_type
+.type studio_primitive_condition_type,%function
+studio_primitive_condition_type:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_native_condition_type
+1:  mov x0, #-51
+    ret
+.size studio_primitive_condition_type, .-studio_primitive_condition_type
+.p2align 2
+.hidden studio_primitive_ex_message
+.type studio_primitive_ex_message,%function
+studio_primitive_ex_message:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_native_condition_message
+1:  mov x0, #-51
+    ret
+.size studio_primitive_ex_message, .-studio_primitive_ex_message
+.p2align 2
+.hidden studio_primitive_ex_data
+.type studio_primitive_ex_data,%function
+studio_primitive_ex_data:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_native_condition_data
+1:  mov x0, #-51
+    ret
+.size studio_primitive_ex_data, .-studio_primitive_ex_data
+.p2align 2
+.hidden studio_primitive_ex_cause
+.type studio_primitive_ex_cause,%function
+studio_primitive_ex_cause:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_native_condition_cause
+1:  mov x0, #-51
+    ret
+.size studio_primitive_ex_cause, .-studio_primitive_ex_cause
+.p2align 2
+.hidden studio_primitive_throw
+.type studio_primitive_throw,%function
+studio_primitive_throw:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_condition_raise
+1:  mov x0, #-51
+    ret
+.size studio_primitive_throw, .-studio_primitive_throw
+.p2align 2
+.hidden studio_primitive_condition_trace
+.type studio_primitive_condition_trace,%function
+studio_primitive_condition_trace:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_condition_trace
+1:  mov x0, #-51
+    ret
+.size studio_primitive_condition_trace, .-studio_primitive_condition_trace
+.p2align 2
+.hidden studio_primitive_syntax_contextual
+.type studio_primitive_syntax_contextual,%function
+studio_primitive_syntax_contextual:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_syntax_contextual
+1:  mov x0, #-51
+    ret
+.size studio_primitive_syntax_contextual, .-studio_primitive_syntax_contextual
+.p2align 2
+.hidden studio_primitive_syntax_datum
+.type studio_primitive_syntax_datum,%function
+studio_primitive_syntax_datum:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_syntax_datum
+1:  mov x0, #-51
+    ret
+.size studio_primitive_syntax_datum, .-studio_primitive_syntax_datum
+.p2align 2
+.hidden studio_primitive_syntax_p
+.type studio_primitive_syntax_p,%function
+studio_primitive_syntax_p:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_syntax_p
+1:  mov x0, #-51
+    ret
+.size studio_primitive_syntax_p, .-studio_primitive_syntax_p
+.p2align 2
+.hidden studio_primitive_syntax_location
+.type studio_primitive_syntax_location,%function
+studio_primitive_syntax_location:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_syntax_location
+1:  mov x0, #-51
+    ret
+.size studio_primitive_syntax_location, .-studio_primitive_syntax_location
+.p2align 2
+.hidden studio_primitive_function_p
+.type studio_primitive_function_p,%function
+studio_primitive_function_p:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_function_p
+1:  mov x0, #-51
+    ret
+.size studio_primitive_function_p, .-studio_primitive_function_p
+.p2align 2
+.hidden studio_primitive_signal
+.type studio_primitive_signal,%function
+studio_primitive_signal:
+    cmp x2, #1
+    b.ne 1f
+    cbz x1, 1f
+    ldr x1, [x1]
+    b laxis_reader_native_signal
+1:  mov x0, #-51
+    ret
+.size studio_primitive_signal, .-studio_primitive_signal
+.hidden laxis_studio_primitive_ldr
+laxis_studio_primitive_ldr:
+    ldr x0, [x0]
+    ret
+.hidden laxis_studio_primitive_str
+laxis_studio_primitive_str:
+    str x1, [x0]
+    mov x0, xzr
+    ret
+.hidden laxis_studio_primitive_table
+laxis_studio_primitive_table:
+    adrp x0, .Lstudio_primitive_table
+    add x0, x0, :lo12:.Lstudio_primitive_table
+    ret
+.hidden laxis_studio_car_descriptor
+laxis_studio_car_descriptor:
+    adrp x0, .Lstudio_car_descriptor
+    add x0, x0, :lo12:.Lstudio_car_descriptor
+    ret
+.pushsection .data.rel.ro.laxis_studio_primitives,"aw",%progbits
+.p2align 3
+.Lstudio_primitive_table:
+    .quad 2, 0, studio_primitive_add
+    .quad 2, 0, studio_primitive_sub
+    .quad 2, 0, studio_primitive_product
+    .quad 2, 0, studio_primitive_less
+    .quad 2, 0, studio_primitive_greater
+    .quad 2, 0, studio_primitive_at_most
+    .quad 2, 0, studio_primitive_at_least
+    .quad 2, 0, studio_primitive_equal
+    .quad 2, 0, studio_primitive_divide
+    .quad 2, 0, studio_primitive_remainder
+    .quad 2, 0, studio_primitive_identity
+    .quad 1, 0, studio_primitive_not
+    .quad 2, 0, laxis_native_primitive_cons
+    .quad 1, 0, studio_primitive_cdr
+    .quad -2, 0, studio_primitive_list
+    .quad 1, 0, studio_primitive_pair_p
+    .quad 1, 0, studio_primitive_null
+    .quad 1, 0, studio_primitive_proper_list
+    .quad 1, 0, laxis_native_primitive_symbol
+    .quad 1, 0, studio_primitive_number
+    .quad 1, 0, studio_primitive_integer
+    .quad 1, 0, studio_primitive_float
+    .quad 1, 0, studio_primitive_boolean
+    .quad 1, 0, studio_primitive_string
+    .quad 1, 0, laxis_native_primitive_unit
+    .quad 1, 0, studio_primitive_bigint
+    .quad -2, 0, laxis_reader_native_text_concat
+    .quad 1, 0, studio_primitive_length
+    .quad 1, 0, studio_primitive_reverse
+    .quad -2, 0, laxis_reader_native_append
+    .quad 2, 0, studio_primitive_at
+    .quad 1, 0, studio_primitive_to_bigint
+    .quad 1, 0, studio_primitive_error
+    .quad -2, 0, laxis_reader_native_dictionary_from_args
+    .quad -2, 0, studio_primitive_dictionary_get
+    .quad 3, 0, studio_primitive_dictionary_set
+    .quad 2, 0, studio_primitive_dictionary_contains
+    .quad -2, 0, studio_primitive_condition
+    .quad -2, 0, studio_primitive_ex_info
+    .quad 1, 0, studio_primitive_condition_p
+    .quad 1, 0, studio_primitive_condition_type
+    .quad 1, 0, studio_primitive_ex_message
+    .quad 1, 0, studio_primitive_ex_data
+    .quad 1, 0, studio_primitive_ex_cause
+    .quad 1, 0, studio_primitive_throw
+    .quad 1, 0, studio_primitive_condition_trace
+    .quad 1, 0, studio_primitive_syntax_contextual
+    .quad 1, 0, studio_primitive_syntax_datum
+    .quad 1, 0, studio_primitive_signal
+    .quad -2, 0, studio_primitive_list
+    .quad 1, 0, studio_primitive_syntax_p
+    .quad 1, 0, studio_primitive_syntax_location
+    .quad 1, 0, studio_primitive_function_p
+    .quad -2, 0, laxis_native_forward_apply
+    .quad -2, 0, laxis_reader_native_forward_funcall
+    .quad 0, 0, laxis_native_primitive_gensym
+    .quad 1, 0, studio_primitive_codepoint_length
+    .quad 2, 0, studio_primitive_codepoint_ref
+    .quad 3, 0, studio_primitive_codepoint_slice
+    .quad 1, 0, laxis_native_syntax_map_primitive
+    .quad -2, 0, studio_primitive_vector
+    .quad 1, 0, studio_primitive_list_to_vector
+    .quad 1, 0, studio_primitive_vector_to_list
+    .quad 1, 0, studio_primitive_vector_p
+    .quad 1, 0, studio_primitive_vector_size
+    .quad 1, 0, studio_primitive_vector_empty
+    .quad 2, 0, studio_primitive_vector_ref
+    .quad 3, 0, studio_primitive_vector_set
+    .quad -2, 0, studio_primitive_array
+    .quad 1, 0, studio_primitive_list_to_array
+    .quad 1, 0, studio_primitive_array_to_list
+    .quad 1, 0, studio_primitive_array_p
+    .quad 1, 0, studio_primitive_array_size
+    .quad 1, 0, studio_primitive_array_empty
+    .quad 2, 0, studio_primitive_array_ref
+    .quad 3, 0, studio_primitive_array_set
+    .quad -2, 0, studio_primitive_make_vector
+    .quad 2, 0, studio_primitive_array_append
+    .quad 3, 0, studio_primitive_array_insert
+    .quad 2, 0, studio_primitive_array_remove
+    .quad 1, 0, studio_primitive_array_pop
+    .quad -2, 0, studio_primitive_array_list
+    .quad 1, 0, studio_primitive_list_to_array_list
+    .quad 1, 0, studio_primitive_array_list_to_list
+    .quad 1, 0, studio_primitive_array_list_p
+    .quad 1, 0, studio_primitive_array_list_size
+    .quad 2, 0, studio_primitive_array_list_ref
+    .quad 3, 0, studio_primitive_array_list_set
+    .quad 2, 0, studio_primitive_array_list_add
+    .quad 1, 0, studio_primitive_array_list_pop
+    .quad 2, 0, studio_primitive_array_list_reserve
+    .quad 1, 0, studio_primitive_bounded_queue
+    .quad 2, 0, studio_primitive_bounded_queue_enqueue
+    .quad 1, 0, studio_primitive_bounded_queue_dequeue
+.Lstudio_car_descriptor:
+    .quad 1, 0, laxis_reader_studio_primitive_car_entry
+.popsection
+.global laxis_native_studio_primitive_function
+.hidden laxis_native_studio_primitive_function
+.set laxis_native_studio_primitive_function,laxis_reader_studio_primitive_function
+.global laxis_native_studio_car_function
+.hidden laxis_native_studio_car_function
+.set laxis_native_studio_car_function,laxis_reader_studio_primitive_car_function
+.hidden laxis_reader_studio_primitive_function
+.hidden laxis_reader_studio_primitive_car_function
+.hidden laxis_reader_studio_primitive_car_entry
