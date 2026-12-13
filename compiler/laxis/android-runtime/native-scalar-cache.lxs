@@ -1,0 +1,49 @@
+; Immutable ABI boxes in the environment's own arena. A committed cache
+; entry remains valid during a preview, but a value allocated in a preview
+; must never populate that cache: rollback can reuse its arena handle.
+
+(defn scalar_cache_store_committed ((env :i64) (slot :i64) (handle :i64)) :i64
+    (if (if (= slot 0) 0 (= (scalar_cache_load (+ env 72)) 0))
+        (let ((stored (scalar_cache_store slot handle))) handle)
+        handle))
+
+(defn scalar_cache_new ((env :i64) (kind :i64) (word :i64) (slot :i64)) :i64
+    (let ((handle (scalar_cache_allocate (scalar_cache_load env) kind word)))
+        (if (< handle 0) -53 (scalar_cache_store_committed env slot handle))))
+
+(defn scalar_cache_box ((env :i64) (kind :i64) (word :i64) (slot :i64)) :i64
+    (let ((cached (if (= slot 0) 0 (scalar_cache_load slot))))
+        (if (< 0 cached) cached (scalar_cache_new env kind word slot))))
+
+(defn scalar_cache_bool ((env :i64) (word :i64)) :i64
+    (if (if (< word 0) 1 (< 1 word)) -53
+        (scalar_cache_box env 4 word (+ env (+ 16584 (* word 8))))))
+
+(defn scalar_cache_unit ((env :i64)) :i64
+    (scalar_cache_box env 14 0 (+ env 16600)))
+
+(defn scalar_cache_predicate ((env :i64) (value :i64) (expected :i64)) :i64
+    (let ((kind (scalar_cache_kind (scalar_cache_load env) value)))
+        (if (< kind 0) -52 (scalar_cache_bool env (= kind expected)))))
+
+(defn scalar_cache_unit_predicate ((env :i64) (value :i64)) :i64
+    (scalar_cache_predicate env value 14))
+
+(defn scalar_cache_symbol_predicate ((env :i64) (value :i64)) :i64
+    (scalar_cache_predicate env value 7))
+
+(defn scalar_cache_box_i64 ((env :i64) (word :i64)) :i64
+    (scalar_cache_box env 3 word 0))
+
+(defn scalar_cache_box_literal_i64 ((env :i64) (word :i64)) :i64
+    (let ((slot (if (if (< word -8) 0 (= (< 128 word) 0))
+                    (+ env (+ 16608 (* (+ word 8) 8))) 0)))
+        (scalar_cache_box env 3 word slot)))
+
+(defn scalar_cache_primitive_unit ((env :i64) (arguments :i64) (count :i64)) :i64
+    (if (if (= count 1) (= (= arguments 0) 0) 0)
+        (scalar_cache_unit_predicate env (scalar_cache_load arguments)) -51))
+
+(defn scalar_cache_primitive_symbol ((env :i64) (arguments :i64) (count :i64)) :i64
+    (if (if (= count 1) (= (= arguments 0) 0) 0)
+        (scalar_cache_symbol_predicate env (scalar_cache_load arguments)) -51))

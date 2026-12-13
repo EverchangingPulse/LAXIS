@@ -58,39 +58,6 @@ INTERNAL int64_t laxis_native_source_prefix(struct laxis_environment *env,int64_
     return laxis_native_intern_build_symbol(env,(const unsigned char*)names[kind],(int64_t)strlen(names[kind]));
 }
 
-static int64_t box_immutable_scalar(struct laxis_environment *env,int64_t kind,
-        int64_t word,int64_t *committed) {
-    if (committed && *committed>0) return *committed;
-    const int64_t handle=laxis_arena_scalar(env->arena,kind,word);
-    if (handle<0) return -53;
-    if (committed && !env->open) *committed=handle;
-    return handle;
-}
-INTERNAL int64_t laxis_native_startup_bool(struct laxis_environment *env,int64_t word) {
-    if (word<0 || word>1) return -53;
-    return box_immutable_scalar(env,4,word,&env->boxed_boolean[word]);
-}
-INTERNAL int64_t laxis_native_box_unit(struct laxis_environment *env) {
-    return box_immutable_scalar(env,14,0,&env->boxed_unit);
-}
-INTERNAL int64_t laxis_native_unit_predicate(struct laxis_environment *env,int64_t value) {
-    const int64_t kind=laxis_arena_kind(env->arena,value);
-    return kind<0 ? -52 : laxis_native_startup_bool(env,kind==14);
-}
-
-INTERNAL int64_t laxis_native_symbol_predicate(struct laxis_environment *env,int64_t value) {
-    const int64_t kind=laxis_arena_kind(env->arena,value);
-    return kind<0 ? -52 : laxis_native_startup_bool(env,kind==7);
-}
-
-INTERNAL int64_t laxis_native_box_i64(struct laxis_environment *env,int64_t value) {
-    return box_immutable_scalar(env,3,value,NULL);
-}
-INTERNAL int64_t laxis_native_box_literal_i64(struct laxis_environment *env,int64_t value) {
-    int64_t *cached=value>=-8 && value<=128 ? &env->boxed_small_word[value+8] : NULL;
-    return box_immutable_scalar(env,3,value,cached);
-}
-
 /* Machine-format transports. LAXIS selects the numeric lane; this shim
  * implements bit conversion and the same widened arithmetic on Android. */
 static double f64_from_bits(int64_t bits) {
@@ -440,13 +407,13 @@ STUDIO_UNARY_ADAPTER(cdr,laxis_reader_native_read_cdr)
 STUDIO_UNARY_ADAPTER(pair_p,laxis_reader_native_pred_cons)
 STUDIO_UNARY_ADAPTER(null,laxis_reader_native_pred_null)
 STUDIO_UNARY_ADAPTER(proper_list,laxis_reader_native_pred_list)
-STUDIO_UNARY_ADAPTER(symbol,laxis_native_symbol_predicate)
+extern int64_t laxis_native_primitive_symbol(struct laxis_environment*,const int64_t*,int64_t);
 STUDIO_UNARY_ADAPTER(number,laxis_reader_native_pred_number)
 STUDIO_UNARY_ADAPTER(integer,laxis_reader_native_pred_integer)
 STUDIO_UNARY_ADAPTER(float,laxis_reader_native_pred_float)
 STUDIO_UNARY_ADAPTER(boolean,laxis_reader_native_pred_boolean)
 STUDIO_UNARY_ADAPTER(string,laxis_reader_native_pred_string)
-STUDIO_UNARY_ADAPTER(unit,laxis_native_unit_predicate)
+extern int64_t laxis_native_primitive_unit(struct laxis_environment*,const int64_t*,int64_t);
 STUDIO_UNARY_ADAPTER(bigint,laxis_reader_native_pred_bigint)
 STUDIO_UNARY_ADAPTER(length,laxis_reader_native_list_length)
 STUDIO_UNARY_ADAPTER(reverse,laxis_reader_native_reverse_list)
@@ -814,10 +781,10 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {2,0,laxis_native_primitive_cons},{1,0,studio_primitive_cdr},
         {NATIVE_VARIADIC_ARITY,0,studio_primitive_list},
         {1,0,studio_primitive_pair_p},{1,0,studio_primitive_null},
-        {1,0,studio_primitive_proper_list},{1,0,studio_primitive_symbol},
+        {1,0,studio_primitive_proper_list},{1,0,laxis_native_primitive_symbol},
         {1,0,studio_primitive_number},{1,0,studio_primitive_integer},
         {1,0,studio_primitive_float},{1,0,studio_primitive_boolean},
-        {1,0,studio_primitive_string},{1,0,studio_primitive_unit},
+        {1,0,studio_primitive_string},{1,0,laxis_native_primitive_unit},
         {1,0,studio_primitive_bigint},
         {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_text_concat},
         {1,0,studio_primitive_length},{1,0,studio_primitive_reverse},

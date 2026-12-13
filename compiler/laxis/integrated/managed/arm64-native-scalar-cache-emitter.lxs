@@ -1,0 +1,27 @@
+; The cache offsets are part of the fixed AArch64 environment ABI.
+; Word loads/stores keep Bionic's original pointer tags intact.
+(defn scalar-cache-aliases (pairs)
+    (if (null? pairs) ""
+        (let ((name (car (car pairs))) (target (car (cdr (car pairs)))))
+            (text+ ".global laxis_native_" name "\n.hidden laxis_native_" name
+                   "\n.set laxis_native_" name ",laxis_reader_scalar_cache_" target
+                   "\n.hidden laxis_reader_scalar_cache_" target "\n"
+                   (scalar-cache-aliases (cdr pairs))))))
+
+(defn emit-scalar-cache (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((scalar_cache_load 1 "laxis_scalar_cache_ldr")
+                     (scalar_cache_store 2 "laxis_scalar_cache_str")
+                     (scalar_cache_allocate 3 "laxis_arena_scalar")
+                     (scalar_cache_kind 2 "laxis_arena_kind")))
+            ".text\n.p2align 2\n.hidden laxis_scalar_cache_ldr\nlaxis_scalar_cache_ldr:\n"
+            "    ldr x0, [x0]\n    ret\n"
+            ".hidden laxis_scalar_cache_str\nlaxis_scalar_cache_str:\n"
+            "    str x1, [x0]\n    mov x0, xzr\n    ret\n"
+            ".hidden laxis_reader_scalar_cache_store_committed\n.hidden laxis_reader_scalar_cache_new\n"
+            ".hidden laxis_reader_scalar_cache_box\n.hidden laxis_reader_scalar_cache_predicate\n"
+            (scalar-cache-aliases '((startup_bool bool) (box_unit unit)
+             (unit_predicate unit_predicate) (symbol_predicate symbol_predicate)
+             (box_i64 box_i64) (box_literal_i64 box_literal_i64) (primitive_unit primitive_unit)
+             (primitive_symbol primitive_symbol))))))

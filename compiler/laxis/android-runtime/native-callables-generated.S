@@ -35516,3 +35516,703 @@ laxis_trace_storage_label_ptr:
     .ascii "truncated"
 .Ltrace_storage_name3:
     .ascii "older frames omitted"
+
+.text
+.p2align 2
+.global laxis_reader_scalar_cache_store_committed
+.type laxis_reader_scalar_cache_store_committed,%function
+laxis_reader_scalar_cache_store_committed:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_scalar_cache_store_committed_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_scalar_cache_store_committed_qf
+    movz x0, #0
+    b .Llaxis_reader_scalar_cache_store_committed_qj
+.Llaxis_reader_scalar_cache_store_committed_qf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #72
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_scalar_cache_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+.Llaxis_reader_scalar_cache_store_committed_qj:
+    cbz x0, .Llaxis_reader_scalar_cache_store_committed_f
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_scalar_cache_str
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_scalar_cache_store_committed_body_return
+.Llaxis_reader_scalar_cache_store_committed_f:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_scalar_cache_store_committed_body_return
+.Llaxis_reader_scalar_cache_store_committed_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_scalar_cache_store_committed, .-laxis_reader_scalar_cache_store_committed
+.p2align 2
+.global laxis_reader_scalar_cache_new
+.type laxis_reader_scalar_cache_new,%function
+laxis_reader_scalar_cache_new:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_scalar_cache_new_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_scalar_cache_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_arena_scalar
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_scalar_cache_new_lf
+    movz x0, #65483
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_scalar_cache_new_body_return
+.Llaxis_reader_scalar_cache_new_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_scalar_cache_store_committed
+    add sp, sp, #48
+    b .Llaxis_reader_scalar_cache_new_body_return
+.Llaxis_reader_scalar_cache_new_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_scalar_cache_new, .-laxis_reader_scalar_cache_new
+.p2align 2
+.global laxis_reader_scalar_cache_box
+.type laxis_reader_scalar_cache_box,%function
+laxis_reader_scalar_cache_box:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_scalar_cache_box_body:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_scalar_cache_box_vf
+    movz x0, #0
+    b .Llaxis_reader_scalar_cache_box_vj
+.Llaxis_reader_scalar_cache_box_vf:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_scalar_cache_ldr
+    add sp, sp, #16
+.Llaxis_reader_scalar_cache_box_vj:
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_scalar_cache_box_lf
+    sub x9, x29, #80
+    ldr x0, [x9]
+    b .Llaxis_reader_scalar_cache_box_body_return
+.Llaxis_reader_scalar_cache_box_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_scalar_cache_new
+    add sp, sp, #64
+    b .Llaxis_reader_scalar_cache_box_body_return
+.Llaxis_reader_scalar_cache_box_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_scalar_cache_box, .-laxis_reader_scalar_cache_box
+.p2align 2
+.global laxis_reader_scalar_cache_bool
+.type laxis_reader_scalar_cache_bool,%function
+laxis_reader_scalar_cache_bool:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_scalar_cache_bool_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_scalar_cache_bool_qf
+    movz x0, #1
+    b .Llaxis_reader_scalar_cache_bool_qj
+.Llaxis_reader_scalar_cache_bool_qf:
+    movz x0, #1
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_scalar_cache_bool_qj:
+    cbz x0, .Llaxis_reader_scalar_cache_bool_f
+    movz x0, #65483
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_scalar_cache_bool_body_return
+.Llaxis_reader_scalar_cache_bool_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #16584
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #8
+    ldr x9, [sp], #16
+    mul x0, x9, x0
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_scalar_cache_box
+    add sp, sp, #64
+    b .Llaxis_reader_scalar_cache_bool_body_return
+.Llaxis_reader_scalar_cache_bool_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_scalar_cache_bool, .-laxis_reader_scalar_cache_bool
+.p2align 2
+.global laxis_reader_scalar_cache_unit
+.type laxis_reader_scalar_cache_unit,%function
+laxis_reader_scalar_cache_unit:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_scalar_cache_unit_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #14
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #16600
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_scalar_cache_box
+    add sp, sp, #64
+    b .Llaxis_reader_scalar_cache_unit_body_return
+.Llaxis_reader_scalar_cache_unit_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_scalar_cache_unit, .-laxis_reader_scalar_cache_unit
+.p2align 2
+.global laxis_reader_scalar_cache_predicate
+.type laxis_reader_scalar_cache_predicate,%function
+laxis_reader_scalar_cache_predicate:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_scalar_cache_predicate_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_scalar_cache_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_kind
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_scalar_cache_predicate_lf
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_scalar_cache_predicate_body_return
+.Llaxis_reader_scalar_cache_predicate_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_scalar_cache_bool
+    add sp, sp, #32
+    b .Llaxis_reader_scalar_cache_predicate_body_return
+.Llaxis_reader_scalar_cache_predicate_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_scalar_cache_predicate, .-laxis_reader_scalar_cache_predicate
+.p2align 2
+.global laxis_reader_scalar_cache_unit_predicate
+.type laxis_reader_scalar_cache_unit_predicate,%function
+laxis_reader_scalar_cache_unit_predicate:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_scalar_cache_unit_predicate_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #14
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_scalar_cache_predicate
+    add sp, sp, #48
+    b .Llaxis_reader_scalar_cache_unit_predicate_body_return
+.Llaxis_reader_scalar_cache_unit_predicate_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_scalar_cache_unit_predicate, .-laxis_reader_scalar_cache_unit_predicate
+.p2align 2
+.global laxis_reader_scalar_cache_symbol_predicate
+.type laxis_reader_scalar_cache_symbol_predicate,%function
+laxis_reader_scalar_cache_symbol_predicate:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_scalar_cache_symbol_predicate_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #7
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_scalar_cache_predicate
+    add sp, sp, #48
+    b .Llaxis_reader_scalar_cache_symbol_predicate_body_return
+.Llaxis_reader_scalar_cache_symbol_predicate_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_scalar_cache_symbol_predicate, .-laxis_reader_scalar_cache_symbol_predicate
+.p2align 2
+.global laxis_reader_scalar_cache_box_i64
+.type laxis_reader_scalar_cache_box_i64,%function
+laxis_reader_scalar_cache_box_i64:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_scalar_cache_box_i64_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_scalar_cache_box
+    add sp, sp, #64
+    b .Llaxis_reader_scalar_cache_box_i64_body_return
+.Llaxis_reader_scalar_cache_box_i64_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_scalar_cache_box_i64, .-laxis_reader_scalar_cache_box_i64
+.p2align 2
+.global laxis_reader_scalar_cache_box_literal_i64
+.type laxis_reader_scalar_cache_box_literal_i64,%function
+laxis_reader_scalar_cache_box_literal_i64:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_scalar_cache_box_literal_i64_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #65528
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_scalar_cache_box_literal_i64_vqf
+    movz x0, #0
+    b .Llaxis_reader_scalar_cache_box_literal_i64_vqj
+.Llaxis_reader_scalar_cache_box_literal_i64_vqf:
+    movz x0, #128
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+.Llaxis_reader_scalar_cache_box_literal_i64_vqj:
+    cbz x0, .Llaxis_reader_scalar_cache_box_literal_i64_vf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #16608
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #8
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    movz x0, #8
+    ldr x9, [sp], #16
+    mul x0, x9, x0
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    b .Llaxis_reader_scalar_cache_box_literal_i64_vj
+.Llaxis_reader_scalar_cache_box_literal_i64_vf:
+    movz x0, #0
+.Llaxis_reader_scalar_cache_box_literal_i64_vj:
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_scalar_cache_box
+    add sp, sp, #64
+    b .Llaxis_reader_scalar_cache_box_literal_i64_body_return
+.Llaxis_reader_scalar_cache_box_literal_i64_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_scalar_cache_box_literal_i64, .-laxis_reader_scalar_cache_box_literal_i64
+.p2align 2
+.global laxis_reader_scalar_cache_primitive_unit
+.type laxis_reader_scalar_cache_primitive_unit,%function
+laxis_reader_scalar_cache_primitive_unit:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_scalar_cache_primitive_unit_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_scalar_cache_primitive_unit_qf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_scalar_cache_primitive_unit_qj
+.Llaxis_reader_scalar_cache_primitive_unit_qf:
+    movz x0, #0
+.Llaxis_reader_scalar_cache_primitive_unit_qj:
+    cbz x0, .Llaxis_reader_scalar_cache_primitive_unit_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_scalar_cache_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_scalar_cache_unit_predicate
+    add sp, sp, #32
+    b .Llaxis_reader_scalar_cache_primitive_unit_body_return
+.Llaxis_reader_scalar_cache_primitive_unit_f:
+    movz x0, #65485
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_scalar_cache_primitive_unit_body_return
+.Llaxis_reader_scalar_cache_primitive_unit_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_scalar_cache_primitive_unit, .-laxis_reader_scalar_cache_primitive_unit
+.p2align 2
+.global laxis_reader_scalar_cache_primitive_symbol
+.type laxis_reader_scalar_cache_primitive_symbol,%function
+laxis_reader_scalar_cache_primitive_symbol:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_scalar_cache_primitive_symbol_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_scalar_cache_primitive_symbol_qf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_scalar_cache_primitive_symbol_qj
+.Llaxis_reader_scalar_cache_primitive_symbol_qf:
+    movz x0, #0
+.Llaxis_reader_scalar_cache_primitive_symbol_qj:
+    cbz x0, .Llaxis_reader_scalar_cache_primitive_symbol_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_scalar_cache_ldr
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_scalar_cache_symbol_predicate
+    add sp, sp, #32
+    b .Llaxis_reader_scalar_cache_primitive_symbol_body_return
+.Llaxis_reader_scalar_cache_primitive_symbol_f:
+    movz x0, #65485
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_scalar_cache_primitive_symbol_body_return
+.Llaxis_reader_scalar_cache_primitive_symbol_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_scalar_cache_primitive_symbol, .-laxis_reader_scalar_cache_primitive_symbol
+.section .note.GNU-stack,"",%progbits
+.text
+.p2align 2
+.hidden laxis_scalar_cache_ldr
+laxis_scalar_cache_ldr:
+    ldr x0, [x0]
+    ret
+.hidden laxis_scalar_cache_str
+laxis_scalar_cache_str:
+    str x1, [x0]
+    mov x0, xzr
+    ret
+.hidden laxis_reader_scalar_cache_store_committed
+.hidden laxis_reader_scalar_cache_new
+.hidden laxis_reader_scalar_cache_box
+.hidden laxis_reader_scalar_cache_predicate
+.global laxis_native_startup_bool
+.hidden laxis_native_startup_bool
+.set laxis_native_startup_bool,laxis_reader_scalar_cache_bool
+.hidden laxis_reader_scalar_cache_bool
+.global laxis_native_box_unit
+.hidden laxis_native_box_unit
+.set laxis_native_box_unit,laxis_reader_scalar_cache_unit
+.hidden laxis_reader_scalar_cache_unit
+.global laxis_native_unit_predicate
+.hidden laxis_native_unit_predicate
+.set laxis_native_unit_predicate,laxis_reader_scalar_cache_unit_predicate
+.hidden laxis_reader_scalar_cache_unit_predicate
+.global laxis_native_symbol_predicate
+.hidden laxis_native_symbol_predicate
+.set laxis_native_symbol_predicate,laxis_reader_scalar_cache_symbol_predicate
+.hidden laxis_reader_scalar_cache_symbol_predicate
+.global laxis_native_box_i64
+.hidden laxis_native_box_i64
+.set laxis_native_box_i64,laxis_reader_scalar_cache_box_i64
+.hidden laxis_reader_scalar_cache_box_i64
+.global laxis_native_box_literal_i64
+.hidden laxis_native_box_literal_i64
+.set laxis_native_box_literal_i64,laxis_reader_scalar_cache_box_literal_i64
+.hidden laxis_reader_scalar_cache_box_literal_i64
+.global laxis_native_primitive_unit
+.hidden laxis_native_primitive_unit
+.set laxis_native_primitive_unit,laxis_reader_scalar_cache_primitive_unit
+.hidden laxis_reader_scalar_cache_primitive_unit
+.global laxis_native_primitive_symbol
+.hidden laxis_native_primitive_symbol
+.set laxis_native_primitive_symbol,laxis_reader_scalar_cache_primitive_symbol
+.hidden laxis_reader_scalar_cache_primitive_symbol
