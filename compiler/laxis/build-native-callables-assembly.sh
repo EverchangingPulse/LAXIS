@@ -331,7 +331,7 @@ fi
 "$bootstrap" call-task "$work/compiler.lxs" emit-line-storage "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-line-storage.lxs")")" >> generated.S
 "$bootstrap" call-task "$work/compiler.lxs" emit-text-writer "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-text-writer.lxs")")" >> generated.S
 "$bootstrap" call-task "$work/compiler.lxs" emit-native-indexed-storage "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-indexed-storage.lxs")")" >> generated.S
-"$bootstrap" call-task "$work/compiler.lxs" emit-wide-real-add "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-wide-real-add.lxs" "$root/android-runtime/native-wide-real-mul.lxs")")" >> generated.S
+"$bootstrap" call-task "$work/compiler.lxs" emit-wide-real-add "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-wide-real-add.lxs" "$root/android-runtime/native-wide-real-mul.lxs" "$root/android-runtime/native-wide-real-div.lxs")")" >> generated.S
 "$bootstrap" call-task "$work/compiler.lxs" emit-native-array-list-storage "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-array-list-storage.lxs")")" >> generated.S
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

@@ -1,7 +1,6 @@
 #define _GNU_SOURCE
 #include "native-callables.h"
 #include <string.h>
-#include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
 #define INTERNAL __attribute__((visibility("hidden")))
@@ -58,41 +57,11 @@ INTERNAL int64_t laxis_native_source_prefix(struct laxis_environment *env,int64_
     return laxis_native_intern_build_symbol(env,(const unsigned char*)names[kind],(int64_t)strlen(names[kind]));
 }
 
-/* Machine-format transports. LAXIS selects the numeric lane; this shim
- * implements bit conversion and the same widened arithmetic on Android. */
-static double f64_from_bits(int64_t bits) {
-    double value;
-    memcpy(&value,&bits,sizeof value);
-    return value;
-}
-extern int64_t laxis_native_box_f64(struct laxis_environment*,int64_t);
 /* Condition construction uses the same canonical symbol and condition ABI
  * as a raise from compiled source. */
 extern int64_t laxis_native_intern_build_symbol(struct laxis_environment*,const unsigned char*,int64_t);
 extern int64_t laxis_reader_native_condition_make(struct laxis_environment*,int64_t,int64_t,int64_t,int64_t);
 extern int64_t laxis_reader_native_condition_raise(struct laxis_environment*,int64_t);
-INTERNAL int64_t laxis_native_numeric_condition(struct laxis_environment *env,int64_t overflow) {
-    const char *type=overflow ? ":arithmetic-error" : ":division-by-zero";
-    const char *message=overflow ? "floating result out of range" : "division by zero";
-    const int64_t symbol=laxis_native_intern_build_symbol(env,(const unsigned char*)type,(int64_t)strlen(type));
-    if (symbol<0) return symbol;
-    const int64_t text=laxis_native_startup_literal_text(env,(const unsigned char*)message,(int64_t)strlen(message));
-    if (text<0) return text;
-    const int64_t condition=laxis_reader_native_condition_make(env,symbol,text,0,0);
-    return condition<0 ? condition : laxis_reader_native_condition_raise(env,condition);
-}
-INTERNAL int64_t laxis_native_div_real(struct laxis_environment *env,
-        int64_t left,int64_t right,int64_t left_real,int64_t right_real,int64_t remainder) {
-    const long double a=left_real ? (long double)f64_from_bits(left) : (long double)left;
-    const long double b=right_real ? (long double)f64_from_bits(right) : (long double)right;
-    if (b==0) return laxis_native_numeric_condition(env,0);
-    const double result=(double)(remainder ? fmodl(a,b) : a/b);
-    if (!isfinite(result)) return laxis_native_numeric_condition(env,1);
-    int64_t bits;
-    memcpy(&bits,&result,sizeof bits);
-    return laxis_native_box_f64(env,bits);
-}
-
 extern struct laxis_native_text_view laxis_arena_bigint_view(void*,int64_t);
 extern int64_t laxis_arena_bigint_allocate(void*,const unsigned char*,int64_t);
 

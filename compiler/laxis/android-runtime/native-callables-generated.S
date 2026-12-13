@@ -40078,6 +40078,731 @@ laxis_reader_wide_real_mul:
     ldp x29, x30, [sp], #16
     ret
 .size laxis_reader_wide_real_mul, .-laxis_reader_wide_real_mul
+.p2align 2
+.global laxis_reader_wide_real_numeric_condition
+.type laxis_reader_wide_real_numeric_condition,%function
+laxis_reader_wide_real_numeric_condition:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_wide_real_numeric_condition_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_wide_real_numeric_symbol
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_wide_real_numeric_condition_lf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_wide_real_numeric_condition_body_return
+.Llaxis_reader_wide_real_numeric_condition_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_wide_real_numeric_text
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_wide_real_numeric_condition_lelf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    b .Llaxis_reader_wide_real_numeric_condition_body_return
+.Llaxis_reader_wide_real_numeric_condition_lelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_native_condition_make
+    add sp, sp, #80
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_wide_real_numeric_condition_lelelf
+    sub x9, x29, #80
+    ldr x0, [x9]
+    b .Llaxis_reader_wide_real_numeric_condition_body_return
+.Llaxis_reader_wide_real_numeric_condition_lelelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_native_condition_raise
+    add sp, sp, #32
+    b .Llaxis_reader_wide_real_numeric_condition_body_return
+.Llaxis_reader_wide_real_numeric_condition_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_wide_real_numeric_condition, .-laxis_reader_wide_real_numeric_condition
+.p2align 2
+.global laxis_reader_wide_real_finish_div
+.type laxis_reader_wide_real_finish_div,%function
+laxis_reader_wide_real_finish_div:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_wide_real_finish_div_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    movk x0, #32752, lsl #48
+    ldr x9, [sp], #16
+    and x0, x9, x0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    movk x0, #32752, lsl #48
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_wide_real_finish_div_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_wide_real_numeric_condition
+    add sp, sp, #32
+    b .Llaxis_reader_wide_real_finish_div_body_return
+.Llaxis_reader_wide_real_finish_div_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_box_f64
+    add sp, sp, #32
+    b .Llaxis_reader_wide_real_finish_div_body_return
+.Llaxis_reader_wide_real_finish_div_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_wide_real_finish_div, .-laxis_reader_wide_real_finish_div
+.p2align 2
+.global laxis_reader_wide_real_signed_zero
+.type laxis_reader_wide_real_signed_zero,%function
+laxis_reader_wide_real_signed_zero:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_wide_real_signed_zero_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_wide_real_signed_zero_f
+    movz x0, #0
+    movk x0, #32768, lsl #48
+    b .Llaxis_reader_wide_real_signed_zero_body_return
+.Llaxis_reader_wide_real_signed_zero_f:
+    movz x0, #0
+    b .Llaxis_reader_wide_real_signed_zero_body_return
+.Llaxis_reader_wide_real_signed_zero_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_wide_real_signed_zero, .-laxis_reader_wide_real_signed_zero
+.p2align 2
+.global laxis_reader_wide_real_rem
+.type laxis_reader_wide_real_rem,%function
+laxis_reader_wide_real_rem:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+.Llaxis_reader_wide_real_rem_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_wide_real_pair_order
+    add sp, sp, #64
+    cbz x0, .Llaxis_reader_wide_real_rem_f
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_wide_real_pack_ieee
+    add sp, sp, #16
+    b .Llaxis_reader_wide_real_rem_body_return
+.Llaxis_reader_wide_real_rem_f:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_wide_real_mod_word
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #63
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #24
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_wide_real_load
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_wide_real_normalize_word
+    add sp, sp, #64
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_wide_real_pack_ieee
+    add sp, sp, #16
+    b .Llaxis_reader_wide_real_rem_body_return
+.Llaxis_reader_wide_real_rem_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_wide_real_rem, .-laxis_reader_wide_real_rem
+.p2align 2
+.global laxis_reader_wide_real_quotient
+.type laxis_reader_wide_real_quotient,%function
+laxis_reader_wide_real_quotient:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
+.Llaxis_reader_wide_real_quotient_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_wide_real_div_limbs
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_wide_real_load
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #8
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_wide_real_load
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_wide_real_record
+    add sp, sp, #80
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_wide_real_round_quad
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_wide_real_pack_ieee
+    add sp, sp, #16
+    b .Llaxis_reader_wide_real_quotient_body_return
+.Llaxis_reader_wide_real_quotient_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_wide_real_quotient, .-laxis_reader_wide_real_quotient
+.p2align 2
+.global laxis_reader_wide_real_div_nonzero
+.type laxis_reader_wide_real_div_nonzero,%function
+laxis_reader_wide_real_div_nonzero:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
+    str x6, [sp, #-16]!
+    str x7, [sp, #-16]!
+.Llaxis_reader_wide_real_div_nonzero_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #24
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_wide_real_load
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #24
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_wide_real_load
+    add sp, sp, #16
+    ldr x9, [sp], #16
+    eor x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_wide_real_valid_exponent
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_wide_real_div_nonzero_llf
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_wide_real_valid_exponent
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_wide_real_div_nonzero_lltf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_wide_real_div_nonzero_llttcbaf
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_wide_real_rem
+    add sp, sp, #80
+    b .Llaxis_reader_wide_real_div_nonzero_llttcbaj
+.Llaxis_reader_wide_real_div_nonzero_llttcbaf:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_wide_real_zero
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_wide_real_div_nonzero_llttcbaef
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_wide_real_signed_zero
+    add sp, sp, #16
+    b .Llaxis_reader_wide_real_div_nonzero_llttcbaej
+.Llaxis_reader_wide_real_div_nonzero_llttcbaef:
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #80]
+    ldr x1, [sp, #64]
+    ldr x2, [sp, #48]
+    ldr x3, [sp, #32]
+    ldr x4, [sp, #16]
+    ldr x5, [sp, #0]
+    bl laxis_reader_wide_real_quotient
+    add sp, sp, #96
+.Llaxis_reader_wide_real_div_nonzero_llttcbaej:
+.Llaxis_reader_wide_real_div_nonzero_llttcbaj:
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_wide_real_finish_div
+    add sp, sp, #32
+    b .Llaxis_reader_wide_real_div_nonzero_body_return
+.Llaxis_reader_wide_real_div_nonzero_lltf:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #15, lsl #48
+    ldr x9, [sp], #16
+    and x0, x9, x0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_wide_real_div_nonzero_lltef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_wide_real_div_nonzero_lltetcbaf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_wide_real_pack_ieee
+    add sp, sp, #16
+    b .Llaxis_reader_wide_real_div_nonzero_lltetcbaj
+.Llaxis_reader_wide_real_div_nonzero_lltetcbaf:
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_wide_real_signed_zero
+    add sp, sp, #16
+.Llaxis_reader_wide_real_div_nonzero_lltetcbaj:
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_wide_real_finish_div
+    add sp, sp, #32
+    b .Llaxis_reader_wide_real_div_nonzero_body_return
+.Llaxis_reader_wide_real_div_nonzero_lltef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_wide_real_numeric_condition
+    add sp, sp, #32
+    b .Llaxis_reader_wide_real_div_nonzero_body_return
+.Llaxis_reader_wide_real_div_nonzero_llf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_wide_real_numeric_condition
+    add sp, sp, #32
+    b .Llaxis_reader_wide_real_div_nonzero_body_return
+.Llaxis_reader_wide_real_div_nonzero_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_wide_real_div_nonzero, .-laxis_reader_wide_real_div_nonzero
+.p2align 2
+.global laxis_reader_wide_real_div
+.type laxis_reader_wide_real_div,%function
+laxis_reader_wide_real_div:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
+    str x6, [sp, #-16]!
+.Llaxis_reader_wide_real_div_body:
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #32
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #64
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_wide_real_decode
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_wide_real_decode
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #16
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_wide_real_load
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #16
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_wide_real_load
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #224
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_wide_real_zero
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_wide_real_div_lllf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_wide_real_numeric_condition
+    add sp, sp, #32
+    b .Llaxis_reader_wide_real_div_body_return
+.Llaxis_reader_wide_real_div_lllf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #208
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #224
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #112]
+    ldr x1, [sp, #96]
+    ldr x2, [sp, #80]
+    ldr x3, [sp, #64]
+    ldr x4, [sp, #48]
+    ldr x5, [sp, #32]
+    ldr x6, [sp, #16]
+    ldr x7, [sp, #0]
+    bl laxis_reader_wide_real_div_nonzero
+    add sp, sp, #128
+    b .Llaxis_reader_wide_real_div_body_return
+.Llaxis_reader_wide_real_div_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_wide_real_div, .-laxis_reader_wide_real_div
 .section .note.GNU-stack,"",%progbits
 .text
 .p2align 2
@@ -40254,6 +40979,86 @@ laxis_wide_real_mul_limbs:
     mov x0, xzr
     ret
 .p2align 2
+.hidden laxis_wide_real_div_limbs
+laxis_wide_real_div_limbs:
+    ldp x3, x4, [x0]
+    ldp x5, x6, [x1]
+    lsr x3, x3, #63
+    orr x3, x3, x4, lsl #1
+    lsr x5, x5, #63
+    orr x4, x5, x6, lsl #1
+    cmp x3, x4
+    cset x0, lo
+    b.hs .Lwide_div_reduce
+    lsl x3, x3, #1
+.Lwide_div_reduce:
+    sub x3, x3, x4
+    mov x5, #1
+    mov x6, xzr
+    mov w7, #126
+.Lwide_div_bit:
+    adds x3, x3, x3
+    ccmp x3, x4, #2, cc
+    cset x8, hs
+    b.lo .Lwide_div_shift
+    sub x3, x3, x4
+.Lwide_div_shift:
+    extr x6, x6, x5, #63
+    lsl x5, x5, #1
+    orr x5, x5, x8
+    subs w7, w7, #1
+    b.ne .Lwide_div_bit
+    cmp x3, #0
+    cset x8, ne
+    orr x5, x5, x8
+    stp x5, x6, [x2]
+    ret
+.p2align 2
+.hidden laxis_wide_real_mod_word
+laxis_wide_real_mod_word:
+    ldp x3, x4, [x0]
+    ldp x5, x6, [x1]
+    lsr x3, x3, #63
+    orr x0, x3, x4, lsl #1
+    lsr x5, x5, #63
+    orr x4, x5, x6, lsl #1
+    cmp x0, x4
+    sub x3, x0, x4
+    csel x0, x3, x0, hs
+    cbz x2, .Lwide_mod_done
+    cbz x0, .Lwide_mod_done
+.Lwide_mod_bit:
+    adds x0, x0, x0
+    ccmp x0, x4, #2, cc
+    sub x3, x0, x4
+    csel x0, x3, x0, hs
+    subs x2, x2, #1
+    b.ne .Lwide_mod_bit
+.Lwide_mod_done:
+    ret
+.p2align 2
+.hidden laxis_wide_real_numeric_symbol
+laxis_wide_real_numeric_symbol:
+    cbnz x1, .Lwide_numeric_symbol_overflow
+    adr x1, .Lwide_division_kind
+    mov x2, #(.Lwide_division_kind_end-.Lwide_division_kind)
+    b laxis_native_intern_build_symbol
+.Lwide_numeric_symbol_overflow:
+    adr x1, .Lwide_arithmetic_kind
+    mov x2, #(.Lwide_arithmetic_kind_end-.Lwide_arithmetic_kind)
+    b laxis_native_intern_build_symbol
+.p2align 2
+.hidden laxis_wide_real_numeric_text
+laxis_wide_real_numeric_text:
+    cbnz x1, .Lwide_numeric_text_overflow
+    adr x1, .Lwide_division_message
+    mov x2, #(.Lwide_division_message_end-.Lwide_division_message)
+    b laxis_native_startup_literal_text
+.Lwide_numeric_text_overflow:
+    adr x1, .Lwide_arithmetic_message
+    mov x2, #(.Lwide_arithmetic_message_end-.Lwide_arithmetic_message)
+    b laxis_native_startup_literal_text
+.p2align 2
 .hidden laxis_wide_real_quad_up
 laxis_wide_real_quad_up:
     ldp x2, x3, [x0]
@@ -40285,6 +41090,33 @@ laxis_native_mul_real:
     ldr x30, [sp], #112
     ret
 .size laxis_native_mul_real,.-laxis_native_mul_real
+.p2align 2
+.global laxis_native_div_real
+.hidden laxis_native_div_real
+.type laxis_native_div_real,%function
+laxis_native_div_real:
+    str x30, [sp, #-112]!
+    add x6, sp, #16
+    bl laxis_reader_wide_real_div
+    ldr x30, [sp], #112
+    ret
+.size laxis_native_div_real,.-laxis_native_div_real
+.global laxis_native_numeric_condition
+.hidden laxis_native_numeric_condition
+.set laxis_native_numeric_condition,laxis_reader_wide_real_numeric_condition
+.hidden laxis_reader_wide_real_numeric_condition
+.Lwide_division_kind:
+    .ascii ":division-by-zero"
+.Lwide_division_kind_end:
+.Lwide_arithmetic_kind:
+    .ascii ":arithmetic-error"
+.Lwide_arithmetic_kind_end:
+.Lwide_division_message:
+    .ascii "division by zero"
+.Lwide_division_message_end:
+.Lwide_arithmetic_message:
+    .ascii "floating result out of range"
+.Lwide_arithmetic_message_end:
 
 .text
 .p2align 2

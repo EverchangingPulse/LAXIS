@@ -1,0 +1,66 @@
+; Exact widened quotient/remainder. Normalized input significands have
+; at most 64 bits. Restoring division needs a 65-bit remainder and
+; produces a 127-bit significand with sticky before both rounding steps.
+; Exponent-aligned finite remainder is exact and keeps the dividend sign.
+
+(defn wide_real_numeric_condition ((env :i64) (overflow :i64)) :i64
+    (let ((type (wide_real_numeric_symbol env overflow)))
+        (if (< type 0) type
+            (let ((message (wide_real_numeric_text env overflow)))
+                (if (< message 0) message
+                    (let ((condition (wide_real_condition env type message 0 0)))
+                        (if (< condition 0) condition
+                            (wide_real_raise_condition env condition))))))))
+
+(defn wide_real_finish_div ((env :i64) (bits :i64)) :i64
+    (if (= (bit-and bits 9218868437227405312) 9218868437227405312)
+        (wide_real_numeric_condition env 1)
+        (wide_real_box_result env bits)))
+
+(defn wide_real_signed_zero ((sign :i64)) :i64
+    (if sign -9223372036854775808 0))
+
+(defn wide_real_rem ((result :i64) (a :i64) (b :i64) (ea :i64) (eb :i64)) :i64
+    (if (wide_real_pair_order a b ea eb) (wide_real_pack_ieee a)
+        (let ((modulus (wide_real_mod_word a b (- ea eb))))
+            (let ((normalized (wide_real_normalize_word result modulus (- eb 63)
+                                   (wide_real_load (+ a 24)))))
+                (wide_real_pack_ieee result)))))
+
+(defn wide_real_quotient ((result :i64) (a :i64) (b :i64) (ea :i64) (eb :i64)
+                           (sign :i64)) :i64
+    (let ((decrement (wide_real_div_limbs a b result)))
+        (let ((exponent (- (- ea eb) decrement)))
+            (let ((recorded (wide_real_record result (wide_real_load result) (wide_real_load (+ result 8))
+                             exponent sign)))
+                ; As with widened multiply, Android's prior 113-bit
+                ; division rounds ties-even and does not emit FP flags.
+                (let ((rounded (wide_real_round_quad result 0 0)))
+                    (wide_real_pack_ieee result))))))
+
+(defn wide_real_div_nonzero ((env :i64) (a :i64) (b :i64) (ea :i64) (eb :i64)
+                              (raw_b :i64) (rem :i64) (result :i64)) :i64
+    (let ((sign (wide_real_load (+ a 24))))
+        (let ((quotient_sign (bit-xor sign (wide_real_load (+ b 24)))))
+            (if (wide_real_valid_exponent ea)
+                (if (wide_real_valid_exponent eb)
+                    (wide_real_finish_div env
+                        (if rem (wide_real_rem result a b ea eb)
+                            (if (wide_real_zero ea) (wide_real_signed_zero quotient_sign)
+                                (wide_real_quotient result a b ea eb quotient_sign))))
+                    ; A finite dividend with an infinite (not NaN)
+                    ; divisor gives a signed zero or the original remainder.
+                    (if (= (bit-and raw_b 4503599627370495) 0)
+                        (wide_real_finish_div env (if rem (wide_real_pack_ieee a)
+                                                         (wide_real_signed_zero quotient_sign)))
+                        (wide_real_numeric_condition env 1)))
+                (wide_real_numeric_condition env 1)))))
+
+(defn wide_real_div ((env :i64) (left :i64) (right :i64) (left_real :i64)
+                     (right_real :i64) (rem :i64) (scratch :i64)) :i64
+    (let ((a scratch) (b (+ scratch 32)) (result (+ scratch 64)))
+        (let ((decoded_a (wide_real_decode a left left_real)) (decoded_b (wide_real_decode b right right_real)))
+            (let ((ea (wide_real_load (+ a 16))) (eb (wide_real_load (+ b 16))))
+                ; Preserve zero-divisor precedence even for raw NaN input.
+                (if (wide_real_zero eb) (wide_real_numeric_condition env 0)
+                    (wide_real_div_nonzero env a b ea eb right rem result))))))
