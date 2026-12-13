@@ -1,0 +1,66 @@
+; Runs against the actual boot and request transport, with a scratch workspace.
+(defn session_fixture_callback ((arena :i64) (value :i64) (ctx :i64)) :i64
+    (let ((mode (word_buffer_get ctx 0 16)))
+        (if (if (= arena 0) 1 (< value 1)) -324
+            (if (= mode 1) -321
+                (if (= mode 2)
+                    (if (= (fixture_retry_query (word_buffer_get ctx 1 16) ctx) -50) -322 -323)
+                    0)))))
+
+(defn session_fixture_invalid ((state :i64)) :i64
+    (let ((sentinel (word_buffer_set state 1 16 22)))
+        (if (= (fixture_start -1 state) -3)
+            (if (= (word_buffer_get state 1 16) 0)
+                (if (= (word_buffer_get state 8 16) 2)
+                    (if (= (word_buffer_get state 9 16) -3)
+                        (= (word_buffer_get state 10 16) 0) 0) 0) 0) 0)))
+
+(defn session_fixture_bad_sink ((fd :i64) (state :i64)) :i64
+    (let ((mode (word_buffer_set state 0 16 1)))
+        (if (= (fixture_start fd state) -321)
+            (if (= (word_buffer_get state 1 16) 0)
+                (if (= (word_buffer_get state 9 16) -321)
+                    (= (word_buffer_get state 10 16) 0) 0) 0) 0)))
+
+(defn session_fixture_again ((fd :i64) (state :i64)) :i64
+    (if (= (fixture_fd_status fd) -1) 9
+        (if (= (fixture_start fd state) 0)
+            (let ((owner (word_buffer_get state 1 16)))
+                (if (< 0 owner)
+                    (let ((copy (fixture_native_fd owner)))
+                        (let ((closed (fixture_destroy owner)))
+                            (if (if (= (fixture_fd_status copy) -1)
+                                    (= (fixture_fd_status fd) 0) 0) 0 12)))
+                    11))
+            10)))
+
+(defn session_fixture_live ((fd :i64) (state :i64)) :i64
+    (let ((mode (word_buffer_set state 0 16 0)))
+        (if (= (fixture_start fd state) 0)
+            (let ((owner (word_buffer_get state 1 16)))
+                (if (< 0 owner)
+                    (let ((copy (fixture_native_fd owner)))
+                        (if (if (= copy fd) 0 (= (fixture_fd_status copy) 1))
+                            (let ((recursive (word_buffer_set state 0 16 2)))
+                                (if (= (fixture_request owner state) -322)
+                                    (let ((reset (word_buffer_set state 0 16 0)))
+                                        (if (= (fixture_request owner state) 0)
+                                            (let ((closed (fixture_destroy owner)))
+                                                (if (= (fixture_fd_status copy) -1)
+                                                    (session_fixture_again fd state) 8))
+                                            7))
+                                    6))
+                            5))
+                    4))
+            3)))
+
+(defn session_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 2)
+        (let ((fd (fixture_open (word_buffer_get argv 1 2)))
+              (state (static_word_buffer 16)))
+            (if (< fd 0) 25
+                (let ((status (if (session_fixture_invalid state)
+                                    (if (session_fixture_bad_sink fd state) (session_fixture_live fd state) 2)
+                                    1)))
+                    (let ((closed (fixture_close fd))) status))))
+        24))

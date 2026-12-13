@@ -5,9 +5,12 @@ profile=studio
 case ${1:-} in
     --standalone-app) profile=app; shift ;;
     --standalone-launch-owner) profile=owner; shift ;;
+    --studio-session-owner) profile=session-owner; shift ;;
+    --studio-session-owner-probe) profile=session-owner-probe; shift ;;
+    --sparse-studio-session-owner) profile=sparse-session-owner; shift ;;
     --text-view) profile=view; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--studio-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -21,6 +24,11 @@ cd "$work"
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
+    if [[ $profile == *session-owner* ]]; then
+        cat -- "$managed/arm64-studio-session-owner-emitter.lxs"
+        printf '%s\n' '(defn emit-session-owner (src sparse?) (list true (arm64-studio-session-owner src (read sparse?))))'
+        printf '%s\n' '(defn emit-session-owner-probe (src) (list true (arm64-studio-session-owner-probe src)))'
+    fi
     cat <<'LXS'
 (defn emit-studio-source-call (entry target count)
     (text+ ".weak " target "\n.text\n.p2align 2\n.hidden " entry "\n" entry ":\n"
@@ -119,6 +127,24 @@ cd "$work"
           (app_text_sink_done 3 "laxis_native_text_sink_done"))))))))
 LXS
 } > compiler.lxs
+if [[ $profile == session-owner-probe ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-session-owner-probe \
+        "($(cat "$root/tests_studio_session_owner.lxs")
+)" > generated.S
+    test -s generated.S
+    sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
+    exit
+fi
+if [[ $profile == *session-owner ]]; then
+    sparse=false
+    if [[ $profile == sparse-session-owner ]]; then sparse=true; fi
+    "$bootstrap" call-task "$work/compiler.lxs" emit-session-owner \
+        "($(cat "$root/android-runtime/studio_session_owner.lxs")
+)" "$sparse" > generated.S
+    test -s generated.S
+    sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
+    exit
+fi
 if [[ $profile == owner ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-launch-owner \
         "($(cat "$root/android-runtime/standalone-app-owner.lxs")

@@ -325,11 +325,9 @@ function(laxis_generate_workspace_seed target)
             VERBATIM)
         list(APPEND seed_sources "${workspace_enum}")
         list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-transport.c"
-            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-read.c"
-            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-session-owner.c")
-        # Only the existing owner adapter uses this allocation ABI. Map its
-        # arena in native LAXIS instead of carrying a Bionic heap tag into it.
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-read.c")
         set(studio_allocator "studio_owner")
+        set(studio_owner_mode --studio-session-owner)
         if(seed_SPARSE_QUEUE)
             set(profile --production-sparse-queue)
             if(seed_SPARSE_QUEUE_AUDIT)
@@ -345,20 +343,28 @@ function(laxis_generate_workspace_seed target)
                 endforeach()
             endif()
             set(studio_allocator "studio_sparse_owner")
+            set(studio_owner_mode --sparse-studio-session-owner)
             foreach(unit IN ITEMS owner_storage queue_ranges queue_boxes worker_transfer worker_graph live_owner)
                 list(APPEND stage_policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_sparse_${unit}.lxs")
             endforeach()
         endif()
         list(APPEND stage_policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_sparse_runtime_disabled.lxs")
-        # A CMake source property is shared inside this directory, so
-        # never silently reuse the other owner allocator in a mixed build.
+        # Keep standard and sparse owner/seed pairs separate, including
+        # their private backing and all lifecycle hooks.
         get_property(owner_allocator DIRECTORY PROPERTY LAXIS_STUDIO_OWNER_ALLOCATOR)
         if(owner_allocator AND NOT owner_allocator STREQUAL studio_allocator)
             message(FATAL_ERROR "Use a separate build directory for the sparse Studio owner profile")
         endif()
         set_property(DIRECTORY PROPERTY LAXIS_STUDIO_OWNER_ALLOCATOR "${studio_allocator}")
-        set_source_files_properties("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-session-owner.c"
-            PROPERTIES COMPILE_DEFINITIONS "calloc=laxis_reader_${studio_allocator}_allocate;free=laxis_reader_${studio_allocator}_release")
+        set(owner_assembly "${CMAKE_CURRENT_BINARY_DIR}/${target}-session-owner.S")
+        set(owner_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-request-json-assembly.sh")
+        add_custom_command(
+            OUTPUT "${owner_assembly}"
+            COMMAND "${laxis_seed_bash}" "${owner_driver}" "${studio_owner_mode}" "${seed_BOOTSTRAP}" "${owner_assembly}"
+            DEPENDS "${owner_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_owner.lxs"
+            VERBATIM)
+        list(APPEND seed_sources "${owner_assembly}")
         list(APPEND stage_policy "${seed_NATIVE_ENTRY}"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_launch.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_owner_storage.lxs"

@@ -1,0 +1,95 @@
+; The outer owner is opaque to transports. Its leading environment keeps
+; the same native ABI and all borrowed callbacks stay synchronous.
+(defn session_owner_environment_bytes () :i64 18488)
+(defn session_owner_timer_bytes () :i64 200)
+(defn session_owner_frames ((owner :i64)) :i64
+    (+ owner (+ (session_owner_environment_bytes) (session_owner_timer_bytes))))
+(defn session_owner_rows ((owner :i64)) :i64 (+ (session_owner_frames owner) (* 1024 16)))
+(defn session_owner_timers ((owner :i64)) :i64 (+ (session_owner_rows owner) (* 8192 32)))
+(defn session_owner_events ((owner :i64)) :i64 (+ (session_owner_timers owner) (* 1024 48)))
+(defn session_owner_arena ((owner :i64)) :i64 (+ (session_owner_events owner) (* 1024 40)))
+(defn session_owner_arena_bytes () :i64 (+ 32 (+ (* 16384 32) 1048576)))
+(defn session_owner_lock ((owner :i64)) :i64 (+ (session_owner_arena owner) (session_owner_arena_bytes)))
+(defn session_owner_fd_slot ((owner :i64)) :i64 (+ (session_owner_lock owner) 8))
+(defn session_owner_bytes () :i64 (+ (session_owner_fd_slot 0) 8))
+(defn session_owner_fd ((owner :i64)) :i64 (word_buffer_get (session_owner_fd_slot owner) 0 1))
+
+(defn studio_owner_session_destroy ((owner :i64)) :i64
+    (if (= owner 0) 0
+        (let ((fd (session_owner_fd owner)))
+            (let ((closed (if (< -1 fd) (session_owner_close fd) 0)))
+                (session_owner_free owner)))))
+
+(defn session_owner_diagnostic ((args :i64) (local :i64) (status :i64)) :i64
+    (let ((r (word_buffer_set local 1 7 status))
+          (v (word_buffer_set local 2 7 0))
+          (out (word_buffer_get args 8 9)))
+        (if (if (= r 0) (= v 0) 0)
+            (if (= out 0) status
+                (let ((copied (session_owner_copy out local 56))) status))
+            -53)))
+
+(defn session_owner_start_ready ((owner :i64) (args :i64) (local :i64)) :i64
+    (let ((arena (session_owner_arena owner)) (fd (session_owner_fd owner)))
+        (if (< fd 0) -3
+            (let ((storage (session_owner_arena_init arena (session_owner_arena_bytes) 16384 1048576)))
+                (if (< storage 0) storage
+                    (let ((env (session_owner_env_init owner arena
+                                  (session_owner_frames owner) 1024 (session_owner_rows owner) 8192)))
+                        (if (< env 0) env
+                            (let ((boot (session_owner_launch owner fd (+ owner (session_owner_environment_bytes))
+                                           (session_owner_timers owner) (session_owner_events owner) args local)))
+                                (if (< boot 0) boot
+                                    (session_owner_consume (word_buffer_get args 5 9)
+                                        arena (word_buffer_get local 2 7) (word_buffer_get args 6 9)))))))))))
+
+(defn session_owner_start_publish ((owner :i64) (args :i64) (local :i64) (status :i64)) :i64
+    (let ((reported (session_owner_diagnostic args local status)))
+        (if (< reported 0)
+            (let ((closed (studio_owner_session_destroy owner))) reported)
+            (let ((published (session_owner_out (word_buffer_get args 7 9) owner))) 0))))
+
+(defn session_owner_start_fd ((owner :i64) (args :i64) (local :i64) (fd :i64)) :i64
+    (let ((stored (word_buffer_set (session_owner_fd_slot owner) 0 1 fd)))
+        (if (< stored 0)
+            (let ((closed (if (< -1 fd) (session_owner_close fd) 0))
+                  (released (session_owner_free owner)))
+                (session_owner_diagnostic args local -53))
+            (session_owner_start_publish owner args local (session_owner_start_ready owner args local)))))
+
+(defn studio_owner_session_start ((args :i64) (local :i64)) :i64
+    (let ((out (word_buffer_get args 7 9)))
+        (let ((cleared (if (= out 0) 0 (session_owner_out out 0)))
+              (phase (word_buffer_set local 0 7 2)))
+            (let ((initial (session_owner_diagnostic args local -3))
+                  (given (word_buffer_get args 0 9)))
+                (if (if (= out 0) 1 (if (= (word_buffer_get args 5 9) 0) 1 (< given 0)))
+                    (session_owner_diagnostic args local -3)
+                    (let ((owner (session_owner_allocate 1 (session_owner_bytes))))
+                        (if (= owner 0) (session_owner_diagnostic args local -53)
+                            (session_owner_start_fd owner args local
+                                (session_owner_duplicate given)))))))))
+
+
+(defn studio_owner_session_request ((args :i64)) :i64
+    (let ((owner (word_buffer_get args 0 9)) (consume (word_buffer_get args 7 9)))
+        (if (if (= owner 0) 0 (if (= consume 0) 0 1))
+            (let ((lock (session_owner_lock owner)))
+                (if (= (session_owner_claim lock) 1)
+                    (let ((value (session_owner_dispatch owner (session_owner_fd owner) args)))
+                        (let ((result (if (< value 0) value
+                                        (session_owner_consume consume (session_owner_arena owner)
+                                            value (word_buffer_get args 8 9)))))
+                            (let ((released (session_owner_unlock lock))) result)))
+                    -50))
+            -3)))
+
+(defn studio_owner_session_query ((args :i64)) :i64
+    (let ((owner (word_buffer_get args 0 6)) (out (word_buffer_get args 5 6)))
+        (if (if (= owner 0) 0 (if (= out 0) 0 1))
+            (let ((lock (session_owner_lock owner)))
+                (if (= (session_owner_claim lock) 1)
+                    (let ((status (session_owner_query owner (session_owner_fd owner) args)))
+                        (let ((released (session_owner_unlock lock))) status))
+                    -50))
+            -3)))

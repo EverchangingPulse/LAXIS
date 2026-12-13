@@ -1,0 +1,235 @@
+; AAPCS64 adapters only. C aggregate-by-value spans, indirect consumers,
+; signed int return from fcntl, and lock memory ordering stay at the ABI.
+(defn arm64-studio-session-owner-abi ()
+    ".text
+.p2align 2
+.global laxis_studio_owner_start
+.type laxis_studio_owner_start,%function
+laxis_studio_owner_start:
+    ldr x8,[sp]
+    sub sp,sp,#144
+    sxtw x0,w0
+    stp x0,x1,[sp]
+    stp x2,x3,[sp,#16]
+    stp x4,x5,[sp,#32]
+    stp x6,x7,[sp,#48]
+    stp x8,xzr,[sp,#64]
+    stp xzr,xzr,[sp,#80]
+    stp xzr,xzr,[sp,#96]
+    stp xzr,xzr,[sp,#112]
+    stp xzr,x30,[sp,#128]
+    mov x0,sp
+    add x1,sp,#80
+    bl laxis_reader_studio_owner_session_start
+    ldr x30,[sp,#136]
+    add sp,sp,#144
+    ret
+.size laxis_studio_owner_start, .-laxis_studio_owner_start
+.global laxis_studio_owner_request
+.type laxis_studio_owner_request,%function
+laxis_studio_owner_request:
+    ldr x8,[sp]
+    sub sp,sp,#80
+    stp x0,x1,[sp]
+    stp x2,x3,[sp,#16]
+    stp x4,x5,[sp,#32]
+    stp x6,x7,[sp,#48]
+    stp x8,x30,[sp,#64]
+    mov x0,sp
+    bl laxis_reader_studio_owner_session_request
+    ldr x30,[sp,#72]
+    add sp,sp,#80
+    ret
+.size laxis_studio_owner_request, .-laxis_studio_owner_request
+.global laxis_studio_owner_query
+.type laxis_studio_owner_query,%function
+laxis_studio_owner_query:
+    sub sp,sp,#64
+    stp x0,x1,[sp]
+    stp x2,x3,[sp,#16]
+    stp x4,x5,[sp,#32]
+    str x30,[sp,#56]
+    mov x0,sp
+    bl laxis_reader_studio_owner_session_query
+    ldr x30,[sp,#56]
+    add sp,sp,#64
+    ret
+.size laxis_studio_owner_query, .-laxis_studio_owner_query
+.global laxis_studio_owner_destroy
+.type laxis_studio_owner_destroy,%function
+laxis_studio_owner_destroy:
+    b laxis_reader_studio_owner_session_destroy
+.size laxis_studio_owner_destroy, .-laxis_studio_owner_destroy
+.hidden laxis_owner_session_launch
+laxis_owner_session_launch:
+    sub sp,sp,#48
+    str x30,[sp,#40]
+    str x6,[sp,#32]
+    ldp x9,x10,[x5,#8]
+    stp x9,x10,[sp]
+    ldp x9,x10,[x5,#24]
+    stp x9,x10,[sp,#16]
+    mov x5,x4
+    mov x4,#1024
+    mov x6,#1024
+    bl laxis_studio_launch_with_init
+    ldr x30,[sp,#40]
+    add sp,sp,#48
+    ret
+.hidden laxis_owner_session_dispatch
+laxis_owner_session_dispatch:
+    mov x9,x2
+    ldp x2,x3,[x9,#8]
+    ldp x4,x5,[x9,#24]
+    ldp x6,x7,[x9,#40]
+    b laxis_studio_dispatch
+.hidden laxis_owner_session_query
+laxis_owner_session_query:
+    mov x9,x2
+    ldp x2,x3,[x9,#8]
+    ldp x4,x5,[x9,#24]
+    ldr x6,[x9,#40]
+    b laxis_studio_query
+.hidden laxis_owner_session_consume
+laxis_owner_session_consume:
+    mov x9,x0
+    mov x0,x1
+    mov x1,x2
+    mov x2,x3
+    br x9
+.hidden laxis_owner_session_duplicate
+laxis_owner_session_duplicate:
+    stp x29,x30,[sp,#-16]!
+    mov w1,#1030
+    mov w2,#0
+    bl fcntl
+    sxtw x0,w0
+    ldp x29,x30,[sp],#16
+    ret
+.hidden laxis_owner_session_out
+laxis_owner_session_out:
+    str x1,[x0]
+    mov x0,#0
+    ret
+.hidden laxis_owner_session_claim
+laxis_owner_session_claim:
+.Lowner_session_claim_retry:
+    ldaxr w9,[x0]
+    cbnz w9,.Lowner_session_claim_busy
+    mov w9,#1
+    stxr w10,w9,[x0]
+    cbnz w10,.Lowner_session_claim_retry
+    mov x0,#1
+    ret
+.Lowner_session_claim_busy:
+    clrex
+    mov x0,#0
+    ret
+.hidden laxis_owner_session_unlock
+laxis_owner_session_unlock:
+    stlr wzr,[x0]
+    mov x0,#0
+    ret
+")
+
+(defn arm64-studio-session-owner (src sparse?)
+    (let ((allocator (if sparse? "studio_sparse_owner" "studio_owner")))
+        (text+ (arm64-studio-session-owner-abi)
+            (arm64-standalone-reader-unit (read src)
+                (append (list
+                          (list 'session_owner_allocate 2 (text+ "laxis_reader_" allocator "_allocate"))
+                          (list 'session_owner_free 1 (text+ "laxis_reader_" allocator "_release")))
+                    '((native_buffer_capability 0 "")
+                      (session_owner_copy 3 "memcpy")
+                      (session_owner_close 1 "close")
+                      (session_owner_arena_init 4 "laxis_app_arena_init")
+                      (session_owner_env_init 6 "laxis_environment_init")
+                      (session_owner_launch 7 "laxis_owner_session_launch")
+                      (session_owner_dispatch 3 "laxis_owner_session_dispatch")
+                      (session_owner_query 3 "laxis_owner_session_query")
+                      (session_owner_consume 4 "laxis_owner_session_consume")
+                      (session_owner_duplicate 1 "laxis_owner_session_duplicate")
+                      (session_owner_out 2 "laxis_owner_session_out")
+                      (session_owner_claim 1 "laxis_owner_session_claim")
+                      (session_owner_unlock 1 "laxis_owner_session_unlock")))))))
+
+(defn arm64-studio-session-owner-probe (src)
+    (text+
+".text
+.global __wrap_main
+__wrap_main:
+    sxtw x0,w0
+    b laxis_reader_session_fixture_main
+.hidden laxis_session_fixture_open
+laxis_session_fixture_open:
+    stp x29,x30,[sp,#-16]!
+    mov w1,#0x4000
+    mov w2,#0
+    bl open
+    sxtw x0,w0
+    ldp x29,x30,[sp],#16
+    ret
+.hidden laxis_session_fixture_fd_status
+laxis_session_fixture_fd_status:
+    stp x29,x30,[sp,#-16]!
+    mov w1,#1
+    bl fcntl
+    sxtw x0,w0
+    ldp x29,x30,[sp],#16
+    ret
+.hidden laxis_session_fixture_start
+laxis_session_fixture_start:
+    stp xzr,x30,[sp,#-16]!
+    add x9,x1,#64
+    str x9,[sp]
+    mov x6,x1
+    add x7,x1,#8
+    mov x1,#0
+    mov x2,#0
+    mov x3,#0
+    mov x4,#0
+    adrp x5,laxis_reader_session_fixture_callback
+    add x5,x5,:lo12:laxis_reader_session_fixture_callback
+    bl laxis_studio_owner_start
+    ldr x30,[sp,#8]
+    add sp,sp,#16
+    ret
+.hidden laxis_session_fixture_request
+laxis_session_fixture_request:
+    stp x1,x30,[sp,#-16]!
+    adrp x1,.Lfixture_event
+    add x1,x1,:lo12:.Lfixture_event
+    mov x2,#5
+    adrp x3,.Lfixture_argument
+    add x3,x3,:lo12:.Lfixture_argument
+    mov x4,#5
+    mov x5,#0
+    mov x6,#0
+    adrp x7,laxis_reader_session_fixture_callback
+    add x7,x7,:lo12:laxis_reader_session_fixture_callback
+    bl laxis_studio_owner_request
+    ldr x30,[sp,#8]
+    add sp,sp,#16
+    ret
+.hidden laxis_session_fixture_retry_query
+laxis_session_fixture_retry_query:
+    mov x5,x1
+    mov x1,#0
+    mov x2,#0
+    mov x3,#0
+    mov x4,#0
+    b laxis_studio_owner_query
+.section .rodata
+.Lfixture_event: .ascii \"panel\"
+.Lfixture_argument: .ascii \"Files\"
+"
+        (arm64-standalone-reader-unit (read src)
+            '((native_buffer_capability 0 "")
+              (fixture_start 2 "laxis_session_fixture_start")
+              (fixture_request 2 "laxis_session_fixture_request")
+              (fixture_retry_query 2 "laxis_session_fixture_retry_query")
+              (fixture_open 1 "laxis_session_fixture_open")
+              (fixture_close 1 "close")
+              (fixture_destroy 1 "laxis_studio_owner_destroy")
+              (fixture_native_fd 1 "laxis_reader_session_owner_fd")
+              (fixture_fd_status 1 "laxis_session_fixture_fd_status")))))
