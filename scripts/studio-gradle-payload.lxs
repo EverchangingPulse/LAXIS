@@ -157,6 +157,41 @@
     (if ok (studio-payload-has? "0123456789abcdef" (codepoints->text (list n))) false))
     (text->codepoints text) true))
 
+(defn studio-core-sha256? (text)
+  (if (= (text-length text) 64) (studio-payload-hex-text? text) false))
+
+(defn studio-core-git-id? (text)
+  (if (if (= (text-length text) 40) true (= (text-length text) 64))
+    (studio-payload-hex-text? text) false))
+
+(defn studio-core-launcher-digests (text pos count)
+  (if (= pos (text-length text)) (if (< 0 count) "" (error "Missing Studio launcher digests"))
+    (if (< count 64)
+      (let ((next (studio-payload-line text pos)))
+        (if (studio-core-sha256? (car next))
+          (text+ " \"" (car next) "\"" (studio-core-launcher-digests text (at next 1) (+ count 1)))
+          (error "Invalid Studio launcher digest")))
+      (error "Too many Studio launcher digests"))))
+
+; A structural build-stage receipt, not a cold-start or packaging attestation.
+(defn studio-gradle-core-stage-receipt (revision tree compiler graph source launcher studio editor cli)
+  (if (if (studio-core-git-id? revision)
+        (if (= (text-length revision) (text-length tree)) (studio-core-git-id? tree) false) false)
+    (if (reduce (fn (ok digest) (if ok (studio-core-sha256? digest) false))
+         (list compiler graph source studio editor cli) true)
+      (let ((ordered (read-text-file launcher)))
+        (if (< 4160 (text-length ordered))
+          (list false "Studio launcher digest index is oversized")
+          (list true (text+
+            "(lxd (kind studio-android-core-build) (verification structure-only) (startup not-run)\n"
+            "  (revision \"" revision "\") (tree \"" tree "\")\n"
+            "  (bootstrap-sha256 \"" compiler "\") (ninja-graph-sha256 \"" graph "\")\n"
+            "  (studio-source-sha256 \"" source "\") (ordered-launcher-sha256"
+                (studio-core-launcher-digests ordered 0 0) ")\n"
+            "  (jni-sha256 \"" studio "\") (editor-sha256 \"" editor "\") (cli-sha256 \"" cli "\"))"))))
+      (list false "Invalid Studio ELF or build input digest"))
+    (list false "Invalid Studio commit or tree for the build-stage receipt")))
+
 (defn studio-verify-gradle-baseline (path)
   (let ((text (read-text-file path)))
     (let ((a (studio-payload-line text 0)))

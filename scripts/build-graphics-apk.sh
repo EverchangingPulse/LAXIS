@@ -31,6 +31,24 @@ verify_core() {
     done
 }
 
+# Copy from a pinned, private Git checkout so ignored/untracked files and
+# checkout changes cannot enter the compiler closure via CMake globs.
+snapshot_studio_core() (
+    local root=$1 work=$2 revision=$3 resolved
+    export GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    git -c core.hooksPath=/dev/null clone --quiet --shared --no-checkout -- "$root" "$work/source"
+    git -C "$work/source" -c core.hooksPath=/dev/null -c core.autocrlf=false checkout --quiet --detach "$revision"
+    resolved=$(git -C "$work/source" rev-parse --verify HEAD^{commit})
+    [[ "$resolved" == "$revision" ]]
+    git -C "$work/source" rev-parse --verify HEAD^{tree}
+)
+
+core_file_digest() {
+    local row
+    row=$(sha256sum < "$1")
+    printf '%s\n' "${row%% *}"
+}
+
 write_studio_upgrade_baseline() {
     local bootstrap=$1 work=$2 output=$3 revision tree fingerprint path
     local assets=(android/app/src/main/assets/studio.lxs android/app/src/main/assets/layout.lxd ide/layout.lxd)
@@ -252,18 +270,41 @@ case ${1:-} in
             seen[$path]=yes
             approved_sources+=("$path")
         done
-        ordered=$(IFS=';'; printf '%s' "${approved_sources[*]}")
         cm="$sdk/cmake/3.22.1/bin"
         readelf="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
         work=$(mktemp -d)
         pending=
         trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -rf -- "$pending"; fi' EXIT
+        export GIT_NO_REPLACE_OBJECTS=1
+        revision=$(git -C "$root" rev-parse --verify HEAD^{commit})
+        if ! git -C "$root" diff --quiet "$revision" --; then
+            echo 'Commit the Studio release inputs before staging the native core.' >&2
+            exit 1
+        fi
+        tree=$(snapshot_studio_core "$root" "$work" "$revision")
+        # Preserve declaration order and original basenames while isolating
+        # each external launcher source from further writes to the original.
+        launch_inputs=()
+        (( ${#approved_sources[@]} <= 64 ))
+        for path in "${approved_sources[@]}"; do
+            name=${path##*/}
+            [[ "$name" != *$'\r'* ]]
+            launcher="$work/launch/${#launch_inputs[@]}/$name"
+            install -D -m 0444 -- "$path" "$launcher"
+            launch_inputs+=("$launcher")
+            core_file_digest "$launcher" >> "$work/launcher.sha256"
+        done
+        ordered=$(IFS=';'; printf '%s' "${launch_inputs[*]}")
+        install -m 0555 -- "$bootstrap" "$work/bootstrap"
+        compiler_digest=$(core_file_digest "$work/bootstrap")
         "$cm/cmake" -G Ninja -DCMAKE_MAKE_PROGRAM="$cm/ninja" \
             -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DLAXIS_VERIFY_STUDIO_JNI=OFF \
-            "-DLAXIS_STUDIO_BOOTSTRAP=$bootstrap" "-DLAXIS_RELEASE_STANDALONE_SOURCES=$ordered" \
-            -S "$root/android/app/src/main/cpp" -B "$work/native"
-        "$cm/cmake" --build "$work/native" --target lisp_studio laxis_editor lisp
+            -DCMAKE_BUILD_TYPE=Release -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DLAXIS_VERIFY_STUDIO_JNI=OFF \
+            "-DLAXIS_STUDIO_BOOTSTRAP=$work/bootstrap" "-DLAXIS_RELEASE_STANDALONE_SOURCES=$ordered" \
+            -S "$work/source/android/app/src/main/cpp" -B "$work/native"
+        # Full seed code generation is memory and scratch intensive; use a fixed
+        # single worker for the same bounded schedule as the release proof.
+        "$cm/cmake" --build "$work/native" --target lisp_studio laxis_editor lisp --parallel 1
         pending=$(mktemp -d -- "$(dirname -- "$out")/.laxis-gradle-core.XXXXXXXX")
         mkdir -p "$pending/jniLibs/arm64-v8a"
         core="$pending/jniLibs/arm64-v8a"
@@ -271,11 +312,16 @@ case ${1:-} in
             install -m 0755 "$work/native/$lib" "$core/$lib"
         done
         install -m 0755 "$work/native/libnativelisp_cli.so" "$core/libnativelisp_cli.so"
-        verify_core "$bootstrap" "$readelf" "$core" "$work"
+        policy="$work/source/scripts/studio-gradle-payload.lxs" verify_core "$work/bootstrap" "$readelf" "$core" "$work"
+        "$work/bootstrap" call-task "$work/source/scripts/studio-gradle-payload.lxs" studio-gradle-core-stage-receipt \
+            "$revision" "$tree" "$compiler_digest" "$(core_file_digest "$work/native/build.ninja")" \
+            "$(core_file_digest "$work/source/android/app/src/main/assets/studio.lxs")" "$work/launcher.sha256" \
+            "$(core_file_digest "$core/liblisp_studio.so")" "$(core_file_digest "$core/liblaxis_editor.so")" \
+            "$(core_file_digest "$core/libnativelisp_cli.so")" > "$pending/core-build-proof.lxd"
         mv -nT -- "$pending" "$out"
         [[ ! -e "$pending" ]]
         pending=
-        printf 'Staged three verified Studio core binaries: %s (no APK built)\n' "$out"
+        printf 'Staged three verified Studio core ELF structures: %s (startup not run; no APK built)\n' "$out"
         ;;
     *)
         printf '%s\n' 'The legacy C++ Termux APK builder is disconnected. Use the native Android build after the LAXIS runtime cutover is complete.' >&2
