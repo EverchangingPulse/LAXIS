@@ -27,5 +27,7 @@ test "$(wc -l < catalog-input.lxs)" = 5
 )" >> generated.S
 "$bootstrap" call-task "$work/compiler.lxs" emit-preference-binding "($(cat "$root/android-runtime/studio-preference-binding.lxs")
 )" >> generated.S
+"$bootstrap" call-task "$work/compiler.lxs" emit-preference-reader "($(cat "$root/android-runtime/studio-preference-reader.lxs")
+)" >> generated.S
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

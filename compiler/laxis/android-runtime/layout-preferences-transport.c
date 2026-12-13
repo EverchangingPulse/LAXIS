@@ -4,7 +4,7 @@
 #include <stdlib.h>
 
 #define INTERNAL __attribute__((visibility("hidden")))
-enum { SOURCE_LIMIT=32768, SLOTS=8192, TEXT_LIMIT=32768 };
+enum { SOURCE_LIMIT=32768, SLOTS=8192 };
 struct text_view { const unsigned char *data; uint64_t length; };
 struct layout_cursor { const uint16_t *tokens; size_t count,position; };
 struct layout_pack {
@@ -17,10 +17,8 @@ struct layout_pack {
 };
 extern struct text_view laxis_arena_text_view(void*,int64_t);
 extern int64_t laxis_arena_init(void*,size_t,size_t,size_t);
-extern int64_t laxis_layout_lex(const unsigned char*,size_t,uint16_t*,size_t);
 extern int64_t laxis_reader_pack_layout(struct layout_pack*);
 extern int64_t laxis_reader_layout_tree(void*,struct layout_cursor*);
-extern int64_t laxis_reader_layout_one_datum(void*,struct layout_cursor*);
 extern int64_t laxis_reader_studio_chat_token_budget(void*,int64_t);
 extern int64_t laxis_reader_studio_chat_optimization(void*,int64_t);
 extern int64_t laxis_reader_studio_layout_preferences(void*,int64_t);
@@ -33,41 +31,15 @@ extern int64_t laxis_native_box_i64(struct laxis_environment*,int64_t);
 /* The policy/reader touch a scratch arena only. Invalid saved data leaves the
  * long-lived application arena unchanged, including all its symbol bindings. */
 typedef int64_t (*preference_projection)(void *,int64_t);
-typedef int64_t (*preference_reader)(void *,struct layout_cursor *);
-
-static int64_t read_preference_document(struct laxis_environment *env,int64_t text,
-        preference_reader read,int admit_nil,void **scratch,int64_t *datum) {
-    if (!env || !env->arena || env->open) return -3;
-    const struct text_view source=laxis_arena_text_view(env->arena,text);
-    if (!source.data) return -52;
-    if (!source.length || source.length>SOURCE_LIMIT) return 0;
-    const size_t arena_bytes=32+SLOTS*32+TEXT_LIMIT;
-    void *work=malloc(arena_bytes+2*source.length*sizeof(uint16_t));
-    if (!work) return -53;
-    uint16_t *events=(uint16_t*)((unsigned char*)work+arena_bytes);
-    uint16_t *tokens=events+source.length;
-    if (laxis_arena_init(work,arena_bytes,SLOTS,TEXT_LIMIT)==0 &&
-        laxis_layout_lex(source.data,source.length,events,source.length)>=0) {
-        struct layout_pack pack={source.data,events,source.length,tokens,source.length,0,work};
-        if (laxis_reader_pack_layout(&pack)==0) {
-            struct layout_cursor cursor={tokens,pack.count,0};
-            const int64_t tree=read(work,&cursor);
-            if (tree>0 || (admit_nil && tree==0)) {
-                *scratch=work;
-                *datum=tree;
-                return 1;
-            }
-        }
-    }
-    free(work);
-    return 0;
-}
+extern int64_t laxis_studio_preference_read_document(struct laxis_environment *,
+    int64_t,int64_t,int64_t,void **,int64_t *);
+enum { READ_LAYOUT_TREE=0, READ_LAYOUT_ONE_DATUM=1 };
 
 static int64_t decode_preferences(struct laxis_environment *env,int64_t text,
-        preference_reader read,preference_projection project) {
+        int64_t grammar,preference_projection project) {
     void *scratch=NULL;
     int64_t datum=0;
-    const int64_t parsed=read_preference_document(env,text,read,0,&scratch,&datum);
+    const int64_t parsed=laxis_studio_preference_read_document(env,text,grammar,0,&scratch,&datum);
     if (parsed<=0) return parsed;
     const int64_t result=project(scratch,datum);
     free(scratch);
@@ -82,7 +54,7 @@ INTERNAL int64_t laxis_native_agent_data_read(struct laxis_environment *env,int6
     const int64_t mode=laxis_arena_scalar_payload(env->arena,registry);
     void *scratch=NULL;
     int64_t datum=0;
-    const int64_t parsed=read_preference_document(env,text,laxis_reader_layout_tree,0,&scratch,&datum);
+    const int64_t parsed=laxis_studio_preference_read_document(env,text,READ_LAYOUT_TREE,0,&scratch,&datum);
     if (parsed<=0) return parsed;
     const int64_t value=laxis_reader_studio_agent_data(env,scratch,datum,mode);
     free(scratch);
@@ -90,19 +62,19 @@ INTERNAL int64_t laxis_native_agent_data_read(struct laxis_environment *env,int6
 }
 
 INTERNAL int64_t laxis_native_layout_preferences(struct laxis_environment *env,int64_t text) {
-    const int64_t code=decode_preferences(env,text,laxis_reader_layout_tree,laxis_reader_studio_layout_preferences);
+    const int64_t code=decode_preferences(env,text,READ_LAYOUT_TREE,laxis_reader_studio_layout_preferences);
     return code>0 ? laxis_native_box_i64(env,code) : code;
 }
 INTERNAL int64_t laxis_native_chat_budget_expanded(struct laxis_environment *env,int64_t text) {
-    const int64_t code=decode_preferences(env,text,laxis_reader_layout_tree,laxis_reader_studio_chat_budget_expanded);
+    const int64_t code=decode_preferences(env,text,READ_LAYOUT_TREE,laxis_reader_studio_chat_budget_expanded);
     return code<0 ? code : laxis_native_startup_bool(env,code!=0);
 }
 INTERNAL int64_t laxis_native_chat_token_budget(struct laxis_environment *env,int64_t text) {
-    const int64_t code=decode_preferences(env,text,laxis_reader_layout_one_datum,laxis_reader_studio_chat_token_budget);
+    const int64_t code=decode_preferences(env,text,READ_LAYOUT_ONE_DATUM,laxis_reader_studio_chat_token_budget);
     return code<0 ? code : laxis_native_box_i64(env,code);
 }
 INTERNAL int64_t laxis_native_chat_optimization(struct laxis_environment *env,int64_t text) {
-    const int64_t code=decode_preferences(env,text,laxis_reader_layout_tree,laxis_reader_studio_chat_optimization);
+    const int64_t code=decode_preferences(env,text,READ_LAYOUT_TREE,laxis_reader_studio_chat_optimization);
     return code<0 ? code : laxis_native_box_i64(env,code);
 }
 INTERNAL int64_t laxis_studio_preference_load(struct laxis_environment *env) {
@@ -111,7 +83,7 @@ INTERNAL int64_t laxis_studio_preference_load(struct laxis_environment *env) {
     if (name<0) return -53;
     const int64_t text=laxis_native_studio_workspace_read(env,name);
     if (text==-62) return 0; /* Workspace path absent. */
-    return text<0 ? text : decode_preferences(env,text,laxis_reader_layout_tree,laxis_reader_studio_layout_preferences);
+    return text<0 ? text : decode_preferences(env,text,READ_LAYOUT_TREE,laxis_reader_studio_layout_preferences);
 }
 extern int64_t laxis_studio_preference_mode_symbol(struct laxis_environment*,int64_t);
 
@@ -168,7 +140,7 @@ extern int64_t laxis_native_startup_pair(struct laxis_environment *,int64_t,int6
 extern int64_t laxis_reader_studio_layout_panel_data(struct laxis_environment *,void *,int64_t);
 
 INTERNAL int64_t laxis_native_layout_preference_values(struct laxis_environment *env,int64_t text) {
-    const int64_t code=decode_preferences(env,text,laxis_reader_layout_tree,laxis_reader_studio_layout_preferences);
+    const int64_t code=decode_preferences(env,text,READ_LAYOUT_TREE,laxis_reader_studio_layout_preferences);
     if (code<=0) return code;
     const int64_t mode=(code-2)/2;
     const int64_t key=mode ? laxis_studio_preference_mode_symbol(env,mode) : 0;
@@ -182,7 +154,7 @@ INTERNAL int64_t laxis_native_layout_preference_values(struct laxis_environment 
 INTERNAL int64_t laxis_native_layout_panel_values(struct laxis_environment *env,int64_t text) {
     void *scratch=NULL;
     int64_t root=0;
-    const int64_t parsed=read_preference_document(env,text,laxis_reader_layout_tree,0,&scratch,&root);
+    const int64_t parsed=laxis_studio_preference_read_document(env,text,READ_LAYOUT_TREE,0,&scratch,&root);
     if (parsed<=0) return parsed;
     int64_t result=laxis_environment_begin(env);
     if (result>=0) {
@@ -215,7 +187,7 @@ static int64_t read_layout_value(struct laxis_environment *env,int64_t text,int 
     if (!env || !env->arena || env->open) return -3;
     void *scratch=NULL;
     int64_t root=0;
-    const int64_t parsed=read_preference_document(env,text,laxis_reader_layout_one_datum,1,&scratch,&root);
+    const int64_t parsed=laxis_studio_preference_read_document(env,text,READ_LAYOUT_ONE_DATUM,1,&scratch,&root);
     if (parsed<0 && parsed!=-52) return parsed;
     if (parsed>0 && validate) {
         root=laxis_reader_layout_schema(scratch,root);
@@ -266,11 +238,11 @@ INTERNAL int64_t laxis_native_studio_layout_matches(struct laxis_environment *en
     if (!env || !env->arena || env->open || (legacy!=0 && legacy!=1)) return -3;
     void *a=NULL,*b=NULL;
     int64_t x=0,y=0;
-    const int64_t left=read_preference_document(env,source,laxis_reader_layout_one_datum,1,&a,&x);
+    const int64_t left=laxis_studio_preference_read_document(env,source,READ_LAYOUT_ONE_DATUM,1,&a,&x);
     if (left<=0) return left==-53 ? left : laxis_native_startup_bool(env,0);
     if (legacy) x=laxis_reader_layout_envelope(a,x);
     const int64_t right=x<0 ? 0 :
-        read_preference_document(env,stock,laxis_reader_layout_one_datum,1,&b,&y);
+        laxis_studio_preference_read_document(env,stock,READ_LAYOUT_ONE_DATUM,1,&b,&y);
     const int64_t equal=right>0 && laxis_reader_studio_layout_same_datum(a,x,b,y,0);
     free(b);
     free(a);

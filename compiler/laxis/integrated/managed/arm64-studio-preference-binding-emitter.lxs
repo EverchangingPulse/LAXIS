@@ -25,3 +25,30 @@
             ".set laxis_studio_preference_bind_accessory,laxis_reader_preference_bind_accessory\n"
             ".global laxis_studio_preference_mode_symbol\n.hidden laxis_studio_preference_mode_symbol\n"
             ".set laxis_studio_preference_mode_symbol,laxis_reader_preference_mode_symbol\n")))
+
+(defn emit-preference-reader (src)
+    (list true
+        (text+
+            (arm64-standalone-reader-unit (read src)
+                '((preference_reader_word 2 "laxis_native_arena_load_word_at")
+                  (preference_reader_store 3 "laxis_native_arena_store_word_at")
+                  (preference_reader_init 4 "laxis_arena_init")
+                  (preference_reader_lex 4 "laxis_layout_lex")
+                  (preference_reader_pack 1 "laxis_reader_pack_layout")
+                  (preference_reader_one 2 "laxis_reader_layout_one_datum")
+                  (preference_reader_tree 2 "laxis_reader_layout_tree")
+                  (preference_reader_malloc 1 "malloc")
+                  (preference_reader_free 1 "free")
+                  (preference_reader_view 3 ".Lpreference_reader_view")))
+            ".text\n.p2align 2\n"
+            ".global laxis_studio_preference_read_document\n.hidden laxis_studio_preference_read_document\n"
+            ".type laxis_studio_preference_read_document,%function\n"
+            "laxis_studio_preference_read_document:\n"
+            "    str x30,[sp,#-64]!\n    add x6,sp,#8\n"
+            "    bl laxis_reader_preference_reader_document\n"
+            "    ldr x30,[sp],#64\n    ret\n"
+            ".size laxis_studio_preference_read_document,.-laxis_studio_preference_read_document\n"
+            ".hidden laxis_reader_preference_reader_document\n"
+            ".Lpreference_reader_view:\n    stp x2,x30,[sp,#-16]!\n"
+            "    bl laxis_arena_text_view\n    ldp x2,x30,[sp],#16\n"
+            "    str x1,[x2,#8]\n    ret\n")))

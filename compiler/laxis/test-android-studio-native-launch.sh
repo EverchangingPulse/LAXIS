@@ -27,7 +27,26 @@ if [[ ${1:-} == --production-layout-preferences ]]; then
             grep -Fq -- "(payload ($expected $opposite))" "$workspace/ide/layout-preferences.lxd"
         done
     done
-    echo "PASS: native saved layout mode and accessory bindings, unknown-mode default, and persistence"
+    form='(lxd (kind layout-preferences) (name "layout-preferences") (payload (wide false)))'
+    for kind in absent empty extra truncated exactly too-big; do
+        workspace="$w/$kind"
+        mkdir -p -- "$workspace/ide"
+        prefs="$workspace/ide/layout-preferences.lxd"
+        expected=auto
+        enabled=true
+        case "$kind" in
+            empty) : > "$prefs" ;;
+            extra) printf '%s nil' "$form" > "$prefs" ;;
+            truncated) printf '%s' "${form%?}" > "$prefs" ;;
+            exactly) printf '%s%*s' "$form" "$((32768-${#form}))" '' > "$prefs"
+                expected=wide; enabled=false ;;
+            too-big) printf '%s%*s' "$form" "$((32769-${#form}))" '' > "$prefs" ;;
+        esac
+        timeout 30 "$qemu" "$cli" studio-request "$workspace" layout-status '' '' > "$workspace/replies.lxd"
+        mapfile -t reply < "$workspace/replies.lxd"
+        [[ ${#reply[@]} == 1 && ${reply[0]} == *"override: $expected |"* && ${reply[0]} == *",$enabled]]" ]]
+    done
+    echo "PASS: native saved layout bindings, persistence, invalid documents, and 32 KiB limit"
     exit 0
 fi
 

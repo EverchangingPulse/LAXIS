@@ -1,0 +1,55 @@
+; The scratch arena never publishes handles to the application arena. The
+; caller owns a returned arena; every unsuccessful path releases it here.
+(defn preference_reader_open ((env :i64)) :i64
+    (if (= env 0) 0
+        (if (= (preference_reader_word env 0) 0) 0
+            (= (preference_reader_word env 72) 0))))
+
+(defn preference_reader_finish ((work :i64) (datum :i64) (admit_nil :i64)
+                               (out_work :i64) (out_datum :i64)) :i64
+    (if (if (< 0 datum) 1 (if admit_nil (= datum 0) 0))
+        (let ((saved_work (preference_reader_store out_work 0 work))
+              (saved_datum (preference_reader_store out_datum 0 datum)))
+            1)
+        (let ((released (preference_reader_free work))) 0)))
+
+(defn preference_reader_parse ((work :i64) (source :i64) (length :i64)
+                              (arena_bytes :i64) (single :i64) (record :i64)) :i64
+    (let ((events (+ work arena_bytes)))
+        (if (= (preference_reader_init work arena_bytes 8192 32768) 0)
+            (if (< (preference_reader_lex source length events length) 0) -1
+                (let ((tokens (+ events (* 2 length))))
+                    ; The seven-word layout pack and three-word cursor occupy
+                    ; the same stack record, used in sequence, never retained.
+                    (let ((src (preference_reader_store record 0 source))
+                          (lexed (preference_reader_store record 8 events))
+                          (bytes (preference_reader_store record 16 length))
+                          (dst (preference_reader_store record 24 tokens))
+                          (cap (preference_reader_store record 32 length))
+                          (count (preference_reader_store record 40 0))
+                          (arena (preference_reader_store record 48 work)))
+                        (if (= (preference_reader_pack record) 0)
+                            (let ((size (preference_reader_word record 40)))
+                                (let ((items (preference_reader_store record 0 tokens))
+                                      (limit (preference_reader_store record 8 size))
+                                      (cursor (preference_reader_store record 16 0)))
+                                    (if single (preference_reader_one work record)
+                                        (preference_reader_tree work record))))
+                            -1))))
+            -1)))
+
+(defn preference_reader_document ((env :i64) (text :i64) (single :i64)
+                                 (admit_nil :i64) (out_work :i64) (out_datum :i64)
+                                 (record :i64)) :i64
+    (if (preference_reader_open env)
+        (let ((source (preference_reader_view (preference_reader_word env 0) text record)))
+            (if (= source 0) -52
+                (let ((length (preference_reader_word record 8)))
+                    (if (if (= length 0) 1 (< 32768 length)) 0
+                        (let ((arena_bytes (+ (+ 32 (* 8192 32)) 32768)))
+                            (let ((work (preference_reader_malloc (+ arena_bytes (* 4 length)))))
+                                (if (= work 0) -53
+                                    (preference_reader_finish work
+                                        (preference_reader_parse work source length arena_bytes single record)
+                                        admit_nil out_work out_datum))))))))
+        -3))
