@@ -1,6 +1,7 @@
 ; Process-owned reservation, independent of Studio and Mixed Run arenas.
 ; Header [atomic claim word, last reserved even ticket] then 31 fixed records. Each
 ; record [ticket, batch, actor, rows, phase] reserves exact worker rows.
+; A private inline-only cleanup receipt uses a record but zero pthread rows.
 ; Each generation reserves an odd owner ticket and its following even
 ; reaper ticket at admission, so later exhaustion cannot strand a batch.
 ; All observation, mutation and ownership transitions use the same
@@ -30,7 +31,7 @@
                 (if (if (= phase 1) 1 (= phase 2))
                     (if (if (if (< 0 ticket)
                                 (if (= (< last ticket) 0) (= (bit-and ticket 1) (- 2 phase)) 0) 0) (if (< 0 batch) (< 0 actor) 0) 0)
-                        (if (if (< 0 rows) (= (< (- (worker_reservation_capacity) used) rows) 0) 0)
+                        (if (if (< rows 0) 0 (= (< (- (worker_reservation_capacity) used) rows) 0))
                             (worker_reservation_count table (+ row 5) last (+ used rows))
                             -52)
                         -52)
@@ -72,15 +73,18 @@
             (if (if (= (worker_reservation_word table row 0) ticket)
                     (= (worker_reservation_word table row 2) actor) 0)
                 (let ((rows (worker_reservation_word table row 3)))
-                    (if (= op 1)
-                        (if (< rows arg) -52
-                            (if (= rows arg) (worker_reservation_clear table row 0)
-                                (worker_reservation_put table row 3 (- rows arg))))
-                        (if (= (worker_reservation_word table row 4) 1)
-                            (if (if (= op 3) (= rows expected) 1)
-                                (worker_reservation_publish table row batch arg rows 2 (+ ticket 1))
-                                -52)
-                            -50)))
+                    (if (= op 5)
+                        (if (if (= rows 0) (= (worker_reservation_word table row 4) 2) 0)
+                            (worker_reservation_clear table row 0) -52)
+                        (if (= op 1)
+                            (if (< rows arg) -52
+                                (if (= rows arg) (worker_reservation_clear table row 0)
+                                    (worker_reservation_put table row 3 (- rows arg))))
+                            (if (= (worker_reservation_word table row 4) 1)
+                                (if (if (= op 3) (= rows expected) (< 0 rows))
+                                    (worker_reservation_publish table row batch arg rows 2 (+ ticket 1))
+                                    -52)
+                                -50))))
                 -50)
             -50)))
 
@@ -90,19 +94,20 @@
         (if (if (< last 0) 1 (= (bit-and last 1) 1)) -52
             (let ((used (worker_reservation_count table (worker_reservation_row 0) last 0)))
                 (if (< used 0) used
-                    (if (= op 0) (worker_reservation_reserve_locked table batch actor arg last used)
+                    (if (if (= op 0) 1 (= op 4)) (worker_reservation_reserve_locked table batch actor arg last used)
                         (worker_reservation_modify_locked table op batch actor arg ticket expected)))))))
 
 (defn worker_reservation_apply ((table :i64) (op :i64) (batch :i64)
                                 (actor :i64) (arg :i64) (ticket :i64) (expected :i64)) :i64
     (if (if (word_buffer_valid table (worker_reservation_words))
-            (if (if (< 0 batch) (< 0 actor) 0) (< 0 arg) 0) 0)
-        (if (if (= op 0) (= ticket 0)
-                (if (= op 1) (< 0 ticket)
+            (if (if (< 0 batch) (< 0 actor) 0)
+                (if (if (= op 4) 1 (= op 5)) (= arg 0) (< 0 arg)) 0) 0)
+        (if (if (if (= op 0) 1 (= op 4)) (= ticket 0)
+                (if (if (= op 1) 1 (= op 5)) (< 0 ticket)
                     (if (if (= op 2) 1 (= op 3))
                         (if (< 0 ticket)
                             (if (= arg actor) 0
-                                (if (= op 3) (if (< 0 expected) (< expected 32) 0) 1)) 0) 0)))
+                                (if (= op 3) (if (< expected 0) 0 (< expected 32)) 1)) 0) 0)))
             (if (= (worker_reservation_claim table) 1)
                 (let ((result (worker_reservation_locked table op batch actor arg ticket expected)))
                     (let ((unlocked (worker_reservation_unlock table))) result))
@@ -125,3 +130,12 @@
 (defn worker_transfer_exact_rows ((table :i64) (batch :i64) (actor :i64)
                                   (ticket :i64) (reaper :i64) (expected :i64)) :i64
     (worker_reservation_apply table 3 batch actor reaper ticket expected))
+
+; Zero-row cleanup still has a batch identity, owner ticket and exactly one
+; paired reaper ticket. These helpers do not relax ordinary row operations.
+(defn worker_reserve_inline_receipt ((table :i64) (batch :i64) (actor :i64)) :i64
+    (worker_reservation_apply table 4 batch actor 0 0 0))
+
+(defn worker_release_inline_receipt ((table :i64) (batch :i64) (reaper :i64)
+                                     (ticket :i64)) :i64
+    (worker_reservation_apply table 5 batch reaper 0 ticket 0))

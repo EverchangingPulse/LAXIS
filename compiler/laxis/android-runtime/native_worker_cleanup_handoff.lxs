@@ -124,21 +124,29 @@
             -52)
         -52))
 
+(defn worker_cleanup_inline_masks ((live :i64) (terminal :i64) (fault :i64)) :i64
+    (if (= live 0)
+        (if (= fault 0) (= terminal 0)
+            (if (= fault -53) (= terminal 2147483648) 0))
+        0))
+
 (defn worker_cleanup_adopt_locked ((queue :i64)) :i64
     (let ((table (worker_cleanup_word queue 3)) (batch (worker_cleanup_word queue 4))
           (actor (worker_cleanup_word queue 5)) (ticket (worker_cleanup_word queue 6))
           (rows (worker_cleanup_word queue 10)))
-        (let ((pending (worker_cleanup_adoption_masks (worker_cleanup_word queue 9)
-                          (worker_cleanup_word queue (worker_cleanup_terminal_mask_slot))
-                          (worker_cleanup_word queue 8))))
-            (if (< pending 0) pending
-                (let ((moved (worker_transfer_exact_rows table batch actor ticket queue rows)))
-                    (if (< 0 moved)
-                        (let ((authority (worker_cleanup_put queue 6 moved))
-                              (old_actor (worker_cleanup_put queue 5 0))
-                              (merged (worker_cleanup_put queue 9 pending)))
-                            (worker_cleanup_put queue 1 (if (= pending 0) 2 1)))
-                        moved))))))
+        (let ((live (worker_cleanup_word queue 9))
+              (terminal (worker_cleanup_word queue (worker_cleanup_terminal_mask_slot)))
+              (fault (worker_cleanup_word queue 8)))
+            (let ((pending (if (if (= rows 0) (worker_cleanup_inline_masks live terminal fault) 1)
+                               (worker_cleanup_adoption_masks live terminal fault) -52)))
+                (if (< pending 0) pending
+                    (let ((moved (worker_transfer_exact_rows table batch actor ticket queue rows)))
+                        (if (< 0 moved)
+                            (let ((authority (worker_cleanup_put queue 6 moved))
+                                  (old_actor (worker_cleanup_put queue 5 0))
+                                  (merged (worker_cleanup_put queue 9 pending)))
+                                (worker_cleanup_put queue 1 (if (= pending 0) 2 1)))
+                            moved)))))))
 
 (defn worker_cleanup_claim_step ((queue :i64)) :i64
     (if (= (worker_cleanup_word queue 2) 0)
@@ -167,8 +175,10 @@
                     (worker_retained_reap (worker_cleanup_token queue row) batch row)))
             (if (= step 2)
                 (if (= (worker_platform_unmap batch (worker_batch_span_bytes)) 0) 0 -53)
-                (worker_release_rows (worker_cleanup_word queue 3) batch queue
-                    (worker_cleanup_word queue 6) (worker_cleanup_word queue 10))))))
+                (let ((table (worker_cleanup_word queue 3)) (ticket (worker_cleanup_word queue 6))
+                      (rows (worker_cleanup_word queue 10)))
+                    (if (= rows 0) (worker_release_inline_receipt table batch queue ticket)
+                        (worker_release_rows table batch queue ticket rows)))))))
 
 (defn worker_cleanup_advance ((queue :i64) (step :i64)) :i64
     (if (= step 1)

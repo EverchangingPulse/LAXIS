@@ -10,7 +10,8 @@
 (defn worker_cleanup_admit_locked ((queue :i64) (table :i64) (batch :i64)
                                    (actor :i64) (rows :i64)) :i64
     (if (if (= (worker_cleanup_word queue 1) 0) (= (worker_cleanup_word queue 2) 0) 0)
-        (let ((ticket (worker_reserve_rows table batch actor rows)))
+        (let ((ticket (if (= rows 0) (worker_reserve_inline_receipt table batch actor)
+                          (worker_reserve_rows table batch actor rows))))
             (if (< 0 ticket)
                 (let ((t (worker_cleanup_put queue 3 table))
                       (b (worker_cleanup_put queue 4 batch))
@@ -26,7 +27,7 @@
 
 (defn worker_cleanup_admit ((queue :i64) (table :i64) (batch :i64)
                             (actor :i64) (rows :i64)) :i64
-    (if (if (if (< 0 rows) (< rows 32) 0) (worker_cleanup_admission_valid queue table batch) 0)
+    (if (if (if (< rows 0) 0 (< rows 32)) (worker_cleanup_admission_valid queue table batch) 0)
         (if (= (worker_reservation_claim queue) 1)
             (let ((ticket (worker_cleanup_admit_locked queue table batch actor rows)))
                 (let ((unlocked (worker_reservation_unlock queue))) ticket))
@@ -67,8 +68,11 @@
         (let ((live (word_rem masks 2147483648)) (terminal (word_div masks 2147483648)))
             ; Terminal inline row 31 never reserved a pthread lane. The
             ; single process slot still holds its exact mapping/root.
-            (let ((counted (+ live (bit-and terminal 2147483647))))
-                (if (< (worker_cleanup_word queue 10) (worker_cleanup_mask_count counted 0))
+            (let ((counted (+ live (bit-and terminal 2147483647)))
+                  (rows (worker_cleanup_word queue 10)))
+                (if (if (= rows 0)
+                        (= (worker_cleanup_inline_masks live terminal fault) 0)
+                        (< rows (worker_cleanup_mask_count counted 0)))
                     -52
                     (let ((first (worker_cleanup_put queue 8 fault))
                           (l (worker_cleanup_put queue 9 live))
