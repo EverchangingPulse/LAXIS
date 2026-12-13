@@ -1,0 +1,55 @@
+; Detect a project before writing startup seed sources. The single entry budget
+; is shared by every recursive directory. Symlinks never count as projects.
+(defn seed_scan_open ((parent :i64) (name :i64)) :i64
+    (let ((fd (seed_scan_openat parent name 573440 0)))
+        (if (if (< fd 0) (= (seed_scan_errno) 4) 0)
+            (seed_scan_open parent name)
+            fd)))
+
+(defn seed_scan_skip ((name :i64)) :i64
+    (if (= (seed_scan_strcmp name (seed_scan_dot)) 0) 1
+        (if (= (seed_scan_strcmp name (seed_scan_parent)) 0) 1
+            (= (seed_scan_strcmp name (seed_scan_git)) 0))))
+
+(defn seed_scan_child ((fd :i64) (name :i64) (depth :i64) (state :i64)) :i64
+    (let ((child (seed_scan_open fd name)))
+        (if (< child 0) -2
+            (let ((answer (seed_scan_directory child (+ depth 1) state)))
+                (let ((closed (seed_scan_close child))) answer)))))
+
+(defn seed_scan_entry ((fd :i64) (name :i64) (depth :i64) (state :i64)) :i64
+    (let ((budget (seed_scan_load state 0)) (stat (+ state 8)))
+        (if (= budget 0) -4
+            (let ((spent (seed_scan_store state 0 (- budget 1))))
+                (if (= (seed_scan_fstatat fd name stat 256) 0)
+                    (let ((mode (bit-and (seed_scan_mode stat) 61440)))
+                        (if (= mode 16384) (seed_scan_child fd name depth state)
+                            (if (= mode 32768)
+                                (seed_scan_project_name name (seed_scan_strlen name))
+                                0)))
+                    (if (= (seed_scan_errno) 2) 0 -2))))))
+
+(defn seed_scan_items ((fd :i64) (stream :i64) (depth :i64) (state :i64)) :i64
+    (let ((cleared (seed_scan_clear_errno)))
+        (let ((item (seed_scan_readdir stream)))
+            (if (= item 0) (if (= (seed_scan_errno) 0) 0 -2)
+                (let ((name (+ item 19))) ; AArch64 Bionic dirent.d_name
+                    (let ((answer (if (seed_scan_skip name) 0
+                                      (seed_scan_entry fd name depth state))))
+                        (if (= answer 0) (seed_scan_items fd stream depth state) answer)))))))
+
+(defn seed_scan_directory ((fd :i64) (depth :i64) (state :i64)) :i64
+    (if (< depth 32)
+        (let ((scan (seed_scan_open fd (seed_scan_dot))))
+            (if (< scan 0) -2
+                (let ((stream (seed_scan_fdopendir scan)))
+                    (if (= stream 0)
+                        (let ((closed (seed_scan_close scan))) -2)
+                        (let ((answer (seed_scan_items fd stream depth state)))
+                            (let ((closed (seed_scan_closedir stream))) answer))))))
+        -4))
+
+(defn workspace_seed_has_project ((fd :i64) (state :i64)) :i64
+    (if (< fd 0) -3
+        (let ((budget (seed_scan_store state 0 10000)))
+            (seed_scan_directory fd 0 state))))

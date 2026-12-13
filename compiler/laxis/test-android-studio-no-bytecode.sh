@@ -22,3 +22,15 @@ mkdir -p pristine custom/src/lib
 printf '; customized\n' > custom/src/lib/bytecode.lxs
 timeout 15 "$qemu" ./startup-test pristine shipped
 timeout 15 "$qemu" ./startup-test custom custom
+
+# A real nested project wins over bootstrap sources. A repository-private
+# marker or a symlink alone does not count as a project.
+mkdir -p existing/projects existing/src/lib hidden/.git
+printf '; customized\n' > existing/src/lib/bytecode.lxs
+printf '; project marker\n' > existing/projects/existing.lxp
+timeout 15 "$qemu" ./startup-test existing custom
+[[ ! -e existing/src/main.lxs && ! -e existing/tests/core.lxs ]]
+printf '; not a workspace project\n' > hidden/.git/hidden.lxp
+ln -s .git/hidden.lxp hidden/symlink.lxp
+timeout 15 "$qemu" ./startup-test hidden shipped
+[[ -f hidden/src/main.lxs && -f hidden/tests/core.lxs ]]

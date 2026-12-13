@@ -1,5 +1,4 @@
 #define _POSIX_C_SOURCE 200809L
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -9,52 +8,12 @@
 #include <unistd.h>
 
 #define INTERNAL __attribute__((visibility("hidden")))
-extern int64_t laxis_reader_seed_project_name(const char*,int64_t);
 
 static int directory_fd(int parent,const char *name) {
     int fd;
     do { fd=openat(parent,name,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC); }
     while (fd<0 && errno==EINTR);
     return fd;
-}
-
-static int64_t find_project(int fd,unsigned depth,unsigned *budget) {
-    if (depth>=32) return -4;
-    int scan_fd=directory_fd(fd,".");
-    if (scan_fd<0) return -2;
-    DIR *scan=fdopendir(scan_fd);
-    if (!scan) { close(scan_fd); return -2; }
-    int64_t answer=0;
-    for (;;) {
-        errno=0;
-        struct dirent *item=readdir(scan);
-        if (!item) { if (errno) answer=-2; break; }
-        const char *name=item->d_name;
-        if (!strcmp(name,".") || !strcmp(name,"..") || !strcmp(name,".git")) continue;
-        if (*budget==0) { answer=-4; break; }
-        --*budget;
-        struct stat info;
-        if (fstatat(fd,name,&info,AT_SYMLINK_NOFOLLOW)!=0) {
-            if (errno==ENOENT) continue;
-            answer=-2; break;
-        }
-        if (S_ISDIR(info.st_mode)) {
-            int child=directory_fd(fd,name);
-            if (child<0) { answer=-2; break; }
-            answer=find_project(child,depth+1,budget);
-            close(child);
-        } else if (S_ISREG(info.st_mode)) {
-            answer=laxis_reader_seed_project_name(name,(int64_t)strlen(name));
-        }
-        if (answer!=0) break;
-    }
-    closedir(scan);
-    return answer;
-}
-
-INTERNAL int64_t laxis_workspace_seed_has_project(int fd) {
-    unsigned budget=10000;
-    return fd<0 ? -3 : find_project(fd,0,&budget);
 }
 
 static int write_all(int fd,const unsigned char *data,size_t size) {

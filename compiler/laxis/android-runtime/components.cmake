@@ -532,7 +532,7 @@ function(laxis_generate_workspace_seed target)
     add_custom_command(
         OUTPUT "${generated}"
         COMMAND "${laxis_seed_bash}" "${driver}" ${profile} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" "${generated}"
-        DEPENDS "${driver}" "${policy}" ${stage_policy} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" ${seed_compiler_inputs}
+        DEPENDS "${driver}" "${policy}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/workspace_seed_scan.lxs" ${stage_policy} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" ${seed_compiler_inputs}
         VERBATIM)
     add_library("${target}" STATIC "${generated}" ${seed_sources})
     if(seed_SPARSE_QUEUE_AUDIT)

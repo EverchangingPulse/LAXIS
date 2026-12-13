@@ -176,6 +176,7 @@ head -c 1048577 -- "$source" > studio.lxs
 size=$(wc -c < studio.lxs)
 (( size > 0 && size <= 1048576 )) || { echo "Studio seed source size limit" >&2; exit 2; }
 cp "$root/android-runtime/workspace_seed_policy.lxs" policy.lxs
+cp "$root/android-runtime/workspace_seed_scan.lxs" seed_scan.lxs
 if (( profile )); then cp "$root/android-runtime/studio_first_stage.lxs" first_stage.lxs; fi
 if (( profile>=2 )); then
     cp "$root/android-runtime/studio_launch.lxs" launch.lxs
@@ -3866,6 +3867,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
         (list true (text+
             (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "policy.lxs") "\n)")) nil)
             (arm64-workspace-seed forms)
+            (seed-scan-policy)
             (if (< 0 (read profile)) (text+ (arm64-workspace-first-state forms) (arm64-workspace-companion-assembly forms) (stage-policy)) "")
             (if (< 1 (read profile)) (text+ (launch-circular-cons) (launch-policy forms (= (read profile) 3) (eq? (read asset-mode) true) (eq? (read sparse-queue-mode) true) (read sparse-audit-mode))) "")))))
 
