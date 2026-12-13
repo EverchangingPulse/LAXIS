@@ -366,3 +366,25 @@
                 (let ((reply (sj_history_stage jni array memory generation legacy)))
                     (let ((released (sj_unmap memory 1515520))) reply))
                 0))))
+
+(defn sj_new_catalog_reply ((jni :i64) (memory :i64) (data :i64) (size :i64)) :i64
+    (if (= (sj_init_wire memory (+ memory 1052672) 1048576) 0)
+        (if (= (sj_new_catalog memory data size) 0)
+            (sj_reply jni memory) 0) 0))
+
+(defn sj_new_catalog_stage ((jni :i64) (array :i64) (memory :i64) (legacy :i64)) :i64
+    (let ((data (+ memory 4096)))
+        (let ((size (sj_copy jni array 1048576 data)))
+            (if (< size 0) 0
+                (if (= size 0)
+                    (if (= legacy 0) (sj_new_catalog_reply jni memory (sj_catalog_new) 24)
+                        (sj_new_catalog_reply jni memory (sj_catalog_earlier) 36))
+                    (sj_new_catalog_reply jni memory data size))))))
+
+(defn sj_new_conversation ((jni :i64) (type :i64) (array :i64) (legacy :i64)) :i64
+    (if (= array 0) 0
+        (let ((memory (sj_map 0 2101248 3 34 -1 0)))
+            (if (< 0 memory)
+                (let ((reply (sj_new_catalog_stage jni array memory legacy)))
+                    (let ((released (sj_unmap memory 2101248))) reply))
+                0))))

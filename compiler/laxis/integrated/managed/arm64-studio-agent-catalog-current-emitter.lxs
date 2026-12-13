@@ -5,10 +5,16 @@
                 '((catalog_gap 3 "laxis_reader_checkpoint_gap")
                   (catalog_value 4 "laxis_reader_checkpoint_value")
                   (catalog_put 2 "laxis_studio_wire_put")
-                  (catalog_copy 3 "laxis_studio_wire_copy")))
+                  (catalog_copy 3 "laxis_studio_wire_copy")
+                  (catalog_new_row_end 0 "laxis_catalog_new_row_end")))
             ".global laxis_studio_current_conversation\n.hidden laxis_studio_current_conversation\n"
             ".set laxis_studio_current_conversation,laxis_reader_studio_current_conversation\n"
             ".global laxis_studio_open_conversation_span\n.hidden laxis_studio_open_conversation_span\n"
             ".set laxis_studio_open_conversation_span,laxis_reader_studio_open_conversation_span\n"
             ".global laxis_studio_history_choices\n.hidden laxis_studio_history_choices\n"
-            ".set laxis_studio_history_choices,laxis_reader_studio_history_choices\n")))
+            ".set laxis_studio_history_choices,laxis_reader_studio_history_choices\n"
+            ".global laxis_studio_new_conversation\n.hidden laxis_studio_new_conversation\n"
+            ".set laxis_studio_new_conversation,laxis_reader_studio_new_conversation\n"
+            ".text\n.p2align 2\n.hidden laxis_catalog_new_row_end\nlaxis_catalog_new_row_end:\n"
+            "    adrp x0, .Lcatalog_new_row_end\n    add x0, x0, :lo12:.Lcatalog_new_row_end\n    ret\n"
+            ".section .rodata\n.Lcatalog_new_row_end: .ascii \" \\\"New chat\\\") \"\n.text\n")))

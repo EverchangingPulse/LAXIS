@@ -81,10 +81,7 @@ final class ChatGptConnection implements AutoCloseable {
             case "chat-stop":
                 if(inferActive){cancelInference();post("chat-progress","Cancellation requested; assistant-owned shell interrupted. Detached child processes may survive.");}break;
             case "chat-clear":
-                if(!running&&prefs.contains("credentials")){String selectedProject=action.optString(1,"");boolean selectedShell=action.optBoolean(2,false);start(()->{
-                    conversationCatalog(selectedProject,selectedShell,"new","");
-                    restoreMemory(selectedProject,selectedShell);
-                });}break;
+                if(!running&&prefs.contains("credentials")){String selectedProject=action.optString(1,"");boolean selectedShell=action.optBoolean(2,false);start(()->newConversation(selectedProject,selectedShell));}break;
             case "chat-history":
                 if(!running&&prefs.contains("credentials")){String selectedProject=action.optString(1,"");boolean selectedShell=action.optBoolean(2,false);start(()->conversationHistory(selectedProject,selectedShell));}break;
             case "chat-history-open":
@@ -598,6 +595,37 @@ final class ChatGptConnection implements AutoCloseable {
             }
         });
     }
+    private static native byte[] nativeNewConversation(byte[] catalog,boolean legacyCheckpoint);
+    private void newConversation(String project,boolean shell)throws Exception {
+        String base,to;
+        synchronized(CATALOG_WRITE_LOCK){
+            base=journalKey(project,shell,android.os.Environment.isExternalStorageManager());
+            String key=base+"-catalog";
+            String pinned=journals.getString(key,null),stored=pinned==null?"":pinned;
+            boolean legacy=stored.isEmpty()&&journals.contains(base);
+            byte[] evidence=readHistorySnapshot(key,stored);
+            byte[] candidate=nativeNewConversation(evidence,legacy);
+            require(candidate!=null,"Unable to start a new chat. The saved catalog is damaged, full, or has no valid next ID. No catalog was written.");
+            byte[] active=nativeCurrentConversation(candidate);
+            require(active!=null,"Unable to verify the new conversation ID. No catalog was written.");
+            String id=new String(active,StandardCharsets.US_ASCII);
+            require(id.matches("[1-9][0-9]{0,17}"),"Invalid new conversation ID. No catalog was written.");
+            to=base+"-chat-"+id;
+            String replacement=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(candidate)).toString();
+            require(!closed&&base.equals(journalKey(project,shell,android.os.Environment.isExternalStorageManager()))
+                &&Objects.equals(pinned,journals.getString(key,null))
+                &&(!stored.isEmpty()||legacy==journals.contains(base))
+                &&Arrays.equals(evidence,readHistorySnapshot(key,stored)),
+                "The account or conversation catalog changed. No catalog was written; retry.");
+            require(archive.canStartConversation(to,journals.contains(to)),
+                "An existing checkpoint already uses the new conversation ID. No catalog was written.");
+            historyPin=null;
+            require(journals.edit().putString(key,replacement).commit(),
+                "Could not confirm the new conversation was saved. Restart Studio and check the active conversation before retrying.");
+        }
+        if(!closed&&base.equals(journalKey(project,shell,android.os.Environment.isExternalStorageManager())))
+            restoreMemory(project,shell,to,true);
+    }
     private static native byte[] nativeOpenConversation(byte[] catalog,long id,boolean legacyCheckpoint);
     private static native byte[] nativeConversationHistory(byte[] catalog,long generation,boolean legacyCheckpoint);
     private static final AtomicLong HISTORY_GENERATION=new AtomicLong();
@@ -670,7 +698,7 @@ final class ChatGptConnection implements AutoCloseable {
         String catalogScope=base+"-catalog";
         byte[] catalog=archive.readGoalCheckpoint(catalogScope,journals.getString(catalogScope,""));
         byte[] response=nativeCurrentConversation(catalog);
-        if(response==null)throw new IOException("Unable to read the current conversation. The saved catalog may be damaged, from an unsupported version, or too large for the History picker. No saved data was changed.");
+        if(response==null)throw new IOException("Unable to read the current conversation. The saved catalog may be damaged, oversized, or from an unsupported version. No saved data was changed.");
         return new String(response,StandardCharsets.US_ASCII);
     }
     private String conversationKey(String project,boolean shell,String operation,String argument)throws Exception {
@@ -713,6 +741,9 @@ final class ChatGptConnection implements AutoCloseable {
         restoreMemory(project,shell,null);
     }
     private void restoreMemory(String project,boolean shell,String expectedScope)throws Exception {
+        restoreMemory(project,shell,expectedScope,false);
+    }
+    private void restoreMemory(String project,boolean shell,String expectedScope,boolean clearInput)throws Exception {
         String account=meterKey();
         String key=conversationKey(project,shell,"current","");
         if((expectedScope!=null&&!expectedScope.equals(key))||!account.equals(meterKey()))return;
@@ -724,7 +755,7 @@ final class ChatGptConnection implements AutoCloseable {
         JSONArray result=new JSONArray(new String(response,StandardCharsets.UTF_8));
         StringBuilder entries=new StringBuilder("(");JSONArray history=result.getJSONArray(0);
         for(int i=0;i<history.length();i++){JSONArray item=history.getJSONArray(i);entries.append('(').append(ChatAuthCrypto.lispString(item.getString(0))).append(' ').append(ChatAuthCrypto.lispString(item.getString(1))).append(") ");}
-        post("chat-memory-result","("+ChatAuthCrypto.lispString(project)+" "+shell+" "+entries.append(')')+" "+ChatAuthCrypto.lispString(result.getString(1))+")");conversationScope=key;
+        post("chat-memory-result","("+ChatAuthCrypto.lispString(project)+" "+shell+" "+entries.append(')')+" "+ChatAuthCrypto.lispString(result.getString(1))+(clearInput?" true":"")+")");conversationScope=key;
     }
     static String attachmentName(Activity activity,Uri uri){
         String name=null;

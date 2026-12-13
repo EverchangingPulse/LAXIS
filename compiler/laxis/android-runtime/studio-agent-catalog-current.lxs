@@ -186,3 +186,55 @@
                                         (catalog_list_rows wire source size (+ rows 1)
                                             (current_catalog_close (literal_byte source rows))
                                             active generation))))))) -53))))
+
+; New consumes exactly the canonical next ID. Do not recover a damaged
+; counter by skipping IDs: that might adopt a stale conversation checkpoint.
+(defn catalog_new_emit_tail ((wire :i64) (source :i64) (size :i64) (id :i64)
+                             (id_end :i64) (next_start :i64) (next_end :i64)) :i64
+    (let ((rows (+ 1 (catalog_gap source size next_end))))
+        (if (= (catalog_list_copy wire (+ source id_end) (- next_start id_end)) 0)
+            (if (= (catalog_list_decimal wire (+ id 1)) 0)
+                (if (= (catalog_list_copy wire (+ source next_end) (- rows next_end)) 0)
+                    (if (= (catalog_put wire 40) 0)
+                        (if (= (catalog_list_decimal wire id) 0)
+                            (if (= (catalog_copy wire (catalog_new_row_end) 13) 0)
+                                (catalog_list_copy wire (+ source rows) (- size rows)) -53) -53) -53) -53) -53) -53)))
+
+(defn catalog_new_emit ((wire :i64) (source :i64) (size :i64) (id_start :i64)
+                         (id_end :i64) (next_start :i64) (next_end :i64) (id :i64)) :i64
+    (if (= (catalog_list_copy wire source id_start) 0)
+        (if (= (catalog_list_decimal wire id) 0)
+            (catalog_new_emit_tail wire source size id id_end next_start next_end)
+            -53)
+        -53))
+
+(defn catalog_new_unallocated ((source :i64) (size :i64) (at :i64)
+                               (close :i64) (target :i64)) :i64
+    (let ((start (catalog_gap source size at)))
+        (if (= (literal_byte source start) close) 1
+            (let ((first (catalog_gap source size (+ start 1))))
+                (let ((end (catalog_value source size first 1)))
+                    (if (= (current_catalog_id source first end) target) 0
+                        (let ((after (current_catalog_row_title source size
+                                          (catalog_gap source size end)
+                                          (current_catalog_close (literal_byte source start)))))
+                            (if (< 0 after) (catalog_new_unallocated source size after close target) 0))))))))
+
+(defn catalog_new_candidate ((wire :i64) (source :i64) (size :i64) (at :i64)) :i64
+    (let ((version (catalog_gap source size at)))
+        (let ((id_start (catalog_gap source size (+ version 1))))
+            (let ((id_end (catalog_value source size id_start 1)))
+                (let ((next_start (catalog_gap source size id_end)))
+                    (let ((next_end (catalog_value source size next_start 1)))
+                        (let ((id (current_catalog_id source next_start next_end)))
+                            (if (if (< 0 id) (< id 999999999999999999) 0)
+                                (let ((rows (catalog_gap source size next_end)))
+                                    (if (catalog_new_unallocated source size (+ rows 1)
+                                            (current_catalog_close (literal_byte source rows)) id)
+                                        (catalog_new_emit wire source size id_start id_end next_start next_end id) -52))
+                                -52))))))))
+
+(defn studio_new_conversation ((wire :i64) (source :i64) (size :i64)) :i64
+    (let ((active (studio_current_conversation source size)))
+        (if (if (< active 0) 1 (= size 0)) -52
+            (catalog_new_candidate wire source size (+ 1 (catalog_gap source size 0))))))

@@ -103,6 +103,16 @@ final class ChatJournalStore {
         return readViewCheckpoint(scope,stored,CHECKPOINT_LIMIT);
     }
 
+    synchronized boolean canStartConversation(String scope,boolean hasReference)throws IOException {
+        if(hasReference)return false;
+        if(!scope.matches("[A-Za-z0-9_-]{1,128}"))throw new IOException("Invalid conversation scope");
+        if(Files.notExists(root,LinkOption.NOFOLLOW_LINKS))return true;
+        if(!Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS))throw new IOException("Invalid journal directory");
+        try(DirectoryStream<Path> artifacts=Files.newDirectoryStream(root,scope+".*")){
+            return !artifacts.iterator().hasNext();
+        }
+    }
+
     static final class HistoryPin {
         private final long generation;
         private final String base,stored;
