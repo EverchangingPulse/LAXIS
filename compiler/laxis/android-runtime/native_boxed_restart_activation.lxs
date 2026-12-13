@@ -24,7 +24,7 @@
 ; 24..25 are pure Boolean boxing and truth. 26 and 27 grant timer and
 ; event factories; 28 calls a local closure without granting either.
 ; 32..35 are guarded class imports. Same-arena conditions, comparisons
-; and lexical-cell writes (36..40) need no owner capability.
+; lexical-cell writes, and immutable unit boxing (36..41) are owner-neutral.
 ; The fixed private timer prefix can coexist with the restart slot.
 ; The validated event-only and combined scheduler prefixes may pin a restart.
 (defn boxed_run_import_lane ((record :i64) (n :i64) (at :i64) (bits :i64)) :i64

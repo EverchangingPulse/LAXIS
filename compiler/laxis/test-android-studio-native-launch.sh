@@ -467,6 +467,15 @@ PYTHON
         > "$w/scheduler-restart-compile.out"
     grep -Fq 'LAXIS unlinked boxed restart, timer and event assembly' "$w/scheduler-restart-compile.out"
     echo "PASS: the native timer-to-event-to-restart chain preserves callbacks, errors and fresh children"
+    # A terminating native loop produces a same-arena unit value before the
+    # final result; it must not be rejected by the closed import verifier.
+    timer_loop='(let ((n 0) (cb (fn (x) x))) (loop (< n 64) (after-ms 1 cb) (set n (+ n 1))) (list n (advance-time-ms 1)))'
+    event_loop="(let ((n 0) (cb (fn (x) x))) (loop (< n 64) (on-event 'fixture cb) (set n (+ n 1))) (list n (off-event n)))"
+    timeout 35 "$qemu" "$cli" studio-request "$w" run-mode '' "$timer_loop" \
+        run-mode '' "$event_loop" > "$w/owned-service-loops.out"
+    sed -n '1p' "$w/owned-service-loops.out" | grep -Fq '(64 64)'
+    sed -n '2p' "$w/owned-service-loops.out" | grep -Fq '(64 true)'
+    echo "PASS: native timer and event loops use their own immutable unit value"
     # Both real front doors must accept shared mutable lexical captures.
     # Run starts an independent child; Console retains its interpreter owner.
     for capture in unsubscribe periodic conditional-periodic; do

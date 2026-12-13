@@ -44,7 +44,8 @@
       ("laxis_reader_native_numeric_equal" 3 37)
       ("laxis_reader_native_less" 3 38)
       ("laxis_reader_native_greater" 3 39)
-      ("laxis_native_cell_set" 3 40)))
+      ("laxis_native_cell_set" 3 40)
+      ("laxis_native_box_unit" 1 41)))
 
 (defn arm64-restart-find-import (name remaining)
     (if (null? remaining) nil
@@ -102,7 +103,8 @@
                                     (arm64-require (null? pending) "Unpaired restart page relocation")
                                     (arm64-require (not (null? binding)) (text+ "Unapproved restart runtime dependency: " target))
                                     ; The extra veneer never overwrites the old record's RO page.
-                                    (arm64-require (cond ((= (at binding 2) 40) (not (< (- ro text-size) 328)))
+                                    (arm64-require (cond ((< 39 (at binding 2))
+                                                          (not (< (- ro text-size) (* (+ 1 (at binding 2)) 8))))
                                                          ((< 31 (at binding 2)) (not (< (- ro text-size) 320)))
                                                          ((= (at binding 2) 31) (not (< (- ro text-size) 256)))
                                                          (else true))
