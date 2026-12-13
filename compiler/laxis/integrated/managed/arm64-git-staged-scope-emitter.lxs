@@ -1,0 +1,21 @@
+(defn emit-git-staged-scope-proof (source)
+    (let ((literals '("LAXIS-GIT-STAGED/1 STAGED " "END\n" "0123456789abcdef"
+                      "alpha" "bravo" "/workspace/alpha" "/workspace/bravo" "/workspace/../alpha"
+                      "LAXIS-GIT-STAGED/1 STAGED 0 1\nA 61ff0a22\nEND\n"
+                      "LAXIS-GIT-STAGED/1 STAGED 0 0\nEND\n"
+                      "LAXIS-GIT-STAGED/1 STAGED 5 0\nEND\n"
+                      "LAXIS-GIT-STAGED/1 STAGED 0 1\nA 61\nEND"
+                      "a\\xff\\x0a\\\"" "../oops" "/workspace/alpha/")))
+        (list true (text+ (arm64-standalone-reader-unit
+            (read source)
+            '((native_buffer_capability 0 "")
+              (git_sd_compare 3 "memcmp") (git_sd_find 3 "memchr") (git_sd_byte 3 "memset")
+              (git_sd_literal 1 "laxis_sdk_asset_literal")
+              (git_scope_byte 3 "memset") (git_scope_copy 3 "memcpy") (git_scope_compare 3 "memcmp")
+              (git_scope_probe_strlen 1 "strlen") (git_scope_probe_map 6 "mmap")
+              (git_scope_probe_unmap 2 "munmap")))
+            ".section .rodata\n.p2align 2\n.Lsdk_asset_offsets:\n"
+            (sdk-asset-offsets (length literals) 0) (sdk-asset-literals literals 0)
+            ".text\n.p2align 2\nlaxis_sdk_asset_literal:\n    adrp x9,.Lsdk_asset_offsets\n"
+            "    add x9,x9,:lo12:.Lsdk_asset_offsets\n    ldrsw x0,[x9,x0,lsl #2]\n    add x0,x9,x0\n    ret\n"
+            ".global main\n.set main,laxis_reader_git_scope_probe_main\n"))))

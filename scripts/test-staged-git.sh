@@ -1,6 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-diagnostics.sh"
+if [[ ${1:-} == --staged-scope ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --staged-scope LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    boot=$(realpath -- "$2")
+    bin=$(realpath -- "$3")/toolchains/llvm/prebuilt/linux-x86_64/bin
+    clang="$bin/aarch64-linux-android26-clang"
+    runner=$(realpath -- "$4")
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-staged-scope-proof "$boot" "$work/git-scope.S"
+    "$clang" -static "$work/git-scope.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -o "$work/git-scope"
+    "$clang" -Wl,--no-undefined,-z,max-page-size=16384 "$work/git-scope.S" -o "$work/android-pie"
+    "$bin/llvm-readelf" --dynamic "$work/android-pie" > "$work/shared"
+    ! grep -F 'Shared library: [libz.so]' "$work/shared"
+    "$runner" "$work/git-scope"
+    printf '%s\n' 'Verified scoped staged query ownership, stale rejection and safe presentation.'
+    exit 0
+fi
 if [[ ${1:-} == --staged-reply-decode ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --staged-reply-decode LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")/.." && pwd)

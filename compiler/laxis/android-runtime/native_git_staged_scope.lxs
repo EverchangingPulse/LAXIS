@@ -1,0 +1,146 @@
+; Native, transport-neutral staged request/presentation owner.
+; 4096-byte owner + disjoint 536576-byte validated decoder work. Its lifetime
+; is one Studio session, initialized with a session-owned nonce seed;
+; no filesystem lookup, command arguments, process, Java, or UI state.
+; Owner slots 0..9: selection generation, last nonce, pending nonce, published
+; nonce, phase, status, row count, project length, exact root length, decoder.
+; Phases 0 idle, 1 awaiting, 2 staged rows, 3 verified staged empty, 4 error.
+; Statuses 1..6 are proved CLI statuses; 7/8 are malformed/oversize transport.
+; Stale/unsolicited input returns -5 without altering any current state.
+(defn git_scope_clear_view ((owner :i64) (phase :i64)) :i64
+    (let ((a (word_buffer_set owner 3 10 0)) (b (word_buffer_set owner 4 10 phase))
+          (c (word_buffer_set owner 5 10 0)) (d (word_buffer_set owner 6 10 0))) 0))
+
+(defn git_staged_scope_init ((owner :i64) (decoder :i64) (seed :i64)) :i64
+    (let ((clear (git_scope_byte owner 0 4096)))
+        (if (if (< 0 decoder) (if (< -1 seed) (< seed 9007199254740991) 0) 0)
+            (let ((a (word_buffer_set owner 1 10 seed)) (b (word_buffer_set owner 9 10 decoder))) 0)
+            -4)))
+
+(defn git_scope_project ((p :i64) (n :i64) (i :i64)) :i64
+    (if (= i n) 1
+        (let ((c (literal_byte p i)))
+            (if (if (if (< 47 c) (< c 58) 0) 1
+                    (if (if (< 64 c) (< c 91) 0) 1
+                        (if (if (< 96 c) (< c 123) 0) 1 (if (= c 45) 1 (= c 95)))))
+                (git_scope_project p n (+ i 1)) 0))))
+
+(defn git_scope_part ((p :i64) (n :i64)) :i64
+    (if (if (< 0 n) (< n 256) 0)
+        (if (= (literal_byte p 0) 46)
+            (if (= n 1) 0 (if (= n 2) (if (= (literal_byte p 1) 46) 0 1) 1))
+            1)
+        0))
+
+(defn git_scope_root ((p :i64) (n :i64) (i :i64) (start :i64)) :i64
+    (if (= i n) (git_scope_part (+ p start) (- n start))
+        (let ((c (literal_byte p i)))
+            (if (if (< 31 c) (if (= c 127) 0 1) 0)
+                (if (= c 47)
+                    (if (git_scope_part (+ p start) (- i start))
+                        (git_scope_root p n (+ i 1) (+ i 1)) 0)
+                    (git_scope_root p n (+ i 1) start))
+                0))))
+
+(defn git_scope_sizes ((pn :i64) (rn :i64)) :i64
+    (if (if (< -1 pn) (< pn 41) 0) (if (< 0 rn) (< rn 2049) 0) 0))
+
+(defn git_scope_identity ((owner :i64) (project :i64) (pn :i64) (root :i64)
+                           (rn :i64) (generation :i64)) :i64
+    (if (if (< 0 generation) (= (word_buffer_get owner 0 10) generation) 0)
+        (if (if (= pn (word_buffer_get owner 7 10)) (= rn (word_buffer_get owner 8 10)) 0)
+            (if (if (= pn 0) 1 (= (git_scope_compare (+ owner 256) project pn) 0))
+                (= (git_scope_compare (+ owner 512) root rn) 0) 0) 0)
+        0))
+
+(defn git_staged_scope_select ((owner :i64) (project :i64) (pn :i64) (root :i64)
+                               (rn :i64) (generation :i64)) :i64
+    (if (if (< 0 (word_buffer_get owner 9 10))
+            (if (git_scope_sizes pn rn) (if (< 0 generation) (< generation 9007199254740992) 0) 0) 0)
+        (if (git_scope_identity owner project pn root rn generation) 0
+            (if (< (word_buffer_get owner 0 10) generation)
+                (if (if (git_scope_project project pn 0)
+                        (if (= (literal_byte root 0) 47)
+                            (if (= rn 1) 1 (git_scope_root root rn 1 1)) 0) 0)
+                    (let ((a (if (= pn 0) 0 (git_scope_copy (+ owner 256) project pn)))
+                          (b (git_scope_copy (+ owner 512) root rn))
+                          (c (word_buffer_set owner 0 10 generation))
+                          (d (word_buffer_set owner 2 10 0))
+                          (e (word_buffer_set owner 7 10 pn)) (f (word_buffer_set owner 8 10 rn)))
+                        (git_scope_clear_view owner 0))
+                    -3)
+                -5))
+        -3))
+
+(defn git_staged_scope_request ((owner :i64) (generation :i64)) :i64
+    (if (if (< 0 generation) (= generation (word_buffer_get owner 0 10)) 0)
+        (let ((prior (word_buffer_get owner 1 10)))
+            (if (< prior 9007199254740991)
+                (let ((nonce (+ prior 1)))
+                    (let ((a (word_buffer_set owner 1 10 nonce))
+                          (b (word_buffer_set owner 2 10 nonce)) (c (git_scope_clear_view owner 1))) nonce))
+                -4))
+        -5))
+
+; Ticket workspace >= 2176 bytes. Request owns copies of scoped identity;
+; later selection edits must not mutate bytes carried by an older callback.
+(defn git_staged_scope_issue ((owner :i64) (generation :i64) (ticket :i64)) :i64
+    (let ((nonce (git_staged_scope_request owner generation)))
+        (if (< 0 nonce)
+            (let ((pn (word_buffer_get owner 7 10)) (rn (word_buffer_get owner 8 10))
+                  (project (+ ticket 64)) (root (+ ticket 128)))
+                (let ((p (if (= pn 0) 0 (git_scope_copy project (+ owner 256) pn)))
+                      (r (git_scope_copy root (+ owner 512) rn))
+                      (a (word_buffer_set ticket 0 6 nonce)) (b (word_buffer_set ticket 1 6 project))
+                      (c (word_buffer_set ticket 2 6 pn)) (d (word_buffer_set ticket 3 6 root))
+                      (e (word_buffer_set ticket 4 6 rn)) (f (word_buffer_set ticket 5 6 generation))) nonce))
+            nonce)))
+
+(defn git_scope_project_result ((owner :i64) (nonce :i64) (in :i64) (n :i64)) :i64
+    (let ((decoder (word_buffer_get owner 9 10)) (consume (word_buffer_set owner 2 10 0)))
+        (let ((r (git_staged_reply_decode in n decoder)))
+            (let ((status (if (= r 0) (word_buffer_get decoder 0 2) (if (= r -4) 8 7)))
+                  (count (if (= r 0) (word_buffer_get decoder 1 2) 0)))
+                (let ((a (word_buffer_set owner 3 10 nonce))
+                      (b (word_buffer_set owner 4 10
+                            (if (= status 0) (if (= count 0) 3 2) 4)))
+                      (c (word_buffer_set owner 5 10 status))
+                      (d (word_buffer_set owner 6 10 (if (= status 0) count 0)))) 0)))))
+
+; reply contains only the unchanged capability context saved at dispatch
+; (not trusted as a source of the active root), plus process frame bytes/size.
+; Ticket: nonce, project pointer, project bytes, root pointer, root bytes,
+; selection generation. Double/reordered replies do not consume new tickets.
+(defn git_staged_scope_reply ((owner :i64) (ticket :i64) (in :i64) (n :i64)) :i64
+    (let ((nonce (word_buffer_get ticket 0 6)) (pn (word_buffer_get ticket 2 6))
+          (rn (word_buffer_get ticket 4 6)))
+        (if (if (if (< 0 nonce) (= nonce (word_buffer_get owner 2 10)) 0)
+                (if (git_scope_sizes pn rn)
+                    (git_scope_identity owner (word_buffer_get ticket 1 6) pn
+                        (word_buffer_get ticket 3 6) rn (word_buffer_get ticket 5 6)) 0) 0)
+            (git_scope_project_result owner nonce in n) -5)))
+
+; Access by a matching presentation generation/nonce only. The returned
+; projected record is decoder-owned until the next admission/selection.
+; Its escaped display slice is separate from original raw path bytes, and
+; neither one is a shell/patch/path-selection authority.
+(defn git_staged_scope_row ((owner :i64) (generation :i64) (nonce :i64)
+                            (index :i64)) :i64
+    (if (if (if (= generation (word_buffer_get owner 0 10)) (= nonce (word_buffer_get owner 3 10)) 0)
+            (if (= (word_buffer_get owner 4 10) 2)
+                (if (< -1 index) (< index (word_buffer_get owner 6 10)) 0) 0) 0)
+        (+ (word_buffer_get owner 9 10) (+ 4096 (* index 40))) 0))
+
+; Read-only presentation snapshot. Output [phase, status, count] only for
+; the same selection and currently pending or published request (or idle 0).
+(defn git_staged_scope_presentation ((owner :i64) (generation :i64) (nonce :i64)
+                                      (out :i64)) :i64
+    (let ((clear (git_scope_byte out 0 24)))
+        (if (if (< 0 generation) (= generation (word_buffer_get owner 0 10)) 0)
+            (let ((phase (word_buffer_get owner 4 10)))
+                (if (= nonce (if (= phase 1) (word_buffer_get owner 2 10) (word_buffer_get owner 3 10)))
+                    (let ((a (word_buffer_set out 0 3 phase))
+                          (b (word_buffer_set out 1 3 (word_buffer_get owner 5 10)))
+                          (c (word_buffer_set out 2 3 (word_buffer_get owner 6 10)))) 1)
+                    0))
+            0)))
