@@ -226,13 +226,8 @@ static int64_t studio_primitive_ex_info(struct laxis_environment *env,
         : -51;
 }
 
-extern int64_t laxis_reader_native_forward_apply_into(struct laxis_environment*,const int64_t*,int64_t,int64_t*);
+extern int64_t laxis_native_forward_apply(struct laxis_environment*,const int64_t*,int64_t);
 extern int64_t laxis_reader_native_forward_funcall(struct laxis_environment*,const int64_t*,int64_t);
-INTERNAL int64_t laxis_native_forward_apply(struct laxis_environment *env,
-        const int64_t *args,int64_t count) {
-    int64_t forwarded[32];
-    return laxis_reader_native_forward_apply_into(env,args,count,forwarded);
-}
 
 extern int64_t laxis_native_primitive_gensym(struct laxis_environment*,const int64_t*,int64_t);
 
@@ -460,54 +455,6 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
     if (*slot>0) return *slot;
     const int64_t value=laxis_native_closure_new(env,&code[op],0);
     if (value>0) *slot=value;
-    return value;
-}
-
-extern int64_t laxis_reader_native_map_into(struct laxis_environment*,int64_t,int64_t,
-    int64_t*,int64_t);
-INTERNAL int64_t laxis_native_map_unary_call(struct laxis_environment *env,
-        int64_t function,int64_t argument) {
-    return laxis_native_call(env,function,-1,&argument,1);
-}
-INTERNAL int64_t laxis_native_reduce_call(struct laxis_environment *env,
-        int64_t function,int64_t left,int64_t right,int64_t count) {
-    const int64_t args[]={left,right};
-    return laxis_native_call(env,function,-1,count ? args : NULL,count);
-}
-INTERNAL int64_t laxis_native_map_store(int64_t *results,int64_t index,int64_t value) {
-    results[index]=value;
-    return 0;
-}
-INTERNAL int64_t laxis_native_map_storage(struct laxis_environment *env,
-        int64_t function,int64_t list,int64_t count) {
-    if (count<1 || count>1048576) return -53;
-    int64_t *results=malloc((size_t)count*sizeof(*results));
-    if (!results) return -53;
-    const int64_t value=laxis_reader_native_map_into(env,function,list,results,count);
-    free(results);
-    return value;
-}
-
-extern int64_t laxis_reader_native_filter_into(struct laxis_environment*,int64_t,int64_t,int64_t*);
-INTERNAL int64_t laxis_native_filter_storage(struct laxis_environment *env,
-        int64_t function,int64_t list,int64_t count) {
-    if (count<1 || count>1048576) return -53;
-    int64_t *items=malloc((size_t)count*sizeof(*items));
-    if (!items) return -53;
-    const int64_t value=laxis_reader_native_filter_into(env,function,list,items);
-    free(items);
-    return value;
-}
-
-extern int64_t laxis_reader_native_append_into(struct laxis_environment*,const int64_t*,int64_t,
-    int64_t*,int64_t);
-INTERNAL int64_t laxis_native_append_storage(struct laxis_environment *env,
-        const int64_t *args,int64_t arity,int64_t count) {
-    if (count<1 || count>1048576) return -53;
-    int64_t *items=malloc((size_t)count*sizeof(*items));
-    if (!items) return -53;
-    const int64_t value=laxis_reader_native_append_into(env,args,arity,items,count);
-    free(items);
     return value;
 }
 

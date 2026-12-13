@@ -1,0 +1,35 @@
+; Native higher-order scratch ownership. The existing LAXIS map/filter/
+; append bodies and canonical call gate still decide semantics and authority.
+; All argument scratch is per call (including reentrant callbacks).
+(defn higher_store ((data :i64) (index :i64) (value :i64)) :i64
+    (if (if (= data 0) 0 (if (< -1 index) (< index 1048576) 0))
+        (higher_store_word data (* index 8) value) -52))
+
+(defn higher_execute ((env :i64) (first :i64) (second :i64) (count :i64)
+                      (mode :i64) (scratch :i64)) :i64
+    (if (= mode 0)
+        (higher_map env first second scratch count)
+        (if (= mode 1)
+            (higher_filter env first second scratch)
+            (higher_append env first second scratch count))))
+
+(defn higher_storage ((env :i64) (first :i64) (second :i64) (count :i64) (mode :i64)) :i64
+    (if (if (< 0 count) (< count 1048577) 0)
+        (let ((scratch (higher_malloc (* count 8))))
+            (if (= scratch 0) -53
+                (let ((value (higher_execute env first second count mode scratch)))
+                    (let ((released (higher_free scratch))) value))))
+        -53))
+
+(defn higher_map_storage ((env :i64) (fn_value :i64) (list_value :i64) (count :i64)) :i64
+    (higher_storage env fn_value list_value count 0))
+
+(defn higher_filter_storage ((env :i64) (fn_value :i64) (list_value :i64) (count :i64)) :i64
+    (higher_storage env fn_value list_value count 1))
+
+(defn higher_append_storage ((env :i64) (args :i64) (arity :i64) (count :i64)) :i64
+    (higher_storage env args arity count 2))
+
+(defn higher_reduce_call ((env :i64) (fn_value :i64) (left :i64) (right :i64) (count :i64)) :i64
+    (if (if (< -1 count) (< count 3) 0)
+        (higher_reduce_words env fn_value left right count) -51))
