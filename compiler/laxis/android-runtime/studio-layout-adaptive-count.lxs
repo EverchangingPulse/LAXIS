@@ -1,0 +1,38 @@
+; A repaint only needs the count of adaptive keys. Do not construct a
+; mapped copy of the complete section list for each key, or a filtered
+; result list for each adaptive check. The original source-level list
+; API remains available for layout validation and callers that need it.
+(defn studio_layout_key_present ((arena :i64) (rows :i64) (key :i64)
+                                (key_kind :i64) (found :i64) (budget :i64)) :i64
+    (if (= rows 0) found
+        (if (= budget 0) -53
+            (let ((row (native_datum_car arena rows))
+                  (rest (native_datum_cdr arena rows)))
+                (if (if (< row 0) 1 (< rest 0)) -52
+                    (let ((label (native_datum_car arena row)))
+                        (if (< label 0) -52
+                            (let ((equal (native_layout_identity arena key label key_kind
+                                             (native_value_kind arena label))))
+                                (if (< equal 0) equal
+                                    (studio_layout_key_present arena rest key key_kind
+                                        (if (= equal 0) found 1) (- budget 1)))))))))))
+
+(defn studio_layout_count_adaptive ((arena :i64) (rows :i64) (keys :i64)
+                                   (count :i64) (budget :i64)) :i64
+    (if (= keys 0) count
+        (if (= budget 0) -53
+            (let ((key (native_datum_car arena keys))
+                  (rest (native_datum_cdr arena keys)))
+                (if (if (< key 0) 1 (< rest 0)) -52
+                    (let ((present (studio_layout_key_present arena rows key
+                                       (native_value_kind arena key) 0 16384)))
+                        (if (< present 0) present
+                            (studio_layout_count_adaptive arena rows rest
+                                (+ count present) (- budget 1)))))))))
+
+(defn studio_layout_adaptive_document ((env :i64) (doc :i64) (keys :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((rows (native_datum_cdr arena doc)))
+            (if (< rows 0) -52
+                (let ((count (studio_layout_count_adaptive arena rows keys 0 16384)))
+                    (if (< count 0) count (native_box_bool env (= count 3))))))))

@@ -452,6 +452,7 @@ function(laxis_generate_workspace_seed target)
             DEPENDS "${source_reader_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-studio-scalar-owner-emitter.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-source-reader.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-layout-adaptive-count.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../lib/laxon-strings.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../lib/laxon-numbers.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-memory-policy.lxs"

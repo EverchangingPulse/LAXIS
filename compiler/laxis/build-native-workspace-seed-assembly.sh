@@ -3579,6 +3579,15 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
           (studio_owner_map 6 "mmap")
           (studio_owner_unmap 2 "munmap"))))
 
+(defn launch-render-adaptive-check (form)
+    (if (eq? (at form 1) 'adaptive-enabled?)
+        (let ((rewritten (launch-rewrite-exact form
+                             '(= (length (layout-variant-keys layout-current)) 3)
+                             '(studio-layout-adaptive-document? layout-current adaptive-keys))))
+            (arm64-require (not (= form rewritten)) "Stock adaptive layout check changed")
+            rewritten)
+        form))
+
 (defn launch-policy (forms production? assets? sparse? audit?)
     (arm64-require (launch-defaults-match? forms '(def git-history-page-edges (list "" "")))
         "Studio Git history page-edge default changed")
@@ -3591,14 +3600,14 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
     (let ((macro-forms (if production? (launch-macro-forms) nil))
           (member (car (launch-renderer-declarations forms '(member?) "shared list")))
           (companions (arm64-workspace-verified-companion-rows forms)))
-      (let ((layout-adaptive (launch-renderer-declarations forms
+      (let ((layout-adaptive (map launch-render-adaptive-check (launch-renderer-declarations forms
                        '(tab-style layout-variant-keys adaptive-enabled? adaptive-variant
                          adaptive-compact? adaptive-bottom? adaptive-right? adaptive-chat?
                          layout-panel-record-match? layout-panel-preference layout-panel-size
                          adaptive-side-width adaptive-tool-width adaptive-both-fit? adaptive-sidebar?
                          adaptive-dock-tool? adaptive-dock-chat? adaptive-condition adaptive-button
                          layout-fragment? adaptive-tool-button adaptive-tool-group
-                         execution-panel? execution-tabs execution-context) "adaptive layout")))
+                         execution-panel? execution-tabs execution-context) "adaptive layout"))))
       (let ((definitions (append (launch-ui-declarations forms) (launch-ui-request-declarations forms) (list member)
                        (launch-stock-companion-declarations companions "math.lxs" '(min max))
                        (launch-stock-companion-declarations companions "sequence.lxs" '(sequence-any? sequence-all?))

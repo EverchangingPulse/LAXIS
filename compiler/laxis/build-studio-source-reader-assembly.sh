@@ -163,6 +163,15 @@ cd "$work"
           (studio_box_size 3 "laxis_reader_studio_box_size")
           (studio_box_at 4 "laxis_reader_studio_box_at")))))
 
+(defn emit-layout-adaptive-count (source)
+    (list true (arm64-standalone-reader-unit (read source)
+        '((native_arena 1 "laxis_native_arena")
+          (native_datum_car 2 "laxis_arena_car")
+          (native_datum_cdr 2 "laxis_arena_cdr")
+          (native_value_kind 2 "laxis_arena_kind")
+          (native_layout_identity 5 "laxis_reader_native_identity_equal")
+          (native_box_bool 2 "laxis_reader_scalar_cache_bool")))))
+
 (defn emit (src memory)
     (list true (text+
         (emit-guest-reader-descriptor "phase" -2)
@@ -274,6 +283,8 @@ else
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/studio-source-reader.lxs" "$root/android-runtime/studio-memory-policy.lxs" "$root/../../lib/laxon-strings.lxs" "$root/../../lib/laxon-numbers.lxs")
 )" "($(cat "$root/android-runtime/studio-memory-owner.lxs")
 )" > generated.S
+    "$bootstrap" call-task "$work/compiler.lxs" emit-layout-adaptive-count "($(cat "$root/android-runtime/studio-layout-adaptive-count.lxs")
+)" >> generated.S
 fi
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
