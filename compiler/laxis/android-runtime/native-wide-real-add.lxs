@@ -1,0 +1,103 @@
+; Native finite widened add/sub, first to 113 significant bits, then to
+; binary64. Each record is {low, high, unbiased exponent, negative}.
+; A normalized nonzero operand has its leading bit at bit 126. Bits
+; 0..13 supply guard, round and sticky for the widened result. Zero has
+; exponent -4096; nonfinite inputs use 4096 and never enter arithmetic.
+
+(defn wide_real_valid_exponent ((exp :i64)) :i64 (< exp 4096))
+(defn wide_real_zero ((exp :i64)) :i64 (= exp -4096))
+
+(defn wide_real_decode_word ((out :i64) (word :i64)) :i64
+    (let ((negative (< word 0)))
+        (wide_real_normalize_word out (if negative (- 0 word) word) 0 negative)))
+
+(defn wide_real_decode_ieee ((out :i64) (bits :i64)) :i64
+    (let ((fraction (bit-and bits 4503599627370495))
+          (exp (bit-and (wide_real_lsr bits 52) 2047))
+          (sign (< bits 0)))
+        (if (= exp 2047) (wide_real_record out 0 0 4096 sign)
+            (if (= exp 0)
+                (wide_real_normalize_word out fraction -1074 sign)
+                (wide_real_normalize_word out (+ fraction 4503599627370496) (- exp 1075) sign)))))
+
+(defn wide_real_decode ((out :i64) (bits :i64) (is_real :i64)) :i64
+    (if is_real (wide_real_decode_ieee out bits) (wide_real_decode_word out bits)))
+
+(defn wide_real_normalize_result ((result :i64) (exp :i64) (sign :i64)) :i64
+    (let ((hi (wide_real_load (+ result 8))) (lo (wide_real_load result)))
+        (if (if (= hi 0) (= lo 0) 0)
+            (wide_real_record result 0 0 -4096 sign)
+            (if (< hi 0)
+                (let ((shifted (wide_real_shr_jam result result 1)))
+                    (wide_real_record result (wide_real_load result) (wide_real_load (+ result 8)) (+ exp 1) sign))
+                (let ((shift (- (if (= hi 0) (+ 64 (wide_real_clz lo)) (wide_real_clz hi)) 1)))
+                    (let ((shifted (wide_real_shl result shift)))
+                        (wide_real_record result (wide_real_load result) (wide_real_load (+ result 8))
+                                          (- exp shift) sign)))))))
+
+(defn wide_real_round_up ((sign :i64) (mode :i64) (discard :i64) (guard :i64) (odd :i64)) :i64
+    (if (= discard 0) 0
+        (if (= mode 0)
+            (if (< guard discard) 1 (if (= discard guard) odd 0))
+            (if (= mode 1) (= sign 0)
+                (if (= mode 2) sign 0)))))
+
+(defn wide_real_round_quad ((result :i64) (mode :i64)) :i64
+    (let ((lo (wide_real_load result)) (exp (wide_real_load (+ result 16)))
+          (sign (wide_real_load (+ result 24))))
+        (if (wide_real_zero exp) 0
+            (let ((discard (bit-and lo 16383)))
+                (let ((notified (if (= discard 0) 0 (wide_real_inexact))))
+                    (if (wide_real_round_up sign mode discard 8192 (bit-and (wide_real_lsr lo 14) 1))
+                        (let ((rounded (wide_real_quad_up result)))
+                            (wide_real_normalize_result result exp sign))
+                        (wide_real_store result (bit-and lo -16384))))))))
+
+(defn wide_real_pack_ieee ((result :i64)) :i64
+    (let ((exp (wide_real_load (+ result 16)))
+          (negative (wide_real_load (+ result 24))))
+        (let ((sign (if negative -9223372036854775808 0)))
+            (if (wide_real_zero exp) sign
+                (if (< 1023 exp) (bit-or sign 9218868437227405312)
+                    (let ((shift (if (< exp -1022) (- -1012 exp) 10))
+                          (hi (wide_real_load (+ result 8))) (lo (wide_real_load result)))
+                        (let ((q (wide_real_lsr hi shift))
+                              (guard (wide_real_lsl 1 (- shift 1))))
+                            (let ((lost (bit-and hi (- (* guard 2) 1))))
+                                (let ((step (if (< guard lost) 1 (if (= lost guard)
+                                               (if (= lo 0) (bit-and q 1) 1) 0))))
+                                    (bit-or sign (if (< exp -1022) (+ q step)
+                                        (+ (wide_real_lsl (+ exp 1023) 52)
+                                           (+ (bit-and q 4503599627370495) step)))))))))))))
+
+(defn wide_real_pair_order ((a :i64) (b :i64) (ea :i64) (eb :i64)) :i64
+    (if (= ea eb) (wide_real_magnitude_less a b) (< ea eb)))
+
+(defn wide_real_add_sorted ((result :i64) (larger :i64) (smaller :i64)
+                            (large_exp :i64) (small_exp :i64)) :i64
+    (let ((sign (wide_real_load (+ larger 24))))
+        (if (wide_real_zero small_exp)
+            (wide_real_record result (wide_real_load larger) (wide_real_load (+ larger 8)) large_exp
+                (if (if (wide_real_zero large_exp) (= sign (wide_real_load (+ smaller 24))) 1)
+                    sign 0))
+            (let ((aligned (wide_real_shr_jam smaller result (- large_exp small_exp))))
+                (let ((combine (if (= sign (wide_real_load (+ smaller 24)))
+                    (wide_real_add_limbs larger result) (wide_real_sub_limbs larger result))))
+                    (wide_real_normalize_result result large_exp
+                        (if (if (= (wide_real_load result) 0) (= (wide_real_load (+ result 8)) 0) 0)
+                            0 sign)))))))
+
+(defn wide_real_add ((env :i64) (left :i64) (right :i64) (left_real :i64)
+                     (right_real :i64) (subtract :i64) (scratch :i64)) :i64
+    (let ((a scratch) (b (+ scratch 32)) (result (+ scratch 64)) (mode (wide_real_round_mode)))
+        (let ((decoded_a (wide_real_decode a left left_real)) (decoded_b (wide_real_decode b right right_real)))
+            (let ((ea (wide_real_load (+ a 16))) (eb (wide_real_load (+ b 16))))
+                (if (if (wide_real_valid_exponent ea) (wide_real_valid_exponent eb) 0)
+                    (let ((sign_change (if subtract
+                             (wide_real_store (+ b 24) (= (wide_real_load (+ b 24)) 0)) 0)))
+                        (let ((combined (if (wide_real_pair_order a b ea eb)
+                                 (wide_real_add_sorted result b a eb ea)
+                                 (wide_real_add_sorted result a b ea eb))))
+                            (let ((rounded (wide_real_round_quad result mode)))
+                                (wide_real_box_result env (wide_real_pack_ieee result)))))
+                    -59)))))
