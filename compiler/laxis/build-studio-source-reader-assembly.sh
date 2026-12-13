@@ -325,17 +325,22 @@ cd "$work"
 (defn candidate-timer-values? (mode)
     (if (eq? mode "aliases") true (eq? mode "joint-values")))
 (defn joint-callable-form (def mode)
-    (if (if (eq? mode "joint-values")
-            (if (eq? (at def 1) 'bcfa_dispatch_code) true
-                (if (eq? (at def 1) 'bcfa_call) true (eq? (at def 1) 'bcfa_apply_into))) false)
-        (private-candidate-replace-symbol
-            (private-candidate-replace-symbol
-                (private-candidate-replace-symbol
-                    (private-candidate-replace-symbol def 'bcfa_scope 'bcjc_scope)
-                    'bcfa_kind 'bcjc_kind)
-                'bcfa_kind_arity 'bcjc_arity)
-            'bcfa_kind_call 'bcjc_call)
-        def))
+    (if (eq? mode "joint-values")
+        (let ((name (at def 1)))
+            (cond ((if (eq? name 'boxed_candidate_event_on) true (eq? name 'event_value_arity))
+                   (private-candidate-replace-symbol def 'bce_arity 'bcjc_event_arity))
+                  ((if (eq? name 'bcfa_dispatch_code) true
+                       (if (eq? name 'bcfa_call) true (eq? name 'bcfa_apply_into)))
+                   (private-candidate-replace-symbol
+                       (private-candidate-replace-symbol
+                           (private-candidate-replace-symbol
+                               (private-candidate-replace-symbol def 'bcfa_scope 'bcjc_scope)
+                               'bcfa_kind 'bcjc_kind)
+                           'bcfa_kind_arity 'bcjc_arity)
+                       'bcfa_kind_call 'bcjc_call))
+                  ((eq? name 'event_invoke)
+                   (private-candidate-replace-symbol def 'bce_callback 'bcjc_event_callback))
+                  (else def))) def))
 
 (defn emit-boxed-candidate-event-image-probe (event service)
     (list true (text+ (arm64-standalone-reader-unit
@@ -374,7 +379,11 @@ cd "$work"
           (if (eq? service "joint-values")
               '((bct_queue 1 "laxis_reader_bct_queue") (bct_locator 1 "laxis_reader_bct_locator")
                 (bct_alias_op 2 "laxis_reader_bct_alias_op") (bcta_arity 1 "laxis_reader_bcta_arity")
-                (bct_alias_call 4 "laxis_reader_bct_alias_call") (bcv_local_value 2 "laxis_reader_bcv_local_value")) nil)
+                (bct_alias_call 4 "laxis_reader_bct_alias_call") (bcv_local_value 2 "laxis_reader_bcv_local_value")
+                (bct_cancel 2 "laxis_reader_bct_cancel") (bct_advance 2 "laxis_reader_bct_advance")
+                (bct_run 2 "laxis_reader_bct_run")
+                (bcta_registered_arity 2 "laxis_reader_bcta_registered_arity")
+                (bcta_rooted_apply 5 "laxis_reader_bcta_rooted_apply")) nil)
           (if (candidate-event-values? service)
               '((bcfa_descriptor 1 "laxis_fixture_bcfa_descriptor")
                 (bcfa_new 3 "laxis_native_closure_new")
@@ -550,7 +559,8 @@ cd "$work"
         (arm64-standalone-reader-unit
           (if (candidate-timer-values? mode)
               (map (fn (def) (if (eq? (at def 1) 'bct_schedule)
-                    (private-candidate-replace-symbol def 'bct_arity 'bcta_registered_arity) def)) (read timer))
+                    (private-candidate-replace-symbol def 'bct_arity
+                       (if (eq? mode "joint-values") 'bcjc_timer_arity 'bcta_registered_arity)) def)) (read timer))
               (read timer))
           (append '((native_buffer_capability 0 "")
             (bcg_session_offset 0 "laxis_reader_bcg_session_offset")
@@ -570,12 +580,16 @@ cd "$work"
             (owned_wall_wait 2 "laxis_reader_owned_wall_wait"))
             (if (candidate-joint? mode) '((bct_unmap 2 "laxis_reader_bcjp_unmap_timer"))
                                   '((bct_unmap 2 "munmap")))
-            (if (candidate-timer-values? mode)
-                '((bcta_registered_arity 2 "laxis_reader_bcta_registered_arity")
-                  (tsi_guest_arity 2 "laxis_reader_bcta_registered_arity")
-                  (tsi_guest_apply 5 "laxis_reader_bcta_rooted_apply"))
-                '((tsi_guest_arity 2 "laxis_reader_bct_arity")
-                  (tsi_guest_apply 5 "laxis_reader_bct_apply")))))
+            (cond ((eq? mode "joint-values")
+                   '((bcjc_timer_arity 2 "laxis_reader_bcjc_timer_arity")
+                     (tsi_guest_arity 2 "laxis_reader_bcjc_timer_arity")
+                     (tsi_guest_apply 5 "laxis_reader_bcjc_timer_apply")))
+                  ((eq? mode "aliases")
+                   '((bcta_registered_arity 2 "laxis_reader_bcta_registered_arity")
+                     (tsi_guest_arity 2 "laxis_reader_bcta_registered_arity")
+                     (tsi_guest_apply 5 "laxis_reader_bcta_rooted_apply")))
+                  (else '((tsi_guest_arity 2 "laxis_reader_bct_arity")
+                          (tsi_guest_apply 5 "laxis_reader_bct_apply"))))))
         (if (candidate-joint? mode)
           ".text\n.global main\n.set main,laxis_reader_boxed_candidate_joint_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bcjp_activated\n"
           ".text\n.global main\n.set main,laxis_reader_boxed_candidate_timers_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bctp_activated\n")

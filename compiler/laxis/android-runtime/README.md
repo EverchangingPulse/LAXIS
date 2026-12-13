@@ -990,5 +990,9 @@ through `apply`, emits through a captured event alias inside the
 timer callback, and reads the clock through a zero-argument alias.
 It also preserves nested-advance and deferred callback-arity errors
 and retries poisoned service teardown without rerunning the callback.
-This does not yet admit opposite-family aliases as direct registered
-callbacks or add expanded restart imports or production routing.
+The joint callable profile also validates exact aliases from either
+family at registration, then checks unary arity at invocation. A timer
+can call the immutable `off-event` alias and an event can call
+`cancel-timer`; unrelated descriptors remain denied. Both paths keep
+their existing callback ownership, error projection and cleanup.
+This does not add expanded restart imports or production routing.

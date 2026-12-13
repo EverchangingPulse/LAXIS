@@ -15,3 +15,41 @@
     (if (< op 6) (bcta_arity op) (bcfa_arity op)))
 (defn bcjc_call ((env :i64) (op :i64) (args :i64) (argc :i64)) :i64
     (if (< op 6) (bct_alias_call env op args argc) (bcfa_alias_call env op args argc)))
+
+; Registration records any exact callable; unary arity is checked only at
+; dispatch. Keep the queue's rooted args live until the opposite service
+; returns, and propagate the service's own status unchanged.
+(defn bcjc_timer_arity ((env :i64) (handle :i64)) :i64
+    (if (< 0 (bcjc_scope env))
+        (let ((op (bcfa_op (+ env (bcg_arena_offset)) handle)))
+            (if (< 5 op) (bcfa_arity op) (bcta_registered_arity env handle))) -52))
+(defn bcjc_timer_apply ((env :i64) (handle :i64) (expected :i64)
+                        (args :i64) (argc :i64)) :i64
+    (if (if (= expected -1) (= argc 1) 0)
+        (if (< 0 (bcjc_scope env))
+            (let ((op (bcfa_op (+ env (bcg_arena_offset)) handle)))
+                (if (< 5 op) (bcfa_alias_call env op args argc)
+                    (bcta_rooted_apply env handle expected args argc))) -52) -51))
+(defn bcjc_event_scope ((r :i64) (env :i64)) :i64
+    (if (bcea_authenticated r)
+        (let ((scope (bcjc_scope env)))
+            (if (< 0 scope) (= (bcfa_registry scope) r) 0)) 0))
+(defn bcjc_event_arity ((r :i64) (closure :i64)) :i64
+    (let ((env (bcea_env r)))
+        (if (bcjc_event_scope r env)
+            (let ((op (bcjc_kind (word_buffer_get r 4 5) closure env)))
+                (if (< -1 op) (bcjc_arity op) (bcea_guest_arity r closure))) -52)))
+(defn bcjc_event_unary ((env :i64) (op :i64) (arg :i64)) :i64
+    (if (= op 7) (bcee_event_off env arg)
+        (if (= op 2) (bct_cancel env arg)
+            (if (= op 4) (bct_advance env arg)
+                (if (= op 5) (bct_run env arg) -52)))))
+(defn bcjc_event_callback ((r :i64) (id :i64) (closure :i64) (arg :i64)) :i64
+    (let ((env (bcea_env r)) (arena (word_buffer_get r 4 5)))
+        (if (bcjc_event_scope r env)
+            (let ((op (bcjc_kind arena closure env)))
+                (if (< -1 op)
+                    (if (= (bcjc_arity op) 1)
+                        (if (bcv_local_value arena arg) (bcjc_event_unary env op arg) -52)
+                        (bcea_project env 8 -51))
+                    (bcea_guest_callback r id closure arg))) -52)))
