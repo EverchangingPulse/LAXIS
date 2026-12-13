@@ -1,0 +1,74 @@
+; Native command-equivalent fixture. No Studio argv or UI dependencies.
+(defn git_sr_fixture_mutate_config ((root :i64)) :i64
+    (let ((git (asset_openat root (git_stage_literal 0) 573440 0)))
+        (if (git_read_fd_valid git)
+            (let ((r (git_stage_v2_fixture_change_file git (git_fmt_literal 1)))
+                  (closed (asset_close git)))
+                (if (= closed 0) r 0))
+            0)))
+
+(defn git_sr_fixture_move_root ((root :i64)) :i64
+    ; Fixed test names only; additionally require the local synthetic marker.
+    (let ((proof (asset_openat root (git_sr_literal 9) 559104 0)))
+        (if (git_read_fd_valid proof)
+            (let ((done (asset_close proof))
+                  (parent (asset_openat root (git_sr_literal 6) 573440 0)))
+                (if (if (= done 0) (git_read_fd_valid parent) 0)
+                    (let ((r (git_sr_fixture_renameat parent (git_sr_literal 7) parent (git_sr_literal 8)))
+                          (closed (asset_close parent)))
+                        (if (= closed 0) (= r 0) 0))
+                    0))
+            0)))
+
+(defn git_sr_fixture_race ((ctx :i64) (mode :i64)) :i64
+    (let ((rows (git_stage_reply_collect ctx)) (root (word_buffer_get ctx 0 8))
+          (tx (word_buffer_get ctx 5 8)))
+        (if (< 0 rows)
+            (let ((changed (if (= mode 4) (git_sr_fixture_mutate_config root)
+                            (if (= mode 5) (git_sr_fixture_move_root root)
+                                (git_stage_v2_fixture_mutate root tx mode)))))
+                (if changed
+                    (let ((out (git_stage_reply_encode ctx rows)))
+                        (let ((r (git_sr_finalize ctx rows)))
+                            (if (= r -205) (git_stage_reply_encode ctx r) -1)))
+                    -1))
+            -1)))
+
+(defn git_sr_fixture_out ((p :i64) (size :i64)) :i64
+    (if (= size 0) 0
+        (let ((n (git_sr_fixture_write 1 p size)))
+            (if (< 0 n) (git_sr_fixture_out (+ p n) (- size n)) 6))))
+
+(defn git_sr_fixture_mapped ((root :i64) (work :i64) (mode :i64)) :i64
+    (let ((ctx (+ work 128)) (index (+ work 4096)) (loose (+ work 1188864))
+          (stage (+ work 3290112)) (cat (+ work 5657600)) (packidx (+ work 5723136))
+          (bound (+ work 6919168)) (packed (+ work 7971840)))
+        (let ((format (+ work 11125760)) (rootbuf (+ work 11195392)) (frame (+ work 11207680)))
+            (let ((tx (git_stage_object_init work root 0 loose cat packidx bound packed))
+                  (a (word_buffer_set ctx 0 8 root)) (b (word_buffer_set ctx 1 8 format))
+                  (c (word_buffer_set ctx 2 8 index)) (d (word_buffer_set ctx 3 8 loose))
+                  (e (word_buffer_set ctx 4 8 stage)) (f (word_buffer_set ctx 5 8 work))
+                  (g (word_buffer_set ctx 6 8 rootbuf)) (h (word_buffer_set ctx 7 8 frame)))
+                (let ((n (if (= mode 0) (git_stage_reply_owned ctx) (git_sr_fixture_race ctx mode))))
+                    (if (if (< 0 n) (< n 65537) 0) (git_sr_fixture_out frame n) 6))))))
+
+(defn git_sr_fixture_run ((mode :i64)) :i64
+    (let ((root (asset_openat -100 (git_sr_literal 0) 573440 0)))
+        (if (git_read_fd_valid root)
+            (let ((work (git_sr_fixture_map 0 11273216 3 34 -1 0)))
+                (let ((r (if (= work -1) 4
+                            (let ((status (git_sr_fixture_mapped root work mode)))
+                                (let ((released (git_sr_fixture_unmap work 11273216))) status)))))
+                    (let ((closed (asset_close root))) (if (= closed 0) r 2))))
+            2)))
+
+(defn git_sr_fixture_mode ((s :i64)) :i64
+    (if (= (git_sr_strcmp s (git_sr_literal 4)) 0) 4
+        (if (= (git_sr_strcmp s (git_sr_literal 5)) 0) 5 (git_stage_v2_fixture_mode s))))
+
+(defn git_sr_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 1) (git_sr_fixture_run 0)
+        (if (= argc 2)
+            (let ((mode (git_sr_fixture_mode (word_buffer_get argv 1 argc))))
+                (if (< 0 mode) (git_sr_fixture_run mode) 6))
+            6)))

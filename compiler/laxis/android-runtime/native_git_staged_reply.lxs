@@ -1,0 +1,154 @@
+; Native stage-only reply ABI. No labels or paths encoded as text: A/D/M,
+; one ASCII space, exact lowercase hex path bytes, LF. Header:
+; LAXIS-GIT-STAGED/1 STAGED <status> <count> LF. Final line END LF, then EOF.
+; Status: 0 OK, 1 unavailable, 2 unsupported/corrupt staged data, 3 malformed,
+; 4 bounded capacity, 5 moving snapshot, 6 local object not available.
+; Failures always contain zero rows. The caller must receive the full counted
+; frame and footer; a short transport is not an authoritative empty snapshot.
+; Context: root, format-work, index, loose, stage, tx, root-work, frame.
+; Root-work needs 12288 bytes; frame max 65536 bytes and is private until
+; the returned exact frame size. Tx and input workspaces are disjoint.
+(defn git_sr_root_ok ((root :i64) (work :i64) (initial :i64)) :i64
+    (let ((cwd (git_sr_getcwd (+ work (if (= initial 0) 4096 0)) 4096))
+          (here (asset_openat -100 (git_sr_literal 0) 573440 0)))
+        (if (git_read_fd_valid here)
+            (let ((r (if (if (= cwd 0) 0 (= (asset_fstat here (+ work 8576)) 0))
+                         (let ((baseline (+ work 8192)) (current (+ work 8448)))
+                             (if (= (asset_fstat root current) 0)
+                                 (if (git_read_same current (+ work 8576))
+                                     (if (= initial 1)
+                                         (let ((saved (git_sr_copy baseline current 128))) 1)
+                                         (if (git_read_same baseline current)
+                                             (= (git_sr_strcmp work (+ work 4096)) 0) 0))
+                                     0) 0)) 0))
+                  (closed (asset_close here)))
+                (if (= closed 0) r 0))
+            0)))
+
+(defn git_sr_index_exists ((root :i64) (work :i64)) :i64
+    (let ((git (asset_openat root (git_stage_literal 0) 573440 0)))
+        (if (git_read_fd_valid git)
+            (let ((r (if (= (git_fmt_fstatat git (git_stage_literal 8) (+ work 8704) 256) 0)
+                         1 (if (= (literal_byte (git_ref_errno) 0) 2) 0 -1)))
+                  (closed (asset_close git)))
+                (if (= closed 0) r -1))
+            -1)))
+
+(defn git_sr_state ((ctx :i64)) :i64 (+ (word_buffer_get ctx 6 8) 8960))
+
+(defn git_sr_format_error ((r :i64)) :i64
+    (if (= r -5) -202 (if (= r -3) -203 (if (= r -4) -204 -201))))
+
+(defn git_sr_stage_error ((r :i64)) :i64
+    (if (= r -5) -205
+        (if (if (= r -3) 1 (= r -13)) -204
+            (if (= r -4) -206
+                (if (= r -17) -201
+                    (if (if (= r -10) 1 (if (= r -11) 1 (if (= r -14) 1 (= r -15))))
+                        -203 -202))))))
+
+(defn git_sr_collect_index ((ctx :i64) (width :i64) (head :i64)) :i64
+    (let ((root (word_buffer_get ctx 0 8)) (idx (word_buffer_get ctx 2 8))
+          (loose (word_buffer_get ctx 3 8)) (stage (word_buffer_get ctx 4 8)))
+        (let ((count (git_index_descriptor_owned root idx width)))
+            (if (< count 0) (git_sr_stage_error count)
+                (if (git_stage_valid_index_rows idx width count 0)
+                    (let ((rows (git_stage_compute root idx loose stage width count head)))
+                        (if (< rows 0) (git_sr_stage_error rows) rows))
+                    -202)))))
+
+(defn git_sr_collect_format ((ctx :i64) (root :i64) (width :i64)) :i64
+    (let ((stage (word_buffer_get ctx 4 8)) (state (git_sr_state ctx)))
+        (if (git_stage_bind_transaction_v2 root (word_buffer_get ctx 3 8) stage width
+                                           (word_buffer_get ctx 5 8))
+            (let ((head (git_stage_head root width stage stage)))
+                (if (< head 0) (git_sr_stage_error head)
+                    (let ((exists (git_sr_index_exists root (word_buffer_get ctx 6 8))))
+                        (let ((a (word_buffer_set state 0 3 width))
+                              (b (word_buffer_set state 1 3 head))
+                              (c (word_buffer_set state 2 3 exists)))
+                            (if (= exists 1) (git_sr_collect_index ctx width head)
+                                (if (if (= exists 0) (= head 0) 0) 0 -201))))))
+            -201)))
+
+; Width is determined here. Caller initializes transaction pointers/budgets,
+; not the digest width. Once captured, the width cannot change during reads.
+(defn git_stage_reply_collect ((ctx :i64)) :i64
+    (let ((root (word_buffer_get ctx 0 8)) (work (word_buffer_get ctx 6 8)))
+        (if (git_sr_root_ok root work 1)
+            (let ((width (git_format_descriptor_owned root (word_buffer_get ctx 1 8))))
+                (if (< width 0) (git_sr_format_error width)
+                    (let ((bind (word_buffer_set (word_buffer_get ctx 5 8) 1 12 width)))
+                        (git_sr_collect_format ctx root width))))
+            -201)))
+
+(defn git_sr_final_stage ((ctx :i64) (root :i64) (rows :i64)) :i64
+    (let ((state (git_sr_state ctx)) (stage (word_buffer_get ctx 4 8))
+          (loose (word_buffer_get ctx 3 8)) (idx (word_buffer_get ctx 2 8)))
+        (let ((w (word_buffer_get state 0 3)) (head (word_buffer_get state 1 3)))
+            (if (= (word_buffer_get state 2 3) 0)
+                (if (if (= (git_sr_index_exists root (word_buffer_get ctx 6 8)) 0)
+                        (git_stage_head_unchanged root stage w head) 0)
+                    (git_stage_finish_objects_v2 root loose stage) -5)
+                (git_stage_publish root idx loose stage w head rows)))))
+
+(defn git_sr_finalize ((ctx :i64) (rows :i64)) :i64
+    (if (< rows 0) rows
+        (let ((root (word_buffer_get ctx 0 8)))
+            (let ((r (git_sr_final_stage ctx root rows)))
+                (if (< r 0) (git_sr_stage_error r)
+                    (if (if (git_format_snapshot_same root (word_buffer_get ctx 1 8))
+                            (git_sr_root_ok root (word_buffer_get ctx 6 8) 0) 0)
+                        rows -205))))))
+
+(defn git_sr_digit_count ((n :i64)) :i64
+    (if (< n 10) 1 (+ 1 (git_sr_digit_count (word_div n 10)))))
+
+(defn git_sr_decimal ((at :i64) (n :i64)) :i64
+    (let ((p (if (< n 10) at (git_sr_decimal at (word_div n 10)))))
+        (let ((a (git_sr_byte p (+ 48 (word_rem n 10)) 1))) (+ p 1))))
+
+(defn git_sr_row ((stage :i64) (i :i64)) :i64 (+ stage (+ 2146304 (* 24 i))))
+
+(defn git_sr_size ((stage :i64) (i :i64) (count :i64) (total :i64)) :i64
+    (if (= i count) total
+        (let ((row (git_sr_row stage i)))
+            (let ((op (word_buffer_get row 0 3)) (len (word_buffer_get row 2 3)))
+                (if (if (if (= op 65) 1 (if (= op 68) 1 (= op 77)))
+                        (if (< 0 len) (< len 4096) 0) 0)
+                    (let ((next (+ total (+ 3 (* len 2)))))
+                        (if (< next 65537) (git_sr_size stage (+ i 1) count next) -204))
+                    -203)))))
+
+(defn git_sr_emit_rows ((stage :i64) (i :i64) (count :i64) (out :i64)) :i64
+    (if (= i count) out
+        (let ((row (git_sr_row stage i)))
+            (let ((n (word_buffer_get row 2 3)))
+                (let ((a (git_sr_byte out (word_buffer_get row 0 3) 1))
+                      (b (git_sr_byte (+ out 1) 32 1))
+                      (c (git_cat_hex (word_buffer_get row 1 3) (+ out 2) n 0))
+                      (d (git_sr_byte (+ out (+ 2 (* n 2))) 10 1)))
+                    (git_sr_emit_rows stage (+ i 1) count (+ out (+ 3 (* n 2)))))))))
+
+(defn git_sr_frame ((frame :i64) (stage :i64) (count :i64) (status :i64)) :i64
+    (let ((a (git_sr_copy frame (git_sr_literal 1) 26))
+          (b (git_sr_byte (+ frame 26) (+ status 48) 1))
+          (c (git_sr_byte (+ frame 27) 32 1)))
+        (let ((count_end (git_sr_decimal (+ frame 28) count)))
+            (let ((lf (git_sr_byte count_end 10 1)))
+                (let ((end (git_sr_emit_rows stage 0 count (+ count_end 1))))
+                    (let ((footer (git_sr_copy end (git_sr_literal 2) 4))) (- (+ end 4) frame)))))))
+
+(defn git_stage_reply_encode ((ctx :i64) (rows :i64)) :i64
+    (let ((frame (word_buffer_get ctx 7 8)) (stage (word_buffer_get ctx 4 8)))
+        (let ((checked (if (< rows 0) rows
+                        (if (< rows 9217) (git_sr_size stage 0 rows (+ 33 (git_sr_digit_count rows))) -204))))
+            (if (< checked 0)
+                (git_sr_frame frame stage 0 (- (- 0 checked) 200))
+                (git_sr_frame frame stage rows 0)))))
+
+(defn git_stage_reply_owned ((ctx :i64)) :i64
+    (let ((rows (git_stage_reply_collect ctx)))
+        (let ((candidate (git_stage_reply_encode ctx rows)))
+            (let ((result (git_sr_finalize ctx rows)))
+                (if (= result rows) candidate (git_stage_reply_encode ctx result))))))

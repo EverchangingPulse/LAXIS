@@ -8,7 +8,13 @@
                       "0123456789abcdef" ".git" "objects" "blob" "tree" "commit" "tag" "pack-budget" "loose-budget"
                       ".git" "HEAD" "packed-refs" "ref: refs/heads/" "40000" "100644" "100755"
                       "tree " "index" "refs" "heads" "." ".lock" "refs/heads/"
-                      "move-head" "move-index" "move-pack")))
+                      "move-head" "move-index" "move-pack"
+                      ".git" "config" "objects" "commondir" "gitdir" "config.worktree" "reserved"
+                      "core" "extensions" "remote" "include" "includeif" "repositoryformatversion"
+                      "bare" "worktree" "objectformat" "promisor" "false" "no" "off" "0"
+                      "sha1" "sha256" "info" "alternates" "http-alternates"
+                      "." "LAXIS-GIT-STAGED/1 STAGED " "END\n" "reserved" "move-config" "move-root"
+                      ".." "current" "renamed" "laxis-proof-stage-reply-root")))
         (list true (text+ (arm64-standalone-reader-unit
             (read source)
             '((native_buffer_capability 0 "")
@@ -125,9 +131,12 @@
     (list true (text+ (at (emit-git-stage-object-units pack decoder lookup stage) 1)
         ".global main\n.set main,laxis_reader_git_stage_object_fixture_main\n")))
 
-(defn emit-git-staged-v2-proof (pack decoder lookup objects staged)
+(defn emit-git-staged-v2-units (pack decoder lookup objects staged mode)
     (list true (text+ (at (emit-git-stage-object-units pack decoder lookup objects) 1)
         "\n.text\n.p2align 2\nlaxis_git_stage_ref_literal:\n    add x0,x0,#60\n    b laxis_sdk_asset_literal\n"
         "laxis_git_stage_index:\n    cmp x0,#0\n    mov x0,#48\n    mov x9,#56\n    csel x0,x0,x9,eq\n    b laxis_sdk_asset_literal\n"
         "laxis_git_stage_literal:\n    add x0,x0,#48\n    b laxis_sdk_asset_literal\n"
-        (at (emit-git-loose-fixture-unit staged 3) 1))))
+        (at (emit-git-loose-fixture-unit staged mode) 1))))
+
+(defn emit-git-staged-v2-proof (pack decoder lookup objects staged)
+    (emit-git-staged-v2-units pack decoder lookup objects staged 3))

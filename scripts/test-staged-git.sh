@@ -1,6 +1,103 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-diagnostics.sh"
+if [[ ${1:-} == --staged-reply ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --staged-reply LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    boot=$(realpath -- "$2")
+    bin=$(realpath -- "$3")/toolchains/llvm/prebuilt/linux-x86_64/bin
+    clang="$bin/aarch64-linux-android26-clang"
+    runner=$(realpath -- "$4")
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-staged-reply-proof "$boot" "$work/git-staged-reply.S"
+    "$clang" -static "$work/git-staged-reply.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -lz -o "$work/git-staged-reply"
+    "$clang" -Wl,--no-undefined,-z,max-page-size=16384 "$work/git-staged-reply.S" -lz -o "$work/android-pie"
+    "$bin/llvm-readelf" --dynamic "$work/android-pie" > "$work/shared"
+    grep -Fq 'Shared library: [libz.so]' "$work/shared"
+    export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    for algo in sha1 sha256; do
+        dir="$work/$algo/current"
+        git init -q --template= -b main --object-format="$algo" -- "$dir"
+        (
+            cd -- "$dir"
+            touch laxis-proof-stage-reply-root
+            run() { "$runner" "$work/git-staged-reply" "$@" > "$work/actual"; }
+            expect() {
+                local status="$1"
+                shift
+                printf 'LAXIS-GIT-STAGED/1 STAGED %s 0\nEND\n' "$status" > "$work/expected"
+                run "$@"; cmp -- "$work/expected" "$work/actual"
+            }
+            oracle() {
+                git diff --cached --no-renames --name-status -z > "$work/rows"
+                : > "$work/body"
+                count=0
+                while IFS= read -r -d '' op && IFS= read -r -d '' path; do
+                    printf '%s ' "$op" >> "$work/body"
+                    printf '%s' "$path" | od -An -v -tx1 | tr -d ' \n' >> "$work/body"
+                    printf '\n' >> "$work/body"
+                    count=$((count+1))
+                done < "$work/rows"
+                {
+                    printf 'LAXIS-GIT-STAGED/1 STAGED 0 %s\n' "$count"
+                    cat "$work/body"
+                    printf 'END\n'
+                } > "$work/expected"
+                run; cmp -- "$work/expected" "$work/actual"
+            }
+            expect 0 # unborn with no index is a scoped, valid empty stage
+            git config user.name Fixture
+            git config user.email native-fixture@example.invalid
+            mkdir -p nested/inner
+            printf '%s\n' old > nested/inner/m
+            printf '%s\n' old > nested/d
+            git add nested; git commit -qm base
+            expect 0
+            pack=$(git pack-objects --window=0 --all .git/objects/pack/pack)
+            packidx=".git/objects/pack/pack-$pack.idx"
+            git prune-packed
+            printf '%s\n' changed > nested/inner/m
+            printf '%s\n' raw > $'nested/inner/new\377\nname'
+            rm nested/d
+            git add -A -- nested
+            oracle
+            grep -Fxq 'A 6e65737465642f696e6e65722f6e6577ff0a6e616d65' "$work/actual"
+            chmod u+w "$packidx"
+            mkdir "$work/saved-$algo"
+            cp .git/config .git/HEAD .git/index "$packidx" "$work/saved-$algo/"
+            expect 5 move-config; cat "$work/saved-$algo/config" > .git/config
+            expect 5 move-head; cat "$work/saved-$algo/HEAD" > .git/HEAD
+            expect 5 move-index; cat "$work/saved-$algo/index" > .git/index
+            expect 5 move-pack; cat "$work/saved-$algo/pack-$pack.idx" > "$packidx"
+            expect 5 move-root; mv -- ../renamed ../current
+            oracle
+            mkdir "$work/held-pack-$algo"
+            mv -- "${packidx%.idx}.pack" "$packidx" "$work/held-pack-$algo/"
+            expect 6 # absent from this bounded local scope, not globally absent
+            mv -- "$work/held-pack-$algo/"* .git/objects/pack/
+            oracle
+            printf '\n[include]\n path = /not-read\n' >> .git/config
+            expect 2
+            cat "$work/saved-$algo/config" > .git/config
+            printf '\n[core\n' >> .git/config
+            expect 3
+            cat "$work/saved-$algo/config" > .git/config
+            mv .git/index "$work/held-$algo"
+            expect 1 # missing index is not considered empty for existing HEAD
+            mv "$work/held-$algo" .git/index
+            segment=$(printf '%0200d' 0)
+            path="$segment/$segment/$segment"
+            mkdir -p "$path"
+            for ((i=1;i<=64;i++)); do : > "$path/$i"; done
+            git add -- "$path"
+            expect 4 # frame is too large; no partial staged rows
+        )
+    done
+    printf '%s\n' 'Verified sealed staged-only ASCII frames, exact raw paths, stale checks and bounded errors.'
+    exit 0
+fi
 if [[ ${1:-} == --object-format ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --object-format LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")/.." && pwd)

@@ -51,7 +51,7 @@
                       (git_stage_finish_objects 3 "laxis_reader_git_stage_finish_objects_v1")
                       (git_stage_core_abi 0 "laxis_reader_git_staged_object_index_abi_v1"))
                     nil)
-                    (if (= mode 3)
+                    (if (> mode 2)
                     '((git_stage_read_object 5 "laxis_reader_git_stage_read_object_v2")
                       (git_stage_finish_objects 3 "laxis_reader_git_stage_finish_objects_v2")
                       (git_stage_core_abi 0 "laxis_reader_git_staged_object_index_abi_v2")
