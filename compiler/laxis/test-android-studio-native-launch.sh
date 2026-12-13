@@ -424,6 +424,23 @@ PYTHON
     task run src/owned-combined.lxs Debug > "$w/combined-fresh.out"
     grep -Fxq '(1 1 5 false ())' "$w/combined-fresh.out"
     echo "PASS: Native Run owns timer/event cross-callbacks together, rejects nested advancement and protects restart ownership"
+    # Both real front doors must accept shared mutable lexical captures.
+    # Run starts an independent child; Console retains its interpreter owner.
+    for capture in unsubscribe periodic; do
+        case "$capture" in
+            unsubscribe)
+                program="(let ((later 0)) (on-event 'cut (fn (v) (off-event later) (on-event 'cut (fn (x) 99)) v)) (set later (on-event 'cut (fn (v) 98))) (list (emit-event 'cut 4) (emit-event 'cut 5) (off-event later)))"
+                expected='((4) (5 99) false)';;
+            periodic)
+                program="(let ((pid 0)) (set pid (every-ms 2 (fn (due) (cancel-timer pid)))) (list (advance-time-ms 8) (clock-ms) (cancel-timer pid)))"
+                expected='(1 8 false)';;
+        esac
+        timeout 30 "$qemu" "$cli" studio-request "$w" run-mode '' "$program" > "$w/capture-$capture-run.out"
+        timeout 30 "$qemu" "$cli" studio-request "$w" panel Console '' eval "$program" '' > "$w/capture-$capture-console.out"
+        grep -Fq -- "$expected" "$w/capture-$capture-run.out"
+        grep -Fq -- "$expected" "$w/capture-$capture-console.out"
+    done
+    echo "PASS: Console and Native Run share language behavior for captured set, recurring cancellation and ordered unsubscribe"
     alias_source="(let ((subscribe on-event) (unsubscribe off-event) (publish emit-event) (once after-ms) (every every-ms) (cancel cancel-timer) (advance advance-time-ms) (wait run-for-ms) (now clock-ms)) (let ((id (apply subscribe 'pulse (list (fn (payload) (+ payload 2))))) (periodic (every 1 (fn (due) due)))) (once 2 (fn (due) (publish 'pulse due))) (let ((ticks (funcall advance 2)) (results (apply publish (list 'pulse 40)))) (cancel periodic) (wait 1) (unsubscribe id) (list ticks (now) results (publish 'pulse 99)))))"
     printf '%s\n' "$alias_source" > "$w/projects/cli/src/service-aliases.lxs"
     task run src/service-aliases.lxs Debug > "$w/service-alias-task.out"

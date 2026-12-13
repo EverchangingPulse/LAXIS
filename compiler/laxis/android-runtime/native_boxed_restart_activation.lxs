@@ -24,6 +24,7 @@
 ; 24..25 are pure Boolean boxing and truth. 26 and 27 grant timer and
 ; event factories; 28 calls a local closure without granting either.
 ; 32..39 are the closed class lane's guarded object and comparison imports.
+; 40 updates a private cell in this same child; it grants no owner capability.
 ; Only the bounded timer/event pair may share an owner; class mixes reject.
 (defn boxed_run_import_lane ((record :i64) (n :i64) (at :i64) (bits :i64)) :i64
     (if (= at n)
@@ -35,7 +36,7 @@
                 (if (= kind 1)
                     (if (if (= id 23) 1 (= id 26)) (bit-or bits 2)
                         (if (= id 27) (bit-or bits 4)
-                            (if (< 31 id) (bit-or bits 8)
+                            (if (< 31 id) (if (< id 40) (bit-or bits 8) bits)
                                 (if (< 23 id) bits
                                     (if (< 19 id) (bit-or bits 4)
                                     (if (< 14 id) (bit-or bits 2)
