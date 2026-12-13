@@ -807,12 +807,12 @@ public final class StudioActivity extends Activity {
     private void runGit(String project,String repository,String form){
         runGitOperation(()->gitTask(project,repository,form));
     }
-    private void runLocalGitBranches(String project,String repository){
+    private void runLocalGit(String project,String repository,boolean discover){
         runGitOperation(()->{
             Path shared=android.os.Environment.isExternalStorageManager()?android.os.Environment.getExternalStorageDirectory().toPath():null;
             Path root=ProjectTools.gitRoot(new File(getFilesDir(),"workspace"),project,repository,shared);
             Path cli=Paths.get(getApplicationInfo().nativeLibraryDir,"libnativelisp_cli.so");
-            return cliOutput(cli,root,"git-local-branch");
+            return discover?cliOutput(cli,root,"git-local-discover",root.toString()):cliOutput(cli,root,"git-local-branch");
         });
     }
     private void runGitShell(String project,String command,int captureLimit){
@@ -1424,7 +1424,8 @@ public final class StudioActivity extends Activity {
             case "storage-settings": sharedStorageSettings();return;
             case "storage-status": reportSharedStorage();return;
             case "git-run": runGit(action.getString(1),action.length()>3?action.getString(2):"",action.getString(action.length()>3?3:2));return;
-            case "git-local-branch": runLocalGitBranches(action.getString(1),action.getString(2));return;
+            case "git-local-branch": runLocalGit(action.getString(1),action.getString(2),false);return;
+            case "git-local-discover": runLocalGit(action.getString(1),action.getString(2),true);return;
             case "git-shell": runGitShell(action.getString(1),action.getString(2),action.optInt(3,PersistentShell.DEFAULT_CAPTURE_LIMIT));return;
             case "github-api": runGitHubApi(action.getString(1),action.getString(2),action.getString(3),action.getString(4));return;
             case "git-connect": connectGitHub();return;

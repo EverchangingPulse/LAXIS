@@ -141,7 +141,7 @@ if [[ $profile == compiled-cli ]]; then
 fi
 if [[ $profile == compiled-cli ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-studio-git-local-refs-cli "$(printf '(%s\n)' "$(cat "$root"/android-runtime/studio-git-ref-{descriptor,model,files}.lxs)")" > git-local.S
-    sed -E '/^\.global laxis_reader_studio_git_local_branch_(command|cli)$/b; /^\.global laxis_reader_/d' git-local.S >> generated.S
+    sed -E '/^\.global laxis_reader_studio_git_local_(branch|discover)_(command|cli)$/b; /^\.global laxis_reader_/d' git-local.S >> generated.S
 fi
 test -s generated.S
 if [[ $profile == boxed-link || $profile == boxed-restart-abi ]]; then

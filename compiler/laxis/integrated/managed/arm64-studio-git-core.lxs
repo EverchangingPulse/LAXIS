@@ -25,14 +25,24 @@
   (text+ "find \"$NATIVE_LISP_WORKSPACE\" " (if full "/storage/emulated/0 " "/storage/emulated/0/Download /storage/emulated/0/Documents ")
     "-maxdepth 7 -name .git -print -prune 2>/dev/null | while IFS= read -r metadata; do root=$(git -C \"${metadata%/.git}\" rev-parse --show-toplevel 2>/dev/null) && printf 'LAXIS-REPO:%s\\n' \"$root\"; done"))) true)
         ((arm64-iterator-source-matches? definition '(defn git-discover (full)
-  (git-shell-run (if full "repositories" "auto-repository")
-    (text+ "(git --version >/dev/null && { "
-      (if full (text+ "root=$(git rev-parse --show-toplevel 2>/dev/null) && printf 'LAXIS-REPO:%s\\n' \"$root\"; " (git-scan true))
-        (text+ "root=$(" (git-probe git-target) " 2>/dev/null) || root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$(git -C \"$NATIVE_LISP_WORKSPACE\" rev-parse --show-toplevel 2>/dev/null) || root=; if [ -n \"$root\" ]; then printf 'LAXIS-REPO:%s\\n' \"$root\"; else " (git-scan false) "; fi"))
-      "; })")))) true)
+  (if full
+    (git-shell-run "repositories" (text+ "(git --version >/dev/null && { root=$(git rev-parse --show-toplevel 2>/dev/null) && printf 'LAXIS-REPO:%s\\n' \"$root\"; " (git-scan true) "; })"))
+    (do
+      (set panel "Git") (set bottom-visible true)
+      (set git-pending "native-repository")
+      (set git-deferred nil)
+      (set git-output "Checking the exact authorized repository directory…")
+      (set build-action (list "git-local-discover" project git-target)))))) true)
         ((arm64-iterator-source-matches? definition '(defn git-select-target (target)
-  (git-shell-run "selected-repository"
-    (text+ "(root=$(" (git-probe target) ") && printf 'LAXIS-REPO:%s\\n' \"$root\")")))) true)
+  (if (eq? target "")
+    (git-shell-run "selected-repository"
+      (text+ "(root=$(" (git-probe target) ") && printf 'LAXIS-REPO:%s\\n' \"$root\")"))
+    (do
+      (set panel "Git") (set bottom-visible true)
+      (set git-pending "native-repository")
+      (set git-deferred nil)
+      (set git-output "Checking the exact authorized repository directory…")
+      (set build-action (list "git-local-discover" project target)))))) true)
         ((arm64-iterator-source-matches? definition '(defn git-roots (value)
   (ps-unique (map (fn (line) (text-slice line 11 (text-length line)))
     (filter (fn (line) (text-prefix? line "LAXIS-REPO:/")) (git-result-lines value)))))) true)
@@ -61,7 +71,7 @@
 
 (defn arm64-original-studio-git-root-result? (definition)
     (cond
-        ((arm64-iterator-source-matches? definition '(defn git-accept-root (root)
+        ((arm64-iterator-source-matches? definition '(defn git-accept-root (root native-only)
   (if (if (eq? git-target "") false (not (eq? git-target root))) (do (git-editor-reset) (git-admin-reset)) unit)
   (if (if (eq? git-target "") false (not (eq? git-target root)))
     (if (if git-diff-focused (not (null? git-deferred)) false)
@@ -72,14 +82,15 @@
   (host-write git-target-path root)
   (let ((next git-deferred))
     (set git-deferred nil)
-    (if (null? next) (git-read "display" (git-status-command)) (git-read (car next) (at next 1)))))) true)
+    (if native-only (set git-output (text+ "Repository: " root "\nRepository verified. Working-tree status is not available in native Git yet."))
+      (if (null? next) (git-read "display" (git-status-command)) (git-read (car next) (at next 1))))))) true)
         ((arm64-iterator-source-matches? definition '(defn git-repository-choices (roots)
   (append (map (fn (path) (list path path)) roots)
     '(("Enter exact repository path…" "manual") ("Use terminal working directory" "terminal"))))) true)
         ((arm64-iterator-source-matches? definition '(defn git-repository-result (kind value)
   (let ((roots (if (git-shell-ok? value) (git-roots value) nil)))
-    (if (if (member? kind '("auto-repository" "selected-repository")) (= (length roots) 1) false)
-      (git-accept-root (car roots))
+    (if (if (member? kind '("auto-repository" "selected-repository" "native-repository")) (= (length roots) 1) false)
+      (git-accept-root (car roots) (eq? kind "native-repository"))
       (do
         (if (null? roots) (set git-output (text+ value "\nNo repository resolved. Select an accessible checkout or grant shared-storage access. Android cannot read another app's private directory.")) unit)
         (choose-action "Select Git repository" "git-repo-choice" (git-repository-choices roots))))))) true)
@@ -428,7 +439,7 @@
   (let ((kind git-pending))
     (set git-pending "")
     (set git-output (text+ (if (eq? git-target "") "" (text+ "Repository: " git-target "\n")) value))
-    (if (member? kind '("auto-repository" "repositories" "selected-repository")) (git-repository-result kind value) unit)
+    (if (member? kind '("auto-repository" "repositories" "selected-repository" "native-repository")) (git-repository-result kind value) unit)
     (if (if (eq? kind "history-refs") (git-shell-ok? value) false)
       (choose-action "Commit history (no checkout)" "git-history-selected" (git-history-choices value)) unit)
     (if (eq? kind "changed-files")

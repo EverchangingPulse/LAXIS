@@ -39,15 +39,32 @@ if [[ ${1:-} == --local-refs ]]; then
     }
     seed "$work/sha1" sha1
     seed "$work/sha256" sha256
+    discover() { (cd -- "$1"; "$runner" "$work/git-local" git-local-discover "$2"); }
+    for fixture in "$work/sha1" "$work/sha256"; do
+        printf 'Local repository\nLAXIS-REPO:%s\n[exit 0]' "$fixture" > "$work/expected"
+        discover "$fixture" "$fixture" > "$work/actual"
+        cmp -- "$work/expected" "$work/actual"
+    done
+    mkdir -p "$work/sha1/child" "$work/not-a-repo"
+    for denied in "$work/sha1/child" "$work/not-a-repo"; do
+        if discover "$denied" "$denied" > "$work/actual" 2> "$work/diagnostic"; then exit 1; fi
+        [[ ! -s "$work/actual" ]]
+    done
+    if discover "$work/sha1" "$work/sha256" > "$work/actual" 2> "$work/diagnostic"; then exit 1; fi
+    [[ ! -s "$work/actual" ]]
     git -C "$work/sha1" checkout --detach -q
     run "$work/sha1" > "$work/detached"
     [[ $(head -n 1 "$work/detached") == '* (HEAD detached)' ]]
     mkdir "$work/linked"
     printf 'gitdir: %s\n' "$work/sha1/.git" > "$work/linked/.git"
     rejected "$work/linked"
+    if discover "$work/linked" "$work/linked" > "$work/actual" 2> "$work/diagnostic"; then exit 1; fi
+    [[ ! -s "$work/actual" ]]
     mkdir "$work/symlink"
     ln -s "$work/sha1/.git" "$work/symlink/.git"
     rejected "$work/symlink"
+    if discover "$work/symlink" "$work/symlink" > "$work/actual" 2> "$work/diagnostic"; then exit 1; fi
+    [[ ! -s "$work/actual" ]]
     ln -s "$work/sha256/.git/HEAD" "$work/sha1/.git/refs/heads/symlink"
     rejected "$work/sha1"
     rm -- "$work/sha1/.git/refs/heads/symlink"
@@ -56,6 +73,8 @@ if [[ ${1:-} == --local-refs ]]; then
     mv -- "$work/sha256/.git/refs" "$work/sha256/.git/hidden-refs"
     ln -s hidden-refs "$work/sha256/.git/refs"
     rejected "$work/sha256"
+    if discover "$work/sha256" "$work/sha256" > "$work/actual" 2> "$work/diagnostic"; then exit 1; fi
+    [[ ! -s "$work/actual" ]]
     echo 'Native local branch refs match host Git for files-backend fixtures; unsupported metadata fails closed.'
     exit 0
 fi
