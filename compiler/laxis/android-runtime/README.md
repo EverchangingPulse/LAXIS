@@ -891,3 +891,14 @@ avoidance after the capacity rejection, ID-box failure before publication,
 and nested emission seeing a new subscription that the active outer emission
 must exclude. Both skip subscriptions removed before invocation. Callback
 failure exits through the normal scratch-retirement path and restores depth.
+
+The separate offline `--boxed-candidate-event-owner-probe` binds that registry
+to an exact live large-arena receipt and generation with its own disjoint
+mapping and immutable backlink. The trusted serialized owner must close the
+registry before retiring the borrowed arena. Active emission depth prevents
+closure, and stale or altered receipts cannot borrow or retry retirement.
+Allocation or initialization failure never publishes a borrowable registry;
+failed unmap retains the exact sealed mapping for a later retry. The probe
+simulates allocation and unmap failures, injects a stale in-map seal, and
+sets the actual event-policy depth for the active-close check without yet
+executing authenticated language callbacks.

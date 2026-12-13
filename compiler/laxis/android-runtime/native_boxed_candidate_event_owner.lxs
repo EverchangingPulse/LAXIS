@@ -1,0 +1,85 @@
+; Trusted serialized receipt [phase, map, bytes, arena-receipt, generation].
+; Close events before retiring the borrowed arena. The arena owner is
+; distinct and remains responsible for maintaining the arena receipt.
+; In-map trailer binds this particular registry to both receipts.
+(defn bceo_span () :i64 (* (+ (bce_words) 4) 8))
+(defn bceo_tag () :i64 5498704197976141154)
+(defn bceo_disjoint ((a :i64) (aw :i64) (b :i64) (bw :i64)) :i64
+    (if (< a b) (= (< b (+ a (* aw 8))) 0) (= (< a (+ b (* bw 8))) 0)))
+(defn bceo_blank ((r :i64) (i :i64)) :i64
+    (if (= i 5) 1
+        (if (= (word_buffer_get r i 5) 0) (bceo_blank r (+ i 1)) 0)))
+(defn bceo_forget ((r :i64) (i :i64)) :i64
+    (if (= i 5) (word_buffer_set r 0 5 0)
+        (let ((clear (word_buffer_set r i 5 0)))
+            (bceo_forget r (+ i 1)))))
+(defn bceo_record ((r :i64) (m :i64) (a :i64) (g :i64)) :i64
+    (let ((map (word_buffer_set r 1 5 m)) (bytes (word_buffer_set r 2 5 (bceo_span)))
+          (receipt (word_buffer_set r 3 5 a)) (generation (word_buffer_set r 4 5 g)))
+        (word_buffer_set r 0 5 1)))
+(defn bceo_map_ok ((r :i64) (m :i64)) :i64
+    (let ((mw (word_div (bceo_span) 8)))
+        (if (word_buffer_valid m mw) (bceo_disjoint r 5 m mw) 0)))
+(defn bceo_trailer ((m :i64)) :i64 (+ m (* (bce_words) 8)))
+(defn bceo_seal ((m :i64) (r :i64) (a :i64) (g :i64)) :i64
+    (let ((s (bceo_trailer m)))
+        (let ((owner (word_buffer_set s 1 4 r)) (arena (word_buffer_set s 2 4 a))
+              (version (word_buffer_set s 3 4 g)))
+            (word_buffer_set s 0 4 (bceo_tag)))))
+(defn bceo_witness ((m :i64) (r :i64) (a :i64) (g :i64)) :i64
+    (let ((s (bceo_trailer m)))
+        (if (if (= (word_buffer_get s 0 4) (bceo_tag))
+                (= (word_buffer_get s 1 4) r) 0)
+            (if (= (word_buffer_get s 2 4) a) (= (word_buffer_get s 3 4) g) 0) 0)))
+(defn bceo_arena_ok ((r :i64) (a :i64) (arena :i64)) :i64
+    (if (< 0 arena)
+        (if (bceo_disjoint r 5 a 4)
+            (bceo_disjoint r 5 (- arena 64) (word_div (bca_span) 8)) 0) 0))
+(defn bceo_extents_ok ((m :i64) (a :i64) (arena :i64)) :i64
+    (let ((mw (word_div (bceo_span) 8)))
+        (if (bceo_disjoint m mw a 4)
+            (bceo_disjoint m mw (- arena 64) (word_div (bca_span) 8)) 0)))
+(defn boxed_candidate_event_owner_borrow ((r :i64) (a :i64) (g :i64)) :i64
+    (if (word_buffer_valid r 5)
+        (if (if (= (word_buffer_get r 0 5) 2)
+                (if (= (word_buffer_get r 2 5) (bceo_span))
+                    (if (= (word_buffer_get r 3 5) a) (= (word_buffer_get r 4 5) g) 0) 0) 0)
+            (let ((arena (boxed_candidate_arena_borrow a g)) (m (word_buffer_get r 1 5)))
+                (if (if (bceo_arena_ok r a arena) (bceo_map_ok r m) 0)
+                    (if (if (bceo_extents_ok m a arena) (bceo_witness m r a g) 0)
+                        (if (if (bce_ready m) (= (word_buffer_get m 4 5) arena) 0) m -52)
+                        -52) -52)) -52) -52))
+(defn bceo_release ((r :i64) (m :i64)) :i64
+    (let ((retiring (word_buffer_set r 0 5 3)))
+        (if (= (bceo_unmap m (bceo_span)) 0) (bceo_forget r 1) -53)))
+(defn boxed_candidate_event_owner_close ((r :i64) (a :i64) (g :i64)) :i64
+    (if (word_buffer_valid r 5)
+        (if (bceo_blank r 0) 0
+            (if (if (= (word_buffer_get r 2 5) (bceo_span))
+                    (if (= (word_buffer_get r 3 5) a) (= (word_buffer_get r 4 5) g) 0) 0)
+                (let ((phase (word_buffer_get r 0 5)) (m (word_buffer_get r 1 5)))
+                    (if (= phase 2)
+                        (if (< 0 (boxed_candidate_event_owner_borrow r a g))
+                            (if (= (event_field m 3) 0) (bceo_release r m) -50) -52)
+                        ; A failed unmap retains the exact authenticated mapping.
+                        (if (= phase 3)
+                            (let ((arena (boxed_candidate_arena_borrow a g)))
+                                (if (if (bceo_arena_ok r a arena) (bceo_map_ok r m) 0)
+                                    (if (if (bceo_extents_ok m a arena) (bceo_witness m r a g) 0)
+                                        (bceo_release r m) -52) -52)) -52)))
+                -52)) -52))
+(defn bceo_open_map ((r :i64) (a :i64) (g :i64) (arena :i64) (m :i64)) :i64
+    (if (if (bceo_map_ok r m) (bceo_extents_ok m a arena) 0)
+        (let ((opening (bceo_record r m a g)) (seal (bceo_seal m r a g)))
+            (if (= (bce_init m arena) 0)
+                (let ((ready (word_buffer_set r 0 5 2))) m)
+                (let ((release (bceo_release r m)))
+                    (if (= release 0) -52 release))))
+        -53))
+(defn boxed_candidate_event_owner_open ((r :i64) (a :i64) (g :i64)) :i64
+    (if (word_buffer_valid r 5)
+        (if (bceo_blank r 0)
+            (let ((arena (boxed_candidate_arena_borrow a g)))
+                (if (bceo_arena_ok r a arena)
+                    (bceo_open_map r a g arena (bceo_map 0 (bceo_span) 3 34 -1 0))
+                    -52)) -50) -52))
