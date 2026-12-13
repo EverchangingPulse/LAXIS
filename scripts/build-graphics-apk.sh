@@ -1,6 +1,154 @@
 #!/usr/bin/env bash
-# Historical Termux entry point. Its former implementation remains in Git
-# history; this branch must not reconnect the C++ Android packaging path.
+# The historical Termux builder stays disconnected. These explicit host-SDK
+# modes validate inputs or stage three guarded LAXIS core binaries for Gradle;
+# they never package, sign, run a user project, or select a legacy runtime.
 set -euo pipefail
-printf '%s\n' 'The legacy C++ Termux APK builder is disconnected. Use the native Android build after the LAXIS runtime cutover is complete.' >&2
-exit 1
+shopt -s nullglob
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+policy="$root/scripts/studio-gradle-payload.lxs"
+
+verify_core() {
+    local bootstrap=$1 readelf=$2 cores=$3 work=$4 file label
+    [[ -x "$bootstrap" && -x "$readelf" && -d "$cores" && ! -L "$cores" ]]
+    local entries=("$cores"/* "$cores"/.[!.]* "$cores"/..?*)
+    if (( ${#entries[@]} != 3 )); then
+        echo 'Gradle core needs exactly its three Android ARM64 binaries.' >&2
+        return 1
+    fi
+    for label in studio editor cli; do
+        case "$label" in
+            studio) file=liblisp_studio.so;;
+            editor) file=liblaxis_editor.so;;
+            cli) file=libnativelisp_cli.so;;
+        esac
+        [[ -s "$cores/$file" && -f "$cores/$file" && ! -L "$cores/$file" ]]
+        if [[ $label == cli && ! -x "$cores/$file" ]]; then
+            echo 'Bundled terminal CLI must be executable as libnativelisp_cli.so.' >&2
+            return 1
+        fi
+        "$readelf" --file-header --program-headers --dynamic --dyn-syms --wide "$cores/$file" > "$work/$label.elf"
+        "$bootstrap" call-task "$policy" studio-verify-gradle-elf "$work/$label.elf" "$label"
+    done
+}
+
+verify_features() {
+    local bootstrap=$1 payload=$2 work=$3 relative name path magic
+    local bad=0
+    [[ -x "$bootstrap" && -d "$payload" && ! -L "$payload" ]]
+    payload=$(realpath -e -- "$payload")
+    "$bootstrap" call-task "$policy" studio-gradle-payload-inventory > "$work/inventory"
+    cat "$root/lib/laxon.lxs" "$root/scripts/linked-standalone-manifest.lxs" "$policy" > "$work/wiki-policy.lxs"
+    wiki="$root/android/app/src/main/assets/docs/wiki-display.json"
+    if [[ ! -s "$wiki" || -L "$wiki" ]] ||
+            ! "$bootstrap" call-task "$work/wiki-policy.lxs" studio-gradle-wiki-inputs "$wiki" > "$work/wiki-hashes" ||
+            ! (cd -- "$root" && sha256sum --quiet --strict -c "$work/wiki-hashes"); then
+        echo 'Missing or stale Gradle Wiki display or source digest table.' >&2
+        bad=1
+    fi
+    for path in "$root"/lib/*.lxs; do
+        name=${path##*/}
+        printf 'compiled/%s.lxc\n' "${name%.lxs}" >> "$work/inventory"
+    done
+    while IFS= read -r relative; do
+        [[ -n "$relative" ]] || continue
+        path="$payload/$relative"
+        if [[ ! -s "$path" || ! -f "$path" || -L "$path" || $(realpath -e -- "$path") != "$path" ]]; then
+            printf 'Missing Gradle feature payload: %s\n' "$relative" >&2
+            bad=1
+            continue
+        fi
+        if [[ $relative == *.lxc ]]; then
+            magic=$(od -An -v -tx1 -N8 -- "$path" | tr -d '[:space:]')
+            if [[ $magic != 4c4158414f54310a && $magic != 4c4158414f54320a && $magic != 4c41584c4942310a ]]; then
+                printf 'Unrecognized Gradle native artifact header: %s\n' "$relative" >&2
+                bad=1
+            fi
+        fi
+    done < "$work/inventory"
+    if [[ -e "$payload/native-startup/.offline-proof-only" ]]; then
+        echo 'Offline proof startup assets are not a Gradle release payload.' >&2
+        bad=1
+    fi
+    if [[ -s "$payload/apk-template/laxis-runtime.apk" ]]; then
+        if ! unzip -Z1 "$payload/apk-template/laxis-runtime.apk" > "$work/template-entries" ||
+                ! grep -Fxq 'assets/laxis-linked' "$work/template-entries" ||
+                grep -Eq '^assets/(app[.](lxs|lxc)|.*[.]nlir)$' "$work/template-entries"; then
+            echo 'Gradle app template must be linked-only; no historical source image.' >&2
+            bad=1
+        fi
+    fi
+    if [[ -s "$payload/studio-upgrade-baseline" ]] &&
+            ! "$bootstrap" call-task "$policy" studio-verify-gradle-baseline "$payload/studio-upgrade-baseline"; then
+        bad=1
+    fi
+    # The reviewed runtime currently has no producer for a trusted, bundled
+    # Git executable stage. A certificate alone cannot satisfy that contract.
+    if [[ ! -f "$payload/git-tooling-policy.lxd" || -L "$payload/git-tooling-policy.lxd" ]]; then
+        echo 'Missing Gradle feature payload: git-tooling-policy.lxd (verified external tool ownership)' >&2
+        bad=1
+    elif ! "$bootstrap" call-task "$policy" studio-verify-gradle-git-metadata "$payload/git-tooling-policy.lxd"; then
+        bad=1
+    fi
+    (( bad == 0 ))
+}
+
+case ${1:-} in
+    --verify-gradle-core)
+        [[ $# == 4 ]] || exit 2
+        work=$(mktemp -d)
+        trap 'rm -rf -- "$work"' EXIT
+        verify_core "$2" "$3" "$4" "$work"
+        ;;
+    --check-gradle-features)
+        [[ $# == 3 ]] || exit 2
+        work=$(mktemp -d)
+        trap 'rm -rf -- "$work"' EXIT
+        verify_features "$2" "$3" "$work"
+        ;;
+    --stage-gradle-core)
+        (( $# >= 6 )) || { echo "Usage: $0 --stage-gradle-core BOOTSTRAP SDK NDK NEW_OUTPUT ordered .lxs SOURCES..." >&2; exit 2; }
+        bootstrap=$(realpath -e -- "$2")
+        sdk=$(realpath -e -- "$3")
+        ndk=$(realpath -e -- "$4")
+        out=$(realpath -e -- "$(dirname -- "$5")")/$(basename -- "$5")
+        [[ -x "$bootstrap" && ! -e "$out" && ! -L "$out" ]]
+        shift 5
+        approved_sources=()
+        declare -A seen=()
+        for path in "$@"; do
+            [[ $path == /*.lxs && $path != *$'\n'* && $path != *';'* && -f "$path" && ! -L "$path" ]]
+            path=$(realpath -e -- "$path")
+            [[ -z ${seen[$path]+found} ]]
+            seen[$path]=yes
+            approved_sources+=("$path")
+        done
+        ordered=$(IFS=';'; printf '%s' "${approved_sources[*]}")
+        cm="$sdk/cmake/3.22.1/bin"
+        readelf="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+        work=$(mktemp -d)
+        pending=
+        trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -rf -- "$pending"; fi' EXIT
+        "$cm/cmake" -G Ninja -DCMAKE_MAKE_PROGRAM="$cm/ninja" \
+            -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DLAXIS_VERIFY_STUDIO_JNI=OFF \
+            "-DLAXIS_STUDIO_BOOTSTRAP=$bootstrap" "-DLAXIS_RELEASE_STANDALONE_SOURCES=$ordered" \
+            -S "$root/android/app/src/main/cpp" -B "$work/native"
+        "$cm/cmake" --build "$work/native" --target lisp_studio laxis_editor lisp
+        pending=$(mktemp -d -- "$(dirname -- "$out")/.laxis-gradle-core.XXXXXXXX")
+        mkdir -p "$pending/jniLibs/arm64-v8a"
+        core="$pending/jniLibs/arm64-v8a"
+        for lib in liblisp_studio.so liblaxis_editor.so; do
+            install -m 0755 "$work/native/$lib" "$core/$lib"
+        done
+        install -m 0755 "$work/native/libnativelisp_cli.so" "$core/libnativelisp_cli.so"
+        verify_core "$bootstrap" "$readelf" "$core" "$work"
+        mv -nT -- "$pending" "$out"
+        [[ ! -e "$pending" ]]
+        pending=
+        printf 'Staged three verified Studio core binaries: %s (no APK built)\n' "$out"
+        ;;
+    *)
+        printf '%s\n' 'The legacy C++ Termux APK builder is disconnected. Use the native Android build after the LAXIS runtime cutover is complete.' >&2
+        exit 1
+        ;;
+esac

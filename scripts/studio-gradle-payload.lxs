@@ -1,0 +1,150 @@
+; Audit trusted NDK readelf reports for the three exact Studio native roles.
+; A filename ending .so must not disguise a JNI library as the terminal CLI.
+(defn studio-payload-has? (text token) (not (< (text-find text token) 0)))
+
+(defn studio-payload-line (text pos)
+  (let ((rest (text-slice text pos (text-length text))))
+    (let ((newline (text-find rest "\n")))
+      (if (< newline 0) (list rest (text-length text))
+        (list (text-slice rest 0 newline) (+ pos (+ newline 1)))))))
+
+(defn studio-payload-hex (value)
+  (let ((token (if (text-prefix? value "0x") (text-slice value 2 (text-length value)) "")))
+    (if (eq? token "") -1
+      (reduce (fn (total digit)
+        (let ((at-digit (text-find "0123456789abcdef"
+          (codepoints->text (list (if (if (< 64 digit) (< digit 71) false) (+ digit 32) digit))))))
+          (if (if (< at-digit 0) true (< total 0)) -1 (+ (* total 16) at-digit))))
+        (text->codepoints token) 0))))
+
+(defn studio-payload-last-token (line)
+  (let ((at-space (text-find line " ")))
+    (if (< at-space 0) line
+      (studio-payload-last-token (text-slice line (+ at-space 1) (text-length line))))))
+
+(defn studio-payload-loads-ok? (report pos count)
+  (if (= pos (text-length report)) (< 0 count)
+    (let ((next (studio-payload-line report pos)))
+      (let ((line (car next)))
+        (if (text-prefix? line "  LOAD ")
+          (if (< 16383 (studio-payload-hex (studio-payload-last-token line)))
+            (studio-payload-loads-ok? report (at next 1) (+ count 1)) false)
+          (studio-payload-loads-ok? report (at next 1) count))))))
+
+(defn studio-payload-needed-ok? (report pos)
+  (if (= pos (text-length report)) true
+    (let ((next (studio-payload-line report pos)))
+      (let ((line (car next)))
+        (if (if (studio-payload-has? line "(NEEDED)")
+              (if (studio-payload-has? line "[libc.so]") true
+                (if (studio-payload-has? line "[libm.so]") true
+                  (if (studio-payload-has? line "[libdl.so]") true
+                    (if (studio-payload-has? line "[liblog.so]") true
+                      (if (studio-payload-has? line "[libandroid.so]") true
+                        (studio-payload-has? line "[libz.so]"))))))
+              true)
+          (studio-payload-needed-ok? report (at next 1)) false)))))
+
+(defn studio-payload-arch? (report)
+  (if (studio-payload-has? report "ELF64")
+    (if (studio-payload-has? report "AArch64")
+      (if (studio-payload-has? report "DYN")
+        (if (studio-payload-loads-ok? report 0 0)
+          (studio-payload-needed-ok? report 0) false) false) false) false))
+
+(defn studio-payload-entry-ok? (report)
+  (let ((pos (text-find report "Entry point address:")))
+    (if (< pos 0) false
+      (< 0 (studio-payload-hex (studio-payload-last-token (car (studio-payload-line report pos))))))))
+
+(defn studio-payload-role-ok? (report role)
+  (cond
+    ((eq? role "studio")
+      (if (studio-payload-has? report "[liblisp_studio.so]")
+        (if (studio-payload-has? report "Java_org_nativelisp_studio_StudioActivity_nativeStartLinked")
+          (if (studio-payload-has? report "Java_org_nativelisp_studio_StudioActivity_nativeRequestLinked")
+            (studio-payload-has? report "Java_org_nativelisp_studio_StudioActivity_nativeCloseLinked")
+            false) false) false))
+    ((eq? role "editor")
+      (if (studio-payload-has? report "[liblaxis_editor.so]")
+        (if (studio-payload-has? report "Java_org_nativelisp_studio_EditorAnalysis_nativeEditorAnalyze")
+          (studio-payload-has? report "Java_org_nativelisp_studio_EditorAnalysis_nativeInlineSuggestion") false) false))
+    ((eq? role "cli")
+      (if (studio-payload-has? report "Requesting program interpreter: /system/bin/linker64")
+        (if (studio-payload-has? report "(SONAME)") false (studio-payload-entry-ok? report)) false))
+    (else false)))
+
+(defn studio-verify-gradle-elf (inspection role)
+  (let ((report (read-text-file inspection)))
+    (if (if (studio-payload-arch? report) (studio-payload-role-ok? report role) false)
+      (list true (text+ "Verified Android ARM64 " role " ELF role (16 KiB aligned)"))
+      (list false (text+ "Invalid Android ARM64 " role " ELF role or dependency")))))
+
+(defn studio-gradle-compiled-inputs ()
+  '("editor-delimiters.lxc" "editor-refactor-native.lxc" "editor-refactor-method-native.lxc"
+    "editor-refactor-class-native.lxc" "editor-refactor-move-native.lxc" "editor-symbol-native.lxc"
+    "editor-test-explorer-native.lxc" "editor-voice-code-native.lxc"))
+
+(defn studio-gradle-feature-files ()
+  '("native-startup/studio.lxc"
+    "native-startup/src/lib/alien-git.lxs" "native-startup/src/lib/math.lxs"
+    "native-startup/src/lib/sequence.lxs" "native-startup/src/lib/editor.lxs"
+    "native-startup/src/lib/ui.lxs" "native-startup/src/lib/bytecode.lxs"
+    "studio-upgrade-baseline" "git-ca.pem"
+    "apk-template/laxis-runtime.apk" "apk-template/counter.lxs" "apk-template/counter-tests.lxs"))
+
+(defn studio-gradle-payload-inventory ()
+  (list true (apply text+ (append
+    (map (fn (name) (text+ "compiled/" name "\n")) (studio-gradle-compiled-inputs))
+    (map (fn (name) (text+ name "\n")) (studio-gradle-feature-files))))))
+
+(defn studio-payload-hex-text? (text)
+  (reduce (fn (ok n)
+    (if ok (studio-payload-has? "0123456789abcdef" (codepoints->text (list n))) false))
+    (text->codepoints text) true))
+
+(defn studio-verify-gradle-baseline (path)
+  (let ((text (read-text-file path)))
+    (let ((a (studio-payload-line text 0)))
+      (let ((b (studio-payload-line text (at a 1))))
+        (let ((c (studio-payload-line text (at b 1))))
+          (let ((length (text-length (car c))))
+            (cond
+              ((not (eq? (car a) "LAXIS-UPGRADE-1")) (list false "Invalid Studio upgrade baseline marker"))
+              ((not (= (text-length (car b)) 64)) (list false "Invalid Studio upgrade baseline source hash"))
+              ((not (if (= length 40) true (= length 64))) (list false "Invalid Studio upgrade baseline revision"))
+              ((not (= (at c 1) (text-length text))) (list false "Unexpected Studio upgrade baseline fields"))
+              ((not (studio-payload-hex-text? (text+ (car b) (car c)))) (list false "Invalid Studio upgrade fingerprint"))
+              (else (list true "Studio upgrade baseline metadata has the required shape")))))))))
+
+; Read only the pinned six published wiki source digests. The generated
+; display must agree with the exact branch data, not merely have an index.
+(defn studio-gradle-wiki-inputs (file)
+  (let ((keys '("lib/wiki.lxs" "lib/wiki-entries.lxd" "lib/wiki-terms.lxd"
+                "lib/wiki-learning.lxd" "ide/wiki-ui.lxs" "scripts/export-wiki-display.lxs"))
+        (source (laxon-parse (read-text-file file))))
+    (let ((hashes (laxon-get source "sourceSha256" nil)))
+      (if (if (laxon-tag? hashes 'json-object) (= (length (at hashes 1)) (length keys)) false)
+        (let ((rows (map (fn (key)
+          (let ((sha (laxon-get hashes key "")))
+            (if (if (= (text-length sha) 64) (studio-payload-hex-text? sha) false)
+              (text+ sha "  " key "\n")
+              (error "Malformed or missing Wiki digest")))) keys)))
+          (list true (apply text+ rows)))
+        (list false "Wiki display is missing its exact source digest table")))))
+
+(defn studio-verify-gradle-git-metadata (path)
+  (let ((form (read (read-text-file path))))
+    (if (if (list? form) (= (length form) 3) false)
+      (let ((kind (at form 1)) (mode (at form 2)))
+        (if (if (eq? (car form) 'lxd)
+              (if (if (list? kind) (= (length kind) 2) false)
+                (if (if (list? mode) (= (length mode) 2) false)
+                  (if (eq? (car kind) 'kind)
+                    (if (eq? (at kind 1) 'studio-git-tooling-policy)
+                      (if (eq? (car mode) 'mode) (eq? (at mode 1) 'verified-external-required) false) false)
+                    false) false) false)
+              false)
+          (list true "Git tooling ownership is explicitly required (no shell PATH fallback)")
+          (list false "Invalid Gradle Git tooling ownership metadata")))
+      (list false "Invalid Gradle Git tooling ownership metadata"))))
