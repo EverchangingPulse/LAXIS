@@ -1,0 +1,66 @@
+; Nonactive geometry proof. Arena begins at its original worker address.
+; The old session falls in the expanded text slab; nothing may objectify
+; that address. The replacement session and its seal are appended instead.
+(defn bcg_arena_offset () :i64 41472)
+(defn bcg_session_offset () :i64 (+ (bcg_arena_offset) (- (bca_span) 64)))
+(defn bcg_session_bytes () :i64 (+ (+ 256 3072) 2560))
+(defn bcg_seal_offset () :i64 (+ (bcg_session_offset) (bcg_session_bytes)))
+(defn bcg_span () :i64 (+ (bcg_seal_offset) 64))
+(defn bcg_tag () :i64 5498704197976141151)
+
+(defn bcg_base ((r :i64) (generation :i64) (phase :i64)) :i64
+    (if (word_buffer_valid r 4)
+        (let ((base (word_buffer_get r 1 4)) (span (word_buffer_get r 2 4)))
+            (if (if (= (word_buffer_get r 0 4) phase)
+                    (if (= span (bcg_span))
+                        (if (< 0 generation) (= (word_buffer_get r 3 4) generation) 0) 0) 0)
+                (let ((end (bca_end base span)))
+                    (if (< 0 end)
+                        (if (if (< base r) (= (< r end) 0) (= (< base (+ r 32)) 0)) base 0) 0)) 0))
+        0))
+
+(defn bcg_zero ((base :i64) (at :i64) (words :i64)) :i64
+    (if (= at words) 1
+        (if (= (word_buffer_get base at words) 0) (bcg_zero base (+ at 1) words) 0)))
+
+(defn bcg_extent_ok ((base :i64)) :i64
+    (let ((arena (+ base (bcg_arena_offset))) (session (+ base (bcg_session_offset))))
+        (if (= (word_buffer_get base 0 15) arena)
+            (if (= (word_buffer_get base 1 15) (+ base 32768))
+                (if (= (word_buffer_get base 2 15) (+ base 33280))
+                    (if (if (= (word_buffer_get base 3 15) 32)
+                            (= (word_buffer_get base 4 15) 256) 0)
+                        (if (= (word_buffer_get base 14 15) session)
+                            (if (if (= (word_buffer_get arena 1 4) (bca_slots))
+                                    (= (word_buffer_get arena 3 4) (bca_text_bytes)) 0)
+                                (let ((used (word_buffer_get arena 0 4)) (text (word_buffer_get arena 2 4)))
+                                    (if (if (< -1 used) (= (< (bca_slots) used) 0) 0)
+                                        (if (< -1 text) (= (< (bca_text_bytes) text) 0) 0) 0))
+                                0) 0) 0) 0) 0) 0)))
+
+(defn bcg_publish ((r :i64) (generation :i64)) :i64
+    (let ((base (bcg_base r generation 1)))
+        (if (< 0 base)
+            (let ((seal (+ base (bcg_seal_offset))) (arena (+ base (bcg_arena_offset)))
+                  (session (+ base (bcg_session_offset))))
+                ; Exact prebuilt prefix; no foreign pointer dereference here.
+                (if (if (bcg_extent_ok base) (bcg_zero seal 0 8) 0)
+                    (let ((a (word_buffer_set seal 1 8 r)) (b (word_buffer_set seal 2 8 generation))
+                          (c (word_buffer_set seal 3 8 arena)) (d (word_buffer_set seal 4 8 session))
+                          (e (word_buffer_set seal 5 8 (bcg_span))))
+                        (word_buffer_set seal 0 8 (bcg_tag)))
+                    -52))
+            -52)))
+
+(defn bcg_borrow_session ((r :i64) (generation :i64)) :i64
+    (let ((base (bcg_base r generation 2)))
+        (if (< 0 base)
+            (let ((seal (+ base (bcg_seal_offset))) (session (+ base (bcg_session_offset))))
+                (if (= (word_buffer_get seal 0 8) (bcg_tag))
+                    (if (if (= (word_buffer_get seal 1 8) r)
+                            (= (word_buffer_get seal 2 8) generation) 0)
+                        (if (if (= (word_buffer_get seal 3 8) (+ base (bcg_arena_offset)))
+                                (= (word_buffer_get seal 4 8) session) 0)
+                            (if (if (= (word_buffer_get seal 5 8) (bcg_span)) (bcg_zero seal 6 8) 0)
+                                (if (bcg_extent_ok base) session -52) -52) -52) -52) -52))
+            -52)))

@@ -9,6 +9,7 @@ case ${1:-} in
     --scalar-owner) profile=scalar-owner; shift ;;
     --active-probe) profile=active; shift ;;
     --timer-index-restart-probe) profile=timer-index-restart-probe; shift ;;
+    --boxed-candidate-geometry-probe) profile=boxed-candidate-geometry-probe; shift ;;
     --boxed-candidate-arena-probe) profile=boxed-candidate-arena-probe; shift ;;
     --boxed-indexed-timer-route) profile=boxed-indexed-timer-route; shift ;;
     --boxed-indexed-timer-owner) profile=boxed-indexed-timer-owner; shift ;;
@@ -116,6 +117,16 @@ cd "$work"
           (probe_cdr 2 "laxis_arena_cdr")
           (probe_closure 3 "laxis_native_closure_slot_new")))
         ".text\n.global main\n.set main,laxis_reader_boxed_candidate_arena_probe\n")))
+
+(defn emit-boxed-candidate-geometry-probe (src)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")
+          (gp_map 6 "mmap") (gp_unmap 2 "munmap")
+          (gp_stock_header 2 "laxis_reader_worker_child_header")
+          (gp_stock_arena 1 "laxis_reader_worker_child_arena")
+          (gp_stock_session 1 "laxis_reader_worker_program_session")
+          (gp_stock_slot 1 "laxis_reader_boxed_restart_owner_slot")))
+        ".text\n.global main\n.set main,laxis_reader_boxed_candidate_geometry_probe\n")))
 
 (defn indexed-timer-wrap (original alternate)
     (text+ ".global __wrap_" original "\n.set __wrap_" original ",laxis_reader_" alternate "\n"))
@@ -481,6 +492,9 @@ if [[ $profile == voice ]]; then
 )" > generated.S
 elif [[ $profile == structure ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
+)" > generated.S
+elif [[ $profile == boxed-candidate-geometry-probe ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-geometry-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_geometry}.lxs "$root/tests/native-boxed-candidate-geometry-probe.lxs")
 )" > generated.S
 elif [[ $profile == boxed-candidate-arena-probe ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-arena-probe "($(cat "$root/android-runtime/native_boxed_candidate_arena.lxs" "$root/tests/native-boxed-candidate-arena-probe.lxs")
