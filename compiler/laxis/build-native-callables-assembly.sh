@@ -5,10 +5,11 @@ profile=default
 case ${1:-} in
     --sparse-backing) profile=sparse; shift ;;
     --sparse-fixture) profile=fixture; shift ;;
+    --retained-worker-fixture) profile=retained; shift ;;
     --studio-reserve) profile=reserve; shift ;;
     --studio-sparse-boxes) profile=boxes; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--sparse-backing|--sparse-fixture|--studio-reserve|--studio-sparse-boxes] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--sparse-backing|--sparse-fixture|--retained-worker-fixture|--studio-reserve|--studio-sparse-boxes] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -16,11 +17,35 @@ managed="$root/integrated/managed"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
-{
+standalone_reader_sources() {
     for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
+}
+
+if [[ $profile == retained ]]; then
+    {
+        standalone_reader_sources
+        cat -- "$root/tests/native-worker-retained-fixture-driver.lxs"
+    } > compiler.lxs
+    runtime="$root/android-runtime"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-retained-fixture \
+        "($(cat "$runtime/native_worker_coordinator.lxs" "$runtime/native_worker_transport.lxs")
+)" "($(cat "$runtime/native_worker_environment.lxs")
+)" "($(cat "$runtime/native_worker_batch.lxs")
+)" "($(cat "$runtime/studio_sparse_owner_storage.lxs" "$runtime/studio_sparse_queue_ranges.lxs")
+)" "($(cat "$runtime/studio_sparse_queue_boxes.lxs")
+)" "($(cat "$runtime/studio_sparse_live_owner.lxs")
+)" "($(cat "$runtime/native_worker_retained_row.lxs" "$root/tests/native-worker-retained-row.lxs")
+)" > generated.S
+    test -s generated.S
+    sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
+    exit 0
+fi
+
+{
+    standalone_reader_sources
     if [[ $profile != default ]]; then
         cat <<'LXS'
 (defn sparse-platform-imports (profile)

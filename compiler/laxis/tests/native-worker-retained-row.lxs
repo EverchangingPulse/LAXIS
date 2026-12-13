@@ -1,0 +1,95 @@
+; Native fixture provides real Bionic pthread and mappings. First deferred
+; join and the first two child releases fail before calling the OS API.
+; The coordinator page is inaccessible before any retained-row calls.
+(defn retained_test_reap ((token :i64) (batch :i64)) :i64
+    (if (= (worker_retained_reap token batch 1) -52)
+        (if (= (worker_retained_reap token batch 0) -55)
+            (if (if (= (word_buffer_get token 0 11) 1) (= (fixture_release_attempts) 0) 0)
+                (if (= (worker_retained_reap token batch 0) -53)
+                    (if (if (= (word_buffer_get token 0 11) 2) (= (fixture_join_attempts) 2) 0)
+                        (if (= (worker_retained_reap token batch 0) -53)
+                            (if (= (worker_retained_reap token batch 0) 0)
+                                (if (if (= (word_buffer_get token 0 11) 3)
+                                        (= (word_buffer_get token 6 11) -55) 0)
+                                    (if (= (worker_retained_reap token batch 0) -50)
+                                        (if (if (= (fixture_join_attempts) 2)
+                                                (= (fixture_release_attempts) 3) 0) 0 15)
+                                        14)
+                                    13)
+                                12)
+                            19)
+                        11)
+                    10)
+                9)
+            8)
+        7))
+
+(defn retained_test_park ((token :i64) (batch :i64)) :i64
+    (let ((job (worker_batch_job batch 0)))
+        (let ((lease (word_buffer_get job 0 4)))
+            (if (= (worker_retained_park token batch 0 -55) 0)
+                (let ((changed (word_buffer_set job 0 4 (+ lease 32))))
+                    (if (= (worker_retained_reap token batch 0) -52)
+                        (let ((restored (word_buffer_set job 0 4 lease))
+                              (child (word_buffer_get token 5 11)))
+                            ; The frozen mapping, not a later mutable child
+                            ; provenance word, determines eventual cleanup.
+                            (let ((poisoned (word_buffer_set child 2310 2311 43)))
+                                (if (= (fixture_join_attempts) 0)
+                                    (retained_test_reap token batch) 6)))
+                        5))
+                4))))
+
+(defn retained_test_child ((sparse :i64)) :i64
+    (let ((child (if sparse (studio_sparse_owner_allocate 1 (worker_child_span_bytes))
+                          (fixture_map (worker_child_span_bytes)))))
+        (if (if sparse (< 0 child) 0)
+            (let ((arena (worker_child_arena child)))
+                (let ((a (word_buffer_set child 0 2311 arena))
+                      (b (word_buffer_set arena 1 4 (worker_child_arena_slots)))
+                      (c (word_buffer_set arena 3 4 (worker_child_arena_text_bytes))))
+                    (if (= (studio_sparse_env_attach child child) 0) child -53)))
+            child)))
+
+(defn retained_test_launch ((token :i64) (batch :i64) (child :i64) (state :i64)) :i64
+    (let ((job (worker_batch_job batch 0)))
+        (let ((record (worker_batch_record job)) (init (worker_state_init state)))
+            (let ((limit (worker_state_configure state 2 0))
+                  (env (word_buffer_set record 0 5 child))
+                  (phase (word_buffer_set record 3 5 2)))
+                (let ((lease (worker_transport_launch state job (fixture_entry_address) record)))
+                    (if (< 0 lease)
+                        (let ((published (word_buffer_set job 3 4 record))
+                              (blocked (fixture_revoke_parent state)))
+                            (if (= blocked 0) (retained_test_park token batch) 3))
+                        2))))))
+
+(defn retained_test_verify_unmap ((base :i64) (last :i64) (canary :i64) (result :i64)) :i64
+    (if (= result 0)
+        (if (if (= (fixture_mapped base) 0) (= (fixture_mapped last) 0) 0)
+            (if (= (word_buffer_get canary 0 1) 97) 0 17)
+            16)
+        result))
+
+(defn retained_test_mode ((sparse :i64)) :i64
+    (let ((token (fixture_map 4096)) (batch (fixture_map (worker_batch_span_bytes)))
+          (child (retained_test_child sparse)) (state (fixture_map 4096)) (canary (fixture_map 4096)))
+        (if (if (< 0 batch) (if (< 0 child) (if (< 0 state)
+                (if (< 0 token) (< 0 canary) 0) 0) 0) 0)
+            (let ((base (if sparse (- child (studio_sparse_owner_header)) child))
+                  (bytes (if sparse (worker_retained_sparse_bytes) (worker_child_span_bytes))))
+                (let ((last (bit-and (- (+ base bytes) 1) (- 0 (fixture_pagesize))))
+                      (expected (fixture_expected base bytes child))
+                      (sentinel (word_buffer_set canary 0 1 97)))
+                    (if (if (= (fixture_mapped base) 1) (= (fixture_mapped last) 1) 0)
+                        (let ((result (retained_test_launch token batch child state)))
+                            (retained_test_verify_unmap base last canary result))
+                        18)))
+            1)))
+
+(defn retained_test () :i64
+    (let ((plain (retained_test_mode 0)))
+        (if (= plain 0)
+            (let ((sparse (retained_test_mode 1)))
+                (if (= sparse 0) 0 (+ 60 sparse)))
+            plain)))

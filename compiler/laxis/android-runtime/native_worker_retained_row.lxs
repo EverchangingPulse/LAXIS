@@ -1,0 +1,127 @@
+; Private owner-only retention token for one started batch row.
+; [phase, batch, index, lease, pthread_t, child, initial-error, join-output,
+;  allocator kind (0=plain, 1=sparse), original mmap base, original mmap length].
+; Token and batch are separate trusted mappings. The stored job coordinator
+; may already be unmapped and is never read, followed, or adjusted here.
+(defn worker_retained_words () :i64 11)
+
+(defn worker_retained_span_valid ((base :i64) (words :i64)) :i64
+    ; One sparse mapping is larger than the trusted reader's one-span
+    ; ceiling. Check its contiguous halves without enlarging that ABI.
+    (if (< 0 words)
+        (if (< 1048576 words)
+            (if (word_buffer_valid base 1048576)
+                (word_buffer_valid (+ base 8388608) (- words 1048576)) 0)
+            (word_buffer_valid base words))
+        0))
+
+(defn worker_retained_disjoint ((a :i64) (aw :i64) (b :i64) (bw :i64)) :i64
+    (if (if (worker_retained_span_valid a aw) (worker_retained_span_valid b bw) 0)
+        (if (< a b) (= (< b (+ a (* 8 aw))) 0) (= (< a (+ b (* 8 bw))) 0))
+        0))
+
+(defn worker_retained_layout ((token :i64) (batch :i64) (index :i64)) :i64
+    (if (if (< index 0) 0 (< index 31))
+        (worker_retained_disjoint token (worker_retained_words)
+            batch (word_div (worker_batch_span_bytes) 8))
+        0))
+
+(defn worker_retained_sparse_bytes () :i64
+    (+ (+ (worker_child_span_bytes) (studio_sparse_owner_header)) (studio_owner_mapping_slack)))
+
+(defn worker_retained_extent_ok ((token :i64) (batch :i64) (base :i64) (bytes :i64)) :i64
+    (let ((words (word_div bytes 8)))
+        (if (worker_retained_disjoint token (worker_retained_words) base words)
+            (worker_retained_disjoint batch (word_div (worker_batch_span_bytes) 8) base words)
+            0)))
+
+(defn worker_retained_free_extent ((token :i64) (batch :i64) (child :i64) (kind :i64)
+                                   (base :i64) (bytes :i64)) :i64
+    (if (if (= kind 0) (if (= base child) (= bytes (worker_child_span_bytes)) 0)
+            (if (= kind 1) (if (= child (+ base (studio_sparse_owner_header)))
+                               (= bytes (worker_retained_sparse_bytes)) 0) 0))
+        (worker_retained_extent_ok token batch base bytes)
+        0))
+
+(defn worker_retained_publish_known ((token :i64) (batch :i64) (index :i64)
+                               (lease :i64) (thread :i64) (child :i64) (failed :i64) (kind :i64)) :i64
+        (let ((base (if (= kind 1) (- child (studio_sparse_owner_header)) child)))
+            (let ((bytes (if (= kind 1) (studio_owner_mapping_bytes base) (worker_child_span_bytes))))
+                (if (worker_retained_free_extent token batch child kind base bytes)
+                    (let ((b (word_buffer_set token 1 11 batch)) (i (word_buffer_set token 2 11 index))
+                          (l (word_buffer_set token 3 11 lease)) (t (word_buffer_set token 4 11 thread))
+                          (c (word_buffer_set token 5 11 child)) (e (word_buffer_set token 6 11 failed))
+                          (o (word_buffer_set token 7 11 0)) (k (word_buffer_set token 8 11 kind))
+                          (p (word_buffer_set token 9 11 base)) (n (word_buffer_set token 10 11 bytes)))
+                        (word_buffer_set token 0 11 1))
+                    -52))))
+
+(defn worker_retained_publish ((token :i64) (batch :i64) (index :i64)
+                               (lease :i64) (thread :i64) (child :i64) (failed :i64)) :i64
+    (if (worker_retained_extent_ok token batch child (worker_child_span_bytes))
+        (let ((provenance (word_buffer_get child (studio_sparse_env_slot) (studio_sparse_env_words))))
+            (if (if (= provenance 0) 1 (= provenance child))
+                (worker_retained_publish_known token batch index lease thread child failed
+                    (if (= provenance child) 1 0))
+                -52))
+        -52))
+
+(defn worker_retained_park ((token :i64) (batch :i64) (index :i64) (failed :i64)) :i64
+    (if (if (= failed -55) (worker_retained_layout token batch index) 0)
+        (let ((job (worker_batch_job batch index)))
+            (let ((record (worker_batch_record job)))
+                (let ((lease (word_buffer_get job 0 4)) (thread (word_buffer_get job 1 4))
+                      (child (word_buffer_get record 0 5)))
+                    (if (if (= (word_buffer_get token 0 11) 0)
+                            (if (= (word_buffer_get record 3 5) 2)
+                                (if (= (word_buffer_get job 3 4) record)
+                                    (if (if (< 0 lease) (< 0 (bit-and lease 31)) 0)
+                                        (if (= thread 0) 0 (< 0 child)) 0) 0) 0) 0)
+                        (worker_retained_publish token batch index lease thread child failed)
+                        -52))))
+        -52))
+
+(defn worker_retained_matches ((token :i64) (batch :i64) (index :i64)) :i64
+    (if (if (= (word_buffer_get token 1 11) batch) (= (word_buffer_get token 2 11) index) 0)
+        (let ((job (worker_batch_job batch index)))
+            (let ((record (worker_batch_record job)))
+                (if (if (= (word_buffer_get job 0 4) (word_buffer_get token 3 11))
+                        (= (word_buffer_get job 1 4) (word_buffer_get token 4 11)) 0)
+                    (if (if (= (word_buffer_get job 3 4) record) (= (word_buffer_get record 3 5) 2) 0)
+                        (let ((child (word_buffer_get token 5 11)))
+                            (if (= (word_buffer_get record 0 5) child)
+                                (worker_retained_free_extent token batch child
+                                    (word_buffer_get token 8 11) (word_buffer_get token 9 11)
+                                    (word_buffer_get token 10 11)) 0))
+                        0)
+                    0)))
+        0))
+
+(defn worker_retained_release ((token :i64)) :i64
+    ; One full-range attempt per reap. Do not recover addresses or the
+    ; allocator kind by reading the child's potentially released mapping.
+    (if (= (word_buffer_get token 0 11) 2)
+        (if (= (worker_platform_unmap (word_buffer_get token 9 11) (word_buffer_get token 10 11)) 0)
+            (word_buffer_set token 0 11 3)
+            -53)
+        -50))
+
+(defn worker_retained_reap ((token :i64) (batch :i64) (index :i64)) :i64
+    (if (if (worker_retained_layout token batch index)
+            (if (= (word_buffer_get token 1 11) batch)
+                (if (= (word_buffer_get token 2 11) index)
+                    (= (word_buffer_get token 6 11) -55) 0) 0) 0)
+        (let ((phase (word_buffer_get token 0 11)))
+            (if (= phase 3) -50
+                (if (if (= phase 1) 1 (= phase 2))
+                    (if (worker_retained_matches token batch index)
+                        (if (= phase 2) (worker_retained_release token)
+                            (if (= (worker_platform_join (word_buffer_get token 4 11) (+ token 56)) 0)
+                                ; Thread termination, not a particular returned guest
+                                ; value, authorizes disposal. No result is copied.
+                                (let ((joined (word_buffer_set token 0 11 2)))
+                                    (worker_retained_release token))
+                                (word_buffer_get token 6 11)))
+                        -52)
+                    -52)))
+        -52))
