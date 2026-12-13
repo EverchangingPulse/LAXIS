@@ -1,0 +1,247 @@
+; Owner-only checkpoint transport. No pathname or unscoped reference enters
+; the scanner. All source spans are offsets into the immutable caller buffer;
+; this pass builds no tree and copies no conversation/history strings.
+
+(defn checkpoint_address ((raw :i64)) :i64
+    ; AArch64 Bionic can return tagged pointers. Normalize only for range
+    ; arithmetic; actual reads and writes keep the caller's tag.
+    (bit-and raw 72057594037927935))
+
+(defn checkpoint_positive_span ((base :i64) (size :i64)) :i64
+    (let ((address (checkpoint_address base)))
+        (if (< 0 address)
+            (if (< 0 size) (< (+ address size) 72057594037927936) 0) 0)))
+
+(defn checkpoint_disjoint ((a :i64) (n :i64) (b :i64) (m :i64)) :i64
+    (let ((left (checkpoint_address a)) (right (checkpoint_address b)))
+        (if (< right (+ left n)) (= (< left (+ right m)) 0) 1)))
+
+(defn checkpoint_scope_byte ((byte :i64)) :i64
+    (if (= byte 45) 1
+        (if (= byte 95) 1
+            (if (if (< 47 byte) (< byte 58) 0) 1
+                (if (if (< 64 byte) (< byte 91) 0) 1
+                    (if (< 96 byte) (< byte 123) 0))))))
+
+(defn checkpoint_scope_valid ((source :i64) (size :i64) (at :i64)) :i64
+    (if (= at size) 1
+        (if (checkpoint_scope_byte (literal_byte source at))
+            (checkpoint_scope_valid source size (+ at 1)) 0)))
+
+(defn checkpoint_ref_valid ((source :i64) (at :i64)) :i64
+    (if (= at 53) 1
+        (let ((byte (literal_byte source at)))
+            (if (if (< at 21) (= byte (literal_byte "@laxis-checkpoint-v1:" at))
+                    (if (if (< 47 byte) (< byte 58) 0) 1
+                        (if (< 96 byte) (< byte 103) 0)))
+                (checkpoint_ref_valid source (+ at 1)) 0))))
+
+(defn checkpoint_name_bytes ((out :i64) (scope :i64) (size :i64)
+                              (reference :i64) (at :i64)) :i64
+    (if (= at (+ size 44)) (checkpoint_store_byte out at 0)
+        (let ((written (checkpoint_store_byte out at
+                         (if (< at size) (literal_byte scope at)
+                             (if (< at (+ size 12)) (literal_byte ".checkpoint-" (- at size))
+                                 (literal_byte reference (+ (- at (+ size 12)) 21)))))))
+            (checkpoint_name_bytes out scope size reference (+ at 1)))))
+
+; Accept a scope and a validated checkpoint generation, never a caller path.
+; Return basename length or -52. Leave the caller's output on failed admission.
+(defn studio_checkpoint_basename ((scope :i64) (scope_size :i64) (reference :i64)
+                                  (reference_size :i64) (out :i64) (capacity :i64)) :i64
+    (if (if (< 0 scope_size) (if (< scope_size 129) (= reference_size 53) 0) 0)
+        (let ((required (+ scope_size 45)))
+            (if (if (< capacity required) 0
+                    (if (checkpoint_positive_span scope scope_size)
+                        (if (checkpoint_positive_span reference reference_size)
+                            (checkpoint_positive_span out required) 0) 0))
+                (if (if (checkpoint_disjoint scope scope_size out required)
+                        (if (checkpoint_disjoint reference reference_size out required)
+                            (if (checkpoint_scope_valid scope scope_size 0)
+                                (checkpoint_ref_valid reference 0) 0) 0) 0)
+                    (let ((saved (checkpoint_name_bytes out scope scope_size reference 0)))
+                        (- required 1))
+                    -52)
+                -52))
+        -52))
+
+(defn checkpoint_white ((byte :i64)) :i64
+    (if (= byte 32) 1 (if (< 8 byte) (< byte 14) 0)))
+
+(defn checkpoint_comment ((source :i64) (size :i64) (at :i64)) :i64
+    (if (= at size) at
+        (if (= (literal_byte source at) 10) (+ at 1)
+            (checkpoint_comment source size (+ at 1)))))
+
+(defn checkpoint_gap ((source :i64) (size :i64) (at :i64)) :i64
+    (if (= at size) at
+        (let ((byte (literal_byte source at)))
+            (if (checkpoint_white byte) (checkpoint_gap source size (+ at 1))
+                (if (= byte 59)
+                    (checkpoint_gap source size (checkpoint_comment source size (+ at 1)))
+                    at)))))
+
+(defn checkpoint_break ((byte :i64)) :i64
+    (if (checkpoint_white byte) 1
+        (if (= byte 34) 1
+            (if (= byte 40) 1 (if (= byte 41) 1
+                (if (= byte 91) 1 (if (= byte 93) 1 (= byte 59))))))))
+
+(defn checkpoint_hex ((byte :i64)) :i64
+    (if (if (< 47 byte) (< byte 58) 0) (- byte 48)
+        (if (if (< 64 byte) (< byte 71) 0) (- byte 55)
+            (if (if (< 96 byte) (< byte 103) 0) (- byte 87) -1))))
+
+(defn checkpoint_hex_value ((source :i64) (size :i64) (at :i64)
+                            (left :i64) (value :i64)) :i64
+    (if (= left 0) value
+        (if (< at size)
+            (let ((digit (checkpoint_hex (literal_byte source at))))
+                (if (< digit 0) -52
+                    (checkpoint_hex_value source size (+ at 1) (- left 1)
+                        (+ (* value 16) digit))))
+            -52)))
+
+(defn checkpoint_escape_pair ((source :i64) (size :i64) (at :i64)) :i64
+    (if (< (+ at 5) size)
+        (if (if (= (literal_byte source at) 92)
+                (= (literal_byte source (+ at 1)) 117) 0)
+            (let ((low (checkpoint_hex_value source size (+ at 2) 4 0)))
+                (if (if (< 56319 low) (< low 57344) 0) (+ at 6) -52))
+            -52) -52))
+
+(defn checkpoint_escape_unicode ((source :i64) (size :i64) (at :i64)
+                                 (width :i64)) :i64
+    (let ((scalar (checkpoint_hex_value source size at width 0)))
+        (if (if (< scalar 0) 1 (< 1114111 scalar)) -52
+            (if (< scalar 55296) (+ at width)
+                (if (< scalar 56320)
+                    (if (= width 4) (checkpoint_escape_pair source size (+ at width)) -52)
+                    (if (< scalar 57344) -52 (+ at width)))))))
+
+(defn checkpoint_escape ((source :i64) (size :i64) (at :i64)) :i64
+    (if (< at size)
+        (let ((byte (literal_byte source at)))
+            (if (= byte 117) (checkpoint_escape_unicode source size (+ at 1) 4)
+                (if (= byte 85) (checkpoint_escape_unicode source size (+ at 1) 8)
+                    (if (if (= byte 34) 1 (if (= byte 92) 1 (if (= byte 110) 1
+                            (if (= byte 114) 1 (if (= byte 116) 1
+                                (if (= byte 98) 1 (= byte 102)))))))
+                        (+ at 1) -52))))
+        -52))
+
+(defn checkpoint_quote ((source :i64) (size :i64) (at :i64)) :i64
+    (if (< at size)
+        (let ((byte (literal_byte source at)))
+            (if (= byte 34) (+ at 1)
+                (if (= byte 92)
+                    (let ((next (checkpoint_escape source size (+ at 1))))
+                        (if (< next 0) next (checkpoint_quote source size next)))
+                    (checkpoint_quote source size (+ at 1)))))
+        -52))
+
+(defn checkpoint_atom ((source :i64) (size :i64) (at :i64)) :i64
+    (if (= at size) at
+        (let ((byte (literal_byte source at)))
+            (if (checkpoint_break byte) at
+                (if (if (= byte 0) 1 (if (= byte 39) 1 (if (= byte 96) 1 (= byte 44))))
+                    -52 (checkpoint_atom source size (+ at 1)))))))
+
+(defn checkpoint_dot ((source :i64) (size :i64) (at :i64)) :i64
+    (if (= (literal_byte source at) 46)
+        (if (= (+ at 1) size) 1 (checkpoint_break (literal_byte source (+ at 1))))
+        0))
+
+(defn checkpoint_dotted_tail ((source :i64) (size :i64) (at :i64)
+                               (close :i64) (depth :i64)) :i64
+    (let ((start (checkpoint_gap source size at)))
+        (if (< start size)
+            (if (checkpoint_dot source size start) -52
+                (let ((end (checkpoint_value source size start depth)))
+                    (if (< end 0) end
+                        (let ((last (checkpoint_gap source size end)))
+                            (if (< last size)
+                                (if (= (literal_byte source last) close) (+ last 1) -52) -52)))))
+            -52)))
+
+(defn checkpoint_list ((source :i64) (size :i64) (at :i64)
+                        (close :i64) (depth :i64) (has_item :i64)) :i64
+    (let ((start (checkpoint_gap source size at)))
+        (if (< start size)
+            (let ((byte (literal_byte source start)))
+                (if (= byte close) (+ start 1)
+                    (if (checkpoint_dot source size start)
+                        (if has_item (checkpoint_dotted_tail source size (+ start 1) close depth) -52)
+                        (let ((end (checkpoint_value source size start depth)))
+                            (if (< end 0) end (checkpoint_list source size end close depth 1))))))
+            -52)))
+
+(defn checkpoint_value ((source :i64) (size :i64) (at :i64) (depth :i64)) :i64
+    (if (if (< at size) (< depth 128) 0)
+        (let ((byte (literal_byte source at)))
+            (if (= byte 34) (checkpoint_quote source size (+ at 1))
+                (if (= byte 40) (checkpoint_list source size (+ at 1) 41 (+ depth 1) 0)
+                    (if (= byte 91) (checkpoint_list source size (+ at 1) 93 (+ depth 1) 0)
+                        (let ((end (checkpoint_atom source size at)))
+                            (if (= end at) -52 end)))))) -52))
+
+(defn checkpoint_remember ((out :i64) (index :i64) (start :i64) (end :i64)) :i64
+    (let ((slot (if (= index 6) 2 (if (= index 10) 4 (if (= index 11) 6 0)))))
+        (if (= slot 0) 0
+            (let ((a (word_buffer_set out slot 8 start)))
+                (word_buffer_set out (+ slot 1) 8 end)))))
+
+(defn checkpoint_journal_rows ((source :i64) (size :i64) (out :i64) (at :i64)
+                                (close :i64) (index :i64) (rows :i64)) :i64
+    (let ((start (checkpoint_gap source size at)))
+        (if (< start size)
+            (if (= index rows)
+                (if (= (literal_byte source start) close)
+                    (if (= (checkpoint_gap source size (+ start 1)) size) 0 -52) -52)
+                (if (checkpoint_dot source size start) -52
+                    (let ((end (checkpoint_value source size start 1)))
+                        (if (< end 0) end
+                            (let ((saved (checkpoint_remember out index start end)))
+                                (checkpoint_journal_rows source size out end close (+ index 1) rows))))))
+            -52)))
+
+(defn checkpoint_journal ((source :i64) (size :i64) (work :i64) (at :i64)
+                            (close :i64)) :i64
+    (let ((start (checkpoint_gap source size at)))
+        (if (< start size)
+            (let ((end (checkpoint_value source size start 1)))
+                (if (= end (+ start 1))
+                    (let ((version (- (literal_byte source start) 48)))
+                        (if (if (< 0 version) (< version 6) 0)
+                            (let ((status (checkpoint_journal_rows source size work end close 1 (+ version 8))))
+                                (if (< status 0) status (word_buffer_set work 0 8 version))) -52))
+                    -52))
+            -52)))
+
+(defn checkpoint_reset ((buffer :i64) (at :i64)) :i64
+    (if (= at 8) 0
+        (let ((saved (word_buffer_set buffer at 8 0))) (checkpoint_reset buffer (+ at 1)))))
+
+(defn checkpoint_publish ((work :i64) (out :i64) (at :i64)) :i64
+    (if (= at 8) 0
+        (let ((saved (word_buffer_set out at 8 (word_buffer_get work at 8))))
+            (checkpoint_publish work out (+ at 1)))))
+
+; out words: version, reserved 0, pending start/end, context start/end, goal
+; start/end. Absent fields are [0 0]. Return -53 for byte budget and -52 for
+; malformed framing. Invalid input never publishes a partial plan.
+(defn studio_checkpoint_scan ((source :i64) (size :i64) (out :i64) (work :i64)) :i64
+    (if (< 8388608 size) -53
+        (if (if (word_buffer_valid out 8)
+                (if (checkpoint_positive_span source size)
+                    (checkpoint_disjoint source size out 64) 0) 0)
+            (let ((start (checkpoint_gap source size 0)))
+                (if (< start size)
+                    (let ((opening (literal_byte source start)) (cleared (checkpoint_reset work 0)))
+                        (if (if (= opening 40) 1 (= opening 91))
+                            (let ((status (checkpoint_journal source size work (+ start 1)
+                                             (if (= opening 40) 41 93))))
+                                (if (< status 0) status (checkpoint_publish work out 0)))
+                            -52))
+                    -52))
+            -52)))

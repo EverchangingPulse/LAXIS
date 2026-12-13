@@ -55,6 +55,10 @@
         (sj_export "Java_org_nativelisp_studio_StudioActivity_nativeRequestLinked" "laxis_reader_sj_request")
         (sj_export "Java_org_nativelisp_studio_StudioActivity_nativeReadDiagnosticsLinked" "laxis_reader_sj_query")
         (sj_export "Java_org_nativelisp_studio_StudioActivity_nativeCloseLinked" "laxis_reader_sj_close")
+        (sj_export "Java_org_nativelisp_studio_ChatGptConnection_nativeSavedGoal" "laxis_reader_sj_saved_goal")
+        (sj_label "laxis_sj_goal_text_view")
+        "    stp x2,x30,[sp,#-16]!\n    bl laxis_arena_text_view\n"
+        "    ldp x2,x30,[sp],#16\n    str x1,[x2,#8]\n    ret\n"
         ".p2align 2\n.global laxis_platform_read_memory\n.hidden laxis_platform_read_memory\n"
         ".type laxis_platform_read_memory,%function\nlaxis_platform_read_memory:\n"
         "    stp x29, x30, [sp, #-64]!\n    add x1, sp, #16\n    bl laxis_reader_sj_read_memory\n"
@@ -70,6 +74,10 @@
         (arm64-standalone-reader-unit (read source)
             '((native_buffer_capability 0 "")
               (sj_byte 2 "laxis_aot_byte")
+              (sj_goal_arena_init 4 "laxis_arena_init")
+              (sj_goal_env_init 6 "laxis_environment_init")
+              (sj_goal_checkpoint 3 "laxis_studio_checkpoint_goal_view")
+              (sj_goal_text_view 3 "laxis_sj_goal_text_view")
               (sj_zero 3 "memchr")
               (sj_memcpy 3 "memcpy")
               (sj_map 6 "mmap")

@@ -1,0 +1,22 @@
+(defn emit-agent-checkpoint-goal (source)
+    (list true
+        (text+
+            (arm64-standalone-reader-unit (read source)
+                '((native_buffer_capability 0 "")
+                  (checkpoint_shared_gap 3 "laxis_reader_checkpoint_gap")
+                  (checkpoint_shared_value 4 "laxis_reader_checkpoint_value")
+                  (checkpoint_goal_text_p 2 "laxis_reader_goal_view_text_p")
+                  (checkpoint_goal_output 5 "laxis_reader_goal_view_result")
+                  (checkpoint_goal_saved 3 "laxis_reader_goal_view_saved")
+                  (checkpoint_goal_git_p 2 "laxis_reader_goal_view_git_p")
+                  (checkpoint_goal_allocate 2 "laxis_reader_preference_reader_allocate")
+                  (checkpoint_goal_parse 6 "laxis_reader_preference_reader_parse")
+                  (checkpoint_goal_release 1 "free")
+                  (checkpoint_goal_scan 3 "laxis_studio_checkpoint_scan")))
+            ".text\n.p2align 2\n"
+            ".global laxis_studio_checkpoint_goal_view\n.hidden laxis_studio_checkpoint_goal_view\n"
+            ".type laxis_studio_checkpoint_goal_view,%function\nlaxis_studio_checkpoint_goal_view:\n"
+            "    str x30,[sp,#-128]!\n    add x3,sp,#8\n"
+            "    bl laxis_reader_studio_checkpoint_goal_view\n    ldr x30,[sp],#128\n    ret\n"
+            ".size laxis_studio_checkpoint_goal_view,.-laxis_studio_checkpoint_goal_view\n"
+            ".hidden laxis_reader_studio_checkpoint_goal_view\n")))

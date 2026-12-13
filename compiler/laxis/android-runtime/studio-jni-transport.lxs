@@ -207,3 +207,33 @@
                     (let ((unlocked (sj_unlock gate))) (sj_destroy owner)))
                 0))
         0))
+
+; The saved-goal request has its own disposable arena and doesn't use the
+; ordinary dispatcher input limit or the live Studio owner. Java passes the
+; authenticated, selected conversation's checkpoint bytes, not a path.
+(defn sj_goal_reply ((jni :i64) (memory :i64) (arena :i64) (value :i64)) :i64
+    (let ((data (sj_goal_text_view arena value memory)))
+        (let ((length (word_buffer_get memory 1 2)))
+            (if (if (< 0 length) (if (< length 262145) (if data 1 0) 0) 0)
+                (let ((reply (sj_new_bytes jni length)))
+                    (if (= reply 0) 0
+                        (let ((written (sj_set_bytes jni reply length data)))
+                            (if (= (sj_exception jni) 0) reply 0)))) 0))))
+
+(defn sj_goal_stage ((jni :i64) (array :i64) (memory :i64)) :i64
+    (let ((arena (+ memory 20480)) (env (+ memory 64)) (snapshot (+ memory 286720)))
+        (let ((size (sj_copy jni array 8388608 snapshot)))
+            (if (< size 0) 0
+                (if (= (sj_goal_arena_init arena 264224 64 262144) 0)
+                    (if (= (sj_goal_env_init env arena (+ memory 18624) 16 (+ memory 18944) 32) 0)
+                        (let ((value (sj_goal_checkpoint env snapshot size)))
+                            (if (< 0 value) (sj_goal_reply jni memory arena value) 0))
+                        0) 0)))))
+
+(defn sj_saved_goal ((jni :i64) (type :i64) (array :i64)) :i64
+    (if (= array 0) 0
+        (let ((memory (sj_map 0 8675328 3 34 -1 0)))
+            (if (< 0 memory)
+                (let ((reply (sj_goal_stage jni array memory)))
+                    (let ((released (sj_unmap memory 8675328))) reply))
+                0))))

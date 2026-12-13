@@ -1,0 +1,215 @@
+; Owner-only view of a parsed checkpoint. Do not bind a guest function, run
+; the historical agent restore, or read a path supplied by the editor.
+; The request owner must pass the selected account/project checkpoint, and
+; parse exactly one non-evaluated datum; 0 means no checkpoint was present.
+(defn goal_view_length ((arena :i64) (node :i64) (n :i64)) :i64
+    (if (= node 0) n
+        (if (= (arena_kind arena node) 2)
+            (goal_view_length arena (arena_cdr arena node) (+ n 1)) -52)))
+
+(defn goal_view_at ((arena :i64) (node :i64) (i :i64)) :i64
+    (if (= (arena_kind arena node) 2)
+        (if (= i 0) (arena_car arena node)
+            (goal_view_at arena (arena_cdr arena node) (- i 1)))
+        -52))
+
+(defn goal_view_text_p ((arena :i64) (node :i64)) :i64
+    (if (< 0 node) (arena_quoted_text arena node) 0))
+
+(defn goal_view_texts_p ((arena :i64) (nodes :i64)) :i64
+    (if (= nodes 0) 1
+        (if (= (arena_kind arena nodes) 2)
+            (if (goal_view_text_p arena (arena_car arena nodes))
+                (goal_view_texts_p arena (arena_cdr arena nodes)) 0)
+            0)))
+
+(defn goal_view_context_p ((arena :i64) (context :i64)) :i64
+    (if (= (goal_view_length arena context 0) 3)
+        (if (goal_view_text_p arena (goal_view_at arena context 0))
+            (if (goal_view_text_p arena (goal_view_at arena context 1))
+                (goal_view_texts_p arena (goal_view_at arena context 2)) 0) 0)
+        0))
+
+(defn goal_view_git_prefix ((arena :i64) (node :i64) (at :i64)
+                            (prefix :i64) (step :i64)) :i64
+    (let ((size (if prefix 8 19)))
+        (if (= step size) at
+            (let ((scalar (goal_text_next arena node at)))
+                (if (< scalar 0) -52
+                    (if (= (bit-and scalar 2097151)
+                           (if prefix (literal_byte "chatgpt/" step)
+                               (literal_byte "https://github.com/" step)))
+                        (goal_view_git_prefix arena node (word_div scalar 2097152) prefix (+ step 1))
+                        -52))))))
+
+(defn goal_view_git_text ((arena :i64) (node :i64) (kind :i64)
+                          (pos :i64) (end :i64) (previous :i64)) :i64
+    (if (= pos end) 1
+        (if (< end pos) 0
+            (let ((scalar (goal_text_next arena node pos)))
+                (if (< scalar 0) 0
+                    (let ((cp (bit-and scalar 2097151)))
+                        (if (if (= kind 0) (= cp 124)
+                                (if (= cp 32) 1
+                                    (if (= kind 1)
+                                        (if (= cp 64) 1 (if (= cp 63) 1 (= cp 35)))
+                                        (if (= cp 124) 1
+                                            (if (if (= cp 46) (= previous 46) 0) 1
+                                                (if (= cp 123) (= previous 64) 0))))))
+                            0
+                            (goal_view_git_text arena node kind (word_div scalar 2097152) end cp))))))))
+
+(defn goal_view_git_p ((arena :i64) (tracking :i64)) :i64
+    (if (= (goal_view_length arena tracking 0) 3)
+        (if (goal_view_texts_p arena tracking)
+            (let ((repo (goal_view_at arena tracking 0)) (origin (goal_view_at arena tracking 1))
+                  (branch (goal_view_at arena tracking 2)))
+                (let ((end_repo (- (goal_lexeme_length arena repo) 1))
+                      (end_origin (- (goal_lexeme_length arena origin) 1))
+                      (end_branch (- (goal_lexeme_length arena branch) 1))
+                      (origin_start (goal_view_git_prefix arena origin 1 0 0))
+                      (branch_start (goal_view_git_prefix arena branch 1 1 0)))
+                    (if (if (< 1 end_repo) (if (< 0 origin_start)
+                            (if (< 0 branch_start) (< branch_start end_branch) 0) 0) 0)
+                        (if (goal_view_git_text arena repo 0 1 end_repo 0)
+                            (if (goal_view_git_text arena origin 1 origin_start end_origin 0)
+                                (goal_view_git_text arena branch 2 branch_start end_branch 0) 0) 0)
+                        0))) 0) 0))
+
+(defn goal_view_legacy ((env :i64) (arena :i64) (root :i64) (version :i64)) :i64
+    (let ((context (if (= version 3) (goal_view_at arena root 10) 0))
+          (pending (goal_view_at arena root 6)))
+        (if (goal_view_text_p arena pending)
+            (if (if (= context 0) 1 (if (goal_view_context_p arena context) 1
+                                      (goal_view_git_p arena context)))
+                (goal_view_result env arena pending 0 0) -52)
+            -52)))
+
+(defn goal_view_version ((arena :i64) (root :i64)) :i64
+    ; The canonical journal writer emits one exact decimal version token.
+    (let ((size (goal_view_length arena root 0)) (token (goal_view_at arena root 0)))
+        (if (= (goal_lexeme_length arena token) 1)
+            (let ((version (- (goal_lexeme_byte arena token 0) 48)))
+                (if (if (< 0 version) (< version 6) 0)
+                    (if (= size (+ version 8)) version -52) -52)) -52)))
+
+(defn goal_view_scan ((arena :i64) (rows :i64) (done :i64)) :i64
+    (if (= rows 0) done
+        (if (= (arena_kind arena rows) 2)
+            (let ((row (arena_car arena rows)))
+                (if (= (goal_view_length arena row 0) 3)
+                    (if (if (goal_view_text_p arena (goal_view_at arena row 0))
+                            (if (goal_view_text_p arena (goal_view_at arena row 1))
+                                (goal_view_text_p arena (goal_view_at arena row 2)) 0) 0)
+                        (goal_view_scan arena (arena_cdr arena rows)
+                            (+ done (quoted_eq arena (goal_view_at arena row 1) "evidence-linked")))
+                        -52) -52))
+            -52)))
+
+(defn goal_view_put_literal ((sink :i64) (prefix :i64) (at :i64)) :i64
+    (let ((byte (literal_byte prefix at)))
+        (if (= byte 0) 0
+            (let ((written (goal_sink_byte sink byte)))
+                (if (< written 0) written (goal_view_put_literal sink prefix (+ at 1)))))))
+
+(defn goal_view_literal ((sink :i64) (id :i64)) :i64
+    (goal_view_put_literal sink (goal_literal_address id) 0))
+
+(defn goal_view_put_text ((arena :i64) (node :i64) (sink :i64) (pos :i64)
+                          (end :i64)) :i64
+    (if (= pos end) 0
+        (if (< end pos) -52
+            (let ((scalar (goal_text_next arena node pos)))
+                (if (< scalar 0) -52
+                    (let ((status (goal_utf8 sink (bit-and scalar 2097151))))
+                        (if (< status 0) status
+                            (goal_view_put_text arena node sink (word_div scalar 2097152) end))))))))
+
+(defn goal_view_text ((arena :i64) (node :i64) (sink :i64)) :i64
+    (goal_view_put_text arena node sink 1 (- (goal_lexeme_length arena node) 1)))
+
+(defn goal_view_number ((sink :i64) (value :i64)) :i64
+    (let ((prefix (if (< value 10) 0 (goal_view_number sink (word_div value 10)))))
+        (if (< prefix 0) prefix (goal_sink_byte sink (+ 48 (word_rem value 10))))))
+
+(defn goal_view_render_row ((arena :i64) (row :i64) (sink :i64)) :i64
+    (let ((target (goal_view_text arena (goal_view_at arena row 0) sink)))
+        (if (< target 0) target
+            (let ((prefix (goal_view_literal sink 6)))
+                (if (< prefix 0) prefix
+                    (let ((state (goal_view_text arena (goal_view_at arena row 1) sink)))
+                        (if (< state 0) state
+                            (let ((suffix (goal_view_literal sink 7)))
+                                (if (< suffix 0) suffix
+                                    (goal_view_text arena (goal_view_at arena row 2) sink))))))))))
+
+(defn goal_view_render_rows ((arena :i64) (rows :i64) (sink :i64) (first :i64)) :i64
+    (if (= rows 0) 0
+        (let ((sep (if first 0 (goal_sink_byte sink 10))))
+            (if (< sep 0) sep
+                (let ((status (goal_view_render_row arena (arena_car arena rows) sink)))
+                    (if (< status 0) status
+                        (goal_view_render_rows arena (arena_cdr arena rows) sink 0)))))))
+
+(defn goal_view_totals ((sink :i64) (done :i64) (total :i64)) :i64
+    (let ((prefix (goal_view_literal sink 3)))
+        (if (< prefix 0) prefix
+            (let ((n (goal_view_number sink done)))
+                (if (< n 0) n
+                    (let ((separator (goal_sink_byte sink 47)))
+                        (if (< separator 0) separator
+                            (let ((size (goal_view_number sink total)))
+                                (if (< size 0) size (goal_view_literal sink 4))))))))))
+
+(defn goal_view_render ((arena :i64) (objective :i64) (state :i64)
+                        (rows :i64) (done :i64) (sink :i64)) :i64
+    (if (= (goal_lexeme_length arena objective) 2) (goal_view_literal sink 0)
+        (let ((prefix (goal_view_literal sink 1)))
+            (if (< prefix 0) prefix
+                (let ((goal (goal_view_text arena objective sink)))
+                    (if (< goal 0) goal
+                        (let ((state_label (goal_view_literal sink 2)))
+                            (if (< state_label 0) state_label
+                                (let ((status (if state (goal_view_text arena state sink)
+                                                  (goal_view_literal sink 5))))
+                                    (if (< status 0) status
+                                        (let ((totals (goal_view_totals sink done
+                                                          (goal_view_length arena rows 0))))
+                                            (if (< totals 0) totals
+                                                (goal_view_render_rows arena rows sink 1)))))))))))))
+
+(defn goal_view_result ((env :i64) (arena :i64) (objective :i64) (state :i64)
+                        (rows :i64)) :i64
+    (let ((done (if objective (if (= (goal_lexeme_length arena objective) 2)
+                                     (if (< (goal_view_length arena rows 0) 0) -52 0)
+                                     (goal_view_scan arena rows 0)) 0)))
+        (if (< done 0) done
+            (let ((sink (goal_sink_new)))
+                (if (= sink 0) -53
+                    (goal_sink_done env sink
+                        (if objective (goal_view_render arena objective state rows done sink)
+                            (goal_view_literal sink 0))))))))
+
+(defn goal_view_saved ((env :i64) (arena :i64) (goal :i64)) :i64
+    (if (= (goal_view_length arena goal 0) 5)
+        (let ((objective (goal_view_at arena goal 0))
+              (steering (goal_view_at arena goal 1))
+              (rows (goal_view_at arena goal 2))
+              (evidence (goal_view_at arena goal 3))
+              (state (goal_view_at arena goal 4)))
+            (if (if (goal_view_text_p arena objective)
+                    (if (goal_view_text_p arena state)
+                        (if (< -1 (goal_view_length arena steering 0))
+                            (< -1 (goal_view_length arena evidence 0)) 0) 0) 0)
+                (goal_view_result env arena objective state rows) -52))
+        -52))
+
+(defn studio_agent_goal_view ((env :i64) (arena :i64) (root :i64)) :i64
+    (if (= arena 0)
+        (if (= root 0) (goal_view_result env 0 0 0 0) -52)
+        (let ((version (goal_view_version arena root)))
+            (if (< version 0) version
+                (if (< version 4)
+                    (goal_view_legacy env arena root version)
+                    (if (goal_view_context_p arena (goal_view_at arena root 10))
+                        (goal_view_saved env arena (goal_view_at arena root 11)) -52))))))

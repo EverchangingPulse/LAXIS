@@ -99,6 +99,28 @@ final class ChatJournalStore {
         return new String(Files.readAllBytes(file),StandardCharsets.UTF_8);
     }
 
+    synchronized byte[] readGoalCheckpoint(String scope,String stored)throws IOException {
+        if(!stored.startsWith(CHECKPOINT_PREFIX)){
+            byte[] bytes=stored.getBytes(StandardCharsets.UTF_8);
+            if(bytes.length>CHECKPOINT_LIMIT)throw new IOException("Recovery checkpoint exceeds file storage limit");
+            return bytes;
+        }
+        Path file=checkpointPath(scope,stored);
+        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("Recovery checkpoint is missing or is not a regular file");
+        try(java.nio.channels.SeekableByteChannel channel=Files.newByteChannel(file,StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS)){
+            long length=channel.size();
+            if(length<0||length>CHECKPOINT_LIMIT)throw new IOException("Recovery checkpoint exceeds file storage limit");
+            java.nio.ByteBuffer bytes=java.nio.ByteBuffer.allocate((int)length);
+            while(bytes.hasRemaining()){
+                if(channel.read(bytes)<=0)throw new IOException("Recovery checkpoint changed while reading");
+            }
+            if(channel.read(java.nio.ByteBuffer.allocate(1))!=-1||channel.size()!=length)
+                throw new IOException("Recovery checkpoint changed while reading");
+            return bytes.array();
+        }
+    }
+
     synchronized void pruneCheckpoints(String scope,String reference)throws IOException {
         Path current=checkpointPath(scope,reference);
         try(DirectoryStream<Path> entries=Files.newDirectoryStream(root,scope+".checkpoint-*")){

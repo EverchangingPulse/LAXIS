@@ -1,0 +1,23 @@
+(defn emit-agent-goal-view (source)
+    (list true
+        (text+
+            (arm64-standalone-reader-unit (read source)
+                '((goal_lexeme_length 2 "laxis_arena_lexeme_length")
+                  (goal_lexeme_byte 3 "laxis_arena_lexeme_byte")
+                  (goal_text_next 3 "laxis_reader_layout_text_next")
+                  (goal_utf8 2 "laxis_reader_native_utf8_emit")
+                  (goal_sink_byte 2 "laxis_native_text_sink_byte")
+                  (goal_sink_new 0 "laxis_native_text_sink_new")
+                  (goal_sink_done 3 "laxis_native_text_sink_done")
+                  (goal_literal_address 1 ".Lgoal_literal_address")))
+            ".text\n.p2align 2\n.Lgoal_literal_address:\n"
+            "    adrp x9,.Lgoal_literals\n    add x9,x9,:lo12:.Lgoal_literals\n"
+            "    add x0,x9,x0,lsl #6\n    ret\n"
+            ".pushsection .rodata\n.p2align 6\n.Lgoal_literals:\n"
+            (apply text+
+                (map (fn (text) (text+ ".asciz \"" text "\"\n.balign 64\n"))
+                    '("No saved goal for this conversation." "Goal: " "\\nState: " "\\nCriteria: "
+                      " evidence-linked\\n" "running" " [" "] ")))
+            ".popsection\n"
+            ".global laxis_studio_agent_goal_view\n.hidden laxis_studio_agent_goal_view\n"
+            ".set laxis_studio_agent_goal_view,laxis_reader_studio_agent_goal_view\n")))

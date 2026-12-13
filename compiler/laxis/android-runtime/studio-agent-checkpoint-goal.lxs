@@ -1,0 +1,103 @@
+; Bridge from a scoped immutable Java snapshot to the owner-only projection.
+; The scan consumes the full journal, including large unrelated fields; only
+; pending/goal (and a bounded v3 Git metadata candidate) becomes an arena.
+(defn checkpoint_goal_quote_end ((source :i64) (size :i64) (at :i64)) :i64
+    (let ((start (checkpoint_shared_gap source size at)))
+        (if (< start size)
+            (if (= (literal_byte source start) 34)
+                (checkpoint_shared_value source size start 1) -52)
+            -52)))
+
+(defn checkpoint_goal_context_strings ((source :i64) (size :i64) (at :i64)
+                                        (close :i64)) :i64
+    (let ((start (checkpoint_shared_gap source size at)))
+        (if (< start size)
+            (if (= (literal_byte source start) close) (+ start 1)
+                (let ((next (checkpoint_goal_quote_end source size start)))
+                    (if (< next 0) next
+                        (checkpoint_goal_context_strings source size next close))))
+            -52)))
+
+(defn checkpoint_goal_nil ((source :i64) (start :i64) (end :i64)) :i64
+    (if (= (- end start) 3)
+        (if (= (literal_byte source start) 110)
+            (if (= (literal_byte source (+ start 1)) 105)
+                (= (literal_byte source (+ start 2)) 108) 0) 0)
+        0))
+
+(defn checkpoint_goal_context_items ((source :i64) (size :i64) (at :i64)) :i64
+    (let ((start (checkpoint_shared_gap source size at)))
+        (if (< start size)
+            (let ((opening (literal_byte source start)))
+                (if (if (= opening 40) 1 (= opening 91))
+                    (checkpoint_goal_context_strings source size (+ start 1)
+                        (if (= opening 40) 41 93))
+                    (let ((end (checkpoint_shared_value source size start 1)))
+                        (if (< end 0) end
+                            (if (checkpoint_goal_nil source start end) end -52)))))
+            -52)))
+
+(defn checkpoint_goal_context_tail ((source :i64) (size :i64) (at :i64)
+                                      (close :i64)) :i64
+    (let ((first (checkpoint_goal_quote_end source size at)))
+        (if (< first 0) 0
+            (let ((second (checkpoint_goal_quote_end source size first)))
+                (if (< second 0) 0
+                    (let ((third (checkpoint_goal_context_items source size second)))
+                        (if (< third 0) 0
+                            (let ((last (checkpoint_shared_gap source size third)))
+                                (if (< last size)
+                                    (if (= (literal_byte source last) close)
+                                        (= (+ last 1) size) 0) 0)))))))))
+
+(defn checkpoint_goal_context ((source :i64) (size :i64)) :i64
+    (if (< 0 size)
+        (let ((opening (literal_byte source 0)))
+            (if (if (= opening 40) 1 (= opening 91))
+                (checkpoint_goal_context_tail source size 1 (if (= opening 40) 41 93))
+                0))
+        0))
+
+(defn checkpoint_goal_project ((env :i64) (arena :i64) (datum :i64)
+                                (kind :i64)) :i64
+    (if (= kind 0)
+        (if (checkpoint_goal_text_p arena datum)
+            (checkpoint_goal_output env arena datum 0 0) -52)
+        (if (= kind 1) (checkpoint_goal_saved env arena datum)
+            ; A v3 nil/Git metadata row has no bearing on the summary.
+            (if (= datum 0) 1 (checkpoint_goal_git_p arena datum)))))
+
+(defn checkpoint_goal_selected ((env :i64) (source :i64) (size :i64)
+                                 (kind :i64) (record :i64)) :i64
+    ; Valid saved goals have at most 32 criteria and a bounded question;
+    ; unrelated checkpoint/context data bypass this scratch parser entirely.
+    (if (if (< 0 size) (< size 262145) 0)
+        (let ((arena (checkpoint_goal_allocate size 1)))
+            (if (= arena 0) -53
+                (let ((datum (checkpoint_goal_parse arena source size 1 1 record)))
+                    (let ((value (if (< datum 0) -52 (checkpoint_goal_project env arena datum kind))))
+                        (let ((released (checkpoint_goal_release arena))) value)))))
+        -53))
+
+(defn checkpoint_goal_context_ok ((env :i64) (source :i64) (version :i64)
+                                   (state :i64)) :i64
+    (if (< version 3) 1
+        (let ((start (word_buffer_get state 4 8)) (end (word_buffer_get state 5 8)))
+            (let ((base (+ source start)) (size (- end start)))
+                (if (checkpoint_goal_context base size) 1
+                    (if (= version 3)
+                        (= (checkpoint_goal_selected env base size 2 (+ state 64)) 1) 0))))))
+
+(defn checkpoint_goal_accepted ((env :i64) (source :i64) (state :i64)) :i64
+    (let ((version (word_buffer_get state 0 8)))
+        (if (checkpoint_goal_context_ok env source version state)
+            (let ((index (if (< version 4) 2 6)) (kind (if (< version 4) 0 1)))
+                (let ((start (word_buffer_get state index 8)) (end (word_buffer_get state (+ index 1) 8)))
+                    (checkpoint_goal_selected env (+ source start) (- end start) kind (+ state 64))))
+            -52)))
+
+(defn studio_checkpoint_goal_view ((env :i64) (source :i64) (size :i64)
+                                    (state :i64)) :i64
+    (if (= size 0) (checkpoint_goal_output env 0 0 0 0)
+        (let ((scanned (checkpoint_goal_scan source size state)))
+            (if (< scanned 0) scanned (checkpoint_goal_accepted env source state)))))

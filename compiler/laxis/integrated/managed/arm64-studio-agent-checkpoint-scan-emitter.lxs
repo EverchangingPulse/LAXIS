@@ -1,0 +1,15 @@
+(defn emit-agent-checkpoint-scan (source)
+    (list true
+        (text+
+            (arm64-standalone-reader-unit (read source)
+                '((native_buffer_capability 0 "") (checkpoint_store_byte 3 ".Lcheckpoint_store_byte")))
+            ".text\n.p2align 2\n.Lcheckpoint_store_byte:\n"
+            "    strb w2,[x0,x1]\n    mov x0,#0\n    ret\n"
+            ".global laxis_studio_checkpoint_basename\n.hidden laxis_studio_checkpoint_basename\n"
+            ".set laxis_studio_checkpoint_basename,laxis_reader_studio_checkpoint_basename\n"
+            ".global laxis_studio_checkpoint_scan\n.hidden laxis_studio_checkpoint_scan\n"
+            ".type laxis_studio_checkpoint_scan,%function\nlaxis_studio_checkpoint_scan:\n"
+            "    str x30,[sp,#-80]!\n    add x3,sp,#8\n"
+            "    bl laxis_reader_studio_checkpoint_scan\n    ldr x30,[sp],#80\n    ret\n"
+            ".size laxis_studio_checkpoint_scan,.-laxis_studio_checkpoint_scan\n"
+            ".hidden laxis_reader_studio_checkpoint_scan\n")))

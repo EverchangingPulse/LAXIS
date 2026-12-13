@@ -124,9 +124,13 @@ final class ChatGptConnection implements AutoCloseable {
         }
         return true;
     }
+    private static native byte[] nativeSavedGoal(byte[] checkpoint);
     private void showGoal(String scope)throws Exception {
-        JSONArray result=LispServices.invoke(document("assistant.lxs"),assistantImage(),Arrays.asList("agent-goal-view",journal(scope)),args->{throw new SafeError("Unexpected goal service operation");});
-        activity.runOnUiThread(()->{if(!closed&&!activity.isDestroyed())new AlertDialog.Builder(activity).setTitle("Saved task goal").setMessage(result.optString(0,"No saved goal.")).setPositiveButton("Close",null).show();});
+        byte[] checkpoint=archive.readGoalCheckpoint(scope,journals.getString(scope,""));
+        byte[] response=nativeSavedGoal(checkpoint);
+        if(response==null)throw new IOException("Unable to read the saved goal. It may exceed this build's goal size limit, use an unsupported checkpoint version, or be damaged. Saved conversation data was not changed.");
+        String goal=new String(response,StandardCharsets.UTF_8);
+        activity.runOnUiThread(()->{if(!closed&&!activity.isDestroyed())new AlertDialog.Builder(activity).setTitle("Saved task goal").setMessage(goal).setPositiveButton("Close",null).show();});
     }
     private void showDiagnostics(String scope)throws IOException {
         String report=archive.diagnostic(scope);
