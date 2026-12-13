@@ -247,7 +247,7 @@ LXS
 LXS
     fi
     if [[ $profile == default ]]; then
-        cat -- "$managed/arm64-native-text-storage-emitter.lxs" "$managed/arm64-native-gensym-emitter.lxs" "$managed/arm64-native-condition-storage-emitter.lxs" "$managed/arm64-native-startup-storage-emitter.lxs" "$managed/arm64-native-trace-storage-emitter.lxs" "$managed/arm64-native-scalar-cache-emitter.lxs" "$managed/arm64-native-float-storage-emitter.lxs" "$managed/arm64-native-line-storage-emitter.lxs" "$managed/arm64-native-text-writer-emitter.lxs" "$managed/arm64-native-indexed-storage-emitter.lxs" "$managed/arm64-native-wide-real-add-emitter.lxs" "$managed/arm64-native-array-list-storage-emitter.lxs" "$managed/arm64-native-cell-record-storage-emitter.lxs"
+        cat -- "$managed/arm64-native-text-storage-emitter.lxs" "$managed/arm64-native-gensym-emitter.lxs" "$managed/arm64-native-condition-storage-emitter.lxs" "$managed/arm64-native-startup-storage-emitter.lxs" "$managed/arm64-native-trace-storage-emitter.lxs" "$managed/arm64-native-scalar-cache-emitter.lxs" "$managed/arm64-native-float-storage-emitter.lxs" "$managed/arm64-native-line-storage-emitter.lxs" "$managed/arm64-native-text-writer-emitter.lxs" "$managed/arm64-native-indexed-storage-emitter.lxs" "$managed/arm64-native-wide-real-add-emitter.lxs" "$managed/arm64-native-array-list-storage-emitter.lxs" "$managed/arm64-native-bigint-storage-emitter.lxs" "$managed/arm64-native-cell-record-storage-emitter.lxs"
         cat <<'LXS'
 (defn dictionary-storage-abi (name stack keep)
     (text+ ".global laxis_native_dictionary_" name "\n.hidden laxis_native_dictionary_" name
@@ -334,5 +334,6 @@ fi
 "$bootstrap" call-task "$work/compiler.lxs" emit-wide-real-add "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-wide-real-add.lxs" "$root/android-runtime/native-wide-real-mul.lxs" "$root/android-runtime/native-wide-real-div.lxs")")" >> generated.S
 "$bootstrap" call-task "$work/compiler.lxs" emit-native-array-list-storage "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-array-list-storage.lxs")")" >> generated.S
 "$bootstrap" call-task "$work/compiler.lxs" emit-native-cell-record-storage "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-cell-record-storage.lxs")")" >> generated.S
+"$bootstrap" call-task "$work/compiler.lxs" emit-bigint-storage "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-bigint-storage.lxs")")" >> generated.S
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

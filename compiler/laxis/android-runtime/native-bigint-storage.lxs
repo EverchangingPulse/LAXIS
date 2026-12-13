@@ -1,0 +1,44 @@
+; Arena big integers use immutable minimal little-endian two's complement.
+; Temporary carry buffers can have one extra byte before normalization.
+(defn bigint_storage_redundant_sign ((bytes :i64) (length :i64)) :i64
+    (let ((top (bigint_storage_ldrb (+ bytes (- length 1))))
+          (below (bigint_storage_ldrb (+ bytes (- length 2)))))
+        (if (= top 0) (< below 128)
+            (if (= top 255) (= (< below 128) 0) 0))))
+
+(defn bigint_storage_box ((env :i64) (bytes :i64) (length :i64)) :i64
+    (if (if (= bytes 0) 1 (if (< length 1) 1 (< 1048576 length)))
+        -53
+        (if (if (< 1 length) (bigint_storage_redundant_sign bytes length) 0)
+            -52
+            (let ((boxed (bigint_storage_allocate (bigint_storage_arena env) bytes length)))
+                (if (< boxed 0) -53 boxed)))))
+
+(defn bigint_storage_equal ((a :i64) (na :i64) (b :i64) (nb :i64)) :i64
+    (if (if (= a 0) 0 (if (= b 0) 0 (= na nb)))
+        (= (bigint_storage_compare a b na) 0) 0))
+
+(defn bigint_storage_byte ((data :i64) (length :i64) (index :i64)) :i64
+    (if (if (= data 0) 1 (if (= length 0) 1 (< index 0)))
+        -52
+        (if (< index length) (bigint_storage_ldrb (+ data index))
+            (if (< (bigint_storage_ldrb (+ data (- length 1))) 128) 0 255))))
+
+(defn bigint_storage_word_byte ((arena :i64) (handle :i64) (index :i64)) :i64
+    (let ((word (bigint_storage_payload arena handle)))
+        (if (< index 0) -52
+            (if (< index 8) (bit-and (bigint_storage_lsr word (* index 8)) 255)
+                (if (< word 0) 255 0)))))
+
+(defn bigint_storage_buffer ((length :i64)) :i64
+    (if (if (< 0 length) (< length 1048578) 0)
+        (bigint_storage_malloc length) 0))
+
+(defn bigint_storage_store ((buffer :i64) (index :i64) (byte :i64)) :i64
+    (bigint_storage_strb (+ buffer index) byte))
+
+(defn bigint_storage_load ((buffer :i64) (index :i64)) :i64
+    (bigint_storage_ldrb (+ buffer index)))
+
+(defn bigint_storage_release ((buffer :i64) (result :i64)) :i64
+    (let ((disposed (bigint_storage_free buffer))) result))
