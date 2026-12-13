@@ -1,7 +1,7 @@
 ; Test-only driver; the verified index owner doesn't invoke any inflater.
 (defn emit-git-pack-fixture (source packed)
     (let ((literals '("0123456789abcdef" ".git" "objects" "pack" "pack-" ".idx"
-                      "sha1" "sha256" "%lld %08x\n" "index" ".pack" "%lld %lld\n" "bind" "commit" "tree" "blob" "tag" "%s %lld" "%s %lld\n")))
+                      "sha1" "sha256" "%lld %08x\n" "index" ".pack" "%lld %lld\n" "bind" "commit" "tree" "blob" "tag" "%s %lld" "%s %lld\n" "delta")))
         (list true (text+ (arm64-standalone-reader-unit
             (read source)
             (append '((native_buffer_capability 0 "")
@@ -15,6 +15,7 @@
               (git_pack_fixture_write 3 "write") (git_pack_fixture_map 6 "mmap")
               (git_pack_fixture_unmap 2 "munmap"))
               (if packed '((git_packed_format 5 "snprintf") (git_packed_literal 1 "laxis_git_packed_literal")
+                (git_delta_copy 3 "memcpy") (git_packed_move 3 "memmove")
                 (git_loose_byte 3 "memset") (git_loose_zlib_version 0 "zlibVersion")
                 (git_loose_inflate_init 3 "inflateInit_") (git_loose_inflate 2 "inflate")
                 (git_loose_inflate_end 1 "inflateEnd")) nil)))

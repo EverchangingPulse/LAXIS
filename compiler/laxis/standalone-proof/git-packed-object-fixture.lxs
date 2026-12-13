@@ -22,30 +22,33 @@
                         2)
                     2)))))
 
-(defn git_packed_fixture_mapped ((index :i64) (width :i64) (pack :i64) (oid :i64)) :i64
+(defn git_packed_fixture_mapped ((index :i64) (width :i64) (pack :i64) (oid :i64) (delta :i64)) :i64
     (let ((binary_pack (+ index 1050624)) (binary_oid (+ index 1050688))
           (bound (+ index 1196032)) (work (+ index 2248704)))
         (if (if (git_pack_fixture_oid pack binary_pack width 0)
                 (git_pack_fixture_oid oid binary_oid width 0) 0)
-            (let ((r (git_packed_object_descriptor_owned -100 binary_pack binary_oid width index bound work)))
+            (let ((r (if (= delta 1)
+                        (git_packed_object_one_delta_owned -100 binary_pack binary_oid width index bound work)
+                        (git_packed_object_descriptor_owned -100 binary_pack binary_oid width index bound work))))
                 (if (= r 0) (git_packed_fixture_out work) r))
             3)))
 
-(defn git_packed_fixture_run ((width :i64) (pack :i64) (oid :i64)) :i64
+(defn git_packed_fixture_run ((width :i64) (pack :i64) (oid :i64) (delta :i64)) :i64
     (if (if (= (git_pack_fixture_length pack 65) (* width 2))
             (= (git_pack_fixture_length oid 65) (* width 2)) 0)
-        (let ((work (git_pack_fixture_map 0 3301376 3 34 -1 0)))
+        (let ((work (git_pack_fixture_map 0 5402624 3 34 -1 0)))
             (if (= work -1) 4
-                (let ((r (git_packed_fixture_mapped work width pack oid)))
-                    (let ((closed (git_pack_fixture_unmap work 3301376))) r))))
+                (let ((r (git_packed_fixture_mapped work width pack oid delta)))
+                    (let ((closed (git_pack_fixture_unmap work 5402624))) r))))
         3))
 
 (defn git_packed_fixture_main ((argc :i64) (argv :i64)) :i64
-    (if (= argc 4)
+    (if (if (= argc 4) 1
+            (if (= argc 5) (= (git_pack_fixture_compare (word_buffer_get argv 4 argc) (git_pack_literal 19)) 0) 0))
         (let ((algo (word_buffer_get argv 1 argc)) (pack (word_buffer_get argv 2 argc))
               (oid (word_buffer_get argv 3 argc)))
             (if (= (git_pack_fixture_compare algo (git_pack_literal 6)) 0)
-                (git_packed_fixture_run 20 pack oid)
+                (git_packed_fixture_run 20 pack oid (- argc 4))
                 (if (= (git_pack_fixture_compare algo (git_pack_literal 7)) 0)
-                    (git_packed_fixture_run 32 pack oid) 3)))
+                    (git_packed_fixture_run 32 pack oid (- argc 4)) 3)))
         3))

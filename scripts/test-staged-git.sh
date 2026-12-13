@@ -144,6 +144,12 @@ if [[ ${1:-} == --packed-object ]]; then
             packdir=.git/objects/pack
             mkdir -p "$packdir"
             run() { "$runner" "$work/packed-object" "$algo" "$pack" "$1"; }
+            run_delta() { "$runner" "$work/packed-object" "$algo" "$pack" "$1" delta; }
+            expect_delta_fail() {
+                local expected="$1" rc=0
+                run_delta "$2" > "$work/actual" || rc=$?
+                [[ "$rc" == "$expected" && ! -s "$work/actual" ]]
+            }
             expect_fail() {
                 local expected="$1" rc=0
                 run "$2" > "$work/actual" || rc=$?
@@ -175,6 +181,28 @@ if [[ ${1:-} == --packed-object ]]; then
                 kind=$(( (byte >> 4) & 7 ))
                 if [[ $flag == --delta-base-offset ]]; then [[ $kind == 6 ]]; else [[ $kind == 7 ]]; fi
                 expect_fail 5 "$delta_oid"
+                kind=$(git cat-file -t "$delta_oid")
+                printf '%s %s\n' "$kind" "$(git cat-file -s "$delta_oid")" > "$work/expected"
+                git cat-file "$kind" "$delta_oid" >> "$work/expected"
+                run_delta "$delta_oid" > "$work/actual"
+                cmp -- "$work/expected" "$work/actual"
+                # Re-sign the original index with a false target OID; the
+                # binder and correct base still match but target hash must fail.
+                idx="$packdir/pack-$pack.idx"
+                row=$(awk -v oid="$delta_oid" '$2==oid {print NR-1}' "$work/rows")
+                last=$((1032+row*width+width-1))
+                size=$(wc -c < "$idx")
+                old=$(od -An -tu1 -N1 -j "$last" -- "$idx")
+                new=$(printf '%02x' "$((old ^ 1))")
+                false_oid="${delta_oid:0:${#delta_oid}-2}$new"
+                head -c "$((size-width))" "$idx" > "$work/false-idx"
+                printf '%b' "\x$new" | dd of="$work/false-idx" bs=1 seek="$last" conv=notrunc status=none
+                chmod u+w "$idx"
+                cat "$work/false-idx" > "$idx"
+                openssl dgst "-$algo" -binary "$work/false-idx" >> "$idx"
+                "$runner" "$work/binder" "$algo" "$pack" "$false_oid" bind > "$work/actual"
+                expect_delta_fail 3 "$false_oid"
+
                 rm -- "$packdir/pack-$pack.idx" "$packdir/pack-$pack.pack"
             done
             # One-entry index with a rehashed but false OID, actual pack unchanged.
@@ -224,17 +252,66 @@ if [[ ${1:-} == --packed-object ]]; then
                 "$runner" "$work/binder" "$algo" "$pack" "$empty_oid" bind > "$work/actual"
                 printf '12 %s\n' "$(wc -c < "$work/member")" > "$work/expected"
                 cmp -- "$work/expected" "$work/actual"
-                expect_fail 3 "$empty_oid"
+                if [[ $# == 2 ]]; then expect_fail 3 "$empty_oid"; else expect_delta_fail "$3" "$empty_oid"; fi
             }
             one_member '\120' ''       # reserved type 5
             one_member '\260\000' ''  # nonminimal size continuation
             one_member '\260\200\200\177' '' # size over the cap
             one_member '\061' ''        # declares one byte, stream yields zero
             one_member '\060' '\000'    # valid stream plus trailing input
+            hex_bytes() { sed 's/../\\x&/g' <<< "$1"; }
+            one_member '\140\000' '' 3 # zero OFS distance
+            one_member "\160$(hex_bytes "$empty_oid")" '' 5 # self-reference
+            external_oid=$(printf missing | git hash-object --stdin)
+            one_member "\160$(hex_bytes "$external_oid")" '' 5 # external REF
+            be32() { local hex; printf -v hex '%08x' "$1"; printf '%b' "\x${hex:0:2}\x${hex:2:2}\x${hex:4:2}\x${hex:6:2}"; }
+            crc32be() {
+                local x
+                read -ra x < <(gzip -n -c "$1" | tail -c8 | od -An -N4 -tx1)
+                printf '%b' "\x${x[3]}\x${x[2]}\x${x[1]}\x${x[0]}"
+            }
+            two_members() {
+                local peer="$1" prefix_a prefix_b offset2 j
+                # Both CRC-authenticated members are deltas. First points out
+                # of the pack or back to the second; second points to first.
+                printf '%b' "\162$(hex_bytes "$peer")" > "$work/first"
+                printf '%b' "\162$(hex_bytes "$external_oid")" > "$work/second"
+                cat "$work/member-z" >> "$work/first"
+                cat "$work/member-z" >> "$work/second"
+                offset2=$((12 + $(wc -c < "$work/first")))
+                { head -c 8 "$work/pack-header"; be32 2; cat "$work/first" "$work/second"; } > "$work/body"
+                pack=$(openssl dgst "-$algo" "$work/body" | awk '{print $NF}')
+                cat "$work/body" > "$packdir/pack-$pack.pack"
+                openssl dgst "-$algo" -binary "$work/body" >> "$packdir/pack-$pack.pack"
+                prefix_a=$((16#${external_oid:0:2})); prefix_b=$((16#${empty_oid:0:2}))
+                {
+                    printf '\377tOc'; be32 2
+                    for ((j=0; j<256; j++)); do be32 "$(( (prefix_a<=j) + (prefix_b<=j) ))"; done
+                    if [[ "$external_oid" < "$empty_oid" ]]; then
+                        printf '%b' "$(hex_bytes "$external_oid$empty_oid")"
+                        crc32be "$work/first"; crc32be "$work/second"
+                        be32 12; be32 "$offset2"
+                    else
+                        printf '%b' "$(hex_bytes "$empty_oid$external_oid")"
+                        crc32be "$work/second"; crc32be "$work/first"
+                        be32 "$offset2"; be32 12
+                    fi
+                    printf '%b' "$(hex_bytes "$pack")"
+                } > "$work/idx-body"
+                cat "$work/idx-body" > "$packdir/pack-$pack.idx"
+                openssl dgst "-$algo" -binary "$work/idx-body" >> "$packdir/pack-$pack.idx"
+                "$runner" "$work/binder" "$algo" "$pack" "$empty_oid" bind > "$work/actual"
+                printf '%s %s\n' "$offset2" "$(wc -c < "$work/second")" > "$work/expected"
+                cmp -- "$work/expected" "$work/actual"
+                expect_delta_fail 5 "$empty_oid"
+            }
+            two_members "$(printf outside | git hash-object --stdin)" # nested delta, external root
+            two_members "$empty_oid" # two-member cycle
+
 
         )
     done
-    printf '%s\n' 'Verified ordinary SHA-1/SHA-256 packed objects and explicit OFS/REF delta refusal.'
+    printf '%s\n' 'Verified ordinary and one-level same-pack OFS/REF objects for SHA-1/SHA-256.'
     exit 0
 fi
 if [[ ${1:-} == --pack-index-v2 ]]; then

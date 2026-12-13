@@ -1,0 +1,143 @@
+; One level only: use a verified ordinary base in the same admitted pack.
+; Separate work >= 3153920 bytes: result/envelope, inflated program, base.
+; No cross-pack discovery, thin-pack fallback, or recursion. Status 5 means
+; unsupported base (not found in this index, or base also delta).
+(defn git_packed_delta_find_offset ((idx :i64) (offset :i64) (i :i64) (count :i64)) :i64
+    (if (< i count)
+        (if (= (git_pack_idx_offset idx i) offset) i
+            (git_packed_delta_find_offset idx offset (+ i 1) count))
+        -1))
+
+; OFS distance is Git's biased big-endian varint, not the size encoding.
+; Return distance and actual next cursor in the caller's two-word slot.
+(defn git_packed_delta_distance ((p :i64) (end :i64) (n :i64)
+                                  (limit :i64) (pair :i64)) :i64
+    (if (< p end)
+        (let ((byte (literal_byte p 0)))
+            (let ((value (+ n (bit-and byte 127))))
+                (if (< limit value) 0
+                    (if (< byte 128)
+                        (if (< 0 value)
+                            (let ((a (word_buffer_set pair 0 2 value))
+                                  (b (word_buffer_set pair 1 2 (+ p 1)))) 1) 0)
+                        (git_packed_delta_distance (+ p 1) end (* (+ value 1) 128) limit pair)))))
+        0))
+
+(defn git_packed_delta_size_header ((start :i64) (end :i64) (header :i64)) :i64
+    (let ((b (literal_byte start 0)))
+        (let ((kind (bit-and (word_div b 16) 7)) (n (bit-and b 15)))
+            (if (< 5 kind)
+                (let ((type (word_buffer_set header 0 3 kind)))
+                    (if (< b 128)
+                        (let ((a (word_buffer_set header 1 3 (+ start 1)))
+                              (c (word_buffer_set header 2 3 n))) 0)
+                        (git_packed_size_tail (+ start 1) end header n 16)))
+                5))))
+
+(defn git_packed_delta_base_row ((idx :i64) (info :i64) (header :i64) (end :i64)
+                                  (origin :i64) (pair :i64)) :i64
+    (let ((p (word_buffer_get header 1 3)) (n (word_buffer_get idx 1 12)))
+        (if (= (word_buffer_get header 0 3) 6)
+            (if (git_packed_delta_distance p end 0 (- origin 12) pair)
+                (let ((done (word_buffer_set info 0 2 (word_buffer_get pair 1 2))))
+                    (let ((row (git_packed_delta_find_offset idx
+                                    (- origin (word_buffer_get pair 0 2)) 0 n)))
+                        (if (< row 0) -2 row)))
+                -2)
+            (let ((width (word_buffer_get idx 0 12)))
+                (if (< (+ p width) end)
+                    (let ((done (word_buffer_set info 0 2 (+ p width))))
+                        (git_pack_idx_lookup idx p 0 n)) -2)))))
+
+(defn git_packed_delta_load_base ((idx :i64) (bound :i64) (row :i64)
+                                   (width :i64) (base :i64) (origin :i64)) :i64
+    (let ((off (git_pack_idx_offset idx row)) (span (+ bound 1048576)))
+        (if (= off origin) 5
+            (let ((crc (git_index_u32 (+ (word_buffer_get idx 3 12) (* row 4))))
+                  (oid (+ (word_buffer_get idx 2 12) (* row width))))
+                (let ((len (git_pack_verify_record_span idx bound (word_buffer_get span 2 3)
+                               (word_buffer_get idx 1 12) off crc)))
+                    (if (< 0 len)
+                        (let ((start (+ bound off)) (header (+ base 1049600)))
+                            (let ((status (git_packed_header start (+ start len) header)))
+                                (if (= status 0)
+                                    (git_packed_verified_body header base (+ start len) width oid)
+                                    status)))
+                        3))))))
+
+(defn git_packed_delta_publish ((work :i64) (kind :i64) (n :i64)
+                                 (width :i64) (oid :i64)) :i64
+    (let ((prefix (+ 1 (git_packed_format work 32 (git_packed_literal 4)
+                            (git_packed_literal (- kind 1)) n))))
+        (if (if (< 1 prefix) (if (< prefix 33) (< (+ prefix n) 1048577) 0) 0)
+            (let ((moved (git_packed_move (+ work prefix) (+ work 32) n)))
+                (if (git_packed_hash_matches work (+ prefix n) width oid)
+                    (let ((state (+ work 1048576)))
+                        (let ((a (word_buffer_set state 0 3 kind))
+                              (b (word_buffer_set state 1 3 prefix))
+                              (c (word_buffer_set state 2 3 n))) 0))
+                    3))
+            3)))
+
+(defn git_packed_delta_apply_target ((work :i64) (base :i64) (program :i64)
+                                     (len :i64) (width :i64) (oid :i64)) :i64
+    (let ((plan (+ work 1050176)) (bstate (+ base 1048576)))
+        (let ((a (word_buffer_set plan 0 6 (+ base (word_buffer_get bstate 1 3))))
+              (b (word_buffer_set plan 1 6 (word_buffer_get bstate 2 3)))
+              (c (word_buffer_set plan 2 6 program)) (d (word_buffer_set plan 3 6 len))
+              (e (word_buffer_set plan 4 6 (+ work 32))) (f (word_buffer_set plan 5 6 1048544)))
+            (let ((n (git_delta_apply_verified plan)))
+                (if (< -1 n) (git_packed_delta_publish work (word_buffer_get bstate 0 3) n width oid) 3)))))
+
+(defn git_packed_delta_resolve ((idx :i64) (bound :i64) (header :i64)
+                                 (end :i64) (origin :i64) (oid :i64) (work :i64)) :i64
+    (let ((info (+ work 1049984)) (pair (+ work 1050048))
+          (width (word_buffer_get idx 0 12)) (base (+ work 2101248)) (program (+ work 1052672)))
+        (let ((row (git_packed_delta_base_row idx info header end origin pair)))
+            (if (< row 0) (if (= row -1) 5 3)
+                (let ((status (git_packed_delta_load_base idx bound row width base origin)))
+                    (if (= status 0)
+                        (let ((p (word_buffer_get info 0 2)) (need (word_buffer_get header 2 3)))
+                            (if (if (< p end) (< 1 need) 0)
+                                (let ((n (git_object_inflate_exact p (- end p) program need (+ work 1049728))))
+                                    (if (= n need) (git_packed_delta_apply_target work base program n width oid) 3))
+                                3))
+                        status))))))
+
+(defn git_packed_object_one_delta_private ((root :i64) (pack :i64) (oid :i64)
+                                         (width :i64) (index :i64) (bound :i64)
+                                         (work :i64)) :i64
+    (let ((state (+ work 1048576)))
+        (let ((a (word_buffer_set state 0 3 0)) (b (word_buffer_set state 1 3 0))
+              (c (word_buffer_set state 2 3 0))
+              (binding (git_pack_bind_descriptor_owned root pack oid width index bound)))
+            (if (= binding 0)
+                (let ((span (+ bound 1048576)) (header (+ work 1049600)))
+                    (let ((origin (word_buffer_get span 0 3)))
+                        (let ((start (+ bound origin)))
+                            (let ((end (+ start (word_buffer_get span 1 3))))
+                                (let ((kind (git_packed_header start end header)))
+                                    (if (= kind 0)
+                                        (git_packed_verified_body header work end width oid)
+                                        (if (= kind 5)
+                                            (let ((decoded (git_packed_delta_size_header start end header)))
+                                                (if (= decoded 0)
+                                                    (git_packed_delta_resolve (git_pack_state index) bound
+                                                        header end origin oid work)
+                                                    decoded))
+                                            kind)))))))
+                binding))))
+
+(defn git_packed_object_one_delta_owned ((root :i64) (pack :i64) (oid :i64)
+                                         (width :i64) (index :i64) (bound :i64)
+                                         (work :i64)) :i64
+    (let ((result (git_packed_object_one_delta_private root pack oid width index bound work)))
+        (if (= result 0)
+            (if (if (git_pack_idx_same root (+ bound 1049600) bound)
+                    (git_pack_idx_same root (+ index 1049600) index) 0)
+                0
+                (let ((state (+ work 1048576)))
+                    (let ((a (word_buffer_set state 0 3 0))
+                          (b (word_buffer_set state 1 3 0))
+                          (c (word_buffer_set state 2 3 0))) 2)))
+            result)))

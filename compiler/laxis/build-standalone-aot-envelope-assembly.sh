@@ -103,7 +103,7 @@ fi
 if [[ $profile == git-pack-index-proof || $profile == git-packed-object-proof ]]; then
     cat "$root"/android-runtime/{native_request_sha256,native_git_sha1,studio-git-ref-descriptor,native_git_index_v2,native_git_index_owner,native_git_pack_index_v2,native_git_pack_index_owner,native_git_pack_binding}.lxs > git-pack-index.lxs
     if [[ $profile == git-packed-object-proof ]]; then
-        cat "$root"/android-runtime/{native_git_object_inflate,native_git_packed_object}.lxs "$root/standalone-proof/git-packed-object-fixture.lxs" >> git-pack-index.lxs
+        cat "$root"/android-runtime/{native_git_object_inflate,native_git_packed_object,native_git_delta,native_git_packed_delta}.lxs "$root/standalone-proof/git-packed-object-fixture.lxs" >> git-pack-index.lxs
     else
         cat "$root/standalone-proof/git-pack-index-fixture.lxs" >> git-pack-index.lxs
     fi
