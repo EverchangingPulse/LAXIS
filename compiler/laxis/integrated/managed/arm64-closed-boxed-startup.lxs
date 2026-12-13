@@ -1316,7 +1316,8 @@
     (if (cons? prior)
         (let ((marker (car prior)))
             (if (= (length marker) 2)
-                (if (eq? (car marker) "%studio-public-virtual-timer-capability")
+                (if (if (eq? (car marker) "%studio-public-virtual-timer-capability") true
+                        (eq? (car marker) "%studio-public-restart-timer-capability"))
                     (= (at marker 1) 12) false)
                 false))
         false))
@@ -1511,7 +1512,9 @@
     (if (cons? prior)
         (let ((marker (car prior)))
             (if (= (length marker) 2)
-                (if (eq? (car marker) "%studio-public-restart-capability") (= (at marker 1) 12) false)
+                (if (if (eq? (car marker) "%studio-public-restart-capability") true
+                        (eq? (car marker) "%studio-public-restart-timer-capability"))
+                    (= (at marker 1) 12) false)
                 false))
         false))
 

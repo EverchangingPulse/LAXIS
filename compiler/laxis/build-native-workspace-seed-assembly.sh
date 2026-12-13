@@ -3129,8 +3129,9 @@ fi
           studio-class-module-candidate? studio-class-module-preview studio-native-run-class
           studio-scalar-run-source studio-native-run-source
           studio-native-run-boxed? studio-native-run-form
-          studio-selection-public-restart-form? studio-boxed-restart-preview
-          studio-selection-virtual-timer-form? studio-boxed-virtual-timer-preview studio-selection-native-preview)))
+          studio-selection-public-restart-form? studio-boxed-restart-profile-preview studio-boxed-restart-preview
+          studio-selection-virtual-timer-form? studio-selection-event-form?
+          studio-boxed-virtual-timer-preview studio-selection-native-preview)))
 
 (defn launch-macro-declarations (forms)
     (append (launch-macro-root-setup forms)
