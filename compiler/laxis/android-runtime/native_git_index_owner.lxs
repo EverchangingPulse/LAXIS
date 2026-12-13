@@ -1,0 +1,30 @@
+; Private descriptor-owned snapshot. No index file path from user or Git
+; config is opened, no working tree files read, no status inferred.
+; Caller provides a page-aligned >= 1,184,768 byte mapping:
+;   index bytes [0..1 MiB), row slots [1 MiB..1,179,648),
+;   crypto scratch/digest and stable stat records in the final page.
+(defn git_index_snapshot_valid ((directory :i64) (name :i64) (before :i64)
+                                 (after :i64)) :i64
+    (let ((fd (asset_openat directory name 559104 0)))
+        (if (git_read_fd_valid fd)
+            (let ((seen (asset_fstat fd after)) (closed (asset_close fd)))
+                (if (if (= seen 0) (= closed 0) 0) (git_read_same before after) 0))
+            0)))
+
+(defn git_index_snapshot_in_git ((git :i64) (name :i64) (work :i64) (width :i64)) :i64
+    (let ((before (+ work 1180672)))
+        (let ((n (git_ref_read git name work 1048576 before)))
+            (if (< n 0) -17
+                (let ((count (git_index_v2_owned work n width (+ work 1048576)
+                              (+ work 1179648) (+ work 1180416))))
+                    (if (< count 0) count
+                        (if (git_index_snapshot_valid git name before (+ work 1181056))
+                            count -17)))))))
+
+(defn git_index_descriptor_owned ((root :i64) (work :i64) (width :i64)) :i64
+    (let ((git (asset_openat root (git_index_metadata_name 0) 573440 0)))
+        (if (git_read_fd_valid git)
+            (let ((count (git_index_snapshot_in_git git (git_index_metadata_name 1) work width))
+                  (closed (asset_close git)))
+                (if (= closed 0) count -17))
+            -17)))

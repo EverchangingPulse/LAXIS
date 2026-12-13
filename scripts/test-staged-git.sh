@@ -1,6 +1,108 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-diagnostics.sh"
+if [[ ${1:-} == --index-v2 ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --index-v2 LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    boot=$(realpath -- "$2")
+    clang=$(realpath -- "$3")/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang
+    runner=$(realpath -- "$4")
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-index-v2-proof "$boot" "$work/git-index.S"
+    "$clang" -static "$work/git-index.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -o "$work/git-index"
+    export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    for algo in sha1 sha256; do
+        dir="$work/$algo"
+        width=20; [[ $algo == sha1 ]] || width=32
+        git init -q --template= -b main --object-format="$algo" -- "$dir"
+        (
+            cd -- "$dir"
+            run() { "$runner" "$work/git-index" "${1:-$algo}"; }
+            expect_fail() {
+                local expected="$1" rc=0
+                run "${2:-$algo}" > "$work/actual" || rc=$?
+                [[ "$rc" == "$expected" && ! -s "$work/actual" ]]
+            }
+            git write-tree >/dev/null
+            git update-index --index-version 2
+            # Empty indexes, if present, must publish a verified empty sequence.
+            if [[ -f .git/index ]]; then run > "$work/actual"; [[ ! -s "$work/actual" ]]; fi
+            printf ordinary > ordinary
+            printf executable > executable; chmod +x executable
+            ln -s ordinary link
+            mkdir 'nested folder'
+            printf unicode > 'nested folder/中文 λ'
+            raw=$(printf 'binary-\377')
+            printf raw > "$raw"
+            printf newline > $'newline\nname'
+            git -c index.version=2 add -- .
+            oid=$(git hash-object -w --stdin <<<conflict)
+            printf '100644 %s 1\tmerge conflict\n100644 %s 2\tmerge conflict\n100755 %s 3\tmerge conflict\n' \
+                "$oid" "$oid" "$oid" | git update-index --index-info
+            tree=$(git mktree </dev/null)
+            commit=$(git -c user.name='Offline Git fixture' -c user.email='fixture@example.invalid' \
+                commit-tree "$tree" <<< fixture)
+            git update-index --add --cacheinfo "160000,$commit,submodule"
+            git ls-files --stage -z > "$work/expected"
+            run > "$work/actual"
+            cmp -- "$work/expected" "$work/actual"
+            cp .git/index "$work/index-original"
+            size=$(wc -c < .git/index)
+            body=$((size - width))
+            make_body() { head -c "$body" -- "$work/index-original" > "$work/index-body"; }
+            resign() {
+                cat "$work/index-body" > .git/index
+                openssl dgst "-$algo" -binary "$work/index-body" >> .git/index
+            }
+            make_body
+            printf 'ZZZZ\000\000\000\000' >> "$work/index-body"
+            resign
+            run > "$work/actual"
+            cmp -- "$work/expected" "$work/actual"
+            make_body
+            printf 'link\000\000\000\000' >> "$work/index-body"
+            resign; expect_fail 16
+            make_body
+            printf 'TEST\000\000\000\004x' >> "$work/index-body"
+            resign; expect_fail 15
+            make_body
+            printf '\003' | dd of="$work/index-body" bs=1 seek=7 conv=notrunc status=none
+            resign; expect_fail 12
+            make_body
+            printf '\377\377\377\377' | dd of="$work/index-body" bs=1 seek=8 conv=notrunc status=none
+            resign; expect_fail 13
+            make_body
+            printf '../' | dd of="$work/index-body" bs=1 seek="$((12 + 42 + width))" conv=notrunc status=none
+            resign; expect_fail 14
+            make_body
+            printf '\100' | dd of="$work/index-body" bs=1 seek="$((12 + 40 + width))" conv=notrunc status=none
+            resign; expect_fail 14
+            make_body
+            printf '\377' | dd of="$work/index-body" bs=1 seek=36 conv=notrunc status=none
+            resign; expect_fail 14
+            cp "$work/index-original" .git/index
+            printf '\001' | dd of=.git/index bs=1 seek=32 conv=notrunc status=none
+            expect_fail 11
+            cp "$work/index-original" .git/index
+            head -c "$width" /dev/zero | dd of=.git/index bs=1 seek="$body" conv=notrunc status=none
+            expect_fail 11
+            cp "$work/index-original" .git/index
+            other=sha1; [[ $algo == sha256 ]] || other=sha256
+            expect_fail 11 "$other"
+            head -c 11 "$work/index-original" > .git/index
+            expect_fail 13
+            truncate -s 1048577 .git/index
+            expect_fail 17
+            rm .git/index
+            ln -s "$work/index-original" .git/index
+            expect_fail 17
+        )
+    done
+    echo 'Verified native Git index v2: SHA-1/SHA-256, modes, merge stages, raw paths and bounded refusals.'
+    exit 0
+fi
 if [[ ${1:-} == --local-refs ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --local-refs LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")/.." && pwd)

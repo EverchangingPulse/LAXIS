@@ -1,0 +1,49 @@
+(defn git_index_write ((fd :i64) (ptr :i64) (length :i64)) :i64
+    (if (= length 0) 1
+        (let ((n (git_index_fixture_write fd ptr length)))
+            (if (if (< 0 n) (git_index_not (< length n)) 0)
+                (git_index_write fd (+ ptr n) (- length n)) 0))))
+
+(defn git_index_hex ((buf :i64) (oid :i64) (width :i64) (i :i64)) :i64
+    (if (= i width) 1
+        (let ((byte (literal_byte oid i)) (digits (git_index_fixture_literal 0)))
+            (let ((hi (git_index_fixture_byte (+ buf (* 2 i)) (literal_byte digits (word_div byte 16)) 1))
+                  (lo (git_index_fixture_byte (+ buf (+ (* 2 i) 1)) (literal_byte digits (word_rem byte 16)) 1)))
+                (git_index_hex buf oid width (+ i 1))))))
+
+(defn git_index_fixture_row ((buf :i64) (row :i64) (width :i64) (n :i64)) :i64
+    (let ((header (git_index_fixture_format buf 128 (git_index_fixture_literal 1)
+                  (git_index_entry_mode row) (git_index_stage row width)))
+          (oid (git_index_entry_oid row)) (name (git_index_entry_path row width)))
+        (if (if (< 0 header) (< header 128) 0)
+            (if (git_index_hex (+ buf 128) oid width 0)
+                ; Place >header mode-space<, raw OID hex, >space-stage-tab<, path and NUL.
+                (if (git_index_write 1 buf 7)
+                    (if (git_index_write 1 (+ buf 128) (* width 2))
+                        (if (git_index_write 1 (+ buf 7) (- header 7))
+                            (if (git_index_write 1 name n) (git_index_write 1 (git_index_fixture_literal 2) 1) 0) 0) 0) 0) 0)
+            0)))
+
+(defn git_index_fixture_rows ((work :i64) (width :i64) (count :i64) (i :i64)) :i64
+    (if (= i count) 0
+        (let ((rows (+ work 1048576)))
+            (if (git_index_fixture_row (+ work 1181200)
+                   (+ work (word_buffer_get rows (* i 2) 16384)) width
+                   (word_buffer_get rows (+ (* i 2) 1) 16384))
+                (git_index_fixture_rows work width count (+ i 1)) 1))))
+
+(defn git_index_fixture_run ((width :i64)) :i64
+    (let ((work (git_index_fixture_map 0 1184768 3 34 -1 0)))
+        (if (= work -1) 1
+            (let ((n (git_index_descriptor_owned -100 work width)))
+                (let ((returned (if (< n 0) (- 0 n) (git_index_fixture_rows work width n 0))))
+                    (let ((done (git_index_fixture_unmap work 1184768))) returned))))))
+
+(defn git_index_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 2)
+        (let ((algorithm (word_buffer_get argv 1 argc)))
+            (if (= (git_index_fixture_compare algorithm (git_index_fixture_literal 5)) 0)
+                (git_index_fixture_run 20)
+                (if (= (git_index_fixture_compare algorithm (git_index_fixture_literal 6)) 0)
+                    (git_index_fixture_run 32) 2)))
+        2))

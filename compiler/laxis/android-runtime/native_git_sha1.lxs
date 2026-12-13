@@ -1,0 +1,81 @@
+; SHA-1 for checking legacy Git index bytes. Not authentication, not SHA1DC.
+; FIPS 180-4, section 6.1. Use the same packed-byte padding helpers as SHA-256.
+; Independent spans: input[ceil(bytes/8)], scratch[85], output[5].
+(defn git_sha1_initial ((scratch :i64)) :i64
+    (let ((a (word_buffer_set scratch 80 85 1732584193))
+          (b (word_buffer_set scratch 81 85 4023233417))
+          (c (word_buffer_set scratch 82 85 2562383102))
+          (d (word_buffer_set scratch 83 85 271733878))
+          (e (word_buffer_set scratch 84 85 3285377520))) 0))
+
+(defn git_sha1_seed ((input :i64) (count :i64) (offset :i64) (end :i64)
+                     (scratch :i64) (index :i64)) :i64
+    (if (= index 16) 0
+        (let ((saved (word_buffer_set scratch index 85
+                       (request_sha_word input count (+ offset (* index 4)) end 1))))
+            (git_sha1_seed input count offset end scratch (+ index 1)))))
+
+(defn git_sha1_extend ((scratch :i64) (i :i64)) :i64
+    (if (= i 80) 0
+        (let ((mix (bit-xor
+                       (bit-xor (word_buffer_get scratch (- i 3) 85) (word_buffer_get scratch (- i 8) 85))
+                       (bit-xor (word_buffer_get scratch (- i 14) 85) (word_buffer_get scratch (- i 16) 85)))))
+            (let ((saved (word_buffer_set scratch i 85 (request_sha_rotate mix 2147483648 2))))
+                (git_sha1_extend scratch (+ i 1))))))
+
+(defn git_sha1_f ((i :i64) (b :i64) (c :i64) (d :i64)) :i64
+    (if (< i 20) (request_sha_choose b c d)
+        (if (if (< i 40) 1 (git_sha1_not (< i 60))) (bit-xor b (bit-xor c d))
+            (request_sha_majority b c d))))
+
+(defn git_sha1_not ((x :i64)) :i64 (= x 0))
+
+(defn git_sha1_k ((i :i64)) :i64
+    (if (< i 20) 1518500249
+        (if (< i 40) 1859775393 (if (< i 60) 2400959708 3395469782))))
+
+(defn git_sha1_accumulate ((scratch :i64) (at :i64) (word :i64)) :i64
+    (word_buffer_set scratch at 85 (request_sha_u32 (+ word (word_buffer_get scratch at 85)))))
+
+(defn git_sha1_rounds ((scratch :i64) (i :i64) (a :i64) (b :i64)
+                      (c :i64) (d :i64) (e :i64)) :i64
+    (if (= i 80)
+        (let ((sa (git_sha1_accumulate scratch 80 a))
+              (sb (git_sha1_accumulate scratch 81 b))
+              (sc (git_sha1_accumulate scratch 82 c))
+              (sd (git_sha1_accumulate scratch 83 d))
+              (se (git_sha1_accumulate scratch 84 e))) 0)
+        (let ((new (request_sha_u32 (+ (+ (request_sha_rotate a 134217728 32) e)
+                       (+ (git_sha1_f i b c d) (+ (git_sha1_k i) (word_buffer_get scratch i 85)))))))
+            (git_sha1_rounds scratch (+ i 1) new a (request_sha_rotate b 4 1073741824) c d))))
+
+(defn git_sha1_blocks ((input :i64) (count :i64) (scratch :i64) (offset :i64) (end :i64)) :i64
+    (if (= offset end) 0
+        (let ((seed (git_sha1_seed input count offset end scratch 0)))
+            (let ((extend (git_sha1_extend scratch 16)))
+                (let ((round (git_sha1_rounds scratch 0
+                              (word_buffer_get scratch 80 85) (word_buffer_get scratch 81 85)
+                              (word_buffer_get scratch 82 85) (word_buffer_get scratch 83 85)
+                              (word_buffer_get scratch 84 85))))
+                    (git_sha1_blocks input count scratch (+ offset 64) end))))))
+
+(defn git_sha1_output ((scratch :i64) (output :i64) (i :i64)) :i64
+    (if (= i 5) 0
+        (let ((saved (word_buffer_set output i 5 (word_buffer_get scratch (+ i 80) 85))))
+            (git_sha1_output scratch output (+ i 1)))))
+
+(defn git_sha1_checked ((input :i64) (count :i64) (scratch :i64) (output :i64) (span :i64)) :i64
+    (if (if (word_buffer_valid input span)
+            (if (word_buffer_valid scratch 85) (word_buffer_valid output 5) 0) 0)
+        (if (if (request_sha_disjoint input span scratch 85)
+                (if (request_sha_disjoint input span output 5)
+                    (request_sha_disjoint scratch 85 output 5) 0) 0)
+            (let ((seed (git_sha1_initial scratch))
+                  (end (* (word_div (+ count 72) 64) 64)))
+                (let ((hashed (git_sha1_blocks input count scratch 0 end)))
+                    (git_sha1_output scratch output 0))) -52)
+        -52))
+
+(defn git_sha1_packed ((input :i64) (count :i64) (scratch :i64) (output :i64)) :i64
+    (if (if (< count 0) 0 (< count 1048577))
+        (git_sha1_checked input count scratch output (word_div (+ count 7) 8)) -52))
