@@ -241,6 +241,7 @@ LXS
         { cat "$root/android-runtime/native_worker_coordinator.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_transport.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_result.lxs"; printf '\n'
+          cat "$root/android-runtime/studio_wiki_result_transfer.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_call.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_bindings.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_environment.lxs"; printf '\n'

@@ -271,6 +271,7 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_coordinator.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_transport.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_result.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_wiki_result_transfer.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_call.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_environment.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_batch.lxs"
