@@ -1,0 +1,84 @@
+; Git delta bytecode applies to a caller-verified base. This does not resolve
+; references, read files, or prove object identity. Inputs are immutable,
+; disjoint from output, and caller-owned across both validation and copy.
+; Fields in plan: base pointer/length, delta pointer/length, output pointer/cap.
+; Result is payload size (zero is valid) or -1. Malformed input writes nothing.
+; A cursor <= 1 MiB fits below 2^21; stack-only decode returns value and cursor.
+(defn git_delta_size ((code :i64) (end :i64) (i :i64)
+                      (factor :i64) (value :i64)) :i64
+    (if (if (< i end) (< factor 1048577) 0)
+        (let ((byte (literal_byte code i)))
+            (let ((digit (bit-and byte 127)))
+                (let ((n (+ value (* digit factor))) (next (+ i 1)))
+                    (if (< n 1048577)
+                        (if (< byte 128)
+                            (if (if (= digit 0) (= factor 1) 1) (+ (* n 2097152) next) -1)
+                            (git_delta_size code end next (* factor 128) n))
+                        -1))))
+        -1))
+
+(defn git_delta_copy_fields ((code :i64) (end :i64) (i :i64) (mask :i64)
+                              (factor :i64) (bits :i64) (value :i64)) :i64
+    (if (= bits 0) (+ (* value 2097152) i)
+        (if (= (bit-and mask 1) 0)
+            (git_delta_copy_fields code end i (word_div mask 2) (* factor 256) (- bits 1) value)
+            (if (< i end)
+                (git_delta_copy_fields code end (+ i 1) (word_div mask 2) (* factor 256)
+                    (- bits 1) (+ value (* (literal_byte code i) factor)))
+                -1))))
+
+(defn git_delta_fits ((available :i64) (used :i64) (count :i64)) :i64
+    (if (< available used) 0 (if (< (- available used) count) 0 1)))
+
+(defn git_delta_copy_instruction ((plan :i64) (code :i64) (i :i64) (op :i64)
+                                   (total :i64) (used :i64) (apply :i64)) :i64
+    (let ((end (word_buffer_get plan 3 6)))
+        (let ((offset_field (git_delta_copy_fields code end i (bit-and op 15) 1 4 0)))
+            (if (< offset_field 0) -1
+                (let ((size_field (git_delta_copy_fields code end (bit-and offset_field 2097151)
+                                             (bit-and (word_div op 16) 7) 1 3 0)))
+                    (if (< size_field 0) -1
+                        (let ((off (word_div offset_field 2097152)) (raw (word_div size_field 2097152)))
+                            (let ((n (if (= raw 0) 65536 raw)))
+                                (if (if (git_delta_fits (word_buffer_get plan 1 6) off n)
+                                        (git_delta_fits total used n) 0)
+                                    (let ((copied (if (= apply 0) 0
+                                              (git_delta_copy (+ (word_buffer_get plan 4 6) used)
+                                                              (+ (word_buffer_get plan 0 6) off) n))))
+                                        (+ (* (+ used n) 2097152) (bit-and size_field 2097151)))
+                                    -1)))))))))
+
+(defn git_delta_insert_instruction ((plan :i64) (code :i64) (i :i64) (n :i64)
+                                     (total :i64) (used :i64) (apply :i64)) :i64
+    (if (if (git_delta_fits (word_buffer_get plan 3 6) i n) (git_delta_fits total used n) 0)
+        (let ((copied (if (= apply 0) 0
+                      (git_delta_copy (+ (word_buffer_get plan 4 6) used) (+ code i) n))))
+            (+ (* (+ used n) 2097152) (+ i n)))
+        -1))
+
+(defn git_delta_commands ((plan :i64) (code :i64) (i :i64) (end :i64)
+                          (total :i64) (used :i64) (apply :i64)) :i64
+    (if (= i end) (if (= used total) total -1)
+        (if (if (< i end) (< used total) 0)
+            (let ((op (literal_byte code i)))
+                (let ((step (if (< 127 op) (git_delta_copy_instruction plan code (+ i 1) op total used apply)
+                              (if (< 0 op) (git_delta_insert_instruction plan code (+ i 1) op total used apply) -1))))
+                    (if (< step 0) -1
+                        (git_delta_commands plan code (bit-and step 2097151) end total
+                                            (word_div step 2097152) apply))))
+            -1)))
+
+(defn git_delta_apply_verified ((plan :i64)) :i64
+    (let ((base (word_buffer_get plan 1 6)) (code (word_buffer_get plan 2 6))
+          (end (word_buffer_get plan 3 6)) (cap (word_buffer_get plan 5 6)))
+        (if (if (if (< -1 base) (< base 1048577) 0)
+                (if (if (< 1 end) (< end 1048577) 0) (if (< -1 cap) (< cap 1048577) 0) 0) 0)
+            (let ((base_field (git_delta_size code end 0 1 0)))
+                (if (if (< -1 base_field) (= (word_div base_field 2097152) base) 0)
+                    (let ((result (git_delta_size code end (bit-and base_field 2097151) 1 0)))
+                        (if (< result 0) -1
+                            (let ((total (word_div result 2097152)) (start (bit-and result 2097151)))
+                                (if (if (< cap total) 0 (= (git_delta_commands plan code start end total 0 0) total))
+                                    (git_delta_commands plan code start end total 0 1) -1))))
+                    -1))
+            -1)))

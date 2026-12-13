@@ -1,0 +1,56 @@
+; Test-only stdin framing; this never owns a repository or resolves a base.
+(defn git_delta_fixture_number ((ptr :i64) (n :i64) (depth :i64)) :i64
+    (let ((ch (literal_byte ptr 0)))
+        (if (= ch 0) (if (< 0 depth) n -1)
+            (if (if (< 47 ch) (if (< ch 58) (< depth 7) 0) 0)
+                (let ((next (+ (* n 10) (- ch 48))))
+                    (if (< next 1048577)
+                        (git_delta_fixture_number (+ ptr 1) next (+ depth 1)) -1))
+                -1))))
+
+(defn git_delta_fixture_canary ((out :i64) (i :i64) (cap :i64)) :i64
+    (if (= i cap) 3
+        (if (= (literal_byte out i) 174)
+            (git_delta_fixture_canary out (+ i 1) cap) 5)))
+
+(defn git_delta_fixture_apply ((work :i64) (delta :i64) (body :i64)
+                               (base :i64) (cap :i64)) :i64
+    (let ((out (+ work 3145728)) (plan (+ work 4194304)))
+        (let ((w (git_loose_byte out 174 cap))
+              (p0 (word_buffer_set plan 0 6 work)) (p1 (word_buffer_set plan 1 6 base))
+              (p2 (word_buffer_set plan 2 6 delta)) (p3 (word_buffer_set plan 3 6 body))
+              (p4 (word_buffer_set plan 4 6 out)) (p5 (word_buffer_set plan 5 6 cap)))
+            (let ((n (git_delta_apply_verified plan)))
+                (if (< -1 n)
+                    (if (= (git_delta_fixture_write 1 out n) n) 0 2)
+                    (git_delta_fixture_canary out 0 cap))))))
+
+(defn git_delta_fixture_map_run ((work :i64) (base :i64) (input :i64)
+                                 (expanded :i64) (cap :i64)) :i64
+    (let ((scratch (+ work 4194560)))
+        (if (git_read_read 0 work (+ base input) scratch)
+            (let ((data (+ work base)))
+                (if (< expanded 0)
+                    (git_delta_fixture_apply work data input base cap)
+                    (let ((delta (+ work 2097152)))
+                        (let ((n (git_object_inflate_exact data input delta expanded (+ scratch 16))))
+                            (if (= n expanded)
+                                (git_delta_fixture_apply work delta n base cap) 3)))))
+            3)))
+
+(defn git_delta_fixture_run ((base :i64) (input :i64) (expanded :i64) (cap :i64)) :i64
+    (if (if (if (< -1 base) (< -1 cap) 0) (if (< 0 input) (< -2 expanded) 0) 0)
+        (let ((work (git_delta_fixture_map 0 4198400 3 34 -1 0)))
+            (if (= work -1) 4
+                (let ((r (git_delta_fixture_map_run work base input expanded cap)))
+                    (let ((closed (git_delta_fixture_unmap work 4198400))) r))))
+        3))
+
+(defn git_delta_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (if (= argc 4) 1 (= argc 5))
+        (let ((base (git_delta_fixture_number (word_buffer_get argv 1 argc) 0 0))
+              (input (git_delta_fixture_number (word_buffer_get argv 2 argc) 0 0))
+              (cap (git_delta_fixture_number (word_buffer_get argv 3 argc) 0 0))
+              (n (if (= argc 5) (git_delta_fixture_number (word_buffer_get argv 4 argc) 0 0) -1)))
+            (if (if (= argc 5) (< 0 n) 1) (git_delta_fixture_run base input n cap) 3))
+        3))

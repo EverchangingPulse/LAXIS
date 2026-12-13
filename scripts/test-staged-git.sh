@@ -1,6 +1,112 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-diagnostics.sh"
+if [[ ${1:-} == --git-delta ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --git-delta LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    boot=$(realpath -- "$2")
+    bin=$(realpath -- "$3")/toolchains/llvm/prebuilt/linux-x86_64/bin
+    clang="$bin/aarch64-linux-android26-clang"
+    runner=$(realpath -- "$4")
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-delta-proof "$boot" "$work/delta.S"
+    "$clang" -static "$work/delta.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -lz -o "$work/delta"
+    "$clang" -Wl,--no-undefined,-z,max-page-size=16384 "$work/delta.S" -lz -o "$work/android-pie"
+    "$bin/llvm-readelf" --dynamic "$work/android-pie" > "$work/shared"
+    grep -Fq 'Shared library: [libz.so]' "$work/shared"
+    export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    for algo in sha1 sha256; do
+        dir="$work/$algo"
+        width=20; [[ $algo == sha1 ]] || width=32
+        git init -q --template= -b main --object-format="$algo" -- "$dir"
+        (
+            cd -- "$dir"
+            git config user.name Fixture
+            git config user.email native-fixture@example.invalid
+            seq 1 8000 > data; git add data; git commit -qm base
+            printf 'new line\n' >> data
+            git add data; git commit -qm next
+            for flag in --delta-base-offset --no-delta-base-offset; do
+                hash=$(git pack-objects "$flag" --all .git/objects/pack/pack)
+                entry=".git/objects/pack/pack-$hash"
+                git verify-pack -v -- "$entry.idx" > "$work/verify"
+                git show-index --object-format="$algo" < "$entry.idx" > "$work/rows"
+                count=0
+                while read -r oid tag bytes zipped offset depth base; do
+                    [[ $tag == blob && $depth == 1 && -n $base ]] || continue
+                    end=$(($(wc -c < "$entry.pack") - width))
+                    end=$(awk -v start="$offset" -v end="$end" '$1>start && $1<end {end=$1} END{print end}' "$work/rows")
+                    byte=$(od -An -tu1 -N1 -j "$offset" -- "$entry.pack")
+                    kind=$(( (byte >> 4) & 7 ))
+                    amount=$((byte & 15)); factor=16; pos=$((offset+1))
+                    while (( byte & 128 )); do
+                        byte=$(od -An -tu1 -N1 -j "$pos" -- "$entry.pack")
+                        amount=$((amount + (byte & 127) * factor)); pos=$((pos+1)); factor=$((factor*128))
+                    done
+                    if [[ $flag == --delta-base-offset ]]; then
+                        [[ $kind == 6 ]]
+                        byte=$(od -An -tu1 -N1 -j "$pos" -- "$entry.pack"); pos=$((pos+1))
+                        while (( byte & 128 )); do
+                            byte=$(od -An -tu1 -N1 -j "$pos" -- "$entry.pack"); pos=$((pos+1))
+                        done
+                    else
+                        [[ $kind == 7 ]]
+                        pos=$((pos+width))
+                    fi
+                    git cat-file blob "$base" > "$work/base"
+                    git cat-file blob "$oid" > "$work/expected"
+                    dd if="$entry.pack" bs=1 skip="$pos" count="$((end-pos))" status=none > "$work/zipped"
+                    cat "$work/base" "$work/zipped" | "$runner" "$work/delta" \
+                        "$(wc -c < "$work/base")" "$((end-pos))" "$(wc -c < "$work/expected")" "$amount" > "$work/actual"
+                    cmp -- "$work/expected" "$work/actual"
+                    count=$((count+1))
+                done < "$work/verify"
+                (( count > 0 ))
+                rm -- "$entry.idx" "$entry.pack"
+            done
+        )
+    done
+    raw() {
+        printf '%b' "$2" > "$work/program"
+        cat "$1" "$work/program" | "$runner" "$work/delta" \
+            "$(wc -c < "$1")" "$(wc -c < "$work/program")" "$3" > "$work/actual"
+    }
+    bad() {
+        local rc=0
+        raw "$1" "$2" "$3" || rc=$?
+        [[ $rc == 3 && ! -s "$work/actual" ]]
+    }
+    : > "$work/empty"
+    raw "$work/empty" '\000\000' 0
+    [[ ! -s "$work/actual" ]]
+    # Long alternating opcode/value stream verifies stack-constant traversal.
+    printf '\000\200\200\010' > "$work/program"
+    head -c 262144 /dev/zero | tr '\000' '\001' >> "$work/program"
+    "$runner" "$work/delta" 0 262148 131072 < "$work/program" > "$work/actual"
+    head -c 131072 /dev/zero | tr '\000' '\001' > "$work/expected"
+    cmp -- "$work/expected" "$work/actual"
+    printf abcd > "$work/base"
+    raw "$work/base" '\004\004\221\001\002\002XY' 4
+    printf bcXY > "$work/expected"; cmp -- "$work/expected" "$work/actual"
+    head -c 65536 /dev/zero | tr '\000' x > "$work/base-large"
+    raw "$work/base-large" '\200\200\004\200\200\004\200' 65536
+    cmp -- "$work/base-large" "$work/actual"
+    bad "$work/base" '\004\002\001X\000' 2 # after a valid prefix, canary unchanged
+    bad "$work/base" '\005\001\001X' 1     # mismatched base size
+    bad "$work/base" '\204\000\001\001X' 1 # non-minimal size
+    bad "$work/base" '\004\200\200\200\377\001\001X' 1
+    bad "$work/base" '\004\002\002X' 2     # truncated insert
+    bad "$work/base" '\004\002\001X' 2     # incomplete result
+    bad "$work/base" '\004\001\001XY' 1    # trailing program bytes
+    bad "$work/base" '\004\002\221\003\002' 2 # copy runs off base
+    bad "$work/base" '\004\001\230\377\001' 1 # high-order offset exceeds base
+    bad "$work/base" '\004\001\220' 1      # truncated copy field
+    bad "$work/base" '\004\002\221\001\002' 1 # smaller destination cap
+    printf '%s\n' 'Verified strict delta application against Git OFS/REF streams for SHA-1/SHA-256; no base resolution.'
+    exit 0
+fi
 if [[ ${1:-} == --packed-object ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --packed-object LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")/.." && pwd)

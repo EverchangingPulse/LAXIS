@@ -1,0 +1,14 @@
+; Test-only driver: apply owned bytes; no pack or Git discovery.
+(defn emit-git-delta-proof (source)
+    (list true (text+ (arm64-standalone-reader-unit
+        (read source)
+        '((native_buffer_capability 0 "")
+          (asset_openat 4 "openat") (asset_close 1 "close") (asset_read 3 "read")
+          (asset_fstat 2 "fstat") (asset_memcmp 3 "memcmp")
+          (git_ref_errno 0 "__errno") (git_delta_copy 3 "memcpy")
+          (git_loose_byte 3 "memset") (git_loose_zlib_version 0 "zlibVersion")
+          (git_loose_inflate_init 3 "inflateInit_") (git_loose_inflate 2 "inflate")
+          (git_loose_inflate_end 1 "inflateEnd")
+          (git_delta_fixture_write 3 "write") (git_delta_fixture_map 6 "mmap")
+          (git_delta_fixture_unmap 2 "munmap")))
+        ".global main\n.set main,laxis_reader_git_delta_fixture_main\n")))
