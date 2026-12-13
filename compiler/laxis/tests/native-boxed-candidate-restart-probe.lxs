@@ -1,7 +1,7 @@
 (defn bcrrp_owner_args () :i64 (static_word_buffer 1))
 (defn bcrrp_expected () :i64
     (let ((expected (bap_expected)))
-        (if (= expected 10042) 42 expected)))
+        (if (= expected 10042) 42 (if (= expected -997) -998 expected))))
 (defn bcrrp_high_record ((env :i64) (arena :i64) (i :i64)) :i64
     (if (< 16384 i)
         (let ((slot (+ arena (* i 32))))
@@ -33,7 +33,7 @@
                                 (= (bcrs_field child -2129921 1) -52) 0) 0) 0)))
             0)))
 (defn bcrrp_condition_ok ((arena :i64) (status :i64) (reason :i64)) :i64
-    (if (= reason 2)
+    (if (if (= reason 2) (if (= (bap_expected) -997) 0 1) 0)
         (if (< status -1048576)
             (let ((handle (- -1048576 status)))
                 (if (= (bap_kind arena handle) 13)

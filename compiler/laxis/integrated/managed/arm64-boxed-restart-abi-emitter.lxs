@@ -84,6 +84,11 @@
           ((= id 23) "laxis_reader_bct_run")
           (else fallback)))
 
+(defn arm64-restart-abi-joint-values? (mode)
+    (if (eq? mode 'candidate-joint-values) true (eq? mode 'candidate-joint-restart-values)))
+(defn arm64-restart-abi-joint-restart? (mode)
+    (if (eq? mode 'candidate-joint-restart) true (eq? mode 'candidate-joint-restart-values)))
+
 (defn arm64-restart-abi-import-table-named (indexed address-name arity-name)
     (let ((imports (arm64-restart-link-imports)) (i 0))
         (arm64-require (= (length imports) 42) "Incompatible boxed restart import count")
@@ -97,21 +102,21 @@
                     ; Only the sealed resolver uses a bounds-checking entry.
                     (text+ "    .quad " (if (= ordinal 30) "laxis_reader_boxed_run_literal_text"
                                    (if (if (eq? indexed true) (= ordinal 26) false) "laxis_reader_bir_value"
-                                     (if (if (if (eq? indexed 'candidate-timer-aliases) true (eq? indexed 'candidate-joint-values)) (= ordinal 26) false) "laxis_reader_bct_value"
-                                       (if (if (eq? indexed 'candidate-events) true (if (if (if (eq? indexed 'candidate-joint) true (eq? indexed 'candidate-joint-values)) true (eq? indexed 'candidate-joint-restart)) true (if (eq? indexed 'candidate-event-values) true (eq? indexed 'candidate-joint-values))))
+                                     (if (if (if (eq? indexed 'candidate-timer-aliases) true (arm64-restart-abi-joint-values? indexed)) (= ordinal 26) false) "laxis_reader_bct_value"
+                                       (if (if (eq? indexed 'candidate-events) true (if (if (if (eq? indexed 'candidate-joint) true (arm64-restart-abi-joint-values? indexed)) true (arm64-restart-abi-joint-restart? indexed)) true (if (eq? indexed 'candidate-event-values) true (arm64-restart-abi-joint-values? indexed))))
                                            (cond ((= ordinal 20) "laxis_reader_bcee_event_on")
                                                  ((= ordinal 21) "laxis_reader_bcee_event_off")
                                                  ((= ordinal 22) "laxis_reader_bcee_event_emit")
-                                                 ((if (if (eq? indexed 'candidate-event-values) true (eq? indexed 'candidate-joint-values)) (= ordinal 27) false)
+                                                 ((if (if (eq? indexed 'candidate-event-values) true (arm64-restart-abi-joint-values? indexed)) (= ordinal 27) false)
                                                     "laxis_reader_bcfa_event_value")
-                                                 ((if (if (eq? indexed 'candidate-event-values) true (eq? indexed 'candidate-joint-values)) (= ordinal 28) false)
+                                                 ((if (if (eq? indexed 'candidate-event-values) true (arm64-restart-abi-joint-values? indexed)) (= ordinal 28) false)
                                                     "laxis_reader_bcfa_call")
-                                                 ((if (if (eq? indexed 'candidate-event-values) true (eq? indexed 'candidate-joint-values)) (= ordinal 29) false)
+                                                 ((if (if (eq? indexed 'candidate-event-values) true (arm64-restart-abi-joint-values? indexed)) (= ordinal 29) false)
                                                     "laxis_candidate_event_apply")
-                                                 ((eq? indexed 'candidate-joint-restart)
+                                                 ((arm64-restart-abi-joint-restart? indexed)
                                                     (arm64-restart-candidate-restart-import ordinal
                                                         (arm64-restart-candidate-timer-import ordinal (car row))))
-                                                 (else (if (if (if (eq? indexed 'candidate-joint) true (eq? indexed 'candidate-joint-values)) true (eq? indexed 'candidate-joint-restart))
+                                                 (else (if (if (if (eq? indexed 'candidate-joint) true (arm64-restart-abi-joint-values? indexed)) true (arm64-restart-abi-joint-restart? indexed))
                                                            (arm64-restart-candidate-timer-import ordinal (car row)) (car row))))
                                            (if (if (eq? indexed 'expanded-timer) true (eq? indexed 'candidate-timer-aliases))
                                                (arm64-restart-candidate-timer-import ordinal (car row)) (car row))))))
@@ -324,7 +329,7 @@
 
 (defn emit-boxed-resolver-mode (scope adapters imports image-stage activation scan high-level producer indexed catalogue)
     (list true (text+ (arm64-restart-abi-scope-mode (read (text+ "(" (read-text-file scope) "\n)"))
-                                (eq? indexed 'candidate-joint-restart))
+                                (arm64-restart-abi-joint-restart? indexed))
                        (arm64-restart-abi-adapters (read (text+ "(" (read-text-file adapters) "\n)")))
                        (arm64-restart-abi-import-resolver (read (text+ "(" (read-text-file imports) "\n)")) indexed)
                        (arm64-restart-abi-image-stage (read (text+ "(" (read-text-file image-stage) "\n)")))
@@ -365,3 +370,6 @@
 
 (defn emit-with-candidate-joint-restart-resolver (scope adapters imports image-stage activation scan high-level producer)
     (emit-boxed-resolver-mode scope adapters imports image-stage activation scan high-level producer 'candidate-joint-restart true))
+
+(defn emit-with-candidate-joint-restart-values-resolver (scope adapters imports image-stage activation scan high-level producer)
+    (emit-boxed-resolver-mode scope adapters imports image-stage activation scan high-level producer 'candidate-joint-restart-values true))

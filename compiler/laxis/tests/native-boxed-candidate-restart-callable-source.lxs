@@ -1,0 +1,29 @@
+; These forms are compiled, sealed and run in the same explicitly selected
+; expanded child. No listener or timer operation is executed by the fixture.
+(defn boxed-candidate-restart-callable-source (scenario)
+    (cond
+        ((eq? scenario "recover")
+         '(let ((emit emit-event) (post after-ms))
+              (restart-case
+                (do (on-event 'fixture (fn (payload) (invoke-restart 'rescue payload)))
+                    (post 1 (fn (due) (emit 'fixture (+ due 40))))
+                    (advance-time-ms 1) 0)
+                (rescue (value) (+ value 1)))))
+        ((eq? scenario "restart-arity")
+         '(let ((emit emit-event) (post after-ms))
+              (restart-case
+                (do (on-event 'fixture (fn (payload) (invoke-restart 'rescue)))
+                    (post 1 (fn (due) (emit 'fixture due)))
+                    (advance-time-ms 1) 0)
+                (rescue (value) (+ value 1)))))
+        ((eq? scenario "register-binary")
+         '(let ((emit emit-event) (post after-ms))
+              (restart-case
+                (if (= (post 1 emit) 1) 42 0)
+                (rescue (value) (+ value 1)))))
+        ((eq? scenario "dispatch-binary")
+         '(let ((emit emit-event) (post after-ms))
+              (restart-case
+                (if (= (post 1 emit) 1) (advance-time-ms 1) 0)
+                (rescue (value) (+ value 1)))))
+        (else (throw (condition ':error "Unknown restart callable case")))))

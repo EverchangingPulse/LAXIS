@@ -1013,3 +1013,16 @@ verify active restart names and lookup, propagate the exact wrong-arity
 condition, and verify that the two scheduler roots and restart scope are
 idle before teardown. The high-arena case verifies an authentic tag-53
 record above handle 16,384. No default Studio route selects this profile.
+
+Use the paired opt-in `--boxed-candidate-joint-restart-callable-abi` and
+`--boxed-candidate-joint-restart-callable-probe` to validate first-class
+timer/event values in that same expanded restart owner. These add only the
+authenticated joint alias factory and bounded indirect-call/apply entries
+(IDs 26–29) to the direct restart probe. An emitted timer/event alias still
+borrows both the timer and event owners in the exact child generation; the
+restart scope has its own existing typed locator and status range. The
+scenarios in `native-boxed-candidate-restart-callable-source.lxs` exercise a
+timer calling a captured emit alias to reach an active restart, bad restart
+arity, and binary alias registration followed by deferred callback arity.
+Neither these flags nor the direct-only restart probe selects the default
+Studio path.
