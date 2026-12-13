@@ -1,0 +1,173 @@
+; Native Studio document projections. Scratch datums are private; the only
+; values leaving this unit are handles owned by the caller's environment.
+(defn document_open ((env :i64)) :i64
+    (if (= env 0) 0
+        (if (= (document_word env 0) 0) 0 (= (document_word env 72) 0))))
+
+(defn document_parse ((env :i64) (text :i64) (single :i64) (nil_allowed :i64)
+                      (state :i64)) :i64
+    (document_read env text single nil_allowed state (+ state 8)))
+
+(defn document_project_scalar ((work :i64) (datum :i64) (preference :i64)) :i64
+    (if (= preference 0) (document_layout_code work datum)
+        (if (= preference 1) (document_expanded_code work datum)
+            (if (= preference 2) (document_budget_code work datum)
+                (document_optimization_code work datum)))))
+
+(defn document_scalar ((env :i64) (text :i64) (preference :i64) (state :i64)) :i64
+    (let ((parsed (document_parse env text (= preference 2) 0 state)))
+        (if (< 0 parsed)
+            (let ((work (document_word state 0)))
+                (let ((value (document_project_scalar work (document_word state 8) preference)))
+                    (let ((released (document_free work))) value)))
+            parsed)))
+
+(defn document_preference_code ((env :i64) (text :i64) (state :i64)) :i64
+    (let ((code (document_scalar env text 0 state)))
+        (if (< 0 code) (document_box_i64 env code) code)))
+
+(defn document_chat_expanded ((env :i64) (text :i64) (state :i64)) :i64
+    (let ((code (document_scalar env text 1 state)))
+        (if (< code 0) code (document_box_bool env (if (= code 0) 0 1)))))
+
+(defn document_chat_budget ((env :i64) (text :i64) (state :i64)) :i64
+    (let ((code (document_scalar env text 2 state)))
+        (if (< code 0) code (document_box_i64 env code))))
+
+(defn document_chat_optimization ((env :i64) (text :i64) (state :i64)) :i64
+    (let ((code (document_scalar env text 3 state)))
+        (if (< code 0) code (document_box_i64 env code))))
+
+(defn document_preferences_load ((env :i64) (state :i64)) :i64
+    (let ((name (document_preferences_path (document_word env 0))))
+        (if (< name 0) -53
+            (let ((text (document_workspace_read env name)))
+                (if (= text -62) 0
+                    (if (< text 0) text (document_scalar env text 0 state)))))))
+
+(defn document_reply ((env :i64) (first :i64) (second :i64)) :i64
+    (if (< second 0) second
+        (if (< first 0) first
+            (let ((tail (document_pair env second 0)))
+                (if (< tail 0) tail (document_pair env first tail))))))
+
+(defn document_preference_values ((env :i64) (text :i64) (state :i64)) :i64
+    (let ((code (document_scalar env text 0 state)))
+        (if (< 0 code)
+            (let ((mode (word_div (- code 2) 2)))
+                (let ((name (if mode (document_mode_symbol env mode) 0)))
+                    (if (< name 0) name
+                        (document_reply env name (document_box_bool env (bit-and code 1))))))
+            code)))
+
+(defn document_agent ((env :i64) (text :i64) (registry :i64) (state :i64)) :i64
+    (if (= env 0) -52
+        (let ((arena (document_word env 0)))
+            (if (= arena 0) -52
+                (if (= (document_kind arena registry) 4)
+                    (let ((mode (document_payload arena registry))
+                          (parsed (document_parse env text 0 0 state)))
+                        (if (< 0 parsed)
+                            (let ((work (document_word state 0)))
+                                (let ((value (document_agent_data env work (document_word state 8) mode)))
+                                    (let ((released (document_free work)))
+                                        (if (= value -1) 0 value))))
+                            parsed))
+                    -52)))))
+
+(defn document_commit_reply ((env :i64) (value :i64)) :i64
+    (let ((status (if (< value 0) value (document_commit env))))
+        (if (< status 0)
+            (let ((undone (document_rollback env))) status)
+            value)))
+
+(defn document_publish_panel ((env :i64) (work :i64) (root :i64)) :i64
+    (let ((begun (document_begin env)))
+        (if (< begun 0) begun
+            (let ((value (document_panel_data env work root)))
+                (if (< value 1) (let ((undone (document_rollback env))) value)
+                    (document_commit_reply env value))))))
+
+(defn document_panels ((env :i64) (text :i64) (state :i64)) :i64
+    (let ((parsed (document_parse env text 0 0 state)))
+        (if (< 0 parsed)
+            (let ((work (document_word state 0)))
+                (let ((value (document_publish_panel env work (document_word state 8))))
+                    (let ((released (document_free work))) value)))
+            parsed)))
+
+(defn document_layout_reply ((env :i64) (ok :i64) (value :i64)) :i64
+    (if (< value 0) value
+        (document_reply env (document_box_bool env ok) value)))
+
+(defn document_layout_publish ((env :i64) (work :i64) (root :i64)) :i64
+    (let ((value (document_layout_datum env work root)))
+        (let ((released (document_free work)))
+            (document_commit_reply env (document_layout_reply env 1 value)))))
+
+(defn document_layout_message ((arena :i64) (source :i64) (length :i64)
+                               (parsed :i64) (validate :i64)) :i64
+    (if (= source 0) (document_not_text arena)
+        (if (< 32768 length) (document_oversized arena)
+            (if (if validate (< 0 parsed) 0) (document_invalid_schema arena)
+                (document_invalid_datum arena)))))
+
+(defn document_layout_failure ((env :i64) (text :i64) (parsed :i64) (validate :i64)
+                               (state :i64)) :i64
+    (let ((arena (document_word env 0)))
+        (let ((source (document_text_view arena text state)))
+            (let ((begun (document_begin env)))
+                (if (< begun 0) begun
+                    (let ((message (document_layout_message arena source (document_word state 8)
+                                                            parsed validate)))
+                        (document_commit_reply env (document_layout_reply env 0 message))))))))
+
+(defn document_layout_decoded ((env :i64) (text :i64) (parsed :i64) (validate :i64)
+                               (state :i64)) :i64
+    (let ((work (document_word state 0)) (datum (document_word state 8)))
+        (let ((root (if validate (document_layout_schema work datum) datum)))
+            (if (< root 0)
+                (let ((released (document_free work)))
+                    (document_layout_failure env text parsed validate state))
+                (let ((begun (document_begin env)))
+                    (if (< begun 0) (let ((released (document_free work))) begun)
+                        (let ((reply (document_layout_publish env work root)))
+                            (if (= reply -52) (document_layout_failure env text parsed validate state)
+                                reply))))))))
+
+(defn document_layout ((env :i64) (text :i64) (validate :i64) (state :i64)) :i64
+    (if (document_open env)
+        (let ((parsed (document_parse env text 1 1 state)))
+            (if (< 0 parsed) (document_layout_decoded env text parsed validate state)
+                (if (if (< parsed 0) (if (= parsed -52) 0 1) 0) parsed
+                    (document_layout_failure env text parsed validate state))))
+        -3))
+
+(defn document_layout_read ((env :i64) (text :i64) (state :i64)) :i64
+    (document_layout env text 0 state))
+
+(defn document_layout_validate ((env :i64) (text :i64) (state :i64)) :i64
+    (document_layout env text 1 state))
+
+(defn document_layout_compare ((env :i64) (stock :i64) (left_work :i64) (root :i64)
+                               (right_state :i64)) :i64
+    (let ((right (if (< root 0) 0 (document_parse env stock 1 1 right_state))))
+        (let ((equal (if (< 0 right)
+                         (let ((right_work (document_word right_state 0)))
+                             (let ((same (document_same_datum left_work root right_work
+                                                              (document_word right_state 8) 0)))
+                                 (let ((released (document_free right_work))) (if same 1 0))))
+                         0)))
+            (let ((released (document_free left_work)))
+                (if (= right -53) right (document_box_bool env equal))))))
+
+(defn document_layout_matches ((env :i64) (source :i64) (stock :i64) (legacy :i64)
+                               (state :i64)) :i64
+    (if (if (document_open env) (if (= legacy 0) 1 (= legacy 1)) 0)
+        (let ((left (document_parse env source 1 1 state)))
+            (if (< 0 left)
+                (let ((work (document_word state 0)) (datum (document_word state 8)))
+                    (document_layout_compare env stock work
+                        (if legacy (document_layout_envelope work datum) datum) (+ state 16)))
+                (if (= left -53) left (document_box_bool env 0))))
+        -3))

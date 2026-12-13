@@ -46,7 +46,27 @@ if [[ ${1:-} == --production-layout-preferences ]]; then
         mapfile -t reply < "$workspace/replies.lxd"
         [[ ${#reply[@]} == 1 && ${reply[0]} == *"override: $expected |"* && ${reply[0]} == *",$enabled]]" ]]
     done
-    echo "PASS: native saved layout bindings, persistence, invalid documents, and 32 KiB limit"
+    mkdir -p "$w/projection/ide"
+    stock="$(dirname "$studio")/layout.lxd"
+    draft="$w/projection/ide/layout.lxd"
+    active="$w/projection/ide/layout-active.lxd"
+    cp -- "$stock" "$active"
+    printf '(broken\n' > "$draft"
+    timeout 30 "$qemu" "$cli" studio-request "$w/projection" file-command layout-apply '' \
+        layout-status '' '' > "$w/layout-replies.lxd"
+    grep -Fq 'Layout rejected: Expected one valid layout datum' "$w/layout-replies.lxd"
+    cmp -- "$stock" "$active"
+    printf '%s\n' '[lxd [kind layout] [name "empty"] [payload []]]' > "$draft"
+    timeout 30 "$qemu" "$cli" studio-request "$w/projection" file-command layout-apply '' \
+        layout-status '' '' > "$w/layout-replies.lxd"
+    grep -Fq 'Layout rejected: Invalid layout document; see layout schema' "$w/layout-replies.lxd"
+    cmp -- "$stock" "$active"
+    cp -- "$stock" "$draft"
+    timeout 30 "$qemu" "$cli" studio-request "$w/projection" file-command layout-apply '' \
+        layout-status '' '' > "$w/layout-replies.lxd"
+    grep -Fq 'Layout applied |' "$w/layout-replies.lxd"
+    cmp -- "$stock" "$active"
+    echo "PASS: native saved layout preferences, 32 KiB limit, checked application, and rejection without publication"
     exit 0
 fi
 
@@ -1422,7 +1442,7 @@ for mode in good fail dispatch; do
     "$root/build-native-workspace-seed-assembly.sh" --native-launch "$mode.lxs" "$bootstrap" "$studio" "$mode.S"
     "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
         -DLAXIS_STOCK_NATIVE_TEST=1 -Dlisp_entry=laxis_studio_preference_lex_entry -I"$root/android-runtime" "$root/tests-android-studio-native-launch.c" "$mode.S" preferences.S source-reader.S workspace-enumeration.S stock-test.S launch-source-owner.S scalar-owner.S \
-        "$root"/android-runtime/{native-test-session.c,layout-preferences-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,activation-data-generated.S,linked-calls-generated.S,linked-function-slots.S} \
+        "$root"/android-runtime/{native-test-session.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,activation-data-generated.S,linked-calls-generated.S,linked-function-slots.S} \
         "$root"/standalone-runtime/{value-arena.S,layout-lex-driver.S,studio-layout-lex-generated.S,layout-lexeme.S,layout-token-cursor.S,layout-token-buffer.S} "$root/standalone-proof/bionic-test-tls.S" -lm -o launch
     timeout 15 "$qemu" ./launch "$mode" "$mode"
     if [[ $mode == dispatch ]]; then

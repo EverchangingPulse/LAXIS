@@ -542,11 +542,11 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/layout-preferences-apply.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-preference-binding.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-preference-reader.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-document-projection.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-layout-compare.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-agent-data.lxs"
             VERBATIM)
         add_library("${target}_preferences" STATIC "${preferences}"
-            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/layout-preferences-transport.c"
             "${laxis_standalone}/layout-lex-driver.S" "${laxis_standalone}/studio-layout-lex-generated.S"
             "${laxis_standalone}/layout-lexeme.S" "${laxis_standalone}/layout-token-cursor.S" "${laxis_standalone}/layout-token-buffer.S")
         target_compile_definitions("${target}_preferences" PRIVATE lisp_entry=laxis_studio_preference_lex_entry)

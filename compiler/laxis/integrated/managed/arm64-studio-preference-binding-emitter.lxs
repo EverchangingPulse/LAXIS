@@ -72,3 +72,71 @@
             ".Lpreference_reader_view:\n    stp x2,x30,[sp,#-16]!\n"
             "    bl laxis_arena_text_view\n    ldp x2,x30,[sp],#16\n"
             "    str x1,[x2,#8]\n    ret\n")))
+
+; A four-word result record fits within 48 bytes including the aligned LR.
+(defn document-projection-entry (export owner arity)
+    (let ((worker (text+ "laxis_reader_" owner)))
+        (text+ ".global " export "\n.hidden " export "\n.type " export ",%function\n"
+            export ":\n    str x30,[sp,#-48]!\n"
+            "    add x" arity ",sp,#8\n    bl " worker "\n    ldr x30,[sp],#48\n    ret\n"
+            ".size " export ",.-" export "\n.hidden " worker "\n")))
+
+(defn document-projection-literal (label value)
+    (text+
+        label ":\n    adrp x1," label "_value\n"
+        "    add x1,x1,:lo12:" label "_value\n"
+        "    mov x2,#" (text-length value) "\n"
+        "    b laxis_arena_text\n"
+        ".pushsection .rodata\n" label "_value:\n"
+        ".ascii \"" value "\"\n.popsection\n"))
+
+(defn emit-document-projection (src)
+    (list true
+        (text+
+            (arm64-standalone-reader-unit (read src)
+                '((document_word 2 "laxis_native_arena_load_word_at")
+                  (document_free 1 "free")
+                  (document_read 6 "laxis_studio_preference_read_document")
+                  (document_layout_code 2 "laxis_reader_studio_layout_preferences")
+                  (document_expanded_code 2 "laxis_reader_studio_chat_budget_expanded")
+                  (document_budget_code 2 "laxis_reader_studio_chat_token_budget")
+                  (document_optimization_code 2 "laxis_reader_studio_chat_optimization")
+                  (document_box_i64 2 "laxis_native_box_i64")
+                  (document_box_bool 2 "laxis_native_startup_bool")
+                  (document_workspace_read 2 "laxis_native_studio_workspace_read")
+                  (document_mode_symbol 2 "laxis_studio_preference_mode_symbol")
+                  (document_pair 3 "laxis_native_startup_pair")
+                  (document_kind 2 "laxis_arena_kind")
+                  (document_payload 2 "laxis_arena_scalar_payload")
+                  (document_agent_data 4 "laxis_reader_studio_agent_data")
+                  (document_begin 1 "laxis_environment_begin")
+                  (document_commit 1 "laxis_environment_commit")
+                  (document_rollback 1 "laxis_environment_rollback")
+                  (document_panel_data 3 "laxis_reader_studio_layout_panel_data")
+                  (document_layout_datum 3 "laxis_reader_studio_layout_datum")
+                  (document_layout_schema 2 "laxis_reader_layout_schema")
+                  (document_layout_envelope 2 "laxis_reader_layout_envelope")
+                  (document_same_datum 5 "laxis_reader_studio_layout_same_datum")
+                  (document_text_view 3 ".Lpreference_reader_view")
+                  (document_preferences_path 1 ".Lprojection_preferences_path")
+                  (document_not_text 1 ".Lprojection_not_text")
+                  (document_oversized 1 ".Lprojection_oversized")
+                  (document_invalid_schema 1 ".Lprojection_invalid_schema")
+                  (document_invalid_datum 1 ".Lprojection_invalid_datum")))
+            ".text\n.p2align 2\n"
+            (document-projection-entry "laxis_native_layout_preferences" "document_preference_code" 2)
+            (document-projection-entry "laxis_native_chat_budget_expanded" "document_chat_expanded" 2)
+            (document-projection-entry "laxis_native_chat_token_budget" "document_chat_budget" 2)
+            (document-projection-entry "laxis_native_chat_optimization" "document_chat_optimization" 2)
+            (document-projection-entry "laxis_studio_preference_load" "document_preferences_load" 1)
+            (document-projection-entry "laxis_native_layout_preference_values" "document_preference_values" 2)
+            (document-projection-entry "laxis_native_agent_data_read" "document_agent" 3)
+            (document-projection-entry "laxis_native_layout_panel_values" "document_panels" 2)
+            (document-projection-entry "laxis_native_studio_layout_read" "document_layout_read" 2)
+            (document-projection-entry "laxis_native_studio_layout_validate" "document_layout_validate" 2)
+            (document-projection-entry "laxis_native_studio_layout_matches" "document_layout_matches" 4)
+            (document-projection-literal ".Lprojection_preferences_path" "ide/layout-preferences.lxd")
+            (document-projection-literal ".Lprojection_not_text" "Expected layout source text")
+            (document-projection-literal ".Lprojection_oversized" "layout exceeds 32 KiB")
+            (document-projection-literal ".Lprojection_invalid_schema" "Invalid layout document; see layout schema")
+            (document-projection-literal ".Lprojection_invalid_datum" "Expected one valid layout datum"))))
