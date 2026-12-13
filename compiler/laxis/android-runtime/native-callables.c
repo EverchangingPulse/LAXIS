@@ -65,34 +65,7 @@ static double f64_from_bits(int64_t bits) {
     memcpy(&value,&bits,sizeof value);
     return value;
 }
-INTERNAL int64_t laxis_native_box_f64(struct laxis_environment *env,int64_t bits) {
-    if (!isfinite(f64_from_bits(bits))) return -59;
-    const int64_t handle=laxis_arena_scalar(env->arena,9,bits);
-    return handle<0 ? -53 : handle;
-}
-INTERNAL int64_t laxis_native_f64_eq(int64_t left,int64_t right) {
-    return f64_from_bits(left)==f64_from_bits(right);
-}
-INTERNAL int64_t laxis_native_float_order(int64_t left,int64_t right,
-        int64_t left_real,int64_t right_real) {
-    if (left_real && right_real) return f64_from_bits(left)<f64_from_bits(right);
-    const int64_t word=left_real ? right : left;
-    const double real=f64_from_bits(left_real ? left : right);
-    if (real>=0x1p63) return !left_real;
-    if (real< -0x1p63) return left_real;
-    /* A finite f64 in this range can be truncated to a signed machine
-     * integer without converting the original integer to a rounded f64. */
-    const int64_t truncated=(int64_t)real;
-    if (word!=truncated) return left_real ? truncated<word : word<truncated;
-    return left_real ? real<(double)truncated : (double)truncated<real;
-}
-INTERNAL int64_t laxis_native_word_float_eq(int64_t word,int64_t real_bits) {
-    const double real=f64_from_bits(real_bits);
-    if (!(real>=-0x1p63 && real<0x1p63)) return 0;
-    /* Check the integer first so conversion to double cannot round it into
-     * equality (for example 2^53+1 and 2^53). */
-    return (int64_t)real==word && (double)word==real;
-}
+extern int64_t laxis_native_box_f64(struct laxis_environment*,int64_t);
 /* Byte storage for the compiled LAXIS text writer. */
 /* Byte and arena transport only. Line boundaries and indexing policy live in LAXIS. */
 extern int64_t laxis_arena_line_index_allocate(void*,const unsigned char*,int64_t);

@@ -36216,3 +36216,515 @@ laxis_scalar_cache_str:
 .hidden laxis_native_primitive_symbol
 .set laxis_native_primitive_symbol,laxis_reader_scalar_cache_primitive_symbol
 .hidden laxis_reader_scalar_cache_primitive_symbol
+
+.text
+.p2align 2
+.global laxis_reader_float_storage_exponent_all_ones
+.type laxis_reader_float_storage_exponent_all_ones,%function
+laxis_reader_float_storage_exponent_all_ones:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_float_storage_exponent_all_ones_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    movk x0, #32752, lsl #48
+    ldr x9, [sp], #16
+    and x0, x9, x0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    movk x0, #32752, lsl #48
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_float_storage_exponent_all_ones_body_return
+.Llaxis_reader_float_storage_exponent_all_ones_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_float_storage_exponent_all_ones, .-laxis_reader_float_storage_exponent_all_ones
+.p2align 2
+.global laxis_reader_float_storage_nan
+.type laxis_reader_float_storage_nan,%function
+laxis_reader_float_storage_nan:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_float_storage_nan_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_float_storage_exponent_all_ones
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_float_storage_nan_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #15, lsl #48
+    ldr x9, [sp], #16
+    and x0, x9, x0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_float_storage_nan_body_return
+.Llaxis_reader_float_storage_nan_f:
+    movz x0, #0
+    b .Llaxis_reader_float_storage_nan_body_return
+.Llaxis_reader_float_storage_nan_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_float_storage_nan, .-laxis_reader_float_storage_nan
+.p2align 2
+.global laxis_reader_float_storage_box
+.type laxis_reader_float_storage_box,%function
+laxis_reader_float_storage_box:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_float_storage_box_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_float_storage_exponent_all_ones
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_float_storage_box_f
+    movz x0, #65477
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_float_storage_box_body_return
+.Llaxis_reader_float_storage_box_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_float_storage_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #9
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_arena_scalar
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_float_storage_box_elf
+    movz x0, #65483
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_float_storage_box_body_return
+.Llaxis_reader_float_storage_box_elf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_float_storage_box_body_return
+.Llaxis_reader_float_storage_box_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_float_storage_box, .-laxis_reader_float_storage_box
+.p2align 2
+.global laxis_reader_float_storage_equal
+.type laxis_reader_float_storage_equal,%function
+laxis_reader_float_storage_equal:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_float_storage_equal_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_float_storage_eq
+    add sp, sp, #32
+    b .Llaxis_reader_float_storage_equal_body_return
+.Llaxis_reader_float_storage_equal_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_float_storage_equal, .-laxis_reader_float_storage_equal
+.p2align 2
+.global laxis_reader_float_storage_mixed_order
+.type laxis_reader_float_storage_mixed_order,%function
+laxis_reader_float_storage_mixed_order:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_float_storage_mixed_order_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_float_storage_nan
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_float_storage_mixed_order_f
+    movz x0, #0
+    b .Llaxis_reader_float_storage_mixed_order_body_return
+.Llaxis_reader_float_storage_mixed_order_f:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    movk x0, #17376, lsl #48
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_float_storage_lt
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_float_storage_mixed_order_ef
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_float_storage_mixed_order_body_return
+.Llaxis_reader_float_storage_mixed_order_ef:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    movk x0, #50144, lsl #48
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_float_storage_lt
+    add sp, sp, #32
+    cbz x0, .Llaxis_reader_float_storage_mixed_order_eef
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_float_storage_mixed_order_body_return
+.Llaxis_reader_float_storage_mixed_order_eef:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_float_storage_trunc
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_float_storage_mixed_order_eeelf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_float_storage_from_word
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_float_storage_mixed_order_eeeltlf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_float_storage_lt
+    add sp, sp, #32
+    b .Llaxis_reader_float_storage_mixed_order_body_return
+.Llaxis_reader_float_storage_mixed_order_eeeltlf:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_float_storage_lt
+    add sp, sp, #32
+    b .Llaxis_reader_float_storage_mixed_order_body_return
+.Llaxis_reader_float_storage_mixed_order_eeelf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_float_storage_mixed_order_eeelef
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    b .Llaxis_reader_float_storage_mixed_order_body_return
+.Llaxis_reader_float_storage_mixed_order_eeelef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    b .Llaxis_reader_float_storage_mixed_order_body_return
+.Llaxis_reader_float_storage_mixed_order_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_float_storage_mixed_order, .-laxis_reader_float_storage_mixed_order
+.p2align 2
+.global laxis_reader_float_storage_order
+.type laxis_reader_float_storage_order,%function
+laxis_reader_float_storage_order:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_float_storage_order_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_float_storage_order_qf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    b .Llaxis_reader_float_storage_order_qj
+.Llaxis_reader_float_storage_order_qf:
+    movz x0, #0
+.Llaxis_reader_float_storage_order_qj:
+    cbz x0, .Llaxis_reader_float_storage_order_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_float_storage_lt
+    add sp, sp, #32
+    b .Llaxis_reader_float_storage_order_body_return
+.Llaxis_reader_float_storage_order_f:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_float_storage_order_ef
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_float_storage_mixed_order
+    add sp, sp, #48
+    b .Llaxis_reader_float_storage_order_body_return
+.Llaxis_reader_float_storage_order_ef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_float_storage_mixed_order
+    add sp, sp, #48
+    b .Llaxis_reader_float_storage_order_body_return
+.Llaxis_reader_float_storage_order_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_float_storage_order, .-laxis_reader_float_storage_order
+.p2align 2
+.global laxis_reader_float_storage_word_equal
+.type laxis_reader_float_storage_word_equal,%function
+laxis_reader_float_storage_word_equal:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_float_storage_word_equal_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_float_storage_nan
+    add sp, sp, #16
+    cbz x0, .Llaxis_reader_float_storage_word_equal_qf
+    movz x0, #0
+    b .Llaxis_reader_float_storage_word_equal_qj
+.Llaxis_reader_float_storage_word_equal_qf:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    movk x0, #50144, lsl #48
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_float_storage_lt
+    add sp, sp, #32
+    cbz x0, .Llaxis_reader_float_storage_word_equal_qef
+    movz x0, #0
+    b .Llaxis_reader_float_storage_word_equal_qej
+.Llaxis_reader_float_storage_word_equal_qef:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    movk x0, #17376, lsl #48
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_float_storage_lt
+    add sp, sp, #32
+.Llaxis_reader_float_storage_word_equal_qej:
+.Llaxis_reader_float_storage_word_equal_qj:
+    cbz x0, .Llaxis_reader_float_storage_word_equal_f
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_float_storage_trunc
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_float_storage_word_equal_tf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_float_storage_from_word
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_float_storage_eq
+    add sp, sp, #32
+    b .Llaxis_reader_float_storage_word_equal_body_return
+.Llaxis_reader_float_storage_word_equal_tf:
+    movz x0, #0
+    b .Llaxis_reader_float_storage_word_equal_body_return
+.Llaxis_reader_float_storage_word_equal_f:
+    movz x0, #0
+    b .Llaxis_reader_float_storage_word_equal_body_return
+.Llaxis_reader_float_storage_word_equal_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_float_storage_word_equal, .-laxis_reader_float_storage_word_equal
+.section .note.GNU-stack,"",%progbits
+.text
+.p2align 2
+.hidden laxis_float_storage_arena
+laxis_float_storage_arena:
+    ldr x0, [x0]
+    ret
+.hidden laxis_float_storage_eq
+laxis_float_storage_eq:
+    fmov d0, x0
+    fmov d1, x1
+    fcmp d0, d1
+    cset x0, eq
+    ret
+.hidden laxis_float_storage_lt
+laxis_float_storage_lt:
+    fmov d0, x0
+    fmov d1, x1
+    fcmp d0, d1
+    cset x0, mi
+    ret
+.hidden laxis_float_storage_trunc
+laxis_float_storage_trunc:
+    fmov d0, x0
+    fcvtzs x0, d0
+    ret
+.hidden laxis_float_storage_from_word
+laxis_float_storage_from_word:
+    scvtf d0, x0
+    fmov x0, d0
+    ret
+.hidden laxis_reader_float_storage_exponent_all_ones
+.hidden laxis_reader_float_storage_nan
+.hidden laxis_reader_float_storage_mixed_order
+.global laxis_native_box_f64
+.hidden laxis_native_box_f64
+.set laxis_native_box_f64,laxis_reader_float_storage_box
+.hidden laxis_reader_float_storage_box
+.global laxis_native_f64_eq
+.hidden laxis_native_f64_eq
+.set laxis_native_f64_eq,laxis_reader_float_storage_equal
+.hidden laxis_reader_float_storage_equal
+.global laxis_native_float_order
+.hidden laxis_native_float_order
+.set laxis_native_float_order,laxis_reader_float_storage_order
+.hidden laxis_reader_float_storage_order
+.global laxis_native_word_float_eq
+.hidden laxis_native_word_float_eq
+.set laxis_native_word_float_eq,laxis_reader_float_storage_word_equal
+.hidden laxis_reader_float_storage_word_equal

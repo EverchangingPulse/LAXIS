@@ -1,0 +1,49 @@
+; Native real values travel as signed 64-bit containers for IEEE binary64
+; bits, not as C doubles in argument registers. Widened arithmetic is a
+; separate operation: this module only validates, boxes and compares.
+(defn float_storage_exponent_all_ones ((bits :i64)) :i64
+    (= (bit-and bits 9218868437227405312) 9218868437227405312))
+
+(defn float_storage_nan ((bits :i64)) :i64
+    (if (float_storage_exponent_all_ones bits)
+        (= (= (bit-and bits 4503599627370495) 0) 0) 0))
+
+(defn float_storage_box ((env :i64) (bits :i64)) :i64
+    (if (float_storage_exponent_all_ones bits) -59
+        (let ((handle (float_storage_allocate (float_storage_arena env) 9 bits)))
+            (if (< handle 0) -53 handle))))
+
+(defn float_storage_equal ((left :i64) (right :i64)) :i64
+    (float_storage_fcmp_equal left right))
+
+(defn float_storage_mixed_order ((word :i64) (real :i64) (real_left :i64)) :i64
+    (if (float_storage_nan real) 0
+        ; Exclusive +2^63 and inclusive -2^63 before signed conversion.
+        (if (= (float_storage_fcmp_less real 4890909195324358656) 0)
+            (= real_left 0)
+            (if (float_storage_fcmp_less real -4332462841530417152)
+                (= (= real_left 0) 0)
+                (let ((truncated (float_storage_truncate real)))
+                    (if (= word truncated)
+                        (let ((integral (float_storage_word_bits truncated)))
+                            (if real_left
+                                (float_storage_fcmp_less real integral)
+                                (float_storage_fcmp_less integral real)))
+                        (if real_left (< truncated word) (< word truncated))))))))
+
+(defn float_storage_order ((left :i64) (right :i64)
+                           (left_real :i64) (right_real :i64)) :i64
+    (if (if left_real right_real 0)
+        (float_storage_fcmp_less left right)
+        (if left_real (float_storage_mixed_order right left left_real)
+            (float_storage_mixed_order left right 0))))
+
+(defn float_storage_word_equal ((word :i64) (real :i64)) :i64
+    (if (if (float_storage_nan real) 0
+            (if (float_storage_fcmp_less real -4332462841530417152) 0
+                (float_storage_fcmp_less real 4890909195324358656)))
+        ; Compare its exact truncation first: converting the requested
+        ; integer to binary64 alone would merge e.g. 2^53 and 2^53+1.
+        (if (= (float_storage_truncate real) word)
+            (float_storage_fcmp_equal (float_storage_word_bits word) real) 0)
+        0))

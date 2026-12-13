@@ -1,0 +1,32 @@
+; These leaves are IEEE binary64 register operations, not the widened
+; Float128 device arithmetic path. MI (unlike LT) excludes unordered FCMP.
+(defn float-storage-aliases (pairs)
+    (if (null? pairs) ""
+        (let ((name (car (car pairs))) (target (car (cdr (car pairs)))))
+            (text+ ".global laxis_native_" name "\n.hidden laxis_native_" name
+                   "\n.set laxis_native_" name ",laxis_reader_float_storage_" target
+                   "\n.hidden laxis_reader_float_storage_" target "\n"
+                   (float-storage-aliases (cdr pairs))))))
+
+(defn emit-float-storage (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((float_storage_allocate 3 "laxis_arena_scalar")
+                     (float_storage_arena 1 "laxis_float_storage_arena")
+                     (float_storage_fcmp_equal 2 "laxis_float_storage_eq")
+                     (float_storage_fcmp_less 2 "laxis_float_storage_lt")
+                     (float_storage_truncate 1 "laxis_float_storage_trunc")
+                     (float_storage_word_bits 1 "laxis_float_storage_from_word")))
+            ".text\n.p2align 2\n.hidden laxis_float_storage_arena\nlaxis_float_storage_arena:\n    ldr x0, [x0]\n    ret\n"
+            ".hidden laxis_float_storage_eq\nlaxis_float_storage_eq:\n"
+            "    fmov d0, x0\n    fmov d1, x1\n    fcmp d0, d1\n    cset x0, eq\n    ret\n"
+            ".hidden laxis_float_storage_lt\nlaxis_float_storage_lt:\n"
+            "    fmov d0, x0\n    fmov d1, x1\n    fcmp d0, d1\n    cset x0, mi\n    ret\n"
+            ".hidden laxis_float_storage_trunc\nlaxis_float_storage_trunc:\n"
+            "    fmov d0, x0\n    fcvtzs x0, d0\n    ret\n"
+            ".hidden laxis_float_storage_from_word\nlaxis_float_storage_from_word:\n"
+            "    scvtf d0, x0\n    fmov x0, d0\n    ret\n"
+            ".hidden laxis_reader_float_storage_exponent_all_ones\n.hidden laxis_reader_float_storage_nan\n"
+            ".hidden laxis_reader_float_storage_mixed_order\n"
+            (float-storage-aliases '((box_f64 box) (f64_eq equal) (float_order order)
+              (word_float_eq word_equal))))))
