@@ -1,0 +1,9 @@
+; Android-only build service transport. Do not include these imports in a
+; general native artifact or the sealed call-task compiler's import table.
+(defn emit-studio-apk-loopback (src)
+    (list true (arm64-standalone-reader-unit
+        (read src)
+        '((native_buffer_capability 0 "")
+          (apk_socket 3 "socket") (apk_connect 3 "connect") (apk_getsockopt 5 "getsockopt")
+          (apk_poll 3 "poll") (apk_clock_gettime 2 "clock_gettime") (apk_errno 0 "__errno")
+          (apk_send 4 "send") (apk_recv 4 "recv") (apk_close 1 "close") (apk_memset 3 "memset")))))

@@ -1,0 +1,120 @@
+; Native, purpose-specific client for Android LocalBuildService.
+; ABI: port, vector of five NUL-terminated UTF-8 fields (credential first),
+; work (2624 writable bytes, 8-byte aligned), reply and reply capacity,
+; timeout in milliseconds (1..120000). Work, inputs and reply must not alias.
+; Return is wire reply length, or -1 invalid input, -2 transport/deadline,
+; -3 reply too large, -4 malformed reply. An OK/FAIL status is at the start
+; of a positive-length reply; remaining bytes are the service's opaque body.
+; No endpoint, credentials, or payload are retained by the transport.
+(defn apk_loopback_field ((src :i64) (dest :i64) (offset :i64)) :i64
+    (let ((byte (literal_byte src offset)))
+        (if (= byte 0)
+            (let ((newline (apk_memset (+ dest offset) 10 1))) (+ offset 1))
+            (if (if (< 31 byte) (< offset 512) 0)
+                (let ((copied (apk_memset (+ dest offset) byte 1)))
+                    (apk_loopback_field src dest (+ offset 1)))
+                -1))))
+
+(defn apk_loopback_fields ((fields :i64) (dest :i64) (index :i64) (used :i64)) :i64
+    (if (= index 5) used
+        (let ((src (word_buffer_get fields index 5)))
+            (if (= src 0) -1
+                (let ((n (apk_loopback_field src (+ dest used) 0)))
+                    (if (< 0 n) (apk_loopback_fields fields dest (+ index 1) (+ used n)) -1))))))
+
+(defn apk_loopback_now ((scratch :i64)) :i64
+    (if (= (apk_clock_gettime 1 scratch) 0)
+        (+ (* (word_buffer_get scratch 0 2) 1000)
+           (word_div (word_buffer_get scratch 1 2) 1000000))
+        -1))
+
+(defn apk_loopback_wait ((scratch :i64) (fd :i64) (events :i64) (deadline :i64)) :i64
+    (let ((now (apk_loopback_now scratch)) (pollfd (+ scratch 16)))
+        (if (if (< -1 now) (< now deadline) 0)
+            (let ((record (word_buffer_set pollfd 0 1 (+ fd (* events 4294967296)))))
+                (= (apk_poll pollfd 1 (- deadline now)) 1))
+            0)))
+
+(defn apk_loopback_connect ((scratch :i64) (fd :i64) (port :i64) (deadline :i64)) :i64
+    (let ((addr (+ scratch 24)))
+        ; sockaddr_in: AF_INET, network-order port, 127.0.0.1, zero padding.
+        (let ((first (word_buffer_set addr 0 2
+                         (+ 72058139498774530
+                            (+ (* (word_div port 256) 65536) (* (bit-and port 255) 16777216)))))
+              (pad (word_buffer_set addr 1 2 0)))
+            (let ((connected (apk_connect fd addr 16)))
+                (if (= connected 0) 1
+                    (if (= (literal_byte (apk_errno) 0) 115)
+                        (if (apk_loopback_wait scratch fd 4 deadline)
+                            (let ((length (word_buffer_set addr 1 2 4)))
+                                (if (= (apk_getsockopt fd 1 4 addr (+ addr 8)) 0)
+                                    (= (bit-and (word_buffer_get addr 0 2) 4294967295) 0)
+                                    0))
+                            0)
+                        0))))))
+
+(defn apk_loopback_send ((scratch :i64) (fd :i64) (pos :i64) (left :i64) (deadline :i64)) :i64
+    (if (= left 0) 1
+        (if (apk_loopback_wait scratch fd 4 deadline)
+            ; MSG_NOSIGNAL: a closed service cannot kill Studio's shell process.
+            (let ((n (apk_send fd pos left 16384)))
+                (if (< 0 n) (apk_loopback_send scratch fd (+ pos n) (- left n) deadline) 0))
+            0)))
+
+(defn apk_loopback_recv ((scratch :i64) (fd :i64) (reply :i64) (cap :i64) (used :i64) (deadline :i64)) :i64
+    (if (apk_loopback_wait scratch fd 1 deadline)
+        (let ((left (- cap used)))
+            (if (= left 0)
+                (let ((n (apk_recv fd (+ scratch 40) 1 0)))
+                    (if (= n 0) used (if (< 0 n) -3 -2)))
+                (let ((n (apk_recv fd (+ reply used) left 0)))
+                    (if (= n 0) used
+                        (if (< 0 n)
+                            (apk_loopback_recv scratch fd reply cap (+ used n) deadline)
+                            -2)))))
+        -2))
+
+(defn apk_loopback_prefix ((reply :i64) (n :i64)) :i64
+    (if (< 2 n)
+        (if (if (= (literal_byte reply 0) 79)
+                (if (= (literal_byte reply 1) 75) (= (literal_byte reply 2) 10) 0)
+                0)
+            n
+            (if (< 4 n)
+                (if (if (= (literal_byte reply 0) 70)
+                        (if (= (literal_byte reply 1) 65)
+                            (if (= (literal_byte reply 2) 73)
+                                (if (= (literal_byte reply 3) 76)
+                                    (= (literal_byte reply 4) 10) 0) 0) 0) 0)
+                    n -4)
+                -4))
+        -4))
+
+(defn apk_loopback_exchange ((work :i64) (fd :i64) (port :i64) (len :i64) (reply :i64) (cap :i64) (timeout :i64)) :i64
+    (let ((scratch (+ work 2576)))
+        (let ((now (apk_loopback_now scratch)))
+            (if (< -1 now)
+                (let ((deadline (+ now timeout)))
+                    (if (if (apk_loopback_connect scratch fd port deadline)
+                            (apk_loopback_send scratch fd work len deadline) 0)
+                        (let ((n (apk_loopback_recv scratch fd reply cap 0 deadline)))
+                            (if (< n 0) n (apk_loopback_prefix reply n)))
+                        -2))
+                -2))))
+
+(defn studio_apk_loopback ((port :i64) (fields :i64) (work :i64) (reply :i64) (cap :i64) (timeout :i64)) :i64
+    (if (if (< 0 port) (if (< port 65536)
+            (if (< 2 cap) (if (< cap 1048577)
+                (if (< 0 timeout) (< timeout 120001) 0) 0) 0) 0) 0)
+        (let ((len (apk_loopback_fields fields work 0 0)))
+            (let ((status
+                     (if (< 0 len)
+                         ; AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC.
+                         (let ((fd (apk_socket 2 526337 0)))
+                             (if (if (< -1 fd) (< fd 2147483648) 0)
+                                 (let ((result (apk_loopback_exchange work fd port len reply cap timeout)))
+                                     (let ((closed (apk_close fd))) result))
+                                 -2))
+                         -1)))
+                (let ((wiped (apk_memset work 0 2624))) status)))
+        -1))
