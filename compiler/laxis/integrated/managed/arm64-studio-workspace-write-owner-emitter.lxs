@@ -1,0 +1,84 @@
+(defn workspace-file-write-abi (name lane)
+    (text+ ".p2align 2\n.global " name "\n.hidden " name "\n" name ":\n"
+        "    stp x29,x30,[sp,#-16]!\n    sub sp,sp,#480\n"
+        "    mov x3,#" lane "\n    mov x4,sp\n"
+        "    bl laxis_reader_workspace_file_write_kind\n"
+        "    add sp,sp,#480\n    ldp x29,x30,[sp],#16\n    ret\n"))
+
+(defn workspace-file-abi (name argc)
+    (let ((public (at name 0)) (target (at name 1)) (reg (at '("x3" "x2") (- 3 argc))))
+        (text+ ".p2align 2\n.global " public "\n.hidden " public "\n" public ":\n"
+            "    stp x29,x30,[sp,#-16]!\n    sub sp,sp,#480\n    mov " reg ",sp\n"
+            "    bl laxis_reader_workspace_file_" target "\n"
+            "    add sp,sp,#480\n    ldp x29,x30,[sp],#16\n    ret\n")))
+
+(defn workspace-file-signed-abi (name lib)
+    (text+ ".p2align 2\n.hidden " name "\n" name ":\n"
+        "    str x30,[sp,#-16]!\n    bl " lib "\n    sxtw x0,w0\n    ldr x30,[sp],#16\n    ret\n"))
+
+(defn workspace-file-literal-abi (name data)
+    (text+ ".p2align 2\n.hidden laxis_workspace_file_" name "\nlaxis_workspace_file_" name ":\n"
+        "    adr x0,.Lworkspace_file_" name "\n    ret\n.Lworkspace_file_" name ":\n"
+        "    .asciz \"" data "\"\n    .p2align 2\n"))
+
+(defn emit-workspace-write-owner (src)
+    (list true
+        (text+
+            (arm64-standalone-reader-unit (read src)
+                '((workspace_file_word 2 "laxis_workspace_owner_word")
+                  (workspace_file_store 3 "laxis_native_arena_store_word_at")
+                  (workspace_file_entry_fd 1 "laxis_workspace_listing_fd")
+                  (workspace_file_mode 1 "laxis_workspace_listing_mode")
+                  (workspace_file_os_open 4 "laxis_workspace_listing_openat")
+                  (workspace_file_stat 2 "laxis_workspace_owner_stat")
+                  (workspace_file_os_statat 4 "laxis_workspace_listing_fstatat")
+                  (workspace_file_errno 0 "laxis_workspace_listing_error")
+                  (workspace_file_put_byte 3 "laxis_workspace_listing_put_byte")
+                  (workspace_file_mkdir 3 "laxis_workspace_file_mkdir")
+                  (workspace_file_close 1 "laxis_workspace_file_close")
+                  (workspace_file_os_unlink 3 "laxis_workspace_file_unlink")
+                  (workspace_file_rename 4 "laxis_workspace_file_rename")
+                  (workspace_file_fsync 1 "laxis_workspace_file_fsync")
+                  (workspace_file_os_write 3 "write")
+                  (workspace_file_temp_name 2 "laxis_workspace_file_temp_name")
+                  (workspace_file_view 3 "laxis_workspace_file_view")
+                  (workspace_file_slash 2 "strchr")
+                  (workspace_file_rslash 2 "strrchr")
+                  (workspace_file_strcmp 2 "strcmp")
+                  (workspace_file_memcmp 3 "memcmp")
+                  (workspace_file_dot 0 "laxis_workspace_listing_dot")
+                  (workspace_file_dotgit 0 "laxis_workspace_file_dotgit")
+                  (workspace_file_module 0 "laxis_workspace_file_module")
+                  (workspace_file_lxs 0 "laxis_workspace_file_lxs")
+                  (workspace_file_same 3 "laxis_native_studio_workspace_same_bytes")
+                  (workspace_file_open_kind 3 "laxis_native_studio_workspace_open_kind")
+                  (workspace_file_path 4 "laxis_native_studio_workspace_path")
+                  (workspace_file_bool 2 "laxis_native_startup_bool")))
+            ".text\n"
+            (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_workspace_file_" name "\n"))
+                '("retry_open" "subdir" "parent_walk" "parent" "statat" "entry_mode"
+                  "sync" "unlink" "temp" "write_loop" "replace" "maybe_replace" "write_kind"
+                  "create_open" "create" "env_ok" "matches" "remove_leaf" "remove_valid" "remove")))
+            (workspace-file-abi '("laxis_native_studio_workspace_entry_mode" "entry_mode") 2)
+            (workspace-file-write-abi "laxis_native_studio_workspace_write" 0)
+            (workspace-file-write-abi "laxis_native_studio_workspace_write_assembly" 1)
+            (workspace-file-abi '("laxis_native_studio_workspace_create" "create") 2)
+            (workspace-file-abi '("laxis_native_studio_assembly_matches" "matches") 3)
+            (workspace-file-abi '("laxis_native_studio_remove_assembly" "remove") 2)
+            (workspace-file-signed-abi "laxis_workspace_file_mkdir" "mkdirat")
+            (workspace-file-signed-abi "laxis_workspace_file_close" "close")
+            (workspace-file-signed-abi "laxis_workspace_file_unlink" "unlinkat")
+            (workspace-file-signed-abi "laxis_workspace_file_rename" "renameat")
+            (workspace-file-signed-abi "laxis_workspace_file_fsync" "fsync")
+            (workspace-file-literal-abi "dotgit" ".git")
+            (workspace-file-literal-abi "module" "module.S")
+            (workspace-file-literal-abi "lxs" ".lxs")
+            ".p2align 2\n.hidden laxis_workspace_file_view\nlaxis_workspace_file_view:\n"
+            "    stp x19,x30,[sp,#-16]!\n    mov x19,x2\n    bl laxis_arena_text_view\n"
+            "    stp x0,x1,[x19]\n    ldp x19,x30,[sp],#16\n    ret\n"
+            ".p2align 2\n.hidden laxis_workspace_file_temp_name\nlaxis_workspace_file_temp_name:\n"
+            "    stp x19,x20,[sp,#-32]!\n    str x30,[sp,#16]\n    mov x19,x0\n    mov x20,x1\n"
+            "    bl getpid\n    sxtw x3,w0\n    mov x0,x19\n    mov x1,#64\n"
+            "    adr x2,.Lworkspace_file_temp_format\n    mov w4,w20\n    bl snprintf\n"
+            "    sxtw x0,w0\n    ldr x30,[sp,#16]\n    ldp x19,x20,[sp],#32\n    ret\n"
+            ".Lworkspace_file_temp_format:\n    .asciz \".laxis-write-%ld-%u\"\n.p2align 2\n")))

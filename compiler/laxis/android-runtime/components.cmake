@@ -323,6 +323,8 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-enumeration.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-read-owner.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-studio-workspace-read-owner-emitter.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-write-owner.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-studio-workspace-write-owner-emitter.lxs"
             VERBATIM)
         list(APPEND seed_sources "${workspace_enum}")
         set(launch_source_owner "${CMAKE_CURRENT_BINARY_DIR}/${target}-launch-source-owner.S")

@@ -1,0 +1,182 @@
+; Native confined mutation and metadata. Scratch: path [0,256), Bionic
+; stat [256,384), private temp [384,448), text view [448,464), leaf [464,472).
+(defn workspace_file_retry_open ((fd :i64) (name :i64) (flags :i64) (mode :i64)) :i64
+    (let ((next (workspace_file_os_open fd name flags mode)))
+        (if (if (< next 0) (= (workspace_file_errno) 4) 0)
+            (workspace_file_retry_open fd name flags mode) next)))
+
+(defn workspace_file_subdir ((fd :i64) (name :i64) (create :i64)) :i64
+    (let ((next (workspace_file_retry_open fd name 573440 0)))
+        (if (if (< next 0) (if (= create 0) 0 (= (workspace_file_errno) 2)) 0)
+            (let ((made (workspace_file_mkdir fd name 448)))
+                (if (if (= made 0) 1 (= (workspace_file_errno) 17))
+                    (workspace_file_retry_open fd name 573440 0)
+                    next))
+            next)))
+
+(defn workspace_file_parent_walk ((fd :i64) (part :i64) (leaf :i64) (create :i64)) :i64
+    (let ((slash (workspace_file_slash part 47)))
+        (if (= slash 0) (let ((stored (workspace_file_store leaf 0 part))) fd)
+            (let ((terminated (workspace_file_put_byte slash 0 0)))
+                (if (= (workspace_file_strcmp part (workspace_file_dotgit)) 0)
+                    (let ((closed (workspace_file_close fd))) -61)
+                    (let ((next (workspace_file_subdir fd part create)))
+                        (let ((status (if (< next 0)
+                                          (if (if (= create 0) (= (workspace_file_errno) 2) 0)
+                                              -62 -63)
+                                          next)))
+                            (let ((closed (workspace_file_close fd)))
+                                (if (< status 0) status
+                                    (workspace_file_parent_walk status (+ slash 1) leaf create))))))))))
+
+(defn workspace_file_parent ((env :i64) (path :i64) (create :i64)) :i64
+    (let ((fd (workspace_file_retry_open (- (workspace_file_entry_fd env) 1)
+                       (workspace_file_dot) 573440 0)))
+        (if (< fd 0) -63 (workspace_file_parent_walk fd path (+ path 464) create))))
+
+(defn workspace_file_statat ((fd :i64) (leaf :i64) (info :i64)) :i64
+    (let ((status (workspace_file_os_statat fd leaf info 256)))
+        (if (if (< status 0) (= (workspace_file_errno) 4) 0)
+            (workspace_file_statat fd leaf info)
+            (if (< status 0) (if (= (workspace_file_errno) 2) -62 -63) status))))
+
+(defn workspace_file_entry_mode ((env :i64) (name :i64) (scratch :i64)) :i64
+    (let ((valid (workspace_file_path env name scratch 0)))
+        (if (< valid 0) valid
+            (let ((parent (workspace_file_parent env scratch 0)))
+                (if (< parent 0) parent
+                    (let ((status (workspace_file_statat parent (workspace_file_word scratch 58)
+                                                         (+ scratch 256))))
+                        (let ((closed (workspace_file_close parent)))
+                            (if (< status 0) status (workspace_file_mode (+ scratch 256))))))))))
+
+(defn workspace_file_sync ((fd :i64)) :i64
+    (let ((status (workspace_file_fsync fd)))
+        (if (if (< status 0) (= (workspace_file_errno) 4) 0)
+            (workspace_file_sync fd) status)))
+
+(defn workspace_file_unlink ((fd :i64) (leaf :i64)) :i64
+    (let ((status (workspace_file_os_unlink fd leaf 0)))
+        (if (if (< status 0) (= (workspace_file_errno) 4) 0)
+            (workspace_file_unlink fd leaf)
+            (if (< status 0) (if (= (workspace_file_errno) 2) -62 -63) status))))
+
+(defn workspace_file_temp ((parent :i64) (temp :i64) (attempt :i64)) :i64
+    (if (< attempt 64)
+        (let ((named (workspace_file_temp_name temp attempt)))
+            (if (if (< 0 named) (< named 64) 0)
+                (let ((fd (workspace_file_os_open parent temp 557249 384)))
+                    (if (if (< fd 0) (= (workspace_file_errno) 17) 0)
+                        (workspace_file_temp parent temp (+ attempt 1))
+                        (if (< fd 0) -63 fd)))
+                -63))
+        -63))
+
+(defn workspace_file_write_loop ((fd :i64) (data :i64) (size :i64)) :i64
+    (if (= size 0) 0
+        (let ((got (workspace_file_os_write fd data size)))
+            (if (if (< got 0) (= (workspace_file_errno) 4) 0)
+                (workspace_file_write_loop fd data size)
+                (if (< 0 got) (workspace_file_write_loop fd (+ data got) (- size got)) -63)))))
+
+(defn workspace_file_replace ((parent :i64) (leaf :i64) (temp :i64) (data :i64) (size :i64)) :i64
+    (let ((fd (workspace_file_temp parent temp 0)))
+        (if (< fd 0) fd
+            (let ((written (workspace_file_write_loop fd data size)))
+                (let ((sync (if (= written 0) (workspace_file_sync fd) written)))
+                    (let ((closed (workspace_file_close fd)))
+                        (let ((status (if (if (= sync 0) (= closed 0) 0)
+                                           (workspace_file_rename parent temp parent leaf) -63)))
+                            (if (< status 0)
+                                (let ((removed (workspace_file_os_unlink parent temp 0))) -63)
+                                0))))))))
+
+(defn workspace_file_maybe_replace ((parent :i64) (leaf :i64) (scratch :i64)
+                                   (data :i64) (size :i64)) :i64
+    (let ((fd (workspace_file_retry_open parent leaf 559104 0)))
+        (let ((status (if (< fd 0)
+                           (if (= (workspace_file_errno) 2) 0 -63)
+                           (let ((info (+ scratch 256)))
+                               (let ((equal (if (if (= (workspace_file_stat fd info) 0)
+                                                     (= (bit-and (workspace_file_mode info) 61440) 32768) 0)
+                                                (workspace_file_same fd data size) -63)))
+                                   (let ((closed (workspace_file_close fd))) equal))))))
+            (if (= status 0) (workspace_file_replace parent leaf (+ scratch 384) data size) status))))
+
+(defn workspace_file_write_kind ((env :i64) (name :i64) (value :i64) (lane :i64) (scratch :i64)) :i64
+    (let ((valid (workspace_file_path env name scratch lane)))
+        (if (< valid 0) valid
+            (let ((data (workspace_file_view (workspace_file_word env 0) value (+ scratch 448))))
+                (if (= data 0) -3
+                    (let ((size (workspace_file_word scratch 57)))
+                        (if (< 1048576 size) -64
+                            (let ((yes (workspace_file_bool env 1)))
+                                (if (< yes 0) yes
+                                    (let ((parent (workspace_file_parent env scratch 1)))
+                                        (if (< parent 0) parent
+                                            (let ((status (workspace_file_maybe_replace parent
+                                                                  (workspace_file_word scratch 58) scratch data size)))
+                                                (let ((closed (workspace_file_close parent)))
+                                                    (if (< status 0) status yes))))))))))))))
+
+(defn workspace_file_create_open ((parent :i64) (leaf :i64) (yes :i64) (no :i64)) :i64
+    (let ((fd (workspace_file_retry_open parent leaf 557249 384)))
+        (let ((result (if (< fd 0) (if (= (workspace_file_errno) 17) no -63)
+                          (if (< (workspace_file_close fd) 0) -63 yes))))
+            (let ((closed (workspace_file_close parent))) result))))
+
+(defn workspace_file_create ((env :i64) (name :i64) (scratch :i64)) :i64
+    (let ((valid (workspace_file_path env name scratch 0)))
+        (if (< valid 0) valid
+            (let ((yes (workspace_file_bool env 1)))
+                (if (< yes 0) yes
+                    (let ((no (workspace_file_bool env 0)))
+                        (if (< no 0) no
+                            (let ((parent (workspace_file_parent env scratch 1)))
+                                (if (< parent 0) parent
+                                    (workspace_file_create_open parent (workspace_file_word scratch 58) yes no))))))))))
+
+(defn workspace_file_env_ok ((env :i64)) :i64
+    (if (= env 0) 0
+        (if (= (workspace_file_word env 0) 0) 0
+            (if (= (workspace_file_word env 9) 0)
+                (= (= (workspace_file_entry_fd env) 0) 0) 0))))
+
+(defn workspace_file_matches ((env :i64) (name :i64) (expected :i64) (scratch :i64)) :i64
+    (if (workspace_file_env_ok env)
+        (let ((data (workspace_file_view (workspace_file_word env 0) expected (+ scratch 448))))
+            (let ((size (workspace_file_word scratch 57)))
+                (if (if (= data 0) 1 (< 1048576 size)) -52
+                    (let ((fd (workspace_file_open_kind env name 1)))
+                        (if (< fd 0) (workspace_file_bool env 0)
+                            (let ((matches (workspace_file_same fd data size)))
+                                (let ((closed (workspace_file_close fd)))
+                                    (workspace_file_bool env (= matches 1)))))))))
+        -50))
+
+(defn workspace_file_remove_leaf ((parent :i64) (leaf :i64) (info :i64)) :i64
+    (let ((status (workspace_file_statat parent leaf info)))
+        (if (< status 0) status
+            (if (= (bit-and (workspace_file_mode info) 61440) 32768)
+                (workspace_file_unlink parent leaf) -63))))
+
+(defn workspace_file_remove_valid ((env :i64) (scratch :i64)) :i64
+    (let ((yes (workspace_file_bool env 1)))
+        (if (< yes 0) yes
+            (let ((parent (workspace_file_parent env scratch 0)))
+                (if (< parent 0) (if (= parent -62) yes parent)
+                    (let ((status (workspace_file_remove_leaf parent (workspace_file_word scratch 58)
+                                                               (+ scratch 256))))
+                        (let ((closed (workspace_file_close parent)))
+                            (if (if (= status 0) 1 (= status -62)) yes -63))))))))
+
+(defn workspace_file_remove ((env :i64) (name :i64) (scratch :i64)) :i64
+    (let ((valid (workspace_file_path env name scratch 1)))
+        (if (< valid 0) valid
+            (let ((last (workspace_file_rslash scratch 47)))
+                (if (if (= last 0) 0
+                        (if (< (- last scratch) 14) 0
+                            (if (= (workspace_file_strcmp (+ last 1) (workspace_file_module)) 0)
+                                (= (workspace_file_memcmp (- last 4) (workspace_file_lxs) 4) 0) 0)))
+                    (workspace_file_remove_valid env scratch)
+                    -61)))))
