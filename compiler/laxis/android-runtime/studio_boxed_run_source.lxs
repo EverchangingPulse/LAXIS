@@ -46,6 +46,16 @@
                 (catch condition failure (list false (ex-message failure)))))
         (studio-scalar-run-form form)))
 
+(defn studio-native-run-class (rows)
+    (try
+        (let ((compiled (studio-class-module-preview rows)))
+            (if (car compiled)
+                (let ((result (studio-run-owned-restart-listing (at compiled 2))))
+                    (if (car result) result
+                        (list false (text+ "Native Run could not seal or execute this closed ARM64 class module (status " (at result 1) ")"))))
+                (list false (at compiled 1))))
+        (catch condition failure (list false (ex-message failure)))))
+
 ; Preserve the cheap scalar reader and add a real Lisp reader only when
 ; that subset refuses an input (notably for quote shorthand in restarts).
 (defn studio-native-run-source (source)
@@ -55,10 +65,12 @@
             (let ((full (studio-source-forms source)))
                 (if (car full)
                     (let ((forms (at full 1)))
-                        (if (= (length forms) 1)
-                            (let ((form (at (car forms) 2)))
-                                (if (studio-native-run-boxed? form)
-                                    (studio-native-run-form form source)
-                                    (list false "Native Run expects one plain scalar expression.")))
-                            (list false "Native Run expects one closed source expression.")))
+                        (if (studio-class-module-candidate? forms)
+                            (studio-native-run-class forms)
+                            (if (= (length forms) 1)
+                                (let ((form (at (car forms) 2)))
+                                    (if (studio-native-run-boxed? form)
+                                        (studio-native-run-form form source)
+                                        (list false "Native Run expects one plain scalar expression.")))
+                                (list false "Native Run expects one closed source expression."))))
                     (list false "Native Run expects one plain scalar expression."))))))

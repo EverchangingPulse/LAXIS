@@ -8,8 +8,18 @@
 
 (defn boxed_import_count () :i64 32)
 
-; Existing records were staged with 31 slots. Some end exactly at that
-; limit before the immutable page. Do not write the appended slot there.
+; Only records that actually use a class import reserve the 40-slot
+; catalogue; the old width is unchanged for every other verified image.
+(defn boxed_import_full_count ((record :i64) (n :i64) (row :i64)
+                              (words :i64) (ro :i64)) :i64
+    (if (= row n) (boxed_import_layout_count words ro)
+        (let ((kind (word_buffer_get record row n)) (id (word_buffer_get record (+ row 2) n)))
+            (if (if (= kind 1) (if (< 31 id) (< id 40) 0) 0)
+                (if (< (- ro (* words 4)) 320) 0 40)
+                (boxed_import_full_count record n (+ row 4) words ro)))))
+
+; Older records could end with exactly 31 slots before immutable data.
+; Never write the 32nd import veneer across that boundary.
 (defn boxed_import_layout_count ((words :i64) (ro :i64)) :i64
     (if (< (- ro (* words 4)) 256) 31 32))
 

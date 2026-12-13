@@ -283,6 +283,7 @@ LXS
         for unit in bits lane standalone-reader-backend closed-source-units closed-startup closed-boxed-startup; do
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done > boxed-selection-backend.lxs
+        cp "$managed/arm64-closed-class-module.lxs" boxed-class-module.lxs
         cp "$root/android-runtime/studio_refactor_refresh.lxs" refactor-refresh.lxs
         cp "$root/../../ide/editor-refactor.lxs" refactor-function-reference.lxs
         cp "$root/../../android/app/src/main/assets/docs/editor-refactor-native.lxs" refactor-function-formatter.lxs
@@ -3035,14 +3036,20 @@ fi
                             '(defn arm64-boxed-circular-primitive (name) nil)
                             (launch-scalar-rewrite (launch-scalar-definition forms name))))
                     (launch-boxed-selection-names))
-                (read (text+ "(" (read-text-file "boxed-selection.lxs") "\n)")))))
+                (read (text+ "(" (read-text-file "boxed-class-module.lxs") "\n"
+                    (read-text-file "boxed-selection.lxs") "\n)")))))
             (let ((wide (map (fn (form) (list (at form 1) (length (at form 2))))
                             (filter (fn (form) (< 8 (length (at form 2)))) selected))))
                 (map (fn (form) (launch-boxed-selection-pack-definition form wide)) selected)))))
 
 (defn launch-boxed-selection-group ()
     (append (launch-boxed-selection-names)
-        '(studio-native-run-boxed? studio-native-run-form
+        '(arm64-class-module-name? arm64-class-module-names? arm64-class-module-form?
+          arm64-class-module-arguments arm64-class-module-peer arm64-class-module-expression
+          arm64-class-module-method-slot arm64-class-module-method arm64-class-module-budget
+          arm64-class-module-plan arm64-class-module-listing-body arm64-class-module-owned-listing
+          studio-class-module-candidate? studio-class-module-preview studio-native-run-class
+          studio-native-run-boxed? studio-native-run-form
           studio-selection-public-restart-form? studio-boxed-restart-preview
           studio-selection-virtual-timer-form? studio-boxed-virtual-timer-preview studio-selection-native-preview)))
 

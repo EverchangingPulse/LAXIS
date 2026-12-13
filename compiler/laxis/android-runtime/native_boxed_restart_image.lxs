@@ -8,13 +8,14 @@
     (* (word_div (+ n 16383) 16384) 16384))
 
 (defn boxed_full_write_layout ((base :i64) (text :i64) (ro :i64) (ro_size :i64)
-                              (size :i64) (layout :i64)) :i64
+                              (size :i64) (imports :i64) (layout :i64)) :i64
     (if (= (word_buffer_set layout 0 6 base) 0)
         (if (= (word_buffer_set layout 1 6 text) 0)
             (if (= (word_buffer_set layout 2 6 ro) 0)
                 (if (= (word_buffer_set layout 3 6 (+ ro ro_size)) 0)
                     (if (= (word_buffer_set layout 4 6 size) 0)
-                        (= (word_buffer_set layout 5 6 size) 0) 0) 0) 0) 0) 0))
+                        (if (= (word_buffer_set layout 5 6 size) 0)
+                            (= (word_buffer_set layout 8 9 imports) 0) 0) 0) 0) 0) 0) 0))
 
 (defn boxed_full_range ((record :i64) (n :i64) (at :i64) (end :i64) (limit :i64)) :i64
     (if (= at end) 1
@@ -42,7 +43,7 @@
                 (let ((original (word_buffer_get record (+ 5 (word_div site 4)) n)))
                     (if (= kind 1)
                         (if (if (= original 2483027968)
-                                (if (boxed_full_between arg 0 (- (boxed_full_layout_count words ro) 1))
+                                (if (boxed_full_between arg 0 (- (word_buffer_get layout 8 9) 1))
                                     (= raw (boxed_full_import_arity arg)) 0) 0)
                             (boxed_full_call_word site (+ (* words 4) (* arg 8))) -1)
                         (if (if (= raw original) (boxed_full_between kind 2 4) 0)
@@ -140,7 +141,7 @@
                                 (let ((patched (boxed_full_write_rows record n (+ data ro_size) layout words ro ro_size io)))
                                     (if (< patched 0) patched
                                         (boxed_full_write_veneers 0 (* words 4) slots out cap
-                                            (boxed_full_layout_count words ro))))))))))))
+                                            (word_buffer_get layout 8 9))))))))))))
 
 (defn boxed_full_owned ((record :i64) (n :i64) (base :i64) (work :i64)
                         (out :i64) (cap :i64)) :i64
@@ -152,14 +153,15 @@
                     (if (= n (+ (+ 5 words) (+ ro_size (* rows 4))))
                         (if (boxed_full_between entry 0 (- (* words 4) 4))
                             (= (bit-and entry 3) 0) 0) 0) 0) 0)
-            (let ((slots (boxed_full_ro_targets ro ro_size)))
-                (let ((size (boxed_full_round_page (+ slots (* (boxed_full_import_count) 8)))))
-                    (if (if (= cap (word_div size 8))
+            (let ((slots (boxed_full_ro_targets ro ro_size))
+                  (imports (boxed_full_required_imports record n (+ (+ 5 words) ro_size) words ro)))
+                (let ((size (boxed_full_round_page (+ slots (* (if (< imports 32) 32 imports) 8)))))
+                    (if (if (if (< 0 imports) (= cap (word_div size 8)) 0)
                             (boxed_full_image_layout base (* words 4) ro (+ ro ro_size) size size) 0)
                         (if (if (boxed_full_range record n 5 (+ 5 words) 4294967295)
                                 (if (boxed_full_range record n (+ 5 words) (+ (+ 5 words) ro_size) 255)
-                                    (boxed_full_verify_veneers 0 (* words 4) slots (boxed_full_layout_count words ro)) 0) 0)
-                            (if (if (boxed_full_write_layout base (* words 4) ro ro_size size work)
+                                    (boxed_full_verify_veneers 0 (* words 4) slots imports) 0) 0)
+                            (if (if (boxed_full_write_layout base (* words 4) ro ro_size size imports work)
                                     (boxed_full_check_rows record n (+ (+ 5 words) ro_size) 0 work words ro ro_size) 0)
                                 (let ((io (+ work 48)))
                                     (if (if (= (word_buffer_set io 0 2 out) 0)
@@ -178,14 +180,14 @@
             (if (boxed_full_between out_words 4096 36864)
                 (if (word_buffer_valid canonical n)
                     (if (word_buffer_valid candidate n)
-                        (if (word_buffer_valid work 8) (word_buffer_valid out out_words) 0) 0) 0) 0) 0)
+                        (if (word_buffer_valid work 9) (word_buffer_valid out out_words) 0) 0) 0) 0) 0)
         (if (if (boxed_full_disjoint canonical n candidate n)
                 (boxed_full_same canonical candidate n 0) 0)
-            (if (if (boxed_full_disjoint out out_words work 8)
+            (if (if (boxed_full_disjoint out out_words work 9)
                     (if (boxed_full_disjoint out out_words canonical n)
                         (if (boxed_full_disjoint out out_words candidate n)
-                            (if (boxed_full_disjoint work 8 canonical n)
-                                (boxed_full_disjoint work 8 candidate n) 0) 0) 0) 0)
+                            (if (boxed_full_disjoint work 9 canonical n)
+                                (boxed_full_disjoint work 9 candidate n) 0) 0) 0) 0)
                 (boxed_full_owned canonical n base work out out_words) -52)
             -51)
         -52))

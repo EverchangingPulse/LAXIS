@@ -16,20 +16,24 @@
                 (list false (text+ "Invalid macro source at byte " (at parsed 1)))))
         (catch error failure (list false (ex-message failure)))))
 
-; The selection action uses the packaged macro phase, not the historical
-; host preview. Only one expanded form enters an ARM64 emitter.
+; The stock reader owns source spans and bracket normalization. Only the
+; bounded class module lane takes multiple forms; the older scalar/restart
+; path still accepts one expanded form with its own compiler owner.
 (defn studio-compile-selection-source (source)
     (try
         (let ((parsed (studio-source-forms source)))
             (if (car parsed)
-                (let ((expanded (laxis-compiler-expand-source-forms
-                                    (list (list "<editor>" (at parsed 1))) 100000)))
-                    (if (car expanded)
-                        (let ((rows (at expanded 1)))
-                            (if (= (length rows) 1)
-                                (studio-emit-selection-scoped (at (car rows) 3))
-                                (list false "Native compiler accepts exactly one expression or typed defn" "")))
-                        (list false (at expanded 1) "")))
+                (let ((rows (at parsed 1)))
+                    (if (studio-class-module-candidate? rows)
+                        (studio-class-module-preview rows)
+                        (let ((expanded (laxis-compiler-expand-source-forms
+                                            (list (list "<editor>" rows)) 100000)))
+                            (if (car expanded)
+                                (let ((expanded-rows (at expanded 1)))
+                                    (if (= (length expanded-rows) 1)
+                                        (studio-emit-selection-scoped (at (car expanded-rows) 3))
+                                        (list false "Native compiler accepts exactly one expression or typed defn" "")))
+                                (list false (at expanded 1) "")))))
                 (list false (text+ "Invalid source at byte " (at parsed 1)) "")))
         (catch error failure (list false (ex-message failure) ""))))
 

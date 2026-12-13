@@ -65,6 +65,15 @@
                                   (+ (* 32 (arm64-restart-operand-base address false)) rt))))))))))
 
 (defn arm64-restart-ldp-stp (op args)
+    ; The boxed class constructor reads the first two already emitted
+    ; arguments from the aligned stack without changing the stack pointer.
+    (if (if (eq? op "ldp") (if (= (length args) 3)
+            (if (eq? (car args) "x1") (if (eq? (at args 1) "x2")
+                (eq? (at args 2) "[sp]") false) false) false) false)
+        #xa9400be1
+        (arm64-restart-pair-indexed op args)))
+
+(defn arm64-restart-pair-indexed (op args)
     (arm64-require (= (length args) 4) "Wrong boxed ARM64 pair arity")
     (let ((rt (arm64-restart-reg (at args 0))) (rt2 (arm64-restart-reg (at args 1)))
           (memory (at args 2)) (imm (at args 3)) (load (eq? op "ldp")))

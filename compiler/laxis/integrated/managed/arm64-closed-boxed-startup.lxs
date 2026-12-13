@@ -2391,7 +2391,7 @@
     (let ((row (arm64-boxed-target name targets)))
         (if (null? row) nil (at row 3))))
 
-(defn arm64-boxed-linked-entry-with-state (form index targets prior)
+(defn arm64-boxed-linked-entry-with-policy (form index targets prior descriptor?)
     (arm64-require (if (list? form) (if (arm64-source-head? form 'defn)
         (< 3 (length form)) false) false)
         "Boxed entry needs 1..32 body expressions")
@@ -2430,9 +2430,14 @@
                         (if (= result 0) ""
                             (text+ "    mov x1, x0\n" (arm64-boxed-check-scalar result end)))
                         end ":\n" (arm64-boxed-trace-return (text+ label "_unentered") prior)
-                        ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
-                        "    .quad " arity ", " label "\n.popsection\n"
+                        (if descriptor?
+                            (text+ ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
+                                "    .quad " arity ", " label "\n.popsection\n")
+                            "")
                         ".section .note.GNU-stack,\"\",%progbits\n"))))))
+
+(defn arm64-boxed-linked-entry-with-state (form index targets prior)
+    (arm64-boxed-linked-entry-with-policy form index targets prior true))
 
 (defn arm64-boxed-linked-entry (form index targets)
     (arm64-boxed-linked-entry-with-state form index targets nil))

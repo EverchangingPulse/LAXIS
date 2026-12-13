@@ -10,8 +10,12 @@
     (if (word_buffer_valid canonical n)
         (let ((words (word_buffer_get canonical 1 n)) (ro (word_buffer_get canonical 2 n))
               (ro_size (word_buffer_get canonical 3 n)))
-            (if (boxed_run_layout_ok words ro ro_size)
-                (boxed_run_round_page (+ (boxed_run_ro_targets ro ro_size) (* (boxed_run_import_count) 8))) 0))
+            (if (if (boxed_run_layout_ok words ro ro_size)
+                    (let ((rows (word_buffer_get canonical 4 n)))
+                        (if (boxed_run_between rows 1 4096) (= n (+ (+ 5 words) (+ ro_size (* rows 4)))) 0)) 0)
+                (let ((imports (boxed_run_required_imports canonical n (+ (+ 5 words) ro_size) words ro)))
+                    (if (< 0 imports)
+                        (boxed_run_round_page (+ (boxed_run_ro_targets ro ro_size) (* (if (< imports 32) 32 imports) 8))) 0)) 0))
         0))
 
 ; Read only a record which passed the exact canonical/candidate and typed
@@ -19,20 +23,23 @@
 ; 10..14 remain restart-only; 15..19 plus 23 are owned time, 20..22 events.
 ; 24..25 are pure Boolean boxing and truth. 26 and 27 grant timer and
 ; event factories; 28 calls a local closure without granting either.
-; Only the bounded timer/event pair may share an owner. Restart mixes reject.
+; 32..39 are the closed class lane's guarded object and comparison imports.
+; Only the bounded timer/event pair may share an owner; class mixes reject.
 (defn boxed_run_import_lane ((record :i64) (n :i64) (at :i64) (bits :i64)) :i64
     (if (= at n)
-        (if (if (= bits 0) 1 (if (= bits 1) 1 (if (= bits 2) 1 (if (= bits 4) 1 (= bits 6))))) bits -52)
+        (if (if (= bits 0) 1 (if (= bits 1) 1 (if (= bits 2) 1 (if (= bits 4) 1
+            (if (= bits 6) 1 (= bits 8)))))) (if (= bits 8) 0 bits) -52)
         (let ((kind (word_buffer_get record at n))
               (id (word_buffer_get record (+ at 2) n)))
             (boxed_run_import_lane record n (+ at 4)
                 (if (= kind 1)
                     (if (if (= id 23) 1 (= id 26)) (bit-or bits 2)
                         (if (= id 27) (bit-or bits 4)
-                            (if (< 23 id) bits
-                                (if (< 19 id) (bit-or bits 4)
+                            (if (< 31 id) (bit-or bits 8)
+                                (if (< 23 id) bits
+                                    (if (< 19 id) (bit-or bits 4)
                                     (if (< 14 id) (bit-or bits 2)
-                                        (if (< 9 id) (bit-or bits 1) bits))))))
+                                        (if (< 9 id) (bit-or bits 1) bits)))))))
                     bits)))))
 
 (defn boxed_run_virtual_open () :i64

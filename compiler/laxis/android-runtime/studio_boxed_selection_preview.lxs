@@ -59,3 +59,20 @@
                 (list false "Native Run cannot combine virtual timers with the restart owner." "")
                 (studio-boxed-virtual-timer-preview form))
             (if restart (studio-boxed-restart-preview form) (studio-scalar-preview form)))))
+
+
+; A distinct closed-module lane. Parser rows are stock source forms; no
+; macro expansion, evaluator, reinterpretation or bytecode enters this lane.
+(defn studio-class-module-candidate? (rows)
+    (if (cons? rows)
+        (let ((form (at (car rows) 2)))
+            (if (cons? form) (eq? (car form) 'defclass) false))
+        false))
+
+(defn studio-class-module-preview (rows)
+    (try
+        (let ((listing (arm64-class-module-owned-listing (map (fn (row) (at row 2)) rows))))
+            (if (< 65536 (text-length listing))
+                (list false "ARM64 class module exceeds the listing limit" "")
+                (list true nil listing)))
+        (catch error failure (list false (ex-message failure) ""))))

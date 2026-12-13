@@ -1,0 +1,48 @@
+; Invoke as an offline compiler test after the closed boxed emitter modules.
+; Bracket/quote normalization with the native reader is a separate owner test.
+(defn class-module-fixture ()
+  '((defclass sum-input () (x y))
+    (defgeneric sum-two (extract-class-receiver))
+    (defmethod sum-two ((extract-class-receiver sum-input))
+      (let ((x (raw-slot extract-class-receiver 'x))
+            (y (raw-slot extract-class-receiver 'y))) (+ x y)))
+    (defn answer (x y) (sum-two (new sum-input x y)))
+    (answer 19 23)))
+
+(defn class-module-must-refuse (forms)
+  (if (try (do (arm64-class-module-plan forms) false)
+         (catch error failure true))
+      unit (error "Class-module planner accepted unsupported source")))
+
+(defn class-module-must-emit (assembly symbol)
+  (if (text-contains? assembly (text+ "bl " symbol "\n")) unit
+      (error (text+ "Missing class-module ABI call " symbol))))
+
+(defn class-module-compiler-checks ()
+  (let ((forms (class-module-fixture)))
+    (let ((assembly (arm64-class-module-assembly forms)))
+      (for/list ((symbol '("laxis_reader_native_class_make"
+                           "laxis_reader_native_instance_p"
+                           "laxis_reader_native_raw_slot"
+                           "laxis_reader_native_record_new"
+                           "laxis_reader_native_raise_error_value")))
+        (class-module-must-emit assembly symbol))
+      (class-module-must-refuse (cons '(defclass sum-input (root) (x y)) (cdr forms)))
+      (class-module-must-refuse (cons '(defclass sum-input () (x x)) (cdr forms)))
+      (class-module-must-refuse (append (list (car forms) (at forms 1))
+        '((defmethod sum-two ((receiver foreign-type))
+           (let ((x (raw-slot receiver 'x)) (y (raw-slot receiver 'y))) (+ x y))))
+        (cdr (cdr (cdr forms)))))
+      (class-module-must-refuse (append (list (car forms) (at forms 1))
+        '((defmethod sum-two ((receiver sum-input))
+           (let ((x (slot receiver 'x)) (y (raw-slot receiver 'y))) (+ x y))))
+        (cdr (cdr (cdr forms)))))
+      (class-module-must-refuse (append (list (car forms) (at forms 1) (at forms 2))
+         '((defn answer (sum-two) (sum-two 1)) (answer 19))))
+      (class-module-must-refuse (append (list (car forms) (at forms 1) (at forms 2))
+         '((defn answer (x y) (sum-two (new sum-input x))) (answer 19 23))))
+      (class-module-must-refuse (append (list (car forms) (at forms 1) (at forms 2))
+         '((defn answer (x y) sum-two) (answer 19 23))))
+      (class-module-must-refuse (append (list (car forms) (at forms 1) (at forms 2))
+         '((defn answer (x y) (callee x y)) (defn callee (x y) (+ x y)) (answer 19 23))))
+      (list true "PASS: native nominal class and dispatch ABI, with eight fail-closed cases"))))

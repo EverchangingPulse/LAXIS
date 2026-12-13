@@ -21,6 +21,7 @@
   arm64-boxed-startup-constructor?
   arm64-boxed-unary-primitive
   arm64-boxed-binary-primitive
+  arm64-boxed-primitive-name?
   arm64-boxed-unshadowed?
   arm64-boxed-branch-error
   arm64-boxed-local
@@ -120,5 +121,6 @@
   arm64-boxed-check-params
   arm64-boxed-entry-body
   arm64-boxed-current-slot
+  arm64-boxed-linked-entry-with-policy
   arm64-boxed-linked-entry-with-state
 )
