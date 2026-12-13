@@ -1,28 +1,55 @@
 ; Native storage for Studio's long-lived owner. Bionic heap tags cannot be
 ; used as signed word-buffer addresses; map zero-filled untagged storage.
-(defn studio_owner_storage_header () :i64 16)
+; A private, independent Wiki backing span starts after the transport payload.
+; It uses the owner's mapping lifetime without consuming display arena slots.
+(defn studio_owner_storage_header () :i64 32)
 (defn studio_owner_storage_marker () :i64 5498704197976141121)
+(defn studio_owner_catalogue_bytes () :i64 2097152)
+
+(defn studio_owner_catalogue_offset ((size :i64)) :i64
+    (bit-and (+ (+ size (studio_owner_storage_header)) 15) -16))
+
+(defn studio_owner_storage_base ((owner :i64)) :i64
+    (if (< (studio_owner_storage_header) owner)
+        (let ((base (- owner (studio_owner_storage_header))))
+            (if (if (word_buffer_valid base 4)
+                    (= (word_buffer_get base 1 4) (studio_owner_storage_marker)) 0)
+                (let ((payload (word_buffer_get base 2 4))
+                      (offset (word_buffer_get base 3 4)))
+                    (if (if (< 0 payload) (< payload 8388609) 0)
+                        (if (if (= offset (studio_owner_catalogue_offset payload))
+                                (= (word_buffer_get base 0 4)
+                                   (+ offset (studio_owner_catalogue_bytes))) 0)
+                            base -52)
+                        -52))
+                -52))
+        -52))
+
 (defn studio_owner_allocate ((count :i64) (size :i64)) :i64
     (if (if (= count 1) (if (< 0 size) (< size 8388609) 0) 0)
-        (let ((bytes (+ size (studio_owner_storage_header))))
-            (let ((base (studio_owner_map 0 bytes 3 34 -1 0)))
-                (if (< 0 base)
-                    (let ((size_ok (word_buffer_set base 0 2 bytes))
-                          (marker_ok (word_buffer_set base 1 2 (studio_owner_storage_marker))))
-                        (if (if (= size_ok 0) (= marker_ok 0) 0)
-                            (+ base (studio_owner_storage_header))
-                            (let ((closed (studio_owner_unmap base bytes))) 0)))
-                    0)))
+        (let ((offset (studio_owner_catalogue_offset size)))
+            (let ((bytes (+ offset (studio_owner_catalogue_bytes))))
+                (let ((base (studio_owner_map 0 bytes 3 34 -1 0)))
+                    (if (< 0 base)
+                        (let ((size_ok (word_buffer_set base 0 4 bytes))
+                              (marker_ok (word_buffer_set base 1 4 (studio_owner_storage_marker)))
+                              (payload_ok (word_buffer_set base 2 4 size))
+                              (offset_ok (word_buffer_set base 3 4 offset)))
+                            (if (if (= size_ok 0) (if (= marker_ok 0)
+                                    (if (= payload_ok 0) (= offset_ok 0) 0) 0) 0)
+                                (+ base (studio_owner_storage_header))
+                                (let ((closed (studio_owner_unmap base bytes))) 0)))
+                        0))))
         0))
+
+; Trusted session callers pass only the stock initialized owner, at offset
+; zero of which the environment ABI starts. Do not pass render shadows.
+(defn studio_owner_catalogue_backing ((owner :i64)) :i64
+    (let ((base (studio_owner_storage_base owner)))
+        (if (< base 0) base (+ base (word_buffer_get base 3 4)))))
 
 (defn studio_owner_release ((owner :i64)) :i64
     (if (= owner 0) 0
-        (let ((base (- owner (studio_owner_storage_header))))
-            (if (if (word_buffer_valid base 2)
-                    (= (word_buffer_get base 1 2) (studio_owner_storage_marker)) 0)
-                (let ((bytes (word_buffer_get base 0 2)))
-                    (if (if (< (studio_owner_storage_header) bytes)
-                            (< bytes (+ 8388609 (studio_owner_storage_header))) 0)
-                        (studio_owner_unmap base bytes)
-                        -52))
-                -52))))
+        (let ((base (studio_owner_storage_base owner)))
+            (if (< base 0) base
+                (if (= (studio_owner_unmap base (word_buffer_get base 0 4)) 0) 0 -53)))))

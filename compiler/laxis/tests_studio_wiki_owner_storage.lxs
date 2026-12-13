@@ -1,0 +1,36 @@
+; Uses real Linux AArch64 mmap/munmap/mincore through the test transport.
+(defn wiki_owner_mapping_page ((backing :i64)) :i64
+    (bit-and (+ backing 65535) -65536))
+
+(defn wiki_owner_storage_trial ((first :i64) (second :i64) (residency :i64)) :i64
+    (if (if (< 0 first) (< 0 second) 0)
+        (let ((a (studio_owner_catalogue_backing first))
+              (b (studio_owner_catalogue_backing second)))
+            (if (if (< (+ first 91) a) (if (< (+ second 65534) b) (if (= a b) 0 1) 0) 0)
+                (let ((tail (- (+ a (studio_owner_catalogue_bytes)) 8)))
+                    (if (if (= (word_buffer_get a 0 1) 0) (= (word_buffer_get b 0 1) 0) 0)
+                        (let ((wrote (word_buffer_set a 0 1 77))
+                              (last (word_buffer_set tail 0 1 91)))
+                            (if (if (= wrote 0) (if (= last 0) (= (word_buffer_get b 0 1) 0) 0) 0)
+                                (if (= (test_mincore (wiki_owner_mapping_page a) 4096 residency) 0)
+                                    (if (= (studio_owner_release first) 0)
+                                        (if (= (test_mincore (wiki_owner_mapping_page a) 4096 residency) 0)
+                                            8
+                                            (if (= (test_mincore (wiki_owner_mapping_page b) 4096 residency) 0) 0 9))
+                                        7)
+                                    6)
+                                5))
+                        4))
+                3))
+        2))
+
+(defn wiki_owner_storage_test () :i64
+    (if (if (= (studio_owner_allocate 0 1) 0)
+            (= (studio_owner_allocate 1 8388609) 0) 0)
+        (let ((first (studio_owner_allocate 1 91)) (second (studio_owner_allocate 1 65534))
+              (data (static_word_buffer 1)))
+            (let ((checked (wiki_owner_storage_trial first second data)))
+                (if (= checked 0)
+                    (if (= (studio_owner_release second) 0) 0 10)
+                    checked)))
+        1))
