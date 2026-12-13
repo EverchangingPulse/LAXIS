@@ -27,7 +27,7 @@ cd "$work"
     done
     if [[ $profile == launch-source-owner ]]; then
         cat -- "$root/integrated/managed/arm64-studio-launch-source-emitter.lxs"; printf '\n'
-        printf '%s\n' '(defn emit-launch-source-owner (source request) (list true (text+ (arm64-studio-launch-source-owner source) (arm64-studio-launch-request-owner request))))'
+        printf '%s\n' '(defn emit-launch-source-owner (source request boot) (list true (text+ (arm64-studio-launch-source-owner source) (arm64-studio-launch-request-owner request) (arm64-studio-launch-boot-owner boot))))'
     fi
     cat <<'LXS'
 (defn emit-guest-reader-descriptor (lane arity)
@@ -243,7 +243,8 @@ elif [[ $profile == active ]]; then
 )" > generated.S
 elif [[ $profile == launch-source-owner ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-launch-source-owner         "$(cat -- "$root/android-runtime/studio-launch-source-owner.lxs")" \
-        "$(cat -- "$root/android-runtime/studio-launch-request-owner.lxs")" > generated.S
+        "$(cat -- "$root/android-runtime/studio-launch-request-owner.lxs")" \
+        "$(cat -- "$root/android-runtime/studio-launch-boot-owner.lxs")" > generated.S
 elif [[ $profile == scalar-owner-test ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-scalar-owner-test "($(cat "$root/tests/studio-scalar-owner.lxs")
 )" > generated.S

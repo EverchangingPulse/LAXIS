@@ -36,6 +36,11 @@ LAXIS_LAUNCH_ASSERT(
     offsetof(struct laxis_environment, studio_source_length) == 152 &&
     offsetof(struct laxis_environment, studio_source_handle) == 160,
     "native Studio launch source and request ABI");
+LAXIS_LAUNCH_ASSERT(sizeof(struct laxis_studio_launch_result) == 56 &&
+    offsetof(struct laxis_studio_launch_result, status) == 8 &&
+    offsetof(struct laxis_studio_launch_result, value) == 16 &&
+    offsetof(struct laxis_studio_launch_result, first_stage) == 24,
+    "native Studio launch result ABI");
 #if defined(__ANDROID__)
 LAXIS_LAUNCH_ASSERT(sizeof(struct stat) == 128 &&
     offsetof(struct stat, st_dev) == 0 &&

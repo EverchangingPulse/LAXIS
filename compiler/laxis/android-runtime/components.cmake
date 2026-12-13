@@ -335,9 +335,9 @@ function(laxis_generate_workspace_seed target)
             DEPENDS "${launch_source_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-source-owner.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-request-owner.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-boot-owner.lxs"
             VERBATIM)
         list(APPEND seed_sources "${launch_source_owner}")
-        list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-transport.c")
         set(studio_allocator "studio_owner")
         set(studio_owner_mode --studio-session-owner)
         if(seed_SPARSE_QUEUE)

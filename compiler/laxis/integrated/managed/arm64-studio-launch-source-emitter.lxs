@@ -107,3 +107,102 @@
         (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_launch_request_" name "\n"))
             '("text_valid" "directory" "owner_valid" "identity" "rollback" "box" "deliver"
               "admitted" "run" "public_dispatch" "public_query")))))
+
+; The compiler/linker fixes both the root data and every callable target.
+; The typed core never accepts an initializer pointer from any caller.
+(defn arm64-studio-launch-boot-table ()
+    (let ((rows '(
+        ("studio-entry" "origin_path_value" 1 0)
+        ("adaptive-keys" "adaptive_keys_value" 2 1)
+        ("layout-style-default" "layout_style_default_value" 2 1)
+        ("builtins" "builtins_value" 2 1)
+        ("git-target" "git_target_value" 1 0)
+        ("chat-budget-expanded" "chat_budget_expanded_value" 4 0)
+        ("chat-token-budget" "chat_token_budget_value" 3 0)
+        ("chat-optimization-profile" "chat_optimization_value" 1 0)
+        ("chat-agents" "chat_agents_value" 2 0)
+        ("chat-agent" "chat_agent_value" 1 0)
+        ("profile" "profile_value" 7 0)
+        ("expanded-folders" "expanded_folders_value" 2 1)
+        ("adaptive-destinations" "adaptive_destinations_value" 2 1))))
+        (text+ ".pushsection .data.rel.ro.local,\"aw\",%progbits\n.p2align 3\n.Llaunch_boot_roots:\n"
+            (apply text+ (map (fn (row)
+                (text+ "    .quad .Llaunch_boot_key_" (at row 1) ", " (text-length (car row)) ", "
+                    (at row 2) ", " (at row 3) ", laxis_aot_studio_" (at row 1) "\n")) rows))
+            ".popsection\n.pushsection .rodata\n"
+            (apply text+ (map (fn (row)
+                (text+ ".Llaunch_boot_key_" (at row 1) ":\n    .ascii \"" (car row) "\"\n")) rows))
+            ".popsection\n")))
+
+(defn arm64-studio-launch-boot-owner (source)
+    (text+
+        (arm64-standalone-reader-unit (read (text+ "(" source "\n)"))
+            '((launch_boot_word 2 "laxis_native_arena_load_word_at")
+              (launch_boot_store 3 "laxis_native_arena_store_word_at")
+              (launch_boot_clear 3 "memset")
+              (launch_boot_first_raw 3 "laxis_studio_first_stage")
+              (launch_boot_get_fd 1 ".Llaunch_request_fd")
+              (launch_boot_set_fd 2 ".Llaunch_request_set_fd")
+              (launch_boot_set_stage 2 ".Llaunch_boot_set_stage")
+              (launch_boot_preferences_raw 1 "laxis_reader_studio_apply_layout_preferences")
+              (launch_boot_begin 1 "laxis_environment_begin")
+              (launch_boot_commit 1 "laxis_environment_commit")
+              (launch_boot_rollback_raw 1 "laxis_environment_rollback")
+              (launch_boot_intern 3 "laxis_environment_intern")
+              (launch_boot_define_raw 4 "laxis_environment_define")
+              (launch_boot_kind 2 "laxis_arena_kind")
+              (launch_boot_row 1 ".Llaunch_boot_row")
+              (launch_boot_initializer 2 ".Llaunch_boot_initializer")
+              (launch_boot_entry_raw 3 "laxis_aot_studio_entry")
+              (launch_boot_alternate 3 "laxis_aot_studio_origin_copy_alternate")
+              (launch_boot_bind 1 "laxis_native_studio_bind_source")
+              (launch_boot_raw 8 "laxis_reader_studio_launch")
+              (launch_boot_init_raw 6 "laxis_studio_request_init")
+              (launch_boot_dispatch_present 0 ".Llaunch_request_dispatch_present")
+              (launch_boot_directory 2 "laxis_reader_launch_request_directory")
+              (launch_boot_text_valid 3 "laxis_reader_launch_request_text_valid")))
+        ".text\n.p2align 2\n"
+        (apply text+ (map (fn (row)
+            (text+ ".global " (car row) "\n"
+                (if (at row 2) (text+ ".hidden " (car row) "\n") "")
+                ".type " (car row) ",%function\n" (car row) ":\n"
+                "    sxtw x1, w1\n    b laxis_reader_launch_boot_" (at row 1) "\n"
+                ".size " (car row) ", .-" (car row) "\n"))
+            '(("laxis_studio_launch_first" "first" true)
+              ("laxis_studio_launch_preferences" "preferences" true)
+              ("laxis_studio_launch_entry" "entry" true)
+              ("laxis_studio_launch" "launch" false))))
+        ".global laxis_studio_launch_report\n.hidden laxis_studio_launch_report\n"
+        ".set laxis_studio_launch_report,laxis_reader_launch_boot_report\n"
+        ".global laxis_studio_launch_with_init\n.type laxis_studio_launch_with_init,%function\n"
+        "laxis_studio_launch_with_init:\n"
+        "    str x30, [sp, #-256]!\n    sxtw x1, w1\n"
+        "    stp x0, x1, [sp, #16]\n    stp x2, x3, [sp, #32]\n"
+        "    stp x4, x5, [sp, #48]\n    str x6, [sp, #64]\n"
+        "    ldp x8, x9, [sp, #256]\n    stp x8, x9, [sp, #72]\n"
+        "    ldp x8, x9, [sp, #272]\n    stp x8, x9, [sp, #88]\n"
+        "    ldr x8, [sp, #288]\n    str x8, [sp, #104]\n"
+        "    add x0, sp, #16\n    add x1, sp, #128\n"
+        "    bl laxis_reader_launch_boot_init\n    ldr x30, [sp]\n    add sp, sp, #256\n    ret\n"
+        ".size laxis_studio_launch_with_init, .-laxis_studio_launch_with_init\n"
+        ".Llaunch_boot_set_stage:\n    str w1, [x0, #124]\n    mov x0, #0\n    ret\n"
+        ".Llaunch_boot_row:\n    cmp x0, #13\n    b.hs .Llaunch_boot_bad_row\n"
+        "    adrp x9, .Llaunch_boot_roots\n    add x9, x9, :lo12:.Llaunch_boot_roots\n"
+        "    mov x10, #40\n    madd x0, x0, x10, x9\n    ret\n"
+        ".Llaunch_boot_bad_row:\n    mov x0, #0\n    ret\n"
+        ".Llaunch_boot_initializer:\n    cmp x1, #13\n    b.hs .Llaunch_boot_bad_initializer\n"
+        "    adrp x9, .Llaunch_boot_roots\n    add x9, x9, :lo12:.Llaunch_boot_roots\n"
+        "    mov x10, #40\n    madd x9, x1, x10, x9\n    ldr x16, [x9, #32]\n"
+        "    mov x1, #0\n    mov x2, #0\n    br x16\n"
+        ".Llaunch_boot_bad_initializer:\n    mov x0, #-52\n    ret\n"
+        ; The stock native-service profile overrides this ABI edge. A
+        ; separate function section lets it omit the unneeded old allocator.
+        ".pushsection .text.laxis_studio_launch_services,\"ax\",%progbits\n.p2align 2\n"
+        ".global laxis_studio_launch_services\n.hidden laxis_studio_launch_services\n"
+        ".type laxis_studio_launch_services,%function\nlaxis_studio_launch_services:\n"
+        "    b laxis_timer_session_attach\n.size laxis_studio_launch_services, .-laxis_studio_launch_services\n"
+        ".popsection\n"
+        (arm64-studio-launch-boot-table)
+        (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_launch_boot_" name "\n"))
+            '("report" "prepare" "first" "scope_fd" "preferences" "rollback" "define"
+              "scalar" "list" "roots" "entry" "service_args" "launch" "init_ready" "init")))))

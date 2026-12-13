@@ -1,0 +1,119 @@
+; Native Studio bootstrap and root binding transactions. The only root
+; initializer choices are ordinal rows of a fixed, build-owned table.
+(defn launch_boot_report ((out :i64) (phase :i64) (status :i64) (value :i64)) :i64
+    (if (= out 0) status
+        (let ((phase_saved (launch_boot_store out 0 phase))
+              (status_saved (launch_boot_store out 8 status))
+              (value_saved (launch_boot_store out 16 value))) status)))
+
+(defn launch_boot_prepare ((out :i64) (phase :i64)) :i64
+    (if (= out 0) 0
+        (let ((cleared (launch_boot_clear out 0 56)))
+            (launch_boot_store out 0 phase))))
+
+(defn launch_boot_first ((env :i64) (fd :i64) (out :i64)) :i64
+    (launch_boot_first_raw env fd (if (= out 0) 0 (+ out 24))))
+
+(defn launch_boot_scope_fd ((env :i64) (fd :i64)) :i64
+    (if (= env 0) 0
+        (if (< fd 0) 0
+            (if (< fd 2147483647) (= (launch_boot_get_fd env) 0) 0))))
+
+(defn launch_boot_preferences ((env :i64) (fd :i64)) :i64
+    (if (launch_boot_scope_fd env fd)
+        (let ((opened (launch_boot_set_fd env (+ fd 1))))
+            (let ((status (launch_boot_preferences_raw env)))
+                (let ((closed (launch_boot_set_fd env 0))) status)))
+        -3))
+
+(defn launch_boot_rollback ((env :i64) (status :i64)) :i64
+    (let ((rolled (launch_boot_rollback_raw env))) status))
+
+(defn launch_boot_define ((env :i64) (row :i64) (value :i64)) :i64
+    (let ((key (launch_boot_intern env (launch_boot_word row 0) (launch_boot_word row 8))))
+        (if (< key 0) (launch_boot_rollback env key)
+            (let ((defined (launch_boot_define_raw env 0 key value)))
+                (if (< defined 0) (launch_boot_rollback env defined)
+                    (let ((committed (launch_boot_commit env)))
+                        (if (< committed 0) (launch_boot_rollback env committed) committed)))))))
+
+(defn launch_boot_scalar ((env :i64) (row :i64) (index :i64)) :i64
+    (let ((value (launch_boot_initializer env index)))
+        (if (< value 0) value
+            (if (= (launch_boot_kind (launch_boot_word env 0) value) (launch_boot_word row 16))
+                (let ((begun (launch_boot_begin env)))
+                    (if (< begun 0) begun (launch_boot_define env row value)))
+                -52))))
+
+(defn launch_boot_list ((env :i64) (row :i64) (index :i64)) :i64
+    (let ((begun (launch_boot_begin env)))
+        (if (< begun 0) begun
+            (let ((value (launch_boot_initializer env index)))
+                (if (< value 0) (launch_boot_rollback env value)
+                    (if (= (launch_boot_kind (launch_boot_word env 0) value) 2)
+                        (launch_boot_define env row value)
+                        (launch_boot_rollback env -52)))))))
+
+(defn launch_boot_roots ((env :i64) (index :i64)) :i64
+    (if (= index 13) (launch_boot_entry_raw env 0 0)
+        (let ((row (launch_boot_row index)))
+            (if (= row 0) -52
+                (let ((installed (if (= (launch_boot_word row 24) 0)
+                                     (launch_boot_scalar env row index)
+                                     (launch_boot_list env row index))))
+                    (if (< installed 0) installed
+                        (let ((alternate (if (= index 0) (launch_boot_alternate env 0 0) 0)))
+                            (if (< alternate 0) alternate (launch_boot_roots env (+ index 1))))))))))
+
+(defn launch_boot_entry ((env :i64) (fd :i64)) :i64
+    (if (launch_boot_scope_fd env fd)
+        (let ((opened (launch_boot_set_fd env (+ fd 1))))
+            (let ((value (launch_boot_roots env 0)))
+                (let ((closed (launch_boot_set_fd env 0)))
+                    (if (< value 0) value
+                        (if (< (launch_boot_kind (launch_boot_word env 0) value) 0) -52 value)))))
+        -3))
+
+(defn launch_boot_service_args ((session :i64) (timers :i64) (nt :i64) (events :i64) (ne :i64)) :i64
+    (if (= session 0) 0
+        (if (= timers 0) 0
+            (if (< nt 1) 0
+                (if (< 10000 nt) 0
+                    (if (= events 0) 0
+                        (if (< ne 1) 0 (< ne 10001))))))))
+
+(defn launch_boot_launch ((env :i64) (fd :i64) (session :i64) (timers :i64) (nt :i64) (events :i64) (ne :i64) (out :i64)) :i64
+    (let ((ready (launch_boot_prepare out 2)))
+        (if (launch_boot_service_args session timers nt events ne)
+            (let ((source (launch_boot_bind env)))
+                (if (< source 0) (launch_boot_report out 7 source 0)
+                    (launch_boot_raw env fd session timers nt events ne out)))
+            (launch_boot_report out 2 -3 0))))
+
+(defn launch_boot_init_ready ((env :i64) (fd :i64) (args :i64) (stat :i64) (out :i64)) :i64
+    (let ((boot (launch_boot_launch env fd
+                    (launch_boot_word args 16) (launch_boot_word args 24)
+                    (launch_boot_word args 32) (launch_boot_word args 40) (launch_boot_word args 48) out)))
+        (if (< boot 0) boot
+            (let ((device (launch_boot_store env 128 (launch_boot_word stat 0)))
+                  (inode (launch_boot_store env 136 (launch_boot_word stat 8)))
+                  (stage (launch_boot_set_stage env 1)))
+                (let ((result (launch_boot_init_raw env fd
+                                (launch_boot_word args 56) (launch_boot_word args 64)
+                                (launch_boot_word args 72) (launch_boot_word args 80))))
+                    (let ((finished (launch_boot_set_stage env (if (< result 0) 0 2))))
+                        (if (< result 0) (launch_boot_report out 5 result 0)
+                            (launch_boot_report out 0 0 result))))))))
+
+(defn launch_boot_init ((args :i64) (stat :i64)) :i64
+    (let ((out (launch_boot_word args 88))
+          (env (launch_boot_word args 0))
+          (fd (launch_boot_word args 8)))
+        (let ((ready (launch_boot_prepare out 5)))
+            (if (if (= env 0) 0 (launch_boot_dispatch_present))
+                (if (if (launch_boot_directory fd stat)
+                        (if (launch_boot_text_valid args 56 1048576)
+                            (launch_boot_text_valid args 72 1048576) 0) 0)
+                    (launch_boot_init_ready env fd args stat out)
+                    (launch_boot_report out 5 -3 0))
+                (launch_boot_report out 5 -50 0)))))
