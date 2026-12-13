@@ -21,7 +21,7 @@
         0))
 
 (defn worker_retained_layout ((token :i64) (batch :i64) (index :i64)) :i64
-    (if (if (< index 0) 0 (< index 31))
+    (if (if (< index 0) 0 (< index 32))
         (worker_retained_disjoint token (worker_retained_words)
             batch (word_div (worker_batch_span_bytes) 8))
         0))
@@ -67,7 +67,8 @@
         -52))
 
 (defn worker_retained_park ((token :i64) (batch :i64) (index :i64) (failed :i64)) :i64
-    (if (if (= failed -55) (worker_retained_layout token batch index) 0)
+    (if (if (if (= failed -55) (< index 31) 0)
+            (worker_retained_layout token batch index) 0)
         (let ((job (worker_batch_job batch index)))
             (let ((record (worker_batch_record job)))
                 (let ((lease (word_buffer_get job 0 4)) (thread (word_buffer_get job 1 4))

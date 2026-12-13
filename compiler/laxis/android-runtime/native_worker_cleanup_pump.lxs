@@ -92,7 +92,7 @@
 (defn worker_pump_loop ((pump :i64) (queue :i64)) :i64
     (let ((event (worker_pump_event pump)))
         (if (= (worker_pump_consume event) 1)
-            (let ((status (worker_pump_drain queue 33 8)))
+            (let ((status (worker_pump_drain queue 34 8)))
                 (let ((reported (worker_pump_store (worker_pump_status pump) status)))
                     (worker_pump_loop pump queue)))
             (let ((waited (worker_pump_wait event)))

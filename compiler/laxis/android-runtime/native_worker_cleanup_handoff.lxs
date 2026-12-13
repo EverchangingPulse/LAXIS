@@ -1,12 +1,13 @@
 ; Single bounded process cleanup slot for one fully handed-off batch.
 ; [claim, next step, in flight, table, batch, unused, reaper ticket,
 ;  latest cleanup status, original error, pending bitmap, reserved rows],
-; then one fixed private retention record per spawnable batch row and the
-; admitted owner's terminal bitmap at word 352. Steps 4/5 are reservation/
-; seal receipts; the existing dispatcher cannot reap them yet.
+; then one fixed private retention record per batch row and the
+; admitted owner's terminal bitmap. Step 4 holds a reservation; step 5
+; is a sealed receipt ready for the background dispatcher to adopt.
 ; Join/unmap never run under a claim and are background-dispatch only.
-(defn worker_cleanup_words () :i64 353)
-(defn worker_cleanup_storage () :i64 (static_word_buffer 353))
+(defn worker_cleanup_words () :i64 364)
+(defn worker_cleanup_storage () :i64 (static_word_buffer 364))
+(defn worker_cleanup_terminal_mask_slot () :i64 363)
 (defn worker_cleanup_token ((queue :i64) (row :i64)) :i64 (+ queue (+ 88 (* row 88))))
 (defn worker_cleanup_word ((queue :i64) (slot :i64)) :i64
     (word_buffer_get queue slot (worker_cleanup_words)))
@@ -22,7 +23,7 @@
     (if (= row 0) 1 (* 2 (worker_cleanup_bit (- row 1)))))
 
 (defn worker_cleanup_next ((mask :i64) (row :i64) (bit :i64)) :i64
-    (if (= row 31) -52
+    (if (= row 32) -52
         (if (< 0 (bit-and mask bit)) row
             (worker_cleanup_next mask (+ row 1) (* 2 bit)))))
 
@@ -111,16 +112,50 @@
         (worker_cleanup_stage_rows queue table batch (worker_cleanup_bit index) actor ticket)
         -52))
 
+(defn worker_cleanup_adoption_masks ((live :i64) (terminal :i64) (fault :i64)) :i64
+    (if (if (if (< live 0) 0 (< live 2147483648))
+            (if (< terminal 0) 0 (< terminal 4294967296)) 0)
+        (if (= (bit-and live terminal) 0)
+            (if (= fault 0)
+                (if (= (+ live terminal) 0) 0 -52)
+                (if (if (= fault -55) 1 (= fault -53))
+                    (if (< 0 (+ live terminal)) (+ live terminal) -52)
+                    -52))
+            -52)
+        -52))
+
+(defn worker_cleanup_adopt_locked ((queue :i64)) :i64
+    (let ((table (worker_cleanup_word queue 3)) (batch (worker_cleanup_word queue 4))
+          (actor (worker_cleanup_word queue 5)) (ticket (worker_cleanup_word queue 6))
+          (rows (worker_cleanup_word queue 10)))
+        (let ((pending (worker_cleanup_adoption_masks (worker_cleanup_word queue 9)
+                          (worker_cleanup_word queue (worker_cleanup_terminal_mask_slot))
+                          (worker_cleanup_word queue 8))))
+            (if (< pending 0) pending
+                (let ((moved (worker_transfer_exact_rows table batch actor ticket queue rows)))
+                    (if (< 0 moved)
+                        (let ((authority (worker_cleanup_put queue 6 moved))
+                              (old_actor (worker_cleanup_put queue 5 0))
+                              (merged (worker_cleanup_put queue 9 pending)))
+                            (worker_cleanup_put queue 1 (if (= pending 0) 2 1)))
+                        moved))))))
+
+(defn worker_cleanup_claim_step ((queue :i64)) :i64
+    (if (= (worker_cleanup_word queue 2) 0)
+        (let ((adopted (if (= (worker_cleanup_word queue 1) 5)
+                           (worker_cleanup_adopt_locked queue) 0)))
+            (if (< adopted 0) adopted
+                (let ((step (worker_cleanup_word queue 1)))
+                    (if (if (< 0 step) (< step 4) 0)
+                        (let ((marked (worker_cleanup_put queue 2 1))) step)
+                        (if (if (= step 0) 1 (= step 4)) 0 -52)))))
+        -50))
+
 (defn worker_cleanup_take ((queue :i64)) :i64
     (if (word_buffer_valid queue (worker_cleanup_words))
         (if (= (worker_reservation_claim queue) 1)
-            (let ((step (worker_cleanup_word queue 1)))
-                (let ((claimed (if (= (worker_cleanup_word queue 2) 0)
-                                    (if (if (< 0 step) (< step 4) 0)
-                                        (let ((saved (worker_cleanup_put queue 2 1))) step)
-                                        (if (if (= step 0) 1 (if (= step 4) 1 (= step 5))) 0 -52))
-                                    -50)))
-                    (let ((unlocked (worker_reservation_unlock queue))) claimed)))
+            (let ((claimed (worker_cleanup_claim_step queue)))
+                (let ((unlocked (worker_reservation_unlock queue))) claimed))
             -50)
         -52))
 
