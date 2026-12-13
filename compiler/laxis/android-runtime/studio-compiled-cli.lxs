@@ -245,5 +245,7 @@
                         (let ((printed (compiled_cli_message 25))) 2)
                         (if (= (cli_strcmp command (cli_message 35)) 0)
                             (cli_apk argc argv)
-                            (cli_studio_main argc argv)))))))
+                            (if (= (cli_strcmp command (cli_message 36)) 0)
+                                (cli_apk_plan argc argv)
+                                (cli_studio_main argc argv))))))))
         (cli_studio_main argc argv)))

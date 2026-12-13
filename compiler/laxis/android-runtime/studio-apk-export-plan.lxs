@@ -1,0 +1,94 @@
+; Native Studio preflight command. It submits four strings as data to the
+; installed Studio owner. Caller source is authenticated, never evaluated.
+(defn apk_plan_compare ((fd :i64) (source :i64) (left :i64) (scratch :i64)) :i64
+    (let ((n (apk_read fd scratch (if (< 4096 left) 4096 (if (= left 0) 1 left)))))
+        (if (= left 0) (= n 0)
+            (if (if (< 0 n) (= (apk_memcmp source scratch n) 0) 0)
+                (apk_plan_compare fd (+ source n) (- left n) scratch)
+                0))))
+
+(defn apk_plan_source ((path :i64) (page :i64)) :i64
+    (let ((size (apk_linked_source page)))
+        (if (if (< 0 size) (< size 1048577) 0)
+            (let ((fd (apk_open path 559104 0)))
+                (if (< fd 2147483648)
+                    (let ((matched (if (= (apk_fstat fd (+ page 128)) 0)
+                        (if (= (bit-and (word_buffer_get (+ page 128) 2 16) 61440) 32768)
+                            (if (= (word_buffer_get (+ page 128) 6 16) size)
+                                (apk_plan_compare fd (word_buffer_get page 0 1) size (+ page 512)) 0) 0) 0)))
+                        (let ((closed (apk_close fd))) matched))
+                    0))
+            0)))
+
+(defn apk_plan_string ((src :i64) (dest :i64) (at_byte :i64) (used :i64)) :i64
+    (if (< used 16380)
+        (let ((byte (literal_byte src at_byte)))
+            (if (= byte 0)
+                (let ((closing (apk_memset (+ dest used) 34 1))) (+ used 1))
+                (if (< byte 32) -1
+                    (if (if (= byte 34) 1 (= byte 92))
+                        (let ((escape (apk_memset (+ dest used) 92 1))
+                              (copy (apk_memset (+ dest (+ used 1)) byte 1)))
+                            (apk_plan_string src dest (+ at_byte 1) (+ used 2)))
+                        (let ((copy (apk_memset (+ dest used) byte 1)))
+                            (apk_plan_string src dest (+ at_byte 1) (+ used 1)))))))
+        -1))
+
+(defn apk_plan_args ((argv :i64) (dest :i64) (field :i64) (used :i64)) :i64
+    (if (= field 8)
+        (let ((closing (apk_memset (+ dest used) 41 1))) (+ used 1))
+        (let ((delim (apk_memset (+ dest used) (if (= field 4) 40 32) 1))
+              (opening (apk_memset (+ dest (+ used 1)) 34 1)))
+            (let ((next (apk_plan_string (word_buffer_get argv field 8) dest 0 (+ used 2))))
+                (if (< next 0) -1 (apk_plan_args argv dest (+ field 1) next))))))
+
+(defn apk_plan_emit ((page :i64)) :i64
+    (let ((reply (word_buffer_get page 0 3)) (n (word_buffer_get page 2 3)))
+        (if (if (< 13 n) (if (< n 8388609)
+                (if (= (apk_memcmp reply (apk_cli_literal 15) 6) 0)
+                    (if (= (literal_byte reply (- n 1)) 93)
+                        (= (literal_byte reply (- n 2)) 93) 0) 0) 0) 0)
+            (let ((result (if (= (apk_memcmp (+ reply 6) (apk_cli_literal 16) 6) 0) 0
+                            (if (= (apk_memcmp (+ reply 6) (apk_cli_literal 17) 7) 0) 1 -1))))
+                (if (< result 0) -1
+                    (if (apk_cli_write 1 (+ reply 6) (- n 7))
+                        (if (apk_cli_write 1 (apk_cli_literal 5) 1) result -1) -1)))
+            -1)))
+
+(defn apk_plan_request ((owner :i64) (page :i64) (length :i64)) :i64
+    (let ((clear (word_buffer_set page 2 3 0)))
+        (if (< (apk_owner_request owner (apk_cli_literal 9) 17 (+ page 8192) length 0 0 page) 0)
+            -1
+            (apk_plan_emit page))))
+
+(defn apk_plan_owner ((fd :i64) (page :i64) (length :i64)) :i64
+    (let ((buffer (word_buffer_set page 0 3 (+ page 24576)))
+          (capacity (word_buffer_set page 1 3 8388608))
+          (clear (word_buffer_set page 2 3 0)))
+        (let ((started (apk_owner_start fd 0 0 0 0 page (+ page 24) (+ page 32))))
+            (let ((closed_fd (apk_close fd)))
+                (if (< started 0) -1
+                    (let ((owner (word_buffer_get page 3 4)))
+                        (let ((status (apk_plan_request owner page length)))
+                            (let ((closed_owner (apk_owner_destroy owner))) status))))))))
+
+(defn apk_plan_dispatch ((argv :i64) (page :i64)) :i64
+    (if (apk_plan_source (word_buffer_get argv 3 8) page)
+        (let ((length (apk_plan_args argv (+ page 8192) 4 0)))
+            (if (< 0 length)
+                (let ((fd (apk_open (word_buffer_get argv 2 8) 573440 0)))
+                    (if (< fd 2147483648)
+                        (let ((status (apk_plan_owner fd page length)))
+                            (if (< status 0) (let ((printed (apk_cli_message 14))) 1) status))
+                        (let ((printed (apk_cli_message 13))) 1)))
+                (let ((printed (apk_cli_message 12))) 2)))
+        (let ((printed (apk_cli_message 11))) 1)))
+
+(defn studio_apk_export_plan_cli ((argc :i64) (argv :i64)) :i64
+    (if (= argc 8)
+        (let ((page (apk_mmap 0 8413184 3 34 -1 0)))
+            (if (< 0 page)
+                (let ((status (apk_plan_dispatch argv page)))
+                    (let ((unmapped (apk_munmap page 8413184))) status))
+                (let ((printed (apk_cli_message 14))) 1)))
+        (let ((printed (apk_cli_message 10))) 2)))

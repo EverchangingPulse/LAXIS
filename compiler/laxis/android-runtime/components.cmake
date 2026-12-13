@@ -595,6 +595,7 @@ function(laxis_add_studio_request_cli target seed_target)
             DEPENDS "${driver}" "${bootstrap}" ${cli_compiler_inputs}
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-apk-cli.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-apk-loopback.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-apk-export-plan.lxs"
             VERBATIM)
         target_sources("${target}" PRIVATE "${generated}" "${apk_generated}")
         target_compile_definitions("${target}" PRIVATE

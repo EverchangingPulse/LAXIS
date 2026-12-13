@@ -1714,6 +1714,8 @@ public final class StudioActivity extends Activity {
         if(entry.startsWith("ide/")){Path candidate=ProjectTools.ide(workspace.toFile()).resolve(entry.substring(4));check=cliOutput(cli,workspace,"ide-check",workspace.toString(),candidate.toString());}
         String raw=cliOutput(cli,workspace,"ide-export-plan",workspace.toString(),program.toString(),project,entry,profile,suffix);
         JSONArray plan=new JSONArray(raw);if(!plan.getBoolean(0))throw new IOException(plan.getString(1));JSONArray action=plan.getJSONArray(2);
+        if(action.getString(0).equals("save-native-build-inputs"))
+            throw new IOException("Native APK inputs validated; the shell does not yet have a native packaging route. No APK was built.");
         if(!action.getString(0).equals("export-apk")||!action.getString(1).equals(suffix))throw new IOException("Invalid Lisp export plan");
         JSONArray files=action.getJSONArray(3);java.util.Map<String,byte[]> contents=new java.util.LinkedHashMap<>();for(int i=0;i<files.length();i++){JSONArray item=files.getJSONArray(i);contents.put(item.getString(0),utf(item.getString(1)));}
         File downloads=android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);

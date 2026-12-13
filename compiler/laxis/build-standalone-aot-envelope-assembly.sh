@@ -48,7 +48,7 @@ if [[ $profile == compiled-cli ]]; then
     source="$work/cli.lxs"
 fi
 if [[ $profile == studio-apk-cli ]]; then
-    cat "$root"/android-runtime/studio-apk-{loopback,cli}.lxs > apk-cli.lxs
+    cat "$root"/android-runtime/studio-apk-{loopback,cli,export-plan}.lxs > apk-cli.lxs
     source="$work/apk-cli.lxs"
 fi
 if [[ $profile == closed-library-activation ]]; then

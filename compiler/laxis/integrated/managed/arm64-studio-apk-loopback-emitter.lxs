@@ -16,16 +16,29 @@
             "Studio APK service is not configured in this shell.\n"
             "Invalid Studio APK request field.\n" "Studio APK service unavailable or timed out.\n"
             "\n" "Studio APK service reply exceeded the limit.\n"
-            "Malformed Studio APK service reply.\n" "Usage: lisp kit-apk PROJECT SUFFIX ENTRY PROFILE\n")))
+            "Malformed Studio APK service reply.\n" "Usage: lisp kit-apk PROJECT SUFFIX ENTRY PROFILE\n"
+            "agent-export-plan" "Usage: lisp ide-export-plan WORKSPACE IDE_SOURCE PROJECT ENTRY PROFILE SUFFIX\n"
+            "IDE source does not match the linked Studio build\n" "Invalid export plan arguments\n"
+            "Could not open Studio workspace\n" "Compiled Studio export plan failed\n"
+            "[true," "[true," "[false,")))
         (list true (text+ (arm64-standalone-reader-unit
             (read src)
             '((native_buffer_capability 0 "")
               (apk_socket 3 "socket") (apk_connect 3 "connect") (apk_getsockopt 5 "getsockopt")
               (apk_poll 3 "poll") (apk_clock_gettime 2 "clock_gettime") (apk_errno 0 "__errno")
               (apk_send 4 "send") (apk_recv 4 "recv") (apk_close 1 "close") (apk_memset 3 "memset")
+              (apk_open 3 "open") (apk_read 3 "read") (apk_fstat 2 "fstat") (apk_memcmp 3 "memcmp")
+              (apk_linked_source 1 "laxis_apk_linked_source")
+              (apk_owner_start 8 "laxis_studio_owner_start_json")
+              (apk_owner_request 8 "laxis_studio_owner_request_json")
+              (apk_owner_destroy 1 "laxis_studio_owner_destroy")
               (apk_getenv 1 "getenv") (apk_write 3 "write") (apk_strlen 1 "strlen")
               (apk_mmap 6 "mmap") (apk_munmap 2 "munmap") (apk_cli_literal 1 "laxis_apk_literal")))
             ".section .rodata\n.p2align 2\n.Lapk_literals:\n" (apk-cli-table (length literals) 0)
             (apk-cli-rodata literals 0)
             ".text\n.p2align 2\nlaxis_apk_literal:\n    adrp x9,.Lapk_literals\n"
-            "    add x9,x9,:lo12:.Lapk_literals\n    ldrsw x0,[x9,x0,lsl #2]\n    add x0,x9,x0\n    ret\n"))))
+            "    add x9,x9,:lo12:.Lapk_literals\n    ldrsw x0,[x9,x0,lsl #2]\n    add x0,x9,x0\n    ret\n"
+            ; Bridge only the linked source view's two-register AAPCS result.
+            "laxis_apk_linked_source:\n    stp x19,x30,[sp,#-16]!\n    mov x19,x0\n"
+            "    bl laxis_aot_studio_source_view\n    str x0,[x19]\n    mov x0,x1\n"
+            "    ldp x19,x30,[sp],#16\n    ret\n"))))
