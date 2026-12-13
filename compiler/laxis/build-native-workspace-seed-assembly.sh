@@ -242,6 +242,9 @@ LXS
           cat "$root/android-runtime/native_worker_transport.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_result.lxs"; printf '\n'
           cat "$root/android-runtime/studio_wiki_result_transfer.lxs"; printf '\n'
+          if [[ $sparse_queue == false ]]; then
+              cat "$root/android-runtime/studio_wiki_catalogue_owner.lxs"; printf '\n'
+          fi
           cat "$root/android-runtime/native_worker_call.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_bindings.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_environment.lxs"; printf '\n'
@@ -2542,17 +2545,20 @@ fi
             (if (null? records) unit
                 (do (%wiki-check-keys (at (cdr (car records)) 2) entries 16 "Invalid Wiki related entry")
                     (studio-wiki-check-related (cdr records) entries))))
-(defn %wiki-load! (entry-source term-source)
-  (let ((records (map %wiki-check-entry (%wiki-payload entry-source 'wiki-entries "wiki-entries")))
+(defn studio-wiki-build-tables (entry-source term-source)
+  (let ((records (map (fn (record) (%wiki-check-entry record)) (%wiki-payload entry-source 'wiki-entries "wiki-entries")))
         (terms (%wiki-payload term-source 'wiki-terms "wiki-terms")))
     (let ((entries (dictionary-from-pairs records))
           (names (dictionary-from-pairs
             (map (fn (record) (cons (%wiki-lower (text+ (car record))) (car record))) records))))
       (studio-wiki-check-related records entries)
       (let ((postings (dictionary-from-pairs (map (fn (record) (%wiki-check-term record entries)) terms))))
-        ; Publish a complete snapshot only after both files and all references validate.
-        (set %wiki-tables (list entries names postings))
-        unit)))))))
+        (list entries names postings)))))
+(defn %wiki-load! (entry-source term-source)
+    ; Legacy boxed caller still owns its table. The isolated owner calls the
+    ; pure constructor directly and never loads Studio's binding.
+    (set %wiki-tables (studio-wiki-build-tables entry-source term-source))
+    unit))))
 
 (defn launch-wiki-validation (forms)
     (let ((require (car (launch-renderer-declarations forms '(%wiki-require) "Wiki validation"))))
@@ -2597,7 +2603,18 @@ fi
             "Stock Wiki tokenizer changed")
         (append
             '((defn %wiki-words (text) (studio-wiki-words text)))
-            (launch-renderer-declarations forms '(%wiki-join) "Wiki result text")
+            (let ((join (car (launch-renderer-declarations forms '(%wiki-join) "Wiki result text"))))
+                (arm64-require (= join
+                    '(defn %wiki-join (items separator)
+                        (if (null? items) ""
+                            (text+ (car items) (apply text+
+                                (map (fn (item) (text+ separator item)) (cdr items)))))))
+                    "Stock Wiki text joining changed")
+                '((defn %wiki-join (items separator)
+                    (if (null? items) ""
+                        (studio-wiki-concat-list
+                            (cons (car items)
+                                (map (fn (item) (text+ separator item)) (cdr items))))))))
             (launch-renderer-declarations forms '(%wiki-intersect %wiki-root-keys) "Wiki root lookup"))))
 
 (defn launch-wiki-traversal (forms)
@@ -2642,22 +2659,31 @@ fi
                 (if (if (arm64-phase-form? expr 'apply 3) (eq? (at expr 1) 'append) false)
                     ; At most 32 entries with bounded link lists. An explicit
                     ; empty seed preserves the original empty apply result.
-                    (list 'reduce 'append (launch-wiki-visit-data (at expr 2)) nil)
+                    (list 'reduce '(fn (before after) (append before after))
+                        (launch-wiki-visit-data (at expr 2)) nil)
                     (cons (launch-wiki-visit-data (car expr)) (launch-wiki-visit-data (cdr expr))))))
         expr))
 
-(defn launch-wiki-result (forms)
+(defn launch-wiki-result (forms owned?)
     (let ((stock (car (launch-renderer-declarations forms '(%wiki-result) "Wiki catalogue lookup"))))
         (arm64-require (= (at stock 3)
             '(if (null? %wiki-tables)
                 (%wiki-load! (read-text-file "lib/wiki-entries.lxd") (read-text-file "lib/wiki-terms.lxd"))
                 unit)) "Stock Wiki cold-load paths changed")
-        (list (append
-            '(defn %wiki-result (query)
-                (if (null? %wiki-tables)
-                    (%wiki-load! (studio-wiki-entries-source) (studio-wiki-terms-source))
-                    unit))
-            (launch-wiki-visit-data (cdr (cdr (cdr (cdr stock)))))))))
+        (list
+            (append '(defn studio-wiki-lookup-tables (query %wiki-tables))
+                    (launch-wiki-visit-data (cdr (cdr (cdr (cdr stock))))))
+            (if owned?
+                '(defn %wiki-result (query)
+                    (if (symbol? query) unit
+                        (do (%wiki-require (string? query) "Wiki expects a symbol or a search string")
+                            (%wiki-require (not (> (text-length query) 512)) "Wiki query exceeds 512 bytes")))
+                    (studio-wiki-lookup-owned query))
+                '(defn %wiki-result (query)
+                    (if (null? %wiki-tables)
+                        (%wiki-load! (studio-wiki-entries-source) (studio-wiki-terms-source))
+                        unit)
+                    (studio-wiki-lookup-tables query %wiki-tables))))))
 
 (defn wiki-asset (part)
     (let ((forms (read (text+ "(" (read-text-file "studio.lxs") "\n)"))))
@@ -2706,7 +2732,7 @@ fi
             (launch-renderer-declarations forms '(%g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch)
                 "Wiki navigation"))))
 
-(defn launch-wiki-declarations (forms)
+(defn launch-wiki-declarations (forms owned?)
     (append
         (launch-renderer-declarations forms
             '(%g-wiki-field %g-wiki-open? %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view)
@@ -2716,7 +2742,7 @@ fi
         (launch-wiki-lookup forms)
         (launch-renderer-declarations forms '(%wiki-bounded-keys) "Wiki result limit")
         (launch-wiki-traversal forms)
-        (launch-wiki-result forms)
+        (launch-wiki-result forms owned?)
         (launch-wiki-navigation forms)
     ))
 
@@ -3447,6 +3473,35 @@ fi
         '((worker_program_attach_session 6 "laxis_reader_studio_worker_program_services")
           (worker_private_attach_session 6 "laxis_reader_studio_worker_private_services"))))
 
+(defn launch-wiki-catalogue-imports ()
+    '((wiki_catalogue_environment_init 6 "laxis_environment_init")
+      (wiki_catalogue_arena_init 4 "laxis_app_arena_init")
+      (wiki_catalogue_asset 2 "laxis_owned_wiki_asset")
+      (wiki_catalogue_build 3 "laxis_aot_studio_wiki_build_tables")
+      (wiki_catalogue_lookup 3 "laxis_aot_studio_wiki_lookup_tables")
+      (wiki_catalogue_backing 1 "laxis_reader_studio_owner_catalogue_backing")
+      (wiki_catalogue_memcpy 3 "memcpy")
+      (wiki_catalogue_map 6 "mmap")
+      (wiki_catalogue_unmap 2 "munmap")))
+
+(defn launch-wiki-asset-bridge ()
+    ; The linked provider accepts two constant slots. Give the private
+    ; arena borrowed immutable bytes without any workspace descriptor.
+    ".text\n.hidden laxis_owned_wiki_asset\n
+.global laxis_owned_wiki_asset\n.type laxis_owned_wiki_asset,%function\n
+laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
+    adrp x9, :got:laxis_aot_studio_wiki_source_view\n
+    ldr x9, [x9, :got_lo12:laxis_aot_studio_wiki_source_view]\n
+    cbz x9, .Lowned_wiki_asset_bad\n    stp x19,x30,[sp,#-16]!\n
+    ldr x19,[x0]\n    mov x0,x1\n    blr x9\n
+    cbz x0, .Lowned_wiki_asset_clear\n    cbz x1, .Lowned_wiki_asset_clear\n
+    cmp x1,#262144\n    b.hi .Lowned_wiki_asset_clear\n
+    mov x2,x1\n    mov x1,x0\n    mov x0,x19\n
+    bl laxis_arena_linked_text\n    ldp x19,x30,[sp],#16\n    ret\n
+.Lowned_wiki_asset_clear:\n    ldp x19,x30,[sp],#16\n
+.Lowned_wiki_asset_bad:\n    mov x0,#-52\n    ret\n
+.size laxis_owned_wiki_asset, .-laxis_owned_wiki_asset\n")
+
 (defn launch-worker-runtime (sparse? audit?)
     (text+
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
@@ -3458,7 +3513,9 @@ fi
             (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)")) nil
             (append (if audit? (launch-worker-audit-imports) nil)
                     (if sparse? (launch-worker-sparse-imports (eq? audit? 3)) nil)
-                    (launch-worker-service-imports) '((native_buffer_capability 0 "")
+                    (launch-worker-service-imports)
+                    (if sparse? nil (launch-wiki-catalogue-imports))
+                    '((native_buffer_capability 0 "")
               (worker_platform_start 3 "laxis_worker_platform_start")
               (worker_platform_join 2 "pthread_join")
               (worker_platform_map 6 "mmap")
@@ -3502,6 +3559,7 @@ fi
               (pairs_add 6 "laxis_reader_pairs_add")
               (stack_trace_box_text 4 "laxis_reader_stack_trace_box_text")
               (introspect_intern 4 "laxis_reader_introspect_intern"))))
+        (if sparse? "" (launch-wiki-asset-bridge))
         (if sparse? (launch-worker-sparse-symbols (eq? audit? 3)) "")
         (if audit? (launch-worker-audit-symbols audit?) "")))
 
@@ -3604,7 +3662,7 @@ fi
                            "production agent registry access")
                        (launch-agent-reachability forms)
                        (launch-agent-validator forms)
-                       (launch-wiki-declarations forms)
+                       (launch-wiki-declarations forms (not sparse?))
                        (launch-layout-preference-save forms)
                        '((defn host-text? (value) (string? value)))
                        (launch-renderer-declarations forms '(lxd-read) "layout data envelope")
@@ -3801,6 +3859,8 @@ fi
               ".type laxis_aot_studio_entry,%function\n.set laxis_aot_studio_entry,.Llinked_boxed_0\n"
               (if production?
                   (text+ (launch-runtime-export 'studio-render-view "laxis_aot_studio_render_view" targets)
+                         (launch-runtime-export 'studio-wiki-build-tables "laxis_aot_studio_wiki_build_tables" targets)
+                         (launch-runtime-export 'studio-wiki-lookup-tables "laxis_aot_studio_wiki_lookup_tables" targets)
                          (launch-runtime-export 'studio-compile-selection-source "laxis_aot_studio_compile_selection" targets)
                          (launch-runtime-export 'studio-selection-native-preview "laxis_aot_studio_emit_selection" targets)
                          (launch-runtime-export 'studio-boxed-virtual-timer-preview "laxis_aot_studio_emit_closed_task" targets)
@@ -3876,13 +3936,31 @@ laxis_aot_studio_wiki_source_view:
     ret
 .size laxis_aot_studio_wiki_source_view, .-laxis_aot_studio_wiki_source_view
 ASM
+    if (( profile == 3 )) && [[ $sparse_queue == false ]]; then
+        wiki_repo=$(git -C "$root" rev-parse --show-toplevel)
+        wiki_commit=$(git -C "$wiki_repo" rev-parse --verify HEAD^{commit})
+        [[ $wiki_commit =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid Wiki build provenance" >&2; exit 2; }
+    fi
     for part in entries terms; do
-        "$bootstrap" call-task "$work/compiler.lxs" wiki-asset "$part" > "wiki-$part.raw"
-        # call-task appends exactly one newline after its returned string.
-        truncate -s -1 "wiki-$part.raw"
-        test -s "wiki-$part.raw"
+        if (( profile == 3 )) && [[ $sparse_queue == false ]]; then
+            input="lib/wiki-$part.lxd"
+            meta=$(git -C "$wiki_repo" ls-tree --format='%(objectmode) %(objecttype)' "$wiki_commit" -- "$input")
+            [[ $meta == '100644 blob' && -f "$wiki_repo/$input" && ! -L "$wiki_repo/$input" ]] ||
+                { echo "Missing or nonregular build-owned Wiki input: $input" >&2; exit 2; }
+            object=$(git -C "$wiki_repo" rev-parse --verify "$wiki_commit:$input")
+            git -C "$wiki_repo" cat-file blob "$object" > "wiki-$part.lxd"
+            [[ $(git -C "$wiki_repo" hash-object --stdin < "wiki-$part.lxd") == "$object" ]] &&
+                cmp -s -- "wiki-$part.lxd" "$wiki_repo/$input" ||
+                { echo "Wiki input differs from verified build snapshot: $input" >&2; exit 2; }
+        else
+            "$bootstrap" call-task "$work/compiler.lxs" wiki-asset "$part" > "wiki-$part.lxd"
+            # call-task appends exactly one newline after its returned string.
+            truncate -s -1 "wiki-$part.lxd"
+        fi
+        size=$(wc -c < "wiki-$part.lxd")
+        (( size > 0 && size <= 262144 )) || { echo "Wiki catalogue size limit: $part" >&2; exit 2; }
         printf '.pushsection .rodata.laxis_wiki,"a",%%progbits\n.Lwiki_%s_data:\n' "$part" >> "$pending"
-        LC_ALL=C od -v -An -tu1 -w24 -- "wiki-$part.raw" |
+        LC_ALL=C od -v -An -tu1 -w24 -- "wiki-$part.lxd" |
             LC_ALL=C awk 'NF { printf "    .byte %s", $1; for (i=2;i<=NF;i++) printf ",%s",$i; printf "\n" }' >> "$pending"
         printf '.Lwiki_%s_end:\n.p2align 3\n.Lwiki_%s_size:\n.quad .Lwiki_%s_end - .Lwiki_%s_data\n.popsection\n' \
             "$part" "$part" "$part" "$part" >> "$pending"
