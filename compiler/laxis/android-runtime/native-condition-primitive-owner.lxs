@@ -1,0 +1,44 @@
+; First-class argument adapters share the existing condition value,
+; canonical interning and encoded raise paths with direct compiled calls.
+(defn condition_primitive_type ((env :i64) (value :i64)) :i64
+    (condition_field env value 0))
+
+(defn condition_primitive_message ((env :i64) (value :i64)) :i64
+    (condition_field env value 1))
+
+(defn condition_primitive_data ((env :i64) (value :i64)) :i64
+    (condition_field env value 2))
+
+(defn condition_primitive_cause ((env :i64) (value :i64)) :i64
+    (condition_field env value 3))
+
+(defn condition_primitive_present ((args :i64) (count :i64)
+                                   (minimum :i64) (maximum :i64)) :i64
+    (if (= args 0) 0 (if (< count minimum) 0 (= (< maximum count) 0))))
+
+(defn condition_primitive_named ((env :i64) (name :i64) (size :i64)) :i64
+    (condition_intern env name size))
+
+(defn condition_primitive_make_ex_info ((env :i64) (message :i64)
+                                        (data :i64) (cause :i64)) :i64
+    (let ((type (condition_primitive_named env (condition_exception_name) 15)))
+        (if (< type 0) type (condition_make env type message data cause))))
+
+(defn condition_primitive_error ((env :i64) (args :i64) (count :i64)) :i64
+    (if (condition_primitive_present args count 1 1)
+        (let ((type (condition_primitive_named env (condition_error_name) 6)))
+            (if (< type 0) type (condition_raise_value env (condition_arg args 0) type)))
+        -51))
+
+(defn condition_primitive_condition ((env :i64) (args :i64) (count :i64)) :i64
+    (if (condition_primitive_present args count 2 4)
+        (condition_make env (condition_arg args 0) (condition_arg args 1)
+            (if (< 2 count) (condition_arg args 2) 0)
+            (if (= count 4) (condition_arg args 3) 0))
+        -51))
+
+(defn condition_primitive_ex_info ((env :i64) (args :i64) (count :i64)) :i64
+    (if (condition_primitive_present args count 2 3)
+        (condition_primitive_make_ex_info env (condition_arg args 0) (condition_arg args 1)
+            (if (= count 3) (condition_arg args 2) 0))
+        -51))

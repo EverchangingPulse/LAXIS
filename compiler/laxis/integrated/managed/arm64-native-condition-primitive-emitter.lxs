@@ -1,0 +1,32 @@
+(defn condition-primitive-aliases (rows)
+    (if (null? rows) ""
+        (let ((name (car (car rows)))
+              (target (text+ "laxis_reader_condition_primitive_" (car (cdr (car rows))))))
+            (text+ ".global " name "\n.hidden " name "\n.set " name "," target
+                   "\n.hidden " target "\n" (condition-primitive-aliases (cdr rows))))))
+
+(defn condition-primitive-label (name value)
+    (text+ ".hidden laxis_condition_" name "_name\nlaxis_condition_" name "_name:\n"
+           "    adrp x0, .Lcondition_" name "_bytes\n"
+           "    add x0, x0, :lo12:.Lcondition_" name "_bytes\n    ret\n"
+           ".pushsection .rodata,\"a\",%progbits\n.Lcondition_" name "_bytes:\n"
+           "    .ascii \"" value "\"\n.popsection\n"))
+
+(defn emit-native-condition-primitive (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((condition_field 3 "laxis_reader_native_condition_field")
+                     (condition_arg 2 "laxis_native_text_arg")
+                     (condition_intern 3 "laxis_native_intern_build_symbol")
+                     (condition_exception_name 0 "laxis_condition_exception_name")
+                     (condition_error_name 0 "laxis_condition_error_name")
+                     (condition_make 5 "laxis_reader_native_condition_make")
+                     (condition_raise_value 3 "laxis_reader_native_raise_error_value")))
+            ".text\n.p2align 2\n"
+            (condition-primitive-label "exception" ":exception-info")
+            (condition-primitive-label "error" ":error")
+            (condition-primitive-aliases
+                '((laxis_native_condition_type type) (laxis_native_condition_message message)
+                  (laxis_native_condition_data data) (laxis_native_condition_cause cause)
+                  (laxis_native_make_ex_info make_ex_info) (studio_primitive_error error)
+                  (studio_primitive_condition condition) (studio_primitive_ex_info ex_info))))))

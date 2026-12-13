@@ -20,42 +20,13 @@ extern int64_t laxis_arena_text(void*,const unsigned char*,int64_t);
 extern int64_t laxis_arena_cons(void*,int64_t,int64_t);
 
 extern struct laxis_native_text_view laxis_arena_symbol_view(void*,int64_t);
-extern int64_t laxis_reader_native_condition_field(struct laxis_environment*,int64_t,int64_t);
 
-INTERNAL int64_t laxis_native_condition_type(struct laxis_environment *env,int64_t value) {
-    return laxis_reader_native_condition_field(env,value,0);
-}
-INTERNAL int64_t laxis_native_condition_message(struct laxis_environment *env,int64_t value) {
-    return laxis_reader_native_condition_field(env,value,1);
-}
-INTERNAL int64_t laxis_native_condition_data(struct laxis_environment *env,int64_t value) {
-    return laxis_reader_native_condition_field(env,value,2);
-}
-INTERNAL int64_t laxis_native_condition_cause(struct laxis_environment *env,int64_t value) {
-    return laxis_reader_native_condition_field(env,value,3);
-}
-
-/* Condition construction uses the same canonical symbol and condition ABI
- * as a raise from compiled source. */
-extern int64_t laxis_native_intern_build_symbol(struct laxis_environment*,const unsigned char*,int64_t);
-extern int64_t laxis_reader_native_condition_make(struct laxis_environment*,int64_t,int64_t,int64_t,int64_t);
-extern int64_t laxis_reader_native_condition_raise(struct laxis_environment*,int64_t);
 _Static_assert(sizeof(struct laxis_closure_descriptor) == 24 &&
     offsetof(struct laxis_closure_descriptor, entry) == 16,
     "native Studio primitive closure descriptor ABI");
 
 extern int64_t laxis_native_primitive_symbol(struct laxis_environment*,const int64_t*,int64_t);
 extern int64_t laxis_native_primitive_unit(struct laxis_environment*,const int64_t*,int64_t);
-
-
-extern int64_t laxis_reader_native_raise_error_value(struct laxis_environment*,int64_t,int64_t);
-INTERNAL int64_t studio_primitive_error(struct laxis_environment *env,
-        const int64_t *args,int64_t count) {
-    if (count!=1 || !args) return -51;
-    static const unsigned char name[]=":error";
-    const int64_t type=laxis_native_intern_build_symbol(env,name,sizeof name-1);
-    return type<0 ? type : laxis_reader_native_raise_error_value(env,args[0],type);
-}
 
 /* A native variadic primitive receives the checked argument vector directly
  * rather than copying it into the fixed eight-slot capture frame. */
@@ -82,25 +53,6 @@ INTERNAL int64_t studio_primitive_dictionary_get(struct laxis_environment *env,
 INTERNAL int64_t studio_primitive_dictionary_set(struct laxis_environment *env,
         const int64_t *args,int64_t count) {
     return count==3 && args ? laxis_reader_native_dictionary_set(env,args[0],args[1],args[2]) : -51;
-}
-
-INTERNAL int64_t laxis_native_make_ex_info(struct laxis_environment *env,
-        int64_t message,int64_t data,int64_t cause) {
-    static const unsigned char name[]=":exception-info";
-    const int64_t type=laxis_native_intern_build_symbol(env,name,sizeof name-1);
-    return type<0 ? type : laxis_reader_native_condition_make(env,type,message,data,cause);
-}
-INTERNAL int64_t studio_primitive_condition(struct laxis_environment *env,
-        const int64_t *args,int64_t count) {
-    return count>=2 && count<=4 && args
-        ? laxis_reader_native_condition_make(env,args[0],args[1],count>=3 ? args[2] : 0,count==4 ? args[3] : 0)
-        : -51;
-}
-INTERNAL int64_t studio_primitive_ex_info(struct laxis_environment *env,
-        const int64_t *args,int64_t count) {
-    return (count==2 || count==3) && args
-        ? laxis_native_make_ex_info(env,args[0],args[1],count==3 ? args[2] : 0)
-        : -51;
 }
 
 extern int64_t laxis_native_forward_apply(struct laxis_environment*,const int64_t*,int64_t);
