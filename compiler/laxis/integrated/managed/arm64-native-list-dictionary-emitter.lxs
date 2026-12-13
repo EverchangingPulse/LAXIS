@@ -1,0 +1,15 @@
+(defn list-dictionary-adapter-exports (names)
+    (if (null? names) ""
+        (let ((name (car names)) (entry (text+ "laxis_reader_" (car names))))
+            (text+ ".global " name "\n.hidden " name "\n.set " name "," entry
+                   "\n.hidden " entry "\n" (list-dictionary-adapter-exports (cdr names))))))
+
+(defn emit-native-list-dictionary-adapters (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((primitive_cons_results 4 "laxis_reader_native_map_cons_results")
+                     (primitive_arg 2 "laxis_native_text_arg")
+                     (primitive_dictionary_get 4 "laxis_reader_native_dictionary_get_default")
+                     (primitive_dictionary_set 4 "laxis_reader_native_dictionary_set")))
+            (list-dictionary-adapter-exports
+                '(studio_primitive_list studio_primitive_dictionary_get studio_primitive_dictionary_set)))))

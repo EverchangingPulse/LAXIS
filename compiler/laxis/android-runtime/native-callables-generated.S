@@ -52851,3 +52851,237 @@ laxis_condition_error_name:
 .hidden studio_primitive_ex_info
 .set studio_primitive_ex_info,laxis_reader_condition_primitive_ex_info
 .hidden laxis_reader_condition_primitive_ex_info
+
+.text
+.p2align 2
+.global laxis_reader_studio_primitive_list
+.type laxis_reader_studio_primitive_list,%function
+laxis_reader_studio_primitive_list:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_studio_primitive_list_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_native_map_cons_results
+    add sp, sp, #64
+    b .Llaxis_reader_studio_primitive_list_body_return
+.Llaxis_reader_studio_primitive_list_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_studio_primitive_list, .-laxis_reader_studio_primitive_list
+.p2align 2
+.global laxis_reader_studio_primitive_dictionary_get
+.type laxis_reader_studio_primitive_dictionary_get,%function
+laxis_reader_studio_primitive_dictionary_get:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_studio_primitive_dictionary_get_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_studio_primitive_dictionary_get_qf
+    movz x0, #0
+    b .Llaxis_reader_studio_primitive_dictionary_get_qj
+.Llaxis_reader_studio_primitive_dictionary_get_qf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_studio_primitive_dictionary_get_qef
+    movz x0, #1
+    b .Llaxis_reader_studio_primitive_dictionary_get_qej
+.Llaxis_reader_studio_primitive_dictionary_get_qef:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+.Llaxis_reader_studio_primitive_dictionary_get_qej:
+.Llaxis_reader_studio_primitive_dictionary_get_qj:
+    cbz x0, .Llaxis_reader_studio_primitive_dictionary_get_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_text_arg
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_text_arg
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_studio_primitive_dictionary_get_tcbbbaf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_text_arg
+    add sp, sp, #32
+    b .Llaxis_reader_studio_primitive_dictionary_get_tcbbbaj
+.Llaxis_reader_studio_primitive_dictionary_get_tcbbbaf:
+    movz x0, #0
+.Llaxis_reader_studio_primitive_dictionary_get_tcbbbaj:
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_native_dictionary_get_default
+    add sp, sp, #64
+    b .Llaxis_reader_studio_primitive_dictionary_get_body_return
+.Llaxis_reader_studio_primitive_dictionary_get_f:
+    movz x0, #65485
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_studio_primitive_dictionary_get_body_return
+.Llaxis_reader_studio_primitive_dictionary_get_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_studio_primitive_dictionary_get, .-laxis_reader_studio_primitive_dictionary_get
+.p2align 2
+.global laxis_reader_studio_primitive_dictionary_set
+.type laxis_reader_studio_primitive_dictionary_set,%function
+laxis_reader_studio_primitive_dictionary_set:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_studio_primitive_dictionary_set_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_studio_primitive_dictionary_set_qf
+    movz x0, #0
+    b .Llaxis_reader_studio_primitive_dictionary_set_qj
+.Llaxis_reader_studio_primitive_dictionary_set_qf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #3
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+.Llaxis_reader_studio_primitive_dictionary_set_qj:
+    cbz x0, .Llaxis_reader_studio_primitive_dictionary_set_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_text_arg
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_text_arg
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_text_arg
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_native_dictionary_set
+    add sp, sp, #64
+    b .Llaxis_reader_studio_primitive_dictionary_set_body_return
+.Llaxis_reader_studio_primitive_dictionary_set_f:
+    movz x0, #65485
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_studio_primitive_dictionary_set_body_return
+.Llaxis_reader_studio_primitive_dictionary_set_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_studio_primitive_dictionary_set, .-laxis_reader_studio_primitive_dictionary_set
+.section .note.GNU-stack,"",%progbits
+.global studio_primitive_list
+.hidden studio_primitive_list
+.set studio_primitive_list,laxis_reader_studio_primitive_list
+.hidden laxis_reader_studio_primitive_list
+.global studio_primitive_dictionary_get
+.hidden studio_primitive_dictionary_get
+.set studio_primitive_dictionary_get,laxis_reader_studio_primitive_dictionary_get
+.hidden laxis_reader_studio_primitive_dictionary_get
+.global studio_primitive_dictionary_set
+.hidden studio_primitive_dictionary_set
+.set studio_primitive_dictionary_set,laxis_reader_studio_primitive_dictionary_set
+.hidden laxis_reader_studio_primitive_dictionary_set

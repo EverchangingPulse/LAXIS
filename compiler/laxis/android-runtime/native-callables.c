@@ -28,33 +28,6 @@ _Static_assert(sizeof(struct laxis_closure_descriptor) == 24 &&
 extern int64_t laxis_native_primitive_symbol(struct laxis_environment*,const int64_t*,int64_t);
 extern int64_t laxis_native_primitive_unit(struct laxis_environment*,const int64_t*,int64_t);
 
-/* A native variadic primitive receives the checked argument vector directly
- * rather than copying it into the fixed eight-slot capture frame. */
-enum { NATIVE_VARIADIC_ARITY=-2, NATIVE_VARIADIC_LIMIT=32 };
-extern int64_t laxis_reader_native_map_cons_results(struct laxis_environment*,const int64_t*,int64_t,int64_t);
-INTERNAL int64_t studio_primitive_list(struct laxis_environment *env,
-        const int64_t *args,int64_t count) {
-    return laxis_reader_native_map_cons_results(env,args,count,0);
-}
-
-extern int64_t laxis_reader_native_text_concat(struct laxis_environment*,const int64_t*,int64_t);
-extern int64_t laxis_reader_native_append(struct laxis_environment*,const int64_t*,int64_t);
-
-extern int64_t laxis_reader_native_dictionary_from_args(struct laxis_environment*,const int64_t*,int64_t);
-extern int64_t laxis_reader_native_dictionary_get_default(struct laxis_environment*,int64_t,int64_t,int64_t);
-extern int64_t laxis_reader_native_dictionary_set(struct laxis_environment*,int64_t,int64_t,int64_t);
-
-INTERNAL int64_t studio_primitive_dictionary_get(struct laxis_environment *env,
-        const int64_t *args,int64_t count) {
-    return (count==2 || count==3) && args
-        ? laxis_reader_native_dictionary_get_default(env,args[0],args[1],count==3 ? args[2] : 0)
-        : -51;
-}
-INTERNAL int64_t studio_primitive_dictionary_set(struct laxis_environment *env,
-        const int64_t *args,int64_t count) {
-    return count==3 && args ? laxis_reader_native_dictionary_set(env,args[0],args[1],args[2]) : -51;
-}
-
 extern int64_t laxis_native_forward_apply(struct laxis_environment*,const int64_t*,int64_t);
 extern int64_t laxis_reader_native_forward_funcall(struct laxis_environment*,const int64_t*,int64_t);
 

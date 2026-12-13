@@ -1,0 +1,16 @@
+; The closure owner checks the 32-value variadic limit and argument span.
+; Preserve argument ordering and defer value semantics to native owners.
+(defn studio_primitive_list ((env :i64) (args :i64) (count :i64)) :i64
+    (primitive_cons_results env args count 0))
+
+(defn studio_primitive_dictionary_get ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (if (= count 2) 1 (= count 3)))
+        (primitive_dictionary_get env (primitive_arg args 0) (primitive_arg args 1)
+            (if (= count 3) (primitive_arg args 2) 0))
+        -51))
+
+(defn studio_primitive_dictionary_set ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 3))
+        (primitive_dictionary_set env (primitive_arg args 0) (primitive_arg args 1)
+            (primitive_arg args 2))
+        -51))
