@@ -3,6 +3,7 @@
 set -euo pipefail
 profile=envelope
 if [[ ${1:-} == --boxed-link ]]; then profile=boxed-link; shift; fi
+if [[ ${1:-} == --boxed-isolated-candidate-stage ]]; then profile=boxed-isolated-candidate-stage; shift; fi
 indexed_timers=no
 compiler_catalogue=no
 candidate_events=no
@@ -44,7 +45,7 @@ if [[ ${1:-} == --git-staged-reply-proof ]]; then profile=git-staged-reply-proof
 if [[ ${1:-} == --git-staged-cli-owner ]]; then profile=git-staged-cli-owner; shift; fi
 if [[ ${1:-} == --git-staged-reply-decoder-proof ]]; then profile=git-staged-reply-decoder-proof; shift; fi
 if [[ ${1:-} == --git-staged-scope-proof ]]; then profile=git-staged-scope-proof; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--closed-library-owner|--studio-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof|--git-pack-lookup-proof|--git-stage-object-proof|--git-staged-v2-proof|--git-object-format-proof|--git-staged-reply-proof|--git-staged-cli-owner|--git-staged-reply-decoder-proof|--git-staged-scope-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--boxed-isolated-candidate-stage|--compiled-cli|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--closed-library-owner|--studio-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof|--git-pack-lookup-proof|--git-stage-object-proof|--git-staged-v2-proof|--git-object-format-proof|--git-staged-reply-proof|--git-staged-cli-owner|--git-staged-reply-decoder-proof|--git-staged-scope-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
 if [[ ${1:-} == --git-index-v2-proof ]]; then profile=git-index-v2-proof; shift; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
@@ -60,7 +61,7 @@ cd "$work"
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
-    if [[ $profile == boxed-restart-abi ]]; then
+    if [[ $profile == boxed-restart-abi || $profile == boxed-isolated-candidate-stage ]]; then
         for unit in closed-source-units closed-callbacks closed-startup closed-boxed-startup; do
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done
@@ -224,7 +225,11 @@ if [[ $profile == closed-library-activation ]]; then
 fi
 if [[ $profile == closed-library-verify ]]; then source="$root/android-runtime/native_closed_library_envelope.lxs"; fi
 if [[ $profile == boxed-link ]]; then source="$root/android-runtime/native_boxed_relocations.lxs"; fi
-if [[ $profile == boxed-restart-abi ]]; then
+if [[ $profile == boxed-isolated-candidate-stage ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-with-isolated-candidate-stage \
+        "$root/android-runtime/native_boxed_restart_imports.lxs" \
+        "$root/android-runtime/native_boxed_restart_image.lxs" > generated.S
+elif [[ $profile == boxed-restart-abi ]]; then
     cat "$managed"/arm64-{require,bits,relative}.lxs \
         "$root/integrated"/boxed-restart-{link-plan,text-words}.lxs > restart-producer.lxs
     resolver=emit-with-resolver

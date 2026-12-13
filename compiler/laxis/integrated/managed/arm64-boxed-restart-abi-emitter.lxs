@@ -84,7 +84,7 @@
           ((= id 23) "laxis_reader_bct_run")
           (else fallback)))
 
-(defn arm64-restart-abi-import-table (indexed)
+(defn arm64-restart-abi-import-table-named (indexed address-name arity-name)
     (let ((imports (arm64-restart-link-imports)) (i 0))
         (arm64-require (= (length imports) 42) "Incompatible boxed restart import count")
         (text+ ".pushsection .data.rel.ro.laxis_restart_imports,\"aw\",%progbits\n"
@@ -117,15 +117,19 @@
                                                (arm64-restart-candidate-timer-import ordinal (car row)) (car row))))))
                         ", " (at row 1) "\n"))))
              ".popsection\n.text\n.p2align 2\n"
-             ".global laxis_boxed_restart_import_address\n.hidden laxis_boxed_restart_import_address\n"
-             "laxis_boxed_restart_import_address:\n    cmp x0, #41\n    b.hi .Lboxed_restart_import_missing\n"
+             ".global " address-name "\n.hidden " address-name "\n"
+             address-name ":\n    cmp x0, #41\n    b.hi .Lboxed_restart_import_missing\n"
              "    adrp x9, .Lboxed_restart_runtime_imports\n    add x9, x9, :lo12:.Lboxed_restart_runtime_imports\n"
              "    add x9, x9, x0, lsl #4\n    ldr x0, [x9]\n    ret\n"
-             ".global laxis_boxed_restart_import_arity\n.hidden laxis_boxed_restart_import_arity\n"
-             "laxis_boxed_restart_import_arity:\n    cmp x0, #41\n    b.hi .Lboxed_restart_import_missing\n"
+             ".global " arity-name "\n.hidden " arity-name "\n"
+             arity-name ":\n    cmp x0, #41\n    b.hi .Lboxed_restart_import_missing\n"
              "    adrp x9, .Lboxed_restart_runtime_imports\n    add x9, x9, :lo12:.Lboxed_restart_runtime_imports\n"
              "    add x9, x9, x0, lsl #4\n    ldr x0, [x9, #8]\n    ret\n"
              ".Lboxed_restart_import_missing:\n    mov x0, #-1\n    ret\n")))
+
+(defn arm64-restart-abi-import-table (indexed)
+    (arm64-restart-abi-import-table-named indexed
+        "laxis_boxed_restart_import_address" "laxis_boxed_restart_import_arity"))
 
 (defn arm64-restart-abi-import-resolver (source indexed)
     (text+ (arm64-restart-abi-import-table indexed)
@@ -134,9 +138,8 @@
               (boxed_import_linked_address 1 "laxis_boxed_restart_import_address")
               (boxed_import_linked_arity 1 "laxis_boxed_restart_import_arity")))))
 
-(defn arm64-restart-abi-image-stage (source)
-    (arm64-standalone-reader-unit source
-        '((native_buffer_capability 0 "")
+(defn arm64-restart-abi-image-stage-imports ()
+    '((native_buffer_capability 0 "")
           (boxed_full_between 3 "laxis_reader_boxed_import_between")
           (boxed_full_disjoint 4 "laxis_reader_boxed_import_disjoint")
           (boxed_full_same 4 "laxis_reader_boxed_import_same")
@@ -149,7 +152,54 @@
           (boxed_full_veneer_word 2 "laxis_reader_boxed_import_veneer_word")
           (boxed_full_call_word 2 "laxis_reader_boxed_import_call_word")
           (boxed_full_import_arity 1 "laxis_boxed_restart_import_arity")
-          (boxed_full_import_address 1 "laxis_boxed_restart_import_address"))))
+          (boxed_full_import_address 1 "laxis_boxed_restart_import_address")))
+
+(defn arm64-restart-abi-image-stage (source)
+    (arm64-standalone-reader-unit source (arm64-restart-abi-image-stage-imports)))
+
+; Only a dedicated verification object emits these globals. The stock
+; resolver/table stays in its own object and no process-global mode exists.
+(defn arm64-candidate-image-qualified (value names)
+    (if (cons? value)
+        (cons (arm64-candidate-image-qualified (car value) names)
+              (arm64-candidate-image-qualified (cdr value) names))
+        (if (if (symbol? value) (arm64-control-name-member? value names) false)
+            (read (text+ "boxed_candidate_stage_" value)) value)))
+
+(defn arm64-candidate-image-import (row)
+    (let ((name (car row)) (arity (at row 1)))
+        (cond
+            ((eq? name 'boxed_full_verify_veneers)
+                (list name arity "laxis_reader_boxed_candidate_stage_boxed_import_veneer_valid"))
+            ((eq? name 'boxed_full_import_arity)
+                (list name arity "laxis_boxed_candidate_import_arity"))
+            ((eq? name 'boxed_full_import_address)
+                (list name arity "laxis_boxed_candidate_import_address"))
+            (else row))))
+
+(defn arm64-candidate-image-stage (source imports)
+    (let ((checks (filter (fn (row)
+                    (arm64-control-name-member? (at row 1)
+                        '(boxed_import_address_ok boxed_import_veneer_valid))) imports)))
+        (arm64-require (= (length checks) 2) "Missing candidate veneer validator rows")
+        (let ((forms (append source checks)))
+            (let ((names (map (fn (row) (at row 1)) forms)))
+                (text+
+                    (arm64-standalone-reader-unit
+                        (map (fn (row) (arm64-candidate-image-qualified row names)) forms)
+                        (append (map arm64-candidate-image-import (arm64-restart-abi-image-stage-imports))
+                            '((boxed_import_linked_address 1 "laxis_boxed_candidate_import_address")
+                              (boxed_import_veneer_word 2 "laxis_reader_boxed_import_veneer_word"))))
+                    (apply text+ (map (fn (name)
+                        (text+ ".hidden laxis_reader_boxed_candidate_stage_" name "\n")) names)))))))
+
+(defn emit-with-isolated-candidate-stage (imports stage)
+    (list true
+        (text+ (arm64-restart-abi-import-table-named 'candidate-joint-values
+                    "laxis_boxed_candidate_import_address" "laxis_boxed_candidate_import_arity")
+            (arm64-candidate-image-stage
+                (read (text+ "(" (read-text-file stage) "\n)"))
+                (read (text+ "(" (read-text-file imports) "\n)"))))))
 
 (defn arm64-restart-abi-indexed-activation (forms)
     (map (fn (f)
