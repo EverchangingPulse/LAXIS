@@ -1,0 +1,254 @@
+; Authority is an already authorized repository root directory fd, never a
+; parent search, Git process, guessed index width, global config or env.
+; Work >= 69632 aligned bytes. Return 20 or 32 only for the supported direct
+; config; -2 unavailable/moving, -3 malformed/ambiguous, -4 limit, -5 unsupported.
+; Caller may recheck the same captured format after the staged transaction.
+(defn git_fmt_lower ((n :i64)) :i64 (if (if (< 64 n) (< n 91) 0) (+ n 32) n))
+(defn git_fmt_alpha ((n :i64)) :i64
+    (let ((c (git_fmt_lower n))) (if (< 96 c) (< c 123) 0)))
+(defn git_fmt_name_byte ((n :i64)) :i64
+    (if (git_fmt_alpha n) 1 (if (= n 45) 1 (if (< 47 n) (< n 58) 0))))
+(defn git_fmt_space ((n :i64)) :i64 (if (= n 32) 1 (= n 9)))
+(defn git_fmt_comment ((n :i64)) :i64 (if (= n 35) 1 (= n 59)))
+
+(defn git_fmt_skip ((p :i64) (end :i64)) :i64
+    (if (if (< p end) (git_fmt_space (literal_byte p 0)) 0)
+        (git_fmt_skip (+ p 1) end) p))
+
+(defn git_fmt_trim ((begin :i64) (end :i64)) :i64
+    (if (if (< begin end) (git_fmt_space (literal_byte (- end 1) 0)) 0)
+        (git_fmt_trim begin (- end 1)) end))
+
+(defn git_fmt_token ((p :i64) (end :i64)) :i64
+    (if (if (< p end) (git_fmt_name_byte (literal_byte p 0)) 0)
+        (git_fmt_token (+ p 1) end) p))
+
+(defn git_fmt_case ((p :i64) (word :i64) (i :i64) (n :i64)) :i64
+    (if (= i n) 1
+        (if (= (git_fmt_lower (literal_byte p i)) (literal_byte word i))
+            (git_fmt_case p word (+ i 1) n) 0)))
+
+(defn git_fmt_eq ((p :i64) (end :i64) (id :i64) (n :i64)) :i64
+    (if (= (- end p) n) (git_fmt_case p (git_fmt_literal id) 0 n) 0))
+
+(defn git_fmt_tail ((p :i64) (end :i64)) :i64
+    (let ((tail (git_fmt_skip p end)))
+        (if (= tail end) 1 (git_fmt_comment (literal_byte tail 0)))))
+
+(defn git_fmt_subsection ((p :i64) (end :i64)) :i64
+    (if (< p end)
+        (let ((c (literal_byte p 0)))
+            (if (= c 34) (+ p 1)
+                (if (= c 92)
+                    (if (< (+ p 1) end)
+                        (let ((next (literal_byte (+ p 1) 0)))
+                            (if (if (= next 34) 1 (= next 92))
+                                (git_fmt_subsection (+ p 2) end) -3))
+                        -5)
+                    (git_fmt_subsection (+ p 1) end))))
+        -3))
+
+(defn git_fmt_section_kind ((p :i64) (end :i64)) :i64
+    (if (git_fmt_eq p end 7 4) 1
+        (if (git_fmt_eq p end 8 10) 2
+            (if (git_fmt_eq p end 9 6) 3
+                (if (if (git_fmt_eq p end 10 7) 1 (git_fmt_eq p end 11 9)) -5 4)))))
+
+(defn git_fmt_section_close ((p :i64) (end :i64) (kind :i64) (meta :i64)) :i64
+    (if (if (< p end) (= (literal_byte p 0) 93) 0)
+        (if (git_fmt_tail (+ p 1) end)
+            (let ((a (word_buffer_set meta 0 4 kind))) 0) -3)
+        -3))
+
+(defn git_fmt_section ((p :i64) (end :i64) (meta :i64)) :i64
+    (let ((stop (git_fmt_token p end)))
+        (if (if (< p stop) (< stop end) 0)
+            (let ((kind (git_fmt_section_kind p stop)))
+                (if (< kind 0) kind
+                    (let ((tail (git_fmt_skip stop end)) (c (literal_byte stop 0)))
+                        (if (= c 46) -5
+                            (if (if (< stop tail) (if (< tail end) (= (literal_byte tail 0) 34) 0) 0)
+                                (if (< 2 kind)
+                                    (let ((n (git_fmt_subsection (+ tail 1) end)))
+                                        (if (< n 0) n (git_fmt_section_close n end kind meta))) -5)
+                                (git_fmt_section_close tail end kind meta))))))
+            -3)))
+
+(defn git_fmt_value_end ((p :i64) (end :i64) (quoted :i64)) :i64
+    (if (= p end) (if (= quoted 0) end -3)
+        (let ((c (literal_byte p 0)))
+            (if (= c 34) (git_fmt_value_end (+ p 1) end (- 1 quoted))
+                (if (= c 92)
+                    (if (< (+ p 1) end)
+                        (let ((next (literal_byte (+ p 1) 0)))
+                            (if (if (if (= next 34) 1 (= next 92)) 1
+                                    (if (if (= next 110) 1 (= next 116)) 1 (= next 98)))
+                                (git_fmt_value_end (+ p 2) end quoted) -3))
+                        -5)
+                    (if (if (= quoted 0) (git_fmt_comment c) 0) p
+                        (git_fmt_value_end (+ p 1) end quoted)))))))
+
+(defn git_fmt_key ((section :i64) (p :i64) (end :i64)) :i64
+    (if (= section 1)
+        (if (git_fmt_eq p end 12 23) 1
+            (if (git_fmt_eq p end 13 4) 3 (if (git_fmt_eq p end 14 8) -5 0)))
+        (if (= section 2)
+            (if (git_fmt_eq p end 15 12) 2 -5)
+            (if (= section 3) (if (git_fmt_eq p end 16 8) 4 0) 0))))
+
+(defn git_fmt_boolean_false ((p :i64) (end :i64)) :i64
+    (if (git_fmt_eq p end 17 5) 1 (if (git_fmt_eq p end 18 2) 1
+        (if (git_fmt_eq p end 19 3) 1 (git_fmt_eq p end 20 1)))))
+
+(defn git_fmt_record ((key :i64) (p :i64) (end :i64) (meta :i64)) :i64
+    (if (< p end)
+        (let ((quoted (if (= (literal_byte p 0) 34)
+                        (if (if (< (+ p 1) end) (= (literal_byte (- end 1) 0) 34) 0) 1 0) 0)))
+            (let ((value (+ p quoted)) (stop (- end quoted)))
+                (if (= key 1)
+                    (if (= (word_buffer_get meta 1 4) -1)
+                        (if (= (+ value 1) stop)
+                            (let ((n (literal_byte value 0)))
+                                (if (if (= n 48) 1 (= n 49))
+                                    (let ((a (word_buffer_set meta 1 4 (- n 48)))) 0) -5))
+                            -3) -3)
+                    (if (= key 2)
+                        (if (= (word_buffer_get meta 2 4) 0)
+                            (let ((width (if (if (= (- stop value) 4) (= (git_ref_compare value (git_fmt_literal 21) 4) 0) 0) 20
+                                             (if (if (= (- stop value) 6) (= (git_ref_compare value (git_fmt_literal 22) 6) 0) 0) 32 0))))
+                                (if (< 0 width)
+                                    (let ((a (word_buffer_set meta 2 4 width))) 0) -5))
+                            -3)
+                        (if (git_fmt_boolean_false value stop) 0 -5)))))
+        -3))
+
+(defn git_fmt_assignment ((p :i64) (end :i64) (meta :i64)) :i64
+    (let ((section (word_buffer_get meta 0 4)) (stop (git_fmt_token p end)))
+        (if (if (< 0 section) (git_fmt_alpha (literal_byte p 0)) 0)
+            (let ((key (git_fmt_key section p stop)) (tail (git_fmt_skip stop end)))
+                (if (< key 0) key
+                    (if (git_fmt_tail tail end) (if (= key 0) 0 -5)
+                        (if (= (literal_byte tail 0) 61)
+                            (let ((first (git_fmt_skip (+ tail 1) end)))
+                                (let ((last (git_fmt_value_end first end 0)))
+                                    (if (< last 0) last
+                                        (if (= key 0) 0 (git_fmt_record key first
+                                            (git_fmt_trim first last) meta)))))
+                            -3))))
+            -3)))
+
+(defn git_fmt_line ((line :i64) (end :i64) (meta :i64)) :i64
+    (let ((p (git_fmt_skip line end)))
+        (if (= p end) 0
+            (let ((c (literal_byte p 0)))
+                (if (git_fmt_comment c) 0
+                    (if (= c 91) (git_fmt_section (+ p 1) end meta)
+                        (git_fmt_assignment p end meta)))))))
+
+(defn git_fmt_line_bytes ((p :i64) (end :i64)) :i64
+    (if (= p end) 1
+        (let ((b (literal_byte p 0)))
+            (if (if (= b 9) 1 (if (< 31 b) (if (= b 127) 0 1) 0))
+                (git_fmt_line_bytes (+ p 1) end) 0))))
+
+(defn git_fmt_lines ((p :i64) (end :i64) (meta :i64) (count :i64)) :i64
+    (if (= p end) 0
+        (if (< count 2048)
+            (let ((lf (git_ref_find p 10 (- end p))))
+                (let ((raw (if (= lf 0) end lf)))
+                    (if (< (- raw p) 4097)
+                        (let ((last (if (if (< p raw) (= (literal_byte (- raw 1) 0) 13) 0)
+                                         (- raw 1) raw)))
+                            (if (git_fmt_line_bytes p last)
+                                (let ((r (git_fmt_line p last meta)))
+                                    (if (= r 0) (git_fmt_lines (if (= lf 0) end (+ lf 1))
+                                                        end meta (+ count 1)) r))
+                                -3))
+                        -4)))
+            -4)))
+
+(defn git_fmt_parse ((work :i64) (len :i64)) :i64
+    (let ((meta (+ work 65536)))
+        (let ((s (word_buffer_set meta 0 4 0)) (v (word_buffer_set meta 1 4 -1))
+              (h (word_buffer_set meta 2 4 0)))
+            (let ((start (if (if (< 2 len)
+                              (if (= (literal_byte work 0) 239)
+                                  (if (= (literal_byte work 1) 187) (= (literal_byte work 2) 191) 0) 0) 0)
+                              (+ work 3) work)))
+                (let ((r (git_fmt_lines start (+ work len) meta 0)))
+                (if (= r 0)
+                    (let ((version (word_buffer_get meta 1 4)) (width (word_buffer_get meta 2 4)))
+                        (if (= width 0) 20 (if (= version 1) width -5))) r))))))
+
+; Inspect exact marker paths without following final symlinks or reading them.
+(defn git_fmt_absent ((fd :i64) (id :i64) (scratch :i64)) :i64
+    (if (= (git_fmt_fstatat fd (git_fmt_literal id) scratch 256) 0) -5
+        (if (= (literal_byte (git_ref_errno) 0) 2) 0 -2)))
+
+(defn git_fmt_git_markers ((git :i64) (work :i64)) :i64
+    (let ((scratch (+ work 67072)))
+        (let ((a (git_fmt_absent git 3 scratch)))
+            (if (= a 0)
+                (let ((b (git_fmt_absent git 4 scratch)))
+                    (if (= b 0) (git_fmt_absent git 5 scratch) b)) a))))
+
+(defn git_fmt_alternates ((git :i64) (work :i64)) :i64
+    (let ((objects (asset_openat git (git_fmt_literal 2) 573440 0)))
+        (if (git_read_fd_valid objects)
+            (let ((info (asset_openat objects (git_fmt_literal 23) 573440 0)))
+                (let ((r (if (git_read_fd_valid info)
+                             (let ((a (git_fmt_absent info 24 (+ work 67072))))
+                                 (let ((b (if (= a 0) (git_fmt_absent info 25 (+ work 67072)) a))
+                                       (closed (asset_close info)))
+                                     (if (= closed 0) b -2)))
+                             (if (= (literal_byte (git_ref_errno) 0) 2) 0 -2)))
+                      (closed (asset_close objects)))
+                    (if (= closed 0) r -2)))
+            -2)))
+
+(defn git_format_snapshot_same ((root :i64) (work :i64)) :i64
+    (let ((git (asset_openat root (git_fmt_literal 0) 573440 0)))
+        (if (git_read_fd_valid git)
+            (let ((r (if (if (= (asset_fstat git (+ work 66688)) 0)
+                               (git_read_same (+ work 66560) (+ work 66688)) 0)
+                         (let ((markers (git_fmt_git_markers git work)))
+                             (if (= markers 0)
+                                 (if (= (git_fmt_alternates git work) 0)
+                                     (git_index_snapshot_valid git (git_fmt_literal 1)
+                                         (+ work 65664) (+ work 66048)) 0)
+                                 0)) 0))
+                  (closed (asset_close git)))
+                (if (= closed 0) r 0))
+            0)))
+
+(defn git_fmt_capture ((git :i64) (work :i64)) :i64
+    (if (= (asset_fstat git (+ work 66560)) 0)
+        (let ((markers (git_fmt_git_markers git work)))
+            (if (= markers 0)
+                (let ((alternate (git_fmt_alternates git work)))
+                    (if (= alternate 0)
+                        (let ((cleared (word_buffer_set (+ work 65664) 6 16 0)))
+                            (let ((n (git_ref_read_limited git (git_fmt_literal 1) work 65536
+                                     (+ work 65664) 0)))
+                            (if (< n 0)
+                                (if (= n -3)
+                                    (if (< 65536 (word_buffer_get (+ work 65664) 6 16)) -4 -2) -2)
+                                (git_fmt_parse work n)))) alternate))
+                markers))
+        -2))
+
+(defn git_fmt_unopened_root ((root :i64) (work :i64)) :i64
+    (let ((stat (+ work 67072)))
+        (if (= (git_fmt_fstatat root (git_fmt_literal 0) stat 256) 0)
+            (if (= (bit-and (word_buffer_get stat 2 16) 61440) 16384) -2 -5)
+            -2)))
+
+(defn git_format_descriptor_owned ((root :i64) (work :i64)) :i64
+    (if (git_read_fd_valid root)
+        (let ((git (asset_openat root (git_fmt_literal 0) 573440 0)))
+            (if (git_read_fd_valid git)
+                (let ((r (git_fmt_capture git work)) (closed (asset_close git)))
+                    (if (= closed 0)
+                        (if (< r 0) r (if (git_format_snapshot_same root work) r -2)) -2))
+                (git_fmt_unopened_root root work)))
+        -2))

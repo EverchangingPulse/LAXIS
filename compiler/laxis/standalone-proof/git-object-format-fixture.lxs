@@ -1,0 +1,39 @@
+; Native smoke only. Whole outcome is a format token, never config content.
+(defn git_fmt_fixture_race ((root :i64) (work :i64)) :i64
+    (let ((git (asset_openat root (git_fmt_literal 0) 573440 0)))
+        (if (git_read_fd_valid git)
+            (let ((fd (asset_openat git (git_fmt_literal 1) 559105 0)))
+                (let ((closed (asset_close git)))
+                    (if (if (= closed 0) (git_read_fd_valid fd) 0)
+                        (let ((n (git_fmt_fixture_write fd (git_fmt_literal 29) 1)))
+                            (let ((released (asset_close fd)))
+                                (if (if (= released 0) (= n 1) 0)
+                                    (if (git_format_snapshot_same root work) 6 2) 6)))
+                        6)))
+            6)))
+
+(defn git_fmt_fixture_read ((root :i64) (work :i64) (race :i64)) :i64
+    (let ((width (git_format_descriptor_owned root work)))
+        (if (< width 0) (- 0 width)
+            (if (= race 1) (git_fmt_fixture_race root work)
+                (if (= width 20)
+                    (if (= (git_fmt_fixture_write 1 (git_fmt_literal 27) 5) 5) 0 2)
+                    (if (= width 32)
+                        (if (= (git_fmt_fixture_write 1 (git_fmt_literal 28) 7) 7) 0 2)
+                        6))))))
+
+(defn git_fmt_fixture_run ((race :i64)) :i64
+    (let ((root (asset_openat -100 (git_fmt_literal 26) 573440 0)))
+        (if (git_read_fd_valid root)
+            (let ((work (git_fmt_fixture_map 0 69632 3 34 -1 0)))
+                (let ((r (if (= work -1) 4
+                            (let ((status (git_fmt_fixture_read root work race)))
+                                (let ((unmapped (git_fmt_fixture_unmap work 69632))) status)))))
+                    (let ((closed (asset_close root))) (if (= closed 0) r 2))))
+            2)))
+
+(defn git_fmt_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 1) (git_fmt_fixture_run 0)
+        (if (if (= argc 2)
+                (= (git_ref_compare (word_buffer_get argv 1 argc) (git_fmt_literal 30) 5) 0) 0)
+            (git_fmt_fixture_run 1) 6)))

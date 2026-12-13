@@ -1,6 +1,103 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-diagnostics.sh"
+if [[ ${1:-} == --object-format ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --object-format LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    boot=$(realpath -- "$2")
+    bin=$(realpath -- "$3")/toolchains/llvm/prebuilt/linux-x86_64/bin
+    clang="$bin/aarch64-linux-android26-clang"
+    runner=$(realpath -- "$4")
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-object-format-proof "$boot" "$work/git-object-format.S"
+    "$clang" -static "$work/git-object-format.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -o "$work/git-object-format"
+    "$clang" -Wl,--no-undefined,-z,max-page-size=16384 "$work/git-object-format.S" -o "$work/android-pie"
+    "$bin/llvm-readelf" --dynamic "$work/android-pie" > "$work/shared"
+    ! grep -F 'Shared library: [libz.so]' "$work/shared"
+    export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    for algo in sha1 sha256; do
+        dir="$work/$algo"
+        git init -q --template= -b main --object-format="$algo" -- "$dir"
+        (
+            cd -- "$dir"
+            run() { "$runner" "$work/git-object-format" "$@" > "$work/actual"; }
+            expect() {
+                local expected="$1" rc=0
+                shift
+                run "$@" || rc=$?
+                [[ "$rc" == "$expected" && ! -s "$work/actual" ]]
+            }
+            ok() { printf '%s\n' "$1" > "$work/expected"; run; cmp -- "$work/expected" "$work/actual"; }
+            ok "$(git rev-parse --show-object-format)" # unborn, no index or objects
+            rmdir .git/objects/pack .git/objects/info
+            ok "$algo"
+            mkdir .git/objects/info .git/objects/pack
+            mkdir -p nested
+            (cd nested; expect 2) # never follow a parent or GIT_DIR
+            (export GIT_DIR='' GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=extensions.objectformat GIT_CONFIG_VALUE_0=sha256; ok "$algo")
+            cp .git/config "$work/original"
+            git config user.name 'Fixture # safe'
+            git remote add origin https://example.invalid/repo
+            git config remote.origin.promisor false
+            ok "$(git rev-parse --show-object-format)"
+            version=0; [[ $algo == sha1 ]] || version=1
+            {
+                printf '\357\273\277[CoRe] \t; note\r\n\tRepositoryFormatVersion = "%s" # local\r\n' "$version"
+                printf '\tBare = OFF\r\n[remote "origin"]\r\n\turl = "unused # literal"'
+                if [[ $algo == sha256 ]]; then printf '\r\n[Extensions]\r\n\tObjectFormat = "sha256"'; fi
+            } > .git/config
+            ok "$algo"
+            for marker in commondir gitdir config.worktree; do
+                touch ".git/$marker"; expect 5; rm ".git/$marker"
+                ln -s "$work/never" ".git/$marker"; expect 5; rm ".git/$marker"
+            done
+            for marker in alternates http-alternates; do
+                touch ".git/objects/info/$marker"; expect 5; rm ".git/objects/info/$marker"
+            done
+            replace() { cat "$work/original" > .git/config; printf '%b' "$1" >> .git/config; }
+            replace '\n[include]\n path = /not-read\n'; expect 5
+            replace '\n[InClUdEiF "onbranch:main"]\n path = /not-read\n'; expect 5
+            replace '\n[extensions]\n refStorage = reftable\n'; expect 5
+            replace '\n[extensions]\n compatObjectFormat = sha1\n'; expect 5
+            replace '\n[extensions]\n partialClone = origin\n'; expect 5
+            replace '\n[extensions]\n worktreeConfig = true\n'; expect 5
+            replace '\n[remote "origin"]\n promisor = true\n'; expect 5
+            replace '\n[core]\n worktree = /not-read\n'; expect 5
+            replace '\n[core]\n bare = true\n'; expect 5
+            replace '\n[core]\n repositoryformatversion = 1\n'; expect 3
+            replace '\n[extensions\n'; expect 3
+            replace '\n[user]\n name = "unterminated\n'; expect 3
+            replace '\n[user]\n name = foo\\\n [extensions]\n'; expect 5
+            replace '\n[user]\n name = foo\000bar\n'; expect 3
+            printf '[core]\n repositoryformatversion=0\n[extensions]\n objectformat=sha256\n' > .git/config
+            expect 5
+            printf '[core]\n repositoryformatversion=1\n[extensions]\n objectformat=SHA256\n' > .git/config
+            expect 5
+            printf '[core]\n repositoryformatversion=2\n' > .git/config; expect 5
+            printf '[core]\n repositoryformatversion=1\n' > .git/config; ok sha1
+            truncate -s 65537 .git/config; expect 4
+            printf '# ' > .git/config
+            head -c 4096 /dev/zero | tr '\000' x >> .git/config
+            expect 4
+            rm .git/config
+            expect 2
+            ln -s "$work/original" .git/config; expect 2; rm .git/config
+            cp "$work/original" .git/config
+            expect 2 race
+            cat "$work/original" > .git/config
+            ok "$algo"
+            mv .git "$work/git-directory-$algo"
+            printf 'gitdir: %s\n' "$work/git-directory-$algo" > .git
+            expect 5 # never open the linked target
+            rm .git
+            ln -s "$work/git-directory-$algo" .git; expect 5
+        )
+    done
+    printf '%s\n' 'Verified descriptor-bound local Git object format for ordinary SHA-1/SHA-256 checkouts.'
+    exit 0
+fi
 if [[ ${1:-} == --staged-v2 ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --staged-v2 LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")/.." && pwd)

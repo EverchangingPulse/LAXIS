@@ -1,0 +1,21 @@
+(defn emit-git-object-format-proof (source)
+    (let ((literals '(".git" "config" "objects" "commondir" "gitdir" "config.worktree" "reserved"
+                      "core" "extensions" "remote" "include" "includeif" "repositoryformatversion"
+                      "bare" "worktree" "objectformat" "promisor" "false" "no" "off" "0"
+                      "sha1" "sha256" "info" "alternates" "http-alternates" "."
+                      "sha1\n" "sha256\n" "#" "race")))
+        (list true (text+ (arm64-standalone-reader-unit
+            (read source)
+            '((native_buffer_capability 0 "")
+              (asset_openat 4 "openat") (asset_close 1 "close") (asset_read 3 "read")
+              (asset_fstat 2 "fstat") (asset_memcmp 3 "memcmp")
+              (git_ref_compare 3 "memcmp") (git_ref_find 3 "memchr") (git_ref_errno 0 "__errno")
+              (git_index_metadata_name 1 "laxis_git_fmt_literal")
+              (git_fmt_literal 1 "laxis_git_fmt_literal") (git_fmt_fstatat 4 "fstatat")
+              (git_fmt_fixture_write 3 "write") (git_fmt_fixture_map 6 "mmap")
+              (git_fmt_fixture_unmap 2 "munmap")))
+            ".section .rodata\n.p2align 2\n.Lsdk_asset_offsets:\n"
+            (sdk-asset-offsets (length literals) 0) (sdk-asset-literals literals 0)
+            ".text\n.p2align 2\nlaxis_git_fmt_literal:\n    adrp x9,.Lsdk_asset_offsets\n"
+            "    add x9,x9,:lo12:.Lsdk_asset_offsets\n    ldrsw x0,[x9,x0,lsl #2]\n    add x0,x9,x0\n    ret\n"
+            ".global main\n.set main,laxis_reader_git_fmt_fixture_main\n"))))
