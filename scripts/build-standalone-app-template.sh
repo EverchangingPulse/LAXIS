@@ -9,6 +9,20 @@ if [[ ${1:-} == --linked ]]; then profile=linked; shift; fi
 if [[ ${1:-} == --prepare-linked ]]; then profile=prepare; shift; fi
 if [[ ${1:-} == --prepare-linked-assets ]]; then profile=prepare-assets; shift; fi
 root=$(cd "$(dirname "$0")/.." && pwd)
+verify_captured_hashes() {
+    local index="$1" payloads="$2" expected="$3" records
+    records=$(grep -c . -- "$index" || :)
+    if [[ "$records" != "$expected" ]]; then
+        echo 'Native asset checksum count does not match the capture plan' >&2
+        return 1
+    fi
+    # call-task terminates even an empty textual result with one LF.
+    if [[ "$expected" == 0 ]]; then
+        [[ ! -s "$index" || $(head -c 2 -- "$index" | od -An -v -tx1 | tr -d '[:space:]') == 0a ]]
+        return
+    fi
+    (cd -- "$payloads" && sha256sum --quiet --strict -c "$index")
+}
 if [[ ${1:-} == --unsigned-linked-apk ]]; then
     if (( $# != 8 )); then
         echo "Usage: $0 --unsigned-linked-apk INPUTS.json LAXIS_BOOTSTRAP ANDROID_SDK ANDROID_NDK WORKSPACE TRUSTED_CAPTURE NEW_OUTPUT.apk" >&2
@@ -32,9 +46,10 @@ if [[ ${1:-} == --unsigned-linked-apk ]]; then
         "$pending/input-snapshot" "$pending/prepared/platform/captured-assets.lxd" "${digest%% *}" > "$pending/asset-map"
     "$bootstrap" call-task "$pending/archive-policy.lxs" linked-sdk-captured-checksums \
         "$pending/input-snapshot" "$pending/prepared/platform/captured-assets.lxd" "${digest%% *}" > "$pending/asset-hashes"
-    if [[ -s "$pending/asset-hashes" ]]; then
-        (cd -- "$pending/prepared/platform/payloads" && sha256sum --quiet --strict -c "$pending/asset-hashes")
-    fi
+    "$bootstrap" call-task "$pending/archive-policy.lxs" linked-sdk-capture-plan "$pending/input-snapshot" > "$pending/capture-plan"
+    mapfile -t archive_capture_plan < "$pending/capture-plan"
+    (( ${#archive_capture_plan[@]} >= 2 ))
+    verify_captured_hashes "$pending/asset-hashes" "$pending/prepared/platform/payloads" "$((${#archive_capture_plan[@]} - 2))"
     resource_zip="$pending/prepared/platform/platform-resources.zip"
     unzip -Z1 "$resource_zip" > "$pending/resource-entries"
     cp -- "$resource_zip" "$pending/unsigned-base.zip"
@@ -198,9 +213,7 @@ if [[ $profile == prepare || $profile == prepare-assets ]]; then
             "$work/snapshot" "$manifest" "$work/captured-assets.lxd" "${digest%% *}" > "$work/AndroidManifest.xml"
         "$bootstrap" call-task "$work/manifest-policy.lxs" linked-sdk-captured-checksums \
             "$work/snapshot" "$work/captured-assets.lxd" "${digest%% *}" > "$work/capture-checksums"
-        if [[ -s "$work/capture-checksums" ]]; then
-            (cd -- "$work/payloads" && sha256sum --quiet --strict -c "$work/capture-checksums")
-        fi
+        verify_captured_hashes "$work/capture-checksums" "$work/payloads" "$((${#asset_plan[@]} - 2))"
         if [[ ${asset_plan[1]} == asset000 ]]; then
             cp -R -- "$resource_dir" "$work/private-res"
             install -m 0644 "$work/payloads/asset000" "$work/private-res/drawable-nodpi/laxis_icon.png"
@@ -242,9 +255,7 @@ if [[ $profile == prepare || $profile == prepare-assets ]]; then
     install -m 0644 "$work/resources.apk" "$pending/platform-resources.zip"
     install -m 0644 "$work/dex/classes.dex" "$pending/classes.dex"
     if [[ $profile == prepare-assets ]]; then
-        if [[ -s "$work/capture-checksums" ]]; then
-            (cd -- "$work/payloads" && sha256sum --quiet --strict -c "$work/capture-checksums")
-        fi
+        verify_captured_hashes "$work/capture-checksums" "$work/payloads" "$((${#asset_plan[@]} - 2))"
         install -m 0644 "$work/captured-assets.lxd" "$pending/captured-assets.lxd"
         mv -- "$work/payloads" "$pending/payloads"
     fi
