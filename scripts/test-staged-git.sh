@@ -1,6 +1,113 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-diagnostics.sh"
+if [[ ${1:-} == --loose-object ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --loose-object LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    boot=$(realpath -- "$2")
+    bin=$(realpath -- "$3")/toolchains/llvm/prebuilt/linux-x86_64/bin
+    clang="$bin/aarch64-linux-android26-clang"
+    runner=$(realpath -- "$4")
+    # Query the NDK header's AArch64 record offsets without compiling an object.
+    "$clang" -x c -include zlib.h -Xclang -fdump-record-layouts-complete -fsyntax-only /dev/null > "$work/abi"
+    awk '
+        /[|] struct z_stream_s$/ { seen=1; next }
+        seen && $NF=="next_in"   && $1==0  { count++ }
+        seen && $NF=="avail_in"  && $1==8  { count++ }
+        seen && $NF=="total_in"  && $1==16 { count++ }
+        seen && $NF=="next_out"  && $1==24 { count++ }
+        seen && $NF=="avail_out" && $1==32 { count++ }
+        seen && $NF=="total_out" && $1==40 { count++ }
+        seen && /sizeof=112, align=8/ { valid=(count==6); exit }
+        END { exit !valid }
+    ' "$work/abi"
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-loose-object-proof "$boot" "$work/git-loose.S"
+    "$clang" -static "$work/git-loose.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -lz -o "$work/git-loose"
+    "$clang" -Wl,--no-undefined,-z,max-page-size=16384 "$work/git-loose.S" -lz -o "$work/android-pie"
+    "$bin/llvm-readelf" --dynamic "$work/android-pie" > "$work/shared"
+    grep -F 'Shared library: [libz.so]' "$work/shared"
+    export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    export GIT_AUTHOR_NAME='Offline Git fixture' GIT_AUTHOR_EMAIL=fixture@example.invalid
+    export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+    for algo in sha1 sha256; do
+        dir="$work/$algo"
+        git init -q --template= -b main --object-format="$algo" -- "$dir"
+        (
+            cd -- "$dir"
+            run() { "$runner" "$work/git-loose" "$algo" "$1"; }
+            expect_fail() {
+                local expected="$1" rc=0
+                run "$2" > "$work/actual" || rc=$?
+                [[ "$rc" == "$expected" && ! -s "$work/actual" ]]
+            }
+            compare() {
+                { printf '%s\n' "$1"; git cat-file "$1" "$2"; } > "$work/expected"
+                run "$2" > "$work/actual"
+                cmp -- "$work/expected" "$work/actual"
+            }
+            blob=$(printf 'object\000content\n' | git hash-object -w --stdin)
+            empty=$(git hash-object -w --stdin </dev/null)
+            tree=$(printf '100644 blob %s\tfile\n' "$blob" | git mktree)
+            commit=$(git commit-tree "$tree" <<< fixture)
+            tag=$(printf 'object %s\ntype commit\ntag fixture\ntagger Fixture <fixture@example.invalid> 1 +0000\n\nproof\n' \
+                "$commit" | git mktag)
+            compare blob "$blob"
+            compare blob "$empty"
+            compare tree "$tree"
+            compare commit "$commit"
+            compare tag "$tag"
+            file=".git/objects/${blob:0:2}/${blob:2}"
+            cp "$file" "$work/original"
+            chmod u+w "$work/original"
+            chmod u+w "$file"
+            printf junk >> "$file"; expect_fail 3 "$blob"
+            cat "$work/original" "$work/original" > "$file"; expect_fail 3 "$blob"
+            head -c -1 "$work/original" > "$file"; expect_fail 3 "$blob"
+            cp "$work/original" "$file"
+            bogus=$(printf unrelated | git hash-object --stdin)
+            dest=".git/objects/${bogus:0:2}/${bogus:2}"
+            mkdir -p -- "$(dirname -- "$dest")"
+            expect_fail 1 "$bogus"
+            cp "$work/original" "$dest"; expect_fail 3 "$bogus"
+            chmod u+w "$dest"
+            truncate -s 1048577 "$dest"; expect_fail 2 "$bogus"
+            rm "$dest"
+            ln -s "$work/original" "$dest"; expect_fail 2 "$bogus"
+            rm "$dest"
+            malformed_wire() {
+                local oid out
+                oid=$(printf '%b' "$1" | openssl dgst "-$algo" -r); oid=${oid%% *}
+                out=".git/objects/${oid:0:2}/${oid:2}"
+                mkdir -p -- "$(dirname -- "$out")"
+                printf '%b' "$2" > "$out"
+                expect_fail 3 "$oid"
+                rm "$out"
+            }
+            # Matching digests prove these are rejected on the canonical
+            # object header, not merely on compressed bytes or object name.
+            malformed_wire 'bogus 5\000bytes' '\170\234\113\312\117\057\055\126\060\145\110\252\054\111\055\006\000\040\037\004\235'
+            malformed_wire 'blob 04\000test' '\170\234\113\312\311\117\122\060\060\141\050\111\055\056\001\000\030\361\003\344'
+            malformed_wire 'blob 4\000three' '\170\234\113\312\311\117\122\060\141\050\311\050\112\115\005\000\031\345\004\014'
+            big=$(head -c 1048576 /dev/zero | git hash-object -w --stdin)
+            expect_fail 3 "$big"
+            mv .git/objects .git/objects-private
+            ln -s objects-private .git/objects
+            expect_fail 2 "$blob"
+            rm .git/objects; mv .git/objects-private .git/objects
+            expect_fail 2 ../outside
+            git update-ref refs/heads/main "$commit"
+            git repack -ad
+            git prune-packed
+            git cat-file -e "$blob"
+            expect_fail 1 "$blob"
+        )
+    done
+    echo 'Verified native loose Git objects (SHA-1/SHA-256) and corruption/pack-only refusals; Android API26 uses system libz.'
+    exit 0
+fi
 if [[ ${1:-} == --index-v2 ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --index-v2 LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")/.." && pwd)

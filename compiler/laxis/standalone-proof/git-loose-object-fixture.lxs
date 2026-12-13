@@ -1,0 +1,50 @@
+; Native tests only. Width and object hex are typed test fixture arguments;
+; no path is accepted even by this driver.
+(defn git_loose_fixture_nibble ((byte :i64)) :i64
+    (if (if (< 47 byte) (< byte 58) 0) (- byte 48)
+        (if (if (< 96 byte) (< byte 103) 0) (- byte 87) -1)))
+
+(defn git_loose_fixture_oid ((hex :i64) (oid :i64) (width :i64) (i :i64)) :i64
+    (if (= i width) 1
+        (let ((a (git_loose_fixture_nibble (literal_byte hex (* 2 i))))
+              (b (git_loose_fixture_nibble (literal_byte hex (+ (* 2 i) 1)))))
+            (if (if (< -1 a) (< -1 b) 0)
+                (let ((written (git_loose_byte (+ oid i) (+ (* a 16) b) 1)))
+                    (git_loose_fixture_oid hex oid width (+ i 1))) 0))))
+
+(defn git_loose_fixture_output ((p :i64) (n :i64)) :i64
+    (if (= n 0) 1
+        (let ((written (git_loose_fixture_write 1 p n)))
+            (if (if (< 0 written) (git_loose_not (< n written)) 0)
+                (git_loose_fixture_output (+ p written) (- n written)) 0))))
+
+(defn git_loose_fixture_object ((work :i64) (oid :i64) (width :i64)) :i64
+    (let ((status (git_loose_descriptor_owned -100 oid width work)))
+        (if (= status 0)
+            (let ((metadata (+ work 2097152)))
+                (let ((kind (git_loose_literal (+ (word_buffer_get metadata 0 3) 2)))
+                      (offset (word_buffer_get metadata 1 3))
+                      (length (word_buffer_get metadata 2 3)))
+                    (if (if (git_loose_fixture_output kind (git_loose_fixture_strlen kind))
+                            (git_loose_fixture_output (git_loose_literal 9) 1) 0)
+                        (if (git_loose_fixture_output (+ work offset) length) 0 2) 2)))
+            status)))
+
+(defn git_loose_fixture_run ((hex :i64) (width :i64)) :i64
+    (if (= (git_loose_fixture_strnlen hex 65) (* width 2))
+        (let ((work (git_loose_fixture_map 0 2101248 3 34 -1 0)))
+            (if (= work -1) 2
+                (let ((oid (+ work 2098976)))
+                    (let ((status (if (git_loose_fixture_oid hex oid width 0)
+                                    (git_loose_fixture_object work oid width) 2)))
+                        (let ((closed (git_loose_fixture_unmap work 2101248))) status)))))
+        2))
+
+(defn git_loose_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 3)
+        (let ((algo (word_buffer_get argv 1 argc)) (hex (word_buffer_get argv 2 argc)))
+            (if (= (git_loose_fixture_compare algo (git_loose_literal 7)) 0)
+                (git_loose_fixture_run hex 20)
+                (if (= (git_loose_fixture_compare algo (git_loose_literal 8)) 0)
+                    (git_loose_fixture_run hex 32) 2)))
+        2))
