@@ -50,6 +50,7 @@
       (worker_pump_consume 1 "laxis_worker_pump_consume")
       (worker_pump_entry_address 0 "laxis_worker_pump_entry_address")
       (worker_pump_pause 1 "laxis_worker_pump_pause")
+      (worker_cleanup_pool_pause 1 "laxis_worker_pump_pause")
       (worker_pump_spawn 2 "laxis_worker_pump_spawn")
       (worker_pump_wake 1 "laxis_worker_pump_wake")
       (worker_pump_wait 1 "laxis_worker_pump_wait")

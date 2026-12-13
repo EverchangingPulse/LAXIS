@@ -7,11 +7,12 @@
             (if (worker_retained_disjoint queue (worker_cleanup_words) batch bw)
                 (worker_retained_disjoint table (worker_reservation_words) batch bw) 0) 0)))
 
-(defn worker_cleanup_admit_locked ((queue :i64) (table :i64) (batch :i64)
-                                   (actor :i64) (rows :i64)) :i64
+(defn worker_cleanup_admit_exact_locked ((queue :i64) (table :i64) (batch :i64)
+                                         (actor :i64) (rows :i64) (precise :i64)) :i64
     (if (if (= (worker_cleanup_word queue 1) 0) (= (worker_cleanup_word queue 2) 0) 0)
-        (let ((ticket (if (= rows 0) (worker_reserve_inline_receipt table batch actor)
-                          (worker_reserve_rows table batch actor rows))))
+        (let ((ticket (if precise (worker_reserve_admission_rows table batch actor rows)
+                          (if (= rows 0) (worker_reserve_inline_receipt table batch actor)
+                              (worker_reserve_rows table batch actor rows)))))
             (if (< 0 ticket)
                 (let ((t (worker_cleanup_put queue 3 table))
                       (b (worker_cleanup_put queue 4 batch))
@@ -24,6 +25,10 @@
                     (let ((phase (worker_cleanup_put queue 1 4))) ticket))
                 ticket))
         -50))
+
+(defn worker_cleanup_admit_locked ((queue :i64) (table :i64) (batch :i64)
+                                   (actor :i64) (rows :i64)) :i64
+    (worker_cleanup_admit_exact_locked queue table batch actor rows 0))
 
 (defn worker_cleanup_admit ((queue :i64) (table :i64) (batch :i64)
                             (actor :i64) (rows :i64)) :i64
@@ -38,18 +43,23 @@
 ; queue claim across wake AND publication makes the wake unambiguous: a
 ; concurrent pump either sees the exact receipt or retries a busy claim.
 ; No pthread may start until this returns a positive ticket.
-(defn worker_cleanup_pump_admit_locked ((pump :i64) (queue :i64) (table :i64)
-                                        (batch :i64) (actor :i64) (rows :i64)) :i64
+(defn worker_cleanup_pump_admit_exact_locked ((pump :i64) (queue :i64) (table :i64)
+                                              (batch :i64) (actor :i64) (rows :i64)
+                                              (precise :i64)) :i64
     (if (if (= (worker_cleanup_word queue 1) 0) (= (worker_cleanup_word queue 2) 0) 0)
         (let ((monitored (worker_pump_store (worker_pump_monitor pump) 1)))
             (let ((woken (worker_pump_notify_report pump (worker_pump_signal pump))))
                 (if (= woken 0)
-                    (let ((ticket (worker_cleanup_admit_locked queue table batch actor rows)))
+                    (let ((ticket (worker_cleanup_admit_exact_locked queue table batch actor rows precise)))
                         (if (< 0 ticket)
                             (let ((reserved (worker_cleanup_put queue 1 6))) ticket)
                             ticket))
                     woken)))
         -50))
+
+(defn worker_cleanup_pump_admit_locked ((pump :i64) (queue :i64) (table :i64)
+                                        (batch :i64) (actor :i64) (rows :i64)) :i64
+    (worker_cleanup_pump_admit_exact_locked pump queue table batch actor rows 0))
 
 (defn worker_cleanup_pump_admit ((pump :i64) (queue :i64) (table :i64)
                                  (batch :i64) (actor :i64) (rows :i64)) :i64

@@ -291,9 +291,16 @@
                 89)
             88)))
 
+(defn adoption_test_claim_available ((queue :i64) (left :i64)) :i64
+    (if (= (worker_reservation_claim queue) 1) 1
+        (if (< 0 left)
+            (let ((paused (worker_pump_pause 1000000)))
+                (adoption_test_claim_available queue (- left 1)))
+            0)))
+
 (defn adoption_test_publish_locked ((queue :i64) (table :i64) (batch :i64)
                                     (owner :i64) (ticket :i64)) :i64
-    (if (= (worker_reservation_claim queue) 1)
+    (if (= (adoption_test_claim_available queue 2000) 1)
         (let ((table_claimed (worker_reservation_claim table)))
             (let ((stale (worker_cleanup_pump_seal queue batch owner (+ ticket 2) -53))
                   (legacy (worker_cleanup_seal_locked queue batch owner ticket -53)))

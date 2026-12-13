@@ -23,7 +23,7 @@
 
 (defn worker_cleanup_pool_inline_locked ((queue :i64) (table :i64) (batch :i64)
                                         (actor :i64)) :i64
-    (let ((ticket (worker_cleanup_admit_locked queue table batch actor 0)))
+    (let ((ticket (worker_cleanup_admit_exact_locked queue table batch actor 0 1)))
         (if (< 0 ticket)
             (let ((pump (worker_cleanup_pool_pump queue)))
                 (let ((monitor (worker_pump_store (worker_pump_monitor pump) 1)))
@@ -34,7 +34,7 @@
                                    (batch :i64) (actor :i64) (rows :i64)) :i64
     (if (if (= (worker_cleanup_word queue 1) 0) (= (worker_cleanup_word queue 2) 0) 0)
         (let ((ticket (if (= rows 0) (worker_cleanup_pool_inline_locked queue table batch actor)
-                          (worker_cleanup_pump_admit_locked pump queue table batch actor rows))))
+                          (worker_cleanup_pump_admit_exact_locked pump queue table batch actor rows 1))))
             ; Phase six belongs to the exact actor until it seals. The
             ; caller can read its authenticated ticket from this queue.
             (if (< 0 ticket) queue ticket))
@@ -90,18 +90,29 @@
                     (worker_cleanup_pump_notify pump queue)
                     (worker_cleanup_pool_resume_inline pool (+ index 1)))))))
 
+(defn worker_cleanup_pool_try_admit ((pool :i64) (table :i64) (batch :i64)
+                                     (actor :i64) (rows :i64) (left :i64)
+                                     (can_credit :i64)) :i64
+    (let ((selected (worker_cleanup_pool_select pool table batch actor rows 0)))
+        (if (= selected (worker_reservation_admission_busy))
+            (if (< 0 left)
+                ; No claim is held here. No pthread is launched for
+                ; this batch or waited on, and no new ticket exists.
+                (let ((paused (worker_cleanup_pool_pause 1000000)))
+                    (worker_cleanup_pool_try_admit pool table batch actor rows (- left 1) can_credit))
+                -50)
+            ; A publisher that met table contention left phase five.
+            ; Reclaim only authenticated row credit, at most one pass.
+            (if (if can_credit (if (= selected -53) (< 0 rows) 0) 0)
+                (if (< 0 (worker_cleanup_pool_credit pool 0 0))
+                    (worker_cleanup_pool_try_admit pool table batch actor rows left 0)
+                    selected)
+                selected))))
+
 (defn worker_cleanup_pool_admit_valid ((pool :i64) (batch :i64) (actor :i64) (rows :i64)) :i64
     (let ((table (worker_cleanup_pool_table pool))
           (resumed (worker_cleanup_pool_resume_inline pool 0)))
-        (let ((selected (worker_cleanup_pool_select pool table batch actor rows 0)))
-            ; A publisher that met table contention left phase five.
-            ; Reclaim only authenticated row credit, at most one pass.
-            ; This path joins/unmaps nothing and does not wait on a pump.
-            (if (if (= selected -53) (< 0 rows) 0)
-                (if (< 0 (worker_cleanup_pool_credit pool 0 0))
-                    (worker_cleanup_pool_select pool table batch actor rows 0)
-                    selected)
-                selected))))
+        (worker_cleanup_pool_try_admit pool table batch actor rows 4 1)))
 
 (defn worker_cleanup_pool_admit ((pool :i64) (batch :i64) (actor :i64) (rows :i64)) :i64
     (if (if (< 0 actor) (if (< rows 0) 0 (< rows 32)) 0)

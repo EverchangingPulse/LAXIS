@@ -90,10 +90,38 @@ fixture_pump_wait_count:
     add x9,x9,#8
     ldar w0,[x9]
     ret
+fixture_pool_retry_arm:
+    adr x9,.Ltest_pool_retry
+    stp x0,x1,[x9]
+    str xzr,[x9,#16]
+    mov x0,#0
+    ret
+fixture_pool_retry_count:
+    adr x9,.Ltest_pool_retry
+    ldr x0,[x9,#16]
+    ret
+fixture_pool_retry_pause:
+    adr x9,.Ltest_pool_retry
+    ldr x10,[x9,#16]
+    add x10,x10,#1
+    str x10,[x9,#16]
+    ldp x11,x12,[x9]
+    cmp x10,x12
+    b.ne laxis_worker_pump_pause
+    cbz x11,laxis_worker_pump_pause
+    stp x19,x30,[sp,#-16]!
+    mov x19,x0
+    mov x0,x11
+    bl laxis_worker_reservation_unlock
+    mov x0,x19
+    ldp x19,x30,[sp],#16
+    b laxis_worker_pump_pause
 .bss
 .p2align 3
 .Ltest_pump:
     .zero 32
+.Ltest_pool_retry:
+    .zero 24
 ")
 
 (defn emit-cleanup-pump-fixture (src)

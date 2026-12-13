@@ -132,6 +132,22 @@
             -52)
         -52))
 
+; Private admission-only status: the allocator claim itself did not
+; succeed. No ticket, rows, or batch identity has been consumed.
+(defn worker_reservation_admission_busy () :i64 -5901)
+
+(defn worker_reserve_admission_rows ((table :i64) (batch :i64)
+                                     (actor :i64) (rows :i64)) :i64
+    (if (if (word_buffer_valid table (worker_reservation_words))
+            (if (if (< 0 batch) (< 0 actor) 0)
+                (if (< rows 0) 0 (< rows 32)) 0) 0)
+        (if (= (worker_reservation_claim table) 1)
+            (let ((reserved (worker_reservation_locked table (if (= rows 0) 4 0)
+                                batch actor rows 0 0 0)))
+                (let ((unlocked (worker_reservation_unlock table))) reserved))
+            (worker_reservation_admission_busy))
+        -52))
+
 (defn worker_reserve_rows ((table :i64) (batch :i64) (actor :i64) (rows :i64)) :i64
     (worker_reservation_apply table 0 batch actor rows 0 0 0))
 
