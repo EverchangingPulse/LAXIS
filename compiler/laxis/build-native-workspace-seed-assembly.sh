@@ -192,6 +192,8 @@ assets=false
 sparse_queue=false
 sparse_audit=false
 owned_services=false
+mixed_retention=false
+mixed_worker_only=false
 if [[ ${1:-} == --native-launch ]]; then
     profile=2
     [[ $# == 5 ]] || { echo "Native launch requires an explicit build-owned entry source" >&2; exit 2; }
@@ -220,6 +222,12 @@ elif [[ ${1:-} == --production-sparse-queue ]]; then
     profile=3
     sparse_queue=true
     shift
+elif [[ ${1:-} == --production-mixed-retention || ${1:-} == --production-mixed-retention-worker-assembly ]]; then
+    profile=3
+    owned_services=true
+    mixed_retention=true
+    if [[ $1 == --production-mixed-retention-worker-assembly ]]; then mixed_worker_only=true; fi
+    shift
 elif [[ ${1:-} == --production-owned-services ]]; then
     profile=3
     owned_services=true
@@ -231,7 +239,7 @@ elif [[ ${1:-} == --first-stage ]]; then
     profile=1
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 source=$(realpath -- "$2")
 out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
@@ -347,6 +355,14 @@ LXS
           else
               cat "$root/android-runtime/studio_sparse_runtime_disabled.lxs"
           fi; } > worker-runtime.lxs
+        if [[ $mixed_retention == true ]]; then
+            cp "$root/android-runtime/studio_sparse_owner_storage.lxs" mixed-owner-storage.lxs
+            cp "$root/android-runtime/studio_sparse_live_owner.lxs" mixed-sparse-env.lxs
+            for unit in reservation retained_row cleanup_handoff cleanup_pump cleanup_admission mixed_retention; do
+                cat "$root/android-runtime/native_worker_${unit}.lxs"; printf '
+'
+            done > mixed-worker-retention.lxs
+        fi
         cp "$root/android-runtime/studio_runtime_worker.lxs" studio-runtime-worker.lxs
         cp "$root/android-runtime/studio_runtime_worker.lxd" studio-runtime-worker.lxd
         cp "$root/android-runtime/studio_runtime_output.lxs" studio-runtime-output.lxs
@@ -400,6 +416,17 @@ fi
     cat "$managed/arm64-studio-refactor-emitter.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
+    if [[ $mixed_retention == true ]]; then
+        cat -- "$managed/arm64-worker-reservation-abi.lxs" "$managed/arm64-worker-cleanup-pump-abi.lxs" \
+            "$root/studio_mixed_worker_retention_emitter.lxs"
+        printf '%s\n' '(defn launch-mixed-worker-forms (stock) (studio-mixed-worker-forms stock))'
+        printf '%s\n' '(defn launch-mixed-worker-imports () (studio-mixed-worker-imports))'
+        printf '%s\n' '(defn launch-mixed-worker-platform () (text+ (arm64-worker-reservation-abi) (arm64-worker-cleanup-pump-abi)))'
+    else
+        printf '%s\n' '(defn launch-mixed-worker-forms (stock) stock)'
+        printf '%s\n' '(defn launch-mixed-worker-imports () nil)'
+        printf '%s\n' '(defn launch-mixed-worker-platform () "")'
+    fi
     if [[ $owned_services == true ]]; then
         printf '%s\n' '(defn launch-owned-service-bindings () (quote (("%studio-live-owned-services-capability" 12))))'
     else
@@ -3612,9 +3639,10 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
               %studio-worker-stats %studio-worker-run-batch %studio-program-run %studio-console-open %studio-console-eval
               %studio-debug-watch-frame %studio-debug-expand-frame)))
         (arm64-worker-platform-assembly)
+        (launch-mixed-worker-platform)
         (launch-worker-typed-block
-            (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)")) nil
-            (append (if audit? (launch-worker-audit-imports) nil)
+            (launch-mixed-worker-forms (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)"))) nil
+            (append (launch-mixed-worker-imports) (if audit? (launch-worker-audit-imports) nil)
                     (if sparse? (launch-worker-sparse-imports (eq? audit? 3)) nil)
                     (launch-worker-service-imports)
                     (if sparse? nil (launch-wiki-catalogue-imports))
@@ -3665,6 +3693,9 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
         (if sparse? "" (launch-wiki-asset-bridge))
         (if sparse? (launch-worker-sparse-symbols (eq? audit? 3)) "")
         (if audit? (launch-worker-audit-symbols audit?) "")))
+
+(defn emit-mixed-worker-only ()
+    (list true (launch-worker-runtime false false)))
 
 (defn launch-record-apply ()
     (text+
@@ -4004,7 +4035,11 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
 LXS
 } > compiler.lxs
 pending=$(mktemp -- "$(dirname -- "$out")/.laxis-seed-assembly.XXXXXXXX")
-"$bootstrap" call-task "$work/compiler.lxs" emit "$profile" "$assets" "$sparse_queue" "$sparse_audit" > "$pending"
+if [[ $mixed_worker_only == true ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-mixed-worker-only > "$pending"
+else
+    "$bootstrap" call-task "$work/compiler.lxs" emit "$profile" "$assets" "$sparse_queue" "$sparse_audit" > "$pending"
+fi
 test -s "$pending"
 # Preserve sed's old final-line rule without storing a second full seed.
 if tail -n 1 -- "$pending" | grep -aqx '[[:space:]]*'; then
@@ -4019,7 +4054,7 @@ fi
 if [[ $assets == true ]]; then
     cat console-asset-decoder.S console-asset-reader.S >> "$pending"
 fi
-if (( profile>=2 )); then
+if (( profile>=2 )) && [[ $mixed_worker_only == false ]]; then
     # Append the exact staged compiler input as length-delimited readonly
     # data. Do not retain an incbin dependency on a deleted temporary file.
     cat >> "$pending" <<'ASM'

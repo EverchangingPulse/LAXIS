@@ -1,0 +1,78 @@
+; Opt-in executor for the exact disposable Studio Mixed Run owner.
+; No Android/JNI token, caller stack, or library guest handle owns cleanup.
+(defn worker_mixed_role ((env :i64)) :i64
+    (if (word_buffer_valid env 2311)
+        (let ((prefix (word_buffer_get env 14 2311)))
+            (if (if (= prefix (worker_program_session env)) (word_buffer_valid prefix 25) 0)
+                (if (= (word_buffer_get prefix 15 25) 4)
+                    (= (word_buffer_get prefix 2 25) env) 0)
+                0))
+        0))
+
+(defn worker_mixed_rows ((n :i64) (limit :i64)) :i64
+    (if (if (< n 0) 1 (if (< limit 1) 1 (< 32 limit))) -52
+        (if (= n 0) 0
+            (if (< n limit) (- n 1) (- limit 1)))))
+
+; A malformed admitted receipt is not a license to unmap the program
+; owner. It remains at the process slot and cannot be reused or adopted
+; by the pump. Valid receipts are sealed before program teardown.
+(defn worker_mixed_owner_quarantined ((queue :i64) (env :i64)) :i64
+    (let ((phase (worker_cleanup_word queue 1)))
+        (if (if (= phase 6) 1 (= phase 7))
+            (= (worker_cleanup_word queue 5) env) 0)))
+
+(defn worker_mixed_owner_release ((env :i64)) :i64
+    (let ((queue (worker_cleanup_storage)))
+        (if (worker_mixed_owner_quarantined queue env) -52
+            (worker_platform_unmap env (worker_program_span)))))
+
+(defn worker_mixed_cleanup_fault ((batch :i64)) :i64
+    (let ((join_failure (word_buffer_get batch 288 (worker_batch_words))))
+        (if (< join_failure 0) join_failure
+            (if (worker_batch_retained batch 0) -53 0))))
+
+(defn worker_mixed_finish ((pump :i64) (queue :i64) (env :i64) (batch :i64)
+                           (ticket :i64) (guest :i64)) :i64
+    (let ((fault (worker_mixed_cleanup_fault batch)))
+        (let ((sealed (worker_cleanup_pump_seal queue batch env ticket fault)))
+            (if (< sealed 0) sealed
+                (let ((notified (worker_cleanup_pump_notify pump queue)))
+                    ; A failing wake cannot withdraw a sealed receipt.
+                    ; Return the guest outcome unchanged on clean handoff.
+                    (if (= fault -55) -55
+                        (if (= fault -53) (if (< guest 0) guest -53) guest)))))))
+
+(defn worker_mixed_execute ((env :i64) (state :i64) (bundles :i64) (rows :i64)) :i64
+    (let ((queue (worker_cleanup_storage)) (table (worker_reservation_storage))
+          (pump (worker_pump_storage)))
+        (let ((ready (if (= (worker_pump_load (worker_pump_state pump)) 2) 0
+                         (worker_cleanup_pump_notify pump queue))))
+            (if (< ready 0) ready
+                (let ((batch (worker_platform_map 0 (worker_batch_span_bytes) 3 34 -1 0)))
+                    (if (< 0 batch)
+                        (let ((ticket (worker_cleanup_pump_admit pump queue table batch env rows)))
+                            (if (< 0 ticket)
+                                (let ((guest (if (= bundles 0) 0
+                                                 (worker_batch_start env state batch bundles 0))))
+                                    (worker_mixed_finish pump queue env batch ticket guest))
+                                ; Not admitted, no worker or guest has started.
+                                (let ((closed (worker_platform_unmap batch (worker_batch_span_bytes))))
+                                    (if (if (= closed 0) (< ticket 0) 0) ticket -53))))
+                        -53))))))
+
+(defn worker_mixed_batch_run ((env :i64) (handle :i64) (bundles :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((words (circular_session_words arena)))
+            (if (cc_arena_ok arena words)
+                (let ((state (worker_binding_address arena words handle))
+                      (n (cc_count_list arena words bundles 0)))
+                    (if (< 0 state)
+                        (let ((rows (worker_mixed_rows n (worker_state_limit state))))
+                            (if (< rows 0) rows (worker_mixed_execute env state bundles rows)))
+                        -52))
+                -53))))
+
+(defn worker_mixed_or_stock_batch ((env :i64) (handle :i64) (bundles :i64)) :i64
+    (if (worker_mixed_role env) (worker_mixed_batch_run env handle bundles)
+        (worker_batch_run env handle bundles)))

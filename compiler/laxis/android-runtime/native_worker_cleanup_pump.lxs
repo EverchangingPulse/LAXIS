@@ -56,7 +56,10 @@
                 ; Startup runs outside both registry claims. The worker
                 ; publishes running state itself; the caller never joins.
                 (if (= (worker_pump_spawn (worker_pump_entry_address) pump) 0)
-                    (worker_pump_notify_report pump 0)
+                    ; pthread_create success is the readiness proof. A
+                    ; caller need not wait for the worker to execute entry.
+                    (let ((ready (worker_pump_store (worker_pump_state pump) 2)))
+                        (worker_pump_notify_report pump 0))
                     (let ((reset (worker_pump_store (worker_pump_state pump) 0)))
                         (worker_pump_notify_report pump -54))))
             (if (= bound 2) (worker_pump_notify_report pump (worker_pump_signal pump)) bound))))
