@@ -325,6 +325,14 @@
                         94))
                 86))))
 
+(defn adoption_test_retry_admit ((pump :i64) (queue :i64) (table :i64)
+                                 (batch :i64) (owner :i64) (left :i64)) :i64
+    (let ((ticket (worker_cleanup_pump_admit pump queue table batch owner 0)))
+        (if (if (= ticket -50) (< 0 left) 0)
+            (let ((paused (worker_pump_pause 1000000)))
+                (adoption_test_retry_admit pump queue table batch owner (- left 1)))
+            ticket)))
+
 (defn adoption_test_no_owner () :i64
     (let ((pump (static_word_buffer 7)) (queue (static_word_buffer 364)) (table (static_word_buffer 157))
           (batch (fixture_map (worker_batch_span_bytes))) (owner (fixture_map 4096))
@@ -334,9 +342,9 @@
                 (if (= (worker_cleanup_pump_notify pump queue) 0)
                     (if (adoption_test_wait_active pump 2000)
                         (let ((failed (fixture_pump_fail_next_wake)))
-                            (if (= (worker_cleanup_pump_admit pump queue table batch owner 0) -56)
+                            (if (= (adoption_test_retry_admit pump queue table batch owner 2000) -56)
                                 (if (= (worker_cleanup_word queue 1) 0)
-                                    (let ((ticket (worker_cleanup_pump_admit pump queue table batch owner 0)))
+                                    (let ((ticket (adoption_test_retry_admit pump queue table batch owner 2000)))
                                         (if (= ticket 1)
                                             (adoption_test_without_owner pump queue table batch child owner ticket) 85))
                                     84)

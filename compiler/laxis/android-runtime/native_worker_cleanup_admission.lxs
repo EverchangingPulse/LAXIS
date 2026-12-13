@@ -93,7 +93,7 @@
                         (worker_cleanup_seal_tokens queue batch (+ row 1) (* 2 bit) live (+ terminal bit) fault)
                         -52))))))
 
-(defn worker_cleanup_seal_masks ((queue :i64) (masks :i64) (fault :i64)) :i64
+(defn worker_cleanup_prepare_masks ((queue :i64) (masks :i64) (fault :i64)) :i64
     (if (if (= fault 0) (= masks 0) (< 0 masks))
         (let ((live (word_rem masks 2147483648)) (terminal (word_div masks 2147483648)))
             ; Terminal inline row 31 never reserved a pthread lane. The
@@ -107,37 +107,49 @@
                     (let ((first (worker_cleanup_put queue 8 fault))
                           (l (worker_cleanup_put queue 9 live))
                           (t (worker_cleanup_put queue (worker_cleanup_terminal_mask_slot) terminal)))
-                        (worker_cleanup_put queue 1 5)))))
+                        0))))
         -52))
 
 (defn worker_cleanup_receipt_owner ((queue :i64) (batch :i64) (actor :i64) (ticket :i64)) :i64
     (if (= (worker_cleanup_word queue 4) batch)
         (if (= (worker_cleanup_word queue 5) actor) (= (worker_cleanup_word queue 6) ticket) 0) 0))
 
-(defn worker_cleanup_seal_owner ((queue :i64) (batch :i64) (fault :i64)) :i64
+(defn worker_cleanup_prepare_owner ((queue :i64) (batch :i64) (fault :i64)) :i64
     (if (if (= fault -55) (= (word_buffer_get batch 288 (worker_batch_words)) -55)
             (if (= fault -53) 1
                 (if (= fault 0) (= (word_buffer_get batch 288 (worker_batch_words)) 0) 0)))
-        (let ((packed (worker_cleanup_seal_tokens queue batch 0 1 0 0 fault)))
-            (let ((sealed (worker_cleanup_seal_masks queue packed fault)))
-                (if (< sealed 0)
-                    (let ((cleared (worker_cleanup_clear queue 11 (worker_cleanup_words)))) sealed)
-                    sealed)))
+        (worker_cleanup_prepare_masks queue (worker_cleanup_seal_tokens queue batch 0 1 0 0 fault) fault)
         -52))
+
+(defn worker_cleanup_publish_prepared ((queue :i64) (credit :i64)) :i64
+    (if credit
+        ; Phase seven is exclusive to this exact actor. Returning unused
+        ; lanes requires only the shared table claim, not pump progress.
+        (let ((adopted (worker_cleanup_adopt_locked queue)))
+            (if (= adopted -50) (worker_cleanup_put queue 1 5) adopted))
+        (worker_cleanup_put queue 1 5)))
+
+(defn worker_cleanup_seal_owner ((queue :i64) (batch :i64) (fault :i64) (credit :i64)) :i64
+    (let ((prepared (worker_cleanup_prepare_owner queue batch fault)))
+        (let ((sealed (if (= prepared 0) (worker_cleanup_publish_prepared queue credit) prepared)))
+            (if (< sealed 0)
+                (let ((cleared (worker_cleanup_clear queue 11 (worker_cleanup_words)))) sealed)
+                sealed))))
 
 (defn worker_cleanup_seal_locked ((queue :i64) (batch :i64) (actor :i64)
                                   (ticket :i64) (fault :i64)) :i64
     (if (if (= (worker_cleanup_word queue 1) 4)
             (worker_cleanup_receipt_owner queue batch actor ticket) 0)
-        (worker_cleanup_seal_owner queue batch fault)
+        (worker_cleanup_seal_owner queue batch fault 0)
         -50))
 
 ; The published receipt has precisely one owner. 6→7 grants that
-; owner exclusive access to unpublished tokens; only 5 exposes those
-; tokens to the pump. The post-CAS identity check prevents a stale
-; caller from publishing into a newly reused slot.
-(defn worker_cleanup_pump_seal ((queue :i64) (batch :i64) (actor :i64)
-                               (ticket :i64) (fault :i64)) :i64
+; owner exclusive access to unpublished tokens. In credit mode the
+; producer can adopt directly into phase 1/2 without starting reaping.
+; The post-CAS identity check prevents a stale caller publishing into
+; a newly reused slot.
+(defn worker_cleanup_pump_publish ((queue :i64) (batch :i64) (actor :i64)
+                                  (ticket :i64) (fault :i64) (credit :i64)) :i64
     (if (if (if (< 0 actor) (< 0 ticket) 0)
             (worker_retained_disjoint queue (worker_cleanup_words)
                 batch (word_div (worker_batch_span_bytes) 8)) 0)
@@ -145,13 +157,21 @@
                 (worker_cleanup_receipt_owner queue batch actor ticket) 0)
             (if (= (worker_cleanup_phase_begin (+ queue 8)) 1)
                 (let ((sealed (if (worker_cleanup_receipt_owner queue batch actor ticket)
-                                 (worker_cleanup_seal_owner queue batch fault) -50)))
+                                 (worker_cleanup_seal_owner queue batch fault credit) -50)))
                     (if (< sealed 0)
                         (let ((reserved (worker_cleanup_put queue 1 6))) sealed)
                         sealed))
                 -50)
             -50)
         -52))
+
+(defn worker_cleanup_pump_seal ((queue :i64) (batch :i64) (actor :i64)
+                               (ticket :i64) (fault :i64)) :i64
+    (worker_cleanup_pump_publish queue batch actor ticket fault 0))
+
+(defn worker_cleanup_pump_seal_with_credit ((queue :i64) (batch :i64) (actor :i64)
+                                           (ticket :i64) (fault :i64)) :i64
+    (worker_cleanup_pump_publish queue batch actor ticket fault 1))
 
 (defn worker_cleanup_admission_seal ((queue :i64) (batch :i64) (actor :i64)
                                      (ticket :i64) (fault :i64)) :i64

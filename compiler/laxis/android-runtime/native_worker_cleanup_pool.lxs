@@ -54,11 +54,28 @@
                 (worker_cleanup_pool_select pool table batch actor rows (+ index 1))
                 result))))
 
+(defn worker_cleanup_pool_credit ((pool :i64) (index :i64) (credited :i64)) :i64
+    (if (= index (worker_cleanup_pool_slots)) credited
+        (let ((moved (worker_cleanup_try_credit (worker_cleanup_pool_queue pool index))))
+            (worker_cleanup_pool_credit pool (+ index 1) (+ credited moved)))))
+
+(defn worker_cleanup_pool_admit_valid ((pool :i64) (batch :i64) (actor :i64) (rows :i64)) :i64
+    (let ((table (worker_cleanup_pool_table pool)))
+        (let ((selected (worker_cleanup_pool_select pool table batch actor rows 0)))
+            ; A publisher that met table contention left phase five.
+            ; Reclaim only authenticated row credit, at most one pass.
+            ; This path joins/unmaps nothing and does not wait on a pump.
+            (if (if (= selected -53) (< 0 rows) 0)
+                (if (< 0 (worker_cleanup_pool_credit pool 0 0))
+                    (worker_cleanup_pool_select pool table batch actor rows 0)
+                    selected)
+                selected))))
+
 (defn worker_cleanup_pool_admit ((pool :i64) (batch :i64) (actor :i64) (rows :i64)) :i64
     (if (if (< 0 actor) (if (< rows 0) 0 (< rows 32)) 0)
         (let ((bw (word_div (worker_batch_span_bytes) 8)))
             (if (worker_retained_disjoint pool (worker_cleanup_pool_words) batch bw)
-                (worker_cleanup_pool_select pool (worker_cleanup_pool_table pool) batch actor rows 0)
+                (worker_cleanup_pool_admit_valid pool batch actor rows)
                 -52))
         -52))
 

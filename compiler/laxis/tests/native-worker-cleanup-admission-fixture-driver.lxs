@@ -21,6 +21,8 @@
               (worker_cleanup_terminal_mask_slot 0 "laxis_reader_worker_cleanup_terminal_mask_slot")
               (worker_cleanup_word 2 "laxis_reader_worker_cleanup_word")
               (worker_cleanup_put 3 "laxis_reader_worker_cleanup_put")
+              (worker_cleanup_adopt_locked 1 "laxis_reader_worker_cleanup_adopt_locked")
+              (worker_cleanup_try_credit 1 "laxis_reader_worker_cleanup_try_credit")
               (worker_cleanup_take 1 "laxis_reader_worker_cleanup_take")
               (worker_cleanup_token 2 "laxis_reader_worker_cleanup_token")
               (worker_cleanup_other_row_clear 2 "laxis_reader_worker_cleanup_other_row_clear")

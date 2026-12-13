@@ -141,6 +141,8 @@
             (if (= fault -53) (= terminal 2147483648) 0))
         0))
 
+; Only the exact publisher in phase seven or the dispatcher holding the
+; queue claim over phase five can call this transaction.
 (defn worker_cleanup_adopt_locked ((queue :i64)) :i64
     (let ((table (worker_cleanup_word queue 3)) (batch (worker_cleanup_word queue 4))
           (actor (worker_cleanup_word queue 5)) (ticket (worker_cleanup_word queue 6))
@@ -164,6 +166,15 @@
                                     (worker_cleanup_put queue 1 (if (= pending 0) 2 1)))
                                 moved))))))))
 
+
+(defn worker_cleanup_try_credit ((queue :i64)) :i64
+    (if (= (worker_cleanup_word queue 1) 5)
+        (if (= (worker_reservation_claim queue) 1)
+            (let ((moved (if (= (worker_cleanup_word queue 1) 5)
+                             (if (= (worker_cleanup_adopt_locked queue) 0) 1 0) 0)))
+                (let ((unlocked (worker_reservation_unlock queue))) moved))
+            0)
+        0))
 
 (defn worker_cleanup_claim_step ((queue :i64)) :i64
     (if (= (worker_cleanup_word queue 2) 0)

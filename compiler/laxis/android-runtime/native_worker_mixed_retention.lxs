@@ -29,7 +29,7 @@
 (defn worker_mixed_finish ((pump :i64) (queue :i64) (env :i64) (batch :i64)
                            (ticket :i64) (guest :i64)) :i64
     (let ((fault (worker_mixed_cleanup_fault batch)))
-        (let ((sealed (worker_cleanup_pump_seal queue batch env ticket fault)))
+        (let ((sealed (worker_cleanup_pump_seal_with_credit queue batch env ticket fault)))
             (if (< sealed 0) sealed
                 (let ((notified (worker_cleanup_pump_notify pump queue)))
                     ; A failing wake cannot withdraw a sealed receipt.
