@@ -13,7 +13,6 @@ enum { PATH_LIMIT=240, READ_LIMIT=1048576 };
 enum { WORKSPACE_PATH=-61, WORKSPACE_MISSING=-62, WORKSPACE_IO=-63, WORKSPACE_LIMIT=-64 };
 struct text_view { const unsigned char *data; uint64_t length; };
 extern struct text_view laxis_arena_text_view(void*,int64_t);
-extern int64_t laxis_native_startup_literal_text(struct laxis_environment*,const unsigned char*,int64_t);
 extern int64_t laxis_native_startup_bool(struct laxis_environment*,int64_t);
 
 extern int64_t laxis_native_studio_workspace_path(struct laxis_environment *,
@@ -21,85 +20,20 @@ extern int64_t laxis_native_studio_workspace_path(struct laxis_environment *,
 static int workspace_path(struct laxis_environment *env,int64_t name,char local[PATH_LIMIT+1]) {
     return laxis_native_studio_workspace_path(env,name,local,0);
 }
-static int workspace_open_kind(struct laxis_environment *env,int64_t name,int assembly) {
-    char local[PATH_LIMIT+1];
-    const int valid=laxis_native_studio_workspace_path(env,name,local,assembly);
-    if (valid<0) return valid;
-    const int root=env->studio_entry_fd_plus_one-1;
-    int parent=root;
-    char *part=local;
-    for (;;) {
-        char *slash=strchr(part,'/');
-        if (slash) *slash='\0';
-        int fd;
-        do {
-            fd=openat(parent,part,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK|(slash ? O_DIRECTORY : 0));
-        } while (fd<0 && errno==EINTR);
-        const int error=errno;
-        if (parent!=root) close(parent);
-        if (fd<0) return error==ENOENT ? WORKSPACE_MISSING : WORKSPACE_IO;
-        if (!slash) {
-            struct stat info;
-            int status;
-            do { status=fstat(fd,&info); } while (status<0 && errno==EINTR);
-            if (status<0 || !S_ISREG(info.st_mode)) { close(fd); return WORKSPACE_IO; }
-            return fd;
-        }
-        parent=fd;
-        part=slash+1;
-    }
-}
-static int workspace_open(struct laxis_environment *env,int64_t name) {
-    return workspace_open_kind(env,name,0);
-}
+extern int64_t laxis_native_studio_workspace_open_kind(struct laxis_environment *,
+        int64_t,int64_t);
+extern int64_t laxis_native_studio_workspace_same_bytes(int,const unsigned char *,size_t);
+#if defined(__aarch64__)
+_Static_assert(offsetof(struct laxis_environment,studio_entry_fd_plus_one)==120,"workspace fd ABI");
+_Static_assert(offsetof(struct laxis_environment,studio_source_bytes)==144,"workspace source ABI");
+_Static_assert(offsetof(struct laxis_environment,studio_source_length)==152,"workspace source size ABI");
+_Static_assert(sizeof(struct stat)==128 && offsetof(struct stat,st_mode)==16 &&
+               offsetof(struct stat,st_size)==48,"workspace Bionic stat ABI");
+_Static_assert((O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK)==559104 &&
+               O_DIRECTORY==16384 && AT_SYMLINK_NOFOLLOW==256 && EINTR==4 && ENOENT==2,
+               "workspace Bionic POSIX flag ABI");
+#endif
 
-INTERNAL int64_t laxis_native_studio_workspace_present(struct laxis_environment *env,int64_t path) {
-    const int fd=workspace_open(env,path);
-    if (fd<0 && fd!=WORKSPACE_MISSING) return fd;
-    if (fd>=0) close(fd);
-    return laxis_native_startup_bool(env,fd>=0);
-}
-/* The standalone LAXIS policy validates asset types and names first;
- * this capability answers only whether the confined leaf is regular. */
-INTERNAL int64_t laxis_native_studio_app_asset_present(struct laxis_environment *env,int64_t name) {
-    if (!env || !env->arena || env->open || !env->studio_entry_fd_plus_one) return -50;
-    const int fd=workspace_open_kind(env,name,2);
-    if (fd>=0) close(fd);
-    return laxis_native_startup_bool(env,fd>=0);
-}
-
-/* A valid source path need not exist yet. Never follow existing symlinks,
- * and do not open the leaf (it may be special). */
-INTERNAL int64_t laxis_native_studio_workspace_safe(struct laxis_environment *env,int64_t name) {
-    char local[PATH_LIMIT+1];
-    const int valid=workspace_path(env,name,local);
-    if (valid<0) return valid==WORKSPACE_PATH ? laxis_native_startup_bool(env,0) : valid;
-    const int root=env->studio_entry_fd_plus_one-1;
-    int parent=root;
-    int safe=0;
-    char *part=local;
-    for (;;) {
-        char *slash=strchr(part,'/');
-        if (!slash) {
-            struct stat info;
-            int status;
-            do { status=fstatat(parent,part,&info,AT_SYMLINK_NOFOLLOW); }
-            while (status<0 && errno==EINTR);
-            safe=status==0 ? !S_ISLNK(info.st_mode) : errno==ENOENT;
-            break;
-        }
-        *slash='\0';
-        int fd;
-        do { fd=openat(parent,part,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC); }
-        while (fd<0 && errno==EINTR);
-        if (fd<0) { safe=errno==ENOENT; break; }
-        if (parent!=root) close(parent);
-        parent=fd;
-        part=slash+1;
-    }
-    if (parent!=root) close(parent);
-    return laxis_native_startup_bool(env,safe);
-}
 #ifndef LAXIS_STOCK_NATIVE_TEST
 __attribute__((weak))
 #endif
@@ -112,54 +46,6 @@ INTERNAL int64_t laxis_native_studio_stock_test(struct laxis_environment *env,
     if (!laxis_studio_stock_test_run) return 0;
 #endif
     return laxis_studio_stock_test_run(env,program,dependency);
-}
-
-extern int64_t laxis_native_studio_source(struct laxis_environment*);
-static int same_workspace_bytes(int fd,const unsigned char *data,size_t size);
-
-/* Read an already-confined descriptor, counting bytes from the descriptor
- * rather than trusting its size or handing a pathname back to the caller. */
-static int64_t workspace_read_owned(struct laxis_environment *env,int fd) {
-    unsigned char *data=malloc(READ_LIMIT+1);
-    if (!data) { close(fd); return -53; }
-    size_t size=0;
-    int64_t result=WORKSPACE_LIMIT;
-    while (size<=READ_LIMIT) {
-        ssize_t got=read(fd,data+size,READ_LIMIT+1-size);
-        if (got<0 && errno==EINTR) continue;
-        if (got<0) { result=WORKSPACE_IO; break; }
-        if (!got) { result=laxis_native_startup_literal_text(env,data,(int64_t)size); break; }
-        size+=(size_t)got;
-    }
-    close(fd);
-    free(data);
-    return result;
-}
-
-/* Only the private compiled LAXIS asset gate calls this transport. It is
- * not a source-read or guest primitive. */
-INTERNAL int64_t laxis_native_studio_app_asset_bytes(struct laxis_environment *env,int64_t name) {
-    const int fd=workspace_open_kind(env,name,2);
-    return fd<0 ? fd : workspace_read_owned(env,fd);
-}
-
-INTERNAL int64_t laxis_native_studio_workspace_read(struct laxis_environment *env,int64_t path) {
-    const int fd=workspace_open(env,path);
-    if (fd<0) return fd;
-    /* Share immutable linked bytes by value only after an exact bounded read.
-     * An edited file still follows normal path, size and allocation rules. */
-    struct stat info;
-    if (env->studio_source_bytes && env->studio_source_length>0 &&
-        env->studio_source_length<=READ_LIMIT && fstat(fd,&info)==0 &&
-        info.st_size==env->studio_source_length) {
-        const int exact=same_workspace_bytes(fd,env->studio_source_bytes,
-            (size_t)env->studio_source_length);
-        if (exact!=0 || lseek(fd,0,SEEK_SET)!=0) {
-            close(fd);
-            return exact>0 ? laxis_native_studio_source(env) : WORKSPACE_IO;
-        }
-    }
-    return workspace_read_owned(env,fd);
 }
 
 static int workspace_directory(int fd,const char *name) {
@@ -205,19 +91,6 @@ INTERNAL int64_t laxis_native_studio_workspace_entry_mode(struct laxis_environme
     close(parent);
     if (status<0) return error==ENOENT ? WORKSPACE_MISSING : WORKSPACE_IO;
     return info.st_mode;
-}
-
-static int same_workspace_bytes(int fd,const unsigned char *data,size_t size) {
-    unsigned char chunk[4096];
-    size_t offset=0;
-    for (;;) {
-        ssize_t got=read(fd,chunk,sizeof(chunk));
-        if (got<0 && errno==EINTR) continue;
-        if (got<0) return WORKSPACE_IO;
-        if (!got) return offset==size;
-        if ((size_t)got>size-offset || memcmp(chunk,data+offset,(size_t)got)) return 0;
-        offset+=(size_t)got;
-    }
 }
 
 static int sync_workspace_fd(int fd) {
@@ -268,7 +141,7 @@ static int64_t workspace_write_kind(struct laxis_environment *env,
     if (old>=0) {
         struct stat info;
         status=fstat(old,&info)==0 && S_ISREG(info.st_mode)
-            ? same_workspace_bytes(old,text.data,(size_t)text.length) : WORKSPACE_IO;
+            ? laxis_native_studio_workspace_same_bytes(old,text.data,(size_t)text.length) : WORKSPACE_IO;
         close(old);
     } else status=errno==ENOENT ? 0 : WORKSPACE_IO;
     if (status==0) status=atomic_workspace_write(parent,leaf,text.data,(size_t)text.length);
@@ -324,9 +197,9 @@ INTERNAL int64_t laxis_native_studio_assembly_matches(struct laxis_environment *
     if (!env || !env->arena || env->open || !env->studio_entry_fd_plus_one) return -50;
     const struct text_view text=laxis_arena_text_view(env->arena,expected);
     if (!text.data || text.length>READ_LIMIT) return -52;
-    const int fd=workspace_open_kind(env,path,1);
+    const int fd=laxis_native_studio_workspace_open_kind(env,path,1);
     if (fd<0) return laxis_native_startup_bool(env,0);
-    const int matches=same_workspace_bytes(fd,text.data,(size_t)text.length);
+    const int matches=laxis_native_studio_workspace_same_bytes(fd,text.data,(size_t)text.length);
     close(fd);
     return laxis_native_startup_bool(env,matches==1);
 }

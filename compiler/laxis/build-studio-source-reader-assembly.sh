@@ -19,7 +19,7 @@ trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 {
     for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
-        closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+        closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend studio-workspace-read-owner-emitter; do
         cat -- "$root/integrated/managed/arm64-$unit.lxs"; printf '\n'
     done
     cat <<'LXS'
@@ -236,6 +236,8 @@ elif [[ $profile == active ]]; then
 elif [[ $profile == workspace-enumeration ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-workspace-enumeration "($(cat "$root/android-runtime/studio-workspace-enumeration.lxs")
 )" > generated.S
+    "$bootstrap" call-task "$work/compiler.lxs" emit-workspace-read-owner "($(cat "$root/android-runtime/studio-workspace-read-owner.lxs")
+)" >> generated.S
 elif [[ $profile == heap-live-test ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-heap-live-test "($(cat "$root/native_circular_cons.lxs")
 )" "($(cat "$root"/android-runtime/native_heap_{mark,roots}.lxs "$root/tests/native-heap-live-owner-fixture.lxs")

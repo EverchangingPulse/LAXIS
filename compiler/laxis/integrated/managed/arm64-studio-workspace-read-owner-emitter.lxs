@@ -1,0 +1,49 @@
+(defn workspace-owner-abi (name argc scratch)
+    (let ((public (at name 0)) (target (at name 1)) (reg (at '("x3" "x2") (- 3 argc))))
+        (text+ ".p2align 2\n.global " public "\n.hidden " public "\n" public ":\n"
+            "    stp x29,x30,[sp,#-16]!\n"
+            "    sub sp,sp,#" scratch "\n    mov " reg ",sp\n"
+            "    bl laxis_reader_workspace_owner_" target "\n"
+            "    add sp,sp,#" scratch "\n    ldp x29,x30,[sp],#16\n    ret\n")))
+
+(defn emit-workspace-read-owner (src)
+    (list true
+        (text+
+            (arm64-standalone-reader-unit (read src)
+                '((workspace_owner_word 2 "laxis_workspace_owner_word")
+
+                  (workspace_owner_entry_fd 1 "laxis_workspace_listing_fd")
+                  (workspace_owner_get_mode 1 "laxis_workspace_listing_mode")
+                  (workspace_owner_os_open 4 "laxis_workspace_listing_openat")
+                  (workspace_owner_os_stat 2 "laxis_workspace_owner_stat")
+                  (workspace_owner_os_statat 4 "laxis_workspace_listing_fstatat")
+                  (workspace_owner_errno 0 "laxis_workspace_listing_error")
+                  (workspace_owner_byte_store 3 "laxis_workspace_listing_put_byte")
+                  (workspace_owner_slash 2 "strchr")
+                  (workspace_owner_close 1 "close")
+                  (workspace_owner_os_read 3 "read")
+                  (workspace_owner_alloc 1 "malloc")
+                  (workspace_owner_free 1 "free")
+                  (workspace_owner_equal 3 "memcmp")
+                  (workspace_owner_seek 3 "lseek")
+                  (workspace_owner_compare_bytes 3 "laxis_native_studio_workspace_same_bytes")
+                  (workspace_owner_path 4 "laxis_native_studio_workspace_path")
+                  (workspace_owner_bool 2 "laxis_native_startup_bool")
+                  (workspace_owner_text 3 "laxis_native_startup_literal_text")
+                  (workspace_owner_linked_source 1 "laxis_native_studio_source")))
+            ".text\n"
+            (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_workspace_owner_" name "\n"))
+                '("openat" "stat" "close_child" "walk_open" "open" "present" "asset_present"
+                  "leaf_safe" "walk_safe" "safe" "read_retry" "read_body" "read_owned" "compare"
+                  "match_source" "read" "asset_bytes")))
+            (workspace-owner-abi '("laxis_native_studio_workspace_open_kind" "open") 3 "384")
+            (workspace-owner-abi '("laxis_native_studio_workspace_present" "present") 2 "384")
+            (workspace-owner-abi '("laxis_native_studio_app_asset_present" "asset_present") 2 "384")
+            (workspace-owner-abi '("laxis_native_studio_workspace_safe" "safe") 2 "384")
+            (workspace-owner-abi '("laxis_native_studio_workspace_read" "read") 2 "384")
+            (workspace-owner-abi '("laxis_native_studio_app_asset_bytes" "asset_bytes") 2 "384")
+            (workspace-owner-abi '("laxis_native_studio_workspace_same_bytes" "compare") 3 "4096")
+            ".p2align 2\n.hidden laxis_workspace_owner_word\nlaxis_workspace_owner_word:\n"
+            "    ldr x0,[x0,x1,lsl #3]\n    ret\n"
+            ".p2align 2\n.hidden laxis_workspace_owner_stat\nlaxis_workspace_owner_stat:\n"
+            "    str x30,[sp,#-16]!\n    bl fstat\n    sxtw x0,w0\n    ldr x30,[sp],#16\n    ret\n")))

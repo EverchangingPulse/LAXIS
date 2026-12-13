@@ -1,0 +1,129 @@
+; Native confined file reads. The ABI veneer supplies a 256-byte path
+; followed by one 128-byte AArch64 Bionic stat. No path escapes this owner.
+(defn workspace_owner_openat ((parent :i64) (part :i64) (flags :i64)) :i64
+    (let ((fd (workspace_owner_os_open parent part flags 0)))
+        (if (< fd 0)
+            (if (= (workspace_owner_errno) 4)
+                (workspace_owner_openat parent part flags)
+                (if (= (workspace_owner_errno) 2) -62 -63))
+            fd)))
+
+(defn workspace_owner_stat ((fd :i64) (info :i64)) :i64
+    (let ((status (workspace_owner_os_stat fd info)))
+        (if (if (< status 0) (= (workspace_owner_errno) 4) 0)
+            (workspace_owner_stat fd info) status)))
+
+(defn workspace_owner_close_child ((root :i64) (parent :i64)) :i64
+    (if (= root parent) 0 (workspace_owner_close parent)))
+
+(defn workspace_owner_walk_open ((root :i64) (parent :i64) (part :i64) (info :i64)) :i64
+    (let ((slash (workspace_owner_slash part 47)))
+        (let ((terminated (if (= slash 0) 0 (workspace_owner_byte_store slash 0 0))))
+            ; O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, plus O_DIRECTORY for ancestors.
+            (let ((fd (workspace_owner_openat parent part (if (= slash 0) 559104 575488))))
+                (let ((closed (workspace_owner_close_child root parent)))
+                    (if (< fd 0) fd
+                        (if (= slash 0)
+                            (if (if (= (workspace_owner_stat fd info) 0)
+                                    (= (bit-and (workspace_owner_get_mode info) 61440) 32768) 0)
+                                fd
+                                (let ((released (workspace_owner_close fd))) -63))
+                            (workspace_owner_walk_open root fd (+ slash 1) info))))))))
+
+(defn workspace_owner_open ((env :i64) (name :i64) (lane :i64) (scratch :i64)) :i64
+    (let ((valid (workspace_owner_path env name scratch lane)))
+        (if (< valid 0) valid
+            (let ((root (- (workspace_owner_entry_fd env) 1)))
+                (workspace_owner_walk_open root root scratch (+ scratch 256))))))
+
+(defn workspace_owner_present ((env :i64) (name :i64) (scratch :i64)) :i64
+    (let ((fd (workspace_owner_open env name 0 scratch)))
+        (if (< fd 0)
+            (if (= fd -62) (workspace_owner_bool env 0) fd)
+            (let ((closed (workspace_owner_close fd))) (workspace_owner_bool env 1)))))
+
+(defn workspace_owner_asset_present ((env :i64) (name :i64) (scratch :i64)) :i64
+    (if (if (= env 0) 0
+            (if (= (workspace_owner_word env 0) 0) 0
+                (if (= (workspace_owner_word env 9) 0)
+                    (= (= (workspace_owner_entry_fd env) 0) 0) 0)))
+        (let ((fd (workspace_owner_open env name 2 scratch)))
+            (if (< fd 0) (workspace_owner_bool env 0)
+                (let ((closed (workspace_owner_close fd))) (workspace_owner_bool env 1))))
+        -50))
+
+(defn workspace_owner_leaf_safe ((fd :i64) (part :i64) (info :i64)) :i64
+    (let ((status (workspace_owner_os_statat fd part info 256)))
+        (if (= status 0) (= (= (bit-and (workspace_owner_get_mode info) 61440) 40960) 0)
+            (if (= (workspace_owner_errno) 4)
+                (workspace_owner_leaf_safe fd part info)
+                (= (workspace_owner_errno) 2)))))
+
+(defn workspace_owner_walk_safe ((root :i64) (parent :i64) (part :i64) (info :i64)) :i64
+    (let ((slash (workspace_owner_slash part 47)))
+        (if (= slash 0)
+            (let ((status (workspace_owner_leaf_safe parent part info)))
+                (let ((closed (workspace_owner_close_child root parent))) status))
+            (let ((terminated (workspace_owner_byte_store slash 0 0)))
+                (let ((fd (workspace_owner_openat parent part 573440)))
+                    (let ((closed (workspace_owner_close_child root parent)))
+                        (if (< fd 0) (= fd -62)
+                            (workspace_owner_walk_safe root fd (+ slash 1) info))))))))
+
+(defn workspace_owner_safe ((env :i64) (name :i64) (scratch :i64)) :i64
+    (let ((valid (workspace_owner_path env name scratch 0)))
+        (if (< valid 0) (if (= valid -61) (workspace_owner_bool env 0) valid)
+            (let ((root (- (workspace_owner_entry_fd env) 1)))
+                (workspace_owner_bool env (workspace_owner_walk_safe root root scratch (+ scratch 256)))))))
+
+(defn workspace_owner_read_retry ((fd :i64) (buffer :i64) (length :i64)) :i64
+    (let ((got (workspace_owner_os_read fd buffer length)))
+        (if (if (< got 0) (= (workspace_owner_errno) 4) 0)
+            (workspace_owner_read_retry fd buffer length)
+            (if (< got 0) -63 got))))
+
+(defn workspace_owner_read_body ((env :i64) (fd :i64) (data :i64) (offset :i64)) :i64
+    (if (< offset 1048577)
+        (let ((got (workspace_owner_read_retry fd (+ data offset) (- 1048577 offset))))
+            (if (< got 0) got
+                (if (= got 0) (workspace_owner_text env data offset)
+                    (workspace_owner_read_body env fd data (+ offset got)))))
+        -64))
+
+(defn workspace_owner_read_owned ((env :i64) (fd :i64)) :i64
+    (let ((data (workspace_owner_alloc 1048577)))
+        (if (= data 0) (let ((closed (workspace_owner_close fd))) -53)
+            (let ((value (workspace_owner_read_body env fd data 0)))
+                (let ((closed (workspace_owner_close fd)) (released (workspace_owner_free data))) value)))))
+
+(defn workspace_owner_compare ((fd :i64) (data :i64) (remaining :i64) (scratch :i64)) :i64
+    (let ((got (workspace_owner_read_retry fd scratch 4096)))
+        (if (< got 0) got
+            (if (= got 0) (= remaining 0)
+                (if (if (< remaining got) 0 (= (workspace_owner_equal scratch data got) 0))
+                    (workspace_owner_compare fd (+ data got) (- remaining got) scratch)
+                    0)))))
+
+(defn workspace_owner_match_source ((env :i64) (fd :i64) (info :i64)) :i64
+    (let ((source (workspace_owner_word env 18)) (length (workspace_owner_word env 19)))
+        (if (if (= source 0) 0 (if (< 0 length) (< length 1048577) 0))
+            (if (if (= (workspace_owner_os_stat fd info) 0)
+                    (= (workspace_owner_word info 6) length) 0)
+                (let ((exact (workspace_owner_compare_bytes fd source length)))
+                    (if (= exact 0)
+                        (if (= (workspace_owner_seek fd 0 0) 0) 0 -63)
+                        exact))
+                0)
+            0)))
+
+(defn workspace_owner_read ((env :i64) (name :i64) (scratch :i64)) :i64
+    (let ((fd (workspace_owner_open env name 0 scratch)))
+        (if (< fd 0) fd
+            (let ((match (workspace_owner_match_source env fd (+ scratch 256))))
+                (if (= match 0) (workspace_owner_read_owned env fd)
+                    (let ((closed (workspace_owner_close fd)))
+                        (if (< match 0) -63 (workspace_owner_linked_source env))))))))
+
+(defn workspace_owner_asset_bytes ((env :i64) (name :i64) (scratch :i64)) :i64
+    (let ((fd (workspace_owner_open env name 2 scratch)))
+        (if (< fd 0) fd (workspace_owner_read_owned env fd))))
