@@ -55,7 +55,6 @@ set_target_properties(laxis_android_runtime_bindings PROPERTIES
 
 add_library(laxis_android_linked_calls STATIC
     "${CMAKE_CURRENT_LIST_DIR}/linked-calls-generated.S"
-    "${CMAKE_CURRENT_LIST_DIR}/linked-calls-transport.c"
     "${CMAKE_CURRENT_LIST_DIR}/linked-function-slots.S")
 target_link_libraries(laxis_android_linked_calls PRIVATE laxis_android_runtime_bindings)
 set_target_properties(laxis_android_linked_calls PROPERTIES

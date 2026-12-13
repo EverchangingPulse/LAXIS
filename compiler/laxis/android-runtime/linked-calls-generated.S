@@ -1093,4 +1093,145 @@ laxis_reader_linked_call:
     ldp x29, x30, [sp], #16
     ret
 .size laxis_reader_linked_call, .-laxis_reader_linked_call
+.p2align 2
+.global laxis_reader_linked_call_expected
+.type laxis_reader_linked_call_expected,%function
+laxis_reader_linked_call_expected:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+.Llaxis_reader_linked_call_expected_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_linked_call
+    add sp, sp, #80
+    b .Llaxis_reader_linked_call_expected_body_return
+.Llaxis_reader_linked_call_expected_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_linked_call_expected, .-laxis_reader_linked_call_expected
+.p2align 2
+.global laxis_reader_linked_call_binding
+.type laxis_reader_linked_call_binding,%function
+laxis_reader_linked_call_binding:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
+    str x6, [sp, #-16]!
+    str x7, [sp, #-16]!
+.Llaxis_reader_linked_call_binding_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_environment_lookup
+    add sp, sp, #80
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_linked_call_binding_lf
+    sub x9, x29, #144
+    ldr x0, [x9]
+    b .Llaxis_reader_linked_call_binding_body_return
+.Llaxis_reader_linked_call_binding_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_linked_arg
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_linked_call
+    add sp, sp, #80
+    b .Llaxis_reader_linked_call_binding_body_return
+.Llaxis_reader_linked_call_binding_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_linked_call_binding, .-laxis_reader_linked_call_binding
 .section .note.GNU-stack,"",%progbits
+
+.text
+.p2align 2
+.global laxis_linked_arg
+.hidden laxis_linked_arg
+.type laxis_linked_arg,%function
+laxis_linked_arg:
+    ldr x0,[x0,x1,lsl #3]
+    ret
+.size laxis_linked_arg, .-laxis_linked_arg
+.global laxis_linked_primitive_new
+.set laxis_linked_primitive_new,laxis_reader_linked_function_new
+.global laxis_linked_call_expected
+.set laxis_linked_call_expected,laxis_reader_linked_call_expected
+.global laxis_linked_call_binding
+.set laxis_linked_call_binding,laxis_reader_linked_call_binding

@@ -75,3 +75,15 @@
                 -41)
             -40)
         -40))
+
+; Shared verified-data and native Studio entry points. Resolve the active
+; lexical binding before checking its fixed linker ID or touching arguments.
+(defn linked_call_expected ((arena :i64) (function :i64) (id :i64)
+                           (args :i64) (argc :i64)) :i64
+    (linked_call arena function id argc args))
+
+(defn linked_call_binding ((env :i64) (frame :i64) (name :i64) (length :i64)
+                          (id :i64) (args :i64) (argc :i64) (preview :i64)) :i64
+    (let ((function (linked_lookup env frame name length preview)))
+        (if (< function 0) function
+            (linked_call (linked_arg env 0) function id argc args))))
