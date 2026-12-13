@@ -1,6 +1,136 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-diagnostics.sh"
+if [[ ${1:-} == --packed-object ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --packed-object LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    boot=$(realpath -- "$2")
+    bin=$(realpath -- "$3")/toolchains/llvm/prebuilt/linux-x86_64/bin
+    clang="$bin/aarch64-linux-android26-clang"
+    runner=$(realpath -- "$4")
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-packed-object-proof "$boot" "$work/object.S"
+    "$clang" -static "$work/object.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -lz -o "$work/packed-object"
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-pack-index-proof "$boot" "$work/binder.S"
+    "$clang" -static "$work/binder.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -o "$work/binder"
+    "$clang" -Wl,--no-undefined,-z,max-page-size=16384 "$work/object.S" -lz -o "$work/android-pie"
+    "$bin/llvm-readelf" --dynamic "$work/android-pie" > "$work/shared"
+    grep -Fq 'Shared library: [libz.so]' "$work/shared"
+    ! grep -Eq 'Shared library:.*(libc\+\+|libstdc)' "$work/shared"
+    export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    for algo in sha1 sha256; do
+        dir="$work/$algo"
+        width=20; [[ $algo == sha1 ]] || width=32
+        git init -q --template= -b main --object-format="$algo" -- "$dir"
+        (
+            cd -- "$dir"
+            git config user.name Fixture
+            git config user.email native-fixture@example.invalid
+            seq 1 8000 > data; : > empty
+            empty_oid=$(git hash-object empty)
+            git add data empty && git commit -qm base
+            printf 'new line\n' >> data
+            git add data && git commit -qm next
+            git tag -am fixture current-tag
+            packdir=.git/objects/pack
+            mkdir -p "$packdir"
+            run() { "$runner" "$work/packed-object" "$algo" "$pack" "$1"; }
+            expect_fail() {
+                local expected="$1" rc=0
+                run "$2" > "$work/actual" || rc=$?
+                [[ "$rc" == "$expected" && ! -s "$work/actual" ]]
+            }
+            pack=$(git pack-objects --window=0 --all "$packdir/pack")
+            git show-index --object-format="$algo" < "$packdir/pack-$pack.idx" > "$work/rows"
+            : > "$work/kinds"
+            while read -r offset oid crc; do
+                kind=$(git cat-file -t "$oid")
+                printf '%s\n' "$kind" >> "$work/kinds"
+                printf '%s %s\n' "$kind" "$(git cat-file -s "$oid")" > "$work/expected"
+                git cat-file "$kind" "$oid" >> "$work/expected"
+                run "$oid" > "$work/actual"
+                cmp -- "$work/expected" "$work/actual"
+            done < "$work/rows"
+            [[ $(sort -u "$work/kinds" | tr '\n' ' ') == 'blob commit tag tree ' ]]
+            printf 'blob 0\n' > "$work/expected"; run "$empty_oid" > "$work/actual"
+            cmp -- "$work/expected" "$work/actual"
+            rm -- "$packdir/pack-$pack.idx" "$packdir/pack-$pack.pack"
+            for flag in --delta-base-offset --no-delta-base-offset; do
+                pack=$(git pack-objects "$flag" --all "$packdir/pack")
+                git verify-pack -v -- "$packdir/pack-$pack.idx" > "$work/verify"
+                git show-index --object-format="$algo" < "$packdir/pack-$pack.idx" > "$work/rows"
+                delta_oid=$(awk 'NF==7 {print $1; exit}' "$work/verify")
+                [[ -n "$delta_oid" ]]
+                offset=$(awk -v oid="$delta_oid" '$2==oid {print $1}' "$work/rows")
+                byte=$(od -An -tu1 -N1 -j "$offset" -- "$packdir/pack-$pack.pack")
+                kind=$(( (byte >> 4) & 7 ))
+                if [[ $flag == --delta-base-offset ]]; then [[ $kind == 6 ]]; else [[ $kind == 7 ]]; fi
+                expect_fail 5 "$delta_oid"
+                rm -- "$packdir/pack-$pack.idx" "$packdir/pack-$pack.pack"
+            done
+            # One-entry index with a rehashed but false OID, actual pack unchanged.
+            pack=$(printf '%s\n' "$empty_oid" | git pack-objects "$packdir/pack")
+            idx="$packdir/pack-$pack.idx"
+            size=$(wc -c < "$idx")
+            last=$((1032 + width - 1))
+            old=$(od -An -tu1 -N1 -j "$last" -- "$idx")
+            new=$(printf '%02x' "$((old ^ 1))")
+            false_oid="${empty_oid:0:${#empty_oid}-2}$new"
+            head -c "$((size-width))" "$idx" > "$work/false-idx"
+            printf '%b' "\x$new" | dd of="$work/false-idx" bs=1 seek="$last" conv=notrunc status=none
+            chmod u+w "$idx"
+            cat "$work/false-idx" > "$idx"
+            openssl dgst "-$algo" -binary "$work/false-idx" >> "$idx"
+            expect_fail 3 "$false_oid"
+            expect_fail 1 "$empty_oid"
+            # Re-hash synthetic one-record packs and indexes after mutating
+            # their compressed member. The real binder should pass, while
+            # the ordinary-object parser must reject each internal format.
+            old_pack="$packdir/pack-$pack.pack"
+            head -c 12 "$old_pack" > "$work/pack-header"
+            packed_size=$(wc -c < "$old_pack")
+            dd if="$old_pack" bs=1 skip=13 count="$((packed_size-width-13))" status=none > "$work/member-z"
+            one_member() {
+                local x crc pos
+                printf '%b' "$1" > "$work/member"
+                cat "$work/member-z" >> "$work/member"
+                printf '%b' "$2" >> "$work/member"
+                cat "$work/pack-header" "$work/member" > "$work/body"
+                pack=$(openssl dgst "-$algo" "$work/body" | awk '{print $NF}')
+                cat "$work/body" > "$packdir/pack-$pack.pack"
+                openssl dgst "-$algo" -binary "$work/body" >> "$packdir/pack-$pack.pack"
+                cp "$work/false-idx" "$work/idx-body"
+                printf '%b' "\x$(printf '%02x' "$old")" | dd of="$work/idx-body" bs=1 seek="$last" conv=notrunc status=none
+                # gzip trailer gives standard IEEE CRC32 in little endian.
+                crc=$(gzip -n -c "$work/member" | tail -c8 | od -An -N4 -tx1)
+                read -ra x <<< "$crc"
+                for pos in 0 1 2 3; do
+                    printf '%b' "\x${x[3-pos]}" |
+                        dd of="$work/idx-body" bs=1 seek="$((1032+width+pos))" conv=notrunc status=none
+                done
+                openssl dgst "-$algo" -binary "$work/body" |
+                    dd of="$work/idx-body" bs=1 seek="$((size-2*width))" conv=notrunc status=none
+                cat "$work/idx-body" > "$packdir/pack-$pack.idx"
+                openssl dgst "-$algo" -binary "$work/idx-body" >> "$packdir/pack-$pack.idx"
+                "$runner" "$work/binder" "$algo" "$pack" "$empty_oid" bind > "$work/actual"
+                printf '12 %s\n' "$(wc -c < "$work/member")" > "$work/expected"
+                cmp -- "$work/expected" "$work/actual"
+                expect_fail 3 "$empty_oid"
+            }
+            one_member '\120' ''       # reserved type 5
+            one_member '\260\000' ''  # nonminimal size continuation
+            one_member '\260\200\200\177' '' # size over the cap
+            one_member '\061' ''        # declares one byte, stream yields zero
+            one_member '\060' '\000'    # valid stream plus trailing input
+
+        )
+    done
+    printf '%s\n' 'Verified ordinary SHA-1/SHA-256 packed objects and explicit OFS/REF delta refusal.'
+    exit 0
+fi
 if [[ ${1:-} == --pack-index-v2 ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --pack-index-v2 LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")/.." && pwd)

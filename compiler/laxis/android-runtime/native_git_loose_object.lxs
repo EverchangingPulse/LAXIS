@@ -47,25 +47,8 @@
             0)))
 
 (defn git_loose_inflate_exact ((work :i64) (size :i64)) :i64
-    ; Documented LP64 NDK z_stream: 112 bytes; next_in/avail_in/total_in
-    ; offsets 0/8/16, next_out/avail_out/total_out offsets 24/32/40.
-    ; Zero all fields including allocator callbacks and uInt padding.
-    (if (if (< 0 size) (< size 1048577) 0)
-        (let ((stream (+ work 2098688)))
-            (let ((zeroed (git_loose_byte stream 0 112))
-                  (input (word_buffer_set stream 0 14 (+ work 1048576)))
-                  (available (word_buffer_set stream 1 14 size))
-                  (output (word_buffer_set stream 3 14 work))
-                  (capacity (word_buffer_set stream 4 14 1048576)))
-                (if (= (git_loose_inflate_init stream (git_loose_zlib_version) 112) 0)
-                    (let ((status (git_loose_inflate stream 4)))
-                        (let ((consumed (word_buffer_get stream 2 14))
-                              (written (word_buffer_get stream 5 14))
-                              (released (git_loose_inflate_end stream)))
-                            (if (if (= status 1) (if (= released 0) (= consumed size) 0) 0)
-                                (if (if (< 0 written) (< written 1048577) 0) written -1) -1)))
-                    -1)))
-        -1))
+    (let ((n (git_object_inflate_exact (+ work 1048576) size work 1048576 (+ work 2098688))))
+        (if (< 0 n) n -1)))
 
 (defn git_loose_kind ((p :i64) (n :i64)) :i64
     (if (= n 4)

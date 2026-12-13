@@ -1,0 +1,73 @@
+; Native ordinary packed objects. Consume only a successfully bound member.
+; Separate work >= 1052672 bytes. On success words at +1048576 are kind,
+; payload byte offset and length. Delta kinds 6/7 return 5; no object published.
+; Binary type numbers are Git's (commit 1, tree 2, blob 3, tag 4).
+(defn git_packed_size_tail ((p :i64) (end :i64) (header :i64)
+                            (size :i64) (factor :i64)) :i64
+    (if (if (< p end) (< factor 1048577) 0)
+        (let ((b (literal_byte p 0)))
+            (let ((digit (bit-and b 127)))
+                (let ((n (+ size (* digit factor))))
+                    (if (< n 1048577)
+                        (if (< b 128)
+                            (if (< 0 digit)
+                                (let ((a (word_buffer_set header 1 3 (+ p 1)))
+                                      (v (word_buffer_set header 2 3 n))) 0)
+                                3)
+                            (git_packed_size_tail (+ p 1) end header n (* factor 128)))
+                        3))))
+        3))
+
+(defn git_packed_header ((p :i64) (end :i64) (header :i64)) :i64
+    (if (< p end)
+        (let ((b (literal_byte p 0)))
+            (let ((kind (bit-and (word_div b 16) 7)) (size (bit-and b 15)))
+                (if (if (< 0 kind) (< kind 5) 0)
+                    (let ((a (word_buffer_set header 0 3 kind)))
+                        (if (< b 128)
+                            (let ((q (word_buffer_set header 1 3 (+ p 1)))
+                                  (n (word_buffer_set header 2 3 size))) 0)
+                            (git_packed_size_tail (+ p 1) end header size 16)))
+                    (if (< 5 kind) 5 3))))
+        3))
+
+(defn git_packed_hash_matches ((work :i64) (size :i64) (width :i64) (oid :i64)) :i64
+    (let ((scratch (+ work 1048704)) (digest (+ work 1049472)))
+        (let ((status (if (= width 20) (git_sha1_packed work size scratch digest)
+                                     (request_sha256_packed work size scratch digest))))
+            (if (= status 0) (git_index_words_match digest oid 0 (word_div width 4)) 0))))
+
+(defn git_packed_verified_body ((header :i64) (work :i64) (end :i64)
+                                (width :i64) (oid :i64)) :i64
+    (let ((kind (word_buffer_get header 0 3)) (start (word_buffer_get header 1 3))
+          (n (word_buffer_get header 2 3)))
+        ; snprintf excludes its terminating NUL, which belongs to the Git envelope.
+        (let ((prefix (+ 1 (git_packed_format work 32 (git_packed_literal 4)
+                            (git_packed_literal (- kind 1)) n))))
+            (if (if (< 1 prefix) (if (< prefix 33) (< (+ prefix n) 1048577) 0) 0)
+                (let ((actual (git_object_inflate_exact start (- end start) (+ work prefix)
+                                        (if (= n 0) 1 n) (+ work 1049856))))
+                    (if (if (= actual n) (git_packed_hash_matches work (+ prefix n) width oid) 0)
+                        (let ((state (+ work 1048576)))
+                            (let ((a (word_buffer_set state 0 3 kind))
+                                  (b (word_buffer_set state 1 3 prefix))
+                                  (c (word_buffer_set state 2 3 n))) 0))
+                        3))
+                3))))
+
+(defn git_packed_object_descriptor_owned ((root :i64) (pack :i64) (oid :i64)
+                                           (width :i64) (index :i64) (bound :i64)
+                                           (work :i64)) :i64
+    (let ((state (+ work 1048576)))
+        (let ((a (word_buffer_set state 0 3 0)) (b (word_buffer_set state 1 3 0))
+              (c (word_buffer_set state 2 3 0))
+              (binding (git_pack_bind_descriptor_owned root pack oid width index bound)))
+            (if (= binding 0)
+                (let ((span (+ bound 1048576)) (header (+ work 1049600)))
+                    (let ((start (+ bound (word_buffer_get span 0 2))))
+                        (let ((end (+ start (word_buffer_get span 1 2))))
+                            (let ((decoded (git_packed_header start end header)))
+                                (if (= decoded 0)
+                                    (git_packed_verified_body header work end width oid)
+                                    decoded)))))
+                binding))))

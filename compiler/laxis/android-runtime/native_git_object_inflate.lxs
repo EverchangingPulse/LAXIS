@@ -1,0 +1,22 @@
+; Shared strict zlib member primitive for Git object readers.
+(defn git_object_inflate_exact ((in :i64) (size :i64) (out :i64)
+                                (cap :i64) (stream :i64)) :i64
+    ; Documented LP64 NDK z_stream: 112 bytes; next_in/avail_in/total_in
+    ; offsets 0/8/16, next_out/avail_out/total_out offsets 24/32/40.
+    ; Zero all fields including allocator callbacks and uInt padding.
+    (if (if (if (< 0 size) (< size 1048577) 0)
+            (if (< 0 cap) (< cap 1048577) 0) 0)
+            (let ((zeroed (git_loose_byte stream 0 112))
+                  (input (word_buffer_set stream 0 14 in))
+                  (available (word_buffer_set stream 1 14 size))
+                  (output (word_buffer_set stream 3 14 out))
+                  (capacity (word_buffer_set stream 4 14 cap)))
+                (if (= (git_loose_inflate_init stream (git_loose_zlib_version) 112) 0)
+                    (let ((status (git_loose_inflate stream 4)))
+                        (let ((consumed (word_buffer_get stream 2 14))
+                              (written (word_buffer_get stream 5 14))
+                              (released (git_loose_inflate_end stream)))
+                            (if (if (= status 1) (if (= released 0) (= consumed size) 0) 0)
+                                (if (if (< -1 written) (< written (+ cap 1)) 0) written -1) -1)))
+                    -1))
+        -1))
