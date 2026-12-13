@@ -1,0 +1,19 @@
+; Multiplication shares the two-word format used by add/sub. Before the
+; product, both operands still have at most 64 significant bits. Restore
+; these normalized words and multiply them without a binary64 conversion.
+(defn wide_real_mul ((env :i64) (left :i64) (right :i64) (left_real :i64)
+                     (right_real :i64) (scratch :i64)) :i64
+    (let ((a scratch) (b (+ scratch 32)) (result (+ scratch 64)))
+        (let ((decoded_a (wide_real_decode a left left_real)) (decoded_b (wide_real_decode b right right_real)))
+            (let ((ea (wide_real_load (+ a 16))) (eb (wide_real_load (+ b 16))))
+                (if (if (wide_real_valid_exponent ea) (wide_real_valid_exponent eb) 0)
+                    (let ((negative (bit-xor (wide_real_load (+ a 24)) (wide_real_load (+ b 24)))))
+                        (if (if (wide_real_zero ea) 1 (wide_real_zero eb))
+                            (wide_real_box_result env (if negative -9223372036854775808 0))
+                            (let ((product (wide_real_mul_limbs a b result)))
+                                (let ((normalized (wide_real_normalize_result result (+ ea eb) negative)))
+                                    ; Android's prior 113-bit multiply, unlike add/sub, always
+                                    ; rounded to nearest-even and did not publish an inexact flag.
+                                    (let ((rounded (wide_real_round_quad result 0 0)))
+                                        (wide_real_box_result env (wide_real_pack_ieee result)))))))
+                    -59)))))

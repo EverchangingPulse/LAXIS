@@ -42,16 +42,31 @@
             (if (= mode 1) (= sign 0)
                 (if (= mode 2) sign 0)))))
 
-(defn wide_real_round_quad ((result :i64) (mode :i64)) :i64
+(defn wide_real_round_quad ((result :i64) (mode :i64) (notify :i64)) :i64
     (let ((lo (wide_real_load result)) (exp (wide_real_load (+ result 16)))
           (sign (wide_real_load (+ result 24))))
         (if (wide_real_zero exp) 0
             (let ((discard (bit-and lo 16383)))
-                (let ((notified (if (= discard 0) 0 (wide_real_inexact))))
+                (let ((notified (if (if (= discard 0) 0 notify) (wide_real_inexact) 0)))
                     (if (wide_real_round_up sign mode discard 8192 (bit-and (wide_real_lsr lo 14) 1))
                         (let ((rounded (wide_real_quad_up result)))
                             (wide_real_normalize_result result exp sign))
                         (wide_real_store result (bit-and lo -16384))))))))
+
+(defn wide_real_pack_finite ((result :i64) (exp :i64) (sign :i64)) :i64
+    (let ((hi (wide_real_load (+ result 8))) (lo (wide_real_load result)))
+        (if (< exp -1075) sign
+            (if (= exp -1075)
+                ; At exactly half the smallest subnormal, zero is even.
+                (bit-or sign (if (= hi 4611686018427387904) (= (= lo 0) 0) 1))
+                (let ((shift (if (< exp -1022) (- -1012 exp) 10)))
+                    (let ((q (wide_real_lsr hi shift)) (guard (wide_real_lsl 1 (- shift 1))))
+                        (let ((lost (bit-and hi (- (* guard 2) 1))))
+                            (let ((step (if (< guard lost) 1 (if (= lost guard)
+                                           (if (= lo 0) (bit-and q 1) 1) 0))))
+                                (bit-or sign (if (< exp -1022) (+ q step)
+                                    (+ (wide_real_lsl (+ exp 1023) 52)
+                                       (+ (bit-and q 4503599627370495) step))))))))))))
 
 (defn wide_real_pack_ieee ((result :i64)) :i64
     (let ((exp (wide_real_load (+ result 16)))
@@ -59,16 +74,7 @@
         (let ((sign (if negative -9223372036854775808 0)))
             (if (wide_real_zero exp) sign
                 (if (< 1023 exp) (bit-or sign 9218868437227405312)
-                    (let ((shift (if (< exp -1022) (- -1012 exp) 10))
-                          (hi (wide_real_load (+ result 8))) (lo (wide_real_load result)))
-                        (let ((q (wide_real_lsr hi shift))
-                              (guard (wide_real_lsl 1 (- shift 1))))
-                            (let ((lost (bit-and hi (- (* guard 2) 1))))
-                                (let ((step (if (< guard lost) 1 (if (= lost guard)
-                                               (if (= lo 0) (bit-and q 1) 1) 0))))
-                                    (bit-or sign (if (< exp -1022) (+ q step)
-                                        (+ (wide_real_lsl (+ exp 1023) 52)
-                                           (+ (bit-and q 4503599627370495) step)))))))))))))
+                    (wide_real_pack_finite result exp sign))))))
 
 (defn wide_real_pair_order ((a :i64) (b :i64) (ea :i64) (eb :i64)) :i64
     (if (= ea eb) (wide_real_magnitude_less a b) (< ea eb)))
@@ -98,6 +104,6 @@
                         (let ((combined (if (wide_real_pair_order a b ea eb)
                                  (wide_real_add_sorted result b a eb ea)
                                  (wide_real_add_sorted result a b ea eb))))
-                            (let ((rounded (wide_real_round_quad result mode)))
+                            (let ((rounded (wide_real_round_quad result mode 1)))
                                 (wide_real_box_result env (wide_real_pack_ieee result)))))
                     -59)))))

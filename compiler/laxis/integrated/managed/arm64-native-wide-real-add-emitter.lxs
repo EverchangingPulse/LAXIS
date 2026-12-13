@@ -18,6 +18,7 @@
                      (wide_real_shl 2 "laxis_wide_real_shl")
                      (wide_real_add_limbs 2 "laxis_wide_real_add_limbs")
                      (wide_real_sub_limbs 2 "laxis_wide_real_sub_limbs")
+                     (wide_real_mul_limbs 3 "laxis_wide_real_mul_limbs")
                      (wide_real_quad_up 1 "laxis_wide_real_quad_up")
                      (wide_real_box_result 2 "laxis_native_box_f64")))
             ".text\n"
@@ -64,6 +65,11 @@
             (wide-real-leaf "sub_limbs"
                (text+ "    ldp x2, x3, [x0]\n    ldp x4, x5, [x1]\n    subs x2, x2, x4\n"
                       "    sbc x3, x3, x5\n    stp x2, x3, [x1]\n    mov x0, xzr\n    ret\n"))
+            (wide-real-leaf "mul_limbs"
+               (text+ "    ldp x3, x4, [x0]\n    ldp x5, x6, [x1]\n"
+                      "    lsr x3, x3, #63\n    orr x4, x3, x4, lsl #1\n"
+                      "    lsr x5, x5, #63\n    orr x6, x5, x6, lsl #1\n"
+                      "    mul x3, x4, x6\n    umulh x5, x4, x6\n    stp x3, x5, [x2]\n    mov x0, xzr\n    ret\n"))
             (wide-real-leaf "quad_up"
                (text+ "    ldp x2, x3, [x0]\n    and x2, x2, #-16384\n    adds x2, x2, #4, lsl #12\n"
                       "    adc x3, x3, xzr\n    stp x2, x3, [x0]\n    mov x0, xzr\n    ret\n"))
@@ -71,4 +77,9 @@
             ".type laxis_native_add_real,%function\nlaxis_native_add_real:\n"
             "    str x30, [sp, #-112]!\n    add x6, sp, #16\n"
             "    bl laxis_reader_wide_real_add\n    ldr x30, [sp], #112\n    ret\n"
-            ".size laxis_native_add_real,.-laxis_native_add_real\n")))
+            ".size laxis_native_add_real,.-laxis_native_add_real\n"
+            ".p2align 2\n.global laxis_native_mul_real\n.hidden laxis_native_mul_real\n"
+            ".type laxis_native_mul_real,%function\nlaxis_native_mul_real:\n"
+            "    str x30, [sp, #-112]!\n    add x5, sp, #16\n"
+            "    bl laxis_reader_wide_real_mul\n    ldr x30, [sp], #112\n    ret\n"
+            ".size laxis_native_mul_real,.-laxis_native_mul_real\n")))
