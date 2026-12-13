@@ -31,7 +31,7 @@ if [[ $mode == live ]]; then
     "$bootstrap" call-task compiler.lxs emit-live-test-support "($(cat "$root"/native_circular_cons.lxs         "$root"/android-runtime/{native_circular_cons_calls,native_stack_trace,native_function_metadata}.lxs))" > support.S
     "$bootstrap" call-task compiler.lxs emit-owned-event-runtime "($(cat         "$root"/android-runtime/{event_registry,native_timer_event_layout,native_owned_event,native_owned_event_activation}.lxs))" > events.S
     bash "$root/build-native-timer-queue-assembly.sh" --live-owned-services-abi "$bootstrap" timers.S
-    "$llvm/aarch64-linux-android26-clang" -static -Wl,--no-undefined         persistence.S entry.S support.S events.S timers.S         "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c}         "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S"         -lm -o live-services
+    "$llvm/aarch64-linux-android26-clang" -static -Wl,--no-undefined         persistence.S entry.S support.S events.S timers.S         "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S}         "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S"         -lm -o live-services
     timeout 20 "$qemu" ./live-services
     echo "PASS: ARM64 stock Studio calls share a live LAXIS timer/event owner across requests without the legacy attachment"
     exit
@@ -45,7 +45,7 @@ if [[ $mode == virtual ]]; then
     # clock, event registry, or Studio/standalone lifecycle is linked.
     "$llvm/aarch64-linux-android26-clang" -static -Wl,--no-undefined \
         timers.S entry.S callbacks.S \
-        "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
+        "$root"/android-runtime/{native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S} \
         "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" \
         -lm -o owned-virtual-timer
     timeout 15 "$qemu" ./owned-virtual-timer
@@ -118,7 +118,7 @@ LXS
 "$root/build-closed-source-assembly.sh" --boxed-entries timers.lxs:due-identity,timers.lxs:due-fail,timers.lxs:invalid-arity,timers.lxs:compiled-timers,timers.lxs:compiled-events,timers.lxs:next-value,timers.lxs:timer-sequence,timers.lxs:indirect-test,timers.lxs:indirect-fail,timers.lxs:indirect-zero,timers.lxs:const-result,timers.lxs:make-handler,timers.lxs:install-later,timers.lxs:install-shared,timers.lxs:nest-handler,timers.lxs:capture-loop,timers.lxs:session-callables,timers.lxs:call-scheduler-aliases,timers.lxs:clock-shadow "$bootstrap" callbacks.S timers.lxs
 "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
     -I"$root/android-runtime" "$root/tests-android-native-timer-values.c" callbacks.S \
-    "$root"/android-runtime/{timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,timer-session.c,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,runtime-bindings-transport.c} \
+    "$root"/android-runtime/{timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,timer-session.c,event-registry.c,event-registry-generated.S,native-callables.c,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S} \
     "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" -lm -o timer-values-test
 timeout 15 "$qemu" ./timer-values-test
 

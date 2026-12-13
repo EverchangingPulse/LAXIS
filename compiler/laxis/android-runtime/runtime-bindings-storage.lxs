@@ -1,0 +1,140 @@
+; Native AArch64 environment ABI, shared with the existing arena.
+; The first twelve words are the lexical transaction state. The remaining
+; environment fields are zeroed at initialization, just like missing slots.
+(defn binding_address ((base :i64) (word :i64)) :i64 (+ base (* word 8)))
+(defn binding_get ((base :i64) (word :i64)) :i64 (binding_load (binding_address base word)))
+(defn binding_put ((base :i64) (word :i64) (value :i64)) :i64
+    (binding_store (binding_address base word) value))
+(defn binding_faddr ((env :i64) (frame :i64)) :i64 (+ (binding_get env 1) (* frame 16)))
+(defn binding_raddr ((env :i64) (row :i64)) :i64 (+ (binding_get env 2) (* row 32)))
+(defn binding_ready ((env :i64)) :i64
+    (if (= env 0) 0 (= (= (binding_get env 0) 0) 0)))
+(defn binding_capacity ((size :i64) (limit :i64)) :i64
+    (if (< 0 size) (= (< limit size) 0) 0))
+
+(defn environment_init ((env :i64) (arena :i64) (frames :i64)
+                       (frame_limit :i64) (rows :i64) (row_limit :i64)) :i64
+    (if (if (= env 0) 0 (if (= arena 0) 0 (if (= frames 0) 0 (if (= rows 0) 0
+            (if (binding_capacity frame_limit 65536) (binding_capacity row_limit 1048576) 0)))))
+        (let ((step0 (binding_zero env 0 18488))
+              (step1 (binding_put env 0 arena))
+              (step2 (binding_put env 1 frames))
+              (step3 (binding_put env 2 rows))
+              (step4 (binding_put env 3 frame_limit))
+              (step5 (binding_put env 4 row_limit))
+              (step6 (binding_put env 5 1))
+              (step7 (binding_put env 7 1))
+              (step8 (binding_put frames 0 -1))
+              (step9 (binding_put frames 1 -1)))
+            0)
+        -3))
+
+(defn storage_control ((env :i64) (field :i64)) :i64
+    (if (= field 0) (binding_get env 5)
+    (if (= field 1) (binding_get env 7)
+    (if (= field 2) (binding_get env 6)
+    (if (= field 3) (binding_get env 8)
+    (if (= field 4) (binding_get env 9)
+    (if (= field 5) (binding_get env 3)
+    (if (= field 6) (binding_get env 4) -1))))))))
+
+(defn storage_transaction ((env :i64) (op :i64)) :i64
+    (let ((arena (binding_get env 0)))
+        (if (= op 0)
+            (let ((step0 (binding_put env 10 (binding_get arena 0)))
+                  (step1 (binding_put env 11 (binding_get arena 2)))
+                  (step2 (binding_put env 9 1)))
+                0)
+            (if (= op 1)
+                (let ((step0 (binding_put env 7 (binding_get env 5)))
+                      (step1 (binding_put env 8 (binding_get env 6)))
+                      (step2 (binding_put env 9 0)))
+                    0)
+                (if (= op 2)
+                    (let ((step0 (binding_put env 5 (binding_get env 7)))
+                          (step1 (binding_put env 6 (binding_get env 8)))
+                          (step2 (binding_put arena 0 (binding_get env 10)))
+                          (step3 (binding_put arena 2 (binding_get env 11)))
+                          (step4 (binding_put env 9 0)))
+                        0)
+                    -3)))))
+
+(defn storage_restore_row ((env :i64) (row :i64)) :i64
+    (let ((record (binding_raddr env row)))
+        (binding_put (binding_faddr env (binding_get record 0)) 1 (binding_get record 3))))
+(defn storage_append_frame ((env :i64) (parent :i64)) :i64
+    (let ((index (binding_get env 5)))
+        (let ((frame (binding_faddr env index)))
+            (let ((step0 (binding_put frame 0 parent))
+                  (step1 (binding_put frame 1 -1))
+                  (step2 (binding_put env 5 (+ index 1))))
+                index))))
+(defn storage_append_row ((env :i64) (frame :i64) (name :i64) (value :i64)) :i64
+    (let ((index (binding_get env 6)) (scope (binding_faddr env frame)))
+        (let ((row (binding_raddr env index)))
+            (let ((step0 (binding_put row 0 frame))
+                  (step1 (binding_put row 1 name))
+                  (step2 (binding_put row 2 value))
+                  (step3 (binding_put row 3 (binding_get scope 1)))
+                  (step4 (binding_put scope 1 index))
+                  (step5 (binding_put env 6 (+ index 1))))
+                0))))
+(defn storage_frame ((env :i64) (frame :i64) (field :i64)) :i64
+    (binding_get (binding_faddr env frame) (if (= field 0) 0 1)))
+(defn storage_row ((env :i64) (row :i64) (field :i64)) :i64
+    (binding_get (binding_raddr env row) (if (= field 0) 2 3)))
+(defn storage_store_row_value ((env :i64) (row :i64) (value :i64)) :i64
+    (let ((step0 (binding_put (binding_raddr env row) 2 value)))
+        value))
+(defn storage_value_kind ((env :i64) (ref :i64)) :i64
+    (binding_arena_kind (binding_get env 0) ref))
+(defn storage_name_length ((env :i64) (ref :i64)) :i64
+    (binding_text_length (binding_get env 0) ref))
+(defn storage_name_address ((env :i64) (ref :i64)) :i64
+    (binding_text_address (binding_get env 0) ref))
+(defn storage_symbol_slot_count ((env :i64)) :i64
+    (binding_get (binding_get env 0) 0))
+(defn storage_symbol_allocate ((env :i64) (name :i64) (size :i64)) :i64
+    (binding_symbol_alloc (binding_get env 0) name size))
+(defn storage_symbol_equal ((env :i64) (ref :i64) (name :i64) (size :i64)) :i64
+    (let ((arena (binding_get env 0)))
+        (if (= (binding_symbol_scope arena ref) 0)
+            (if (= (binding_symbol_length arena ref) size)
+                (let ((stored (binding_symbol_address arena ref)))
+                    (if (= stored 0) 0 (= (binding_equal_bytes stored name size) 0)))
+                0) 0)))
+(defn storage_name_equal ((env :i64) (row :i64) (name :i64) (size :i64)) :i64
+    (storage_symbol_equal env (binding_get (binding_raddr env row) 1) name size))
+
+; Public wrappers preserve input checks before entering the scope policy.
+(defn environment_intern ((env :i64) (name :i64) (size :i64)) :i64
+    (if (binding_ready env) (bindings_intern env name size) -3))
+(defn environment_begin ((env :i64)) :i64
+    (if (binding_ready env) (bindings_begin env) -3))
+(defn environment_commit ((env :i64)) :i64
+    (if (binding_ready env) (bindings_commit env) -3))
+(defn environment_rollback ((env :i64)) :i64
+    (if (binding_ready env) (bindings_rollback env) -3))
+(defn environment_new_frame ((env :i64) (parent :i64)) :i64
+    (if (binding_ready env) (bindings_new_frame env parent) -3))
+(defn environment_define ((env :i64) (frame :i64) (name :i64) (value :i64)) :i64
+    (if (binding_ready env) (bindings_define env frame name value) -3))
+(defn environment_lookup ((env :i64) (frame :i64) (name :i64) (size :i64) (preview :i64)) :i64
+    (if (if (binding_ready env) (= (< 1048576 size) 0) 0)
+        (bindings_lookup env frame name size (= (= preview 0) 0)) -3))
+(defn environment_assign_root ((env :i64) (name :i64) (size :i64) (value :i64)) :i64
+    (if (if (binding_ready env) (= (< 1048576 size) 0) 0)
+        (bindings_assign_root env name size value) -3))
+(defn native_intern_build_symbol ((env :i64) (name :i64) (size :i64)) :i64
+    (if (if (binding_ready env) (if (= name 0) 0 (binding_capacity size 128)) 0)
+        (if (= (binding_get env 9) 0)
+            (let ((begun (environment_begin env)))
+                (if (< begun 0) begun
+                    (let ((symbol (environment_intern env name size)))
+                        (let ((status (if (< symbol 0) symbol (environment_commit env))))
+                            (if (< status 0)
+                                (let ((step0 (environment_rollback env)))
+                                    status)
+                                symbol)))))
+            (environment_intern env name size))
+        -3))
