@@ -143,7 +143,7 @@
 
 ; Only the exact publisher in phase seven or the dispatcher holding the
 ; queue claim over phase five can call this transaction.
-(defn worker_cleanup_adopt_locked ((queue :i64)) :i64
+(defn worker_cleanup_adopt_exclusive ((queue :i64) (hold_clean :i64)) :i64
     (let ((table (worker_cleanup_word queue 3)) (batch (worker_cleanup_word queue 4))
           (actor (worker_cleanup_word queue 5)) (ticket (worker_cleanup_word queue 6))
           (rows (worker_cleanup_word queue 10)))
@@ -163,9 +163,13 @@
                                       (old_actor (worker_cleanup_put queue 5 0))
                                       (held (worker_cleanup_put queue 10 live_rows))
                                       (merged (worker_cleanup_put queue 9 pending)))
-                                    (worker_cleanup_put queue 1 (if (= pending 0) 2 1)))
+                                    (worker_cleanup_put queue 1
+                                        (if (= pending 0) (if hold_clean 7 2) 1)))
                                 moved))))))))
 
+
+(defn worker_cleanup_adopt_locked ((queue :i64)) :i64
+    (worker_cleanup_adopt_exclusive queue 0))
 
 (defn worker_cleanup_try_credit ((queue :i64)) :i64
     (if (= (worker_cleanup_word queue 1) 5)
@@ -221,6 +225,34 @@
                   (tokens (worker_cleanup_clear queue 9 (worker_cleanup_words))))
                 (worker_cleanup_put queue 1 0))
             (worker_cleanup_put queue 1 (+ step 1)))))
+
+; An authenticated phase-seven clean producer keeps exclusive ownership
+; through its ordinary stock batch munmap. No join or queue claim occurs.
+; Return 1 (sealed with disposal fault), not a negative seal error.
+(defn worker_cleanup_retire_clean_owned ((queue :i64)) :i64
+    (let ((batch (worker_cleanup_word queue 4)) (table (worker_cleanup_word queue 3))
+          (ticket (worker_cleanup_word queue 6)))
+        (if (if (= (worker_cleanup_word queue 1) 7)
+                (if (= (worker_cleanup_word queue 5) 0)
+                    (if (= (worker_cleanup_word queue 8) 0)
+                        (if (= (worker_cleanup_word queue 9) 0)
+                            (if (= (worker_cleanup_word queue 10) 0)
+                                (if (if (< 0 ticket) (= (bit-and ticket 1) 0) 0)
+                                    (if (< 0 table) (< 0 batch) 0) 0) 0) 0) 0) 0) 0)
+            (if (= (worker_platform_unmap batch (worker_batch_span_bytes)) 0)
+                (let ((released (worker_release_inline_receipt table batch queue ticket)))
+                    (if (= released 0)
+                        (let ((status (worker_cleanup_put queue 7 0)))
+                            (worker_cleanup_advance queue 3))
+                        ; The mapping is already gone. Step three retries
+                        ; only the exact even-ticket receipt, not munmap.
+                        (let ((reported (worker_cleanup_put queue 7 released)))
+                            (let ((pending (worker_cleanup_put queue 1 3)))
+                                (if (= released -50) 0 1)))))
+                (let ((latest (worker_cleanup_put queue 7 -53))
+                      (first (worker_cleanup_put queue 8 -53)))
+                    (let ((pending (worker_cleanup_put queue 1 2))) 1)))
+            1)))
 
 ; Only the background dispatcher waits to publish its result. It never
 ; waits while holding either claim; foreground operations only try-lock.

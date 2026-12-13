@@ -125,8 +125,12 @@
     (if credit
         ; Phase seven is exclusive to this exact actor. Returning unused
         ; lanes requires only the shared table claim, not pump progress.
-        (let ((adopted (worker_cleanup_adopt_locked queue)))
-            (if (= adopted -50) (worker_cleanup_put queue 1 5) adopted))
+        (let ((clean (if (= credit 2) (= (worker_cleanup_word queue 8) 0) 0)))
+            (let ((adopted (worker_cleanup_adopt_exclusive queue clean)))
+                (if (= adopted -50) (worker_cleanup_put queue 1 5)
+                    (if (if (= adopted 0) clean 0)
+                        (worker_cleanup_retire_clean_owned queue)
+                        adopted))))
         (worker_cleanup_put queue 1 5)))
 
 (defn worker_cleanup_seal_owner ((queue :i64) (batch :i64) (fault :i64) (credit :i64)) :i64
@@ -172,6 +176,10 @@
 (defn worker_cleanup_pump_seal_with_credit ((queue :i64) (batch :i64) (actor :i64)
                                            (ticket :i64) (fault :i64)) :i64
     (worker_cleanup_pump_publish queue batch actor ticket fault 1))
+
+(defn worker_cleanup_pump_seal_retiring_clean ((queue :i64) (batch :i64) (actor :i64)
+                                              (ticket :i64) (fault :i64)) :i64
+    (worker_cleanup_pump_publish queue batch actor ticket fault 2))
 
 (defn worker_cleanup_admission_seal ((queue :i64) (batch :i64) (actor :i64)
                                      (ticket :i64) (fault :i64)) :i64

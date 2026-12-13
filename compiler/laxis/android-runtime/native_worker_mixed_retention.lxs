@@ -29,13 +29,14 @@
 (defn worker_mixed_finish ((pump :i64) (queue :i64) (env :i64) (batch :i64)
                            (ticket :i64) (guest :i64)) :i64
     (let ((fault (worker_mixed_cleanup_fault batch)))
-        (let ((sealed (worker_cleanup_pump_seal_with_credit queue batch env ticket fault)))
+        (let ((sealed (worker_cleanup_pump_seal_retiring_clean queue batch env ticket fault)))
             (if (< sealed 0) sealed
-                (let ((notified (worker_cleanup_pump_notify pump queue)))
+                (let ((notified (if (= (worker_cleanup_word queue 1) 0) 0
+                                    (worker_cleanup_pump_notify pump queue))))
                     ; A failing wake cannot withdraw a sealed receipt.
-                    ; Return the guest outcome unchanged on clean handoff.
-                    (if (= fault -55) -55
-                        (if (= fault -53) (if (< guest 0) guest -53) guest)))))))
+                    (if (= sealed 1) -53
+                        (if (= fault -55) -55
+                            (if (= fault -53) (if (< guest 0) guest -53) guest))))))))
 
 (defn worker_mixed_execute ((env :i64) (state :i64) (bundles :i64) (rows :i64)) :i64
     (let ((pool (worker_cleanup_pool_storage))
@@ -44,7 +45,7 @@
             (let ((queue (worker_cleanup_pool_admit pool batch env rows)))
                 (if (< 0 queue)
                     (let ((ticket (worker_cleanup_word queue 6))
-                          (guest (if (= bundles 0) 0 (worker_batch_start env state batch bundles 0))))
+                          (guest (worker_batch_start env state batch bundles 0)))
                         (worker_mixed_finish (worker_cleanup_pool_pump queue) queue env batch ticket guest))
                     ; Not admitted, no worker or guest has started.
                     (let ((closed (worker_platform_unmap batch (worker_batch_span_bytes))))
@@ -57,9 +58,12 @@
             (if (cc_arena_ok arena words)
                 (let ((state (worker_binding_address arena words handle))
                       (n (cc_count_list arena words bundles 0)))
-                    (if (< 0 state)
-                        (let ((rows (worker_mixed_rows n (worker_state_limit state))))
-                            (if (< rows 0) rows (worker_mixed_execute env state bundles rows)))
+                    (if (if (< 0 state) (= (< n 0) 0) 0)
+                        ; Like stock, an empty parallel form has no batch
+                        ; map and needs neither admission nor a pump start.
+                        (if (= n 0) 0
+                            (let ((rows (worker_mixed_rows n (worker_state_limit state))))
+                                (if (< rows 0) rows (worker_mixed_execute env state bundles rows))))
                         -52))
                 -53))))
 

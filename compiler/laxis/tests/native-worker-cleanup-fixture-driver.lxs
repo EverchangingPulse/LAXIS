@@ -83,7 +83,38 @@ fixture_pool_expected:
   str x2,[x9,#16]
   mov x0,#0
   ret
+fixture_clean_lock_at_unmap:
+  adr x9,.Ltest_clean_retire
+  stp x0,x1,[x9]
+  str xzr,[x9,#16]
+  mov x0,#0
+  ret
+fixture_clean_unmaps:
+  adr x9,.Ltest_clean_retire
+  ldr x0,[x9,#16]
+  ret
+.Lclean_unmap_and_contend:
+  stp x19,x20,[sp,#-32]!
+  str x30,[sp,#16]
+  mov x19,x0
+  mov x20,x1
+  ldr x10,[x9,#16]
+  add x11,x10,#1
+  str x11,[x9,#16]
+  cbnz x10,1f
+  ldr x0,[x9,#8]
+  bl laxis_worker_reservation_claim
+1:
+  mov x0,x19
+  mov x1,x20
+  ldr x30,[sp,#16]
+  ldp x19,x20,[sp],#32
+  b munmap
 fixture_cleanup_unmap:
+  adr x9,.Ltest_clean_retire
+  ldr x10,[x9]
+  cmp x0,x10
+  b.eq .Lclean_unmap_and_contend
   adr x9,.Ltest_pool_maps
   ldr x10,[x9,#16]
   cmp x1,x10
@@ -181,6 +212,8 @@ fixture_cleanup_wait_for_join:
 .Lcleanup_state:
   .zero 88
 .Ltest_pool_maps:
+  .zero 24
+.Ltest_clean_retire:
   .zero 24
 ")
 
