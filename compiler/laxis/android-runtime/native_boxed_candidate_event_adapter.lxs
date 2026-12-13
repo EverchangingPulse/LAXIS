@@ -16,7 +16,7 @@
             (if (< 0 slot) (word_buffer_get slot 0 4) -52))))
 (defn bcea_witness_slot ((r :i64) (invoke :i64)) :i64
     (+ (bceo_trailer r) (* 8 (+ 5 (+ (* 8 (event_field r 3)) (* 4 invoke))))))
-(defn bce_arity ((r :i64) (closure :i64)) :i64
+(defn bcea_guest_arity ((r :i64) (closure :i64)) :i64
     (if (bcea_authenticated r)
         (let ((a (bcea_backlink r 2)) (g (bcea_backlink r 3)) (env (bcea_env r)))
             ; Catalogue lookup is trusted owner code, not a guest descriptor.
@@ -25,13 +25,16 @@
                     (bcv_guest_arity a g env closure (word_buffer_get w 0 4)
                         (word_buffer_get w 1 4) (word_buffer_get w 2 4)
                         (word_buffer_get w 3 4)) -52))) -52))
+(defn bce_arity ((r :i64) (closure :i64)) :i64
+    (let ((op (bcea_alias_op (word_buffer_get r 4 5) closure)))
+        (if (< 0 op) (if (= op 7) 1 2) (bcea_guest_arity r closure))))
 (defn bce_result_id ((r :i64) (id :i64)) :i64
     (if (bcea_authenticated r)
         (bcv_box_id (bcea_backlink r 2) (bcea_backlink r 3) (bcea_env r) id) -52))
 (defn bce_pair ((r :i64) (head :i64) (tail :i64)) :i64
     (if (bcea_authenticated r)
         (bcea_cons (word_buffer_get r 4 5) head tail) -52))
-(defn bce_callback ((r :i64) (id :i64) (closure :i64) (arg :i64)) :i64
+(defn bcea_guest_callback ((r :i64) (id :i64) (closure :i64) (arg :i64)) :i64
     (if (bcea_authenticated r)
         (let ((a (bcea_backlink r 2)) (g (bcea_backlink r 3)) (env (bcea_env r)))
             (let ((w (bcea_witness_slot r 1)))
@@ -44,6 +47,13 @@
                         (if (< arity 0) arity
                             (if (= arity 1) (bcv_invoke_one a g env closure arg w)
                                 (bcea_project env 8 -51)))) -52))) -52))
+(defn bce_callback ((r :i64) (id :i64) (closure :i64) (arg :i64)) :i64
+    (if (bcea_authenticated r)
+        (let ((op (bcea_alias_op (word_buffer_get r 4 5) closure)))
+            (if (< 0 op)
+                (if (= op 7) (bcea_alias_off (bcea_env r) arg)
+                    (bcea_project (bcea_env r) 8 -51))
+                (bcea_guest_callback r id closure arg))) -52))
 (defn boxed_candidate_event_on ((r :i64) (a :i64) (g :i64)
                                 (topic :i64) (closure :i64)) :i64
     (let ((registry (boxed_candidate_event_owner_borrow r a g)))

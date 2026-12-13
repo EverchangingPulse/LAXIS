@@ -962,3 +962,15 @@ event registry. The 10,001st registration produces the exact language error
 without changing the 10,000-row registry or consuming an ID. A compiled
 reentrant callback also verifies the outer snapshot skips a removed
 subscriber and excludes a newly added one while the nested emission sees it.
+
+The separate `--boxed-candidate-event-values-abi` and
+`--boxed-candidate-event-callable-probe` pair extends only that private
+event lane with first-class import IDs 27–29. Three fixed read-only service
+descriptors give event aliases identity and arities 2/1/2. Dispatch recognizes
+only those exact aliases or authenticated guest closures in the current
+sealed native image. `apply` validates the complete proper tail before
+dispatching, preserves prefix order, and rejects improper or oversized
+arguments. Actual compiled fixtures cover indirect and `funcall` calls,
+`apply` with a nonempty list and prefix, a unary event alias that removes
+itself when used as a callback, and exact wrong-arity/improper-tail statuses.
+No stock or joined direct-service profile opts into these bindings.

@@ -1,7 +1,7 @@
 ; The private proof opts into three directly emitted service imports only.
 ; The real stage, catalogue, shifted worker and copied return are unchanged.
 (defn bceep_allowed ((id :i64)) :i64
-    (if (if (= id 6) 1 (if (< 19 id) (< id 23) 0)) 1 (bcaa_allowed_import id)))
+    (if (if (= id 6) 1 (if (< 19 id) (< id 23) 0)) 1 (if (bceep_extra_import id) 1 (bcaa_allowed_import id))))
 (defn bceep_receipt () :i64 (static_word_buffer 5))
 (defn bceep_ctl () :i64 (static_word_buffer 20))
 (defn bceep_activated ((parent :i64) (canonical :i64) (candidate :i64) (n :i64)
