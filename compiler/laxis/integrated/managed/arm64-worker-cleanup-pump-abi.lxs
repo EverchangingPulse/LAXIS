@@ -1,0 +1,92 @@
+; Android ARM64 only: atomics, futex parking and detached pthread startup.
+; policy and process lifetime are in native_worker_cleanup_pump.lxs.
+(defn arm64-worker-cleanup-pump-abi ()
+    ".text
+.p2align 2
+.hidden laxis_worker_pump_load
+laxis_worker_pump_load:
+    ldar w0,[x0]
+    sxtw x0,w0
+    ret
+.hidden laxis_worker_pump_store
+laxis_worker_pump_store:
+    stlr w1,[x0]
+    mov x0,#0
+    ret
+.hidden laxis_worker_pump_consume
+laxis_worker_pump_consume:
+1:
+    ldaxr w9,[x0]
+    cbz w9,2f
+    stxr w10,wzr,[x0]
+    cbnz w10,1b
+    mov x0,#1
+    ret
+2:
+    clrex
+    mov x0,#0
+    ret
+.hidden laxis_worker_pump_wait
+laxis_worker_pump_wait:
+    mov x1,#128
+    mov x2,#0
+    mov x3,#0
+    mov x4,#0
+    mov x5,#0
+    mov x8,#98
+    svc #0
+    ret
+.hidden laxis_worker_pump_wake
+laxis_worker_pump_wake:
+    mov x1,#129
+    mov x2,#1
+    mov x3,#0
+    mov x4,#0
+    mov x5,#0
+    mov x8,#98
+    svc #0
+    ret
+.hidden laxis_worker_pump_pause
+laxis_worker_pump_pause:
+    stp x29,x30,[sp,#-32]!
+    stp xzr,x0,[sp,#16]
+    add x0,sp,#16
+    mov x1,#0
+    bl nanosleep
+    ldp x29,x30,[sp],#32
+    ret
+.hidden laxis_worker_pump_entry_address
+laxis_worker_pump_entry_address:
+    adrp x0,laxis_reader_worker_pump_entry
+    add x0,x0,:lo12:laxis_reader_worker_pump_entry
+    ret
+.hidden laxis_worker_pump_spawn
+laxis_worker_pump_spawn:
+    // 64 aligned bytes for the NDK ARM64 pthread_attr_t, plus output.
+    stp x29,x30,[sp,#-112]!
+    stp x19,x20,[sp,#16]
+    mov x19,x0
+    mov x20,x1
+    add x0,sp,#32
+    bl pthread_attr_init
+    cbnz w0,3f
+    add x0,sp,#32
+    mov w1,#1
+    bl pthread_attr_setdetachstate
+    cbnz w0,1f
+    add x0,sp,#96
+    add x1,sp,#32
+    mov x2,x19
+    mov x3,x20
+    bl pthread_create
+1:
+    mov w20,w0
+    add x0,sp,#32
+    bl pthread_attr_destroy
+    mov w0,w20
+3:
+    sxtw x0,w0
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp],#112
+    ret
+")

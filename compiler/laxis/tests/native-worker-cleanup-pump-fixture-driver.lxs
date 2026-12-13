@@ -1,0 +1,117 @@
+; Test-only injection around the real native detached start and futex hooks.
+(defn cleanup-pump-fixture-platform ()
+    ".text
+fixture_pump_spawn:
+    adrp x9,.Ltest_pump
+    add x9,x9,:lo12:.Ltest_pump
+    ldr w10,[x9]
+    add w10,w10,#1
+    stlr w10,[x9]
+    cmp w10,#1
+    b.ne laxis_worker_pump_spawn
+    mov x0,#11
+    ret
+fixture_pump_wake:
+    adrp x9,.Ltest_pump
+    add x9,x9,:lo12:.Ltest_pump
+    ldr w10,[x9,#4]
+    add w10,w10,#1
+    str w10,[x9,#4]
+    cmp w10,#1
+    b.ne laxis_worker_pump_wake
+    mov x0,#-5
+    ret
+fixture_pump_wait:
+    adrp x9,.Ltest_pump
+    add x9,x9,:lo12:.Ltest_pump
+    add x10,x9,#8
+    ldr w11,[x10]
+    add w11,w11,#1
+    stlr w11,[x10]
+    cmp w11,#1
+    b.ne laxis_worker_pump_wait
+    // Freeze first consumption until both the injected failed wake and
+    // its retry have happened. This uses a different, test-only futex.
+    stp x19,x30,[sp,#-16]!
+    mov x19,x0
+1:
+    adrp x9,.Ltest_pump
+    add x9,x9,:lo12:.Ltest_pump
+    add x0,x9,#12
+    ldar w10,[x0]
+    cbnz w10,2f
+    bl laxis_worker_pump_wait
+    b 1b
+2:
+    mov x0,x19
+    ldp x19,x30,[sp],#16
+    b laxis_worker_pump_wait
+fixture_pump_open:
+    adrp x9,.Ltest_pump
+    add x9,x9,:lo12:.Ltest_pump
+    add x0,x9,#12
+    mov w10,#1
+    stlr w10,[x0]
+    b laxis_worker_pump_wake
+fixture_pump_spawn_count:
+    adrp x9,.Ltest_pump
+    add x9,x9,:lo12:.Ltest_pump
+    ldar w0,[x9]
+    ret
+fixture_pump_wait_count:
+    adrp x9,.Ltest_pump
+    add x9,x9,:lo12:.Ltest_pump
+    add x9,x9,#8
+    ldar w0,[x9]
+    ret
+.bss
+.p2align 3
+.Ltest_pump:
+    .zero 16
+")
+
+(defn emit-cleanup-pump-fixture (src)
+    (list true (text+
+        (arm64-standalone-reader-unit (read src)
+            '((native_buffer_capability 0 "")
+              (worker_reservation_claim 1 "laxis_worker_reservation_claim")
+              (worker_reservation_unlock 1 "laxis_worker_reservation_unlock")
+              (worker_reserve_rows 4 "laxis_reader_worker_reserve_rows")
+              (worker_release_rows 5 "laxis_reader_worker_release_rows")
+              (worker_retained_disjoint 4 "laxis_reader_worker_retained_disjoint")
+              (worker_cleanup_words 0 "laxis_reader_worker_cleanup_words")
+              (worker_cleanup_storage 0 "laxis_reader_worker_cleanup_storage")
+              (worker_cleanup_word 2 "laxis_reader_worker_cleanup_word")
+              (worker_cleanup_take 1 "laxis_reader_worker_cleanup_take")
+              (worker_cleanup_apply 2 "laxis_reader_worker_cleanup_apply")
+              (worker_cleanup_finish 3 "laxis_reader_worker_cleanup_finish")
+              (worker_cleanup_stage_rows 6 "laxis_reader_worker_cleanup_stage_rows")
+              (worker_batch_words 0 "laxis_reader_worker_batch_words")
+              (worker_batch_span_bytes 0 "laxis_reader_worker_batch_span_bytes")
+              (worker_child_span_bytes 0 "laxis_reader_worker_child_span_bytes")
+              (worker_state_init 1 "laxis_reader_worker_state_init")
+              (worker_state_configure 3 "laxis_reader_worker_state_configure")
+              (worker_pump_load 1 "laxis_worker_pump_load")
+              (worker_pump_store 2 "laxis_worker_pump_store")
+              (worker_pump_consume 1 "laxis_worker_pump_consume")
+              (worker_pump_entry_address 0 "laxis_worker_pump_entry_address")
+              (worker_pump_pause 1 "laxis_worker_pump_pause")
+              (worker_pump_spawn 2 "fixture_pump_spawn") (worker_pump_wake 1 "fixture_pump_wake")
+              (worker_pump_wait 1 "fixture_pump_wait")
+              (cleanup_multi_launch_row 4 "laxis_reader_cleanup_multi_launch_row")
+              (cleanup_multi_foreground 2 "laxis_reader_cleanup_multi_foreground")
+              (fixture_release_attempts 0 "fixture_release_attempts")
+              (fixture_join_attempts 0 "fixture_join_attempts")
+              (fixture_revoke_parent 1 "fixture_revoke_parent")
+              (fixture_expected 3 "fixture_expected")
+              (fixture_mapped 1 "fixture_mapped")
+              (fixture_map 1 "fixture_map")
+              (fixture_cleanup_expected 2 "fixture_cleanup_expected")
+              (fixture_cleanup_multi_expected 2 "fixture_cleanup_multi_expected")
+              (fixture_cleanup_wait_for_join 1 "fixture_cleanup_wait_for_join")
+              (fixture_cleanup_open_gate 0 "fixture_cleanup_open_gate")
+              (fixture_cleanup_open_second_gate 0 "fixture_cleanup_open_second_gate")
+              (fixture_pump_wait_count 0 "fixture_pump_wait_count")
+              (fixture_pump_spawn_count 0 "fixture_pump_spawn_count")
+              (fixture_pump_open 0 "fixture_pump_open")))
+        (arm64-worker-cleanup-pump-abi) (cleanup-pump-fixture-platform))))

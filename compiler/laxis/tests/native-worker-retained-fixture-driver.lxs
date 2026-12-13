@@ -20,8 +20,13 @@ main:
   b 1f
 3:
   bl laxis_reader_cleanup_multi_test
-  cbz x0,1f
+  cbz x0,4f
   add x0,x0,#200
+  b 1f
+4:
+  bl laxis_reader_cleanup_pump_test
+  cbz x0,1f
+  add x0,x0,#65
 1:
   ldp x29,x30,[sp],#16
   ret

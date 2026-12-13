@@ -28,7 +28,8 @@ if [[ $profile == retained ]]; then
     {
         standalone_reader_sources
         cat -- "$managed/arm64-worker-reservation-abi.lxs" "$root/tests/native-worker-retained-fixture-driver.lxs" \
-            "$root/tests/native-worker-cleanup-fixture-driver.lxs"
+            "$root/tests/native-worker-cleanup-fixture-driver.lxs" "$managed/arm64-worker-cleanup-pump-abi.lxs" \
+            "$root/tests/native-worker-cleanup-pump-fixture-driver.lxs"
     } > compiler.lxs
     runtime="$root/android-runtime"
     "$bootstrap" call-task "$work/compiler.lxs" emit-retained-fixture \
@@ -43,6 +44,9 @@ if [[ $profile == retained ]]; then
 )" > generated.S
     "$bootstrap" call-task "$work/compiler.lxs" emit-cleanup-fixture \
         "($(cat "$runtime/native_worker_cleanup_handoff.lxs" "$root/tests/native-worker-cleanup-handoff.lxs")
+)" >> generated.S
+    "$bootstrap" call-task "$work/compiler.lxs" emit-cleanup-pump-fixture \
+        "($(cat "$runtime/native_worker_cleanup_pump.lxs" "$root/tests/native-worker-cleanup-pump.lxs")
 )" >> generated.S
     test -s generated.S
     sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

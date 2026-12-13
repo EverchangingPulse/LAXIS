@@ -1,0 +1,109 @@
+; Process-lifetime pump, separate from the cleanup queue and worker arenas.
+; [binding claim, start state (0/1/2), wake flag, queue, last cleanup, last notify].
+; Once bound, the queue address is immutable until process exit.
+(defn worker_pump_words () :i64 6)
+(defn worker_pump_storage () :i64 (static_word_buffer 6))
+(defn worker_pump_state ((pump :i64)) :i64 (+ pump 8))
+(defn worker_pump_event ((pump :i64)) :i64 (+ pump 16))
+(defn worker_pump_status ((pump :i64)) :i64 (+ pump 32))
+(defn worker_pump_schedule_status ((pump :i64)) :i64 (+ pump 40))
+(defn worker_pump_queue ((pump :i64)) :i64 (word_buffer_get pump 3 (worker_pump_words)))
+
+(defn worker_pump_bind_locked ((pump :i64) (queue :i64)) :i64
+    (let ((existing (worker_pump_queue pump)))
+        (if (if (= existing 0) 1 (= existing queue))
+            (let ((state (worker_pump_load (worker_pump_state pump))))
+                (if (= state 0)
+                    (let ((bound (word_buffer_set pump 3 (worker_pump_words) queue)))
+                        (let ((started (worker_pump_store (worker_pump_state pump) 1))) 1))
+                    (if (= state 2) 2 -50)))
+            -52)))
+
+(defn worker_pump_bind ((pump :i64) (queue :i64)) :i64
+    (if (worker_retained_disjoint pump (worker_pump_words) queue (worker_cleanup_words))
+        (if (= (worker_reservation_claim pump) 1)
+            (let ((bound (worker_pump_bind_locked pump queue)))
+                (let ((unlocked (worker_reservation_unlock pump))) bound))
+            -50)
+        -52))
+
+(defn worker_pump_register ((pump :i64) (queue :i64)) :i64
+    (if (worker_retained_disjoint pump (worker_pump_words) queue (worker_cleanup_words))
+        (if (= (worker_reservation_claim pump) 1)
+            (let ((existing (worker_pump_queue pump)))
+                (let ((status (if (= existing 0)
+                                (word_buffer_set pump 3 (worker_pump_words) queue)
+                                (if (= existing queue) 0 -52))))
+                    (let ((unlocked (worker_reservation_unlock pump))) status)))
+            -50)
+        -52))
+
+(defn worker_pump_signal ((pump :i64)) :i64
+    ; A failed platform wake does not withdraw the durable event. An
+    ; explicit retry always issues another wake, even if already set.
+    (let ((published (worker_pump_store (worker_pump_event pump) 1)))
+        (if (< (worker_pump_wake (worker_pump_event pump)) 0) -56 0)))
+
+(defn worker_pump_notify_report ((pump :i64) (status :i64)) :i64
+    (let ((recorded (worker_pump_store (worker_pump_schedule_status pump) status))) status))
+
+(defn worker_cleanup_pump_notify ((pump :i64) (queue :i64)) :i64
+    (let ((bound (worker_pump_bind pump queue)))
+        (if (= bound 1)
+            (let ((posted (worker_pump_store (worker_pump_event pump) 1)))
+                ; Startup runs outside both registry claims. The worker
+                ; publishes running state itself; the caller never joins.
+                (if (= (worker_pump_spawn (worker_pump_entry_address) pump) 0)
+                    (worker_pump_notify_report pump 0)
+                    (let ((reset (worker_pump_store (worker_pump_state pump) 0)))
+                        (worker_pump_notify_report pump -54))))
+            (if (= bound 2) (worker_pump_notify_report pump (worker_pump_signal pump)) bound))))
+
+; Return handoff status, not notification status. Once stage succeeds
+; the old owner cannot release the batch merely because wake/start failed.
+; The process-owned queue remains reachable and notification can be retried.
+(defn worker_cleanup_stage_for_pump ((pump :i64) (queue :i64) (table :i64) (batch :i64)
+                                     (mask :i64) (actor :i64) (ticket :i64)) :i64
+    (let ((registered (worker_pump_register pump queue)))
+        (if (= registered 0)
+            (let ((staged (worker_cleanup_stage_rows queue table batch mask actor ticket)))
+                (if (= staged 0)
+                    (let ((notice (worker_cleanup_pump_notify pump queue)))
+                        (if (= notice -50)
+                            (let ((recorded (worker_pump_notify_report pump notice))) 0)
+                            0))
+                    staged))
+            registered)))
+
+(defn worker_pump_drain ((queue :i64) (remaining :i64) (retry :i64)) :i64
+    (if (= remaining 0) -53
+        (let ((step (worker_cleanup_take queue)))
+            (if (< 0 step)
+                (let ((status (worker_cleanup_apply queue step)))
+                    (let ((finished (worker_cleanup_finish queue step status)))
+                        (if (= finished 0)
+                            (if (= step 3) 0 (worker_pump_drain queue (- remaining 1) retry))
+                            finished)))
+                (if (if (= step -50) (< 0 retry) 0)
+                    (let ((paused (worker_pump_pause 1000000)))
+                        (worker_pump_drain queue remaining (- retry 1)))
+                    step)))))
+
+(defn worker_pump_loop ((pump :i64) (queue :i64)) :i64
+    (let ((event (worker_pump_event pump)))
+        (if (= (worker_pump_consume event) 1)
+            (let ((status (worker_pump_drain queue 33 8)))
+                (let ((reported (worker_pump_store (worker_pump_status pump) status)))
+                    (worker_pump_loop pump queue)))
+            (let ((waited (worker_pump_wait event)))
+                (if (if (= waited 0) 1 (if (= waited -11) 1 (= waited -4)))
+                    (worker_pump_loop pump queue)
+                    ; A hard platform wait error cannot cause a busy loop.
+                    (let ((fault (worker_pump_store (worker_pump_status pump) -56))
+                          (paused (worker_pump_pause 50000000)))
+                        (worker_pump_loop pump queue)))))))
+
+(defn worker_pump_entry ((pump :i64)) :i64
+    (let ((queue (worker_pump_queue pump)))
+        (let ((started (worker_pump_store (worker_pump_state pump) 2)))
+            (worker_pump_loop pump queue))))

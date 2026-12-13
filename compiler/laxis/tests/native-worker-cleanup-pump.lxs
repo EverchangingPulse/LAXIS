@@ -1,0 +1,113 @@
+; A detached, process-lifetime pump, two real worker pthreads and two
+; independent foreground gates. Status waits are bounded fixture checks.
+(defn pump_test_wait ((count :i64) (left :i64)) :i64
+    (if (= (fixture_pump_wait_count) count) 1
+        (if (= left 0) 0
+            (let ((paused (worker_pump_pause 1000000))) (pump_test_wait count (- left 1))))))
+
+(defn pump_test_expect ((pump :i64) (count :i64) (status :i64)) :i64
+    (if (pump_test_wait count 2000)
+        (= (worker_pump_load (worker_pump_status pump)) status)
+        0))
+
+(defn pump_test_retry ((pump :i64) (queue :i64) (count :i64) (status :i64)) :i64
+    (if (= (worker_cleanup_pump_notify pump queue) 0)
+        (if (= (worker_pump_load (worker_pump_schedule_status pump)) 0)
+            (pump_test_expect pump count status) 0) 0))
+
+(defn pump_test_end ((pump :i64) (queue :i64) (table :i64) (batch :i64) (second :i64)) :i64
+    (if (pump_test_retry pump queue 5 -53)
+        (if (if (= (fixture_mapped second) 0) (= (fixture_mapped batch) 1) 0)
+            (if (pump_test_retry pump queue 6 0)
+                (if (if (= (fixture_mapped batch) 0)
+                        (if (= (worker_cleanup_word queue 1) 0)
+                            (= (worker_cleanup_word queue 8) -55) 0) 0)
+                    (let ((all (worker_reserve_rows table 14 25 31)))
+                        (if (< 0 all)
+                            (if (if (= (worker_release_rows table 14 25 all 31) 0)
+                                    (= (fixture_pump_spawn_count) 2) 0)
+                                0 32)
+                            31))
+                    30)
+                29)
+            28)
+        27))
+
+(defn pump_test_second ((pump :i64) (queue :i64) (table :i64) (batch :i64)
+                        (first :i64) (second :i64)) :i64
+    (if (pump_test_retry pump queue 3 -53)
+        (if (= (worker_cleanup_pump_notify pump queue) 0)
+            (if (= (fixture_cleanup_wait_for_join 3) 1)
+                (if (if (= (fixture_mapped first) 0) (= (fixture_mapped second) 1) 0)
+                    (if (= (cleanup_multi_foreground queue table) 0)
+                        (let ((opened (fixture_cleanup_open_second_gate)))
+                            (if (pump_test_expect pump 4 -53)
+                                (pump_test_end pump queue table batch second) 26))
+                        25)
+                    24)
+                23)
+            22)
+        21))
+
+(defn pump_test_first ((pump :i64) (queue :i64) (table :i64) (batch :i64)
+                       (first :i64) (second :i64)) :i64
+    (if (= (worker_cleanup_pump_notify pump queue) 0)
+        (if (pump_test_expect pump 1 -55)
+            (let ((idle (worker_pump_pause 1000000)))
+                (if (if (= (fixture_join_attempts) 1) (= (fixture_pump_wait_count) 1) 0)
+                    (if (if (= (worker_cleanup_pump_notify pump queue) -56)
+                            (= (worker_pump_load (worker_pump_schedule_status pump)) -56) 0)
+                        (if (if (= (worker_cleanup_word queue 9) 5) (= (fixture_release_attempts) 0) 0)
+                            (if (= (worker_cleanup_pump_notify pump queue) 0)
+                                (let ((woken (fixture_pump_open)))
+                                    (if (if (= (fixture_cleanup_wait_for_join 2) 1)
+                                            (= (cleanup_multi_foreground queue table) 0) 0)
+                                        (let ((opened (fixture_cleanup_open_gate)))
+                                            (if (pump_test_expect pump 2 -53)
+                                                (pump_test_second pump queue table batch first second) 20))
+                                        19))
+                                18)
+                            17)
+                        16)
+                    15))
+            14)
+        13))
+
+(defn pump_test_handoff ((pump :i64) (queue :i64) (table :i64) (batch :i64)
+                         (first :i64) (second :i64) (ticket :i64)) :i64
+    (if (= (worker_cleanup_stage_for_pump pump queue table batch 5 201 ticket) 0)
+        (if (if (= (worker_pump_load (worker_pump_schedule_status pump)) -54)
+                (= (worker_pump_load (worker_pump_state pump)) 0) 0)
+            (if (if (= (worker_cleanup_word queue 9) 5) (= (fixture_join_attempts) 0) 0)
+                (if (= (worker_release_rows table batch 201 ticket 2) -50)
+                    (pump_test_first pump queue table batch first second) 12)
+                11)
+            10)
+        9))
+
+(defn pump_test_launch ((pump :i64) (queue :i64) (table :i64) (batch :i64)
+                        (state :i64) (first :i64) (second :i64) (ticket :i64)) :i64
+    (let ((init (worker_state_init state)))
+        (let ((limit (worker_state_configure state 3 0)))
+            (let ((one (cleanup_multi_launch_row state batch 0 first))
+                  (two (cleanup_multi_launch_row state batch 2 second)))
+                (if (if (< 0 one) (< 0 two) 0)
+                    (if (= (fixture_revoke_parent state) 0)
+                        (let ((reported (word_buffer_set batch 288 (worker_batch_words) -55)))
+                            (pump_test_handoff pump queue table batch first second ticket))
+                        3)
+                    2)))))
+
+(defn cleanup_pump_test () :i64
+    (let ((pump (worker_pump_storage)) (queue (worker_cleanup_storage))
+          (table (static_word_buffer 157)) (batch (fixture_map (worker_batch_span_bytes)))
+          (first (fixture_map (worker_child_span_bytes))) (second (fixture_map (worker_child_span_bytes)))
+          (state (fixture_map 4096)))
+        (if (if (< 0 batch) (if (< 0 first) (if (< 0 second) (< 0 state) 0) 0) 0)
+            (let ((ticket (worker_reserve_rows table batch 201 2))
+                  (a (fixture_expected first (worker_child_span_bytes) first))
+                  (b (fixture_cleanup_expected batch (worker_batch_span_bytes))))
+                (let ((peer (fixture_cleanup_multi_expected second (worker_child_span_bytes))))
+                    (if (= ticket 1)
+                        (pump_test_launch pump queue table batch state first second ticket) 4)))
+            1)))
