@@ -1,0 +1,41 @@
+; Native differential harness only. There is no staged-status production argv.
+(defn git_stage_fixture_rows ((stage :i64) (count :i64) (i :i64)) :i64
+    (if (= i count) 0
+        (let ((row (+ stage (+ 2146304 (* 24 i)))) (status (+ stage 4096)))
+            (let ((saved (word_buffer_set status 0 1 (word_buffer_get row 0 3))))
+                (if (if (git_loose_fixture_output status 2)
+                        (git_loose_fixture_output (word_buffer_get row 1 3) (word_buffer_get row 2 3)) 0)
+                    (if (git_loose_fixture_output (+ status 1) 1)
+                        (git_stage_fixture_rows stage count (+ i 1)) 2)
+                    2)))))
+
+(defn git_stage_fixture_mapped ((root :i64) (width :i64) (idx :i64)
+                                 (loose :i64) (stage :i64)) :i64
+    (let ((rows (git_stage_owned root idx loose stage width)))
+        (if (< rows 0) (- 0 rows) (git_stage_fixture_rows stage rows 0))))
+
+(defn git_stage_fixture_run ((root :i64) (width :i64)) :i64
+    (let ((idx (git_loose_fixture_map 0 1184768 3 34 -1 0))
+          (loose (git_loose_fixture_map 0 2101248 3 34 -1 0))
+          (stage (git_loose_fixture_map 0 2367488 3 34 -1 0)))
+        (let ((status (if (if (= idx -1) 0 (if (= loose -1) 0 (git_loose_not (= stage -1))))
+                        (git_stage_fixture_mapped root width idx loose stage) 2)))
+            (let ((a (if (= idx -1) 0 (git_loose_fixture_unmap idx 1184768)))
+                  (b (if (= loose -1) 0 (git_loose_fixture_unmap loose 2101248)))
+                  (c (if (= stage -1) 0 (git_loose_fixture_unmap stage 2367488)))) status))))
+
+(defn git_stage_fixture_root ((width :i64)) :i64
+    (let ((root (asset_openat -100 (git_stage_literal 11) 573440 0)))
+        (if (git_read_fd_valid root)
+            (let ((status (git_stage_fixture_run root width))
+                  (closed (asset_close root))) status)
+            2)))
+
+(defn git_stage_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 2)
+        (let ((algo (word_buffer_get argv 1 argc)))
+            (if (= (git_loose_fixture_compare algo (git_loose_literal 7)) 0)
+                (git_stage_fixture_root 20)
+                (if (= (git_loose_fixture_compare algo (git_loose_literal 8)) 0)
+                    (git_stage_fixture_root 32) 2)))
+        2))

@@ -1,6 +1,123 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-diagnostics.sh"
+if [[ ${1:-} == --staged-loose ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --staged-loose LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    boot=$(realpath -- "$2")
+    clang=$(realpath -- "$3")/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang
+    runner=$(realpath -- "$4")
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-staged-proof "$boot" "$work/git-staged.S"
+    "$clang" -static "$work/git-staged.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -lz -o "$work/git-staged"
+    export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    export GIT_AUTHOR_NAME='Offline Git fixture' GIT_AUTHOR_EMAIL=fixture@example.invalid
+    export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+    for algo in sha1 sha256; do
+        dir="$work/$algo"
+        git init -q --template= -b main --object-format="$algo" -- "$dir"
+        (
+            cd -- "$dir"
+            run() { "$runner" "$work/git-staged" "$algo"; }
+            compare() {
+                git diff --cached --no-renames --name-status -z > "$work/expected"
+                run > "$work/actual"
+                cmp -- "$work/expected" "$work/actual"
+            }
+            expect_fail() {
+                local expected="$1" rc=0
+                run > "$work/actual" || rc=$?
+                [[ "$rc" == "$expected" && ! -s "$work/actual" ]]
+            }
+            mkdir -p 'src/inner'
+            printf initial > 'src/inner/α'
+            printf tree-order > src-neighbor
+            printf worktree > only-worktree
+            printf removed > removed
+            printf rename > rename-me
+            printf chmod > executable
+            name=$(printf 'raw-\377')
+            printf raw > "$name"
+            printf newline > $'line\nbreak'
+            git -c index.version=2 add -- .
+            compare # unborn + staged index, all additions
+            git commit -qm initial
+            base=$(git rev-parse HEAD)
+            compare # verified empty staged result, not a clean verdict
+            printf changed >> only-worktree
+            compare # unstaged file changes never affect this comparison
+            printf changed > 'src/inner/α'
+            rm removed
+            mv rename-me renamed
+            printf new > new
+            chmod +x executable
+            git add -A -- .
+            compare # additions, removals, edits, mode-only edits, rename as D+A
+            git pack-refs --all
+            compare # packed symbolic reference; its objects are still loose
+            another=$(git commit-tree "$(git write-tree)" -p "$base" <<< second)
+            git update-ref refs/heads/main "$another"
+            compare # loose ref overrides the old packed ref
+            git update-ref refs/heads/main "$base"
+            git checkout --detach -q
+            compare
+            cp .git/HEAD "$work/head"
+            printf '%s' "$base" > .git/HEAD
+            expect_fail 2
+            cp "$work/head" .git/HEAD
+            mv .git/HEAD .git/HEAD-real
+            ln -s HEAD-real .git/HEAD
+            expect_fail 2
+            rm .git/HEAD; mv .git/HEAD-real .git/HEAD
+            cp .git/index "$work/index-staged"
+            mv .git/index .git/index-real
+            ln -s index-real .git/index
+            expect_fail 17
+            rm .git/index; mv .git/index-real .git/index
+            ln -s new index-link
+            git add -- index-link
+            expect_fail 2
+            git rm --cached -q -- index-link
+            rm index-link
+            oid=$(git hash-object -w --stdin <<< conflict)
+            printf '100644 %s 1\tmerge conflict\n100644 %s 2\tmerge conflict\n' "$oid" "$oid" |
+                git update-index --index-info
+            expect_fail 2
+            cp "$work/index-staged" .git/index
+            link_tree=$(printf '120000 blob %s\tlink\n' "$oid" | git mktree)
+            link_commit=$(git commit-tree "$link_tree" <<< unsupported)
+            printf '%s\n' "$link_commit" > .git/HEAD
+            expect_fail 2
+            bad_tree=$(printf '100644 truncated\000' | git hash-object -w --literally -t tree --stdin)
+            bad_commit=$(printf 'tree %s\n\nproof\n' "$bad_tree" | git hash-object -w --literally -t commit --stdin)
+            printf '%s\n' "$bad_commit" > .git/HEAD
+            expect_fail 2
+            many=$(
+                for ((i=0;i<1025;i++)); do printf '100644 blob %s\tentry-%04d\n' "$oid" "$i"; done |
+                    git mktree
+            )
+            many_commit=$(git commit-tree "$many" <<< cap)
+            printf '%s\n' "$many_commit" > .git/HEAD
+            expect_fail 3
+            cp "$work/head" .git/HEAD
+            compare
+            # Keep HEAD and its root loose but force a nested subtree into
+            # a real pack: native refusal must not leak partial prior rows.
+            subtree=$(git rev-parse HEAD:src/inner)
+            git cat-file -e "$subtree"
+            printf '%s\n' "$subtree" | git pack-objects .git/objects/pack/pack > /dev/null
+            rm -- ".git/objects/${subtree:0:2}/${subtree:2}"
+            git cat-file -e "$subtree"
+            git diff --cached --no-renames --name-status -z > "$work/expected"
+            [[ -s "$work/expected" ]]
+            expect_fail 4
+        )
+    done
+    echo 'Verified bounded loose staged changes for SHA-1/SHA-256; unsupported or packed-only inputs publish nothing.'
+    exit 0
+fi
 if [[ ${1:-} == --loose-object ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --loose-object LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")/.." && pwd)

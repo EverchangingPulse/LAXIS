@@ -1,0 +1,126 @@
+; Recursively verify loose Git trees into a private byte-ordered table.
+; Caps: 1 MiB retained tree bodies, 512 KiB retained paths, 1024 files,
+; 4095 bytes per path, 4096 tree entries and 16 levels. This slice refuses symlink/gitlink
+; modes as unsupported and never opens a path from any tree.
+(defn git_stage_path_compare ((a :i64) (an :i64) (b :i64) (bn :i64)) :i64
+    (let ((cmp (git_ref_compare a b (if (< an bn) an bn))))
+        (if (= cmp 0) (- an bn)
+            (if (= (bit-and cmp 2147483648) 0) 1 -1))))
+
+(defn git_stage_tree_mode ((row :i64) (space :i64)) :i64
+    (let ((n (- space row)))
+        (if (= n 5)
+            (if (= (git_ref_compare row (git_stage_literal 4) 5) 0) 16384 0)
+            (if (= n 6)
+                (if (= (git_ref_compare row (git_stage_literal 5) 6) 0) 33188
+                    (if (= (git_ref_compare row (git_stage_literal 6) 6) 0) 33261 0))
+                0))))
+
+(defn git_stage_sibling_is_ordered ((prev :i64) (row :i64) (name :i64) (n :i64)
+                                    (mode :i64)) :i64
+    (if (= prev 0) 1
+        (let ((p_space (git_ref_find prev 32 7)))
+            (let ((p_name (+ p_space 1)))
+                (let ((p_end (git_ref_find p_name 0 (- row p_name))))
+                    (let ((pn (- p_end p_name)))
+                        (let ((m (if (< pn n) pn n)) (p_mode (git_stage_tree_mode prev p_space)))
+                            (let ((cmp (git_ref_compare p_name name m)))
+                                (if (= cmp 0)
+                                    (if (= pn n) 0
+                                        (< (if (= pn m)
+                                               (if (= p_mode 16384) 47 0)
+                                               (literal_byte p_name m))
+                                           (if (= n m) (if (= mode 16384) 47 0)
+                                               (literal_byte name m))))
+                                    (git_stage_nonzero (bit-and cmp 2147483648)))))))))))
+
+(defn git_stage_nonzero ((value :i64)) :i64 (if (= value 0) 0 1))
+
+(defn git_stage_table_insert ((pos :i64) (count :i64) (path :i64) (n :i64)
+                              (mode :i64) (oid :i64)) :i64
+    (if (= count 0)
+        (let ((a (word_buffer_set pos 0 4 path)) (b (word_buffer_set pos 1 4 n))
+              (c (word_buffer_set pos 2 4 mode)) (d (word_buffer_set pos 3 4 oid))) 0)
+        (let ((cmp (git_stage_path_compare (word_buffer_get pos 0 4) (word_buffer_get pos 1 4) path n)))
+            (if (= cmp 0) -2
+                (if (< cmp 0)
+                    (git_stage_table_insert (+ pos 32) (- count 1) path n mode oid)
+                    (let ((moved (git_stage_move (+ pos 32) pos (* count 32))))
+                        (git_stage_table_insert pos 0 path n mode oid)))))))
+
+(defn git_stage_tree_record ((work :i64) (path :i64) (n :i64) (mode :i64) (oid :i64)) :i64
+    (let ((state (+ work 536576)))
+        (let ((used (word_buffer_get state 1 8)) (count (word_buffer_get state 2 8)))
+            (if (if (< count 1024) (< (+ used n) 524289) 0)
+                (let ((owned (+ work (+ 1589248 used))))
+                    (let ((copied (git_blob_copy owned path n)))
+                        (let ((written (git_stage_table_insert (+ work 2113536) count owned n mode oid)))
+                            (if (= written 0)
+                                (let ((bytes (word_buffer_set state 1 8 (+ used n)))
+                                      (rows (word_buffer_set state 2 8 (+ count 1)))) 0)
+                                written))))
+                -3))))
+
+(defn git_stage_tree_member ((root :i64) (loose :i64) (work :i64) (name :i64)
+                              (n :i64) (oid :i64) (mode :i64) (place :i64)) :i64
+    ; place combines the bounded prefix and nesting depth just for this
+    ; single call, keeping every typed native ABI within eight registers.
+    (let ((prefix (word_div place 32)) (depth (word_rem place 32)) (path (+ work 532480)))
+        (if (< (+ prefix n) 4096)
+            (let ((copied (git_blob_copy (+ path prefix) name n)))
+                (if (= mode 16384)
+                    (if (< (+ prefix (+ n 1)) 4096)
+                        (let ((slash (git_blob_byte (+ path (+ prefix n)) 47 1)))
+                            (git_stage_tree_load root loose work oid (+ prefix (+ n 1)) (+ depth 1)))
+                        -3)
+                    (git_stage_tree_record work path (+ prefix n) mode oid)))
+            -3)))
+
+(defn git_stage_tree_entry ((root :i64) (loose :i64) (work :i64) (row :i64)
+                             (end :i64) (prev :i64) (place :i64)) :i64
+    (let ((space (git_ref_find row 32 (if (< (- end row) 7) (- end row) 7))))
+        (if (= space 0) -2
+            (let ((name (+ space 1)) (mode (git_stage_tree_mode row space))
+                  (width (word_buffer_get (+ work 536576) 3 8)))
+                (if (if (< 0 mode) (< width (- end name)) 0)
+                    (let ((nul (git_ref_find name 0 (- (- end name) width))))
+                        (if (= nul 0) -2
+                            (let ((n (- nul name)) (oid (+ nul 1)))
+                                (if (if (< n 256) (= (git_index_forbidden_component name n) 0) 0)
+                                    (if (if (= (git_ref_find name 47 n) 0)
+                                            (git_stage_sibling_is_ordered prev row name n mode) 0)
+                                        (let ((result (git_stage_tree_member root loose work name n oid mode place)))
+                                            (if (< result 0) result
+                                                (git_stage_tree_rows root loose work (+ oid width) end row place)))
+                                        -2)
+                                    -2))))
+                    -2)))))
+
+(defn git_stage_tree_ticket ((work :i64)) :i64
+    (let ((state (+ work 536576)))
+        (let ((read (word_buffer_get state 6 8)))
+            (if (< read 4096) (let ((saved (word_buffer_set state 6 8 (+ read 1)))) 1) 0))))
+
+(defn git_stage_tree_rows ((root :i64) (loose :i64) (work :i64) (row :i64)
+                            (end :i64) (prev :i64) (place :i64)) :i64
+    (if (= row end) 0
+        (if (git_stage_tree_ticket work) (git_stage_tree_entry root loose work row end prev place) -3)))
+
+(defn git_stage_tree_load ((root :i64) (loose :i64) (work :i64) (oid :i64)
+                            (prefix :i64) (depth :i64)) :i64
+    (if (< depth 16)
+        (let ((state (+ work 536576)) (meta (+ loose 2097152)))
+            (let ((status (git_loose_descriptor_owned root oid (word_buffer_get state 3 8) loose)))
+                (if (= status 0)
+                    (if (= (word_buffer_get meta 0 3) 2)
+                        (let ((n (word_buffer_get meta 2 3)) (used (word_buffer_get state 0 8)))
+                            (if (< (+ used n) 1048577)
+                                (let ((target (+ work (+ 540672 used))))
+                                    (let ((copied (git_blob_copy target (+ loose (word_buffer_get meta 1 3)) n))
+                                          (published (word_buffer_set state 0 8 (+ used n))))
+                                        (git_stage_tree_rows root loose work target (+ target n) 0
+                                                              (+ (* prefix 32) depth))))
+                                -3))
+                        -2)
+                    (if (= status 1) -4 -2))))
+        -3))

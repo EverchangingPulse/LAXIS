@@ -1,0 +1,4 @@
+; Version of the typed native object/index imports used by staged comparison.
+; V1 exports descriptor-bounded readers and caller-owned index/object spans;
+; neither borrowed bytes nor a negative status may be consumed as a result.
+(defn git_staged_object_index_abi_v1 () :i64 1)

@@ -1,0 +1,103 @@
+; Read-only HEAD for self-contained, ordinary files-backend repositories.
+; Result 0 = unborn, 1 = exact commit OID, negative = unavailable/corrupt.
+; Read HEAD and loose/packed refs relative to the already-owned root.
+(defn git_stage_nibble ((n :i64)) :i64
+    (if (< n 58) (- n 48) (- n 87)))
+
+(defn git_stage_hex_oid ((hex :i64) (n :i64) (oid :i64) (i :i64)) :i64
+    (if (= i n) 1
+        (let ((a (git_stage_nibble (literal_byte hex (* i 2))))
+              (b (git_stage_nibble (literal_byte hex (+ (* i 2) 1)))))
+            (let ((saved (git_blob_byte (+ oid i) (+ (* a 16) b) 1)))
+                (git_stage_hex_oid hex n oid (+ i 1))))))
+
+(defn git_stage_ref_opened ((fd :i64) (width :i64) (work :i64) (oid :i64)) :i64
+    (let ((stat (+ work 2048)) (buf (+ work 512)))
+        (if (if (= (asset_fstat fd stat) 0) (git_read_regular stat) 0)
+            (if (= (word_buffer_get stat 6 16) (+ (* width 2) 1))
+                (if (if (git_read_read fd buf (+ (* width 2) 1) (+ stat 256))
+                        (= (asset_fstat fd (+ stat 128)) 0) 0)
+                    (if (if (git_read_same stat (+ stat 128)) (= (literal_byte buf (* width 2)) 10) 0)
+                        (if (git_ref_oid buf (* width 2)) (git_stage_hex_oid buf width oid 0) -2)
+                        -2)
+                    -2)
+                -2)
+            -2)))
+
+(defn git_stage_packed_match ((line :i64) (end :i64) (width :i64) (name :i64)
+                              (length :i64) (oid :i64) (seen :i64)) :i64
+    (let ((bytes (- end line)))
+        (if (< bytes 1) -2
+            (let ((first (literal_byte line 0)) (digits (* width 2)))
+                (if (= first 35) seen
+                    (if (= first 94)
+                        (if (if (= (- bytes 1) digits) (git_ref_oid (+ line 1) digits) 0) seen -2)
+                        (if (if (< (+ digits 1) bytes)
+                                (if (= (literal_byte line digits) 32) (git_ref_oid line digits) 0) 0)
+                            (let ((ref (+ line (+ digits 1))) (refsize (- bytes (+ digits 1))))
+                                (if (git_ref_name ref refsize)
+                                    (if (if (= length refsize) (= (git_ref_compare ref name length) 0) 0)
+                                        (if (= seen 0) (git_stage_hex_oid line width oid 0) -2) seen)
+                                    -2))
+                            -2)))))))
+
+(defn git_stage_packed_lines ((line :i64) (end :i64) (width :i64) (name :i64)
+                              (length :i64) (oid :i64) (seen :i64)) :i64
+    (if (= line end) seen
+        (let ((next (git_ref_find line 10 (- end line))))
+            (if (= next 0) -2
+                (let ((match (git_stage_packed_match line next width name length oid seen)))
+                    (if (< match 0) match
+                        (git_stage_packed_lines (+ next 1) end width name length oid match)))))))
+
+(defn git_stage_packed_head ((git :i64) (width :i64) (name :i64) (length :i64)
+                              (work :i64) (oid :i64)) :i64
+    (let ((packed (+ work 8192)))
+        (let ((n (git_ref_read git (git_stage_literal 2) packed 524288 (+ work 2048))))
+            (if (= n -2) 0
+                (if (< n 0) -2
+                    (git_stage_packed_lines packed (+ packed n) width name length oid 0))))))
+
+(defn git_stage_head_symbolic ((git :i64) (width :i64) (work :i64) (n :i64)
+                                (oid :i64)) :i64
+    (let ((buf (+ work 256)))
+        (if (if (< 16 n) (= (git_ref_compare buf (git_stage_literal 3) 16) 0) 0)
+            (if (git_ref_name (+ buf 16) (- n 16))
+                (let ((ref (+ buf 5)) (end (+ buf n)))
+                    (let ((fd (git_blob_open_span git ref end (+ work 3072) 0)))
+                        (if (git_read_fd_valid fd)
+                            (let ((resolved (git_stage_ref_opened fd width work oid))
+                                  (closed (asset_close fd)))
+                                (if (= closed 0) resolved -2))
+                            (if (= fd -2)
+                                (git_stage_packed_head git width ref (- n 5) work oid) -2))))
+                -2)
+            -2)))
+
+(defn git_stage_open_heads ((git :i64)) :i64
+    (let ((refs (asset_openat git (git_stage_literal 9) 573440 0)))
+        (if (git_read_fd_valid refs)
+            (let ((heads (asset_openat refs (git_stage_literal 10) 573440 0)))
+                (let ((closed (asset_close refs))) heads))
+            -2)))
+
+(defn git_stage_head_in_git ((git :i64) (width :i64) (work :i64) (oid :i64)) :i64
+    ; A classic files-backend refs/heads directory must be present. Never
+    ; treat reftable/indirection or denied directories as an unborn branch.
+    (let ((heads (git_stage_open_heads git)))
+        (if (git_read_fd_valid heads)
+            (let ((closed (asset_close heads))
+                  (n (git_ref_read git (git_stage_literal 1) (+ work 256) 255 (+ work 1024))))
+                (if (if (= closed 0) (if (< 0 n) (= (literal_byte (+ work 256) (- n 1)) 10) 0) 0)
+                    (if (if (= (- n 1) (* width 2)) (git_ref_oid (+ work 256) (* width 2)) 0)
+                        (git_stage_hex_oid (+ work 256) width oid 0)
+                        (git_stage_head_symbolic git width work (- n 1) oid))
+                    -2))
+            -2)))
+
+(defn git_stage_head ((root :i64) (width :i64) (work :i64) (oid :i64)) :i64
+    (let ((git (asset_openat root (git_stage_literal 0) 573440 0)))
+        (if (git_read_fd_valid git)
+            (let ((found (git_stage_head_in_git git width work oid)) (closed (asset_close git)))
+                (if (= closed 0) found -2))
+            -2)))
