@@ -1,0 +1,110 @@
+; Arena slot ABI: a 32-byte slot stores its tag and three 64-bit fields.
+; Records publish one header (tag 17) plus ordered adjacent field slots (18).
+; Classes (16) and lexical cells (12) share the same bounded allocator.
+(defn cr_word ((p :i64) (field :i64)) :i64 (cr_load p (* 8 field)))
+(defn cr_put ((p :i64) (field :i64) (value :i64)) :i64 (cr_store p (* 8 field) value))
+(defn cr_addr ((arena :i64) (handle :i64)) :i64 (+ arena (* 32 handle)))
+(defn cr_existing ((arena :i64) (handle :i64)) :i64
+    (if (if (= arena 0) 0 (< 0 handle))
+        (let ((used (cr_word arena 0)))
+            (if (if (< -1 used) (< used 65532) 0) (= (< used handle) 0) 0)) 0))
+
+(defn cr_room ((arena :i64) (need :i64)) :i64
+    (if (if (= arena 0) 0 (< -1 need))
+        (let ((used (cr_word arena 0)) (limit (cr_word arena 1)))
+            (if (if (< -1 used) (if (< -1 limit) (< limit 65532) 0) 0)
+                (= (< (- limit used) need) 0) 0)) 0))
+
+(defn cr_write_slot ((slot :i64) (tag :i64) (a :i64) (b :i64) (c :i64)) :i64
+    (let ((first (cr_put slot 1 a)) (second (cr_put slot 2 b)) (third (cr_put slot 3 c)))
+        (cr_put slot 0 tag)))
+
+(defn cr_single ((arena :i64) (tag :i64) (a :i64) (b :i64) (c :i64)) :i64
+    (if (cr_room arena 1)
+        (let ((id (+ 1 (cr_word arena 0))))
+            (let ((written (cr_write_slot (cr_addr arena id) tag a b c)))
+                (let ((published (cr_put arena 0 id))) id)))
+        -1))
+
+(defn cr_cell_slot_new ((arena :i64) (value :i64)) :i64
+    (cr_single arena 12 value 0 0))
+
+(defn cr_cell_slot_read ((arena :i64) (handle :i64)) :i64
+    (if (cr_existing arena handle)
+        (let ((p (cr_addr arena handle)))
+            (if (= (cr_word p 0) 12) (cr_word p 1) -1)) -1))
+
+(defn cr_cell_slot_store ((arena :i64) (handle :i64) (value :i64)) :i64
+    (if (if (cr_existing arena handle) (= (cr_word (cr_addr arena handle) 0) 12) 0)
+        (let ((stored (cr_put (cr_addr arena handle) 1 value))) value) -1))
+
+(defn cr_env_arena ((env :i64)) :i64 (if (= env 0) 0 (cr_arena env)))
+
+(defn cr_old_transaction_slot ((env :i64) (handle :i64)) :i64
+    ; Arena checkpoint word 10 (saved_slots), runtime-bindings-storage ABI.
+    (if (= (cr_binding_control env 4) 0) 0 (= (< (cr_word env 10) handle) 0)))
+
+(defn cr_cell_new ((env :i64) (value :i64)) :i64
+    (let ((arena (cr_env_arena env)))
+        (if (if (= arena 0) 0 (< -1 (cr_kind arena value)))
+            (let ((slot (cr_cell_slot_new arena value))) (if (< slot 0) -53 slot)) -52)))
+
+(defn cr_cell_get ((env :i64) (handle :i64)) :i64
+    (let ((value (cr_cell_slot_read (cr_env_arena env) handle)))
+        (if (< value 0) -52 value)))
+
+(defn cr_cell_set ((env :i64) (handle :i64) (value :i64)) :i64
+    (let ((arena (cr_env_arena env)))
+        (if (if (= arena 0) 0
+                (if (= (cr_kind arena handle) 12) (< -1 (cr_kind arena value)) 0))
+            (if (cr_old_transaction_slot env handle) -50 (cr_cell_slot_store arena handle value))
+            -52)))
+
+(defn cr_class_allocate ((arena :i64) (name :i64) (parent :i64) (keys :i64)) :i64
+    (cr_single arena 16 name parent keys))
+
+(defn cr_record_meta ((arena :i64) (handle :i64) (field :i64)) :i64
+    (if (if (cr_existing arena handle) (if (< -1 field) (< field 4) 0) 0)
+        (let ((p (cr_addr arena handle))) (cr_word p field)) -1))
+
+(defn cr_record_fields ((p :i64) (args :i64) (i :i64) (count :i64)) :i64
+    (if (= i count) 0
+        (let ((item (if (= args 0) 0 (cr_word args i))))
+            (let ((written (cr_write_slot p 18 item 0 0)))
+                (cr_record_fields (+ p 32) args (+ i 1) count)))))
+
+(defn cr_record_allocate ((arena :i64) (type :i64) (count :i64) (args :i64)) :i64
+    (if (if (< -1 count) (if (< count 65531) (cr_room arena (+ count 1)) 0) 0)
+        (let ((id (+ 1 (cr_word arena 0))))
+            (let ((p (cr_addr arena id)))
+                (let ((headed (cr_write_slot p 17 type count 0))
+                      (fields (cr_record_fields (+ p 32) args 0 count)))
+                    (let ((published (cr_put arena 0 (+ id count)))) id))))
+        -1))
+
+(defn cr_record_field ((arena :i64) (handle :i64) (index :i64)) :i64
+    (if (if (cr_existing arena handle) (< -1 index) 0)
+        (let ((p (cr_addr arena handle)))
+            (if (if (= (cr_word p 0) 17)
+                    (if (< index 65531) (< index (cr_word p 2)) 0) 0)
+                (let ((field (+ (+ 1 handle) index)))
+                    (if (cr_existing arena field)
+                        (let ((slot (cr_addr arena field)))
+                            (if (= (cr_word slot 0) 18) slot 0)) 0))
+                0))
+        0))
+
+(defn cr_record_read ((arena :i64) (handle :i64) (index :i64)) :i64
+    (let ((p (cr_record_field arena handle index)))
+        (if (= p 0) -1 (cr_word p 1))))
+
+(defn cr_record_store ((arena :i64) (handle :i64) (index :i64) (item :i64)) :i64
+    (let ((p (cr_record_field arena handle index)))
+        (if (= p 0) -1 (let ((written (cr_put p 1 item))) item))))
+
+(defn cr_record_write ((env :i64) (handle :i64) (index :i64) (item :i64)) :i64
+    (let ((arena (cr_env_arena env)))
+        (if (if (= arena 0) 0 (cr_old_transaction_slot env handle))
+            -50 (cr_record_store arena handle index item))))
+
+(defn cr_record_args_tail ((args :i64)) :i64 (+ args 8))

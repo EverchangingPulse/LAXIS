@@ -1,0 +1,29 @@
+(defn cell-record-storage-aliases (pairs)
+    (if (null? pairs) ""
+        (let ((api (car (car pairs))) (owner (car (cdr (car pairs)))))
+            (text+ ".global laxis_native_" api "\n.hidden laxis_native_" api
+                   "\n.set laxis_native_" api ",laxis_reader_cr_" owner "\n"
+                   (cell-record-storage-aliases (cdr pairs))))))
+
+(defn emit-native-cell-record-storage (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((cr_load 2 "laxis_native_arena_load_word_at")
+                     (cr_store 3 "laxis_native_arena_store_word_at")
+                     (cr_arena 1 "laxis_native_arena")
+                     (cr_binding_control 2 "laxis_binding_control")
+                     (cr_kind 2 "laxis_arena_kind")))
+            ".text\n"
+            (cell-record-storage-aliases
+                '(("cell_slot_new" "cell_slot_new") ("cell_slot_read" "cell_slot_read")
+                  ("cell_slot_store" "cell_slot_store") ("cell_new" "cell_new")
+                  ("cell_get" "cell_get") ("cell_set" "cell_set")
+                  ("record_room" "room") ("class_allocate" "class_allocate")
+                  ("record_meta" "record_meta") ("record_allocate" "record_allocate")
+                  ("record_read" "record_read") ("record_store" "record_store")
+                  ("record_write" "record_write") ("record_args_tail" "record_args_tail")))
+            (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_cr_" name "\n"))
+                '("word" "put" "addr" "existing" "room" "write_slot" "single" "cell_slot_new"
+                  "cell_slot_read" "cell_slot_store" "env_arena" "old_transaction_slot" "cell_new"
+                  "cell_get" "cell_set" "class_allocate" "record_meta" "record_fields" "record_allocate"
+                  "record_field" "record_read" "record_store" "record_write" "record_args_tail"))))))
