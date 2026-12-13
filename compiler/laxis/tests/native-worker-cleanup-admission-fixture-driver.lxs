@@ -3,6 +3,7 @@
     (list true
         (arm64-standalone-reader-unit (read src)
             '((native_buffer_capability 0 "")
+              (worker_cleanup_phase_begin 1 "laxis_worker_cleanup_phase_begin")
               (worker_reservation_claim 1 "laxis_worker_reservation_claim")
               (worker_reservation_unlock 1 "laxis_worker_reservation_unlock")
               (worker_reservation_words 0 "laxis_reader_worker_reservation_words")

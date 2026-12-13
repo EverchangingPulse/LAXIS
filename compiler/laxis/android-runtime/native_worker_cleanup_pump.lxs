@@ -93,7 +93,7 @@
 
 (defn worker_pump_pending_locked ((queue :i64)) :i64
     (let ((phase (worker_cleanup_word queue 1)))
-        (if (if (< 0 phase) (< phase 6) 0)
+        (if (if (< 0 phase) (< phase 8) 0)
             (if (< 0 (worker_cleanup_word queue 3))
                 (if (< 0 (worker_cleanup_word queue 4)) (< 0 (worker_cleanup_word queue 6)) 0)
                 0)

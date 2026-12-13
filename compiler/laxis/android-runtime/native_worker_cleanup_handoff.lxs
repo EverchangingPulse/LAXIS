@@ -4,15 +4,22 @@
 ; then one fixed private retention record per batch row and the
 ; admitted owner's terminal bitmap. Step 4 holds a reservation; step 5
 ; is a sealed receipt ready for the background dispatcher to adopt.
+; Phases 6/7 are private monitored admission/publication and cannot drain.
 ; Join/unmap never run under a claim and are background-dispatch only.
 (defn worker_cleanup_words () :i64 364)
 (defn worker_cleanup_storage () :i64 (static_word_buffer 364))
 (defn worker_cleanup_terminal_mask_slot () :i64 363)
 (defn worker_cleanup_token ((queue :i64) (row :i64)) :i64 (+ queue (+ 88 (* row 88))))
 (defn worker_cleanup_word ((queue :i64) (slot :i64)) :i64
-    (word_buffer_get queue slot (worker_cleanup_words)))
+    (if (= slot 1)
+        (if (word_buffer_valid queue (worker_cleanup_words))
+            (worker_cleanup_phase_load (+ queue 8)) -52)
+        (word_buffer_get queue slot (worker_cleanup_words))))
 (defn worker_cleanup_put ((queue :i64) (slot :i64) (value :i64)) :i64
-    (word_buffer_set queue slot (worker_cleanup_words) value))
+    (if (= slot 1)
+        (if (word_buffer_valid queue (worker_cleanup_words))
+            (worker_cleanup_phase_store (+ queue 8) value) -52)
+        (word_buffer_set queue slot (worker_cleanup_words) value)))
 
 (defn worker_cleanup_clear ((queue :i64) (slot :i64) (end :i64)) :i64
     (if (= slot end) 0
@@ -156,7 +163,7 @@
                 (let ((step (worker_cleanup_word queue 1)))
                     (if (if (< 0 step) (< step 4) 0)
                         (let ((marked (worker_cleanup_put queue 2 1))) step)
-                        (if (if (= step 0) 1 (= step 4)) 0 -52)))))
+                        (if (if (= step 0) 1 (if (= step 4) 1 (if (= step 6) 1 (= step 7)))) 0 -52)))))
         -50))
 
 (defn worker_cleanup_take ((queue :i64)) :i64

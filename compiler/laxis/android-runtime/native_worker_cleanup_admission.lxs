@@ -44,7 +44,10 @@
         (let ((monitored (worker_pump_store (worker_pump_monitor pump) 1)))
             (let ((woken (worker_pump_notify_report pump (worker_pump_signal pump))))
                 (if (= woken 0)
-                    (worker_cleanup_admit_locked queue table batch actor rows)
+                    (let ((ticket (worker_cleanup_admit_locked queue table batch actor rows)))
+                        (if (< 0 ticket)
+                            (let ((reserved (worker_cleanup_put queue 1 6))) ticket)
+                            ticket))
                     woken)))
         -50))
 
@@ -111,21 +114,48 @@
                         (worker_cleanup_put queue 1 5)))))
         -52))
 
+(defn worker_cleanup_receipt_owner ((queue :i64) (batch :i64) (actor :i64) (ticket :i64)) :i64
+    (if (= (worker_cleanup_word queue 4) batch)
+        (if (= (worker_cleanup_word queue 5) actor) (= (worker_cleanup_word queue 6) ticket) 0) 0))
+
+(defn worker_cleanup_seal_owner ((queue :i64) (batch :i64) (fault :i64)) :i64
+    (if (if (= fault -55) (= (word_buffer_get batch 288 (worker_batch_words)) -55)
+            (if (= fault -53) 1
+                (if (= fault 0) (= (word_buffer_get batch 288 (worker_batch_words)) 0) 0)))
+        (let ((packed (worker_cleanup_seal_tokens queue batch 0 1 0 0 fault)))
+            (let ((sealed (worker_cleanup_seal_masks queue packed fault)))
+                (if (< sealed 0)
+                    (let ((cleared (worker_cleanup_clear queue 11 (worker_cleanup_words)))) sealed)
+                    sealed)))
+        -52))
+
 (defn worker_cleanup_seal_locked ((queue :i64) (batch :i64) (actor :i64)
                                   (ticket :i64) (fault :i64)) :i64
     (if (if (= (worker_cleanup_word queue 1) 4)
-            (if (= (worker_cleanup_word queue 4) batch)
-                (if (= (worker_cleanup_word queue 5) actor) (= (worker_cleanup_word queue 6) ticket) 0) 0) 0)
-        (if (if (= fault -55) (= (word_buffer_get batch 288 (worker_batch_words)) -55)
-                (if (= fault -53) 1
-                    (if (= fault 0) (= (word_buffer_get batch 288 (worker_batch_words)) 0) 0)))
-            (let ((packed (worker_cleanup_seal_tokens queue batch 0 1 0 0 fault)))
-                (let ((sealed (worker_cleanup_seal_masks queue packed fault)))
-                    (if (< sealed 0)
-                        (let ((cleared (worker_cleanup_clear queue 11 (worker_cleanup_words)))) sealed)
-                        sealed)))
-            -52)
+            (worker_cleanup_receipt_owner queue batch actor ticket) 0)
+        (worker_cleanup_seal_owner queue batch fault)
         -50))
+
+; The published receipt has precisely one owner. 6→7 grants that
+; owner exclusive access to unpublished tokens; only 5 exposes those
+; tokens to the pump. The post-CAS identity check prevents a stale
+; caller from publishing into a newly reused slot.
+(defn worker_cleanup_pump_seal ((queue :i64) (batch :i64) (actor :i64)
+                               (ticket :i64) (fault :i64)) :i64
+    (if (if (if (< 0 actor) (< 0 ticket) 0)
+            (worker_retained_disjoint queue (worker_cleanup_words)
+                batch (word_div (worker_batch_span_bytes) 8)) 0)
+        (if (if (= (worker_cleanup_word queue 1) 6)
+                (worker_cleanup_receipt_owner queue batch actor ticket) 0)
+            (if (= (worker_cleanup_phase_begin (+ queue 8)) 1)
+                (let ((sealed (if (worker_cleanup_receipt_owner queue batch actor ticket)
+                                 (worker_cleanup_seal_owner queue batch fault) -50)))
+                    (if (< sealed 0)
+                        (let ((reserved (worker_cleanup_put queue 1 6))) sealed)
+                        sealed))
+                -50)
+            -50)
+        -52))
 
 (defn worker_cleanup_admission_seal ((queue :i64) (batch :i64) (actor :i64)
                                      (ticket :i64) (fault :i64)) :i64

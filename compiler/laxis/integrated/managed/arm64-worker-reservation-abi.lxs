@@ -27,4 +27,31 @@ laxis_worker_reservation_unlock:
     mov x0,#0
     ret
 .size laxis_worker_reservation_unlock,.-laxis_worker_reservation_unlock
+.global laxis_worker_cleanup_phase_load
+.hidden laxis_worker_cleanup_phase_load
+laxis_worker_cleanup_phase_load:
+    ldar x0,[x0]
+    ret
+.global laxis_worker_cleanup_phase_store
+.hidden laxis_worker_cleanup_phase_store
+laxis_worker_cleanup_phase_store:
+    stlr x1,[x0]
+    mov x0,#0
+    ret
+.global laxis_worker_cleanup_phase_begin
+.hidden laxis_worker_cleanup_phase_begin
+laxis_worker_cleanup_phase_begin:
+    mov x10,#7
+1:
+    ldaxr x9,[x0]
+    cmp x9,#6
+    b.ne 2f
+    stlxr w11,x10,[x0]
+    cbnz w11,1b
+    mov x0,#1
+    ret
+2:
+    clrex
+    mov x0,#0
+    ret
 ")
