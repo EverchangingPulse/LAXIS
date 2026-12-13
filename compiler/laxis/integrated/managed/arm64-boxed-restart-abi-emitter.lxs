@@ -86,11 +86,12 @@
                     ; Only the sealed resolver uses a bounds-checking entry.
                     (text+ "    .quad " (if (= ordinal 30) "laxis_reader_boxed_run_literal_text"
                                    (if (if (eq? indexed true) (= ordinal 26) false) "laxis_reader_bir_value"
-                                       (if (eq? indexed 'candidate-events)
+                                       (if (if (eq? indexed 'candidate-events) true (eq? indexed 'candidate-joint))
                                            (cond ((= ordinal 20) "laxis_reader_bcee_event_on")
                                                  ((= ordinal 21) "laxis_reader_bcee_event_off")
                                                  ((= ordinal 22) "laxis_reader_bcee_event_emit")
-                                                 (else (car row)))
+                                                 (else (if (eq? indexed 'candidate-joint)
+                                                           (arm64-restart-candidate-timer-import ordinal (car row)) (car row))))
                                            (if (eq? indexed 'expanded-timer)
                                                (arm64-restart-candidate-timer-import ordinal (car row)) (car row)))))
                         ", " (at row 1) "\n"))))
@@ -276,3 +277,7 @@
 
 (defn emit-with-catalogue-timer-resolver (scope adapters imports image-stage activation scan high-level producer)
     (emit-boxed-resolver-mode scope adapters imports image-stage activation scan high-level producer 'expanded-timer true))
+
+
+(defn emit-with-candidate-joint-resolver (scope adapters imports image-stage activation scan high-level producer)
+    (emit-boxed-resolver-mode scope adapters imports image-stage activation scan high-level producer 'candidate-joint true))

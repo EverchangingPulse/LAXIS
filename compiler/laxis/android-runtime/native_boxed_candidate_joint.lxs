@@ -1,0 +1,52 @@
+; Private combined services coordinator. Each service retains its own
+; exact existing receipt; neither inherits the other's map or roots.
+; No input is guest-authored. The expanded worker and compiler catalogue
+; stay borrowed until both services have retired.
+(defn bcjj_external_ok ((ctl :i64) (event :i64)) :i64
+    (if (if (word_buffer_valid ctl 20) (word_buffer_valid event 5) 0)
+        (bcr_disjoint ctl 160 event 40) 0))
+(defn bcjj_services_open ((ctl :i64) (event :i64) (generation :i64)) :i64
+    (if (bcjj_external_ok ctl event)
+        (let ((child (bcaa_get ctl 1)))
+            (if (if (= (bcaa_get ctl 18) 2) (= (bcaa_get ctl 19) generation) 0)
+                (let ((timer (bct_open ctl child generation)))
+                    (if (= timer 0) (bcee_open event ctl child generation) timer))
+                -52))
+        -52))
+(defn bcjj_services_empty ((event :i64) (child :i64)) :i64
+    (if (bcg_zero event 0 5)
+        (if (= child 0) 1
+            (if (bcg_zero (bcee_at child) 0 5) (bcg_zero (bct_locator child) 0 32) 0)) 0))
+(defn bcjj_close ((ctl :i64) (event :i64) (generation :i64)) :i64
+    (if (bcjj_external_ok ctl event)
+        (let ((child (bcaa_get ctl 1)) (phase (bcaa_get ctl 18)))
+            (if (= phase 0)
+                (if (bcg_zero event 0 5) (bcaa_close ctl) -52)
+                (if (if (= generation (bcaa_get ctl 19)) (= (= phase 3) 0) 0)
+                    (if (if (< 0 child) (= (bcaa_get ctl 0) 2) 0)
+                        (let ((events (bcee_close event ctl child generation)))
+                            (if (= events 0)
+                                (let ((timers (bct_close ctl child generation)))
+                                    (if (= timers 0)
+                                        (if (bcjj_services_empty event child) (bcaa_close ctl) -52)
+                                        timers))
+                                events))
+                        ; Partial opening or a worker/image release retry:
+                        ; no live service locator may be forgotten here.
+                        (if (bcjj_services_empty event child) (bcaa_close ctl) -52))
+                    -50))) -52))
+(defn bcjj_restore_parent ((arena :i64) (used :i64) (text :i64) (error_code :i64)) :i64
+    (let ((a (word_buffer_set arena 0 4 used)) (b (word_buffer_set arena 2 4 text)))
+        error_code))
+(defn bcjj_execute ((ctl :i64) (event :i64) (generation :i64) (parent :i64)) :i64
+    (let ((arena (bcaa_parent_arena parent)))
+        (let ((words (bcaa_parent_words arena)))
+            (if (if (bcjj_external_ok ctl event)
+                    (if (bcr_dst_ok arena words)
+                        (if (bcr_disjoint arena (* words 8) ctl 160)
+                            (bcr_disjoint arena (* words 8) event 40) 0) 0) 0)
+                (let ((used (word_buffer_get arena 0 4)) (text (word_buffer_get arena 2 4)))
+                    (let ((out (bcaa_execute ctl generation parent)))
+                        (let ((closed (bcjj_close ctl event generation)))
+                            (if (= closed 0) out (bcjj_restore_parent arena used text closed)))))
+                (let ((closed (bcjj_close ctl event generation))) (if (= closed 0) -52 closed))))))
