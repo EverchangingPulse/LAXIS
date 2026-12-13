@@ -756,3 +756,23 @@ assembly builder's --timer-index-storage-probe mode and link only the
 probe statically with bionic-test-tls.S. This is not a production Studio
 attach, a callback/rooting proof, a wall-clock scheduler, or an arena
 capacity change.
+
+### Private timer sidecar lifecycle
+
+The isolated sidecar validates a serialized caller's owner/arena identity
+and exact role-specific layout before requesting one 742,400-byte
+anonymous read/write mapping. The caller supplies its own disjoint
+eight-word ledger and actual backing spans. The allocator publishes
+attachment only once the indexed heap has initialized; failed setup
+immediately retires its mapping. A failed unmap quarantines the ledger so
+the same serialized owner can retry the exact pointer and size without
+exposing a queue, remapping, or double-releasing. Teardown must be called
+by the serialized owner after guest execution has returned; it is not
+a concurrent cancellation operation.
+
+The --timer-index-sidecar-probe assembly-builder profile exercises real
+ARM64 mmap/munmap across representative Studio, Test, Mixed and boxed Run
+owner shapes, with fault injection for map failure, dirty mapped storage,
+and unmap failure before and after attachment. None of these lanes is
+switched on in production here. This slice does not implement callback
+roots, invoke or replay guest code, or enlarge any arena.

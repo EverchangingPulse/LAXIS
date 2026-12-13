@@ -1,0 +1,128 @@
+; Gated sidecar lifecycle for native timer storage. No production dispatch
+; calls this yet. Trusted serialized owner supplies real env/arena/ledger
+; spans; role is the private caller's ownership lane, never guest data.
+; Ledger: [phase, map-base, map-bytes, env, arena, arena-words, role, magic].
+; 0 empty, 1 mapping owned but not attached, 2 attached, 3 retire pending.
+; No pointer is valid after successful retire. Phase 3 is never published
+; as active, but keeps the one exact mapping available for retry on failure.
+
+(defn tsi_magic () :i64 5498704197976141149)
+(defn tsi_bytes () :i64 (+ 128 (* (ti_words) 8)))
+(defn tsi_get ((ledger :i64) (i :i64)) :i64 (word_buffer_get ledger i 8))
+(defn tsi_put ((ledger :i64) (i :i64) (x :i64)) :i64 (word_buffer_set ledger i 8 x))
+(defn tsi_clear ((ledger :i64) (at :i64)) :i64
+    (if (= at 8) 0
+        (let ((cleared (tsi_put ledger at 0)))
+            (tsi_clear ledger (+ at 1)))))
+(defn tsi_blank ((ledger :i64) (at :i64)) :i64
+    (if (= at 8) 1
+        (if (= (tsi_get ledger at) 0) (tsi_blank ledger (+ at 1)) 0)))
+(defn tsi_disjoint ((a :i64) (abytes :i64) (b :i64) (bbytes :i64)) :i64
+    (if (< a b) (ti_span_before a abytes b) (ti_span_before b bbytes a)))
+
+; Role 1 stock Studio, 2 Test, 3 Mixed, 4 boxed Run. Test uniquely uses
+; 8192 slots. Studio/Test have 1024 frames and 8192 scope rows; disposable
+; programs have 32/256. Shared private worker/compiler lanes are excluded
+; by the calling contract (a disposable env shape is not authorization).
+(defn tsi_role_ok ((role :i64)) :i64 (if (< 0 role) (< role 5) 0))
+(defn tsi_role_slots ((role :i64)) :i64 (if (= role 2) 8192 16384))
+(defn tsi_expected_arena ((role :i64)) :i64
+    (+ (+ 4 (* 4 (tsi_role_slots role))) 131072))
+(defn tsi_env_shape ((env :i64) (arena :i64) (aw :i64) (role :i64)) :i64
+    (if (if (tsi_role_ok role) (= aw (tsi_expected_arena role)) 0)
+        (if (if (word_buffer_valid env 2311) (word_buffer_valid arena aw) 0)
+            (if (if (= (word_buffer_get env 0 2311) arena) (= (word_buffer_get env 9 2311) 0) 0)
+                (if (if (= (word_buffer_get env 3 2311) (if (< role 3) 1024 32))
+                        (= (word_buffer_get env 4 2311) (if (< role 3) 8192 256)) 0)
+                    (let ((used (word_buffer_get arena 0 aw)) (text (word_buffer_get arena 2 aw)))
+                        (if (if (= (word_buffer_get arena 1 aw) (tsi_role_slots role))
+                                (= (word_buffer_get arena 3 aw) 1048576) 0)
+                            (if (if (< -1 used) (= (< (tsi_role_slots role) used) 0) 0)
+                                (if (< -1 text) (= (< 1048576 text) 0) 0) 0) 0))
+                    0)
+                0) 0)
+        0))
+
+(defn tsi_owner_ok ((ledger :i64) (env :i64) (arena :i64) (aw :i64) (role :i64)) :i64
+    (if (if (word_buffer_valid ledger 8) (tsi_env_shape env arena aw role) 0)
+        (if (tsi_disjoint ledger 64 env 18488)
+            (if (tsi_disjoint ledger 64 arena (* aw 8))
+                (tsi_disjoint env 18488 arena (* aw 8)) 0) 0)
+        0))
+
+(defn tsi_record ((ledger :i64) (base :i64) (env :i64) (arena :i64)
+                  (aw :i64) (role :i64)) :i64
+    (let ((b (tsi_put ledger 1 base)) (c (tsi_put ledger 2 (tsi_bytes)))
+          (d (tsi_put ledger 3 env)) (e (tsi_put ledger 4 arena))
+          (f (tsi_put ledger 5 aw)) (g (tsi_put ledger 6 role))
+          (h (tsi_put ledger 7 (tsi_magic))))
+        (tsi_put ledger 0 1)))
+(defn tsi_protected_map ((ledger :i64) (base :i64) (env :i64) (arena :i64) (aw :i64)) :i64
+    (if (word_buffer_valid base (word_div (tsi_bytes) 8))
+        (if (tsi_disjoint base (tsi_bytes) ledger 64)
+            (if (tsi_disjoint base (tsi_bytes) env 18488)
+                (tsi_disjoint base (tsi_bytes) arena (* aw 8)) 0) 0) 0))
+
+(defn tsi_retire ((ledger :i64) (base :i64)) :i64
+    (let ((retiring (tsi_put ledger 0 3)))
+        (if (= (tsi_platform_unmap base (tsi_bytes)) 0)
+            (tsi_clear ledger 0) -53)))
+
+(defn tsi_initialize ((ledger :i64) (base :i64) (env :i64) (arena :i64)
+                      (aw :i64) (role :i64)) :i64
+    (let ((recorded (tsi_record ledger base env arena aw role)))
+        (let ((queue (+ base 128)))
+            (let ((status (timer_index_attach queue (ti_words))))
+                (if (= status 0)
+                    (let ((a (word_buffer_set base 0 16 (tsi_magic)))
+                          (b (word_buffer_set base 1 16 env))
+                          (c (word_buffer_set base 2 16 arena))
+                          (d (word_buffer_set base 3 16 role)))
+                        (tsi_put ledger 0 2))
+                    (let ((retired (tsi_retire ledger base)))
+                        (if (< retired 0) retired status)))))))
+
+(defn timer_sidecar_attach ((ledger :i64) (env :i64) (arena :i64)
+                            (aw :i64) (role :i64)) :i64
+    (if (tsi_owner_ok ledger env arena aw role)
+        (if (tsi_blank ledger 0)
+            (let ((base (tsi_platform_map 0 (tsi_bytes) 3 34 -1 0)))
+                ; mmap itself guarantees a fresh page-aligned disjoint span.
+                ; An invalid foreign pointer is not ours to unmap.
+                (if (tsi_protected_map ledger base env arena aw)
+                    (tsi_initialize ledger base env arena aw role) -53))
+            -50)
+        -52))
+
+(defn tsi_known ((ledger :i64) (env :i64)) :i64
+    (if (word_buffer_valid ledger 8)
+        (if (if (= (tsi_get ledger 7) (tsi_magic)) (= (tsi_get ledger 3) env) 0)
+            (if (if (= (tsi_get ledger 2) (tsi_bytes)) (tsi_role_ok (tsi_get ledger 6)) 0)
+                (let ((base (tsi_get ledger 1)) (aw (tsi_get ledger 5)))
+                    (if (= aw (tsi_expected_arena (tsi_get ledger 6)))
+                        (if (tsi_protected_map ledger base env (tsi_get ledger 4) aw) base 0) 0))
+                0)
+            0) 0))
+(defn timer_sidecar_queue ((ledger :i64) (env :i64) (role :i64)) :i64
+    (let ((base (tsi_known ledger env)))
+        (if (< 0 base)
+            (if (if (= (tsi_get ledger 0) 2) (= (tsi_get ledger 6) role) 0)
+                (let ((arena (tsi_get ledger 4)) (aw (tsi_get ledger 5)))
+                    (if (tsi_owner_ok ledger env arena aw role)
+                        (if (if (= (word_buffer_get base 0 16) (tsi_magic))
+                                (if (= (word_buffer_get base 1 16) env)
+                                    (if (= (word_buffer_get base 2 16) arena)
+                                        (= (word_buffer_get base 3 16) role) 0) 0) 0)
+                            (if (ti_ready (+ base 128)) (+ base 128) -52) -52)
+                        -52))
+                -52)
+            -52)))
+(defn timer_sidecar_detach ((ledger :i64) (env :i64)) :i64
+    (if (word_buffer_valid ledger 8)
+        (if (tsi_blank ledger 0) 0
+            (let ((base (tsi_known ledger env)) (phase (tsi_get ledger 0)))
+                (if (< 0 base)
+                    (if (if (= phase 2) 1 (= phase 3))
+                        (tsi_retire ledger base) -52)
+                    -52)))
+        -52))

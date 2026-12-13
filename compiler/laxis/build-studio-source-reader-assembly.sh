@@ -8,6 +8,8 @@ case ${1:-} in
     --scalar-owner-test) profile=scalar-owner-test; shift ;;
     --scalar-owner) profile=scalar-owner; shift ;;
     --active-probe) profile=active; shift ;;
+    --timer-index-sidecar) profile=timer-index-sidecar; shift ;;
+    --timer-index-sidecar-probe) profile=timer-index-sidecar-probe; shift ;;
     --timer-index-storage) profile=timer-index-storage; shift ;;
     --timer-index-storage-probe) profile=timer-index-storage-probe; shift ;;
     --elf-object) profile=elf-object; shift ;;
@@ -92,6 +94,16 @@ cd "$work"
 
 (defn emit-elf-object (src)
     (list true (arm64-standalone-reader-unit (read src) nil)))
+
+(defn emit-timer-index-sidecar (src probe)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        (cons '(native_buffer_capability 0 "")
+            (if (eq? probe "yes")
+                '((tsi_platform_map 6 "laxis_reader_tsi_probe_map")
+                  (tsi_platform_unmap 2 "laxis_reader_tsi_probe_unmap")
+                  (tsi_probe_real_map 6 "mmap") (tsi_probe_real_unmap 2 "munmap"))
+                '((tsi_platform_map 6 "mmap") (tsi_platform_unmap 2 "munmap")))))
+        (if (eq? probe "yes") ".text\n.global main\n.set main,laxis_reader_timer_sidecar_probe_main\n" ""))))
 
 (defn emit-timer-index-storage (src probe)
     (list true (text+ (arm64-standalone-reader-unit (read src)
@@ -356,6 +368,12 @@ if [[ $profile == voice ]]; then
 elif [[ $profile == structure ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
 )" > generated.S
+elif [[ $profile == timer-index-sidecar || $profile == timer-index-sidecar-probe ]]; then
+    probe=no
+    if [[ $profile == timer-index-sidecar-probe ]]; then probe=yes; fi
+    "$bootstrap" call-task "$work/compiler.lxs" emit-timer-index-sidecar "($(cat "$root/android-runtime/native_timer_index_storage.lxs" "$root/android-runtime/native_timer_index_sidecar.lxs")
+$(if [[ $probe == yes ]]; then cat "$root/tests/native-timer-sidecar-probe.lxs"; fi)
+)" "$probe" > generated.S
 elif [[ $profile == timer-index-storage || $profile == timer-index-storage-probe ]]; then
     probe=no
     if [[ $profile == timer-index-storage-probe ]]; then probe=yes; fi
