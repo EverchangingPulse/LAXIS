@@ -3502,6 +3502,7 @@ fi
       (graph_dictionary_budget 4 "laxis_reader_dictionary_data_budget")
       (sparse_binding_control 2 "laxis_binding_control")
       (sparse_box_bool 2 "laxis_native_startup_bool")
+      (sparse_inline_admit 2 "laxis_reader_ring_storage_admit")
       (stock_queue_make 2 "__real_laxis_reader_bounded_queue_make_value")
       (stock_queue_enqueue 3 "__real_laxis_reader_bounded_queue_enqueue_value")
       (stock_queue_dequeue 2 "__real_laxis_reader_bounded_queue_dequeue_value"))))

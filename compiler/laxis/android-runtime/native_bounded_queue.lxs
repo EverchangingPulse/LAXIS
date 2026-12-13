@@ -14,6 +14,19 @@
                 (if (< slots used) 0
                     (if (< bytes 0) 0 (if (< limit bytes) 0 (< limit 1048577))))) 0) 0))
 
+; 0 identifies only slab pressure. A bad arena, exhausted boxed rows,
+; or invalid capacity must never be treated as admission to sparse storage.
+(defn ring_storage_admission ((used :i64) (slots :i64) (bytes :i64)
+                              (limit :i64) (capacity :i64)) :i64
+    (if (if (ring_capacity_ok capacity) (ring_storage_header_ok used slots bytes limit) 0)
+        (if (< used slots) (= (< (- limit bytes) (* capacity 8)) 0) -53)
+        -53))
+
+(defn ring_storage_admit ((arena :i64) (capacity :i64)) :i64
+    (if (= arena 0) -53
+        (ring_storage_admission (ring_load arena 0) (ring_load arena 8)
+            (ring_load arena 16) (ring_load arena 24) capacity)))
+
 (defn ring_storage_publish ((arena :i64) (slot :i64) (bytes :i64) (capacity :i64)) :i64
     (let ((row (* slot 32)))
         (let ((tag (ring_store arena row 25))
@@ -28,10 +41,8 @@
     (if (= arena 0) -53
         (let ((used (ring_load arena 0)) (slots (ring_load arena 8))
               (bytes (ring_load arena 16)) (limit (ring_load arena 24)))
-            (if (if (ring_capacity_ok capacity) (ring_storage_header_ok used slots bytes limit) 0)
-                (if (if (< used slots) (= (< (- limit bytes) (* capacity 8)) 0) 0)
-                    (ring_storage_publish arena (+ used 1) bytes capacity)
-                    -53)
+            (if (= (ring_storage_admission used slots bytes limit capacity) 1)
+                (ring_storage_publish arena (+ used 1) bytes capacity)
                 -53))))
 
 (defn ring_storage_new ((env :i64) (capacity :i64)) :i64

@@ -1,0 +1,17 @@
+; Native assertions for the shared inline/sparse admission boundary.
+(defn queue_admission_test () :i64
+    (if (= (ring_storage_admission 3 16 1048568 1048576 1) 1)
+        (if (= (ring_storage_admission 3 16 1048568 1048576 2) 0)
+            (if (= (ring_storage_admission 3 16 0 1048576 1000000) 0)
+                (if (= (ring_storage_admission 16 16 0 1048576 1) -53)
+                    (if (= (ring_storage_admission 3 16 1048577 1048576 1) -53)
+                        (if (= (ring_storage_admission 3 16 0 1048576 0) -53)
+                            (if (= (ring_storage_admission 3 16 0 1048576 1000001) -53)
+                                (if (= (ring_storage_admit 0 1) -53) 0 8)
+                                7)
+                            6)
+                        5)
+                    4)
+                3)
+            2)
+        1))

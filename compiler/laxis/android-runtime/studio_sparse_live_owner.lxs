@@ -79,8 +79,7 @@
     (let ((owner (studio_sparse_env_owner env)) (arena (circular_session_arena env)))
         (if (if (< 0 owner) (= (cc_kind arena (circular_session_words arena) size) 3) 0)
             (let ((capacity (cc_field arena (circular_session_words arena) size 1)))
-                (if (if (< (word_div (studio_box_load arena 24) 8) capacity)
-                        (studio_range_cells_ok capacity) 0)
+                (if (= (sparse_inline_admit arena capacity) 0)
                     (if (sparse_binding_control env 4) -50
                         (studio_box_open owner arena capacity))
                     (stock_queue_make env size)))
