@@ -3127,6 +3127,7 @@ fi
           arm64-class-module-method-slot arm64-class-module-method arm64-class-module-budget
           arm64-class-module-checked arm64-class-module-plan arm64-class-module-listing-body arm64-class-module-owned-listing
           studio-class-module-candidate? studio-class-module-preview studio-native-run-class
+          studio-scalar-run-source studio-native-run-source
           studio-native-run-boxed? studio-native-run-form
           studio-selection-public-restart-form? studio-boxed-restart-preview
           studio-selection-virtual-timer-form? studio-boxed-virtual-timer-preview studio-selection-native-preview)))
@@ -3909,8 +3910,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
             (helpers (launch-helpers-with-private
                         (if assets? (map launch-console-retire-asset-session definitions) definitions) bindings
                         (append (launch-scalar-groups)
-                            '((studio-scalar-run-source studio-native-run-source)
-                              (studio-refactor-closed-body studio-refactor-closed-expression)
+                            '((studio-refactor-closed-body studio-refactor-closed-expression)
                               (laxon-field laxon-value laxon-collection-next laxon-collection)
                               (laxon-write-field laxon-write-collection laxon-write-value)
                               (ld-collect-rows ld-collect-row-children)
@@ -3936,7 +3936,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                                 (if (text-prefix? name "alien-") true
                                                     (text-prefix? name "studio-alien-"))))
                                             definitions)))
-                                '((git-watch-command git-file-fingerprint-command) (g-wiki %g-wiki-open-resolved))))
+                                '((studio-scalar-run-source studio-native-run-source)
+                                  (git-watch-command git-file-fingerprint-command) (g-wiki %g-wiki-open-resolved))))
                         (if production?
                             (filter (fn (name) (text-prefix? (text+ name) "%li-")) (launch-macro-names))
                             nil))))
