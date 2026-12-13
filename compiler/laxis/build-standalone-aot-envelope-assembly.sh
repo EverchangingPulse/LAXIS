@@ -5,7 +5,8 @@ profile=envelope
 if [[ ${1:-} == --boxed-link ]]; then profile=boxed-link; shift; fi
 if [[ ${1:-} == --boxed-restart-abi ]]; then profile=boxed-restart-abi; shift; fi
 if [[ ${1:-} == --compiled-cli ]]; then profile=compiled-cli; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if [[ ${1:-} == --closed-library-verify ]]; then profile=closed-library-verify; shift; fi
+if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -27,6 +28,8 @@ cd "$work"
         cat -- "$managed/arm64-owned-event-emitter.lxs"
     elif [[ $profile == compiled-cli ]]; then
         cat -- "$managed/arm64-compiled-cli-emitter.lxs"
+    elif [[ $profile == closed-library-verify ]]; then
+        echo '(defn emit (src) (list true (arm64-standalone-reader-unit (read src) (quote ((native_buffer_capability 0 ""))))))'
     elif [[ $profile == boxed-link ]]; then
         echo '(defn emit (src) (list true (arm64-standalone-reader-unit (read src) (quote ((native_buffer_capability 0 "") (boxed_envelope_status 2 "laxis_reader_aot_envelope_status"))))))'
     else
@@ -38,6 +41,7 @@ if [[ $profile == compiled-cli ]]; then
     cat "$root"/android-runtime/studio-compiled-cli{,-output,-task}.lxs > cli.lxs
     source="$work/cli.lxs"
 fi
+if [[ $profile == closed-library-verify ]]; then source="$root/android-runtime/native_closed_library_envelope.lxs"; fi
 if [[ $profile == boxed-link ]]; then source="$root/android-runtime/native_boxed_relocations.lxs"; fi
 if [[ $profile == boxed-restart-abi ]]; then
     cat "$managed"/arm64-{require,bits,relative}.lxs \

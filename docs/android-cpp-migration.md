@@ -243,9 +243,12 @@ re-exported. The compiler rejects missing, unrelated and cyclic units.
 The matching `--closed-library-words` profile emits the canonical ARM64
 words and dependency-first export table (name, i64 arity and byte offset)
 from those same source units, without calling an external assembler.
-Neither offline profile produces a loadable multi-file `.lxc`; persisting
-and revalidating the exact source graph and safely activating the selected
-export in the packaged CLI are separate gates.
+The versioned LAXLIB1 multi-file `.lxc` codec stores the exact UTF-8 source
+bytes, names, dependency ordinals, exports and compiled ARM64 words. The
+native verifier checks the bounded dependency graph and compares every byte
+against an independently regenerated envelope. A successful comparison
+does not activate the file. The packaged CLI still needs a compiler owner
+to regenerate the envelope at runtime and a typed native export loader.
 
 ## Android binary PPM codec
 

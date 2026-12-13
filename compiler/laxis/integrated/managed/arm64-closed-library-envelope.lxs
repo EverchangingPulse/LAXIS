@@ -1,0 +1,92 @@
+; LAXLIB1: byte-exact snapshots + direct edges + own named typed exports +
+; position-independent ARM64 words. This writer takes only source snapshots;
+; callers cannot supply graph metadata, export offsets or instructions.
+; The saved image is not authority to execute; independently recompile and
+; compare it before any future activation adapter can use its own words.
+;
+; All lengths and ordinals are u32 little-endian, with no padding:
+; magic[8], total-bytes, unit-count, root-ordinal, text-word-count;
+; for each dependency-first unit:
+;   name-bytes, source-bytes, edge-count, export-count, name, source,
+;   then edge ordinals, then exports (name-bytes, i64-arity, text-offset, name);
+; finally text-word-count ARM64 words. No addresses or untrusted imports.
+
+(defn arm64-library-snapshot-index (snapshots indexed size)
+    (if (null? snapshots) indexed
+        (let ((snapshot (car snapshots)))
+            (arm64-require (if (list? snapshot) (= (length snapshot) 2) false) "Invalid native library snapshot")
+            (let ((name (car snapshot)) (source (at snapshot 1)))
+                (arm64-require (if (arm64-source-basename? name) (string? source) false)
+                    "Invalid native library snapshot name or text")
+                (arm64-require (not (sorted-dictionary-contains? indexed name)) "Duplicate native library snapshot")
+                (let ((encoded (array-list)))
+                    (arm64-require (if (< 0 (text-length source)) (< (text-length source) 65537) false)
+                        "Native library source span limit")
+                    (arm64-put-utf8! encoded source)
+                    (let ((n (array-list-size encoded)))
+                        (arm64-require (if (< n 65537) (< (+ n size) 262145) false)
+                            "Native library source byte budget exceeded")
+                        (arm64-library-snapshot-index (cdr snapshots)
+                            (sorted-dictionary-set indexed name (list n (codepoints->text (array-list->list encoded)))) (+ size n))))))))
+
+(defn arm64-library-parse-snapshots (snapshots)
+    (if (null? snapshots) nil
+        (let ((snapshot (car snapshots)))
+            (cons (list (car snapshot) (read (text+ "(" (at snapshot 1) "\n)")))
+                (arm64-library-parse-snapshots (cdr snapshots))))))
+
+(defn arm64-library-append-octets! (output encoded)
+    (let ((remaining (text->codepoints encoded)))
+        (loop (cons? remaining)
+            (array-list-add! output (car remaining))
+            (set remaining (cdr remaining)))))
+
+(defn arm64-library-emit-export! (output entry)
+    (let ((name (car entry)))
+        (arm64-require (if (< 0 (text-length name)) (< (text-length name) 69) false)
+            "Native library export name limit")
+        (arm64-put-u32! output (text-length name))
+        (arm64-put-u32! output (at entry 1))
+        (arm64-put-u32! output (at entry 2))
+        (arm64-put-utf8! output name)))
+
+(defn arm64-library-emit-units! (output graph snapshots indices ordinal)
+    (if (null? graph) true
+        (let ((row (car graph)))
+            (let ((name (car row)) (deps (at row 1)) (exports (at row 2)))
+                (let ((encoded (sorted-dictionary-get snapshots name)))
+                    (arm64-put-u32! output (text-length name))
+                    (arm64-put-u32! output (car encoded))
+                    (arm64-put-u32! output (length deps))
+                    (arm64-put-u32! output (length exports))
+                    (arm64-put-utf8! output name)
+                    (arm64-library-append-octets! output (at encoded 1))
+                    (loop (cons? deps)
+                        (arm64-put-u32! output (sorted-dictionary-get indices (car deps)))
+                        (set deps (cdr deps)))
+                    (loop (cons? exports)
+                        (arm64-library-emit-export! output (car exports))
+                        (set exports (cdr exports)))
+                    (arm64-library-emit-units! output (cdr graph) snapshots
+                        (sorted-dictionary-set indices name ordinal) (+ ordinal 1)))))))
+
+(defn arm64-closed-library-envelope (entry snapshots)
+    (arm64-require (if (cons? snapshots) (if (list? snapshots) (< (length snapshots) 33) false) false)
+        "Expected bounded native library snapshots")
+    (let ((indexed (arm64-library-snapshot-index snapshots (sorted-dictionary) 0)))
+        (let ((compiled (arm64-closed-library-record entry (arm64-library-parse-snapshots snapshots)))
+              (body (array-list)) (header (array-list)))
+            (let ((graph (at compiled 1)) (words (at compiled 2)))
+                (arm64-library-emit-units! body graph indexed (sorted-dictionary) 0)
+                (let ((pending words))
+                    (loop (cons? pending)
+                        (arm64-put-u32! body (car pending))
+                        (set pending (cdr pending))))
+                (let ((size (+ 24 (array-list-size body))) (units (length graph)))
+                    (arm64-require (< size 1048577) "Native library envelope byte limit")
+                    (arm64-put-utf8! header "LAXLIB1\n")
+                    (arm64-put-u32! header size)
+                    (arm64-put-u32! header units)
+                    (arm64-put-u32! header (- units 1))
+                    (arm64-put-u32! header (length words))
+                    (append (array-list->list header) (array-list->list body)))))))

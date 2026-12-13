@@ -1,6 +1,113 @@
 #!/usr/bin/env bash
 # Accept a command prefix such as qemu-aarch64 followed by the Android CLI.
 set -euo pipefail
+if [[ ${1:-} == --verify-closed-library-envelope ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-closed-library-envelope LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cd "$work"
+    mkdir alt
+    printf '; café\r\n(defn bump ((n :i64)) :i64 (+ n 1))\r\n' > base.lxs
+    printf '; cafè\r\n(defn bump ((n :i64)) :i64 (+ n 1))\r\n' > alt/base.lxs
+    printf '(load "base.lxs")\n(defn answer () :i64 (bump 8))\n' > entry.lxs
+    clang="$llvm/aarch64-linux-android26-clang"
+    writer="$root/build-closed-source-assembly.sh"
+    write_fixture() {
+        local destination="$1"; shift
+        bash "$writer" --closed-library-envelope-fixture entry.lxs "$bootstrap" payload.S "$@"
+        "$clang" -c payload.S -o payload.o
+        "$llvm/llvm-objcopy" --dump-section ".rodata.laxlib=$destination" payload.o
+    }
+    write_fixture canonical.lxc base.lxs entry.lxs
+    write_fixture independent.lxc entry.lxs base.lxs
+    write_fixture edited.lxc entry.lxs alt/base.lxs
+    cmp canonical.lxc independent.lxc
+    [[ $(wc -c < canonical.lxc) == "$(wc -c < edited.lxc)" ]]
+    base_size=$(wc -c < base.lxs)
+    # Unit zero starts at byte 24. It has an 8-byte basename, one
+    # export, and no deps. Check the original UTF-8/CRLF bytes exactly.
+    dd if=canonical.lxc bs=1 skip=48 count="$base_size" status=none | cmp base.lxs -
+    u32_edit() {
+        local value="$1" offset="$2" dest="$3"
+        cp canonical.lxc "$dest"
+        printf "\\$(printf '%03o' "$value")" |
+            dd of="$dest" bs=1 seek="$offset" conv=notrunc status=none
+    }
+    package_size=$(wc -c < canonical.lxc)
+    u32_edit 0 16 bad_root.lxc
+    u32_edit 2 "$((48 + base_size + 8))" bad_aligned.lxc
+    u32_edit 2 "$((48 + base_size + 4))" altered_arity.lxc
+    entry_size=$(wc -c < entry.lxs)
+    u32_edit 1 "$((48 + base_size + 16 + 16 + 9 + entry_size))" bad_edge.lxc
+    u32_edit 0 "$((package_size - 1))" altered_code.lxc
+    head -c -1 canonical.lxc > truncated.lxc
+    bash "$root/build-standalone-aot-envelope-assembly.sh" --closed-library-verify "$bootstrap" verify.S
+    cat > probe.S <<'ASM'
+.section .rodata
+.macro snapshot prefix, path
+    .p2align 3
+\prefix:
+    .incbin "\path"
+\prefix\()_end:
+.endm
+snapshot trusted,canonical.lxc
+snapshot same,independent.lxc
+snapshot edited,edited.lxc
+snapshot root,bad_root.lxc
+snapshot offset,bad_aligned.lxc
+snapshot arity,altered_arity.lxc
+snapshot cycle,bad_edge.lxc
+snapshot changed,altered_code.lxc
+snapshot truncated,truncated.lxc
+.bss
+.p2align 3
+workspace:
+    .zero 320
+.text
+.global _start
+.macro check candidate, canon, expected, failure
+    adrp x0, \candidate
+    add x0,x0,:lo12:\candidate
+    ldr x1,=\candidate\()_end-\candidate
+    adrp x2, \canon
+    add x2,x2,:lo12:\canon
+    ldr x3,=\canon\()_end-\canon
+    adrp x4,workspace
+    add x4,x4,:lo12:workspace
+    bl laxis_reader_closed_library_envelope_verify
+    mov x10,#\expected
+    cmp x0,x10
+    b.eq 1f
+    mov x0,#\failure
+    b finish
+1:
+.endm
+_start:
+    check same,trusted,0,1
+    check edited,trusted,-51,2
+    check arity,trusted,-51,3
+    check changed,trusted,-51,4
+    check root,trusted,-52,5
+    check offset,trusted,-52,6
+    check cycle,trusted,-52,7
+    check truncated,trusted,-52,8
+    check trusted,trusted,-52,9
+    mov x0,#0
+finish:
+    mov x8,#93
+    svc #0
+.ltorg
+.section .note.GNU-stack,"",%progbits
+ASM
+    "$clang" -static -nostdlib -Wl,--no-undefined,-e,_start verify.S probe.S -o proof
+    timeout 10 "$qemu" ./proof
+    echo 'PASS: independently compiled LAXLIB1 snapshots match; ARM64 verifier rejects changed source, exports, machine words, unsafe spans and malformed graphs'
+    exit
+fi
 if [[ ${1:-} == --verify-closed-library-words ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-closed-library-words LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)

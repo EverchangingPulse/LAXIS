@@ -1,0 +1,151 @@
+; Private ARM64 parser/verifier of a bounded overlay-safe LAXLIB1 .lxc.
+; It never publishes pointers, allocates executable memory or uses file
+; metadata as instructions. Only a trusted compiler worker may supply the
+; independently regenerated canonical byte span. Scratch is 40 i64 words.
+
+(defn library_envelope_le32 ((p :i64) (at :i64)) :i64
+    (+ (literal_byte p at)
+        (+ (* 256 (literal_byte p (+ at 1)))
+            (+ (* 65536 (literal_byte p (+ at 2))) (* 16777216 (literal_byte p (+ at 3)))))))
+
+(defn library_envelope_ascii ((value :i64) (first :i64)) :i64
+    (if (if (< 96 value) (< value 123) 0) 1
+        (if (= value 95) 1
+            (if (= first 1) 0 (if (< 47 value) (< value 58) 0)))))
+
+(defn library_envelope_name_chars ((p :i64) (at :i64) (end :i64) (first :i64)) :i64
+    (if (= at end) 1
+        (if (library_envelope_ascii (literal_byte p at) first)
+            (library_envelope_name_chars p (+ at 1) end 0)
+            0)))
+
+(defn library_envelope_marker ((p :i64) (at :i64)) :i64
+    (if (= at 8) 1
+        (if (= (literal_byte p at) (literal_byte "LAXLIB1\n" at))
+            (library_envelope_marker p (+ at 1)) 0)))
+
+(defn library_envelope_basename ((p :i64) (at :i64) (size :i64)) :i64
+    (if (if (< 4 size) (< size 73) 0)
+        (let ((dot (+ at (- size 4))))
+            (if (if (= (literal_byte p dot) 46)
+                    (if (= (literal_byte p (+ dot 1)) 108)
+                        (if (= (literal_byte p (+ dot 2)) 120) (= (literal_byte p (+ dot 3)) 115) 0) 0) 0)
+                (library_envelope_name_chars p at dot 0) 0))
+        0))
+
+(defn library_envelope_mask ((n :i64) (bit :i64)) :i64
+    (if (= n 0) bit (library_envelope_mask (- n 1) (* 2 bit))))
+
+; Return the transitive reach mask for this unit, including itself. The
+; separate direct mask rejects repeated-edge metadata.
+(defn library_envelope_deps ((p :i64) (at :i64) (count :i64) (ordinal :i64)
+                            (state :i64) (direct :i64) (reach :i64)) :i64
+    (if (= count 0) reach
+        (let ((dep (library_envelope_le32 p at)))
+            (if (< dep ordinal)
+                (let ((bit (library_envelope_mask dep 1)))
+                    (if (= (bit-and direct bit) 0)
+                        (library_envelope_deps p (+ at 4) (- count 1) ordinal state
+                            (bit-or direct bit) (bit-or reach (word_buffer_get state dep 40)))
+                        -1))
+                -1))))
+
+; Own exports are ordered in reverse source declaration order. Their
+; addresses decrease strictly within each file and cannot cross units.
+(defn library_envelope_exports ((p :i64) (at :i64) (end :i64) (count :i64)
+                               (state :i64) (previous :i64) (top :i64)) :i64
+    (if (= count 0)
+        (if (if (= (word_buffer_get state 34 40) -1) (= previous 0)
+                (< (word_buffer_get state 34 40) previous))
+            (if (= (word_buffer_set state 34 40 top) 0) at -1) -1)
+        (if (< (+ at 12) end)
+            (let ((size (library_envelope_le32 p at))
+                  (arity (library_envelope_le32 p (+ at 4)))
+                  (entry (library_envelope_le32 p (+ at 8))))
+                (let ((name (+ at 12)))
+                    (if (if (if (< 0 size) (< size 69) 0)
+                            (if (< arity 9) (if (< entry previous) (= (bit-and entry 3) 0) 0) 0) 0)
+                        (if (if (< (- (+ name size) 1) end)
+                                (library_envelope_name_chars p name (+ name size) 1) 0)
+                            (library_envelope_exports p (+ name size) end (- count 1)
+                                state entry (if (< top 0) entry top)) -1)
+                        -1)))
+            -1)))
+
+(defn library_envelope_unit_body ((p :i64) (at :i64) (end :i64) (ordinal :i64)
+                                 (state :i64) (names :i64) (source :i64)) :i64
+    (let ((name (+ at 16))
+          (deps (library_envelope_le32 p (+ at 8)))
+          (exports (library_envelope_le32 p (+ at 12))))
+        (let ((dep_start (+ (+ name names) source)))
+            (let ((exp_start (+ dep_start (* 4 deps)))
+                  (size (+ source (word_buffer_get state 33 40))))
+                (if (if (if (< deps (+ ordinal 1)) (if (< 0 exports) (< exports 129) 0) 0)
+                        (if (< size 262145) (< exp_start end) 0) 0)
+                    (if (library_envelope_basename p name names)
+                        (let ((reach (library_envelope_deps p dep_start deps ordinal state 0
+                                        (library_envelope_mask ordinal 1))))
+                            (if (< 0 reach)
+                                (let ((reach_saved (word_buffer_set state ordinal 40 reach))
+                                      (size_saved (word_buffer_set state 33 40 size)))
+                                    (library_envelope_exports p exp_start end exports
+                                        state (word_buffer_get state 32 40) -1))
+                                -1))
+                        -1)
+                    -1)))))
+
+(defn library_envelope_units ((p :i64) (at :i64) (end :i64) (ordinal :i64)
+                             (count :i64) (state :i64)) :i64
+    (if (= ordinal count)
+        (if (= at end)
+            (= (word_buffer_get state (- count 1) 40) (- (library_envelope_mask count 1) 1)) 0)
+        (if (< (+ at 16) end)
+            (let ((names (library_envelope_le32 p at))
+                  (source (library_envelope_le32 p (+ at 4))))
+                (if (if (if (< 4 names) (< names 73) 0)
+                        (if (< 0 source) (< source 65537) 0) 0)
+                    (let ((next (library_envelope_unit_body p at end ordinal state names source)))
+                        (if (< next 0) 0 (library_envelope_units p next end (+ ordinal 1) count state)))
+                    0))
+            0)))
+
+(defn library_envelope_header ((p :i64) (size :i64) (state :i64)) :i64
+    (if (if (library_envelope_marker p 0) (= (library_envelope_le32 p 8) size) 0)
+        (let ((units (library_envelope_le32 p 12)) (root (library_envelope_le32 p 16))
+              (words (library_envelope_le32 p 20)))
+            (if (if (if (< 0 units) (< units 33) 0)
+                    (if (= root (- units 1)) (if (< 0 words) (< words 16385) 0) 0) 0)
+                (let ((text_bytes (* 4 words)) (end (- size (* 4 words))))
+                    (if (< 24 end)
+                        (let ((text_size (word_buffer_set state 32 40 text_bytes))
+                              (sources (word_buffer_set state 33 40 0))
+                              (preceding (word_buffer_set state 34 40 -1)))
+                            (library_envelope_units p 24 end 0 units state))
+                        0))
+                0))
+        0))
+
+(defn library_envelope_disjoint ((a :i64) (n :i64) (b :i64) (m :i64)) :i64
+    (if (< (- (+ a n) 1) b) 1 (< (- (+ b m) 1) a)))
+
+(defn library_envelope_same ((left :i64) (right :i64) (size :i64) (at :i64)) :i64
+    (if (= at size) 1
+        (if (= (literal_byte left at) (literal_byte right at))
+            (library_envelope_same left right size (+ at 1)) 0)))
+
+(defn closed_library_envelope_verify ((candidate :i64) (candidate_size :i64)
+                                     (canonical :i64) (canonical_size :i64)
+                                     (state :i64)) :i64
+    (if (if (if (< 24 candidate_size) (< candidate_size 1048577) 0)
+            (if (= canonical_size candidate_size)
+                (if (word_buffer_valid candidate (word_div (+ candidate_size 7) 8))
+                    (if (word_buffer_valid canonical (word_div (+ canonical_size 7) 8))
+                        (word_buffer_valid state 40) 0) 0) 0) 0)
+        (if (if (library_envelope_disjoint candidate candidate_size canonical canonical_size)
+                (if (library_envelope_disjoint candidate candidate_size state 320)
+                    (library_envelope_disjoint canonical canonical_size state 320) 0) 0)
+            (if (library_envelope_header candidate candidate_size state)
+                (if (library_envelope_same candidate canonical candidate_size 0) 0 -51)
+                -52)
+            -52)
+        -52))
