@@ -902,6 +902,29 @@ end:
 ASM
     exit
 fi
+if [[ ${1:-} == --verify-scalar-parity ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-scalar-parity CLI QEMU REFERENCE_INTERPRETER' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    reference=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    expression='(* (* 65535 65535) (* 65535 65535))'
+    printf '%s\n' "$expression" > overflow.lxs
+    printf '(defn result () (list true (text+ %s)))\n' "$expression" > interpreted.lxs
+    timeout 20 "$reference" call-task interpreted.lxs result > interpreted
+    timeout 20 "${runner[@]}" compile-native overflow.lxs overflow.lxc
+    timeout 20 "${runner[@]}" run-compiled overflow.lxs overflow.lxc > compiled
+    # Current i64 arithmetic wraps. Any future arbitrary-precision change
+    # must change interpreter and compilation intentionally in the same step.
+    printf '%s\n' -1125874137300991 > expected
+    cmp compiled interpreted
+    cmp compiled expected
+    echo 'PASS: compiled and interpreted signed i64 multiplication preserve the same overflow semantics'
+    exit
+fi
 if [[ ${1:-} == --verify-closed-library-activation ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-closed-library-activation LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
