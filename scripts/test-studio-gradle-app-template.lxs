@@ -9,7 +9,13 @@
         (owners (text+ "Linked Studio Test Explorer owner: laxis_aot_studio_test_explorer_discovery\n"
                        "Linked Studio Test Explorer owner: laxis_aot_studio_test_explorer_retain\n"
                        "Linked Studio Test Explorer owner: laxis_aot_studio_test_explorer_run\n"))
-        (forget "Linked Studio Test Explorer owner: laxis_aot_studio_test_explorer_forget\n"))
+        (forget "Linked Studio Test Explorer owner: laxis_aot_studio_test_explorer_forget\n")
+        (extract "Linked Studio Extract Function owner: laxis_aot_studio_extract_function\n")
+        (studio (text+ "[liblisp_studio.so]\n"
+          "Java_org_nativelisp_studio_StudioActivity_nativeStartLinked\n"
+          "Java_org_nativelisp_studio_StudioActivity_nativeRequestLinked\n"
+          "Java_org_nativelisp_studio_StudioActivity_nativeCloseLinked\n"
+          " FUNC GLOBAL DEFAULT 1 laxis_reader_studio_dictation_preview_scoped\n")))
     (let ((checks
            (list (studio-app-template-entries? (text+ entries icon) 0 0 nil)
                  (studio-app-template-entries? (text+ alternate entries) 0 0 nil)
@@ -23,9 +29,25 @@
                  (studio-payload-has? inventory "apk-template/counter.lxs\n")
                  (studio-payload-has? inventory "apk-template/counter-tests.lxs\n")
                  (not (studio-payload-has? inventory "compiled/editor-test-explorer-native.lxc\n"))
-                 (studio-payload-has? inventory "compiled/editor-refactor-native.lxc\n")
+                 (eq? inventory (text+
+                   "compiled/editor-refactor-method-native.lxc\n"
+                   "compiled/editor-refactor-class-native.lxc\n"
+                   "compiled/editor-refactor-move-native.lxc\n"
+                   "compiled/editor-symbol-native.lxc\n"
+                   "native-startup/studio.lxc\n"
+                   "native-startup/src/lib/alien-git.lxs\n"
+                   "native-startup/src/lib/math.lxs\n"
+                   "native-startup/src/lib/sequence.lxs\n"
+                   "native-startup/src/lib/editor.lxs\n"
+                   "native-startup/src/lib/ui.lxs\n"
+                   "native-startup/src/lib/bytecode.lxs\n"
+                   "studio-upgrade-baseline\ngit-ca.pem\n"
+                   "apk-template/counter.lxs\napk-template/counter-tests.lxs\n"))
+                 (not (studio-payload-role-ok? (text+ studio owners forget) "studio"))
+                 (not (studio-payload-role-ok? (text+ studio owners extract) "studio"))
+                 (studio-payload-role-ok? (text+ studio owners forget extract) "studio")
                  (not (studio-payload-test-explorer-owners? owners))
                  (studio-payload-test-explorer-owners? (text+ owners forget)))))
       (if (reduce (fn (ok check) (if ok check false)) checks true)
-        (list true "15 linked Studio template and ownership policy checks passed")
+        (list true "18 linked Studio template and ownership policy checks passed")
         (list false "Linked Studio template policy regression")))))

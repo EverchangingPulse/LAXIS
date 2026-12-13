@@ -3985,6 +3985,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                          (launch-runtime-export 'studio-voice-preview "laxis_aot_studio_voice_preview" targets)
                          (launch-runtime-export 'studio-structural-edit "laxis_aot_studio_structural_edit" targets)
                          (launch-runtime-export 'studio-live-diagnostics-request "laxis_aot_studio_live_diagnostics" targets)
+                         (launch-runtime-export 'studio-refactor-function-request "laxis_aot_studio_extract_function" targets)
                          (launch-runtime-export 'studio-test-explorer-discovery "laxis_aot_studio_test_explorer_discovery" targets)
                          (launch-runtime-export 'studio-test-explorer-retain "laxis_aot_studio_test_explorer_retain" targets)
                          (launch-runtime-export 'studio-test-explorer-run "laxis_aot_studio_test_explorer_run" targets)
