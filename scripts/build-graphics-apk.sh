@@ -93,6 +93,57 @@ verify_features() {
 }
 
 case ${1:-} in
+    --stage-gradle-source-companions)
+        [[ $# == 3 ]] || { echo "Usage: $0 --stage-gradle-source-companions BOOTSTRAP NEW_OUTPUT_DIRECTORY" >&2; exit 2; }
+        bootstrap=$(realpath -e -- "$2")
+        out=$(realpath -e -- "$(dirname -- "$3")")/$(basename -- "$3")
+        [[ -x "$bootstrap" && ! -e "$out" && ! -L "$out" ]]
+        export GIT_NO_REPLACE_OBJECTS=1
+        revision=$(git -C "$root" rev-parse --verify HEAD)
+        work=$(mktemp -d)
+        pending=
+        trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -rf -- "$pending"; fi' EXIT
+        mkdir "$work/source"
+        "$bootstrap" call-task "$policy" studio-gradle-companion-inventory > "$work/sources"
+        while IFS=$'\t' read -r path asset doc; do
+            [[ -n "$path" ]] || continue
+            [[ -f "$root/$path" && ! -L "$root/$path" ]]
+            mkdir -p -- "$(dirname -- "$work/source/$path")"
+            git -C "$root" cat-file blob "$revision:$path" > "$work/source/$path"
+            if ! cmp -s -- "$root/$path" "$work/source/$path"; then
+                printf 'Local companion source differs from the selected commit: %s\n' "$path" >&2
+                exit 1
+            fi
+            if [[ "$doc" != - ]]; then
+                [[ -f "$root/$doc" && ! -L "$root/$doc" ]]
+                git -C "$root" cat-file blob "$revision:$doc" > "$work/packaged-doc"
+                if ! cmp -s -- "$root/$doc" "$work/packaged-doc" || ! cmp -s -- "$work/source/$path" "$work/packaged-doc"; then
+                    printf 'Startup companion differs from its packaged source copy: %s\n' "$path" >&2
+                    exit 1
+                fi
+            fi
+            (cd -- "$work/source" && sha256sum -- "$path") >> "$work/source-hashes"
+        done < "$work/sources"
+        example="$work/source/examples/standalone-counter"
+        (cd -- "$example" && "$bootstrap" run src/counter.lxs tests/counter-tests.lxs) > "$work/counter-tests.log"
+        grep -Fq 'Standalone Counter: 22 dispatch and view assertions passed' "$work/counter-tests.log"
+        bash "$root/compiler/laxis/build-closed-source-assembly.sh" --boxed-app "$bootstrap" "$work/counter.S" \
+            "$example/src/counter.lxs" "$example/src/project-entry.lxs"
+        grep -Eq '^(laxis_native_app_dispatch:|[.]set laxis_native_app_dispatch,)' "$work/counter.S"
+        (cd -- "$work/source" && sha256sum --quiet --strict -c "$work/source-hashes")
+        pending=$(mktemp -d -- "$(dirname -- "$out")/.laxis-gradle-sources.XXXXXXXX")
+        while IFS=$'\t' read -r path asset doc; do
+            [[ -n "$path" && "$asset" != - ]] || continue
+            install -D -m 0644 "$work/source/$path" "$pending/assets/$asset"
+        done < "$work/sources"
+        assembly=$(sha256sum -- "$work/counter.S")
+        "$bootstrap" call-task "$policy" studio-gradle-companion-receipt "$revision" "$work/source-hashes" \
+            "${assembly%% *}" > "$pending/source-companions-proof.lxd"
+        mv -nT -- "$pending" "$out"
+        [[ ! -e "$pending" ]]
+        pending=
+        printf 'Staged six original startup companions and the tested counter starter sources: %s (source only)\n' "$out"
+        ;;
     --stage-gradle-wiki)
         [[ $# == 3 ]] || { echo "Usage: $0 --stage-gradle-wiki BOOTSTRAP NEW_OUTPUT_DIRECTORY" >&2; exit 2; }
         bootstrap=$(realpath -e -- "$2")
