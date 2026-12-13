@@ -1,0 +1,46 @@
+; Field offset is the fixed AArch64 environment ABI in runtime-bindings.h.
+; No locking is added: each native environment has one owner.
+(defn gensym-entry (name)
+    (text+ ".p2align 2\n.global " name "\n.hidden " name "\n"
+           ".type " name ",%function\n" name ":\n"))
+
+(defn gensym-end (name)
+    (text+ ".size " name ",.-" name "\n"))
+
+(defn emit-gensym-storage (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((gensym_hygiene_bytes 0 "laxis_gensym_hygiene_bytes")
+                     (gensym_write_prefix 1 "laxis_gensym_write_prefix")
+                     (gensym_store_byte 2 "laxis_gensym_strb")
+                     (gensym_owner_arena 1 "laxis_gensym_owner_arena")
+                     (gensym_allocate 3 "laxis_arena_generated_symbol")
+                     (gensym_compare 3 "memcmp")
+                     (gensym_invoke 1 "laxis_reader_native_gensym")))
+            ".text\n"
+            (gensym-entry "laxis_native_gensym_serial")
+            "    ldr x0, [x0, #18472]\n    ret\n"
+            (gensym-end "laxis_native_gensym_serial")
+            (gensym-entry "laxis_native_gensym_store")
+            "    str x1, [x0, #18472]\n    mov x0, x1\n    ret\n"
+            (gensym-end "laxis_native_gensym_store")
+            (gensym-entry "laxis_native_gensym_box")
+            "    str x30, [sp, #-48]!\n    add x2, sp, #48\n"
+            "    bl laxis_reader_gensym_storage_box\n    ldr x30, [sp], #48\n    ret\n"
+            (gensym-end "laxis_native_gensym_box")
+            (gensym-entry "laxis_native_symbol_hygiene_prefix")
+            "    str x30, [sp, #-16]!\n    bl laxis_arena_symbol_view\n"
+            "    ldr x30, [sp], #16\n    b laxis_reader_gensym_storage_hygiene_prefix\n"
+            (gensym-end "laxis_native_symbol_hygiene_prefix")
+            ".global laxis_native_primitive_gensym\n.hidden laxis_native_primitive_gensym\n"
+            ".set laxis_native_primitive_gensym,laxis_reader_gensym_storage_invoke\n"
+            ".hidden laxis_reader_gensym_storage_box\n.hidden laxis_reader_gensym_storage_decimal\n"
+            ".hidden laxis_reader_gensym_storage_signed\n.hidden laxis_reader_gensym_storage_hygiene_prefix\n"
+            ".hidden laxis_reader_gensym_storage_invoke\n"
+            ".p2align 2\n.hidden laxis_gensym_strb\nlaxis_gensym_strb:\n    strb w1, [x0]\n    ret\n"
+            ".hidden laxis_gensym_owner_arena\nlaxis_gensym_owner_arena:\n    ldr x0, [x0]\n    ret\n"
+            ".hidden laxis_gensym_hygiene_bytes\nlaxis_gensym_hygiene_bytes:\n    adr x0, .Lgensym_hygiene\n    ret\n"
+            ".hidden laxis_gensym_write_prefix\nlaxis_gensym_write_prefix:\n"
+            "    adr x1, .Lgensym_prefix\n    mov x2, #11\n    b memcpy\n"
+            ".Lgensym_hygiene:\n    .ascii \"%hygiene-\"\n"
+            ".Lgensym_prefix:\n    .ascii \"%generated-\"\n")))

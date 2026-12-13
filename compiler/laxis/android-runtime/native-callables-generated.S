@@ -33579,3 +33579,397 @@ laxis_native_text_copy_slice:
     b laxis_reader_text_storage_copy_slice
 .size laxis_native_text_copy_slice,.-laxis_native_text_copy_slice
 .hidden laxis_reader_text_storage_copy_slice
+
+.text
+.p2align 2
+.global laxis_reader_gensym_storage_decimal
+.type laxis_reader_gensym_storage_decimal,%function
+laxis_reader_gensym_storage_decimal:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_gensym_storage_decimal_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #10
+    ldr x9, [sp], #16
+    sdiv x10, x9, x0
+    msub x0, x10, x0, x9
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #10
+    ldr x9, [sp], #16
+    sdiv x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_gensym_storage_decimal_lvcbarf
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    b .Llaxis_reader_gensym_storage_decimal_lvcbarj
+.Llaxis_reader_gensym_storage_decimal_lvcbarf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+.Llaxis_reader_gensym_storage_decimal_lvcbarj:
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_gensym_strb
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_gensym_storage_decimal_llf
+    sub x9, x29, #80
+    ldr x0, [x9]
+    b .Llaxis_reader_gensym_storage_decimal_body_return
+.Llaxis_reader_gensym_storage_decimal_llf:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    stur x0, [x29, #-16]
+    stur x1, [x29, #-32]
+    sub sp, x29, #32
+    b .Llaxis_reader_gensym_storage_decimal_body
+.Llaxis_reader_gensym_storage_decimal_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_gensym_storage_decimal, .-laxis_reader_gensym_storage_decimal
+.p2align 2
+.global laxis_reader_gensym_storage_signed
+.type laxis_reader_gensym_storage_signed,%function
+laxis_reader_gensym_storage_signed:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_gensym_storage_signed_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_gensym_storage_decimal
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_gensym_storage_signed_lf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    movz x0, #45
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_gensym_strb
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    b .Llaxis_reader_gensym_storage_signed_body_return
+.Llaxis_reader_gensym_storage_signed_lf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_gensym_storage_signed_body_return
+.Llaxis_reader_gensym_storage_signed_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_gensym_storage_signed, .-laxis_reader_gensym_storage_signed
+.p2align 2
+.global laxis_reader_gensym_storage_box
+.type laxis_reader_gensym_storage_box,%function
+laxis_reader_gensym_storage_box:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_gensym_storage_box_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_gensym_storage_signed
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #11
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_gensym_write_prefix
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_gensym_owner_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_arena_generated_symbol
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_gensym_storage_box_llllf
+    movz x0, #65483
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_gensym_storage_box_body_return
+.Llaxis_reader_gensym_storage_box_llllf:
+    sub x9, x29, #112
+    ldr x0, [x9]
+    b .Llaxis_reader_gensym_storage_box_body_return
+.Llaxis_reader_gensym_storage_box_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_gensym_storage_box, .-laxis_reader_gensym_storage_box
+.p2align 2
+.global laxis_reader_gensym_storage_hygiene_prefix
+.type laxis_reader_gensym_storage_hygiene_prefix,%function
+laxis_reader_gensym_storage_hygiene_prefix:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_gensym_storage_hygiene_prefix_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_gensym_storage_hygiene_prefix_qf
+    movz x0, #0
+    b .Llaxis_reader_gensym_storage_hygiene_prefix_qj
+.Llaxis_reader_gensym_storage_hygiene_prefix_qf:
+    movz x0, #8
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_gensym_storage_hygiene_prefix_qj:
+    cbz x0, .Llaxis_reader_gensym_storage_hygiene_prefix_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    bl laxis_gensym_hygiene_bytes
+    str x0, [sp, #-16]!
+    movz x0, #9
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl memcmp
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_gensym_storage_hygiene_prefix_body_return
+.Llaxis_reader_gensym_storage_hygiene_prefix_f:
+    movz x0, #0
+    b .Llaxis_reader_gensym_storage_hygiene_prefix_body_return
+.Llaxis_reader_gensym_storage_hygiene_prefix_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_gensym_storage_hygiene_prefix, .-laxis_reader_gensym_storage_hygiene_prefix
+.p2align 2
+.global laxis_reader_gensym_storage_invoke
+.type laxis_reader_gensym_storage_invoke,%function
+laxis_reader_gensym_storage_invoke:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_gensym_storage_invoke_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_gensym_storage_invoke_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_native_gensym
+    add sp, sp, #16
+    b .Llaxis_reader_gensym_storage_invoke_body_return
+.Llaxis_reader_gensym_storage_invoke_f:
+    movz x0, #65485
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_gensym_storage_invoke_body_return
+.Llaxis_reader_gensym_storage_invoke_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_gensym_storage_invoke, .-laxis_reader_gensym_storage_invoke
+.section .note.GNU-stack,"",%progbits
+.text
+.p2align 2
+.global laxis_native_gensym_serial
+.hidden laxis_native_gensym_serial
+.type laxis_native_gensym_serial,%function
+laxis_native_gensym_serial:
+    ldr x0, [x0, #18472]
+    ret
+.size laxis_native_gensym_serial,.-laxis_native_gensym_serial
+.p2align 2
+.global laxis_native_gensym_store
+.hidden laxis_native_gensym_store
+.type laxis_native_gensym_store,%function
+laxis_native_gensym_store:
+    str x1, [x0, #18472]
+    mov x0, x1
+    ret
+.size laxis_native_gensym_store,.-laxis_native_gensym_store
+.p2align 2
+.global laxis_native_gensym_box
+.hidden laxis_native_gensym_box
+.type laxis_native_gensym_box,%function
+laxis_native_gensym_box:
+    str x30, [sp, #-48]!
+    add x2, sp, #48
+    bl laxis_reader_gensym_storage_box
+    ldr x30, [sp], #48
+    ret
+.size laxis_native_gensym_box,.-laxis_native_gensym_box
+.p2align 2
+.global laxis_native_symbol_hygiene_prefix
+.hidden laxis_native_symbol_hygiene_prefix
+.type laxis_native_symbol_hygiene_prefix,%function
+laxis_native_symbol_hygiene_prefix:
+    str x30, [sp, #-16]!
+    bl laxis_arena_symbol_view
+    ldr x30, [sp], #16
+    b laxis_reader_gensym_storage_hygiene_prefix
+.size laxis_native_symbol_hygiene_prefix,.-laxis_native_symbol_hygiene_prefix
+.global laxis_native_primitive_gensym
+.hidden laxis_native_primitive_gensym
+.set laxis_native_primitive_gensym,laxis_reader_gensym_storage_invoke
+.hidden laxis_reader_gensym_storage_box
+.hidden laxis_reader_gensym_storage_decimal
+.hidden laxis_reader_gensym_storage_signed
+.hidden laxis_reader_gensym_storage_hygiene_prefix
+.hidden laxis_reader_gensym_storage_invoke
+.p2align 2
+.hidden laxis_gensym_strb
+laxis_gensym_strb:
+    strb w1, [x0]
+    ret
+.hidden laxis_gensym_owner_arena
+laxis_gensym_owner_arena:
+    ldr x0, [x0]
+    ret
+.hidden laxis_gensym_hygiene_bytes
+laxis_gensym_hygiene_bytes:
+    adr x0, .Lgensym_hygiene
+    ret
+.hidden laxis_gensym_write_prefix
+laxis_gensym_write_prefix:
+    adr x1, .Lgensym_prefix
+    mov x2, #11
+    b memcpy
+.Lgensym_hygiene:
+    .ascii "%hygiene-"
+.Lgensym_prefix:
+    .ascii "%generated-"

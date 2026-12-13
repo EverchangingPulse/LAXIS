@@ -38,27 +38,6 @@ extern int64_t laxis_arena_text(void*,const unsigned char*,int64_t);
 extern int64_t laxis_arena_cons(void*,int64_t,int64_t);
 
 extern struct laxis_native_text_view laxis_arena_symbol_view(void*,int64_t);
-extern int64_t laxis_arena_generated_symbol(void*,const unsigned char*,int64_t);
-INTERNAL int64_t laxis_native_gensym_serial(struct laxis_environment *env) {
-    return env->native_gensym_serial;
-}
-INTERNAL int64_t laxis_native_gensym_store(struct laxis_environment *env,int64_t serial) {
-    env->native_gensym_serial=serial;
-    return serial;
-}
-INTERNAL int64_t laxis_native_gensym_box(struct laxis_environment *env,int64_t serial) {
-    unsigned char name[32];
-    const int size=snprintf((char*)name,sizeof name,"%%generated-%lld",(long long)serial);
-    if (size<=0 || (size_t)size>=sizeof name) return -53;
-    const int64_t value=laxis_arena_generated_symbol(env->arena,name,size);
-    return value<0 ? -53 : value;
-}
-
-INTERNAL int64_t laxis_native_symbol_hygiene_prefix(void *arena,int64_t value) {
-    static const char prefix[]="%hygiene-";
-    const struct laxis_native_text_view name=laxis_arena_symbol_view(arena,value);
-    return name.data && name.length>=sizeof prefix-1 && memcmp(name.data,prefix,sizeof prefix-1)==0;
-}
 extern int64_t laxis_reader_native_condition_field(struct laxis_environment*,int64_t,int64_t);
 extern int64_t laxis_reader_native_condition_family_match(int64_t,int64_t,int64_t);
 
@@ -688,12 +667,7 @@ INTERNAL int64_t laxis_native_forward_apply(struct laxis_environment *env,
     return laxis_reader_native_forward_apply_into(env,args,count,forwarded);
 }
 
-extern int64_t laxis_reader_native_gensym(struct laxis_environment*);
-static int64_t studio_primitive_gensym(struct laxis_environment *env,
-        const int64_t *args,int64_t count) {
-    (void)args;
-    return count==0 ? laxis_reader_native_gensym(env) : -51;
-}
+extern int64_t laxis_native_primitive_gensym(struct laxis_environment*,const int64_t*,int64_t);
 
 extern int64_t laxis_reader_native_text_codepoint_length(struct laxis_environment*,int64_t);
 static int64_t studio_primitive_codepoint_length(struct laxis_environment *env,
@@ -1000,7 +974,7 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {1,0,studio_primitive_syntax_p},{1,0,studio_primitive_syntax_location},
         {1,0,studio_primitive_function_p},
         {NATIVE_VARIADIC_ARITY,0,laxis_native_forward_apply},
-        {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_forward_funcall},{0,0,studio_primitive_gensym},
+        {NATIVE_VARIADIC_ARITY,0,laxis_reader_native_forward_funcall},{0,0,laxis_native_primitive_gensym},
         {1,0,studio_primitive_codepoint_length},{2,0,studio_primitive_codepoint_ref},
         {3,0,studio_primitive_codepoint_slice},{1,0,studio_primitive_syntax_map},
         {NATIVE_VARIADIC_ARITY,0,studio_primitive_vector},{1,0,studio_primitive_list_to_vector},

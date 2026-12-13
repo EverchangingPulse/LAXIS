@@ -247,7 +247,7 @@ LXS
 LXS
     fi
     if [[ $profile == default ]]; then
-        cat -- "$managed/arm64-native-text-storage-emitter.lxs"
+        cat -- "$managed/arm64-native-text-storage-emitter.lxs" "$managed/arm64-native-gensym-emitter.lxs"
         cat <<'LXS'
 (defn dictionary-storage-abi (name stack keep)
     (text+ ".global laxis_native_dictionary_" name "\n.hidden laxis_native_dictionary_" name
@@ -322,5 +322,6 @@ fi
 )" > generated.S
 "$bootstrap" call-task "$work/compiler.lxs" emit-dictionary-storage "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-dictionary-storage.lxs")")" >> generated.S
 "$bootstrap" call-task "$work/compiler.lxs" emit-native-text-storage "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-text-storage.lxs")")" >> generated.S
+"$bootstrap" call-task "$work/compiler.lxs" emit-gensym-storage "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-gensym-storage.lxs")")" >> generated.S
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

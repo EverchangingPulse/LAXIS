@@ -1,0 +1,30 @@
+; Gensym IDs are owner-local. The existing native_gensym policy advances
+; its serial only after allocating a new, non-interned symbol successfully.
+; A generated symbol keeps the arena's negative marker, which is distinct
+; from raw name equality and a positive lexical owner.
+
+(defn gensym_storage_decimal ((value :i64) (end :i64)) :i64
+    (let ((digit (word_rem value 10)) (more (word_div value 10)) (at (- end 1)))
+        (let ((wrote (gensym_store_byte at (+ 48 (if (< digit 0) (- 0 digit) digit)))))
+            (if (= more 0) at (gensym_storage_decimal more at)))))
+
+(defn gensym_storage_signed ((value :i64) (end :i64)) :i64
+    (let ((first (gensym_storage_decimal value end)))
+        (if (< value 0)
+            (let ((wrote (gensym_store_byte (- first 1) 45))) (- first 1))
+            first)))
+
+(defn gensym_storage_box ((env :i64) (serial :i64) (end :i64)) :i64
+    (let ((first (gensym_storage_signed serial end)))
+        (let ((start (- first 11)))
+            (let ((prefix (gensym_write_prefix start)))
+                (let ((handle (gensym_allocate (gensym_owner_arena env) start (- end start))))
+                    (if (< handle 0) -53 handle))))))
+
+(defn gensym_storage_hygiene_prefix ((data :i64) (length :i64)) :i64
+    (if (if (= data 0) 0 (< 8 length))
+        (= (gensym_compare data (gensym_hygiene_bytes) 9) 0)
+        0))
+
+(defn gensym_storage_invoke ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 0) (gensym_invoke env) -51))
