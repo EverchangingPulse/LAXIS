@@ -1,0 +1,102 @@
+; Single-owner mutable array lists (tag 24). A slot stores byte offset,
+; live count, and reserved capacity. All transfers are checked against the
+; arena's committed text span before dereferencing even an unaligned word.
+(defn als_word ((base :i64) (word :i64)) :i64 (als_load base (* word 8)))
+(defn als_set_word ((base :i64) (word :i64) (value :i64)) :i64
+    (als_store base (* word 8) value))
+
+(defn als_arena_valid ((arena :i64)) :i64
+    (if (= arena 0) 0
+        (let ((slots (als_word arena 0)) (max_slots (als_word arena 1))
+              (used (als_word arena 2)) (limit (als_word arena 3)))
+            (if (if (< 0 max_slots) (< max_slots 65532) 0)
+                (if (if (< -1 slots) (= (< max_slots slots) 0) 0)
+                    (if (if (< -1 limit) (< limit 1048577) 0)
+                        (if (< -1 used) (= (< limit used) 0) 0) 0) 0) 0))))
+
+(defn als_payload_valid ((arena :i64) (slot :i64)) :i64
+    (let ((offset (als_word slot 1)) (count (als_word slot 2)) (capacity (als_word slot 3))
+          (used (als_word arena 2)))
+        (if (if (< -1 offset) (= (< used offset) 0) 0)
+            (if (if (< -1 capacity) (= (< (word_div (- used offset) 8) capacity) 0) 0)
+                (if (< -1 count) (= (< capacity count) 0) 0) 0) 0)))
+
+(defn als_slot ((arena :i64) (value :i64)) :i64
+    (if (if (als_arena_valid arena)
+            (if (< 0 value) (= (< (als_word arena 0) value) 0) 0) 0)
+        (let ((slot (+ arena (* 32 value))))
+            (if (if (= (als_word slot 0) 24) (als_payload_valid arena slot) 0)
+                slot 0))
+        0))
+
+(defn als_bytes ((arena :i64) (offset :i64)) :i64
+    (+ (+ (+ arena 32) (* 32 (als_word arena 1))) offset))
+
+(defn als_finish_owned ((env :i64) (buffer :i64) (size :i64)) :i64
+    (if (if (= env 0) 0 (if (< -1 size) (< size 131073) 0))
+        (if (= (als_binding_control env 4) 0)
+            (let ((arena (als_arena env)))
+                (if (als_arena_valid arena)
+                    (let ((value (als_allocate_text arena buffer (* size 8))))
+                        (if (< value 0) -53
+                            (let ((slot (+ arena (* 32 value))))
+                                (let ((stored_count (als_set_word slot 2 size))
+                                      (stored_capacity (als_set_word slot 3 size))
+                                      (tag (als_set_word slot 0 24)))
+                                    value))))
+                    -53))
+            -50)
+        -53))
+
+(defn als_finish ((env :i64) (buffer :i64) (size :i64) (status :i64)) :i64
+    (let ((result (if (< status 0) status (als_finish_owned env buffer size))))
+        (let ((released (als_free buffer))) result)))
+
+(defn als_from_env ((env :i64)) :i64
+    (if (= env 0) 0 (als_arena env)))
+
+(defn als_meta ((env :i64) (value :i64) (capacity :i64)) :i64
+    (let ((slot (als_slot (als_from_env env) value)))
+        (if (= slot 0) -52 (als_word slot (if (= capacity 0) 2 3)))))
+
+(defn als_valid_index ((slot :i64) (index :i64) (field :i64)) :i64
+    (if (= slot 0) 0 (if (< -1 index) (< index (als_word slot field)) 0)))
+
+(defn als_get ((env :i64) (value :i64) (index :i64)) :i64
+    (let ((arena (als_from_env env)))
+        (let ((slot (als_slot arena value)))
+            (if (als_valid_index slot index 2)
+                (als_word (als_bytes arena (als_word slot 1)) index) -52))))
+
+(defn als_put ((env :i64) (value :i64) (index :i64) (item :i64)) :i64
+    (let ((arena (als_from_env env)))
+        (let ((slot (als_slot arena value)))
+            (if (als_valid_index slot index 3)
+                (if (= (als_binding_control env 4) 0)
+                    (als_set_word (als_bytes arena (als_word slot 1)) index item) -50)
+                -52))))
+
+(defn als_count ((env :i64) (value :i64) (size :i64)) :i64
+    (let ((slot (als_slot (als_from_env env) value)))
+        (if (if (= slot 0) 0
+                (if (< -1 size) (= (< (als_word slot 3) size) 0) 0))
+            (if (= (als_binding_control env 4) 0) (als_set_word slot 2 size) -50)
+            -52)))
+
+(defn als_commit_grow ((arena :i64) (slot :i64) (offset :i64) (requested :i64)) :i64
+    (let ((copied (als_memmove (als_bytes arena offset) (als_bytes arena (als_word slot 1))
+                                 (* 8 (als_word slot 2)))))
+        (let ((used (als_set_word arena 2 (+ offset (* 8 requested))))
+              (start (als_set_word slot 1 offset)))
+            (als_set_word slot 3 requested))))
+
+(defn als_grow ((env :i64) (value :i64) (requested :i64)) :i64
+    (let ((arena (als_from_env env)))
+        (let ((slot (als_slot arena value)))
+            (if (if (= slot 0) 0 (= (< requested (als_word slot 2)) 0))
+                (if (= (als_binding_control env 4) 0)
+                    (let ((used (als_word arena 2)) (limit (als_word arena 3)))
+                        (if (< (word_div (- limit used) 8) requested) -53
+                            (als_commit_grow arena slot used requested)))
+                    -50)
+                -52))))

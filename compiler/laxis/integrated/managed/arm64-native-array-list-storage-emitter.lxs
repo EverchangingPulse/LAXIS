@@ -1,0 +1,22 @@
+(defn array-list-storage-aliases (names)
+    (if (null? names) ""
+        (let ((name (car names)))
+            (text+ ".global laxis_native_array_list_" name "\n.hidden laxis_native_array_list_" name
+                   "\n.set laxis_native_array_list_" name ",laxis_reader_als_" name "\n"
+                   (array-list-storage-aliases (cdr names))))))
+(defn emit-native-array-list-storage (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((als_load 2 "laxis_native_arena_load_word_at")
+                     (als_store 3 "laxis_native_arena_store_word_at")
+                     (als_arena 1 "laxis_native_arena")
+                     (als_binding_control 2 "laxis_binding_control")
+                     (als_allocate_text 3 "laxis_arena_text")
+                     (als_memmove 3 "memmove")
+                     (als_free 1 "free")))
+            ".text\n"
+            (array-list-storage-aliases '("finish" "meta" "get" "put" "count" "grow"))
+            (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_als_" name "\n"))
+                '("word" "set_word" "arena_valid" "payload_valid" "slot" "bytes"
+                  "finish_owned" "finish" "from_env" "meta" "valid_index" "get" "put" "count"
+                  "commit_grow" "grow"))))))
